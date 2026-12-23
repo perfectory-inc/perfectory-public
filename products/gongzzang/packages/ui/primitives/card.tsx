@@ -7,14 +7,12 @@ import { cn } from "../lib/utils";
  *
  * - 기본: canvas surface, hairline border
  * - "cream-card" surface: soft cream background, no border
- * - "dark" surface: high-contrast work surface
  */
-type CardSurface = "default" | "cream-card" | "dark";
+type CardSurface = "default" | "cream-card";
 
 const surfaceClass: Record<CardSurface, string> = {
-  default: "bg-[var(--color-canvas)] text-[var(--color-ink)] border border-[var(--color-hairline)]",
-  "cream-card": "bg-[var(--color-surface-card)] text-[var(--color-ink)]",
-  dark: "bg-[var(--color-surface-dark)] text-[var(--color-on-dark)]",
+  default: "bg-canvas text-ink border border-hairline",
+  "cream-card": "bg-surface-card text-ink",
 };
 
 interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
@@ -23,11 +21,7 @@ interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
 
 export const Card = React.forwardRef<HTMLDivElement, CardProps>(
   ({ className, surface = "default", ...props }, ref) => (
-    <div
-      ref={ref}
-      className={cn("rounded-[var(--radius-lg)]", surfaceClass[surface], className)}
-      {...props}
-    />
+    <div ref={ref} className={cn("rounded-lg", surfaceClass[surface], className)} {...props} />
   ),
 );
 Card.displayName = "Card";
@@ -43,14 +37,7 @@ export const CardTitle = React.forwardRef<
   HTMLHeadingElement,
   React.HTMLAttributes<HTMLHeadingElement>
 >(({ className, ...props }, ref) => (
-  <h3
-    ref={ref}
-    className={cn(
-      "text-[length:var(--text-title-md)] font-semibold leading-[var(--leading-title)]",
-      className,
-    )}
-    {...props}
-  />
+  <h3 ref={ref} className={cn("text-title-md font-semibold leading-title", className)} {...props} />
 ));
 CardTitle.displayName = "CardTitle";
 
@@ -58,11 +45,7 @@ export const CardDescription = React.forwardRef<
   HTMLParagraphElement,
   React.HTMLAttributes<HTMLParagraphElement>
 >(({ className, ...props }, ref) => (
-  <p
-    ref={ref}
-    className={cn("text-[length:var(--text-body-sm)] text-[var(--color-muted)]", className)}
-    {...props}
-  />
+  <p ref={ref} className={cn("text-body-sm text-muted", className)} {...props} />
 ));
 CardDescription.displayName = "CardDescription";
 

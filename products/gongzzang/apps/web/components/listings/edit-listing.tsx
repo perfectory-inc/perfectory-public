@@ -20,7 +20,7 @@ export function EditListing({ id }: { id: string }): React.ReactElement {
   });
 
   if (newest.isPending) return <p className="text-sm">{t("loading")}</p>;
-  if (newest.isLoadingError) return <p className="text-sm text-red-600">{t("loadError")}</p>;
+  if (newest.isLoadingError) return <p className="text-sm text-error">{t("loadError")}</p>;
   return (
     <>
       <div className="mb-4 flex items-start justify-between gap-4">

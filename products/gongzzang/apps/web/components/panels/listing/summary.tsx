@@ -1,6 +1,5 @@
 "use client";
 import { Badge } from "@gongzzang/ui";
-import { MEDIA_QUERIES_MAX } from "@gongzzang/ui/tokens.js";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
@@ -13,11 +12,11 @@ import { formatAreaM2, formatAreaPyeong, formatPriceKrw } from "@/lib/listings/f
 import { optionRows } from "@/lib/listings/options";
 import { descriptionText, fetchShownPhotos, type Listing } from "@/lib/listings/platform";
 import { type StoredFile, storedPhoto } from "@/lib/media/photo-src";
-import type { PanelStackEntry } from "@/lib/panel/types";
+import { PANEL_WIDE_SCREEN, type PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 
 /** The cover fills the panel: the whole width of a phone, 600px on a desktop panel. */
-const COVER_SIZES = `${MEDIA_QUERIES_MAX.xl} 100vw, 600px`;
+const COVER_SIZES = `${PANEL_WIDE_SCREEN} 600px, 100vw`;
 
 type Row = readonly [string, string];
 
@@ -85,11 +84,11 @@ export function ListingSummaryCard({
         // biome-ignore lint/suspicious/noArrayIndexKey: an asset has no id of its own; its order is its identity.
         <AssetOptions key={index} asset={asset} />
       ))}
-      <p className="whitespace-pre-wrap border-t border-[var(--color-hairline)] pt-4 text-[length:var(--text-body-sm)] text-[var(--color-muted)]">
+      <p className="whitespace-pre-wrap border-t border-hairline pt-4 text-body-sm text-muted">
         {descriptionText(data.description)}
       </p>
       {tags.length > 0 && (
-        <div className="flex flex-wrap gap-1 text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <div className="flex flex-wrap gap-1 text-caption text-muted">
           {tags.map((tag) => (
             <span key={tag}>#{tag}</span>
           ))}
@@ -108,7 +107,7 @@ function ListingPhotos({ keys, alt }: { keys: readonly string[]; alt: string }) 
   return (
     <>
       {cover && (
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-md bg-[var(--color-surface-cream-strong)]">
+        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-md bg-surface-cream-strong">
           <PhotoTile
             store={parcelMediaStore()}
             photo={cover}
@@ -186,13 +185,11 @@ function ListingHeader({
           <ReportListingButton listingId={data.listing_id} />
         </div>
       </div>
-      <div className="text-[length:var(--text-title-lg)] font-semibold text-[var(--color-ink)]">
-        {price}
-      </div>
+      <div className="text-title-lg font-semibold text-ink">{price}</div>
       {pnu && address && (
         <button
           type="button"
-          className="self-start text-left text-[length:var(--text-body-sm)] text-[var(--color-muted)] underline-offset-2 hover:underline"
+          className="self-start text-left text-body-sm text-muted underline-offset-2 hover:underline"
           onClick={() => push({ kind: "parcel", id: pnu, view: "summary" })}
           title={t("openParcel")}
         >
@@ -218,8 +215,8 @@ function AssetOptions({ asset }: { asset: Asset }) {
   if (rows.length === 0) return null;
   const kind = t(`values.AssetType.${asset.asset_type}`);
   return (
-    <section className="flex flex-col gap-2 border-t border-[var(--color-hairline)] pt-4">
-      <h3 className="text-[length:var(--text-body)] font-semibold text-[var(--color-ink)]">
+    <section className="flex flex-col gap-2 border-t border-hairline pt-4">
+      <h3 className="text-body-md font-semibold text-ink">
         {asset.facility_type
           ? `${kind} · ${t(`values.FacilityType.${asset.facility_type}`)}`
           : kind}
@@ -267,11 +264,11 @@ function listingTerms(
 
 function Rows({ rows }: { rows: readonly Row[] }) {
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[length:var(--text-body-sm)]">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-body-sm">
       {rows.map(([name, value], index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: one asset's building and unit options may share a name.
         <div key={`${name}-${index}`} className="contents">
-          <dt className="text-[var(--color-muted)]">{name}</dt>
+          <dt className="text-muted">{name}</dt>
           <dd>{value}</dd>
         </div>
       ))}

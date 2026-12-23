@@ -60,7 +60,7 @@ export function NotificationList(): React.ReactElement {
   });
 
   if (isLoading) {
-    return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
+    return <p className="text-sm text-muted">{t("loading")}</p>;
   }
 
   if (!data) {
@@ -68,7 +68,7 @@ export function NotificationList(): React.ReactElement {
   }
 
   if (data.length === 0) {
-    return <p className="text-sm text-[var(--color-muted)]">{t("empty")}</p>;
+    return <p className="text-sm text-muted">{t("empty")}</p>;
   }
 
   const grouped = groupByKind(data);
@@ -78,7 +78,7 @@ export function NotificationList(): React.ReactElement {
       {Object.entries(grouped).map(([kind, items]) => (
         <section key={kind} aria-labelledby={`heading-${kind}`} className="space-y-3">
           <header className="flex items-center justify-between">
-            <h2 id={`heading-${kind}`} className="text-sm font-medium text-[var(--color-ink)]">
+            <h2 id={`heading-${kind}`} className="text-sm font-medium text-ink">
               {t("groupHeader", {
                 label: labelForKind(kind as NotificationKind),
                 count: items.length,

@@ -18,7 +18,7 @@ export function IdentityReturned({
     window.close();
   }, [webTransactionId]);
   return (
-    <p role="status" className="text-sm text-[var(--color-muted)]">
+    <p role="status" className="text-sm text-muted">
       {message}
     </p>
   );

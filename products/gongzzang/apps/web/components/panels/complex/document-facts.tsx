@@ -29,7 +29,7 @@ function SourceLine({ source, pages }: { source: Source; pages: number[] }) {
     .filter((part) => part != null && part !== "")
     .join(" · ");
   return (
-    <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+    <p className="text-caption text-muted">
       <a
         className="underline"
         href={`${mediaFileSrc(parcelMediaStore(), source)}${source.media_format === "pdf" && first !== undefined ? `#page=${first}` : ""}`}
@@ -49,7 +49,7 @@ function pagesOf(kind: { facts: ReadonlyArray<{ page_number: number }> }): numbe
 function Heading({ label }: { label: string }) {
   const t = useTranslations("panels.complex.summary.documentFacts");
   return (
-    <h3 className="flex items-center gap-2 text-[length:var(--text-caption)] text-[var(--color-muted)]">
+    <h3 className="flex items-center gap-2 text-caption text-muted">
       {label}
       <Badge>{t("extracted")}</Badge>
     </h3>
@@ -69,7 +69,7 @@ function AheadOfRegister({ kind }: { kind: Kind }) {
   const date = kind.source.notice_date ?? "";
   const area = (value: number) => t("areaM2", { value: value.toLocaleString("ko-KR") });
   return (
-    <div className="flex flex-col gap-1 text-[length:var(--text-body-sm)] text-[var(--color-ink)]">
+    <div className="flex flex-col gap-1 text-body-sm text-ink">
       <p>{t("aheadOfRegister", { notice, date })}</p>
       <dl className="grid grid-cols-[1fr_auto] gap-x-2 tabular-nums">
         <dt>{t("noticeTotal", { date })}</dt>
@@ -101,10 +101,8 @@ export function ComplexDocumentFactsSection({
     <>
       {landUse && landUse.facts.length === 0 && (
         <section className="flex flex-col gap-2">
-          <h3 className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
-            {t("landUse")}
-          </h3>
-          <p className="text-[length:var(--text-body-sm)] text-[var(--color-ink)]">{t("unread")}</p>
+          <h3 className="text-caption text-muted">{t("landUse")}</h3>
+          <p className="text-body-sm text-ink">{t("unread")}</p>
           <SourceLine source={landUse.source} pages={[]} />
         </section>
       )}
@@ -112,8 +110,8 @@ export function ComplexDocumentFactsSection({
         <section className="flex flex-col gap-2">
           <Heading label={t("landUse")} />
           <AheadOfRegister kind={landUse} />
-          <table className="w-full text-[length:var(--text-body-sm)] text-[var(--color-ink)]">
-            <thead className="text-[var(--color-muted)]">
+          <table className="w-full text-body-sm text-ink">
+            <thead className="text-muted">
               <tr>
                 <th className="text-left font-normal">{t("landUseLabel")}</th>
                 <th className="text-right font-normal">{t("landUseArea")}</th>
@@ -147,7 +145,7 @@ export function ComplexDocumentFactsSection({
       {industries && industries.facts.length > 0 && (
         <section className="flex flex-col gap-2">
           <Heading label={t("invitedIndustries")} />
-          <ul className="flex flex-col gap-1 text-[length:var(--text-body-sm)] text-[var(--color-ink)]">
+          <ul className="flex flex-col gap-1 text-body-sm text-ink">
             {industries.facts.map((fact) => (
               <li key={fact.value.ksic_division}>
                 {t("industry", { name: fact.value.ksic_name, code: fact.value.ksic_division })}

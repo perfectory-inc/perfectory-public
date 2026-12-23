@@ -81,9 +81,7 @@ function ReportDialog({ listingId }: { listingId: string }) {
       </Button>
       <DialogContent closeLabel={t("cancel")}>
         <DialogTitle className="text-lg font-semibold">{t("title")}</DialogTitle>
-        <DialogDescription className="text-sm text-[var(--color-muted)]">
-          {t("description")}
-        </DialogDescription>
+        <DialogDescription className="text-sm text-muted">{t("description")}</DialogDescription>
         <div className="space-y-2">
           <Label htmlFor="report-reason">{t("reason")}</Label>
           <Select value={reason ?? undefined} onValueChange={(v) => setReason(v as ReportReason)}>
@@ -107,7 +105,7 @@ function ReportDialog({ listingId }: { listingId: string }) {
             maxLength={REPORT_MEMO_MAX}
             value={memo}
             onChange={(event) => setMemo(event.target.value)}
-            className="flex w-full rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-3.5"
+            className="flex w-full rounded-md border border-input bg-canvas p-3.5"
           />
         </div>
         <div className="flex justify-end gap-2">

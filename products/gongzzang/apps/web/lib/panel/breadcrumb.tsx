@@ -43,14 +43,14 @@ function BreadcrumbItem({ entry, index, isLast, isDimmed, label, onSelect }: Bre
       key={`${index}-${entry.kind}-${entry.id}-${entry.view}`}
       className="flex items-center gap-1"
     >
-      {index > 0 ? <span className="text-[var(--color-muted)]">/</span> : null}
+      {index > 0 ? <span className="text-muted">/</span> : null}
       <button
         type="button"
         onClick={() => onSelect(index + 1)}
         disabled={isLast}
         className={[
-          "rounded px-1 hover:bg-[var(--color-surface-cream-strong)]",
-          isDimmed ? "text-[var(--color-muted)]" : "text-[var(--color-ink)]",
+          "rounded px-1 hover:bg-surface-cream-strong",
+          isDimmed ? "text-muted" : "text-ink",
           isLast ? "cursor-default font-semibold" : "cursor-pointer",
         ].join(" ")}
         aria-current={isLast ? "page" : undefined}
@@ -69,10 +69,7 @@ export function Breadcrumb({ stack, greyedBeforeIndex = -1 }: BreadcrumbProps) {
   if (stack.entries.length === 0) return null;
 
   return (
-    <nav
-      aria-label={t("breadcrumb")}
-      className="flex items-center gap-1 px-4 py-2 text-[length:var(--text-caption)]"
-    >
+    <nav aria-label={t("breadcrumb")} className="flex items-center gap-1 px-4 py-2 text-caption">
       {stack.entries.map((entry, index) => (
         <BreadcrumbItem
           // biome-ignore lint/suspicious/noArrayIndexKey: 같은 패널(kind·id·view)이 스택의 다른 깊이에 두 번 설 수 있고, 내용만으로는 key 가 충돌해 React 가 패널을 생략한다 — 위치+내용 복합이 이 목록의 정체성이다.

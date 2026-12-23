@@ -35,13 +35,13 @@ export function BookmarkList(): React.ReactElement {
   });
 
   if (bookmarks.isLoading) {
-    return <p className="text-sm text-[var(--color-muted)]">{tList("loading")}</p>;
+    return <p className="text-sm text-muted">{tList("loading")}</p>;
   }
   if (!bookmarks.data) {
-    return <p className="text-sm text-red-600">{tList("loadError")}</p>;
+    return <p className="text-sm text-error">{tList("loadError")}</p>;
   }
   if (bookmarks.data.length === 0) {
-    return <p className="text-sm text-[var(--color-muted)]">{tList("empty")}</p>;
+    return <p className="text-sm text-muted">{tList("empty")}</p>;
   }
 
   return (
@@ -51,12 +51,12 @@ export function BookmarkList(): React.ReactElement {
         return (
           <li key={b.listing_id}>
             {listing?.isLoading ? (
-              <p className="text-sm text-[var(--color-muted)]">{tList("loading")}</p>
+              <p className="text-sm text-muted">{tList("loading")}</p>
             ) : listing?.data ? (
               <ListingCard data={listing.data} />
             ) : (
-              <div className="flex items-center justify-between rounded-md border border-[var(--color-hairline)] px-4 py-3">
-                <span className="text-sm text-[var(--color-muted)]">
+              <div className="flex items-center justify-between rounded-md border border-hairline px-4 py-3">
+                <span className="text-sm text-muted">
                   {listing?.isError ? tList("loadError") : tList("gone")}
                 </span>
                 <Button

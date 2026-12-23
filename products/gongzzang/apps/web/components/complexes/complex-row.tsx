@@ -36,14 +36,8 @@ export function ComplexRow({ item }: { item: ComplexListItem }) {
 
   const body = (
     <>
-      <span className="text-[length:var(--text-body)] font-medium text-[var(--color-ink)]">
-        {item.name}
-      </span>
-      {meta.length > 0 && (
-        <span className="text-[length:var(--text-body-sm)] text-[var(--color-muted)]">
-          {meta.join(" · ")}
-        </span>
-      )}
+      <span className="text-body-md font-medium text-ink">{item.name}</span>
+      {meta.length > 0 && <span className="text-body-sm text-muted">{meta.join(" · ")}</span>}
     </>
   );
 
@@ -51,9 +45,7 @@ export function ComplexRow({ item }: { item: ComplexListItem }) {
     return (
       <div className="flex flex-col gap-1 px-6 py-4" data-testid="complex-row-unopenable">
         {body}
-        <span className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
-          {t("noDetail")}
-        </span>
+        <span className="text-caption text-muted">{t("noDetail")}</span>
       </div>
     );
   }
@@ -62,7 +54,7 @@ export function ComplexRow({ item }: { item: ComplexListItem }) {
     <button
       type="button"
       onClick={() => push(entry)}
-      className="flex w-full flex-col gap-1 px-6 py-4 text-left transition-colors hover:bg-[var(--color-surface-soft)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/30"
+      className="flex w-full flex-col gap-1 px-6 py-4 text-left transition-colors hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       data-testid="complex-row"
     >
       {body}

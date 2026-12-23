@@ -54,14 +54,10 @@ export default async function LoginPage({
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center gap-6 p-8">
-      <h1 className="text-[length:var(--text-display-md)] font-semibold tracking-[var(--tracking-display-md)] text-[var(--color-ink)]">
-        {t("title")}
-      </h1>
-      <p className="text-center text-[length:var(--text-body-md)] text-[var(--color-muted)]">
-        {t("description")}
-      </p>
+      <h1 className="text-display-md font-semibold text-ink">{t("title")}</h1>
+      <p className="text-center text-body-md text-muted">{t("description")}</p>
       {shown && (
-        <p role="alert" className="text-sm text-[var(--color-error)]">
+        <p role="alert" className="text-sm text-error">
           {t(`failures.${shown}`)}
         </p>
       )}
@@ -92,7 +88,7 @@ export default async function LoginPage({
           </form>
           {idps.length > 0 && (
             <section className="flex w-full flex-col gap-3" aria-label={t("orWith")}>
-              <p className="text-center text-sm text-[var(--color-muted)]">{t("orWith")}</p>
+              <p className="text-center text-sm text-muted">{t("orWith")}</p>
               {idps.map((idp) => (
                 <form key={idp.id} action={API.auth.signInIdp} method="POST" className="w-full">
                   <input type="hidden" name="authRequest" value={authRequest} />

@@ -1,4 +1,4 @@
-import { MAP_LAYER_COLORS } from "@gongzzang/ui/tokens.js";
+import { MAP_LAYER_COLORS } from "@gongzzang/ui/tokens/map";
 
 /**
  * The 용도지역지구 layers the Foundation `zoning` tile unit carries, grouped the way a buyer toggles

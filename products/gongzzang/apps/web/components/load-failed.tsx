@@ -19,11 +19,11 @@ export function LoadFailed({
   return (
     <div
       role="alert"
-      className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas)] px-4 py-3 text-[length:var(--text-body-sm)]"
+      className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-hairline bg-canvas px-4 py-3 text-body-sm"
     >
       <div>
-        <p className="font-semibold text-[var(--color-error)]">{what}</p>
-        <p className="text-[var(--color-muted)]">{t(reason(error))}</p>
+        <p className="font-semibold text-error">{what}</p>
+        <p className="text-muted">{t(reason(error))}</p>
       </div>
       <Button type="button" variant="secondary" size="sm" onClick={() => void retry()}>
         {t("again")}

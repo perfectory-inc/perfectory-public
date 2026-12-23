@@ -3,7 +3,7 @@ import { cn } from "../lib/utils";
 
 /*
  * Input primitive for dense listing and operations forms.
- * 40px height, hairline border, body-md text. focus 시 coral ring (3px / 15% alpha).
+ * 40px height, body-md text. The border thickens to coral on focus.
  */
 export type InputProps = React.InputHTMLAttributes<HTMLInputElement>;
 
@@ -12,9 +12,9 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(
     <input
       type={type}
       className={cn(
-        "flex h-10 w-full rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas)] px-3.5 py-2 text-[length:var(--text-body-md)] text-[var(--color-ink)]",
-        "placeholder:text-[var(--color-muted)]",
-        "focus:border-[var(--color-primary)] focus:outline-none focus:ring-[3px] focus:ring-[var(--color-primary)]/15",
+        "flex h-10 w-full rounded-md border border-input bg-canvas px-3.5 py-2 text-body-md text-ink",
+        "placeholder:text-muted",
+        "focus:border-primary focus:outline-none focus:ring-1 focus:ring-primary",
         "disabled:cursor-not-allowed disabled:opacity-50",
         "file:border-0 file:bg-transparent file:text-sm file:font-medium",
         className,

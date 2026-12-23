@@ -9,15 +9,15 @@ export default async function BrokeragePage(): Promise<React.ReactElement> {
   return (
     <main className="mx-auto max-w-xl px-4 py-8">
       <header className="mb-6">
-        <h1 className="text-2xl font-bold text-[var(--color-ink)]">{t("title")}</h1>
-        <p className="mt-2 text-sm text-[var(--color-muted)]">{t("description")}</p>
+        <h1 className="text-2xl font-bold text-ink">{t("title")}</h1>
+        <p className="mt-2 text-sm text-muted">{t("description")}</p>
       </header>
       <BrokerageClaim />
       <section aria-labelledby="business-claim" className="mt-10">
-        <h2 id="business-claim" className="text-lg font-semibold text-[var(--color-ink)]">
+        <h2 id="business-claim" className="text-lg font-semibold text-ink">
           {t("businessTitle")}
         </h2>
-        <p className="mt-2 mb-4 text-sm text-[var(--color-muted)]">{t("businessDescription")}</p>
+        <p className="mt-2 mb-4 text-sm text-muted">{t("businessDescription")}</p>
         <BusinessClaim />
       </section>
     </main>

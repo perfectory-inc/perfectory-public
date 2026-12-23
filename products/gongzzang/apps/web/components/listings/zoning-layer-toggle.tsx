@@ -35,7 +35,7 @@ export function ZoningLayerToggle({ mapbox }: { mapbox: MapboxGLLike }) {
     });
 
   return (
-    <fieldset className="pointer-events-auto absolute top-2 left-2 z-10 flex max-w-[16rem] flex-wrap gap-1 rounded bg-white/85 p-1.5 text-[11px] leading-tight shadow-sm backdrop-blur-sm dark:bg-black/70">
+    <fieldset className="pointer-events-auto absolute top-2 left-2 z-10 flex max-w-[16rem] flex-wrap gap-1 rounded bg-white/85 p-1.5 text-[11px] leading-none shadow-sm backdrop-blur-sm">
       <legend className="sr-only">{t("legend")}</legend>
       {ZONING_FAMILIES.map(({ key }) => {
         const pending = zoningFamilyPending(key);
@@ -48,14 +48,12 @@ export function ZoningLayerToggle({ mapbox }: { mapbox: MapboxGLLike }) {
             disabled={pending === "all"}
             onClick={() => toggle(key)}
             className={`rounded border px-2 py-1 text-left disabled:opacity-60 ${
-              pressed
-                ? "border-[var(--color-ink)] bg-[var(--color-ink)] text-[var(--color-canvas)]"
-                : "border-[var(--color-hairline)] text-[var(--color-ink)]"
+              pressed ? "border-ink bg-ink text-canvas" : "border-hairline text-ink"
             }`}
           >
             {t(`families.${key}`)}
             {pending !== "none" && (
-              <span className="block text-[10px] text-[var(--color-muted)]">{t("pending")}</span>
+              <span className="block text-[10px] text-muted">{t("pending")}</span>
             )}
           </button>
         );

@@ -11,25 +11,21 @@ import { cn } from "../lib/utils";
  * Secondary and ghost variants keep the interface quiet for repeated operational use.
  */
 const buttonVariants = cva(
-  "inline-flex items-center justify-center whitespace-nowrap font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/30 focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--color-canvas)] disabled:pointer-events-none disabled:opacity-50",
+  "inline-flex items-center justify-center whitespace-nowrap font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 focus-visible:ring-offset-canvas disabled:pointer-events-none disabled:opacity-50",
   {
     variants: {
       variant: {
-        primary:
-          "bg-[var(--color-primary-active)] text-[var(--color-on-primary)] active:opacity-90",
-        secondary:
-          "border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]",
-        "secondary-on-dark":
-          "bg-[var(--color-surface-dark-elevated)] text-[var(--color-on-dark)] hover:bg-[var(--color-surface-dark-soft)]",
-        ghost: "text-[var(--color-ink)] hover:bg-[var(--color-surface-soft)]",
-        link: "text-[var(--color-primary-active)] underline-offset-4 hover:underline",
-        destructive: "bg-[var(--color-error)] text-white active:opacity-90",
+        primary: "bg-primary-active text-on-primary active:opacity-90",
+        secondary: "border border-hairline bg-canvas text-ink hover:bg-surface-soft",
+        ghost: "text-ink hover:bg-surface-soft",
+        link: "text-primary-active underline-offset-4 hover:underline",
+        destructive: "bg-error text-white active:opacity-90",
       },
       size: {
-        default: "h-10 rounded-[var(--radius-md)] px-5 text-[length:var(--text-button)]",
-        sm: "h-9 rounded-[var(--radius-sm)] px-3 text-[length:var(--text-button)]",
-        lg: "h-11 rounded-[var(--radius-md)] px-8 text-[length:var(--text-button)]",
-        icon: "h-9 w-9 rounded-[var(--radius-full)] border border-[var(--color-hairline)] bg-[var(--color-canvas)]",
+        default: "h-10 rounded-md px-5 text-body-sm",
+        sm: "h-9 rounded-sm px-3 text-body-sm",
+        lg: "h-11 rounded-md px-8 text-body-sm",
+        icon: "h-9 w-9 rounded-full border border-hairline bg-canvas",
       },
     },
     defaultVariants: { variant: "primary", size: "default" },

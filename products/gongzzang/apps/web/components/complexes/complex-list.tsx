@@ -28,9 +28,9 @@ export function ComplexList() {
   if (page) sidoFacet.current = page.sido_facet;
 
   return (
-    <div className="flex h-full flex-col bg-[var(--color-canvas)]">
+    <div className="flex h-full flex-col bg-canvas">
       <header className="flex items-center justify-between gap-6 px-6 py-4">
-        <h1 className="whitespace-nowrap text-[length:var(--text-title-lg)] font-semibold tracking-[var(--tracking-display-sm)] text-[var(--color-ink)]">
+        <h1 className="whitespace-nowrap text-title-lg font-semibold text-ink">
           {t("page.title")}
         </h1>
         <div className="max-w-md flex-1">
@@ -83,10 +83,7 @@ function ComplexListBody({
 
   if (!page) {
     return (
-      <p
-        className="p-8 text-center text-[length:var(--text-body-sm)] text-[var(--color-error)]"
-        data-testid="complex-list-error"
-      >
+      <p className="p-8 text-center text-body-sm text-error" data-testid="complex-list-error">
         {t("errors.fetchFailed")}
       </p>
     );
@@ -94,10 +91,7 @@ function ComplexListBody({
 
   if (page.complexes.length === 0) {
     return (
-      <p
-        className="p-8 text-center text-[length:var(--text-body-sm)] text-[var(--color-muted)]"
-        data-testid="complex-list-empty"
-      >
+      <p className="p-8 text-center text-body-sm text-muted" data-testid="complex-list-empty">
         {t("empty")}
       </p>
     );

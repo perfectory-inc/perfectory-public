@@ -51,7 +51,7 @@ function UnsureNote({
   const t = useTranslations("business");
   if (!unsure.includes(field)) return null;
   return (
-    <p id={id} className="text-xs font-medium text-[var(--color-error)]">
+    <p id={id} className="text-xs font-medium text-error">
       {t("certificate.unsure")}
     </p>
   );
@@ -125,10 +125,10 @@ export function BusinessClaim(): React.ReactElement {
   }
 
   if (standing.isLoading) {
-    return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
+    return <p className="text-sm text-muted">{t("loading")}</p>;
   }
   if (!standing.data) {
-    return <p className="text-sm text-[var(--color-error)]">{t("loadError")}</p>;
+    return <p className="text-sm text-error">{t("loadError")}</p>;
   }
   const { businesses, claims } = standing.data;
   const latest = claims[0];
@@ -137,14 +137,14 @@ export function BusinessClaim(): React.ReactElement {
     <div className="flex flex-col gap-8">
       {businesses.length > 0 && (
         <section aria-labelledby="business-verified">
-          <h3 id="business-verified" className="font-semibold text-[var(--color-ink)]">
+          <h3 id="business-verified" className="font-semibold text-ink">
             {t("verified")}
           </h3>
           <ul className="mt-3 flex flex-col gap-2">
             {businesses.map((membership) => (
               <li
                 key={membership.business_id}
-                className="rounded-[var(--radius-md)] border border-[var(--color-hairline)] px-4 py-3 text-sm"
+                className="rounded-md border border-hairline px-4 py-3 text-sm"
               >
                 {formatBusinessNo(membership.business_no)}
               </li>
@@ -156,19 +156,15 @@ export function BusinessClaim(): React.ReactElement {
       {latest && (
         <p
           role="status"
-          className={
-            latest.state === "broker_office"
-              ? "text-sm text-[var(--color-error)]"
-              : "text-sm text-[var(--color-ink)]"
-          }
+          className={latest.state === "broker_office" ? "text-sm text-error" : "text-sm text-ink"}
         >
           {t(`state.${STATE_KEY[latest.state]}`, { tradeName: latest.trade_name })}
         </p>
       )}
 
       <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-        <p className="text-sm text-[var(--color-muted)]">{t("claim.identity")}</p>
-        <p className="text-sm text-[var(--color-muted)]">{t("claim.asWritten")}</p>
+        <p className="text-sm text-muted">{t("claim.identity")}</p>
+        <p className="text-sm text-muted">{t("claim.asWritten")}</p>
         <div className="flex flex-col gap-1.5">
           <label className="inline-block cursor-pointer text-sm underline">
             {read.isPending ? t("certificate.reading") : t("certificate.upload")}
@@ -185,7 +181,7 @@ export function BusinessClaim(): React.ReactElement {
             />
           </label>
           {certificateNote && (
-            <p role="status" className="text-sm text-[var(--color-muted)]">
+            <p role="status" className="text-sm text-muted">
               {certificateNote}
             </p>
           )}
@@ -277,9 +273,9 @@ export function BusinessClaim(): React.ReactElement {
         </div>
         <AgentFields draft={agent} onChange={setAgent} />
         {refusal && (
-          <div role="alert" className="flex flex-col gap-1 text-sm text-[var(--color-error)]">
+          <div role="alert" className="flex flex-col gap-1 text-sm text-error">
             <p>{refusal}</p>
-            <p className="text-[var(--color-muted)]">{t("claim.staffHelp")}</p>
+            <p className="text-muted">{t("claim.staffHelp")}</p>
           </div>
         )}
         <Button

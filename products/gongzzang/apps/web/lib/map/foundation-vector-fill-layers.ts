@@ -1,4 +1,4 @@
-import { MAP_LAYER_COLORS } from "@gongzzang/ui/tokens.js";
+import { MAP_LAYER_COLORS } from "@gongzzang/ui/tokens/map";
 import {
   buildFoundationVectorSource,
   FOUNDATION_VECTOR_LAYER_REGISTRY,

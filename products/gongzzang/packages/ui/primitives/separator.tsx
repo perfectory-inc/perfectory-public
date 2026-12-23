@@ -16,7 +16,7 @@ export const Separator = React.forwardRef<HTMLDivElement, SeparatorProps>(
       ref={ref}
       role="none"
       className={cn(
-        "bg-[var(--color-hairline)]",
+        "bg-hairline",
         orientation === "horizontal" ? "h-px w-full" : "h-full w-px",
         className,
       )}

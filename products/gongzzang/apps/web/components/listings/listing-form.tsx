@@ -45,8 +45,7 @@ import {
 } from "@/lib/members/businesses";
 import { ROUTES } from "@/lib/routes";
 
-const SELECT_CLASS =
-  "flex h-10 w-full rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas)] px-3.5";
+const SELECT_CLASS = "flex h-10 w-full rounded-md border border-input bg-canvas px-3.5";
 
 function nullableNumber(value: unknown): number | null {
   return value === "" || value === null || Number.isNaN(value) ? null : Number(value);
@@ -127,7 +126,7 @@ function SelectField({
           </option>
         ))}
       </select>
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {error ? <p className="text-sm text-error">{error}</p> : null}
     </div>
   );
 }
@@ -147,7 +146,7 @@ function ListerField({
   const t = useTranslations("listingForm");
   if (listers.length === 0) {
     return loaded ? (
-      <p role="alert" className="text-sm text-red-600">
+      <p role="alert" className="text-sm text-error">
         {t("lister.none")}
       </p>
     ) : null;
@@ -298,7 +297,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
           placeholder="9999900101100010000"
           {...register("pnu")}
         />
-        {errors.pnu ? <p className="text-sm text-red-600">{tErr(errors.pnu.message)}</p> : null}
+        {errors.pnu ? <p className="text-sm text-error">{tErr(errors.pnu.message)}</p> : null}
       </div>
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -343,7 +342,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
                 {...register(field, { setValueAs: nullableNumber })}
               />
               {errors[field] ? (
-                <p className="text-sm text-red-600">{tErr(errors[field]?.message)}</p>
+                <p className="text-sm text-error">{tErr(errors[field]?.message)}</p>
               ) : null}
             </div>
           ))}
@@ -370,7 +369,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
         <textarea
           id="description"
           rows={6}
-          className="flex w-full rounded-[var(--radius-md)] border border-[var(--color-hairline)] bg-[var(--color-canvas)] p-3.5"
+          className="flex w-full rounded-md border border-input bg-canvas p-3.5"
           {...register("description")}
         />
       </div>

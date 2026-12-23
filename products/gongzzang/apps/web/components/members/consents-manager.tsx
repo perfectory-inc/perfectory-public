@@ -22,13 +22,13 @@ export function ConsentsManager(): React.ReactElement {
 
   if (consents.isLoadingError) {
     return (
-      <p role="alert" className="text-sm text-[var(--color-error)]">
+      <p role="alert" className="text-sm text-error">
         {t("error")}
       </p>
     );
   }
   if (!consents.data) {
-    return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
+    return <p className="text-sm text-muted">{t("loading")}</p>;
   }
   const given = givenKinds(consents.data.consents);
   const required = new Set(consents.data.required_kinds);
@@ -38,17 +38,17 @@ export function ConsentsManager(): React.ReactElement {
         {consents.data.terms.map((version) => (
           <li
             key={version.terms_id}
-            className="rounded-[var(--radius-md)] border border-[var(--color-hairline)] px-4 py-3 text-sm"
+            className="rounded-md border border-hairline px-4 py-3 text-sm"
           >
             {required.has(version.kind) ? (
-              <p className="flex items-center justify-between gap-2 text-[var(--color-ink)]">
+              <p className="flex items-center justify-between gap-2 text-ink">
                 <span className="font-medium">
                   {tTerms("required")} {version.title}
                 </span>
-                <span className="text-[var(--color-muted)]">{t("leaveOnly")}</span>
+                <span className="text-muted">{t("leaveOnly")}</span>
               </p>
             ) : (
-              <label className="flex items-center gap-2 text-[var(--color-ink)]">
+              <label className="flex items-center gap-2 text-ink">
                 <input
                   type="checkbox"
                   checked={given.has(version.kind)}
@@ -63,10 +63,8 @@ export function ConsentsManager(): React.ReactElement {
               </label>
             )}
             <details className="mt-2">
-              <summary className="cursor-pointer text-[var(--color-muted)]">
-                {tTerms("body")}
-              </summary>
-              <div className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap text-[var(--color-ink)]">
+              <summary className="cursor-pointer text-muted">{tTerms("body")}</summary>
+              <div className="mt-2 max-h-64 overflow-y-auto whitespace-pre-wrap text-ink">
                 {version.body}
               </div>
             </details>
@@ -74,7 +72,7 @@ export function ConsentsManager(): React.ReactElement {
         ))}
       </ul>
       {answer.isError && (
-        <p role="alert" className="text-sm text-[var(--color-error)]">
+        <p role="alert" className="text-sm text-error">
           {t("saveError")}
         </p>
       )}

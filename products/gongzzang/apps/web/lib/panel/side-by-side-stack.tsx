@@ -11,7 +11,6 @@ import type { PanelStack } from "./types";
  *
  * 위치: `fixed top-0 right-0 bottom-0` overlay — 페이지 grid 와
  * 독립적이라 listings page 의 map / card list aside 는 영향 0.
- * Width SSOT: --panel-side-by-side-width (packages/ui/tokens/listings.css).
  */
 export function SideBySideStack({ stack }: { stack: PanelStack }) {
   const total = stack.entries.length;
@@ -21,10 +20,7 @@ export function SideBySideStack({ stack }: { stack: PanelStack }) {
   const visible = stack.entries.slice(top2Start);
 
   return (
-    <div
-      className="fixed top-0 right-0 bottom-0 z-40 flex flex-col border-l border-[var(--color-hairline)] bg-[var(--color-canvas)] shadow-xl"
-      style={{ width: "var(--panel-side-by-side-width)" }}
-    >
+    <div className="fixed top-0 right-0 bottom-0 z-40 flex w-[840px] flex-col border-l border-hairline bg-canvas shadow-xl">
       <Breadcrumb stack={stack} greyedBeforeIndex={top2Start} />
       {/* One row of the stack's own height: an `auto` row grew to the panel's content and clipped it. */}
       <div className="grid min-h-0 flex-1 grid-cols-2 grid-rows-[minmax(0,1fr)] gap-4 overflow-hidden">

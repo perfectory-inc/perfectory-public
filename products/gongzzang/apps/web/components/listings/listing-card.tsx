@@ -42,12 +42,12 @@ export function ListingCard({ data }: ListingCardProps) {
     <button
       type="button"
       onClick={() => push({ kind: "listing", id: data.listing_id, view: "summary" })}
-      className="w-full rounded-[inherit] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/30"
+      className="w-full rounded-[inherit] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
       data-testid="listing-card"
     >
       <Card surface="cream-card" className="overflow-hidden">
         {cover && (
-          <div className="aspect-[4/3] w-full bg-[var(--color-surface-cream-strong)]">
+          <div className="aspect-[4/3] w-full bg-surface-cream-strong">
             <PhotoTile
               store={parcelMediaStore()}
               photo={cover}
@@ -63,16 +63,10 @@ export function ListingCard({ data }: ListingCardProps) {
             <Badge variant="outline">{t(`values.DealType.${data.deal_type}`)}</Badge>
             {data.price_negotiable && <Badge variant="outline">{t("card.negotiable")}</Badge>}
           </div>
-          <div className="text-[length:var(--text-title-lg)] font-semibold tracking-[var(--tracking-display-sm)] text-[var(--color-ink)]">
-            {price}
-          </div>
-          {text && (
-            <p className="line-clamp-2 text-[length:var(--text-body-sm)] text-[var(--color-muted)]">
-              {text}
-            </p>
-          )}
+          <div className="text-title-lg font-semibold text-ink">{price}</div>
+          {text && <p className="line-clamp-2 text-body-sm text-muted">{text}</p>}
           {tags.length > 0 && (
-            <div className="flex flex-wrap gap-1 text-[length:var(--text-caption)] text-[var(--color-muted)]">
+            <div className="flex flex-wrap gap-1 text-caption text-muted">
               {tags.map((tag) => (
                 <span key={tag}>#{tag}</span>
               ))}

@@ -27,8 +27,7 @@ const ANY_SIDO = "all";
  * 시도 / 조성 단계 / 정렬 filter row, plus the count.
  *
  * Same shape as the listing filter bar (`components/listings/filter-bar.tsx`): a horizontal row of
- * labelled controls, the sort pushed to the right, all colour and size from `var(--color-*)` and
- * `var(--text-*)` tokens.
+ * labelled controls, the sort pushed to the right.
  */
 export function ComplexFilterBar({
   filters,
@@ -54,11 +53,10 @@ export function ComplexFilterBar({
     label: tStage(value),
   }));
 
-  const labelClass =
-    "text-[length:var(--text-caption-uppercase)] font-medium tracking-[var(--tracking-uppercase)] uppercase text-[var(--color-muted)] whitespace-nowrap";
+  const labelClass = "text-overline font-medium uppercase text-muted whitespace-nowrap";
 
   return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-[var(--color-canvas)] px-6 py-3.5">
+    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-canvas px-6 py-3.5">
       <div className="flex items-center gap-3">
         <span className={labelClass}>{t("filter.sido")}</span>
         <Select
@@ -90,10 +88,7 @@ export function ComplexFilterBar({
 
       <div className="ml-auto flex items-center gap-4">
         {total !== undefined && (
-          <span
-            className="whitespace-nowrap text-[length:var(--text-body-sm)] text-[var(--color-muted)]"
-            data-testid="complex-count"
-          >
+          <span className="whitespace-nowrap text-body-sm text-muted" data-testid="complex-count">
             {t("countOfTotal", {
               total: total.toLocaleString("ko-KR"),
               shown: shown.toLocaleString("ko-KR"),

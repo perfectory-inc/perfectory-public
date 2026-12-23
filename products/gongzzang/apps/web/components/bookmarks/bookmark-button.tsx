@@ -60,10 +60,7 @@ function Toggle({ listingId }: { listingId: string }) {
       disabled={bookmarks.isLoading || toggle.isPending}
       onClick={() => toggle.mutate()}
     >
-      <Heart
-        className={`h-5 w-5 ${on ? "fill-[var(--color-primary)] text-[var(--color-primary)]" : ""}`}
-        aria-hidden="true"
-      />
+      <Heart className={`h-5 w-5 ${on ? "fill-primary text-primary" : ""}`} aria-hidden="true" />
     </Button>
   );
 }

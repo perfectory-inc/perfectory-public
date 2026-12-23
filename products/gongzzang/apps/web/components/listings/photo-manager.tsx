@@ -68,14 +68,11 @@ export function PhotoManager({
   return (
     <fieldset className="space-y-3">
       <legend className="text-sm font-medium">{t("legend")}</legend>
-      <p className="text-sm text-[var(--color-muted)]">{t("hint")}</p>
+      <p className="text-sm text-muted">{t("hint")}</p>
       {photos.length > 0 ? (
         <ol className="grid grid-cols-3 gap-3">
           {photos.map((photo, index) => (
-            <li
-              key={photo.key}
-              className="space-y-1 rounded-[var(--radius-md)] border border-[var(--color-hairline)] p-2"
-            >
+            <li key={photo.key} className="space-y-1 rounded-md border border-hairline p-2">
               {/* biome-ignore lint/performance/noImgElement: a signed or local address, which the Next optimizer cannot fetch. */}
               <img
                 src={photo.src}

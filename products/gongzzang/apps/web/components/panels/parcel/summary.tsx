@@ -167,7 +167,7 @@ export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelD
       {sections.length > 1 && (
         <nav
           aria-label={t("anchorsLabel")}
-          className="flex gap-1 overflow-x-auto border-b border-[var(--color-hairline)] px-3"
+          className="flex gap-1 overflow-x-auto border-b border-hairline px-3"
         >
           {sections.map((section) => (
             <button
@@ -175,10 +175,10 @@ export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelD
               type="button"
               aria-current={active === section.id ? "true" : undefined}
               onClick={() => jump(section.id)}
-              className={`whitespace-nowrap border-b-2 px-3 py-2 text-[length:var(--text-body-sm)] ${
+              className={`whitespace-nowrap border-b-2 px-3 py-2 text-body-sm ${
                 active === section.id
-                  ? "border-[var(--color-ink)] font-semibold text-[var(--color-ink)]"
-                  : "border-transparent text-[var(--color-muted)]"
+                  ? "border-ink font-semibold text-ink"
+                  : "border-transparent text-muted"
               }`}
             >
               {section.label}
@@ -192,7 +192,7 @@ export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelD
             key={section.id}
             data-section={section.id}
             aria-label={section.label}
-            className="border-b-8 border-[var(--color-surface-soft)]"
+            className="border-b-8 border-surface-soft"
           >
             {section.content}
           </section>
@@ -202,7 +202,7 @@ export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelD
       {categories.length > 1 && (
         <nav
           aria-label={t("categoriesLabel")}
-          className="grid border-t border-[var(--color-hairline)] bg-[var(--color-canvas)]"
+          className="grid border-t border-hairline bg-canvas"
           style={{ gridTemplateColumns: `repeat(${categories.length}, minmax(0, 1fr))` }}
         >
           {categories.map((c) => (
@@ -214,10 +214,10 @@ export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelD
                 setCategory(c.key);
                 scrollRef.current?.scrollTo({ top: 0 });
               }}
-              className={`border-t-2 py-2.5 text-[length:var(--text-caption)] ${
+              className={`border-t-2 py-2.5 text-caption ${
                 category === c.key
-                  ? "border-[var(--color-ink)] font-semibold text-[var(--color-ink)]"
-                  : "border-transparent text-[var(--color-muted)]"
+                  ? "border-ink font-semibold text-ink"
+                  : "border-transparent text-muted"
               }`}
             >
               {c.label}
@@ -293,11 +293,11 @@ function ParcelHeader({ pnu, data }: { pnu: string; data: ParcelDocument }) {
     data.characteristics?.land_use_situation,
   ].filter((chip): chip is string => Boolean(chip));
   return (
-    <header className="flex flex-col gap-1.5 border-b border-[var(--color-hairline)] px-5 pt-5 pb-3">
-      <div className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+    <header className="flex flex-col gap-1.5 border-b border-hairline px-5 pt-5 pb-3">
+      <div className="text-caption text-muted">
         {dong ? dong.name : t("legalDongCode", { code: pnu.slice(0, 10) })}
       </div>
-      <h2 className="text-[length:var(--text-title-lg)] font-semibold text-[var(--color-ink)]">
+      <h2 className="text-title-lg font-semibold text-ink">
         {dong?.lowest_name ? `${dong.lowest_name} ${jibun}` : jibun}
       </h2>
       {chips.length > 0 && (
@@ -305,10 +305,10 @@ function ParcelHeader({ pnu, data }: { pnu: string; data: ParcelDocument }) {
           {chips.map((chip, i) => (
             <li
               key={chip}
-              className={`rounded-full border px-2.5 py-0.5 text-[length:var(--text-caption)] ${
+              className={`rounded-full border px-2.5 py-0.5 text-caption ${
                 i === 0 && zone?.zone_name === chip
-                  ? "border-[var(--color-primary)] text-[var(--color-primary-active)]"
-                  : "border-[var(--color-hairline)] text-[var(--color-body)]"
+                  ? "border-primary text-primary-active"
+                  : "border-hairline text-body"
               }`}
             >
               {chip}
@@ -317,7 +317,7 @@ function ParcelHeader({ pnu, data }: { pnu: string; data: ParcelDocument }) {
         </ul>
       )}
       {data.price && (
-        <div className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <div className="text-caption text-muted">
           {t("priceLine", {
             value: data.price.price_per_m2.toLocaleString("ko-KR"),
             year: data.price.base_year,
@@ -430,13 +430,9 @@ function useParcelSections(
 function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
   return (
     <div className="flex flex-col gap-2 px-5 py-4">
-      <h3 className="flex items-baseline justify-between gap-2 text-[length:var(--text-body-sm)] font-semibold text-[var(--color-ink)]">
+      <h3 className="flex items-baseline justify-between gap-2 text-body-sm font-semibold text-ink">
         {title}
-        {note && (
-          <span className="font-normal text-[length:var(--text-caption)] text-[var(--color-muted)]">
-            {note}
-          </span>
-        )}
+        {note && <span className="font-normal text-caption text-muted">{note}</span>}
       </h3>
       {children}
     </div>
@@ -445,11 +441,11 @@ function Group({ title, note, children }: { title: string; note?: string; childr
 
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[7.5em_1fr] gap-x-3 gap-y-1.5 text-[length:var(--text-body-sm)]">
+    <dl className="grid grid-cols-[7.5em_1fr] gap-x-3 gap-y-1.5 text-body-sm">
       {rows.map(([label, value]) => (
         <div key={label} className="contents">
-          <dt className="text-[var(--color-muted)]">{label}</dt>
-          <dd className="text-[var(--color-ink)] tabular-nums">{value}</dd>
+          <dt className="text-muted">{label}</dt>
+          <dd className="text-ink tabular-nums">{value}</dd>
         </div>
       ))}
     </dl>
@@ -567,9 +563,7 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
             ]}
           />
         ) : (
-          <p className="text-[length:var(--text-body-sm)] text-[var(--color-muted)]">
-            {t("land.noPrice")}
-          </p>
+          <p className="text-body-sm text-muted">{t("land.noPrice")}</p>
         )}
       </Group>
       {ownership ? (
@@ -593,24 +587,20 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
       )}
       <Group title={t("land.moves")} note={moves.length > 0 ? t("land.movesNote") : undefined}>
         {moves.length > 0 ? (
-          <ol className="flex flex-col gap-1.5 text-[length:var(--text-body-sm)]">
+          <ol className="flex flex-col gap-1.5 text-body-sm">
             {moves.map((move, i) => (
               <li
                 // biome-ignore lint/suspicious/noArrayIndexKey: two moves may share a date and a reason; their order is the identity.
                 key={i}
                 className="grid grid-cols-[6.5em_1fr] gap-3"
               >
-                <time className="text-[var(--color-muted)] tabular-nums">
-                  {move.moved_at ?? dash}
-                </time>
-                <span className="text-[var(--color-ink)]">{move.reason ?? dash}</span>
+                <time className="text-muted tabular-nums">{move.moved_at ?? dash}</time>
+                <span className="text-ink">{move.reason ?? dash}</span>
               </li>
             ))}
           </ol>
         ) : (
-          <p className="text-[length:var(--text-body-sm)] text-[var(--color-muted)]">
-            {t("land.noMoves")}
-          </p>
+          <p className="text-body-sm text-muted">{t("land.noMoves")}</p>
         )}
       </Group>
     </div>
@@ -637,14 +627,11 @@ function BuildingsSection({
         >
           <ul className="flex flex-col gap-2">
             {buildings.map((b) => (
-              <li
-                key={b.id}
-                className="rounded-md border border-[var(--color-hairline)] px-3 py-2 text-[length:var(--text-body-sm)]"
-              >
-                <div className="font-semibold text-[var(--color-ink)]">
+              <li key={b.id} className="rounded-md border border-hairline px-3 py-2 text-body-sm">
+                <div className="font-semibold text-ink">
                   {[b.name, b.purpose].filter(Boolean).join(" · ") || t("buildings.fallbackName")}
                 </div>
-                <div className="text-[var(--color-muted)]">
+                <div className="text-muted">
                   {[
                     b.structure,
                     b.total_area_m2 != null
@@ -667,14 +654,14 @@ function BuildingsSection({
             <button
               type="button"
               onClick={() => push({ kind: "parcel", id: entry.id, view: "buildings" })}
-              className="rounded-md border border-[var(--color-hairline)] px-3 py-1.5 text-[length:var(--text-caption)] hover:bg-[var(--color-surface-cream-strong)]"
+              className="rounded-md border border-hairline px-3 py-1.5 text-caption hover:bg-surface-cream-strong"
             >
               {t("buildings.units")} ›
             </button>
             <button
               type="button"
               onClick={() => push({ kind: "parcel", id: entry.id, view: "floors" })}
-              className="rounded-md border border-[var(--color-hairline)] px-3 py-1.5 text-[length:var(--text-caption)] hover:bg-[var(--color-surface-cream-strong)]"
+              className="rounded-md border border-hairline px-3 py-1.5 text-caption hover:bg-surface-cream-strong"
             >
               {t("buildings.floors")} ›
             </button>
@@ -683,7 +670,7 @@ function BuildingsSection({
       )}
       {landRights > 0 && (
         <Group title={t("buildings.landRights")} note={t("buildings.landRightsSource")}>
-          <p className="text-[length:var(--text-body-sm)] text-[var(--color-ink)]">
+          <p className="text-body-sm text-ink">
             {t("buildings.landRightCount", { count: landRights })}
           </p>
         </Group>
@@ -705,9 +692,9 @@ function SubParcelsSection({ links }: { links: SubParcels }) {
       {entries.map((link) => (
         <li
           key={[link.mgmt_key, link.other_pnu, link.other_jibun].join("|")}
-          className="flex items-center justify-between gap-2 text-[length:var(--text-body-sm)]"
+          className="flex items-center justify-between gap-2 text-body-sm"
         >
-          <span className="text-[var(--color-ink)]">
+          <span className="text-ink">
             {[jibunLabel(link.other_jibun), link.register_kind_name].filter(Boolean).join(" · ")}
           </span>
           {link.other_pnu && (
@@ -716,7 +703,7 @@ function SubParcelsSection({ links }: { links: SubParcels }) {
               onClick={() =>
                 push({ kind: "parcel", id: link.other_pnu as string, view: "summary" })
               }
-              className="rounded-md border border-[var(--color-hairline)] px-2 py-0.5 text-[length:var(--text-caption)] hover:bg-[var(--color-surface-cream-strong)]"
+              className="rounded-md border border-hairline px-2 py-0.5 text-caption hover:bg-surface-cream-strong"
             >
               {t("subParcels.open")} ›
             </button>
@@ -724,7 +711,7 @@ function SubParcelsSection({ links }: { links: SubParcels }) {
         </li>
       ))}
       {total > entries.length && (
-        <li className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <li className="text-caption text-muted">
           {t("subParcels.more", { shown: entries.length, total })}
         </li>
       )}
@@ -774,8 +761,8 @@ function EnergySection({ energy }: { energy: Energy }) {
           : t("energy.sourceUndated")
       }
     >
-      <table className="w-full text-[length:var(--text-body-sm)] tabular-nums">
-        <thead className="text-[var(--color-muted)]">
+      <table className="w-full text-body-sm tabular-nums">
+        <thead className="text-muted">
           <tr>
             <th scope="col" className="text-left font-normal">
               {t("energy.month")}
@@ -791,29 +778,27 @@ function EnergySection({ energy }: { energy: Energy }) {
         <tbody>
           {chronological(energy).map((month) => (
             <tr key={month.use_ym}>
-              <th scope="row" className="text-left font-normal text-[var(--color-muted)]">
+              <th scope="row" className="text-left font-normal text-muted">
                 {monthLabel(month.use_ym)}
               </th>
-              <td className="text-right text-[var(--color-ink)]">
+              <td className="text-right text-ink">
                 <span className="inline-flex items-center justify-end gap-2">
                   {peak > 0 && month.electricity_usage != null && (
                     <span
                       aria-hidden="true"
-                      className="inline-block h-1.5 rounded-sm bg-[var(--color-ink)] opacity-40"
+                      className="inline-block h-1.5 rounded-sm bg-ink opacity-40"
                       style={{ width: `${Math.max(2, (month.electricity_usage / peak) * 48)}px` }}
                     />
                   )}
                   {number(month.electricity_usage)}
                 </span>
               </td>
-              <td className="text-right text-[var(--color-ink)]">{number(month.gas_usage)}</td>
+              <td className="text-right text-ink">{number(month.gas_usage)}</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
-        {t("energy.exclusions")}
-      </p>
+      <p className="text-caption text-muted">{t("energy.exclusions")}</p>
     </Group>
   );
 }
@@ -849,9 +834,7 @@ function UtilitySection({
   return (
     <Group title={t("utility.title")}>
       <Rows rows={rows} />
-      <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
-        {t("utility.caveat")}
-      </p>
+      <p className="text-caption text-muted">{t("utility.caveat")}</p>
     </Group>
   );
 }
@@ -874,12 +857,10 @@ function FactoriesSection({ factories }: { factories: Factories }) {
         {factories.records.map((record) => (
           <li
             key={[record.company_name, record.complex_name, record.products].join("|")}
-            className="rounded-md border border-[var(--color-hairline)] px-3 py-2 text-[length:var(--text-body-sm)]"
+            className="rounded-md border border-hairline px-3 py-2 text-body-sm"
           >
-            <div className="font-semibold text-[var(--color-ink)]">
-              {record.company_name ?? t("none")}
-            </div>
-            <div className="text-[var(--color-muted)]">
+            <div className="font-semibold text-ink">{record.company_name ?? t("none")}</div>
+            <div className="text-muted">
               {[
                 record.complex_name ? t("factories.complex", { name: record.complex_name }) : null,
                 record.products ? t("factories.products", { products: record.products }) : null,
@@ -891,7 +872,7 @@ function FactoriesSection({ factories }: { factories: Factories }) {
         ))}
       </ul>
       {factories.total > factories.records.length && (
-        <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <p className="text-caption text-muted">
           {t("factories.more", { shown: factories.records.length, total: factories.total })}
         </p>
       )}
@@ -934,12 +915,10 @@ function RegisterMastersSection({ masters }: { masters: RegisterMasters }) {
               record.use_approval_date,
               record.plot_area_m2,
             ].join("|")}
-            className="rounded-md border border-[var(--color-hairline)] px-3 py-2 text-[length:var(--text-body-sm)]"
+            className="rounded-md border border-hairline px-3 py-2 text-body-sm"
           >
-            <div className="font-semibold text-[var(--color-ink)]">
-              {record.main_purpose_name ?? t("none")}
-            </div>
-            <div className="text-[var(--color-muted)]">
+            <div className="font-semibold text-ink">{record.main_purpose_name ?? t("none")}</div>
+            <div className="text-muted">
               {line(
                 [
                   ["plotArea", record.plot_area_m2],
@@ -949,7 +928,7 @@ function RegisterMastersSection({ masters }: { masters: RegisterMasters }) {
                 filled,
               )}
             </div>
-            <div className="text-[var(--color-muted)]">
+            <div className="text-muted">
               {line(
                 [
                   ["mainBuildings", record.main_building_count],
@@ -959,7 +938,7 @@ function RegisterMastersSection({ masters }: { masters: RegisterMasters }) {
                 filled,
               )}
             </div>
-            <div className="text-[var(--color-muted)]">
+            <div className="text-muted">
               {line(
                 [
                   ["permitDate", record.permit_date && dayLabel(record.permit_date)],
@@ -976,7 +955,7 @@ function RegisterMastersSection({ masters }: { masters: RegisterMasters }) {
         ))}
       </ul>
       {masters.total > masters.records.length && (
-        <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <p className="text-caption text-muted">
           {t("registerMasters.more", { shown: masters.records.length, total: masters.total })}
         </p>
       )}
@@ -1022,9 +1001,9 @@ function NearbySection({ nearby }: { nearby: Nearby }) {
     <Group title={t("title")}>
       <Rows rows={rows} />
       {access && access.records.length > 0 && (
-        <div className="flex flex-col gap-1 text-[length:var(--text-body-sm)]">
-          <div className="text-[var(--color-muted)]">{t("highway", { count: access.total })}</div>
-          <div className="text-[var(--color-ink)]">
+        <div className="flex flex-col gap-1 text-body-sm">
+          <div className="text-muted">{t("highway", { count: access.total })}</div>
+          <div className="text-ink">
             {access.records
               .map((r) => [r.route_name, r.facility_name].filter(Boolean).join(" "))
               .join(" · ")}
@@ -1097,21 +1076,21 @@ function PermitDetailGroup({
           return (
             <li
               key={key(record, index)}
-              className="rounded-md border border-[var(--color-hairline)] px-3 py-2 text-[length:var(--text-body-sm)]"
+              className="rounded-md border border-hairline px-3 py-2 text-body-sm"
             >
-              <div className="font-semibold text-[var(--color-ink)]">
+              <div className="font-semibold text-ink">
                 {head
                   .map((f) => record[f])
                   .filter(Boolean)
                   .join(" · ") || t("none")}
               </div>
-              {labelled && <div className="text-[var(--color-muted)]">{labelled}</div>}
+              {labelled && <div className="text-muted">{labelled}</div>}
             </li>
           );
         })}
       </ul>
       {listed.total > listed.records.length && (
-        <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <p className="text-caption text-muted">
           {t("buildingPermits.more", { shown: listed.records.length, total: listed.total })}
         </p>
       )}
@@ -1143,13 +1122,13 @@ function PermitsGroup({ permits }: { permits: BuildingPermits }) {
               record.use_approval_date,
               record.plot_area_m2,
             ].join("|")}
-            className="rounded-md border border-[var(--color-hairline)] px-3 py-2 text-[length:var(--text-body-sm)]"
+            className="rounded-md border border-hairline px-3 py-2 text-body-sm"
           >
-            <div className="font-semibold text-[var(--color-ink)]">
+            <div className="font-semibold text-ink">
               {[record.arch_kind_name, record.main_purpose_name].filter(Boolean).join(" · ") ||
                 t("none")}
             </div>
-            <div className="text-[var(--color-muted)]">
+            <div className="text-muted">
               {line(
                 [
                   ["plotArea", record.plot_area_m2],
@@ -1159,7 +1138,7 @@ function PermitsGroup({ permits }: { permits: BuildingPermits }) {
                 filled,
               )}
             </div>
-            <div className="text-[var(--color-muted)]">
+            <div className="text-muted">
               {line(
                 [
                   ["permitDate", day(record.permit_date)],
@@ -1171,7 +1150,7 @@ function PermitsGroup({ permits }: { permits: BuildingPermits }) {
                 () => true,
               )}
             </div>
-            <div className="text-[var(--color-muted)]">
+            <div className="text-muted">
               {line(
                 [
                   ["indoorSelfParking", record.indoor_self_parking_count],
@@ -1185,7 +1164,7 @@ function PermitsGroup({ permits }: { permits: BuildingPermits }) {
         ))}
       </ul>
       {permits.total > permits.records.length && (
-        <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <p className="text-caption text-muted">
           {t("buildingPermits.more", { shown: permits.records.length, total: permits.total })}
         </p>
       )}
@@ -1216,12 +1195,12 @@ function DemolitionsSection({ demolitions }: { demolitions: Demolitions }) {
               record.main_purpose_name,
               record.total_floor_area_m2,
             ].join("|")}
-            className="rounded-md border border-[var(--color-hairline)] px-3 py-2 text-[length:var(--text-body-sm)]"
+            className="rounded-md border border-hairline px-3 py-2 text-body-sm"
           >
-            <div className="font-semibold text-[var(--color-ink)]">
+            <div className="font-semibold text-ink">
               {[record.demolition_kind_name, reportDates(record)].filter(Boolean).join(" · ")}
             </div>
-            <div className="text-[var(--color-muted)]">
+            <div className="text-muted">
               {[
                 record.main_purpose_name,
                 record.structure_name,
@@ -1239,7 +1218,7 @@ function DemolitionsSection({ demolitions }: { demolitions: Demolitions }) {
         ))}
       </ul>
       {demolitions.total > demolitions.records.length && (
-        <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <p className="text-caption text-muted">
           {t("demolitions.more", { shown: demolitions.records.length, total: demolitions.total })}
         </p>
       )}
@@ -1259,12 +1238,12 @@ function RulesSection({
     <div>
       {(data.zonings?.length ?? 0) > 0 && (
         <Group title={t("rules.zoning")} note={t("rules.zoningSource")}>
-          <ul className="flex flex-col gap-1.5 text-[length:var(--text-body-sm)]">
+          <ul className="flex flex-col gap-1.5 text-body-sm">
             {(data.zonings ?? []).map((zone) => (
               <li key={zone.zone_code} className="flex items-center justify-between gap-2">
-                <span className="text-[var(--color-ink)]">{zone.zone_name}</span>
+                <span className="text-ink">{zone.zone_name}</span>
                 {(zone.inclusion_code === "1" || zone.inclusion_code === "2") && (
-                  <span className="rounded border border-[var(--color-hairline)] px-1.5 text-[length:var(--text-caption)] text-[var(--color-muted)]">
+                  <span className="rounded border border-hairline px-1.5 text-caption text-muted">
                     {zone.inclusion_code === "1" ? t("rules.included") : t("rules.conflicting")}
                   </span>
                 )}
@@ -1302,14 +1281,14 @@ function MapZonesGroup({ zones }: { zones: RegulationZones }) {
     <Group title={t("mapZones")} note={asOf ? t("mapZonesAsOf", { date: asOf }) : undefined}>
       {groups.map(([label, list]) => (
         <div key={label} className="flex flex-col gap-1">
-          <h4 className="text-[length:var(--text-caption)] text-[var(--color-muted)]">{label}</h4>
-          <ul className="flex flex-col gap-1 text-[length:var(--text-body-sm)]">
+          <h4 className="text-caption text-muted">{label}</h4>
+          <ul className="flex flex-col gap-1 text-body-sm">
             {list.map((zone) => (
               <li key={zone.zone_id} className="flex items-baseline justify-between gap-2">
-                <span className="text-[var(--color-ink)]">
+                <span className="text-ink">
                   {zone.zone_name || zone.layer_name || zone.layer_code}
                 </span>
-                <span className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
+                <span className="text-caption text-muted">
                   {zone.layer_name ?? zone.layer_code}
                 </span>
               </li>
@@ -1317,14 +1296,8 @@ function MapZonesGroup({ zones }: { zones: RegulationZones }) {
           </ul>
         </div>
       ))}
-      {more > 0 && (
-        <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
-          {t("mapZonesMore", { count: more })}
-        </p>
-      )}
-      <p className="text-[length:var(--text-caption)] text-[var(--color-muted)]">
-        {t("pendingNote", { layers: pending })}
-      </p>
+      {more > 0 && <p className="text-caption text-muted">{t("mapZonesMore", { count: more })}</p>}
+      <p className="text-caption text-muted">{t("pendingNote", { layers: pending })}</p>
     </Group>
   );
 }
@@ -1333,7 +1306,7 @@ function ParcelFooter({ pnu }: { pnu: string }) {
   const t = useTranslations("panels.parcel.summary");
   const [copied, setCopied] = useState(false);
   return (
-    <footer className="flex flex-col gap-1 bg-[var(--color-surface-soft)] px-5 py-4 text-[length:var(--text-caption)] text-[var(--color-muted)]">
+    <footer className="flex flex-col gap-1 bg-surface-soft px-5 py-4 text-caption text-muted">
       <div className="flex items-center gap-2">
         <span className="font-mono">PNU {pnu}</span>
         <button
@@ -1344,7 +1317,7 @@ function ParcelFooter({ pnu }: { pnu: string }) {
               .then(() => setCopied(true))
               .catch(() => undefined);
           }}
-          className="rounded border border-[var(--color-hairline)] px-1.5 hover:bg-[var(--color-surface-cream-strong)]"
+          className="rounded border border-hairline px-1.5 hover:bg-surface-cream-strong"
         >
           {copied ? t("copied") : t("copy")}
         </button>

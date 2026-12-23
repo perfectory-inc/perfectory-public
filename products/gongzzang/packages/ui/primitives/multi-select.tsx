@@ -34,11 +34,11 @@ export function MultiSelect({ options, value, onValueChange, className }: MultiS
             aria-pressed={selected}
             onClick={() => toggle(opt.value)}
             className={cn(
-              "rounded-[var(--radius-pill)] px-3.5 py-1.5 text-[length:var(--text-caption)] font-medium transition-colors",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-primary)]/30 focus-visible:ring-offset-2",
+              "rounded-full px-3.5 py-1.5 text-caption font-medium transition-colors",
+              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2",
               selected
-                ? "bg-[var(--color-ink)] text-[var(--color-on-dark)]"
-                : "border border-[var(--color-hairline)] bg-[var(--color-canvas)] text-[var(--color-body)] hover:bg-[var(--color-surface-soft)]",
+                ? "bg-ink text-canvas"
+                : "border border-hairline bg-canvas text-body hover:bg-surface-soft",
             )}
           >
             {opt.label}

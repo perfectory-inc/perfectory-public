@@ -16,8 +16,8 @@ import { ComplexDocumentFactsSection } from "./document-facts";
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <>
-      <dt className="text-[var(--color-muted)]">{label}</dt>
-      <dd className="text-[var(--color-ink)]">{children}</dd>
+      <dt className="text-muted">{label}</dt>
+      <dd className="text-ink">{children}</dd>
     </>
   );
 }
@@ -42,7 +42,7 @@ function FactGroup({
 }) {
   if (!rows.some((row) => stated(row.value) !== undefined)) return null;
   return (
-    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[length:var(--text-body-sm)]">
+    <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-body-sm">
       {rows.map((row) => (
         <TextRow key={row.label} label={row.label} value={row.value} />
       ))}
@@ -61,10 +61,8 @@ function ProseBlock({ label, value }: { label: string; value: string | null | un
   if (text === undefined) return null;
   return (
     <section className="flex flex-col gap-1">
-      <h3 className="text-[length:var(--text-caption)] text-[var(--color-muted)]">{label}</h3>
-      <p className="whitespace-pre-wrap text-[length:var(--text-body-sm)] text-[var(--color-ink)]">
-        {text}
-      </p>
+      <h3 className="text-caption text-muted">{label}</h3>
+      <p className="whitespace-pre-wrap text-body-sm text-ink">{text}</p>
     </section>
   );
 }
@@ -104,12 +102,10 @@ export function ComplexSummaryCard({
   return (
     <div className="flex flex-col gap-4 p-6">
       <header className="flex flex-col gap-2">
-        <div className="font-mono text-[length:var(--text-caption)] text-[var(--color-muted)]">
+        <div className="font-mono text-caption text-muted">
           {t("officialCode", { code: data.official_complex_code })}
         </div>
-        <h2 className="text-[length:var(--text-title-lg)] font-semibold text-[var(--color-ink)]">
-          {data.name}
-        </h2>
+        <h2 className="text-title-lg font-semibold text-ink">{data.name}</h2>
         {kindLabel !== undefined && (
           <div>
             <Badge>{kindLabel}</Badge>
@@ -117,7 +113,7 @@ export function ComplexSummaryCard({
         )}
       </header>
 
-      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[length:var(--text-body-sm)]">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-body-sm">
         <TextRow label={t("address")} value={data.address_text} />
         {stageLabel !== undefined && <Row label={t("developmentStage")}>{stageLabel}</Row>}
         {lotSalesLabel !== undefined && <Row label={t("lotSales")}>{lotSalesLabel}</Row>}
@@ -155,9 +151,7 @@ export function ComplexSummaryCard({
       <ProseBlock label={t("developmentPurpose")} value={data.development_purpose_raw} />
       <ProseBlock label={t("invitedIndustries")} value={data.invited_industries_raw} />
 
-      <footer className="font-mono text-[length:var(--text-caption)] text-[var(--color-muted)]">
-        {entry.id}
-      </footer>
+      <footer className="font-mono text-caption text-muted">{entry.id}</footer>
     </div>
   );
 }
