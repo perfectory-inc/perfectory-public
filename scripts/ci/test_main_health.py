@@ -141,6 +141,29 @@ class ObserveTest(unittest.TestCase):
         self.assertEqual(len(mh.red(found[("ci", "rust")])), 1)
 
 
+    def test_a_scheduled_report_is_red_until_it_passes_however_long_ago_it_failed(self) -> None:
+        def run(file: str, day: int) -> dict:
+            return {"id": day, "name": file, "event": "schedule", "head_branch": "main", "workflow_id": 9,
+                    "path": f".github/workflows/{file}", "html_url": f"https://x/{day}", "head_sha": "a" * 40,
+                    "updated_at": f"2026-12-{day:02d}T00:00:00Z"}
+
+        def api(path: str) -> dict:
+            if "/jobs?" in path:
+                return {"jobs": [{"name": "job", "conclusion": "failure", "steps": [{"conclusion": "failure"}]}]}
+            if "status=failure" in path:
+                return {"workflow_runs": [run("weekly.yml", 16), run("ci.yml", 17)] if "event=schedule" in path else []}
+            return {"workflow_runs": []}
+
+        with unittest.mock.patch.object(mh, "api", api):
+            found = mh.observe("o/r", self.NOW, False, frozenset({"ci.yml"}), frozenset({"weekly.yml", "ci.yml"}))
+        self.assertEqual(list(found), [("weekly.yml", "job")])
+
+    def test_every_schedule_is_watched_here_or_tells_its_own_failure(self) -> None:
+        watched = mh.scheduled_workflows()
+        self.assertIn("codeql.yml", watched)
+        self.assertNotIn("security-alerts.yml", watched)
+
+
 class BlameTest(unittest.TestCase):
     """The commits between a job's last success on main and its first failure there, each with its worker branch."""
 
@@ -301,7 +324,7 @@ class MainTest(unittest.TestCase):
             return observed or {}
 
         saved = (mh.observe, mh.gating_workflows, mh.stuck)
-        mh.observe, mh.gating_workflows, mh.stuck = observe, lambda: frozenset(), lambda *_args: stalled or {}
+        mh.observe, mh.gating_workflows, mh.stuck = observe, lambda: frozenset({"ci.yml"}), lambda *_args: stalled or {}
         out = io.StringIO()
         try:
             with contextlib.redirect_stdout(out):
@@ -324,6 +347,16 @@ class MainTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("::error title=main-red-count::1", out)
         self.assertIn('"job": "Postgres integration tests"', out)
+
+    def test_a_scheduled_report_is_told_but_never_blamed_or_run_again(self) -> None:
+        output = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory())) / "output"
+        observed = {("aws-apply", "Plan"): [dict(seen(1, "fail", "main"), file="aws-apply.yml", sha="r" * 40, workflow_id=9)]}
+        asked = unittest.mock.Mock(side_effect=AssertionError("blamed"))
+        with unittest.mock.patch.dict(mh.os.environ, {"GITHUB_OUTPUT": str(output)}), unittest.mock.patch.object(mh, "blame", asked):
+            code, out = self.run_main(observed)
+        self.assertEqual(code, 1)
+        self.assertIn('"workflow": "aws-apply"', out)
+        self.assertIn("red_jobs={}\n", output.read_text(encoding="utf-8"))
 
     def test_red_writes_the_revert_outputs_for_the_revert_job(self) -> None:
         output = pathlib.Path(self.enterContext(tempfile.TemporaryDirectory())) / "output"
