@@ -299,7 +299,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
                 brokerage_ended: ended,
                 representatives_off_roster: 1,
                 businesses_asked: 4,
-                businesses_changed: 4,
+                businesses_changed: 3,
                 businesses_suspended: 1,
                 businesses_unknown: 1,
                 business_ended: 2,
@@ -375,6 +375,23 @@ async fn a_listing_asks_the_tax_office_now_and_goes_on_the_last_standing_when_it
             Some("unknown")
         );
         assert_eq!(ask_now(&runner, None, open).await?, Some("unknown"));
+        // A number the tax office does not know: the standing last kept stands, a suspended business stays suspended.
+        let unheard = business_member(&admin, "9999900009", owner, "nts").await?;
+        assert_eq!(
+            ask_now(&runner, Some(&TestTaxOffice), unheard).await?,
+            Some("unknown")
+        );
+        assert_eq!(count(&admin, standings).await?, 0);
+        sqlx::query(
+            "INSERT INTO member.business_standing (business_id, standing) VALUES ($1, 'suspended')",
+        )
+        .bind(unheard)
+        .execute(&admin)
+        .await?;
+        assert_eq!(
+            ask_now(&runner, Some(&TestTaxOffice), unheard).await?,
+            Some("suspended")
+        );
         // An answer is kept as the daily run keeps it; asking again keeps nothing twice.
         assert_eq!(
             ask_now(&runner, Some(&TestTaxOffice), open).await?,
@@ -384,7 +401,7 @@ async fn a_listing_asks_the_tax_office_now_and_goes_on_the_last_standing_when_it
             ask_now(&runner, Some(&TestTaxOffice), open).await?,
             Some("open")
         );
-        assert_eq!(count(&admin, standings).await?, 1);
+        assert_eq!(count(&admin, standings).await?, 2);
         // Silent again: the standing last kept.
         assert_eq!(
             ask_now(&runner, Some(&SilentTaxOffice), open).await?,
@@ -401,7 +418,7 @@ async fn a_listing_asks_the_tax_office_now_and_goes_on_the_last_standing_when_it
                 "SELECT count(*) FROM member.business_membership_current WHERE active"
             )
             .await?,
-            1
+            2
         );
         assert_eq!(
             count(
