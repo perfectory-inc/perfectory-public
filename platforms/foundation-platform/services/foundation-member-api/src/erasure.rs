@@ -259,6 +259,26 @@ const PAPER_ROWS: [&str; 4] = [
     "DELETE FROM member.broker_document WHERE document_id = $1",
 ];
 
+/// The photos of uploads whose document is not there: not written after its photo was kept, or ended since. A day old,
+/// so none is an upload still going, and the day's limit has counted it.
+const LEFT_BEHIND: &str =
+    "SELECT a.member_id, a.object_key FROM member.business_certificate_attempt a \
+     WHERE a.object_key IS NOT NULL AND a.attempted_at < now() - interval '1 day' \
+     AND NOT EXISTS (SELECT 1 FROM member.broker_document d WHERE d.object_key = a.object_key)";
+
+/// Deletes each photo [`LEFT_BEHIND`] names, then the attempt that named it.
+async fn end_left_behind(pool: &PgPool, keys: &dyn MemberKeys) -> anyhow::Result<()> {
+    let photos: Vec<(Uuid, String)> = sqlx::query_as(LEFT_BEHIND).fetch_all(pool).await?;
+    for (member_id, object_key) in photos {
+        keys.shred(member_id, Some(&object_key)).await?;
+        sqlx::query("DELETE FROM member.business_certificate_attempt WHERE object_key = $1")
+            .bind(&object_key)
+            .execute(pool)
+            .await?;
+    }
+    Ok(())
+}
+
 /// Deletes each of `papers` (its id, its member, its file): the file, then its rows. How many it ended.
 async fn end_papers(
     pool: &PgPool,
@@ -532,6 +552,9 @@ pub async fn erase(
         .with_context(|| format!("ending {kind} past its period"))?;
         tracing::info!(kind, expired, "kept rows past their period deleted");
     }
+    end_left_behind(pool, keys)
+        .await
+        .context("deleting the photos no document has")?;
     Ok(lines)
 }
 

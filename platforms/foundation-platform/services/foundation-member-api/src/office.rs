@@ -627,8 +627,8 @@ impl Queries {
         let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
             return Ok(None);
         };
-        let mut tx = pool.begin().await?;
-        if !represents(&mut tx, brokerage_id, member_id).await? {
+        let mut reads = pool.acquire().await?;
+        if !represents(&mut reads, brokerage_id, member_id).await? {
             return Ok(None);
         }
         let rows: Vec<OfficePerson> = sqlx::query_as(
@@ -640,8 +640,10 @@ impl Queries {
              ORDER BY s.role <> 'representative', s.recorded_at, s.member_id",
         )
         .bind(brokerage_id)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut *reads)
         .await?;
+        // Each email is opened with its member's key, a call each: no connection waits with them.
+        drop(reads);
         let mut people = Vec::with_capacity(rows.len());
         for (person, role, since, contact_id, sealed) in rows {
             let hint = match sealed {
@@ -658,6 +660,7 @@ impl Queries {
             }));
         }
         let members: Vec<&Value> = people.iter().map(|person| &person["member_id"]).collect();
+        let mut tx = pool.begin().await?;
         audit(
             &mut tx,
             "brokerage.members_read",

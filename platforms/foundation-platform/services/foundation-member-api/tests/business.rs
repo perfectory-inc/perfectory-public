@@ -1307,19 +1307,32 @@ async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_
         for reviewed in [Some(31), Some(29), None] {
             decided.push(agent_claim(&pool, owner, reviewed).await?);
         }
+        // Uploads whose photo was kept: one a document has, one no document has, and one still going.
+        for (photo, hours) in [(papers[1].to_string(), 25), ("left-behind".to_owned(), 25), ("going".to_owned(), 1)] {
+            sqlx::query(
+                "INSERT INTO member.business_certificate_attempt (member_id, kind, object_key, attempted_at) \
+                 VALUES ($1, 'document', 'business-documents/' || $2, now() - make_interval(hours => $3))",
+            )
+            .bind(owner)
+            .bind(photo)
+            .bind(hours)
+            .execute(&pool)
+            .await?;
+        }
         let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30)]
             .map(|(kind, days)| (kind.to_owned(), days));
         let keys = Shreds::default();
         assert!(erasure::erase(&pool, &keys, &[], &keep).await?.is_empty());
         // Only the paper on the one listing closed past its days and the papers of the one claim decided past them go,
-        // each file first, then every row of it; the claim and its decision stay.
+        // each file first, then every row of it; the claim and its decision stay. The photo no document has goes too.
         let mut shredded = std::mem::take(&mut *keys.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner));
         shredded.sort();
         let mut gone = [papers[0], decided[0].1[0], decided[0].1[1]];
         gone.sort();
+        let gone = gone.iter().map(Uuid::to_string).chain(["left-behind".to_owned()]);
         assert_eq!(
             shredded,
-            gone.iter().map(|id| (owner, Some(format!("business-documents/{id}")))).collect::<Vec<_>>()
+            gone.map(|photo| (owner, Some(format!("business-documents/{photo}")))).collect::<Vec<_>>()
         );
         let stayed: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM member.business_claim c JOIN member.business_claim_review r USING (claim_id) \

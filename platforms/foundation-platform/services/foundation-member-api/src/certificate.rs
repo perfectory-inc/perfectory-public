@@ -503,15 +503,20 @@ pub(crate) async fn upload(
         return Err(Reason::PhotoEmpty.into());
     }
     let member_id = caller.member_id;
-    if !take_a_read(&state, member_id).await? {
+    // Each read is paid, so it is counted before it, whatever it says; one Textract did not answer is given back.
+    let mut tx = state.pool.begin().await?;
+    let per_day = state.queries.certificates_per_day;
+    if !take_an_upload(&mut tx, member_id, None, per_day).await? {
         return Err(Reason::TooManyUploads.into());
     }
-    let lines = state
-        .reader
-        .lines(&photo)
-        .await
-        .map_err(Problem::unavailable)?
-        .ok_or(Reason::PhotoUnreadable)?;
+    tx.commit().await?;
+    let lines = match state.reader.lines(&photo).await {
+        Ok(lines) => lines.ok_or(Reason::PhotoUnreadable)?,
+        Err(error) => {
+            give_an_upload_back(&state.pool, member_id, "certificate").await;
+            return Err(Problem::unavailable(error));
+        }
+    };
     let reading = read(&lines);
     let reason = unread_reason(&lines, &reading);
     let unsure = unsure(&lines, &reading, state.queries.certificate_confidence_floor);
@@ -525,32 +530,58 @@ pub(crate) async fn upload(
     Ok((StatusCode::CREATED, Json(certificate)))
 }
 
-/// Takes one of `member_id`'s `x-member.certificates.per_day` reads of the last day, or `false` when none is left:
-/// each read is paid, so it is taken before the read, whatever comes of it, one member's at a time.
-async fn take_a_read(state: &AppState, member_id: Uuid) -> sqlx::Result<bool> {
-    let mut tx = state.pool.begin().await?;
-    sqlx::query(
-        "SELECT pg_advisory_xact_lock(hashtextextended('business_certificate:' || $1::text, 0))",
-    )
-    .bind(member_id)
-    .execute(&mut *tx)
-    .await?;
-    let today: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM member.business_certificate_attempt \
-         WHERE member_id = $1 AND attempted_at > now() - interval '1 day'",
-    )
-    .bind(member_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    if today >= state.queries.certificates_per_day {
-        return Ok(false);
-    }
-    sqlx::query("INSERT INTO member.business_certificate_attempt (member_id) VALUES ($1)")
+/// Counts one more upload by `member_id` in `tx`, a certificate's or the document's whose photo will be `document`, or
+/// `false` when the last day holds `per_day` of its kind: one of a member's at a time, so uploads sent together are
+/// counted too. The caller commits before it waits for anyone else. A document's photo named here whose document is
+/// then not written is deleted by the erasure run ([`crate::erasure`]).
+pub(crate) async fn take_an_upload(
+    tx: &mut sqlx::PgConnection,
+    member_id: Uuid,
+    document: Option<&str>,
+    per_day: i64,
+) -> sqlx::Result<bool> {
+    let kind = document.map_or("certificate", |_| "document");
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1 || ':' || $2::text, 0))")
+        .bind(kind)
         .bind(member_id)
         .execute(&mut *tx)
         .await?;
-    tx.commit().await?;
+    let today: i64 = sqlx::query_scalar(
+        "SELECT count(*) FILTER (WHERE kind = $2) - count(*) FILTER (WHERE kind = $2 || '_returned') \
+         FROM member.business_certificate_attempt \
+         WHERE member_id = $1 AND attempted_at > now() - interval '1 day'",
+    )
+    .bind(member_id)
+    .bind(kind)
+    .fetch_one(&mut *tx)
+    .await?;
+    if today >= per_day {
+        return Ok(false);
+    }
+    sqlx::query(
+        "INSERT INTO member.business_certificate_attempt (member_id, kind, object_key) VALUES ($1, $2, $3)",
+    )
+    .bind(member_id)
+    .bind(kind)
+    .bind(document)
+    .execute(&mut *tx)
+    .await?;
     Ok(true)
+}
+
+/// Gives `member_id` back the upload of `kind` they just took: the photo's store or its reader failed, not they. The
+/// failure is what the caller answers, so one here is only logged.
+pub(crate) async fn give_an_upload_back(pool: &PgPool, member_id: Uuid, kind: &str) {
+    let given = sqlx::query(
+        "INSERT INTO member.business_certificate_attempt (member_id, kind) VALUES ($1, $2 || '_returned')",
+    )
+    .bind(member_id)
+    .bind(kind)
+    .execute(pool)
+    .await;
+    if let Err(error) = given {
+        tracing::error!(%member_id, kind, %error, "an upload was not given back");
+    }
 }
 
 /// Keeps `photo` and what was read in it as `member_id`'s certificate: the certificate as `BusinessCertificate`.
@@ -572,8 +603,14 @@ async fn keep(
             hex
         });
     let bytes = i32::try_from(photo.len()).context("a photo past i32")?;
-    let mut tx = state.pool.begin().await?;
     let object = format!("certificates/{certificate_id}");
+    // The photo first, no transaction waiting for it: a photo not kept leaves no row. A photo whose row then fails
+    // stays until its member is erased, which deletes every object under them (MemberKeys::shred).
+    state
+        .files
+        .keep(member_id, &object, photo.into(), media_type)
+        .await?;
+    let mut tx = state.pool.begin().await?;
     sqlx::query(
         "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, bytes, \
          business_no, unread_reason, trade_name, start_date, address, sectors, items, evidence) \
@@ -603,12 +640,6 @@ async fn keep(
         &json!({ "certificate_id": certificate_id }),
     )
     .await?;
-    // The row waits for the photo: a photo not kept leaves no row. A photo whose row then fails stays until its member
-    // is erased, which deletes every object under them (MemberKeys::shred).
-    state
-        .files
-        .keep(member_id, &object, photo.into(), media_type)
-        .await?;
     tx.commit().await?;
     let mut certificate = serde_json::to_value(reading)?;
     certificate["certificate_id"] = json!(certificate_id);
@@ -652,8 +683,8 @@ impl Queries {
         staff: &str,
         member_id: Uuid,
     ) -> anyhow::Result<Option<Vec<Value>>> {
-        let mut tx = pool.begin().await?;
-        if !is_member(&mut tx, member_id).await? {
+        let mut reads = pool.acquire().await?;
+        if !is_member(&mut reads, member_id).await? {
             return Ok(None);
         }
         let rows: Vec<(String, Value)> = sqlx::query_as(
@@ -666,8 +697,10 @@ impl Queries {
              ORDER BY recorded_at DESC, certificate_id DESC LIMIT 20",
         )
         .bind(member_id)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut *reads)
         .await?;
+        // Signing a link may wait for our credentials: no connection waits with it.
+        drop(reads);
         let lasts = std::time::Duration::from_secs(VIEW_SECONDS);
         let expires_at = chrono::Utc::now() + lasts;
         let mut certificates = Vec::with_capacity(rows.len());
@@ -677,6 +710,7 @@ impl Queries {
             certificates.push(certificate);
         }
         let shown: Vec<&Value> = certificates.iter().map(|c| &c["certificate_id"]).collect();
+        let mut tx = pool.begin().await?;
         audit(
             &mut tx,
             "staff.certificate_view",
