@@ -9,7 +9,7 @@ import { ROUTES } from "@/lib/routes";
 
 export type SignInStep = "options" | "password" | "idp" | "idp/finish";
 
-/** 회원 서비스의 답: 200 이면 `callback_url`·`idps`·`auth_url`, 아니면 `code`(gone·refused·wrong·locked·needs_email). */
+/** 회원 서비스의 답: 200 이면 `callback_url`·`idps`·`auth_url`, 아니면 `code`(gone·refused·wrong·locked·left·needs_email). */
 export type SignInAnswer = {
   readonly status: number;
   readonly body: {

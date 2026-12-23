@@ -219,7 +219,7 @@ fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState, Ide
         .into(),
     };
     let state = AppState {
-        pool,
+        pool: pool.clone(),
         queries,
         broker: VerifyRealEstateBroker::new(roster, None),
         identity: None,
@@ -233,6 +233,7 @@ fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState, Ide
         synthetic: Arc::default(),
         sign_in: Some(Arc::new(SignIn::new(
             Arc::new(ZitadelDirectory::new(api()?)),
+            Arc::new(pool),
             ORGANIZATION.into(),
             Vec::new(),
             Vec::new(),

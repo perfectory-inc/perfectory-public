@@ -111,7 +111,7 @@ impl Reason {
             Self::Leaving => (
                 CONFLICT,
                 "leaving",
-                "탈퇴한 정보를 지우는 중입니다. 내일 다시 가입해 주세요.",
+                "탈퇴한 회원입니다. 지난 정보를 모두 지운 뒤에 다시 가입할 수 있습니다.",
             ),
             Self::IdentityRefused => (
                 INVALID,
@@ -287,7 +287,7 @@ impl Refused for Turned {
     fn status(&self) -> StatusCode {
         match self {
             Self::Gone => StatusCode::NOT_FOUND,
-            Self::Refused => StatusCode::FORBIDDEN,
+            Self::Refused | Self::Left => StatusCode::FORBIDDEN,
             // Not 401: that is the caller's own secret.
             Self::Wrong | Self::NeedsEmail => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Locked => StatusCode::LOCKED,
@@ -300,6 +300,7 @@ impl Refused for Turned {
             Self::Refused => "refused",
             Self::Wrong => "wrong",
             Self::Locked => "locked",
+            Self::Left => "left",
             Self::NeedsEmail => "needs_email",
         }
     }
@@ -310,6 +311,7 @@ impl Refused for Turned {
             Self::Refused => "여기서 로그인할 수 없습니다.",
             Self::Wrong => "로그인을 확인하지 못했습니다.",
             Self::Locked => "여러 번 틀려 잠겼습니다.",
+            Self::Left => "탈퇴한 계정입니다. 지난 정보를 모두 지운 뒤에 다시 가입할 수 있습니다.",
             Self::NeedsEmail => "로그인한 곳이 이메일을 주지 않아 가입할 수 없습니다.",
         }
         .into()
