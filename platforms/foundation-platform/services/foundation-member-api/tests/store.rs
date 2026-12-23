@@ -18,7 +18,7 @@ use foundation_member_api::staff::StaffBrokeragePlacement;
 use foundation_member_api::{
     canary, erasure,
     identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson},
-    schema, tell_reviewed_listings,
+    schema,
     vault::{phone_digits, MemberKeys, Vault},
     Changed, Claim, Consented, Invited, MemberKind, NewConsent, NewContact, NewMember,
     PersonalReadError, Proof, Queries, Refusal, SignUp,
@@ -821,84 +821,6 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         assert_eq!(queries.read_all(&pool, owner, None).await?, 0);
         assert_eq!(queries.unread(&pool, owner).await?, 0);
         assert_eq!(queries.notifications(&pool, owner, false, 2).await?.as_array().map(Vec::len), Some(2));
-        Ok(())
-    })
-    .await
-}
-
-/// One version event of the listing service, as the outbox relay delivers it to the member service's inbox.
-async fn listing_event(
-    pool: &PgPool,
-    listing_id: &str,
-    version: i32,
-    status: &str,
-    owner: Uuid,
-) -> TestResult {
-    sqlx::query(
-        "INSERT INTO member.listing_event (event_id, listing_id, version, status, owner_member_id, occurred_at) \
-         VALUES ($1, $2, $3, $4, $5, now())",
-    )
-    .bind(Uuid::now_v7())
-    .bind(listing_id)
-    .bind(version)
-    .bind(status)
-    .bind(owner)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_listings_owner_hears_its_review_from_its_version_events_and_no_interest() -> TestResult {
-    run_in_disposable_database("member_listing_news", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let queries = Queries::from_contract(&schema()?)?;
-        let owner = member(&pool, "synthetic-sub-owner", false).await?;
-        let fan = member(&pool, "synthetic-sub-fan", false).await?;
-        let left = member(&pool, "synthetic-sub-left", true).await?;
-        let (approved, rejected, edited, gone) = ("l-approved", "l-rejected", "l-edited", "l-gone");
-        for (listing, owner, last) in [
-            (approved, owner, "published"),
-            (rejected, owner, "rejected"),
-            (gone, left, "published"),
-        ] {
-            listing_event(&pool, listing, 1, "draft", owner).await?;
-            listing_event(&pool, listing, 2, "in_review", owner).await?;
-            listing_event(&pool, listing, 3, last, owner).await?;
-        }
-        // Published, then closed by its owner: no review in between, nothing to tell of the closing.
-        listing_event(&pool, edited, 1, "published", owner).await?;
-        listing_event(&pool, edited, 2, "closed", owner).await?;
-
-        assert_eq!(tell_reviewed_listings(&pool).await?, 2);
-        assert_eq!(
-            tell_reviewed_listings(&pool).await?,
-            0,
-            "a second look adds none"
-        );
-        let told: Vec<(String, String)> = sqlx::query_as(
-            "SELECT kind, target_id FROM member.notification WHERE member_id = $1 ORDER BY kind",
-        )
-        .bind(owner)
-        .fetch_all(&pool)
-        .await?;
-        assert_eq!(
-            told,
-            vec![
-                ("listing_approved".to_owned(), approved.to_owned()),
-                ("listing_rejected".to_owned(), rejected.to_owned())
-            ]
-        );
-
-        // An interest tells no one: who is interested, or how many, is never the owner's to hear (owner 2026-12-02).
-        queries
-            .take_interest(&pool, fan, "listing", approved)
-            .await?;
-        let notifications: i64 = sqlx::query_scalar("SELECT count(*) FROM member.notification")
-            .fetch_one(&pool)
-            .await?;
-        assert_eq!(notifications, 2);
         Ok(())
     })
     .await

@@ -367,13 +367,13 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
         assert!(queries.business_membership(&pool, business, owner).await?.is_none());
         assert!(queries.business_membership(&pool, business, successor).await?.is_some());
-        let told: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT kind, target_kind, target_id FROM member.notification WHERE member_id = $1",
+        let told: Vec<(String, String, String, String)> = sqlx::query_as(
+            "SELECT kind, target_kind, target_id, detail->>'verified_by' FROM member.notification WHERE member_id = $1",
         )
         .bind(owner)
         .fetch_all(&pool)
         .await?;
-        assert_eq!(told, [("business_taken_over".to_owned(), "business".to_owned(), business.to_string())]);
+        assert_eq!(told, [("business_taken_over".to_owned(), "business".to_owned(), business.to_string(), "nts".to_owned())]);
 
         // At an open roster office's place and 동·층·호, its 대표 the person: staff decide, the office their evidence.
         roster_office(&pool, "합성1", "place-of-office", "합성 대표").await?;
@@ -515,13 +515,13 @@ async fn staff_decide_a_claim_left_to_them_once_and_the_approved_one_takes_the_b
         assert_eq!(membership["verified_by"], "staff");
         assert_eq!(queries.business_claims(&pool, "synthetic-sub-2").await?.ok_or("no member")?[0]["state"], "joined");
         assert!(queries.businesses(&pool, "synthetic-sub-1").await?.ok_or("no member")?.is_empty());
-        let told: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM member.notification WHERE member_id = $1 AND kind = 'business_taken_over'",
+        let told: Vec<String> = sqlx::query_scalar(
+            "SELECT detail->>'verified_by' FROM member.notification WHERE member_id = $1 AND kind = 'business_taken_over'",
         )
         .bind(owner)
-        .fetch_one(&pool)
+        .fetch_all(&pool)
         .await?;
-        assert_eq!(told, 1);
+        assert_eq!(told, ["staff"]);
         assert!(queries.business_requests(&pool).await?.is_empty());
         // A claim no one left to staff is none of theirs.
         assert!(matches!(decide(&first["claim_id"], true).await?, BusinessDecided::NoRequest));

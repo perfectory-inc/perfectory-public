@@ -32,9 +32,14 @@ pub const LISTING_NEWS_EVERY: Duration = Duration::from_secs(30);
 /// Tells each owner of a listing version review just published or rejected (the version before it was in review), from
 /// the listing service's version events the outbox relay delivered to this service's own `member.listing_event`: one
 /// notification per event, its id the event's, so a second look adds none. A week back is far more than a look misses; an event older than that, or of an owner who left or is synthetic (`identity.synthetic_members`), tells no one.
-const TELL_REVIEWED: &str = "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
+/// An approval says who may see the listing, a rejection whether an older version is shown still; why it was rejected is the reviewer's own words, which stay with the listing.
+const TELL_REVIEWED: &str = "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
      SELECT e.event_id, e.owner_member_id, \
-         CASE e.status WHEN 'published' THEN 'listing_approved' ELSE 'listing_rejected' END, 'listing', e.listing_id \
+         CASE e.status WHEN 'published' THEN 'listing_approved' ELSE 'listing_rejected' END, 'listing', e.listing_id, \
+         CASE e.status WHEN 'published' THEN jsonb_strip_nulls(jsonb_build_object('visibility', e.visibility)) \
+             ELSE jsonb_build_object('still_shown', coalesce((SELECT o.status = 'published' FROM member.listing_event o \
+                 WHERE o.listing_id = e.listing_id AND o.version < e.version AND o.status IN ('published', 'paused', 'closed') \
+                 ORDER BY o.version DESC LIMIT 1), false)) END \
      FROM member.listing_event e \
      JOIN member.listing_event prior \
          ON prior.listing_id = e.listing_id AND prior.version = e.version - 1 AND prior.status = 'in_review' \
@@ -47,21 +52,31 @@ const TELL_REVIEWED: &str = "INSERT INTO member.notification (notification_id, m
 /// decision events in the service's inbox (the outbox relay delivers them) alone: the reporter's notification id is the event's, the owner's one derived from it, so a
 /// second look adds none. Neither names the other (no actor); a week back, and one who left or is synthetic hears nothing.
 /// A listing with no owner who is still a member is its office's: the office's 대표 hears instead, or with none its
-/// longest-standing 소속 공인중개사, never an 중개보조원 (owner 2026-12-02).
-const TELL_DECIDED_REPORTS: &str = "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-     SELECT told.notification_id, told.member_id, told.kind, 'listing', e.listing_id \
+/// longest-standing 소속 공인중개사, never an 중개보조원 (owner 2026-12-02). A restriction holds the whole office and business, so
+/// everyone in them hears of it.
+const TELL_DECIDED_REPORTS: &str = "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
+     SELECT told.notification_id, told.member_id, told.kind, 'listing', e.listing_id, jsonb_strip_nulls(told.detail) \
      FROM member.listing_report_event e \
-     CROSS JOIN LATERAL (VALUES \
-         (e.event_id, e.reporter_member_id, 'listing_report_decided'), \
-         (md5(e.event_id::text || ':owner')::uuid, coalesce( \
+     CROSS JOIN LATERAL (SELECT coalesce( \
              (SELECT o.member_id FROM member.member_current o WHERE o.member_id = e.owner_member_id AND o.left_at IS NULL), \
              (SELECT s.member_id FROM member.brokerage_membership_current s \
               JOIN member.member_current d ON d.member_id = s.member_id AND d.left_at IS NULL \
               WHERE s.brokerage_id = e.brokerage_id AND s.active AND s.role IN ('representative', 'broker') \
               ORDER BY s.role <> 'representative', (SELECT min(v.recorded_at) FROM member.brokerage_membership_version v \
-                  WHERE v.brokerage_id = s.brokerage_id AND v.member_id = s.member_id), s.member_id LIMIT 1)), \
-          CASE e.decision WHEN 'take_down' THEN CASE WHEN e.listing_closed THEN 'listing_taken_down' END WHEN 'warn' THEN 'listing_warned' \
-              WHEN 'restrict' THEN 'posting_restricted' END)) AS told (notification_id, member_id, kind) \
+                  WHERE v.brokerage_id = s.brokerage_id AND v.member_id = s.member_id), s.member_id LIMIT 1)) AS member_id) AS holder \
+     CROSS JOIN LATERAL ( \
+         SELECT e.event_id, e.reporter_member_id, 'listing_report_decided', jsonb_build_object('outcome', \
+             CASE e.decision WHEN 'dismiss' THEN 'no_problem' \
+                 WHEN 'take_down' THEN CASE WHEN e.listing_closed THEN 'taken_down' ELSE 'already_down' END ELSE 'acted' END) \
+         UNION ALL SELECT md5(e.event_id::text || ':owner')::uuid, holder.member_id, \
+             CASE e.decision WHEN 'take_down' THEN CASE WHEN e.listing_closed THEN 'listing_taken_down' END WHEN 'warn' THEN 'listing_warned' \
+                 WHEN 'restrict' THEN 'posting_restricted' END, jsonb_build_object('reason', e.reason, 'until', e.restrict_until) \
+         UNION ALL SELECT md5(e.event_id::text || ':' || held.member_id)::uuid, held.member_id, 'posting_restricted', \
+             jsonb_build_object('reason', e.reason, 'until', e.restrict_until) \
+             FROM (SELECT s.member_id FROM member.brokerage_membership_current s WHERE s.brokerage_id = e.brokerage_id AND s.active \
+                 UNION SELECT b.member_id FROM member.business_membership_current b WHERE b.business_id = e.business_id AND b.active) AS held \
+             WHERE e.decision = 'restrict' AND held.member_id IS DISTINCT FROM holder.member_id \
+     ) AS told (notification_id, member_id, kind, detail) \
      JOIN member.member_current m ON m.member_id = told.member_id AND m.left_at IS NULL \
      AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
      WHERE told.kind IS NOT NULL AND e.occurred_at > now() - interval '7 days' \
@@ -180,7 +195,7 @@ impl Queries {
         sqlx::query_scalar(&format!(
             "SELECT COALESCE(jsonb_agg(s.notification ORDER BY s.recorded_at DESC, s.notification_id DESC), '[]'::jsonb) \
              FROM (SELECT jsonb_build_object('notification_id', n.notification_id, 'kind', n.kind, \
-                   'target_kind', n.target_kind, 'target_id', n.target_id, \
+                   'target_kind', n.target_kind, 'target_id', n.target_id, 'detail', n.detail, \
                    'read_at', r.recorded_at, 'created_at', n.recorded_at) AS notification, n.recorded_at, n.notification_id \
                    FROM member.notification n LEFT JOIN member.notification_read r ON r.notification_id = n.notification_id \
                    WHERE n.member_id = $1 AND {NOTIFIED_WITHIN} AND (NOT $2 OR r.notification_id IS NULL) \
