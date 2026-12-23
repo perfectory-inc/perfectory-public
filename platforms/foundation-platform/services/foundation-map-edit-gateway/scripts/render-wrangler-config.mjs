@@ -27,12 +27,6 @@ export function render(contract, frontDoor) {
       throw new Error(`map_edit_gateway.${key} must be a non-empty string`);
     }
   }
-  const rum = gateway.real_user_metrics;
-  for (const key of ["analytics_engine_binding", "analytics_engine_dataset"]) {
-    if (typeof rum?.[key] !== "string" || rum[key] === "") {
-      throw new Error(`map_edit_gateway.real_user_metrics.${key} must be a non-empty string`);
-    }
-  }
   // The browser apps that may read this Worker (r2-connections browser_origins): set by the deploy, never by hand.
   const origins = contract.browser_origins?.origins;
   if (!Array.isArray(origins) || origins.length === 0 || origins.some((o) => URL.parse(o)?.origin !== o)) {
@@ -56,10 +50,6 @@ export function render(contract, frontDoor) {
           database_name: gateway.d1_database_name,
           migrations_dir: "migrations",
         },
-      ],
-      // The Gongzzang web's real-user timings; the dataset is made on first write.
-      analytics_engine_datasets: [
-        { binding: rum.analytics_engine_binding, dataset: rum.analytics_engine_dataset },
       ],
       // Workers Logs (r2-connections worker_observability, W141): the contract's setting, verbatim.
       observability: contract.worker_observability.wrangler,

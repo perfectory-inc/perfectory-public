@@ -12,7 +12,6 @@ const fetchBuildings = vi.hoisted(() => vi.fn());
 const fetchUnitPrices = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api/buildings", () => ({ fetchBuildings }));
 vi.mock("@/lib/api/unit-price-edge", () => ({ fetchUnitPrices }));
-vi.mock("@/lib/panel/telemetry", () => ({ reportPanelOpened: vi.fn() }));
 vi.mock("@/lib/panel/use-panel-stack", () => ({ usePanelStack: () => ({ pop: () => {} }) }));
 
 const unit = (id: string, buildingId: string | null) => ({
@@ -52,7 +51,7 @@ it("asks each building's prices, and the unlinked units', all at once when the b
   render(
     <QueryClientProvider client={new QueryClient()}>
       <NextIntlClientProvider locale="ko" messages={koMessages}>
-        <PanelEntryView entry={{ kind: "parcel", id: PNU, view: "buildings" }} depth={1} />
+        <PanelEntryView entry={{ kind: "parcel", id: PNU, view: "buildings" }} />
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );

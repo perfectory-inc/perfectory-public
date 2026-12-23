@@ -1,14 +1,11 @@
 use super::{
-    canonical_route_label, cors_allowed_origins_from, enforce_concurrency_limit, metrics,
-    metrics_body, parse_cors_origins, readiness_status, record_http_metrics, router,
-    MetricsBodyInput, TrafficMiddlewareState,
+    canonical_route_label, cors_allowed_origins_from, enforce_concurrency_limit,
+    parse_cors_origins, readiness_status, router,
 };
 use crate::identity_authorization::{
     AuthorizedPrincipal, IdentityAuthorization, IdentityAuthorizationError, RequiredPrincipalKind,
 };
-use crate::state::{
-    ApiDatabasePoolMetric, AppState, IngestionRunMetric, LakehouseBatchRunMetric, OutboxQueueMetric,
-};
+use crate::state::AppState;
 use crate::traffic::{TrafficConfig, TrafficRuntime};
 use async_trait::async_trait;
 use axum::body::{to_bytes, Body};
@@ -59,22 +56,6 @@ fn service_identity_authorization() -> Arc<dyn IdentityAuthorization> {
 async fn slow_test_handler() -> StatusCode {
     tokio::time::sleep(Duration::from_millis(200)).await;
     StatusCode::OK
-}
-
-fn db_pool_metric() -> ApiDatabasePoolMetric {
-    ApiDatabasePoolMetric {
-        pool_size: 0,
-        idle_connections: 0,
-        max_connections: 8,
-    }
-}
-
-fn empty_metrics_body_input<'a>() -> super::MetricsBodyInput<'a> {
-    super::MetricsBodyInput {
-        lakehouse_batch_runs: &[],
-        ingestion_runs: &[],
-        outbox_queues: &[],
-    }
 }
 
 fn valid_normalization_proposal_body(
@@ -332,7 +313,7 @@ where
 
 mod audit;
 mod cors_and_labels;
-mod health_and_metrics;
+mod health;
 mod lineage_review;
 mod map_edits;
 mod normalization;

@@ -88,7 +88,7 @@ that fail most often.
   (observed 4 styles across 4 areas; probes/monitors must not need per-area
   knowledge). Never add a `nosemgrep` comment to pass; fix the code or change
   the rule (with its fixture) in a reviewed PR.
-- Fix: liveness `/healthz`, readiness `/readyz`, metrics `/metrics`;
+- Fix: liveness `/healthz`, readiness `/readyz`;
   dependency-specific diagnostics nest under `/readyz/<dep>`.
 
 ### 7. semgrep-rules `workflows-run-cargo-through-xtask` / `scripts-run-cargo-test-through-xtask`

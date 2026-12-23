@@ -1,19 +1,11 @@
-//! Which open 공매 items are owed a 물건상세, when an item counts as complete, and the coverage the
-//! collector reports per round (per item).
+//! Which open 공매 items are owed a 물건상세 and when an item counts as complete.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
 
-use anyhow::Context as _;
 use chrono::{DateTime, Utc};
-use outbound_http_infrastructure::RateEvidence;
-use serde::Serialize;
 use serde_json::Value as JsonValue;
 
 use super::{Endpoint, ItemKey, ItemMark, Listed, State, KST_HOURS};
-
-/// The node-exporter textfile the coverage series land in.
-const METRICS_FILE: &str = "onbid-item-detail.prom";
 
 /// 14 KST digits (`yyyyMMddHHmmss`) of a provider date-time (`yyyyMMddHHmm` or with seconds).
 pub(crate) fn kst14(value: &JsonValue) -> Option<String> {
@@ -246,107 +238,6 @@ pub(crate) fn settle_details(
     marked
 }
 
-/// Detail-and-media coverage of the conditions whose bid has not ended.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
-pub(crate) struct Coverage {
-    pub(crate) open: usize,
-    pub(crate) covered: usize,
-    pub(crate) with_photos: usize,
-    /// Of the covered with photos, the ones with at least one photo's original stored: what the
-    /// screen shows at full size (rule `FoundationOnbidPhotoOriginalsNotShown`).
-    pub(crate) with_originals: usize,
-    /// This run's photo originals asked through the contract's rule, and the ones it no longer
-    /// reached.
-    pub(crate) originals_attempted: usize,
-    pub(crate) originals_rule_mismatched: usize,
-}
-
-impl Coverage {
-    pub(crate) fn of(state: &State, now: DateTime<Utc>) -> Self {
-        let now = kst14_of(now);
-        let mut coverage = Self::default();
-        for key in state.open_items.iter().flatten() {
-            let ends = state
-                .listed
-                .get(key)
-                .and_then(|listed| listed.bid_ends_kst.as_deref());
-            if ends.is_some_and(|ends| ends < now.as_str()) {
-                continue;
-            }
-            coverage.open += 1;
-            // A round is covered when its item is: the media belong to the item.
-            if let Some(mark) = state.items.get(&key.cltr_mng_no) {
-                coverage.covered += 1;
-                coverage.with_photos += usize::from(mark.photos > 0);
-                coverage.with_originals += usize::from(mark.photos > 0 && mark.originals > 0);
-            }
-        }
-        coverage
-    }
-
-    /// The coverage series alone, as the tests read them; `write_metrics` writes them with the rate
-    /// series (rule
-    /// `FoundationOnbidDetailCoverageRegressed`).
-    #[cfg(test)]
-    pub(crate) fn prometheus(&self, now: DateTime<Utc>) -> String {
-        crate::prometheus_text::render(|| self.record(now))
-    }
-
-    #[allow(clippy::cast_precision_loss)]
-    fn record(&self, now: DateTime<Utc>) {
-        let ratio = if self.open == 0 {
-            1.0
-        } else {
-            self.covered as f64 / self.open as f64
-        };
-        for (name, help, value) in [
-            (
-                "foundation_onbid_item_detail_open_conditions",
-                "Onbid item conditions listed whose bid has not ended.",
-                self.open as f64,
-            ),
-            (
-                "foundation_onbid_item_detail_covered_conditions",
-                "Of those, the ones whose detail was fetched and whose media all landed.",
-                self.covered as f64,
-            ),
-            (
-                "foundation_onbid_item_detail_with_photos_conditions",
-                "Of the covered, the ones with at least one photo stored.",
-                self.with_photos as f64,
-            ),
-            (
-                "foundation_onbid_item_detail_with_originals_conditions",
-                "Of those, the ones with at least one photo's full-size original stored.",
-                self.with_originals as f64,
-            ),
-            (
-                "foundation_onbid_item_detail_coverage_ratio",
-                "covered / open (1 when nothing is open).",
-                ratio,
-            ),
-            (
-                "foundation_onbid_item_detail_written_timestamp_seconds",
-                "When the collector last wrote these series.",
-                now.timestamp() as f64,
-            ),
-            (
-                "foundation_onbid_photo_original_attempted",
-                "The last run's photo originals asked through media.fields.originals.",
-                self.originals_attempted as f64,
-            ),
-            (
-                "foundation_onbid_photo_original_rule_mismatched",
-                "Of those, the answers that were no original: HTML, or no larger than the thumbnail.",
-                self.originals_rule_mismatched as f64,
-            ),
-        ] {
-            metrics::describe_gauge!(name, help);
-            metrics::gauge!(name).set(value);
-        }
-    }
-}
-
 /// Drops the stored-media memo of items no longer listed, so it holds the open items' media only.
 pub(crate) fn prune_media_memo(state: &mut State) {
     let Some(open) = &state.open_items else {
@@ -359,46 +250,4 @@ pub(crate) fn prune_media_memo(state: &mut State) {
     state
         .media
         .retain(|_, known| items.contains(known.cltr_mng_no.as_str()));
-}
-
-/// The coverage series as a node-exporter textfile, replaced whole (write, then rename).
-pub(crate) fn write_metrics(
-    dir: &Path,
-    coverage: &Coverage,
-    rates: &[RateEvidence],
-    now: DateTime<Utc>,
-) -> anyhow::Result<()> {
-    let path = dir.join(METRICS_FILE);
-    let tmp = dir.join(format!("{METRICS_FILE}.tmp"));
-    let text = crate::prometheus_text::render(|| {
-        coverage.record(now);
-        record_rates(rates);
-    });
-    std::fs::write(&tmp, text).with_context(|| format!("failed to write {}", tmp.display()))?;
-    std::fs::rename(&tmp, &path).with_context(|| format!("failed to install {}", path.display()))
-}
-
-/// The last run's rate evidence per API as series: requests sent (every retry
-/// counted), answers that slowed the API down, and the rate it achieved.
-#[allow(clippy::cast_precision_loss)]
-fn record_rates(rates: &[RateEvidence]) {
-    metrics::describe_gauge!(
-        "foundation_onbid_api_requests",
-        "The last run's requests per API, every retry counted."
-    );
-    metrics::describe_gauge!(
-        "foundation_onbid_api_throttles",
-        "The last run's answers per API that asked to slow down."
-    );
-    metrics::describe_gauge!(
-        "foundation_onbid_api_achieved_requests_per_second",
-        "The last run's requests per second per API, first request to last answer."
-    );
-    for rate in rates {
-        let api = [("api", rate.api.clone())];
-        metrics::gauge!("foundation_onbid_api_requests", &api).set(rate.requests as f64);
-        metrics::gauge!("foundation_onbid_api_throttles", &api).set(rate.throttles as f64);
-        metrics::gauge!("foundation_onbid_api_achieved_requests_per_second", &api)
-            .set(rate.achieved_per_second);
-    }
 }

@@ -1,9 +1,8 @@
-//! Every query `/metrics` runs is accepted by the migrated schema.
+//! Every query the pipeline graph's runtime state reads is accepted by the migrated schema.
 //!
 //! What real incident does failing this prevent? The ingestion query read
-//! `catalog.bronze_object.payload_size_bytes`; the column is `size_bytes`. `/metrics` turns a failed
-//! query into no rows, so from its first day no `foundation_platform_ingestion_run_*` series existed
-//! and the stale, failed and slow ingestion alerts could never fire (2026-11-07 readiness sweep).
+//! `catalog.bronze_object.payload_size_bytes`; the column is `size_bytes`. A failed query reads as no
+//! rows, so from its first day the graph never had an ingestion run (2026-11-07 readiness sweep).
 //! PostgreSQL resolves every column when it parses a query, so running each one on the empty production
 //! database, as the role the API logs in as, is enough to refuse a wrong name or a missing grant in CI.
 

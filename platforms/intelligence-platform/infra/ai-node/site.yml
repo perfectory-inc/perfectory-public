@@ -165,7 +165,6 @@
       ansible.builtin.find:
         paths: /etc/systemd/system
         patterns: "{{ contract.retired_host_units.pattern }}"
-        excludes: "{{ contract.retired_host_units.keep }}"
         file_type: any
       register: retired_units
 

@@ -57,15 +57,11 @@ class TheContractsAgree(unittest.TestCase):
     def test_the_owner_s_other_project_is_preserved(self) -> None:
         self.assertIn("/data/icity-*", [entry["path"] for entry in NODE["foreign_data"]])
 
-    def test_the_retired_host_s_units_go_but_the_model_runtime_s_failure_unit_stays(self) -> None:
+    def test_the_retired_host_s_units_go_but_the_model_runtime_stays(self) -> None:
         retired = NODE["retired_host_units"]
-        runtime = (PLATFORM / "infra" / "systemd" / "intelligence-model-runtime-ollama.service").read_text(encoding="utf-8")
-        [named] = re.findall(r"^OnFailure=(\S+?)%n\.service$", runtime, re.MULTILINE)
-        self.assertIn(f"{named}.service", retired["keep"])
         self.assertFalse(fnmatch.fnmatch("intelligence-model-runtime-ollama.service", retired["pattern"]))
         playbook = (INTELLIGENCE / "infra" / "ai-node" / "site.yml").read_text(encoding="utf-8")
         self.assertIn("contract.retired_host_units.pattern", playbook)
-        self.assertIn("contract.retired_host_units.keep", playbook)
 
     def test_the_retired_host_s_paths_are_exact_and_never_the_owner_s_other_project(self) -> None:
         paths = NODE["retired_host_paths"]["paths"]

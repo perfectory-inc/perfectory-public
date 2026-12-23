@@ -12,7 +12,7 @@ pub struct Settings {
     /// Listen address (default `0.0.0.0:8080`).
     #[arg(long, env = "API_LISTEN_ADDR")]
     pub api_listen_addr: Option<String>,
-    /// `production` makes the server production; also Sentry's environment (default `dev`).
+    /// `production` makes the server production.
     #[arg(long, env = "APP_ENV")]
     pub app_env: Option<String>,
     /// `true` turns on the dev verifier (refused in production).
@@ -39,9 +39,6 @@ pub struct Settings {
         hide_env_values = true
     )]
     pub foundation_platform_member_sign_in_caller: Option<String>,
-    /// Release named in Sentry.
-    #[arg(long, env = "GIT_SHA")]
-    pub git_sha: Option<String>,
     /// Our load test's token: a request carrying it skips the rate limits (`backend_rate_limit`).
     #[arg(long, env = "GONGZZANG_LOAD_TOKEN", hide_env_values = true)]
     pub gongzzang_load_token: Option<String>,
@@ -51,9 +48,6 @@ pub struct Settings {
     /// `production` also makes the server production.
     #[arg(long, env = "NODE_ENV")]
     pub node_env: Option<String>,
-    /// Sentry; unset or blank turns Sentry off.
-    #[arg(long, env = "SENTRY_DSN", hide_env_values = true)]
-    pub sentry_dsn: Option<String>,
     /// Token audience.
     #[arg(long, env = "ZITADEL_AUDIENCE")]
     pub zitadel_audience: Option<String>,

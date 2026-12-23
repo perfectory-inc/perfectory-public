@@ -825,7 +825,8 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(env["FOUNDATION_PLATFORM_RUN_USAGE"], "1", "measured as the host copy is measured")
         # The version a build records is its lane's, given by the run, never computed by the binary.
         self.assertEqual(env[collect_lane.CODE_VERSION_ENV], collect_lane.code_version(lane))
-        self.assertEqual(env[f"{lane['env_prefix']}_METRICS_DIR"], str(work / "metrics_dir"))
+        inbox = collect_lane.environment({**lane, "work_dirs": ["BASE_INBOX"]}, Vendor().answer, "postgres://x", {}, work, "refresh")
+        self.assertEqual(inbox[f"{lane['env_prefix']}_BASE_INBOX"], str(work / "base_inbox"))
         self.assertFalse([value for value in env.values() if value.startswith(("/var/lib", "/etc/foundation", "/data/"))])
 
     def test_a_blank_environment_value_is_left_unset(self):
