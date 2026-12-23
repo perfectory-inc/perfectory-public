@@ -357,6 +357,13 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         assert_eq!(to_move["in_both_kinds"], 0);
         assert_eq!(to_move["claims"], serde_json::json!({"joined": 2}));
 
+        // A tax office that does not answer fails the run: no standing is kept and no membership ends.
+        let kept = "SELECT (SELECT count(*) FROM member.business_standing) \
+                    + (SELECT count(*) FROM member.business_membership_current WHERE active)";
+        let before = count(&admin, kept).await?;
+        assert!(check(&runner, &SilentTaxOffice, &queries).await.is_err());
+        assert_eq!(count(&admin, kept).await?, before);
+
         // A roster load gone wrong (no office at all) ends nothing.
         let empty = load(&admin).await?;
         sqlx::query("UPDATE member.real_estate_broker_office SET retired_by_load_id = $1 WHERE retired_by_load_id IS NULL")

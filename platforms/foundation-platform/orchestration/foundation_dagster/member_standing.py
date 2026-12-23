@@ -131,9 +131,11 @@ def definitions(platform=None):
         listing_url = privacy.database_url(secrets, platform, "listing_holder")
         held = hold_listings(listing_url, member_url)
         context.log.info(count_for_move(listing_url))
-        return MaterializeResult(metadata={**counts, **{f"brokerage_ended_{why}": n for why, n in ended.items()},
-                                           "listings_paused": held["paused"], "listings_resumed": held["resumed"],
-                                           "listings_closed": held["closed"]})
+        done = {**counts, **{f"brokerage_ended_{why}": n for why, n in ended.items()}, "listings_paused": held["paused"],
+                "listings_resumed": held["resumed"], "listings_closed": held["closed"]}
+        # The run's counts in its log too, where prod-check reads them.
+        context.log.info(f"member standing: {json.dumps(done)}")
+        return MaterializeResult(metadata=done)
 
     sensor = AutomationConditionSensorDefinition(
         "member_standing_automation", target=[key], run_tags=run_tags(platform),
