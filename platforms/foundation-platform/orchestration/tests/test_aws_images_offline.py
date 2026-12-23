@@ -124,7 +124,7 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
         with mock.patch.object(self.module, "run", side_effect=self.run):
             self.module.loads_offline(Path("code-location.oci.tar"), CONFIG)
         runs = self.docker_runs()
-        self.assertEqual(len(runs), 3)
+        self.assertEqual(len(runs), 4)
         for call in runs:
             self.assert_offline(call)
 

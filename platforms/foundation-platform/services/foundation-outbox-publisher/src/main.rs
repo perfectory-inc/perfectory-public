@@ -543,6 +543,8 @@ enum Command {
     VerifyStaticReleaseToolchain,
     #[command(name = "verify-lakehouse-engine-extensions")]
     VerifyLakehouseEngineExtensions,
+    #[command(name = "verify-search-engine")]
+    VerifySearchEngine,
     #[command(name = "verify-lakehouse-registry")]
     VerifyLakehouseRegistry,
     #[command(name = "check-lakehouse-catalog-writes")]
@@ -1103,6 +1105,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::VerifyLakehouseEngineExtensions => {
             Box::pin(async { foundation_publisher_silver::duckdb_extensions::verify() })
         }
+        Command::VerifySearchEngine => Box::pin(search_engine::verify()),
         Command::VerifyLakehouseRegistry => Box::pin(lakehouse_registry_control::verify()),
         Command::CheckLakehouseCatalogWrites => Box::pin(lakehouse_catalog_writes_check::run()),
         Command::ReconcileLakehouseCatalog => Box::pin(lakehouse_catalog_reconcile::run()),
