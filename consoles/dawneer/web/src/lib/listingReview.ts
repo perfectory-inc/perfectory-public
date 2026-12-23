@@ -44,8 +44,20 @@ export function descriptionText(doc: unknown): string {
     .join(inline ? "" : "\n");
 }
 
-/** What a refused transition means to the reviewer, by the listing API's status. */
-export function refusalMessage(status: number, fallback: string): string {
+/** Why a listing may not be published now, by the listing API's reason: its lister's standing, not the reviewer's. */
+const LISTER_REFUSAL: Record<string, string> = {
+  posting_restricted: "이 매물을 낸 회원이나 사무소·사업자가 게시 제한 중이라 게시할 수 없습니다.",
+  office_suspended: "이 매물을 낸 사무소가 휴업 중이라 게시할 수 없습니다.",
+  business_suspended: "이 매물을 낸 사업자가 휴업 중이라 게시할 수 없습니다.",
+  business_closed: "이 매물을 낸 사업자가 폐업해 게시할 수 없습니다.",
+};
+
+/** What a refused transition means to the reviewer, by the listing API's reason or else its status. */
+export function refusalMessage(status: number, fallback: string, reason?: string, until?: string): string {
+  const lister = reason && LISTER_REFUSAL[reason];
+  if (lister) {
+    return until ? `${lister} 제한은 ${new Date(until).toLocaleString("ko-KR")}에 끝납니다.` : lister;
+  }
   switch (status) {
     case 403:
       return "검토자 역할(Operator·Admin)이 없습니다.";

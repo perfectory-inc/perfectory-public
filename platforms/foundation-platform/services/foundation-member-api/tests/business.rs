@@ -21,7 +21,7 @@ use foundation_member_api::certificate::{read_imported, Job, Line, TextReader};
 use foundation_member_api::erasure;
 use foundation_member_api::identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson};
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
-use foundation_member_api::title_deed::ownership;
+use foundation_member_api::title_deed::{ownership, title_deed_opened};
 use foundation_member_api::vault::{MemberKeys, Vault};
 use foundation_member_api::{schema, Claim, Queries, Refusal};
 use sqlx::PgPool;
@@ -1193,6 +1193,14 @@ async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_l
         .fetch_one(&pool)
         .await?;
         assert_eq!(audited, 1);
+        // The look is kept for the review it was in, and goes with the paper it was at.
+        let now = chrono::Utc::now();
+        let ago = now - chrono::TimeDelta::minutes(5);
+        assert!(title_deed_opened(&pool, listing, ago).await?);
+        assert!(!title_deed_opened(&pool, listing, now + chrono::TimeDelta::minutes(5)).await?, "opened before the review");
+        assert!(!title_deed_opened(&pool, Uuid::now_v7(), ago).await?, "another listing's");
+        sqlx::query("DELETE FROM member.listing_document").execute(&pool).await?;
+        assert!(!title_deed_opened(&pool, listing, ago).await?);
         Ok(())
     })
     .await

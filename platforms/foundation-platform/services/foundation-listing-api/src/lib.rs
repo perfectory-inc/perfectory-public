@@ -16,6 +16,7 @@ pub mod members;
 pub mod photo;
 mod places;
 pub mod placing;
+mod posting;
 mod purge;
 pub mod rehome;
 pub mod report;

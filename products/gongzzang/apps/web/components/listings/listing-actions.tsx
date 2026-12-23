@@ -3,8 +3,9 @@
 /**
  * What a member does with a listing besides editing it: an office's draft is published at once (the broker answers for
  * it), a direct one goes to review with its title deed (and an agent's power of attorney and the owner's seal
- * certificate) for staff to check ownership, a published or paused listing is closed. The platform's lifecycle decides which
- * applies (its transitions `publish`, `submit` and `close`); a rejection is edited into a draft first. After a
+ * certificate) for staff to check ownership, and one in any other status but closed is closed: taken off the public list, or
+ * given up before it ever was on it. The platform's lifecycle decides which applies (its transitions `publish`, `submit`
+ * and `close`); a rejection is edited into a draft first. After a
  * transition the owner's reads are fetched again.
  */
 
@@ -32,26 +33,28 @@ import {
 } from "@/lib/listings/mutations";
 import type { Listing } from "@/lib/listings/platform";
 
-function actionOf(listing: Listing): MemberAction | null {
-  switch (listing.status) {
-    case "draft":
-      return listing.transaction_method === "brokerage" ? "publish" : "submit";
-    case "published":
-    case "paused":
-      return "close";
-    default:
-      return null;
-  }
+/** What a draft does next. */
+function nextOf(listing: Listing): "publish" | "submit" | null {
+  if (listing.status !== "draft") return null;
+  return listing.transaction_method === "brokerage" ? "publish" : "submit";
+}
+
+/** The words of a close: off the public list, or, for one never published, its review called off or its draft given up. */
+function closeOf(listing: Listing): "close" | "withdraw" | "discard" | null {
+  if (listing.status === "closed") return null;
+  if (listing.published_at) return "close";
+  return listing.status === "in_review" ? "withdraw" : "discard";
 }
 
 export function ListingActions({ listing }: { listing: Listing }): React.ReactElement | null {
   const t = useTranslations("listingForm.actions");
   const queryClient = useQueryClient();
-  const action = actionOf(listing);
+  const next = nextOf(listing);
+  const close = closeOf(listing);
   const act = useMutation({
     mutationFn: (to: MemberAction) => actOnListing(listing, to),
     onSuccess(_, to) {
-      toast.success(t(`${to}Done`));
+      toast.success(t(to === "close" ? `${close ?? "close"}Done` : `${to}Done`));
     },
     async onError(error) {
       if (isHTTPError(error) && error.response.status === 412) toast.error(t("moved"));
@@ -62,46 +65,61 @@ export function ListingActions({ listing }: { listing: Listing }): React.ReactEl
       void queryClient.invalidateQueries({ queryKey: newestListingKey(listing.listing_id) });
     },
   });
+  if (!close) return null;
+  return (
+    <div className="flex gap-2">
+      {next === "submit" ? (
+        <SubmitWithDeed
+          listingId={listing.listing_id}
+          busy={act.isPending}
+          onSubmit={() => act.mutate("submit")}
+        />
+      ) : null}
+      {next === "publish" ? (
+        <Button
+          type="button"
+          variant="primary"
+          size="sm"
+          disabled={act.isPending}
+          onClick={() => act.mutate("publish")}
+        >
+          {t("publish")}
+        </Button>
+      ) : null}
+      <CloseListing words={close} busy={act.isPending} onClose={() => act.mutate("close")} />
+    </div>
+  );
+}
+
+/** A close, asked once more: it takes effect at once. */
+function CloseListing({
+  words,
+  busy,
+  onClose,
+}: {
+  words: "close" | "withdraw" | "discard";
+  busy: boolean;
+  onClose: () => void;
+}): React.ReactElement {
+  const t = useTranslations("listingForm.actions");
   const [confirming, setConfirming] = useState(false);
-  if (!action) return null;
-  if (action === "submit") {
-    return (
-      <SubmitWithDeed
-        listingId={listing.listing_id}
-        busy={act.isPending}
-        onSubmit={() => act.mutate("submit")}
-      />
-    );
-  }
-  if (action !== "close") {
-    return (
-      <Button
-        type="button"
-        variant="primary"
-        size="sm"
-        disabled={act.isPending}
-        onClick={() => act.mutate(action)}
-      >
-        {t(action)}
-      </Button>
-    );
-  }
-  // A close takes the listing off the public list at once: asked once more.
   return (
     <Dialog open={confirming} onOpenChange={setConfirming}>
       <Button
         type="button"
         variant="secondary"
         size="sm"
-        disabled={act.isPending}
+        disabled={busy}
         onClick={() => setConfirming(true)}
       >
-        {t("close")}
+        {t(words)}
       </Button>
       <DialogContent closeLabel={t("confirmClose.cancel")}>
-        <DialogTitle className="text-lg font-semibold">{t("confirmClose.title")}</DialogTitle>
+        <DialogTitle className="text-lg font-semibold">
+          {t(`confirmClose.${words}.title`)}
+        </DialogTitle>
         <DialogDescription className="text-sm text-[var(--color-muted)]">
-          {t("confirmClose.description")}
+          {t(`confirmClose.${words}.description`)}
         </DialogDescription>
         <div className="flex justify-end gap-2">
           <DialogClose asChild>
@@ -113,13 +131,13 @@ export function ListingActions({ listing }: { listing: Listing }): React.ReactEl
             type="button"
             variant="destructive"
             size="sm"
-            disabled={act.isPending}
+            disabled={busy}
             onClick={() => {
               setConfirming(false);
-              act.mutate("close");
+              onClose();
             }}
           >
-            {t("confirmClose.confirm")}
+            {t(words)}
           </Button>
         </div>
       </DialogContent>

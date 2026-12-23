@@ -139,6 +139,8 @@
       "submit": "검토 요청",
       "publish": "바로 올리기",
       "close": "닫기",
+      "withdraw": "심사 거두기",
+      "discard": "지우기",
       "submitDone": "검토를 요청했어요",
       "confirmSubmit": {
         "title": "소유 확인 서류를 올려 주세요",
@@ -152,11 +154,22 @@
       },
       "publishDone": "매물을 올렸어요",
       "closeDone": "매물을 닫았어요",
+      "withdrawDone": "심사를 거뒀어요",
+      "discardDone": "매물을 지웠어요",
       "moved": "그사이 매물이 바뀌었어요. 새로 불러왔으니 다시 해 주세요.",
       "confirmClose": {
-        "title": "매물을 닫을까요?",
-        "description": "닫으면 매물 목록과 지도에서 바로 내려가요. 다시 올리려면 고친 뒤 다시 올려요.",
-        "confirm": "닫기",
+        "close": {
+          "title": "매물을 닫을까요?",
+          "description": "닫으면 매물 목록과 지도에서 바로 내려가요. 다시 올리려면 고친 뒤 다시 올려요."
+        },
+        "withdraw": {
+          "title": "심사를 거둘까요?",
+          "description": "검토를 멈추고 올리지 않아요. 고치면 다시 검토를 요청할 수 있어요."
+        },
+        "discard": {
+          "title": "매물을 지울까요?",
+          "description": "아직 올리지 않은 매물이에요. 지워도 내 매물에 내림으로 남고, 고치면 다시 올릴 수 있어요."
+        },
         "cancel": "그대로 두기"
       },
       "error": "처리하지 못했어요"
