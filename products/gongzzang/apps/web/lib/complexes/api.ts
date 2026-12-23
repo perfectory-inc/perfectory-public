@@ -20,7 +20,7 @@ export const ComplexListItemSchema = z.object({
   official_complex_code: z.string(),
   name: z.string(),
   kind: z.string(),
-  status: z.string().nullish(),
+  development_stage: z.string().nullish(),
   address_text: z.string().nullish(),
 });
 
@@ -62,7 +62,7 @@ const SORTS: Record<ComplexFilters["sort"], (a: IndexRow, b: IndexRow) => number
 /**
  * One page of the list, read from the index on the parcel edge: every complex is in
  * the one document (1,442 on 2026-11-09), so the search, the filters, the 시도 facet and the pages
- * run here. The facet counts the complexes the search and the status filter leave, before the 시도
+ * run here. The facet counts the complexes the search and the stage filter leave, before the 시도
  * filter, so choosing a 시도 does not hide the others.
  *
  * The list's unit is a whole complex: ILIS's level 0, or a complex with no stated level. Its parts
@@ -75,8 +75,8 @@ export function pageOfComplexes(index: ComplexIndex, filters: ComplexFilters): C
     (row) =>
       (row.hierarchy_level ?? 0) === 0 &&
       (q === "" || row.name.toLowerCase().includes(q) || row.official_complex_code.includes(q)) &&
-      (filters.statuses.length === 0 ||
-        (filters.statuses as readonly string[]).includes(row.status)),
+      (filters.stages.length === 0 ||
+        (filters.stages as readonly string[]).includes(row.development_stage ?? "")),
   );
   const facet = new Map<string, SidoFacetEntry>();
   for (const row of matching) {
@@ -99,7 +99,7 @@ export function pageOfComplexes(index: ComplexIndex, filters: ComplexFilters): C
       official_complex_code: row.official_complex_code,
       name: row.name,
       kind: row.kind,
-      status: row.status,
+      development_stage: row.development_stage,
       address_text: row.address_text,
     })),
     sido_facet: [...facet.values()].sort((a, b) => a.sido_code.localeCompare(b.sido_code)),

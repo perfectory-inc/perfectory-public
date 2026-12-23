@@ -5,7 +5,7 @@ import { complexPanelEntry } from "@/lib/complexes/panel-target";
 import {
   COMPLEX_VALUES_NAMESPACE,
   complexKindLabel,
-  complexStatusLabel,
+  developmentStageLabel,
   stated,
 } from "@/lib/complexes/wire-values";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -14,7 +14,7 @@ import { usePanelStack } from "@/lib/panel/use-panel-stack";
  * One complex in the list.
  *
  * Two lines: the name, then the facts that tell one 산업단지 from another with the same word in it —
- * where it is, what kind it is, what state it is in. A fact the source did not state contributes no
+ * where it is, what kind it is, what stage it is at. A fact the source did not state contributes no
  * separator and no gap; the row is the pieces that exist, joined. 1,442 complexes have an address
  * and six do not, and the six must not read as "address: (blank)".
  *
@@ -31,7 +31,7 @@ export function ComplexRow({ item }: { item: ComplexListItem }) {
   const meta = [
     stated(item.address_text),
     complexKindLabel(tValues, item.kind),
-    complexStatusLabel(tValues, item.status),
+    developmentStageLabel(tValues, item.development_stage),
   ].filter((piece): piece is string => piece !== undefined);
 
   const body = (

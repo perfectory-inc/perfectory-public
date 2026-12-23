@@ -6,7 +6,7 @@ import type { ComplexInfo } from "@/lib/api/complexes";
 import {
   COMPLEX_VALUES_NAMESPACE,
   complexKindLabel,
-  complexStatusLabel,
+  developmentStageLabel,
   lotSalesStatusLabel,
   stated,
 } from "@/lib/complexes/wire-values";
@@ -81,12 +81,8 @@ function ProseBlock({ label, value }: { label: string; value: string | null | un
  *
  * A column the source did not state has **no row at all**, rather than a row reading `—`: a dash
  * asserts that the field was considered and found empty, which is a claim the data does not make.
- * Two exceptions, both because absence and a value mean different things here:
- * - `development_progress_percent` renders whenever it is present, including `"0.00"` — site works
- *   that have not started is an answer, not a blank.
- * - `status: "unknown"` renders its own label. Per the Catalog contract, `unknown` means the source
- *   stated a lifecycle this contract does not recognize, while absent means it stated none; folding
- *   the first into the second would discard the fact that the source said *something*.
+ * `development_progress_percent` renders whenever it is present, including `"0.00"`: site works
+ * that have not started is an answer, not a blank.
  */
 export function ComplexSummaryCard({
   entry,
@@ -101,7 +97,7 @@ export function ComplexSummaryCard({
   const tValues = useTranslations(COMPLEX_VALUES_NAMESPACE);
 
   const kindLabel = complexKindLabel(tValues, data.kind);
-  const statusLabel = complexStatusLabel(tValues, data.status);
+  const stageLabel = developmentStageLabel(tValues, data.development_stage);
   const progress = stated(data.development_progress_percent);
   const lotSalesLabel = lotSalesStatusLabel(tValues, data.lot_sales_status);
 
@@ -123,7 +119,7 @@ export function ComplexSummaryCard({
 
       <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-[length:var(--text-body-sm)]">
         <TextRow label={t("address")} value={data.address_text} />
-        {statusLabel !== undefined && <Row label={t("status")}>{statusLabel}</Row>}
+        {stageLabel !== undefined && <Row label={t("developmentStage")}>{stageLabel}</Row>}
         {lotSalesLabel !== undefined && <Row label={t("lotSales")}>{lotSalesLabel}</Row>}
         {/* `stated`, not a truthiness check: `"0.00"` is a real answer and must survive. */}
         {progress !== undefined && (

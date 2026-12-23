@@ -26,7 +26,7 @@ function row(overrides: Record<string, unknown> = {}) {
     official_complex_code: "141010",
     name: "반월특수지역",
     kind: "national",
-    status: "developing",
+    development_stage: "site_in_progress",
     address_text: "경기도 안산시, 시흥시, 화성시 일원",
     ...overrides,
   });
@@ -59,10 +59,10 @@ describe("ComplexRow", () => {
 
   it("drops the piece the source did not state instead of leaving a gap", () => {
     // Six canonical complexes have no address. A row that kept the separator would read as
-    // " · 일반산업단지 · 운영중", which looks like a rendering fault rather than an unstated fact.
-    renderRow(row({ address_text: null, kind: "general", status: "operating" }));
+    // " · 일반산업단지 · 조성완료", which looks like a rendering fault rather than an unstated fact.
+    renderRow(row({ address_text: null, kind: "general", development_stage: "site_completed" }));
 
-    expect(screen.getByText("일반산업단지 · 운영중")).toBeTruthy();
+    expect(screen.getByText("일반산업단지 · 조성완료")).toBeTruthy();
   });
 
   it("opens the panel on the lakehouse id the row carries", () => {
@@ -86,7 +86,7 @@ describe("ComplexRow", () => {
   });
 
   it("shows a wire value it has no Korean label for rather than a message key", () => {
-    renderRow(row({ kind: "some_future_kind", status: null }));
+    renderRow(row({ kind: "some_future_kind", development_stage: null }));
 
     expect(screen.getByText(/some_future_kind/)).toBeTruthy();
     expect(screen.queryByText(/complexValues\./)).toBeNull();

@@ -11,12 +11,11 @@ import { useTranslations } from "next-intl";
 import type { SidoFacetEntry } from "@/lib/complexes/api";
 import {
   COMPLEX_SORTS,
-  COMPLEX_STATUS_FILTERS,
   type ComplexFilters,
   type ComplexSortKey,
   isSidoCode,
 } from "@/lib/complexes/filters";
-import type { ComplexStatus } from "@/lib/complexes/wire-values";
+import { DEVELOPMENT_STAGES, type DevelopmentStage } from "@/lib/complexes/wire-values";
 
 /**
  * Radix Select refuses an empty option value, so "every province" needs a name of its own.
@@ -25,7 +24,7 @@ import type { ComplexStatus } from "@/lib/complexes/wire-values";
 const ANY_SIDO = "all";
 
 /**
- * 시도 / 상태 / 정렬 filter row, plus the count.
+ * 시도 / 조성 단계 / 정렬 filter row, plus the count.
  *
  * Same shape as the listing filter bar (`components/listings/filter-bar.tsx`): a horizontal row of
  * labelled controls, the sort pushed to the right, all colour and size from `var(--color-*)` and
@@ -48,11 +47,11 @@ export function ComplexFilterBar({
   onPatch: (patch: Partial<ComplexFilters>) => void;
 }) {
   const t = useTranslations("complexes");
-  const tStatus = useTranslations("complexValues.status");
+  const tStage = useTranslations("complexValues.developmentStage");
 
-  const statusOptions = COMPLEX_STATUS_FILTERS.map((value) => ({
+  const stageOptions = DEVELOPMENT_STAGES.map((value) => ({
     value,
-    label: tStatus(value),
+    label: tStage(value),
   }));
 
   const labelClass =
@@ -81,11 +80,11 @@ export function ComplexFilterBar({
       </div>
 
       <div className="flex items-center gap-3">
-        <span className={labelClass}>{t("filter.status")}</span>
+        <span className={labelClass}>{t("filter.developmentStage")}</span>
         <MultiSelect
-          options={statusOptions}
-          value={filters.statuses}
-          onValueChange={(next) => onPatch({ statuses: next as ComplexStatus[] })}
+          options={stageOptions}
+          value={filters.stages}
+          onValueChange={(next) => onPatch({ stages: next as DevelopmentStage[] })}
         />
       </div>
 

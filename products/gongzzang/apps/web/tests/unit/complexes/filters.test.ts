@@ -23,12 +23,12 @@ describe("parseComplexFiltersFromSearchParams", () => {
     // A hand-edited URL is a caller like any other. What it must not do is reach the API as a
     // filter nobody offers and come back as an error the reader cannot act on.
     const sp = new URLSearchParams(
-      "sido_code=999&status=operating,sold_out&sort=price_asc&page=-3",
+      "sido_code=999&development_stage=site_completed,sold_out&sort=price_asc&page=-3",
     );
     const filters = parseComplexFiltersFromSearchParams(sp);
 
     expect(filters.sidoCode).toBeUndefined();
-    expect(filters.statuses).toEqual(["operating"]);
+    expect(filters.stages).toEqual(["site_completed"]);
     expect(filters.sort).toBe("name_asc");
     expect(filters.page).toBe(0);
   });
@@ -47,7 +47,7 @@ describe("applyComplexFiltersToSearchParams", () => {
     const filters = {
       q: "반월",
       sidoCode: "41" as const,
-      statuses: ["operating" as const, "developing" as const],
+      stages: ["site_completed" as const, "site_in_progress" as const],
       sort: "area_desc" as const,
       page: 3,
     };
@@ -94,7 +94,7 @@ describe("narrowingChanged", () => {
     expect(
       narrowingChanged(DEFAULT_COMPLEX_FILTERS, {
         ...DEFAULT_COMPLEX_FILTERS,
-        statuses: ["operating"],
+        stages: ["site_completed"],
       }),
     ).toBe(true);
   });

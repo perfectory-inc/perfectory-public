@@ -71,11 +71,7 @@ export const ComplexInfoSchema = z.object({
   official_complex_code: z.string(),
   name: z.string(),
   kind: z.string(),
-  /**
-   * `"unknown"` and absent are different answers. `unknown` means the source stated a lifecycle
-   * this contract does not recognize; absent means it stated none.
-   */
-  status: z.string().nullish(),
+  development_stage: z.string().nullish(),
   address_text: z.string().nullish(),
   area_m2: z.number().int().nullish(),
   management_agency_name: z.string().nullish(),
