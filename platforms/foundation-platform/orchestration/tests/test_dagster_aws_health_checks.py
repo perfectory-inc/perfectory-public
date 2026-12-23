@@ -54,12 +54,15 @@ class TheLightChecksAskWhatDagstersOwnDo(unittest.TestCase):
 
     def test_the_daemon_is_healthy_only_when_the_heartbeats_say_so(self):
         asked = {f"DAGSTER_PG_{name}": "x" for name in ("HOST", "PORT", "DB", "USERNAME", "PASSWORD")}
-        for answer, healthy in ((True, True), (False, False), (None, False)):
-            stub = f"class C:\n def cursor(s): return s\n def execute(s, q): pass\n def fetchone(s): return ({answer},)\ndef connect(**_): return C()\n"
-            self.assertEqual(self.ran("daemon-check.py", stub=stub, **asked) == 0, healthy, answer)
+        for beats, healthy in (([("now", True), ("now", True)], True), ([("now", True), ("now", False)], False),
+                               ([("old", False)], False), ([], False),
+                               # A daemon the last deploy turned off: its row stays, under the process before.
+                               ([("now", True), ("now", True), ("before", False)], True)):
+            stub = f"class C:\n def cursor(s): return s\n def execute(s, q): pass\n def fetchall(s): return {beats}\ndef connect(**_): return C()\n"
+            self.assertEqual(self.ran("daemon-check.py", stub=stub, **asked) == 0, healthy, beats)
         # An upgrade of Dagster that moves the table or its patience fails here, before a deploy.
         self.assertEqual(DaemonHeartbeatsTable.name, "daemon_heartbeats")
-        self.assertIn("timestamp", DaemonHeartbeatsTable.columns)
+        self.assertLessEqual({"daemon_id", "timestamp"}, set(DaemonHeartbeatsTable.columns.keys()))
         self.assertEqual(DEFAULT_DAEMON_HEARTBEAT_TOLERANCE_SECONDS, 30 * 60)
 
 
