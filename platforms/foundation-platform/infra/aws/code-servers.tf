@@ -200,9 +200,12 @@ resource "aws_ecs_service" "code_server" {
   platform_version       = "LATEST"
   enable_execute_command = false
   propagate_tags         = "SERVICE"
-  # A new code server starts and registers before the old one stops: the location is never without one.
-  deployment_minimum_healthy_percent = 100
-  deployment_maximum_percent         = 200
+  # One code server at a time: the old one stops before the new one starts, as Dagster's own ECS example has it
+  # (examples/deploy_ecs/terraform/dagster-code-location). With two under one name the webserver heard the new server
+  # and read the old one's code, and started runs from the old image until the next release. A queued run starts without
+  # a code server (EcsRunLauncher); a sensor or schedule asks again.
+  deployment_minimum_healthy_percent = 0
+  deployment_maximum_percent         = 100
   deployment_circuit_breaker {
     enable   = local.deployment_circuit_breaker.enable
     rollback = local.deployment_circuit_breaker.rollback
