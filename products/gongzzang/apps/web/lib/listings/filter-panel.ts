@@ -1,13 +1,10 @@
 import catalog from "./listing-filters.json";
 
-/** The slider a range filter names in the listing contract. */
-export type SliderSpec = {
-  scale: "linear" | "log";
-  min: number;
-  max: number;
-  steps: number;
-  unit?: string;
-};
+/** The slider a range filter names in its contract: the amounts it stops at, or a scale cut in equal steps. */
+export type SliderSpec = { unit?: string } & (
+  | { stops: readonly number[] }
+  | { scale: "linear" | "log"; min: number; max: number; steps: number }
+);
 
 /**
  * One listing filter as declared_definitions.py writes it: a listing contract property with `x-listing.filter`, or a
@@ -90,8 +87,14 @@ function roundSignificant(value: number): number {
   return Math.round(value / magnitude) * magnitude;
 }
 
-/** The value at slider position `position` (0..steps). */
+/** The slider's last position; the first is 0. */
+export function sliderEnd(spec: SliderSpec): number {
+  return "stops" in spec ? spec.stops.length - 1 : spec.steps;
+}
+
+/** The value at slider position `position` (0..`sliderEnd`). */
 export function sliderValue(spec: SliderSpec, position: number, integer = false): number {
+  if ("stops" in spec) return spec.stops[Math.min(Math.max(position, 0), sliderEnd(spec))] ?? 0;
   const t = Math.min(Math.max(position, 0), spec.steps) / spec.steps;
   const raw =
     spec.scale === "log"
@@ -101,15 +104,15 @@ export function sliderValue(spec: SliderSpec, position: number, integer = false)
   return integer ? Math.round(value) : value;
 }
 
-/** The slider position whose stop is nearest `value` (on a log slider, nearest by ratio). */
+/** The slider position whose stop is nearest `value` (nearest by ratio, but on a linear scale). */
 export function sliderPosition(spec: SliderSpec, value: number): number {
-  if (spec.scale === "linear") {
+  if ("scale" in spec && spec.scale === "linear") {
     const t = (value - spec.min) / (spec.max - spec.min);
     return Math.min(Math.max(Math.round(t * spec.steps), 0), spec.steps);
   }
-  const distance = (stop: number) => Math.abs(Math.log(Math.max(value, 1) / stop));
+  const distance = (stop: number) => Math.abs(Math.log(Math.max(value, 1) / Math.max(stop, 1)));
   let nearest = 0;
-  for (let position = 1; position <= spec.steps; position++)
+  for (let position = 1; position <= sliderEnd(spec); position++)
     if (distance(sliderValue(spec, position)) < distance(sliderValue(spec, nearest)))
       nearest = position;
   return nearest;
@@ -125,7 +128,7 @@ export function rangeFromPositions(
 ): [number | undefined, number | undefined] {
   return [
     low <= 0 ? undefined : sliderValue(spec, low, integer),
-    high >= spec.steps ? undefined : sliderValue(spec, high, integer),
+    high >= sliderEnd(spec) ? undefined : sliderValue(spec, high, integer),
   ];
 }
 
@@ -136,6 +139,6 @@ export function positionsFromRange(
 ): [number, number] {
   return [
     low === undefined ? 0 : sliderPosition(spec, low),
-    high === undefined ? spec.steps : sliderPosition(spec, high),
+    high === undefined ? sliderEnd(spec) : sliderPosition(spec, high),
   ];
 }
