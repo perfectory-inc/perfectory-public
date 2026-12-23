@@ -21,10 +21,7 @@ import { sanitizeReturnTo } from "@/lib/url";
 // 모두 폐기. 클라가 foundation-platform manifest 를 읽고, 표준 mapbox-gl `type:"vector"`
 // source 의 tile URL 은 manifest.tiles_url_template 이 결정한다.
 //
-// `/dev-tiles` — dev 환경에서만 Next dev 가 자체 호스팅 (apps/web/public/dev-tiles/).
-// `/dev-x9-test` — X9 path 시각 검증 page. dev 한정.
 // `/fonts` — Pretendard variable subset CSS + woff2 정적 자산 (모든 페이지에 필요).
-// production 빌드는 R2 직결이라 본 prefix 없음. dev 의 *X9 path 시각 검증* 용도.
 // The metadata files Next serves (app/robots.ts, sitemap.ts, opengraph-image.png): search engines and link previews
 // read them without a session.
 const PUBLIC_PATHS = [
@@ -36,7 +33,6 @@ const PUBLIC_PATHS = [
   "/sitemap.xml",
   "/opengraph-image.png",
 ];
-const DEV_ONLY_PUBLIC_PATHS = ["/dev-tiles", "/dev-x9-test", "/preview-floors"];
 
 type PublicMapRoutePolicy = {
   kind: "exact" | "prefix";
@@ -183,16 +179,7 @@ function getPageRoutePolicy(pathname: string): PageRoutePolicy | undefined {
 function isPublic(pathname: string): boolean {
   return (
     getPublicMapRoutePolicy(pathname) !== undefined ||
-    [...PUBLIC_PATHS, ...DEV_ONLY_PUBLIC_PATHS].some(
-      (p) => pathname === p || pathname.startsWith(`${p}/`),
-    )
-  );
-}
-
-function isProductionDevOnlyPath(pathname: string): boolean {
-  return (
-    process.env.NODE_ENV === "production" &&
-    DEV_ONLY_PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
+    PUBLIC_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`))
   );
 }
 
@@ -293,12 +280,6 @@ function nextWithSecurityHeaders(reqHeaders: Headers, cspHeader: string): NextRe
   return res;
 }
 
-function notFoundWithSecurityHeaders(cspHeader: string): NextResponse {
-  const res = new NextResponse(null, { status: 404 });
-  res.headers.set("Content-Security-Policy", cspHeader);
-  return res;
-}
-
 function redirectWithSecurityHeaders(url: URL, cspHeader: string): NextResponse {
   const res = NextResponse.redirect(url);
   res.headers.set("Content-Security-Policy", cspHeader);
@@ -336,10 +317,6 @@ export async function proxy(req: NextRequest) {
   reqHeaders.set("Content-Security-Policy", cspHeader);
 
   // 3. Auth gate
-  if (isProductionDevOnlyPath(url.pathname)) {
-    return notFoundWithSecurityHeaders(cspHeader);
-  }
-
   if (url.pathname === ROUTES.home) {
     return redirectWithSecurityHeaders(new URL(ROUTES.listings.index, req.url), cspHeader);
   }

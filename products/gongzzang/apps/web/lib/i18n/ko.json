@@ -339,62 +339,6 @@
       }
     }
   },
-  "previewFloors": {
-    "unknown": "미상",
-    "none": "없음",
-    "present": "있음",
-    "rooftop": "옥탑",
-    "rooftopUse": "옥탑 용도 · {use}",
-    "floorComposition": "층 구성 · 표제부",
-    "aboveGround": "지상",
-    "belowGround": "지하",
-    "floorSuffix": "층",
-    "unitSuffix": "호",
-    "exclusiveArea": "전용 {area}",
-    "areaMismatch": "면적 미정합",
-    "titleUnavailable": "표제부 정보 없음",
-    "singleBuilding": "단일 동",
-    "stats": {
-      "parcel": "필지",
-      "building": "건물 (표제부)",
-      "unit": "호실 (전유부)",
-      "area": "전용면적 정합"
-    },
-    "header": {
-      "eyebrow": "건축물대장 · 실데이터 정합",
-      "title": "필지 데이터 정합 인스펙터",
-      "description": "표제부(층)·전유부(호)·전유공용면적(전용면적) 세 대장을 관리번호와 PNU로 이어 만든 필지 카드예요. 필지는 탭으로, 각 호실은 눌러 조인된 원본을 확인하세요. (JS 없이 동작)"
-    },
-    "connection": {
-      "title": "무엇이 연결됐나",
-      "subtitle": "세 대장 → 조인 키 → 서빙 카드",
-      "titleRegister": {
-        "name": "표제부",
-        "summary": "건물 한 채의 신분증",
-        "fields": "지상·지하 층수 · 옥탑 · 연면적"
-      },
-      "exclusiveUnit": {
-        "name": "전유부",
-        "summary": "호실 명단",
-        "fields": "동 · 호명 · 층 (구조화 칸)"
-      },
-      "exclusiveArea": {
-        "name": "전유공용면적",
-        "summary": "호실별 면적",
-        "fields": "전용면적(㎡) · 전유/공용 구분"
-      },
-      "unitAreaKey": "전유부 ↔ 면적: 관리번호(mgm_bldrgst_pk) 직결 · 100%",
-      "parcelKey": "대장 ↔ 필지: PNU (표준 11번째=1)",
-      "unitNameKey": "호명 대조: PNU + 동 + 호명"
-    },
-    "inspector": {
-      "title": "필지 인스펙터",
-      "subtitle": "탭 = 필지 · 칩 = 동 · 클릭 = 호실 상세",
-      "unitCount": "호실 {count}개",
-      "buildingCount": " · {count}개 동"
-    },
-    "footnote": "지상/지하는 표제부, 옥탑 유무·면적·용도는 전유공용면적 옥탑 행(층구분 30)에서 정합. 데모 8필지 중 5필지 수록."
-  },
   "panels": {
     "parcel": {
       "empty": "필지 정보가 없어요",
