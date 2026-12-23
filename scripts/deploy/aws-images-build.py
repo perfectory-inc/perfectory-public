@@ -125,7 +125,6 @@ TIPPECANOE_DOCKERFILE, TIPPECANOE_CONTEXT = "infra/tiles/tippecanoe/Dockerfile",
 # The documents task: the intelligence platform's notice reader (its own Dockerfile) with the publisher and the lane runner.
 DOCUMENTS_DOCKERFILE = "orchestration/deploy/Dockerfile.aws-documents"
 READER_DOCKERFILE, READER_CONTEXT = "../intelligence-platform/jobs/document_text/Dockerfile", ".."
-TILE_BAKE_CONTRACT = PLATFORM_TREE / "config" / "tile-bake-containers.contract.json"
 RELEASE_BUILD_CONTRACT = ROOT / "tools" / "release-build.contract.json"
 # The one AWS image off Graviton (config/aws-platform.contract.json collect.lanes.vworld_dataset_sweep.files.task).
 RAON_TARGET = "linux/amd64"

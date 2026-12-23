@@ -1,19 +1,10 @@
-# Container runtime policy for one Compose file, as `docker compose config --no-interpolate
-# --format json` normalizes it (scripts/guard/check-container-runtime-policy.sh runs it). The
-# engine resolves anchors, aliases, `extends`, `include` and `!reset` first, so every rule reads
-# the final service and none of them needs the YAML-syntax bans the hand parser carried.
+# Container runtime policy for one Compose file as it is written (lefthook.yml `checks`); the YAML parser resolves
+# anchors and merge keys, and a file another one extends or includes is judged by itself.
 #
 # Prevents: a host-root escape or a moved image. Mounting the engine socket or sharing the host's
-# PID/network namespace gives a container root on the host (node-exporter and cAdvisor are
-# kept off both for that reason); a published port without a loopback bind serves a dev
+# PID/network namespace gives a container root on the host; a published port without a loopback bind serves a dev
 # database to the network; a literal secret lands in a public repository; and a tag without a
 # digest runs whatever the registry serves next.
-#
-# The guard runs compose with `--no-env-resolution` (env files are never read, so no local secret
-# reaches the document) and `--no-path-resolution` (paths stay as written).
-#
-# `data.context`: `contract_images` (names the static-release contract projects) and
-# `contract_owner_valid` (the guard checked the file's `x-perfectory-contract-image-owner` script).
 package compose
 
 import rego.v1
@@ -26,11 +17,8 @@ required_env := `^\$\{[A-Z][A-Z0-9_]*:\?[^}]+\}$`
 
 safe_bind := `^(?:127\.0\.0\.1|\$\{[A-Z_][A-Z0-9_]*:-127\.0\.0\.1\}):(?:[0-9]+|\$\{[A-Z_][A-Z0-9_]*:-[0-9]+\}):[0-9]+(?:/(?:tcp|udp))?$`
 
-engine_socket := `(?:^|/)(?:var/)?run/docker\.sock(?:$|[:/])|//\./pipe/docker_engine`
-
-contract_image := `^\$\{([A-Z][A-Z0-9_]*IMAGE[A-Z0-9_]*):\?[^}]+\}$`
-
-slashed(path) := replace(path, "\\", "/")
+# Anywhere in a value: `${SOCKET:-/var/run/docker.sock}` mounts it too.
+engine_socket := `docker\.sock|docker_engine`
 
 deny contains msg if {
 	some name, service in input.services
@@ -57,7 +45,7 @@ deny contains msg if {
 	some name, service in input.services
 	walk(service, [_, value])
 	is_string(value)
-	regex.match(engine_socket, slashed(value))
+	regex.match(engine_socket, value)
 	msg := sprintf("service %s: mounting a container-engine control socket is forbidden (%s)", [name, value])
 }
 
@@ -96,17 +84,29 @@ loopback(port) if {
 	regex.match(safe_bind, port)
 }
 
-# A literal short-syntax port (`"127.0.0.1:5432:5432"`) is normalized to its long form.
+# The long form.
 loopback(port) if {
 	is_object(port)
 	port.host_ip == "127.0.0.1"
+}
+
+# A file named otherwise is not judged (lefthook.yml picks `*compose*`), so none is pulled in from here.
+deny contains msg if {
+	some name, service in input.services
+	file := object.get(service, ["extends", "file"], "compose.yml")
+	not regex.match(`^[^$]*compose[^/$]*\.ya?ml$`, file)
+	msg := sprintf("service %s: extends %s, which the Compose policy does not judge; name it *compose*.yml", [name, file])
+}
+
+deny contains msg if {
+	input.include
+	msg := "include is unsupported; the Compose policy judges one file at a time"
 }
 
 deny contains msg if {
 	some name, service in input.services
 	image := service.image
 	not image_is_immutable(image)
-	not contract_image_allowed(image)
 	msg := sprintf("service %s: image %s needs tag@sha256 (only *:local may omit a digest)", [name, image])
 }
 
@@ -123,17 +123,11 @@ image_is_immutable(reference) if {
 	regex.match(`^[^\s${}]+:[^\s/:${}]+$`, parts[0])
 }
 
-contract_image_allowed(reference) if {
-	[_, variable] := regex.find_all_string_submatch_n(contract_image, reference, 1)[0]
-	variable in data.context.contract_images
-	data.context.contract_owner_valid == true
-}
-
 deny contains msg if {
 	some name, service in input.services
-	build := service.build
-	not local_context(object.get(build, "context", null))
-	msg := sprintf("service %s: build context %v must be . or a literal ./ path below the Compose file", [name, object.get(build, "context", null)])
+	context := build_context(service.build)
+	not local_context(context)
+	msg := sprintf("service %s: build context %v must be . or a literal ./ path below the Compose file", [name, context])
 }
 
 deny contains msg if {
@@ -142,6 +136,11 @@ deny contains msg if {
 	service.build[key]
 	msg := sprintf("service %s: build %s is unsupported (it reads outside the declared context)", [name, key])
 }
+
+# The short form is the context itself.
+build_context(build) := build if is_string(build)
+
+build_context(build) := object.get(build, "context", null) if is_object(build)
 
 local_context(".")
 

@@ -46,11 +46,8 @@ from redact import redact  # noqa: E402
 SCHEMA = "foundation-platform.release_manifest.v1"
 # Compose files whose `build:` entries are images the runtime starts; an image two files build from
 # one Dockerfile (the publisher) is built once.
-# Outside the platform tree: the Dawneer console's with its source, and the verification
-# image host crate tests run in at the repository root, beside the toolchain pin it copies.
-COMPOSE_FILES = ("docker-compose.yml",
-                 "../../consoles/dawneer/compose.yml",
-                 "../../compose.verify-image.yml")
+# Outside the platform tree: the Dawneer console's with its source.
+COMPOSE_FILES = ("docker-compose.yml", "../../consoles/dawneer/compose.yml")
 
 
 def admission():

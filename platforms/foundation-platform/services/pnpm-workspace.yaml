@@ -21,11 +21,18 @@ catalog:
 
 # Dependencies whose install scripts run (pnpm 11 and later fail an install on any other build script):
 # esbuild and workerd, wrangler's bundler and local runtime, ran by default under pnpm 9.
-# `overrides` below is rendered from tools/npm/security-overrides.contract.json.
 allowBuilds:
   esbuild: true
   workerd: true
 
+# A version whose publisher proves less than an earlier one did is refused: what a stolen token publishes.
+trustPolicy: no-downgrade
+# undici's maintainer published 6.19 to 6.21 by hand, after versions with provenance; @types/node 20 names this one.
+trustPolicyExclude:
+  - undici-types@6.21.0
+
+# Floors for packages others pull in: `pnpm audit --fix` writes them, then `pnpm install` moves the lockfile (a frozen
+# install refuses a lockfile that disagrees). `vite` is the technology contract's pin (sync-technology-versions.py).
 overrides:
   "esbuild@>=0.0.0 <0.29.0": "^0.28.1"
   "postcss@>=8.0.0 <9.0.0": "^8.5.23"

@@ -23,7 +23,7 @@
 |---|---|
 | Rust 툴체인 | `rust-toolchain.toml` |
 | 언어·런타임·패키지 관리자 판 | `tools/technology-versions.contract.json` (`scripts/catalog/sync-technology-versions.py` 가 나머지에 쓴다) |
-| 컨테이너 이미지 | `tools/container-images.env` |
+| 컨테이너 이미지 | `tools/technology-versions.contract.json` `container_images` (Renovate 가 모든 사본을 함께 올린다) |
 | CLI 바이너리(lychee 등) | `aqua.yaml` |
 | Rust 의존 | 각 영역 `Cargo.toml`·`Cargo.lock` (라이선스·보안은 `deny.toml`) |
 | JS 의존 | 각 `package.json`·`pnpm-lock.yaml` |

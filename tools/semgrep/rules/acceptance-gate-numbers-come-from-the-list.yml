@@ -1,0 +1,26 @@
+# A bound that accepts or refuses data is declared once, in contracts/lakehouse/acceptance-gates.contract.json with its
+# unit and reason, and the code asks for it by the gate's id (`acceptance_gates::threshold`, `acceptance_gates.threshold`).
+#
+# Prevents: the same bound written in two languages. The gates' numbers were in 6 files and declared in 5 other places,
+# and one load's minimum sample was written in Python and again in Rust with nothing holding the two together.
+rules:
+  - id: acceptance-gate-numbers-come-from-the-list
+    languages: [regex]
+    severity: ERROR
+    message: >-
+      This writes a bound that judges data as a number. Declare it in acceptance-gates.contract.json with its unit and
+      reason, and read it by the gate's id.
+    paths:
+      include:
+        - /**/foundation-publisher-silver/src/*_stage.rs
+        - /**/foundation-outbox-publisher/src/gold_versions*.rs
+        - /**/foundation_dagster/table_health.py
+        - /**/foundation_dagster/*_checks.py
+        - /tools/semgrep/rules/acceptance-gate-numbers-come-from-the-list.rs
+      exclude:
+        # Which regulation zones a parcel's page names: a rule of the page, not a judgement of the data.
+        - /**/regulation_zone_stage.rs
+    pattern-either:
+      - pattern-regex: (?m)^\s*(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+\w*(?:SHARE|FRACTION|SIGMAS|TOLERANCE|THRESHOLD)\w*\s*:[^=\n]+=\s*[\d.]
+      - pattern-regex: (?m)^\w*(?:SHARE|FRACTION|SIGMAS|TOLERANCE|THRESHOLD)\w*\s*(?::[^=\n]+)?=\s*[\d.]
+      - pattern-regex: (?<![-=<>!])[<>]=?\s*\d*\.\d*[1-9]

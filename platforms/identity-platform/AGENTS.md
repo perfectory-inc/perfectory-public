@@ -4,7 +4,7 @@
 
 ## 검증
 
-- `bash scripts/verify/cargo-verify.sh platforms/identity-platform` (루트에서, Docker 필요). CI 는 `cargo xtask verify identity`.
+- `cargo xtask verify identity` (루트에서, CI 가 돌린다).
 
 ## 규칙
 

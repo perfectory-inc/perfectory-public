@@ -1,6 +1,6 @@
 // Fixture for tools/semgrep/rules/gongzzang-catalog-boundary.yml (`opengrep scan --test`). Not
-// compiled. The crate-directory rule is a path rule, proven by planting a file under one of those
-// directories (scripts/guard/semgrep-rules.sh); `--test` does not apply paths.
+// compiled. The crate-directory rule is a path rule, and `--test` does not
+// apply paths.
 const PARCELS: &'static str = "/api/v1/parcels";
 static BUILDINGS: &str = "/api/v1/buildings";
 const LISTINGS: &str = "/api/v1/listings";

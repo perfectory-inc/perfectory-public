@@ -41,3 +41,7 @@ chrono = { workspace = true }
 rand = { workspace = true }
 rsa = { workspace = true }
 tower = { workspace = true }
+
+# sqlx is named only for its TLS feature (the workspace Cargo.toml says why).
+[package.metadata.cargo-shear]
+ignored = ["sqlx"]

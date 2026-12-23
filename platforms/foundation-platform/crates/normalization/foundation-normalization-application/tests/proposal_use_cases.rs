@@ -316,16 +316,6 @@ async fn apply_rejects_invalid_version_and_principal_before_persistence(
     Ok(())
 }
 
-#[test]
-fn rollback_requires_applied_application_snapshot() {
-    assert_eq!(
-        RollbackNormalizationApplication::validate_before_snapshot(&serde_json::Value::Null),
-        Err(NormalizationError::InvalidInput(
-            "before_snapshot must be a JSON object".to_owned()
-        ))
-    );
-}
-
 #[tokio::test]
 async fn rollback_trims_reason_and_dispatches_application() -> Result<(), NormalizationError> {
     let uow = Arc::new(RecordingUow::default());

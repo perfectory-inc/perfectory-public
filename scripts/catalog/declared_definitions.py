@@ -5,17 +5,14 @@ A definition file (a dataset folder's `platforms/foundation-platform/datasets/<l
 or `platforms/foundation-platform/jobs/<group>.definition.json` for a group that is not a dataset; schema
 `scripts/catalog/definition.v1.schema.json`) holds every fact of one group of datasets: its
 pipeline-graph nodes (the Dagster asset keys), the graph edges into them (their `deps`), the jobs that
-materialize them (the systemd unit Dagster launches), and its by-PNU lane, published schemas and host
-memory entries. `platform.definition.json` holds what no group owns: each artifact's prose and
-settings, and the order the artifacts listed their items in before the flip (`order`): those keep
+materialize them (`aws_jobs`), and its by-PNU lane and published schemas. `platform.definition.json` holds what no group owns: each artifact's prose and
+settings, and the order the artifacts list their items in (`order`): those keep
 their places and every later item follows sorted by id, so adding one never edits that file.
 
 The generated artifacts (GENERATED) are not committed: `generate` writes them into the
-tree where every reader has always found them. CI runs it after every checkout, the local hooks after
-every checkout and merge, and the host's admission computes them from the canonical commit with the
-control checkout's own renderers (`--renderers-root`). `check` holds that they generate and that git
-tracks none of them; `show` gives an artifact at any commit, for the readers of history. `split` is
-the bootstrap that made the definitions from the committed artifacts.
+tree where every reader has always found them. CI runs it after every checkout and the local hooks after
+every checkout and merge. `check` holds that they generate and that git tracks none of them; `show` gives
+an artifact at any commit, for the readers of history.
 
 Standard library only, as every guard here: definition files are JSON, the YAML 1.2 subset.
 """
@@ -41,7 +38,6 @@ SUFFIX = ".definition.json"
 JOBS = "platforms/foundation-platform/orchestration/jobs.v1.json"
 GRAPH = "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json"
 R2 = "platforms/foundation-platform/config/r2-connections.contract.json"
-MEMORY = "tools/host-memory-budget.contract.json"
 REGISTRY = "platforms/foundation-platform/contracts/schema-registry/registry.json"
 MAP = "docs/data-pipeline-map.md"
 ENDPOINTS = "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
@@ -129,7 +125,7 @@ DERIVED_ARTIFACTS = (EXAMPLE, MAP, LANE_INDEX, LAKEKEEPER, JOB_TABLES, PLATFORM_
                      LISTING_REPORT_WEB, LISTING_REPORT_CONSOLE, SIDO_LANES_CONSOLE, COLLECT_PREFIXES, READER_LOG_GROUPS)
 # Artifacts no definition section fills: the platform definition holds them whole. The naming registry
 # is the one home of every kind of data name.
-PLATFORM_ARTIFACTS = (NAMING, MEMORY)
+PLATFORM_ARTIFACTS = (NAMING,)
 
 
 class DefinitionError(Exception):
@@ -145,9 +141,9 @@ def kebab(name):
 
 
 # A table node's name is its data contract's (SSOT item 6): the node id is the table name in kebab
-# case, and the table name and its runtime binding are filled from the Rust contract artifact, never written.
+# case, and the table name is filled from the Rust contract artifact, never written.
 TABLE_TYPES = ("silver_table", "gold_table", "intelligence_table")
-TABLE_FIELDS = ("table_name", "runtime_bindings")
+TABLE_FIELDS = ("table_name",)
 CONTRACTS_PATH = "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json"
 
 
@@ -167,7 +163,7 @@ def table_ids(root):
 
 
 def with_table_names(definitions, ids):
-    """`definitions` with each table node's name and binding filled from its contract (`table_ids`)."""
+    """`definitions` with each table node's name filled from its contract (`table_ids`)."""
     for group, definition in definitions.items():
         for node in definition.get("assets", []):
             if node.get("type") not in TABLE_TYPES or "table_name" in node:
@@ -178,8 +174,7 @@ def with_table_names(definitions, ids):
                                       f"case ({CONTRACTS_PATH}); name the node after its table")
             at_end = list(node).index("evidence_refs") + 1 if "evidence_refs" in node else len(node)
             fields = list(node.items())
-            fields[at_end:at_end] = [("table_name", table),
-                                     ("runtime_bindings", [{"kind": "lakehouse_contract", "value": table}])]
+            fields[at_end:at_end] = [("table_name", table)]
             node.clear()
             node.update(fields)
     return definitions
@@ -204,112 +199,11 @@ def put(document, path, value):
     at(document, path[:-1])[path[-1]] = value
 
 
-# --- split: committed artifacts -> definitions -------------------------------------------------
-
-
-def items_of(documents, name):
-    path, shape, key = SLOTS[name][1], SLOTS[name][2], SLOTS[name][3]
-    # A list written before its slot existed has none of it (the AWS-only jobs).
-    found = at(documents[SLOTS[name][0]], path) if path[0] in documents[SLOTS[name][0]] else []
-    if shape == "list":
-        if not isinstance(found, list) or not all(isinstance(item, dict) and key in item for item in found):
-            raise DefinitionError(f"{SLOTS[name][0]} {'.'.join(path)}: a list of objects each with `{key}`")
-        ids = [item[key] for item in found]
-        return ids, dict(zip(ids, found, strict=True)), len(ids) != len(set(ids))
-    if not isinstance(found, dict):
-        raise DefinitionError(f"{SLOTS[name][0]} {'.'.join(path)}: an object keyed by name")
-    return list(found), dict(found), False
-
-
-def groups_of(documents):
-    """Group name per item, from what the items already say (the bootstrap grouping).
-
-    A by-PNU lane's group holds its lane line, its serving node, its Gold node and its published
-    schema. A job joins the group of the first node it writes that has one, else its own. A node is
-    in the group of the first job that writes it, else its own. An edge is in the group of the
-    first job that carries it, else the group of the node it ends at. A memory entry is its job's.
-    """
-    lanes, _, _ = items_of(documents, "by_pnu_lanes")
-    node_ids, nodes, _ = items_of(documents, "nodes")
-    edge_ids, edges, _ = items_of(documents, "edges")
-    job_ids, jobs, _ = items_of(documents, "jobs")
-    subject_ids, _, _ = items_of(documents, "subjects")
-    memory_ids, _, _ = items_of(documents, "host_memory")
-
-    node_group = {}
-    for lane in lanes:
-        for node_id in (f"{lane}-by-pnu-section-packs", f"gold-{lane}"):
-            if node_id in nodes:
-                node_group.setdefault(node_id, lane)
-    writes = {job_id: [edges[e]["to"] for e in jobs[job_id].get("pipeline_graph_edges", []) if e in edges]
-              for job_id in job_ids}
-    job_group = {}
-    for job_id in job_ids:
-        job_group[job_id] = next((node_group[n] for n in writes[job_id] if n in node_group), kebab(job_id))
-    for job_id in job_ids:
-        for node_id in writes[job_id]:
-            node_group.setdefault(node_id, job_group[job_id])
-    for node_id in node_ids:
-        node_group.setdefault(node_id, node_id)
-    edge_group = {}
-    for job_id in job_ids:
-        for e in jobs[job_id].get("pipeline_graph_edges", []):
-            if e in edges:
-                edge_group.setdefault(e, job_group[job_id])
-    for e in edge_ids:
-        edge_group.setdefault(e, node_group.get(edges[e]["to"], edges[e]["to"]))
-    by_subject = {f"foundation-platform.{lane.replace('-', '_')}_by_pnu": lane for lane in lanes}
-    return {
-        "jobs": job_group,
-        "nodes": node_group,
-        "edges": edge_group,
-        "by_pnu_lanes": {lane: lane for lane in lanes},
-        "host_memory": {job_id: job_group.get(job_id, kebab(job_id)) for job_id in memory_ids},
-        "subjects": {s: by_subject.get(s, s.removeprefix("foundation-platform.").replace("_", "-"))
-                     for s in subject_ids},
-    }
-
-
-def split(documents):
-    """The definitions that generate `documents` (artifact path -> parsed JSON)."""
-    groups = groups_of(documents)
-    definitions = {}
-    # The coordinates here are the artifacts' runtime extents, each with its `*_review` line; the file
-    # marker says so to scripts/guard/public-fixture-safety.py, whose line marker a JSON array splits.
-    platform = {"definition": DEFINITION,
-                "$comment": "public-repository-safety: reviewed-runtime-coordinate-inputs (the configured extents of the artifacts below, not places)",
-                "artifacts": {}, "order": {}}
-    for path in SOURCE_ARTIFACTS:
-        platform["artifacts"][path] = copy.deepcopy(documents[path])
-    for name, (path, where, shape, _key, section) in SLOTS.items():
-        ids, items, duplicated = items_of(documents, name)
-        if duplicated:
-            raise DefinitionError(f"{path} {'.'.join(where)}: an id is listed twice; one definition owns one id")
-        put(platform["artifacts"][path], where, None)
-        platform["order"][name] = ids
-        for item_id in ids:
-            item = copy.deepcopy(items[item_id])
-            if name == "edges":
-                if item["id"] != edge_id(item):
-                    raise DefinitionError(f"{path}: edge {item['id']} is not named `<from>-to-<to>` ({edge_id(item)})")
-                del item["id"]
-            if name == "nodes" and item.get("type") in TABLE_TYPES:
-                for field in TABLE_FIELDS:
-                    item.pop(field, None)
-            group = groups[name][item_id]
-            definition = definitions.setdefault(group, {"definition": DEFINITION, "group": group})
-            if shape == "list":
-                definition.setdefault(section, []).append(item)
-            else:
-                definition.setdefault(section, {})[item_id] = item
-    return platform, definitions
-
-
 # --- generate: definitions -> artifacts --------------------------------------------------------
 
 
-def generate(platform, definitions, ordered=True):
-    """Artifact path -> parsed JSON, from the definitions. Without `ordered`, items sort by id."""
+def generate(platform, definitions):
+    """Artifact path -> parsed JSON, from the definitions."""
     if platform.get("definition") != DEFINITION:
         raise DefinitionError(f"{PLATFORM_FILE}: definition must be {DEFINITION}")
     owner = {name: {} for name in SLOTS}
@@ -342,7 +236,7 @@ def generate(platform, definitions, ordered=True):
                 items[name][item_id] = item
     documents = copy.deepcopy(platform["artifacts"])
     for name, (path, where, shape, _key, _section) in SLOTS.items():
-        order = platform.get("order", {}).get(name, []) if ordered else []
+        order = platform.get("order", {}).get(name, [])
         stale = sorted(set(order) - set(items[name]))
         if stale:
             raise DefinitionError(f"{PLATFORM_FILE}: order.{name} lists {stale}, which no definition holds; remove them")
@@ -423,15 +317,13 @@ def live_area(naming, key):
 # Where a runtime or its configuration spells a data bucket (SSOT item 40): each name must be one NAMING declares,
 # so a renamed or retired bucket fails here instead of at the first request.
 BUCKET_SPELLINGS = (
-    ("platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse_registry.rs",
+    ("platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/runtime_environment.rs",
      r'Self::\w+ => "([a-z0-9-]+-(?:prod|dev))"'),
     ("platforms/foundation-platform/config/lakekeeper-prod.contract.json", r'"bucket": "([^"]+)"'),
     ("platforms/foundation-platform/config/lakekeeper-canary.contract.json", r'"bucket": "([^"]+)"'),
     (AWS, r'"state_bucket": "([^"]+)"'),
     ("platforms/foundation-platform/.env.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
     ("platforms/foundation-platform/.env.local.example", r"(?m)^FOUNDATION_PLATFORM_R2_\w+_BUCKET=(\S+)"),
-    ("products/gongzzang/contracts/platform-integration/lakehouse-registry-policy.v1.json",
-     r'"bucket_name": "([^"]+)"'),
 )
 WRANGLER_BUCKETS = ("platforms/foundation-platform/services/*/wrangler*.jsonc", r'"bucket_name": "([^"]+)"')
 
@@ -660,7 +552,7 @@ def aws_jobs_checked(root, documents, aws):
 CATALOG_LAKEKEEPER = "lakekeeper"
 # The groups whose jobs write tables: a collector feeds a table through Bronze, and the table's own load writes it.
 TABLE_WRITER_GROUPS = ("silver", "gold")
-# What a writer's contract step reads besides its own tables (data-quality-check.py CODE_CHANGE_TABLE and
+# What a writer's contract step reads besides its own tables (contract_judge.py CODE_CHANGE_TABLE and
 # CODE_SNAPSHOT_TABLE): the rows check counts a renumbered 시도 under its new code, the region rule reads the codes.
 # A check's read, not an input: the run may touch them and its lane may select them, but no edge feeds it, so a new
 # code release starts no lane (2026-12-19: the complex lane's rows check said the change table was "not read").
@@ -697,15 +589,7 @@ def lakekeeper_declaration(documents, aws):
       reconciler grants a pin as Lakekeeper's `write` (2026-12-10, W129: six bakes holding select alone were
       refused 403 on their pin); a lane with neither holds no client;
     - services: per always-on service that reads the catalog, `select` on the tables its contracts name
-      (`service_grants`);
-    - ledger_sources: per lane with a grant, the Bronze sources it writes (its `bronze/source=<id>/` write
-      prefixes) and, for a lane that writes a table, the ones it reads (its read prefixes: its load plans from
-      their ledger rows, whether or not their collector holds a grant), whose host ledger rows move
-      to the AWS ledger with it; and per lane that states `state: ledger` (what it has
-      done is the Bronze ledger) and runs (not paused), its
-      write and read prefixes' sources, with or without a grant: it decides what Bronze holds from those rows, so
-      they move in the release that turns its host writer off (the export refuses a source whose host writer still
-      runs; W123g, coordinator 2026-12-03 (c)).
+      (`service_grants`).
     """
     graph, jobs = documents[GRAPH], all_jobs(documents)
     nodes = {node["id"]: node for node in graph["nodes"]}
@@ -717,7 +601,7 @@ def lakekeeper_declaration(documents, aws):
     held = {node["id"]: node["table_name"] for node in marked}
     lanes_of = (aws.get("collect") or {}).get("lanes") or {}
     baked = {node for lane in lane_index(documents)["lanes"] for node in lane["serving_nodes"]}
-    lanes, ledger = {}, {}
+    lanes = {}
     for job in jobs:
         carried = carried_edges(job, edges)
         writer = job.get("dagster_group") in TABLE_WRITER_GROUPS and not reads_only(job)
@@ -730,17 +614,8 @@ def lakekeeper_declaration(documents, aws):
         if grants["write"]:
             grants["select"] = sorted({*grants["select"], *(t for t in CHECK_READS if t in held.values())})
         grants = {privilege: tables for privilege, tables in grants.items() if tables}
-        lane = lanes_of.get(job["id"])
-        ledger_lane = lane is not None and lane.get("state") == "ledger" and not lane.get("paused")
-        if lane is None or not (grants or ledger_lane):
-            continue
-        if grants:
+        if grants and job["id"] in lanes_of:
             lanes[job["id"]] = grants
-        prefixes = list(lane.get("write_prefixes", []))
-        if "write" in grants or ledger_lane:
-            prefixes += lane.get("read_prefixes") or []
-        ledger[job["id"]] = sorted({prefix.removeprefix("bronze/source=").rstrip("/")
-                                    for prefix in prefixes if prefix.startswith("bronze/source=")})
     # A versioned table's current table is written by the commit that appends the table, in the same
     # lane, and read by every lane that reads the table (its current rows, wherever it stands at the reader's pin): the
     # contract artifact names it, and it is held and granted with its table, never listed by hand.
@@ -759,8 +634,7 @@ def lakekeeper_declaration(documents, aws):
             "generated_by": "scripts/catalog/declared_definitions.py; never edited, never committed",
             "tables": sorted(held.values()),
             "lanes": lanes,
-            "services": service_grants(aws, set(held.values()), current_of),
-            "ledger_sources": {lane: sources for lane, sources in ledger.items() if sources}}
+            "services": service_grants(aws, set(held.values()), current_of)}
 
 
 def service_grants(aws, held, current_of, platform_root=None):
@@ -975,14 +849,6 @@ def public_services(hosts, deploys, aws):
 
 
 # --- files -------------------------------------------------------------------------------------
-
-
-def write_definitions(directory, platform, definitions):
-    directory.mkdir(parents=True, exist_ok=True)
-    (directory / PLATFORM_FILE).write_text(dump(platform), encoding="utf-8", newline="\n")
-    for group, definition in definitions.items():
-        (directory / f"{group}{SUFFIX}").write_text(
-            dump({"$schema": SCHEMA, **definition}), encoding="utf-8", newline="\n")
 
 
 def definition_files(root):
@@ -1210,18 +1076,14 @@ def reader_log_groups(aws, lakekeeper):
             "log_groups": sorted({f"/{lakekeeper}", f"/aws/rds/instance/{lakekeeper}/postgresql"} | {logs[name] for name in reads})}
 
 
-def committed(root):
-    return {path: read_json(root / path) for path in SOURCE_ARTIFACTS}
-
-
 GENERATED = (*SOURCE_ARTIFACTS, *PLATFORM_ARTIFACTS, *DERIVED_ARTIFACTS)
 
 
-def artifacts(root, renderers_root=None):
+def artifacts(root):
     """Path -> text of every generated artifact, from the definitions under `root`."""
     documents = generate(*read_definitions(root))
     files = {path: dump(document) for path, document in documents.items()}
-    files.update(derived(root, documents, renderers_root))
+    files.update(derived(root, documents))
     return {path: files[path] for path in GENERATED}
 
 
@@ -1343,53 +1205,27 @@ def show(root, rev, path):
         return derived(tree, documents, renderers_root=root)[path]
 
 
-def measure(root):
-    platform, definitions = read_definitions(root)
-    documents = generate(platform, definitions)
-    lanes = sorted(at(documents[R2], ("by_pnu_lanes",)))
-    return {
-        "definitions": len(definitions),
-        "items": {name: len(at(documents[SLOTS[name][0]], SLOTS[name][1])) for name in SLOTS},
-        "by_pnu_lanes": len(lanes),
-        # The definition files a lane's facts are in: one, so one edit adds a lane.
-        "files_one_lane_touches": {lane: sum(1 for d in definitions.values() if lane in d.get("by_pnu_lanes", {}))
-                                   for lane in lanes},
-    }
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("command", choices=("generate", "check", "show", "split", "measure"))
+    parser.add_argument("command", choices=("generate", "check", "show"))
     parser.add_argument("--root", type=pathlib.Path, default=ROOT)
     parser.add_argument("--out", type=pathlib.Path, help="generate: write under this root instead of --root")
-    parser.add_argument("--renderers-root", type=pathlib.Path,
-                        help="generate: run the renderers of this tree (the host's control checkout)")
     parser.add_argument("--rev", help="show: the commit")
     parser.add_argument("--path", help="show: the generated artifact")
-    parser.add_argument("--definitions", type=pathlib.Path, help="split: write here")
     args = parser.parse_args(argv)
     root = args.root.resolve()
     try:
         if args.command == "generate":
-            renderers = args.renderers_root.resolve() if args.renderers_root else None
-            write_artifacts((args.out or root).resolve(), artifacts(root, renderers))
+            write_artifacts((args.out or root).resolve(), artifacts(root))
             return 0
         if args.command == "check":
             problems = check(root)
             for problem in problems:
                 print(f"FAIL declared-definitions: {problem}", file=sys.stderr)
             return 1 if problems else 0
-        if args.command == "show":
-            if not args.rev or args.path not in GENERATED:
-                parser.error(f"show needs --rev and --path, one of {GENERATED}")
-            sys.stdout.buffer.write(show(root, args.rev, args.path).encode("utf-8"))
-            return 0
-        if args.command == "measure":
-            print(json.dumps(measure(root), ensure_ascii=False, indent=2))
-            return 0
-        if args.definitions is None:
-            parser.error("split needs --definitions")
-        write_definitions(args.definitions, *split(committed(root)))
+        if not args.rev or args.path not in GENERATED:
+            parser.error(f"show needs --rev and --path, one of {GENERATED}")
+        sys.stdout.buffer.write(show(root, args.rev, args.path).encode("utf-8"))
         return 0
     except DefinitionError as error:
         print(f"FAIL declared-definitions: {error}", file=sys.stderr)

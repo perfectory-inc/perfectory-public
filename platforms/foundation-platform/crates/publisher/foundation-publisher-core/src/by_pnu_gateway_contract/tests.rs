@@ -106,19 +106,14 @@ fn a_lane_with_a_host_is_its_hosts_block_with_the_kind_in_its_paths() -> anyhow:
         assert_eq!(lane["pack_only"], json!(true));
         assert_eq!(lane["request_path"]["accepted_queries"], json!([]));
         assert_eq!(lane["section_packs"]["sections"], json!(["documents"]));
-        // The kind line names nothing else: its table, baseline, bound and follow lane are derived.
+        // The kind line names nothing else: its table and follow lane are derived.
         let snake = field("lane").replace('-', "_");
         assert_eq!(lane["gold_table"], json!(format!("gold.{snake}")));
         let host_lane = vector["host"]
             .as_str()
             .unwrap_or_default()
             .trim_end_matches("_by_pnu_gateway");
-        assert_eq!(lane["latency_baseline_lane"], json!(host_lane));
         assert_eq!(lane["documents_follow_lane"], json!(host_lane));
-        assert_eq!(
-            lane["latency_p95_max_ms"],
-            contract["by_pnu_lane_rule"]["latency_p95_max_ms"]
-        );
         assert!(lane.get("section").is_none() && lane.get("columns").is_none());
     }
     Ok(())

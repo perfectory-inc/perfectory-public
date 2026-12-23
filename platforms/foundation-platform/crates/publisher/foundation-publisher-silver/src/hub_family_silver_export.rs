@@ -12,12 +12,6 @@ pub(crate) fn layout(lane: &HubFamilyLane) -> anyhow::Result<Layout> {
         .with_context(|| format!("{}: {} is not a HUB layout", lane.family_file, lane.id))
 }
 
-/// The family lane `export` names, by its id.
-#[must_use]
-pub fn lane_id_of_export(export: &str) -> Option<&'static str> {
-    lakehouse_domain::hub_family_lane_by_export(export).map(|lane| lane.id)
-}
-
 /// Exports the selected national ZIP of family lane `id` as a complete Silver handoff.
 ///
 /// # Errors

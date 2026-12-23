@@ -17,7 +17,7 @@ perfectory/
 ├── products/gongzzang/                 B2C 산업용 부동산 제품
 ├── platforms/foundation-platform/      공공데이터·카탈로그·레이크하우스 SSOT
 ├── platforms/identity-platform/        직원·서비스 인증과 인가 정책
-├── platforms/intelligence-platform/    LLM 정규화 제안 엔진
+├── platforms/intelligence-platform/    문서 글자·사실 뽑기와 AI 노드 설정
 ├── consoles/dawneer/                   직원 통합 콘솔
 ├── docs/                               기술 스택 기준표·공공데이터 카탈로그
 ├── scripts/                            검증·가드·생성기
@@ -45,7 +45,7 @@ perfectory/
 - [GLOSSARY.md](./GLOSSARY.md) — 용어
 - [공공데이터 카탈로그](./docs/public-data-catalog.md)
 - [기여 안내](./CONTRIBUTING.md) · [보안 신고](./SECURITY.md)
-- Rust 검증: `bash scripts/verify/cargo-verify.sh <area-dir>` (Docker 필요)
+- Rust 검증: `cargo xtask verify <영역>`
 
 ## License
 

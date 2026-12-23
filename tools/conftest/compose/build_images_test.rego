@@ -12,9 +12,9 @@ copy_from(source) := {"Cmd": "copy", "Flags": [sprintf("--from=%s", [source])], 
 
 run_mount(source) := {"Cmd": "run", "Flags": [sprintf("--mount=type=cache,target=/x,from=%s", [source])], "Value": ["true"]}
 
-refused(file) if count(deny) > 0 with input as file with data.context as {}
+refused(file) if count(deny) > 0 with input as file
 
-accepted(file) if count(deny) == 0 with input as file with data.context as {}
+accepted(file) if count(deny) == 0 with input as file
 
 test_pinned_local_and_scratch_are_accepted if {
 	accepted([from(pinned), from("foundation-api:local"), from("scratch")])
@@ -46,11 +46,3 @@ test_second_run_mount_from_is_refused if {
 }
 
 test_pinned_external_copy_from_is_accepted if accepted([from(pinned), copy_from(pinned)])
-
-test_mutable_syntax_frontend_is_refused if {
-	count(deny) > 0 with input as [from(pinned)] with data.context as {"syntax": "docker/dockerfile:1"}
-}
-
-test_pinned_syntax_frontend_is_accepted if {
-	count(deny) == 0 with input as [from(pinned)] with data.context as {"syntax": pinned}
-}

@@ -789,21 +789,6 @@ pub enum LakehouseReadAccess {
 }
 
 impl LakehouseRead {
-    /// `command` with the settings [`Self::from_env`] reads.
-    ///
-    /// The catalog with its read-only token, and the read-only key pair. No writer credential is named, so
-    /// a task whose secrets are made from this
-    /// answer (`describe-requirements`) holds the read-only token and the fallback of
-    /// [`read_catalog_config`] is never taken there. For describing only: the parts may repeat another
-    /// part's settings, so the command is never parsed.
-    #[must_use]
-    pub fn settings(command: clap::Command) -> clap::Command {
-        use clap::Args as _;
-        foundation_outbox::object_storage::LakehouseReaderSettings::augment_args(
-            lakehouse_infrastructure::LakehouseCatalogReaderSettings::augment_args(command),
-        )
-    }
-
     /// The catalog of [`read_catalog_config`] and the read-only key pair, with this release's
     /// extensions.
     ///
@@ -863,8 +848,8 @@ impl LakehouseRead {
 /// The catalog settings a stage reads with: the read-only token when the environment holds one,
 /// the unit's own token otherwise.
 ///
-/// The fallback is for the ai-server units that load no read-only catalog token (no group of
-/// `config/runtime-secrets.contract.json` they load holds one); there `DuckDB` still cannot
+/// The fallback is for a unit that loads no read-only catalog token;
+/// there `DuckDB` still cannot
 /// write, for the catalog is attached `READ_ONLY` and the data files are read with the read-only
 /// pair. An AWS task holds the read-only token, because [`LakehouseRead::settings`] names it.
 ///
@@ -1093,24 +1078,6 @@ impl DuckDbParquetStage {
     #[must_use]
     pub const fn connection(&self) -> &Connection {
         &self.connection
-    }
-
-    /// Lets the next statements reuse the blocks of the tables this stage has replaced or dropped.
-    ///
-    /// A file-backed stage ([`Self::open_reading_lakehouse`]) gives a replaced table's blocks back
-    /// only at a checkpoint (`DuckDB`'s "to reclaim space after deleting rows, use the CHECKPOINT
-    /// statement"), and its automatic checkpoint follows the write-ahead log, which a large
-    /// `CREATE TABLE … AS` barely grows: its row groups go straight to the database file. A build
-    /// that replaces its tables once per part calls this after each part, or the file holds every
-    /// part's tables at once (2026-11-22 22:21Z: the served parcel boundaries' stage passed about
-    /// 43 GB by its 15th 시도 and the disk's reserve refused the last one).
-    ///
-    /// # Errors
-    /// `DuckDB` cannot checkpoint (a transaction is open on the connection).
-    pub fn release_replaced_tables(&self) -> anyhow::Result<()> {
-        self.connection
-            .execute_batch("CHECKPOINT")
-            .context("DuckDB could not checkpoint its stage")
     }
 
     /// Holds the session to `bytes` of memory, to measure what a build needs.

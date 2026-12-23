@@ -10,7 +10,6 @@ use foundation_normalization_domain::{
 };
 use foundation_shared_kernel::ids::PrincipalId;
 use foundation_shared_kernel::Sha256Hex;
-use serde_json::Value as JsonValue;
 use uuid::Uuid;
 
 use crate::{
@@ -157,20 +156,6 @@ impl RollbackNormalizationApplication {
     #[must_use]
     pub fn new(uow: Arc<dyn NormalizationUnitOfWork>) -> Self {
         Self { uow }
-    }
-
-    /// Validates that an audit row contains the pre-apply snapshot needed to restore.
-    ///
-    /// # Errors
-    /// Returns [`NormalizationError::InvalidInput`] when the snapshot is not an object.
-    pub fn validate_before_snapshot(before_snapshot: &JsonValue) -> Result<(), NormalizationError> {
-        if before_snapshot.is_object() {
-            Ok(())
-        } else {
-            Err(NormalizationError::InvalidInput(
-                "before_snapshot must be a JSON object".to_owned(),
-            ))
-        }
     }
 
     /// Validates and rolls back an application through the persistence unit of work.

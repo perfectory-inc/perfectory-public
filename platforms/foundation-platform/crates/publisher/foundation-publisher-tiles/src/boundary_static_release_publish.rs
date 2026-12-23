@@ -19,7 +19,6 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context as _};
-use async_trait::async_trait;
 use catalog_application::{
     ports::{
         PromoteTileLayerStaticCommand, RecordVectorTileBuildResultCommand,
@@ -36,7 +35,7 @@ use catalog_domain::{
 use catalog_infrastructure::PgCatalogUnitOfWork;
 use foundation_outbox::errors::PublishError;
 use foundation_outbox::object_storage::{
-    ByteStream, FileObjectStorage, ObjectStorageStreamingService, ObjectWriteMode, R2ObjectStorage,
+    ByteStream, ObjectStorageStreamingService, ObjectWriteMode, R2ObjectStorage,
     StreamingObjectRehash, StreamingPutObjectRequest,
 };
 use foundation_shared_kernel::ids::{
@@ -319,40 +318,6 @@ pub async fn run(spec: &UnitStaticReleaseSpec) -> anyhow::Result<()> {
         manifest.manifest_generation.value(),
         verified.size_bytes,
         verified.checksum_sha256
-    );
-    Ok(())
-}
-
-/// Runs the destructive local-store experiments used by the disposable boundary proof.
-///
-/// This is deliberately a separate command from [`run`]: production publication has no local
-/// storage mode, while the proof needs to demonstrate the negative paths without touching R2. The
-/// proof exercises the shared object-store and Martin guards, so it is unit-independent; a unit's
-/// command supplies only the environment prefix that gates the destructive confirmation.
-pub async fn run_local_mutation_guard_proof(spec: &UnitStaticReleaseSpec) -> anyhow::Result<()> {
-    let confirm = format!("{}_LOCAL_PROOF_CONFIRM", spec.env_prefix);
-    let given = settings::load_args([setting(&confirm).required(true).value_parser(switch)])?;
-    ensure!(
-        given.switch(&confirm) == Some(true),
-        "{confirm}=1 is required for the destructive local-store proof"
-    );
-    let root = std::env::temp_dir().join(format!(
-        "perfectory-static-release-mutation-proof-{}",
-        Uuid::new_v4()
-    ));
-    tokio::fs::create_dir_all(&root).await?;
-    let result = async {
-        prove_file_store_create_only_and_bypass(&root).await?;
-        prove_missing_and_mismatched_readback_are_refused(&root).await?;
-        prove_unreadable_martin_is_refused(&root).await
-    }
-    .await;
-    tokio::fs::remove_dir_all(&root)
-        .await
-        .with_context(|| format!("failed to remove local proof directory {}", root.display()))?;
-    result?;
-    println!(
-        "STATIC OBJECT GUARDS OK create_only=reject bypass=overwrite readback_missing=reject readback_mismatch=reject martin=reject"
     );
     Ok(())
 }
@@ -816,192 +781,6 @@ pub async fn create_only_upload_and_rehash(
     Ok(readback)
 }
 
-struct TamperingFileStore {
-    inner: FileObjectStorage,
-}
-
-#[async_trait]
-impl ObjectStorageStreamingService for TamperingFileStore {
-    async fn put_streaming_object(
-        &self,
-        request: StreamingPutObjectRequest,
-    ) -> Result<(), PublishError> {
-        let key = request.key.clone();
-        self.inner.put_streaming_object(request).await?;
-        self.inner
-            .put_streaming_object(StreamingPutObjectRequest {
-                key,
-                content_type: "application/vnd.pmtiles".to_owned(),
-                cache_control: "no-store".to_owned(),
-                size_bytes: 8,
-                body: ByteStream::from_static(b"tampered"),
-                write_mode: ObjectWriteMode::OverwriteAllowed,
-                sha256: None,
-            })
-            .await
-    }
-
-    async fn read_object_sha256_and_size_by_rehash(
-        &self,
-        key: &str,
-    ) -> Result<Option<StreamingObjectRehash>, PublishError> {
-        self.inner.read_object_sha256_and_size_by_rehash(key).await
-    }
-}
-
-struct MissingReadbackFileStore {
-    inner: FileObjectStorage,
-}
-
-#[async_trait]
-impl ObjectStorageStreamingService for MissingReadbackFileStore {
-    async fn put_streaming_object(
-        &self,
-        request: StreamingPutObjectRequest,
-    ) -> Result<(), PublishError> {
-        self.inner.put_streaming_object(request).await
-    }
-
-    async fn read_object_sha256_and_size_by_rehash(
-        &self,
-        _key: &str,
-    ) -> Result<Option<StreamingObjectRehash>, PublishError> {
-        Ok(None)
-    }
-}
-
-async fn prove_file_store_create_only_and_bypass(root: &Path) -> anyhow::Result<()> {
-    let source = root.join("create-only-source.pmtiles");
-    tokio::fs::write(&source, b"verified-pmtiles-bytes").await?;
-    let store = FileObjectStorage::new(root.join("create-only-objects"))?;
-    let key = "gold/vector-tiles/releases/complex-test.pmtiles";
-
-    let verified = create_only_upload_and_rehash(&store, &store, &source, key).await?;
-    ensure!(verified.size_bytes == 22, "local proof source size drifted");
-    let second = store
-        .put_streaming_object(StreamingPutObjectRequest {
-            key: key.to_owned(),
-            content_type: "application/vnd.pmtiles".to_owned(),
-            cache_control: "public, max-age=31536000, immutable".to_owned(),
-            size_bytes: 22,
-            body: ByteStream::from_static(b"verified-pmtiles-bytes"),
-            write_mode: ObjectWriteMode::CreateOnly,
-            sha256: None,
-        })
-        .await;
-    ensure!(
-        matches!(second, Err(PublishError::ObjectAlreadyExists { .. })),
-        "second create-only write was not rejected"
-    );
-
-    // A rejected retry can reconcile only through the exact readback path.
-    let reconciled = create_only_upload_and_rehash(&store, &store, &source, key).await?;
-    ensure!(
-        reconciled == verified,
-        "create-only retry did not rehash exactly"
-    );
-    store
-        .put_streaming_object(StreamingPutObjectRequest {
-            key: key.to_owned(),
-            content_type: "application/vnd.pmtiles".to_owned(),
-            cache_control: "no-store".to_owned(),
-            size_bytes: 17,
-            body: ByteStream::from_static(b"replacement-bytes"),
-            write_mode: ObjectWriteMode::OverwriteAllowed,
-            sha256: None,
-        })
-        .await?;
-    ensure!(
-        store.get_object_bytes(key)? == b"replacement-bytes",
-        "bypass control did not overwrite the object"
-    );
-    Ok(())
-}
-
-async fn prove_missing_and_mismatched_readback_are_refused(root: &Path) -> anyhow::Result<()> {
-    let source = root.join("readback-source.pmtiles");
-    tokio::fs::write(&source, b"different-bytes").await?;
-    let missing_inner = FileObjectStorage::new(root.join("missing-readback-objects"))?;
-    let missing = MissingReadbackFileStore {
-        inner: missing_inner.clone(),
-    };
-    let missing_gate =
-        create_only_upload_and_rehash(&missing_inner, &missing, &source, "missing-candidate").await;
-    ensure!(
-        missing_gate.as_ref().err().is_some_and(|error| error
-            .to_string()
-            .contains("disappeared before registration")),
-        "missing exact readback did not refuse registration"
-    );
-
-    let tampering = TamperingFileStore {
-        inner: FileObjectStorage::new(root.join("mismatched-readback-objects"))?,
-    };
-    let mismatch_gate = create_only_upload_and_rehash(
-        &tampering,
-        &tampering.inner,
-        &source,
-        "mismatched-candidate",
-    )
-    .await;
-    ensure!(
-        mismatch_gate
-            .as_ref()
-            .err()
-            .is_some_and(|error| error.to_string().contains("readback mismatch")),
-        "mismatched exact readback did not refuse registration"
-    );
-    Ok(())
-}
-
-async fn prove_unreadable_martin_is_refused(root: &Path) -> anyhow::Result<()> {
-    let source_id = "complex-00000000-0000-7000-8000-000000000001";
-    let config = Config {
-        unit_key: "complex".to_owned(),
-        display_label: "industrial complex boundary".to_owned(),
-        serving_current_table: "serving_postgis.industrial_complex_boundary_current".to_owned(),
-        dynamic_martin_base_url: "http://127.0.0.1:1".to_owned(),
-        static_martin_base_url: "http://127.0.0.1:1".to_owned(),
-        public_tiles_base_url: "http://127.0.0.1:1".to_owned(),
-        martin_config_path: PathBuf::from("unused-martin.yaml"),
-        work_root: root.join("unused-work-root"),
-        operator_staff_id: StaffId::new(Uuid::now_v7()),
-        build_idempotency_key: "unused-build-key".to_owned(),
-        promote_idempotency_key: "unused-promote-key".to_owned(),
-        tool_timeout: Duration::from_millis(50),
-        control_timeout: Duration::from_millis(50),
-        martin_cp_concurrency: 2,
-    };
-    let store = FileObjectStorage::new(root.join("unreadable-martin-object"))?;
-    store
-        .put_streaming_object(StreamingPutObjectRequest {
-            key: "gold/vector-tiles/releases/unreadable.pmtiles".to_owned(),
-            content_type: "application/vnd.pmtiles".to_owned(),
-            cache_control: "public, max-age=31536000, immutable".to_owned(),
-            size_bytes: 15,
-            body: ByteStream::from_static(b"verified-object"),
-            write_mode: ObjectWriteMode::CreateOnly,
-            sha256: None,
-        })
-        .await?;
-    ensure!(
-        store
-            .read_object_sha256_and_size_by_rehash("gold/vector-tiles/releases/unreadable.pmtiles")
-            .await?
-            .is_some(),
-        "local object was not present before the Martin negative control"
-    );
-    let http = Client::builder().timeout(Duration::from_secs(1)).build()?;
-    let gate = wait_for_static_source(&http, &config, source_id).await;
-    ensure!(
-        gate.as_ref()
-            .err()
-            .is_some_and(|error| error.to_string().contains("could not read release source")),
-        "unreadable Martin source did not refuse registration"
-    );
-    Ok(())
-}
-
 async fn hash_file(path: &Path) -> anyhow::Result<StreamingObjectRehash> {
     let mut file = tokio::fs::File::open(path)
         .await
@@ -1139,7 +918,199 @@ pub fn bounded_failure_reason(error: &anyhow::Error) -> String {
 mod tests {
     use std::path::PathBuf;
 
+    use async_trait::async_trait;
+    use foundation_outbox::object_storage::FileObjectStorage;
+
     use super::*;
+
+    struct TamperingFileStore {
+        inner: FileObjectStorage,
+    }
+
+    #[async_trait]
+    impl ObjectStorageStreamingService for TamperingFileStore {
+        async fn put_streaming_object(
+            &self,
+            request: StreamingPutObjectRequest,
+        ) -> Result<(), PublishError> {
+            let key = request.key.clone();
+            self.inner.put_streaming_object(request).await?;
+            self.inner
+                .put_streaming_object(StreamingPutObjectRequest {
+                    key,
+                    content_type: "application/vnd.pmtiles".to_owned(),
+                    cache_control: "no-store".to_owned(),
+                    size_bytes: 8,
+                    body: ByteStream::from_static(b"tampered"),
+                    write_mode: ObjectWriteMode::OverwriteAllowed,
+                    sha256: None,
+                })
+                .await
+        }
+
+        async fn read_object_sha256_and_size_by_rehash(
+            &self,
+            key: &str,
+        ) -> Result<Option<StreamingObjectRehash>, PublishError> {
+            self.inner.read_object_sha256_and_size_by_rehash(key).await
+        }
+    }
+
+    struct MissingReadbackFileStore {
+        inner: FileObjectStorage,
+    }
+
+    #[async_trait]
+    impl ObjectStorageStreamingService for MissingReadbackFileStore {
+        async fn put_streaming_object(
+            &self,
+            request: StreamingPutObjectRequest,
+        ) -> Result<(), PublishError> {
+            self.inner.put_streaming_object(request).await
+        }
+
+        async fn read_object_sha256_and_size_by_rehash(
+            &self,
+            _key: &str,
+        ) -> Result<Option<StreamingObjectRehash>, PublishError> {
+            Ok(None)
+        }
+    }
+
+    async fn prove_file_store_create_only_and_bypass(root: &Path) -> anyhow::Result<()> {
+        let source = root.join("create-only-source.pmtiles");
+        tokio::fs::write(&source, b"verified-pmtiles-bytes").await?;
+        let store = FileObjectStorage::new(root.join("create-only-objects"))?;
+        let key = "gold/vector-tiles/releases/complex-test.pmtiles";
+
+        let verified = create_only_upload_and_rehash(&store, &store, &source, key).await?;
+        ensure!(verified.size_bytes == 22, "local proof source size drifted");
+        let second = store
+            .put_streaming_object(StreamingPutObjectRequest {
+                key: key.to_owned(),
+                content_type: "application/vnd.pmtiles".to_owned(),
+                cache_control: "public, max-age=31536000, immutable".to_owned(),
+                size_bytes: 22,
+                body: ByteStream::from_static(b"verified-pmtiles-bytes"),
+                write_mode: ObjectWriteMode::CreateOnly,
+                sha256: None,
+            })
+            .await;
+        ensure!(
+            matches!(second, Err(PublishError::ObjectAlreadyExists { .. })),
+            "second create-only write was not rejected"
+        );
+
+        // A rejected retry can reconcile only through the exact readback path.
+        let reconciled = create_only_upload_and_rehash(&store, &store, &source, key).await?;
+        ensure!(
+            reconciled == verified,
+            "create-only retry did not rehash exactly"
+        );
+        store
+            .put_streaming_object(StreamingPutObjectRequest {
+                key: key.to_owned(),
+                content_type: "application/vnd.pmtiles".to_owned(),
+                cache_control: "no-store".to_owned(),
+                size_bytes: 17,
+                body: ByteStream::from_static(b"replacement-bytes"),
+                write_mode: ObjectWriteMode::OverwriteAllowed,
+                sha256: None,
+            })
+            .await?;
+        ensure!(
+            store.get_object_bytes(key)? == b"replacement-bytes",
+            "bypass control did not overwrite the object"
+        );
+        Ok(())
+    }
+
+    async fn prove_missing_and_mismatched_readback_are_refused(root: &Path) -> anyhow::Result<()> {
+        let source = root.join("readback-source.pmtiles");
+        tokio::fs::write(&source, b"different-bytes").await?;
+        let missing_inner = FileObjectStorage::new(root.join("missing-readback-objects"))?;
+        let missing = MissingReadbackFileStore {
+            inner: missing_inner.clone(),
+        };
+        let missing_gate =
+            create_only_upload_and_rehash(&missing_inner, &missing, &source, "missing-candidate")
+                .await;
+        ensure!(
+            missing_gate.as_ref().err().is_some_and(|error| error
+                .to_string()
+                .contains("disappeared before registration")),
+            "missing exact readback did not refuse registration"
+        );
+
+        let tampering = TamperingFileStore {
+            inner: FileObjectStorage::new(root.join("mismatched-readback-objects"))?,
+        };
+        let mismatch_gate = create_only_upload_and_rehash(
+            &tampering,
+            &tampering.inner,
+            &source,
+            "mismatched-candidate",
+        )
+        .await;
+        ensure!(
+            mismatch_gate
+                .as_ref()
+                .err()
+                .is_some_and(|error| error.to_string().contains("readback mismatch")),
+            "mismatched exact readback did not refuse registration"
+        );
+        Ok(())
+    }
+
+    async fn prove_unreadable_martin_is_refused(root: &Path) -> anyhow::Result<()> {
+        let source_id = "complex-00000000-0000-7000-8000-000000000001";
+        let config = Config {
+            unit_key: "complex".to_owned(),
+            display_label: "industrial complex boundary".to_owned(),
+            serving_current_table: "serving_postgis.industrial_complex_boundary_current".to_owned(),
+            dynamic_martin_base_url: "http://127.0.0.1:1".to_owned(),
+            static_martin_base_url: "http://127.0.0.1:1".to_owned(),
+            public_tiles_base_url: "http://127.0.0.1:1".to_owned(),
+            martin_config_path: PathBuf::from("unused-martin.yaml"),
+            work_root: root.join("unused-work-root"),
+            operator_staff_id: StaffId::new(Uuid::now_v7()),
+            build_idempotency_key: "unused-build-key".to_owned(),
+            promote_idempotency_key: "unused-promote-key".to_owned(),
+            tool_timeout: Duration::from_millis(50),
+            control_timeout: Duration::from_millis(50),
+            martin_cp_concurrency: 2,
+        };
+        let store = FileObjectStorage::new(root.join("unreadable-martin-object"))?;
+        store
+            .put_streaming_object(StreamingPutObjectRequest {
+                key: "gold/vector-tiles/releases/unreadable.pmtiles".to_owned(),
+                content_type: "application/vnd.pmtiles".to_owned(),
+                cache_control: "public, max-age=31536000, immutable".to_owned(),
+                size_bytes: 15,
+                body: ByteStream::from_static(b"verified-object"),
+                write_mode: ObjectWriteMode::CreateOnly,
+                sha256: None,
+            })
+            .await?;
+        ensure!(
+            store
+                .read_object_sha256_and_size_by_rehash(
+                    "gold/vector-tiles/releases/unreadable.pmtiles"
+                )
+                .await?
+                .is_some(),
+            "local object was not present before the Martin negative control"
+        );
+        let http = Client::builder().timeout(Duration::from_secs(1)).build()?;
+        let gate = wait_for_static_source(&http, &config, source_id).await;
+        ensure!(
+            gate.as_ref()
+                .err()
+                .is_some_and(|error| error.to_string().contains("could not read release source")),
+            "unreadable Martin source did not refuse registration"
+        );
+        Ok(())
+    }
 
     fn temp_root(label: &str) -> PathBuf {
         std::env::temp_dir().join(format!("perfectory-{label}-{}", Uuid::new_v4()))

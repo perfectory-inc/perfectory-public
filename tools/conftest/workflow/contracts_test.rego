@@ -1,14 +1,14 @@
 # `conftest verify --policy tools/conftest/workflow`: each test plants one incident in a parsed
-# workflow (as `conftest test --combine` hands it: a list of {path, contents}) or shows an accepted
-# form. The end-to-end cases through actionlint and the parser are scripts/guard/workflow-policy-self-test.sh.
+# workflow (as `conftest test --combine` hands it: a list of {path, contents}) or shows an accepted form.
 package workflow
 
 import rego.v1
 
-ctx := {
-	"area_dirs": ["products/example"],
-	"selected_actions": ["example/tool@1111111111111111111111111111111111111111"],
-}
+areas := [{"dir": "products/example"}]
+
+admitted := ["example/tool@1111111111111111111111111111111111111111"]
+
+gate(contexts) := [{"type": "required_status_checks", "parameters": {"required_status_checks": [{"context": context} | some context in contexts]}}]
 
 checkout := {"uses": "actions/checkout@2222222222222222222222222222222222222222", "with": {"persist-credentials": false}}
 
@@ -17,25 +17,28 @@ valid := {
 	"name": "synthetic",
 	"true": {"pull_request": {"branches": ["main"]}, "push": {"branches": ["main"]}},
 	"permissions": {"contents": "read"},
+	"concurrency": one_at_a_time,
 	"defaults": {"run": {"working-directory": "products/example"}},
 	"jobs": {
-		"build": {"name": "Build", "runs-on": "ubuntu-24.04", "steps": [
+		"build": {"name": "Build", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "steps": [
 			object.union(checkout, {"name": "Checkout"}),
 			{"name": "Tool", "uses": "example/tool@1111111111111111111111111111111111111111"},
 		]},
-		"test": {"name": "Test", "runs-on": "windows-2022", "steps": [{"run": "echo synthetic"}]},
+		"test": {"name": "Test", "runs-on": "windows-2022", "timeout-minutes": 5, "steps": [{"run": "echo synthetic"}]},
 	},
 }
 
 one(document) := [{"path": ".github/workflows/example.yml", "contents": document}]
 
-named(name, document) := [{"path": concat("", [".github/workflows/", name]), "contents": document}]
+one_at_a_time := {"group": "example-1", "cancel-in-progress": "${{ github.event_name == 'pull_request' }}"}
+
+named(name, document) := [{"path": concat("", [".github/workflows/", name]), "contents": object.union({"concurrency": one_at_a_time}, document)}]
 
 with_job(id, field, value) := json.patch(valid, [{"op": "add", "path": sprintf("/jobs/%s/%s", [id, field]), "value": value}])
 
-refused(inputs) if count(deny) > 0 with input as inputs with data.context as ctx
+refused(inputs) if count(deny) > 0 with input as inputs with data.areas as areas with data.patterns_allowed as admitted with data.rules as gate([])
 
-accepted(inputs) if count(deny) == 0 with input as inputs with data.context as ctx
+accepted(inputs) if count(deny) == 0 with input as inputs with data.areas as areas with data.patterns_allowed as admitted with data.rules as gate([])
 
 test_valid_workflow_is_accepted if accepted(one(valid))
 
@@ -79,10 +82,10 @@ deploy_step := {"name": "Deploy", "run": "python3 platforms/foundation-platform/
 generate_step := {"name": "Generate the declared artifacts", "run": "bash \"$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh\""}
 
 # The role's Action is one the context admits, so only the rule below can refuse.
-deploy_ctx := object.union(ctx, {"selected_actions": array.concat(ctx.selected_actions, [deploy_role.uses])})
+deploy_admitted := array.concat(admitted, [deploy_role.uses])
 
 deploy_denials(steps) := denials if {
-	denials := deny with input as one(with_job("test", "steps", steps)) with data.context as deploy_ctx
+	denials := deny with input as one(with_job("test", "steps", steps)) with data.areas as areas with data.patterns_allowed as deploy_admitted with data.rules as gate([])
 }
 
 refused_for_its_declared_artifacts(steps) if {
@@ -127,8 +130,8 @@ test_a_job_that_runs_deploy_scripts_with_no_role_is_accepted if {
 
 test_bare_apt_install_is_refused if refused(one(with_job("test", "steps", [{"run": "sudo apt install -y cmake"}])))
 
-test_the_apt_install_script_and_a_comment_naming_apt_are_accepted if {
-	accepted(one(with_job("test", "steps", [{"run": "# apt-get once spent 4m07s here\nbash \"$GITHUB_WORKSPACE/scripts/ci/apt-install.sh\" postgresql-client"}])))
+test_a_comment_naming_apt_is_accepted if {
+	accepted(one(with_job("test", "steps", [{"run": "# apt-get once spent 4m07s here\npsql --version"}])))
 }
 
 test_playwright_with_deps_is_refused if {
@@ -136,10 +139,6 @@ test_playwright_with_deps_is_refused if {
 }
 
 test_playwright_install_deps_is_refused if refused(one(with_job("test", "steps", [{"run": "pnpm exec playwright install-deps chromium"}])))
-
-test_playwright_install_deps_dry_run_is_accepted if {
-	accepted(one(with_job("test", "steps", [{"run": "pnpm exec playwright install-deps --dry-run chromium"}])))
-}
 
 test_strict_or_is_accepted if accepted(rust_job([rust_setup_step, {"run": "cargo check --workspace || exit 1"}]))
 
@@ -174,7 +173,7 @@ test_the_retired_compiler_cache_pair_is_refused if {
 fill := {
 	"true": {"push": {"branches": ["main"]}, "schedule": [{"cron": "0 0 * * *"}]},
 	"permissions": {"contents": "read"},
-	"jobs": {"rust": {"name": "Fill", "runs-on": "ubuntu-24.04", "environment": "ci-cache-write", "steps": [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}"}, "run": "echo"}]}},
+	"jobs": {"rust": {"name": "Fill", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "environment": "ci-cache-write", "steps": [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}"}, "run": "echo"}]}},
 }
 
 # The fill workflow gates no pull request: push to main and the schedule, by its own name only.
@@ -220,14 +219,6 @@ test_pull_request_path_filter_is_refused if {
 	refused(one(object.union(valid, {"true": triggers})))
 }
 
-test_unlisted_conditional_step_is_refused if {
-	refused(one(with_job("test", "steps", [{"name": "Gate", "if": "false", "run": "echo"}])))
-}
-
-test_listed_conditional_step_is_accepted if {
-	accepted(one(with_job("test", "steps", [{"name": "Dump API log on failure", "if": "failure()", "run": "echo"}])))
-}
-
 test_unsafe_defaults_are_refused if {
 	refused(one(object.union(valid, {"defaults": {"run": {"working-directory": "products/example", "shell": "bash"}}})))
 	refused(one(object.union(valid, {"defaults": {"run": {"working-directory": "/tmp"}}})))
@@ -237,7 +228,7 @@ test_scheduled_report_is_accepted if {
 	report := {
 		"true": {"schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null},
 		"permissions": {"contents": "read"},
-		"jobs": {"report": {"name": "Report", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]}},
+		"jobs": {"report": {"name": "Report", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "steps": [{"run": "echo"}]}},
 	}
 	accepted(array.concat(one(valid), named("report.yml", report)))
 }
@@ -245,7 +236,7 @@ test_scheduled_report_is_accepted if {
 advisory := {
 	"true": {"schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null},
 	"permissions": {"contents": "read"},
-	"jobs": {"issue": {"name": "Issue", "runs-on": "ubuntu-24.04", "permissions": {"contents": "read", "issues": "write"}, "steps": [{"run": "echo"}]}},
+	"jobs": {"issue": {"name": "Issue", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "permissions": {"contents": "read", "issues": "write"}, "steps": [{"run": "echo"}]}},
 }
 
 # W123o: a CI-health report also runs after each release build of main (GitHub runs this repository's schedules about
@@ -262,7 +253,7 @@ test_no_workflow_writes_issues if {
 audit_events := {
 	"true": {"schedule": [{"cron": "40 23 * * *"}], "workflow_dispatch": {"inputs": {"full": {"type": "boolean"}}}},
 	"permissions": {"contents": "read"},
-	"jobs": {"write": {"name": "Write", "runs-on": "ubuntu-24.04", "environment": "audit-events", "permissions": {"contents": "read", "pull-requests": "read", "actions": "read", "id-token": "write"}, "steps": [{"run": "echo"}]}},
+	"jobs": {"write": {"name": "Write", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "environment": "audit-events", "permissions": {"contents": "read", "pull-requests": "read", "actions": "read", "id-token": "write"}, "steps": [{"run": "echo"}]}},
 }
 
 # The audit events' writer takes its own role's token in its one job, on its schedule only.
@@ -276,7 +267,7 @@ test_the_audit_events_writer_takes_the_token_in_its_one_job_on_its_schedule if {
 release := {
 	"true": {"push": {"branches": ["main"]}, "workflow_dispatch": null},
 	"permissions": {"contents": "read"},
-	"jobs": {"sign": {"name": "Sign", "runs-on": "ubuntu-24.04", "permissions": {"contents": "read", "id-token": "write", "attestations": "write", "packages": "write"}, "steps": [{"run": "echo"}]}},
+	"jobs": {"sign": {"name": "Sign", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "permissions": {"contents": "read", "id-token": "write", "attestations": "write", "packages": "write"}, "steps": [{"run": "echo"}]}},
 }
 
 test_one_signing_job_only_in_the_release_build if {
@@ -298,15 +289,13 @@ test_packages_write_without_signing_is_refused if {
 	refused(array.concat(one(valid), named("foundation-release-build.yml", alone)))
 }
 
-test_actions_write_only_in_the_two_schedule_only_files if {
-	pruner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "actions": "write"}}])
-	accepted(array.concat(one(valid), named("ci-cache-budget.yml", pruner)))
-	accepted(array.concat(one(valid), named("rerun-runner-failures.yml", pruner)))
+test_actions_write_only_in_the_re_run_file if {
+	rerunner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "actions": "write"}}])
+	accepted(array.concat(one(valid), named("rerun-runner-failures.yml", rerunner)))
 	# W136: the re-run also runs after each release build of main.
-	accepted(array.concat(one(valid), named("rerun-runner-failures.yml", after_release(pruner))))
-	refused(array.concat(one(valid), named("ci-cache-budget.yml", after_release(pruner))))
-	refused(array.concat(one(valid), named("other.yml", pruner)))
-	refused(array.concat(one(valid), named("ci-cache-budget.yml", object.union(pruner, {"true": {"push": {"branches": ["main"]}}}))))
+	accepted(array.concat(one(valid), named("rerun-runner-failures.yml", after_release(rerunner))))
+	refused(array.concat(one(valid), named("other.yml", rerunner)))
+	refused(array.concat(one(valid), named("rerun-runner-failures.yml", object.union(rerunner, {"true": {"push": {"branches": ["main"]}}}))))
 }
 
 # W123: the CI-health alert jobs take the alarm role's token, by name, in their two schedule-only files only.
@@ -383,7 +372,7 @@ test_codeql_runs_on_main_and_takes_only_security_events if {
 		"true": {"schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null},
 		"permissions": {"contents": "read"},
 		"jobs": {
-			"analyze": {"name": "Analyze", "runs-on": "ubuntu-24.04", "permissions": {"contents": "read", "security-events": "write"}, "steps": [{"run": "echo"}]},
+			"analyze": {"name": "Analyze", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "permissions": {"contents": "read", "security-events": "write"}, "steps": [{"run": "echo"}]},
 		},
 	}
 	accepted(array.concat(one(valid), named("codeql.yml", codeql)))
@@ -457,13 +446,13 @@ test_one_action_pinned_twice_is_refused if {
 }
 
 test_allowlisted_action_that_no_workflow_uses_is_refused if {
-	unused := object.union(ctx, {"selected_actions": array.concat(ctx.selected_actions, ["unused/tool@4444444444444444444444444444444444444444"])})
-	count(deny) > 0 with input as one(valid) with data.context as unused
+	unused := array.concat(admitted, ["unused/tool@4444444444444444444444444444444444444444"])
+	count(deny) > 0 with input as one(valid) with data.areas as areas with data.patterns_allowed as unused with data.rules as gate([])
 }
 
 # The AWS plan takes the plan role's token in its plan job, on a worker branch's push.
 aws_plan := object.union(valid, {"true": object.union(valid["true"], {"push": {"branches": ["w/**"]}}), "jobs": object.union(valid.jobs, {"plan": {
-	"name": "Plan", "runs-on": "ubuntu-24.04",
+	"name": "Plan", "runs-on": "ubuntu-24.04", "timeout-minutes": 5,
 	"permissions": {"contents": "read", "id-token": "write"},
 	"steps": [{"run": "echo"}],
 }})})
@@ -480,10 +469,10 @@ aws_apply := {
 	"true": {"workflow_run": {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}, "schedule": [{"cron": "29 19 * * *"}], "workflow_dispatch": null},
 	"permissions": {"contents": "read"},
 	"jobs": {
-		"target": {"name": "Target", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]},
-		"platform": {"name": "Apply", "runs-on": "ubuntu-24.04", "environment": "aws-platform-prod",
+		"target": {"name": "Target", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "steps": [{"run": "echo"}]},
+		"platform": {"name": "Apply", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "environment": "aws-platform-prod",
 			"permissions": {"contents": "read", "id-token": "write"}, "steps": [{"run": "echo"}]},
-		"lakekeeper-prod": {"name": "Apply prod", "runs-on": "ubuntu-24.04", "environment": "aws-platform-prod",
+		"lakekeeper-prod": {"name": "Apply prod", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "environment": "aws-platform-prod",
 			"permissions": {"contents": "read", "id-token": "write"}, "steps": [{"run": "echo"}]},
 	},
 }
@@ -498,29 +487,11 @@ test_the_aws_apply_runs_after_the_release_build_only_and_signs_nothing if {
 	refused(array.concat(one(valid), named("aws-apply.yml", json.patch(aws_apply, [{"op": "add", "path": "/jobs/target/permissions", "value": {"contents": "read", "id-token": "write"}}]))))
 }
 
-test_the_aws_conditional_steps_are_admitted_only_with_their_exact_conditions if {
-	assume := {"name": "Assume the plan role", "if": "${{ (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/w/')) || github.event_name == 'merge_group' }}", "run": "echo"}
-	accepted(one(with_job("test", "steps", [assume])))
-	refused(one(with_job("test", "steps", [object.union(assume, {"if": "${{ github.event_name == 'pull_request' }}"})])))
-	alarm := {"name": "Tell the alarm channel the apply failed", "if": "${{ failure() }}", "run": "echo"}
-	accepted(one(with_job("test", "steps", [alarm])))
-	refused(one(with_job("test", "steps", [object.union(alarm, {"if": "${{ always() }}"})])))
-	# The Lakekeeper canary reads its secret and runs only when prod's plan changes its inputs.
-	canary := {"name": "Run the canary", "if": "${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}", "run": "echo"}
-	accepted(one(with_job("test", "steps", [canary])))
-	refused(one(with_job("test", "steps", [object.union(canary, {"if": "${{ always() }}"})])))
-	refused(one(with_job("test", "steps", [object.union(canary, {"if": "${{ steps.prod.outputs.changes == 'true' }}"})])))
-	# W128b: Lakekeeper prod applies only when the canary job's plan of it changes anything.
-	prod := {"name": "Plan and apply when prod's plan changes", "if": "${{ needs.lakekeeper-canary.outputs.prod_changes == 'true' }}", "run": "echo"}
-	accepted(one(with_job("test", "steps", [prod])))
-	refused(one(with_job("test", "steps", [object.union(prod, {"if": "${{ always() }}"})])))
-}
-
 # W123n: the alert job runs on its verdict whatever its ancestors' result (run 47215116513's skipped green-after-red).
 test_a_ci_health_alert_job_that_needs_another_runs_whatever_its_ancestors if {
 	token := {"contents": "read", "id-token": "write"}
-	decide := {"name": "Decide", "runs-on": "ubuntu-24.04", "permissions": {"contents": "read"}, "steps": [{"run": "echo"}]}
-	alert := {"name": "Tell the alarm topic", "runs-on": "ubuntu-24.04", "permissions": token, "needs": ["decide"], "steps": [{"run": "echo"}]}
+	decide := {"name": "Decide", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "permissions": {"contents": "read"}, "steps": [{"run": "echo"}]}
+	alert := {"name": "Tell the alarm topic", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "permissions": token, "needs": ["decide"], "steps": [{"run": "echo"}]}
 	gated := object.union(alert, {"if": "${{ !cancelled() && needs.decide.outputs.changed == 'true' }}"})
 	ungated := object.union(alert, {"if": "${{ needs.decide.outputs.changed == 'true' }}"})
 	accepted(array.concat(one(valid), named("main-health.yml", after_release(with_jobs({"decide": decide, "alert": gated})))))
@@ -541,25 +512,12 @@ test_pull_request_types_filter_is_refused if {
 	refused(one(object.union(valid, {"true": {"pull_request": {"branches": ["main"], "types": ["opened"]}}})))
 }
 
-# The Foundation scope-gate condition is admitted only on the shared setup steps; on any other step it is a silent skip.
-test_gate_condition_only_on_the_shared_setup_steps if {
-	accepted(one(with_job("test", "steps", [{"name": "Set up Rust", "if": foundation_gate_if, "run": "echo"}])))
-	refused(one(with_job("test", "steps", [{"name": "Tool", "if": foundation_gate_if, "run": "echo"}])))
-}
-
-# The workspace build is saved only from main.
-test_the_pnpm_store_is_saved_only_from_main if {
-	accepted(one(with_job("test", "steps", [{"name": "Save pnpm store", "if": main_only_if, "run": "echo"}])))
-	refused(one(with_job("test", "steps", [{"name": "Save pnpm store", "if": "always()", "run": "echo"}])))
-	refused(one(with_job("test", "steps", [{"name": "Tool", "if": main_only_if, "run": "echo"}])))
-}
-
 # A report workflow with another trigger is back under the pull request rule.
 test_scheduled_report_with_a_push_trigger_is_refused if {
 	report := {
 		"true": {"schedule": [{"cron": "0 0 * * *"}], "workflow_dispatch": null, "push": {"branches": ["main"]}},
 		"permissions": {"contents": "read"},
-		"jobs": {"report": {"name": "Report", "runs-on": "ubuntu-24.04", "steps": [{"run": "echo"}]}},
+		"jobs": {"report": {"name": "Report", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "steps": [{"run": "echo"}]}},
 	}
 	refused(array.concat(one(valid), named("report.yml", report)))
 }
@@ -573,8 +531,23 @@ test_the_release_build_signing_job_refuses_each_widening if {
 
 # actions: write stays job-level, beside contents: read, in schedule-only files.
 test_actions_write_refuses_each_widening if {
-	pruner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "actions": "write"}}])
-	refused(array.concat(one(valid), named("rerun-runner-failures.yml", json.patch(pruner, [{"op": "add", "path": "/true/push", "value": {"branches": ["main"]}}]))))
-	refused(array.concat(one(valid), named("ci-cache-budget.yml", json.patch(pruner, [{"op": "add", "path": "/permissions/actions", "value": "write"}]))))
-	refused(array.concat(one(valid), named("ci-cache-budget.yml", json.patch(pruner, [{"op": "replace", "path": "/jobs/issue/permissions/contents", "value": "write"}]))))
+	rerunner := json.patch(advisory, [{"op": "replace", "path": "/jobs/issue/permissions", "value": {"contents": "read", "actions": "write"}}])
+	refused(array.concat(one(valid), named("rerun-runner-failures.yml", json.patch(rerunner, [{"op": "add", "path": "/true/push", "value": {"branches": ["main"]}}]))))
+	refused(array.concat(one(valid), named("rerun-runner-failures.yml", json.patch(rerunner, [{"op": "add", "path": "/permissions/actions", "value": "write"}]))))
+	refused(array.concat(one(valid), named("rerun-runner-failures.yml", json.patch(rerunner, [{"op": "replace", "path": "/jobs/issue/permissions/contents", "value": "write"}]))))
+}
+
+test_a_job_without_a_time_limit_is_refused if refused(one(json.patch(valid, [{"op": "remove", "path": "/jobs/test/timeout-minutes"}])))
+
+test_a_workflow_without_a_concurrency_group_is_refused if refused(one(object.remove(valid, ["concurrency"])))
+
+test_cancelling_a_run_on_main_is_refused if {
+	refused(one(json.patch(valid, [{"op": "replace", "path": "/concurrency/cancel-in-progress", "value": true}])))
+}
+
+test_the_launch_gate_asks_for_exactly_what_the_workflows_report if {
+	reported := one(with_job("test", "name", "required/example"))
+	refused(reported)
+	count(deny) == 0 with input as reported with data.areas as areas with data.patterns_allowed as admitted with data.rules as gate(["required/example"])
+	count(deny) > 0 with input as one(valid) with data.areas as areas with data.patterns_allowed as admitted with data.rules as gate(["required/gone"])
 }

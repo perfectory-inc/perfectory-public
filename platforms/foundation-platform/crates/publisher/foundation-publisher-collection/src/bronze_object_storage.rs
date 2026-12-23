@@ -125,14 +125,14 @@ pub struct LiveWritePreflightSettings {
     storage: BronzeStorageSettings,
 }
 
-pub async fn bronze_object_storage_from_env() -> anyhow::Result<Box<dyn ObjectStorageService>> {
+async fn bronze_object_storage_from_env() -> anyhow::Result<Box<dyn ObjectStorageService>> {
     match settings::load::<BronzeStorageSettings>()?.driver()? {
         BronzeObjectStorageDriver::R2 => Ok(Box::new(R2ObjectStorage::from_env()?)),
         BronzeObjectStorageDriver::Local(root) => Ok(Box::new(FileObjectStorage::new(root)?)),
     }
 }
 
-pub async fn bronze_streaming_object_storage_from_env(
+async fn bronze_streaming_object_storage_from_env(
 ) -> anyhow::Result<Box<dyn ObjectStorageStreamingService>> {
     match settings::load::<BronzeStorageSettings>()?.driver()? {
         BronzeObjectStorageDriver::R2 => Ok(Box::new(R2ObjectStorage::from_env()?)),
@@ -247,7 +247,6 @@ mod tests {
 
     use foundation_outbox::object_storage::R2ObjectStorageConfig;
     use foundation_shared_kernel::settings;
-    use lakehouse_domain::LakehouseOwnerService;
 
     use super::preflight;
     use crate::runtime_environment::{
@@ -302,7 +301,7 @@ mod tests {
     }
 
     fn production_bucket() -> &'static str {
-        LakehouseOwnerService::FoundationPlatform.production_r2_bucket_name()
+        RuntimeEnvironment::Production.foundation_r2_bucket()
     }
 
     fn refusal(env: &BTreeMap<String, String>) -> String {

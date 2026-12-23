@@ -888,7 +888,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                               for payload in sent if payload["query"] == prod_check.LAUNCH_MUTATION], tagged)
 
     def test_a_bake_is_launched_here_only_to_verify(self):
-        # A by-PNU lane's first publish is the operator's cutover: a launch of its bake must name the 시도 it verifies.
+        # A bake starts by its inputs: a launch of it here must name the 시도 it verifies.
         platform = json.loads(json.dumps(CONTRACT))
         platform["collect"]["lanes"]["lineage_stewardship"]["command"] = prod_check.collect_lane.BAKE_COMMAND
         code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x"}, platform=platform)

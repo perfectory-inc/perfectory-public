@@ -393,7 +393,7 @@ def revert_outputs(target: list[dict] | None, found: dict[tuple[str, str], list[
 
 def job_limit_minutes(path: str, root: Path = ROOT) -> int:
     """The longest a job of this workflow file may run: its largest `timeout-minutes` (every job declares one,
-    scripts/guard/public-repository-safety.sh). GitHub ends a job past its own, so one running longer is stuck."""
+    tools/conftest/workflow). GitHub ends a job past its own, so one running longer is stuck."""
     text = (root / path).read_text(encoding="utf-8")
     return max(int(minutes) for minutes in re.findall(r"^\s*timeout-minutes:\s*(\d+)\s*$", text, re.MULTILINE))
 

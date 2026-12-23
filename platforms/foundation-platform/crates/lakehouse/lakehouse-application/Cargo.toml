@@ -12,7 +12,6 @@ workspace = true
 
 [dependencies]
 async-trait = { workspace = true }
-catalog-domain = { workspace = true }
 chrono = { workspace = true }
 collection-domain = { workspace = true }
 foundation-normalization-domain = { workspace = true }
@@ -29,3 +28,4 @@ foundation-workspace-hack.workspace = true
 lakehouse-domain = { workspace = true, features = ["fixtures"] }
 anyhow = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+catalog-domain = { workspace = true }

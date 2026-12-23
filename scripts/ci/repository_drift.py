@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Say when the repository is not what tools/github declares, or Renovate is silent.
 
-  repository_drift.py check <summary.md> [--advisories OUTCOME] [--as-of TIME]   (GH_TOKEN, GH_REPO)
+  repository_drift.py check <summary.md> [--as-of TIME]   (GH_TOKEN, GH_REPO)
   repository_drift.py report <summary.md>
 
 `check` writes the findings to summary.md and success|failure|unreadable to summary.result; `report`
@@ -15,8 +15,7 @@ Two things went unseen for weeks because nothing looked:
   without Renovate's bypass actor since 2026-10-22, the merge queue still `HEADGREEN` after the
   2026-11-12 decision chose `ALLGREEN`. `scripts/github/configure-public-repository.sh verify` reports all of
   it, but only an administrator can run it and nobody did;
-- Renovate opened no pull request for four weeks while advisories stopped every pull
-  request (2026-11-13..18), because it could not create a branch.
+- Renovate opened no pull request for four weeks, because it could not create a branch (2026-11-13..18).
 
 This runs daily with the workflow token, which reads what any reader of a public repository reads. It
 checks the part of `verify` that token can see, and the symptom of the part it cannot:
@@ -26,17 +25,16 @@ checks the part of `verify` that token can see, and the symptom of the part it c
 2. the set of repository rulesets (name, target, enforcement, source; `verify`'s effective-set check)
    and each declared ruleset, compared the way `verify` compares (`github-policy-json.py`) without
    `bypass_actors`, which only an administrator reads;
-3. Renovate's pulse: while main has advisories (the daily `Every Cargo workspace on main` step failed,
-   or the last completed scheduled OSV ratchet on main failed), Renovate must have an open pull request
-   or have opened one in the last PULSE_HOURS. Its dependency dashboard does not count: a Renovate that
-   cannot create branches still edits its dashboard. An advisory no release fixes also shows here, and
-   correctly: nothing is moving it (the way out is an osv-scanner.toml allow-list entry).
+3. Renovate's pulse: an open pull request, or one opened in the last PULSE_DAYS (its lockfile maintenance opens one a
+   week). Its dependency dashboard does not count: a Renovate that cannot create branches still edits it.
 4. runs GitHub could not start within START_HOURS. The Actions allowlist
    (`tools/github/selected-actions.json`) is one of the parts only an administrator reads; a pin the contract
    adds is not live until `configure-public-repository.sh selected-actions` puts it, and until then every run
    of a workflow that uses it ends in `startup_failure` and shows no check at all on its pull request (#1812's
    aws-plan, 2026-12-02; the same waits for every Renovate bump of a pinned action). A workflow file GitHub
    refuses ends the same way and is reported the same way.
+5. Renovate's ready pull requests that stay red. It merges them itself once green, so nobody opens them: on
+   2026-12-22 the cargo patches had been red since 2026-11-22 and the lockfile maintenance since 2026-12-06.
 
 Each signal is read on its own: one that cannot be read is reported as unreadable and the others still
 count. Only when nothing could be read is there no verdict: the job fails without a count, and the
@@ -70,9 +68,11 @@ FINDING_TITLE = "repository-drift"
 FINDING_ANNOTATIONS = 9
 # Renovate's hosted app runs several times a day, and a vulnerability fix ignores its schedule and hourly
 # limit (Renovate's vulnerabilityAlerts). Two days is two missed daily checks.
-PULSE_HOURS = 48
+PULSE_DAYS = 14
 # A run that could not start leaves no check to look at; two days is two missed daily checks.
 START_HOURS = 48
+# Renovate refreshes its branches every Monday: a week is one refresh that did not help.
+RED_DAYS = 7
 STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
@@ -130,18 +130,17 @@ def stamp(text: str) -> datetime:
 
 
 def renovate_silent(pulls: list[dict], now: datetime) -> str | None:
-    """None when Renovate has an open pull request or opened one within PULSE_HOURS."""
+    """None when Renovate has an open pull request or opened one within PULSE_DAYS."""
     if any(pull.get("state") == "OPEN" for pull in pulls):
         return None
-    since = now - timedelta(hours=PULSE_HOURS)
+    since = now - timedelta(days=PULSE_DAYS)
     last = max((stamp(pull["createdAt"]) for pull in pulls), default=None)
     if last is not None and last >= since:
         return None
     seen = last.strftime(STAMP) if last else "never"
     return (
-        f"main has advisories, and Renovate has no open pull request and opened none for {PULSE_HOURS} hours "
-        f"(last opened: {seen}). Either it cannot write (the app, the non-main firewall's bypass actor: "
-        f"`configure-public-repository.sh verify`), or no release fixes the advisory (an osv-scanner.toml allow-list entry)"
+        f"Renovate has no open pull request and opened none for {PULSE_DAYS} days (last opened: {seen}): it may not be "
+        f"able to write (the app, the non-main firewall's bypass actor: `configure-public-repository.sh verify`)"
     )
 
 
@@ -156,6 +155,22 @@ def could_not_start(runs: list[dict]) -> list[str]:
         f"`configure-public-repository.sh selected-actions`), or a workflow file GitHub refused"
         for (name, branch), run in newest.items()
     ]
+
+
+def red_updates(pulls: list[dict], now: datetime) -> list[str]:
+    """One finding per open pull request that is not a draft, is older than RED_DAYS and has a failed check."""
+    found = []
+    for pull in pulls:
+        failed = sorted({
+            check.get("name") or check.get("context") or "?" for check in pull.get("statusCheckRollup") or []
+            if (check.get("conclusion") or check.get("state")) in {"FAILURE", "ERROR", "TIMED_OUT", "STARTUP_FAILURE"}
+        })
+        if failed and not pull["isDraft"] and stamp(pull["createdAt"]) <= now - timedelta(days=RED_DAYS):
+            found.append(
+                f"Renovate's #{pull['number']} ({pull['title']}) would merge itself once green and has been open since "
+                f"{pull['createdAt'][:10]} with failed checks: {', '.join(failed[:3])}"
+            )
+    return found
 
 
 def gh(*args: str) -> str:
@@ -179,31 +194,7 @@ def read_json(*args: str):
         raise Unreadable(f"gh {' '.join(args[:2])}: not JSON ({error})") from error
 
 
-def main_has_advisories(repo: str, cargo_outcome: str) -> bool | None:
-    """True, False, or None when it cannot be told (then the pulse is not judged)."""
-    if cargo_outcome == "failure":
-        return True
-    runs = read_json(
-        "run", "list", "--repo", repo, "--workflow", "monorepo-guard.yml", "--branch", "main",
-        "--event", "schedule", "--status", "completed", "--limit", "1", "--json", "databaseId,conclusion",
-    )
-    if not runs:
-        return None if cargo_outcome != "success" else False
-    if runs[0].get("conclusion") == "success":
-        return False if cargo_outcome == "success" else None
-    jobs = read_json("run", "view", str(runs[0]["databaseId"]), "--repo", repo, "--json", "jobs")["jobs"]
-    outcomes = {
-        step.get("conclusion")
-        for job in jobs
-        for step in job.get("steps") or []
-        if step.get("name") == "Repository OSV vulnerability ratchet"
-    }
-    if "failure" in outcomes:
-        return True
-    return False if outcomes == {"success"} and cargo_outcome == "success" else None
-
-
-def check(summary: Path, cargo_outcome: str, now: datetime) -> int:
+def check(summary: Path, now: datetime) -> int:
     repo = os.environ["GH_REPO"]
     found: list[str] = []
     unreadable: list[str] = []
@@ -229,11 +220,6 @@ def check(summary: Path, cargo_outcome: str, now: datetime) -> int:
     signal("rulesets", rulesets)
 
     def pulse():
-        advisories = main_has_advisories(repo, cargo_outcome)
-        if advisories is None:
-            raise Unreadable("whether main has advisories (the advisory checks did not finish)")
-        if not advisories:
-            return []
         pulls = read_json("pr", "list", "--repo", repo, "--state", "all", "--author", "app/renovate",
                           "--limit", "30", "--json", "number,state,createdAt")
         silence = renovate_silent(pulls, now)
@@ -247,6 +233,9 @@ def check(summary: Path, cargo_outcome: str, now: datetime) -> int:
         return could_not_start(listed["workflow_runs"])
 
     signal("runs that could not start", starts)
+    signal("red updates", lambda: red_updates(read_json(
+        "pr", "list", "--repo", repo, "--state", "open", "--author", "app/renovate", "--limit", "30",
+        "--json", "number,title,isDraft,createdAt,statusCheckRollup"), now))
 
     lines = [f"- {line}" for line in found] + [f"- could not read {line}" for line in unreadable]
     summary.write_text("\n".join(lines) + ("\n" if lines else ""), encoding="utf-8")
@@ -285,14 +274,13 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     checking = sub.add_parser("check")
     checking.add_argument("summary", type=Path)
-    checking.add_argument("--advisories", default="", help="the outcome of the daily Cargo advisories step")
     checking.add_argument("--as-of")
     reporting = sub.add_parser("report")
     reporting.add_argument("summary", type=Path)
     args = parser.parse_args(argv)
     if args.command == "check":
         now = stamp(args.as_of) if args.as_of else datetime.now(timezone.utc).replace(microsecond=0)
-        return check(args.summary, args.advisories, now)
+        return check(args.summary, now)
     return report(args.summary)
 
 

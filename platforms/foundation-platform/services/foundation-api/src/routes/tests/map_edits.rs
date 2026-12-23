@@ -72,7 +72,7 @@ impl ServedReleases for OneServedRelease {
     }
 }
 
-// The reserved synthetic coordinate namespace of scripts/guard/public-fixture-safety.py; the range
+// The reserved synthetic coordinate namespace of tools/semgrep/rules/public-repository-safety.yml; the range
 // is half-open, so every corner stays strictly inside it.
 const SQUARE: &str = r#"{"type":"Polygon","coordinates":[[[127.1231,36.1231],[127.1234,36.1231],[127.1234,36.1234],[127.1231,36.1234],[127.1231,36.1231]]]}"#;
 const BOW_TIE: &str = r#"{"type":"Polygon","coordinates":[[[127.1231,36.1231],[127.1234,36.1234],[127.1234,36.1231],[127.1231,36.1234],[127.1231,36.1231]]]}"#;

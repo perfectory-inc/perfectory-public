@@ -1,11 +1,4 @@
 //! Unit tests for the Bronze commit boundary (`super::bronze_committer`).
-//!
-//! Extracted into this `#[path]` submodule (the parent `bronze_committer.rs` carries the
-//! production code) so each file stays focused and comfortably under the AGENTS.md 500-review /
-//! 1500-block size guidance after the per-lane page-commit dedup (Task 3). The tests are unchanged:
-//! they remain the behaviour proof that the generic `commit_public_data_page` (and its thin
-//! building-register / real-transaction wrappers) produce the same object key, bytes, recorded row,
-//! and recovery semantics as before.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -22,30 +15,14 @@ use std::collections::BTreeMap;
 
 use super::{
     BronzeCommitError, BronzeCommitter, BronzePayload, BronzeRawObjectWriter, BronzeStorageError,
-    BronzeWriteMode, BronzeWriteOutcome, BronzeWriteRequest, BuildingRegisterCommitInput,
-    PlannedBronzeObject, RealTransactionCommitInput, VWorldCadastralCommitInput,
-    VWorldLandRegisterCommitInput, VWorldNedCommitInput,
+    BronzeWriteMode, BronzeWriteOutcome, BronzeWriteRequest, PlannedBronzeObject,
+    PublicDataPageCommitInput,
 };
-use crate::building_register_bronze_plan::{
-    plan_building_register_bronze_page, BuildingRegisterBronzePagePlanInput,
-    BuildingRegisterPageRequest,
+use crate::ilis_industrial_complex_bronze_plan::{
+    plan_ilis_industrial_complex_bronze_page, IlisIndustrialComplexBronzePagePlanInput,
+    IlisIndustrialComplexPageRequest,
 };
 use crate::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
-use crate::real_transaction_bronze_plan::{
-    plan_real_transaction_bronze_page, RealTransactionBronzePagePlanInput,
-    RealTransactionPageRequest,
-};
-use crate::vworld_cadastral_bronze_plan::{
-    plan_vworld_cadastral_bronze_page, VWorldCadastralBronzePagePlanInput,
-    VWorldCadastralPageRequest,
-};
-use crate::vworld_land_register_bronze_plan::{
-    plan_vworld_land_register_bronze_page, VWorldLandRegisterBronzePagePlanInput,
-    VWorldLandRegisterPageRequest,
-};
-use crate::vworld_ned_bronze_plan::{
-    plan_vworld_ned_bronze_page, VWorldNedBronzePagePlanInput, VWorldNedPageRequest,
-};
 
 type TestResult = anyhow::Result<()>;
 
@@ -58,7 +35,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 fn sample_object_key() -> anyhow::Result<ObjectKey> {
     Ok(collection_domain::build_bronze_object_key(
         collection_domain::BronzeObjectKeyParts {
-            source_slug: "datagokr__building_register_main",
+            source_slug: "industrylandorkr__industrial_complex",
             partition_path: "sigungu=11680/bjdong=10300",
             leaf_name: "page-000001",
             extension: "json",
@@ -542,109 +519,9 @@ async fn commit_already_exists_without_row_fails_loud_when_object_sha_missing() 
     Ok(())
 }
 
-fn sample_building_register_input() -> (BuildingRegisterPageRequest, Vec<u8>, serde_json::Value) {
-    let payload = serde_json::json!({
-        "response": { "body": { "items": { "item": [
-            { "mgmBldrgstPk": "11680-10300-1", "totArea": "100.25" }
-        ] } } }
-    });
-    let raw_payload = serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec());
-    let request = BuildingRegisterPageRequest {
-        operation: "getBrTitleInfo".to_owned(),
-        sigungu_cd: "11680".to_owned(),
-        bjdong_cd: "10300".to_owned(),
-        page_no: 1,
-        num_of_rows: 100,
-    };
-    (request, raw_payload, payload)
-}
-
-/// The committer's owned key-compile produces the SAME object key + records a row whose
-/// identity (key/checksum/dedupe/partition/size/logical count) matches the standalone
-/// building-register Bronze plan — i.e. the relocation is behaviour-preserving.
-#[tokio::test]
-async fn commit_building_register_page_compiles_same_key_and_records_matching_row() -> TestResult {
-    let run_id = IngestionRunId::new(Uuid::new_v4());
-    let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
-    let collected_at = Utc::now();
-    let ingest_date = collected_at.date_naive();
-    let (request, raw_payload, payload) = sample_building_register_input();
-
-    // Reference: the object identity the standalone plan would have produced.
-    let expected_plan = plan_building_register_bronze_page(BuildingRegisterBronzePagePlanInput {
-        source_slug: "datagokr__building_register_main",
-        ingest_date,
-        ingestion_run_id: run_id,
-        request: request.clone(),
-        raw_payload: raw_payload.clone(),
-        payload: payload.clone(),
-    })
-    .map_err(|error| anyhow::anyhow!("reference plan failed: {error}"))?;
-
-    let writer = RecordingWriter::default();
-    let uow = RecordingUow::default();
-    let committer = BronzeCommitter::new();
-
-    let outcome = committer
-        .commit_building_register_page(
-            &writer,
-            &uow,
-            BuildingRegisterCommitInput {
-                source_slug: "datagokr__building_register_main",
-                ingest_date,
-                ingestion_run_id: run_id,
-                request,
-                raw_payload: raw_payload.clone(),
-                payload,
-                source_catalog_id,
-                collected_at,
-                content_type: "application/json".to_owned(),
-                cache_control: "no-store, max-age=0".to_owned(),
-            },
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("commit failed: {error}"))?;
-
-    // Same object key + checksum as the standalone plan.
-    assert_eq!(outcome.object_key, expected_plan.object_key.as_str());
-    assert_eq!(outcome.checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(outcome.plan.object_key, expected_plan.object_key);
-    assert_eq!(outcome.plan.dedupe_key, expected_plan.dedupe_key);
-
-    // Storage received the raw bytes at the compiled key.
-    let recorded_writes = writer.writes();
-    assert_eq!(recorded_writes.len(), 1);
-    assert_eq!(recorded_writes[0].key, expected_plan.object_key.as_str());
-    assert_eq!(recorded_writes[0].body, raw_payload);
-    assert_eq!(recorded_writes[0].content_type, "application/json");
-
-    // The recorded bronze_object row carries the plan-derived identity + the record context.
-    let recorded = uow.recorded();
-    assert_eq!(recorded.len(), 1);
-    let row = &recorded[0];
-    assert_eq!(row.object_key.as_str(), expected_plan.object_key.as_str());
-    assert_eq!(row.checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(row.dedupe_key, expected_plan.dedupe_key);
-    assert_eq!(
-        row.source_partition_key.as_deref(),
-        Some(expected_plan.source_partition_key.as_str())
-    );
-    assert_eq!(row.size_bytes, expected_plan.size_bytes);
-    assert_eq!(
-        row.logical_record_count,
-        Some(expected_plan.logical_record_count)
-    );
-    assert_eq!(row.source_catalog_id, source_catalog_id);
-    assert_eq!(row.ingestion_run_id, run_id);
-    assert_eq!(row.id, outcome.bronze_object_id);
-    assert_eq!(row.content_type, "application/json");
-    assert_eq!(row.collected_at, collected_at);
-    Ok(())
-}
-
 /// An invalid raw identity fails at the compile step before any storage write or record.
 #[tokio::test]
-async fn commit_building_register_page_rejects_invalid_identity_before_write() -> TestResult {
+async fn commit_public_data_page_rejects_invalid_identity_before_write() -> TestResult {
     let run_id = IngestionRunId::new(Uuid::new_v4());
     let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
     let collected_at = Utc::now();
@@ -656,20 +533,16 @@ async fn commit_building_register_page_rejects_invalid_identity_before_write() -
     let committer = BronzeCommitter::new();
 
     let error = committer
-        .commit_building_register_page(
+        .commit_public_data_page(
             &writer,
             &uow,
-            BuildingRegisterCommitInput {
-                source_slug: "datagokr__building_register_main",
+            PublicDataPageCommitInput {
+                source_slug: "industrylandorkr__industrial_complex",
                 ingest_date: collected_at.date_naive(),
                 ingestion_run_id: run_id,
-                request: BuildingRegisterPageRequest {
-                    operation: "getBrTitleInfo".to_owned(),
-                    // Non-5-digit region code: invalid per the plan's validation.
-                    sigungu_cd: "ABC".to_owned(),
-                    bjdong_cd: "10300".to_owned(),
-                    page_no: 1,
-                    num_of_rows: 100,
+                request: IlisIndustrialComplexPageRequest {
+                    page_no: 0,
+                    ..sample_page_input().0
                 },
                 raw_payload,
                 payload,
@@ -689,58 +562,53 @@ async fn commit_building_register_page_rejects_invalid_identity_before_write() -
     Ok(())
 }
 
-fn sample_real_transaction_input() -> (RealTransactionPageRequest, Vec<u8>, serde_json::Value) {
-    let payload = serde_json::json!({
-        "response": { "body": { "items": { "item": [
-            { "거래금액": "12,000", "건물면적": "84.5" }
-        ] } } }
-    });
+fn sample_page_input() -> (IlisIndustrialComplexPageRequest, Vec<u8>, serde_json::Value) {
+    let payload = serde_json::json!({ "list": [{ "irsttNo": "999001", "danjiNm": "가상단지" }] });
     let raw_payload = serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec());
-    // Real-transaction identity is LAWD_CD + DEAL_YMD (not sigungu/bjdong).
-    let request = RealTransactionPageRequest {
-        operation: "getRTMSDataSvcInduTrade".to_owned(),
-        lawd_cd: "11680".to_owned(),
-        deal_ymd: "202605".to_owned(),
+    let request = IlisIndustrialComplexPageRequest {
+        operation: "danjiList".to_owned(),
+        partition_name: "scope".to_owned(),
+        partition_value: "national".to_owned(),
         page_no: 1,
-        num_of_rows: 1000,
+        page_size: 1000,
+        logical_items_pointer: "/list".to_owned(),
+        candidate_key_field_suffixes: vec!["irsttNo".to_owned()],
     };
     (request, raw_payload, payload)
 }
 
-/// Success path: the committer's owned key-compile for real-transaction produces the SAME object
-/// key + records a row whose identity (key/checksum/dedupe/partition/size/logical count) matches
-/// the standalone real-transaction Bronze plan, and writes the raw bytes once with `CreateOnly` +
-/// the `sha256` metadata stamped. Proves the `building_register` write+record core applies
-/// unchanged to the real-transaction lane.
+/// The committer compiles the SAME object key as the standalone plan, writes the raw bytes once with
+/// `CreateOnly` and the `sha256` metadata, and records a row with the plan's identity.
 #[tokio::test]
-async fn commit_real_transaction_page_compiles_same_key_and_records_matching_row() -> TestResult {
+async fn commit_public_data_page_compiles_same_key_and_records_matching_row() -> TestResult {
     let run_id = IngestionRunId::new(Uuid::new_v4());
     let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
     let collected_at = Utc::now();
     let ingest_date = collected_at.date_naive();
-    let (request, raw_payload, payload) = sample_real_transaction_input();
+    let (request, raw_payload, payload) = sample_page_input();
 
     // Reference: the object identity the standalone plan would have produced.
-    let expected_plan = plan_real_transaction_bronze_page(RealTransactionBronzePagePlanInput {
-        source_slug: "datagokr__real_transaction_industrial_trade",
-        ingest_date,
-        ingestion_run_id: run_id,
-        request: request.clone(),
-        raw_payload: raw_payload.clone(),
-        payload: payload.clone(),
-    })
-    .map_err(|error| anyhow::anyhow!("reference plan failed: {error}"))?;
+    let expected_plan =
+        plan_ilis_industrial_complex_bronze_page(IlisIndustrialComplexBronzePagePlanInput {
+            source_slug: "industrylandorkr__industrial_complex",
+            ingest_date,
+            ingestion_run_id: run_id,
+            request: request.clone(),
+            raw_payload: raw_payload.clone(),
+            payload: payload.clone(),
+        })
+        .map_err(|error| anyhow::anyhow!("reference plan failed: {error}"))?;
 
     let writer = RecordingWriter::default();
     let uow = RecordingUow::default();
     let committer = BronzeCommitter::new();
 
     let outcome = committer
-        .commit_real_transaction_page(
+        .commit_public_data_page(
             &writer,
             &uow,
-            RealTransactionCommitInput {
-                source_slug: "datagokr__real_transaction_industrial_trade",
+            PublicDataPageCommitInput {
+                source_slug: "industrylandorkr__industrial_complex",
                 ingest_date,
                 ingestion_run_id: run_id,
                 request,
@@ -794,372 +662,21 @@ async fn commit_real_transaction_page_compiles_same_key_and_records_matching_row
     Ok(())
 }
 
-/// Recovery path for real-transaction: the object is already in storage with a MATCHING
-/// `x-amz-meta-sha256` (a prior run wrote it) but NO `bronze_object` row exists (that run's DB
-/// record failed). The `CreateOnly` write hits already-exists; the SHARED recovery core records
-/// the missing row and succeeds — proving the `building_register` recovery tree applies to the
-/// real-transaction lane with no duplication.
+/// The object is already stored with a matching `x-amz-meta-sha256` (a prior run wrote it) but no
+/// `bronze_object` row exists (that run's record failed): the missing row is recorded.
 #[tokio::test]
-async fn commit_real_transaction_page_recovers_when_object_exists_but_row_missing() -> TestResult {
+async fn commit_public_data_page_recovers_when_object_exists_but_row_missing() -> TestResult {
     let run_id = IngestionRunId::new(Uuid::new_v4());
     let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
     let collected_at = Utc::now();
     let ingest_date = collected_at.date_naive();
-    let (request, raw_payload, payload) = sample_real_transaction_input();
+    let (request, raw_payload, payload) = sample_page_input();
 
     // Compile the same plan first so the fake storage can be pre-seeded with the EXACT object key
     // and checksum, simulating a prior run's R2 write whose DB record then failed.
-    let expected_plan = plan_real_transaction_bronze_page(RealTransactionBronzePagePlanInput {
-        source_slug: "datagokr__real_transaction_industrial_trade",
-        ingest_date,
-        ingestion_run_id: run_id,
-        request: request.clone(),
-        raw_payload: raw_payload.clone(),
-        payload: payload.clone(),
-    })
-    .map_err(|error| anyhow::anyhow!("reference plan failed: {error}"))?;
-
-    // Object already present with matching checksum, but NO bronze_object row recorded yet.
-    let writer = RecordingWriter::with_existing(
-        expected_plan.object_key.as_str(),
-        Some(&expected_plan.checksum_sha256),
-    );
-    let uow = RecordingUow::default();
-    let committer = BronzeCommitter::new();
-
-    let outcome = committer
-        .commit_real_transaction_page(
-            &writer,
-            &uow,
-            RealTransactionCommitInput {
-                source_slug: "datagokr__real_transaction_industrial_trade",
-                ingest_date,
-                ingestion_run_id: run_id,
-                request,
-                raw_payload,
-                payload,
-                source_catalog_id,
-                collected_at,
-                content_type: "application/json".to_owned(),
-                cache_control: "no-store, max-age=0".to_owned(),
-            },
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("recovery commit failed: {error}"))?;
-
-    assert_eq!(outcome.object_key, expected_plan.object_key.as_str());
-    assert_eq!(outcome.checksum_sha256, expected_plan.checksum_sha256);
-
-    // No fresh write (the object already existed), but the missing row was recovered.
-    assert!(writer.writes().is_empty());
-    let recorded = uow.recorded();
-    assert_eq!(recorded.len(), 1);
-    assert_eq!(
-        recorded[0].object_key.as_str(),
-        expected_plan.object_key.as_str()
-    );
-    assert_eq!(recorded[0].checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(recorded[0].id, outcome.bronze_object_id);
-    Ok(())
-}
-
-fn sample_vworld_ned_input() -> (VWorldNedPageRequest, Vec<u8>, serde_json::Value) {
-    let payload = serde_json::json!({
-        "landCharVOList": { "landCharVOList": [
-            { "pnu": "9999900101100010000", "lndcgrCodeNm": "대" }
-        ] }
-    });
-    let raw_payload = serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec());
-    // The generic NED lane CARRIES its logical pointer + candidate-key suffixes on the request, so
-    // the committer's `&self` key-compile has everything it needs (no separate planner input).
-    let request = VWorldNedPageRequest {
-        operation: "getLandCharacteristic".to_owned(),
-        partition_name: "pnu".to_owned(),
-        partition_value: "9999900101100010000".to_owned(),
-        query_params: BTreeMap::from([("pnu".to_owned(), "9999900101100010000".to_owned())]),
-        page_no: 1,
-        num_of_rows: 1000,
-        logical_items_pointer: "/landCharVOList/landCharVOList".to_owned(),
-        candidate_key_field_suffixes: vec!["pnu".to_owned()],
-    };
-    (request, raw_payload, payload)
-}
-
-/// Success path: the committer's owned key-compile for the generic V-World NED lane produces the
-/// SAME object key + records a row whose identity (key/checksum/dedupe/partition/size/logical count)
-/// matches the standalone NED Bronze plan, and writes the raw bytes once with `CreateOnly` + the
-/// `sha256` metadata stamped. Proves the shared write+record core applies unchanged to the NED lane
-/// (whose per-operation logical pointer + candidate suffixes are carried on the request).
-#[tokio::test]
-async fn commit_vworld_ned_page_compiles_same_key_and_records_matching_row() -> TestResult {
-    let run_id = IngestionRunId::new(Uuid::new_v4());
-    let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
-    let collected_at = Utc::now();
-    let ingest_date = collected_at.date_naive();
-    let (request, raw_payload, payload) = sample_vworld_ned_input();
-
-    // Reference: the object identity the standalone plan would have produced.
-    let expected_plan = plan_vworld_ned_bronze_page(VWorldNedBronzePagePlanInput {
-        source_slug: "vworldkr__land_characteristic",
-        ingest_date,
-        ingestion_run_id: run_id,
-        request: request.clone(),
-        raw_payload: raw_payload.clone(),
-        payload: payload.clone(),
-    })
-    .map_err(|error| anyhow::anyhow!("reference plan failed: {error}"))?;
-
-    let writer = RecordingWriter::default();
-    let uow = RecordingUow::default();
-    let committer = BronzeCommitter::new();
-
-    let outcome = committer
-        .commit_vworld_ned_page(
-            &writer,
-            &uow,
-            VWorldNedCommitInput {
-                source_slug: "vworldkr__land_characteristic",
-                ingest_date,
-                ingestion_run_id: run_id,
-                request,
-                raw_payload: raw_payload.clone(),
-                payload,
-                source_catalog_id,
-                collected_at,
-                content_type: "application/json".to_owned(),
-                cache_control: "no-store, max-age=0".to_owned(),
-            },
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("commit failed: {error}"))?;
-
-    // Same object key + checksum as the standalone plan.
-    assert_eq!(outcome.object_key, expected_plan.object_key.as_str());
-    assert_eq!(outcome.checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(outcome.plan.object_key, expected_plan.object_key);
-    assert_eq!(outcome.plan.dedupe_key, expected_plan.dedupe_key);
-
-    // Storage received the raw bytes at the compiled key, CreateOnly + sha256 stamped.
-    let recorded_writes = writer.writes();
-    assert_eq!(recorded_writes.len(), 1);
-    assert_eq!(recorded_writes[0].key, expected_plan.object_key.as_str());
-    assert_eq!(recorded_writes[0].body, raw_payload);
-    assert_eq!(recorded_writes[0].write_mode, BronzeWriteMode::CreateOnly);
-    assert_eq!(
-        recorded_writes[0].sha256.as_deref(),
-        Some(expected_plan.checksum_sha256.as_str())
-    );
-
-    // The recorded bronze_object row carries the plan-derived identity + the record context.
-    let recorded = uow.recorded();
-    assert_eq!(recorded.len(), 1);
-    let row = &recorded[0];
-    assert_eq!(row.object_key.as_str(), expected_plan.object_key.as_str());
-    assert_eq!(row.checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(row.dedupe_key, expected_plan.dedupe_key);
-    assert_eq!(
-        row.source_partition_key.as_deref(),
-        Some(expected_plan.source_partition_key.as_str())
-    );
-    assert_eq!(row.size_bytes, expected_plan.size_bytes);
-    assert_eq!(
-        row.logical_record_count,
-        Some(expected_plan.logical_record_count)
-    );
-    assert_eq!(row.source_catalog_id, source_catalog_id);
-    assert_eq!(row.ingestion_run_id, run_id);
-    assert_eq!(row.id, outcome.bronze_object_id);
-    Ok(())
-}
-
-/// Recovery path for the generic V-World NED lane: the object is already in storage with a MATCHING
-/// `x-amz-meta-sha256` (a prior run wrote it) but NO `bronze_object` row exists (that run's DB record
-/// failed). The `CreateOnly` write hits already-exists; the SHARED recovery core records the missing
-/// row and succeeds — proving the `building_register` / `real_transaction` recovery tree applies to
-/// the NED lane with no duplication.
-#[tokio::test]
-async fn commit_vworld_ned_page_recovers_when_object_exists_but_row_missing() -> TestResult {
-    let run_id = IngestionRunId::new(Uuid::new_v4());
-    let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
-    let collected_at = Utc::now();
-    let ingest_date = collected_at.date_naive();
-    let (request, raw_payload, payload) = sample_vworld_ned_input();
-
-    let expected_plan = plan_vworld_ned_bronze_page(VWorldNedBronzePagePlanInput {
-        source_slug: "vworldkr__land_characteristic",
-        ingest_date,
-        ingestion_run_id: run_id,
-        request: request.clone(),
-        raw_payload: raw_payload.clone(),
-        payload: payload.clone(),
-    })
-    .map_err(|error| anyhow::anyhow!("reference plan failed: {error}"))?;
-
-    // Object already present with matching checksum, but NO bronze_object row recorded yet.
-    let writer = RecordingWriter::with_existing(
-        expected_plan.object_key.as_str(),
-        Some(&expected_plan.checksum_sha256),
-    );
-    let uow = RecordingUow::default();
-    let committer = BronzeCommitter::new();
-
-    let outcome = committer
-        .commit_vworld_ned_page(
-            &writer,
-            &uow,
-            VWorldNedCommitInput {
-                source_slug: "vworldkr__land_characteristic",
-                ingest_date,
-                ingestion_run_id: run_id,
-                request,
-                raw_payload,
-                payload,
-                source_catalog_id,
-                collected_at,
-                content_type: "application/json".to_owned(),
-                cache_control: "no-store, max-age=0".to_owned(),
-            },
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("recovery commit failed: {error}"))?;
-
-    assert_eq!(outcome.object_key, expected_plan.object_key.as_str());
-    assert_eq!(outcome.checksum_sha256, expected_plan.checksum_sha256);
-
-    // No fresh write (the object already existed), but the missing row was recovered.
-    assert!(writer.writes().is_empty());
-    let recorded = uow.recorded();
-    assert_eq!(recorded.len(), 1);
-    assert_eq!(
-        recorded[0].object_key.as_str(),
-        expected_plan.object_key.as_str()
-    );
-    assert_eq!(recorded[0].checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(recorded[0].id, outcome.bronze_object_id);
-    Ok(())
-}
-
-fn sample_vworld_land_register_input() -> (VWorldLandRegisterPageRequest, Vec<u8>, serde_json::Value)
-{
-    let payload = serde_json::json!({
-        "ladfrlVOList": { "ladfrlVOList": [
-            { "pnu": "9999900601100010000", "ldCodeNm": "SYNTHETIC-DISTRICT" }
-        ] }
-    });
-    let raw_payload = serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec());
-    // Land-register identity is the PNU (10-digit prefix or 19-digit parcel).
-    let request = VWorldLandRegisterPageRequest {
-        operation: "ladfrlList".to_owned(),
-        pnu: "9999900601100010000".to_owned(),
-        page_no: 1,
-        num_of_rows: 1000,
-    };
-    (request, raw_payload, payload)
-}
-
-/// Success path: the committer's owned key-compile for the V-World land-register lane produces the
-/// SAME object key + records a row whose identity matches the standalone land-register Bronze plan,
-/// and writes the raw bytes once with `CreateOnly` + the `sha256` metadata stamped.
-#[tokio::test]
-async fn commit_vworld_land_register_page_compiles_same_key_and_records_matching_row() -> TestResult
-{
-    let run_id = IngestionRunId::new(Uuid::new_v4());
-    let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
-    let collected_at = Utc::now();
-    let ingest_date = collected_at.date_naive();
-    let (request, raw_payload, payload) = sample_vworld_land_register_input();
-
-    // Reference: the object identity the standalone plan would have produced.
     let expected_plan =
-        plan_vworld_land_register_bronze_page(VWorldLandRegisterBronzePagePlanInput {
-            source_slug: "vworldkr__land_register",
-            ingest_date,
-            ingestion_run_id: run_id,
-            request: request.clone(),
-            raw_payload: raw_payload.clone(),
-            payload: payload.clone(),
-        })
-        .map_err(|error| anyhow::anyhow!("reference plan failed: {error}"))?;
-
-    let writer = RecordingWriter::default();
-    let uow = RecordingUow::default();
-    let committer = BronzeCommitter::new();
-
-    let outcome = committer
-        .commit_vworld_land_register_page(
-            &writer,
-            &uow,
-            VWorldLandRegisterCommitInput {
-                source_slug: "vworldkr__land_register",
-                ingest_date,
-                ingestion_run_id: run_id,
-                request,
-                raw_payload: raw_payload.clone(),
-                payload,
-                source_catalog_id,
-                collected_at,
-                content_type: "application/json".to_owned(),
-                cache_control: "no-store, max-age=0".to_owned(),
-            },
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("commit failed: {error}"))?;
-
-    // Same object key + checksum as the standalone plan.
-    assert_eq!(outcome.object_key, expected_plan.object_key.as_str());
-    assert_eq!(outcome.checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(outcome.plan.object_key, expected_plan.object_key);
-    assert_eq!(outcome.plan.dedupe_key, expected_plan.dedupe_key);
-
-    // Storage received the raw bytes at the compiled key, CreateOnly + sha256 stamped.
-    let recorded_writes = writer.writes();
-    assert_eq!(recorded_writes.len(), 1);
-    assert_eq!(recorded_writes[0].key, expected_plan.object_key.as_str());
-    assert_eq!(recorded_writes[0].body, raw_payload);
-    assert_eq!(recorded_writes[0].write_mode, BronzeWriteMode::CreateOnly);
-    assert_eq!(
-        recorded_writes[0].sha256.as_deref(),
-        Some(expected_plan.checksum_sha256.as_str())
-    );
-
-    // The recorded bronze_object row carries the plan-derived identity + the record context.
-    let recorded = uow.recorded();
-    assert_eq!(recorded.len(), 1);
-    let row = &recorded[0];
-    assert_eq!(row.object_key.as_str(), expected_plan.object_key.as_str());
-    assert_eq!(row.checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(row.dedupe_key, expected_plan.dedupe_key);
-    assert_eq!(
-        row.source_partition_key.as_deref(),
-        Some(expected_plan.source_partition_key.as_str())
-    );
-    assert_eq!(row.size_bytes, expected_plan.size_bytes);
-    assert_eq!(
-        row.logical_record_count,
-        Some(expected_plan.logical_record_count)
-    );
-    assert_eq!(row.source_catalog_id, source_catalog_id);
-    assert_eq!(row.ingestion_run_id, run_id);
-    assert_eq!(row.id, outcome.bronze_object_id);
-    Ok(())
-}
-
-/// Recovery path for the V-World land-register lane: the object is already in storage with a MATCHING
-/// `x-amz-meta-sha256` but NO `bronze_object` row exists. The `CreateOnly` write hits already-exists;
-/// the SHARED recovery core records the missing row and succeeds — same recovery tree, zero
-/// duplication.
-#[tokio::test]
-async fn commit_vworld_land_register_page_recovers_when_object_exists_but_row_missing() -> TestResult
-{
-    let run_id = IngestionRunId::new(Uuid::new_v4());
-    let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
-    let collected_at = Utc::now();
-    let ingest_date = collected_at.date_naive();
-    let (request, raw_payload, payload) = sample_vworld_land_register_input();
-
-    let expected_plan =
-        plan_vworld_land_register_bronze_page(VWorldLandRegisterBronzePagePlanInput {
-            source_slug: "vworldkr__land_register",
+        plan_ilis_industrial_complex_bronze_page(IlisIndustrialComplexBronzePagePlanInput {
+            source_slug: "industrylandorkr__industrial_complex",
             ingest_date,
             ingestion_run_id: run_id,
             request: request.clone(),
@@ -1177,210 +694,11 @@ async fn commit_vworld_land_register_page_recovers_when_object_exists_but_row_mi
     let committer = BronzeCommitter::new();
 
     let outcome = committer
-        .commit_vworld_land_register_page(
+        .commit_public_data_page(
             &writer,
             &uow,
-            VWorldLandRegisterCommitInput {
-                source_slug: "vworldkr__land_register",
-                ingest_date,
-                ingestion_run_id: run_id,
-                request,
-                raw_payload,
-                payload,
-                source_catalog_id,
-                collected_at,
-                content_type: "application/json".to_owned(),
-                cache_control: "no-store, max-age=0".to_owned(),
-            },
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("recovery commit failed: {error}"))?;
-
-    assert_eq!(outcome.object_key, expected_plan.object_key.as_str());
-    assert_eq!(outcome.checksum_sha256, expected_plan.checksum_sha256);
-
-    // No fresh write (the object already existed), but the missing row was recovered.
-    assert!(writer.writes().is_empty());
-    let recorded = uow.recorded();
-    assert_eq!(recorded.len(), 1);
-    assert_eq!(
-        recorded[0].object_key.as_str(),
-        expected_plan.object_key.as_str()
-    );
-    assert_eq!(recorded[0].checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(recorded[0].id, outcome.bronze_object_id);
-    Ok(())
-}
-
-fn sample_vworld_cadastral_input() -> (VWorldCadastralPageRequest, Vec<u8>, serde_json::Value) {
-    let pnu = "9999900801105800001";
-    let payload = serde_json::json!({
-        "response": {
-            "status": "OK",
-            "record": { "total": "1", "current": "1" },
-            "result": { "featureCollection": { "features": [
-                {
-                    "type": "Feature",
-                    "properties": { "pnu": pnu, "jibun": "580-1" },
-                    "geometry": { "type": "MultiPolygon", "coordinates": [] }
-                }
-            ] } }
-        }
-    });
-    let raw_payload = serde_json::to_vec(&payload).unwrap_or_else(|_| b"{}".to_vec());
-    // Single clean `pnu:=:<value>` filter → the redesigned object key uses a human-readable
-    // `pnu=<value>` scope (no operation=/filter_kind=/filter_sha256=/size= segments).
-    let request = VWorldCadastralPageRequest {
-        dataset: "LP_PA_CBND_BUBUN".to_owned(),
-        attr_filter: Some(format!("pnu:=:{pnu}")),
-        columns: vec!["pnu".to_owned(), "ag_geom".to_owned()],
-        geometry: true,
-        attribute: true,
-        crs: Some("EPSG:4326".to_owned()),
-        page: 1,
-        size: 1000,
-    };
-    (request, raw_payload, payload)
-}
-
-/// Success path: the committer's owned key-compile for the V-World cadastral lane produces the SAME
-/// (redesigned) object key + records a row whose identity matches the standalone cadastral Bronze
-/// plan, and writes the raw bytes once with `CreateOnly` + the `sha256` metadata stamped. The
-/// committed key is the NEW human-readable scope key (no `operation`/`filter_kind`/`filter_sha256`/
-/// `size` segments) — proving routing cadastral through the committer gives it `CreateOnly` +
-/// recovery while preserving the redesigned key.
-#[tokio::test]
-async fn commit_vworld_cadastral_page_compiles_same_key_and_records_matching_row() -> TestResult {
-    let run_id = IngestionRunId::new(Uuid::new_v4());
-    let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
-    let collected_at = Utc::now();
-    let ingest_date = collected_at.date_naive();
-    let (request, raw_payload, payload) = sample_vworld_cadastral_input();
-
-    // Reference: the object identity the standalone plan would have produced.
-    let expected_plan = plan_vworld_cadastral_bronze_page(VWorldCadastralBronzePagePlanInput {
-        source_slug: "vworldkr__cadastral",
-        ingest_date,
-        ingestion_run_id: run_id,
-        request: request.clone(),
-        raw_payload: raw_payload.clone(),
-        payload: payload.clone(),
-    })
-    .map_err(|error| anyhow::anyhow!("reference plan failed: {error}"))?;
-
-    // The redesigned key: human-readable pnu scope, no operation/filter_kind/filter_sha256/size.
-    assert_eq!(
-        expected_plan.object_key.as_str(),
-        "bronze/source=vworldkr__cadastral/dataset=LP_PA_CBND_BUBUN/pnu=9999900801105800001/page-000001.json"
-    );
-
-    let writer = RecordingWriter::default();
-    let uow = RecordingUow::default();
-    let committer = BronzeCommitter::new();
-
-    let outcome = committer
-        .commit_vworld_cadastral_page(
-            &writer,
-            &uow,
-            VWorldCadastralCommitInput {
-                source_slug: "vworldkr__cadastral",
-                ingest_date,
-                ingestion_run_id: run_id,
-                request,
-                raw_payload: raw_payload.clone(),
-                payload,
-                source_catalog_id,
-                collected_at,
-                content_type: "application/json".to_owned(),
-                cache_control: "no-store, max-age=0".to_owned(),
-            },
-        )
-        .await
-        .map_err(|error| anyhow::anyhow!("commit failed: {error}"))?;
-
-    // Same (redesigned) object key + checksum as the standalone plan.
-    assert_eq!(outcome.object_key, expected_plan.object_key.as_str());
-    assert_eq!(outcome.checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(outcome.plan.object_key, expected_plan.object_key);
-    assert_eq!(outcome.plan.dedupe_key, expected_plan.dedupe_key);
-
-    // Storage received the raw bytes at the compiled key, CreateOnly + sha256 stamped.
-    let recorded_writes = writer.writes();
-    assert_eq!(recorded_writes.len(), 1);
-    assert_eq!(recorded_writes[0].key, expected_plan.object_key.as_str());
-    assert_eq!(recorded_writes[0].body, raw_payload);
-    assert_eq!(recorded_writes[0].write_mode, BronzeWriteMode::CreateOnly);
-    assert_eq!(
-        recorded_writes[0].sha256.as_deref(),
-        Some(expected_plan.checksum_sha256.as_str())
-    );
-
-    // The recorded bronze_object row carries the plan-derived identity + the record context. The
-    // source_partition_key (lineage) still carries the provider operation `GetFeature`.
-    let recorded = uow.recorded();
-    assert_eq!(recorded.len(), 1);
-    let row = &recorded[0];
-    assert_eq!(row.object_key.as_str(), expected_plan.object_key.as_str());
-    assert_eq!(row.checksum_sha256, expected_plan.checksum_sha256);
-    assert_eq!(row.dedupe_key, expected_plan.dedupe_key);
-    assert_eq!(
-        row.source_partition_key.as_deref(),
-        Some(expected_plan.source_partition_key.as_str())
-    );
-    assert!(
-        expected_plan
-            .source_partition_key
-            .starts_with("operation=GetFeature/"),
-        "lineage must keep the provider operation: {}",
-        expected_plan.source_partition_key
-    );
-    assert_eq!(row.size_bytes, expected_plan.size_bytes);
-    assert_eq!(
-        row.logical_record_count,
-        Some(expected_plan.logical_record_count)
-    );
-    assert_eq!(row.source_catalog_id, source_catalog_id);
-    assert_eq!(row.ingestion_run_id, run_id);
-    assert_eq!(row.id, outcome.bronze_object_id);
-    Ok(())
-}
-
-/// Recovery path for the V-World cadastral lane: the object is already in storage with a MATCHING
-/// `x-amz-meta-sha256` (a prior run wrote it) but NO `bronze_object` row exists. The `CreateOnly`
-/// write hits already-exists; the SHARED recovery core records the missing row and succeeds — same
-/// recovery tree, zero duplication, now applied to the redesigned cadastral key.
-#[tokio::test]
-async fn commit_vworld_cadastral_page_recovers_when_object_exists_but_row_missing() -> TestResult {
-    let run_id = IngestionRunId::new(Uuid::new_v4());
-    let source_catalog_id = SourceCatalogId::new(Uuid::new_v4());
-    let collected_at = Utc::now();
-    let ingest_date = collected_at.date_naive();
-    let (request, raw_payload, payload) = sample_vworld_cadastral_input();
-
-    let expected_plan = plan_vworld_cadastral_bronze_page(VWorldCadastralBronzePagePlanInput {
-        source_slug: "vworldkr__cadastral",
-        ingest_date,
-        ingestion_run_id: run_id,
-        request: request.clone(),
-        raw_payload: raw_payload.clone(),
-        payload: payload.clone(),
-    })
-    .map_err(|error| anyhow::anyhow!("reference plan failed: {error}"))?;
-
-    // Object already present with matching checksum, but NO bronze_object row recorded yet.
-    let writer = RecordingWriter::with_existing(
-        expected_plan.object_key.as_str(),
-        Some(&expected_plan.checksum_sha256),
-    );
-    let uow = RecordingUow::default();
-    let committer = BronzeCommitter::new();
-
-    let outcome = committer
-        .commit_vworld_cadastral_page(
-            &writer,
-            &uow,
-            VWorldCadastralCommitInput {
-                source_slug: "vworldkr__cadastral",
+            PublicDataPageCommitInput {
+                source_slug: "industrylandorkr__industrial_complex",
                 ingest_date,
                 ingestion_run_id: run_id,
                 request,

@@ -375,23 +375,6 @@ fn carries_the_conservative_normalized_designation() {
 }
 
 #[test]
-fn canonical_dong_join_key_collapses_variants() {
-    for (raw, expected) in [
-        ("201동", "201"),
-        ("제 201동", "201"),
-        ("제201동", "201"),
-        ("506", "506"),
-        ("A동", "A"),
-        ("101동", "101"),
-        ("", ""),
-        ("동", ""),
-        ("국일관드림펠리스", "국일관드림펠리스"),
-    ] {
-        assert_eq!(canonical_dong_join_key(raw), expected, "raw={raw}");
-    }
-}
-
-#[test]
 fn keeps_dong_name_as_join_text() {
     let normalized =
         normalize_building_register_unit(raw("국일관드림펠리스", "1-087호", above_ground("1")));

@@ -1,20 +1,21 @@
-"""Every Lakekeeper table carries three checks after each load (scripts/ops/data-quality-check.py check_table_health,
-orchestration/foundation_dagster/table_health.py): one current row per key, no 시도 losing its
+"""Every Lakekeeper table carries three checks after each load (foundation_dagster/contract_judge.py check_table_health,
+table_health.py): one current row per key, no 시도 losing its
 rows, and the resolver's placed and inferred rows not worsening. The SQL runs here on DuckDB over synthetic rows (PNUs in the
 repository-reserved 99999 range, 시도 codes 98 and 97 in their own column): the lakehouse is a fake of `lakehouse-query`, Dagster's previous evaluation a fake of its event log.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import sys
 import unittest
+from unittest import mock
 
-PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(PLATFORM / "scripts/ops"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
-from test_internal_http import load_quality_job  # noqa: E402
+from foundation_dagster import contract_judge  # noqa: E402
 
 try:
     import duckdb
@@ -44,9 +45,6 @@ PLACED = {"type": "custom", "engine": "foundation",
 
 @unittest.skipIf(duckdb is None, "DuckDB runs the checks' SQL")
 class TheTableChecks(unittest.TestCase):
-    def setUp(self):
-        self.job = load_quality_job()
-
     def run_checks(self, rows, rules, previous=None, snapshot=7, changes=(), template=FLAT, account=None, held=None):
         """One check_table_health run: `rows` (pnu, place_id, method_kind, source, row_state) as the table at
         `snapshot`, `previous` {check: (passed, metadata)} as Dagster's newest evaluations."""
@@ -81,12 +79,11 @@ class TheTableChecks(unittest.TestCase):
                                 "rows": [dict(zip(names, row, strict=True)) for row in result.fetchall()]})
             return answers
 
-        self.job.contract_of = lambda _path: (contract(rules, template), contract(rules, template)["schema"][0], TABLE)
-        self.job.check_table_health(["x"], self.job.new_totals(), read=read,
-                                    latest=lambda wanted: {key: value for key, value in (previous or {}).items()
-                                                           if key in wanted},
-                                    publish=lambda *report: reports.append(report),
-                                    accounts=(lambda _table: account) if account is not None else None)
+        ruled = contract(rules, template)
+        with mock.patch.object(contract_judge, "contract_of", lambda _path: (ruled, ruled["schema"][0], TABLE)):
+            contract_judge.check_table_health(
+                ["x"], read, lambda wanted: {key: value for key, value in (previous or {}).items() if key in wanted},
+                lambda *report: reports.append(report), (lambda _table: account) if account is not None else None)
         return {check: (passed, severity, metadata) for _table, check, passed, severity, metadata in reports}, queries
 
     def test_a_load_that_loses_a_sido_is_refused_and_one_renumbered_is_not(self):
@@ -176,7 +173,7 @@ class TheTableChecks(unittest.TestCase):
 
     def test_an_unchanged_snapshot_is_not_counted_again(self):
         previous = {(TABLE, "contract_key_unique"): (False, {"snapshot_id": "7", "duplicated_keys": 3, "rules":
-                    self.job.hashlib.sha256(json.dumps({"properties": ["pnu"]}, sort_keys=True).encode()).hexdigest()[:16]})}
+                    hashlib.sha256(json.dumps({"properties": ["pnu"]}, sort_keys=True).encode()).hexdigest()[:16]})}
         found, queries = self.run_checks([], [KEYED], previous)
         self.assertEqual(found["contract_key_unique"][0], False)
         self.assertEqual([sql for _, sql in queries if not sql.startswith("DESCRIBE")], [])
@@ -204,7 +201,7 @@ class TheTableChecks(unittest.TestCase):
         first, _ = self.run_checks(rows + rows[:5], [ROWS], template=RANKED)
         tied = first["contract_rows_by_sido"][2]
         self.assertEqual(json.loads(tied["rows_by_group"]), {"99": 35})
-        self.assertEqual(tied["current_rule"], self.job.current_rule(contract([ROWS], RANKED)))
+        self.assertEqual(tied["current_rule"], contract_judge.current_rule(contract([ROWS], RANKED)))
         unexplained = {"unit": "rows", "property": "sido_code", "whole": False, "from_empty": False, "groups": {}}
         apart = RANKED.replace("place_id DESC NULLS LAST", "place_id DESC NULLS LAST, row_state DESC")
         previous = {(TABLE, "contract_rows_by_sido"): (True, {**tied, "snapshot_id": "6"})}
@@ -294,10 +291,10 @@ class TheTableChecks(unittest.TestCase):
                         + [("land", "k6", "p6", "official", "code_change_official", None)]
                         + [("land", f"u{i}", None, None, None, "lot_absent") for i in range(7)]
                         + [("deal", "d0", "p9", "inferred", "code_change_by_name", None)])
-        result = con.execute(self.job.health_sql(self.job.RESOLUTION, spec, "t"))
+        result = con.execute(contract_judge.health_sql(contract_judge.RESOLUTION, spec, "t"))
         names = [item[0] for item in result.description]
         rows = [dict(zip(names, row, strict=True)) for row in result.fetchall()]
-        passed, metadata = self.job.health_verdict(self.job.RESOLUTION, rows, None, {})
+        passed, metadata = contract_judge.health_verdict(contract_judge.RESOLUTION, rows, None, {})
         self.assertTrue(passed, "the first evaluation has nothing to compare")
         self.assertEqual(json.loads(metadata["outcome_shares_by_group"]),
                          {"deal": {"method:code_change_by_name": 1.0},
@@ -311,10 +308,10 @@ class TheTableChecks(unittest.TestCase):
         con = duckdb.connect()
         con.execute("CREATE TABLE t (source VARCHAR, place_id VARCHAR, method_kind VARCHAR)")
         con.executemany("INSERT INTO t VALUES (?, ?, ?)", [("land", "p0", "official"), ("deal", None, None)])
-        result = con.execute(self.job.health_sql(self.job.RESOLUTION, PLACED["implementation"], "t"))
+        result = con.execute(contract_judge.health_sql(contract_judge.RESOLUTION, PLACED["implementation"], "t"))
         names = [item[0] for item in result.description]
         rows = [dict(zip(names, row, strict=True)) for row in result.fetchall()]
-        passed, metadata = self.job.health_verdict(self.job.RESOLUTION, rows, None, {})
+        passed, metadata = contract_judge.health_verdict(contract_judge.RESOLUTION, rows, None, {})
         self.assertTrue(passed)
         self.assertEqual(json.loads(metadata["resolution_by_group"]), {"deal": [1, 0, 0], "land": [1, 1, 0]})
 

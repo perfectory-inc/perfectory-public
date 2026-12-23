@@ -2,8 +2,8 @@
 //!
 //! The staff console generates its TypeScript types from this file, so a route or schema change
 //! that is not re-exported fails here, before the console can drift. Read at run time (cargo runs a
-//! test from its package directory), so it costs no compile-time read
-//! (scripts/guard/build-coupling-baseline.sh). Regenerate with
+//! test from its package directory), so it costs no compile-time read.
+//! Regenerate with
 //! `cargo run -p foundation-api --bin export-data-catalog-openapi -- generated/openapi/data-catalog.v1.json`
 //! from the platform root.
 

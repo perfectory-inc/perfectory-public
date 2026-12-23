@@ -1,29 +1,11 @@
 //! Outbound ports owned by the Lakehouse application capability.
 
 use async_trait::async_trait;
-use catalog_domain::IndustrialComplex;
-use foundation_shared_kernel::ids::{ComplexId, LakehouseDatasetVersionId};
-use lakehouse_domain::{
-    IndustrialComplexGoldPointer, LakehouseDatasetVersion, LakehouseEnvironment, LakehouseError,
-    LakehouseObjectArtifact, LakehouseOwnerService, LakehouseStorageNamespace,
-    LakehouseTableContract,
-};
+use foundation_shared_kernel::ids::ComplexId;
+use lakehouse_domain::{IndustrialComplexGoldPointer, LakehouseError, LakehouseTableContract};
 use uuid::Uuid;
 
-use crate::{
-    PublishIndustrialComplexGoldPointerCommand, RegisterLakehouseObjectArtifactCommand,
-    RegisterLakehouseObjectArtifactReceipt,
-};
-
-/// Read-only canonical industrial-complex input required by Lakehouse materialization.
-#[async_trait]
-pub trait IndustrialComplexMaterializationReader: Send + Sync {
-    /// Lists active canonical industrial complexes in stable source order.
-    ///
-    /// # Errors
-    /// Returns `LakehouseError` when canonical input access fails.
-    async fn list_industrial_complexes(&self) -> Result<Vec<IndustrialComplex>, LakehouseError>;
-}
+use crate::PublishIndustrialComplexGoldPointerCommand;
 
 /// Read-only access to published industrial-complex Gold pointers.
 #[async_trait]
@@ -116,58 +98,4 @@ pub trait LakehouseCatalog: Send + Sync {
         &self,
         table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LakehouseTableMetadata>, LakehouseError>;
-}
-
-/// Atomic write boundary for a governed Registry object artifact.
-#[async_trait]
-pub trait LakehouseRegistryUnitOfWork: Send + Sync {
-    /// Commits namespace validation, asset upsert, version transition, and artifact insertion.
-    ///
-    /// # Errors
-    /// Returns `LakehouseError` and rolls back every database mutation when any step fails.
-    async fn register_object_artifact(
-        &self,
-        command: RegisterLakehouseObjectArtifactCommand,
-    ) -> Result<RegisterLakehouseObjectArtifactReceipt, LakehouseError>;
-}
-
-/// Non-transactional Registry administration and query boundary.
-#[async_trait]
-pub trait LakehouseRegistryRepository: Send + Sync {
-    /// Creates or updates a storage namespace.
-    ///
-    /// # Errors
-    /// Returns `LakehouseError` when persistence fails.
-    async fn upsert_storage_namespace(
-        &self,
-        namespace: &LakehouseStorageNamespace,
-    ) -> Result<LakehouseStorageNamespace, LakehouseError>;
-
-    /// Finds a namespace by service owner and runtime environment.
-    ///
-    /// # Errors
-    /// Returns `LakehouseError` when repository access fails.
-    async fn find_storage_namespace(
-        &self,
-        owner_service: LakehouseOwnerService,
-        environment: LakehouseEnvironment,
-    ) -> Result<Option<LakehouseStorageNamespace>, LakehouseError>;
-
-    /// Lists object artifacts belonging to a dataset version.
-    ///
-    /// # Errors
-    /// Returns `LakehouseError` when repository access fails.
-    async fn list_object_artifacts(
-        &self,
-        dataset_version_id: LakehouseDatasetVersionId,
-    ) -> Result<Vec<LakehouseObjectArtifact>, LakehouseError>;
-
-    /// Finds the active dataset version for a qualified asset name.
-    ///
-    /// # Errors
-    /// Returns `LakehouseError` when repository access fails.
-    async fn find_active_dataset_version(
-        &self,
-        qualified_name: &str,
-    ) -> Result<Option<LakehouseDatasetVersion>, LakehouseError>;
 }

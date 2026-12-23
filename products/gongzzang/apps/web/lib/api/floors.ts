@@ -15,8 +15,6 @@ export const FloorBuildingSchema = z.object({
   floors: z.array(EdgeFloorSchema),
 });
 
-export type FloorBuilding = z.infer<typeof FloorBuildingSchema>;
-
 export const FloorsResponseSchema = z.object({
   buildings: z.array(FloorBuildingSchema),
 });

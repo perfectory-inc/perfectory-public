@@ -68,7 +68,7 @@ impl PackView {
     }
 
     /// Every contract section at one base generation with no patches: a generation baked and not
-    /// yet published, the one the cut-over gate examines. Its parts are the index the bake's
+    /// yet published, the one a bake reads back. Its parts are the index the bake's
     /// publish would name, read where it is written; a generation without one cuts no dong.
     ///
     /// # Errors
@@ -240,58 +240,6 @@ pub(super) async fn read_pack(store: &ByPnuServingStore, key: &str) -> anyhow::R
     Pack::read(&bytes).with_context(|| format!("{key} is not a readable section pack"))
 }
 
-/// The place the parcel lane's `places` index names for `pnu`.
-///
-/// `view` is a view of the parcel lane; the entry is read as the Worker reads it before any
-/// document.
-///
-/// `None` when no live entry names the PNU.
-///
-/// # Errors
-/// Refuses a view without the index, and a pack or entry that does not read.
-pub async fn place_of(
-    store: &ByPnuServingStore,
-    view: &PackView,
-    pnu: &str,
-) -> anyhow::Result<Option<String>> {
-    use crate::by_pnu_gateway_contract::PLACES_SECTION;
-    let section = view
-        .sections
-        .iter()
-        .find(|section| section.name == PLACES_SECTION)
-        .with_context(|| {
-            format!(
-                "the {} packs hold no {PLACES_SECTION} index",
-                view.lane.unit()
-            )
-        })?;
-    let unit = section.parts.unit_of(pnu)?;
-    let base = by_pnu_packs::pack_key(view.lane, &section.name, section.generation, None, &unit)?;
-    let in_base = store.exists(&base).await?;
-    let index = PackView {
-        lane: view.lane,
-        sections: vec![section.clone()],
-    };
-    let packs = load_unit(
-        store,
-        &index,
-        by_pnu_packs::unit_of(pnu)?,
-        &|_, candidate| in_base && candidate == unit,
-    )
-    .await?;
-    let Some(of_unit) = packs.sections.first() else {
-        return Ok(None);
-    };
-    Ok(match find(of_unit, pnu)? {
-        Found::Document { bytes, .. } => serde_json::from_slice::<serde_json::Value>(&bytes)
-            .with_context(|| format!("the {PLACES_SECTION} entry of {pnu} is not JSON"))?
-            .get("place_id")
-            .and_then(serde_json::Value::as_str)
-            .map(ToOwned::to_owned),
-        Found::Tombstone { .. } | Found::Absent => None,
-    })
-}
-
 /// One section's entry for `pnu`.
 ///
 /// # Errors
@@ -373,7 +321,7 @@ pub fn resolve(packs: &UnitPacks, pnu: &str) -> anyhow::Result<Resolved> {
 /// The served bytes of a resolved document: the decompressed member exactly as the pack holds it,
 /// since the Worker hands the member out as it is. Never a re-serialisation: a
 /// member that parses to the same document in other bytes (key order, spacing, a number's form)
-/// is another answer than the object's, and gate (가) must see it as one.
+/// is another answer than the object's, and a reader must see it as one.
 ///
 /// # Errors
 /// Refuses fragments that do not join or are not a document of the lane under one of `schemas`
