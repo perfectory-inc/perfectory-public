@@ -46,6 +46,14 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 - 로그인 쪽은 Zitadel 사용자를 비활성으로 바꿔 새 로그인과 갱신을 거절합니다. Zitadel 이 답하지 않으면 503 이고 회원 쪽은 이미 막힌 상태입니다. 같은 요청을 다시 보내면 끝납니다.
 - 결정마다 판 하나(`member.member_suspension`: 누가, 언제, 까닭)가 쌓이고, 감사 기록에는 판 번호만 남습니다. 권한은 계약 `x-member.suspension_staff` 역할입니다.
 
+## 탈퇴
+
+`DELETE /v1/members/me` 가 지우기 원장(감사 버킷)에 요청을, `member.member_version` 에 탈퇴 판을 남기면 그 회원은 바로 없는 사람입니다. 정보는 `config/privacy-retention.contract.json` 의 `after_leave_days` 동안 두었다가 매일 도는 지우기 실행(`orchestration/foundation_dagster/privacy.py`)이 지웁니다.
+
+- 두는 동안은 손님 화면과 직원 화면 어디에도 보이지 않아야 합니다. 새 조회는 `member.acting_member` 를 쓰거나 `left_at IS NULL` 을 겁니다. 소속은 `…_membership_current` 뷰가 이미 뺍니다.
+- 그동안 같은 사람은 다시 가입하지 못합니다(`409` `leaving`). 본인인증과 로그인이 아직 그 회원의 것입니다.
+- 날은 원장의 요청 시각부터 셉니다. 백업에서 되살려도 날이 바뀌지 않고, 기간이 남은 회원은 `erase --waiting` 이 탈퇴 판만 다시 붙입니다.
+
 ## 문의함
 
 고객이 문의 주소로 보낸 메일을 직원이 더니어 「문의함」 화면에서 읽습니다(`GET /v1/staff/inquiries`, `GET /v1/staff/inquiries/{inquiry_id}`).

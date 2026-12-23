@@ -130,7 +130,7 @@ pub enum Recorded {
     Mismatch,
     /// Another member holds it: this sign-in's logins are theirs now and this member left, a duplicate of them.
     Linked,
-    /// The member who holds it left and the erasure run has not taken it yet: a day later.
+    /// The member who holds it left and the erasure run has not taken it yet: once their days are over.
     Leaving,
 }
 
@@ -327,7 +327,7 @@ pub fn openapi_paths() -> serde_json::Map<String, serde_json::Value> {
                     "204": { "description": "이 회원이 그 본인인증을 가졌다(이미 같은 것을 가졌어도)." },
                     "401": crate::inbox::unsigned(),
                     "404": { "description": "이 로그인의 회원이 없다(탈퇴·정지도 같다)." },
-                    "409": { "description": "result linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). result leaving: 그 회원이 탈퇴해 지우는 중(다음 날)." },
+                    "409": { "description": "result linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). result leaving: 그 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 된다)." },
                     "422": { "description": "result identity_refused: 본인인증 기관이 토큰을 받지 않았다. identity_mismatch: 이 회원은 다른 사람의 본인인증을 가졌다." },
                     "503": { "description": "로그인 토큰의 서명 키, 본인인증 기관(계약 전 값 없음)이나 로그인 디렉터리, 삭제 원장에 닿지 못했다." }
                 }

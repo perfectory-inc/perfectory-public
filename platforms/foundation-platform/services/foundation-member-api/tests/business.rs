@@ -1193,6 +1193,11 @@ async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_l
         .fetch_one(&pool)
         .await?;
         assert_eq!(audited, 1);
+        // Their owner left: no one's to see while they wait for the erasure.
+        foundation_member_api::erasure::left(&pool, owner).await?;
+        assert!(ownership(&pool, (&DeedVault, &LinkedFiles, &DeedJobs), "staff-1", listing, Some(business))
+            .await?
+            .is_empty());
         Ok(())
     })
     .await

@@ -1,8 +1,9 @@
 """The erasure run erases every leaving again each day and only the run marks one done (foundation_dagster/privacy.py).
 
 What failing this prevents: a leaving that a restored database brings back and nobody erases again; a leaving the member
-service could mark done itself; a run that calls itself finished while erase answered for fewer members than it was
-given; a leaving past the 10-day deadline that no alarm names.
+service could mark done itself; a member erased before the days the owner set are over, or shown again because a restore
+took their leaving back in them; a run that calls itself finished while erase answered for fewer members than it was
+given; a leaving past its days and the 10-day deadline that no alarm names.
 """
 
 import datetime
@@ -64,22 +65,29 @@ class TheLedger(unittest.TestCase):
         requests = {"done": days_ago(30), "now": days_ago(30), "late": days_ago(11), "young": days_ago(3)}
         self.assertEqual(privacy.overdue(requests, {"done"}, {"now"}, NOW, 10), ["late"])
 
+    def test_a_member_is_erased_only_once_their_days_since_the_request_are_over(self):
+        requests = {"over": days_ago(31), "today": days_ago(30), "young": days_ago(29), "new": NOW}
+        self.assertEqual(privacy.split(requests, NOW, 30), (["over", "today"], ["new", "young"]))
+
 
 class TheStores(unittest.TestCase):
     def test_erase_answers_for_every_member_or_the_run_fails(self):
         def run(command, env, **_):
-            self.assertEqual(command[1:8], ["erase", "--keep", "consent_record=1095", "--keep", "ownership_document=30",
-                                            "--keep", "rejoin_check=365"])
+            self.assertEqual(command[1:], ["erase", "--keep", "consent_record=1095", "--keep", "ownership_document=30",
+                                           "--keep", "rejoin_check=365", "--waiting", "w1", *command[10:]])
             self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", env)
             self.assertEqual(env["FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS"], "s3://keys/members/")
-            out = "\n".join(json.dumps(each) for each in [line("m1", "1"), {"member_id": "m2", "skipped": "unknown"}])
+            out = "\n".join(json.dumps(each) for each in [
+                {"member_id": "w1", "waiting": True, "left_at_restored": True}, line("m1", "1"),
+                {"member_id": "m2", "skipped": "unknown"}])
             return type("Done", (), {"returncode": 0, "stdout": out, "stderr": ""})
 
         days = privacy.kept(privacy.retention(), "member")
-        found = privacy.erase_members(["m1", "m2"], "postgres://x", days, "s3://keys/members/", run=run)
+        found = privacy.erase_members(["m1", "m2"], ["w1"], "postgres://x", days, "s3://keys/members/", run=run)
         self.assertEqual(found["m2"]["skipped"], "unknown")
+        self.assertTrue(found["w1"]["left_at_restored"])
         with self.assertRaises(RuntimeError):
-            privacy.erase_members(["m1", "m2", "m3"], "postgres://x", days, "s3://keys/members/", run=run)
+            privacy.erase_members(["m1", "m2", "m3"], ["w1"], "postgres://x", days, "s3://keys/members/", run=run)
 
     def test_erase_owner_closes_the_erased_members_listings_or_the_run_fails(self):
         days = privacy.kept(privacy.retention(), "listing")
@@ -335,11 +343,51 @@ class DefinedWithTheMemberService(unittest.TestCase):
             self.assertEqual(s3.put, [])
             return result.metadata
 
-        young = now - datetime.timedelta(days=1)
-        self.assertEqual(run({"done": young, "new": young}),
-                         {"requests": 2, "members_to_erase": 1, "photos_to_delete": 1, "markers_to_delete": 1})
+        terms = privacy.retention()
+        ago = lambda days: now - datetime.timedelta(days=days)  # noqa: E731
+        over = terms["after_leave_days"]
+        self.assertEqual(run({"done": ago(over), "new": ago(over), "young": ago(over - 1)}),
+                         {"requests": 3, "members_waiting": 1, "members_to_erase": 1, "photos_to_delete": 1,
+                          "markers_to_delete": 1})
         with self.assertRaisesRegex(RuntimeError, "deadline"):
-            run({"late": now - datetime.timedelta(days=11)})
+            run({"late": ago(over + terms["request_deadline_days"] + 1)})
+
+    def test_a_run_erases_the_members_whose_days_are_over_and_only_holds_the_others_as_left(self):
+        platform = privacy.collect_lane.contract()
+        platform["member_api"]["service"]["desired_count"] = 1
+        platform["privacy"]["erase"]["delete"] = True
+        [erasure] = privacy.definitions(platform).assets
+        now = datetime.datetime.now(datetime.timezone.utc)
+        over = privacy.retention()["after_leave_days"]
+        s3 = FakeS3({f"{LEDGER['requests_prefix']}{member}.json": now - datetime.timedelta(days=days)
+                     for member, days in (("old", over), ("young", over - 1))})
+        session = mock.Mock()
+        session.client.side_effect = lambda name: {"s3": s3}.get(name, mock.Mock(spec=[]))
+        asked = {}
+
+        def erase_members(members, waiting, *_):
+            asked["erase"] = (members, waiting)
+            return {"old": line("old", "1", contact_version=1),
+                    "young": {"member_id": "young", "waiting": True, "left_at_restored": True}}
+
+        def erase_owners(members, *_):
+            asked["listings"] = members
+            return {"listings_closed": 2, "listings_expired": 0, "reports_expired": 0}
+
+        def delete_users(_client, _platform, subjects):
+            asked["zitadel"] = subjects
+
+        with fake_boto3(), mock.patch.multiple(
+                privacy, database_url=lambda *_: "postgres://x", listing_photos=lambda *_: [],
+                erase_members=erase_members, erase_owners=erase_owners, delete_users=delete_users,
+                delete_stale_markers=lambda *_, **__: 0):
+            sys.modules["boto3"].Session.return_value = session
+            result = erasure(dagster.build_asset_context())
+        self.assertEqual(asked, {"erase": (["old"], ["young"]), "listings": ["old", "young"], "zitadel": ["1"]},
+                         "a waiting member's listings come down and nothing of theirs is deleted")
+        self.assertEqual([key for key, _body in s3.put], [f"{LEDGER['results_prefix']}old.json"])
+        self.assertEqual((result.metadata["erased"], result.metadata["members_waiting"], result.metadata["skipped"]),
+                         (1, 1, 0))
 
 
 if __name__ == "__main__":
