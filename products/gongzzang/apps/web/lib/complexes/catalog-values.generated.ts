@@ -3,13 +3,11 @@
 
 export const COMPLEX_KINDS = ["national", "general", "agricultural", "urban_high_tech"] as const;
 
-export const COMPLEX_STATUSES = [
-  "planned",
-  "developing",
-  "operating",
-  "changed",
-  "abolished",
-  "unknown",
+export const DEVELOPMENT_STAGES = [
+  "site_completed",
+  "site_in_progress",
+  "preparing",
+  "compensating",
 ] as const;
 
 export const LOT_SALES_STATUSES = ["planned", "in_progress", "completed"] as const;

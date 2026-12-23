@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  accuracyPercent,
   coverageGroups,
   fetchRealTransaction,
   formatManwon,
@@ -171,9 +170,6 @@ describe("real transaction edge", () => {
       [pnu, neighbour],
     ]);
     expect(isInferred("inferred_score")).toBe(true);
-    expect(accuracyPercent(0.9957)).toBe(100);
-    expect(accuracyPercent(0.4571)).toBe(46);
-    expect(accuracyPercent(null)).toBeNull();
     expect(lotOfPnu(neighbour)).toBe("5-1");
     expect(lotOfPnu("9999900000203000000")).toBe("산 300");
   });

@@ -609,10 +609,9 @@ function BuildingsSection({
                       ? t("buildings.floorArea", { area: formatAreaM2(b.total_area_m2) })
                       : null,
                     b.stories != null
-                      ? t("buildings.stories", {
-                          above: b.stories,
-                          below: b.below_ground_floors ?? 0,
-                        })
+                      ? b.below_ground_floors
+                        ? t("buildings.stories", { above: b.stories, below: b.below_ground_floors })
+                        : t("buildings.storiesAbove", { above: b.stories })
                       : null,
                     b.built_year != null ? t("buildings.builtYear", { year: b.built_year }) : null,
                   ]

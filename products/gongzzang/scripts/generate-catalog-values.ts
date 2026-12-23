@@ -19,7 +19,7 @@ export const OUTPUT = resolve(here, "../apps/web/lib/complexes/catalog-values.ge
 /** Exported constant name → the contract schema whose `enum` it carries. */
 export const VALUE_SCHEMAS: Record<string, string> = {
   COMPLEX_KINDS: "IndustrialComplexKindValue",
-  COMPLEX_STATUSES: "IndustrialComplexStatusValue",
+  DEVELOPMENT_STAGES: "IndustrialComplexDevelopmentStageValue",
   LOT_SALES_STATUSES: "IndustrialComplexLotSalesStatusValue",
 };
 

@@ -82,7 +82,7 @@
         {
           "name": "web",
           "at": "products/gongzzang/apps/web/lib/api/complex-index.generated.ts",
-          "reason": "the 산업단지 list (search, 시도 and status filters, sort, pages run in the browser over this one document) and the panel's lookup of a complex's profile",
+          "reason": "the 산업단지 list (search, 시도 and 조성 단계 filters, sort, pages run in the browser over this one document) and the panel's lookup of a complex's profile",
           "reads": [
             {
               "path": "schema_version",
@@ -113,8 +113,8 @@
               "required": true
             },
             {
-              "path": "complexes[].status",
-              "required": true
+              "path": "complexes[].development_stage",
+              "required": false
             },
             {
               "path": "complexes[].profile_object_key",
@@ -191,10 +191,6 @@
             },
             {
               "path": "attributes.kind",
-              "required": true
-            },
-            {
-              "path": "attributes.status",
               "required": true
             },
             {
