@@ -50,10 +50,9 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
   every rollout: <commit>-aws-runtime. Before anything is pushed its migrator starts
   with no network and asks for its database URL.
 
-`--check-only` (a pull request, foundation-ci's aws-images job): the same arm64 builds, from the release package's
+`--check-only` (foundation-ci's aws-images job, by hand on a branch): the same arm64 builds, from the release package's
 BuildKit cache read and never written, and the same checks with the same flags; nothing is pushed, joined, signed or
-recorded, and a Dagster image already in the package is not checked again. 2026-12-02: release 092c53bf's maintenance
-check failed on main, where these checks ran alone, and stopped every release from reaching AWS.
+recorded, and a Dagster image already in the package is not checked again.
 
 `--base` takes an image whose inputs did not change from the newest release record on the base's first-parent line:
 its inputs are what its Dockerfile copies from its context, the Dockerfile, the context's .dockerignore and the build's
