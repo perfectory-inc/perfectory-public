@@ -210,6 +210,14 @@ describe("a listing photo", () => {
 			expect(shown.headers.get("x-source"), pass).toBeNull();
 			expect(new Uint8Array(await shown.arrayBuffer()), pass).toEqual(SMALL);
 		}
+		const tag = `"${HASH}.jpg"`;
+		const again = await get(sized(options(400)), { headers: { "If-None-Match": tag } });
+		expect([again.status, again.headers.get("etag"), again.headers.get("cache-control")]).toEqual([
+			304,
+			tag,
+			MEDIA.marked.cache_control,
+		]);
+		expect((await get(sized(options(400)), { headers: { "If-None-Match": '"another"' } })).status).toBe(200);
 		expect(asked).toHaveLength(1);
 		for (const format of formats) {
 			for (const width of widths.filter((each) => each <= (format.max_width ?? each))) {

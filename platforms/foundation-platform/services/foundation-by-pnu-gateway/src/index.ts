@@ -514,7 +514,12 @@ async function sizedPhoto(
   const image = photoSizes.get(options);
   if (image === undefined || url.search !== "") return new Response(null, { status: 404 });
   const cacheRequest = new Request(url.toString());
-  const cached = await caches.default.match(cacheRequest);
+  // The browser asks again at every view (max-age=0). An address names one file at one size, so its tag is the file's
+  // name, and the cache answers 304 to a request that holds it.
+  const held = request.headers.get("If-None-Match");
+  const cached = await caches.default.match(
+    held === null ? cacheRequest : new Request(cacheRequest, { headers: { "If-None-Match": held } }),
+  );
   if (cached !== undefined) return request.method === "HEAD" ? new Response(null, cached) : cached;
   const version = await markerVersion(bucket, photo);
   if (version === null) return new Response(null, { status: 404 });
@@ -528,6 +533,7 @@ async function sizedPhoto(
   const headers = new Headers({
     "Content-Type": type,
     "Cache-Control": mediaPolicy.marked.cache_control,
+    ETag: `"${photo.slice(photo.lastIndexOf("/") + 1)}"`,
     "X-Content-Type-Options": "nosniff",
   });
   const response = new Response(made.body, { status: 200, headers });

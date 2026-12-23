@@ -375,6 +375,8 @@ async fn harness() -> Result<Harness, Box<dyn std::error::Error + Send + Sync>> 
         web_dir.join("index.html"),
         "<!doctype html><title>Dawneer</title>",
     )?;
+    std::fs::create_dir_all(web_dir.join("assets"))?;
+    std::fs::write(web_dir.join("assets/index-aBcD1234.js"), "export {};")?;
     let config = Config {
         bind: SocketAddr::from(([127, 0, 0, 1], 3120)),
         public_base: Url::parse("http://127.0.0.1:3120")?,
@@ -896,6 +898,42 @@ async fn every_response_carries_the_security_headers() -> TestResult {
             .and_then(|v| v.to_str().ok()),
         Some("nosniff")
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_browser_keeps_the_named_files_and_asks_again_for_the_page() -> TestResult {
+    let h = harness().await?;
+    for (path, status, kept) in [
+        ("/", StatusCode::OK, "no-cache"),
+        ("/listings/review", StatusCode::OK, "no-cache"),
+        (
+            "/assets/index-aBcD1234.js",
+            StatusCode::OK,
+            "public, max-age=31536000, immutable",
+        ),
+        (
+            "/assets/index-gone0000.js",
+            StatusCode::NOT_FOUND,
+            "no-store",
+        ),
+        ("/api/session", StatusCode::UNAUTHORIZED, "no-store"),
+    ] {
+        let answer = h
+            .app
+            .clone()
+            .oneshot(Request::get(path).body(Body::empty())?)
+            .await?;
+        assert_eq!(answer.status(), status, "{path}");
+        assert_eq!(
+            answer
+                .headers()
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some(kept),
+            "{path}"
+        );
+    }
     Ok(())
 }
 
