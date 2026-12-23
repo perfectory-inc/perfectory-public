@@ -9,10 +9,10 @@
 #   `contents: read`; four reviewed jobs add one named write,
 #   each only in its own file and on its own triggers. One job writes contents: main-health.yml's
 #   `revert` (main_revert_job below). The AWS workflows
-#   take an OIDC token without signing, in their named jobs only: aws-plan.yml's plan job on a worker
+#   take an OIDC token without signing, in their named jobs only: ci.yml's `infra-plan` on a worker
 #   branch's push, aws-apply.yml's stack jobs after the release build.
 # - secrets/vars/OIDC: a public workflow reading a secret a fork pull request could exfiltrate. The
-#   exceptions are the R2 compiler cache's names in its three workflows and the edge environment's.
+#   exceptions are the R2 compiler cache's names in its two workflows and the edge environment's.
 # - triggers: a gate that never starts on a pull request.
 # - the Action allowlist: a third-party Action outside the audited list (tools/github/selected-actions.json), in a
 #   workflow or in one of this repository's own composite Actions (.github/actions/<name>/action.yml), the only local
@@ -22,7 +22,7 @@
 # - the pinned release binaries cache: a workflow naming the cache's path itself instead of
 #   ./.github/actions/pinned-cache, whose one key the fetcher's refusal relies on.
 # - the launch gate (tools/github/main-launch-gate.json, off until launch day): a required context no workflow reports
-#   leaves every pull request waiting, and a `required/*` job it does not name lets a red check merge.
+#   leaves every pull request waiting, and a `required` job it does not name lets a red check merge.
 # - time and turns: a job without a limit holds a runner for six hours, and a run without a group is never superseded.
 #
 # `data`: `areas` (tools/areas.contract.json), `patterns_allowed` (tools/github/selected-actions.json, the audited
@@ -32,16 +32,13 @@ package workflow
 import rego.v1
 
 # GitHub-hosted only. ubuntu-24.04-arm builds what AWS runs on Graviton natively.
-trusted_runners := {"ubuntu-24.04", "ubuntu-24.04-arm", "windows-2022"}
+trusted_runners := {"ubuntu-24.04", "ubuntu-24.04-arm"}
 
 # CI's compiler cache: the endpoint and the store's pair (the repository's pair reads,
-# environment ci-cache-write's writes). foundation-ci reads it; the release build and the cache's fill workflow
-# (main only) write it.
+# environment ci-cache-write's writes, which only main enters).
 sccache_secrets := {"SCCACHE_R2_ENDPOINT", "CI_SCCACHE_ACCESS_KEY_ID", "CI_SCCACHE_SECRET_ACCESS_KEY"}
 
-compiler_cache_fill := "ci-compiler-cache-fill.yml"
-
-compiler_cache_workflows := {"foundation-ci.yml", "foundation-release-build.yml", compiler_cache_fill}
+compiler_cache_workflows := {"ci.yml", "foundation-release-build.yml"}
 
 # The secrets of GitHub environment cloudflare-prod (main only, no admin bypass), which only the
 # edge workflow's jobs that enter that environment read.
@@ -139,7 +136,7 @@ after_deploy_trigger(document) if {
 # CI-health workflows' alert jobs (W123): they assume perfectory-ci-alarm (environment ci-alarm, main only), which may
 # only publish to the platform's alarm topic.
 aws_oidc_jobs(path) := {"infra-plan"} if {
-	file_name(path) == "aws-plan.yml"
+	file_name(path) == "ci.yml"
 } else := {"platform", "lakekeeper-canary", "lakekeeper-prod", "ci", "ci-check", "ci-rollback", "ci-root"} if {
 	file_name(path) == "aws-apply.yml"
 } else := {"identity-edge", "shape-ledger", "lakehouse-bucket", "cdn", "workers"} if {
@@ -228,7 +225,7 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	file_name(path) == "read-only-access.yml"
 	schedule_only(document)
 } else := {"id-token"} if {
-	file_name(path) == "aws-plan.yml"
+	file_name(path) == "ci.yml"
 	"push" in trigger_names(document)
 } else := {"id-token"} if {
 	file_name(path) == "aws-apply.yml"
@@ -255,14 +252,6 @@ scheduled(path, document) if release_signer(path, document)
 scheduled(path, document) if {
 	file_name(path) == "aws-apply.yml"
 	after_release_trigger(document)
-}
-
-# The compiler cache's one writer runs after each push to main and nightly; it gates
-# no pull request.
-scheduled(path, document) if {
-	file_name(path) == compiler_cache_fill
-	trigger_names(document) == {"push", "schedule"}
-	triggers(document).push == {"branches": ["main"]}
 }
 
 scheduled(path, document) if {
@@ -781,11 +770,12 @@ gate_contexts := {check.context |
 	some check in rule.parameters.required_status_checks
 }
 
-reported_contexts := {job.name |
+# A check carries its job's name, or without one its id.
+reported_contexts := {object.get(job, "name", id) |
 	some [_, document] in workflows
 	"pull_request" in trigger_names(document)
-	some job in jobs(document)
-	startswith(object.get(job, "name", ""), "required/")
+	some id, job in jobs(document)
+	id == "required"
 }
 
 deny contains msg if {

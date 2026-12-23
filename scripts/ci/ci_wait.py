@@ -21,7 +21,7 @@ spent the 5,000-an-hour API limit every thread shares; one read an empty run lis
   once the launch gate is on (tools/github/main-launch-gate.json, read from main's live rules, not the file), it opens
   the branch's pull request instead, asks GitHub to merge it through the merge queue, and waits until it is merged;
 - `--pre-push` (the pre-push hook, the refs on stdin) refuses any other push to main: 2026-12-20 a commit pushed
-  straight to main never ran its branch's aws-plan, and its CI policy past 90% of its size limit failed main's apply.
+  straight to main never ran its branch's infrastructure plan, and its CI policy past 90% of its size limit failed main's apply.
 """
 
 from __future__ import annotations

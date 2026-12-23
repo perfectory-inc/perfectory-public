@@ -27,7 +27,7 @@ infra/aws-ci, infra/aws-ci-root and the stacks the contract's `ci.stacks` names,
   states, never this stack's, never the state bucket's settings and never the CI identity; neither it nor a
   bounded role may open a resource to another principal; no stack makes a user or a key;
 - the contract lists every variable a ci stack declares without a default (the apply gives each one listed);
-- the workflows assume the contract's roles: the plan role in aws-plan.yml's plan job on a worker branch, the apply
+- the workflows assume the contract's roles: the plan role in ci.yml's infra-plan job on a worker branch, the apply
   role in aws-apply.yml's jobs, one per stack CI applies (and one that plans the CI identity), each in the
   contract's environment, its own concurrency group, and a timeout below the apply role's session;
 - the Lakekeeper canary: its job plans prod with the apply role, and only when prod changes reads its
@@ -1046,7 +1046,7 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
                             self.assertIn("scripts/ci/aws-role.py", str(sparse).split())
 
     def test_the_plan_job_assumes_the_plan_role_and_nothing_else_does(self) -> None:
-        jobs = workflow("aws-plan.yml")["jobs"]
+        jobs = workflow("ci.yml")["jobs"]
         [plan] = assumed(jobs["infra-plan"])
         self.assertEqual((plan["role-to-assume"], plan["aws-region"]), (role_arn("plan"), contract()["region"]))
         self.assertLessEqual(int(plan["role-duration-seconds"]), ci()["plan"]["session_minutes"] * 60)
@@ -1054,7 +1054,7 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
         self.assertEqual([job_id for job_id, job in jobs.items() if job_id != "infra-plan" and assumed(job)], [])
 
     def test_the_nightly_read_only_access_check_and_its_alert_assume_the_alarm_role(self) -> None:
-        # Its own scheduled workflow, not aws-plan.yml, whose terminal job gates pull requests (W133).
+        # Its own scheduled workflow, not ci.yml, whose terminal job gates a change (W133).
         jobs = workflow("read-only-access.yml")["jobs"]
         alarm = role_arn("alarm")
         for job_id in ("check", "alert"):

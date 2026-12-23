@@ -37,51 +37,7 @@
         "do_not_enforce_on_create": true,
         "required_status_checks": [
           {
-            "context": "required/aws",
-            "integration_id": 15368
-          },
-          {
-            "context": "required/dawneer",
-            "integration_id": 15368
-          },
-          {
-            "context": "required/docs",
-            "integration_id": 15368
-          },
-          {
-            "context": "required/foundation",
-            "integration_id": 15368
-          },
-          {
-            "context": "required/gongzzang-core",
-            "integration_id": 15368
-          },
-          {
-            "context": "required/gongzzang-e2e",
-            "integration_id": 15368
-          },
-          {
-            "context": "required/gongzzang-frontend",
-            "integration_id": 15368
-          },
-          {
-            "context": "required/gongzzang-migrations",
-            "integration_id": 15368
-          },
-          {
-            "context": "required/gongzzang-sqlx",
-            "integration_id": 15368
-          },
-          {
-            "context": "required/identity",
-            "integration_id": 15368
-          },
-          {
-            "context": "required/repository",
-            "integration_id": 15368
-          },
-          {
-            "context": "required/secrets",
+            "context": "required",
             "integration_id": 15368
           }
         ],

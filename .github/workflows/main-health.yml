@@ -16,8 +16,7 @@ on:
   # 04:39, its own push run said so at 04:56, and only the release build's run told main-health, at 04:53, before it.
   # The other runs' successes start no watch: the release build's run after each merge clears a red job.
   workflow_run:
-    workflows: [foundation-release-build, Foundation Platform CI, aws-plan, dawneer-ci, docs, CI, db-migrations, frontend,
-      sqlx-prepare, walking-skeleton, identity-ci, monorepo-guard, secret-scan]
+    workflows: [foundation-release-build, ci]
     types: [completed]
     branches: [main]
   schedule:
@@ -41,7 +40,7 @@ jobs:
     outputs:
       revert: ${{ steps.health.outputs.revert }}
       revert_branch: ${{ steps.health.outputs.revert_branch }}
-      red_workflows: ${{ steps.health.outputs.red_workflows }}
+      red_jobs: ${{ steps.health.outputs.red_jobs }}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -89,12 +88,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REVERT: ${{ needs.watch.outputs.revert }}
           REVERT_BRANCH: ${{ needs.watch.outputs.revert_branch }}
-          RED_WORKFLOWS: ${{ needs.watch.outputs.red_workflows }}
+          RED_JOBS: ${{ needs.watch.outputs.red_jobs }}
         run: |
           gh auth setup-git
           git config --global user.name "github-actions[bot]"
           git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          python3 scripts/ci/revert_culprit.py --sha "$REVERT" --workflows "$RED_WORKFLOWS" --branch "$REVERT_BRANCH"
+          python3 scripts/ci/revert_culprit.py --sha "$REVERT" --jobs "$RED_JOBS" --branch "$REVERT_BRANCH"
 
   # Once per change, not once per run: the same red findings ten minutes later are not news (W123).
   decide:

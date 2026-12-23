@@ -17,7 +17,7 @@ permissions:
 # times as long (2026-12-02: the release job 50-60 min and the AWS images 40+ min with three or four at once,
 # against 7-27 and 2-19 min alone). A manual run rebuilds
 # its commit in a group of its own. Because a commit can be skipped, the change scope compares the commit with
-# the newest one whose release is whole (its AWS image record published), not with the push before it (job scope).
+# the newest one whose release is whole (its AWS image record published), not with the push before it (job plan).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -31,8 +31,8 @@ jobs:
   #
   # The arm runner for this job and aws-record, which need no x86 (git, Python, the registry; skopeo for aws-record):
   # on main's release runs of 2026-12-03 the x86 jobs waited 4-10 min for a runner while the arm job started in 12-16 s
-  # (the x86 queue is the one PR CI fills), and scope and aws-record are two of the run's four serial waits (W126h).
-  scope:
+  # (the x86 queue is the one PR CI fills), and plan and aws-record are two of the run's four serial waits (W126h).
+  plan:
     name: Change scope
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
@@ -74,8 +74,8 @@ jobs:
   # aws-record records it. When nothing it is built from changed since the newest whole release (--base), that release's
   # image is recorded again and nothing is built.
   aws-raon:
-    needs: [scope]
-    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'aws-raon') }}
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'aws-raon') }}
     name: Build and attest the RAON task image
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -115,7 +115,7 @@ jobs:
       - name: Build, check and push the RAON task image
         id: raon
         env:
-          BASE: ${{ needs.scope.outputs.base }}
+          BASE: ${{ needs.plan.outputs.base }}
           # gh attestation verify reads the attestations of the build cache it imports (NV-8) and of the newest record.
           GH_TOKEN: ${{ github.token }}
           # CI's compiler cache: this environment's key pair writes it; main alone enters it.
@@ -150,8 +150,8 @@ jobs:
   # it pushed; aws-record signs the images: the same workflow, so the same certificate identity the
   # release is verified by. Only the join with aws-raon's amd64 publisher waits, in aws-record.
   aws-images:
-    needs: [scope]
-    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'aws-images') }}
+    needs: [plan]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'aws-images') }}
     name: Build the AWS images
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
@@ -190,7 +190,7 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/ghcr-login.sh" docker skopeo
       - name: Build, check and push the AWS images
         env:
-          BASE: ${{ needs.scope.outputs.base }}
+          BASE: ${{ needs.plan.outputs.base }}
           # gh attestation verify reads the attestations of the newest release's record and of a Dagster image an
           # earlier commit built.
           GH_TOKEN: ${{ github.token }}
@@ -224,8 +224,8 @@ jobs:
   # The images as AWS will run them, by the digests just pushed: what a member cannot do on them is not recorded, so not
   # deployed. A job of its own: the packages it installs never meet the token that writes the images.
   release-flow:
-    needs: [scope, aws-images]
-    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'release-flow') }}
+    needs: [plan, aws-images]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'release-flow') }}
     name: One member's way through the AWS images
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -248,10 +248,10 @@ jobs:
   # The AWS images' record, once both builds are done: aws-raon's amd64 publisher
   # joined with the arm64 one aws-images built into <commit>-aws-publisher, the record of every image, and one
   # attestation over the images this commit signs and the record. The last signing job, so the record is
-  # still the last thing a release build publishes (job scope reads it as "this release is whole").
+  # still the last thing a release build publishes (job plan reads it as "this release is whole").
   aws-record:
-    needs: [scope, aws-images, aws-raon, release-flow]
-    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'aws-record') }}
+    needs: [plan, aws-images, aws-raon, release-flow]
+    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'aws-record') }}
     name: Join, attest and publish the AWS image record
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15

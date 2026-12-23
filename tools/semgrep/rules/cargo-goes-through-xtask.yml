@@ -3,7 +3,7 @@
 #
 # Prevents: verification drift. Raw `cargo clippy`/`cargo fmt` in workflows is how the lint flags
 # drifted across areas and broke local/CI parity. A raw `cargo test` picks its own
-# targets: identity-ci declared two lane targets and ran one named test inside one of them, so
+# targets: the identity workflow declared two lane targets and ran one named test inside one of them, so
 # `live_provisioning` had never executed; the former scripts/verify/foundation-kafka-live.sh kept a
 # private copy of the same three target names beside the lane.
 #

@@ -9,13 +9,8 @@ use sha2::{Digest, Sha256};
 
 type TestResult = Result<(), Box<dyn Error>>;
 
-/// The Foundation CI workflow moved from the workspace-local
-/// `.github/workflows/ci.yml` to the monorepo root as
-/// `.github/workflows/foundation-ci.yml`, so it is reached by climbing out of
-/// the workspace root that [`read_area_file`] resolves against. (Secret
-/// scanning moved to the root `secret-scan.yml` workflow; the ported
-/// Foundation workflow carries no gitleaks steps.)
-const FOUNDATION_CI_WORKFLOW: &str = "../../.github/workflows/foundation-ci.yml";
+/// The repository's one check workflow, outside the workspace root that [`read_area_file`] resolves against.
+const CI_WORKFLOW: &str = "../../.github/workflows/ci.yml";
 
 // These files are the immutable launch baseline. Later schema changes are
 // append-only SQLx migrations and must not make this historical hash change.
@@ -184,7 +179,7 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
         );
     }
 
-    let ci = read_area_file(FOUNDATION_CI_WORKFLOW)?;
+    let ci = read_area_file(CI_WORKFLOW)?;
     // The Node and pnpm versions CI must install come from the pin contract;
     // restating the numbers here is how this test once pinned CI to a node the repository had
     // already left behind.
@@ -219,7 +214,7 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
     // reaches.
     for half in [
         "cargo xtask verify foundation --part cargo --affected\n",
-        "cargo xtask verify foundation --part suites --affected\n",
+        "cargo xtask verify foundation --part suites\n",
     ] {
         assert_eq!(
             ci.matches(half).count(),

@@ -10,7 +10,7 @@
 # environment: a fork pull request gets none and builds as before. Path B: the
 # repository's pair reads the store and every job here reads only (SCCACHE_S3_RW_MODE=READ_ONLY); the
 # pair of environment ci-cache-write, which only main enters, writes it, and only a job that sets
-# CI_SCCACHE_WRITES=true asks to (foundation-ci's rust-cache-fill). A pull request's compile then can
+# CI_SCCACHE_WRITES=true asks to (ci.yml's foundation-rust, on main). A pull request's compile then can
 # never put an object in the store main and every other pull request read.
 # A bad or unreachable backend never breaks a build — sccache compiles directly on any backend error,
 # and if the wrapper cannot run a probe the job builds without it. The binary comes through the one
