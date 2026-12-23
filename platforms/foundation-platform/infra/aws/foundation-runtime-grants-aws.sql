@@ -153,7 +153,7 @@ GRANT EXECUTE ON FUNCTION
 -- erase-owner closes a leaving owner's listings with a version, its outbox event and one audit event of source erasure
 -- (listing.erase). Deleting a closed listing once its period ends comes with its own narrow function, not a DELETE:
 -- listing.photos_past_retention names its photos for the erasure run to delete first, then
--- listing.listings_past_retention deletes its versions and their outbox events. A decided report leaves once its own
+-- listing.listings_past_retention deletes its versions and their outbox events. A report leaves once its own
 -- period (dispute_record) ends through listing.listing_reports_past_retention. The count of a leaving member's photo
 -- uploads, and of anyone's past its day, leaves through listing.photo_uploads_ended.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_eraser;
