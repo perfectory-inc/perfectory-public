@@ -139,6 +139,8 @@
     },
     "foundation-ci.yml": {
       "paths": [
+        ".github/actions/release-flow/action.yml",
+        "e2e/**",
         "@foundation-release-build.yml",
         ".github/workflows/foundation-release-build.yml",
         "scripts/verify/foundation-dagster-aws.sh",

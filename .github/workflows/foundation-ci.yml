@@ -739,8 +739,9 @@ jobs:
         run: python3 scripts/deploy/aws-images-build.py --raon --check-only --out "$RUNNER_TEMP/raon" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
 
   # The arm64 AWS images as a check run, by hand on a branch that changes one (scripts/ci/foundation_ci_scope.py
-  # AWS_IMAGES_JOB): built from main's BuildKit cache, read-only, with the checks and flags of main's release build;
-  # nothing is pushed, joined or signed. Main bakes them once, in the release build.
+  # AWS_IMAGES_JOB): built from main's BuildKit cache, read-only, with the checks and flags of main's release build, and
+  # one member's way through them (e2e/run.sh); nothing is pushed, joined or signed. Main bakes them once, in the
+  # release build.
   aws-images:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'aws-images') }}
@@ -779,6 +780,9 @@ jobs:
           # gh: the build cache is imported only at a digest main signed (NV-8).
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/deploy/aws-images-build.py --check-only --base "$BASE" --out "$RUNNER_TEMP/aws" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
+      - uses: ./.github/actions/release-flow
+        with:
+          images: ${{ runner.temp }}/aws/images.json
 
   dagster-aws:
     needs: [scope]

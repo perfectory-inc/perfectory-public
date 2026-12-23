@@ -52,7 +52,7 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
 
 `--check-only` (foundation-ci's aws-images job, by hand on a branch): the same arm64 builds, from the release package's
 BuildKit cache read and never written, and the same checks with the same flags; nothing is pushed, joined, signed or
-recorded, and a Dagster image already in the package is not checked again.
+recorded, <out>/images.json names each image, and a Dagster image already in the package is not checked again.
 
 `--base` takes an image whose inputs did not change from the newest release record on the base's first-parent line:
 its inputs are what its Dockerfile copies from its context, the Dockerfile, the context's .dockerignore and the build's
@@ -891,6 +891,10 @@ def main() -> int:
         if dagster_built:
             dagster_loads(work / "dagster-arm64.oci.tar", images["dagster-arm64"]["config"])
     if check_only:
+        # What this run holds, for the flow through them (e2e/run.sh): the loaded image, or the release's own by digest.
+        (out / "images.json").write_text(json.dumps(
+            {name.removesuffix("-arm64"): image["config"] for name, image in images.items()}
+            | {name: f"{repository}@{entry[TARGET]}" for name, entry in reused.items()}, indent=2) + "\n", encoding="utf-8")
         print(f"aws-images: built and checked {', '.join(sorted(images)) or 'nothing'}; "
               f"taken from main's release: {', '.join(sorted(reused)) or 'none'}; nothing pushed", flush=True)
         return 0
