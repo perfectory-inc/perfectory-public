@@ -6,7 +6,7 @@
     {
       "id": "gold_parcel_register_masters_versions_build",
       "dagster_group": "gold",
-      "description": "총괄표제부 kind Gold as a table of appended row versions (publisher build-parcel-register-masters-versions): gold.parcel_register_master, computed by DuckDB inside the publisher (record_kind_stage::REGISTER_MASTERS) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_register_masters_rebuild and gold.parcel_register_masters's writes ended with it; takeover_equal was equal in 시도 41 on run 20261123T133232Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose current sites or served parcels changed (KindVersionsStage::changed_pnus). by_pnu_parcel_register_masters_bake bakes its commits.",
+      "description": "총괄표제부 kind Gold as a table of appended row versions (publisher build-parcel-register-masters-versions): gold.parcel_register_master, computed by DuckDB inside the publisher (datasets/by-pnu/register-masters) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_register_masters_rebuild and gold.parcel_register_masters's writes ended with it; takeover_equal was equal in 시도 41 on run 20261123T133232Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose current sites or served parcels changed (KindVersionsStage::changed_pnus). by_pnu_parcel_register_masters_bake bakes its commits.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-building-register-master-to-gold-parcel-register-master",
@@ -60,7 +60,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs",
+        "platforms/foundation-platform/datasets/by-pnu/register-masters/document.sql",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
@@ -86,7 +86,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/register-masters/document.sql"
       ],
       "description": "현재 총괄표제부 행(관리건축물대장PK 마다)을 서빙 법정동 코드로 다시 매겨 지금 서 있는 필지의 PNU 에 접는다(DuckDB). 행이 바뀐 PNU 만, 양쪽 모두(옮긴 대지는 옛 PNU 를 떠난다) 다시 짓는다."
     },
@@ -106,7 +106,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs"
+        "platforms/foundation-platform/datasets/by-pnu/register-masters/document.sql"
       ],
       "description": "재편으로 바뀐 코드의 행을 서빙 코드로 읽는다. 이 표가 바뀌면 모든 PNU 를 다시 짓는다."
     },
@@ -158,7 +158,7 @@
       "versions_table": true,
       "versions_twin": "gold.parcel_register_master",
       "gold_table": "gold.parcel_register_master",
-      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/record_kind_stage/tests.rs"
+      "spark_held_test": "crates/publisher/foundation-publisher-silver/src/dataset_stage/tests/registers.rs"
     }
   },
   "published_schemas": [
@@ -169,7 +169,7 @@
       "major": 1,
       "owner": {
         "lane": "parcel-register-masters",
-        "producer": "crates/publisher/foundation-publisher-silver/src/record_kind_stage.rs"
+        "producer": "datasets/by-pnu/register-masters/document.sql"
       },
       "revision": {
         "major": 1,
