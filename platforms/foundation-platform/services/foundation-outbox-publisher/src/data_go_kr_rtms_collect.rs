@@ -387,6 +387,7 @@ async fn ask_month(
     let mut asked = AskedMonth::default();
     for lawd in districts {
         let mut seen = 0_u64;
+        let mut counted = None;
         for page in 1_u64.. {
             if state.budget.quota_answered.contains(name) || fetcher.unreachable(operation) {
                 return Ok(MonthAnswer::Stopped);
@@ -405,12 +406,25 @@ async fn ask_month(
             asked.calls += attempts;
             asked.lines.push(line);
             match answer {
-                Answer::NoData => break,
+                Answer::NoData => {
+                    ensure!(
+                        page == 1,
+                        "{name} {deal_ymd} {lawd}: page {page} says no data after {seen} of {} rows",
+                        counted.unwrap_or_default()
+                    );
+                    break;
+                }
                 Answer::QuotaRefused => {
                     state.budget.quota_answered.insert(name.to_owned());
                     return Ok(MonthAnswer::Stopped);
                 }
                 Answer::Rows { items, total } => {
+                    // A row that came or went meanwhile moved another over a page's edge: read twice or not at all.
+                    ensure!(
+                        *counted.get_or_insert(total) == total,
+                        "{name} {deal_ymd} {lawd}: the provider counted {} rows, then {total} at page {page}",
+                        counted.unwrap_or_default()
+                    );
                     seen += u64::try_from(items.len())?;
                     if items.is_empty() || seen >= total {
                         ensure!(
