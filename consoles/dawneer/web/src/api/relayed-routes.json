@@ -42,11 +42,6 @@
 			"path": "pipeline-graph"
 		},
 		{
-			"method": "GET",
-			"api": "foundation",
-			"path": "vector-tiles/runtime-manifest"
-		},
-		{
 			"method": "POST",
 			"api": "data-catalog",
 			"path": "lanes/admin_boundary_release/run-now"

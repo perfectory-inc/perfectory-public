@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ago, COMPLEX_KIND_LABEL, DEVELOPMENT_STAGE_LABEL, formatArea, formatBytes, label, sourceWord } from "./catalogLabels";
+import { ago, COMPLEX_KIND_LABEL, DEVELOPMENT_STAGE_LABEL, formatArea, label, sourceWord } from "./catalogLabels";
 
 describe("catalog labels", () => {
   it("says a known code in Korean and shows an unknown one as it is", () => {
@@ -9,9 +9,7 @@ describe("catalog labels", () => {
     expect(label(COMPLEX_KIND_LABEL, null)).toBe("—");
   });
 
-  it("formats sizes and areas", () => {
-    expect(formatBytes(512)).toBe("512 B");
-    expect(formatBytes(103_726_913)).toBe("98.9 MB");
+  it("formats areas", () => {
     expect(formatArea(3306)).toBe("3,306㎡ (1,000평)");
   });
 

@@ -271,43 +271,25 @@ export type VectorTileRuntimeFetchResult = {
 
 export function resolveVectorTileRuntimeEnv(): EnvLike {
   return {
-    NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL,
     NEXT_PUBLIC_TILES_MANIFEST_URL: env.NEXT_PUBLIC_TILES_MANIFEST_URL,
   };
 }
 
-// The runtime manifest the tile gateway serves, which the map reads when no platform base names another (a local
-// platform serves its own).
+// The runtime manifest the tile gateway serves, which the map reads when the environment names no other.
 const TILE_GATEWAY_RUNTIME_MANIFEST = platformHosts.vector_tile_runtime_manifest;
 
 export function resolveVectorTileAllowedOrigins(
   env: EnvLike = resolveVectorTileRuntimeEnv(),
 ): string[] {
-  // The runtime manifest's host, and the tile host an environment names: the v2 manifest says
-  // where its tiles are only at run time, and connect-src is fixed before it.
-  const urls = [
-    nonempty(env.NEXT_PUBLIC_TILES_MANIFEST_URL),
-    resolveVectorTileRuntimeManifestUrl(env),
-  ];
-  const origins = new Set<string>();
-  for (const url of urls) {
-    if (!url) continue;
-    try {
-      origins.add(new URL(url).origin);
-    } catch {
-      // Environment validation reports bad URLs elsewhere; CSP assembly should stay resilient.
-    }
-  }
-  return [...origins].sort();
+  // The runtime manifest's host: the tiles it names are on it, and connect-src is fixed before it is read.
+  return [new URL(resolveVectorTileRuntimeManifestUrl(env)).origin];
 }
 
-/** Resolves the v2 Catalog runtime endpoint, the one manifest the map reads. */
+/** The one runtime manifest the map reads. */
 export function resolveVectorTileRuntimeManifestUrl(
   env: EnvLike = resolveVectorTileRuntimeEnv(),
 ): string {
-  const foundationPlatformBase = nonempty(env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL);
-  if (!foundationPlatformBase) return TILE_GATEWAY_RUNTIME_MANIFEST;
-  return `${foundationPlatformBase}/catalog/v1/vector-tiles/runtime-manifest`;
+  return nonempty(env.NEXT_PUBLIC_TILES_MANIFEST_URL) ?? TILE_GATEWAY_RUNTIME_MANIFEST;
 }
 
 /** Fetches v2 with a standards-compliant conditional ETag request. */

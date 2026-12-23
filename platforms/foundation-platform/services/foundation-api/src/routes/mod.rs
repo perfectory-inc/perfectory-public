@@ -218,20 +218,15 @@ fn lakehouse_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
 }
 
 fn map_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
-    Router::new()
-        .route(
-            "/catalog/v1/vector-tiles/runtime-manifest",
-            get(catalog::get_vector_tile_runtime_manifest),
-        )
-        .route(
-            "/catalog/v1/map-edits/{unit}",
-            protected_route(
-                post(catalog::map_edits::append_map_edit),
-                state,
-                STAFF_SPATIAL_MAP_EDIT,
-                Some("unit"),
-            ),
-        )
+    Router::new().route(
+        "/catalog/v1/map-edits/{unit}",
+        protected_route(
+            post(catalog::map_edits::append_map_edit),
+            state,
+            STAFF_SPATIAL_MAP_EDIT,
+            Some("unit"),
+        ),
+    )
 }
 
 #[derive(Clone, Copy)]

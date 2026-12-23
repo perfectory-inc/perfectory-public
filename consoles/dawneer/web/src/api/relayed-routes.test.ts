@@ -23,7 +23,6 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	release: (c) => c.release(ID),
 	dryRun: (c) => c.dryRun(ID, {} as never),
 	decide: (c) => c.decide(ID, {} as never, "key"),
-	tileManifest: (c) => c.tileManifest(),
 	listComplexes: (c) => c.listComplexes({}),
 	searchCatalog: (c) => c.searchCatalog("x"),
 	catalogEntity: (c) => c.catalogEntity("urn:li:dataset:synthetic"),

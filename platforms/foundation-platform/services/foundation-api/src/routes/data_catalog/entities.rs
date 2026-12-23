@@ -3,9 +3,9 @@
 //!
 //! An entity is a node of the pipeline graph (`docs/catalog/pipeline-graph.v1.json`, the file
 //! `GET /catalog/v1/pipeline-graph` serves): its identifier is the node's `id`, its neighbours are
-//! the graph's edges, and the columns of a node that names an Iceberg table are that table's
-//! current schema as the lakehouse catalog states it. Nothing here is copied into another store,
-//! so an answer cannot be older than the release (the graph) or the table (its columns).
+//! the graph's edges, and the columns of a node that names an Iceberg table are the ones its
+//! contract declares (`lakehouse_domain`), which every writer creates the table from. Both come
+//! with the release, so this service needs no access to the lakehouse catalog.
 
 use std::sync::Arc;
 
@@ -18,6 +18,7 @@ use foundation_contracts::data_catalog::{
     DataCatalogSearchPage,
 };
 use foundation_contracts::error::ApiErrorResponse;
+use lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name;
 use serde::Deserialize;
 use serde_json::Value as JsonValue;
 use utoipa::IntoParams;
@@ -60,7 +61,7 @@ pub(super) struct EntityQuery {
         (status = 400, description = "A page size outside 1..=50", body = ApiErrorResponse),
         (status = 401, description = "No staff identity"),
         (status = 403, description = "Principal may not read the data catalog"),
-        (status = 503, description = "The data catalog is not configured or not reachable", body = ApiErrorResponse),
+        (status = 503, description = "The pipeline graph could not be read", body = ApiErrorResponse),
     )
 )]
 pub(super) async fn search(
@@ -92,7 +93,7 @@ pub(super) async fn search(
         (status = 401, description = "No staff identity"),
         (status = 403, description = "Principal may not read the data catalog"),
         (status = 404, description = "No such entity", body = ApiErrorResponse),
-        (status = 503, description = "The data catalog is not configured or not reachable", body = ApiErrorResponse),
+        (status = 503, description = "The pipeline graph could not be read", body = ApiErrorResponse),
     )
 )]
 pub(super) async fn entity(
@@ -107,13 +108,7 @@ pub(super) async fn entity(
     let Some(entity) = entity_of(node) else {
         return Err(ApiError::NotFound("no such data catalog entity".to_owned()));
     };
-    let fields = match text(&node["table_name"])
-        .as_deref()
-        .and_then(lakehouse_domain::TableName::known)
-    {
-        Some(table) => columns_of(table).await?,
-        None => Vec::new(),
-    };
+    let fields = text(&node["table_name"]).map_or_else(Vec::new, |table| columns_of(&table));
     let (upstream, downstream) = neighbours(graph, &query.urn);
     Ok(Json(DataCatalogNeighbourhood {
         entity,
@@ -219,26 +214,16 @@ fn neighbours(graph: &JsonValue, id: &str) -> (Vec<DataCatalogEntity>, Vec<DataC
     (side("to", "from"), side("from", "to"))
 }
 
-/// The columns of `table`'s current schema; none for a table the lakehouse does not have yet.
-async fn columns_of(table: lakehouse_domain::TableName) -> Result<Vec<DataCatalogField>, ApiError> {
-    // Table metadata only, so the read-only token, as the operations map reads it.
-    let catalog = super::metadata_catalog().map_err(|error| {
-        tracing::warn!(%error, "lakehouse catalog client could not be built");
-        ApiError::Unavailable("the lakehouse catalog is not configured".to_owned())
-    })?;
-    let columns = catalog.load_current_columns(table).await.map_err(|error| {
-        tracing::warn!(%error, table = table.as_str(), "lakehouse catalog unreachable");
-        ApiError::Unavailable("the lakehouse catalog is not reachable".to_owned())
-    })?;
-    Ok(columns
-        .unwrap_or_default()
+/// The columns `table`'s contract declares; none for a table without a contract.
+fn columns_of(table: &str) -> Vec<DataCatalogField> {
+    industrial_complex_lakehouse_contract_by_table_name(table)
         .into_iter()
+        .flat_map(|contract| contract.columns)
         .map(|column| DataCatalogField {
-            path: column.name,
-            native_type: Some(column.data_type),
-            description: column.doc,
+            path: column.name.to_owned(),
+            native_type: column.logical_type.to_owned(),
         })
-        .collect())
+        .collect()
 }
 
 #[cfg(test)]
@@ -335,5 +320,22 @@ mod tests {
         let (upstream, downstream) = neighbours(&graph, "synthetic-source");
         assert!(upstream.is_empty());
         assert_eq!(ids(&downstream), ["silver-synthetic"]);
+    }
+
+    /// The staff screen opens every table of the graph, so each one must have its columns.
+    #[test]
+    fn every_table_of_the_released_graph_has_its_contract_s_columns() {
+        let tables: Vec<String> = pipeline_graph::registry()
+            .into_iter()
+            .flat_map(nodes)
+            .filter_map(|node| text(&node["table_name"]))
+            .collect();
+        assert!(!tables.is_empty());
+        let without_columns: Vec<&String> = tables
+            .iter()
+            .filter(|table| columns_of(table).is_empty())
+            .collect();
+        assert!(without_columns.is_empty(), "{without_columns:?}");
+        assert!(columns_of("silver.synthetic").is_empty());
     }
 }

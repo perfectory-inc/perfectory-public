@@ -36,10 +36,6 @@ fn compose_builds_migrates_and_runs_the_foundation_api_with_separate_roles() -> 
         "foundation-api:\n",
         "foundation_migrator:${FOUNDATION_MIGRATOR_PASSWORD:?set FOUNDATION_MIGRATOR_PASSWORD}",
         "foundation_api:${FOUNDATION_API_PASSWORD:?set FOUNDATION_API_PASSWORD}",
-        concat!(
-            "FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED: ${FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED:",
-            "-false}"
-        ),
         "dockerfile: services/foundation-api/Dockerfile",
         "healthcheck:\n",
     ] {

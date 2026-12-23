@@ -23,8 +23,6 @@ export type StewardDecision = Schemas["LineageStewardDecision"];
 export type ReviewClaim = Schemas["LineageReviewClaim"];
 export type ApprovalRequest = Schemas["LineageApprovalRequest"];
 type CatalogSchemas = CatalogComponents["schemas"];
-export type TileManifest = CatalogSchemas["VectorTileRuntimeManifestResponse"];
-export type TileUnit = CatalogSchemas["VectorTilePublicationUnitResponse"];
 export type Complex = CatalogSchemas["IndustrialComplexResponse"];
 export type ComplexPage = CatalogSchemas["IndustrialComplexListResponse"];
 
@@ -272,11 +270,6 @@ export class DawneerClient {
 				idempotencyKey,
 			},
 		);
-	}
-
-	/** What the map serves right now: one entry per publication unit (read-only). */
-	tileManifest(): Promise<TileManifest> {
-		return this.call("vector-tiles/runtime-manifest");
 	}
 
 	listComplexes(filter: ComplexFilter): Promise<ComplexPage> {

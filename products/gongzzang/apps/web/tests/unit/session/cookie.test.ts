@@ -6,10 +6,6 @@ describe("__Host- sid cookie helpers (production)", () => {
     vi.resetModules();
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("GONGZZANG_API_URL", "https://api.gongzzang.test");
-    vi.stubEnv(
-      "NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL",
-      "https://foundation-platform.gongzzang.test",
-    );
     vi.stubEnv("ZITADEL_ISSUER", "https://auth.gongzzang.test");
     vi.stubEnv("ZITADEL_CLIENT_ID", "production-client");
     vi.stubEnv("ZITADEL_ORGANIZATION_ID", "production-organization");
