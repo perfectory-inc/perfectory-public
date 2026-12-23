@@ -12,6 +12,9 @@
 //! publisher tests that drive a command binary which connects to `DATABASE_URL` itself.
 
 pub mod issuer;
+mod production;
+
+pub use production::{login, run_in_production_database};
 
 use std::{error::Error, future::Future, str::FromStr};
 
@@ -47,7 +50,16 @@ where
     F: FnOnce(PgPool) -> Fut + Send + 'static,
     Fut: Future<Output = TestResult<T>> + Send + 'static,
 {
-    let database = DisposableDatabase::create(label).await?;
+    run_in(DisposableDatabase::create(label, None).await?, body).await
+}
+
+/// Runs `body` on `database`'s administrator pool and drops it, whatever came of the body.
+async fn run_in<T, F, Fut>(database: DisposableDatabase, body: F) -> TestResult<T>
+where
+    T: Send + 'static,
+    F: FnOnce(PgPool) -> Fut + Send + 'static,
+    Fut: Future<Output = TestResult<T>> + Send + 'static,
+{
     let body_result = tokio::spawn(body(database.pool.clone())).await;
     let cleanup_result = database.drop_database().await;
     let body_result = match body_result {
@@ -79,7 +91,7 @@ where
 /// created.
 pub async fn disposable_database_url(label: &str) -> TestResult<DisposableDatabaseUrl> {
     let admin_options = admin_options()?;
-    let name = create_database(&admin_options, label).await?;
+    let name = create_database(&admin_options, label, None).await?;
     let url = connection_url(&name)?;
     Ok(DisposableDatabaseUrl {
         admin_options,
@@ -128,49 +140,6 @@ impl DisposableDatabaseUrl {
     }
 }
 
-/// Opens a pool whose one session is `role`, holding what `grants` gives that role alone and no more.
-///
-/// `grants` is the platform's own grants file, so a test meets the permissions and the `session_user` triggers
-/// production has.
-///
-/// # Errors
-///
-/// Returns an error when the role cannot be made, a grant is refused, or the database cannot be connected to.
-pub async fn as_role(pool: &PgPool, role: &'static str, grants: &str) -> TestResult<PgPool> {
-    pool.execute(
-        format!(
-            "DO $$ BEGIN CREATE ROLE {role}; \
-             EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$"
-        )
-        .as_str(),
-    )
-    .await?;
-    // Comments go first: one may hold a `;`.
-    let statements: String = grants
-        .lines()
-        .map(|line| line.split("--").next().unwrap_or_default())
-        .collect::<Vec<_>>()
-        .join("\n");
-    for grant in statements.split(';').filter(|statement| {
-        statement.trim_start().starts_with("GRANT")
-            && statement.split_whitespace().last() == Some(role)
-    }) {
-        pool.execute(grant).await?;
-    }
-    Ok(PgPoolOptions::new()
-        .max_connections(1)
-        .after_connect(move |connection, _| {
-            Box::pin(async move {
-                connection
-                    .execute(format!("SET SESSION AUTHORIZATION {role}").as_str())
-                    .await?;
-                Ok(())
-            })
-        })
-        .connect_with((*pool.connect_options()).clone())
-        .await?)
-}
-
 struct DisposableDatabase {
     admin_options: PgConnectOptions,
     name: String,
@@ -178,9 +147,9 @@ struct DisposableDatabase {
 }
 
 impl DisposableDatabase {
-    async fn create(label: &str) -> TestResult<Self> {
+    async fn create(label: &str, template: Option<&str>) -> TestResult<Self> {
         let admin_options = admin_options()?;
-        let name = create_database(&admin_options, label).await?;
+        let name = create_database(&admin_options, label, template).await?;
 
         let pool_result = PgPoolOptions::new()
             .max_connections(5)
@@ -213,11 +182,21 @@ impl DisposableDatabase {
     }
 }
 
-async fn create_database(admin_options: &PgConnectOptions, label: &str) -> TestResult<String> {
+async fn create_database(
+    admin_options: &PgConnectOptions,
+    label: &str,
+    template: Option<&str>,
+) -> TestResult<String> {
     let name = format!("{}_{}", database_label(label)?, Uuid::new_v4().simple());
     let mut admin = PgConnection::connect_with(admin_options).await?;
     admin
-        .execute(format!(r#"CREATE DATABASE "{name}""#).as_str())
+        .execute(
+            format!(
+                r#"CREATE DATABASE "{name}" TEMPLATE "{}""#,
+                template.unwrap_or("template1")
+            )
+            .as_str(),
+        )
         .await?;
     Ok(name)
 }
