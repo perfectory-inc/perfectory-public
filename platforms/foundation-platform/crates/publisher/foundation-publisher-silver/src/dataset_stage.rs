@@ -10,19 +10,19 @@ use std::{collections::BTreeMap, time::Instant};
 use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{
-    industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
-    GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
+    industrial_complex_lakehouse_contract_by_table_name, LakehouseRowVersions,
+    LakehouseTableContract, GOLD_VERSIONS_REMOVAL_COLUMN, GOLD_VERSION_SEQ_COLUMN,
 };
 use serde::Deserialize;
 
 use crate::{
-    duckdb_parquet_stage::duckdb_type,
+    duckdb_parquet_stage::{duckdb_type, with_contract_columns},
     kind_versions_stage::{
         current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, BASE_SUFFIX,
         CODE_CHANGE_SOURCE, PARCEL_SOURCE, PLACE_IDS,
     },
     parcel_nearby_stage::Source,
-    place_id_join::BRIDGE_SOURCE,
+    place_id_join::{official_pnus_sql, BRIDGE_SOURCE},
     row_fold::{changed_keys_sql, content_columns},
 };
 
@@ -33,7 +33,16 @@ pub const CODE_VERSION: &str = "1";
 const WRITTEN_HERE: [&str; 4] = ["attached_via", "place_id", "place_unit", "place_code_until"];
 
 /// The tables the driver and this module leave beside the inputs: no input takes one's name.
-const TAKEN_NAMES: [&str; 6] = ["source", "served", "document", "places", "built", "targets"];
+const TAKEN_NAMES: [&str; 7] = [
+    "source", "served", "document", "places", "built", "targets", RELABELLED,
+];
+
+/// What `parcels` gives beside `pnu` when a lookup is keyed by it: the 법정동 of the parcel's latest official
+/// number, the one a document shows (`place_id_join::official_pnus_sql`).
+const LEGAL_DONG_KEY: &str = "legal_dong_code";
+
+/// The parcels whose latest official number is another one, each with that number's 법정동.
+const RELABELLED: &str = "relabelled";
 
 /// The most rows a lookup holds: it is one table for the nation, in memory.
 // acceptance-gates: what a prepared table may hold in memory, not a bound on data.
@@ -87,7 +96,8 @@ struct Read {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct LookupDefinition {
-    /// Its key, by the name the parcels' rows also give it: a key whose row changed names the parcels to build again.
+    /// Its key, by the name the parcels' rows also give it, or `parcels` itself ([`LEGAL_DONG_KEY`]): a key whose row
+    /// changed names the parcels to build again.
     key: String,
     /// The file of the statement that shapes it from `source`, the table's current rows.
     sql: String,
@@ -115,7 +125,7 @@ pub struct DatasetStage {
     sql: &'static str,
 }
 
-/// The land part of each served parcel's document (`datasets/by-pnu/parcel-land`), its zonings so far.
+/// The land part of each served parcel's document (`datasets/by-pnu/parcel-land`).
 ///
 /// # Errors
 /// The folder's definition is refused ([`DatasetStage::of`]).
@@ -126,6 +136,10 @@ pub fn parcel_land() -> anyhow::Result<DatasetStage> {
             (
                 "document.sql",
                 include_str!("../../../../datasets/by-pnu/parcel-land/document.sql"),
+            ),
+            (
+                "legal_dongs.sql",
+                include_str!("../../../../datasets/by-pnu/parcel-land/legal_dongs.sql"),
             ),
             (
                 "zone_anchors.sql",
@@ -222,8 +236,10 @@ impl DatasetStage {
         ensure!(!rows.is_empty(), "{table} reads no parcel's rows");
         for lookup in &lookups {
             ensure!(
-                rows.iter()
-                    .any(|set| set.reads.contains(&lookup.key.as_str())),
+                (lookup.key == LEGAL_DONG_KEY && parcels.is_some())
+                    || rows
+                        .iter()
+                        .any(|set| set.reads.contains(&lookup.key.as_str())),
                 "{}: no parcel's rows hold its key {}",
                 lookup.name,
                 lookup.key
@@ -238,6 +254,13 @@ impl DatasetStage {
             lookups,
             sql,
         })
+    }
+
+    /// Whether the SQL reads the 법정동 of each parcel.
+    fn reads_legal_dong(&self) -> bool {
+        self.lookups
+            .iter()
+            .any(|lookup| lookup.key == LEGAL_DONG_KEY)
     }
 
     /// The columns the SQL returns: the table's content but what is written here.
@@ -265,6 +288,25 @@ fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'static str>)> 
         })
         .collect::<anyhow::Result<_>>()?;
     Ok((source.table_name.as_str(), columns))
+}
+
+/// The current rows of a lookup's table: its newest edition, or its newest row per key.
+fn lookup_rows(
+    connection: &Connection,
+    source: &Source<'_>,
+    table: &str,
+    columns: &[&str],
+) -> anyhow::Result<String> {
+    let contract = contract(table)?;
+    if matches!(contract.row_versions, LakehouseRowVersions::Editions { .. }) {
+        let read = with_contract_columns(connection, contract, &source.of(table)?)?;
+        return contract
+            .newest_edition_sql(&read, columns, "TRUE")
+            .with_context(|| {
+                format!("{table} is read one pinned edition at a time, not by its newest edition")
+            });
+    }
+    current_rows_query(connection, source, table, columns, "TRUE")
 }
 
 fn row_set(name: String, source: &'static str, columns: Vec<&'static str>) -> RowSet {
@@ -321,7 +363,7 @@ impl KindVersionsStage for DatasetStage {
         } in &self.lookups
         {
             let at = Instant::now();
-            let rows = current_rows_query(connection, source, table, columns, "TRUE")?;
+            let rows = lookup_rows(connection, source, table, columns)?;
             connection
                 .execute_batch(&format!(
                     "CREATE OR REPLACE TABLE {name}{suffix} AS WITH source AS ({rows}) FROM (\n{sql}\n);"
@@ -338,11 +380,20 @@ impl KindVersionsStage for DatasetStage {
             );
             read_millis.insert((*table).to_owned(), elapsed(at));
         }
+        if self.reads_legal_dong() {
+            let at = Instant::now();
+            connection.execute_batch(&format!(
+                "CREATE OR REPLACE TABLE {RELABELLED}{suffix} AS \
+                 SELECT pnu, substr(official_pnu, 1, 10) AS {LEGAL_DONG_KEY} FROM ({});",
+                official_pnus_sql(connection, source, "TRUE")?
+            ))?;
+            read_millis.insert(BRIDGE_SOURCE.to_string(), elapsed(at));
+        }
         Ok(read_millis)
     }
 
     fn changed_keys_sql(&self) -> Option<String> {
-        let named: Vec<String> = self
+        let mut named: Vec<String> = self
             .lookups
             .iter()
             .flat_map(|Lookup { name, key, .. }| {
@@ -359,6 +410,29 @@ impl KindVersionsStage for DatasetStage {
                     })
             })
             .collect();
+        for Lookup { name, .. } in self
+            .lookups
+            .iter()
+            .filter(|lookup| lookup.key == LEGAL_DONG_KEY)
+        {
+            let moved = changed_keys_sql(&[LEGAL_DONG_KEY], name, &format!("{name}{BASE_SUFFIX}"));
+            for side in ["", BASE_SUFFIX] {
+                named.push(format!(
+                    "SELECT pnu FROM {RELABELLED}{side} WHERE {LEGAL_DONG_KEY} IN ({moved})"
+                ));
+                named.push(format!(
+                    "SELECT pnu FROM read_parquet('@dir@/served{side}/*/*.parquet', \
+                     hive_partitioning = false) WHERE substr(pnu, 1, 10) IN ({moved})"
+                ));
+            }
+        }
+        if self.reads_legal_dong() {
+            named.push(changed_keys_sql(
+                &["pnu"],
+                RELABELLED,
+                &format!("{RELABELLED}{BASE_SUFFIX}"),
+            ));
+        }
         (!named.is_empty()).then(|| named.join(" UNION ALL "))
     }
 
@@ -414,7 +488,15 @@ impl KindVersionsStage for DatasetStage {
             "pnu IN (SELECT pnu FROM targets)"
         };
         let parcels = self.parcels.as_ref().map_or_else(String::new, |name| {
-            format!("{name} AS (SELECT DISTINCT pnu FROM served), ")
+            if self.reads_legal_dong() {
+                format!(
+                    "{name} AS (SELECT DISTINCT pnu, \
+                     coalesce({RELABELLED}.{LEGAL_DONG_KEY}, substr(pnu, 1, 10)) AS {LEGAL_DONG_KEY} \
+                     FROM served LEFT JOIN {RELABELLED} USING (pnu)), "
+                )
+            } else {
+                format!("{name} AS (SELECT DISTINCT pnu FROM served), ")
+            }
         });
         let attached = self
             .contract
