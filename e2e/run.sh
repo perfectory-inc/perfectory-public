@@ -168,7 +168,11 @@ MEMBER_LOGIN="$(contract .identity.synthetic_members.load.username_prefix)1"; ex
 at() { curl --silent --show-error --fail --cacert "$RUN/ca.pem" --resolve "$1:443:127.0.0.1" --max-time 10 "${@:3}" "https://$1$2"; }
 subject="$(at "$ISSUER_HOST" /v2/users --header "Authorization: Bearer $TF_VAR_admin_token" --json \
   "{\"queries\":[{\"userNameQuery\":{\"userName\":\"$MEMBER_LOGIN\"}}]}" | jq -er '.result | if length == 1 then .[0].userId else error end')"
-sql "$DB_ADMIN" foundation --set subject="$subject" <"$here/seed.sql"
+uploads() { jq -er ".[\"x-listing\"].photo_upload.$1" "$platform/config/listing.contract.json"; }
+PHOTO_MAX_BYTES="$(uploads max_bytes)"
+PHOTOS_A_DAY="$(uploads per_member_per_day)"
+export PHOTO_MAX_BYTES PHOTOS_A_DAY
+sql "$DB_ADMIN" foundation --set subject="$subject" --set photos_a_day="$PHOTOS_A_DAY" <"$here/seed.sql"
 compose up --detach login identity-api foundation-api console member-api listing-api gongzzang-api gongzzang-web
 while read -r host path; do
   at "$host" "$path" --output /dev/null --retry 30 --retry-delay 2 --retry-all-errors
