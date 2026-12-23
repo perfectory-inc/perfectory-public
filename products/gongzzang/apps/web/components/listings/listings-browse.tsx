@@ -12,7 +12,7 @@ const VIEWS = ["map", "list", "filters"] as const;
  * The filters over the map and its list. A phone shows one of the three at a time, the list and the filters laid over
  * the map: a map that is hidden loses its size.
  */
-export function ListingsBrowse() {
+export function ListingsBrowse({ naverMapsClientId }: { naverMapsClientId: string }) {
   const t = useTranslations("listings.page.views");
   const [view, setView] = useState<(typeof VIEWS)[number]>("map");
   const over = (name: (typeof VIEWS)[number]) =>
@@ -27,7 +27,7 @@ export function ListingsBrowse() {
           <FilterBar />
         </section>
         <section aria-label={t("map")} className="relative min-h-0 max-md:[grid-area:1/1]">
-          <ListingMap />
+          <ListingMap naverMapsClientId={naverMapsClientId} />
         </section>
         <aside
           aria-label={t("list")}

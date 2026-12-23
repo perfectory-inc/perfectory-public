@@ -3,6 +3,7 @@ import { getTranslations } from "next-intl/server";
 import { ListingsBrowse } from "@/components/listings/listings-browse";
 import { SearchBar } from "@/components/listings/search-bar";
 import { PanelRenderer } from "@/components/panels/panel-renderer";
+import { env } from "@/lib/env";
 
 export default async function ListingsPage() {
   const t = await getTranslations("listings.page");
@@ -18,7 +19,7 @@ export default async function ListingsPage() {
         </div>
       </header>
       <Separator />
-      <ListingsBrowse />
+      <ListingsBrowse naverMapsClientId={env.NAVER_MAPS_CLIENT_ID} />
       {/* SP10: PanelRenderer 는 fixed overlay — single mount. xl 에서 우측 840px,
           그 외 viewport 는 fixed inset-0 fullscreen. */}
       <PanelRenderer />

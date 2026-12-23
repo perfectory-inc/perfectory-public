@@ -271,8 +271,7 @@ function buildCspHeader(hostname: string, nonce: string): string {
   // 'unsafe-inline' 은 두지 않는다: nonce 가 있으면 CSP2+ 브라우저는 어차피 무시하고, nonce 없는 인라인 스크립트는 막혀야 한다.
   return [
     `default-src 'self'`,
-    // Naver Maps SDK 는 app/layout.tsx 의 <head> 에서 sync 로드되므로 strict-dynamic 을 쓰면
-    // SDK 자체가 차단된다. 대신 명시적 allowlist + nonce + unsafe-eval (gl WebGL 필수) 조합.
+    // Naver Maps SDK 는 지도 화면이 부르고 서브모듈은 SDK 가 스스로 더 부른다. strict-dynamic 대신 명시적 allowlist + nonce + unsafe-eval (gl WebGL 필수) 조합.
     // Naver gl SDK 는 nrbe.map.naver.net (style json) + auth 등 일부 리소스를 HTTP 로 호출하므로 dev 에서는 http: 도 허용.
     allowLocalHttpMapRuntime
       ? `script-src 'self' 'nonce-${nonce}' 'unsafe-eval' http: https:`

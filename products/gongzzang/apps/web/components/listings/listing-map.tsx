@@ -13,7 +13,25 @@ import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useListingsStore } from "@/stores/listings";
 import { ZoningLayerToggle } from "./zoning-layer-toggle";
 
-export function ListingMap() {
+/** The map; one that could not be built is built anew, in a box of its own, when the visitor asks. */
+export function ListingMap({ naverMapsClientId }: { naverMapsClientId: string }) {
+  const [attempt, setAttempt] = useState(0);
+  return (
+    <OneListingMap
+      key={attempt}
+      naverMapsClientId={naverMapsClientId}
+      again={() => setAttempt(attempt + 1)}
+    />
+  );
+}
+
+function OneListingMap({
+  naverMapsClientId,
+  again,
+}: {
+  naverMapsClientId: string;
+  again: () => void;
+}) {
   const t = useTranslations("map");
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<naver.maps.Map | null>(null);
@@ -58,9 +76,18 @@ export function ListingMap() {
   useEffect(() => {
     let cancelled = false;
     const cleanups: Array<() => void> = [];
+    const failed = (e: unknown) => {
+      if (cancelled) return;
+      console.warn("[ListingMap] the map could not be built", e);
+      setMapError(e);
+    };
+    // The program asks Naver whether this site may use it after the map is made, and calls this when it may not.
+    Object.assign(window, {
+      navermap_authFailure: () => failed(new Error("Naver refused the map's client id")),
+    });
 
     const build = async () => {
-      const naverNs = await loadNaverMaps();
+      const naverNs = await loadNaverMaps(naverMapsClientId);
       if (cancelled || !containerRef.current) return;
       const map = new naverNs.maps.Map(containerRef.current, {
         center: new naverNs.maps.LatLng(37.5665, 126.978), // public-repository-safety: reviewed-runtime-coordinate
@@ -99,18 +126,14 @@ export function ListingMap() {
           pushPanelRef.current({ kind: "complex", id: lakehouseComplexId, view: "summary" }),
       );
     };
-    build().catch((e: unknown) => {
-      if (cancelled) return;
-      console.warn("[ListingMap] the map could not be built", e);
-      setMapError(e);
-    });
+    build().catch(failed);
     return () => {
       cancelled = true;
       setMapboxInstance(null);
       for (const fn of cleanups) fn();
     };
     // Built once: every callback the runtime needs goes through pushPanelRef above.
-  }, []);
+  }, [naverMapsClientId]);
 
   return (
     // `isolate`: the map's own stacking (the SDK's logo at z-index 100) stays inside the map, so a
@@ -123,12 +146,7 @@ export function ListingMap() {
       {mapError !== null || listings.isLoadingError ? (
         <div className="absolute inset-x-4 bottom-4 z-10 mx-auto max-w-md">
           {mapError !== null ? (
-            // The SDK is a script of the page itself, so only the page loads it again.
-            <LoadFailed
-              what={t("mapFailed")}
-              error={mapError}
-              retry={() => window.location.reload()}
-            />
+            <LoadFailed what={t("mapFailed")} error={mapError} retry={again} />
           ) : (
             <LoadFailed
               what={t("listingsFailed")}
