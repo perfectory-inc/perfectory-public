@@ -4,7 +4,7 @@
 # - Pool saturation: a Lakekeeper pool that waited out its timeout logs sqlx's "pool timed out while waiting for an
 #   open connection" (2026-11-27, the write pool of 1), and the database's connections near its max_connections.
 # - A refused authorization: Lakekeeper's internal_authorization_error, the 503 every call gets while OpenFGA fails or
-#   passes its request deadline (3 s, its default).
+#   passes its request deadline, and its own health question to OpenFGA failing.
 # - The database's freeable memory near its floor (the shared micro fell to 84 MB in the tests).
 #
 # The platform's one rule tells the Slack channel of them (infra/aws dagster.tf alarm_state), names only.
@@ -17,7 +17,8 @@ locals {
       pattern = "\"pool timed out while waiting for an open connection\""
     }
     authorization-errors = {
-      pattern = "?\"internal_authorization_error\" ?\"AuthorizationBackendError\""
+      # The last two are Lakekeeper's own question to OpenFGA every 10 seconds: told with no caller refused yet.
+      pattern = "?\"internal_authorization_error\" ?\"AuthorizationBackendError\" ?\"OpenFGA health check failed\" ?\"Health check timed out\""
     }
   }
 }

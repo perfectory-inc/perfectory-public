@@ -300,12 +300,14 @@ resource "aws_ecs_task_definition" "catalog" {
     environment            = local.catalog_environment
     secrets                = local.catalog_secrets
     readonlyRootFilesystem = true
-    # Upstream's own probe: /health answers 200 when the database is reachable, 503 otherwise.
+    # /health answers what Lakekeeper last measured, every 10 seconds: its two pools and one question to OpenFGA. A new
+    # catalog mends neither, and the image has no check of the process alone, so it is replaced only after 150 seconds
+    # (OpenFGA's longest failure lasted 93, 2026-12-09); the alarm on authorization errors tells of it in a minute.
     healthCheck = {
       command     = ["CMD", "/home/nonroot/lakekeeper", "healthcheck"]
       interval    = 15
       timeout     = 10
-      retries     = 3
+      retries     = 10
       startPeriod = 30
     }
     logConfiguration = local.logs["catalog"]

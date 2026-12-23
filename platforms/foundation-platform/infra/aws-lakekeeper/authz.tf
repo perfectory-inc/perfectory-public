@@ -180,7 +180,7 @@ resource "aws_ecs_task_definition" "authz" {
       command     = ["CMD", "/usr/local/bin/grpc_health_probe", "-addr=127.0.0.1:${local.authz.grpc_port}", "-connect-timeout=5s", "-rpc-timeout=5s"]
       interval    = 15
       timeout     = 10
-      retries     = 3
+      retries     = 10 # the database is in its answer too: as the catalog's (catalog.tf)
       startPeriod = 30
     }
     logConfiguration = local.logs["authz"]
