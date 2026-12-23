@@ -151,7 +151,9 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
     });
     expect(response.status).toBe(404);
     expect(response.headers.get("access-control-allow-origin")).toBe(ALLOWED_ORIGIN);
-    expect(response.headers.get("cache-control")).toBe("no-store");
+    // Kept as long as a shared cache keeps a document, so a publish that bakes it is not hidden longer than any other.
+    const seconds = /s-maxage=(\d+)/.exec(GATEWAY.cache_control)?.[1];
+    expect(response.headers.get("cache-control")).toBe(`public, max-age=${seconds}`);
   });
 
   it.each([

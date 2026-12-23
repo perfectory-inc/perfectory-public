@@ -323,6 +323,10 @@ function serverTiming(trace: ReadTrace | null, started: number, outcome: string)
   return parts.join(", ");
 }
 
+/// "This PNU has none" is an answer of the served state like its document, so a cache keeps it as long as the shared one
+/// keeps a document (s-maxage): the seconds this Worker holds the manifest that decides it, here in the browser too.
+const NOT_SERVED_CACHE = `public, max-age=${policy.manifest_edge_cache_seconds}`;
+
 /// The joined document of a PNU from section packs: the same JSON the object
 /// held, with the same headers, 404 semantics and edge caching under the served-state fingerprint.
 async function packResponse(
@@ -375,7 +379,7 @@ async function packResponse(
   }
   if (resolved.kind === "absent") {
     return withCors(
-      timed(new Response(null, { status: 404, headers: { "Cache-Control": "no-store" } }), "absent"),
+      timed(new Response(null, { status: 404, headers: { "Cache-Control": NOT_SERVED_CACHE } }), "absent"),
       origin,
       allowed,
     );
@@ -385,7 +389,7 @@ async function packResponse(
       timed(
         new Response(`${JSON.stringify({ error: "deleted", pnu })}\n`, {
           status: 404,
-          headers: { "Cache-Control": "no-store", "Content-Type": policy.content_type },
+          headers: { "Cache-Control": NOT_SERVED_CACHE, "Content-Type": policy.content_type },
         }),
         "tombstone",
       ),

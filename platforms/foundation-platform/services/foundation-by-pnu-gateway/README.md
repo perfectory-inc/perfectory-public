@@ -88,7 +88,7 @@ Worker다. 브라우저는 PNU만 알고, 현재 서빙 세대는 R2 의 serving
   실패를 `http-503:<원인>` 으로 기록한다(2026-10-18 감시의 503 한 건은 원인이 남지 않았다).
 - 모든 답은 자기를 만든 버전 id 를 계약 `version_header`(`Foundation-Worker-Version`)에 적는다. 값은 버전
   메타데이터 바인딩(`version_metadata_binding`)에서 오고, 카나리아 단계가 고정 읽기의 도달을 이것으로 센다.
-- PNU 부재는 CORS 헤더를 포함한 404 `no-store`다. 웹은 이를 `BuildingNotServedError`로 구분한다.
+- PNU 부재(툼스톤 포함)는 CORS 헤더를 포함한 404 `public, max-age=60`이다. "없음"도 서빙 상태의 답이라 공유 캐시가 문서를 두는 만큼(manifest 캐시와 같은 1분) 둔다. 웹은 이를 `BuildingNotServedError`로 구분한다.
 - 거부: query, 원시 객체 키, 다른 prefix, traversal, 비정규 PNU는 404; 다른 method는 405;
   미허용 Origin은 403
 - 캐시: 문서 응답은 `public, max-age=3600, s-maxage=60`(공유 캐시 — 서울 앞문 CloudFront — 는 manifest 캐시와 같은 1분). 개별 PNU 응답의 엣지 캐시 키에 서빙 상태의 지문(묶음 계획의 지문)이
