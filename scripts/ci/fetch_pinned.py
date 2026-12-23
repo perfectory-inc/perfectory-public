@@ -239,7 +239,7 @@ def tool_pin(
 def contract_pins(
     registry: Mapping[str, Any], system: str, machine: str, root: pathlib.Path = ROOT
 ) -> list[tuple[str, str]]:
-    """Every (url, sha256) a static-release toolchain contract pins for a platform."""
+    """Every (url, sha256) a registered contract pins for a platform."""
     key = f"{system}-{machine}"
     pins: list[tuple[str, str]] = []
     for relative in registry.get("contracts", []):
@@ -301,8 +301,7 @@ def used_by_ci(spec: Mapping[str, Any], system: str) -> bool:
     """Whether a CI runner of `system` prefetches the tool into its cache.
 
     `ci` is false for a tool only the server fetches (cosign), or the list of
-    runner systems whose jobs run it. Absent, every system the tool is pinned for. On 2026-11-21 the
-    Windows cache held every tool (350 MB) though its one job runs only the static-release toolchain.
+    runner systems whose jobs run it. Absent, every system the tool is pinned for.
     """
     ci = spec.get("ci", True)
     if ci is True or ci is False:

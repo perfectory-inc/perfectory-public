@@ -150,13 +150,6 @@ use foundation_publisher_silver::remote_lakehouse_job;
 #[cfg(test)]
 use publisher_runtime::parse_webhook_endpoint_specs;
 use publisher_runtime::{run_publisher, run_publisher_once};
-mod scoring_pairs_export;
-mod served_handoff;
-mod serving_source_lineage_register;
-mod shapefile_polygon_reader;
-mod tile_assets;
-mod zoning_handoff_export;
-use foundation_publisher_tiles::static_release_toolchain;
 mod audit_digest;
 mod audit_import;
 mod audit_import_file;
@@ -171,8 +164,14 @@ mod parcel_boundaries_silver_load;
 mod parcel_registry_load;
 mod real_estate_broker_lookup_load;
 mod rt_molit_silver_load;
+mod scoring_pairs_export;
+mod served_handoff;
+mod serving_source_lineage_register;
+mod shapefile_polygon_reader;
+mod tile_assets;
 mod unit_official_price_projection_load;
 mod unit_official_price_versions_build;
+mod zoning_handoff_export;
 use foundation_publisher_collection::vworld_cadastral_silver_shard_export;
 use foundation_publisher_collection::vworld_dataset_collection_plan;
 use foundation_publisher_collection::vworld_dataset_file_ingest;
@@ -457,8 +456,6 @@ enum Command {
     LakehouseQuery(answers_file::AnswersFile),
     #[command(name = "lakehouse-rebuild-publish")]
     LakehouseRebuildPublish,
-    #[command(name = "verify-static-release-toolchain")]
-    VerifyStaticReleaseToolchain,
     #[command(name = "verify-lakehouse-engine-extensions")]
     VerifyLakehouseEngineExtensions,
     #[command(name = "verify-search-engine")]
@@ -911,11 +908,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         // main() runs it before any runtime starts and exits with its outcome.
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
         Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),
-        Command::VerifyStaticReleaseToolchain => Box::pin(async {
-            static_release_toolchain::verify(std::time::Duration::from_secs(30))
-                .await
-                .map(|_| ())
-        }),
         Command::VerifyLakehouseEngineExtensions => {
             Box::pin(async { foundation_publisher_silver::duckdb_extensions::verify() })
         }

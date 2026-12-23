@@ -940,7 +940,7 @@ fn foundation_python_plan_preserves_provider_and_discovers_spark_tests() {
 
     let plans = python_test_plans(area, area_dir);
 
-    assert_eq!(plans.len(), 6);
+    assert_eq!(plans.len(), 5);
     assert_eq!(
         plans[0].current_dir,
         area_dir.join("services/foundation-provider-acquisition-worker")
@@ -983,25 +983,13 @@ fn foundation_python_plan_preserves_provider_and_discovers_spark_tests() {
             "unittest",
             "discover",
             "-s",
-            "tests/static_release_toolchain",
-            "-p",
-            "test_*.py",
-        ],
-    );
-    assert_eq!(
-        plans[4].args,
-        &[
-            "-m",
-            "unittest",
-            "discover",
-            "-s",
             "orchestration/tests",
             "-p",
             "test_*.py",
         ],
     );
     assert_eq!(
-        plans[5].args,
+        plans[4].args,
         &[
             "-m",
             "unittest",

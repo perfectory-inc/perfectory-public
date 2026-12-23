@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     outputs:
-      affected: ${{ steps.select.outputs.affected }}
+      jobs: ${{ steps.select.outputs.jobs }}
       # The AWS images take what nothing touched since this release from its record (the aws-images job's --base).
       base: ${{ steps.released.outputs.base }}
     steps:
@@ -75,7 +75,7 @@ jobs:
   # image is recorded again and nothing is built.
   aws-raon:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'aws-raon') }}
     name: Build and attest the RAON task image
     runs-on: ubuntu-24.04
     timeout-minutes: 150
@@ -151,7 +151,7 @@ jobs:
   # release is verified by. Only the join with aws-raon's amd64 publisher waits, in aws-record.
   aws-images:
     needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'aws-images') }}
     name: Build the AWS images
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 150
@@ -225,7 +225,7 @@ jobs:
   # deployed. A job of its own: the packages it installs never meet the token that writes the images.
   release-flow:
     needs: [scope, aws-images]
-    if: ${{ needs.scope.outputs.affected == 'true' }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'release-flow') }}
     name: One member's way through the AWS images
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
@@ -251,7 +251,7 @@ jobs:
   # still the last thing a release build publishes (job scope reads it as "this release is whole").
   aws-record:
     needs: [scope, aws-images, aws-raon, release-flow]
-    if: ${{ needs.scope.outputs.affected == 'true' }}
+    if: ${{ contains(fromJSON(needs.scope.outputs.jobs), 'aws-record') }}
     name: Join, attest and publish the AWS image record
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
