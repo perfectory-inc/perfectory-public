@@ -35,6 +35,8 @@ pub struct Config {
     pub foundation_base: Url,
     /// The listing API's base: the API edge, which passes the staff token on.
     pub listing_base: Url,
+    /// The origin a member's document photo is shown from (a signed address of the member service's bucket).
+    pub document_origin: Url,
     /// Built screens (`web/dist`).
     pub web_dir: PathBuf,
     /// `DAWNEER_DATABASE_URL`: the session store's Postgres; required when served over https.
@@ -78,6 +80,8 @@ struct Settings {
     foundation_base: Url,
     #[arg(long = "listing-api-base-url", env = "DAWNEER_LISTING_API_BASE_URL")]
     listing_base: Url,
+    #[arg(long = "document-photo-origin", env = "DAWNEER_DOCUMENT_PHOTO_ORIGIN")]
+    document_origin: Url,
     #[arg(long = "web-dir", env = "DAWNEER_WEB_DIR", default_value = "web/dist")]
     web_dir: PathBuf,
     #[arg(
@@ -107,6 +111,7 @@ impl Config {
             client_secret: given.client_secret,
             foundation_base: given.foundation_base,
             listing_base: given.listing_base,
+            document_origin: given.document_origin,
             web_dir: given.web_dir,
             database_url: given.database_url.filter(|url| !url.trim().is_empty()),
         };

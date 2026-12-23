@@ -15,8 +15,9 @@ locals {
   listing_photo_prefixes      = [for form in ["listing_photo_upload", "listing_photo", "listing_photo_public"] : local.listing_photo_heads[form]]
   listing_photo_marker_prefix = local.listing_photo_heads.listing_photo_public
   listing_photo_purge         = local.listing_api.photo_purge
-  # What a photo's key is purged at: the original and each display size, on each photo host, as the front door names
-  # them (infra/cdn photos.tf photo_hosts and photo_option_prefixes); a URL is a prefix and the key.
+  # What a photo's key is purged at: each display size of a listing photo (r2-connections parcel_media.marked, the
+  # gateway's sizedPhoto) and the file of a photo the shared store had, on each photo host as the front door names them
+  # (infra/cdn photos.tf photo_hosts); a URL is a prefix and the key.
   listing_photo_media = jsondecode(file("${path.module}/../../config/r2-connections.contract.json"))
   listing_photo_hosts = sort(distinct([
     jsondecode(file("${path.module}/../../config/cdn-front-door.contract.json")).doors.catalog.origin_hostname,
@@ -25,7 +26,7 @@ locals {
   listing_photo_purge_prefixes = flatten([for host in local.listing_photo_hosts : concat(["https://${host}/"], flatten([
     for format in local.listing_photo_media.parcel_media.display.formats : [
       for width in local.listing_photo_media.parcel_media.display.widths :
-      "https://${host}/cdn-cgi/image/width=${width},fit=${local.listing_photo_media.parcel_media.display.fit},format=${format.format}/"
+      "https://${host}/${local.listing_photo_media.parcel_media.marked.sized_prefix}width=${width},fit=${local.listing_photo_media.parcel_media.display.fit},format=${format.format},metadata=${local.listing_photo_media.parcel_media.display.metadata}/"
       if width <= try(format.max_width, width)
     ]
   ]))])

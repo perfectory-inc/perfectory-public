@@ -78,7 +78,7 @@ describe("public auction gallery", () => {
     expect(images.map((img) => img.getAttribute("alt"))).toEqual(["정면 사진", "공매 물건 사진"]);
     // The tile shows the edge's smallest WebP of the stored file, not the file itself.
     expect(screen.getByRole("img", { name: "정면 사진" }).getAttribute("src")).toBe(
-      `${CATALOG}/cdn-cgi/image/width=400,fit=scale-down,format=webp/media/display/sha256/${sha("a")}.jpg`,
+      `${CATALOG}/cdn-cgi/image/width=400,fit=scale-down,format=webp,metadata=none/media/display/sha256/${sha("a")}.jpg`,
     );
 
     // Appraisals are links: titled one keeps its title, the untitled one uses the fallback label.
@@ -112,7 +112,7 @@ describe("public auction gallery", () => {
       },
     ]);
     const sized = (width: number, format: string) =>
-      `${CATALOG}/cdn-cgi/image/width=${width},fit=scale-down,format=${format}/media/display/sha256/${sha("e")}.jpg`;
+      `${CATALOG}/cdn-cgi/image/width=${width},fit=scale-down,format=${format},metadata=none/media/display/sha256/${sha("e")}.jpg`;
     const set = (format: string, widths: number[]) =>
       widths.map((width) => `${sized(width, format)} ${width}w`).join(", ");
     const image = screen.getByRole("img", { name: "정면 사진" });

@@ -6,6 +6,8 @@
 locals {
   contact_keys     = local.member_api.contact_keys
   contact_keys_url = "s3://${aws_s3_bucket.member_keys.id}/${local.contact_keys.prefix}"
+  # Where a signed address of a member's document points: the staff console lets its screens show pictures from there.
+  member_documents_origin = "https://${aws_s3_bucket.member_keys.bucket_regional_domain_name}"
 }
 
 resource "aws_s3_bucket" "member_keys" {

@@ -21,11 +21,8 @@ locals {
   photo_accept = join(",", [for each in local.display.formats : "image/${each.format}"])
   # The front door's behaviour that sends a photo request to that origin (main.tf), and what invalidates it.
   photo_path_pattern = "/cdn-cgi/image/*"
-  # A customer's listing photo's paths, each with the origin its request goes to (main.tf): never cached by CloudFront.
-  marked_photo_paths = {
-    "/cdn-cgi/image/*/media/${local.r2.parcel_media.marked.folder}/*" = "cloudflare-photos"
-    "/media/${local.r2.parcel_media.marked.folder}/*"                 = "cloudflare"
-  }
+  # A customer's listing photo's path, its display sizes alone (the gateway makes them): never cached by CloudFront.
+  marked_photo_path = "/${local.r2.parcel_media.marked.sized_prefix}*"
   # The hosts a viewer's photo request reaches Cloudflare on: CloudFront's origin for the catalog door,
   # and the preview gateway's own host.
   photo_hosts = sort(distinct([
@@ -33,21 +30,19 @@ locals {
     local.r2.parcel_by_pnu_gateway.section_packs.preview_worker.public_hostname,
   ]))
   # The option prefixes the web's URL builder writes (photo-src.ts, held to the contract by its test), on the shared
-  # store's photos and on the customers' listing photos the gateway serves while a published listing names them.
+  # store's photos.
   photo_option_prefixes = sort(flatten([
-    for folder in ["display", local.r2.parcel_media.marked.folder] : [
-      for format in local.display.formats : [
-        for width in local.display.widths :
-        "/cdn-cgi/image/width=${width},fit=${local.display.fit},format=${format.format}/media/${folder}/sha256/"
-        if width <= try(format.max_width, width)
-      ]
+    for format in local.display.formats : [
+      for width in local.display.widths :
+      "/cdn-cgi/image/width=${width},fit=${local.display.fit},format=${format.format},metadata=${local.display.metadata}/media/display/sha256/"
+      if width <= try(format.max_width, width)
     ]
   ]))
   # A stored photo's transformation path, exactly: an option prefix, the 64-hex hash, a dot and one of the
   # stored formats the edge transforms. One clause per prefix, its length between the shortest and the longest
   # extension's (4 and 5: no length between them is missing), so no character can be added to or taken from the
   # source part of an allowed path. One clause per prefix, not per length: the rule stays well inside Cloudflare's
-  # 4,096 characters of an expression with both folders' prefixes.
+  # 4,096 characters of an expression.
   photo_extensions        = [for format in local.display.source_formats : ".${format}"]
   photo_extension_lengths = [for extension in local.photo_extensions : length(extension)]
   photo_path_clauses = [
@@ -107,9 +102,9 @@ output "photo_option_prefixes" {
   value       = local.photo_option_prefixes
 }
 
-# A change to what the photo path asks its origin for (its Accept, its cache policy) leaves CloudFront answering
-# from what it cached before, up to the policy's max TTL: after #1887 every format= kept its old JPEG. So the
-# change invalidates the path once, after the distribution has deployed it (wait_for_deployment), in this apply.
+# A change to what the photo path asks its origin for (its Accept, its cache policy) or to the addresses photos are
+# served at leaves CloudFront answering from what it cached before, up to the policy's max TTL: after #1887 every
+# format= kept its old JPEG. So the change invalidates the photos' paths once, after the distribution has deployed it (wait_for_deployment), in this apply.
 # OpenTofu has no CloudFront invalidation: the AWS provider's is a Terraform `action`, which OpenTofu does not
 # run (https://github.com/opentofu/opentofu/issues/3309). terraform_data is replaced when its triggers change
 # (https://opentofu.org/docs/language/resources/terraform-data/) and its creation runs the AWS CLI with the
@@ -120,18 +115,19 @@ resource "terraform_data" "photo_invalidation" {
   triggers_replace = {
     distribution = aws_cloudfront_distribution.front[each.key].id
     path         = local.photo_path_pattern
+    options      = join(" ", local.photo_option_prefixes)
     accept       = local.photo_accept
     cache_policy = aws_cloudfront_cache_policy.origin.etag
   }
 
   provisioner "local-exec" {
     interpreter = ["bash", "-c"]
-    environment = { DISTRIBUTION = self.output, PATTERN = local.photo_path_pattern }
+    environment = { DISTRIBUTION = self.output, PATTERN = local.photo_path_pattern, FILES = "/media/*" }
     command     = <<-EOT
       set -eu
-      id=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" --paths "$PATTERN" --query Invalidation.Id --output text)
+      id=$(aws cloudfront create-invalidation --distribution-id "$DISTRIBUTION" --paths "$PATTERN" "$FILES" --query Invalidation.Id --output text)
       aws cloudfront wait invalidation-completed --distribution-id "$DISTRIBUTION" --id "$id"
-      echo "invalidated $PATTERN on $DISTRIBUTION ($id)"
+      echo "invalidated $PATTERN and $FILES on $DISTRIBUTION ($id)"
     EOT
   }
 }
