@@ -19,7 +19,7 @@ ACTING = {
 }
 LISTING_ROLE = "foundation_listing"
 # What the role holds: the store's read and append, a rejection's reason, the append of its outbox event, the reports'
-# read and append with who is restricted, and its own audit door.
+# read and append with who is restricted, the day's photo uploads, and its own audit door.
 HELD = {
     **ACTING,
     "SCHEMA listing": "USAGE",
@@ -28,6 +28,7 @@ HELD = {
     "TABLE listing.listing_version, listing.outbox_event": "INSERT",
     "TABLE listing.listing_report, listing.listing_report_decision": "SELECT, INSERT",
     "TABLE listing.posting_restriction": "SELECT",
+    "TABLE listing.photo_upload": "SELECT, INSERT",
     "FUNCTION listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
     "text, jsonb, jsonb, text, text, text, text, text, uuid)": "EXECUTE",
 }
@@ -35,7 +36,8 @@ HELD = {
 
 ERASER_ROLE = "foundation_listing_eraser"
 # The erasure role: closes a leaving owner's listings (a version, its outbox event, its audit event); it deletes only
-# through the functions that remove a listing closed past its retention and a report decided past its own.
+# through the functions that remove a listing closed past its retention, a report decided past its own and the count of
+# photo uploads.
 ERASER_HELD = {
     **ACTING,
     "SCHEMA listing": "USAGE",
@@ -43,7 +45,7 @@ ERASER_HELD = {
     "TABLE listing.listing_version": "SELECT, INSERT",
     "TABLE listing.outbox_event": "INSERT",
     "FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer), "
-    "listing.listing_reports_past_retention(integer)": "EXECUTE",
+    "listing.listing_reports_past_retention(integer), listing.photo_uploads_ended(uuid[])": "EXECUTE",
     "FUNCTION listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, text, text, "
     "text, jsonb, jsonb, text, text, text, text, text, uuid)": "EXECUTE",
 }
