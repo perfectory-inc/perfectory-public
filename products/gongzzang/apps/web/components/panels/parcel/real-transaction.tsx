@@ -21,19 +21,18 @@ import { formatAreaM2 } from "@/lib/listings/format";
 
 type T = ReturnType<typeof useTranslations>;
 
-// The provider's name of each area column, per dataset (rt.molit.go.kr 조건별 자료제공 headers), as
-// message keys; any other dataset's building area is 전용면적 and its land area 대지권면적.
+// The provider's name of each area column (rt.molit.go.kr 조건별 자료제공 headers), by the kind the document says it is.
+// 전용/연면적 is one column of the 공장창고 and 상업업무용 files. A kind this list lacks is the bare 면적.
 const BUILDING_AREA: Record<string, string> = {
-  real_transaction_industrial_trade: "totalFloorArea",
-  real_transaction_commercial_trade: "totalFloorArea",
-  real_transaction_detached_house_trade: "totalFloorArea",
-  real_transaction_detached_house_rent: "contractArea",
+  exclusive: "exclusiveArea",
+  total_floor: "totalFloorArea",
+  exclusive_or_total_floor: "exclusiveOrTotalFloorArea",
+  contract: "contractArea",
 };
 const LAND_AREA: Record<string, string> = {
-  real_transaction_land_trade: "contractArea",
-  real_transaction_industrial_trade: "plottage",
-  real_transaction_commercial_trade: "plottage",
-  real_transaction_detached_house_trade: "plottage",
+  plottage: "plottage",
+  land_right: "landRightArea",
+  deal: "contractArea",
 };
 
 /** The parcel's own deals, newest contract first; a cancelled one stays and says so. */
@@ -202,12 +201,12 @@ function dealRows(t: T, deal: Deal): [string, ReactNode][] {
     rows.push([t("fields.monthlyRent"), formatManwon(deal.monthly_rent_10k_krw)]);
   if (deal.building_area_m2 != null)
     rows.push([
-      t(`fields.${BUILDING_AREA[deal.dataset_slug] ?? "exclusiveArea"}`),
+      t(`fields.${BUILDING_AREA[deal.building_area_kind ?? ""] ?? "area"}`),
       formatAreaM2(deal.building_area_m2),
     ]);
   if (deal.land_area_m2 != null)
     rows.push([
-      t(`fields.${LAND_AREA[deal.dataset_slug] ?? "landRightArea"}`),
+      t(`fields.${LAND_AREA[deal.land_area_kind ?? ""] ?? "landArea"}`),
       formatAreaM2(deal.land_area_m2),
     ]);
   if (deal.floor) rows.push([t("fields.floor"), deal.floor]);
@@ -223,7 +222,7 @@ function comparableRows(t: T, deal: Comparable): [string, ReactNode][] {
     rows.push([t("fields.dealAmount"), formatManwon(deal.deal_amount_10k_krw)]);
   if (deal.land_area_m2 != null) rows.push([t("fields.plottage"), formatAreaM2(deal.land_area_m2)]);
   if (deal.building_area_m2 != null)
-    rows.push([t("fields.totalFloorArea"), formatAreaM2(deal.building_area_m2)]);
+    rows.push([t("fields.area"), formatAreaM2(deal.building_area_m2)]);
   if (deal.land_use) rows.push([t("fields.landUse"), deal.land_use]);
   return rows;
 }

@@ -1,6 +1,3 @@
-const TRILLION = 1_000_000_000_000n;
-const HUNDRED_MILLION = 100_000_000n;
-const TEN_THOUSAND = 10_000n;
 // 1평 = 400/121 ㎡ (3.305785…), 그 역수. 근삿값을 따로 적지 않는다 (SSOT 33).
 const PYEONG_PER_M2 = 121 / 400;
 
@@ -14,38 +11,25 @@ const KRW_TEN_THOUSAND = "만";
 const AREA_PYEONG = "평";
 const AREA_M2 = "㎡";
 
+const KRW_PARTS = [
+  [1_000_000_000_000n, KRW_TRILLION],
+  [100_000_000n, KRW_HUNDRED_MILLION],
+  [10_000n, KRW_TEN_THOUSAND],
+] as const;
+
 /**
- * 한국 가격 표기 (1조 5,000억원 / 85억원 / 1억 2,345만원 / 5,000만원 / 800,000원).
+ * 한국 가격 표기, 원 단위까지 그대로 (1조 5,000억원 / 3억 4,567만 8,000원 / 5,000만원). 100만원 미만은 800,000원.
  */
 export function formatPriceKrw(value: number): string {
-  if (value === 0) return `0${KRW_UNIT}`;
-  const big = BigInt(Math.round(value));
-  const trillions = big / TRILLION;
-  const remainderAfterTrillions = big % TRILLION;
-  const hundredMillions = remainderAfterTrillions / HUNDRED_MILLION;
-  const remainderAfterHM = remainderAfterTrillions % HUNDRED_MILLION;
-  const tenThousands = remainderAfterHM / TEN_THOUSAND;
-
+  let rest = BigInt(Math.round(value));
+  if (rest < 1_000_000n) return `${formatThousands(rest)}${KRW_UNIT}`;
   const parts: string[] = [];
-  if (trillions > 0n) parts.push(`${trillions}${KRW_TRILLION}`);
-  if (hundredMillions > 0n) {
-    if (trillions > 0n) {
-      parts.push(`${formatThousands(hundredMillions)}${KRW_HUNDRED_MILLION}${KRW_UNIT}`);
-      return parts.join(" ");
-    }
-    parts.push(`${formatThousands(hundredMillions)}${KRW_HUNDRED_MILLION}`);
-    if (tenThousands > 0n) {
-      parts.push(`${formatThousands(tenThousands)}${KRW_TEN_THOUSAND}${KRW_UNIT}`);
-    } else {
-      parts[parts.length - 1] = `${parts[parts.length - 1]}${KRW_UNIT}`;
-    }
-    return parts.join(" ");
+  for (const [size, unit] of KRW_PARTS) {
+    if (rest >= size) parts.push(`${formatThousands(rest / size)}${unit}`);
+    rest %= size;
   }
-  // 100만원 미만은 원 단위 직접 표기 (예: 800,000원)
-  if (big >= 1_000_000n && tenThousands > 0n) {
-    return `${formatThousands(tenThousands)}${KRW_TEN_THOUSAND}${KRW_UNIT}`;
-  }
-  return `${formatThousands(big)}${KRW_UNIT}`;
+  if (rest > 0n) parts.push(formatThousands(rest));
+  return `${parts.join(" ")}${KRW_UNIT}`;
 }
 
 function formatThousands(n: bigint): string {
@@ -62,9 +46,9 @@ export function formatAreaPyeong(m2: number): string {
   return `${m2ToPyeong(m2).toFixed(1)}${AREA_PYEONG}`;
 }
 
-/** "3,961㎡" 형식 (정수 + 천단위 콤마). */
+/** "84.97㎡" 형식: 소수 둘째 자리까지, 뒤의 0 은 뺀다. */
 export function formatAreaM2(m2: number): string {
-  return `${Math.round(m2).toLocaleString("ko-KR")}${AREA_M2}`;
+  return `${m2.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}${AREA_M2}`;
 }
 
 /** 한국 도메인 단위 — caller 가 직접 표기할 때 사용 (예: '5,000 원 · 100 ㎡'). */

@@ -546,6 +546,7 @@
           "fallbackName": "건축물",
           "floorArea": "연면적 {area}",
           "stories": "지상 {above}층 / 지하 {below}층",
+          "storiesAbove": "지상 {above}층",
           "builtYear": "{year}년 사용승인",
           "units": "호실·공시가격 보기",
           "floors": "층 구성 보기",
@@ -648,9 +649,12 @@
           "monthlyRent": "월세금",
           "totalFloorArea": "연면적",
           "exclusiveArea": "전용면적",
+          "exclusiveOrTotalFloorArea": "전용/연면적",
+          "area": "면적",
           "contractArea": "계약면적",
           "plottage": "대지면적",
           "landRightArea": "대지권면적",
+          "landArea": "토지면적",
           "floor": "층",
           "buildYear": "건축년도",
           "landUse": "용도지역"
@@ -1029,7 +1033,7 @@
       "summary": {
         "officialCode": "단지번호 {code}",
         "address": "주소",
-        "status": "조성 단계",
+        "developmentStage": "조성 단계",
         "lotSales": "분양",
         "progress": "조성진행률",
         "progressPercent": "{value}%",
@@ -1075,13 +1079,11 @@
       "agricultural": "농공단지",
       "urban_high_tech": "도시첨단산업단지"
     },
-    "status": {
-      "planned": "지정",
-      "developing": "조성중",
-      "operating": "운영중",
-      "changed": "변경",
-      "abolished": "해제",
-      "unknown": "원천 미분류"
+    "developmentStage": {
+      "site_completed": "조성완료",
+      "site_in_progress": "조성중",
+      "preparing": "준비중",
+      "compensating": "보상중"
     },
     "lotSales": {
       "planned": "분양 예정",
@@ -1099,7 +1101,7 @@
     "filter": {
       "sido": "시도",
       "anySido": "전체",
-      "status": "조성 단계",
+      "developmentStage": "조성 단계",
       "sort": "정렬"
     },
     "sort": {

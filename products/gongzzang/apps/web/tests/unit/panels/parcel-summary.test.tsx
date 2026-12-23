@@ -295,7 +295,7 @@ describe("parcel panel sections", () => {
     expect(anchors()).not.toContain("에너지");
   });
 
-  it("shows 인입 가능성 from the 가스 rows and 도로접면, without a source note", async () => {
+  it("shows 인입 가능성 from the 가스 사용량 and 도로접면, without a source note", async () => {
     reads.energy = {
       months: [
         {
@@ -305,7 +305,7 @@ describe("parcel panel sections", () => {
           gas_usage: null,
           gas_rows: 0,
         },
-        { use_ym: "209907", electricity_usage: 10, electricity_rows: 1, gas_usage: 0, gas_rows: 1 },
+        { use_ym: "209907", electricity_usage: 10, electricity_rows: 1, gas_usage: 3, gas_rows: 1 },
       ],
       electricity_unit: "kWh",
       latest_use_ym: "209908",
@@ -325,7 +325,7 @@ describe("parcel panel sections", () => {
     }
   });
 
-  it("shows no 인입 가능성 for a parcel with neither a 가스 row nor a 도로접면", async () => {
+  it("shows no 인입 가능성 for a parcel with neither a 가스 사용량 nor a 도로접면", async () => {
     renderPanel(parcel());
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(screen.queryByText("인입 가능성")).toBeNull();
@@ -600,6 +600,18 @@ describe("parcel panel sections", () => {
           approved_at: null,
           units: [],
         },
+        {
+          id: "b2",
+          name: "",
+          purpose: "창고시설",
+          structure: "일반철골구조",
+          total_area_m2: 300,
+          stories: 2,
+          below_ground_floors: 0,
+          built_year: 2001,
+          approved_at: null,
+          units: [],
+        },
       ],
       unlinked_units: [],
     };
@@ -608,6 +620,8 @@ describe("parcel panel sections", () => {
       await waitFor(() => expect(anchors()).toEqual(["토지", "건물"]));
       expect(screen.getByText("업무시설")).toBeTruthy();
       expect(screen.getByText(/지상 5층 \/ 지하 1층/)).toBeTruthy();
+      expect(screen.getByText(/지상 2층/)).toBeTruthy();
+      expect(screen.queryByText(/지하 0층/)).toBeNull();
     } finally {
       reads.buildings = { buildings: [], unlinked_units: [] };
     }
@@ -715,6 +729,8 @@ describe("parcel panel categories", () => {
       deal_amount_10k_krw: 52300,
       cancelled: false,
       place_identity_grade: "code_exact",
+      building_area_m2: 84.97,
+      building_area_kind: "exclusive",
     };
     reads.realTransaction = {
       as_of_month: "2098-05-01",
@@ -725,6 +741,7 @@ describe("parcel panel categories", () => {
           deal_date: "2098-03-02",
           deal_amount_10k_krw: 8000,
           jibun_raw: "4**",
+          building_area_m2: 120.5,
           pnu: PNU,
           place_identity_grade: "inferred_attributes",
         },
@@ -792,9 +809,9 @@ describe("parcel panel categories", () => {
       renderPanel(parcel());
       const bar = await screen.findByRole("navigation", { name: "필지 정보 갈래" });
       fireEvent.click(within(bar).getByRole("button", { name: "실거래 3" }));
-      expect(await screen.findByText("추정 · 정확도 100%")).toBeTruthy();
+      expect(await screen.findByText("추정 · 정확도 99%")).toBeTruthy();
       expect(screen.getByText("함께 거래된 필지 300-1, 300-2")).toBeTruthy();
-      expect(screen.getByText("후보 · 정확도 46%")).toBeTruthy();
+      expect(screen.getByText("후보 · 정확도 45%")).toBeTruthy();
       expect(screen.getByText("후보 · 정확도 미측정")).toBeTruthy();
       expect(screen.getByText(/후보 거래는 지번이 가려져/)).toBeTruthy();
     } finally {

@@ -15,7 +15,6 @@ export const IndustrialComplexGoldProfileSchema = z.object({
     official_complex_code: z.string(),
     name: z.string(),
     kind: z.string(),
-    status: z.string(),
     development_stage: z.string().nullish(),
     address_text: z.string().nullish(),
     management_agency_name: z.string().nullish(),

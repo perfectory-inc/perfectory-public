@@ -7,10 +7,10 @@
 // navigates on every change, because a complex is opened as a panel (`?p=…`) on top of the list and
 // the browser Back button has to land the reader back on the page and filter they came from.
 //
-// Parameter names match the API (`q`, `sido_code`, `status`, `sort`, `page`) so a URL a reader
+// Parameter names match the API (`q`, `sido_code`, `development_stage`, `sort`, `page`) so a URL a reader
 // copies out of the address bar is readable against the route it feeds.
 
-import { COMPLEX_STATUSES, type ComplexStatus } from "./wire-values";
+import { DEVELOPMENT_STAGES, type DevelopmentStage } from "./wire-values";
 
 export type ComplexSortKey = "name_asc" | "area_desc" | "official_complex_code_asc";
 
@@ -19,21 +19,6 @@ export const COMPLEX_SORTS: readonly ComplexSortKey[] = [
   "name_asc",
   "area_desc",
   "official_complex_code_asc",
-];
-
-/**
- * Statuses the filter offers.
- *
- * Three of the domain's six. `changed`, `abolished` and `unknown` are not offered because no
- * canonical row carries them today (1,448 rows on 2026-08-23: 1,069 operating, 289 developing,
- * 84 planned, 6 with no status), and a filter chip that can only ever return nothing teaches the
- * reader that the screen is broken. The wire contract still admits all six — `wire-values.ts` is
- * the full set, and a row arriving with one of the other three still renders its own label.
- */
-export const COMPLEX_STATUS_FILTERS: readonly ComplexStatus[] = [
-  "operating",
-  "developing",
-  "planned",
 ];
 
 export const DEFAULT_COMPLEX_SORT: ComplexSortKey = "name_asc";
@@ -51,8 +36,8 @@ export interface ComplexFilters {
   q: string;
   /** Province filter, or `undefined` for every province. */
   sidoCode: string | undefined;
-  /** Development lifecycle filter. Empty means every value. */
-  statuses: ComplexStatus[];
+  /** Development stage filter. Empty means every value. */
+  stages: DevelopmentStage[];
   /** Row order. */
   sort: ComplexSortKey;
   /** Zero-indexed page. */
@@ -62,18 +47,18 @@ export interface ComplexFilters {
 export const DEFAULT_COMPLEX_FILTERS: ComplexFilters = {
   q: "",
   sidoCode: undefined,
-  statuses: [],
+  stages: [],
   sort: DEFAULT_COMPLEX_SORT,
   page: 0,
 };
 
-function parseStatuses(raw: string | null): ComplexStatus[] {
+function parseStages(raw: string | null): DevelopmentStage[] {
   if (!raw) return [];
   return raw
     .split(",")
     .map((value) => value.trim())
-    .filter((value): value is ComplexStatus =>
-      (COMPLEX_STATUSES as readonly string[]).includes(value),
+    .filter((value): value is DevelopmentStage =>
+      (DEVELOPMENT_STAGES as readonly string[]).includes(value),
     );
 }
 
@@ -94,7 +79,7 @@ export function parseComplexFiltersFromSearchParams(sp: URLSearchParams): Comple
   return {
     q: sp.get("q")?.trim() ?? "",
     sidoCode: sidoRaw !== null && isSidoCode(sidoRaw) ? sidoRaw : undefined,
-    statuses: parseStatuses(sp.get("status")),
+    stages: parseStages(sp.get("development_stage")),
     sort,
     page: parsePage(sp.get("page")),
   };
@@ -114,7 +99,11 @@ export function applyComplexFiltersToSearchParams(
   const next = new URLSearchParams(current.toString());
   setOrDelete(next, "q", filters.q.trim() === "" ? undefined : filters.q.trim());
   setOrDelete(next, "sido_code", filters.sidoCode);
-  setOrDelete(next, "status", filters.statuses.length > 0 ? filters.statuses.join(",") : undefined);
+  setOrDelete(
+    next,
+    "development_stage",
+    filters.stages.length > 0 ? filters.stages.join(",") : undefined,
+  );
   setOrDelete(next, "sort", filters.sort === DEFAULT_COMPLEX_SORT ? undefined : filters.sort);
   setOrDelete(next, "page", filters.page === 0 ? undefined : String(filters.page));
   return next;
@@ -136,6 +125,6 @@ export function narrowingChanged(before: ComplexFilters, after: ComplexFilters):
     before.q !== after.q ||
     before.sidoCode !== after.sidoCode ||
     before.sort !== after.sort ||
-    before.statuses.join(",") !== after.statuses.join(",")
+    before.stages.join(",") !== after.stages.join(",")
   );
 }

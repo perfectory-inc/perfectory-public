@@ -15,7 +15,7 @@ function row(n: number, overrides: Partial<ComplexIndex["complexes"][number]> = 
     official_complex_code: `9999${String(n).padStart(2, "0")}`,
     name: `합성${n}일반산업단지`,
     kind: "general",
-    status: "operating",
+    development_stage: "site_completed",
     sido_code: "99",
     sido_name: "합성시도",
     address_text: null,
@@ -35,7 +35,12 @@ function index(rows: ReturnType<typeof row>[]): ComplexIndex {
 
 describe("pageOfComplexes", () => {
   const rows = Array.from({ length: COMPLEX_PAGE_SIZE + 5 }, (_, n) =>
-    row(n + 1, n % 2 === 0 ? {} : { status: "developing", sido_code: "98", sido_name: null }),
+    row(
+      n + 1,
+      n % 2 === 0
+        ? {}
+        : { development_stage: "site_in_progress", sido_code: "98", sido_name: null },
+    ),
   );
 
   it("pages the index, newest page flags has_next", () => {
@@ -48,13 +53,13 @@ describe("pageOfComplexes", () => {
     expect(second.has_next).toBe(false);
   });
 
-  it("searches name and code, filters status and 시도, and counts the facet before the 시도 filter", () => {
+  it("searches name and code, filters stage and 시도, and counts the facet before the 시도 filter", () => {
     const page = pageOfComplexes(index(rows), {
       ...DEFAULT_COMPLEX_FILTERS,
-      statuses: ["operating"],
+      stages: ["site_completed"],
       sidoCode: "98",
     });
-    // Every operating row is in 99, so the 98 filter leaves none, but the facet still offers 99.
+    // Every site_completed row is in 99, so the 98 filter leaves none, but the facet still offers 99.
     expect(page.total).toBe(0);
     expect(page.sido_facet).toEqual([
       { sido_code: "99", sido_name: "합성시도", complex_count: 13 },
@@ -96,7 +101,7 @@ describe("ComplexesResponseSchema", () => {
     });
 
     expect(row.address_text).toBeUndefined();
-    expect(row.status).toBeUndefined();
+    expect(row.development_stage).toBeUndefined();
   });
 
   it("keeps the total so the screen can say how much it is showing", () => {
