@@ -1,10 +1,4 @@
-use super::{
-    industrial_complex_list_response, industrial_complex_response, list_complex_blueprints,
-    request_id_from_headers, ApiError,
-};
-use crate::state::AppState;
-use axum::extract::{Path, State};
-use axum::http::{HeaderMap, HeaderValue};
+use super::{industrial_complex_list_response, industrial_complex_response, ApiError};
 use catalog_domain::{IndustrialComplex, IndustrialComplexKind};
 use chrono::Utc;
 use foundation_contracts::catalog::ManufacturerResponse;
@@ -13,35 +7,8 @@ use foundation_shared_kernel::ids::{
 };
 use foundation_shared_kernel::{ObjectKey, ObjectUrlTemplate};
 use lakehouse_domain::IndustrialComplexGoldPointer;
-use sqlx::PgPool;
-use std::{collections::HashMap, sync::Arc};
+use std::collections::HashMap;
 use uuid::Uuid;
-
-/// Connection for the two `#[ignore]`d live tests in this module. Both failure
-/// modes abort the test: a configured-but-unreachable database must not silently
-/// downgrade a contract test into a no-op that still reports success.
-async fn pool() -> PgPool {
-    let url = std::env::var("DATABASE_URL")
-        .expect("DATABASE_URL must be set; run `cargo xtask integration foundation`");
-    PgPool::connect(&url)
-        .await
-        .expect("connect to the database in DATABASE_URL")
-}
-
-#[test]
-fn request_id_from_headers_trims_empty_values() {
-    let mut headers = HeaderMap::new();
-    assert_eq!(request_id_from_headers(&headers), None);
-
-    headers.insert("x-request-id", HeaderValue::from_static("   "));
-    assert_eq!(request_id_from_headers(&headers), None);
-
-    headers.insert("x-request-id", HeaderValue::from_static(" rollback-req-1 "));
-    assert_eq!(
-        request_id_from_headers(&headers),
-        Some("rollback-req-1".to_owned())
-    );
-}
 
 #[test]
 fn industrial_complex_response_includes_thin_gold_pointer() {
@@ -256,91 +223,6 @@ fn manufacturer_response_omits_sensitive_business_number() {
     assert_eq!(response.updated_at, updated_at);
     assert!(payload.get("business_registration_number").is_none());
     assert!(payload.get("business_number").is_none());
-}
-
-#[tokio::test]
-#[ignore = "requires local docker stack"]
-async fn list_complex_blueprints_returns_catalog_dto() {
-    let pool = pool().await;
-    let file_asset_id = Uuid::now_v7();
-    let blueprint_id = Uuid::now_v7();
-    let suffix = Uuid::new_v4()
-        .simple()
-        .to_string()
-        .chars()
-        .filter(char::is_ascii_digit)
-        .take(10)
-        .collect::<String>();
-    let primary_bjdong_code = format!("{suffix:0<10}")[..10].to_owned();
-    let official_complex_code = format!("IC-{suffix}");
-    let complex_id = ComplexId::for_official_complex_code(&official_complex_code).as_uuid();
-    let object_key = format!("complexes/api/blueprints/{blueprint_id}.pdf");
-
-    sqlx::query(
-        "INSERT INTO catalog.industrial_complex
-         (id, official_complex_code, name, kind, primary_bjdong_code,
-          area_m2, version)
-         VALUES ($1, $2, 'API blueprint fixture', 'general', $3, 1000, 1)
-         ON CONFLICT (official_complex_code) WHERE archived_at IS NULL DO NOTHING",
-    )
-    .bind(complex_id)
-    .bind(official_complex_code)
-    .bind(primary_bjdong_code)
-    .execute(&pool)
-    .await
-    .expect("insert complex");
-
-    sqlx::query(
-        "INSERT INTO catalog.file_asset
-         (id, object_key, mime_type, size_bytes, visibility, version)
-         VALUES ($1, $2, 'application/pdf', 1, 'internal', 1)",
-    )
-    .bind(file_asset_id)
-    .bind(&object_key)
-    .execute(&pool)
-    .await
-    .expect("insert file asset");
-
-    sqlx::query(
-        "INSERT INTO catalog.blueprint
-         (id, complex_id, file_asset_id, blueprint_kind, coordinate_system, version)
-         VALUES ($1, $2, $3, 'master_plan', 'EPSG:5186', 1)",
-    )
-    .bind(blueprint_id)
-    .bind(complex_id)
-    .bind(file_asset_id)
-    .execute(&pool)
-    .await
-    .expect("insert blueprint");
-
-    let state = Arc::new(AppState::bootstrap_for_test().expect("bootstrap app state"));
-    let response = list_complex_blueprints(State(state), Path(complex_id))
-        .await
-        .expect("blueprints response");
-
-    assert_eq!(response.0.len(), 1);
-    assert_eq!(response.0[0].id, blueprint_id);
-    assert_eq!(
-        response.0[0].complex_id,
-        ComplexId::new(complex_id).as_uuid()
-    );
-    assert_eq!(response.0[0].blueprint_kind, "master_plan");
-
-    sqlx::query("DELETE FROM catalog.blueprint WHERE id = $1")
-        .bind(blueprint_id)
-        .execute(&pool)
-        .await
-        .expect("cleanup blueprint");
-    sqlx::query("DELETE FROM catalog.file_asset WHERE id = $1")
-        .bind(file_asset_id)
-        .execute(&pool)
-        .await
-        .expect("cleanup file asset");
-    sqlx::query("DELETE FROM catalog.industrial_complex WHERE id = $1")
-        .bind(complex_id)
-        .execute(&pool)
-        .await
-        .expect("cleanup complex");
 }
 
 // Codex finding NEW-1: an internal error must not leak server detail (DB DSNs, provider URLs,

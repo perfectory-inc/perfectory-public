@@ -10,7 +10,7 @@ use axum::extract::{Path, State};
 use axum::http::{header, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, patch, post, MethodRouter};
+use axum::routing::{get, post, MethodRouter};
 use axum::{Json, Router};
 use serde::Serialize;
 use tower_http::cors::{AllowOrigin, CorsLayer};
@@ -94,9 +94,7 @@ fn request_span(request: &Request<Body>) -> tracing::Span {
 fn application_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
     Router::new()
         .merge(system_routes())
-        .merge(complex_catalog_routes(state))
-        .merge(parcel_catalog_routes())
-        .merge(lakehouse_catalog_routes(state))
+        .merge(complex_catalog_routes())
         .merge(map_catalog_routes(state))
         .merge(normalization::routes(state))
         .merge(lineage_review::routes(state))
@@ -113,108 +111,13 @@ fn system_routes() -> Router<Arc<AppState>> {
         )
 }
 
-fn complex_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
+fn complex_catalog_routes() -> Router<Arc<AppState>> {
     Router::new()
         .route(
             "/catalog/v1/complexes",
-            get(catalog::complex_search::list_complexes).merge(protected_route(
-                post(catalog::register_complex),
-                state,
-                STAFF_CATALOG_WRITE,
-                None,
-            )),
+            get(catalog::complex_search::list_complexes),
         )
-        .route(
-            "/catalog/v1/complexes/{id}",
-            get(catalog::get_complex).merge(protected_route(
-                patch(catalog::update_complex),
-                state,
-                STAFF_CATALOG_WRITE,
-                Some("id"),
-            )),
-        )
-        .route(
-            "/catalog/v1/complexes/{id}/archive",
-            protected_route(
-                post(catalog::archive_complex),
-                state,
-                STAFF_CATALOG_WRITE,
-                Some("id"),
-            ),
-        )
-        .merge(complex_catalog_asset_routes(state))
-        .route(
-            "/catalog/v1/industry-groups",
-            get(catalog::list_industry_groups),
-        )
-}
-
-fn complex_catalog_asset_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
-    Router::new()
-        .route(
-            "/catalog/v1/complexes/{id}/notices",
-            protected_route(
-                get(catalog::list_complex_notices),
-                state,
-                SERVICE_CATALOG_READ,
-                Some("id"),
-            ),
-        )
-        .route(
-            "/catalog/v1/complexes/{id}/attachments",
-            protected_route(
-                get(catalog::list_complex_attachments),
-                state,
-                SERVICE_CATALOG_READ,
-                Some("id"),
-            ),
-        )
-        .route(
-            "/catalog/v1/complexes/{id}/blueprints",
-            protected_route(
-                get(catalog::list_complex_blueprints),
-                state,
-                SERVICE_CATALOG_READ,
-                Some("id"),
-            ),
-        )
-        .route(
-            "/catalog/v1/complexes/{id}/spatial-layers",
-            protected_route(
-                get(catalog::list_complex_spatial_layers),
-                state,
-                SERVICE_CATALOG_READ,
-                Some("id"),
-            ),
-        )
-        .route(
-            "/catalog/v1/complexes/{id}/digital-twin-assets",
-            protected_route(
-                get(catalog::list_complex_digital_twin_assets),
-                state,
-                SERVICE_CATALOG_READ,
-                Some("id"),
-            ),
-        )
-}
-
-fn parcel_catalog_routes() -> Router<Arc<AppState>> {
-    Router::new().route(
-        "/catalog/v1/parcels/{id}/industry-assignments",
-        get(catalog::list_parcel_industry_assignments),
-    )
-}
-
-fn lakehouse_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
-    Router::new().route(
-        "/catalog/v1/lakehouse/batch-runs",
-        protected_route(
-            post(catalog::record_lakehouse_batch_run),
-            state,
-            STAFF_LAKEHOUSE_BATCH_AUDIT,
-            None,
-        ),
-    )
+        .route("/catalog/v1/complexes/{id}", get(catalog::get_complex))
 }
 
 fn map_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
@@ -240,16 +143,6 @@ const STAFF_CATALOG_WRITE: IdentityRoutePolicy = IdentityRoutePolicy {
     required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.catalog",
     action: "write",
-};
-const SERVICE_CATALOG_READ: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Service,
-    resource: "foundation.catalog",
-    action: "read",
-};
-const STAFF_LAKEHOUSE_BATCH_AUDIT: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Staff,
-    resource: "foundation.lakehouse",
-    action: "batch_audit",
 };
 const STAFF_SPATIAL_MAP_EDIT: IdentityRoutePolicy = IdentityRoutePolicy {
     required_principal_kind: RequiredPrincipalKind::Staff,
@@ -294,10 +187,8 @@ const SERVICE_NORMALIZATION_PROPOSE: IdentityRoutePolicy = IdentityRoutePolicy {
 /// `config/identity-route-policies.contract.json` (checked by `routes::tests::route_policies`), and
 /// Identity checks its staff role matrix and workload policy against that file.
 #[cfg(test)]
-const ROUTE_POLICIES: [IdentityRoutePolicy; 10] = [
+const ROUTE_POLICIES: [IdentityRoutePolicy; 8] = [
     STAFF_CATALOG_WRITE,
-    SERVICE_CATALOG_READ,
-    STAFF_LAKEHOUSE_BATCH_AUDIT,
     STAFF_SPATIAL_MAP_EDIT,
     STAFF_METADATA_READ,
     STAFF_LINEAGE_REVIEW,
@@ -500,36 +391,11 @@ fn canonical_route_label(path: &str) -> String {
         ["catalog", "v1", "pipeline-graph"] => "/catalog/v1/pipeline-graph".to_owned(),
         ["catalog", "v1", "complexes"] => "/catalog/v1/complexes".to_owned(),
         ["catalog", "v1", "complexes", _] => "/catalog/v1/complexes/{id}".to_owned(),
-        ["catalog", "v1", "complexes", _, "archive"] => {
-            "/catalog/v1/complexes/{id}/archive".to_owned()
-        }
         // Every by-PNU parcel read was retired, but requests still
         // arrive (old clients, scanners) and 404. Keep the PNU normalized so those 404s stay one
         // log label instead of one per PNU — this normalizer bounds cardinality, it does not route.
         ["catalog", "v1", "parcels", "by-pnu", ..] => "/catalog/v1/parcels/by-pnu/{pnu}".to_owned(),
-        ["catalog", "v1", "complexes", _, "notices"] => {
-            "/catalog/v1/complexes/{id}/notices".to_owned()
-        }
-        ["catalog", "v1", "complexes", _, "attachments"] => {
-            "/catalog/v1/complexes/{id}/attachments".to_owned()
-        }
-        ["catalog", "v1", "complexes", _, "blueprints"] => {
-            "/catalog/v1/complexes/{id}/blueprints".to_owned()
-        }
-        ["catalog", "v1", "complexes", _, "spatial-layers"] => {
-            "/catalog/v1/complexes/{id}/spatial-layers".to_owned()
-        }
-        ["catalog", "v1", "complexes", _, "digital-twin-assets"] => {
-            "/catalog/v1/complexes/{id}/digital-twin-assets".to_owned()
-        }
-        ["catalog", "v1", "industry-groups"] => "/catalog/v1/industry-groups".to_owned(),
-        ["catalog", "v1", "lakehouse", "batch-runs"] => {
-            "/catalog/v1/lakehouse/batch-runs".to_owned()
-        }
         ["catalog", "v1", "map-edits", _] => "/catalog/v1/map-edits/{unit}".to_owned(),
-        ["catalog", "v1", "parcels", _, "industry-assignments"] => {
-            "/catalog/v1/parcels/{id}/industry-assignments".to_owned()
-        }
         ["internal", "normalization", "proposals"] => {
             "/internal/normalization/proposals".to_owned()
         }

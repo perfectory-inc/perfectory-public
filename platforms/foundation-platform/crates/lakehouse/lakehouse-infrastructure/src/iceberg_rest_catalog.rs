@@ -5,7 +5,6 @@
 //! neutral `LakehouseCatalog` port.
 
 mod allowed_tables;
-mod columns;
 mod commits;
 mod rebuild;
 mod table_source;
@@ -17,8 +16,6 @@ pub use rebuild::{
     RebuildPublished, RebuildStart, REBUILD_BRANCHES_ENV, REBUILD_BRANCH_KEEPS, REBUILD_MARK,
 };
 pub use table_source::TableMetadataSource;
-
-pub use columns::IcebergColumn;
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
@@ -1141,10 +1138,6 @@ struct IcebergTableMetadata {
     refs: BTreeMap<String, IcebergRefMetadata>,
     #[serde(default)]
     properties: BTreeMap<String, String>,
-    #[serde(rename = "current-schema-id", default)]
-    current_schema_id: Option<i64>,
-    #[serde(default)]
-    schemas: Vec<columns::IcebergSchemaMetadata>,
 }
 
 #[derive(Debug, Deserialize)]

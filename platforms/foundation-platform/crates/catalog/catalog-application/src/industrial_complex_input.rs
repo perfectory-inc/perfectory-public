@@ -30,7 +30,7 @@ pub fn validate_optional_primary_bjdong_code(value: Option<&str>) -> Result<(), 
     value.map_or(Ok(()), validate_primary_bjdong_code)
 }
 
-pub fn validate_primary_bjdong_code(value: &str) -> Result<(), CatalogError> {
+fn validate_primary_bjdong_code(value: &str) -> Result<(), CatalogError> {
     validate_administrative_code("primary_bjdong_code", 10, value)
 }
 

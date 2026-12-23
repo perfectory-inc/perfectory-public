@@ -7,15 +7,12 @@ mod industrial_complex_fixture;
 #[allow(dead_code)]
 mod support;
 
-use catalog_application::ports::CatalogUnitOfWork;
-use catalog_domain::ComplexMutation;
-use catalog_infrastructure::PgCatalogUnitOfWork;
 use foundation_normalization_application::{
     NormalizationApplicationCommand, NormalizationRollbackCommand, NormalizationUnitOfWork,
 };
 use foundation_normalization_domain::{NormalizationError, NormalizationTargetKind};
 use foundation_normalization_infrastructure::PgNormalizationUnitOfWork;
-use foundation_shared_kernel::ids::{PrincipalId, StaffId};
+use foundation_shared_kernel::ids::PrincipalId;
 use serde_json::{json, Value as JsonValue};
 use sqlx::Row;
 use uuid::Uuid;
@@ -23,7 +20,7 @@ use uuid::Uuid;
 use building_register_unit_roundtrip::apply_building_register_unit_proposal;
 use industrial_complex_fixture::{
     approve_fixture, create_pending_fixture, load_complex_scope_state, load_transaction_state,
-    submit_and_approve,
+    store_complex, submit_and_approve,
 };
 use support::{run_in_disposable_database, TestResult};
 
@@ -572,17 +569,11 @@ async fn industrial_complex_rollback_rejects_external_change_after_partial_unwin
                 })
                 .await?;
 
-            PgCatalogUnitOfWork::new(pool.clone())
-                .update_complex(
-                    fixture.complex.id,
-                    4,
-                    ComplexMutation {
-                        name: None,
-                        area_m2: Some(777_777),
-                    },
-                    StaffId::new(fixture.principal_id.as_uuid()),
-                )
-                .await?;
+            // The next load states another area for the same complex.
+            let mut reloaded = fixture.complex.clone();
+            reloaded.name = "first approved name".to_owned();
+            reloaded.area_m2 = 777_777;
+            store_complex(&pool, &reloaded).await?;
             let before = load_complex_scope_state(&pool, fixture.complex.id.to_string()).await?;
 
             let result = fixture

@@ -2,12 +2,11 @@
 
 use async_trait::async_trait;
 use catalog_domain::IndustrialComplex;
-use chrono::{DateTime, Utc};
-use foundation_shared_kernel::ids::{ComplexId, LakehouseDatasetVersionId, StaffId};
+use foundation_shared_kernel::ids::{ComplexId, LakehouseDatasetVersionId};
 use lakehouse_domain::{
     IndustrialComplexGoldPointer, LakehouseDatasetVersion, LakehouseEnvironment, LakehouseError,
     LakehouseObjectArtifact, LakehouseOwnerService, LakehouseStorageNamespace,
-    LakehouseTableContract, SparkRunSummary, SparkRunWriteDisposition,
+    LakehouseTableContract,
 };
 use uuid::Uuid;
 
@@ -87,48 +86,6 @@ pub struct LakehouseTableMetadata {
     pub metadata_location: String,
 }
 
-/// Read model for a validated Lakehouse batch run that may be used by promotion workflows.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LakehouseBatchRunRecord {
-    /// Audit row id.
-    pub id: Uuid,
-    /// Summary schema version recorded in the indexed audit columns.
-    pub schema_version: String,
-    /// Stable batch job name.
-    pub job_name: String,
-    /// Fully qualified Lakehouse contract table name.
-    pub contract: String,
-    /// UTC timestamp emitted by the batch job.
-    pub created_at_utc: DateTime<Utc>,
-    /// Write disposition emitted by the batch job.
-    pub write_disposition: SparkRunWriteDisposition,
-    /// Number of candidate rows produced by the batch job.
-    pub row_count: u64,
-    /// Number of rows read back from persisted output.
-    pub persisted_row_count: Option<u64>,
-    /// Distinct Bronze or source snapshot ids represented by the batch.
-    pub source_snapshot_ids: Vec<String>,
-    /// Original machine-readable batch summary stored for audit and lineage.
-    pub summary: SparkRunSummary,
-    /// Staff operator that caused Foundation Platform to record this batch audit row.
-    pub recorded_by_staff_id: StaffId,
-    /// Optional caller-supplied request id used for trace correlation.
-    pub request_id: Option<String>,
-    /// UTC timestamp when Foundation Platform recorded the audit row.
-    pub recorded_at_utc: DateTime<Utc>,
-}
-
-/// Command for recording a validated Lakehouse batch run audit row.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct LakehouseBatchRunAuditCommand {
-    /// Batch execution summary emitted by the Spark job.
-    pub summary: SparkRunSummary,
-    /// Staff operator that requested or approved recording the summary.
-    pub recorded_by_staff_id: StaffId,
-    /// Optional caller-supplied request id used for trace correlation.
-    pub request_id: Option<String>,
-}
-
 /// Provider-neutral Iceberg catalog port used by Lakehouse application use cases.
 #[async_trait]
 pub trait LakehouseCatalog: Send + Sync {
@@ -159,32 +116,6 @@ pub trait LakehouseCatalog: Send + Sync {
         &self,
         table_name: lakehouse_domain::TableName,
     ) -> Result<Option<LakehouseTableMetadata>, LakehouseError>;
-}
-
-/// Audit sink for Lakehouse batch execution summaries.
-#[async_trait]
-pub trait LakehouseBatchRunAudit: Send + Sync {
-    /// Records a validated Spark run summary for audit, lineage, and later promotion decisions.
-    ///
-    /// # Errors
-    /// Returns `LakehouseError` when persistence fails.
-    async fn record_spark_run_summary(
-        &self,
-        command: LakehouseBatchRunAuditCommand,
-    ) -> Result<(), LakehouseError>;
-}
-
-/// Read-only access to validated Lakehouse batch run audit rows.
-#[async_trait]
-pub trait LakehouseBatchRunRepository: Send + Sync {
-    /// Returns the newest promotion-safe batch run candidate for a contract.
-    ///
-    /// # Errors
-    /// Returns `LakehouseError` when repository access fails.
-    async fn latest_promotion_candidate(
-        &self,
-        contract: &'static LakehouseTableContract,
-    ) -> Result<Option<LakehouseBatchRunRecord>, LakehouseError>;
 }
 
 /// Atomic write boundary for a governed Registry object artifact.

@@ -34,7 +34,7 @@ fn committed_policy_is_the_least_privilege_ssot() -> Result<(), Box<dyn std::err
     assert_eq!(
         actual,
         vec![
-            ("dawneer-web", vec!["foundation.catalog:read"]),
+            ("dawneer-web", vec![]),
             (
                 "intelligence-normalization",
                 vec!["foundation.normalization:propose"]
@@ -63,9 +63,10 @@ fn exact_environment_bindings_resolve_without_repeating_capabilities(
         resolved.principals[0].zitadel_subject,
         "zitadel-dawneer-web"
     );
+    assert!(resolved.principals[0].capabilities.is_empty());
     assert_eq!(
-        resolved.principals[0].capabilities[0].as_str(),
-        "foundation.catalog:read"
+        resolved.principals[1].capabilities[0].as_str(),
+        "foundation.normalization:propose"
     );
     Ok(())
 }

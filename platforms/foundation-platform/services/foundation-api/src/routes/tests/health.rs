@@ -59,32 +59,6 @@ async fn router_serves_pipeline_graph_registry() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-#[tokio::test]
-async fn register_complex_requires_bearer_token() -> Result<(), Box<dyn Error>> {
-    let state = Arc::new(AppState::bootstrap_for_test()?);
-    let app = router(state);
-    let body = serde_json::json!({
-        "official_complex_code": "1234567",
-        "name": "테스트산단",
-        "kind": "national",
-        "primary_bjdong_code": "1111010100",
-        "area_m2": 1000
-    });
-
-    let response = app
-        .oneshot(
-            Request::builder()
-                .method(Method::POST)
-                .uri("/catalog/v1/complexes")
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from(body.to_string()))?,
-        )
-        .await?;
-
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
-    Ok(())
-}
-
 /// The catalog reads over `catalog.parcel`, `catalog.building` and `catalog.building_unit` are
 /// retired: the R2 edge serves those facts, and the tables are dropped once no
 /// release reads them. A route coming back would read a table that is gone, so each must stay 404.

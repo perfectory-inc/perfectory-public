@@ -33,12 +33,7 @@ impl IdentityAuthorization for ServiceIdentityAuthorization {
         trace_id: &str,
     ) -> Result<AuthorizedPrincipal, IdentityAuthorizationError> {
         if required_principal_kind == RequiredPrincipalKind::Service
-            && matches!(
-                (resource, action),
-                ("foundation.catalog", "read")
-                    | ("foundation.lakehouse", "write")
-                    | ("foundation.normalization", "propose")
-            )
+            && (resource, action) == ("foundation.normalization", "propose")
         {
             return Ok(AuthorizedPrincipal {
                 principal_id: uuid::Uuid::now_v7(),

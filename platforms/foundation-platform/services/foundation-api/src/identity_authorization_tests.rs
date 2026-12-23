@@ -184,53 +184,35 @@ async fn service_route_matrix_rejects_missing_bearer_without_policy_call(
 
 #[tokio::test]
 async fn protected_get_head_requests_cannot_bypass_authorization() -> Result<(), Box<dyn Error>> {
-    for case in service_route_cases()
-        .into_iter()
-        .filter(|case| case.method == Method::GET)
-    {
-        let calls = Arc::new(Mutex::new(Vec::new()));
-        let state = Arc::new(AppState::bootstrap_for_test_with_identity_authorization(
-            Arc::new(RecordingAuthorization {
-                calls: calls.clone(),
-                error: IdentityAuthorizationError::Forbidden,
-            }),
-        )?);
-        let head_case = ServiceRouteCase {
-            method: Method::HEAD,
-            ..case.clone()
-        };
+    let calls = Arc::new(Mutex::new(Vec::new()));
+    let state = Arc::new(AppState::bootstrap_for_test_with_identity_authorization(
+        Arc::new(RecordingAuthorization {
+            calls: calls.clone(),
+            error: IdentityAuthorizationError::Forbidden,
+        }),
+    )?);
 
-        let response = router(state)
-            .oneshot(service_route_request(&head_case, None, "trace-head")?)
-            .await?;
+    let response = router(state)
+        .oneshot(
+            Request::builder()
+                .method(Method::HEAD)
+                .uri("/data-catalog/v1/search")
+                .body(Body::empty())?,
+        )
+        .await?;
 
-        assert_eq!(
-            response.status(),
-            StatusCode::UNAUTHORIZED,
-            "route: {}",
-            case.name
-        );
-        assert!(calls
-            .lock()
-            .map_err(|_| "authorization calls poisoned")?
-            .is_empty());
-    }
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+    assert!(calls
+        .lock()
+        .map_err(|_| "authorization calls poisoned")?
+        .is_empty());
     Ok(())
 }
 
 #[tokio::test]
 async fn staff_path_routes_forward_exact_resource_id() -> Result<(), Box<dyn Error>> {
     let cases = [
-        (
-            Method::PATCH,
-            "/catalog/v1/complexes/018f7c6a-0000-7000-8000-000000000011",
-            "018f7c6a-0000-7000-8000-000000000011",
-        ),
-        (
-            Method::POST,
-            "/catalog/v1/normalization/proposals/018f7c6a-0000-7000-8000-000000000013/approve",
-            "018f7c6a-0000-7000-8000-000000000013",
-        ),
+        (Method::POST, STAFF_WRITE_ROUTE, STAFF_WRITE_ROUTE_ID),
         (
             Method::POST,
             "/catalog/v1/normalization/applications/018f7c6a-0000-7000-8000-000000000014/rollback",
@@ -518,7 +500,7 @@ async fn catalog_write_derives_identity_policy_and_maps_deny_to_forbidden(
             required_principal_kind: RequiredPrincipalKind::Staff,
             resource: "foundation.catalog".to_owned(),
             action: "write".to_owned(),
-            resource_id: None,
+            resource_id: Some(STAFF_WRITE_ROUTE_ID.to_owned()),
             trace_id: "trace-route-deny".to_owned(),
         }]
     );
@@ -906,21 +888,13 @@ async fn a_policy_decision_slower_than_a_budget_slice_is_answered_within_the_bud
     Ok(())
 }
 
+/// A staff route that asks for `foundation.catalog` `write`.
+const STAFF_WRITE_ROUTE: &str =
+    "/catalog/v1/normalization/proposals/018f7c6a-0000-7000-8000-000000000013/approve";
+const STAFF_WRITE_ROUTE_ID: &str = "018f7c6a-0000-7000-8000-000000000013";
+
 fn catalog_write_request(token: &str, trace_id: &str) -> Result<Request<Body>, axum::http::Error> {
-    let body = json!({
-        "official_complex_code": "1234567",
-        "name": "test complex",
-        "kind": "national",
-        "primary_bjdong_code": "9999900101",
-        "area_m2": 1000
-    });
-    Request::builder()
-        .method(Method::POST)
-        .uri("/catalog/v1/complexes")
-        .header(header::AUTHORIZATION, format!("Bearer {token}"))
-        .header("x-request-id", trace_id)
-        .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(body.to_string()))
+    protected_request(Method::POST, STAFF_WRITE_ROUTE, token, trace_id)
 }
 
 fn protected_request(
@@ -938,33 +912,16 @@ fn protected_request(
         .body(Body::from("{}"))
 }
 
-fn service_route_cases() -> [ServiceRouteCase; 2] {
-    // The parcel and building catalog reads were retired, so no
-    // PNU-scoped read is left; `complex_notices` is the representative catalog read. Several tests
-    // use `service_route_cases()[0]` as that representative, so it must stay a live route.
-    [
-        // Was `complex_parcels` until that route was deleted. Replaced rather than dropped:
-        // this is the matrix's only complex-id-scoped case, so removing it would have stopped
-        // anything from proving that a complex route passes its own `{id}` to the policy as the
-        // resource id. `/notices` carries the identical `protected_route(.., SERVICE_CATALOG_READ,
-        // Some("id"))` shape.
-        ServiceRouteCase {
-            name: "complex_notices",
-            method: Method::GET,
-            uri: "/catalog/v1/complexes/018f7c6a-0000-7000-8000-000000000001/notices",
-            resource: "foundation.catalog",
-            action: "read",
-            resource_id: Some("018f7c6a-0000-7000-8000-000000000001"),
-        },
-        ServiceRouteCase {
-            name: "normalization_proposal",
-            method: Method::POST,
-            uri: "/internal/normalization/proposals",
-            resource: "foundation.normalization",
-            action: "propose",
-            resource_id: None,
-        },
-    ]
+/// Every route a service, not a staff member, may call.
+fn service_route_cases() -> [ServiceRouteCase; 1] {
+    [ServiceRouteCase {
+        name: "normalization_proposal",
+        method: Method::POST,
+        uri: "/internal/normalization/proposals",
+        resource: "foundation.normalization",
+        action: "propose",
+        resource_id: None,
+    }]
 }
 
 fn service_route_request(

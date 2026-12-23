@@ -3,26 +3,14 @@
 //! This crate owns canonical industrial-complex facts and subresources. It deliberately avoids
 //! database, HTTP client, async runtime, and cross-platform Identity dependencies.
 
-/// Blueprint and drawing metadata.
-pub mod blueprint;
-
 /// Building metadata assigned to parcels.
 pub mod building;
-
-/// Digital twin and 3D asset metadata.
-pub mod digital_twin;
 
 /// Catalog domain errors.
 pub mod errors;
 
-/// Provider-neutral file asset metadata.
-pub mod file_asset;
-
 /// Industrial complex aggregate.
 pub mod industrial_complex;
-
-/// Industry taxonomy and parcel assignment rules.
-pub mod industry;
 
 /// Polygon edits held until the next bake folds them into the tiles.
 pub mod map_edit;
@@ -35,9 +23,6 @@ pub mod operator_action;
 
 /// Request identity for keyed Catalog publication mutations.
 pub mod mutation_idempotency;
-
-/// Official notices and attachments.
-pub mod notice;
 
 /// Parcel aggregate.
 pub mod parcel;
@@ -54,33 +39,19 @@ pub mod parcel_complex_membership;
 /// Source lineage for imported facts.
 pub mod source_record;
 
-/// Geospatial layer metadata.
-pub mod spatial_layer;
-
 /// Static vector tile manifest model.
 pub mod vector_tile;
 
 /// Single-source v2 spatial serving publication model.
 pub mod serving_publication;
 
-pub use blueprint::{Blueprint, BlueprintKind, ParseBlueprintKindError};
 pub use building::{building_id_for_register_pk, building_unit_id_for_register_pk, Building};
-pub use digital_twin::{DigitalTwinAsset, DigitalTwinAssetKind, ParseDigitalTwinAssetKindError};
 pub use errors::CatalogError;
-pub use file_asset::{
-    FileAsset, FileAssetKind, FileAssetVisibility, ParseFileAssetKindError,
-    ParseFileAssetVisibilityError,
-};
 pub use industrial_complex::{
     ComplexMutation, IndustrialComplex, IndustrialComplexDevelopmentStage, IndustrialComplexKind,
     IndustrialComplexLotSalesStatus, IndustrialComplexStatus,
     ParseIndustrialComplexDevelopmentStageError, ParseIndustrialComplexKindError,
     ParseIndustrialComplexLotSalesStatusError, ParseIndustrialComplexStatusError,
-};
-pub use industry::{
-    AllowedIndustry, IndustryAssignmentKind, IndustryCodeSystem, IndustryGroup,
-    IndustryGroupMember, ParcelIndustryAssignment, ParseIndustryAssignmentKindError,
-    ParseIndustryCodeSystemError,
 };
 pub use manufacturer::Manufacturer;
 pub use map_edit::{check_unit_takes_edits, MapEditError, MapEditGeometry, MapEditOperation};
@@ -88,7 +59,6 @@ pub use mutation_idempotency::{
     CatalogMutationKind, RequestFingerprint, RequestFingerprintBuilder,
     CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
 };
-pub use notice::{ComplexNotice, NoticeAttachment, NoticeType, ParseNoticeTypeError};
 pub use parcel::{parcel_id_for_pnu, Parcel, ParcelKind, ParcelKindEdit, ParseParcelKindError};
 pub use parcel_complex_membership::MembershipAssertedBy;
 pub use serving_publication::{
@@ -104,7 +74,6 @@ pub use serving_publication::{
     TILE_PATCH_PATH_SEGMENT_PREFIX,
 };
 pub use source_record::SourceRecord;
-pub use spatial_layer::{ParseSpatialLayerKindError, SpatialLayer, SpatialLayerKind};
 pub use unit_official_price::{UnitOfficialPrice, UnitOfficialPriceRow};
 pub use vector_tile::{
     vector_tile_feature_filter_properties, TilesUrlTemplate, TilesUrlTemplateError,

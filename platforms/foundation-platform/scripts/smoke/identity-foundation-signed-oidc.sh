@@ -1272,45 +1272,28 @@ outbox_count="$(i_psql -X -U identity_admin -d identity -Atc \
 [[ "${role_count}" == "1" && "${outbox_count}" == "1" ]]
 printf 'assertion_2=PASS role_rows=%s outbox_rows=%s\n' "${role_count}" "${outbox_count}"
 
+staff_read_url="http://127.0.0.1:${foundation_port}/data-catalog/v1/search"
 stage="assertion_3"
-cat > "${temp_dir}/complex-admin.json" <<'EOF'
-{"official_complex_code":"9900001","name":"Task9 Allowed","kind":"national","primary_bjdong_code":"1111010100","area_m2":1000}
-EOF
-status="$(api_call POST "http://127.0.0.1:${foundation_port}/catalog/v1/complexes" \
-  "${temp_dir}/catalog.curl" "${temp_dir}/complex-admin.json" "${temp_dir}/complex-admin-response.json")"
-expect_status 201 "${status}"
-allowed_count="$(f_psql -X -U foundation_admin -d foundation -Atc \
-  "SELECT count(*) FROM catalog.industrial_complex WHERE official_complex_code = '9900001'")"
-[[ "${allowed_count}" == "1" ]]
-printf 'assertion_3=PASS catalog_rows=%s\n' "${allowed_count}"
+status="$(api_call GET "${staff_read_url}" \
+  "${temp_dir}/catalog.curl" "${temp_dir}/empty.json" "${temp_dir}/staff-read-response.json")"
+expect_status 200 "${status}"
+printf 'assertion_3=PASS http=%s\n' "${status}"
 
 stage="assertion_4"
-cat > "${temp_dir}/complex-viewer.json" <<'EOF'
-{"official_complex_code":"9900002","name":"Task9 Denied","kind":"national","primary_bjdong_code":"1111010100","area_m2":1000}
-EOF
-status="$(api_call POST "http://127.0.0.1:${foundation_port}/catalog/v1/complexes" \
-  "${temp_dir}/viewer.curl" "${temp_dir}/complex-viewer.json" "${temp_dir}/complex-viewer-response.json")"
+status="$(api_call GET "${staff_read_url}" \
+  "${temp_dir}/viewer.curl" "${temp_dir}/empty.json" "${temp_dir}/staff-read-viewer-response.json")"
 expect_status 403 "${status}"
-denied_count="$(f_psql -X -U foundation_admin -d foundation -Atc \
-  "SELECT count(*) FROM catalog.industrial_complex WHERE official_complex_code = '9900002'")"
-[[ "${denied_count}" == "0" ]]
-printf 'assertion_4=PASS catalog_rows=%s\n' "${denied_count}"
+printf 'assertion_4=PASS http=%s\n' "${status}"
 
 stage="assertion_5"
 i_compose stop identity-api >/dev/null 2>&1
-cat > "${temp_dir}/complex-unavailable.json" <<'EOF'
-{"official_complex_code":"9900003","name":"Task9 Fail Closed","kind":"national","primary_bjdong_code":"1111010100","area_m2":1000}
-EOF
-status="$(api_call POST "http://127.0.0.1:${foundation_port}/catalog/v1/complexes" \
-  "${temp_dir}/catalog.curl" "${temp_dir}/complex-unavailable.json" "${temp_dir}/complex-unavailable-response.json")"
+status="$(api_call GET "${staff_read_url}" \
+  "${temp_dir}/catalog.curl" "${temp_dir}/empty.json" "${temp_dir}/staff-read-unavailable-response.json")"
 if ! expect_status 503 "${status}"; then
   stage="assertion_5_http_${status}"
   exit 1
 fi
-unavailable_count="$(f_psql -X -U foundation_admin -d foundation -Atc \
-  "SELECT count(*) FROM catalog.industrial_complex WHERE official_complex_code = '9900003'")"
-[[ "${unavailable_count}" == "0" ]]
-printf 'assertion_5=PASS http=%s catalog_rows=%s\n' "${status}" "${unavailable_count}"
+printf 'assertion_5=PASS http=%s\n' "${status}"
 bounded_docker rm -f "${identity_zitadel_relay}" >/dev/null
 stage="identity_restart"
 i_compose up -d --no-deps identity-api >/dev/null 2>&1

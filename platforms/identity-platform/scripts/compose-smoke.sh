@@ -143,11 +143,8 @@ postcondition() {
                WHERE type = 'identity.service_principal.capability_granted.v1') >= ${EXPECTED_WORKLOAD_GRANTS}
           AND NOT EXISTS (
             SELECT 1
-            FROM identity.service_principal AS principal
-            LEFT JOIN identity.service_capability_grant AS capability_grant
-              ON capability_grant.service_principal_id = principal.id
-            WHERE principal.zitadel_subject NOT LIKE 'compose-smoke-%'
-               OR capability_grant.capability IS NULL);"
+            FROM identity.service_principal
+            WHERE zitadel_subject NOT LIKE 'compose-smoke-%');"
       ;;
     identity-finalize)
       database_bool "

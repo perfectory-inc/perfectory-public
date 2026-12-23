@@ -1,8 +1,6 @@
 //! Catalog vertical slice 의 end-to-end 검증.
 //!
-//! 두 시나리오:
-//! 1. **Happy path** — `PgCatalogUnitOfWork::create_complex` → repo 로 find → outbox row 존재 → cleanup
-//! 2. **Rollback path** — 중복 `official_complex_code` 로 conflict 유도 → complex / outbox 양쪽 모두 row 0 (atomicity)
+//! 공식 코드로 넣고 고치는 한 길(`upsert_complexes_by_official_code`)이 표와 outbox 를 함께 쓰는지 본다.
 //!
 //! 로컬 Docker 스택이 떠 있을 때만 실행 — `DATABASE_URL` 미설정 시 자동 skip.
 //! 수동 실행:
@@ -24,7 +22,7 @@ use catalog_domain::{
     IndustrialComplexLotSalesStatus, IndustrialComplexStatus,
 };
 use catalog_infrastructure::{PgCatalogRepository, PgCatalogUnitOfWork};
-use chrono::{NaiveDate, Utc};
+use chrono::NaiveDate;
 use foundation_shared_kernel::ids::ComplexId;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -41,117 +39,6 @@ async fn pool() -> PgPool {
     PgPool::connect(&url)
         .await
         .expect("connect to the database in DATABASE_URL")
-}
-
-#[tokio::test]
-#[ignore = "live:postgres: requires local docker stack — `cargo test -- --ignored` to run"]
-async fn happy_path_uow_creates_complex_and_outbox_atomically() {
-    let pool = pool().await;
-
-    let repo = PgCatalogRepository::new(pool.clone());
-    let uow = PgCatalogUnitOfWork::new(pool.clone());
-
-    let complex = sample_complex();
-
-    // 1) UoW 실행 — 한 tx 안에서 complex INSERT + outbox INSERT
-    uow.create_complex(&complex).await.expect("create_complex");
-
-    // 2) read repo 가 같은 complex 를 본다
-    let found = repo
-        .find_complex(complex.id)
-        .await
-        .expect("find")
-        .expect("must exist after create");
-    assert_eq!(found.id, complex.id);
-    assert_eq!(found.name, complex.name);
-    assert_eq!(found.kind, complex.kind);
-    assert_eq!(found.area_m2, complex.area_m2);
-    assert_eq!(found.version, 1);
-
-    // 3) outbox 에 IndustrialComplexCreated.v1 row 존재 + payload 가 도메인 entity 와 일치.
-    // serde(tag = "type") 는 internally-tagged — 페이로드 필드가 같은 JSON object 에 flat.
-    let row: (String, serde_json::Value) = sqlx::query_as(
-        "SELECT type, payload FROM catalog.outbox_event
-         WHERE payload->>'type' = $1 AND payload->>'complex_id' = $2
-         ORDER BY occurred_at DESC LIMIT 1",
-    )
-    .bind("catalog.industrial_complex.created.v3")
-    .bind(complex.id.to_string())
-    .fetch_one(&pool)
-    .await
-    .expect("outbox row");
-    assert_eq!(row.0, "catalog.industrial_complex.created.v3");
-    assert_eq!(
-        row.1["official_complex_code"].as_str(),
-        Some(complex.official_complex_code.as_str())
-    );
-    assert_eq!(
-        row.1["primary_bjdong_code"].as_str(),
-        complex.primary_bjdong_code.as_deref()
-    );
-
-    cleanup(&pool, complex.id, complex.primary_bjdong_code.as_deref()).await;
-}
-
-#[tokio::test]
-#[ignore = "live:postgres: requires local docker stack"]
-async fn rollback_path_official_code_conflict_leaves_no_partial_state() {
-    let pool = pool().await;
-
-    let uow = PgCatalogUnitOfWork::new(pool.clone());
-
-    // 1) 첫 산단을 정상 INSERT (selecting 시 outbox row 1개 발생).
-    let first = sample_complex();
-    uow.create_complex(&first).await.expect("first create");
-
-    // 2) 같은 official_complex_code 로 두 번째 시도 — ComplexOfficialCodeConflict 로 실패해야 함.
-    //    id 는 코드에서 파생되므로 같은 코드의 두 번째 산단은 같은 id 를 갖는다.
-    let mut conflict = sample_complex();
-    conflict
-        .official_complex_code
-        .clone_from(&first.official_complex_code);
-    conflict.id = first.id;
-    let err = uow
-        .create_complex(&conflict)
-        .await
-        .expect_err("must fail with conflict");
-    assert!(
-        matches!(
-            err,
-            catalog_domain::CatalogError::ComplexOfficialCodeConflict(_)
-        ),
-        "expected ComplexOfficialCodeConflict, got {err:?}"
-    );
-
-    // 3) **rollback 검증**: 두 번째 시도는 첫 산단과 같은 id 이므로, 그 id 의 row 는 여전히 첫 산단의
-    //    것(이름 그대로)이어야 하고 outbox 의 IndustrialComplexCreated 이벤트도 첫 산단의 1개뿐이어야 한다.
-    let stored_names: Vec<String> =
-        sqlx::query_scalar("SELECT name FROM catalog.industrial_complex WHERE id = $1")
-            .bind(first.id.as_uuid())
-            .fetch_all(&pool)
-            .await
-            .expect("conflict row check");
-    assert_eq!(
-        stored_names,
-        vec![first.name.clone()],
-        "atomicity violated — conflict complex row leaked into DB"
-    );
-
-    let created_events: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM catalog.outbox_event
-         WHERE payload->>'type' = $1 AND payload->>'complex_id' = $2",
-    )
-    .bind("catalog.industrial_complex.created.v3")
-    .bind(conflict.id.to_string())
-    .fetch_one(&pool)
-    .await
-    .expect("conflict outbox check");
-    assert_eq!(
-        created_events, 1,
-        "atomicity violated — outbox row leaked for failed insert"
-    );
-
-    cleanup(&pool, first.id, first.primary_bjdong_code.as_deref()).await;
 }
 
 #[tokio::test]
@@ -646,63 +533,6 @@ const fn identity_only_command() -> UpsertIndustrialComplexCommand {
         lot_sales_status_raw: None,
         hierarchy_level: None,
     }
-}
-
-fn sample_complex() -> IndustrialComplex {
-    let now = Utc::now();
-    let official_complex_code = format!("IC-{}", Uuid::new_v4().simple());
-    IndustrialComplex {
-        id: ComplexId::for_official_complex_code(&official_complex_code),
-        official_complex_code,
-        name: format!("E2E 테스트 산단 {}", Uuid::new_v4()),
-        kind: IndustrialComplexKind::General,
-        primary_bjdong_code: Some(random_primary_bjdong_code()),
-        area_m2: 1_234_567,
-        status: None,
-        sido_code: None,
-        sigungu_code: None,
-        address_text: None,
-        management_agency_name: None,
-        developer_name: None,
-        designated_date: None,
-        construction_start_date: None,
-        completion_date: None,
-        development_progress_percent: None,
-        lot_sales_status: None,
-        business_period_raw: None,
-        business_period_start_month: None,
-        business_period_end_month: None,
-        designation_basis_law_raw: None,
-        development_method_raw: None,
-        development_purpose_raw: None,
-        invited_industries_raw: None,
-        development_stage: None,
-        kind_raw: None,
-        status_raw: None,
-        lot_sales_status_raw: None,
-        created_at: now,
-        updated_at: now,
-        archived_at: None,
-        version: 1,
-    }
-}
-
-async fn cleanup(pool: &PgPool, complex_id: ComplexId, primary_bjdong_code: Option<&str>) {
-    sqlx::query("DELETE FROM catalog.industrial_complex WHERE id = $1 OR primary_bjdong_code = $2")
-        .bind(complex_id.as_uuid())
-        .bind(primary_bjdong_code)
-        .execute(pool)
-        .await
-        .expect("cleanup complex");
-    sqlx::query(
-        "DELETE FROM catalog.outbox_event
-         WHERE payload->>'type' LIKE 'catalog.industrial_complex.%'
-           AND payload->>'primary_bjdong_code' = $1",
-    )
-    .bind(primary_bjdong_code)
-    .execute(pool)
-    .await
-    .expect("cleanup outbox");
 }
 
 async fn cleanup_by_complex_id(pool: &PgPool, complex_id: ComplexId) {

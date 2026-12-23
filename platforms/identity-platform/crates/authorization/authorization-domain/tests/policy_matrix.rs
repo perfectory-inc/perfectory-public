@@ -33,31 +33,6 @@ fn only_master_admin_can_grant_staff_roles() -> Result<(), Box<dyn std::error::E
 }
 
 #[test]
-fn foundation_capability_mapping_is_owned_by_authorization_domain(
-) -> Result<(), Box<dyn std::error::Error>> {
-    let input = PolicyInput::resource_action(
-        vec![RoleCode::parse("LAKEHOUSE_ADMIN")?],
-        "foundation.lakehouse",
-        "batch_audit",
-    );
-
-    assert!(evaluate_policy(&input).is_allowed());
-    Ok(())
-}
-
-#[test]
-fn catalog_admin_retains_lakehouse_batch_audit_access() -> Result<(), Box<dyn std::error::Error>> {
-    let input = PolicyInput::resource_action(
-        vec![RoleCode::parse("CATALOG_ADMIN")?],
-        "foundation.lakehouse",
-        "batch_audit",
-    );
-
-    assert!(evaluate_policy(&input).is_allowed());
-    Ok(())
-}
-
-#[test]
 fn catalog_admin_can_write_catalog() -> Result<(), Box<dyn std::error::Error>> {
     let input = PolicyInput::resource_action(
         vec![RoleCode::parse("CATALOG_ADMIN")?],
@@ -237,8 +212,8 @@ fn role_capability_boundaries_expose_decision_and_reason_code(
         ),
         (
             "VECTOR_TILE_ADMIN",
-            "foundation.lakehouse",
-            "batch_audit",
+            "foundation.operations",
+            "operate",
             ResourceAction::Deny,
             "missing_capability",
         ),

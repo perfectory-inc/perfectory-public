@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use catalog_application::ports::CatalogUnitOfWork;
+use catalog_application::ports::{CatalogUnitOfWork, UpsertIndustrialComplexCommand};
 use catalog_domain::{IndustrialComplex, IndustrialComplexKind};
 use catalog_infrastructure::PgCatalogUnitOfWork;
 use chrono::Utc;
@@ -28,9 +28,7 @@ pub struct NormalizationFixture {
 
 pub async fn create_pending_fixture(pool: &PgPool) -> TestResult<NormalizationFixture> {
     let complex = sample_complex();
-    PgCatalogUnitOfWork::new(pool.clone())
-        .create_complex(&complex)
-        .await?;
+    store_complex(pool, &complex).await?;
 
     let normalization_uow = PgNormalizationUnitOfWork::new(pool.clone());
     let proposal =
@@ -44,6 +42,45 @@ pub async fn create_pending_fixture(pool: &PgPool) -> TestResult<NormalizationFi
         principal_id: PrincipalId::new(Uuid::now_v7()),
         normalization_uow,
     })
+}
+
+/// Stores the complex as the industrial-complex load does: by its official code.
+pub async fn store_complex(pool: &PgPool, complex: &IndustrialComplex) -> TestResult {
+    let command = UpsertIndustrialComplexCommand {
+        official_complex_code: complex.official_complex_code.clone(),
+        name: complex.name.clone(),
+        kind: complex.kind,
+        primary_bjdong_code: complex.primary_bjdong_code.clone(),
+        area_m2: complex.area_m2,
+        status: None,
+        sido_code: None,
+        sigungu_code: None,
+        sido_name: None,
+        address_text: None,
+        management_agency_name: None,
+        developer_name: None,
+        designated_date: None,
+        construction_start_date: None,
+        completion_date: None,
+        development_progress_percent: None,
+        lot_sales_status: None,
+        business_period_raw: None,
+        business_period_start_month: None,
+        business_period_end_month: None,
+        designation_basis_law_raw: None,
+        development_method_raw: None,
+        development_purpose_raw: None,
+        invited_industries_raw: None,
+        development_stage: None,
+        kind_raw: None,
+        status_raw: None,
+        lot_sales_status_raw: None,
+        hierarchy_level: None,
+    };
+    PgCatalogUnitOfWork::new(pool.clone())
+        .upsert_complexes_by_official_code(&[command])
+        .await?;
+    Ok(())
 }
 
 pub async fn approve_fixture(fixture: &NormalizationFixture) -> TestResult {
