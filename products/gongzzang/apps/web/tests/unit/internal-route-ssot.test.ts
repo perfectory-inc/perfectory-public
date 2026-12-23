@@ -31,8 +31,7 @@ function normalizedRelative(path: string): string {
 function isScannedFile(path: string): boolean {
   const normalized = normalizedRelative(path);
   if (normalized === ROUTE_SSOT_FILE) return false;
-  if (normalized.endsWith(".test.ts") || normalized.endsWith(".test.tsx")) return false;
-  return !normalized.startsWith("app/dev-x9-test/");
+  return !normalized.endsWith(".test.ts") && !normalized.endsWith(".test.tsx");
 }
 
 function formatViolation(

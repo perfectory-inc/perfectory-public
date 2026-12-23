@@ -24,11 +24,6 @@ function collectTsxFiles(dir: string): string[] {
   });
 }
 
-function isProductionSurfaceFile(path: string): boolean {
-  const normalized = relative(WEB_ROOT, path).split(sep).join("/");
-  return !normalized.startsWith("app/dev-x9-test/");
-}
-
 function formatViolation(
   path: string,
   source: ts.SourceFile,
@@ -67,9 +62,7 @@ function findHardcodedKorean(path: string): string[] {
 
 describe("user-facing i18n contract", () => {
   it("keeps Korean TSX text in typed i18n messages", () => {
-    const violations = SCAN_ROOTS.flatMap(collectTsxFiles)
-      .filter(isProductionSurfaceFile)
-      .flatMap(findHardcodedKorean);
+    const violations = SCAN_ROOTS.flatMap(collectTsxFiles).flatMap(findHardcodedKorean);
 
     expect(violations).toEqual([]);
   });

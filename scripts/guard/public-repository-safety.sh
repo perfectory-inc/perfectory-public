@@ -212,16 +212,6 @@ if [ -n "$production_fixture_defaults" ]; then
   fail "a production fixture-time default is compiled into Rust; require an explicit runtime value:\n$production_fixture_defaults"
 fi
 
-preview_fixture='products/gongzzang/apps/web/app/(public)/preview-floors/preview-data.ts'
-if [ -f "$preview_fixture" ]; then
-  grep -q 'GONGZZANG_PREVIEW_FLOORS_PARCELS_JSON' "$preview_fixture" \
-    || fail "$preview_fixture must load parcel fixtures through the environment-owned JSON contract"
-  preview_numeric_ids="$(grep -En '(^|[^0-9])[0-9]{19}([^0-9]|$)' "$preview_fixture" || true)"
-  if [ -n "$preview_numeric_ids" ]; then
-    fail "$preview_fixture contains a live-looking 19-digit parcel identifier:\n$preview_numeric_ids"
-  fi
-fi
-
 bash scripts/guard/public-fixture-safety.sh || rc=1
 bash scripts/guard/public-doc-boundary.sh || rc=1
 

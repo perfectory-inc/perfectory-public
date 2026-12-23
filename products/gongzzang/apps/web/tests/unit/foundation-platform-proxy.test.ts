@@ -77,19 +77,6 @@ describe("proxy public map access", () => {
     }
   });
 
-  it("does not expose dev-x9-test in production", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    try {
-      const req = new NextRequest("https://gongzzang.com/dev-x9-test");
-
-      const res = await proxy(req);
-
-      expect(res.status).toBe(404);
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
   it("allows foundation-platform vector tile manifest origin in production CSP", async () => {
     vi.stubEnv("NODE_ENV", "production");
     try {
