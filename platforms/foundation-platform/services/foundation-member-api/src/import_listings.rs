@@ -171,7 +171,8 @@ async fn business(pool: &PgPool, business_no: Option<&str>) -> sqlx::Result<Opti
         .await
 }
 
-/// Whether the daily hold would pause a listing of this office or business: by its own rule, [`lister_standing`].
+/// Whether the daily hold would pause or close a listing of this office or business: by its own rule,
+/// [`lister_standing`].
 async fn stopped(
     pool: &PgPool,
     brokerage: Option<Uuid>,
@@ -181,6 +182,6 @@ async fn stopped(
     Ok(["brokerages", "businesses"].iter().any(|kind| {
         standing[kind]
             .as_object()
-            .is_some_and(|held| held.values().any(|answer| answer == "stopped"))
+            .is_some_and(|held| held.values().any(|answer| answer != "open"))
     }))
 }

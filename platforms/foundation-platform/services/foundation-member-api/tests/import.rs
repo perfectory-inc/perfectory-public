@@ -688,7 +688,14 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
             }],
         };
         import::import_offices(&importer, &TestRoster, &TestTaxOffice::default(), &offices, &mut Report::default()).await?;
-        // The roster holds member 1's office open and another here closed.
+        // The roster holds member 1's office open and another here closed; the tax office, a business here closed.
+        sqlx::raw_sql(
+            "INSERT INTO member.business (business_id, business_no) VALUES (gen_random_uuid(), '9999900002'); \
+             INSERT INTO member.business_standing (business_id, standing) \
+                 SELECT business_id, 'closed' FROM member.business WHERE business_no = '9999900002'",
+        )
+        .execute(&pool)
+        .await?;
         sqlx::raw_sql(
             "INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) \
                  VALUES (gen_random_uuid(), '99999', '99999-0000-00002'); \
@@ -721,10 +728,11 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
             old(6, Some(4), None, None),
             old(7, None, None, None),
             old(8, Some(9), None, None),
+            old(10, Some(1), None, Some("999-99-00002")),
             // The store does not hold it.
             old(9, Some(1), None, None),
         ];
-        for listing in &listings[..8] {
+        for listing in &listings[..9] {
             sqlx::query(
                 "INSERT INTO listing.listing_version \
                      (listing_id, version, status, published_at, updated_at, contract, attributes) \
@@ -747,7 +755,7 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
                     ("author_not_active", 1),
                     ("no_author", 1),
                     ("not_held", 1),
-                    ("office_stopped", 1),
+                    ("office_stopped", 2),
                 ]),
                 other_manager: 1,
             }
