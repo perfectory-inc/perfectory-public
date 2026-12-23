@@ -1,0 +1,270 @@
+//! A service's routes: each with its door, and the document they publish.
+
+use std::{convert::Infallible, marker::PhantomData, sync::Arc, time::Duration};
+
+use anyhow::bail;
+use axum::{
+    extract::Request,
+    http::StatusCode,
+    middleware::{from_fn, Next},
+    response::{IntoResponse as _, Response},
+    routing::MethodRouter,
+    Router,
+};
+use utoipa::{
+    openapi::{
+        path::Operation,
+        security::{HttpAuthScheme, HttpBuilder, SecurityRequirement, SecurityScheme},
+        ContentBuilder, OpenApi, Ref, RefOr, ResponseBuilder,
+    },
+    PartialSchema as _, ToSchema as _,
+};
+use utoipa_axum::router::{OpenApiRouter, UtoipaMethodRouter};
+
+use crate::{
+    access::{Caller, Door, Identities},
+    problem::Problem,
+    request::Who,
+    run::Limits,
+};
+
+/// The state of a handler behind the door `D`: the service's own state `S`. Its type holds the door, so a handler that
+/// takes another door's caller does not fit the route.
+///
+/// A service whose handlers take `State<App>` writes once
+/// `impl<D> FromRef<Behind<D, App>> for App { fn from_ref(behind: &Behind<D, App>) -> App { behind.state.clone() } }`.
+#[derive(Debug)]
+pub struct Behind<D, S> {
+    /// The service's state.
+    pub state: S,
+    door: PhantomData<fn() -> D>,
+}
+
+impl<D, S: Clone> Clone for Behind<D, S> {
+    fn clone(&self) -> Self {
+        Self::new(self.state.clone())
+    }
+}
+
+impl<D, S> Behind<D, S> {
+    const fn new(state: S) -> Self {
+        Self {
+            state,
+            door: PhantomData,
+        }
+    }
+}
+
+type Bind<S> = Box<dyn FnOnce(&S, &Arc<Identities>, Duration) -> anyhow::Result<MethodRouter>>;
+
+/// A service's routes and their document. Made without the service's state, so the document is written without a
+/// database.
+pub struct Api<S> {
+    document: OpenApiRouter,
+    routes: Vec<(Vec<String>, Bind<S>)>,
+}
+
+impl<S: Clone + Send + Sync + 'static> Default for Api<S> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<S: Clone + Send + Sync + 'static> Api<S> {
+    /// No routes.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            document: OpenApiRouter::new(),
+            routes: Vec::new(),
+        }
+    }
+
+    /// `routes` ([`routes!`](crate::routes)) behind `door`, answered within [`Limits::answer_within`].
+    #[must_use]
+    pub fn route<D: Door>(self, door: D, routes: UtoipaMethodRouter<Behind<D, S>>) -> Self {
+        self.add(None, door, routes)
+    }
+
+    /// [`Self::route`] with its own time limit, for work that takes longer than a read or a write of our store.
+    #[must_use]
+    pub fn route_within<D: Door>(
+        self,
+        limit: Duration,
+        door: D,
+        routes: UtoipaMethodRouter<Behind<D, S>>,
+    ) -> Self {
+        self.add(Some(limit), door, routes)
+    }
+
+    fn add<D: Door>(
+        mut self,
+        limit: Option<Duration>,
+        door: D,
+        (schemas, mut paths, methods): UtoipaMethodRouter<Behind<D, S>>,
+    ) -> Self {
+        for item in paths.paths.values_mut() {
+            for operation in [
+                &mut item.get,
+                &mut item.post,
+                &mut item.put,
+                &mut item.patch,
+                &mut item.delete,
+                &mut item.head,
+                &mut item.options,
+                &mut item.trace,
+            ]
+            .into_iter()
+            .flatten()
+            {
+                describe(operation, &door);
+            }
+        }
+        let served = paths.paths.keys().cloned().collect();
+        self.document =
+            self.document
+                .routes((schemas, paths, MethodRouter::<(), Infallible>::new()));
+        self.routes.push((
+            served,
+            Box::new(move |state, identities, usual| {
+                door.ready(identities)?;
+                let identities = identities.clone();
+                let gate = from_fn(move |request: Request, next: Next| {
+                    let (door, identities) = (door.clone(), identities.clone());
+                    async move { admitted(&door, &identities, request, next).await }
+                });
+                let limit = limit.unwrap_or(usual);
+                let timer = from_fn(move |request: Request, next: Next| async move {
+                    in_time(limit, request, next).await
+                });
+                Ok(methods
+                    .with_state(Behind::new(state.clone()))
+                    .route_layer(gate)
+                    .route_layer(timer))
+            }),
+        ));
+        self
+    }
+
+    /// The document of the routes: their operations with each door's security, and [`Problem`] as every other answer.
+    #[must_use]
+    pub fn openapi(&self) -> OpenApi {
+        let mut document = self.document.get_openapi().clone();
+        let components = document.components.get_or_insert_with(Default::default);
+        components
+            .schemas
+            .insert(Problem::name().into_owned(), Problem::schema());
+        let mut nested = Vec::new();
+        Problem::schemas(&mut nested);
+        components.schemas.extend(nested);
+        for (scheme, says) in [
+            ("memberToken", "회원의 로그인 토큰."),
+            (
+                "staffToken",
+                "직원의 로그인 토큰. 괄호 안은 이 가운데 하나를 가져야 하는 역할.",
+            ),
+            (
+                "serviceSecret",
+                "우리 서비스끼리 나눠 가진 비밀. 괄호 안은 부르는 서비스.",
+            ),
+        ] {
+            components.security_schemes.insert(
+                scheme.to_owned(),
+                SecurityScheme::Http(
+                    HttpBuilder::new()
+                        .scheme(HttpAuthScheme::Bearer)
+                        .description(Some(says))
+                        .build(),
+                ),
+            );
+        }
+        document
+    }
+
+    /// The service: every route behind its door, the callers known by `identities`, and the shell's layers around them.
+    ///
+    /// # Errors
+    /// A door asks what `identities` do not hold, or one [`routes!`](crate::routes) names two paths.
+    pub fn router(
+        self,
+        state: &S,
+        identities: Identities,
+        limits: Limits,
+    ) -> anyhow::Result<Router> {
+        let identities = Arc::new(identities);
+        let mut router = Router::new();
+        for (served, bind) in self.routes {
+            let [path] = served.as_slice() else {
+                // It would serve every method of both at each.
+                bail!("one `routes!` holds the methods of one path, not of {served:?}");
+            };
+            router = router.route(path, bind(state, &identities, limits.answer_within)?);
+        }
+        Ok(crate::run::wrapped(router, limits))
+    }
+}
+
+/// `operation` as its door makes it: the security it asks, why it is public, and the shape of its refusals.
+fn describe<D: Door>(operation: &mut Operation, door: &D) {
+    // The empty requirement is met by a caller who names no one.
+    operation.security = Some(vec![door
+        .security()
+        .map_or_else(SecurityRequirement::default, |(scheme, roles)| {
+            SecurityRequirement::new(scheme, roles)
+        })]);
+    if let Some(because) = door.because() {
+        operation
+            .extensions
+            .get_or_insert_with(Default::default)
+            .insert("x-public-because".to_owned(), because.into());
+    }
+    let refusal = ResponseBuilder::new()
+        .description("거절이나 실패. `code` 로 가른다.")
+        .content(
+            crate::problem::MEDIA_TYPE,
+            ContentBuilder::new()
+                .schema(Some(Ref::from_schema_name(Problem::name())))
+                .build(),
+        )
+        .build();
+    operation
+        .responses
+        .responses
+        .entry("default".to_owned())
+        .or_insert(RefOr::T(refusal));
+}
+
+/// The door's answer: the handler's, called with the caller, or the refusal.
+async fn admitted<D: Door>(
+    door: &D,
+    identities: &Identities,
+    request: Request,
+    next: Next,
+) -> Response {
+    let (mut parts, body) = request.into_parts();
+    let who = match door.admit(&parts, identities).await {
+        Ok(who) => who,
+        Err(refusal) => return refusal.into_response(),
+    };
+    let name = D::name(&who);
+    parts.extensions.insert(Caller::<D>::new(who));
+    let mut response = next.run(Request::from_parts(parts, body)).await;
+    if let Some(name) = name {
+        response.extensions_mut().insert(Who(name));
+    }
+    response
+}
+
+/// The answer within `limit`, or `504`. The work is dropped where it waits, its transaction rolled back.
+async fn in_time(limit: Duration, request: Request, next: Next) -> Response {
+    tokio::time::timeout(limit, next.run(request))
+        .await
+        .unwrap_or_else(|_| {
+            Problem::new(
+                StatusCode::GATEWAY_TIMEOUT,
+                "timeout",
+                "제때 끝내지 못했습니다. 잠시 뒤 다시 해 주세요.",
+            )
+            .into_response()
+        })
+}

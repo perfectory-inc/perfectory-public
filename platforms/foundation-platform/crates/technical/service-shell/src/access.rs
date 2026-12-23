@@ -1,0 +1,403 @@
+//! Who may call a route: its door, and the caller it let in.
+
+use std::{collections::BTreeMap, future::Future, ops::Deref, sync::Arc};
+
+use anyhow::ensure;
+use async_trait::async_trait;
+use axum::{
+    extract::FromRequestParts,
+    http::{header::AUTHORIZATION, request::Parts, HeaderMap, StatusCode},
+};
+use foundation_identity_token::{
+    IdentityTokenVerificationError, IdentityTokenVerifier, VerifiedMember,
+};
+use subtle::ConstantTimeEq as _;
+use uuid::Uuid;
+
+use crate::{Behind, Problem};
+
+/// Verifies one project's sign-in tokens.
+#[async_trait]
+pub trait Tokens: Send + Sync {
+    /// The subject of `token` and the roles granted to them.
+    ///
+    /// # Errors
+    /// The token does not verify, or the issuer's keys could not be read.
+    async fn verify(&self, token: &str) -> Result<VerifiedMember, IdentityTokenVerificationError>;
+}
+
+#[async_trait]
+impl Tokens for IdentityTokenVerifier {
+    async fn verify(&self, token: &str) -> Result<VerifiedMember, IdentityTokenVerificationError> {
+        self.verify_member(token).await
+    }
+}
+
+/// Knows the members who may act now.
+#[async_trait]
+pub trait Members: Send + Sync {
+    /// The member `subject` signs in as, or `None` when they are none now: never signed up, left or suspended.
+    ///
+    /// # Errors
+    /// The members could not be read.
+    async fn acting(&self, subject: &str) -> anyhow::Result<Option<Uuid>>;
+}
+
+/// What the doors know callers by. A service gives what its doors ask; [`Api::router`](crate::Api::router) fails when
+/// one is missing.
+#[derive(Clone, Default)]
+pub struct Identities {
+    /// Verifies members' sign-in tokens.
+    pub member_tokens: Option<Arc<dyn Tokens>>,
+    /// Verifies staff's tokens, the staff project's alone.
+    pub staff_tokens: Option<Arc<dyn Tokens>>,
+    /// Knows the members who may act.
+    pub members: Option<Arc<dyn Members>>,
+    /// The secret each of our services sends, by the service's name.
+    pub services: BTreeMap<&'static str, String>,
+}
+
+mod sealed {
+    pub trait Sealed {}
+}
+
+/// How a route's callers are let in. The doors are this module's alone.
+pub trait Door: sealed::Sealed + Clone + Send + Sync + 'static {
+    /// What is known of a caller the door let in.
+    type Who: Clone + Send + Sync + 'static;
+
+    /// The caller, or the answer that refuses them.
+    fn admit(
+        &self,
+        request: &Parts,
+        identities: &Identities,
+    ) -> impl Future<Output = Result<Self::Who, Problem>> + Send;
+
+    /// Whether `identities` hold what the door asks.
+    ///
+    /// # Errors
+    /// They do not.
+    fn ready(&self, identities: &Identities) -> anyhow::Result<()>;
+
+    /// The security scheme of the published document and the roles of it, `None` for a door open to all.
+    fn security(&self) -> Option<(&'static str, Vec<String>)>;
+
+    /// Why the route is anyone's, for a door open to all.
+    fn because(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// The caller as the request's log line names them: an id, never a person's value.
+    fn name(who: &Self::Who) -> Option<String>;
+}
+
+/// The caller the door `D` let in. Only a door makes one.
+#[derive(Clone, Debug)]
+pub struct Caller<D: Door>(D::Who);
+
+impl<D: Door> Caller<D> {
+    pub(crate) const fn new(who: D::Who) -> Self {
+        Self(who)
+    }
+}
+
+impl<D: Door> Deref for Caller<D> {
+    type Target = D::Who;
+
+    fn deref(&self) -> &D::Who {
+        &self.0
+    }
+}
+
+impl<D: Door, S: Send + Sync> FromRequestParts<Behind<D, S>> for Caller<D> {
+    type Rejection = Problem;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        _: &Behind<D, S>,
+    ) -> Result<Self, Self::Rejection> {
+        parts
+            .extensions
+            .get::<Self>()
+            .cloned()
+            .ok_or_else(|| Problem::internal("a handler ran before its door"))
+    }
+}
+
+/// Anyone, and why it is anyone's.
+#[derive(Clone, Copy, Debug)]
+pub struct Public {
+    /// Why the route asks for no caller. It is in the published document.
+    pub because: &'static str,
+}
+
+impl sealed::Sealed for Public {}
+
+impl Door for Public {
+    type Who = ();
+
+    async fn admit(&self, _: &Parts, _: &Identities) -> Result<(), Problem> {
+        Ok(())
+    }
+
+    fn ready(&self, _: &Identities) -> anyhow::Result<()> {
+        ensure!(
+            !self.because.trim().is_empty(),
+            "a public route says why it is public"
+        );
+        Ok(())
+    }
+
+    fn security(&self) -> Option<(&'static str, Vec<String>)> {
+        None
+    }
+
+    fn because(&self) -> Option<&'static str> {
+        Some(self.because)
+    }
+
+    fn name((): &()) -> Option<String> {
+        None
+    }
+}
+
+/// Someone with a member's sign-in token, who may be no member yet, or no longer.
+#[derive(Clone, Copy, Debug)]
+pub struct SignedIn;
+
+/// The caller behind [`SignedIn`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Subject {
+    /// The token's subject.
+    pub subject: String,
+}
+
+impl sealed::Sealed for SignedIn {}
+
+impl Door for SignedIn {
+    type Who = Subject;
+
+    async fn admit(&self, request: &Parts, identities: &Identities) -> Result<Subject, Problem> {
+        let VerifiedMember { subject, .. } =
+            verified(request, identities.member_tokens.as_deref()).await?;
+        Ok(Subject { subject })
+    }
+
+    fn ready(&self, identities: &Identities) -> anyhow::Result<()> {
+        ensure!(
+            identities.member_tokens.is_some(),
+            "a member's door needs member_tokens"
+        );
+        Ok(())
+    }
+
+    fn security(&self) -> Option<(&'static str, Vec<String>)> {
+        Some(("memberToken", Vec::new()))
+    }
+
+    fn name(who: &Subject) -> Option<String> {
+        Some(format!("login:{}", who.subject))
+    }
+}
+
+/// A member who may act now: signed up, not left and not suspended. Asked at every request.
+#[derive(Clone, Copy, Debug)]
+pub struct Member;
+
+/// The caller behind [`Member`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActingMember {
+    /// The member.
+    pub member_id: Uuid,
+    /// The subject they signed in as.
+    pub subject: String,
+}
+
+impl sealed::Sealed for Member {}
+
+impl Door for Member {
+    type Who = ActingMember;
+
+    async fn admit(
+        &self,
+        request: &Parts,
+        identities: &Identities,
+    ) -> Result<ActingMember, Problem> {
+        let Subject { subject } = SignedIn.admit(request, identities).await?;
+        let members = identities.members.as_ref().ok_or_else(unready)?;
+        let member_id = members.acting(&subject).await?.ok_or_else(|| {
+            Problem::new(
+                StatusCode::NOT_FOUND,
+                "not_a_member",
+                "이 로그인의 회원이 없습니다.",
+            )
+        })?;
+        Ok(ActingMember { member_id, subject })
+    }
+
+    fn ready(&self, identities: &Identities) -> anyhow::Result<()> {
+        ensure!(
+            identities.members.is_some(),
+            "a member's door needs members"
+        );
+        SignedIn.ready(identities)
+    }
+
+    fn security(&self) -> Option<(&'static str, Vec<String>)> {
+        SignedIn.security()
+    }
+
+    fn name(who: &ActingMember) -> Option<String> {
+        Some(format!("member:{}", who.member_id))
+    }
+}
+
+/// Staff who hold one of the roles a contract names.
+#[derive(Clone, Debug)]
+pub struct Staff {
+    roles: Arc<[String]>,
+}
+
+impl Staff {
+    /// Staff who hold one of `roles`.
+    #[must_use]
+    pub fn any_of<R: Into<String>>(roles: impl IntoIterator<Item = R>) -> Self {
+        Self {
+            roles: roles.into_iter().map(Into::into).collect(),
+        }
+    }
+}
+
+/// The caller behind [`Staff`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StaffMember {
+    /// The staff member's Zitadel user number.
+    pub staff_id: String,
+}
+
+impl sealed::Sealed for Staff {}
+
+impl Door for Staff {
+    type Who = StaffMember;
+
+    async fn admit(
+        &self,
+        request: &Parts,
+        identities: &Identities,
+    ) -> Result<StaffMember, Problem> {
+        let VerifiedMember { subject, roles } =
+            verified(request, identities.staff_tokens.as_deref()).await?;
+        if self.roles.iter().any(|role| roles.contains(role)) {
+            Ok(StaffMember { staff_id: subject })
+        } else {
+            Err(Problem::new(
+                StatusCode::FORBIDDEN,
+                "role_missing",
+                "이 일을 할 역할이 없습니다.",
+            ))
+        }
+    }
+
+    fn ready(&self, identities: &Identities) -> anyhow::Result<()> {
+        ensure!(!self.roles.is_empty(), "a staff door names a role");
+        ensure!(
+            identities.staff_tokens.is_some(),
+            "a staff door needs staff_tokens"
+        );
+        Ok(())
+    }
+
+    fn security(&self) -> Option<(&'static str, Vec<String>)> {
+        Some(("staffToken", self.roles.to_vec()))
+    }
+
+    fn name(who: &StaffMember) -> Option<String> {
+        Some(format!("staff:{}", who.staff_id))
+    }
+}
+
+/// One of our own services, by the secret only the two hold.
+#[derive(Clone, Copy, Debug)]
+pub struct Service(pub &'static str);
+
+/// The caller behind [`Service`].
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CallingService(pub &'static str);
+
+impl sealed::Sealed for Service {}
+
+impl Door for Service {
+    type Who = CallingService;
+
+    async fn admit(
+        &self,
+        request: &Parts,
+        identities: &Identities,
+    ) -> Result<CallingService, Problem> {
+        let sent = bearer(&request.headers).ok_or_else(signed_out)?;
+        let secret = identities.services.get(self.0).ok_or_else(unready)?;
+        if bool::from(sent.as_bytes().ct_eq(secret.as_bytes())) {
+            Ok(CallingService(self.0))
+        } else {
+            Err(signed_out())
+        }
+    }
+
+    fn ready(&self, identities: &Identities) -> anyhow::Result<()> {
+        ensure!(
+            identities
+                .services
+                .get(self.0)
+                .is_some_and(|secret| secret.len() >= 32),
+            "the door of the service {} needs its secret, 32 characters or more",
+            self.0
+        );
+        Ok(())
+    }
+
+    fn security(&self) -> Option<(&'static str, Vec<String>)> {
+        Some(("serviceSecret", vec![self.0.to_owned()]))
+    }
+
+    fn name(who: &CallingService) -> Option<String> {
+        Some(format!("service:{}", who.0))
+    }
+}
+
+/// The token of `Authorization: Bearer <token>`.
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    let (scheme, token) = headers.get(AUTHORIZATION)?.to_str().ok()?.split_once(' ')?;
+    let token = token.trim();
+    (scheme.eq_ignore_ascii_case("bearer") && !token.is_empty()).then_some(token)
+}
+
+async fn verified(request: &Parts, tokens: Option<&dyn Tokens>) -> Result<VerifiedMember, Problem> {
+    let token = bearer(&request.headers).ok_or_else(signed_out)?;
+    tokens
+        .ok_or_else(unready)?
+        .verify(token)
+        .await
+        .map_err(|error| match error {
+            IdentityTokenVerificationError::Unauthorized => signed_out(),
+            IdentityTokenVerificationError::Infrastructure => Problem::new(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "sign_in_unavailable",
+                "지금 로그인을 확인할 수 없습니다.",
+            )
+            .caused_by("the identity provider's keys could not be read"),
+        })
+}
+
+/// The one refusal of a caller who is not signed in: it does not say what was wrong with the token.
+fn signed_out() -> Problem {
+    Problem::new(
+        StatusCode::UNAUTHORIZED,
+        "signed_out",
+        "로그인이 필요합니다.",
+    )
+}
+
+/// A door asked for what the service was not given; [`Door::ready`] refuses the start, so no request comes here.
+fn unready() -> Problem {
+    Problem::internal("a door lacks what it knows callers by")
+}

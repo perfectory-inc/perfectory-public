@@ -1,0 +1,45 @@
+//! What every HTTP service of the platform is behind.
+//!
+//! A service writes its routes, each with the [`Door`] its callers come through, and its handlers; the rest is here
+//! once: who the caller is ([`access`]), the one error every refusal is ([`problem`]), one log line a request
+//! ([`request`]), the limits and the start ([`run`]). A route without a door, and a handler that takes a caller its door
+//! does not let in, do not compile.
+//!
+//! ```compile_fail
+//! # use service_shell::{routes, Api};
+//! #[utoipa::path(get, path = "/v1/things", responses((status = 200)))]
+//! async fn things() -> &'static str { "things" }
+//! let api = Api::<()>::new().route(routes!(things));
+//! ```
+//!
+//! ```compile_fail
+//! # use service_shell::{routes, Api, Caller, Member, Public};
+//! #[utoipa::path(get, path = "/v1/me", responses((status = 200)))]
+//! async fn me(caller: Caller<Member>) -> String { caller.member_id.to_string() }
+//! let api = Api::<()>::new().route(Public { because: "it is not" }, routes!(me));
+//! ```
+//!
+//! ```
+//! # use service_shell::{routes, Api, Caller, Member};
+//! #[utoipa::path(get, path = "/v1/me", responses((status = 200)))]
+//! async fn me(caller: Caller<Member>) -> String { caller.member_id.to_string() }
+//! let api = Api::<()>::new().route(Member, routes!(me));
+//! ```
+
+// The traits' own signatures are `async`; a door or an extractor that waits for nothing keeps their shape.
+#![allow(clippy::unused_async_trait_impl)]
+
+pub mod access;
+pub mod api;
+pub mod problem;
+pub mod request;
+pub mod run;
+
+pub use access::{
+    Caller, Door, Identities, Member, Members, Public, Service, SignedIn, Staff, Tokens,
+};
+pub use api::{Api, Behind};
+pub use problem::{Bytes, Json, Path, Problem, Query, Refused, Violation};
+pub use request::RequestId;
+pub use run::{healthy, log, serve, Limits};
+pub use utoipa_axum::{router::UtoipaMethodRouterExt, routes};
