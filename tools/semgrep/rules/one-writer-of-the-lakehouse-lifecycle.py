@@ -38,3 +38,13 @@ def expire_through_the_contract(plan, prefixes):
 def a_lifecycle_of_a_job(job):
     # ok: one-writer-of-the-lakehouse-lifecycle
     return job["lifecycle"]
+
+
+def expire_through_a_named_call(sign, bucket):
+    # ruleid: one-writer-of-the-lakehouse-lifecycle
+    sign("PutBucketLifecycleConfiguration", bucket)
+
+
+def the_record_of_a_change(event):
+    # ok: one-writer-of-the-lakehouse-lifecycle
+    return event["eventName"] == "PutBucketLifecycle"
