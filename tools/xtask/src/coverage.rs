@@ -1,7 +1,8 @@
 //! What runs where, read from the tree itself (SSOT item 26).
 //!
 //! A live test names its lane where it is written: `#[ignore = "live:<lane>: <why>"]` in a cargo
-//! test target (`<crate>/tests/<target>.rs` and its `tests/<target>/` modules), or a file-level
+//! test target (`<crate>/tests/<target>.rs` and its `tests/<target>/` modules) or beside the code it
+//! tests, anywhere under `<crate>/src`; or a file-level
 //! `#![cfg(feature = "<f>")]` for an area whose lane is `LaneGating::Feature("<f>")`. The lane
 //! table in `main.rs` keeps only each lane's name, environment and gating, so no list of targets
 //! exists to fall behind the tests.
@@ -17,11 +18,12 @@ use std::path::{Path, PathBuf};
 
 use crate::{Area, LaneGating, LiveLane, LOCAL_ONLY_SCRIPTS};
 
-/// One cargo test target, addressed as `-p <package> --test <test>`.
+/// What one `cargo test -p <package> <select>` runs: a target of `tests/` (`--test <name>`), or the
+/// tests a package keeps under `src`, in its library and its binaries.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct LaneTarget {
     pub(crate) package: String,
-    pub(crate) test: String,
+    pub(crate) select: Vec<String>,
 }
 
 /// Where the checks look: every tree that holds an area, a crate, a script or a workflow input.
@@ -118,6 +120,29 @@ fn feature_gate(source: &str) -> Option<&str> {
     })
 }
 
+/// The live tests a package keeps under `src`, as one target: where they are, their reasons, the target.
+fn own_tests(root: &Path, manifest: &Path) -> Option<(String, Vec<Option<String>>, LaneTarget)> {
+    let package = package_name(&std::fs::read_to_string(manifest).ok()?)?;
+    let src = manifest.with_file_name("src");
+    let reasons: Vec<_> = files_under(&src)
+        .iter()
+        .filter(|file| file.extension().is_some_and(|ext| ext == "rs"))
+        .filter_map(|file| std::fs::read_to_string(file).ok())
+        .flat_map(|source| ignore_reasons(&source))
+        .collect();
+    // cargo refuses `--lib` for a package that has none.
+    let library = src.join("lib.rs").is_file().then_some("--lib");
+    let select = library.into_iter().chain(["--bins"]);
+    let select = select.map(str::to_owned).collect();
+    (!reasons.is_empty()).then(|| {
+        (
+            relative(root, &src),
+            reasons,
+            LaneTarget { package, select },
+        )
+    })
+}
+
 /// Every live target of an area, by lane, and what keeps a target from one lane.
 pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarget)>, Vec<String>) {
     let mut targets = Vec::new();
@@ -131,7 +156,14 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
             names.join(", ")
         }
     };
+    // A feature-gated lane passes no `--ignored`, so it cannot run a test kept under `src`.
+    let gated = |lane: &LiveLane| lane.gating != LaneGating::Ignored;
+    let own = !area.live_lanes.iter().any(gated);
+    let mut found = Vec::new();
     for file in files_under(&root.join(area.dir)) {
+        if own && file.file_name().is_some_and(|name| name == "Cargo.toml") {
+            found.extend(own_tests(root, &file));
+        }
         let Some(tests_dir) = file.parent() else {
             continue;
         };
@@ -158,7 +190,7 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
         let at = relative(root, &file);
         let target = LaneTarget {
             package,
-            test: test.to_owned(),
+            select: vec!["--test".to_owned(), test.to_owned()],
         };
         if let Some(feature) = feature_gate(&main) {
             match area
@@ -182,9 +214,9 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
                 reasons.extend(ignore_reasons(&source));
             }
         }
-        if reasons.is_empty() {
-            continue;
-        }
+        found.push((at, reasons, target));
+    }
+    for (at, reasons, target) in found {
         let mut lanes = BTreeSet::new();
         for reason in &reasons {
             match reason.as_deref().and_then(named_lane) {
@@ -225,7 +257,7 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
                 }
             }
             _ => problems.push(format!(
-                "{at}: its tests name lanes {lanes:?}; a target runs in one lane (`--test {test} -- \
+                "{at}: its tests name lanes {lanes:?}; a target runs in one lane (`-- \
                  --ignored` selects all of it), so split it into one target per backend"
             )),
         }

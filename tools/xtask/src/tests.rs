@@ -919,7 +919,7 @@ fn executed_test_count_reads_what_libtest_actually_ran() {
 fn a_lane_target_that_executed_nothing_is_a_failure_not_a_pass() {
     let target = LaneTarget {
         package: "gongzzang-persistence".to_owned(),
-        test: "user_integration".to_owned(),
+        select: vec!["--test".to_owned(), "user_integration".to_owned()],
     };
     let zero = "test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s";
 

@@ -66,7 +66,7 @@ const MANIFEST: (&str, &str) = (
 fn target(test: &str) -> LaneTarget {
     LaneTarget {
         package: "fixture-crate".to_owned(),
-        test: test.to_owned(),
+        select: vec!["--test".to_owned(), test.to_owned()],
     }
 }
 
@@ -104,6 +104,36 @@ fn a_test_that_names_its_lane_is_that_lanes_target_and_a_backend_free_one_is_non
             vec![("postgres", target("store")), ("r2", target("smoke"))],
             vec![]
         )
+    );
+}
+
+#[test]
+fn a_live_test_kept_under_src_runs_in_its_lane_too() {
+    let live =
+        "#[cfg(test)]\nmod tests {\n    #[ignore = \"live:postgres: why\"]\n    fn a() {}\n}\n";
+    let target = |select: &[&str]| LaneTarget {
+        package: "fixture-crate".to_owned(),
+        select: select.iter().map(|arg| (*arg).to_owned()).collect(),
+    };
+    let library = ("platforms/area/crate/src/lib.rs", "mod part;\n");
+    let module = ("platforms/area/crate/src/part.rs", live);
+    assert_eq!(
+        discover(&tree("own", &[MANIFEST, library, module]), &IGNORED),
+        (vec![("postgres", target(&["--lib", "--bins"]))], vec![])
+    );
+    let binary = ("platforms/area/crate/src/main.rs", live);
+    assert_eq!(
+        discover(&tree("own-binary", &[MANIFEST, binary]), &IGNORED),
+        (vec![("postgres", target(&["--bins"]))], vec![])
+    );
+    let unnamed = (
+        "platforms/area/crate/src/lib.rs",
+        "#[ignore = \"needs a database\"]\nfn a() {}\n",
+    );
+    let found = problems(&tree("own-unnamed", &[MANIFEST, unnamed]), &IGNORED);
+    assert!(
+        found.len() == 1 && found[0].contains("names no lane"),
+        "{found:#?}"
     );
 }
 
