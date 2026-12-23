@@ -35,6 +35,7 @@ fn service_with(more: &str) -> Result<(Router, tempfile::TempDir), Box<dyn Error
 fn state_with(more: &str) -> Result<(AppState, tempfile::TempDir), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     std::fs::write(dir.path().join("search.key"), "synthetic")?;
+    std::fs::write(dir.path().join("said-names.json"), "{}")?;
     write_copy(&dir.path().join("parcels.duckdb"), more)?;
     let settings = DataApiSettings {
         listen: "127.0.0.1:0".to_owned(),

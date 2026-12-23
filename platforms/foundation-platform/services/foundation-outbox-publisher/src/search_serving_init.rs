@@ -1,5 +1,5 @@
 //! The start of a data API task (`init-search-serving`, its init container): the shared volume gets the index lane's
-//! `DuckDB` copy and the search-only key, and the task's empty engine the names.
+//! `DuckDB` copy, the search-only key and the words said for the regions, and the task's empty engine the names.
 //!
 //! It takes the lane's copy and writes none. A scope with no copy yet (a new one) is answered from the copy written
 //! last under another, until the lane's first run writes its own. With none at all it fails, so the deployment rolls
@@ -52,12 +52,19 @@ pub async fn run() -> anyhow::Result<()> {
     .context("the search engine's address is not usable")?;
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
     let (filled, _) = fill(&client, &contract, &scope, head, None, &work, None).await?;
+    // The words the engine itself was given: the service reads a typed address by the same ones.
+    let said = client.index(&contract.index).get_synonyms().await?;
+    std::fs::write(
+        dir.join(&contract.serving_files.said_names),
+        serde_json::to_vec(&said)?,
+    )
+    .with_context(|| format!("failed to leave the said names in {}", dir.display()))?;
     let key = search_key(&client, &contract).await?;
     std::fs::write(dir.join(&contract.serving_files.search_key), key)
         .with_context(|| format!("failed to leave the search key in {}", dir.display()))?;
     println!(
         "search-serving {}",
-        json!({"copy": copy.key, "parcels": copy.about.parcels, "names": filled.names, "scope": scope})
+        json!({"copy": copy.key, "parcels": copy.about.parcels, "names": filled.names, "said": said.len(), "scope": scope})
     );
     Ok(())
 }

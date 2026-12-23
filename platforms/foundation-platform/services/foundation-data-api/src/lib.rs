@@ -45,7 +45,6 @@ struct IndexContract {
     places: PlaceCopy,
     regions: RegionCopy,
     roads: RoadCopy,
-    settings: IndexSettings,
 }
 
 impl IndexContract {
@@ -63,12 +62,6 @@ impl IndexContract {
     }
 }
 
-/// The engine's settings this service reads: the words said for a region's (`경북` for `경상북도`).
-#[derive(Debug, Deserialize)]
-struct IndexSettings {
-    synonyms: std::collections::BTreeMap<String, Vec<String>>,
-}
-
 /// The roads the index names and the copy's table of their building numbers.
 #[derive(Debug, Deserialize)]
 struct RoadCopy {
@@ -79,6 +72,8 @@ struct RoadCopy {
 #[derive(Debug, Deserialize)]
 struct ServingFiles {
     search_key: String,
+    /// The words said for a region's names (`경북` for `경상북도`, a former name for the one in force).
+    said_names: String,
     parcels: String,
 }
 
@@ -192,6 +187,13 @@ impl AppState {
                 key_path.display()
             )
         })?;
+        let said_path = dir.join(&contract.serving_files.said_names);
+        let said = std::fs::read(&said_path).with_context(|| {
+            format!(
+                "no said names at {}: the init container writes them",
+                said_path.display()
+            )
+        })?;
         let search = Client::new(&settings.search_url, Some(key.trim()))
             .context("the search engine's address is not usable")?;
         let parcels_path = dir.join(&contract.serving_files.parcels);
@@ -225,7 +227,9 @@ impl AppState {
             )
             .into(),
             queryables: queryables::document()?,
-            synonyms: Arc::new(contract.settings.synonyms),
+            synonyms: Arc::new(
+                serde_json::from_slice(&said).context("the said names are not words and names")?,
+            ),
         })
     }
 }

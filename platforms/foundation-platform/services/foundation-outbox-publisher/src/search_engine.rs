@@ -13,7 +13,12 @@ use meilisearch_sdk::client::Client;
 use serde_json::json;
 use tokio::process::{Child, Command};
 
-use crate::search_name_index_sync::{finished, index_contract, search_key, ENGINE_IMAGE_ENV};
+use crate::{
+    search_name_index_sync::{
+        finished, index_contract, search_key, settings_saying, ENGINE_IMAGE_ENV,
+    },
+    search_said_names::SaidNames,
+};
 
 /// The engine's program in the code location image.
 const PROGRAM: &str = "meilisearch";
@@ -137,7 +142,10 @@ pub async fn verify() -> anyhow::Result<()> {
     std::fs::create_dir_all(&second)?;
     let (engine, client) = OwnEngine::start(&engine_image, master_key, &first, None).await?;
     let index = client.index(&contract.index);
-    let task = index.set_settings(&contract.settings).await?;
+    let said = SaidNames::from([("나라남도".to_owned(), vec!["가상도".to_owned()])]);
+    let task = index
+        .set_settings(&settings_saying(&contract, said))
+        .await?;
     finished(&client, task, "the settings").await?;
     let task = index
         .add_or_replace(
@@ -156,7 +164,8 @@ pub async fn verify() -> anyhow::Result<()> {
     let found = reader
         .index(&contract.index)
         .search()
-        .with_query("가상동")
+        // By a former name of the 시도 above it.
+        .with_query("나라남도 가상동")
         .execute::<serde_json::Value>()
         .await?
         .hits

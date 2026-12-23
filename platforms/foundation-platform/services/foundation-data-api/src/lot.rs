@@ -295,6 +295,30 @@ mod tests {
         assert!(!names(&road_words("나상시 가다대로"), road, &synonyms));
     }
 
+    /// 2026-12-23: a lot under a 시도 that had been renamed was found by its new whole name alone.
+    #[test]
+    fn a_renamed_region_above_a_dong_is_read_by_its_short_old_and_new_name() {
+        let now = |name: &str| vec![name.to_owned()];
+        let said = std::collections::BTreeMap::from([
+            ("가나".to_owned(), now("가나다라통합특별시")),
+            ("가나시".to_owned(), now("가나다라통합특별시")),
+            ("가나광역시".to_owned(), now("가나다라통합특별시")),
+            ("하나군".to_owned(), now("하나시")),
+        ]);
+        let region = "가나다라통합특별시 하나시 둘동";
+        for typed in [
+            "가나 둘동",
+            "가나시 둘동",
+            "가나광역시 하나시 둘동",
+            "가나다라통합특별시 하나시 둘동",
+            "가나광역시 하나군 둘동",
+            "하나군 둘동",
+        ] {
+            assert!(names(typed, region, &said), "{typed}");
+        }
+        assert!(!names("마바광역시 둘동", region, &said), "another 시도");
+    }
+
     fn lot(place: &str, mountain: bool, main: u16, sub: Option<u16>) -> Lot {
         Lot {
             place: place.to_owned(),

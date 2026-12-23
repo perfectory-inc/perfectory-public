@@ -5,15 +5,16 @@
 //! (`search_engine`) that starts from the lane's last snapshot. The index remembers the table's `version_seq` it last
 //! applied (the sync index's one document); a run reads the keys appended after it, upserts their current rows by the
 //! contract's rule and deletes the keys whose current row is gone. With no snapshot, or another scope, it builds the
-//! index from the current rows. The settings are `config/search-index.contract.json`'s, applied every run. A run whose
-//! index then holds another count than the table's current rows fails.
+//! index from the current rows. The settings are `config/search-index.contract.json`'s and the words said for the
+//! regions (`search_said_names`), applied with every change. A run whose index then holds another count than the
+//! table's current rows fails.
 //!
 //! It leaves the data API's task two files in the work store, one of each per scope: the engine's snapshot, and the
 //! service's `DuckDB` copy (`write_parcel_copy`) when the snapshots it is written from moved or a code change asks it
 //! whole: written once here, not by every start of the task (`search_serving_init`).
 
 use std::{
-    collections::BTreeSet,
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -40,7 +41,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
-use crate::{gold_versions_support::contract as table_contract, search_engine::OwnEngine};
+use crate::{
+    gold_versions_support::contract as table_contract,
+    search_engine::OwnEngine,
+    search_said_names::{said_names, Region, SaidNames},
+};
 
 /// The index's one declaration.
 const INDEX_CONTRACT: &str = include_str!("../../../config/search-index.contract.json");
@@ -85,6 +90,7 @@ pub struct IndexContract {
 #[derive(Debug, Deserialize)]
 pub struct ServingFiles {
     pub search_key: String,
+    pub said_names: String,
     pub parcels: String,
 }
 
@@ -117,6 +123,8 @@ struct RegionCopy {
     current_status: String,
     table: String,
     moves_table: String,
+    /// The former names a region's row does not hold yet, by its name now.
+    former_names: BTreeMap<String, Vec<String>>,
 }
 
 /// The building numbers of the roads the index names: the road address table they are read from,
@@ -752,8 +760,62 @@ enum Plan {
     Rebuild { current: Vec<NameDocument> },
 }
 
-/// The run's reading of the table at `head`: the newest `version_seq`, the plan against `held`
-/// and how many current names the scope has.
+/// What a run read of the table at its head.
+struct Reading {
+    /// The newest `version_seq`.
+    version_seq: i64,
+    /// The plan against what the index holds.
+    plan: Plan,
+    /// How many current names the scope has.
+    names: usize,
+    /// The words said for the regions, of the whole nation.
+    said: SaidNames,
+    /// The parcel codes of the copy, when one was written.
+    parcels: Option<usize>,
+}
+
+/// The words said for the 시도 and 시군구 `search_versions` holds.
+fn said_regions(connection: &Connection, contract: &IndexContract) -> anyhow::Result<SaidNames> {
+    let regions = current_rows(
+        connection,
+        &contract.table,
+        &format!(
+            "name_id IN (SELECT name_id FROM search_versions \
+             WHERE kind = '{}' AND ends_with(legal_dong_code, '00000'))",
+            contract.regions.kind
+        ),
+    )?;
+    Ok(said_names(regions.iter().map(|region| {
+        Region {
+            name: &region.name,
+            former: region
+                .aliases
+                .iter()
+                .chain(
+                    contract
+                        .regions
+                        .former_names
+                        .get(&region.name)
+                        .into_iter()
+                        .flatten(),
+                )
+                .cloned()
+                .collect(),
+            // Nothing stands above a 시도 (세종 has a 시군구's code).
+            sido: region.name == region.display_name,
+        }
+    })))
+}
+
+/// The contract's settings with the words `said` as the engine's synonyms.
+pub fn settings_saying(contract: &IndexContract, said: SaidNames) -> Settings {
+    contract
+        .settings
+        .clone()
+        .with_synonyms(said.into_iter().collect())
+}
+
+/// Reads the table at `head`, and plans against `held`.
 fn plan(
     contract: &IndexContract,
     head: i64,
@@ -761,7 +823,7 @@ fn plan(
     held: Option<&SyncState>,
     work: &Path,
     parcel_copy: Option<(&Path, CopyHeads)>,
-) -> anyhow::Result<(i64, Plan, usize, Option<usize>)> {
+) -> anyhow::Result<Reading> {
     let duck = DuckDbParquetStage::open_reading_lakehouse(work, &LakehouseRead::from_env()?)?;
     let connection = duck.connection();
     let pinned = table_at(
@@ -799,16 +861,24 @@ fn plan(
         }
         None => Plan::Rebuild { current: whole },
     };
+    let said = said_regions(connection, contract)?;
     let parcels = parcel_copy
         .map(|(path, heads)| write_parcel_copy(connection, contract, heads, scope, path))
         .transpose()?;
-    Ok((head_seq, plan, expected, parcels))
+    Ok(Reading {
+        version_seq: head_seq,
+        plan,
+        names: expected,
+        said,
+        parcels,
+    })
 }
 
 /// Builds the next index from `current` and swaps it in: the served index is never empty.
 async fn rebuild(
     client: &Client,
     contract: &IndexContract,
+    settings: &Settings,
     current: &[NameDocument],
 ) -> anyhow::Result<()> {
     if let Ok(stale) = client.get_index(&contract.next_index).await {
@@ -819,12 +889,7 @@ async fn rebuild(
         .await?;
     finished(client, task, "the next index").await?;
     let next = client.index(&contract.next_index);
-    finished(
-        client,
-        next.set_settings(&contract.settings).await?,
-        "the settings",
-    )
-    .await?;
+    finished(client, next.set_settings(settings).await?, "the settings").await?;
     add(client, &next, current, contract).await?;
     if client.get_index(&contract.index).await.is_err() {
         let task = client
@@ -889,18 +954,19 @@ pub async fn fill(
     work: &Path,
     parcel_copy: Option<(&Path, CopyHeads)>,
 ) -> anyhow::Result<(Filled, Option<usize>)> {
-    let (version_seq, plan, expected, parcels) =
-        plan(contract, head, scope, held, work, parcel_copy)?;
+    let Reading {
+        version_seq,
+        plan,
+        names: expected,
+        said,
+        parcels,
+    } = plan(contract, head, scope, held, work, parcel_copy)?;
+    let settings = settings_saying(contract, said);
     let index = client.index(&contract.index);
     let (mode, upserted, deleted) = match plan {
         Plan::Unchanged => ("unchanged", 0, 0),
         Plan::Delta { current, gone } => {
-            finished(
-                client,
-                index.set_settings(&contract.settings).await?,
-                "the settings",
-            )
-            .await?;
+            finished(client, index.set_settings(&settings).await?, "the settings").await?;
             add(client, &index, &current, contract).await?;
             if !gone.is_empty() {
                 finished(
@@ -913,7 +979,7 @@ pub async fn fill(
             ("changed", current.len(), gone.len())
         }
         Plan::Rebuild { current } => {
-            rebuild(client, contract, &current).await?;
+            rebuild(client, contract, &settings, &current).await?;
             ("rebuilt", current.len(), 0)
         }
     };
@@ -1287,8 +1353,26 @@ mod tests {
                ('region:9999910200', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, \
                 NULL, NULL, 2, 'removed'), \
                ('region:9800000000', 'region', '옆도', '옆도', '[]', 'ㅇㄷ', '98', NULL, \
-                '9800000000', NULL, NULL, NULL, NULL, 2, NULL);",
+                '9800000000', NULL, NULL, NULL, NULL, 2, NULL), \
+               ('region:9900000000', 'region', '가상특별자치도', '가상특별자치도', '[\"가상도\"]', 'ㄱㅅ', '97', NULL, \
+                '9900000000', NULL, NULL, NULL, NULL, 2, NULL), \
+               ('region:9999900000', 'region', '새시', '가상특별자치도 새시', '[\"헌군\"]', 'ㅅㅅ', '97', '99999', \
+                '9999900000', NULL, NULL, NULL, NULL, 2, NULL);",
         )?;
+        let said = said_regions(&connection, &index_contract()?)?;
+        let of = |word: &str| said.get(word).map(|names| names.join(" "));
+        assert_eq!(of("가상도").as_deref(), Some("가상특별자치도"));
+        assert_eq!(of("가상").as_deref(), Some("가상특별자치도"));
+        assert_eq!(of("헌군").as_deref(), Some("새시"));
+        assert_eq!(of("새"), None, "a 시군구 has no short name");
+        let mut contract = index_contract()?;
+        contract.regions.former_names =
+            BTreeMap::from([("가상특별자치도".to_owned(), vec!["나라남도".to_owned()])]);
+        let said = said_regions(&connection, &contract)?;
+        assert!(
+            said.contains_key("나남") && said.contains_key("가상도"),
+            "{said:?}"
+        );
         let in_scope = scope_filter(&["99".to_owned()]);
         let touched = format!(
             "{in_scope} AND name_id IN (SELECT name_id FROM search_versions WHERE version_seq > 1)"

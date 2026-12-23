@@ -92,6 +92,7 @@ mod industrial_land_sale_notice_collect;
 mod onbid_silver_load;
 mod search_engine;
 mod search_name_index_sync;
+mod search_said_names;
 mod search_serving_init;
 mod served_basin_rows;
 mod silver_load_lane;
