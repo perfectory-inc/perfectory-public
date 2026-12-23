@@ -16,6 +16,16 @@ resource "aws_eip" "nat" {
   }
 }
 
+# The contract's image by its exact name. AWS hides a public image two years after it is published; it still starts.
+data "aws_ami" "nat" {
+  owners             = ["568608671756"] # fck-nat's publisher
+  include_deprecated = true
+  filter {
+    name   = "name"
+    values = [local.egress.nat.image]
+  }
+}
+
 module "nat" {
   source = "./fck-nat"
 
@@ -24,6 +34,7 @@ module "nat" {
   subnet_id                = aws_subnet.public[local.egress.nat.zone].id
   ha_mode                  = true
   instance_type            = local.egress.nat.instance_type
+  ami_id                   = data.aws_ami.nat.id
   eip_allocation_ids       = [aws_eip.nat.allocation_id]
   update_route_tables      = true
   # A change of the launch template (the type, the AMI, the ENI a new zone makes) replaces the instance by the group's
