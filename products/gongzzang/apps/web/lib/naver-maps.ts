@@ -1,44 +1,40 @@
-let _readyPromise: Promise<typeof naver> | null = null;
+const LOADED = "__naverMapsLoaded";
+/** How long the map program may take before the visitor is told: past this a slow line is as good as none. */
+const LOAD_TIMEOUT_MS = 20_000;
+
+let loading: Promise<typeof naver> | null = null;
 
 /**
- * Naver Maps SDK 는 app/layout.tsx 의 <head> 에서 동기 로드된다 (gl 서브모듈이
- * WebGL 백엔드를 등록하려면 첫 Map 생성 시점 이전에 이미 로드되어야 함).
+ * Loads the Naver Maps program once, on the page that shows a map, and gives its `naver`. A load that fails is
+ * forgotten, so the next call tries again.
  *
- * 이 함수는 SDK 가 ready 될 때까지 polling 한 뒤 `naver` 글로벌을 resolve 한다.
- * 이미 ready 면 즉시 resolve. 두 번째 호출 시 캐시된 Promise 재사용.
+ * The program calls `callback` when it and its submodules are in; the script's own `load` event comes before `gl` is,
+ * and a map made then is not a GL map. `callback` never comes when a submodule does not exist.
  */
-export function loadNaverMaps(): Promise<typeof naver> {
-  if (_readyPromise) return _readyPromise;
-  if (typeof window === "undefined") {
-    return Promise.reject(new Error("loadNaverMaps must run in browser"));
-  }
-  _readyPromise = new Promise((resolve, reject) => {
-    if (typeof naver !== "undefined" && naver.maps) {
-      resolve(naver);
-      return;
-    }
-    // Naver Maps SDK polling tuning constants — 로컬 SSOT.
-    const POLL_INTERVAL_MS = 100;
-    const POLL_TIMEOUT_MS = 10_000;
-    const MAX_ATTEMPTS = POLL_TIMEOUT_MS / POLL_INTERVAL_MS;
-    let attempts = 0;
-    const tick = () => {
-      attempts += 1;
-      if (typeof naver !== "undefined" && naver.maps) {
-        resolve(naver);
-        return;
-      }
-      if (attempts >= MAX_ATTEMPTS) {
-        reject(
-          new Error(
-            `Naver Maps SDK 로드 타임아웃 (${POLL_TIMEOUT_MS / 1000}s). app/layout.tsx 의 <head> script 확인 필요.`,
-          ),
-        );
-        return;
-      }
-      setTimeout(tick, POLL_INTERVAL_MS);
+export function loadNaverMaps(clientId: string): Promise<typeof naver> {
+  loading ??= new Promise<typeof naver>((resolve, reject) => {
+    const script = document.createElement("script");
+    const timer = setTimeout(() => fail("timed out"), LOAD_TIMEOUT_MS);
+    const fail = (why: string) => {
+      clearTimeout(timer);
+      script.remove();
+      loading = null;
+      // As `fetch` says that nothing answered: the visitor is told to look at their connection.
+      reject(new TypeError(`the Naver Maps program ${why}`));
     };
-    tick();
+    Object.assign(window, {
+      [LOADED]: () => {
+        clearTimeout(timer);
+        resolve(naver);
+      },
+    });
+    script.src = `https://oapi.map.naver.com/openapi/v3/maps.js?${new URLSearchParams({
+      ncpKeyId: clientId,
+      submodules: "gl",
+      callback: LOADED,
+    })}`;
+    script.onerror = () => fail("could not be fetched");
+    document.head.append(script);
   });
-  return _readyPromise;
+  return loading;
 }

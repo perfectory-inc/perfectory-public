@@ -6,7 +6,6 @@ import "./globals.css";
 import { Toaster } from "@gongzzang/ui";
 import { RumReporter } from "@/components/rum-reporter";
 import { preconnectDataOrigins } from "@/lib/browser-data-origins";
-import { env } from "@/lib/env";
 import { QueryProvider } from "@/lib/query";
 import { siteOrigin } from "@/lib/site-origin";
 
@@ -28,7 +27,7 @@ export async function generateMetadata(): Promise<Metadata> {
 }
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  // Per request: the map client id is a run-time setting, never one a build bakes into a page.
+  // Per request: the data origins are run-time settings, never ones a build bakes into a page.
   await connection();
   const locale = await getLocale();
   const messages = await getMessages();
@@ -42,14 +41,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <link key={origin} rel="preconnect" href={origin} crossOrigin="anonymous" />
         ))}
         <link rel="stylesheet" href="/fonts/pretendardvariable-dynamic-subset.css" />
-        {/* Naver Maps SDK 는 동기 로드 필수 — gl/clustering 서브모듈이 WebGL 백엔드를
-            window.naver.maps 에 등록하려면 첫 Map 생성 시점에 이미 로드되어 있어야 함.
-            dynamic script injection 으로는 gl: true 가 활성화되지 않음. */}
-        {/* eslint-disable-next-line @next/next/no-sync-scripts */}
-        <script
-          type="text/javascript"
-          src={`https://oapi.map.naver.com/openapi/v3/maps.js?ncpKeyId=${env.NAVER_MAPS_CLIENT_ID}&submodules=gl,clustering`}
-        />
       </head>
       <body>
         <NextIntlClientProvider messages={messages}>
