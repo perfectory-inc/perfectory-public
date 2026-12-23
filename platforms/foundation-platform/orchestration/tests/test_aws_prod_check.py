@@ -17,6 +17,7 @@ import datetime
 import io
 import json
 import os
+import pathlib
 import re
 import signal
 import sys
@@ -25,7 +26,9 @@ import types
 import unittest
 from unittest import mock
 
-import aws_stack
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
+
+import aws_stack  # noqa: E402
 
 PLATFORM = aws_stack.PLATFORM
 from foundation_dagster import alarm_checks, prod_check  # noqa: E402
@@ -1105,6 +1108,10 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
             params = sent[-1]["variables"]["params"]
             self.assertEqual(params["selector"]["jobName"], f"{job}_job")
             self.assertIn("dagster/max_runtime", {tag["key"] for tag in params["executionMetadata"]["tags"]})
+        order = {"reason": "they asked", "ordered_by": "github:9", "erase_now": ["99999999-0000-7000-8000-000000000001"]}
+        code, _, sent = self.launch({"lane": "privacy_erasure", **order}, platform=json.loads(json.dumps(CONTRACT)))
+        self.assertEqual((code, sent[-1]["variables"]["params"]["runConfigData"]),
+                         (0, {"ops": {"privacy__erasure": {"config": order}}}))
         code, _, _ = self.launch({"lane": "event_log_cleanup", "reason": "count", "refetch": True})
         self.assertEqual(code, prod_check.REFUSED)
 

@@ -5,8 +5,9 @@
 //! run reads the ledger, the record of who left, and runs `erase <member_id…>` as `foundation_member_erase` once the
 //! contract's `after_leave_days` have passed since the request: it takes every id as left (appending the leaving a
 //! restored database took back), deletes the member's contacts, interests, notifications and memberships, and prints one
-//! JSON line a member. A second run deletes nothing more. A member still inside those days is given as `--waiting`: only
-//! the leaving is held to, nothing deleted.
+//! JSON line a member. A second run deletes nothing more. A member still inside those days is given as `--waiting`: the
+//! leaving is held to and only the papers of `--at-once` go. One who asked not to wait is given as `--now` too, and who
+//! ordered it is an audit event before anything is deleted.
 
 use std::collections::BTreeSet;
 
@@ -196,9 +197,21 @@ pub struct EraseSettings {
     #[arg(long = "keep", value_parser = kept)]
     pub keep: Vec<(String, u16)>,
     /// A member who left and whose days before the erasure are not over: their leaving is appended again if a restore
-    /// took it back, and nothing of theirs is deleted.
+    /// took it back, and nothing of theirs is deleted but the papers of `at_once`.
     #[arg(long = "waiting")]
     pub waiting: Vec<Uuid>,
+    /// A `document_type` that waits for no days once its member left (the contract's `at_once`).
+    #[arg(long = "at-once", value_parser = non_blank)]
+    pub at_once: Vec<String>,
+    /// One of `members` whose days are not over, erased because they asked for it.
+    #[arg(long = "now", requires_all = ["ordered_by", "reason"])]
+    pub now: Vec<Uuid>,
+    /// The person who started that run (`github:<id>`), for the audit event.
+    #[arg(long = "ordered-by", value_parser = non_blank)]
+    pub ordered_by: Option<String>,
+    /// Why they started it, for the audit event.
+    #[arg(long = "reason", value_parser = non_blank)]
+    pub reason: Option<String>,
     /// The members who left and whose days are over, by the erasure ledger; none on a day with no leaving, when the run only ends the kept
     /// kinds past their period.
     pub members: Vec<Uuid>,
@@ -249,17 +262,12 @@ const PAPER_ROWS: [&str; 4] = [
     "DELETE FROM member.broker_document WHERE document_id = $1",
 ];
 
-/// Deletes each paper `named` names (with `days`) past its period: its file, then its rows. How many it ended.
+/// Deletes each of `papers` (its id, its member, its file): the file, then its rows. How many it ended.
 async fn end_papers(
     pool: &PgPool,
     keys: &dyn MemberKeys,
-    named: &str,
-    days: u16,
+    papers: Vec<(Uuid, Uuid, String)>,
 ) -> anyhow::Result<u64> {
-    let papers: Vec<(Uuid, Uuid, String)> = sqlx::query_as(named)
-        .bind(i32::from(days))
-        .fetch_all(pool)
-        .await?;
     let mut ended = 0;
     for (document_id, member_id, object_key) in papers {
         // The file first: a run failing after it leaves the rows, which the next run names and ends again.
@@ -361,14 +369,19 @@ async fn restore_leaving(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result
     Ok(true)
 }
 
-/// Holds each of `waiting` as left and deletes nothing.
+/// Holds each of `waiting` as left and deletes nothing of theirs but the papers of a type in `at_once`.
 ///
-/// One line a member, `waiting` with `left_at_restored` when a restore had taken the
-/// leaving back, or `skipped` as [`erase`]'s.
+/// One line a member, `waiting` with `left_at_restored` when a restore had taken the leaving back and how many
+/// `papers` went, or `skipped` as [`erase`]'s.
 ///
 /// # Errors
-/// The store refuses a read or a write.
-pub async fn hold_left(pool: &PgPool, waiting: &[Uuid]) -> anyhow::Result<Vec<Value>> {
+/// The store refuses a read or a write, or a paper's file is not deleted.
+pub async fn hold_left(
+    pool: &PgPool,
+    keys: &dyn MemberKeys,
+    waiting: &[Uuid],
+    at_once: &[String],
+) -> anyhow::Result<Vec<Value>> {
     let canary = crate::canary::id(pool).await?;
     let mut lines = Vec::new();
     for &member_id in waiting {
@@ -388,10 +401,51 @@ pub async fn hold_left(pool: &PgPool, waiting: &[Uuid]) -> anyhow::Result<Vec<Va
         }
         let restored = restore_leaving(&mut tx, member_id).await?;
         tx.commit().await?;
-        lines
-            .push(json!({ "member_id": member_id, "waiting": true, "left_at_restored": restored }));
+        let papers = sqlx::query_as(
+            "SELECT document_id, member_id, object_key FROM member.broker_document \
+             WHERE member_id = $1 AND document_type = ANY($2)",
+        )
+        .bind(member_id)
+        .bind(at_once)
+        .fetch_all(pool)
+        .await?;
+        let papers = end_papers(pool, keys, papers).await?;
+        lines.push(
+            json!({ "member_id": member_id, "waiting": true, "left_at_restored": restored,
+            "papers": papers }),
+        );
     }
     Ok(lines)
+}
+
+/// Records that `by` ordered each of `members` the store knows erased before their days were over, and `reason`: an
+/// audit event of source `erasure` each, before [`erase`] deletes anything.
+///
+/// # Errors
+/// The store refuses the write.
+pub async fn ordered(
+    pool: &PgPool,
+    members: &[Uuid],
+    by: &str,
+    reason: &str,
+) -> anyhow::Result<()> {
+    for member_id in members {
+        let event_id = Uuid::now_v7();
+        sqlx::query(
+            "SELECT member.audit($1, now(), 'erasure', $2, 'member.erase', 'remove', 'unlinked', NULL, NULL, \
+             $3, false, NULL, 'member', m.member_id::text, NULL, NULL, $4, NULL, NULL, 'requested', NULL, NULL) \
+             FROM member.member m WHERE m.member_id = $5",
+        )
+        .bind(event_id)
+        .bind(event_id.to_string())
+        .bind(by)
+        .bind(reason)
+        .bind(member_id)
+        .execute(pool)
+        .await
+        .context("recording who ordered an erasure")?;
+    }
+    Ok(())
 }
 
 /// Erases each of `members` and deletes each one's data key, then ends each kept kind past its days in `keep`.
@@ -463,7 +517,11 @@ pub async fn erase(
     }
     for (kind, statement, days) in expiries {
         let expired = if kind == PAPERS {
-            end_papers(pool, keys, statement, days).await
+            let papers = sqlx::query_as(statement)
+                .bind(i32::from(days))
+                .fetch_all(pool)
+                .await?;
+            end_papers(pool, keys, papers).await
         } else {
             sqlx::query(statement)
                 .bind(i32::from(days))
@@ -478,10 +536,10 @@ pub async fn erase(
     Ok(lines)
 }
 
-/// Runs `erase`: connects as the erasure role, holds the waiting members as left and erases the others.
+/// Runs `erase`: connects as the erasure role, holds the waiting members as left, records an order and erases the others.
 ///
 /// # Errors
-/// The store does not connect, or [`hold_left`] or [`erase`] fails.
+/// The store does not connect, or [`hold_left`], [`ordered`] or [`erase`] fails.
 pub async fn run(settings: &EraseSettings) -> anyhow::Result<Vec<Value>> {
     let pool = PgPoolOptions::new()
         // One member's transaction at a time, inside a run's share of the connection budget.
@@ -490,7 +548,10 @@ pub async fn run(settings: &EraseSettings) -> anyhow::Result<Vec<Value>> {
         .await
         .context("the member store does not connect")?;
     let keys = S3MemberKeys::new(&settings.contact_keys).await?;
-    let mut lines = hold_left(&pool, &settings.waiting).await?;
+    let mut lines = hold_left(&pool, &keys, &settings.waiting, &settings.at_once).await?;
+    if let (Some(by), Some(reason)) = (&settings.ordered_by, &settings.reason) {
+        ordered(&pool, &settings.now, by, reason).await?;
+    }
     lines.extend(erase(&pool, &keys, &settings.members, &settings.keep).await?);
     Ok(lines)
 }

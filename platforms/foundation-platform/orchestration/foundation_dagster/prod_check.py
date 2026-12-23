@@ -50,7 +50,8 @@ artifact, where a worker reads them with gh.
   once the acceptance names the owner's approval. `refetch` true downloads again the files the lane's ledger holds
   (refetch.py), for a lane whose command reads that switch alone. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
   build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
-  bake, moves its manifest back (by_pnu_rollback.py: `to`, and `dry_run`, true by default). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
+  bake, moves its manifest back (by_pnu_rollback.py: `to`, and `dry_run`, true by default). `erase_now` and `ordered_by` name members who left and
+  asked not to wait, for privacy_erasure alone (privacy.py run_config). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
   or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도 lane, no other write.
 - launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
   backfill of the masked-lot training's three assets, every 시도 (matching.py: each 시도's fit, then each 시도's bands
@@ -139,7 +140,7 @@ from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import current_tables  # noqa: E402
 from foundation_dagster import january_preview  # noqa: E402
 from foundation_dagster import matching  # noqa: E402
-from foundation_dagster import alarm_checks, by_pnu_rollback, database_load, lanes_unproven, log_groups, refetch, secret_reads, token_requests  # noqa: E402
+from foundation_dagster import alarm_checks, by_pnu_rollback, database_load, lanes_unproven, log_groups, privacy, refetch, secret_reads, token_requests  # noqa: E402
 
 PLATFORM_ROOT = pathlib.Path(__file__).resolve().parents[2]
 CONTRACT = PLATFORM_ROOT / "config" / "aws-platform.contract.json"
@@ -722,7 +723,7 @@ def launch_run(args, context):
         raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a by-PNU "
                       "lane's first publish is the operator's cutover")
     try:
-        back_config = by_pnu_rollback.run_config(lane, args, back is not None)
+        back_config = by_pnu_rollback.run_config(lane, args, back is not None) | privacy.run_config(lane, args, context.contract)
     except ValueError as error:
         raise Refused(str(error)) from None
     jobs = {name: f"{lane}_{name}" for name in entry.get("jobs", ["job"])}
@@ -1405,7 +1406,8 @@ CHECKS = {
     "cost": (cost, ("days",)),
     "dagster-runs": (dagster_runs, ("limit", "job", "lane", "statuses", "hours")),
     "code-changed-lanes": (code_changed_lanes, ()),
-    "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "to", "dry_run")),
+    "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "to", "dry_run",
+                                "erase_now", "ordered_by")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),

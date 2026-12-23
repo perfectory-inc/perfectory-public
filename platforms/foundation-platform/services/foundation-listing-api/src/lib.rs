@@ -67,6 +67,27 @@ macro_rules! shaped {
     };
 }
 
+/// Whether someone may act for the listing `$row`: its owner neither left nor suspended, or, an office's, anyone still
+/// active in the office. No other schema's row is read but the id of who acts.
+macro_rules! acted_for {
+    ($row:literal) => {
+        concat!(
+            "CASE WHEN ",
+            $row,
+            ".brokerage_id IS NOT NULL \
+             THEN EXISTS (SELECT FROM member.acting_brokerage o WHERE o.brokerage_id = ",
+            $row,
+            ".brokerage_id) \
+             ELSE ",
+            $row,
+            ".owner_member_id IS NULL \
+                 OR EXISTS (SELECT FROM member.acting_member m WHERE m.member_id = ",
+            $row,
+            ".owner_member_id) END"
+        )
+    };
+}
+
 pub use places::{Listed, ListingPlaces, Located, Page};
 
 /// What the public sees of the listings in `versions`.
@@ -80,10 +101,8 @@ pub fn shown(versions: &str, and: &str) -> String {
     format!(
         "SELECT * FROM (SELECT DISTINCT ON (listing_id) * FROM {versions} \
          WHERE status IN ('published', 'paused', 'closed'){and} ORDER BY listing_id, version DESC) AS newest \
-         WHERE status = 'published' AND CASE WHEN brokerage_id IS NOT NULL \
-             THEN EXISTS (SELECT FROM member.acting_brokerage o WHERE o.brokerage_id = newest.brokerage_id) \
-             ELSE owner_member_id IS NULL \
-                 OR EXISTS (SELECT FROM member.acting_member m WHERE m.member_id = newest.owner_member_id) END"
+         WHERE status = 'published' AND {}",
+        acted_for!("newest")
     )
 }
 
@@ -401,7 +420,7 @@ pub async fn rejection(pool: &PgPool, listing_id: Uuid) -> anyhow::Result<Option
 
 /// The listings waiting for review: a page of at most `limit` after `after`.
 ///
-/// Each one's newest version, in review, the longest waiting first, with the key the next page starts after (its
+/// Each one's newest version, in review, that someone still acts for (as [`shown`]), the longest waiting first, with the key the next page starts after (its
 /// `updated_at` in microseconds, its id).
 ///
 /// # Errors
@@ -415,8 +434,9 @@ pub async fn in_review(
         "SELECT ",
         shaped!(),
         ", waited, listing_id FROM (SELECT *, floor(extract(epoch FROM updated_at) * 1000000)::bigint AS waited \
-         FROM listing.listing_current WHERE status = 'in_review') AS waiting \
-         WHERE $1::bigint IS NULL OR (waited, listing_id) > ($1, $2) ORDER BY waited, listing_id LIMIT $3"
+         FROM listing.listing_current WHERE status = 'in_review') AS waiting WHERE ",
+        acted_for!("waiting"),
+        " AND ($1::bigint IS NULL OR (waited, listing_id) > ($1, $2)) ORDER BY waited, listing_id LIMIT $3"
     );
     Ok(sqlx::query_as(query)
         .bind(after.map(|(waited, _)| waited))
