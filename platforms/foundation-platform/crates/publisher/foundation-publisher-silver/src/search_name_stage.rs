@@ -14,8 +14,8 @@ use std::collections::BTreeMap;
 use anyhow::{ensure, Context};
 use duckdb::Connection;
 use lakehouse_domain::{
-    industrial_complex_lakehouse_contracts, LakehouseTableContract, CURRENT_ROWS_COLUMNS,
-    CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
+    industrial_complex_lakehouse_contracts, LakehouseRowVersions, LakehouseTableContract,
+    CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };
 
 use crate::duckdb_parquet_stage::with_contract_columns;
@@ -123,7 +123,7 @@ fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
 
 /// The current rows of `table` read from `source`, projecting `columns`, by the contract's one
 /// rendering: the newest row per key of a table that keeps versions, the newest edition of one that
-/// appends editions.
+/// appends editions, every row of one whose load replaces its rows.
 fn current_query(table: &str, source: &str, columns: &[&str]) -> anyhow::Result<String> {
     let contract = contract(table)?;
     if let Some(template) = contract.current_rows_sql_template() {
@@ -131,6 +131,9 @@ fn current_query(table: &str, source: &str, columns: &[&str]) -> anyhow::Result<
             .replace(CURRENT_ROWS_COLUMNS, &columns.join(", "))
             .replace(CURRENT_ROWS_SOURCE, source)
             .replace(CURRENT_ROWS_FILTER, "TRUE"));
+    }
+    if matches!(contract.row_versions, LakehouseRowVersions::Replaced { .. }) {
+        return Ok(format!("SELECT {} FROM {source}", columns.join(", ")));
     }
     contract
         .newest_edition_sql(source, columns, "TRUE")
@@ -145,15 +148,26 @@ fn current_query(table: &str, source: &str, columns: &[&str]) -> anyhow::Result<
 pub fn load(connection: &Connection, pins: &BTreeMap<String, i64>) -> anyhow::Result<()> {
     for (table, into, columns) in READS {
         let pinned = crate::whole_table_stage::current_input(table, pins)?;
-        let source = with_contract_columns(connection, contract(table)?, &pinned)?;
-        connection
-            .execute_batch(&format!(
-                "CREATE OR REPLACE TEMP TABLE {into} AS {};",
-                current_query(table, &source, columns)?
-            ))
-            .with_context(|| format!("DuckDB failed to read {table}"))?;
+        read(connection, table, &pinned, into, columns)?;
     }
     Ok(())
+}
+
+/// Leaves the current rows of `table`, read from `pinned`, in `into`.
+fn read(
+    connection: &Connection,
+    table: &str,
+    pinned: &str,
+    into: &str,
+    columns: &[&str],
+) -> anyhow::Result<()> {
+    let source = with_contract_columns(connection, contract(table)?, pinned)?;
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE {into} AS {};",
+            current_query(table, &source, columns)?
+        ))
+        .with_context(|| format!("DuckDB failed to read {table}"))
 }
 
 /// Builds `built` from what [`load`] left and returns its rows.

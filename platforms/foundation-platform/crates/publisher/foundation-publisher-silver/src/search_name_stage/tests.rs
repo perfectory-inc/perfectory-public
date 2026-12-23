@@ -39,6 +39,22 @@ fn load_local(connection: &Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Every input is read by its own contract's columns and row rule, and the build runs on what that leaves.
+///
+/// What failing this prevents: an input whose row rule the read did not know (the code-current model, whose every row
+/// is current) passed the tests that make the read tables by hand, and stopped the production build.
+#[test]
+fn every_input_is_read_by_its_contract() -> anyhow::Result<()> {
+    let connection = connection()?;
+    for (at, (table, into, columns)) in READS.into_iter().enumerate() {
+        let input = format!("input_{at}");
+        crate::duckdb_parquet_stage::create_contract_table(&connection, contract(table)?, &input)?;
+        read(&connection, table, &input, into, columns)?;
+    }
+    assert_eq!(build(&connection, "1/2", "2099-01-01T00:00:00Z")?, 0);
+    Ok(())
+}
+
 type Row = (
     String,
     String,
