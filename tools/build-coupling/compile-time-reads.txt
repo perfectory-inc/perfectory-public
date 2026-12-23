@@ -137,7 +137,6 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/ti
 platforms/foundation-platform/services/foundation-api/build.rs:1
 platforms/foundation-platform/services/foundation-api/src/identity_http_client.rs:1
 platforms/foundation-platform/services/foundation-api/src/lib.rs:1
-platforms/foundation-platform/services/foundation-api/src/listing_relay.rs:1
 platforms/foundation-platform/services/foundation-api/src/routes/pipeline_graph.rs:2
 platforms/foundation-platform/services/foundation-api/src/routes/tests/cors_and_labels.rs:1
 platforms/foundation-platform/services/foundation-api/src/routes/tests/health_and_metrics.rs:1
@@ -146,6 +145,7 @@ platforms/foundation-platform/services/foundation-api/tests/administrative_bound
 platforms/foundation-platform/services/foundation-api/tests/catalog_openapi_contract.rs:1
 platforms/foundation-platform/services/foundation-api/tests/deploy_contract.rs:6
 platforms/foundation-platform/services/foundation-api/tests/foundation_ci_contract.rs:3
+platforms/foundation-platform/services/foundation-api/tests/listing_relay.rs:1
 platforms/foundation-platform/services/foundation-data-api/src/lib.rs:2
 platforms/foundation-platform/services/foundation-data-api/src/queryables.rs:1
 platforms/foundation-platform/services/foundation-listing-api/src/filter.rs:1
