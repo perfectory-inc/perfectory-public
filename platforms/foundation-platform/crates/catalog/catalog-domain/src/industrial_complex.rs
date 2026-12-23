@@ -343,12 +343,6 @@ pub struct IndustrialComplex {
 }
 
 impl IndustrialComplex {
-    /// Returns whether the official area differs from another area value.
-    #[must_use]
-    pub const fn area_differs_from(&self, other: u64) -> bool {
-        self.area_m2 != other
-    }
-
     /// Builds the creation outbox payload for this aggregate.
     #[must_use]
     pub fn created_event(&self) -> IndustrialComplexCreatedV3 {

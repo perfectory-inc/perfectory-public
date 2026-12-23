@@ -4,21 +4,6 @@ mod command_line;
 mod gold_versions;
 
 #[test]
-fn stop_commands_accept_no_arguments() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["publisher", "stop-gold-panel-rebuild"])?,
-        Command::StopGoldPanelRebuild
-    );
-    assert!(parse_command(["publisher", "stop-gold-panel-rebuild", "parcel"]).is_err());
-    assert_eq!(
-        parse_command(["publisher", "stop-lakehouse-maintenance"])?,
-        Command::StopLakehouseMaintenance
-    );
-    assert!(parse_command(["publisher", "stop-lakehouse-maintenance", "all"]).is_err());
-    Ok(())
-}
-
-#[test]
 fn silver_refresh_takes_its_lane_from_the_environment_not_an_argument() -> anyhow::Result<()> {
     assert_eq!(
         parse_command(["publisher", "run-silver-refresh"])?,
@@ -32,44 +17,6 @@ fn silver_refresh_takes_its_lane_from_the_environment_not_an_argument() -> anyho
     .is_err());
     assert!(parse_command(["publisher", "stop-silver-refresh"]).is_err());
     Ok(())
-}
-
-#[test]
-fn the_parcel_tile_bake_cleanup_takes_no_argument() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["publisher", "stop-parcel-tile-bake"])?,
-        Command::StopParcelTileBake
-    );
-    assert!(parse_command(["publisher", "stop-parcel-tile-bake", "parcels"]).is_err());
-    Ok(())
-}
-
-#[test]
-fn static_release_readdress_command_is_explicit_and_accepts_no_arguments() {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "readdress-static-release"]).unwrap(),
-        Command::ReaddressStaticRelease
-    );
-    assert!(parse_command([
-        "foundation-outbox-publisher",
-        "readdress-static-release",
-        "unexpected"
-    ])
-    .is_err());
-}
-
-#[test]
-fn map_edit_handoff_export_command_is_explicit_and_accepts_no_arguments() {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "export-map-edit-handoff"]).unwrap(),
-        Command::ExportMapEditHandoff
-    );
-    assert!(parse_command([
-        "foundation-outbox-publisher",
-        "export-map-edit-handoff",
-        "unexpected"
-    ])
-    .is_err());
 }
 
 #[test]
@@ -167,15 +114,6 @@ fn bronze_object_member_command_is_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn staging_namespace_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "clear-staging-namespace"])?,
-        Command::ClearStagingNamespace
-    );
-    Ok(())
-}
-
-#[test]
 fn load_data_go_kr_file_data_silver_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
@@ -183,31 +121,6 @@ fn load_data_go_kr_file_data_silver_command_is_explicit() -> anyhow::Result<()> 
             "load-data-go-kr-file-data-silver"
         ])?,
         Command::LoadDataGoKrFileDataSilver
-    );
-    Ok(())
-}
-
-#[test]
-fn load_legal_dong_code_snapshot_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-legal-dong-code-snapshot"
-        ])?,
-        Command::LoadLegalDongCodeSnapshot
-    );
-    Ok(())
-}
-
-#[test]
-fn parcel_registry_commands_are_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "probe-parcel-registry"])?,
-        Command::ProbeParcelRegistry
-    );
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "load-parcel-registry"])?,
-        Command::LoadParcelRegistry
     );
     Ok(())
 }
@@ -542,31 +455,6 @@ fn default_command_runs_publisher() -> anyhow::Result<()> {
 }
 
 #[test]
-fn smoke_r2_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "smoke-r2"])?,
-        Command::SmokeR2
-    );
-    Ok(())
-}
-
-#[test]
-fn lakehouse_file_shapes_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "lakehouse-file-shapes",
-            "--answers",
-            "answers.jsonl"
-        ])?,
-        Command::LakehouseFileShapes(crate::answers_file::AnswersFile {
-            path: "answers.jsonl".into()
-        })
-    );
-    Ok(())
-}
-
-#[test]
 fn lakehouse_query_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
@@ -584,27 +472,6 @@ fn lakehouse_query_answers_in_the_file_it_is_given() -> anyhow::Result<()> {
 }
 
 #[test]
-fn inventory_lakehouse_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "inventory-lakehouse"])?,
-        Command::InventoryLakehouse
-    );
-    Ok(())
-}
-
-#[test]
-fn plan_provider_acquisition_jobs_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "plan-provider-acquisition-jobs",
-        ])?,
-        Command::PlanProviderAcquisitionJobs
-    );
-    Ok(())
-}
-
-#[test]
 fn import_provider_acquisition_landing_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
@@ -617,30 +484,8 @@ fn import_provider_acquisition_landing_command_is_explicit() -> anyhow::Result<(
 }
 
 #[test]
-fn seed_lakehouse_registry_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "seed-lakehouse-registry"])?,
-        Command::SeedLakehouseRegistry
-    );
-    Ok(())
-}
-
-#[test]
-fn verify_lakehouse_registry_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "verify-lakehouse-registry"])?,
-        Command::VerifyLakehouseRegistry
-    );
-    Ok(())
-}
-
-#[test]
-fn administrative_spatial_scope_registry_commands_are_explicit() -> anyhow::Result<()> {
+fn boundary_publication_commands_are_explicit() -> anyhow::Result<()> {
     let cases = [
-        (
-            "write-administrative-spatial-scope-registry",
-            Command::WriteAdministrativeSpatialScopeRegistry,
-        ),
         (
             "write-official-administrative-boundary-source-snapshot",
             Command::WriteOfficialAdministrativeBoundarySourceSnapshot,
@@ -660,14 +505,6 @@ fn administrative_spatial_scope_registry_commands_are_explicit() -> anyhow::Resu
         (
             "promote-administrative-boundary-runtime",
             Command::PromoteAdministrativeBoundaryRuntime,
-        ),
-        (
-            "promote-industrial-complex-boundary-runtime",
-            Command::PromoteIndustrialComplexBoundaryRuntime,
-        ),
-        (
-            "evaluate-lakehouse-quality-rules",
-            Command::EvaluateLakehouseQualityRules,
         ),
     ];
     for (raw, expected) in cases {
@@ -692,16 +529,7 @@ fn verify_lakehouse_engine_extensions_command_is_explicit() -> anyhow::Result<()
 }
 
 #[test]
-fn the_bronze_epoch_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "rekey-bronze-epoch"])?,
-        Command::RekeyBronzeEpoch
-    );
-    Ok(())
-}
-
-#[test]
-fn the_sale_notice_lane_commands_are_explicit() -> anyhow::Result<()> {
+fn the_silver_lane_commands_are_explicit() -> anyhow::Result<()> {
     for (name, command) in [
         (
             "run-data-go-kr-file-data-silver",
@@ -754,15 +582,6 @@ fn the_sale_notice_lane_commands_are_explicit() -> anyhow::Result<()> {
 }
 
 #[test]
-fn derivative_r2_preflight_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "validate-tile-derivative-r2",])?,
-        Command::ValidateTileDerivativeR2
-    );
-    Ok(())
-}
-
-#[test]
 fn static_release_toolchain_preflight_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
@@ -787,55 +606,6 @@ fn industrial_complex_static_release_publish_command_is_explicit() -> anyhow::Re
 }
 
 #[test]
-fn administrative_static_release_publish_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "publish-administrative-boundary-static-release",
-        ])?,
-        Command::PublishAdministrativeBoundaryStaticRelease
-    );
-    Ok(())
-}
-
-#[test]
-fn parcel_static_release_publish_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "publish-parcel-boundary-static-release",
-        ])?,
-        Command::PublishParcelBoundaryStaticRelease
-    );
-    Ok(())
-}
-
-#[test]
-fn industrial_complex_static_release_mutation_guard_proof_command_is_explicit() -> anyhow::Result<()>
-{
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "prove-industrial-complex-boundary-static-release-mutation-guards",
-        ])?,
-        Command::ProveIndustrialComplexBoundaryStaticReleaseMutationGuards
-    );
-    Ok(())
-}
-
-#[test]
-fn publish_lakehouse_lineage_event_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "publish-lakehouse-lineage-event"
-        ])?,
-        Command::PublishLakehouseLineageEvent
-    );
-    Ok(())
-}
-
-#[test]
 fn remaining_commands_are_explicit() -> anyhow::Result<()> {
     let cases = [
         (
@@ -853,10 +623,6 @@ fn remaining_commands_are_explicit() -> anyhow::Result<()> {
         (
             "plan-vworld-dataset-collection",
             Command::PlanVWorldDatasetCollection,
-        ),
-        (
-            "run-public-data-bronze-collection-lanes",
-            Command::RunPublicDataBronzeCollectionLanes,
         ),
         (
             "inventory-vworld-dataset-files",
@@ -911,15 +677,6 @@ fn export_industrial_complex_gold_profiles_command_is_explicit() -> anyhow::Resu
 
 /// The probe's takeover step asks the publisher to compare a takeover's documents (2026-12-10
 /// addendum (a)).
-#[test]
-fn compare_takeover_documents_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "compare-takeover-documents"])?,
-        Command::CompareTakeoverDocuments
-    );
-    Ok(())
-}
-
 /// The scheduled by-PNU bakes ask these before scanning anything.
 #[test]
 fn show_by_pnu_serving_state_commands_are_explicit() -> anyhow::Result<()> {
@@ -953,18 +710,6 @@ fn export_industrial_complex_bronze_raw_jsonl_command_is_explicit() -> anyhow::R
 }
 
 /// The reading half of the `silver.industrial_complex_boundary` producer.
-#[test]
-fn export_industrial_complex_boundary_silver_handoff_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "export-industrial-complex-boundary-silver-handoff",
-        ])?,
-        Command::ExportIndustrialComplexBoundarySilverHandoff
-    );
-    Ok(())
-}
-
 /// The two halves of the industrial-complex address source: collect it into Bronze, then derive
 /// the resolution the producer above refuses to run without.
 #[test]
@@ -1193,22 +938,6 @@ fn industrial_complex_silver_commands_are_explicit() -> anyhow::Result<()> {
         ])?,
         Command::LoadIndustrialComplexSilver
     );
-    Ok(())
-}
-
-#[test]
-fn the_pmtiles_merge_takes_its_archives_from_the_environment_not_an_argument() -> anyhow::Result<()>
-{
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "merge-pmtiles-archives"])?,
-        Command::MergePmtilesArchives
-    );
-    assert!(parse_command([
-        "foundation-outbox-publisher",
-        "merge-pmtiles-archives",
-        "a.pmtiles"
-    ])
-    .is_err());
     Ok(())
 }
 

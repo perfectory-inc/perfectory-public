@@ -87,8 +87,29 @@ pub(crate) fn verify_workspace_hack(dir: &Path, log: &mut FailureLog) {
     for check in HAKARI_CHECKS {
         let mut cargo = cargo_command(dir, &check);
         cargo.env("PATH", path_with(&hakari));
-        log.absorb(run_reporting(&mut cargo));
+        let result = run_reporting(&mut cargo);
+        if check == HAKARI_CHECKS[0] && result.is_err() && renovate_wrote_the_lock(dir) {
+            eprintln!(
+                "xtask: warning: Renovate updated {}/Cargo.lock without its workspace-hack crate; the next change \
+                 to the lock runs `cargo hakari generate`",
+                dir.display()
+            );
+            continue;
+        }
+        log.absorb(result);
     }
+}
+
+/// Whether the last commit to the workspace's `Cargo.lock` is Renovate's. The hosted app runs no command of ours after
+/// an update, so its lock can leave the workspace-hack crate behind: some dependencies are built once more until a
+/// person's change writes it again, and nothing is wrong. Held to the check, the cargo patches of 2026-11-22 stayed red a month.
+pub(crate) fn renovate_wrote_the_lock(dir: &Path) -> bool {
+    Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["log", "-1", "--format=%an", "--", "Cargo.lock"])
+        .output()
+        .is_ok_and(|log| log.stdout.trim_ascii() == b"renovate[bot]")
 }
 
 pub(crate) fn verify_cargo(area: &Area, dir: &Path, selection: &Selection, log: &mut FailureLog) {

@@ -4,9 +4,8 @@
 //! `jsonwebtoken`'s [`JwkSet`] and a token's key comes from [`DecodingKey::from_jwk`]. A set is used
 //! for [`JWKS_CACHE_MAX_AGE`]. A `kid` the set does not hold fetches it again at most once per
 //! [`UNKNOWN_KID_REFRESH_MIN_INTERVAL`], so a token with a made-up `kid` cannot make every request
-//! call the identity provider, and concurrent requests wait for one fetch. Both values are the root
-//! contract's (`tools/token-verification.contract.json`); `scripts/guard/one-jwks-verifier.py` holds
-//! this file to them and refuses a JWKS fetch anywhere else in the repository.
+//! call the identity provider, and concurrent requests wait for one fetch. Both values are the
+//! same in every area, and the semgrep rule `one-jwks-verifier` refuses a JWKS fetch anywhere else.
 
 use std::sync::Arc;
 use std::time::Duration;

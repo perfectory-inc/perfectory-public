@@ -262,7 +262,6 @@ function validateRuntimePublicationUnit(
 
 export type VectorTileRuntimeManifest = z.infer<typeof VectorTileRuntimeManifestSchema>;
 export type VectorTileRuntimePublicationUnit = z.infer<typeof RuntimePublicationUnitSchema>;
-export type VectorTileRuntimeLayer = z.infer<typeof RuntimeTileLayerSchema>;
 export type VectorTileRuntimeFetchResult = {
   manifest: VectorTileRuntimeManifest;
   etag: string | undefined;

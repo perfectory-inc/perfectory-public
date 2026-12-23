@@ -61,7 +61,6 @@ async fn a_whole_generation_records_the_schema_it_was_baked_under() -> anyhow::R
             lane.summaries("schema-record", &[&rebaked])?,
             SNAPSHOT,
             None,
-            None,
         )
         .await?;
     assert_eq!(

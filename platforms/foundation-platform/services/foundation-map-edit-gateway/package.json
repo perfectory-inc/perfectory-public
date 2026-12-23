@@ -11,7 +11,7 @@
   },
   "scripts": {
     "lint": "biome lint .",
-    "build:check": "node scripts/verify-build.mjs",
+    "build:check": "wrangler deploy --dry-run",
     "config:check": "node scripts/render-wrangler-config.mjs --check",
     "config:render": "node scripts/render-wrangler-config.mjs --write",
     "test": "vitest run --passWithNoTests=false",

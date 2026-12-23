@@ -1,0 +1,11 @@
+{
+  "path": ["consoles", "platforms", "products", "scripts", "tools"],
+  "format": ["rust", "typescript", "tsx", "javascript", "python"],
+  "minLines": 20,
+  "minTokens": 120,
+  "ignore": [
+    "**/node_modules/**", "**/target/**",
+    "**/*.generated.*", "**/generated/**", "**/*.d.ts",
+    "**/tests/**", "**/tests.rs", "**/*_tests.rs", "**/test_*.py", "**/*.test.*"
+  ]
+}

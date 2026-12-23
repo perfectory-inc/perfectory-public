@@ -6,11 +6,10 @@
 //!
 //! - to the document the lane's packs serve, read as every reader reads them (the expansion
 //!   probe's comparison: the version stamp and the source snapshot set aside, a null read as absent);
-//! - to the live hostname's answer, held to those packs as the serving monitor holds it.
+//! - to the live hostname's answer, held to those packs.
 //!
-//! The bake already reads every document back from its pack before writing it, and the monitor
-//! held the hostname to the packs hourly on the retired host; this joins the two ends, Gold and the
-//! hostname, for the keys a 시도's screens read. It writes the report (`pipes::ServedVsGold`) to
+//! The bake already reads every document back from its pack before writing it; this joins the two
+//! ends, Gold and the hostname, for the keys a 시도's screens read. It writes the report (`pipes::ServedVsGold`) to
 //! `VERIFY_REPORT_PATH` when named, and fails when anything differs. Read-only.
 
 use std::collections::BTreeSet;
@@ -23,7 +22,7 @@ use serde_json::Value as JsonValue;
 
 use super::bake::{self, BakeConfig, Pass, TableReader, DEFAULT_MAX_CONCURRENCY};
 use super::expansion::{self, Probe};
-use super::monitor::{check_at, Target};
+use super::live;
 use super::sections::{self, Renderer};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
@@ -174,23 +173,11 @@ pub async fn verify(
             keys.push(renderer.placed(&provenance, row)?.1.pnu);
         }
     }
-    let bound = contract
-        .monitor
-        .as_ref()
-        .map_or(f64::INFINITY, |monitor| monitor.latency_p95_max_ms);
-    let live = if keys.is_empty() {
-        None
-    } else {
-        Some(check_at(store, base_url, &keys, bound, &Target::Served).await?)
-    };
-    let (answered, drifted, failed) = live.as_ref().map_or((0, Vec::new(), 0), |report| {
-        (
-            report.answered,
-            report.drifted_from_served.clone(),
-            report.failures.len(),
-        )
-    });
-    differing.extend(drifted.iter().cloned());
+    let live = live::hold(store, base_url, &keys).await?;
+    if !live.failures.is_empty() {
+        tracing::warn!(failures = ?live.failures, "live answers that failed");
+    }
+    differing.extend(live.drifted.iter().cloned());
     differing.truncate(MAX_DIFFERING);
     let report = ServedVsGold {
         prefix: prefix.to_owned(),
@@ -198,9 +185,9 @@ pub async fn verify(
         compared: compared.compared,
         equal: compared.equal,
         live_asked: u64::try_from(keys.len())?,
-        live_answered: u64::try_from(answered)?,
-        live_drifted: u64::try_from(drifted.len())?,
-        live_failed: u64::try_from(failed)?,
+        live_answered: u64::try_from(live.answered)?,
+        live_drifted: u64::try_from(live.drifted.len())?,
+        live_failed: u64::try_from(live.failures.len())?,
         held: false,
         differing,
     };
@@ -211,7 +198,7 @@ pub async fn verify(
 }
 
 /// Whether the sample held: documents compared, all equal, and every live key answered as served
-/// (a 404 the packs give is an answer: `check_at` counts it neither answered nor failed).
+/// (a 404 the packs give is an answer: `live::hold` counts it neither answered nor failed).
 fn held(report: &ServedVsGold) -> bool {
     report.compared > 0
         && report.equal == report.compared

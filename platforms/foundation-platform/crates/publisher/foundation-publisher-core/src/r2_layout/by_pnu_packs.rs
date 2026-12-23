@@ -122,7 +122,7 @@ pub fn anchor_of(key: &str) -> &str {
 /// The PNU a pack key names.
 ///
 /// The Gold row's PNU after a panel key's place id, or a `places` key itself. Another lane read for
-/// the same PNU (gate (나)'s baseline) is read by this.
+/// the same PNU is read by this.
 pub fn pnu_of(key: &str) -> &str {
     if is_place_key(key) {
         &key[PNU_AT..PNU_AT + PNU_DIGITS]

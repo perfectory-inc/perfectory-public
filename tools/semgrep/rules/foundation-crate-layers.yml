@@ -1,0 +1,55 @@
+# Which Foundation capability may stand on which: lakehouse stands on catalog and collection, never the
+# other way, and the normalization ledger's tables have one owner crate.
+#
+# Prevents: a catalog or collection crate reaching up to the lakehouse or normalization crates (Cargo refuses
+# only the cycles), and a second writer of the normalization ledger beside the crate that keeps its states.
+# A direct dependency is enough to read: catalog and collection stand on nothing but themselves and the
+# shared kernel, which every capability stands on, so there is no crate in between to go through.
+rules:
+  - id: catalog-and-collection-stand-below-the-lakehouse
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      A catalog or collection crate depends on a capability above it. Move the shared type down to the
+      lower crate, or do the joining in the caller.
+    paths:
+      include:
+        - /platforms/foundation-platform/crates/catalog/**/Cargo.toml
+        - /platforms/foundation-platform/crates/collection/**/Cargo.toml
+    pattern-regex: (?m)^(?:lakehouse|foundation-normalization)-[a-z-]+\s*[.=]
+
+  - id: collection-does-not-stand-on-the-catalog
+    languages: [generic]
+    severity: ERROR
+    message: A collection crate depends on a catalog crate; collection writes Bronze and knows no catalog.
+    paths:
+      include:
+        - /platforms/foundation-platform/crates/collection/**/Cargo.toml
+    pattern-regex: (?m)^catalog-[a-z-]+\s*[.=]
+
+  - id: lakehouse-reads-only-the-normalization-domain
+    languages: [generic]
+    severity: ERROR
+    message: A lakehouse crate depends on a normalization layer above its domain; only foundation-normalization-domain is shared.
+    paths:
+      include:
+        - /platforms/foundation-platform/crates/lakehouse/**/Cargo.toml
+    pattern-regex: (?m)^foundation-normalization-(?!domain\b)[a-z-]+\s*[.=]
+
+  - id: normalization-tables-have-one-owner
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      A normalization ledger table is named outside foundation-normalization-infrastructure; call its
+      repository, which keeps the proposal, review and application states together.
+    paths:
+      include:
+        - /platforms/foundation-platform/crates/**/*.rs
+        - /platforms/foundation-platform/crates/**/*.sql
+        - /platforms/foundation-platform/services/**/*.rs
+        - /platforms/foundation-platform/services/**/*.sql
+      exclude:
+        - /platforms/foundation-platform/crates/normalization/foundation-normalization-infrastructure/**
+        - tests
+        - tests.rs
+    pattern-regex: \bcatalog\.normalization_(?:proposal|proposal_review|application)\b

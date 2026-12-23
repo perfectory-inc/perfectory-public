@@ -18,7 +18,6 @@ const LANES: &[LiveLane] = &[
 const IGNORED: Area = Area {
     slug: "fixture",
     dir: "platforms/area",
-    apt_deps: &[],
     python_tests: &[PythonTests {
         dir: ".",
         python_path: None,
@@ -35,7 +34,6 @@ const IGNORED: Area = Area {
 const FEATURE: Area = Area {
     slug: "featured",
     dir: "platforms/area",
-    apt_deps: &[],
     python_tests: &[],
     node_tests: &[],
     live_lanes: &[LiveLane {
@@ -387,10 +385,8 @@ fn the_repository_runs_every_test_it_holds() {
         .iter()
         .map(|(lane, _)| *lane)
         .collect();
-    for lane in ["postgres", "r2", "lakehouse", "data-go-kr"] {
-        assert!(
-            lanes.contains(&lane),
-            "foundation lane {lane} found no target: {lanes:?}"
-        );
-    }
+    assert!(
+        lanes.contains(&"postgres"),
+        "the foundation postgres lane found no target: {lanes:?}"
+    );
 }

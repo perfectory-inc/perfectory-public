@@ -89,21 +89,6 @@ pub struct StreamingPutObjectRequest {
     pub sha256: Option<String>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-/// Result of a successful object storage smoke round trip.
-pub struct ObjectStorageSmokeReport {
-    /// Object key used for the smoke object.
-    pub key: String,
-    /// Number of bytes written and read back exactly.
-    pub bytes_verified: usize,
-    /// Number of successful write requests in this smoke run.
-    pub put_request_count: u64,
-    /// Number of successful read requests in this smoke run.
-    pub get_request_count: u64,
-    /// Number of successful delete requests in this smoke run.
-    pub delete_request_count: u64,
-}
-
 /// Checksum + size of an existing object obtained by reading its bytes back and rehashing them.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StreamingObjectRehash {

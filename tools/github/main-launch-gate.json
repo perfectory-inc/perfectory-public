@@ -77,10 +77,6 @@
             "integration_id": 15368
           },
           {
-            "context": "required/intelligence",
-            "integration_id": 15368
-          },
-          {
             "context": "required/repository",
             "integration_id": 15368
           },

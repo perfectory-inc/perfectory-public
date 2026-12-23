@@ -48,7 +48,6 @@ pub mod pipes;
 pub mod profile_gateway_contract;
 pub mod provider_outcome;
 pub mod public_data_control_support;
-pub mod r2_command_support;
 pub mod r2_layout;
 pub mod refusal;
 pub mod runtime_environment;

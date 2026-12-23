@@ -259,8 +259,6 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
             problems.append(f"missing node metadata: {node['id']}")
         if kind in TABLE_TYPES and not node.get("table_name", "").startswith(kind.removesuffix("_table") + "."):
             problems.append(f"wrong table type: {node['id']}")
-        if kind in TABLE_TYPES and node.get("runtime_bindings") != [{"kind": "lakehouse_contract", "value": node.get("table_name")}]:
-            problems.append(f"lakehouse runtime binding disagrees with table: {node['id']}")
         if kind == "source_group":
             if node.get("unmapped_status") != "collected_only":
                 problems.append(f"source group needs collected_only fallback: {node['id']}")

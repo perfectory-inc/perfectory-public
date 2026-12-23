@@ -6,15 +6,22 @@
     "Patch and digest updates and lockfile maintenance open ready pull requests that Renovate merges once their CI is green; minor and major (non-security) updates open as drafts for a person to review.",
     "A branch is rebased only when it conflicts (rebaseWhen conflicted). main has no merge queue and no required checks before launch: the default rebased every automerge branch each time main moved, a CI run each time (100 runs in an hour on 2026-12-17). A draft, and everything while it is held from merging, is rebased only inside the schedule (updateNotScheduled false), and commitHourlyLimit spreads what is left: five branches in conflict were pushed again every three hours, 286 runs in seven hours on 2026-12-22, and an urgent fix stood behind them. An update that merges itself keeps the default, because Renovate also merges only inside the schedule then. Security updates pass both limits. An update that breaks main together with another is caught after the push by main's checks and its culprit alert.",
     "Security (vulnerability) updates automerge once CI is green, even a major: the vulnerability risk outweighs the regression risk and CI is the gate; this holds for security updates only.",
-    "Renovate fixes the advisories of direct dependencies only; a transitive one is fixed by the weekly lockfile maintenance. It has no PR limit of its own: the open draft minor PRs held the repository's limits every Monday, so it never opened (2026-12-01, seven transitive advisories). The dashboard's lock file maintenance checkbox runs it at once.",
-    "The dependency dashboard is one issue listing pending, blocked and rate-limited updates, with the manual-run checkbox.",
+    "A crate, npm or Python release waits three days before it is raised: a patch merges with no person reading it, and a malicious release is usually found and pulled within that time. Security updates do not wait. minimumReleaseAgePackageManagerSync passes the same age to pnpm (and to cargo from 1.100) for the transitive packages Renovate does not choose; uv gets it from --exclude-newer in each requirements header. pnpm-workspace.yaml sets no age of its own: pnpm checks a set age against every locked package on each install, so a security update younger than it would fail CI. Images, actions and providers do not wait: a registry that gives no release time would hold their updates forever.",
+    "Renovate fixes the advisories of direct dependencies only; a transitive one is fixed by the weekly lockfile maintenance. It has no PR limit of its own: the open draft minor PRs held the repository's limits every Monday, so it never opened (2026-12-01, seven transitive advisories).",
+    "There is no dependency dashboard: it is a GitHub issue, and this repository's issues are off. scripts/ci/repository_drift.py reports a ready update that stays red.",
     "OpenTofu providers and modules (platforms/foundation-platform/infra/*): the terraform manager moves the exact version in every stack and its .terraform.lock.hcl hashes in one branch per update kind, read from the OpenTofu registry the lock files name.",
     "Python pins are the uv-compiled requirements.txt and requirements-<name>.txt files (their header names the uv pip compile command): the pip-compile manager moves the direct pins of the requirements(-<name>).in beside each and regenerates the hashed file, so security fixes reach them too. Renovate reads only options written --option=value (never -o or a separated value) and refuses an option it does not list, such as --python-platform (lib/modules/manager/pip-compile/common.ts)."
   ],
-  "extends": ["config:recommended"],
+  "extends": [
+    "config:recommended",
+    "security:minimumReleaseAgeCrate",
+    "security:minimumReleaseAgeNpm",
+    "security:minimumReleaseAgePypi"
+  ],
+  "minimumReleaseAgePackageManagerSync": true,
   "timezone": "Asia/Seoul",
   "schedule": ["before 9am on monday"],
-  "dependencyDashboard": true,
+  "dependencyDashboard": false,
   "semanticCommits": "enabled",
   "prConcurrentLimit": 6,
   "prHourlyLimit": 3,
@@ -43,9 +50,7 @@
     "managerFilePatterns": ["/(^|/)requirements(-[a-z0-9-]+)?\\.txt$/"]
   },
   "ignorePaths": [
-    "**/node_modules/**",
-    "scripts/guard/container-runtime-policy-self-test.sh",
-    "scripts/guard/container-images-match-the-contract-self-test.sh"
+    "**/node_modules/**"
   ],
   "customManagers": [
     {
@@ -83,17 +88,7 @@
       "versioningTemplate": "docker"
     },
     {
-      "description": "The Spark version the lakehouse engine contract names is the apache/spark image one (the Spark runtime test asserts they are equal), so it moves in the same group branch as the image copies.",
-      "customType": "regex",
-      "managerFilePatterns": ["/^platforms/foundation-platform/contracts/lakehouse/lakehouse-engine\\.contract\\.json$/"],
-      "matchStrings": ["\"spark\": \\{\\s*\"version\": \"(?<currentValue>\\d+\\.\\d+\\.\\d+)\""],
-      "depNameTemplate": "apache/spark",
-      "datasourceTemplate": "docker",
-      "versioningTemplate": "docker",
-      "extractVersionTemplate": "^(?<version>\\d+\\.\\d+\\.\\d+)-scala2\\.12-java17-python3-ubuntu$"
-    },
-    {
-      "description": "The OpenTofu version every stack requires is the opentofu image's (scripts/catalog/sync-container-images.py checks they are equal), so it moves in the same group branch as the image copies.",
+      "description": "The OpenTofu version every stack requires is the opentofu image's, so it moves in the same group branch as the image copies.",
       "customType": "regex",
       "managerFilePatterns": [
         "/^platforms/foundation-platform/infra/[^/]+/main\\.tf$/"
@@ -106,7 +101,7 @@
       "versioningTemplate": "docker"
     },
     {
-      "description": "Every copy of a pinned image reference, the same pattern scripts/catalog/sync-container-images.py checks against the contract.",
+      "description": "Every copy of a pinned image reference.",
       "customType": "regex",
       "managerFilePatterns": ["/.*/"],
       "matchStrings": [
@@ -134,12 +129,12 @@
       "enabled": false
     },
     {
-      "description": "pnpm overrides are rendered from tools/npm/security-overrides.contract.json into each tree's pnpm-workspace.yaml, not edited.",
+      "description": "A pnpm override is a security floor `pnpm audit --fix` wrote, or the technology contract's pin; neither is a release to follow.",
       "matchDepTypes": ["pnpm.overrides"],
       "enabled": false
     },
     {
-      "description": "pnpm-workspace.yaml holds the rendered overrides and the reviewed allowBuilds; a fix moves the contract, not this file.",
+      "description": "pnpm-workspace.yaml holds the overrides and the reviewed allowBuilds.",
       "matchFileNames": ["**/pnpm-workspace.yaml"],
       "enabled": false
     },
@@ -153,6 +148,12 @@
       "matchManagers": ["github-actions"],
       "matchDepNames": ["Swatinem/rust-cache", "pnpm/action-setup"],
       "enabled": false
+    },
+    {
+      "description": "Dawneer's sign-in test makes its key with the rsa that openidconnect 4 builds on; a newer one is a second copy. It moves with openidconnect.",
+      "matchDatasources": ["crate"],
+      "matchDepNames": ["rsa"],
+      "allowedVersions": "<0.10"
     },
     {
       "matchManagers": ["github-actions"],
@@ -245,6 +246,11 @@
     {
       "matchUpdateTypes": ["lockFileMaintenance"],
       "draftPR": false
+    },
+    {
+      "description": "Held until the nationwide run is over, then this rule goes: a merge deploys, and Monday's updates would merge themselves while the run's lanes are working. They open and turn green meanwhile. Security updates still merge (vulnerabilityAlerts).",
+      "matchUpdateTypes": ["patch", "digest", "pin", "pinDigest", "lockFileMaintenance"],
+      "automerge": false
     }
   ]
 }

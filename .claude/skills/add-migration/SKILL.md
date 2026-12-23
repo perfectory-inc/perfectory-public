@@ -19,7 +19,6 @@ Each area owns one `migrations/` directory:
 - `products/gongzzang/migrations/`
 - `platforms/foundation-platform/migrations/`
 - `platforms/identity-platform/migrations/`
-- `platforms/intelligence-platform/migrations/`
 
 gongzzang detail SSOT: `products/gongzzang/migrations/README.md`.
 gongzzang rule: DB schema changes need user approval BEFORE creating the
@@ -35,26 +34,14 @@ sqlx migrate add --timestamp <snake_case_intent>
 
 Why `--timestamp` explicitly: sqlx infers SEQUENTIAL versioning when the last
 two existing versions differ by exactly 1, and would emit `last+1` instead of
-the current UTC timestamp. Both forms pass the guards,
+the current UTC timestamp. Both forms apply,
 but `+1` versions collide when two branches add migrations in parallel;
 `--timestamp` avoids that.
 
-## Guards that enforce this
+## What enforces this
 
-- `bash scripts/guard/migration-naming.sh` — all four areas, filename regex and tree-wide unique version
-  `^[0-9]{14}_[a-z0-9_]+\.sql$` (part of `scripts/guard/monorepo-guard.sh`).
-- `bash scripts/guard/migrations-go-forward-only.sh` — a change may add a migration, never modify,
-  rename or delete one main has; the main auto-revert never reverts a migration either.
-- gongzzang additionally: repo-guard `migration-version-prefixes` (same regex
-  + rejects duplicate version prefixes). Runs in CI
-  (`.github/workflows/gongzzang-ci.yml`, step "Migration version prefixes");
-  manual run from `products/gongzzang/`:
-
-  ```bash
-  cargo run -q -p repo-guard -- migration-version-prefixes
-  ```
-
-  Expected output: `migration-version-prefixes-ok files=<n>`.
+- `scripts/ci/ci_wait.py --land` refuses a change to a migration main already has and a version used twice.
+- CI's `monorepo-guard` runs squawk over new migrations and applies every area's to an empty database.
 
 ## Local DB recreate caveat
 

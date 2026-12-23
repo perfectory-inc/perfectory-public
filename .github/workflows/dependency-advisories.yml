@@ -1,7 +1,6 @@
 name: dependency-advisories
-# A RUSTSEC advisory or a yank reaches main without a commit. This daily run finds it before an
-# unrelated pull request does: the check names each one in an `advisory` annotation,
-# and security-alerts.yml carries it to Slack #alerts (the cargo-advisories source). It gates no pull request. The fixes themselves arrive as Renovate pull requests
+# An advisory reaches main without a commit. This daily scan files each one as a code scanning alert, which
+# security-alerts.yml carries to Slack #alerts. It gates no pull request. The fixes arrive as Renovate pull requests
 # (.github/renovate.json).
 on:
   schedule:
@@ -15,54 +14,6 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  check:
-    name: Cargo advisories
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    # Whether main has advisories, for the Renovate pulse: the check step's own outcome,
-    # not the job's (a failed setup is not an advisory).
-    outputs:
-      advisories: ${{ steps.workspaces.outcome }}
-    steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          persist-credentials: false
-      - name: Generate the declared artifacts
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      # A run that fails before the check still uploads a (empty) summary.
-      - name: Start the summary
-        run: mkdir -p target/supply-chain && touch target/supply-chain/cargo-advisories.md
-      - name: Restore pinned release binaries
-        uses: ./.github/actions/pinned-cache
-        with:
-          mode: restore
-      # Keeps ~/.cargo/registry, the crates `cargo metadata` downloads for every workspace, between
-      # daily runs; nothing is built, so one workspace keys it.
-      - name: Set up Rust
-        uses: ./.github/actions/rust-setup
-        with:
-          workspaces: |
-            tools/xtask
-          save: main
-      - name: Install cargo-deny
-        shell: bash
-        run: cargo xtask ci install-cargo-deny
-      # Every day the check first refuses a planted advisory, so a check that can no longer fail
-      # cannot report a clean main.
-      - name: The check refuses a planted advisory
-        run: bash scripts/ci/cargo-advisories-self-test.sh
-      - name: Every Cargo workspace on main
-        id: workspaces
-        run: bash scripts/ci/cargo-advisories.sh check target/supply-chain/cargo-advisories.md
-      - name: Upload supply-chain artifacts
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin)
-        with:
-          name: cargo-advisories
-          path: target/supply-chain/
-          if-no-files-found: error
-          retention-days: 7
   # Every advisory on main, filed as a code scanning alert in the
   # repository's Security tab by the same pinned OSV-Scanner the gate runs. It gates nothing: a pull
   # request fails only on what its own lockfile changes bring, and the fixes arrive as Renovate pull
@@ -86,14 +37,13 @@ jobs:
           sarif_file: target/supply-chain/osv.sarif
           category: osv-scanner
   # The repository against tools/github (the part the workflow token can read) and
-  # Renovate's pulse while main has advisories. The job fails on drift or silence and names each
+  # Renovate's pulse. The job fails on drift or silence and names each
   # finding in a `repository-drift` annotation; when that verdict changes, `repository-alert` tells
   # Slack #alerts through the platform's alarm topic (scripts/ci/ci_alert.py, W123). A run that cannot
   # read GitHub is no verdict. Reads GitHub only, no crates.
   repository:
     name: Repository drift and Renovate pulse
-    needs: [check]
-    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -110,10 +60,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          ADVISORIES: ${{ needs.check.outputs.advisories }}
         run: |
           mkdir -p target/repository-drift
-          python3 scripts/ci/repository_drift.py check target/repository-drift/summary.md --advisories "$ADVISORIES"
+          python3 scripts/ci/repository_drift.py check target/repository-drift/summary.md
       # The check records success|failure|unreadable and exits 0 (a crash leaves no record, and this
       # step does not run); this step turns the record into the job's verdict.
       - name: Say whether the repository drifted

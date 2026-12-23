@@ -12,7 +12,7 @@ use stewardship_domain::{
 use stewardship_infrastructure::PgLineageStewardshipStore;
 use uuid::Uuid;
 
-// Synthetic parcels in the repository-reserved 99999 namespace (public-fixture-safety).
+// Synthetic parcels in the repository-reserved 99999 namespace (public-repository-safety).
 const NEW_A: &str = "9999930100100010000";
 const NEW_B: &str = "9999930100100020000";
 const OLD: &str = "9999910100100010000";
@@ -398,7 +398,7 @@ async fn only_standing_decisions_in_effect_fold_and_each_folds_once() -> TestRes
     .await
 }
 
-// Synthetic 법정동 codes in the repository-reserved 99999 namespace (public-fixture-safety).
+// Synthetic 법정동 codes in the repository-reserved 99999 namespace (public-repository-safety).
 const OLD_DONG_A: &str = "9999910100";
 const OLD_DONG_B: &str = "9999910200";
 const OLD_DONG_SPLIT: &str = "9999910300";

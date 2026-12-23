@@ -17,9 +17,6 @@ import { ParcelPublicAuctionByPnuSchema as Generated } from "./public-auction.ge
 // content-addressed by sha256 on the catalog edge. A round may legitimately carry none, and a
 // revision-1 round has no `photos` at all: both read as [].
 const GeneratedRound = Generated.shape.public_auction.shape.rounds.element;
-const PublicAuctionPhotoSchema = GeneratedRound.shape.photos.unwrap().unwrap().element;
-
-export type PublicAuctionPhoto = z.infer<typeof PublicAuctionPhotoSchema>;
 
 export const PublicAuctionDocumentSchema = Generated.extend({
   pnu: PnuSchema,

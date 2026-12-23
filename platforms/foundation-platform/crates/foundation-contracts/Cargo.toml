@@ -16,6 +16,8 @@ serde = { workspace = true }
 serde_json = { workspace = true }
 utoipa = { workspace = true }
 uuid = { workspace = true }
-foundation-shared-kernel = { workspace = true }
 catalog-domain = { workspace = true }
 foundation-workspace-hack.workspace = true
+
+[dev-dependencies]
+foundation-shared-kernel = { workspace = true }

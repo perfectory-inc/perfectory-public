@@ -3,8 +3,7 @@
 use std::collections::BTreeMap;
 
 use lakehouse_infrastructure::{
-    live_lakehouse_smoke_enabled, validate_lakehouse_smoke_table_name, LakehouseCatalogConfig,
-    LakehouseCatalogConfigError, LakehouseCatalogProvider, DEFAULT_LAKEHOUSE_SMOKE_TABLE,
+    LakehouseCatalogConfig, LakehouseCatalogConfigError, LakehouseCatalogProvider,
 };
 
 fn vars(entries: &[(&str, &str)]) -> BTreeMap<String, String> {
@@ -154,49 +153,6 @@ fn debug_output_redacts_catalog_token() -> Result<(), LakehouseCatalogConfigErro
     assert!(debug.contains("catalog_token: \"<redacted>\""));
     assert!(!debug.contains("secret-token"));
     Ok(())
-}
-
-#[test]
-fn live_lakehouse_smoke_requires_exact_opt_in() {
-    assert!(!live_lakehouse_smoke_enabled(None));
-    assert!(!live_lakehouse_smoke_enabled(Some("")));
-    assert!(!live_lakehouse_smoke_enabled(Some(" 1 ")));
-    assert!(!live_lakehouse_smoke_enabled(Some("true")));
-    assert!(live_lakehouse_smoke_enabled(Some("1")));
-}
-
-#[test]
-fn default_lakehouse_smoke_table_targets_silver_industrial_complexes(
-) -> Result<(), LakehouseCatalogConfigError> {
-    assert_eq!(DEFAULT_LAKEHOUSE_SMOKE_TABLE, "silver.industrial_complex");
-    validate_lakehouse_smoke_table_name(DEFAULT_LAKEHOUSE_SMOKE_TABLE.as_str())?;
-    Ok(())
-}
-
-#[test]
-fn smoke_table_name_rejects_path_like_or_ambiguous_values() {
-    for table_name in [
-        "",
-        " silver.industrial_complex",
-        "silver.industrial_complex ",
-        "/silver.industrial_complex",
-        "silver/industrial_complexes",
-        "silver\\industrial_complexes",
-        "silver..industrial_complexes",
-        "silver.",
-        ".industrial_complexes",
-        "silver.industrial complexes",
-        "silver.industrial-complexes",
-        "Silver.industrial_complexes",
-        "silver",
-    ] {
-        let result = validate_lakehouse_smoke_table_name(table_name);
-
-        assert!(matches!(
-            result,
-            Err(LakehouseCatalogConfigError::InvalidSmokeTableName(_))
-        ));
-    }
 }
 
 #[test]

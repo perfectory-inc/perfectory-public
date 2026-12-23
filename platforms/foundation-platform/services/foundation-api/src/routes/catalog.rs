@@ -174,8 +174,7 @@ impl From<CatalogError> for ApiError {
 impl From<LakehouseError> for ApiError {
     fn from(error: LakehouseError) -> Self {
         match error {
-            LakehouseError::InvalidContract(message)
-            | LakehouseError::InvalidLakehouseRegistryInput(message) => Self::BadRequest(message),
+            LakehouseError::InvalidContract(message) => Self::BadRequest(message),
             LakehouseError::IndustrialComplexGoldPointerVersionConflict { expected, current } => {
                 Self::Conflict(format!(
                     "industrial complex gold pointer version mismatch: expected_current_version={expected:?}, current={current:?}"

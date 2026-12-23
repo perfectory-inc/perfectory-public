@@ -1,5 +1,5 @@
 {
-  "$comment": "The acceptance gates: every bound that accepts or refuses data, declared once. One entry is one ODCS v3.1.0 DataQuality object (type custom, engine foundation): `description` says what the gate measures, `businessImpact` what a failure does, `authoritativeDefinitions` the decision, and `implementation` its numbers. `implementation.thresholds.<name>` compares a measured value by one ODCS operator (mustBeLessThan, mustBeLessOrEqualTo, mustBeGreaterThan, mustBeGreaterOrEqualTo); `implementation.arguments.<name>` is a parameter of the measure (a floor, a minimum sample). Every number carries its `unit` and its `reason`: the measurement it was set from, or, when none was recorded, the commit that set it and `measured: false`. `implementation.evaluatedBy` names the files that read the gate by its id; the gate is judged there, in the run, before anything is written (a run refuses), and a Dagster asset check of that id shows it. Readers: acceptance_gates.py (orchestration/foundation_dagster) and foundation_publisher_core::acceptance_gates. scripts/guard/acceptance-gates-come-from-the-list.sh holds the shape and refuses a bound written as a number in a gate's code.",
+  "$comment": "The acceptance gates: every bound that accepts or refuses data, declared once. One entry is one ODCS v3.1.0 DataQuality object (type custom, engine foundation): `description` says what the gate measures, `businessImpact` what a failure does, `authoritativeDefinitions` the decision, and `implementation` its numbers. `implementation.thresholds.<name>` compares a measured value by one ODCS operator (mustBeLessThan, mustBeLessOrEqualTo, mustBeGreaterThan, mustBeGreaterOrEqualTo); `implementation.arguments.<name>` is a parameter of the measure (a floor, a minimum sample). Every number carries its `unit` and its `reason`: the measurement it was set from, or, when none was recorded, the commit that set it and `measured: false`. `implementation.evaluatedBy` names the files that read the gate by its id; the gate is judged there, in the run, before anything is written (a run refuses), and a Dagster asset check of that id shows it. Readers: acceptance_gates.py (orchestration/foundation_dagster) and foundation_publisher_core::acceptance_gates. The semgrep rule acceptance-gate-numbers-come-from-the-list refuses a bound written as a number in that code.",
   "schema_version": "foundation-platform.acceptance_gates.v1",
   "decision": "ADR-0647",
   "gates": [
@@ -150,81 +150,6 @@
             "mustBeLessOrEqualTo": 0.5,
             "unit": "share",
             "reason": "a full building-lane bake took 19m20s (2026-10-29, 5,945,767 documents) and a patch breaks even at 29-52% of its base, so a change past half is always cheaper done in full; past 0.5 the only question left is whether the change can be believed, and one that nothing explains cannot."
-          }
-        }
-      }
-    },
-    {
-      "id": "write_amplification",
-      "name": "A commit added no more of a table's bytes than the keys it changed explain",
-      "type": "custom",
-      "engine": "foundation",
-      "dimension": "conformity",
-      "severity": "error",
-      "description": "For a range-written table, the share of its bytes its last data commit added, against the share of its keys the commit says it changed (the snapshot summary's foundation.keys-changed), the key share floored.",
-      "businessImpact": "The shape-ledger run fails at once (scripts/ops/shape-ledger-check.py), so a write that rewrites far more than it changed is seen the day it lands.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0314"
-        },
-        {
-          "type": "decision",
-          "url": "ADR-0344"
-        }
-      ],
-      "implementation": {
-        "evaluatedBy": [
-          "platforms/foundation-platform/scripts/ops/shape-ledger-check.py"
-        ],
-        "thresholds": {
-          "bytes_per_key_share": {
-            "measure": "the share of the table's bytes the commit added over the share of its keys it changed",
-            "mustBeLessOrEqualTo": 10,
-            "unit": "times the key share",
-            "measured": false,
-            "reason": "Set by 67bc46433 (#903, 2026-10-28) with the incident it catches and no measurement of the bound: on 2026-10-26 a 0.12% change added 100% of gold.parcel_panel's bytes, over 800 times its key share; a merge-on-read merge writes the changed rows and one delete file per touched data file."
-          }
-        },
-        "arguments": {
-          "key_share_floor": {
-            "value": 0.01,
-            "unit": "share",
-            "measured": false,
-            "reason": "Set by 67bc46433 (#903, 2026-10-28): the key share is floored so a small table or a small change is not judged on noise."
-          }
-        }
-      }
-    },
-    {
-      "id": "region_read_share",
-      "name": "A one-region read opens a bounded share of a table's files",
-      "type": "custom",
-      "engine": "foundation",
-      "dimension": "conformity",
-      "severity": "error",
-      "description": "For a table written range-distributed by its cluster key, the mean share of its data files a read of one region (the key's first digits: a 시도 for pnu) opens, against the higher of the bound and what files in perfect key order reach with that many files (2 / (files + 1)).",
-      "businessImpact": "The shape-ledger run fails the table, and lakehouse maintenance re-sorts a table past it: one number for both, so the check never fails a table maintenance does not repair.",
-      "authoritativeDefinitions": [
-        {
-          "type": "decision",
-          "url": "ADR-0314"
-        },
-        {
-          "type": "decision",
-          "url": "ADR-0344"
-        }
-      ],
-      "implementation": {
-        "evaluatedBy": [
-          "platforms/foundation-platform/scripts/ops/table_layout.py"
-        ],
-        "thresholds": {
-          "region_read_share": {
-            "measure": "the mean share of the table's data files a one-region read opens",
-            "mustBeLessOrEqualTo": 0.5,
-            "unit": "share",
-            "reason": "Range-written tables measured 2026-10-28 read 0.16-0.33 of their files per region; the three whose files all span the country read 1.00. That day every one of gold.parcel_panel's 9 files spanned PNUs 11..52, so each by-PNU shard read the whole 4 GB table."
           }
         }
       }

@@ -102,8 +102,6 @@ jobs:
       # The publisher's build peaked at 16.7 GiB anonymous memory; the runner has 16 GB.
       - name: Room for the build
         run: bash scripts/ci/release-build-runner-room.sh
-      - name: Install skopeo
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" skopeo
       # The build script fetches its pins through the pinned fetcher, from this runner's architecture's
       # cache (the same x86 key the build job saves).
       - name: Restore pinned release binaries
@@ -179,8 +177,6 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
       - name: Room for the build
         run: bash scripts/ci/release-build-runner-room.sh
-      - name: Install skopeo
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" skopeo
       # The linux-aarch64 extension files are pinned downloads too, from this runner's own cache: every
       # pinned cache's key names the architecture, because runner.os is Linux on both runners and the x86
       # cache holds no aarch64 file. This job saves what it fetched on main, below.
@@ -218,8 +214,8 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2 (SHA pin)
         with:
           subject-checksums: ${{ runner.temp }}/aws/buildcache.sha256
-      # Only the files this job fetched (the aarch64 extension files), not every aarch64 pin: the pinned
-      # family's cache budget (tools/ci/actions-cache-budget.contract.json) has no room for a second full set.
+      # Only the files this job fetched (the aarch64 extension files), not every aarch64 pin: the repository's
+      # 10 GB of Actions cache has no room for a second full set.
       - name: Save pinned release binaries
         uses: ./.github/actions/pinned-cache
         with:
@@ -269,8 +265,6 @@ jobs:
         with:
           persist-credentials: false
       # The arm image has no skopeo (aws-images installs it the same way).
-      - name: Install skopeo
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" skopeo
       - name: Sign in to GitHub's container registry
         env:
           GITHUB_TOKEN: ${{ github.token }}

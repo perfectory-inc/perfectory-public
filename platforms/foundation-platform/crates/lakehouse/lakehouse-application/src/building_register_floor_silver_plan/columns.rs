@@ -1,15 +1,5 @@
 //! Column lists for the building-register floor Silver handoff.
 
-use lakehouse_domain::LakehouseTableContract;
-
-pub(super) fn column_names(contract: &LakehouseTableContract) -> Vec<String> {
-    contract
-        .columns
-        .iter()
-        .map(|column| column.name.to_owned())
-        .collect()
-}
-
 pub(super) fn building_register_floor_transport_columns() -> Vec<String> {
     [
         "floor_row_id",

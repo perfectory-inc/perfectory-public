@@ -13,7 +13,6 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 ENDPOINT_CATALOG = ROOT / "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
-LANE_REGISTRY = ROOT / "platforms/foundation-platform/contracts/public-data-bronze-lane-registry.v1.json"
 OUTPUT = ROOT / "platforms/foundation-platform/docs/catalog/public-data-collection-catalog.md"
 
 
@@ -26,10 +25,8 @@ def md(value: Any) -> str:
     return text.replace("|", "\\|").replace("\n", " ").strip()
 
 
-def status_for(endpoint: dict[str, Any], default_lanes: set[str]) -> str:
+def status_for(endpoint: dict[str, Any]) -> str:
     lane = endpoint["source_acquisition_lane"]
-    if lane in default_lanes and endpoint["national_collection_allowed"]:
-        return "기본 실행"
     if lane == "provider_inventory_missing":
         return "제공기관 목록 없음"
     if lane == "disabled_api_duplicate":
@@ -38,23 +35,15 @@ def status_for(endpoint: dict[str, Any], default_lanes: set[str]) -> str:
         return "수동 승인"
     if lane == "open_api_only":
         return "API 예정"
-    if lane == "provider_dataset_file":
+    if lane in ("bulk_file", "provider_dataset_file"):
         return "파일 실행"
     if lane in ("public_json_api", "public_web_page"):
-        # 국가 수집 오케스트레이터가 아니라 전용 커맨드가 수집한다.
         return "전용 커맨드"
     return "확인 필요"
 
 
-def render(endpoint_doc: dict[str, Any], lane_doc: dict[str, Any]) -> str:
+def render(endpoint_doc: dict[str, Any]) -> str:
     endpoints = endpoint_doc["endpoints"]
-    lanes = lane_doc["lanes"]
-    default_lanes = {
-        source_lane
-        for lane in lanes
-        if lane["status"] == "enabled" and lane["include_by_default"]
-        for source_lane in lane["source_acquisition_lanes"]
-    }
 
     provider_counts = Counter(endpoint["provider"] for endpoint in endpoints)
     group_counts = Counter(endpoint["group"] for endpoint in endpoints)
@@ -85,7 +74,6 @@ def render(endpoint_doc: dict[str, Any], lane_doc: dict[str, Any]) -> str:
         "## 기준 문서",
         "",
         "- [공공 소스 엔드포인트 카탈로그](../../contracts/public-source-endpoint-catalog.v1.json) — 무엇을 수집할 수 있는지",
-        "- [Bronze 수집 레인 레지스트리](../../contracts/public-data-bronze-lane-registry.v1.json) — 어떤 방식으로 실행하는지",
         "",
         "## 현재 카탈로그 규모",
         "",
@@ -93,35 +81,20 @@ def render(endpoint_doc: dict[str, Any], lane_doc: dict[str, Any]) -> str:
         f"- 고유 dataset slug: **{unique_dataset_count}개**",
         f"- 고유 Bronze source slug: **{unique_source_count}개**",
         f"- 국가 수집 허용 endpoint: **{allowed_count}개**",
-        f"- 기본 실행 레인에 포함되는 endpoint: **{sum(status_for(e, default_lanes) == '기본 실행' for e in endpoints)}개**",
         "",
         "## 제공기관별 정리",
         "",
-        "| 제공기관 | endpoint 수 | 국가 수집 허용 | 기본 실행 | 주요 상태 |",
-        "|---|---:|---:|---:|---|",
+        "| 제공기관 | endpoint 수 | 국가 수집 허용 | 주요 상태 |",
+        "|---|---:|---:|---|",
     ]
     for provider in sorted(provider_counts):
         provider_endpoints = [e for e in endpoints if e["provider"] == provider]
-        statuses = Counter(status_for(e, default_lanes) for e in provider_endpoints)
+        statuses = Counter(status_for(e) for e in provider_endpoints)
         status_text = ", ".join(f"{key} {statuses[key]}" for key in sorted(statuses))
         lines.append(
             f"| {md(provider)} | {len(provider_endpoints)} | "
             f"{sum(e['national_collection_allowed'] for e in provider_endpoints)} | "
-            f"{sum(status_for(e, default_lanes) == '기본 실행' for e in provider_endpoints)} | {md(status_text)} |"
-        )
-
-    lines += [
-        "",
-        "## 수집 레인",
-        "",
-        "| 레인 | 상태 | 기본 포함 | 제공기관 | endpoint 그룹 |",
-        "|---|---|---:|---|---|",
-    ]
-    for lane in lanes:
-        lines.append(
-            f"| `{md(lane['lane_id'])}` | {md(lane['status'])} | "
-            f"{str(lane['include_by_default']).lower()} | {md(lane['provider'])} | "
-            f"{md(', '.join(lane['endpoint_groups']))} |"
+            f"{md(status_text)} |"
         )
 
     lines += [
@@ -234,7 +207,7 @@ def render(endpoint_doc: dict[str, Any], lane_doc: dict[str, Any]) -> str:
             f"{md(endpoint['display_name_ko'])} | "
             f"{md(acquisition_names.get(endpoint['source_acquisition_lane'], endpoint['source_acquisition_lane']))} | "
             f"{str(endpoint['national_collection_allowed']).lower()} | "
-            f"{status_for(endpoint, default_lanes)} |"
+            f"{status_for(endpoint)} |"
         )
 
     lines += [
@@ -255,7 +228,7 @@ def main() -> int:
     parser.add_argument("--check", action="store_true", help="fail if the generated file is stale")
     args = parser.parse_args()
 
-    rendered = render(load_json(ENDPOINT_CATALOG), load_json(LANE_REGISTRY))
+    rendered = render(load_json(ENDPOINT_CATALOG))
     if args.check:
         if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != rendered:
             print(f"stale generated catalog: {OUTPUT}", file=sys.stderr)
