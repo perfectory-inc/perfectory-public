@@ -10,4 +10,7 @@ html {
   /* Pretendard 600 의 무게감 유지를 위한 antialias */
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* A Korean word breaks at its spaces, not between any two of its letters. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }

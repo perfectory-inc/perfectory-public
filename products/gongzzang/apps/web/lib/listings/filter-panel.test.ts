@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import {
   filterControls,
+  LISTING_FILTERS,
   positionsFromRange,
   rangeFromPositions,
   type SliderSpec,
@@ -22,13 +23,11 @@ describe("filterControls", () => {
       "range:deposit_krw",
       "range:monthly_rent_krw",
       "eq:price_negotiable",
-      "in:jimok",
-      "range:area_m2",
-      "range:price_per_m2",
-      "eq:has_building",
     ]);
     // A place attribute's values carry the source's names.
-    expect(controls.find((c) => c.name === "jimok")).toMatchObject({ labels: { "08": "대" } });
+    expect(filterControls(LISTING_FILTERS).find((c) => c.name === "jimok")).toMatchObject({
+      labels: { "08": "대" },
+    });
     expect(controls.find((c) => c.name === "deal_type")).toMatchObject({ valueSchema: "DealType" });
     expect(controls.find((c) => c.name === "sale_price_krw")).toMatchObject({ integer: true });
   });
@@ -46,8 +45,10 @@ describe("slider scale", () => {
     expect(sliderValue(area, 37)).toBe(3_700);
   });
 
-  it("position and value round-trip at every stop", () => {
-    for (const spec of [price, area])
+  it("position and value round-trip at every stop of each slider the contract declares", () => {
+    const declared = LISTING_FILTERS.flatMap(({ slider }) => slider ?? []);
+    expect(declared.length).toBeGreaterThan(0);
+    for (const spec of [area, ...declared])
       for (let p = 0; p <= spec.steps; p++)
         expect(sliderPosition(spec, sliderValue(spec, p))).toBe(p);
   });
