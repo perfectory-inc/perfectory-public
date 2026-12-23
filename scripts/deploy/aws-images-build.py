@@ -374,13 +374,21 @@ def fetch_extensions(output: Path) -> list[str]:
 
 
 def loads_offline(archive: Path, config: str) -> None:
-    """The code location's publisher loads its own extension files with no network, and Dagster imports."""
+    """The code location's publisher loads its own extension files and runs its search engine with no network, and
+    Dagster imports."""
     loaded = run("docker", "load", "--input", str(archive), capture=True)
     match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
     if (match.group(1) if match else None) != config:
         raise SystemExit(f"FAIL aws-images: the loaded code location is not {config}: {loaded.strip()}")
     run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "foundation-outbox-publisher", config,
         "verify-lakehouse-engine-extensions")
+    # The index lane's search engine, by the image's own user on a root it cannot write (run a551ec70, 2026-12-23: the
+    # engine makes a directory where it stands, which was the image's).
+    contract = json.loads((PLATFORM_TREE / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
+    engine = contract["data_api"]["engine_image"]
+    run("docker", "run", "--rm", *OFFLINE, "--read-only", "--tmpfs", "/tmp",
+        f"--env=FOUNDATION_PLATFORM_SEARCH_INDEX_ENGINE_IMAGE={engine}",
+        "--entrypoint", "foundation-outbox-publisher", config, "verify-search-engine")
     run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "python", config, "-c",
         "import dagster, dagster_aws, dagster_postgres; print('aws-images: dagster', dagster.__version__)")
     instance_loads(config)

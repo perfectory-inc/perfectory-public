@@ -46,7 +46,7 @@ use crate::{gold_versions_support::contract as table_contract, search_engine::Ow
 const INDEX_CONTRACT: &str = include_str!("../../../config/search-index.contract.json");
 /// The engine image the data API's task runs (contract `data_api.engine_image`): the run builds the names on an engine
 /// of its own of that release and leaves its snapshot in the work store.
-const ENGINE_IMAGE_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_ENGINE_IMAGE";
+pub const ENGINE_IMAGE_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_ENGINE_IMAGE";
 /// The engine's key that may write documents and settings.
 pub const KEY_ENV: &str = "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY";
 /// The 시도 the index holds, two digits each, comma-separated; unset: every 시도.
@@ -66,19 +66,19 @@ const TASK_TIMEOUT: Duration = Duration::from_secs(600);
 #[derive(Debug, Deserialize)]
 pub struct IndexContract {
     table: String,
-    index: String,
+    pub index: String,
     next_index: String,
     sync_index: String,
     sync_document: String,
     primary_key: String,
     batch_documents: usize,
-    search_only_uid: String,
+    pub search_only_uid: String,
     pub serving_files: ServingFiles,
     parcels: ParcelCopy,
     places: PlaceCopy,
     regions: RegionCopy,
     roads: RoadCopy,
-    settings: Settings,
+    pub settings: Settings,
 }
 
 /// The files the init container leaves for the domain-1 service.
@@ -692,7 +692,7 @@ pub async fn search_key(client: &Client, contract: &IndexContract) -> anyhow::Re
 }
 
 /// Waits for an engine task and refuses one that failed.
-async fn finished(client: &Client, task: TaskInfo, what: &str) -> anyhow::Result<()> {
+pub async fn finished(client: &Client, task: TaskInfo, what: &str) -> anyhow::Result<()> {
     let task = task
         .wait_for_completion(client, None, Some(TASK_TIMEOUT))
         .await

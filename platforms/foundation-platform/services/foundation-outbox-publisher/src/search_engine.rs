@@ -10,7 +10,10 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use meilisearch_sdk::client::Client;
+use serde_json::json;
 use tokio::process::{Child, Command};
+
+use crate::search_name_index_sync::{finished, index_contract, search_key, ENGINE_IMAGE_ENV};
 
 /// The engine's program in the code location image.
 const PROGRAM: &str = "meilisearch";
@@ -45,6 +48,10 @@ impl OwnEngine {
             .arg(work.join("names"))
             .arg("--snapshot-dir")
             .arg(&snapshots)
+            // Made at every start; its default is `dumps/` where the process stands, the image's own directory its user
+            // may not write (run a551ec70, 2026-12-23).
+            .arg("--dump-dir")
+            .arg(work.join("dumps"))
             .args(["--http-addr", &address.to_string()])
             .args([
                 "--env",
@@ -59,6 +66,8 @@ impl OwnEngine {
         let mut process = command
             // Not an argument: the process list shows those.
             .env("MEILI_MASTER_KEY", master_key)
+            // It builds a snapshot in the temporary directory, so that is here too.
+            .env("TMPDIR", work)
             // The run's stdout is its report's.
             .stdout(Stdio::null())
             .kill_on_drop(true)
@@ -110,4 +119,53 @@ impl OwnEngine {
     pub async fn stop(mut self) -> anyhow::Result<()> {
         self.process.kill().await.context("cannot stop the engine")
     }
+}
+
+/// `verify-search-engine`: the engine as the lane runs it, on one synthetic name, by the image's own user with no
+/// network: filled with the contract's settings, left as a snapshot, started again from it, and asked with the
+/// search-only key the snapshot carries. The image build runs it (`scripts/deploy/aws-images-build.py`).
+///
+/// # Errors
+/// Any step fails, or the engine started from the snapshot does not find the name.
+pub async fn verify() -> anyhow::Result<()> {
+    let contract = index_contract()?;
+    let engine_image = foundation_shared_kernel::settings::required(ENGINE_IMAGE_ENV)?;
+    let master_key = "synthetic-master-key";
+    let home = tempfile::tempdir()?;
+    let (first, second) = (home.path().join("first"), home.path().join("second"));
+    std::fs::create_dir_all(&first)?;
+    std::fs::create_dir_all(&second)?;
+    let (engine, client) = OwnEngine::start(&engine_image, master_key, &first, None).await?;
+    let index = client.index(&contract.index);
+    let task = index.set_settings(&contract.settings).await?;
+    finished(&client, task, "the settings").await?;
+    let task = index
+        .add_or_replace(
+            &[json!({"id": "a", "kind": "region", "name": "가상동", "display_name": "가상도 가상동"})],
+            Some("id"),
+        )
+        .await?;
+    finished(&client, task, "a name").await?;
+    let key = search_key(&client, &contract).await?;
+    finished(&client, client.create_snapshot().await?, "the snapshot").await?;
+    let snapshot = engine.snapshot()?;
+    engine.stop().await?;
+    let (engine, client) =
+        OwnEngine::start(&engine_image, master_key, &second, Some(&snapshot)).await?;
+    let reader = Client::new(client.get_host(), Some(key))?;
+    let found = reader
+        .index(&contract.index)
+        .search()
+        .with_query("가상동")
+        .execute::<serde_json::Value>()
+        .await?
+        .hits
+        .len();
+    ensure!(
+        found == 1,
+        "the engine started from its snapshot found {found} names"
+    );
+    engine.stop().await?;
+    println!("search-engine {engine_image}: filled, left as a snapshot and started again from it");
+    Ok(())
 }
