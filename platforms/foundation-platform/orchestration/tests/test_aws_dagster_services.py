@@ -145,10 +145,6 @@ class BothDatabasesAlarmOnWhatOnlyAPersonRaises(unittest.TestCase):
             self.assertEqual(alarm["for_each"], "${%s.alarms.database.load}" % contract, directory)
             self.assertEqual((alarm["metric_name"], alarm["threshold"], alarm["evaluation_periods"]),
                              ("${each.value.metric}", "${each.value.threshold}", "${each.value.periods}"))
-        # The platform's disk alarm moved into the list under its own name, so the alarm is kept, not made again.
-        self.assertRegex((aws_stack.STACK / "dagster.tf").read_text(encoding="utf-8"),
-                         r'moved \{\s*from = aws_cloudwatch_metric_alarm\.database_storage_low\s*'
-                         r'to\s*= aws_cloudwatch_metric_alarm\.database_load\["storage-low"\]\s*\}')
 
 
 class EveryAlarmTakesOneWayToTheChannel(unittest.TestCase):

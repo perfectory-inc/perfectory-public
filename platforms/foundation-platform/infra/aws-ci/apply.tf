@@ -350,7 +350,7 @@ data "aws_iam_policy_document" "apply_watch" {
   }
 
   # The one rule outside the account's Region: it carries the alarms of us-east-1 (CloudFront's metrics are there alone)
-  # to this Region's bus (infra/aws dagster.tf alarm_state_global).
+  # to this Region's bus (infra/aws alarm-channel.tf alarm_state_global).
   statement {
     sid       = "RelayTheGlobalAlarms"
     actions   = ["events:DeleteRule", "events:PutRule", "events:PutTargets", "events:RemoveTargets", "events:TagResource", "events:UntagResource"]

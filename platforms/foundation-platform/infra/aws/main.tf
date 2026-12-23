@@ -350,3 +350,8 @@ locals {
 output "private_subnet_ids" {
   value = { for zone, subnet in aws_subnet.private : zone => subnet.id }
 }
+
+resource "aws_service_discovery_private_dns_namespace" "platform" {
+  name = local.dagster.namespace
+  vpc  = aws_vpc.platform.id
+}

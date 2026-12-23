@@ -37,7 +37,8 @@ ONE_OFF = ("aws_ecs_task_definition.database_bootstrap", "aws_ecs_task_definitio
            "local.migrator_password",
            # identity's migrate task (identity.tf) opens and finalizes its database as the master, as foundation's does.
            # Gongzzang's migrate task (gongzzang.tf) makes its logins and database and opens it as the master.
-           "aws_ecs_task_definition.gongzzang_migrate",
+           "aws_ecs_task_definition.gongzzang_migrate", "data.aws_iam_policy_document.gongzzang_migrate_execution",
+           "aws_iam_role_policy.gongzzang_migrate_execution",
            "aws_ecs_task_definition.identity_migrate", "data.aws_iam_policy_document.identity_execution",
            "aws_iam_role_policy.identity_execution", "local.identity_execution_secrets")
 # dagster-aws 0.29.27 EcsRunLauncher.__init__: "Task definition prefix must be no more than 16 characters".
@@ -180,7 +181,9 @@ class TheRolloutMovesTheServiceLast(unittest.TestCase):
         service = body("aws_ecs_service.dagster")
         self.assertIs(service["wait_for_steady_state"], True)
         self.assertIs(service["force_new_deployment"], True)
-        self.assertEqual(references(service["triggers"]), [f"{APP.replace('aws_secretsmanager_secret.', 'aws_secretsmanager_secret_version.')}.secret_string_wo_version"])
+        self.assertEqual(references(service["triggers"]), ["local.database.password_versions.dagster_database"])
+        self.assertEqual(references(body("aws_secretsmanager_secret_version.dagster_database")["secret_string_wo_version"]),
+                         ["local.database.password_versions.dagster_database"])
 
 
 if __name__ == "__main__":

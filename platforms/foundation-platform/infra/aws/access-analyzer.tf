@@ -6,7 +6,7 @@
 # policy and blocks nothing.
 #
 # A new active finding tells the Slack channel, as a Chatbot custom notification through the role that publishes the
-# alarms' OK (dagster.tf alarm_ok: sns:Publish on the topic only), as backup.tf's failed jobs and health.tf's events
+# alarms' OK (alarm-channel.tf alarm_ok: sns:Publish on the topic only), as backup.tf's failed jobs and health.tf's events
 # do: the resource and its type only; the finding itself is read in the IAM console, Access Analyzer.
 resource "aws_accessanalyzer_analyzer" "external_access" {
   analyzer_name = "${local.project}-external-access"

@@ -1,6 +1,6 @@
 # Backups and the monthly restore drill (owner 2026-12-04, W127 plan §10 Q5; W130; contract backup.reason).
 #
-# Daily: the platform database's automated backups at backup.daily.retention_days (dagster.tf; the catalog's database
+# Daily: the platform database's automated backups at backup.daily.retention_days (platform-database.tf; the catalog's database
 # keeps its own as long, infra/aws-lakekeeper database.tf), with point-in-time recovery over the same days, and this AWS
 # Backup plan's daily snapshot into this Region's locked vault, kept as long. Monthly: the same plan's snapshot, kept
 # backup.monthly.delete_after_days; no copy in another Region (owner 2026-12-19). The drill:
@@ -149,7 +149,7 @@ resource "aws_backup_restore_testing_selection" "catalog" {
 }
 
 # A backup or restore job that ends badly tells the alarm topic, as a Chatbot custom notification published with
-# the role that publishes the alarms' OK (dagster.tf alarm_ok: sns:Publish on the topic only). A restore job's event
+# the role that publishes the alarms' OK (alarm-channel.tf alarm_ok: sns:Publish on the topic only). A restore job's event
 # names its state status, not state (AWS Backup developer guide, "Restore testing validation"), so its rule is its own.
 resource "aws_cloudwatch_event_rule" "backup_failed" {
   for_each    = { backup = "state", restore = "status" }
@@ -174,14 +174,4 @@ resource "aws_cloudwatch_event_target" "backup_failed" {
       {"version": "1.0", "source": "custom", "content": {"textType": "client-markdown", "title": "Backup failed: <kind>", "description": "<kind>: <state> for <resource> at <time>. AWS Backup console, Jobs."}}
     EOT
   }
-}
-
-moved {
-  from = aws_cloudwatch_event_rule.backup_failed
-  to   = aws_cloudwatch_event_rule.backup_failed["backup"]
-}
-
-moved {
-  from = aws_cloudwatch_event_target.backup_failed
-  to   = aws_cloudwatch_event_target.backup_failed["backup"]
 }

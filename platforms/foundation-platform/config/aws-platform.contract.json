@@ -66,7 +66,7 @@
       "perfectory-platform/foundation-publisher": {"writers": ["terraform:aws"], "readers": ["aws:one_off_execution[bootstrap]"]},
       "perfectory-platform/foundation-runtime": {"writers": ["terraform:aws"], "readers": ["aws:one_off_execution[bootstrap]", "aws:outbox_relay"]},
       "perfectory-platform/foundation-staff": {"writers": ["terraform:aws"], "readers": ["aws:one_off_execution[bootstrap]", "aws:staff_execution"]},
-      "perfectory-platform/gongzzang": {"writers": ["terraform:aws"], "readers": ["aws:gongzzang_execution", "aws:one_off_execution[gongzzang]"]},
+      "perfectory-platform/gongzzang": {"writers": ["terraform:aws"], "readers": ["aws:gongzzang_execution", "aws:gongzzang_migrate_execution"]},
       "perfectory-platform/gongzzang-load-access": {"writers": ["aws-ci:cloudflare", "terraform:identity-edge"], "readers": ["aws:load", "cloudflare:gongzzang-access"]},
       "perfectory-platform/gongzzang-placed": {"writers": ["person:owner"], "readers": ["aws:gongzzang_execution"]},
       "perfectory-platform/gongzzang-tunnel": {"writers": ["aws-ci:cloudflare", "terraform:identity-edge"], "readers": ["aws:gongzzang_execution"]},
@@ -590,6 +590,12 @@
     "master_username": "platform_admin",
     "app_username": "dagster",
     "app_secret": "perfectory-platform/dagster-database",
+    "password_versions": {
+      "dagster_database": 1,
+      "foundation_staff": 2,
+      "identity_database": 1
+    },
+    "password_versions_reason": "The generation of each password a service holds from its start. The stack that makes the password writes a new one when its number rises (secret_string_wo_version), the bootstrap sets it on the database, and the stack that runs the service starts it again with it: two stacks read the one number, since a stack may not read a secret's value to see that it changed.",
     "foundation": {
       "name": "foundation",
       "migrator_username": "foundation_migrator",

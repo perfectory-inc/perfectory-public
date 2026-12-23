@@ -7,7 +7,7 @@
 #   passes its request deadline, and its own health question to OpenFGA failing.
 # - The database's freeable memory near its floor (the shared micro fell to 84 MB in the tests).
 #
-# The platform's one rule tells the Slack channel of them (infra/aws dagster.tf alarm_state), names only.
+# The platform's one rule tells the Slack channel of them (infra/aws alarm-channel.tf alarm_state), names only.
 
 locals {
   alarms        = local.env.alarms

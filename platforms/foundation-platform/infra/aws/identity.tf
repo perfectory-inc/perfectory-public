@@ -186,27 +186,6 @@ removed {
   }
 }
 
-# Every identity database login's password, one key each (local.identity_database_passwords). A new set: raise the
-# version and apply; the bootstrap sets them and the service starts again.
-resource "aws_secretsmanager_secret" "identity_database" {
-  name        = local.identity.secrets.database
-  description = "The passwords of Zitadel's database login and the identity ledger's logins (not the RDS master user)."
-}
-
-ephemeral "aws_secretsmanager_random_password" "identity_database" {
-  for_each            = local.identity_database_passwords
-  password_length     = 40
-  exclude_punctuation = true
-}
-
-resource "aws_secretsmanager_secret_version" "identity_database" {
-  secret_id = aws_secretsmanager_secret.identity_database.id
-  secret_string_wo = jsonencode({
-    for key, _ in local.identity_database_passwords : key => ephemeral.aws_secretsmanager_random_password.identity_database[key].random_password
-  })
-  secret_string_wo_version = 1
-}
-
 # The owner's first password: setup gives it to the instance's first human user once, and the first sign-in replaces
 # it (PASSWORDCHANGEREQUIRED). Every kind of character, as Zitadel's default password policy asks.
 resource "aws_secretsmanager_secret" "identity_owner" {
@@ -736,7 +715,7 @@ resource "aws_ecs_service" "identity" {
   force_new_deployment  = true
   # A new configuration's results (identity-config.tf) reach the task at its next start.
   triggers = {
-    database_password = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
+    database_password = local.database.password_versions.identity_database
     configuration     = local.identity_configuration
   }
   depends_on = [terraform_data.identity_setup, terraform_data.identity_migrate, terraform_data.identity_config, aws_iam_role_policy.identity_service]

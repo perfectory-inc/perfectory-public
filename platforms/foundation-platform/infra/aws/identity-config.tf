@@ -60,26 +60,6 @@ locals {
   identity_configuration = sha256(jsonencode(local.identity_config_inputs))
 }
 
-resource "aws_secretsmanager_secret" "identity_config" {
-  name        = local.identity.secrets.config
-  description = "The Zitadel configuration's state passphrase and the password of its state database's login (${local.zitadel.config_username})."
-}
-
-ephemeral "aws_secretsmanager_random_password" "identity_config" {
-  for_each            = toset(["state_passphrase", "database"])
-  password_length     = 40
-  exclude_punctuation = true
-}
-
-# Version 1 for good: a new passphrase cannot read the state the old one wrote.
-resource "aws_secretsmanager_secret_version" "identity_config" {
-  secret_id = aws_secretsmanager_secret.identity_config.id
-  secret_string_wo = jsonencode({
-    for key in ["state_passphrase", "database"] : key => ephemeral.aws_secretsmanager_random_password.identity_config[key].random_password
-  })
-  secret_string_wo_version = 1
-}
-
 # The members' social providers' clients (contract identity.member_login): the owner's, put as <provider>_client_id and
 # <provider>_client_secret. This stack writes the first, empty version alone, so the task starts and makes no provider
 # until a client is put; it never writes or reads one. Only the versions' ids and stages are listed, never a value.

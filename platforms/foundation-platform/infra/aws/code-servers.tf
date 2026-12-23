@@ -10,11 +10,6 @@ locals {
   code_locations = local.dagster.code_locations
 }
 
-resource "aws_service_discovery_private_dns_namespace" "platform" {
-  name = local.dagster.namespace
-  vpc  = aws_vpc.platform.id
-}
-
 resource "aws_service_discovery_service" "code_location" {
   for_each = local.code_locations
   name     = each.key
@@ -143,7 +138,7 @@ resource "aws_ecs_task_definition" "code_server" {
   network_mode             = "awsvpc"
   cpu                      = each.value.cpu
   memory                   = each.value.memory
-  # The Dagster database role's password, which its sensors read the instance with (dagster.tf), and the run-now
+  # The Dagster database role's password, which its sensors read the instance with (platform-database.tf), and the run-now
   # requests reader's.
   execution_role_arn = aws_iam_role.code_server_execution.arn
   task_role_arn      = aws_iam_role.code_server.arn
@@ -230,7 +225,7 @@ resource "aws_ecs_service" "code_server" {
   wait_for_steady_state = true
   force_new_deployment  = true
   triggers = {
-    database_password = aws_secretsmanager_secret_version.dagster_database.secret_string_wo_version
+    database_password = local.database.password_versions.dagster_database
   }
   # A location's code reads the schema the release migrated (foundation-database.tf).
   depends_on = [terraform_data.database_migrate, aws_ecs_cluster_capacity_providers.platform]

@@ -4,9 +4,9 @@
 # (https://docs.aws.amazon.com/health/latest/ug/cloudwatch-events-health.html). The rule lives in the account's
 # Region, where every resource of the stacks is; global events (IAM's) arrive only in us-east-1 and are not covered
 # (https://docs.aws.amazon.com/health/latest/ug/choosing-a-region.html, Global events). Free: EventBridge delivers AWS
-# service events to the default bus at no charge, and Chatbot is free; the topic is the alarms' (dagster.tf).
+# service events to the default bus at no charge, and Chatbot is free; the topic is the alarms' (alarm-channel.tf).
 #
-# Published as a Chatbot custom notification with the role that publishes the alarms' OK (dagster.tf alarm_ok:
+# Published as a Chatbot custom notification with the role that publishes the alarms' OK (alarm-channel.tf alarm_ok:
 # sns:Publish on the topic only), as backup.tf's failed jobs are: metadata only (service, event type, category,
 # Region, start), and the event itself is read in the AWS Health Dashboard.
 resource "aws_cloudwatch_event_rule" "health" {

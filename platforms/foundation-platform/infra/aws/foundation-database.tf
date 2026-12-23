@@ -147,7 +147,7 @@ resource "aws_secretsmanager_secret_version" "foundation_staff" {
     session_username = local.contract.staff.session_username
     session_password = ephemeral.aws_secretsmanager_random_password.foundation_staff_session.random_password
   })
-  secret_string_wo_version = 2
+  secret_string_wo_version = local.database.password_versions.foundation_staff
 }
 
 # The listing service's role (contract database.foundation.listing_*): the listing schema's reads
@@ -351,8 +351,6 @@ locals {
       aws_db_instance.platform.master_user_secret[0].secret_arn,
       aws_secretsmanager_secret.foundation_migrator.arn,
     ]
-    # Gongzzang's rollout: the master's steps and its own logins' (gongzzang.tf).
-    gongzzang = [aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.gongzzang.arn]
   }
   master_password   = "${aws_db_instance.platform.master_user_secret[0].secret_arn}:password::"
   migrator_password = "${aws_secretsmanager_secret.foundation_migrator.arn}:password::"
@@ -594,4 +592,45 @@ output "one_off_task_definitions" {
 
 output "foundation_database" {
   value = local.foundation.name
+}
+
+# Every identity database login's password, one key each (local.identity_database_passwords). A new set: raise its
+# number in the contract (database.password_versions) and apply; the bootstrap sets them and the service starts again.
+resource "aws_secretsmanager_secret" "identity_database" {
+  name        = local.identity.secrets.database
+  description = "The passwords of Zitadel's database login and the identity ledger's logins (not the RDS master user)."
+}
+
+ephemeral "aws_secretsmanager_random_password" "identity_database" {
+  for_each            = local.identity_database_passwords
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+resource "aws_secretsmanager_secret_version" "identity_database" {
+  secret_id = aws_secretsmanager_secret.identity_database.id
+  secret_string_wo = jsonencode({
+    for key, _ in local.identity_database_passwords : key => ephemeral.aws_secretsmanager_random_password.identity_database[key].random_password
+  })
+  secret_string_wo_version = local.database.password_versions.identity_database
+}
+
+resource "aws_secretsmanager_secret" "identity_config" {
+  name        = local.identity.secrets.config
+  description = "The Zitadel configuration's state passphrase and the password of its state database's login (${local.zitadel.config_username})."
+}
+
+ephemeral "aws_secretsmanager_random_password" "identity_config" {
+  for_each            = toset(["state_passphrase", "database"])
+  password_length     = 40
+  exclude_punctuation = true
+}
+
+# Version 1 for good: a new passphrase cannot read the state the old one wrote.
+resource "aws_secretsmanager_secret_version" "identity_config" {
+  secret_id = aws_secretsmanager_secret.identity_config.id
+  secret_string_wo = jsonencode({
+    for key in ["state_passphrase", "database"] : key => ephemeral.aws_secretsmanager_random_password.identity_config[key].random_password
+  })
+  secret_string_wo_version = 1
 }

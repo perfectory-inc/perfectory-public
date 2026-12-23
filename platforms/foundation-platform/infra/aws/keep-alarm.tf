@@ -67,7 +67,7 @@ resource "aws_cloudwatch_event_target" "keep" {
   }
 }
 
-# To this Region's bus and so to the rule above, by the role that carries us-east-1's alarms (dagster.tf alarm_relay).
+# To this Region's bus and so to the rule above, by the role that carries us-east-1's alarms (alarm-channel.tf alarm_relay).
 resource "aws_cloudwatch_event_rule" "root_sign_in" {
   for_each    = local.root_sign_in_regions
   region      = each.key

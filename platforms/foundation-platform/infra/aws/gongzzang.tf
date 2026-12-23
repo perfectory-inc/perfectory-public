@@ -271,6 +271,42 @@ locals {
   gongzzang_logins = { for login, name in local.gongzzang_database.logins : "${upper(login)}_PASSWORD" => login }
 }
 
+# What the rollout may inject: the master's steps' password and its own logins'.
+resource "aws_iam_role" "gongzzang_migrate_execution" {
+  name                 = "${local.project}-database-gongzzang-execution"
+  assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
+  permissions_boundary = local.workload_boundary
+}
+
+data "aws_iam_policy_document" "gongzzang_migrate_execution" {
+  statement {
+    sid       = "WriteItsLogs"
+    actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
+    resources = ["${aws_cloudwatch_log_group.dagster.arn}:log-stream:database-gongzzang/*"]
+  }
+  statement {
+    sid       = "InjectItsPasswords"
+    actions   = ["secretsmanager:GetSecretValue"]
+    resources = [aws_db_instance.platform.master_user_secret[0].secret_arn, aws_secretsmanager_secret.gongzzang.arn]
+  }
+}
+
+resource "aws_iam_role_policy" "gongzzang_migrate_execution" {
+  name   = "database-gongzzang"
+  role   = aws_iam_role.gongzzang_migrate_execution.id
+  policy = data.aws_iam_policy_document.gongzzang_migrate_execution.json
+}
+
+moved {
+  from = aws_iam_role.one_off_execution["gongzzang"]
+  to   = aws_iam_role.gongzzang_migrate_execution
+}
+
+moved {
+  from = aws_iam_role_policy.one_off_execution["gongzzang"]
+  to   = aws_iam_role_policy.gongzzang_migrate_execution
+}
+
 resource "aws_ecs_task_definition" "gongzzang_migrate" {
   count                    = length(aws_ecs_task_definition.gongzzang)
   family                   = local.gongzzang.task.migrate_family
@@ -278,7 +314,7 @@ resource "aws_ecs_task_definition" "gongzzang_migrate" {
   network_mode             = "awsvpc"
   cpu                      = local.contract.ecs.one_off_task_size.cpu
   memory                   = local.contract.ecs.one_off_task_size.memory
-  execution_role_arn       = aws_iam_role.one_off_execution["gongzzang"].arn
+  execution_role_arn       = aws_iam_role.gongzzang_migrate_execution.arn
   runtime_platform {
     cpu_architecture        = "ARM64"
     operating_system_family = "LINUX"

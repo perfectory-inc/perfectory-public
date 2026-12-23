@@ -282,8 +282,8 @@ resource "aws_ecs_service" "staff" {
   wait_for_steady_state = true
   # A new session password or identity configuration reaches the task at its next start.
   triggers = {
-    database_password = aws_secretsmanager_secret_version.identity_database.secret_string_wo_version
-    staff_password    = aws_secretsmanager_secret_version.foundation_staff.secret_string_wo_version
+    database_password = local.database.password_versions.identity_database
+    staff_password    = local.database.password_versions.foundation_staff
     configuration     = local.identity_configuration
   }
   # After the identity configuration: the task reads its results' keys (a new one is there only once it has run).
