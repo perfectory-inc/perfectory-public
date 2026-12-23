@@ -25,6 +25,8 @@ enum Command {
     /// Pauses the published listings of `--stopped` offices and businesses and publishes again the paused listings of
     /// `--open` ones, prints one JSON line of what it did.
     Hold(foundation_listing_api::hold::HoldSettings),
+    /// Prints, as one JSON line of counts, what the move of the versions to their new columns would find; changes nothing.
+    CountForMove(foundation_listing_api::hold::HoldSettings),
 }
 
 #[tokio::main]
@@ -43,6 +45,11 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(Command::Hold(settings)) => {
             let answer = foundation_listing_api::hold::run(&settings, false).await?;
+            writeln!(std::io::stdout().lock(), "{answer}")?;
+            Ok(())
+        }
+        Some(Command::CountForMove(settings)) => {
+            let answer = foundation_listing_api::hold::run_count(&settings).await?;
             writeln!(std::io::stdout().lock(), "{answer}")?;
             Ok(())
         }

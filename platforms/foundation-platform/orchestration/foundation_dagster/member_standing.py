@@ -86,6 +86,16 @@ def hold_listings(listing_url, member_url, run=subprocess.run):
     return one_line(hold, listing_env, run)
 
 
+def count_for_move(listing_url, run=subprocess.run):
+    """The listing API's `count-for-move` as one line to log, or why there is none: a count that fails fails no run."""
+    try:
+        counts = one_line([privacy.LISTING_API, "count-for-move"],
+                          {collect_lane.env_name("LISTING_HOLD_DATABASE_URL"): listing_url}, run)
+    except (RuntimeError, ValueError) as error:
+        return f"listing count-for-move gave no count: {error}"
+    return f"listing count-for-move: {json.dumps(counts)}"
+
+
 def definitions(platform=None):
     """The standing asset and its automation sensor, or nothing while the member service does not run."""
     from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions,
@@ -109,14 +119,16 @@ def definitions(platform=None):
            automation_condition=lanes.inputs_changed(lanes.INPUTS_CHANGED | beat),
            description="Each membership the broker roster and the tax office no longer bear out, ended; each "
                        "business's standing kept when it changed.")
-    def member_standing(_context):
+    def member_standing(context):
         import boto3
 
         secrets = boto3.Session(region_name=platform["region"]).client("secretsmanager")
         member_url = privacy.database_url(secrets, platform, "member")
         counts = check_standing(member_url, service_key(secrets, platform))
         ended = counts.pop("brokerage_ended")
-        held = hold_listings(privacy.database_url(secrets, platform, "listing_holder"), member_url)
+        listing_url = privacy.database_url(secrets, platform, "listing_holder")
+        held = hold_listings(listing_url, member_url)
+        context.log.info(count_for_move(listing_url))
         return MaterializeResult(metadata={**counts, **{f"brokerage_ended_{why}": n for why, n in ended.items()},
                                            "listings_paused": held["paused"], "listings_resumed": held["resumed"],
                                            "listings_closed": held["closed"]})
