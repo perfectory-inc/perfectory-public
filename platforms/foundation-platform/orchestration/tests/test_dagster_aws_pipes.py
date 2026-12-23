@@ -247,6 +247,9 @@ class UnderPipes(unittest.TestCase):
         for lane, command in (
             ("gold_parcel_register_masters_versions_build", "build-parcel-register-masters-dataset-versions"),
             ("gold_parcel_demolitions_versions_build", "build-parcel-demolitions-dataset-versions"),
+            ("gold_parcel_energy_versions_build", "build-parcel-energy-dataset-versions"),
+            ("gold_parcel_factories_versions_build", "build-parcel-factories-dataset-versions"),
+            ("gold_parcel_ownership_versions_build", "build-parcel-ownership-dataset-versions"),
             ("gold_parcel_panel_versions_build", "build-parcel-land-dataset-versions"),
         ):
             with self.subTest(lane):

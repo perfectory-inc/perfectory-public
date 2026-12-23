@@ -21,6 +21,18 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
             Command::BuildDemolitionsDatasetVersions,
         ),
         (
+            "build-parcel-energy-dataset-versions",
+            Command::BuildEnergyDatasetVersions,
+        ),
+        (
+            "build-parcel-factories-dataset-versions",
+            Command::BuildFactoriesDatasetVersions,
+        ),
+        (
+            "build-parcel-ownership-dataset-versions",
+            Command::BuildOwnershipDatasetVersions,
+        ),
+        (
             "build-parcel-land-dataset-versions",
             Command::BuildParcelLandDatasetVersions,
         ),

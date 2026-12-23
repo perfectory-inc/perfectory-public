@@ -433,3 +433,15 @@ fn the_largest_sigungu_builds_inside_a_gibibyte() -> anyhow::Result<()> {
     assert_eq!((documents, owners), (PARCELS, PARCELS * OWNERS_A_PARCEL));
     Ok(())
 }
+
+#[test]
+fn the_dataset_folder_builds_the_rows_of_the_stage() -> anyhow::Result<()> {
+    use crate::dataset_stage::{ownership, tests::beside_stage};
+
+    let connection = Connection::open_in_memory()?;
+    load(&connection, &rows())?;
+    let [(documents, placed), one_side] =
+        beside_stage(&connection, &OWNERSHIP, &ownership()?, EDITION)?;
+    assert_eq!((documents, placed, one_side), (4, 0, (0, 0)));
+    Ok(())
+}

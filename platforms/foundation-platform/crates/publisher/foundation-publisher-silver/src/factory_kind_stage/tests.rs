@@ -427,3 +427,15 @@ fn each_group_reads_its_own_newest_edition() -> anyhow::Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn the_dataset_folder_builds_the_rows_of_the_stage() -> anyhow::Result<()> {
+    use crate::dataset_stage::{factories as folder, tests::beside_stage};
+
+    let connection = Connection::open_in_memory()?;
+    load(&connection, &factories())?;
+    let [(documents, placed), one_side] =
+        beside_stage(&connection, &FACTORIES, &folder()?, EDITION)?;
+    assert_eq!((documents, placed, one_side), (2, 1, (0, 0)));
+    Ok(())
+}

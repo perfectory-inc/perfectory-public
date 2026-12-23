@@ -7,7 +7,7 @@ use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
 use super::*;
-use crate::{dataset_stage::DatasetStage, kind_versions_stage::KindVersionsStage};
+use crate::kind_versions_stage::KindVersionsStage;
 
 const RECORD_BOUND: u32 = REGISTER_MASTERS.bound;
 
@@ -364,7 +364,7 @@ fn demolition_reports_are_distinct_on_the_provider_s_text_and_written_trimmed() 
 
 #[test]
 fn each_dataset_folder_builds_the_rows_of_its_stage_digest_and_all() -> anyhow::Result<()> {
-    use crate::dataset_stage::{demolitions, register_masters};
+    use crate::dataset_stage::{demolitions, register_masters, tests::beside_stage};
 
     let connection = Connection::open_in_memory()?;
     load(&connection, &sites())?;
@@ -375,46 +375,17 @@ fn each_dataset_folder_builds_the_rows_of_its_stage_digest_and_all() -> anyhow::
         reports()
     ))?;
     assert_eq!(
-        both(&connection, &REGISTER_MASTERS, &register_masters()?)?,
+        beside_stage(
+            &connection,
+            &REGISTER_MASTERS,
+            &register_masters()?,
+            EDITION
+        )?,
         [(2, 1), (0, 0)]
     );
     assert_eq!(
-        both(&connection, &DEMOLITIONS, &demolitions()?)?,
+        beside_stage(&connection, &DEMOLITIONS, &demolitions()?, EDITION)?,
         [(1, 1), (0, 0)]
     );
     Ok(())
-}
-
-/// The folder's documents and those of them with a place id, then the rows only the stage and only the folder built.
-fn both(
-    connection: &Connection,
-    stage: &RecordKind,
-    folder: &DatasetStage,
-) -> anyhow::Result<[(i64, i64); 2]> {
-    use crate::kind_versions_stage::{build_in_parts, read_for_test};
-
-    assert_eq!(folder.inputs(), stage.inputs());
-    let stages: [(&str, &dyn KindVersionsStage); 2] =
-        [("stage_rows", stage), ("folder_rows", folder)];
-    for (rows, stage) in stages {
-        read_for_test(stage, connection, EDITION, "")?;
-        build_in_parts(
-            stage,
-            connection,
-            true,
-            "999990000000000001",
-            "2099-01-03T00:00:00Z",
-        )?;
-        connection.execute_batch(&format!("CREATE OR REPLACE TABLE {rows} AS FROM built"))?;
-    }
-    let pair = |sql: &str| -> anyhow::Result<(i64, i64)> {
-        Ok(connection.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))?)
-    };
-    Ok([
-        pair("SELECT count(*), count(place_id) FROM folder_rows")?,
-        pair(&crate::row_fold::rows_on_one_side_sql(
-            "stage_rows",
-            "folder_rows",
-        ))?,
-    ])
 }

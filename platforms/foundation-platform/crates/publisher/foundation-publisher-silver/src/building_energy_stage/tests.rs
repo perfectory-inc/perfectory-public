@@ -213,3 +213,23 @@ fn a_document_carries_exactly_the_registry_s_fields() -> anyhow::Result<()> {
     assert_eq!(written, recorded);
     Ok(())
 }
+
+#[test]
+fn the_dataset_folder_builds_the_rows_of_the_stage() -> anyhow::Result<()> {
+    use crate::dataset_stage::{energy, tests::beside_stage};
+
+    let connection = Connection::open_in_memory()?;
+    let months: Vec<String> = (1..=12)
+        .flat_map(|month| {
+            [
+                usage("b1", &format!("2025{month:02}"), " 12.5 "),
+                usage("b2", &format!("2024{month:02}"), "n/a"),
+            ]
+        })
+        .chain([usage("b3", "202501", "0.0001"), usage("b4", "202501", "7")])
+        .collect();
+    load(&connection, &months, &months[..5])?;
+    let [(documents, placed), one_side] = beside_stage(&connection, &ENERGY, &energy()?, EDITION)?;
+    assert_eq!((documents, placed, one_side), (1, 0, (0, 0)));
+    Ok(())
+}
