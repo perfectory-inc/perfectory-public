@@ -27,20 +27,12 @@ INSTANCE = PLATFORM / "orchestration" / "deploy" / "dagster.yaml"
 TRAVERSAL = re.compile(r"(?<![\w.])((?:data\.)?[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*|\[[0-9]+\])+)")
 
 
-@functools.cache
-def _conftest() -> str:
-    """The pinned conftest for this machine where aqua keeps it (what scripts/ci/conftest.sh runs)."""
-    aqua = [sys.executable, "-I", "-B", str(ROOT / "scripts" / "ci" / "aqua.py")]
-    subprocess.run([*aqua, "install", "conftest"], cwd=ROOT, check=True, capture_output=True)
-    found = subprocess.run([*aqua, "which", "conftest"], cwd=ROOT, check=True, capture_output=True, text=True,
-                           encoding="utf-8")
-    return found.stdout.strip().splitlines()[-1]
-
-
 def _parse(parser: str, paths: list[pathlib.Path]) -> list[dict]:
+    # `exec`, never `install`: the suites run side by side, and two installs into an empty cache race for one link.
     result = subprocess.run(
-        [_conftest(), "parse", "--parser", parser, "--combine", *[path.relative_to(ROOT).as_posix() for path in paths]],
-        cwd=ROOT, check=True, capture_output=True, text=True, encoding="utf-8")
+        [sys.executable, "-I", "-B", str(ROOT / "scripts" / "ci" / "aqua.py"), "exec", "--", "conftest",
+         "parse", "--parser", parser, "--combine", *[path.relative_to(ROOT).as_posix() for path in paths]],
+        cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True, encoding="utf-8")
     return json.loads(result.stdout)
 
 
