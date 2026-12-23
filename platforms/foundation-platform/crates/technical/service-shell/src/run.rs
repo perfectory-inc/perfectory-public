@@ -126,8 +126,10 @@ pub async fn serve(listen: &str, router: Router) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Whether the service at `listen` answers its health check: what a container's `--healthcheck` asks, so the image needs
-/// no other program for it.
+/// Whether the service at `listen` answers its health check, as a container's `--healthcheck` asks.
+///
+/// The image needs no other program for it. It asks the process alone, never its database: ECS replaces a copy that
+/// fails this, and a new copy brings no database back.
 ///
 /// # Errors
 /// It does not.

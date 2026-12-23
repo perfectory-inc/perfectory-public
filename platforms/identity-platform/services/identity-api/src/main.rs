@@ -14,7 +14,7 @@ use tracing_subscriber::EnvFilter;
 #[derive(Debug, Parser)]
 #[command(name = "identity-api")]
 struct Cli {
-    /// Check this process's readiness and exit: the container's health check.
+    /// Asks the server in this container whether it is healthy.
     #[arg(long)]
     healthcheck: bool,
 }
@@ -22,7 +22,7 @@ struct Cli {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     if Cli::parse().healthcheck {
-        return probe_readiness(healthcheck_address(bind_address()?), "/readyz");
+        return healthy(healthcheck_address(bind_address()?));
     }
 
     tracing_subscriber::fmt()
@@ -52,15 +52,13 @@ const fn healthcheck_address(bind_address: SocketAddr) -> SocketAddr {
     SocketAddr::new(address, bind_address.port())
 }
 
-fn probe_readiness(address: SocketAddr, path: &str) -> anyhow::Result<()> {
+/// The process alone, never its database: ECS replaces a copy that fails this, and a new copy brings no database back.
+fn healthy(address: SocketAddr) -> anyhow::Result<()> {
     let timeout = Duration::from_secs(3);
     let mut stream = TcpStream::connect_timeout(&address, timeout)?;
     stream.set_read_timeout(Some(timeout))?;
     stream.set_write_timeout(Some(timeout))?;
-    write!(
-        stream,
-        "GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
-    )?;
+    stream.write_all(b"GET /healthz HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")?;
     stream.flush()?;
 
     let mut status_line = String::new();
@@ -69,7 +67,7 @@ fn probe_readiness(address: SocketAddr, path: &str) -> anyhow::Result<()> {
         Ok(())
     } else {
         Err(anyhow::anyhow!(
-            "Identity API readiness probe returned a non-ready status"
+            "the Identity API did not answer its health check with 200"
         ))
     }
 }
@@ -108,7 +106,7 @@ mod tests {
 
     use clap::Parser as _;
 
-    use super::{healthcheck_address, probe_readiness, Cli};
+    use super::{healthcheck_address, healthy, Cli};
 
     #[test]
     fn healthcheck_mode_is_explicit() -> anyhow::Result<()> {
@@ -137,13 +135,15 @@ mod tests {
     }
 
     #[test]
-    fn native_probe_requires_ready_http_status() -> anyhow::Result<()> {
+    fn healthy_asks_the_process_alone_and_takes_only_200() -> anyhow::Result<()> {
         for (status, expected) in [("200 OK", true), ("503 Service Unavailable", false)] {
             let listener = TcpListener::bind("127.0.0.1:0")?;
             let address = listener.local_addr()?;
-            let server = std::thread::spawn(move || -> std::io::Result<()> {
+            let server = std::thread::spawn(move || -> std::io::Result<String> {
                 let (mut stream, _) = listener.accept()?;
                 let mut reader = BufReader::new(&mut stream);
+                let mut asked = String::new();
+                reader.read_line(&mut asked)?;
                 loop {
                     let mut line = String::new();
                     if reader.read_line(&mut line)? == 0 || line == "\r\n" {
@@ -152,13 +152,15 @@ mod tests {
                 }
                 drop(reader);
                 write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n")?;
-                stream.flush()
+                stream.flush()?;
+                Ok(asked)
             });
 
-            let result = probe_readiness(address, "/readyz");
-            server
+            let result = healthy(address);
+            let asked = server
                 .join()
                 .map_err(|_| anyhow::anyhow!("health server panicked"))??;
+            assert_eq!(asked, "GET /healthz HTTP/1.0\r\n");
             assert_eq!(result.is_ok(), expected, "probe result: {result:?}");
         }
         Ok(())

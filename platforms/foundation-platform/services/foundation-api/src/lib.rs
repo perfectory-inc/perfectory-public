@@ -1,9 +1,7 @@
 //! Foundation Platform HTTP API composition library.
 
-use std::io::{BufRead, BufReader, Write};
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
+use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Duration;
 
 use tracing::info;
 use tracing_subscriber::EnvFilter;
@@ -39,19 +37,19 @@ pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations"
 #[derive(Debug, clap::Parser)]
 #[command(name = "foundation-api")]
 struct Cli {
-    /// Probe the running server's `/readyz` and exit: the container's health check.
+    /// Asks the server in this container whether it is healthy.
     #[arg(long)]
     healthcheck: bool,
 }
 
-/// Runs the Foundation API server or its native readiness probe.
+/// Runs the Foundation API server, or asks the running one whether it is healthy.
 ///
 /// # Errors
 ///
 /// Returns an error when configuration, dependency bootstrap, binding, or serving fails.
 pub async fn run() -> anyhow::Result<()> {
     if <Cli as clap::Parser>::parse().healthcheck {
-        return probe_readiness(healthcheck_address(bind_addr_from_env()?), "/readyz");
+        return service_shell::healthy(&bind_addr_from_env()?.to_string());
     }
 
     tracing_subscriber::fmt()
@@ -81,37 +79,6 @@ pub async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
-const fn healthcheck_address(bind_address: SocketAddr) -> SocketAddr {
-    let address = match bind_address.ip() {
-        IpAddr::V4(address) if address.is_unspecified() => IpAddr::V4(Ipv4Addr::LOCALHOST),
-        IpAddr::V6(address) if address.is_unspecified() => IpAddr::V6(Ipv6Addr::LOCALHOST),
-        address => address,
-    };
-    SocketAddr::new(address, bind_address.port())
-}
-
-fn probe_readiness(address: SocketAddr, path: &str) -> anyhow::Result<()> {
-    let timeout = Duration::from_secs(3);
-    let mut stream = TcpStream::connect_timeout(&address, timeout)?;
-    stream.set_read_timeout(Some(timeout))?;
-    stream.set_write_timeout(Some(timeout))?;
-    write!(
-        stream,
-        "GET {path} HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n"
-    )?;
-    stream.flush()?;
-
-    let mut status_line = String::new();
-    BufReader::new(stream).read_line(&mut status_line)?;
-    if status_line.starts_with("HTTP/1.0 200 ") || status_line.starts_with("HTTP/1.1 200 ") {
-        Ok(())
-    } else {
-        Err(anyhow::anyhow!(
-            "Foundation API readiness probe returned a non-ready status"
-        ))
-    }
-}
-
 async fn shutdown_signal() {
     foundation_shared_kernel::stop::stopped().await;
     info!("shutdown signal received");
@@ -131,12 +98,9 @@ fn bind_addr_from(raw: Option<&str>) -> anyhow::Result<SocketAddr> {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{BufRead, BufReader, Write};
-    use std::net::TcpListener;
-
     use clap::Parser as _;
 
-    use super::{bind_addr_from, healthcheck_address, probe_readiness, Cli};
+    use super::{bind_addr_from, Cli};
 
     #[test]
     fn bind_addr_uses_enterprise_default_and_allows_local_override() -> anyhow::Result<()> {
@@ -153,52 +117,6 @@ mod tests {
         assert!(Cli::try_parse_from(["foundation-api", "--healthcheck"])?.healthcheck);
         assert!(!Cli::try_parse_from(["foundation-api"])?.healthcheck);
         assert!(Cli::try_parse_from(["foundation-api", "serve"]).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn healthcheck_address_preserves_specific_bindings_and_maps_wildcards_to_loopback(
-    ) -> anyhow::Result<()> {
-        assert_eq!(
-            healthcheck_address("0.0.0.0:8080".parse()?),
-            "127.0.0.1:8080".parse()?
-        );
-        assert_eq!(
-            healthcheck_address("[::]:8080".parse()?),
-            "[::1]:8080".parse()?
-        );
-        assert_eq!(
-            healthcheck_address("192.0.2.10:8080".parse()?),
-            "192.0.2.10:8080".parse()?
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn native_probe_requires_ready_http_status() -> anyhow::Result<()> {
-        for (status, expected) in [("200 OK", true), ("503 Service Unavailable", false)] {
-            let listener = TcpListener::bind("127.0.0.1:0")?;
-            let address = listener.local_addr()?;
-            let server = std::thread::spawn(move || -> std::io::Result<()> {
-                let (mut stream, _) = listener.accept()?;
-                let mut reader = BufReader::new(&mut stream);
-                loop {
-                    let mut line = String::new();
-                    if reader.read_line(&mut line)? == 0 || line == "\r\n" {
-                        break;
-                    }
-                }
-                drop(reader);
-                write!(stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n")?;
-                stream.flush()
-            });
-
-            let result = probe_readiness(address, "/readyz");
-            server
-                .join()
-                .map_err(|_| anyhow::anyhow!("health server panicked"))??;
-            assert_eq!(result.is_ok(), expected, "probe result: {result:?}");
-        }
         Ok(())
     }
 }

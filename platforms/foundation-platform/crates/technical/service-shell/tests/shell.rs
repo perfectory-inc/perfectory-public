@@ -1,6 +1,12 @@
 //! What a caller sees of the shell: who is let in, what a refusal looks like, and that the limits hold.
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeSet,
+    io::{BufRead as _, BufReader, Write as _},
+    net::TcpListener,
+    sync::Arc,
+    time::Duration,
+};
 
 use async_trait::async_trait;
 use axum::{
@@ -385,5 +391,33 @@ fn the_document_says_who_may_call_and_what_a_refusal_is() -> anyhow::Result<()> 
         "#/components/schemas/Problem"
     );
     assert!(document["components"]["schemas"]["Violation"].is_object());
+    Ok(())
+}
+
+#[test]
+fn a_health_check_asks_the_process_alone_and_takes_only_200() -> anyhow::Result<()> {
+    for (status, expected) in [("200 OK", true), ("503 Service Unavailable", false)] {
+        let listener = TcpListener::bind("127.0.0.1:0")?;
+        let port = listener.local_addr()?.port();
+        let server = std::thread::spawn(move || -> std::io::Result<String> {
+            let (stream, _) = listener.accept()?;
+            let mut lines = BufReader::new(&stream).lines();
+            let asked = lines.next().transpose()?.unwrap_or_default();
+            while lines
+                .next()
+                .transpose()?
+                .is_some_and(|line| !line.is_empty())
+            {}
+            write!(&stream, "HTTP/1.1 {status}\r\nContent-Length: 0\r\n\r\n")?;
+            Ok(asked)
+        });
+        // A service that listens on every address is asked on its loopback.
+        let healthy = service_shell::healthy(&format!("0.0.0.0:{port}"));
+        let asked = server
+            .join()
+            .map_err(|_| anyhow::anyhow!("the server panicked"))??;
+        assert_eq!(asked, "GET /healthz HTTP/1.0");
+        assert_eq!(healthy.is_ok(), expected, "{status}: {healthy:?}");
+    }
     Ok(())
 }
