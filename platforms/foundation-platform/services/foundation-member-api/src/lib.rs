@@ -1018,7 +1018,7 @@ pub struct MemberApiSettings {
     /// The synthetic members' sign-ins, a JSON object of subject to kind (the member link secret's `synthetic`).
     #[arg(long = "synthetic", env = "FOUNDATION_PLATFORM_MEMBER_API_SYNTHETIC", value_parser = non_blank)]
     pub synthetic: Option<String>,
-    /// Whether the start checks two synthetic papers ([`paper_check`], one-off).
+    /// Whether the start checks three synthetic papers ([`paper_check`], one-off).
     #[arg(
         long = "check-papers",
         env = "FOUNDATION_PLATFORM_MEMBER_API_CHECK_PAPERS"

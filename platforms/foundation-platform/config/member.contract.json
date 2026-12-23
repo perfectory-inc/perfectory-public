@@ -222,7 +222,7 @@
         "member_id": { "description": "서류를 낸 회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "kind": { "description": "business_certificate 사업자등록증, title_deed 등기부, power_of_attorney 위임장, seal_certificate 인감증명서, 그 밖에는 옛 공짱이 붙인 종류 그대로.", "type": "string", "x-member": { "pii": "none" } },
         "recorded_at": { "description": "올린(가져온) 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
-        "waits_for": { "description": "까닭: unread 기계가 읽지 못했다, still_shown 칠한 뒤에도 번호가 읽혔다, unsure 번호가 있어야 할 서류에서 찾지 못했다.", "enum": ["unread", "still_shown", "unsure"], "x-member": { "pii": "none" } },
+        "waits_for": { "description": "까닭: unread 기계가 읽지 못했다, still_shown 칠한 뒤에도 번호가 읽혔다, unsure 번호가 있어야 할 서류에서 찾지 못했거나, 개인의 것인지 법인의 것인지 확실하지 않다.", "enum": ["unread", "still_shown", "unsure"], "x-member": { "pii": "none" } },
         "pages": { "description": "쪽마다 그림을 여는 서명 링크(5분), 첫 쪽부터.", "type": "array", "items": { "type": "string", "format": "uri" }, "x-member": { "pii": "none" } },
         "masking": { "description": "언제나 waiting.", "enum": ["running", "waiting", "done"], "x-member": { "pii": "none" } },
         "url_expires_at": { "description": "링크가 닫히는 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }

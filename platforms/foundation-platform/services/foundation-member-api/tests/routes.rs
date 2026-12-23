@@ -587,7 +587,11 @@ async fn the_synthetic_papers_go_a_members_way_and_are_looked_at_again() -> Test
             .collect();
         assert_eq!(
             seen,
-            [(1, Some("unread"), 0, false), (3, Some("unread"), 0, false)],
+            [
+                (1, Some("unread"), 0, false),
+                (3, Some("unread"), 0, false),
+                (1, Some("unread"), 0, false)
+            ],
             "{reports:?}"
         );
         Ok(())

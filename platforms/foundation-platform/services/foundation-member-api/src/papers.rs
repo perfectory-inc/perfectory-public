@@ -3,8 +3,9 @@
 //! A paper may show a resident registration number (주민등록번호), of which we keep the first seven digits and nothing
 //! more (owner 2026-12-23). A member uploads it as it is and is asked nothing: each page is drawn as a picture
 //! ([`open`]), read, the last six digits of every number painted over ([`numbers`]) and the picture read again until no
-//! number reads. Those pictures are the only copy: what was uploaded is deleted. A paper the reader did not take, or
-//! that still shows or seems to ask for a number, waits for staff, who paint it themselves.
+//! number reads. Those pictures are the only copy: what was uploaded is deleted. A paper the reader did not take, that
+//! still shows or seems to ask for a number, or whose number may be a corporation's, waits for staff, who paint it
+//! themselves.
 //!
 //! The pictures are in a bucket of their own, without versions and outside every database backup, so a page painted over
 //! or deleted is nowhere. The numbers' first digits are sealed with the member's own key.
@@ -209,7 +210,7 @@ pub mod waits {
     pub const UNREAD: &str = "unread";
     /// A number still reads after every covering, or one was covered in the wrong place.
     pub const SHOWN: &str = "still_shown";
-    /// The paper should show a number and none was read.
+    /// The paper should show a number and none was read, or one may be a person's or a corporation's.
     pub const UNSURE: &str = "unsure";
 }
 
@@ -260,7 +261,7 @@ impl Papers {
     pub async fn mask(&self, pages: Vec<Vec<u8>>, names_someone: bool) -> anyhow::Result<Masked> {
         let mut paper = Masked::default();
         let (mut numbers, mut refused) = (0, false);
-        let (mut shown, mut unsure) = (false, false);
+        let (mut left, mut unsure) = (None, false);
         for (at, page) in (1_u32..).zip(pages) {
             let Some(mut lines) = self.reader.lines(&page).await? else {
                 refused = true;
@@ -271,20 +272,20 @@ impl Papers {
             let read = numbers::look(&lines, size);
             for line in &mut lines {
                 line.page = at;
-                line.text = numbers::masked(&line.text, &read.whole);
+                line.text = numbers::masked(&line.text, &read);
             }
             paper.lines.append(&mut lines);
-            numbers += read.masked + read.whole.len();
-            unsure |= read.unsure;
-            let (page, fronts, hidden) = self.cover(page, size, read.whole).await?;
+            numbers += read.masked + read.whole.len() + read.doubtful.len();
+            unsure |= read.unsure || !read.doubtful.is_empty();
+            let (page, fronts, why) = self.cover(page, size, read.whole).await?;
             paper.pages.push(page);
             paper.fronts.extend(fronts);
-            shown |= !hidden;
+            left = left.or(why);
         }
         paper.waits_for = if refused || paper.lines.is_empty() {
             Some(waits::UNREAD)
-        } else if shown {
-            Some(waits::SHOWN)
+        } else if left.is_some() {
+            left
         } else if unsure || (names_someone && numbers == 0) {
             Some(waits::UNSURE)
         } else {
@@ -294,18 +295,18 @@ impl Papers {
     }
 
     /// `page` with the numbers `found` on it painted, read again until none reads: the page, the first digits of each, and
-    /// whether every number is hidden where it was.
+    /// why it is left to staff, if it is ([`waits`]).
     async fn cover(
         &self,
         mut page: Vec<u8>,
         size: (f32, f32),
         mut found: Vec<numbers::Found>,
-    ) -> anyhow::Result<(Vec<u8>, Vec<String>, bool)> {
+    ) -> anyhow::Result<(Vec<u8>, Vec<String>, Option<&'static str>)> {
         if found.is_empty() {
-            return Ok((page, Vec::new(), true));
+            return Ok((page, Vec::new(), None));
         }
         let mut painted: Vec<numbers::Found> = Vec::new();
-        let mut lines = Vec::new();
+        let (mut lines, mut doubtful) = (Vec::new(), false);
         for _ in 0..ROUNDS {
             let shapes: Vec<_> = found
                 .iter()
@@ -323,7 +324,10 @@ impl Papers {
                 .lines(&page)
                 .await?
                 .context("a page read once is refused")?;
-            found = numbers::look(&lines, size).whole;
+            let again = numbers::look(&lines, size);
+            // Read otherwise than before, what is left of a number may pass for a corporation's.
+            doubtful |= !again.doubtful.is_empty();
+            found = again.whole;
             if found.is_empty() {
                 break;
             }
@@ -332,10 +336,15 @@ impl Papers {
             && painted
                 .iter()
                 .all(|number| numbers::still_dated(&lines, size, number));
+        let why = if hidden {
+            doubtful.then_some(waits::UNSURE)
+        } else {
+            Some(waits::SHOWN)
+        };
         let mut fronts: Vec<String> = painted.into_iter().map(|number| number.front).collect();
         fronts.sort();
         fronts.dedup();
-        Ok((page, fronts, hidden))
+        Ok((page, fronts, why))
     }
 
     /// Keeps the pages of `member_id`'s paper `name`, where staff find them when it waits for them.

@@ -1,4 +1,4 @@
-//! One-off: two synthetic papers go the way a member's do in the running service.
+//! One-off: three synthetic papers go the way a member's do in the running service.
 //!
 //! They are kept, opened, read by the real reader and painted, and the pages kept are read once more for the digits it
 //! hid. Removed once it has run in production.
@@ -25,7 +25,7 @@ struct Synthetic {
     corporation: Option<&'static str>,
 }
 
-const PAPERS: [Synthetic; 2] = [
+const PAPERS: [Synthetic; 3] = [
     // As a phone takes it: tilted, at an angle, out of focus.
     Synthetic {
         kind: "seal_certificate",
@@ -43,6 +43,16 @@ const PAPERS: [Synthetic; 2] = [
         backs: &["908172", "817263"],
         fronts: "9003033,9306062",
         corporation: Some("1101111234569"),
+    },
+    // A corporation's registration certificate, its number without a check digit as since the rule of 2024-11-29: only
+    // its label, read, says whose it is.
+    Synthetic {
+        kind: "power_of_attorney",
+        media_type: "image/jpeg",
+        body: include_bytes!("paper_check/registration-certificate.jpg"),
+        backs: &[],
+        fronts: "",
+        corporation: Some("1101110123456"),
     },
 ];
 
