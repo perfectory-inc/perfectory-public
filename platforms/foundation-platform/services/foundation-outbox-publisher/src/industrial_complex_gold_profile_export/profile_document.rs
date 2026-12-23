@@ -260,7 +260,7 @@ mod tests {
             unreachable!()
         };
         let facts = |run_id: &str| DocumentFacts {
-            table: "gold.complex_document_facts".to_owned(),
+            table: "gold.industrial_complex_document_fact".to_owned(),
             iceberg_snapshot_id: "999990000000000002".to_owned(),
             run_id: run_id.to_owned(),
             kinds: kinds.clone(),

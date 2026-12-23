@@ -611,6 +611,11 @@ def lakekeeper_declaration(documents, aws):
             "pin": sorted({held[e["from"]] for e in carried
                            if e["from"] in held and e["to"] in baked and e["relation"] == "feeds" and not reads_only(job)}),
         }
+        unheld = sorted({nodes[e["to"]]["table_name"] for e in carried if writer and e["relation"] == "feeds"
+                         and nodes[e["to"]].get("table_name") and e["to"] not in held})
+        if unheld and job["id"] in lanes_of:
+            raise DefinitionError(f"{job['id']}: writes {unheld}, which no definition marks `catalog: {CATALOG_LAKEKEEPER}`: "
+                                  "the reconciler would neither make the table nor grant the lane its write")
         if grants["write"]:
             grants["select"] = sorted({*grants["select"], *(t for t in CHECK_READS if t in held.values())})
         grants = {privilege: tables for privilege, tables in grants.items() if tables}
