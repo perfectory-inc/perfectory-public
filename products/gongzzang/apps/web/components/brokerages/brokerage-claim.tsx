@@ -53,7 +53,7 @@ export function BrokerageClaim(): React.ReactElement {
   if (brokerages.isLoading) {
     return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
   }
-  if (brokerages.isError || !brokerages.data) {
+  if (!brokerages.data) {
     return <p className="text-sm text-[var(--color-error)]">{t("loadError")}</p>;
   }
 

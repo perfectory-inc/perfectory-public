@@ -47,12 +47,7 @@ export function ComplexList() {
       />
       <Separator />
       <div className="flex-1 overflow-y-auto">
-        <ComplexListBody
-          page={page}
-          isPending={query.isPending}
-          isError={query.isError}
-          onGoToPage={goToPage}
-        />
+        <ComplexListBody page={page} isPending={query.isPending} onGoToPage={goToPage} />
       </div>
     </div>
   );
@@ -68,12 +63,10 @@ export function ComplexList() {
 function ComplexListBody({
   page,
   isPending,
-  isError,
   onGoToPage,
 }: {
   page: ComplexesResponse | undefined;
   isPending: boolean;
-  isError: boolean;
   onGoToPage: (page: number) => void;
 }) {
   const t = useTranslations("complexes");
@@ -88,7 +81,7 @@ function ComplexListBody({
     );
   }
 
-  if (isError || !page) {
+  if (!page) {
     return (
       <p
         className="p-8 text-center text-[length:var(--text-body-sm)] text-[var(--color-error)]"

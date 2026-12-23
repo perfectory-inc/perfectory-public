@@ -14,6 +14,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { ListingActions, ListingStatus } from "@/components/listings/listing-actions";
+import { LoadFailed } from "@/components/load-failed";
 import { fetchMyListings, type MyListingsScope, myListingsKey } from "@/lib/listings/mutations";
 import { descriptionText, type Listing } from "@/lib/listings/platform";
 import { ROUTES } from "@/lib/routes";
@@ -59,6 +60,7 @@ function ScopeList({ scope }: { scope: MyListingsScope }): React.ReactElement {
   const t = useTranslations("listingForm.myListings");
   const tStatus = useTranslations("listingForm.editPage.statusValues");
   const tValue = useTranslations("listings.values");
+  const tError = useTranslations("listings.errors");
   const mine = useInfiniteQuery({
     queryKey: myListingsKey(scope),
     queryFn: ({ pageParam }) => fetchMyListings(scope, pageParam),
@@ -67,7 +69,9 @@ function ScopeList({ scope }: { scope: MyListingsScope }): React.ReactElement {
   });
 
   if (mine.isPending) return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
-  if (mine.isError) return <p className="text-sm text-red-600">{t("loadError")}</p>;
+  if (mine.isLoadingError) {
+    return <LoadFailed what={t("loadError")} error={mine.error} retry={mine.refetch} />;
+  }
   const all = mine.data.pages.flatMap((page) => page.listings);
   if (all.length === 0) {
     return <p className="text-sm text-[var(--color-muted)]">{t(`empty.${scope}`)}</p>;
@@ -117,7 +121,9 @@ function ScopeList({ scope }: { scope: MyListingsScope }): React.ReactElement {
           </section>
         );
       })}
-      {mine.hasNextPage ? (
+      {mine.isFetchNextPageError ? (
+        <LoadFailed what={tError("moreFailed")} error={mine.error} retry={mine.fetchNextPage} />
+      ) : mine.hasNextPage ? (
         <Button
           type="button"
           variant="secondary"
