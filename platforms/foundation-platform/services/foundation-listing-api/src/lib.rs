@@ -12,6 +12,7 @@ pub mod activity;
 pub mod erase;
 pub mod filter;
 pub mod hold;
+pub mod listing;
 pub mod members;
 pub mod photo;
 mod places;
