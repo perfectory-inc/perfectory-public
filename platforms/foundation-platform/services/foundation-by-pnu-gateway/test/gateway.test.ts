@@ -11,7 +11,7 @@ import { startGateway, wranglerConfig } from "./miniflare";
 // The HTTP surface every lane's Worker shares, held for the building and the parcel lane on the
 // pack path, the only one they have. The packs are the publisher's golden packs
 // (section-packs.test.ts): the read path never looks at a member's content. PNUs and snapshot ids
-// sit in the repository-reserved synthetic namespaces (`scripts/guard/public-fixture-safety.py`).
+// sit in the repository-reserved synthetic namespaces (`tools/semgrep/rules/public-repository-safety.yml`).
 const PNU = "9999900000100000000";
 const UNBAKED_PNU = "9999900000200000000";
 const UNIT = "9999900000";

@@ -721,8 +721,8 @@ def launch_run(args, context):
     if again and command not in refetch.COMMANDS:
         raise Refused(f"refetch is for a lane that runs one of {list(refetch.COMMANDS)}")
     if command == collect_lane.BAKE_COMMAND and verify is None and back is None:
-        raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a by-PNU "
-                      "lane's first publish is the operator's cutover")
+        raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a bake "
+                      "starts by its inputs")
     try:
         back_config = by_pnu_rollback.run_config(lane, args, back is not None) | privacy.run_config(lane, args, context.contract)
     except ValueError as error:

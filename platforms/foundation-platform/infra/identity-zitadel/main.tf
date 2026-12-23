@@ -248,8 +248,8 @@ locals {
 # The owner the setup task made: Zitadel's setup names it `<owner_username>@<the org's IAM domain>` (the org's primary
 # domain) when the instance does not require login domains and the name has no `@` (zitadel cmd/setup/03.go,
 # FirstInstance); once the slot names the owner's address (contract identity.staff_owner_reason), that address. The two
-# together must name exactly one user: the identity results' owner_subject, the Access grant and the owner-password
-# move all hang on it, and `one` of an empty list is a silent null (aws-apply 48512170290, 2026-12-10).
+# together must name exactly one user: the identity results' owner_subject and the Access grant
+# hang on it, and `one` of an empty list is a silent null (aws-apply 48512170290, 2026-12-10).
 data "zitadel_org" "staff" {
   id = local.org_id
 }

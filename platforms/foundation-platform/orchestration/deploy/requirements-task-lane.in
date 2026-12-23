@@ -5,6 +5,9 @@
 # worker's Python (Dockerfile.raon-batch, python 3.11), whose lock pins another urllib3. The versions are the AWS code
 # location's (requirements-aws.txt; orchestration/tests/test_task_lane.py holds every shared pin equal).
 # requirements-task-lane.txt is the lock with hashes, compiled from this file with the AWS lock as its constraint:
-#   uv pip compile requirements-task-lane.in --constraint=requirements-aws.txt --universal --generate-hashes --python-version=3.11 --output-file=requirements-task-lane.txt
+#   uv pip compile requirements-task-lane.in --universal --generate-hashes --python-version=3.11 --exclude-newer=P3D --output-file=requirements-task-lane.txt
+# The AWS lock is a `-c` line here and not an option of the command: Renovate orders the locks by the files their .in names, and with
+# the option it refreshed this lock before the AWS one, whose pins it must repeat (2026-12-20).
+-c requirements-aws.txt
 boto3==1.45.3
 dagster-pipes==1.13.27

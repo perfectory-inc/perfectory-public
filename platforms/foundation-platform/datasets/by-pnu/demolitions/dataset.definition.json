@@ -6,7 +6,7 @@
     {
       "id": "gold_parcel_demolitions_versions_build",
       "dagster_group": "gold",
-      "description": "철거·멸실 신고 kind Gold as a table of appended row versions (scripts/ops/gold-versions-build.sh parcel-demolitions → publisher build-parcel-demolitions-versions): gold.parcel_demolition from the parcel's current demolition reports (silver.building_permit_demolition_loss), computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_demolitions_rebuild and gold.parcel_demolitions's writes ended with it; takeover_equal was equal in 시도 41 on run 20261123T141344Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows or served parcels changed. by_pnu_parcel_demolitions_bake bakes its commits.",
+      "description": "철거·멸실 신고 kind Gold as a table of appended row versions (publisher build-parcel-demolitions-versions): gold.parcel_demolition from the parcel's current demolition reports (silver.building_permit_demolition_loss), computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. The lane's table since its takeover (the Spark gold_parcel_demolitions_rebuild and gold.parcel_demolitions's writes ended with it; takeover_equal was equal in 시도 41 on run 20261123T141344Z): it reads every input at its head. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows or served parcels changed. by_pnu_parcel_demolitions_bake bakes its commits.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-building-permit-demolition-loss-to-gold-parcel-demolition",
@@ -24,7 +24,7 @@
     {
       "id": "by_pnu_parcel_demolitions_bake",
       "dagster_group": "gold",
-      "description": "Reflect each new commit of gold.parcel_demolition (the own-producer 철거멸실 kind) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-demolitions), as section packs, exactly as the ownership bake. Its own job, as every own-producer kind's. Nothing to do until the operator's first pack-only publish of the lane. Started when gold_parcel_demolitions_versions_build commits; the first bake after the takeover is a full generation with a content check against the served one, and at 10:55 as the fallback. Two slots and MemoryMax=5G, the ownership bake's bound.",
+      "description": "Reflect each new commit of gold.parcel_demolition (the own-producer 철거멸실 kind) in R2 by-PNU serving, as section packs, exactly as the ownership bake. Its own job, as every own-producer kind's. Nothing to do until the operator's first pack-only publish of the lane. Started when gold_parcel_demolitions_versions_build commits; the first bake after the takeover is a full generation with a content check against the served one, and at 10:55 as the fallback. Two slots and MemoryMax=5G, the ownership bake's bound.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "gold-parcel-demolition-to-parcel-demolitions-by-pnu-section-packs"

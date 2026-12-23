@@ -60,23 +60,18 @@
       }
     }
   },
-  "scheduled": {
-    "deadline_minutes": 140,
-    "skip": ["orphan_cleanup"],
-    "spark": {"master": "local[8,8]", "driver_memory": "16g"},
-    "reason": "The scheduled job (`lakehouse_maintenance` in orchestration/jobs.v1.json) runs compaction and expiry on every lakehouse contract table, the least recently maintained first. It starts no table after `deadline_minutes`, which stays under the unit's TimeoutStartSec (160m) and Airflow's 165 so a table in flight can finish; a table it does not reach is first at the next run. Orphan cleanup lists a table's whole location and has not been run against R2 from the server; it stays an operator's step until it has. The Spark size is the batch load's (16g driver under the compose `spark` service's 20g cap); the master carries task retries, `local[8,8]`, as every lakehouse job's does: plain local[N] ignores spark.task.maxFailures and one R2 connection reset aborted silver.parcel_boundary on 2026-10-15."
-  },
   "aws": {
     "steps": ["compaction", "manifests", "month_end_tag", "input_pins", "snapshot_expiry", "orphan_cleanup"],
     "iceberg_version": "1.12.0",
     "run": {"cpu": 2048, "memory": 8192},
     "spark": {"master": "local[2,8]", "driver_memory": "5g"},
+    "spark_reason": "local[N,8]: a failed task runs again (plain local[N] retries none), which is what recovers a read of R2 cut short: Iceberg's S3InputStream.readFully, the ranged read Parquet uses, has no retry (1.12.0).",
     "table_properties": {
       "history.expire.max-snapshot-age-ms": "2592000000",
       "history.expire.min-snapshots-to-keep": "1",
       "write.target-file-size-bytes": "536870912"
     },
-    "reason": "the Lakekeeper catalog's tables are maintained by Iceberg's own procedures (1.12 for Spark 3.5, iceberg_version: the release T11b measured on Lakekeeper, 2026-11-27; the host's Spark keeps lakehouse-engine.contract.json's) in the stock Spark image (orchestration/deploy/Dockerfile.maintenance), which the AWS code location's maintenance assets start as one ECS task per run through Dagster Pipes (aws-platform.contract.json maintenance), one asset per table, started by Dagster's on_cron at `beat`: once the table changed since it, the day's quiet hour the host's maintenance kept. `steps` is the order above with the manifests rewritten after compaction (a commit per load pass leaves a manifest each) and the month-end tag made before expiry. The values of each step are this contract's (compaction, snapshot_expiry, orphan_cleanup, tables.<t>.skip). Retention and the target file size are the table properties `table_properties`, which the catalog's reconciler writes on every declared table: snapshot_expiry.retain_days in milliseconds, snapshot_expiry.retain_last and compaction.target_file_bytes, held equal to them by orchestration/tests/test_aws_maintenance.py, so expire_snapshots runs with no age of its own and refuses a table that does not hold them. `run` is the Spark task's size, 2 vCPU and 8 GB on Fargate ARM: T11b's runner was 1 vCPU and 4 GB on a smoke table; the driver gets 5 GB of the 8, the rest the JVM's own and the OS. Measure the first runs and size it here."
+    "reason": "the Lakekeeper catalog's tables are maintained by Iceberg's own procedures (1.12 for Spark 3.5, iceberg_version: the release T11b measured on Lakekeeper, 2026-11-27) in the stock Spark image (orchestration/deploy/Dockerfile.maintenance), which the AWS code location's maintenance assets start as one ECS task per run through Dagster Pipes (aws-platform.contract.json maintenance), one asset per table, started by Dagster's on_cron at `beat`: once the table changed since it, the day's quiet hour the host's maintenance kept. `steps` is the order above with the manifests rewritten after compaction (a commit per load pass leaves a manifest each) and the month-end tag made before expiry. The values of each step are this contract's (compaction, snapshot_expiry, orphan_cleanup, tables.<t>.skip). Retention and the target file size are the table properties `table_properties`, which the catalog's reconciler writes on every declared table: snapshot_expiry.retain_days in milliseconds, snapshot_expiry.retain_last and compaction.target_file_bytes, held equal to them by orchestration/tests/test_aws_maintenance.py, so expire_snapshots runs with no age of its own and refuses a table that does not hold them. `run` is the Spark task's size, 2 vCPU and 8 GB on Fargate ARM: T11b's runner was 1 vCPU and 4 GB on a smoke table; the driver gets 5 GB of the 8, the rest the JVM's own and the OS. Measure the first runs and size it here."
   },
   "current_table_first_fill": {
     "max_history_rows": 50000000,

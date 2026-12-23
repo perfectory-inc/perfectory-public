@@ -34,6 +34,7 @@ from unittest import mock
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 from foundation_dagster import collect_lane  # noqa: E402
+from foundation_dagster import contract_judge  # noqa: E402
 from foundation_dagster import job_code_version  # noqa: E402
 from foundation_dagster import service_redeploy  # noqa: E402
 
@@ -404,8 +405,6 @@ class ATableStateLane(unittest.TestCase):
         self.assertEqual(declared["lanes"]["industrial_land_sale_notice_silver"], {"write": kept(*sale), "select": codes})
         self.assertEqual(declared["lanes"]["industrial_complex_notice_collect"], {"select": kept(detail)})
         self.assertEqual(declared["lanes"]["industrial_complex_notice_silver"], {"write": kept(*ilis), "select": codes})
-        self.assertEqual(declared["ledger_sources"]["industrial_complex_notice_collect"],
-                         ["industrylandorkr__industrial_complex_notice_detail"])
         for job_id in declared["lanes"]:
             # A by-PNU bake reads its Gold and owes the served manifest, not a table: what a cut run leaves to resume
             # (its target, shard plan and shard summaries) is its state object (W129, run-by-pnu-bake).
@@ -484,92 +483,6 @@ class ALedgerStateLane(unittest.TestCase):
         self.assertEqual(collect_lane.source_keys(vworld_secrets(login(LOGIN_FIELDS)), CONTRACT, LANES[VWORLD]),
                          {"FOUNDATION_PLATFORM_VWORLD_USERNAME": "synthetic-user",
                           "FOUNDATION_PLATFORM_VWORLD_PASSWORD": LOGIN_FIELDS["password"]})
-
-
-FAKE_IMPORT = """
-import os, sys
-with open(SEEN, "a", encoding="utf-8") as seen:
-    seen.write(" ".join([sys.argv[1], os.environ["FOUNDATION_PLATFORM_LEDGER_IMPORT_OBJECT"],
-                         os.environ["FOUNDATION_PLATFORM_LAKEHOUSE_READER_SESSION_TOKEN"]]) + chr(10))
-"""
-
-
-class TheLedgerImport(unittest.TestCase):
-    DECLARATION = {"ledger_sources": {"lane_x": ["a__b"], "lane_y": ["c__d"]}}
-
-    def test_a_declared_source_without_its_export_fails_before_anything_is_imported(self):
-        """W126h: the apply runs the import only when ledger_sources or the importer changes, and the host may
-        export after this apply; a missing export fails the step (tainted, the next apply retries) instead of
-        passing with the source's history left out."""
-        exports = {f"{collect_lane.LEDGER_EXPORTS}2026-11-28-a__b.jsonl.gz": b"x"}
-        vendor = Vendor({**Vendor().answer, "reader": {"access_key_id": "rk", "secret_access_key": "rs",
-                                                       "session_token": "rt"}})
-        with self.assertRaises(collect_lane.RunFailed) as raised:
-            collect_lane.import_ledger("run-1", secrets_for(), vendor, [].append, program=["/nonexistent/importer"],
-                                       store_factory=lambda credentials: Store(exports), declaration=self.DECLARATION)
-        self.assertIn("c__d", str(raised.exception))
-        self.assertNotIn("a__b", str(raised.exception))
-
-    def test_every_export_is_imported_once_with_the_reader_keys_and_the_ledger(self):
-        exports = {f"{collect_lane.LEDGER_EXPORTS}2026-11-28-a__b.jsonl.gz": b"x",
-                   f"{collect_lane.LEDGER_EXPORTS}2026-11-28-c__d.jsonl.gz": b"y",
-                   f"{collect_lane.LEDGER_EXPORTS}2026-11-28-report.json": b"z"}
-        reader = {"access_key_id": "rk", "secret_access_key": "rs", "session_token": "rt"}
-        vendor = Vendor({**Vendor().answer, "reader": reader})
-        with tempfile.TemporaryDirectory() as scratch:
-            seen = pathlib.Path(scratch) / "seen.txt"
-            fake = pathlib.Path(scratch) / "fake.py"
-            fake.write_text(FAKE_IMPORT.replace("SEEN", repr(str(seen))), encoding="utf-8")
-            imported = collect_lane.import_ledger("run-1", secrets_for(), vendor, [].append,
-                                                  program=[sys.executable, str(fake)],
-                                                  store_factory=lambda credentials: Store(exports),
-                                                  declaration=self.DECLARATION, moves=())
-            lines = seen.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(imported, sorted(key for key in exports if key.endswith(".jsonl.gz")))
-        self.assertEqual([line.split()[1] for line in lines], imported)
-        self.assertTrue(all(line.startswith("import-bronze-ledger-rows ") and line.endswith(" rt") for line in lines))
-        self.assertEqual(vendor.calls[0][0].rsplit(":", 1)[1], collect_lane.LEDGER_IMPORT)
-
-
-    def test_the_sources_go_first_then_the_groups_in_the_contract_s_order_and_a_superseded_export_is_passed_by(self):
-        # W135, 2026-12-09: the tile ledger's first export was refused; its v2 replaces it, a day later.
-        exports = {f"{collect_lane.LEDGER_EXPORTS}{name}.jsonl.gz": b"x" for name in (
-            "2026-12-09-vector-tile-ledger", "2026-12-08-vector-tile-publication", "2026-12-09-industrial-complex",
-            "2026-12-09-a__b")}
-        vendor = Vendor({**Vendor().answer, "reader": {"access_key_id": "rk", "secret_access_key": "rs", "session_token": "rt"}})
-        with tempfile.TemporaryDirectory() as scratch:
-            seen = pathlib.Path(scratch) / "seen.txt"
-            fake = pathlib.Path(scratch) / "fake.py"
-            fake.write_text(FAKE_IMPORT.replace("SEEN", repr(str(seen))), encoding="utf-8")
-            imported = collect_lane.import_ledger("run-1", secrets_for(), vendor, [].append,
-                                                  program=[sys.executable, str(fake)],
-                                                  store_factory=lambda credentials: Store(exports),
-                                                  declaration={"ledger_sources": {"lane": ["a__b"]}},
-                                                  moves=["vector-tile-ledger", "industrial-complex"],
-                                                  superseded=["vector-tile-publication"])
-        self.assertEqual([key.removeprefix(collect_lane.LEDGER_EXPORTS) for key in imported],
-                         ["2026-12-09-a__b.jsonl.gz", "2026-12-09-vector-tile-ledger.jsonl.gz",
-                          "2026-12-09-industrial-complex.jsonl.gz"])
-
-    def test_the_contract_supersedes_the_tile_ledger_s_first_export(self):
-        self.assertEqual(collect_lane.superseded_moves(), {"vector-tile-publication"})
-        self.assertNotIn("vector-tile-publication", collect_lane.table_moves())
-
-
-class ATableGroupIsDueAsASourceIs(unittest.TestCase):
-    """W130: a table group of config/table-moves.contract.json with no export yet fails the import, as a declared
-    source does, so the step stays tainted and the next apply imports it (the gap of 2026-12-04)."""
-
-    def test_a_group_without_an_export_fails_the_import(self):
-        exports = {f"{collect_lane.LEDGER_EXPORTS}2026-11-28-a__b.jsonl.gz": b"x"}
-        vendor = Vendor({**Vendor().answer, "reader": {"access_key_id": "rk", "secret_access_key": "rs", "session_token": "rt"}})
-        with self.assertRaisesRegex(collect_lane.RunFailed, "industrial-complex"):
-            collect_lane.import_ledger("run-1", secrets_for(), vendor, [].append, program=[sys.executable, "-c", "pass"],
-                                       store_factory=lambda credentials: Store(exports),
-                                       declaration={"ledger_sources": {"lane": ["a__b"]}}, moves=["industrial-complex"])
-
-    def test_the_contract_names_the_groups(self):
-        self.assertEqual(collect_lane.table_moves(), ["lineage-stewardship", "industrial-complex", "vector-tile-ledger"])
 
 
 class WhatBronzeLacks(unittest.TestCase):
@@ -922,7 +835,7 @@ answers.close()
 
 
 class AContractCheckedLoad(unittest.TestCase):
-    """W109f: a load lane's switched tables are judged by the quality job's own evaluation, through the lane's catalog
+    """W109f: a load lane's switched tables are judged against their data contracts (contract_judge.py), through the lane's catalog
     client and the publisher's `lakehouse-query`, enforced (ERROR) from the first run."""
 
     TABLE = "silver.industrial_land_sale_notice_fetch_attempt"
@@ -930,7 +843,7 @@ class AContractCheckedLoad(unittest.TestCase):
 
     def judge(self, columns):
         import os
-        contract = collect_lane.quality().contract_of(collect_lane.CONTRACTS / f"{self.TABLE}.odcs.yaml")[1]
+        contract = contract_judge.contract_of(collect_lane.CONTRACTS / f"{self.TABLE}.odcs.yaml")[1]
         names = [prop["name"] for prop in contract["properties"]]
         with tempfile.TemporaryDirectory() as scratch:
             fake, seen = pathlib.Path(scratch) / "query.py", pathlib.Path(scratch) / "seen.jsonl"
@@ -969,8 +882,7 @@ class AContractCheckedLoad(unittest.TestCase):
 
     def test_the_region_rule_waits_for_the_code_tables_on_the_catalog(self):
         self.assertFalse(collect_lane.region_rule_here({"tables": ["silver.t"]}))
-        module = collect_lane.quality()
-        self.assertTrue(collect_lane.region_rule_here({"tables": [module.CODE_SNAPSHOT_TABLE, module.CODE_CHANGE_TABLE]}))
+        self.assertTrue(collect_lane.region_rule_here({"tables": ["silver.legal_dong_code", "silver.legal_dong_code_change"]}))
 
 
 class TheRunsListOfTables(unittest.TestCase):

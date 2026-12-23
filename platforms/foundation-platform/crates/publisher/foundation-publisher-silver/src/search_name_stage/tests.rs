@@ -21,7 +21,7 @@ fn near(found: (Option<f64>, Option<f64>), want: (f64, f64)) -> bool {
 
 fn load_local(connection: &Connection) -> anyhow::Result<()> {
     // Squares in EPSG:4326 around points in the reserved synthetic coordinates
-    // (scripts/guard/public-fixture-safety.py), so a centre is the square's middle.
+    // (tools/semgrep/rules/public-repository-safety.yml), so a centre is the square's middle.
     let square = |lon: f64, lat: f64| {
         format!(
             "ST_AsWKB(ST_GeomFromText('POLYGON(({a} {b}, {c} {b}, {c} {d}, {a} {d}, {a} {b}))'))",

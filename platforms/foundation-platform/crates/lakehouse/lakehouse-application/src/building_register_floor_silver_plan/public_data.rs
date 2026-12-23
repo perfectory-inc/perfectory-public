@@ -1,10 +1,9 @@
 //! data.go.kr source-row parsing for building-register floor Silver normalization.
 
+use crate::silver_quality::validate_lineage_part;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
-use super::{
-    validate_lineage_part, BuildingRegisterFloorSilverPlanError, BuildingRegisterFloorSourceRow,
-};
+use super::{BuildingRegisterFloorSilverPlanError, BuildingRegisterFloorSourceRow};
 
 /// Parses data.go.kr building-register floor-overview JSON into Silver source rows.
 ///
@@ -19,7 +18,8 @@ pub fn parse_building_register_floor_source_rows_from_public_data_json(
     payload: &JsonValue,
     bronze_object_key: &str,
 ) -> Result<Vec<BuildingRegisterFloorSourceRow>, BuildingRegisterFloorSilverPlanError> {
-    validate_lineage_part("bronze_object_key", bronze_object_key)?;
+    validate_lineage_part("bronze_object_key", bronze_object_key)
+        .map_err(BuildingRegisterFloorSilverPlanError::InvalidInput)?;
     let Some(item_value) = payload.pointer("/response/body/items/item") else {
         return Ok(Vec::new());
     };

@@ -1,7 +1,7 @@
 //! The publisher's command line, parsed by clap.
 //!
 //! Every command takes its settings from the environment, so a command line is one word, or none
-//! (`run`). `describe-requirements` and `describe-checks` take the commands they describe. A command
+//! (`run`). `describe-checks` takes the commands it describes. A command
 //! whose name a contract spells (a section pack command, a HUB family lane's export) is a `Table`:
 //! clap learns its names from that contract, so they are listed in `--help`, an unknown word is
 //! clap's error, and two commands of the same name fail `Cli::command().debug_assert()`.
@@ -10,7 +10,7 @@ use clap::error::ErrorKind;
 use clap::{ArgMatches, FromArgMatches, Parser, Subcommand};
 use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::PackCommand;
 
-use crate::{describe_checks, describe_requirements, Command};
+use crate::{describe_checks, Command};
 
 /// `foundation-outbox-publisher [<command>]`.
 #[derive(Debug, Parser)]
@@ -24,15 +24,6 @@ pub struct Cli {
 /// What a command line asks for.
 #[derive(Debug, Subcommand)]
 pub enum Invocation {
-    /// What each named command needs from its unit's environment.
-    #[command(name = describe_requirements::COMMAND)]
-    DescribeRequirements {
-        /// Command names.
-        commands: Vec<String>,
-    },
-    /// Every declared setting whose value the environment holds is usable (none blank).
-    #[command(name = describe_requirements::CHECK)]
-    CheckSettings,
     /// The checks each named command reports, and on which asset.
     #[command(name = describe_checks::COMMAND)]
     DescribeChecks {

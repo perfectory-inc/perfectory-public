@@ -118,7 +118,7 @@ pub(crate) fn container_project(value: Option<String>) -> anyhow::Result<Option<
 
 /// `docker run` for one pinned tool: no network, the contract's memory cap with no swap beyond
 /// it, the work directory at `/w`. With a job's Compose project, the container carries the labels
-/// the job's cleanup removes by (`invocation_cleanup`): killing the bake leaves the tool running,
+/// the job's cleanup removes by: killing the bake leaves the tool running,
 /// and the timeout must not leave it holding its memory.
 pub fn run_args(work: &Path, image: &Image, project: Option<&str>) -> Vec<OsString> {
     let mut args: Vec<OsString> = vec![

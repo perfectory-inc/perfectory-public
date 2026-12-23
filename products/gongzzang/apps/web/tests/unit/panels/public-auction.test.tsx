@@ -10,7 +10,7 @@ import platformHosts from "@/lib/platform-hosts.json";
 // The parcel edge's default host (lib/env.ts), the connection contract's (SSOT item 7).
 const CATALOG = `https://${platformHosts.public.parcel_by_pnu_gateway}`;
 
-// Synthetic 64-hex content addresses only (public-fixture-safety): no real onbid media.
+// Synthetic 64-hex content addresses only (public-repository-safety): no real onbid media.
 const sha = (c: string) => c.repeat(64);
 
 function renderCard(rounds: PublicAuctionRound[]): void {

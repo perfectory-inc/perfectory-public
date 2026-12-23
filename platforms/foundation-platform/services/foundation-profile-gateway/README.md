@@ -38,12 +38,7 @@ corepack pnpm run lint
 corepack pnpm run typecheck
 corepack pnpm test
 corepack pnpm run build:check
-corepack pnpm run verify:local
 ```
-
-`verify:local`은 OS 임시 디렉터리의 Wrangler 로컬 R2 에 정본 프로필과 Bronze 모양 객체를
-넣고 `wrangler dev --local`을 실행한다. GET/304/404/405/403 을 실제 HTTP 로 검증한 뒤 60초 안에
-프로세스 트리와 임시 상태를 지운다. 원격 R2 나 배포 명령을 부르지 않는다.
 
 ## Cloudflare 운영 연결
 

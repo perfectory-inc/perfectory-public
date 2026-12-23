@@ -17,9 +17,6 @@ pub mod building_register_unit_area_silver_plan;
 /// Silver normalization helpers for official building-register unit rows.
 pub mod building_register_unit_silver_plan;
 
-/// Use case for building canonical industrial-complex Silver handoff JSONL.
-pub mod build_industrial_complex_silver_handoff;
-
 /// Derivation of the injected address resolution for the industrial-complex producer.
 pub mod industrial_complex_address_resolution_plan;
 
@@ -32,9 +29,6 @@ pub mod industrial_complex_bronze_raw_plan;
 /// Where an industrial complex sits in ILIS's tree: its level and its parent.
 pub mod industrial_complex_hierarchy_plan;
 
-/// Silver handoff helpers for canonical industrial-complex rows.
-pub mod industrial_complex_silver_plan;
-
 /// Outbound ports implemented by Lakehouse infrastructure.
 pub mod ports;
 
@@ -44,23 +38,16 @@ pub mod polygonal_geometry;
 /// Industrial-complex Gold pointer publication.
 pub mod publish_industrial_complex_gold_pointer;
 
-/// Governed Registry artifact registration.
-pub mod register_lakehouse_object_artifact;
+mod silver_quality;
 
 /// Silver normalization helpers for `VWorld` cadastral parcel-boundary rows.
 pub mod vworld_cadastral_silver_plan;
 
-pub use build_industrial_complex_silver_handoff::{
-    BuildIndustrialComplexSilverHandoff, BuildIndustrialComplexSilverHandoffInput,
-};
 pub use building_register_basis::{BuildingRegisterBasisIndex, BuildingRegisterUnitParent};
 pub use building_register_floor_silver_plan::{
     build_building_register_floor_entity_context_pack_input,
     build_building_register_floor_normalization_proposal_input,
-    build_building_register_floor_silver_handoff,
-    build_building_register_floor_silver_handoff_from_public_data_bronze_json,
-    build_building_register_floor_silver_outputs_from_public_data_bronze_json,
-    normalize_building_register_floor_silver_rows,
+    build_building_register_floor_silver_handoff, normalize_building_register_floor_silver_rows,
     normalize_building_register_floor_silver_rows_from_public_data_bronze_json,
     normalize_building_register_floor_silver_rows_with_title_counts,
     parse_building_register_floor_source_row_from_hub_bulk_text_line,
@@ -122,11 +109,6 @@ pub use industrial_complex_bronze_raw_plan::{
 pub use industrial_complex_hierarchy_plan::{
     resolve_complex_hierarchy, ComplexHierarchy, ParentMethod, SourceHierarchyRecord,
 };
-pub use industrial_complex_silver_plan::{
-    build_industrial_complex_silver_handoff, normalize_industrial_complex_silver_rows,
-    IndustrialComplexSilverHandoff, IndustrialComplexSilverPlanError, IndustrialComplexSilverRow,
-    IndustrialComplexSilverRowsInput,
-};
 
 pub use polygonal_geometry::{
     geometry_area, geometry_bounding_box, geometry_centroid, geometry_to_wkb, ring_winding,
@@ -136,10 +118,6 @@ pub use polygonal_geometry::{
 pub use publish_industrial_complex_gold_pointer::{
     PublishIndustrialComplexGoldPointer, PublishIndustrialComplexGoldPointerCommand,
     PublishIndustrialComplexGoldPointerInput,
-};
-pub use register_lakehouse_object_artifact::{
-    RegisterLakehouseObjectArtifact, RegisterLakehouseObjectArtifactCommand,
-    RegisterLakehouseObjectArtifactInput, RegisterLakehouseObjectArtifactReceipt,
 };
 pub use vworld_cadastral_silver_plan::{
     build_vworld_cadastral_silver_parcel_boundary_handoff,

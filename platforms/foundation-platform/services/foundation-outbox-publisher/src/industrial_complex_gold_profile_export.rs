@@ -24,6 +24,7 @@ mod verify;
 
 use std::{
     collections::{BTreeSet, HashMap},
+    num::NonZeroU64,
     path::{Path, PathBuf},
 };
 
@@ -240,9 +241,8 @@ impl ProfileExportConfig {
             )
             .with_context(|| format!("{OUTPUT_STORAGE_DRIVER_ENV}/{OUTPUT_ROOT_ENV}"))?,
             profile_url_template,
-            expected_row_count: settings::one(EXPECTED_ROW_COUNT_ENV)?
-                .map(|value| parse_positive_u64(value.as_str(), EXPECTED_ROW_COUNT_ENV))
-                .transpose()?,
+            expected_row_count: settings::one_parsed::<NonZeroU64>(EXPECTED_ROW_COUNT_ENV)?
+                .map(NonZeroU64::get),
             max_concurrency: settings::one(MAX_CONCURRENCY_ENV)?
                 .map(|value| parse_max_concurrency(value.as_str()))
                 .transpose()?
@@ -530,14 +530,6 @@ fn write_summary(path: &Path, summary: &ProfileExportSummary) -> anyhow::Result<
         .context("failed to serialize the Gold profile export summary")?;
     std::fs::write(path, payload)
         .with_context(|| format!("failed to write the summary {}", path.display()))
-}
-
-fn parse_positive_u64(value: &str, name: &str) -> anyhow::Result<u64> {
-    let parsed = value
-        .parse::<u64>()
-        .with_context(|| format!("{name} must be a positive integer"))?;
-    ensure!(parsed > 0, "{name} must be greater than zero");
-    Ok(parsed)
 }
 
 fn parse_max_concurrency(value: &str) -> anyhow::Result<usize> {

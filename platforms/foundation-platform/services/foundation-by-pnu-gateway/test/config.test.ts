@@ -31,7 +31,6 @@ describe("generated Wrangler configuration", () => {
     expect(config.limits).toEqual({ cpu_ms: gateway.cpu_limit_ms });
     // Placed beside the bucket, by the contract's region hint.
     expect(config.placement).toEqual({ region: gateway.placement.region });
-    expect(gateway.cpu_limit_ms).toBeGreaterThan(packPolicy.cutover_gate.worker_cpu_p99_max_ms);
     // Every answer names its version: the metadata binding the Worker reads it from.
     expect(config.version_metadata).toEqual({ binding: gateway.version_metadata_binding });
     // Workers Logs (r2-connections worker_observability, W141).

@@ -5,14 +5,11 @@ use lakehouse_application::building_register_row_identity::natural_row_identity;
 use lakehouse_application::{
     build_building_register_floor_entity_context_pack_input,
     build_building_register_floor_normalization_proposal_input,
-    build_building_register_floor_silver_handoff,
-    build_building_register_floor_silver_handoff_from_public_data_bronze_json,
-    normalize_building_register_floor_silver_rows,
+    build_building_register_floor_silver_handoff, normalize_building_register_floor_silver_rows,
     parse_building_register_floor_source_row_from_hub_bulk_text_line,
     parse_building_register_floor_source_rows_from_public_data_json,
     BuildingRegisterFloorEntityContextPackInput, BuildingRegisterFloorSilverRow,
     BuildingRegisterFloorSilverRowsInput, BuildingRegisterFloorSourceRow,
-    PublicDataBuildingRegisterFloorBronzeJsonInput,
 };
 use lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS;
 use serde_json::json;
@@ -466,61 +463,6 @@ fn parses_single_public_data_floor_item_object() -> TestResult {
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].floor_label_raw.as_deref(), Some("지1층"));
     assert_eq!(rows[0].source_line_number, Some(1));
-    Ok(())
-}
-
-#[test]
-fn builds_silver_handoff_from_public_data_bronze_json_bytes() -> TestResult {
-    let payload = json!({
-        "response": {
-            "body": {
-                "items": {
-                    "item": [
-                        {
-                            "mgmBldrgstPk": "11680-10300-1",
-                            "flrGbCd": "10",
-                            "flrGbCdNm": "지하",
-                            "flrNo": "1",
-                            "flrNoNm": "지1층"
-                        }
-                    ]
-                }
-            }
-        }
-    });
-    let bronze_object_key =
-        "bronze/source=datagokr__building_register_floor_overview/sigungu=11680/bjdong=10300/page-000001.json";
-
-    let handoff = build_building_register_floor_silver_handoff_from_public_data_bronze_json(
-        &PublicDataBuildingRegisterFloorBronzeJsonInput {
-            raw_payload: &serde_json::to_vec(&payload)?,
-            source_snapshot_id: "datagokr-building-register-floor-overview-11680-10300-000001",
-            bronze_object_key,
-            valid_from_utc: parse_utc(FIXTURE_VALID_FROM_UTC)?,
-            ingested_at_utc: parse_utc(FIXTURE_INGESTED_AT_UTC)?,
-        },
-    )?;
-
-    assert_eq!(
-        handoff.contract_table_name,
-        "silver.building_register_floor"
-    );
-    assert_eq!(handoff.quality_metrics["row_count"], 1);
-    assert_eq!(handoff.quality_metrics["proposal_required_count"], 0);
-    let row: serde_json::Value = serde_json::from_str(
-        handoff
-            .jsonl
-            .lines()
-            .next()
-            .ok_or("expected one Silver JSONL row")?,
-    )?;
-    assert_eq!(row["bronze_object_key"], bronze_object_key);
-    assert_eq!(
-        row["source_record_id"],
-        format!("{bronze_object_key}#item-000001")
-    );
-    assert_eq!(row["floor_kind"], "basement");
-    assert_eq!(row["floor_display_ko"], "지하 1층");
     Ok(())
 }
 

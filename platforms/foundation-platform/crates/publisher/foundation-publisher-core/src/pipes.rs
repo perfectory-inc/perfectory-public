@@ -11,12 +11,12 @@
 //!   (base64 of zlib-compressed JSON naming the file to append to) and `DAGSTER_PIPES_CONTEXT` (the
 //!   file of the run's context: its asset keys and the client's extras). Messages go to that file,
 //!   the first after an `opened`, the last followed by `closed`.
-//! - Elsewhere (the host's units) there is no session: the host's readers take these lines and the
-//!   two plain lines below from stdout (`systemd_pipes.py`, `job_specs.py`).
+//! - Elsewhere (a tile step run in a container of its own, a command run by hand) there is no session: the
+//!   reader takes the two plain lines below from stdout (`tile_lane.py`).
 //!
 //! A command's outcome and its not-ready go through [`outcome`] and [`not_ready`] only (the semgrep
-//! rule `job-outcome-goes-through-pipes` refuses another printer). They print the host's line
-//! (`foundation-job-outcome <word>`, `foundation-job-not-ready <what>`, read until the host retires)
+//! rule `job-outcome-goes-through-pipes` refuses another printer). They print the plain line
+//! (`foundation-job-outcome <word>`, `foundation-job-not-ready <what>`)
 //! and, under a session, report the lane's checks (the extras `ready_check` and `done_check` on
 //! `check_asset_key`) and, for a run that read to the end, a materialization of each of the run's
 //! assets with the run's summary as metadata. Every such run materializes (Dagster Pipes wants every

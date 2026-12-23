@@ -22,15 +22,14 @@
 //! The service publishes pending Catalog outbox rows and can run an explicit R2
 //! smoke test for the vector tile manifest storage path.
 
-use std::{env, future::Future, path::Path, pin::Pin, sync::Arc};
+use std::{env, future::Future, pin::Pin, sync::Arc};
 
 use anyhow::{bail, Context};
 use clap::{Parser as _, Subcommand};
 use command_line::{Cli, HubFamilyExport, Invocation, KindVersions, Table};
 use foundation_outbox::{
-    object_storage::{validate_r2_smoke_object_key, DEFAULT_R2_SMOKE_OBJECT_KEY},
     EventBroadcaster, LoggingBroadcaster, OutboxScope, OutboxWorker, PublisherConfig,
-    R2ObjectStorage, WebhookBroadcaster,
+    WebhookBroadcaster,
 };
 use sqlx::PgPool;
 use tokio::sync::watch;
@@ -39,8 +38,6 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 mod administrative_boundary_load;
 mod administrative_boundary_postgis_publish;
 mod administrative_boundary_runtime_promote;
-mod administrative_boundary_static_release_publish;
-mod administrative_spatial_scope_registry;
 use foundation_publisher_collection::bronze_file_landing;
 use foundation_publisher_collection::bronze_line_objects;
 use foundation_publisher_collection::bronze_object_members;
@@ -52,13 +49,10 @@ use foundation_publisher_collection::building_hub_bulk_ingest;
 use foundation_publisher_silver::building_register_floor_silver_export;
 use foundation_publisher_silver::hub_provider_release;
 use foundation_publisher_tiles::boundary_static_release_publish;
-mod bronze_epoch;
-mod bronze_ledger_move;
 mod bronze_ledger_objects;
 mod building_register_title_silver_export;
 mod building_register_unit_area_silver_export;
 mod building_register_unit_silver_export;
-mod canonical_release_proof;
 mod code_go_kr_legal_dong_collect;
 mod command_line;
 mod complex_catalog_current;
@@ -73,12 +67,10 @@ mod data_go_kr_rtms_collect;
 mod dataset_rehearsal;
 mod dbase_table;
 mod describe_checks;
-mod describe_requirements;
 mod industrial_complex_address_resolution_build;
 mod industrial_complex_address_source_collect;
 mod industrial_complex_boundary_load;
 mod industrial_complex_boundary_postgis_publish;
-mod industrial_complex_boundary_runtime_promote;
 mod industrial_complex_boundary_silver_export;
 mod industrial_complex_boundary_static_release_publish;
 mod industrial_complex_bronze_raw_jsonl_export;
@@ -105,14 +97,9 @@ use foundation_publisher_core::industrial_complex_gold_profile_store;
 mod answers_file;
 mod lakehouse_catalog_reconcile;
 mod lakehouse_catalog_writes_check;
-mod lakehouse_file_shapes;
-mod lakehouse_inventory;
-mod lakehouse_partitions;
-mod lakehouse_quality_rules_evaluate;
 mod lakehouse_query;
 mod lakehouse_reader;
 mod lakehouse_rebuild_publish;
-mod lakehouse_registry_control;
 #[cfg(test)]
 mod test_crosswalk;
 use foundation_publisher_silver::land_use_silver_export;
@@ -131,7 +118,6 @@ mod juso_electronic_map_collect;
 use foundation_publisher_tiles::lakehouse_tile_bake;
 mod by_pnu_bake_lane;
 mod gold_documents_check;
-mod gold_takeover_sides;
 mod gold_versions_change_set;
 mod gold_versions_commit;
 mod gold_versions_lane;
@@ -150,36 +136,26 @@ mod polygon_handoff_export;
 use foundation_publisher_collection::page_collector;
 mod parcel_boundary_postgis_publish;
 mod parcel_boundary_runtime_promote;
-mod parcel_boundary_static_release_publish;
 mod parcel_projection_digest;
 mod parcel_publication_contract;
 mod place_id_versions_build;
 mod place_link_versions_build;
 use foundation_publisher_collection::provider_acquisition_import;
-use foundation_publisher_collection::provider_acquisition_plan;
-use foundation_publisher_collection::public_data_bronze_lane_orchestrator;
 use foundation_publisher_core::public_data_control_support;
-mod publish_lakehouse_lineage_event;
 mod publisher_runtime;
 use foundation_publisher_collection::rt_molit_real_transaction_collect;
-use foundation_publisher_core::r2_command_support;
 use foundation_publisher_core::r2_layout;
-use foundation_publisher_core::runtime_environment;
 use foundation_publisher_silver::remote_lakehouse_job;
 #[cfg(test)]
 use publisher_runtime::parse_webhook_endpoint_specs;
-use publisher_runtime::{run_publisher, run_publisher_once, run_r2_smoke};
+use publisher_runtime::{run_publisher, run_publisher_once};
 mod scoring_pairs_export;
 mod served_handoff;
 mod serving_source_lineage_register;
 mod shapefile_polygon_reader;
-mod staging_namespace;
-mod table_move;
 mod tile_assets;
 mod zoning_handoff_export;
-use foundation_publisher_tiles::static_release_readdress;
 use foundation_publisher_tiles::static_release_toolchain;
-use foundation_publisher_tiles::tile_derivative_object_storage;
 mod audit_digest;
 mod audit_import;
 mod audit_import_file;
@@ -243,12 +219,6 @@ enum Command {
     LoadDataGoKrOnbidSilver,
     #[command(name = "load-data-go-kr-file-data-silver")]
     LoadDataGoKrFileDataSilver,
-    #[command(name = "load-legal-dong-code-snapshot")]
-    LoadLegalDongCodeSnapshot,
-    #[command(name = "probe-parcel-registry")]
-    ProbeParcelRegistry,
-    #[command(name = "load-parcel-registry")]
-    LoadParcelRegistry,
     #[command(name = "export-legal-dong-pairing-inputs")]
     ExportLegalDongPairingInputs,
     #[command(name = "append-legal-dong-code-changes")]
@@ -257,8 +227,6 @@ enum Command {
     IntelligenceDocuments,
     #[command(name = "collect-rt-molit-real-transaction")]
     CollectRtMolitRealTransaction,
-    #[command(name = "load-rt-molit-real-transaction-silver")]
-    LoadRtMolitRealTransactionSilver,
     #[command(name = "collect-courtauction-go-kr")]
     CollectCourtauctionGoKr,
     #[command(name = "check-courtauction-go-kr-reach")]
@@ -278,8 +246,6 @@ enum Command {
     /// Reads each complex's 용지별 면적 from its newest notices.
     #[command(name = "run-complex-document-facts")]
     RunComplexDocumentFacts,
-    #[command(name = "merge-pmtiles-archives")]
-    MergePmtilesArchives,
     #[command(name = "collect-industrial-complex-address-source")]
     CollectIndustrialComplexAddressSource,
     #[command(name = "collect-industrial-complex-notice-attachments")]
@@ -288,14 +254,8 @@ enum Command {
     CollectIndustrialLandSaleNotices,
     #[command(name = "export-building-register-floor-silver-handoff")]
     ExportBuildingRegisterFloorSilverHandoff,
-    #[command(name = "stop-gold-panel-rebuild")]
-    StopGoldPanelRebuild,
-    #[command(name = "stop-lakehouse-maintenance")]
-    StopLakehouseMaintenance,
     #[command(name = "run-silver-refresh")]
     RunSilverRefresh,
-    #[command(name = "stop-parcel-tile-bake")]
-    StopParcelTileBake,
     #[command(name = "export-building-register-apartment-price-silver-handoff")]
     ExportBuildingRegisterApartmentPriceSilverHandoff,
     #[command(name = "export-building-register-exclusive-unit-silver-handoff")]
@@ -338,8 +298,6 @@ enum Command {
     ExportBuildingRegisterTitleSilverHandoff,
     #[command(name = "export-building-register-unit-silver-handoff")]
     ExportBuildingRegisterUnitSilverHandoff,
-    #[command(name = "export-industrial-complex-boundary-silver-handoff")]
-    ExportIndustrialComplexBoundarySilverHandoff,
     #[command(name = "export-industrial-complex-bronze-raw-jsonl")]
     ExportIndustrialComplexBronzeRawJsonl,
     #[command(name = "export-industrial-complex-gold-profiles")]
@@ -377,38 +335,22 @@ enum Command {
     ExportRealEstateBrokerOfficeSilverHandoff,
     #[command(name = "export-real-estate-broker-member-silver-handoff")]
     ExportRealEstateBrokerMemberSilverHandoff,
-    #[command(name = "evaluate-lakehouse-quality-rules")]
-    EvaluateLakehouseQualityRules,
     #[command(name = "ingest-building-hub-bulk-collection")]
     IngestBuildingHubBulkCollection,
     #[command(name = "ingest-building-hub-bulk-file")]
     IngestBuildingHubBulkFile,
     #[command(name = "plan-building-hub-bulk-collection")]
     PlanBuildingHubBulkCollection,
-    #[command(name = "plan-provider-acquisition-jobs")]
-    PlanProviderAcquisitionJobs,
     #[command(name = "plan-vworld-dataset-collection")]
     PlanVWorldDatasetCollection,
-    #[command(name = "check-r2-runtime-target")]
-    CheckR2RuntimeTarget,
     #[command(name = "publish-administrative-boundary-postgis")]
     PublishAdministrativeBoundaryPostgis,
-    #[command(name = "publish-administrative-boundary-static-release")]
-    PublishAdministrativeBoundaryStaticRelease,
     #[command(name = "publish-industrial-complex-boundary-postgis")]
     PublishIndustrialComplexBoundaryPostgis,
     #[command(name = "publish-industrial-complex-boundary-static-release")]
     PublishIndustrialComplexBoundaryStaticRelease,
-    #[command(name = "prove-industrial-complex-boundary-static-release-mutation-guards")]
-    ProveIndustrialComplexBoundaryStaticReleaseMutationGuards,
     #[command(name = "publish-parcel-boundary-postgis")]
     PublishParcelBoundaryPostgis,
-    #[command(name = "publish-parcel-boundary-static-release")]
-    PublishParcelBoundaryStaticRelease,
-    #[command(name = "readdress-static-release")]
-    ReaddressStaticRelease,
-    #[command(name = "export-map-edit-handoff")]
-    ExportMapEditHandoff,
     #[command(name = "run-map-edit-fold")]
     RunMapEditFold,
     #[command(name = "bake-lakehouse-tiles")]
@@ -436,8 +378,6 @@ enum Command {
     LoadLineageReviewItems,
     #[command(name = "measure-bronze-object-members")]
     MeasureBronzeObjectMembers,
-    #[command(name = "clear-staging-namespace")]
-    ClearStagingNamespace,
     #[command(name = "export-lineage-steward-fold")]
     ExportLineageStewardFold,
     #[command(name = "append-lineage-steward-fold")]
@@ -472,30 +412,16 @@ enum Command {
     BuildUnitOfficialPriceVersions,
     #[command(name = "export-gold-versions-change-set")]
     ExportGoldVersionsChangeSet,
-    #[command(name = "export-gold-takeover-sides")]
-    ExportGoldTakeoverSides,
-    #[command(name = "show-gold-takeover-switch")]
-    ShowGoldTakeoverSwitch,
-    #[command(name = "query-takeover-sides")]
-    QueryTakeoverSides,
     #[command(name = "export-legal-dong-steward-decisions")]
     ExportLegalDongStewardDecisions,
     #[command(name = "record-lineage-steward-folds")]
     RecordLineageStewardFolds,
     #[command(name = "promote-administrative-boundary-runtime")]
     PromoteAdministrativeBoundaryRuntime,
-    #[command(name = "promote-industrial-complex-boundary-runtime")]
-    PromoteIndustrialComplexBoundaryRuntime,
     #[command(name = "promote-parcel-boundary-runtime")]
     PromoteParcelBoundaryRuntime,
-    #[command(name = "run-public-data-bronze-collection-lanes")]
-    RunPublicDataBronzeCollectionLanes,
-    #[command(name = "write-administrative-spatial-scope-registry")]
-    WriteAdministrativeSpatialScopeRegistry,
     #[command(name = "write-official-administrative-boundary-source-snapshot")]
     WriteOfficialAdministrativeBoundarySourceSnapshot,
-    #[command(name = "write-canonical-release-proof")]
-    WriteCanonicalReleaseProof,
     #[command(name = "import-provider-acquisition-landing")]
     ImportProviderAcquisitionLanding,
     #[command(name = "load-industrial-complex-canonical")]
@@ -506,18 +432,8 @@ enum Command {
     InventoryVWorldDatasetFiles,
     #[command(name = "publish-industrial-complex-gold-pointer")]
     PublishIndustrialComplexGoldPointer,
-    #[command(name = "publish-industrial-complex-gold-pointers")]
-    PublishIndustrialComplexGoldPointers,
-    #[command(name = "publish-lakehouse-lineage-event")]
-    PublishLakehouseLineageEvent,
     #[command(name = "show-parcel-by-pnu-serving-state")]
     ShowParcelByPnuServingState,
-    /// A takeover's document pairs, read from standard input a JSON line each, compared field by
-    /// field as a switch across catalogs compares them (2026-12-10 addendum
-    /// (a)): the probe's takeover step asks this, so one implementation compares. One-off: goes
-    /// with the by-PNU publisher's `section_packs::takeover`.
-    #[command(name = "compare-takeover-documents")]
-    CompareTakeoverDocuments,
     #[command(name = "show-building-by-pnu-serving-state")]
     ShowBuildingByPnuServingState,
     #[command(name = "publish-outbox-once")]
@@ -526,40 +442,20 @@ enum Command {
     RegisterServingSourceLineage,
     #[command(name = "run")]
     RunPublisher,
-    #[command(name = "inventory-lakehouse")]
-    InventoryLakehouse,
-    #[command(name = "lakehouse-file-shapes")]
-    LakehouseFileShapes(answers_file::AnswersFile),
-    #[command(name = "lakehouse-partitions")]
-    LakehousePartitions,
     #[command(name = "lakehouse-query")]
     LakehouseQuery(answers_file::AnswersFile),
     #[command(name = "lakehouse-rebuild-publish")]
     LakehouseRebuildPublish,
-    #[command(name = "seed-lakehouse-registry")]
-    SeedLakehouseRegistry,
-    #[command(name = "smoke-r2")]
-    SmokeR2,
     #[command(name = "verify-static-release-toolchain")]
     VerifyStaticReleaseToolchain,
     #[command(name = "verify-lakehouse-engine-extensions")]
     VerifyLakehouseEngineExtensions,
     #[command(name = "verify-search-engine")]
     VerifySearchEngine,
-    #[command(name = "verify-lakehouse-registry")]
-    VerifyLakehouseRegistry,
     #[command(name = "check-lakehouse-catalog-writes")]
     CheckLakehouseCatalogWrites,
     #[command(name = "reconcile-lakehouse-catalog")]
     ReconcileLakehouseCatalog,
-    #[command(name = "validate-tile-derivative-r2")]
-    ValidateTileDerivativeR2,
-    #[command(name = "rekey-bronze-epoch")]
-    RekeyBronzeEpoch,
-    #[command(name = "export-bronze-ledger-rows")]
-    ExportBronzeLedgerRows,
-    #[command(name = "import-bronze-ledger-rows")]
-    ImportBronzeLedgerRows,
     #[command(name = "run-data-go-kr-file-data-silver")]
     RunDataGoKrFileDataSilver,
     #[command(name = "run-legal-dong-code-snapshot-silver")]
@@ -600,14 +496,6 @@ fn main() -> anyhow::Result<()> {
     let command = match Cli::parse().invocation {
         None => Command::RunPublisher,
         Some(Invocation::Run(command)) => command,
-        Some(Invocation::DescribeRequirements { commands }) => {
-            println!(
-                "{}",
-                describe_requirements::answer(&commands, Command::has_subcommand)
-            );
-            return Ok(());
-        }
-        Some(Invocation::CheckSettings) => return describe_requirements::check(),
         Some(Invocation::DescribeChecks { commands }) => {
             println!(
                 "{}",
@@ -717,39 +605,6 @@ fn exit_if_provider_side(error: anyhow::Error) -> anyhow::Error {
     error
 }
 
-/// `merge-pmtiles-archives`: the tile bake's partition merge on its own, to measure it on
-/// given archives. Every `*.pmtiles` in `FOUNDATION_PLATFORM_PMTILES_MERGE_INPUT_DIRECTORY`, in name order,
-/// into `FOUNDATION_PLATFORM_PMTILES_MERGE_OUTPUT` (a new file), stopped after
-/// `FOUNDATION_PLATFORM_PMTILES_MERGE_DEADLINE_SECONDS` (default 3600). One JSON line of what it did.
-fn merge_pmtiles_archives() -> anyhow::Result<()> {
-    let setting = |name: &str| env::var(name).with_context(|| format!("{name} is not set"));
-    let directory = setting("FOUNDATION_PLATFORM_PMTILES_MERGE_INPUT_DIRECTORY")?;
-    let out = setting("FOUNDATION_PLATFORM_PMTILES_MERGE_OUTPUT")?;
-    let seconds = match env::var("FOUNDATION_PLATFORM_PMTILES_MERGE_DEADLINE_SECONDS") {
-        Ok(value) => value.parse::<u64>().context(
-            "FOUNDATION_PLATFORM_PMTILES_MERGE_DEADLINE_SECONDS is not a number of seconds",
-        )?,
-        Err(_) => 3600,
-    };
-    let started = std::time::Instant::now();
-    let merged = foundation_publisher_tiles::lakehouse_tile_bake::pmtiles_merge::merge_directory(
-        Path::new(&directory),
-        Path::new(&out),
-        started + std::time::Duration::from_secs(seconds),
-    )?;
-    println!(
-        "{}",
-        serde_json::json!({
-            "archives": merged.archives,
-            "tiles": merged.tiles,
-            "copied": merged.copied,
-            "merged": merged.merged,
-            "seconds": started.elapsed().as_secs_f64(),
-        })
-    );
-    Ok(())
-}
-
 /// A refusal of the inputs exits `REFUSED_EXIT_CODE`, so the bakes do not retry it; any other
 /// error returns to exit 1, which they retry (`foundation_publisher_core::refusal`).
 fn exit_if_refused(error: anyhow::Error) -> anyhow::Error {
@@ -797,14 +652,10 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::LoadDataGoKrFileDataSilver => {
             Box::pin(data_go_kr_file_data_silver_load::run())
         }
-        Command::LoadLegalDongCodeSnapshot => Box::pin(legal_dong_code_snapshot_load::run()),
-        Command::ProbeParcelRegistry => Box::pin(parcel_registry_load::probe()),
-        Command::LoadParcelRegistry => Box::pin(parcel_registry_load::run()),
         Command::ExportLegalDongPairingInputs => Box::pin(legal_dong_pairing_load::export()),
         Command::AppendLegalDongCodeChanges => Box::pin(legal_dong_pairing_load::append_changes()),
         Command::IntelligenceDocuments => Box::pin(intelligence_documents_load::run()),
         Command::LoadCourtauctionGoKrSilver => Box::pin(courtauction_silver_load::run()),
-        Command::LoadRtMolitRealTransactionSilver => Box::pin(rt_molit_silver_load::run()),
         Command::CollectRtMolitRealTransaction => {
             Box::pin(rt_molit_real_transaction_collect::run())
         }
@@ -826,7 +677,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ReconcileMedia => Box::pin(media_reconcile::run()),
         Command::CopyCustomerPhotos => Box::pin(customer_photo_copy::run()),
         Command::RunComplexDocumentFacts => Box::pin(complex_document_facts_lane::run()),
-        Command::MergePmtilesArchives => Box::pin(async { merge_pmtiles_archives() }),
         Command::CollectIndustrialComplexAddressSource => {
             Box::pin(industrial_complex_address_source_collect::run())
         }
@@ -848,9 +698,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportBuildingRegisterUnitSilverHandoff => {
             Box::pin(building_register_unit_silver_export::run())
         }
-        Command::ExportIndustrialComplexBoundarySilverHandoff => {
-            Box::pin(async { industrial_complex_boundary_silver_export::run() })
-        }
         Command::ExportIndustrialComplexBronzeRawJsonl => {
             Box::pin(async { industrial_complex_bronze_raw_jsonl_export::run() })
         }
@@ -861,13 +708,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(command.run(std::sync::Arc::new(served_basin_rows::ServedBasinRows)))
         }
         Command::ShowParcelByPnuServingState => Box::pin(by_pnu_serving_state::run_parcel()),
-        Command::CompareTakeoverDocuments => Box::pin(async {
-            let compared = building_by_pnu_serving_export::section_packs::compare_documents(
-                std::io::stdin().lock(),
-            )?;
-            println!("{compared}");
-            Ok(())
-        }),
         Command::ShowBuildingByPnuServingState => Box::pin(by_pnu_serving_state::run_building()),
         Command::ExportVWorldCadastralShapefileSilverHandoff => {
             Box::pin(foundation_publisher_silver::vworld_cadastral_shapefile_silver_export::run())
@@ -966,9 +806,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ExportLandIndividualPriceSilverHandoff => {
             Box::pin(land_use_silver_export::run_price())
         }
-        Command::EvaluateLakehouseQualityRules => {
-            Box::pin(async { lakehouse_quality_rules_evaluate::run() })
-        }
         Command::ImportProviderAcquisitionLanding => Box::pin(provider_acquisition_import::run()),
         Command::LoadIndustrialComplexCanonical => {
             Box::pin(industrial_complex_canonical_load::run())
@@ -980,23 +817,10 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PlanBuildingHubBulkCollection => {
             Box::pin(building_hub_bulk_collection_plan::run())
         }
-        Command::PlanProviderAcquisitionJobs => Box::pin(provider_acquisition_plan::run()),
         Command::PlanVWorldDatasetCollection => Box::pin(vworld_dataset_collection_plan::run()),
-        Command::StopGoldPanelRebuild => {
-            Box::pin(async { remote_lakehouse_job::stop_gold_panel_rebuild() })
-        }
-        Command::StopLakehouseMaintenance => {
-            Box::pin(async { remote_lakehouse_job::stop_lakehouse_maintenance() })
-        }
         Command::RunSilverRefresh => Box::pin(remote_lakehouse_job::run_silver_refresh()),
-        Command::StopParcelTileBake => {
-            Box::pin(async { remote_lakehouse_job::stop_parcel_tile_bake() })
-        }
         Command::PublishAdministrativeBoundaryPostgis => {
             Box::pin(administrative_boundary_postgis_publish::run())
-        }
-        Command::PublishAdministrativeBoundaryStaticRelease => {
-            Box::pin(administrative_boundary_static_release_publish::run())
         }
         Command::PublishIndustrialComplexBoundaryPostgis => {
             Box::pin(industrial_complex_boundary_postgis_publish::run())
@@ -1004,18 +828,10 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PublishIndustrialComplexBoundaryStaticRelease => {
             Box::pin(industrial_complex_boundary_static_release_publish::run())
         }
-        Command::ProveIndustrialComplexBoundaryStaticReleaseMutationGuards => Box::pin(
-            industrial_complex_boundary_static_release_publish::run_local_mutation_guard_proof(),
-        ),
         Command::PublishParcelBoundaryPostgis => Box::pin(parcel_boundary_postgis_publish::run()),
-        Command::ReaddressStaticRelease => Box::pin(static_release_readdress::run()),
-        Command::ExportMapEditHandoff => Box::pin(map_edit_handoff_export::run()),
         Command::RunMapEditFold => Box::pin(map_edit_fold_lane::run()),
         Command::BakeLakehouseTiles => Box::pin(lakehouse_tile_bake::run()),
         Command::RunTileStep => Box::pin(tile_assets::run_step()),
-        Command::PublishParcelBoundaryStaticRelease => {
-            Box::pin(parcel_boundary_static_release_publish::run())
-        }
         Command::LoadUnitOfficialPriceProjection => {
             Box::pin(unit_official_price_projection_load::run())
         }
@@ -1027,7 +843,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RecordAuditDigest => Box::pin(audit_digest::record()),
         Command::LoadLineageReviewItems => Box::pin(lineage_review_items_load::run()),
         Command::MeasureBronzeObjectMembers => Box::pin(bronze_object_members::run()),
-        Command::ClearStagingNamespace => Box::pin(staging_namespace::clear()),
         Command::ExportLineageStewardFold => Box::pin(lineage_steward_fold::export()),
         Command::AppendLineageStewardFold => Box::pin(lineage_steward_fold::append()),
         Command::DeriveParcelLineage => Box::pin(parcel_lineage_derive::run()),
@@ -1056,9 +871,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(unit_official_price_versions_build::run())
         }
         Command::ExportGoldVersionsChangeSet => Box::pin(gold_versions_change_set::run()),
-        Command::ExportGoldTakeoverSides => Box::pin(gold_takeover_sides::export()),
-        Command::ShowGoldTakeoverSwitch => Box::pin(gold_takeover_sides::switch()),
-        Command::QueryTakeoverSides => Box::pin(async { gold_takeover_sides::query() }),
         Command::ExportLegalDongStewardDecisions => {
             Box::pin(lineage_steward_fold::export_legal_dong())
         }
@@ -1066,43 +878,21 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PromoteAdministrativeBoundaryRuntime => {
             Box::pin(administrative_boundary_runtime_promote::run())
         }
-        Command::PromoteIndustrialComplexBoundaryRuntime => {
-            Box::pin(industrial_complex_boundary_runtime_promote::run())
-        }
         Command::PromoteParcelBoundaryRuntime => Box::pin(parcel_boundary_runtime_promote::run()),
-        Command::CheckR2RuntimeTarget => {
-            Box::pin(async { bronze_object_storage::live_write_target_preflight() })
-        }
-        Command::RunPublicDataBronzeCollectionLanes => {
-            Box::pin(public_data_bronze_lane_orchestrator::run())
-        }
-        Command::WriteAdministrativeSpatialScopeRegistry => {
-            Box::pin(async { administrative_spatial_scope_registry::write() })
-        }
         Command::WriteOfficialAdministrativeBoundarySourceSnapshot => {
             Box::pin(async { official_administrative_boundary_source_snapshot::write() })
         }
-        Command::WriteCanonicalReleaseProof => Box::pin(async { canonical_release_proof::run() }),
         Command::PublishIndustrialComplexGoldPointer => {
             Box::pin(industrial_complex_gold_pointer_publish::run())
         }
-        Command::PublishIndustrialComplexGoldPointers => {
-            Box::pin(industrial_complex_gold_pointer_publish::run_from_export_summary())
-        }
-        Command::PublishLakehouseLineageEvent => Box::pin(publish_lakehouse_lineage_event::run()),
         Command::PublishOutboxOnce => Box::pin(run_publisher_once()),
         Command::IngestVWorldDatasetFiles => Box::pin(vworld_dataset_file_ingest::run()),
         Command::InventoryVWorldDatasetFiles => Box::pin(vworld_dataset_file_inventory::run()),
         Command::RegisterServingSourceLineage => Box::pin(serving_source_lineage_register::run()),
         Command::RunPublisher => Box::pin(run_publisher()),
         // main() runs it before any runtime starts and exits with its outcome.
-        Command::InventoryLakehouse => Box::pin(lakehouse_inventory::run()),
-        Command::LakehouseFileShapes(answers) => Box::pin(lakehouse_file_shapes::run(answers)),
-        Command::LakehousePartitions => Box::pin(lakehouse_partitions::run()),
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
         Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),
-        Command::SeedLakehouseRegistry => Box::pin(lakehouse_registry_control::seed()),
-        Command::SmokeR2 => Box::pin(run_r2_smoke()),
         Command::VerifyStaticReleaseToolchain => Box::pin(async {
             static_release_toolchain::verify(std::time::Duration::from_secs(30))
                 .await
@@ -1112,12 +902,8 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(async { foundation_publisher_silver::duckdb_extensions::verify() })
         }
         Command::VerifySearchEngine => Box::pin(search_engine::verify()),
-        Command::VerifyLakehouseRegistry => Box::pin(lakehouse_registry_control::verify()),
         Command::CheckLakehouseCatalogWrites => Box::pin(lakehouse_catalog_writes_check::run()),
         Command::ReconcileLakehouseCatalog => Box::pin(lakehouse_catalog_reconcile::run()),
-        Command::RekeyBronzeEpoch => Box::pin(bronze_epoch::run()),
-        Command::ExportBronzeLedgerRows => Box::pin(bronze_ledger_move::export()),
-        Command::ImportBronzeLedgerRows => Box::pin(bronze_ledger_move::import()),
         Command::RunDataGoKrFileDataSilver => Box::pin(data_go_kr_file_data_silver_load::run_lane()),
         Command::RunLegalDongCodeSnapshotSilver => {
             Box::pin(legal_dong_code_snapshot_load::run_lane())
@@ -1134,18 +920,8 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunCourtAuctionSilver => Box::pin(courtauction_silver_load::run_lane()),
         Command::RunOnbidPublicAuctionSilver => Box::pin(onbid_silver_load::run_lane()),
         Command::RunRtMolitRealTransactionSilver => Box::pin(rt_molit_silver_load::run_lane()),
-        Command::ValidateTileDerivativeR2 => {
-            Box::pin(async { tile_derivative_object_storage::validate_environment() })
-        }
     };
     future.await
-}
-
-fn r2_smoke_object_key() -> anyhow::Result<String> {
-    let key = env::var("FOUNDATION_PLATFORM_R2_SMOKE_OBJECT_KEY")
-        .unwrap_or_else(|_| DEFAULT_R2_SMOKE_OBJECT_KEY.to_owned());
-    validate_r2_smoke_object_key(&key)?;
-    Ok(key)
 }
 
 /// The command a command line runs, as `main` reads it; no command is `run`.

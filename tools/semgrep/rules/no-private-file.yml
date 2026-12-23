@@ -1,0 +1,29 @@
+# A key, a dump or a real .env added past .gitignore (`git add -f`). gitleaks reads a secret's text; this reads the
+# file's name, so a binary dump or a key format it does not know is refused too.
+rules:
+  - id: no-private-file
+    languages: [regex]
+    severity: ERROR
+    message: A private file (a key, a dump, a real .env, a maintainer's agent permissions). It never belongs in this repository.
+    paths:
+      include:
+        - "**/.env"
+        - "**/.env.*"
+        - "**/*.pem"
+        - "**/*.key"
+        - "**/*.p12"
+        - "**/*.pfx"
+        - "**/*.jks"
+        - "**/*.keystore"
+        - "**/*.sqlite"
+        - "**/*.db"
+        - "**/*.dump"
+        - "**/*.bak"
+        - "**/*.tfstate"
+        - "**/*.tfvars"
+        - "**/.claude/settings*"
+        - "**/.codex/config.*"
+        - "**/docs/superpowers/**"
+        - "**/docs/handoff/**"
+      exclude: ["**/.env*.example"]
+    pattern-regex: (?m)^[^#\s].*$

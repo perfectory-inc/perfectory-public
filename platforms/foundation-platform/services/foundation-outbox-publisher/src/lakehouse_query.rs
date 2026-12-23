@@ -1,9 +1,8 @@
-//! Read-only SQL over the lakehouse for the host's scripts, in place of `docker exec trino` (root
-//! Trino's readers move to the publisher's `DuckDB`). Each query names its table
+//! Read-only SQL over the lakehouse for the asset checks (contract_judge.py). Each query names its table
 //! and reads its rows as `{source}`: the table at the snapshot asked, or at `main`'s head from the
 //! catalog's history, so the answer says which snapshot it counted. `{table}` is the table as it is,
 //! for what belongs to the table rather than to a snapshot: its current schema, which a column added
-//! after the newest snapshot is part of (Trino's `SHOW COLUMNS`; a snapshot's own schema lacks it,
+//! after the newest snapshot is part of (a snapshot's own schema lacks it,
 //! measured 2026-11-19 on five Silver tables and `row_state`). One run attaches the catalog once for
 //! every query on stdin.
 //!

@@ -8,8 +8,7 @@
 #
 # The shapes, not a list of codes (the rule must not become the table it forbids): eight or more
 # two-digit codes in a row, each paired with a Hangul literal (`"11": "서울"`, `"서울": "11"`,
-# `("11", "서울")`), or a list named for 시도 of eight or more two-digit literals. Until 2026-12-17 this
-# was scripts/guard/sido-codes-come-from-the-legal-dong-table.py (it counted distinct codes per file).
+# `("11", "서울")`), or a list named for 시도 of eight or more two-digit literals.
 rules:
   - id: sido-codes-come-from-the-legal-dong-table
     languages: [generic]

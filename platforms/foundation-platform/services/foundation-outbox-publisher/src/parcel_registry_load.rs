@@ -1,15 +1,11 @@
-//! `probe-parcel-registry` and `load-parcel-registry`: the next step of `silver.parcel_registry`.
+//! The next step of `silver.parcel_registry`.
 //!
-//! `parcel-registry-cycle.sh` asks which regions a run takes (`probe-parcel-registry`: the 시도 the
-//! registry holds nothing for, or the regions no row registers the candidate edition for yet) and
-//! runs one step per region (`load-parcel-registry`: bootstrap, advance or upgrade, chosen from what
-//! the registry as of the edition holds). `DuckDB` inside the publisher builds the step
+//! The lane asks which regions a run takes (the 시도 the registry holds nothing for, and the regions that
+//! have not reached the served edition) and runs one step per region: bootstrap, advance or upgrade,
+//! chosen from what the registry as of the edition holds. `DuckDB` inside the publisher builds the step
 //! (`foundation_publisher_silver::parcel_registry_stage`) on the registry at the head its pass opened
 //! on, and the publisher appends it in the table's one commit of that pass, which records the run's
-//! id, so the same step is never appended twice (`silver_load_lane::TablePass`). It was the Spark job
-//! `parcel_registry_to_silver.py`. The lines the script reads are the ones the Spark job printed:
-//! `parcel-registry-probe {json}`, `parcel-registry-advance-probe {json}` and
-//! `parcel-registry-summary-json {json}`.
+//! id, so the same step is never appended twice (`silver_load_lane::TablePass`).
 
 use std::{
     path::{Path, PathBuf},
@@ -17,7 +13,7 @@ use std::{
     time::Instant,
 };
 
-use anyhow::{bail, ensure, Context};
+use anyhow::Context;
 use chrono::{DateTime, Utc};
 use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
@@ -41,43 +37,11 @@ use crate::{
     silver_load_lane::TablePass,
 };
 
-const PREFIX: &str = "FOUNDATION_PLATFORM_PARCEL_REGISTRY_";
 /// The AWS lane's work directory (`<env_prefix>_OUTPUT_DIR`, collect_lane.py).
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_REGISTRY_OUTPUT_DIR";
 
-/// The step's setting `<PREFIX>name`, when it is set (a blank one is refused).
-fn optional(name: &str) -> anyhow::Result<Option<String>> {
-    Ok(settings::one(&format!("{PREFIX}{name}"))?)
-}
-
-/// The step's setting `<PREFIX>name`, refused by name when unset.
-fn required(name: &str) -> anyhow::Result<String> {
-    Ok(settings::required(&format!("{PREFIX}{name}"))?)
-}
-
 fn sido(text: &str) -> Vec<String> {
     text.split(',').map(str::to_owned).collect()
-}
-
-/// The edition asked for: the served one unless another is named, and another only when the
-/// caller says so (`ALLOW_NON_SERVED_EDITION=1`), as the Spark job's reader flag did.
-fn to_snapshot() -> anyhow::Result<String> {
-    let served = served_snapshot_id()?;
-    let Some(asked) = optional("TO_SNAPSHOT_ID")? else {
-        return Ok(served);
-    };
-    ensure!(
-        asked == served || optional("ALLOW_NON_SERVED_EDITION")?.as_deref() == Some("1"),
-        "{asked} is not the served edition {served}; set {PREFIX}ALLOW_NON_SERVED_EDITION=1 to read another"
-    );
-    Ok(asked)
-}
-
-/// `command` with what `probe-parcel-registry` and `load-parcel-registry` need from the unit's
-/// environment: the three configurations [`open`] loads. The stage directory and the step's own variables
-/// are the script's (`parcel-registry-cycle.sh`), not the unit's. For describing only (never parsed).
-pub(crate) fn settings(command: clap::Command) -> clap::Command {
-    LakehouseRead::settings(LakehouseDataCommitter::settings(command))
 }
 
 struct Opened {
@@ -117,72 +81,10 @@ async fn open(stage_dir: &Path) -> anyhow::Result<Opened> {
     })
 }
 
-/// Prints which regions a run takes; writes nothing.
-pub(crate) async fn probe() -> anyhow::Result<()> {
-    let question = required("PROBE")?;
-    let snapshot = to_snapshot()?;
-    let through = snapshot_ids_through(PARCEL_SOURCE, &snapshot)?;
-    let opened = open(&PathBuf::from(required("STAGE_DIR")?)).await?;
-    let table_contract = contract(TABLE.as_str())?;
-    let stage = &*locked(&opened.stage)?;
-    match question.as_str() {
-        "missing" => {
-            let missing = missing_regions(stage, table_contract, opened.pins, &snapshot, &through)?;
-            println!(
-                "parcel-registry-probe {}",
-                json!({"to_snapshot_id": snapshot, "missing": missing})
-            );
-        }
-        "advance" => {
-            let waiting = advance_regions(stage, table_contract, opened.pins, &snapshot, &through)?
-                .into_iter()
-                .map(|region| {
-                    json!([
-                        region.to_sido,
-                        region.from_sido,
-                        region.from_snapshot,
-                        region.parcels
-                    ])
-                })
-                .collect::<Vec<_>>();
-            println!(
-                "parcel-registry-advance-probe {}",
-                json!({"to_snapshot_id": snapshot, "waiting": waiting})
-            );
-        }
-        other => bail!("{PREFIX}PROBE is `missing` or `advance`, not {other:?}"),
-    }
-    Ok(())
-}
-
-/// Builds and appends one region's step, and prints the summary line.
-pub(crate) async fn run() -> anyhow::Result<()> {
-    let request = StepRequest {
-        to_snapshot: to_snapshot()?,
-        to_date: required("TO_DATE")?,
-        to_sido: sido(&required("TO_SIDO")?),
-        from_sido: optional("FROM_SIDO")?.as_deref().map(sido),
-        from_snapshot: optional("FROM_SNAPSHOT_ID")?,
-        bootstrap: optional("BOOTSTRAP")?.as_deref() == Some("1"),
-    };
-    ensure!(
-        request.bootstrap || request.from_snapshot.is_some(),
-        "{PREFIX}FROM_SNAPSHOT_ID is required unless {PREFIX}BOOTSTRAP=1"
-    );
-    let summary = optional("SUMMARY_OUTPUT")?;
-    step(
-        &PathBuf::from(required("STAGE_DIR")?),
-        &request,
-        summary.as_deref(),
-    )
-    .await
-    .map(|_| ())
-}
-
 /// The AWS lane's command (B4 of the Basin move), forward only: the registry is
 /// migrated state (its ids are what is served), copied from Basin with its history, never built here from an
-/// empty table: until it holds a snapshot the lane waits. On a registry that holds one it does what
-/// `parcel-registry-cycle.sh` did for the served edition: a bootstrap step for each 시도 the stage's chain
+/// empty table: until it holds a snapshot the lane waits. On a registry that holds one it runs, for the
+/// served edition, a bootstrap step for each 시도 the stage's chain
 /// (`ID_RULES_VERSION`) holds nothing for, whose ids are the earlier chain's (an id is the uuid5 of its PNU
 /// and first day), then an advance step for each region that has not reached the served edition (over the
 /// lineage pairs, `advance_regions`). The candidate edition's advance waits for the parcel-edition promotion
@@ -240,7 +142,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             from_snapshot: None,
             bootstrap: true,
         };
-        let (appended, summary) = step(&stage_dir, &request, None).await?;
+        let (appended, summary) = step(&stage_dir, &request).await?;
         changed |= appended;
         steps.push(summary);
     }
@@ -259,7 +161,7 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
             from_snapshot: Some(region.from_snapshot),
             bootstrap: false,
         };
-        let (appended, summary) = step(&stage_dir, &request, None).await?;
+        let (appended, summary) = step(&stage_dir, &request).await?;
         changed |= appended;
         steps.push(summary);
     }
@@ -270,12 +172,11 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Builds and appends the step of `request`, prints the summary line (and writes it to `summary_output`);
-/// whether it appended, and the summary.
+/// Builds and appends the step of `request`, prints the summary line; whether it
+/// appended, and the summary.
 async fn step(
     stage_dir: &Path,
     request: &StepRequest,
-    summary_output: Option<&str>,
 ) -> anyhow::Result<(bool, serde_json::Value)> {
     let started = Instant::now();
     let through = snapshot_ids_through(PARCEL_SOURCE, &request.to_snapshot)?;
@@ -340,13 +241,6 @@ async fn step(
     });
     for (name, value) in &step.counts {
         summary[name] = json!(value);
-    }
-    if let Some(path) = summary_output {
-        std::fs::write(
-            path,
-            format!("{}\n", serde_json::to_string_pretty(&summary)?),
-        )
-        .with_context(|| format!("cannot write {path}"))?;
     }
     println!("parcel-registry-summary-json {summary}");
     Ok((appended, summary))

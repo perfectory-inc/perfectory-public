@@ -10,8 +10,7 @@ on:
   # The launch gate's merge queue (tools/github/main-launch-gate.json); nothing starts one while it is off.
   merge_group:
   # A new advisory reaches main without any commit. The daily run finds it before
-  # the next pull request does, and the failed run carries the prepared fix:
-  # cargo xtask npm open-advisory-fix-pr <run-id>.
+  # the next pull request does.
   schedule:
     - cron: "17 21 * * *"
 permissions:
@@ -28,11 +27,9 @@ jobs:
   guard:
     name: required/repository
     runs-on: ubuntu-24.04
-    # tools/ci/change-scope.json guards.job_minutes, with what it was measured from (scripts/ci/guard_scope.py check).
-    timeout-minutes: 35
+    timeout-minutes: 20
     steps:
-      # Full history without blobs: the guard selector compares the pull request with
-      # its base, as the area scope jobs do.
+      # Full history without blobs: the checks compare the branch with where it left main.
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
@@ -69,113 +66,50 @@ jobs:
           workspaces: |
             tools/xtask
           save: main
-      # `verify` runs the repository guard first and then the area's own
-      # fmt/clippy/test, so this one command replaces the previous bare
-      # `bash scripts/guard/monorepo-guard.sh` rather than running beside it —
-      # invoking both would execute the 57-guard sweep twice in one job.
-      #
-      # `tooling` is tools/xtask, the fifth Cargo workspace. At first no
-      # area declared it, so `verify` never entered it and its ten unit tests ran
-      # nowhere. This workflow is the right home: it has no `paths:` filter, so an
-      # xtask change can never fail to retrigger it.
-      # The guard chain renders and checks every tree's npm overrides
-      # (scripts/guard/npm-security-overrides.sh); it runs on the Node the trees pin.
-      - name: Set up Node
-        uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e  # v6.4.0 (SHA pin)
-        with:
-          node-version: "24.24.0"
-      # The pinned fetcher's own tests: a real HTTP server answers 500 and 504
-      # before 200, then stays down while the fetcher serves the file from its cache; and aqua.py's.
-      - name: Pinned release fetcher tests
-        run: python3 scripts/ci/test_fetch_pinned.py -v
-      # The Actions cache budget's contract and its judge; the daily
-      # ci-cache-budget workflow applies them to the live cache list.
-      - name: Actions cache budget tests
+      # The tests of CI's own scripts, and of the landing helper every branch goes through.
+      - name: CI script tests
+        run: python3 -m unittest discover -s scripts/ci -p 'test_*.py'
+      # The document jobs and the model runtime's tools (standard library only).
+      - name: Intelligence job tests
         run: |
-          python3 scripts/ci/test_actions_cache_budget.py -v
-          python3 scripts/ci/test_lint_changed.py -v
-          python3 scripts/ci/actions_cache_budget.py check
-      # Which failed runs the scheduled rerun-runner-failures workflow re-runs.
-      - name: Main health tests
+          PYTHONPATH=platforms/intelligence-platform/jobs/document_text \
+            python3 -m unittest discover -s platforms/intelligence-platform/jobs/document_text/tests -p 'test_*.py'
+          python3 -m unittest discover -s platforms/intelligence-platform/jobs/model_runtime/tests -p 'test_*.py'
+      # Every repository-wide tool and its rules (lefthook.yml `checks`), the same list a laptop runs.
+      - name: Repository checks
+        run: python3 scripts/ci/aqua.py exec -- lefthook run checks
+      # squawk publishes no Windows binary, so it runs here alone: a migration this branch adds breaks nothing the
+      # running release reads (.squawk.toml). A merged migration is never edited, so it is not judged again.
+      - name: Migrations only add
         run: |
-          python3 scripts/ci/test_main_health.py -v
-          python3 scripts/ci/test_revert_culprit.py -v
-      # The CI-health alert: once per verdict change, through the alarm topic (W123).
-      - name: CI alert tests
-        run: python3 scripts/ci/test_ci_alert.py -v
-      - name: After a deploy, a broken service and a probe that did not run are told apart
-        run: python3 scripts/ci/test_edge_probe_after_deploy.py -v
-      # The one CI wait and land helper every thread pushes through (AGENTS.md).
-      - name: CI wait tests
-        run: python3 scripts/ci/test_ci_wait.py -v
-      # The daily repository drift and Renovate pulse check of dependency-advisories.
-      - name: Repository drift tests
-        run: python3 scripts/ci/test_repository_drift.py -v
-      # read-only-access.yml's nightly ReadOnlyAccess check against the contract.
-      - name: ReadOnlyAccess drift tests
-        run: python3 scripts/ci/test_read_only_drift.py -v
-      # A job that checks out part of the repository checks out what its scripts import (W133).
-      - name: Sparse checkout closure tests
-        run: python3 scripts/ci/test_workflow_sparse_checkouts.py -v
-      # The daily writer of the audit chain's GitHub events (audit-events.yml).
-      - name: Audit GitHub events tests
-        run: python3 scripts/ci/test_audit_github_events.py -v
-      # The hourly open security alerts on main, by source and severity (security-alerts.yml, W123o).
-      - name: Security alerts tests
-        run: python3 scripts/ci/test_security_alerts.py -v
-      - name: Runner-failure re-run tests
-        run: python3 scripts/ci/test_rerun_runner_failures.py -v
-      # A release build imports only a build cache main attested, and only main writes one (NV-8).
-      - name: Release build cache tests
-        run: python3 scripts/ci/test_release_build_cache.py -v
-      # On a pull request the runner keeps the guards whose inputs
-      # changed (tools/ci/change-scope.json `guards`); every other event runs them all. This is the one run of the guards per CI run: an area's `verify` no
-      # longer runs them.
-      - name: Repository guard and harness verification
-        env:
-          CHANGE_SCOPE_EVENT: ${{ github.event_name }}
-          CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
-          CHANGE_SCOPE_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
+          git diff --name-only --diff-filter=d origin/main... -- 'platforms/foundation-platform/migrations/*.sql' \
+            | xargs -r python3 scripts/ci/aqua.py exec -- squawk --config .squawk.toml
+      # `tooling` is tools/xtask, the fifth Cargo workspace; an area's CI never enters it.
+      - name: xtask's own checks
         run: cargo xtask verify tooling
-      # The scope selector's unit suite plants every refused shape
-      # and its last test checks the repository's workflows against
-      # tools/ci/change-scope.json. This repository-wide context always runs.
-      - name: Change scope contract and selector
-        run: python3 scripts/ci/test_change_scope.py
-      # The guard list and its selector; the last tests check the
-      # repository's guard scripts against tools/ci/change-scope.json.
-      - name: Guard scope contract and selector
-        run: python3 scripts/ci/test_guard_scope.py
+      - name: Release build and push tests
+        run: |
+          bash scripts/deploy/foundation-release-build-self-test.sh
+          bash scripts/ci/release-push-self-test.sh
+      - name: Declared definitions and pipeline graph tests
+        run: |
+          bash scripts/catalog/declared-definitions-self-test.sh
+          python3 scripts/catalog/test_pipeline_graph.py
+          python3 scripts/catalog/test_pipeline_graph_connectivity.py
       - name: REUSE license compliance
         run: bash scripts/ci/reuse-lint.sh
       # Every tracked Cargo.lock and pnpm-lock.yaml in the repository, so the
       # ratchet belongs to the repository context rather than to one area's CI.
-      # pnpm 12 writes a two-document pnpm-lock.yaml; a scanner that reads only the first document
-      # passes every npm tree (OSV-Scanner 2.5.0 did, measured 2026-11-18).
-      - name: The OSV scanner reads every lockfile document
-        run: python3 scripts/ci/test_osv_reads_every_lockfile_document.py
-      # Only the events the deploy gate calls reports (release_checks.py REPORT_EVENTS) judge
-      # main's whole tree; 2026-12-01 a push run that did refused every deploy after ec6cf85e.
-      - name: Only the runs that decide no deploy judge main's whole tree
-        run: python3 scripts/ci/test_osv_scan_events.py
       # A pull request and a push to main
       # fail only on the advisories their own lockfile changes bring, by OSV-Scanner's own PR mode (base and
       # head scanned, osv-reporter's diff): a push decides a deploy, and an advisory published today is no
-      # change of main's. The nightly and a manual run scan everything and page #alerts; they decide no
-      # deploy. The script first refuses a planted advisory.
+      # change of main's. dependency-advisories.yml scans everything daily. The script first refuses a planted
+      # advisory.
       - name: Repository OSV vulnerability ratchet
         env:
           CHANGE_SCOPE_EVENT: ${{ github.event_name }}
           CHANGE_SCOPE_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
         run: bash scripts/ci/osv-scan.sh
-      # When the ratchet (or anything before it) fails, raise the npm floors the
-      # report asks for, regenerate every lock with the pinned toolchain and keep
-      # the result as a patch. Nothing is pushed: no workflow holds a write token
-      # (tools/github/workflow-permissions.json). The maintainer applies it with
-      # cargo xtask npm open-advisory-fix-pr <run-id>.
-      - name: Prepare npm advisory fix
-        if: failure()
-        run: cargo xtask npm prepare-advisory-fix target/supply-chain/osv-report.json target/supply-chain/npm-advisory-fix
       - name: Upload supply-chain artifacts
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2 (SHA pin)
@@ -184,3 +118,36 @@ jobs:
           path: target/supply-chain/
           if-no-files-found: warn
 
+  # PostgreSQL takes every area's migrations in order, on an empty database, before the change reaches main: on
+  # 2026-12-21 an index over a STABLE function passed its branch, and every deploy stopped at the migrate step.
+  migrations:
+    name: Migrations apply
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["127.0.0.1:5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U postgres"
+          --health-interval 2s
+          --health-retries 30
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      # A Worker's own migrations (services/) are SQLite's, for its D1 database.
+      - name: Apply each area's migrations to an empty database
+        run: |
+          for folder in $(git ls-files '*/migrations/*.sql' ':!*/services/*' | xargs -n1 dirname | sort -u); do
+            database="$(basename "$(dirname "$folder")" | tr - _)"
+            createdb "$database"
+            for file in "$folder"/*.sql; do
+              psql -d "$database" -qX -v ON_ERROR_STOP=1 --single-transaction -f "$file"
+            done
+          done

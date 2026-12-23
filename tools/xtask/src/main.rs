@@ -1,16 +1,13 @@
 //! perfectory monorepo verification SSOT.
 //!
-//! ONE definition of "how each area is verified", called by BOTH the local harness
-//! (`scripts/verify/cargo-verify.sh`, inside Docker) and CI (`.github/workflows/
-//! *-ci.yml` rust jobs). Drift between local and CI is structurally impossible:
-//! there is a single source. Dependency-free (std only).
+//! ONE definition of "how each area is verified", run by CI (`.github/workflows/
+//! *-ci.yml` rust jobs) and by hand. Dependency-free (std only).
 //!
 //! Usage (from the repository root):
 //!   cargo xtask verify <area|all>   # area slugs: tools/areas.contract.json, plus `tooling`
 //!   cargo xtask verify <area> --affected   # a pull request: only the crates it reaches
 //!   cargo xtask docs   # monorepo-wide lychee internal-link check (offline)
-//!   cargo xtask npm <command>   # npm overrides, lockfiles and advisory patches (src/npm.rs)
-//!   cargo xtask ci <command>    # CI steps: install-cargo-deny, osv-gate, postgres-production-shape (src/ci.rs)
+//!   cargo xtask ci <command>    # CI steps: install-cargo-deny, cargo-deny (src/ci.rs)
 
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
@@ -18,8 +15,6 @@ use std::process::{exit, Command};
 mod cargo_verify;
 mod ci;
 mod coverage;
-mod live;
-mod npm;
 mod process;
 mod python_node;
 mod selection;
@@ -36,9 +31,6 @@ struct Area {
     slug: &'static str,
     /// Path from the repository root.
     dir: &'static str,
-    /// Debian packages needed to build native dependencies before verification
-    /// (e.g. aws-lc-sys needs cmake). Empty for pure-Rust areas.
-    apt_deps: &'static [&'static str],
     /// Non-Rust tests owned by this area and required by the same authoritative
     /// verification entrypoint. Empty means the area has no such suite.
     python_tests: &'static [PythonTests],
@@ -84,7 +76,7 @@ struct LiveLane {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum LaneGating {
     /// `#[ignore]` — always compiled, skipped by default, selected by
-    /// `-- --ignored`. Used by foundation, identity and intelligence.
+    /// `-- --ignored`. Used by foundation and identity.
     Ignored,
     /// `#![cfg(feature = "…")]` — not compiled at all without the feature, and
     /// nothing inside is `#[ignore]`, so `--features <f>` selects it and
@@ -300,7 +292,6 @@ const AREAS: &[Area] = &[
     Area {
         slug: "gongzzang",
         dir: "products/gongzzang",
-        apt_deps: &[],
         python_tests: &[],
         node_tests: &[],
 
@@ -316,14 +307,6 @@ const AREAS: &[Area] = &[
     Area {
         slug: "foundation",
         dir: "platforms/foundation-platform",
-        // The complete workspace/all-features build includes aws-lc-sys (cmake).
-        // Keep the native headers here (rather than relying on a developer image)
-        // so CI and the Docker verification harness share the same reproducible
-        // prerequisite contract. The vendored librdkafka and its transports
-        // (libssl, libsasl2, libcurl, zlib) left with the Kafka broadcaster.
-        // libclang-dev: the court auction browser sessions (wreq)
-        // generate BoringSSL bindings with bindgen.
-        apt_deps: &["cmake", "libclang-dev", "python3", "python3-pytest"],
         python_tests: &[
             PythonTests {
                 dir: "services/foundation-provider-acquisition-worker",
@@ -429,69 +412,15 @@ const AREAS: &[Area] = &[
         ],
         // Foundation's DB-backed reads tests (catalog_*_reads, …) are `#[ignore]`
         // and need a migrated + seeded Postgres: CI's postgres-integration job provides it.
-        // The backends that the Postgres sweep used to run against nothing.
-        live_lanes: &[
-            LiveLane {
-                name: "postgres",
-                required_env: &["DATABASE_URL"],
-                gating: LaneGating::Ignored,
-            },
-            LiveLane {
-                name: "r2",
-                // Both ignored tests in r2_smoke_contract are selected by
-                // `--ignored`, and the second asserts on the INVENTORY switch,
-                // which nothing in the repository exports. Naming it here turns
-                // "the lane cannot work" from a surprise into a refusal.
-                required_env: &[
-                    "FOUNDATION_PLATFORM_R2_LIVE_SMOKE",
-                    "FOUNDATION_PLATFORM_R2_INVENTORY_LIVE_SMOKE",
-                    "FOUNDATION_PLATFORM_R2_LAKEHOUSE_BUCKET",
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_ACCESS_KEY_ID",
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_SECRET_ACCESS_KEY",
-                    "FOUNDATION_PLATFORM_RUNTIME_ENV",
-                    "FOUNDATION_PLATFORM_EXECUTION_CONTEXT",
-                    "FOUNDATION_PLATFORM_R2_LIVE_SMOKE_BUCKET",
-                    "FOUNDATION_PLATFORM_R2_LIVE_WRITE_CONFIRM",
-                ],
-                gating: LaneGating::Ignored,
-            },
-            LiveLane {
-                name: "lakehouse",
-                required_env: &[
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_LIVE_SMOKE",
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER",
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_URI",
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_WAREHOUSE",
-                    "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_WRITER_TOKEN",
-                ],
-                gating: LaneGating::Ignored,
-            },
-            // Diagnostic, not a gate. Every one of the 22 data.go.kr endpoints in
-            // `public-source-endpoint-catalog.v1.json` — ten building-register and twelve
-            // real-transaction — carries `source_acquisition_lane: disabled_api_duplicate`, and
-            // no collector selects any of them (the API national-collection path is deleted). Bulk is the
-            // source for both: hub.go.kr for the building register, rt.molit.go.kr for real
-            // transactions. This lane therefore proves the provider still answers, which is worth
-            // knowing and is not worth blocking on.
-            //
-            // Treating it as a lane to "turn on" wastes a real service key on a path the platform
-            // has decided not to use, and the provider is intermittently down besides — three
-            // consecutive probes returned 200, 503 SERVICETIMEOUT_ERROR, 200. Run it deliberately
-            // when the question is "does the API still work", never as a precondition for release.
-            LiveLane {
-                name: "data-go-kr",
-                required_env: &[
-                    "FOUNDATION_PLATFORM_DATA_GO_KR_LIVE_SMOKE",
-                    "DATA_GO_KR_SERVICE_KEY",
-                ],
-                gating: LaneGating::Ignored,
-            },
-        ],
+        live_lanes: &[LiveLane {
+            name: "postgres",
+            required_env: &["DATABASE_URL"],
+            gating: LaneGating::Ignored,
+        }],
     },
     Area {
         slug: "identity",
         dir: "platforms/identity-platform",
-        apt_deps: &[],
         python_tests: &[],
         node_tests: &[],
 
@@ -514,60 +443,6 @@ const AREAS: &[Area] = &[
             gating: LaneGating::Ignored,
         }],
     },
-    Area {
-        slug: "intelligence",
-        dir: "platforms/intelligence-platform",
-        // No native -dev headers since the event backbone left: rdkafka-sys was the
-        // only crate that built C from source. python3 runs the jobs' tests below.
-        apt_deps: &["python3"],
-        python_tests: &[
-            // The document text job: its own logic, stdlib only; the tools it
-            // drives are measured in its image.
-            PythonTests {
-                dir: "jobs/document_text",
-                python_path: Some("."),
-                args: &[
-                    "-m",
-                    "unittest",
-                    "discover",
-                    "-s",
-                    "tests",
-                    "-p",
-                    "test_*.py",
-                ],
-                covers: &["jobs/document_text/tests"],
-            },
-            // The model runtime's weight fetcher and evaluation: standard library only.
-            PythonTests {
-                dir: ".",
-                python_path: None,
-                args: &[
-                    "-m",
-                    "unittest",
-                    "discover",
-                    "-s",
-                    "jobs/model_runtime/tests",
-                    "-p",
-                    "test_*.py",
-                ],
-                covers: &["jobs/model_runtime/tests"],
-            },
-        ],
-        node_tests: &[],
-
-        live_lanes: &[
-            LiveLane {
-                name: "redis",
-                required_env: &["INTELLIGENCE_REDIS_LIVE_TEST_URL"],
-                gating: LaneGating::Ignored,
-            },
-            LiveLane {
-                name: "postgres",
-                required_env: &["INTELLIGENCE_TEST_DATABASE_URL"],
-                gating: LaneGating::Ignored,
-            },
-        ],
-    },
     // The harness itself. Five Cargo workspaces exist in this repository and this
     // was the one no area declared, so `verify` never entered it and its ten unit
     // tests ran nowhere — among them the tests proving that a lane which selects
@@ -576,7 +451,7 @@ const AREAS: &[Area] = &[
     // suite nothing guaranteed.
     //
     // The neighbouring half of this was already found: an xtask change
-    // retriggered no area CI, fixed by `scripts/guard/xtask-path-coverage.sh`.
+    // retriggered no area CI, fixed in the workflows' paths.
     // That made the workflows *rerun* on an xtask change; it did not make any of
     // them *test* xtask. A path filter is not coverage.
     // The staff console: a pure-Rust BFF with no backend-gated tests —
@@ -585,7 +460,6 @@ const AREAS: &[Area] = &[
     Area {
         slug: "dawneer",
         dir: "consoles/dawneer",
-        apt_deps: &[],
         python_tests: &[],
         node_tests: &[NodeTests {
             dir: "web",
@@ -597,7 +471,6 @@ const AREAS: &[Area] = &[
     Area {
         slug: "tooling",
         dir: "tools/xtask",
-        apt_deps: &[],
         python_tests: &[],
         node_tests: &[],
         live_lanes: &[],
@@ -618,7 +491,7 @@ fn main() {
     args.retain(|arg| arg != "--affected");
     match args.first().map(String::as_str) {
         Some("verify") => {
-            // One log for the whole gate. A failing repository guard used to end the run before any
+            // One log for the whole gate. A failing repository check used to end the run before any
             // area was verified, and under `verify all` the first failing area hid every area after
             // it — the same rule-1 defect one level up from the stages inside `verify`.
             let mut log = FailureLog::default();
@@ -631,12 +504,12 @@ fn main() {
                     "usage: cargo xtask verify <area|all> [--part cargo|suites] [--affected]",
                 )
             });
-            // The repository guard runs once per CI run, in `required/repository` (`verify tooling`),
-            // and with `verify all`; never once per area (it ran six times per merge
-            // group and took 9.3 of rust-quality's 10.7 minutes on a pull request that selected no crate).
+            // Whether every area's tests have a CI job is a fact of the whole repository, so it is read once.
             let target = args.get(1).map(String::as_str);
-            if part != VerifyPart::Suites && matches!(target, Some("all" | "tooling" | "tools/xtask")) {
-                repository_guard(&mut log);
+            if part != VerifyPart::Suites
+                && matches!(target, Some("all" | "tooling" | "tools/xtask"))
+            {
+                repository_coverage(&mut log);
             }
             match args.get(1).map(String::as_str) {
                 Some("all") => {
@@ -692,19 +565,9 @@ fn main() {
                 exit(1);
             }
         }
-        Some("live") => {
-            if let Err(message) = live::run(&repo_root(), &args[1..]) {
-                eprintln!("xtask live: {message}");
-                exit(1);
-            }
-        }
-        Some("npm") => {
-            if let Err(message) = npm::run(&repo_root(), &args[1..]) {
-                eprintln!("xtask npm: {message}");
-                exit(1);
-            }
-        }
-        _ => fail_usage("usage: cargo xtask <verify <area|all> | integration <area|all> | docs | live r2-lakehouse | npm <command> | ci <command>>"),
+        _ => fail_usage(
+            "usage: cargo xtask <verify <area|all> | integration <area|all> | docs | ci <command>>",
+        ),
     }
 }
 
@@ -715,25 +578,6 @@ fn docs() {
     let mut command = Command::new("bash");
     command.current_dir(&root).arg("scripts/ci/lychee-docs.sh");
     run(&mut command);
-}
-
-/// Read one immutable image reference from the repository-wide image SSOT.
-fn container_image(root: &Path, key: &str) -> String {
-    let path = root.join("tools/container-images.env");
-    let contents = std::fs::read_to_string(&path).unwrap_or_else(|error| {
-        eprintln!("xtask: cannot read {}: {error}", path.display());
-        exit(1);
-    });
-    let prefix = format!("{key}=");
-    contents
-        .lines()
-        .find_map(|line| line.strip_prefix(&prefix))
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| {
-            eprintln!("xtask: {key} is missing from {}", path.display());
-            exit(1);
-        })
 }
 
 /// Canonical verification for one area — the single policy.
@@ -771,17 +615,11 @@ fn selection_for(area: &Area, affected: bool, log: &mut FailureLog) -> Option<Se
 fn verify(area: &Area, part: VerifyPart, affected: bool, log: &mut FailureLog) {
     let dir = repo_root().join(area.dir);
     if part == VerifyPart::Suites {
-        ensure_apt(area.apt_deps);
         return verify_suites(area, &dir, affected, log);
     }
     let Some(selection) = selection_for(area, affected, log) else {
         return;
     };
-    // The native headers are for the crates; a selection of none needs none (an
-    // `apt-get` before the selection took 4m07s on a documentation-only pull request, #870).
-    if part == VerifyPart::Whole || !selection.is_empty() {
-        ensure_apt(area.apt_deps);
-    }
     match part {
         VerifyPart::Cargo => return verify_cargo(area, &dir, &selection, log),
         VerifyPart::Suites => return verify_suites(area, &dir, affected, log),
@@ -837,17 +675,12 @@ fn validate_local_only_scripts() {
     }
 }
 
-fn repository_guard(log: &mut FailureLog) {
+fn repository_coverage(log: &mut FailureLog) {
     validate_local_only_scripts();
     let root = repo_root();
     for problem in coverage::check(&root, AREAS, &root.join(".github/workflows")) {
         log.record(format!("coverage: {problem}"));
     }
-    log.absorb(run_reporting(
-        Command::new("bash")
-            .current_dir(&root)
-            .arg("scripts/guard/monorepo-guard.sh"),
-    ));
 }
 
 /// Run an area's live-DB integration tests against an ALREADY-provisioned database
@@ -895,12 +728,6 @@ fn integration_lane(area: &Area, lane_name: &str, affected: bool, log: &mut Fail
         return;
     }
     let dir = root.join(area.dir);
-    if targets
-        .iter()
-        .any(|target| selection.verifies(&target.package))
-    {
-        ensure_apt(area.apt_deps);
-    }
     let mut lane_total = 0;
     let mut lane_targets = 0;
     for (target, command) in targets.iter().zip(lane_commands(lane, &targets)) {

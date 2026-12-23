@@ -1,9 +1,6 @@
-# The one thing normalization hides: where an `include:` came from. `docker compose config`
-# fetches a remote include (git, OCI) and merges it as if it were local, so the raw file is checked
-# for it before the normalized document is (scripts/guard/check-container-runtime-policy.sh).
+# Where an `include:` comes from. Compose fetches a remote include (git, OCI) and merges it as if it were local.
 #
-# Prevents: a service pulled in from a repository or registry no review here ever saw — the
-# runtime policy would then judge a file whose content can change under us.
+# Prevents: a service pulled in from a repository or registry no review here ever saw.
 package compose_source
 
 import rego.v1

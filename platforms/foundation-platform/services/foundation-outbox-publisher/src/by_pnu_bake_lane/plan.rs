@@ -479,14 +479,9 @@ pub(super) fn pinned(
     resumable.then(|| earlier.gold_iceberg_snapshot_id.clone())
 }
 
-/// The generation (full) or patch the run writes, and whether it is a new one (`fresh`) or the one
-/// an earlier run of the same snapshot half wrote.
-pub(super) fn target(
-    earlier: Option<&Progress>,
-    gold: &str,
-    mode: Mode,
-    served: &Served,
-) -> (u64, bool) {
+/// The generation (full) or patch the run writes: the one an earlier run of the same snapshot half
+/// wrote, or a new one above every other.
+pub(super) fn target(earlier: Option<&Progress>, gold: &str, mode: Mode, served: &Served) -> u64 {
     let full = mode == Mode::Full;
     let floor = if full {
         served.base
@@ -499,7 +494,7 @@ pub(super) fn target(
             && earlier.base_generation == served.base
             && earlier.target > floor
         {
-            return (earlier.target, false);
+            return earlier.target;
         }
     }
     let (above, listed) = if full {
@@ -510,7 +505,7 @@ pub(super) fn target(
     let same_kind = earlier
         .filter(|earlier| earlier.mode == mode.word() && earlier.base_generation == served.base)
         .map_or(0, |earlier| earlier.target);
-    (above.max(listed).max(same_kind) + 1, true)
+    above.max(listed).max(same_kind) + 1
 }
 
 /// The shards a full bake starts with (`by-pnu-bake-shards.sh`).

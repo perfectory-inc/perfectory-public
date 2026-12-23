@@ -15,7 +15,6 @@ export const PIPELINE_STATUS_LABEL: Record<string, string> = {
 /** What a runtime binding of the pipeline graph observes. */
 export const BINDING_KIND_LABEL: Record<string, string> = {
   ingestion_source: "원천 수집",
-  lakehouse_contract: "레이크하우스 적재",
   outbox_scope: "이벤트 발행",
 };
 
@@ -26,7 +25,7 @@ export interface FreshnessRow {
   title: string;
   kinds: string[];
   status: string;
-  /** When the observed run finished or the batch was recorded, ISO-8601; null when not stated. */
+  /** When the observed run finished, ISO-8601; null when not stated. */
   observedAt: string | null;
   reason: string;
 }
@@ -54,7 +53,7 @@ export function freshnessRows(graph: PipelineGraph): FreshnessRow[] {
         title: node.title ?? node.table_name ?? node.id,
         kinds: [...new Set((node.runtime_bindings ?? []).map((binding) => binding.kind))],
         status: observed?.status ?? "unknown",
-        observedAt: isoFromUnixSeconds(facts.finished_at_unix_seconds ?? facts.recorded_at_unix_seconds),
+        observedAt: isoFromUnixSeconds(facts.finished_at_unix_seconds),
         reason: observed?.reason ?? "실시간 확인이 이 항목의 기록을 찾지 못했습니다",
       };
     });

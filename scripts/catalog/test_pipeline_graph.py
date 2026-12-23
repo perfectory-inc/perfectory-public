@@ -104,7 +104,6 @@ def main() -> None:
             ("(c) extra serving table", "serving tables", lambda g: next(n for n in g["nodes"] if n["type"] == "serving_group")["tables"].append("catalog.nonexistent_table")),
             ("(d) dangling source", "edge endpoints", lambda g: g["edges"][0].update({"from": "does-not-exist"})),
             ("unknown node type", "unknown node type", lambda g: g["nodes"][0].update(type="invented_type")),
-            ("mismatched table binding", "runtime binding disagrees", lambda g: next(n for n in g["nodes"] if n["type"] == "silver_table")["runtime_bindings"][0].update(value="silver.wrong_table")),
             ("invented contract-only lane", "invented lane", lambda g: next(n for n in g["nodes"] if n["id"] == g["edges"][0]["to"]).update(status="contract_only")),
             # A table its lane took over has no producer and no reader left.
             ("a lane into a replaced table", "invented lane", lambda g: next(n for n in g["nodes"] if n["id"] == g["edges"][0]["to"]).update(unscheduled="replaced")),

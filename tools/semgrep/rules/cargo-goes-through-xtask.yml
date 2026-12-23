@@ -7,8 +7,8 @@
 # `live_provisioning` had never executed; the former scripts/verify/foundation-kafka-live.sh kept a
 # private copy of the same three target names beside the lane.
 #
-# The rules read commands, not text: a comment explaining the drift, an `echo`, or a file name like
-# scripts/verify/cargo-verify.sh is not a command.
+# The rules read commands, not text: a comment explaining the drift or an `echo` is
+# not a command.
 rules:
   - id: workflows-run-cargo-through-xtask
     languages: [yaml]

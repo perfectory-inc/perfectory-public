@@ -141,9 +141,8 @@ pub struct PublicDataBronzePagePlanInput<'a> {
 
 /// A data.go.kr page request that can compile itself into the shared public-data Bronze page plan.
 ///
-/// This is the single seam every data.go.kr page lane (building-register, real-transaction, and the
-/// upcoming V-World cadastral / NED / land lanes) plugs into so the [`BronzeCommitter`] can OWN the
-/// key-compile through ONE generic commit path instead of a per-lane `commit_<lane>_page` method. A
+/// This is the single seam every page lane plugs into so the [`BronzeCommitter`] can OWN the
+/// key-compile through ONE generic commit path. A
 /// lane's request type carries its own provider partition shape and validation; the trait's
 /// [`compile_bronze_page_plan`](PublicDataPageRequest::compile_bronze_page_plan) is the only
 /// lane-specific step (it supplies the lane's `logical_items_pointer` + candidate-key suffixes and
@@ -154,10 +153,8 @@ pub struct PublicDataBronzePagePlanInput<'a> {
 pub trait PublicDataPageRequest {
     /// Compiles this lane request + payload into the shared public-data Bronze page plan.
     ///
-    /// The committer calls this as its owned key-compile step (it does not pre-build a plan), so the
-    /// later per-lane rules (page-size validation, operation-collapse, the cadastral scope-key, and
-    /// the reserved-partition-key semantic guard) attach inside the lane's compile or the shared
-    /// `plan_public_data_bronze_page` it delegates to — never as a separate commit method.
+    /// A lane's own rules live here or in the shared `plan_public_data_bronze_page` it delegates to —
+    /// never in a separate commit method.
     ///
     /// # Errors
     ///

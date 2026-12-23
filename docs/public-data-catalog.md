@@ -15,12 +15,11 @@ last_reviewed: 2026-11-05
 |---|---|
 | 사람이 읽는 전체 데이터 목록 | [Foundation 공공데이터 수집 카탈로그](../platforms/foundation-platform/docs/catalog/public-data-collection-catalog.md) |
 | 정확한 endpoint·source slug·수집 허용 여부 | [공공 소스 endpoint 카탈로그](../platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json) |
-| 실행 레인과 기본 실행 여부 | [Bronze 수집 레인 레지스트리](../platforms/foundation-platform/contracts/public-data-bronze-lane-registry.v1.json) |
 
 ## 책임 경계
 
 - Foundation: 공공데이터 수집, R2 Bronze, Postgres 원장, Silver/Gold 승격 기준
-- Intelligence: 정규화 제안만 제출하며 Foundation 원장을 직접 변경하지 않음
+- Intelligence: 문서에서 뽑은 글자·사실만 내고 Foundation 원장을 직접 변경하지 않음
 - Gongzzang: Foundation이 공개한 계약을 소비
 
 루트 문서는 목록을 복제하지 않습니다. 목록을 변경할 때는 Foundation의 JSON SSOT를 수정하고 자동 생성 문서를 갱신합니다.

@@ -1,5 +1,5 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/aquaproj/aqua/main/json-schema/aqua-yaml.json
-# The CLI tools CI, the guards and a laptop run, each pinned to one release (its 2026-12-18
+# The CLI tools CI and a laptop run, each pinned to one release (its 2026-12-18
 # aqua addendum). aqua downloads, verifies against aqua-checksums.json and caches them; scripts reach them only
 # through scripts/ci/aqua.py (`exec -- <tool>`), which bootstraps the pinned aqua itself. Bump a tool: change its
 # version here, then `python3 scripts/ci/aqua.py update-checksum --prune` and commit both files.
@@ -13,14 +13,13 @@ checksum:
 registries:
   - type: standard
     ref: v4.607.0
-  # Releases the standard registry does not carry yet (squawk, cargo-hakari).
+  # Releases the standard registry does not carry yet (squawk, cargo-hakari, cargo-shear, jscpd).
   - name: local
     type: local
     path: tools/aqua/registry.yaml
 packages:
   - name: rhysd/actionlint@v1.7.12
   - name: gitleaks/gitleaks@v8.30.1
-  - name: google/osv-scanner@v2.7.1
   - name: opengrep/opengrep@v1.33.1
   - name: docker/compose@v5.1.0
   - name: open-policy-agent/conftest@v0.71.1
@@ -31,8 +30,12 @@ packages:
   - name: anchore/syft@v1.44.0
   - name: koalaman/shellcheck@v0.11.0
   - name: astral-sh/ruff@0.17.5
-  - name: reviewdog/reviewdog@v0.21.3
+  - name: evilmartians/lefthook@v2.1.12
   - name: sbdchd/squawk@v2.74.0
     registry: local
   - name: guppy-rs/guppy/cargo-hakari@cargo-hakari-0.9.39
+    registry: local
+  - name: Boshen/cargo-shear@v1.14.1
+    registry: local
+  - name: kucherenko/jscpd@v5.4.4
     registry: local
