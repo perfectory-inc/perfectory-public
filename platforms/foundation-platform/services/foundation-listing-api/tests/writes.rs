@@ -1201,6 +1201,23 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
         .fetch_one(&pool)
         .await?;
         assert_eq!(left, (1, 2), "the other report and its two events stay");
+
+        // A report nobody decided leaves the same days after its filing, with its event.
+        let (_, _, waiting) = ask(&app, Method::POST, &format!("{}/reports", ids[1]), reporter_t, None,
+            Some(&json!({ "reason": "wrong_price" }))).await?;
+        let ended: i32 = sqlx::query_scalar("SELECT listing.listing_reports_past_retention(1)").fetch_one(&pool).await?;
+        assert_eq!(ended, 0, "filed today");
+        // The decided report was filed as long ago: its days still run from its decision.
+        sqlx::query("UPDATE listing.listing_report SET reported_at = now() - interval '2 days'").execute(&pool).await?;
+        let ended: i32 = sqlx::query_scalar("SELECT listing.listing_reports_past_retention(1)").fetch_one(&pool).await?;
+        assert_eq!(ended, 1);
+        let left: Vec<Uuid> = sqlx::query_scalar("SELECT report_id FROM listing.listing_report").fetch_all(&pool).await?;
+        assert_eq!(left.len(), 1, "the decided report stays");
+        assert_ne!(Some(left[0].to_string().as_str()), waiting["report_id"].as_str());
+        let events: i64 = sqlx::query_scalar("SELECT count(*) FROM listing.outbox_event WHERE type LIKE 'listing_report.%'")
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(events, 2, "the decided report's events stay");
         Ok(())
     })
     .await

@@ -15,7 +15,8 @@
 //! store and its copy, so a run that fails between leaves the listings for the next run.
 //!
 //! Last, every report decided longer ago than the reports' kept kind's days (`dispute_record`) leaves with its
-//! decision and its events through `listing.listing_reports_past_retention`; a report still waiting stays.
+//! decision and its events through `listing.listing_reports_past_retention`, and so does every report still waiting
+//! that was filed as long ago.
 
 use std::collections::BTreeSet;
 
@@ -56,7 +57,7 @@ pub struct EraseSettings {
 
 /// The kind this store keeps after a listing closes, by its retention contract name.
 pub const EXPIRES: &str = "listing_advertisement";
-/// The kind this store keeps a report as after its decision.
+/// The kind this store keeps a report as, from its decision or, undecided, from its filing.
 pub const REPORTS_EXPIRE: &str = "dispute_record";
 
 /// One `<kind>=<days>`.
@@ -104,14 +105,14 @@ pub struct Erased {
     pub already_closed: usize,
     /// The listings, anyone's, that left whole: closed longer ago than their period.
     pub listings_expired: usize,
-    /// The reports that left with their decision: decided longer ago than their period.
+    /// The reports that left: decided, or filed and never decided, longer ago than their period.
     pub reports_expired: usize,
 }
 
 /// Hands the members' office listings over and closes the rest, then ends what is past its period.
 ///
 /// Hands every office's listing `members` own over to its office and closes every other, then deletes every listing closed longer ago than [`EXPIRES`]' days in `keep`
-/// and every report decided longer ago than [`REPORTS_EXPIRE`]' days.
+/// and every report decided, or filed and never decided, longer ago than [`REPORTS_EXPIRE`]' days.
 ///
 /// # Errors
 /// `keep` does not name both kinds once and nothing else, the store refuses a read or a write, a listing's status has no `erase` in the
