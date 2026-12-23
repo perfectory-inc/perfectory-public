@@ -242,6 +242,7 @@ class TheCeilingsDecisions(unittest.TestCase):
         key, secret = arn("kms", "key/00000000-0000-0000-0000-000000000099", REGION), arn("secretsmanager", "secret:synthetic-AbCdEf", REGION)
         masterkey = arn("secretsmanager", f"secret:{contract()['identity']['secrets']['masterkey']}-AbCdEf", REGION)
         buckets = [f"arn:aws:s3:::{contract()['member_api']['contact_keys']['bucket']}", f"arn:aws:s3:::{contract()['customer_photos']['copy_bucket']}"]
+        papers = f"arn:aws:s3:::{contract()['member_api']['papers']['bucket']}"
         kept, forced = {tag: "true"}, {"secretsmanager:ForceDeleteWithoutRecovery": "true"}
         backup = arn("iam", f"role/{project}-backup")
         pipeline = [
@@ -255,6 +256,7 @@ class TheCeilingsDecisions(unittest.TestCase):
             ("rds:AddTagsToResource", database, {**kept, "aws:TagKeys": "deployer"}, False),
             ("rds:ModifyDBInstance", database, kept, False), ("rds:DeleteDBParameterGroup", arn("rds", "pg:synthetic", REGION), {}, False),
             ("iam:DeleteRole", backup, {}, True), ("secretsmanager:PutSecretValue", masterkey, {}, True),
+            ("s3:PutLifecycleConfiguration", papers, {}, False),
         ]
         workload = [
             ("rds:DeleteDBInstance", database, kept, True), ("rds:DeleteDBInstance", renamed, kept, True), ("rds:DeleteDBInstance", renamed, {}, False),
@@ -264,7 +266,10 @@ class TheCeilingsDecisions(unittest.TestCase):
             ("s3:DeleteObject", f"{buckets[0]}/synthetic", {}, False), ("s3:DeleteObjectVersion", f"{buckets[0]}/synthetic", {}, True),
         ]
         both = [("kms:ScheduleKeyDeletion", key, {}, True), ("secretsmanager:DeleteSecret", secret, forced, True), ("secretsmanager:DeleteSecret", secret, {}, False),
-                *((action, bucket, {}, True) for bucket in buckets for action in ("s3:PutLifecycleConfiguration", "s3:PutBucketVersioning", "s3:DeleteBucket"))]
+                *((action, bucket, {}, True) for bucket in buckets for action in ("s3:PutLifecycleConfiguration", "s3:PutBucketVersioning", "s3:DeleteBucket")),
+                *((action, papers, {}, True) for action in ("s3:DeleteBucket", "s3:PutBucketPublicAccessBlock", "s3:PutBucketVersioning")),
+                # A paper painted, erased or left behind goes.
+                ("s3:DeleteObject", f"{papers}/papers/synthetic", {}, False)]
         for document, rows in (("keep", pipeline + both), ("keep_workloads", workload + both)):
             denied = normalized(document)
             for action, resource, context, expected in rows:
