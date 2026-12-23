@@ -9,6 +9,7 @@ locals {
     local.contract.collect.work_store.bucket,
     local.contract.customer_photos.copy_bucket,
     local.contract.member_api.inquiry.bucket,
+    local.contract.member_api.papers.bucket,
   ])
 }
 
@@ -35,4 +36,23 @@ resource "aws_s3_bucket_policy" "tls_only" {
   for_each = local.tls_only_buckets
   bucket   = each.value
   policy   = data.aws_iam_policy_document.tls_only[each.value].json
+  # The one of these buckets this layer makes itself (below); the others stand already.
+  depends_on = [aws_s3_bucket_public_access_block.member_papers]
+}
+
+# A new bucket is made here, before the stack that uses it (infra/aws): that stack's apply may set no policy, and this one
+# has no bucket to set it on until it is made. So no bucket is ever without the rule, and only a person deletes it (keep.tf).
+resource "aws_s3_bucket" "member_papers" {
+  bucket = local.contract.member_api.papers.bucket
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "aws_s3_bucket_public_access_block" "member_papers" {
+  bucket                  = aws_s3_bucket.member_papers.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
 }

@@ -53,12 +53,15 @@ class TheTrail(unittest.TestCase):
         # test_aws_ci_identity holds every aws_s3_bucket kind of the layer by NeverTheTrail, which names this bucket only.
         # Beside it, the policy of the members' data keys bucket, which infra/aws makes (member-keys-guard.tf): a policy no
         # CI role may write (the ceiling refuses s3:PutBucketPolicy), on a bucket that is not the layer's; and the other
-        # buckets' TLS rule for the same reason (tls-only.tf, test_aws_tls_only).
+        # buckets' TLS rule for the same reason (tls-only.tf, test_aws_tls_only). The members' papers' bucket is made there
+        # too, so it never stands without that rule or open to the public (keep.tf holds both); its other
+        # settings are infra/aws's.
         made = aws_stack.stack(ROOT_STACK)["resource"]
         for kind, blocks in made.items():
             if kind.startswith("aws_s3_bucket"):
-                expected = {"trail", "member_keys_guard", "tls_only"} if kind == "aws_s3_bucket_policy" else {"trail"}
-                self.assertEqual(set(blocks), expected, kind)
+                beside = {"aws_s3_bucket_policy": {"member_keys_guard", "tls_only"}, "aws_s3_bucket": {"member_papers"},
+                          "aws_s3_bucket_public_access_block": {"member_papers"}}
+                self.assertEqual(set(blocks), {"trail"} | beside.get(kind, set()), kind)
         self.assertEqual(set(made["aws_cloudtrail"]), {"management"})
 
     def test_no_ci_role_may_stop_change_or_delete_the_trail_or_write_its_bucket(self) -> None:
