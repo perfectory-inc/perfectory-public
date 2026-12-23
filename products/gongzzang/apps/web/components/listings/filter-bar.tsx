@@ -9,8 +9,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@gongzzang/ui";
+import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useId, useState } from "react";
 import {
   type FilterControl,
   filterControls,
@@ -29,6 +30,10 @@ import { useListingCount } from "@/lib/listings/use-listings-query";
 import { useListingsStore } from "@/stores/listings";
 
 const CONTROLS = filterControls();
+/** The filters most visitors use, always shown; every other one is behind "더 보기". */
+const FIRST = ["category", "deal_type", "sale_price_krw", "area_m2"];
+/** Of someone looking for a lease alone: its amounts in the sale price's place. */
+const FIRST_OF_LEASE = ["category", "deal_type", "deposit_krw", "monthly_rent_krw", "area_m2"];
 const ANY = "__any__";
 
 /** How a slider unit the contract names reads on screen. */
@@ -40,7 +45,7 @@ const UNIT_FORMATS: Record<string, (value: number) => string> = {
 
 /**
  * 상단 필터 막대. 필터는 매물 계약(platforms/foundation-platform/config/listing.contract.json 의 x-listing.filter)이 그린다:
- * 필터를 하나 더하면 계약 속성 하나뿐이고 이 파일은 바뀌지 않는다. 목록은 id 가 새것부터다(정렬 없음).
+ * 필터를 하나 더하면 계약 속성 하나뿐이고 이 파일은 바뀌지 않는다("더 보기" 안에 놓인다). 목록은 id 가 새것부터다(정렬 없음).
  */
 export function FilterBar({ onShow }: { onShow: () => void }) {
   const t = useTranslations("listings");
@@ -48,6 +53,13 @@ export function FilterBar({ onShow }: { onShow: () => void }) {
   const patch = useListingsStore((s) => s.patchFilters);
   const setFilters = useListingsStore((s) => s.setFilters);
   const count = useListingCount();
+  const [open, setOpen] = useState(false);
+  const restId = useId();
+
+  const names = String(filters.deal_type) === "lease" ? FIRST_OF_LEASE : FIRST;
+  const first = CONTROLS.filter(({ name }) => names.includes(name));
+  const rest = CONTROLS.filter(({ name }) => !names.includes(name));
+  const restOn = rest.filter(({ name }) => name in filters).length;
 
   const labelClass = "text-overline font-medium uppercase text-muted whitespace-nowrap";
   const label = (key: string, fallback?: string) =>
@@ -56,21 +68,42 @@ export function FilterBar({ onShow }: { onShow: () => void }) {
     t.has(`values.${schema}.${value}`) ? t(`values.${schema}.${value}` as never) : value;
 
   const field = (key: string, text: string, control: ReactNode) => (
-    <div
-      key={key}
-      className="flex items-center gap-3 max-md:w-full max-md:flex-col max-md:items-stretch max-md:gap-2"
-    >
+    <div key={key} className="flex flex-col gap-2 max-md:w-full">
       <span className={labelClass}>{text}</span>
       {control}
     </div>
   );
 
+  const draw = (control: FilterControl) =>
+    renderControl(control, filters, patch, { label, valueLabel, field, t });
+
   return (
-    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 bg-canvas px-6 pt-3.5 max-md:gap-y-5 max-md:px-4 md:pb-3.5">
-      {CONTROLS.map((control) =>
-        renderControl(control, filters, patch, { label, valueLabel, field, t }),
-      )}
-      <div className="flex items-center gap-3 bg-canvas max-md:sticky max-md:bottom-0 max-md:-mx-4 max-md:w-[calc(100%+2rem)] max-md:border-t max-md:border-hairline max-md:px-4 max-md:py-3">
+    <div className="flex flex-wrap items-start gap-x-8 gap-y-3 bg-canvas px-6 pt-3 max-md:gap-y-5 max-md:px-4 md:pb-3">
+      {first.map(draw)}
+      <Button
+        variant="secondary"
+        size="sm"
+        className="gap-1.5 md:self-center"
+        aria-expanded={open}
+        aria-controls={restId}
+        onClick={() => setOpen(!open)}
+      >
+        {t(open ? "filter.less" : "filter.more")}
+        {!open && restOn > 0 && (
+          <span className="font-semibold text-primary-active">
+            {t("filter.on", { count: restOn })}
+          </span>
+        )}
+        <ChevronDown className={`size-4 ${open ? "rotate-180" : ""}`} aria-hidden="true" />
+      </Button>
+      <div
+        id={restId}
+        hidden={!open}
+        className="order-1 flex w-full flex-wrap items-start gap-x-8 gap-y-4 not-[[hidden]]:border-t not-[[hidden]]:border-hairline not-[[hidden]]:pt-3 max-md:order-none max-md:gap-y-5"
+      >
+        {rest.map(draw)}
+      </div>
+      <div className="flex items-center gap-3 bg-canvas md:ml-auto md:self-center max-md:sticky max-md:bottom-0 max-md:-mx-4 max-md:w-[calc(100%+2rem)] max-md:border-t max-md:border-hairline max-md:px-4 max-md:py-3">
         <span role="status" className="text-body-sm text-ink max-md:sr-only">
           {count === undefined ? "" : t("filter.count", { count })}
         </span>
@@ -157,7 +190,7 @@ function renderControl(
       return field(
         control.name,
         label(control.name, control.description),
-        <div className="w-44 max-md:w-full max-md:px-2">
+        <div className="w-52 max-md:w-full max-md:px-2">
           <RangeSlider
             min={0}
             max={slider.steps}
