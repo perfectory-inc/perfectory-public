@@ -1,230 +1,385 @@
 {
-  "$comment": "Which changed paths make each pull-request workflow do its work. The ONE place an area's inputs are written: workflows carry no `paths:` filter. A scoped workflow always starts and its required/* context always reports; its `scope` job runs scripts/ci/change_scope.py, and an untouched area finishes green in seconds. Implicit inputs, never listed here: the workflow file itself, every repository file the workflow names (scripts, contracts), and the selector and this file (those two run everything). Every repository file an area's sources name in quotes must be an input (checked). A pull request narrows against its base, and a push as one (scripts/ci/change_scope.py presubmit); a manual run and the nightly schedule, which every scoped workflow a pull request narrows keeps, run everything. `unscoped` workflows always run in full, each with the reason and the paths it owns; a changed path that no scoped input and no owner claims runs every scoped workflow. A `paths` item `@<name>` stands for every path of that workflow or guard (one level), so two entries that read the same tree write it once.",
-  "workflows": {
-    "dawneer-ci.yml": {
-      "paths": [
-        "consoles/dawneer/**",
-        "platforms/foundation-platform/generated/openapi/lineage-review.v1.json",
-        "tools/xtask/**",
-        ".cargo/config.toml",
-        "rust-toolchain.toml",
-        "platforms/foundation-platform/generated/openapi/catalog.v1.json",
-        "platforms/foundation-platform/generated/openapi/data-catalog.v1.json",
-        "platforms/foundation-platform/generated/openapi/listing.v1.json",
-        "platforms/foundation-platform/generated/openapi/member.v1.json",
-        "platforms/foundation-platform/config/audit-events.contract.json",
-        "tools/biome/**"
-      ]
+  "$comment": "Which changed paths make each CI job run. The ONE place a job's inputs are written: workflows carry no `paths:` filter. A workflow's `scope` job runs scripts/ci/change_scope.py `select`, which names the workflow's jobs that have work, and every other job runs only when it is named. `paths` are globs; `@<name>` stands for a `path_sets` list. Implicit inputs, never listed here: the workflow file, every repository file the job's own steps name, and the selector and this file (those two run everything). Every repository file an area's sources name in quotes must be in the set that holds the area (checked). `reaches`: the job also needs a crate (or a Python or Node suite) of that workspace to be selected. `main_only`: a worker branch leaves the job to the push to main; a manual run and the nightly run have it. `unscoped` workflows always run in full, each with the reason and the paths it owns; a changed path that no job and no owner claims runs every job.",
+  "path_sets": {
+    "$comment": {
+      "infra": "the AWS plan. Its inputs are the AWS stacks (the CI identity's two layers among them), the edge stacks it validates (infra/cdn, infra/shape-ledger, infra/lakehouse-bucket, infra/identity-edge and the front door, lifecycle and identity endpoint contracts they read), and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, the release-image check its script runs, and the apply workflow whose plan it is. A code change that only changes the images is not one: a pull request plans with main's newest release.",
+      "release": "the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing, and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed. Every input of aws-plan.yml but that workflow itself is an input here (checked, coordinator 2026-12-18): aws-apply applies only a commit whose release is whole, so a stack input outside this scope waited for the next release (the identity configs the platform stack reads).",
+      "foundation-base": "A lock, the toolchain or how Foundation CI is wired: any of its jobs may read these."
     },
-    "identity-ci.yml": {
+    "identity": [
+      "platforms/identity-platform/**",
+      "platforms/foundation-platform/config/identity-route-policies.contract.json",
+      "tools/xtask/**",
+      "scripts/ci/docker-pull.sh",
+      ".cargo/config.toml",
+      "rust-toolchain.toml"
+    ],
+    "dawneer": [
+      "consoles/dawneer/**",
+      "platforms/foundation-platform/generated/openapi/lineage-review.v1.json",
+      "tools/xtask/**",
+      ".cargo/config.toml",
+      "rust-toolchain.toml",
+      "platforms/foundation-platform/generated/openapi/catalog.v1.json",
+      "platforms/foundation-platform/generated/openapi/data-catalog.v1.json",
+      "platforms/foundation-platform/generated/openapi/listing.v1.json",
+      "platforms/foundation-platform/generated/openapi/member.v1.json",
+      "platforms/foundation-platform/config/audit-events.contract.json",
+      "tools/biome/**"
+    ],
+    "gongzzang": [
+      "products/gongzzang/**",
+      "tools/xtask/**",
+      ".cargo/config.toml",
+      "rust-toolchain.toml",
+      "platforms/foundation-platform/config/r2-connections.contract.json",
+      "platforms/foundation-platform/contracts/lakehouse/pnu.contract.json",
+      "platforms/foundation-platform/datasets/sources/rt-molit/rt-molit-real-transaction.contract.json",
+      "platforms/foundation-platform/config/cdn-front-door.contract.json",
+      "platforms/foundation-platform/crates/foundation-contracts/src/building_panel.rs",
+      "platforms/foundation-platform/contracts/schema-registry/registry.json",
+      "platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
+      ".github/workflows/gongzzang-*.yml",
+      "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
+      "platforms/foundation-platform/generated/openapi/catalog.v1.json",
+      "platforms/foundation-platform/config/land-categories.contract.json"
+    ],
+    "gongzzang-web": [
+      "products/gongzzang/apps/web/**",
+      "products/gongzzang/packages/ui/**",
+      "products/gongzzang/migrations/**",
+      "products/gongzzang/pnpm-workspace.yaml",
+      "products/gongzzang/turbo.json",
+      "products/gongzzang/package.json",
+      "products/gongzzang/pnpm-lock.yaml",
+      "products/gongzzang/biome.json",
+      "products/gongzzang/**/*.ts",
+      "products/gongzzang/**/*.tsx",
+      "products/gongzzang/**/*.js",
+      "products/gongzzang/**/*.mjs",
+      "products/gongzzang/**/*.json",
+      "products/gongzzang/**/*.jsonc",
+      "products/gongzzang/**/*.css",
+      "products/gongzzang/**/*.md",
+      "products/gongzzang/.markdownlint.json",
+      "products/gongzzang/.markdownlint-cli2.jsonc",
+      "products/gongzzang/.markdownlintignore",
+      "platforms/foundation-platform/generated/openapi/catalog.v1.json",
+      "platforms/foundation-platform/config/r2-connections.contract.json",
+      "platforms/foundation-platform/contracts/lakehouse/pnu.contract.json",
+      "platforms/foundation-platform/config/cdn-front-door.contract.json",
+      "platforms/foundation-platform/datasets/sources/rt-molit/rt-molit-real-transaction.contract.json",
+      "platforms/foundation-platform/crates/foundation-contracts/src/building_panel.rs",
+      "platforms/foundation-platform/contracts/schema-registry/registry.json",
+      "platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
+      "platforms/foundation-platform/contracts/schema-registry/**",
+      ".github/workflows/gongzzang-*.yml",
+      "tools/xtask/**",
+      "tools/biome/**"
+    ],
+    "infra": [
+      "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+      "platforms/foundation-platform/infra/aws/**",
+      "platforms/foundation-platform/infra/aws-ci/**",
+      "platforms/foundation-platform/infra/aws-ci-root/**",
+      "platforms/foundation-platform/infra/aws-mail-root/**",
+      "platforms/foundation-platform/infra/cloudflare-tokens/**",
+      "platforms/foundation-platform/infra/aws-lakekeeper/**",
+      "platforms/foundation-platform/infra/cdn/**",
+      "platforms/foundation-platform/infra/shape-ledger/**",
+      "platforms/foundation-platform/infra/lakehouse-bucket/**",
+      "platforms/foundation-platform/infra/identity-zitadel/**",
+      "platforms/identity-platform/config/staff-console-applications.v1.json",
+      "platforms/identity-platform/config/member-applications.v1.json",
+      "platforms/identity-platform/config/staff-login-policy.v1.json",
+      "platforms/identity-platform/config/workload-principal-policy.v1.json",
+      "platforms/identity-platform/infra/zitadel/actions/principal-kind.js",
+      "scripts/deploy/aws-stack.py",
+      "platforms/foundation-platform/infra/identity-edge/**",
+      "platforms/identity-platform/config/identity-runtime-endpoints.contract.json",
+      "platforms/foundation-platform/config/lakehouse-bucket.contract.json",
+      "tools/sccache.env",
+      "platforms/foundation-platform/config/cdn-front-door.contract.json",
+      "platforms/foundation-platform/infra/compose/grant-foundation-runtime.sql",
+      "platforms/foundation-platform/infra/compose/finalize-foundation.sql",
+      "platforms/foundation-platform/config/aws-platform.contract.json",
+      "platforms/foundation-platform/config/lakekeeper-*.contract.json",
+      "platforms/foundation-platform/config/lakekeeper-declaration.v1.json",
+      "platforms/foundation-platform/config/collect-lane-prefixes.v1.json",
+      "platforms/foundation-platform/config/public-services.v1.json",
+      "platforms/foundation-platform/config/r2-connections.contract.json",
+      "platforms/foundation-platform/config/worker-deploys.contract.json",
+      "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
+      "platforms/foundation-platform/scripts/ops/by-pnu-edge-probe.py",
+      "platforms/foundation-platform/orchestration/foundation_dagster/tile_edge.py",
+      "platforms/foundation-platform/config/load-test.contract.json",
+      "tools/technology-versions.contract.json",
+      "tools/github/repository-identity.json",
+      "scripts/deploy/aws-release-images.py",
+      ".github/workflows/aws-apply.yml"
+    ],
+    "release": [
+      "platforms/identity-platform/migrations/**",
+      "consoles/dawneer/Dockerfile",
+      "products/gongzzang/services/gongzzang-api/Dockerfile",
+      "products/gongzzang/apps/web/Dockerfile",
+      "platforms/identity-platform/services/identity-api/Dockerfile",
+      "platforms/identity-platform/docker-compose.yml",
+      "platforms/foundation-platform/**",
+      "products/gongzzang/apps/web/lib/map/zoning-families.ts",
+      "products/gongzzang/apps/web/lib/session/db.ts",
+      "products/gongzzang/services/gongzzang-api/src/startup.rs",
+      "platforms/identity-platform/config/staff-console-applications.v1.json",
+      "platforms/identity-platform/config/member-applications.v1.json",
+      "platforms/identity-platform/config/staff-login-policy.v1.json",
+      "platforms/identity-platform/config/workload-principal-policy.v1.json",
+      "platforms/identity-platform/config/identity-runtime-endpoints.contract.json",
+      "platforms/identity-platform/infra/zitadel/actions/principal-kind.js",
+      "scripts/ci/install-tofu.sh",
+      "platforms/intelligence-platform/config/document-extraction.contract.json",
+      "platforms/intelligence-platform/config/ai-node.contract.json",
+      "platforms/intelligence-platform/infra/ai-node/**",
+      "scripts/deploy/**",
+      ".github/workflows/aws-apply.yml",
+      ".github/workflows/cloudflare-apply.yml",
+      "scripts/github/**",
+      "scripts/ci/fetch_pinned.py",
+      "tools/*.json",
+      "tools/*.env",
+      "tools/github/**",
+      "tools/sigstore/**",
+      "rust-toolchain.toml",
+      ".github/workflows/foundation-ci.yml",
+      "scripts/catalog/declared_definitions.py",
+      "scripts/catalog/definition.v1.schema.json",
+      "scripts/ci/aws-role.py",
+      "platforms/identity-platform/generated/openapi/identity.v1.json"
+    ],
+    "foundation": [
+      "@release",
+      ".github/workflows/foundation-release-build.yml",
+      "scripts/verify/foundation-dagster-aws.sh",
+      "**/Cargo.lock",
+      "**/pnpm-lock.yaml",
+      "docs/technology-stack.md",
+      "deny.toml",
+      "tools/xtask/**",
+      ".cargo/config.toml",
+      "tools/technology-versions.contract.json",
+      "tools/biome/**",
+      "scripts/ci/aqua.py",
+      "aqua.yaml",
+      "aqua-checksums.json",
+      "tools/aqua/**"
+    ],
+    "foundation-base": [
+      ".cargo/config.toml",
+      ".github/actions/pinned-cache/action.yml",
+      ".github/actions/rust-setup/action.yml",
+      ".github/workflows/foundation-ci.yml",
+      "platforms/foundation-platform/Cargo.toml",
+      "rust-toolchain.toml",
+      "**/Cargo.lock",
+      "**/pnpm-lock.yaml"
+    ]
+  },
+  "jobs": {
+    "foundation-rust": {
+      "workflow": "foundation-ci.yml",
       "paths": [
-        "platforms/identity-platform/**",
-        "platforms/foundation-platform/config/identity-route-policies.contract.json",
-        "tools/xtask/**",
-        "scripts/ci/docker-pull.sh",
-        ".cargo/config.toml",
-        "rust-toolchain.toml"
-      ]
+        "@foundation"
+      ],
+      "reaches": {
+        "crates": "platforms/foundation-platform"
+      }
     },
-    "gongzzang-ci.yml": {
+    "foundation-suites": {
+      "workflow": "foundation-ci.yml",
       "paths": [
-        "products/gongzzang/**",
-        "tools/xtask/**",
-        ".cargo/config.toml",
-        "rust-toolchain.toml",
-        "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/contracts/lakehouse/pnu.contract.json",
-        "platforms/foundation-platform/datasets/sources/rt-molit/rt-molit-real-transaction.contract.json",
-        "platforms/foundation-platform/config/cdn-front-door.contract.json",
-        "platforms/foundation-platform/crates/foundation-contracts/src/building_panel.rs",
-        "platforms/foundation-platform/contracts/schema-registry/registry.json",
-        "platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
-        ".github/workflows/gongzzang-*.yml",
-        "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
-        "platforms/foundation-platform/generated/openapi/catalog.v1.json",
-        "platforms/foundation-platform/config/land-categories.contract.json"
-      ]
+        "@foundation"
+      ],
+      "reaches": {
+        "suites": "platforms/foundation-platform"
+      }
     },
-    "gongzzang-db-migrations.yml": {
+    "foundation-supply-chain": {
+      "workflow": "foundation-ci.yml",
       "paths": [
-        "@gongzzang-ci.yml"
-      ]
-    },
-    "gongzzang-frontend.yml": {
-      "paths": [
-        "products/gongzzang/apps/web/**",
-        "products/gongzzang/packages/ui/**",
-        "products/gongzzang/migrations/**",
-        "products/gongzzang/pnpm-workspace.yaml",
-        "products/gongzzang/turbo.json",
-        "products/gongzzang/package.json",
-        "products/gongzzang/pnpm-lock.yaml",
-        "products/gongzzang/biome.json",
-        "products/gongzzang/**/*.ts",
-        "products/gongzzang/**/*.tsx",
-        "products/gongzzang/**/*.js",
-        "products/gongzzang/**/*.mjs",
-        "products/gongzzang/**/*.json",
-        "products/gongzzang/**/*.jsonc",
-        "products/gongzzang/**/*.css",
-        "products/gongzzang/**/*.md",
-        "products/gongzzang/.markdownlint.json",
-        "products/gongzzang/.markdownlint-cli2.jsonc",
-        "products/gongzzang/.markdownlintignore",
-        "platforms/foundation-platform/generated/openapi/catalog.v1.json",
-        "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/contracts/lakehouse/pnu.contract.json",
-        "platforms/foundation-platform/config/cdn-front-door.contract.json",
-        "platforms/foundation-platform/datasets/sources/rt-molit/rt-molit-real-transaction.contract.json",
-        "platforms/foundation-platform/crates/foundation-contracts/src/building_panel.rs",
-        "platforms/foundation-platform/contracts/schema-registry/registry.json",
-        "platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
-        "platforms/foundation-platform/contracts/schema-registry/**",
-        ".github/workflows/gongzzang-*.yml",
-        "tools/xtask/**",
-        "tools/biome/**"
-      ]
-    },
-    "gongzzang-sqlx-prepare.yml": {
-      "paths": [
-        "products/gongzzang/**",
-        "rust-toolchain.toml",
-        "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/contracts/lakehouse/pnu.contract.json",
-        "platforms/foundation-platform/datasets/sources/rt-molit/rt-molit-real-transaction.contract.json",
-        "platforms/foundation-platform/config/cdn-front-door.contract.json",
-        "platforms/foundation-platform/crates/foundation-contracts/src/building_panel.rs",
-        "platforms/foundation-platform/contracts/schema-registry/registry.json",
-        "platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
-        ".github/workflows/gongzzang-*.yml",
-        "tools/xtask/**",
-        "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
-        "platforms/foundation-platform/generated/openapi/catalog.v1.json",
-        "platforms/foundation-platform/config/land-categories.contract.json"
-      ]
-    },
-    "gongzzang-walking-skeleton.yml": {
-      "paths": [
-        "products/gongzzang/**",
-        "tools/xtask/**",
-        ".cargo/config.toml",
-        "rust-toolchain.toml",
-        "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/contracts/lakehouse/pnu.contract.json",
-        "platforms/foundation-platform/datasets/sources/rt-molit/rt-molit-real-transaction.contract.json",
-        "platforms/foundation-platform/config/cdn-front-door.contract.json",
-        "platforms/foundation-platform/crates/foundation-contracts/src/building_panel.rs",
-        "platforms/foundation-platform/contracts/schema-registry/registry.json",
-        "platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
-        ".github/workflows/gongzzang-*.yml",
-        "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
-        "platforms/foundation-platform/generated/openapi/catalog.v1.json",
-        "platforms/foundation-platform/config/land-categories.contract.json"
-      ]
-    },
-    "foundation-ci.yml": {
-      "paths": [
-        "@foundation-release-build.yml",
-        ".github/workflows/foundation-release-build.yml",
-        "scripts/verify/foundation-dagster-aws.sh",
-        "**/Cargo.lock",
-        "**/pnpm-lock.yaml",
-        "docs/technology-stack.md",
+        "@foundation-base",
         "deny.toml",
         "tools/xtask/**",
-        ".cargo/config.toml",
-        "tools/technology-versions.contract.json",
-        "tools/biome/**",
-        "scripts/ci/aqua.py",
+        "platforms/foundation-platform/**/Cargo.toml",
+        "platforms/foundation-platform/.config/**",
+        "platforms/foundation-platform/clippy.toml",
+        ".github/actions/**",
         "aqua.yaml",
         "aqua-checksums.json",
-        "tools/aqua/**"
+        "tools/aqua/**",
+        "scripts/ci/aqua.py",
+        "tools/pinned-artifacts.json",
+        "scripts/ci/rust-setup.sh",
+        "scripts/ci/generate-declared.sh"
       ]
     },
-    "aws-plan.yml": {
-      "$comment": "the AWS plan. Its inputs are the AWS stacks (the CI identity's two layers among them), the edge stacks it validates (infra/cdn, infra/shape-ledger, infra/lakehouse-bucket, infra/identity-edge and the front door, lifecycle and identity endpoint contracts they read), and every file they read with file() (the contracts, the SQL the platform runs once, the Lakekeeper declaration), the version contract whose OpenTofu it installs, the repository identity the CI roles' subject is built from, the release-image check its script runs, and the apply workflow whose plan it is. A code change that only changes the images is not one: a pull request plans with main's newest release.",
+    "foundation-db": {
+      "workflow": "foundation-ci.yml",
       "paths": [
-        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
-        "platforms/foundation-platform/infra/aws/**",
-        "platforms/foundation-platform/infra/aws-ci/**",
-        "platforms/foundation-platform/infra/aws-ci-root/**",
-        "platforms/foundation-platform/infra/aws-mail-root/**",
-        "platforms/foundation-platform/infra/cloudflare-tokens/**",
-        "platforms/foundation-platform/infra/aws-lakekeeper/**",
-        "platforms/foundation-platform/infra/cdn/**",
-        "platforms/foundation-platform/infra/shape-ledger/**",
-        "platforms/foundation-platform/infra/lakehouse-bucket/**",
-        "platforms/foundation-platform/infra/identity-zitadel/**",
-        "platforms/identity-platform/config/staff-console-applications.v1.json",
-        "platforms/identity-platform/config/member-applications.v1.json",
-        "platforms/identity-platform/config/staff-login-policy.v1.json",
-        "platforms/identity-platform/config/workload-principal-policy.v1.json",
-        "platforms/identity-platform/infra/zitadel/actions/principal-kind.js",
-        "scripts/deploy/aws-stack.py",
-        "platforms/foundation-platform/infra/identity-edge/**",
-        "platforms/identity-platform/config/identity-runtime-endpoints.contract.json",
-        "platforms/foundation-platform/config/lakehouse-bucket.contract.json",
-        "tools/sccache.env",
-        "platforms/foundation-platform/config/cdn-front-door.contract.json",
-        "platforms/foundation-platform/infra/compose/grant-foundation-runtime.sql",
-        "platforms/foundation-platform/infra/compose/finalize-foundation.sql",
-        "platforms/foundation-platform/config/aws-platform.contract.json",
-        "platforms/foundation-platform/config/lakekeeper-*.contract.json",
-        "platforms/foundation-platform/config/lakekeeper-declaration.v1.json",
-        "platforms/foundation-platform/config/collect-lane-prefixes.v1.json",
-        "platforms/foundation-platform/config/public-services.v1.json",
+        "@foundation"
+      ],
+      "reaches": {
+        "crates": "platforms/foundation-platform"
+      },
+      "main_only": true
+    },
+    "foundation-compose": {
+      "workflow": "foundation-ci.yml",
+      "paths": [
+        "@foundation-base",
+        "platforms/foundation-platform/.dockerignore",
+        "platforms/foundation-platform/docker-compose.yml",
+        "platforms/foundation-platform/scripts/compose-smoke.sh",
+        "platforms/foundation-platform/crates/catalog/**",
+        "platforms/foundation-platform/crates/foundation-contracts/**",
+        "platforms/foundation-platform/crates/foundation-shared-kernel/**",
+        "platforms/foundation-platform/crates/lakehouse/**",
+        "platforms/foundation-platform/crates/normalization/**",
+        "platforms/foundation-platform/infra/compose/**",
+        "platforms/foundation-platform/infra/db/init/**",
+        "platforms/foundation-platform/migrations/**",
+        "platforms/foundation-platform/services/foundation-api/**"
+      ],
+      "main_only": true
+    },
+    "foundation-dagster": {
+      "workflow": "foundation-ci.yml",
+      "paths": [
+        "@foundation-base",
         "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/config/worker-deploys.contract.json",
-        "platforms/foundation-platform/datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
-        "platforms/foundation-platform/scripts/ops/by-pnu-edge-probe.py",
-        "platforms/foundation-platform/orchestration/foundation_dagster/tile_edge.py",
-        "platforms/foundation-platform/config/load-test.contract.json",
-        "tools/technology-versions.contract.json",
-        "tools/github/repository-identity.json",
-        "scripts/deploy/aws-release-images.py",
-        ".github/workflows/aws-apply.yml"
-      ]
+        "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
+        "platforms/foundation-platform/orchestration/jobs.v1.json",
+        "platforms/foundation-platform/orchestration/redaction/redact.py",
+        "scripts/verify/foundation-dagster-aws.sh",
+        "platforms/foundation-platform/jobs/**",
+        "platforms/foundation-platform/datasets/**",
+        "platforms/foundation-platform/generated/data-contracts/**",
+        "platforms/foundation-platform/orchestration/deploy/**",
+        "platforms/foundation-platform/orchestration/dg.toml",
+        "platforms/foundation-platform/orchestration/foundation_dagster/**",
+        "platforms/foundation-platform/orchestration/tests/**"
+      ],
+      "main_only": true
     },
-    "foundation-release-build.yml": {
-      "$comment": "the release the host installs, and so whether there is one to install. Its inputs are the Foundation Platform tree and every repository-root file the host's control checkout runs or reads to admit, install and run a release (scripts/deploy, the transport and identity, the pinned verifier, the contracts under tools/), and every repository file a Foundation source names (checked). The AWS apply workflow too: it runs a release's own scripts, so a release older than it applies nothing, and the commit that changes it needs a release of its own. foundation-autodeploy.sh asks the same question of the commits after the release it runs, so a commit outside this scope is neither built nor deployed. Every input of aws-plan.yml but that workflow itself is an input here (checked, coordinator 2026-12-18): aws-apply applies only a commit whose release is whole, so a stack input outside this scope waited for the next release (the identity configs the platform stack reads).",
+    "aws-images-check": {
+      "workflow": "foundation-ci.yml",
       "paths": [
-        "platforms/identity-platform/migrations/**",
+        "@foundation-base",
+        "scripts/deploy/aws-images-build.py",
+        "scripts/deploy/foundation-release-build.py",
+        "scripts/deploy/foundation-release-admission.py",
+        "platforms/foundation-platform/config/aws-platform.contract.json",
+        "platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json",
+        "platforms/foundation-platform/services/foundation-api/Dockerfile",
         "consoles/dawneer/Dockerfile",
         "products/gongzzang/services/gongzzang-api/Dockerfile",
         "products/gongzzang/apps/web/Dockerfile",
         "platforms/identity-platform/services/identity-api/Dockerfile",
         "platforms/identity-platform/docker-compose.yml",
-        "platforms/foundation-platform/**",
-        "products/gongzzang/apps/web/lib/map/zoning-families.ts",
-        "products/gongzzang/apps/web/lib/session/db.ts",
-        "products/gongzzang/services/gongzzang-api/src/startup.rs",
-        "platforms/identity-platform/config/staff-console-applications.v1.json",
-        "platforms/identity-platform/config/member-applications.v1.json",
-        "platforms/identity-platform/config/staff-login-policy.v1.json",
-        "platforms/identity-platform/config/workload-principal-policy.v1.json",
-        "platforms/identity-platform/config/identity-runtime-endpoints.contract.json",
-        "platforms/identity-platform/infra/zitadel/actions/principal-kind.js",
-        "scripts/ci/install-tofu.sh",
-        "platforms/intelligence-platform/config/document-extraction.contract.json",
-        "platforms/intelligence-platform/config/ai-node.contract.json",
-        "platforms/intelligence-platform/infra/ai-node/**",
-        "scripts/deploy/**",
-        ".github/workflows/aws-apply.yml",
-        ".github/workflows/cloudflare-apply.yml",
-        "scripts/github/**",
-        "scripts/ci/fetch_pinned.py",
-        "tools/*.json",
-        "tools/*.env",
-        "tools/github/**",
-        "tools/sigstore/**",
-        "rust-toolchain.toml",
-        "scripts/tiles/**",
-        ".github/workflows/foundation-ci.yml",
-        "scripts/catalog/declared_definitions.py",
-        "scripts/catalog/definition.v1.schema.json",
-        "scripts/ci/aws-role.py",
-        "platforms/identity-platform/generated/openapi/identity.v1.json"
+        "platforms/foundation-platform/infra/identity-zitadel/Dockerfile",
+        "platforms/foundation-platform/orchestration/deploy/**",
+        "platforms/foundation-platform/orchestration/foundation_dagster/**",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/**"
+      ],
+      "main_only": true
+    },
+    "gongzzang-rust": {
+      "workflow": "gongzzang-ci.yml",
+      "paths": [
+        "@gongzzang"
       ]
+    },
+    "gongzzang-policy": {
+      "workflow": "gongzzang-ci.yml",
+      "paths": [
+        "@gongzzang"
+      ]
+    },
+    "gongzzang-web": {
+      "workflow": "gongzzang-frontend.yml",
+      "paths": [
+        "@gongzzang-web"
+      ]
+    },
+    "gongzzang-db": {
+      "workflow": "gongzzang-db-migrations.yml",
+      "paths": [
+        "@gongzzang"
+      ],
+      "main_only": true
+    },
+    "gongzzang-sqlx": {
+      "workflow": "gongzzang-sqlx-prepare.yml",
+      "paths": [
+        "@gongzzang"
+      ],
+      "main_only": true
+    },
+    "gongzzang-skeleton": {
+      "workflow": "gongzzang-walking-skeleton.yml",
+      "paths": [
+        "@gongzzang"
+      ],
+      "main_only": true
+    },
+    "identity-rust": {
+      "workflow": "identity-ci.yml",
+      "paths": [
+        "@identity"
+      ]
+    },
+    "identity-db": {
+      "workflow": "identity-ci.yml",
+      "paths": [
+        "@identity"
+      ]
+    },
+    "identity-compose": {
+      "workflow": "identity-ci.yml",
+      "paths": [
+        "@identity"
+      ]
+    },
+    "dawneer-rust": {
+      "workflow": "dawneer-ci.yml",
+      "paths": [
+        "@dawneer"
+      ]
+    },
+    "infra-plan": {
+      "workflow": "aws-plan.yml",
+      "paths": [
+        "@infra"
+      ]
+    },
+    "aws-raon": {
+      "workflow": "foundation-release-build.yml",
+      "paths": [
+        "@release"
+      ],
+      "main_only": true
+    },
+    "aws-images": {
+      "workflow": "foundation-release-build.yml",
+      "paths": [
+        "@release"
+      ],
+      "main_only": true
+    },
+    "aws-record": {
+      "workflow": "foundation-release-build.yml",
+      "paths": [
+        "@release"
+      ],
+      "main_only": true
     }
   },
   "unscoped": {
@@ -251,106 +406,6 @@
         "REUSE.toml",
         "LICENSES/**",
         "platforms/intelligence-platform/**"
-      ]
-    }
-  },
-  "postsubmit": {
-    "$comment": "What a push to a worker branch (w/**) leaves to the push to main: workflow -> the job ids that run only on a push to main, a manual run and the nightly one, or [\"*\"] for the whole workflow (its `push:` then names main only). A worker branch runs the fast checks: fmt, lint, the changed crates' unit tests, the guards (사장 12-18 CI 속도). The one list; scripts/ci/foundation_ci_scope.py reads it, and `check` keeps it true to the workflows.",
-    "foundation-ci.yml": [
-      "compose-smoke",
-      "static-release-toolchain-windows",
-      "dagster-aws",
-      "postgres-integration",
-      "aws-images"
-    ],
-    "foundation-release-build.yml": [
-      "*"
-    ],
-    "gongzzang-db-migrations.yml": [
-      "*"
-    ],
-    "gongzzang-walking-skeleton.yml": [
-      "*"
-    ],
-    "gongzzang-sqlx-prepare.yml": [
-      "*"
-    ]
-  },
-  "jobs": {
-    "foundation-ci.yml": {
-      "$comment": "Which changed path calls for which Foundation CI job (SSOT 34). `every-gate`: a lock, the toolchain or the selection mechanism itself, which selects every gate. A gate absent from a run's selection takes no runner; scripts/ci/foundation_ci_scope.py reads this, and `check` holds every file a job's glob reaches to be an input of the workflow too.",
-      "every-gate": [
-        ".cargo/config.toml",
-        ".github/actions/pinned-cache/action.yml",
-        ".github/actions/rust-setup/action.yml",
-        ".github/workflows/foundation-ci.yml",
-        "platforms/foundation-platform/Cargo.toml",
-        "rust-toolchain.toml",
-        "scripts/ci/foundation_ci_scope.py",
-        "**/Cargo.lock",
-        "**/pnpm-lock.yaml"
-      ],
-      "compose-smoke": [
-        "platforms/foundation-platform/.dockerignore",
-        "platforms/foundation-platform/docker-compose.yml",
-        "platforms/foundation-platform/scripts/compose-smoke.sh",
-        "platforms/foundation-platform/crates/catalog/**",
-        "platforms/foundation-platform/crates/foundation-contracts/**",
-        "platforms/foundation-platform/crates/foundation-shared-kernel/**",
-        "platforms/foundation-platform/crates/lakehouse/**",
-        "platforms/foundation-platform/crates/normalization/**",
-        "platforms/foundation-platform/infra/compose/**",
-        "platforms/foundation-platform/infra/db/init/**",
-        "platforms/foundation-platform/migrations/**",
-        "platforms/foundation-platform/services/foundation-api/**"
-      ],
-      "static-release-toolchain-windows": [
-        "platforms/foundation-platform/config/static-release-toolchain.contract.json",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/Cargo.toml",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/Cargo.toml",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/main.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/static_release_toolchain.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-tiles/src/bin/verify-static-release-toolchain.rs",
-        "scripts/tiles/static_release_toolchain_contract.py",
-        "platforms/foundation-platform/tests/static_release_toolchain/**"
-      ],
-      "dagster-aws": [
-        "platforms/foundation-platform/config/r2-connections.contract.json",
-        "platforms/foundation-platform/docs/catalog/pipeline-graph.v1.json",
-        "platforms/foundation-platform/orchestration/jobs.v1.json",
-        "platforms/foundation-platform/orchestration/redaction/redact.py",
-        "scripts/verify/foundation-dagster-aws.sh",
-        "platforms/foundation-platform/jobs/**",
-        "platforms/foundation-platform/datasets/**",
-        "platforms/foundation-platform/generated/data-contracts/**",
-        "platforms/foundation-platform/orchestration/deploy/**",
-        "platforms/foundation-platform/orchestration/dg.toml",
-        "platforms/foundation-platform/orchestration/foundation_dagster/**",
-        "platforms/foundation-platform/orchestration/tests/**"
-      ],
-      "aws-images": [
-        "scripts/deploy/aws-images-build.py",
-        "scripts/deploy/foundation-release-build.py",
-        "scripts/deploy/foundation-release-admission.py",
-        "platforms/foundation-platform/config/aws-platform.contract.json",
-        "platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json",
-        "platforms/foundation-platform/services/foundation-api/Dockerfile",
-        "consoles/dawneer/Dockerfile",
-        "products/gongzzang/services/gongzzang-api/Dockerfile",
-        "products/gongzzang/apps/web/Dockerfile",
-        "platforms/identity-platform/services/identity-api/Dockerfile",
-        "platforms/identity-platform/docker-compose.yml",
-        "platforms/foundation-platform/infra/identity-zitadel/Dockerfile",
-        "platforms/foundation-platform/orchestration/deploy/**",
-        "platforms/foundation-platform/orchestration/foundation_dagster/**",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/**"
-      ],
-      "supply-chain": [
-        "deny.toml",
-        "aqua.yaml",
-        "aqua-checksums.json",
-        "tools/xtask/**",
-        "platforms/foundation-platform/**/Cargo.toml"
       ]
     }
   },

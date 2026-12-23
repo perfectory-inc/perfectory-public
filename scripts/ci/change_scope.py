@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""Decide whether a pull-request workflow does its work, from the changed paths.
+"""Name the CI jobs a change gives work, from its changed paths.
 
-`tools/ci/change-scope.json` is the one place an area's inputs are written. Every
-scoped workflow starts on every pull request; its `scope` job runs `select`, and the
-other jobs run only when the answer is `true`. The workflow's verdict is its jobs' own.
-`check` refuses a workflow that is in neither list, a scoped workflow that keeps a
-`paths:` filter or skips the shared scope job, and an input glob that names nothing.
+`tools/ci/change-scope.json` is the one place a job's inputs are written. Every workflow it
+names starts on every change; its `scope` job runs `select`, and each other job runs only when
+the answer names it. `check` refuses a workflow or a job the contract does not name, a `paths:`
+filter, a job that runs without being named, and an input glob that names nothing.
 """
 
 from __future__ import annotations
 
 import argparse
 import ast
+import functools
 import json
 import os
 import re
 import subprocess
 import sys
 from pathlib import Path, PurePosixPath
-from typing import Iterable
+from typing import Callable, Iterable
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "catalog"))
 import declared_definitions  # noqa: E402
@@ -33,17 +33,17 @@ WORKFLOWS = ".github/workflows"
 RUN_ALL = frozenset({CONTRACT, SELECTOR})
 # A manual run and the nightly schedule run everything: the safety net under every narrowed run.
 ALWAYS_RUN_EVENTS = frozenset({"workflow_dispatch", "schedule"})
-# The events that narrow (a push is read as one through `presubmit`); a scoped workflow that takes a pull request also
+# The events that narrow (a push is read as one through `presubmit`); a workflow that takes a pull request also
 # keeps a schedule (checked).
 NARROWED_EVENTS = frozenset({"pull_request"})
-# A push to a worker branch is the presubmit (owner 2026-12-17, the CI middle option): it narrows like a pull request,
-# against the commit where it left main. There is no pull request and no merge queue; main is checked after each push,
-# narrowed the same way against the commit the push moved it from (MAIN_REF, owner 2026-12-17 B: no required checks,
-# main checked on push), and in full every night.
+# A push to a worker branch narrows against the commit where it left main and leaves the `main_only` jobs to main; a
+# push to main narrows against the commit it moved main from (MAIN_REF) and runs them; every night runs everything.
 PRESUBMIT_REF = "refs/heads/w/"
 MAIN_REF = "refs/heads/main"
 # The job whose `required/<area>` context the launch gate requires (tools/github/main-launch-gate.json).
 REQUIRED_JOB = "required"
+SCOPE_JOB = "scope"
+SCOPE_OUTPUT = "jobs: ${{ steps.select.outputs.jobs }}"
 # The verification tool every area CI runs lives outside every area.
 XTASK_RUN = re.compile(r"cargo\s+.*xtask\s+(verify|integration)")
 XTASK_INPUTS = ("tools/xtask/**", ".cargo/config.toml", "rust-toolchain.toml")
@@ -53,16 +53,13 @@ NAMED_FILE = re.compile(r"(?<![\w./-])((?:[\w.-]+/)+[\w.-]+\.(?:sh|py|json|toml|
 CHECKOUT_ROOT = re.compile(r"\$GITHUB_WORKSPACE/|\$\{GITHUB_WORKSPACE\}/|\$\{\{ ?github\.workspace ?\}\}/")
 # A local action a step uses (`uses: ./.github/actions/rust-setup`) is read through its action.yml.
 LOCAL_ACTION = re.compile(r"^\s*(?:-\s+)?uses:\s*\./([\w./-]+?)/?\s*(?:#.*)?$", re.MULTILINE)
-SCOPE_IF = "${{ needs.scope.outputs.affected == 'true' }}"
-# A scope job that outputs `skipped` (the jobs it found with no work) gates each job on it too.
-SKIPPED_OUTPUT = "skipped: ${{ steps.jobs.outputs.skipped }}"
-# aws-apply applies only a commit whose release is whole: every file the AWS plan takes (but its own workflow) is a release
-# input, or a change to it alone waits for the next release (coordinator 2026-12-18).
-PLANNED, RELEASED = "aws-plan.yml", "foundation-release-build.yml"
+# aws-apply applies only a commit whose release is whole: every file the AWS plan takes (but its own workflow) is a
+# release input, or a change to it alone waits for the next release.
+PLANNED_JOB, RELEASED_JOB = "infra-plan", "aws-record"
 
 
 def job_if(job: str) -> str:
-    return f"${{{{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), '{job}') }}}}"
+    return f"${{{{ contains(fromJSON(needs.scope.outputs.jobs), '{job}') }}}}"
 
 
 def glob_regex(glob: str) -> re.Pattern[str]:
@@ -88,32 +85,31 @@ def load_contract(root: Path = ROOT) -> dict:
     return expand_references(json.loads((root / CONTRACT).read_text(encoding="utf-8")))
 
 
-def postsubmit_jobs(contract: dict, workflow: str) -> frozenset[str]:
-    """The jobs of `workflow` a worker-branch push leaves to the push to main (`{"*"}`: the whole workflow); the
-    contract's `postsubmit` list (owner: a worker branch runs the fast checks)."""
-    return frozenset(contract.get("postsubmit", {}).get(workflow, []))
-
-
-def job_paths(contract: dict, workflow: str) -> dict[str, list[str]]:
-    """Which changed path calls for which job of `workflow`: the contract's `jobs` globs (SSOT 34)."""
-    return {job: globs for job, globs in contract.get("jobs", {}).get(workflow, {}).items() if not job.startswith("$")}
-
-
 def expand_references(contract: dict) -> dict:
-    """A `paths` item `@<name>` stands for every path of the workflow `<name>`, so
-    two entries that read the same tree write it once. One level: the named entry lists paths."""
-    entries = dict(contract.get("workflows", {}))
-    own = {name: list(entry.get("paths", [])) for name, entry in entries.items()}
-    for name, entry in entries.items():
-        paths = []
-        for item in own[name]:
-            target = [item] if not item.startswith("@") else own.get(item[1:])
-            if target is None or (item.startswith("@") and any(t.startswith("@") for t in target)):
-                raise ValueError(f"{CONTRACT}: {name} names `{item}`, which is no workflow listing plain paths")
-            paths += [t for t in target if t not in paths]
-        if "paths" in entry:
-            entry["paths"] = paths
+    """A `paths` item `@<name>` stands for every path of the `path_sets` list `<name>`, so jobs that read the same
+    tree write it once."""
+    sets = contract.setdefault("path_sets", {})
+    sets.pop("$comment", None)
+
+    def expand(paths: Iterable[str], inside: tuple[str, ...]) -> list[str]:
+        found: list[str] = []
+        for item in paths:
+            name = item[1:] if item.startswith("@") else None
+            if name is not None and (name not in sets or name in inside):
+                raise ValueError(f"{CONTRACT}: `{item}` names no path set, or itself")
+            found += [item] if name is None else expand(sets[name], (*inside, name))
+        return list(dict.fromkeys(found))
+
+    resolved = {name: expand(paths, (name,)) for name, paths in sets.items()}
+    for entry in contract["jobs"].values():
+        entry["sets"] = [item[1:] for item in entry["paths"] if item.startswith("@")]
+        entry["paths"] = expand(entry["paths"], ())
+    contract["path_sets"] = resolved
     return contract
+
+
+def scoped_workflows(contract: dict) -> list[str]:
+    return sorted({entry["workflow"] for entry in contract["jobs"].values()})
 
 
 def named_files(root: Path, text: str, working_directory: str) -> set[str]:
@@ -131,13 +127,17 @@ def default_working_directory(text: str) -> str:
     return match.group(1) if match else ""
 
 
-def workflow_inputs(root: Path, workflow: str, globs: Iterable[str]) -> tuple[list[re.Pattern[str]], set[str]]:
-    path = f"{WORKFLOWS}/{workflow}"
-    text = (root / path).read_text(encoding="utf-8")
-    exact = {path} | named_files(root, text, default_working_directory(text))
-    exact |= {f"{d}/{name}" for d in LOCAL_ACTION.findall(text) for name in ("action.yml", "action.yaml")
+def job_inputs(root: Path, job: str, entry: dict) -> tuple[list[re.Pattern[str]], set[str]]:
+    """What the job reads: its globs, its workflow file, and every repository file its own steps, the workflow's
+    header or the scope job name (comments aside)."""
+    path = f"{WORKFLOWS}/{entry['workflow']}"
+    text = re.sub(r"(?m)^\s*#.*\n", "", (root / path).read_text(encoding="utf-8"))
+    jobs = _jobs(text)
+    used = "\n".join([text.split("\njobs:\n", 1)[0], jobs.get(SCOPE_JOB, ""), jobs.get(job, "")])
+    exact = {path} | named_files(root, used, default_working_directory(text))
+    exact |= {f"{d}/{name}" for d in LOCAL_ACTION.findall(used) for name in ("action.yml", "action.yaml")
               if (root / d / name).is_file()}
-    return [glob_regex(g) for g in globs], exact
+    return [glob_regex(g) for g in entry["paths"]], exact
 
 
 def matches(path: str, inputs: tuple[list[re.Pattern[str]], set[str]]) -> bool:
@@ -145,39 +145,47 @@ def matches(path: str, inputs: tuple[list[re.Pattern[str]], set[str]]) -> bool:
     return path in exact or any(p.match(path) for p in patterns)
 
 
-def claimed(contract: dict, path: str, root: Path = ROOT) -> bool:
-    """Whether some workflow is known to answer for this path: a scoped workflow
-    takes it as an input, or an unscoped workflow (which always runs) owns it."""
-    for workflow, entry in contract["workflows"].items():
-        if matches(path, workflow_inputs(root, workflow, entry["paths"])):
-            return True
-    for workflow, entry in contract["unscoped"].items():
-        if path == f"{WORKFLOWS}/{workflow}" or any(glob_regex(g).match(path) for g in entry["owns"]):
-            return True
-    return False
+def owned(contract: dict, path: str) -> bool:
+    """Whether an unscoped workflow, which always runs, answers for this path."""
+    return any(path == f"{WORKFLOWS}/{workflow}" or any(glob_regex(g).match(path) for g in entry["owns"])
+               for workflow, entry in contract["unscoped"].items())
 
 
-def decide(
-    contract: dict, workflow: str, event: str, changed: set[str] | None, root: Path = ROOT
-) -> tuple[bool, str]:
-    entry = contract["workflows"].get(workflow)
-    if entry is None:
-        raise ValueError(f"{workflow} is not a scoped workflow in {CONTRACT}")
+def select_jobs(
+    contract: dict, workflow: str, event: str, changed: set[str] | None, *,
+    reaches: Callable[[str, str], bool] = lambda _kind, _workspace: True, root: Path = ROOT,
+) -> dict[str, str]:
+    """Each job of `workflow` the change gives work -> why. `reaches(kind, workspace)` answers whether the change
+    selects a crate or a suite there."""
+    if workflow not in scoped_workflows(contract):
+        raise ValueError(f"{workflow} names no job in {CONTRACT}")
+    mine = {job: entry for job, entry in contract["jobs"].items() if entry["workflow"] == workflow}
+    everything = None
     if event in ALWAYS_RUN_EVENTS:
-        return True, f"{event} runs everything"
-    if changed is None:
-        return True, "changed paths unavailable"
-    if changed & RUN_ALL:
-        return True, "the scope definition changed"
-    inputs = workflow_inputs(root, workflow, entry["paths"])
-    for path in sorted(changed):
-        if matches(path, inputs):
-            return True, f"input changed: {path}"
-    # A path no workflow answers for may be read by anything: run everything.
-    for path in sorted(changed):
-        if not claimed(contract, path, root):
-            return True, f"no area claims {path}"
-    return False, f"none of {len(changed)} changed paths is an input"
+        everything = f"{event} runs everything"
+    elif changed is None:
+        everything = "changed paths unavailable"
+    elif changed & RUN_ALL:
+        everything = "the scope definition changed"
+    if everything is not None:
+        return dict.fromkeys(mine, everything)
+    inputs = {job: job_inputs(root, job, entry) for job, entry in contract["jobs"].items()}
+    # A path no job answers for may be read by anything: run everything.
+    unclaimed = next((path for path in sorted(changed)
+                      if not owned(contract, path) and not any(matches(path, i) for i in inputs.values())), None)
+    found = {}
+    for job, entry in mine.items():
+        touched = next((path for path in sorted(changed) if matches(path, inputs[job])), None)
+        if touched is None and unclaimed is None:
+            continue
+        if all(reaches(kind, workspace) for kind, workspace in entry.get("reaches", {}).items()):
+            found[job] = f"input changed: {touched}" if touched else f"no job claims {unclaimed}"
+    return found
+
+
+def on_worker_branch(event: str, ref: str) -> bool:
+    """Whether this run leaves the contract's `main_only` jobs to main. The one place that decides it."""
+    return event == "pull_request" or (event == "push" and ref.startswith(PRESUBMIT_REF))
 
 
 def presubmit(event: str, base: str, head: str, ref: str, root: Path = ROOT) -> tuple[str, str]:
@@ -246,10 +254,6 @@ def _jobs(text: str) -> dict[str, str]:
     return jobs
 
 
-def _triggers_pull_request(text: str) -> bool:
-    return re.search(r"^  pull_request:\s*$", text, re.MULTILINE) is not None
-
-
 def _push_branches(text: str) -> list[str] | None:
     """The branches a workflow's `push:` trigger names; None without one, `["**"]` when it names none (every branch)."""
     on_block = text.split("\njobs:\n", 1)[0]
@@ -259,61 +263,57 @@ def _push_branches(text: str) -> list[str] | None:
     return [b.strip().strip("'\"") for b in listed.group(1).split(",") if b.strip()] if listed else ["**"]
 
 
-def check_postsubmit(workflow: str, text: str, jobs: frozenset[str]) -> list[str]:
-    """A workflow listed whole in `postsubmit` runs on a push to main only; any other that runs on push runs on a
-    worker branch too (its presubmit), and its listed jobs are jobs it has."""
-    branches = _push_branches(text)
-    if jobs == {"*"}:
-        if branches != ["main"]:
-            return [f"{workflow}: listed whole in postsubmit, so its `push:` runs on `branches: [main]` only"]
-        return []
+def check_workflow(contract: dict, workflow: str, text: str) -> list[str]:
     errors = []
-    if branches is not None and not {"w/**", "**"} & set(branches):
-        errors.append(f"{workflow}: runs on push but not on `w/**`; a workflow only main runs is listed `[\"*\"]` in postsubmit")
-    have = _jobs(text)
-    for job in sorted(jobs):
-        if job not in have:
-            errors.append(f"{workflow}: postsubmit names `{job}`, which is no job of the workflow" + (" (`*` stands alone)" if job == "*" else ""))
-    return errors
-
-
-def check_workflow(workflow: str, text: str) -> list[str]:
-    errors = []
+    entries = {job: entry for job, entry in contract["jobs"].items() if entry["workflow"] == workflow}
     on_block = text.split("\njobs:\n", 1)[0]
-    # A pull request narrows; the nightly full run is what still sees an input no
-    # contract declares.
+    branches = _push_branches(text)
+    if all(entry.get("main_only") for entry in entries.values()):
+        if branches != ["main"]:
+            errors.append(f"{workflow}: every job is main_only, so its `push:` runs on `branches: [main]` only")
+    elif branches is not None and not {"w/**", "**"} & set(branches):
+        errors.append(f"{workflow}: runs on push but not on `w/**`, and not every job of it is main_only")
+    # A pull request narrows; the nightly full run is what still sees an input no contract declares.
     if re.search(r"^  pull_request:", on_block, re.MULTILINE) and not re.search(r"^  schedule:", on_block, re.MULTILINE):
-        errors.append(f"{workflow}: a scoped workflow a pull request narrows keeps a `schedule:` full run")
+        errors.append(f"{workflow}: a workflow a pull request narrows keeps a `schedule:` full run")
     if re.search(r"^\s+paths(-ignore)?:", on_block, re.MULTILINE):
-        errors.append(f"{workflow}: a scoped workflow keeps no `paths:` filter; its inputs live in {CONTRACT}")
+        errors.append(f"{workflow}: no `paths:` filter; a job's inputs live in {CONTRACT}")
     jobs = _jobs(text)
-    scope = jobs.get("scope", "")
-    if f"run: python3 {SELECTOR} select --workflow {workflow}\n" not in scope or "affected: ${{ steps.select.outputs.affected }}" not in scope:
-        errors.append(f"{workflow}: job `scope` must run `python3 {SELECTOR} select --workflow {workflow}` and output `affected`")
-    lists_skipped = SKIPPED_OUTPUT in scope
+    scope = jobs.get(SCOPE_JOB, "")
+    if f"run: python3 {SELECTOR} select --workflow {workflow}\n" not in scope or SCOPE_OUTPUT not in scope:
+        errors.append(f"{workflow}: job `{SCOPE_JOB}` must run `python3 {SELECTOR} select --workflow {workflow}` and output `jobs`")
+    for job in sorted(set(entries) - set(jobs)):
+        errors.append(f"{workflow}: {CONTRACT} names job `{job}`, which the workflow does not have")
     for job, block in jobs.items():
-        if job == "scope":
+        if job == SCOPE_JOB:
             continue
         needs = re.search(r"^    needs: \[([^\]]*)\]", block, re.MULTILINE)
+        needed = {n.strip() for n in needs.group(1).split(",")} if needs else set()
         if job == REQUIRED_JOB:
             # The launch gate's one context: it waits for every job, skipped ones too, and always reports.
-            if not needs or {n.strip() for n in needs.group(1).split(",")} != set(jobs) - {REQUIRED_JOB}:
+            if needed != set(jobs) - {REQUIRED_JOB}:
                 errors.append(f"{workflow}: job `{REQUIRED_JOB}` must need every other job")
             if "    if: ${{ always() }}\n" not in block:
                 errors.append(f"{workflow}: job `{REQUIRED_JOB}` must run `if: ${{{{ always() }}}}`")
             continue
-        if not needs or "scope" not in [n.strip() for n in needs.group(1).split(",")]:
-            errors.append(f"{workflow}: job `{job}` must need `scope`")
-        expected = job_if(job) if lists_skipped else SCOPE_IF
-        if f"    if: {expected}\n" not in block:
-            errors.append(f"{workflow}: job `{job}` must run only `if: {expected}`")
+        if job not in entries:
+            errors.append(f"{workflow}: job `{job}` is not named in {CONTRACT}")
+        if SCOPE_JOB not in needed:
+            errors.append(f"{workflow}: job `{job}` must need `{SCOPE_JOB}`")
+        if f"    if: {job_if(job)}\n" not in block:
+            errors.append(f"{workflow}: job `{job}` must run only `if: {job_if(job)}`")
+        if XTASK_RUN.search(block) and job in entries:
+            for required in XTASK_INPUTS:
+                if required not in entries[job]["paths"]:
+                    errors.append(f"{workflow}: job `{job}` runs `cargo xtask verify|integration` but does not take `{required}` as an input")
     return errors
 
 
 def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
     contract = load_contract(root)
     errors: list[str] = []
-    scoped, unscoped = contract.get("workflows", {}), contract.get("unscoped", {})
+    jobs, unscoped = contract["jobs"], contract.get("unscoped", {})
+    scoped = scoped_workflows(contract)
     if tracked is None:
         tracked = subprocess.run(
             ["git", "-C", str(root), "ls-files", "-z"], check=True, capture_output=True
@@ -321,28 +321,42 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
         # A generated artifact is a file of every checkout without being tracked.
         tracked += list(declared_definitions.GENERATED)
     tracked = [t for t in tracked if t]
+
+    def stale(where: str, globs: Iterable[str]) -> None:
+        for glob in globs:
+            pattern = glob_regex(glob)
+            if not any(pattern.match(t) for t in tracked):
+                errors.append(f"{where}: `{glob}` names no tracked file (stale)")
+
     for workflow in sorted(set(scoped) & set(unscoped)):
         errors.append(f"{workflow}: both scoped and unscoped")
     for workflow, entry in sorted(unscoped.items()):
         if not str(entry.get("reason", "")).strip():
             errors.append(f"{workflow}: an unscoped workflow states why")
-        for glob in entry.get("owns", []):
-            if not any(glob_regex(glob).match(t) for t in tracked):
-                errors.append(f"{workflow}: owned glob `{glob}` names no tracked file (stale)")
-    claimed_globs = {glob for entry in scoped.values() for glob in entry.get("paths", [])} | {
+        stale(workflow, entry.get("owns", []))
+    for name, paths in sorted(contract["path_sets"].items()):
+        if not any(name in entry["sets"] or set(paths) <= set(entry["paths"]) for entry in jobs.values()):
+            errors.append(f"path_sets.{name}: no job reads it")
+        stale(f"path_sets.{name}", paths)
+    in_sets = {glob for paths in contract["path_sets"].values() for glob in paths}
+    for job, entry in sorted(jobs.items()):
+        if not entry["paths"]:
+            errors.append(f"jobs.{job}: paths must be non-empty")
+        stale(f"jobs.{job}", [glob for glob in entry["paths"] if glob not in in_sets])
+        if set(entry.get("reaches", {})) - {"crates", "suites"}:
+            errors.append(f"jobs.{job}: `reaches` names `crates` or `suites` of a workspace")
+    claimed_globs = {glob for entry in jobs.values() for glob in entry["paths"]} | {
         glob for entry in unscoped.values() for glob in entry.get("owns", [])}
     for area in json.loads((root / AREAS).read_text(encoding="utf-8"))["areas"]:
         if f"{area['dir']}/**" not in claimed_globs:
-            errors.append(f"no workflow watches or owns area {area['dir']}/**")
+            errors.append(f"no job watches and no workflow owns area {area['dir']}/**")
     crates = contract.get("crates", {})
     for key, prefix in (("run_all", ""), ("run_all_in_workspace", "**/")):
         globs = crates.get(key)
         if not isinstance(globs, list) or not globs:
             errors.append(f"crates.{key} must be a non-empty list")
             continue
-        for glob in globs:
-            if not any(glob_regex(prefix + glob).match(t) for t in tracked):
-                errors.append(f"crates.{key}: `{glob}` names no tracked file (stale)")
+        stale(f"crates.{key}", [prefix + glob for glob in globs])
     tracked_dirs = {str(p) for t in tracked for p in PurePosixPath(t).parents if str(p) != "."}
     for member, paths in sorted(crates.get("reads", {}).items()):
         if member.startswith("$"):
@@ -353,64 +367,23 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
         for path in paths:
             if path not in tracked and path not in tracked_dirs:
                 errors.append(f"crates.reads.{member}: `{path}` names no file or directory of the checkout (stale)")
-    postsubmit = contract.get("postsubmit", {})
-    for workflow, jobs in sorted(postsubmit.items()):
-        if workflow.startswith("$"):
-            continue
-        if workflow not in scoped:
-            errors.append(f"{workflow}: listed in postsubmit but no scoped workflow")
-        if not isinstance(jobs, list) or not jobs or len(jobs) != len(set(jobs)):
-            errors.append(f"{workflow}: postsubmit lists a non-empty, duplicate-free list of job ids or [\"*\"]")
-    for workflow in sorted(contract.get("jobs", {})):
-        if workflow not in scoped:
-            errors.append(f"{workflow}: listed in jobs but no scoped workflow")
-            continue
-        inputs = workflow_inputs(root, workflow, scoped[workflow].get("paths") or [])
-        for job, globs in sorted(job_paths(contract, workflow).items()):
-            if not isinstance(globs, list) or not globs or len(globs) != len(set(globs)):
-                errors.append(f"{workflow}: jobs.{job} lists a non-empty, duplicate-free set of globs")
-                continue
-            for glob in globs:
-                reached = [t for t in tracked if glob_regex(glob).match(t)]
-                if not reached:
-                    errors.append(f"{workflow}: jobs.{job} glob `{glob}` names no tracked file (stale)")
-                # A job input the workflow does not take never starts the workflow: an untested change.
-                for path in [t for t in reached if not matches(t, inputs)][:3]:
-                    errors.append(f"{workflow}: jobs.{job} reaches `{path}`, which is no input of the workflow")
-    if PLANNED in scoped and RELEASED in scoped:
-        planned = workflow_inputs(root, PLANNED, scoped[PLANNED]["paths"])
-        released = workflow_inputs(root, RELEASED, scoped[RELEASED]["paths"])
-        for path in [t for t in tracked if t != f"{WORKFLOWS}/{PLANNED}" and matches(t, planned) and not matches(t, released)]:
-            errors.append(f"{RELEASED}: `{path}` is an input of {PLANNED}, so it is applied, but no release input: it would wait for the next release")
-    for name in sorted(set(scoped) | set(unscoped)):
-        if not (root / WORKFLOWS / name).is_file():
-            errors.append(f"{name}: listed in {CONTRACT} but no such workflow")
+    missing = [name for name in [*scoped, *sorted(unscoped)] if not (root / WORKFLOWS / name).is_file()]
+    if missing:
+        return errors + [f"{name}: listed in {CONTRACT} but no such workflow" for name in missing]
+    if PLANNED_JOB in jobs and RELEASED_JOB in jobs:
+        planned, released = (job_inputs(root, job, jobs[job]) for job in (PLANNED_JOB, RELEASED_JOB))
+        own = f"{WORKFLOWS}/{jobs[PLANNED_JOB]['workflow']}"
+        for path in [t for t in tracked if t != own and matches(t, planned) and not matches(t, released)]:
+            errors.append(f"`{path}` is an input of {PLANNED_JOB}, so it is applied, but no input of {RELEASED_JOB}: it would wait for the next release")
     for path in sorted((root / WORKFLOWS).glob("*.y*ml")):
         text = path.read_text(encoding="utf-8")
-        if _triggers_pull_request(text) and path.name not in scoped and path.name not in unscoped:
-            errors.append(
-                f"{path.name}: a pull-request workflow must be scoped in {CONTRACT} (or listed as unscoped with a reason)"
-            )
-    for workflow, entry in sorted(scoped.items()):
-        globs = entry.get("paths") or []
-        if not globs or len(globs) != len(set(globs)):
-            errors.append(f"{workflow}: paths must be non-empty and duplicate-free")
-        for glob in globs:
-            pattern = glob_regex(glob)
-            if not any(pattern.match(t) for t in tracked):
-                errors.append(f"{workflow}: input `{glob}` names no tracked file (stale)")
-        if not (root / WORKFLOWS / workflow).is_file():
-            continue
-        text = (root / WORKFLOWS / workflow).read_text(encoding="utf-8")
-        errors += check_workflow(workflow, text)
-        errors += check_postsubmit(workflow, text, postsubmit_jobs(contract, workflow))
-        if XTASK_RUN.search(text):
-            for required in XTASK_INPUTS:
-                if required not in globs:
-                    errors.append(
-                        f"{workflow}: runs `cargo xtask verify|integration` but does not take `{required}` as an input"
-                    )
-        errors += unlisted_reads(root, workflow, globs, tracked)
+        if path.name in scoped:
+            errors += check_workflow(contract, path.name, text)
+        elif path.name not in unscoped and re.search(r"^  pull_request:\s*$", text, re.MULTILINE):
+            errors.append(f"{path.name}: a pull-request workflow's jobs must be named in {CONTRACT} (or the workflow listed as unscoped with a reason)")
+    for name, paths in sorted(contract["path_sets"].items()):
+        readers = [job_inputs(root, job, entry) for job, entry in jobs.items() if name in entry["sets"]]
+        errors += unlisted_reads(root, name, paths, set().union(*(exact for _, exact in readers)), tracked)
     return errors
 
 
@@ -634,16 +607,17 @@ def package_dir(source: str, tracked: set[str]) -> str | None:
     return None
 
 
-def unlisted_reads(root: Path, workflow: str, globs: list[str], tracked: list[str]) -> list[str]:
-    """Every repository path an area's sources read must be one of the workflow's inputs.
+def unlisted_reads(root: Path, name: str, globs: list[str], named: set[str], tracked: list[str]) -> list[str]:
+    """Every repository path an area's sources read must be in the path set that holds the area, or be named by a job
+    that reads the set.
 
     A quoted path is also resolved from the source's package directory. 2026-11-11: a gongzzang test
     opened `../../../../platforms/foundation-platform` (from its crate) joined with
     `crates/foundation-shared-kernel/src/media.rs`; resolved from the source's own directory that
-    named nothing, the file was no input of gongzzang-ci.yml, #1302 changed it without running that
+    named nothing, the file was no input of the gongzzang jobs, #1302 changed it without running that
     test, and every later queue entry that ran it failed (8 != 6) until #1342.
     """
-    inputs = workflow_inputs(root, workflow, globs)
+    inputs = ([glob_regex(g) for g in globs], named)
     tracked_set = set(tracked)
     tracked_dirs = {p for t in tracked for p in map(str, PurePosixPath(t).parents) if p != "."}
     roots = [
@@ -662,7 +636,7 @@ def unlisted_reads(root: Path, workflow: str, globs: list[str], tracked: list[st
         for path in source_reads(source, text, tracked_set, tracked_dirs, package_dir(source, tracked_set)):
             probe = path if path in tracked_set else f"{path}/x"
             if not matches(probe, inputs):
-                errors.add(f"{workflow}: {source} reads `{path}`, which is not an input; add it to `paths`")
+                errors.add(f"path_sets.{name}: {source} reads `{path}`, which is not in it; add it")
     return sorted(errors)
 
 
@@ -1026,30 +1000,28 @@ def suite_answer(
     return "some", selected, nodes, why
 
 
-def suites_main(args: argparse.Namespace) -> int:
-    """Print the suite selection for `cargo xtask verify --part suites --affected`, tab-separated:
-    `all <why>` or `some <why>`, then `test <path>` and `node <directory>` lines (none: nothing runs)."""
+def suites_selection(workspace: str) -> tuple[str, set[str], set[str], str]:
+    """`suite_answer` for this run's change."""
     event, base, head = scope_env()
     changed = git_changed_paths(ROOT, base, head)
-    workspace = args.workspace.strip("/")
     members = workspace_members(ROOT, workspace)
     reads: set[str] = set()
     tracked: list[str] = []
     if event in CRATE_SELECT_EVENTS and changed is not None:
         tracked = sorted(set(checkout_files(ROOT)) | changed)
         reads = suite_reads(ROOT, workspace, tracked)
-    kind, selected, nodes, why = suite_answer(
-        load_contract(),
-        workspace,
-        event,
-        changed,
-        members,
-        reads,
-        tracked,
+    return suite_answer(
+        load_contract(), workspace, event, changed, members, reads, tracked,
         # The workspace, and the repository scripts and tools its tests start, are the only
         # sources on a path to its tests; reading every other area's sources only costs time.
         lambda: dependency_graph(ROOT, tracked, (workspace + "/", "scripts/", "tools/")),
     )
+
+
+def suites_main(args: argparse.Namespace) -> int:
+    """Print the suite selection for `cargo xtask verify --part suites --affected`, tab-separated:
+    `all <why>` or `some <why>`, then `test <path>` and `node <directory>` lines (none: nothing runs)."""
+    kind, selected, nodes, why = suites_selection(args.workspace.strip("/"))
     print(f"{kind}\t{why}")
     if kind == "all":
         return 0
@@ -1060,26 +1032,33 @@ def suites_main(args: argparse.Namespace) -> int:
     return 0
 
 
+def crates_selection(
+    workspace: str, members: dict[str, tuple[str, set[str]]],
+) -> tuple[set[str] | None, set[str], set[str], str]:
+    """`decide_crates` for this run's change."""
+    event, base, head = scope_env()
+    changed = git_changed_paths(ROOT, base, head)
+    contract = load_contract()
+    reads: dict[str, set[str]] = {}
+    if event in CRATE_SELECT_EVENTS and changed is not None:
+        # A deleted file is still found by the sources that name it: those are what it breaks.
+        reads = member_reads(ROOT, workspace, members, sorted(set(checkout_files(ROOT)) | changed))
+    for name, paths in declared_reads(contract, members, reads).items():
+        reads[name] |= paths
+    return decide_crates(contract, workspace, event, changed, members, reads)
+
+
 def crates_main(args: argparse.Namespace) -> int:
     """Print the selection for xtask, tab-separated: `all <why>` or `some <why>`, then one line per
     member: `changed` (its tests and its dependents' run: nextest `rdeps()`), `reader` (only its own
     tests run: `package()`), `affected` (every member built, linted and tested). With `--includes
     NAME` print nothing and exit 0 when that member is verified, 3 when it is not."""
-    event, base, head = scope_env()
-    changed = git_changed_paths(ROOT, base, head)
     workspace = args.workspace.strip("/")
     members = workspace_members(ROOT, workspace)
     if args.includes is not None and args.includes not in members:
         print(f"change-scope: {args.includes} is not a member of {workspace}", file=sys.stderr)
         return 2
-    reads: dict[str, set[str]] = {}
-    if event in CRATE_SELECT_EVENTS and changed is not None:
-        # A deleted file is still found by the sources that name it: those are what it breaks.
-        reads = member_reads(ROOT, workspace, members, sorted(set(checkout_files(ROOT)) | changed))
-    contract = load_contract()
-    for name, paths in declared_reads(contract, members, reads).items():
-        reads[name] |= paths
-    selected, direct, readers, reason = decide_crates(contract, workspace, event, changed, members, reads)
+    selected, direct, readers, reason = crates_selection(workspace, members)
     if args.includes is not None:
         verified = selected is None or args.includes in selected
         print(f"change-scope: {args.includes} {'is' if verified else 'is not'} verified ({reason})", file=sys.stderr)
@@ -1094,6 +1073,32 @@ def crates_main(args: argparse.Namespace) -> int:
     return 0
 
 
+@functools.cache
+def reaches(kind: str, workspace: str) -> bool:
+    """Whether this run's change selects a crate, or a Python or Node suite, of the workspace."""
+    if kind == "crates":
+        return crates_selection(workspace, workspace_members(ROOT, workspace))[0] != set()
+    answer, tests, nodes, _ = suites_selection(workspace)
+    return answer == "all" or bool(tests or nodes)
+
+
+def select_main(workflow: str) -> int:
+    contract = load_contract()
+    event, base, head = scope_env()
+    found = select_jobs(contract, workflow, event, git_changed_paths(ROOT, base, head), reaches=reaches)
+    if on_worker_branch(os.environ.get("CHANGE_SCOPE_EVENT", ""), os.environ.get("GITHUB_REF", "")):
+        for job in [job for job in found if contract["jobs"][job].get("main_only")]:
+            print(f"::warning title={job} runs on main::This change reaches {job}, which has not run here; "
+                  f"it runs on main after the push ({CONTRACT} main_only).")
+            del found[job]
+    print(json.dumps({"workflow": workflow, "event": event, "jobs": found}, ensure_ascii=False))
+    output = os.environ.get("GITHUB_OUTPUT")
+    if output:
+        with open(output, "a", encoding="utf-8", newline="\n") as handle:
+            handle.write(f"jobs={json.dumps(sorted(found))}\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -1102,11 +1107,8 @@ def main(argv: list[str] | None = None) -> int:
     crates.add_argument("--includes", help="exit 0 when this member is verified, 3 when it is not")
     suites = sub.add_parser("suites", help="whether a pull request runs a workspace's Python and Node suites")
     suites.add_argument("--workspace", required=True, help="the Cargo workspace directory, from the repository root")
-    select = sub.add_parser("select", help="write affected=true|false for one workflow to $GITHUB_OUTPUT")
+    select = sub.add_parser("select", help="write jobs=<JSON list>, one workflow's jobs with work, to $GITHUB_OUTPUT")
     select.add_argument("--workflow", required=True)
-    paths = sub.add_parser("paths", help="print one scoped workflow's input globs")
-    paths.add_argument("--workflow", required=True)
-    paths.add_argument("--root", type=Path, default=ROOT)
     sub.add_parser("check", help="the contract and the workflows agree")
     args = parser.parse_args(argv)
 
@@ -1114,11 +1116,6 @@ def main(argv: list[str] | None = None) -> int:
         return crates_main(args)
     if args.command == "suites":
         return suites_main(args)
-    if args.command == "paths":
-        entry = load_contract(args.root)["workflows"].get(args.workflow)
-        if entry is not None:
-            print("\n".join(entry["paths"]))
-        return 0
     if args.command == "check":
         errors = check()
         for error in errors:
@@ -1127,14 +1124,7 @@ def main(argv: list[str] | None = None) -> int:
             print("OK change-scope")
         return 1 if errors else 0
 
-    event, base, head = scope_env()
-    run, reason = decide(load_contract(), args.workflow, event, git_changed_paths(ROOT, base, head))
-    print(json.dumps({"workflow": args.workflow, "event": event, "run": run, "reason": reason}, ensure_ascii=False))
-    output = os.environ.get("GITHUB_OUTPUT")
-    if output:
-        with open(output, "a", encoding="utf-8", newline="\n") as handle:
-            handle.write(f"affected={str(run).lower()}\n")
-    return 0
+    return select_main(args.workflow)
 
 
 if __name__ == "__main__":

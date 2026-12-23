@@ -37,7 +37,7 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
   platforms and digests preserved, so ECS pulls them from GHCR by that digest and never from Docker Hub;
 - the RAON archives' task image (orchestration/deploy/Dockerfile.aws-raon) is
   linux/amd64 only, because the vendor's RAON K agent is: `--raon` builds it natively on GitHub's x86 runner (the
-  release workflow's aws-raon job; foundation-ci's release-image job checks it with --check-only), on the worker's image
+  release workflow's aws-raon job), on the worker's image
   (Dockerfile.raon-batch, the package contract's pinned agent) and the release's own linux/amd64 publisher, checks it
   with no network and pushes it by digest; aws-record records it (aws-images-record.py --join --raon-image) as
   <commit>-aws-raon;
@@ -50,7 +50,7 @@ aws-record job, after both, runs scripts/deploy/aws-images-record.py. AWS runs o
   every rollout: <commit>-aws-runtime. Before anything is pushed its migrator starts
   with no network and asks for its database URL.
 
-`--check-only` (a pull request, foundation-ci's aws-images job): the same arm64 builds, from the release package's
+`--check-only` (a pull request, foundation-ci's aws-images-check job): the same arm64 builds, from the release package's
 BuildKit cache read and never written, and the same checks with the same flags; nothing is pushed, joined, signed or
 recorded, and a Dagster image already in the package is not checked again. 2026-12-02: release 092c53bf's maintenance
 check failed on main, where these checks ran alone, and stopped every release from reaching AWS.
