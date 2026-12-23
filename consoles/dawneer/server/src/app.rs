@@ -90,6 +90,27 @@ fn content_policy(document_origin: &url::Url) -> HeaderValue {
 pub fn router(state: Arc<AppState>) -> Router {
     let web = ServeDir::new(&state.config.web_dir)
         .fallback(ServeFile::new(state.config.web_dir.join("index.html")));
+    // Vite names every file under assets/ after its content, so a browser keeps one for good; the page that names them
+    // is asked for again every time.
+    let web = Router::new()
+        .fallback_service(web)
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            HeaderValue::from_static("no-cache"),
+        ));
+    let assets = Router::new()
+        .fallback_service(ServeDir::new(state.config.web_dir.join("assets")))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            |response: &Response| {
+                HeaderValue::try_from(if response.status() == StatusCode::NOT_FOUND {
+                    "no-store"
+                } else {
+                    "public, max-age=31536000, immutable"
+                })
+                .ok()
+            },
+        ));
     Router::new()
         .route("/auth/login", get(login))
         .route(CALLBACK_PATH, get(callback))
@@ -99,6 +120,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/api/data-catalog/{*path}", any(data_catalog_route))
         .route("/api/listing/{*path}", any(listing_route))
         .route("/api/member/{*path}", any(member_route))
+        .nest("/assets", assets)
         .fallback_service(web)
         .layer(SetResponseHeaderLayer::overriding(
             header::CONTENT_SECURITY_POLICY,

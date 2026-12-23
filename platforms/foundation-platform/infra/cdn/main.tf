@@ -130,6 +130,14 @@ locals {
   every_method = ["GET", "HEAD", "OPTIONS", "PUT", "POST", "PATCH", "DELETE"]
 }
 
+# A browser keeps an answer as long as the answer itself says (0: Respect Existing Headers). The zone's default, four
+# hours, is written over any shorter max-age that leaves Cloudflare's cache and onto an answer that names none.
+resource "cloudflare_zone_setting" "browser_cache_ttl" {
+  zone_id    = data.cloudflare_zone.front.zone_id
+  setting_id = "browser_cache_ttl"
+  value      = 0
+}
+
 provider "aws" {
   # CloudFront's certificates live in us-east-1; CloudFront and Budgets are global. The credentials are
   # the caller's: in CI the role the workflow assumed, on the laptop AWS_PROFILE.
