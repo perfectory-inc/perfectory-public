@@ -21,9 +21,6 @@ pub mod run_stamp;
 /// Canonical Collection source-slug generator.
 pub mod source_slug;
 
-/// `VWorld` cadastral feature reconciliation rules.
-pub mod vworld_cadastral;
-
 pub use bronze::{
     bronze_content_object_key_checksum, build_bronze_content_object_key, build_bronze_object_key,
     validate_bronze_object_key_contract, BronzeObject, BronzeObjectKeyError, BronzeObjectKeyParts,
@@ -48,9 +45,4 @@ pub use source_slug::{
     assert_canonical_source_slug, former_source_slugs, is_canonical_source_slug, provider_id,
     provider_registry_error, providers, renamed_source_slugs, source_slug, Provider,
     SourceSlugError,
-};
-pub use vworld_cadastral::{
-    dedupe_vworld_cadastral_features_by_pnu, VWorldCadastralDedupedFeature,
-    VWorldCadastralFeatureDedupeAccumulator, VWorldCadastralFeatureDedupeReport,
-    VWorldCadastralFeatureError,
 };

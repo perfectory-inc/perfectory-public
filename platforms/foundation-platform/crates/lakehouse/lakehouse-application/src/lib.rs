@@ -120,8 +120,7 @@ pub use publish_industrial_complex_gold_pointer::{
     PublishIndustrialComplexGoldPointerInput,
 };
 pub use vworld_cadastral_silver_plan::{
-    build_vworld_cadastral_silver_parcel_boundary_handoff,
     normalize_vworld_cadastral_silver_parcel_boundary_rows, parse_geojson_polygonal_geometry,
-    VWorldCadastralSilverParcelBoundaryHandoff, VWorldCadastralSilverParcelBoundaryRow,
+    VWorldCadastralFeature, VWorldCadastralSilverParcelBoundaryRow,
     VWorldCadastralSilverParcelBoundaryRowsInput, VWorldCadastralSilverPlanError,
 };
