@@ -260,7 +260,7 @@ export function ListingStatus({
   return (
     <div className="space-y-1">
       <p className="text-sm text-muted">
-        {t("status", { status: t(`statusValues.${listing.status}`), version: listing.version })}
+        {t("status", { status: t(`statusValues.${listing.status}`) })}
       </p>
       {rejectionReason ? (
         <p className="text-sm text-error">

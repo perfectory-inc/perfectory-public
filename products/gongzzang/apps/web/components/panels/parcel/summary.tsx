@@ -1352,7 +1352,7 @@ function ParcelFooter({ pnu }: { pnu: string }) {
   return (
     <footer className="flex flex-col gap-1 bg-surface-soft px-5 py-4 text-caption text-muted">
       <div className="flex items-center gap-2">
-        <span className="font-mono">PNU {pnu}</span>
+        <span>{t("parcelNumber", { pnu })}</span>
         <button
           type="button"
           onClick={() => {
@@ -1361,7 +1361,7 @@ function ParcelFooter({ pnu }: { pnu: string }) {
               .then(() => setCopied(true))
               .catch(() => undefined);
           }}
-          className="rounded border border-hairline px-1.5 hover:bg-surface-cream-strong"
+          className="rounded border border-hairline px-1.5 pointer-coarse:min-h-11 pointer-coarse:px-3 hover:bg-surface-cream-strong"
         >
           {copied ? t("copied") : t("copy")}
         </button>

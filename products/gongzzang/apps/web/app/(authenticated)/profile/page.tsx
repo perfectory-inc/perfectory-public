@@ -19,13 +19,6 @@ export default async function ProfilePage() {
   return (
     <main className="mx-auto flex min-h-full max-w-2xl flex-col gap-6 p-8">
       <h1 className="text-display-sm font-semibold text-ink">{t("title")}</h1>
-      <dl className="grid grid-cols-[8rem_1fr] gap-2 text-body-md">
-        <dt className="text-muted">{t("userId")}</dt>
-        <dd>{session.sub}</dd>
-        <dt className="text-muted">{t("role")}</dt>
-        <dd>{session.roles.join(", ")}</dd>
-      </dl>
-
       <Link href={ROUTES.me.brokerage as Route} className="text-sm text-ink underline">
         {t("brokerageLink")}
       </Link>
