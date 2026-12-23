@@ -143,9 +143,11 @@ fn lane_commands(lane: &LiveLane, targets: &[LaneTarget]) -> Vec<Vec<String>> {
                 command.push(feature.to_owned());
             }
             command.extend(
-                ["-p", &target.package, "--test", &target.test, "--"]
-                    .iter()
-                    .map(|arg| (*arg).to_owned()),
+                ["-p", &target.package]
+                    .into_iter()
+                    .chain(target.select.iter().map(String::as_str))
+                    .chain(["--"])
+                    .map(str::to_owned),
             );
             if lane.gating == LaneGating::Ignored {
                 command.push("--ignored".to_owned());
@@ -238,12 +240,13 @@ fn lane_target_verdict(
 ) -> Result<usize, String> {
     match executed_test_count(output) {
         0 => Err(format!(
-            "{area} lane '{lane}': `-p {} --test {}` executed 0 tests. cargo \
+            "{area} lane '{lane}': `-p {} {}` executed 0 tests. cargo \
              exits 0 when a filter matches nothing, so this would have been \
              recorded as a pass. Check the lane's gating — `#[ignore]` targets \
              need `-- --ignored`, `#![cfg(feature = \"…\")]` targets need \
              `--features …` and must not be filtered on `--ignored`.",
-            target.package, target.test
+            target.package,
+            target.select.join(" ")
         )),
         count => Ok(count),
     }
