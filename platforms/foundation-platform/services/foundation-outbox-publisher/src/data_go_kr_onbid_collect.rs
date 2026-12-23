@@ -843,7 +843,9 @@ impl<'a> Fetcher<'a> {
         Ok(Sent::Answer(answer))
     }
 
-    /// Reads every page of one parameter set. `Ok(None)` when the budget or quota stopped it.
+    /// Reads every page of one parameter set. `Ok(None)` when the budget or quota stopped it. An error
+    /// when the pages hold other than the provider counted: an item left out reads as one that ended. The
+    /// count may grow meanwhile; when it shrinks, an item moved onto a page already read, unseen.
     pub(crate) async fn all_pages(
         &mut self,
         state: &mut State,
@@ -857,20 +859,41 @@ impl<'a> Fetcher<'a> {
             .page_size
             .with_context(|| format!("{} has no page_size", api.name()))?;
         let mut items = Vec::new();
+        let mut counted = 0;
         for page in 1_u64.. {
             let mut paged = params.to_vec();
             paged.push(("pageNo", page.to_string()));
             paged.push(("numOfRows", page_size.to_string()));
             match self.send(state, api, &paged, now).await? {
                 Sent::OverBudget | Sent::Answer(Answer::QuotaRefused) => return Ok(None),
-                Sent::Answer(Answer::NoData) => return Ok(Some(items)),
+                Sent::Answer(Answer::NoData) => {
+                    ensure!(
+                        page == 1,
+                        "{} {params:?}: page {page} says no data after {} of {counted} items",
+                        api.name(),
+                        items.len()
+                    );
+                    return Ok(Some(items));
+                }
                 Sent::Answer(Answer::Rows {
                     items: page_items,
                     total,
                 }) => {
+                    ensure!(
+                        total >= counted,
+                        "{} {params:?}: the provider counted {counted} items, then {total} at page {page}",
+                        api.name()
+                    );
+                    counted = total;
                     let got = page_items.len();
                     items.extend(page_items);
                     if got == 0 || items.len() as u64 >= total {
+                        ensure!(
+                            items.len() as u64 == total,
+                            "{} {params:?}: {} items on the pages, the provider counted {total}",
+                            api.name(),
+                            items.len()
+                        );
                         return Ok(Some(items));
                     }
                 }

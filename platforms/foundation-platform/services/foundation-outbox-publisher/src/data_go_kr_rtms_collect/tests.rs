@@ -3,7 +3,7 @@ use foundation_publisher_collection::rt_molit_real_transaction_collect::{month_i
 use foundation_publisher_silver::legal_dong_code_snapshot_stage::CodeRow;
 
 use outbound_http_infrastructure::unreachable_warning;
-use wiremock::matchers::{method, path};
+use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::*;
@@ -304,4 +304,59 @@ async fn a_429_is_waited_out_past_the_old_backoff_and_the_kind_s_month_lands() {
         run_warning(&state.budget.quota_answered, now, &fetcher.rate_evidence()),
         None
     );
+}
+
+#[tokio::test]
+async fn a_month_is_whole_only_when_its_pages_hold_the_count_the_provider_gave() {
+    let contract = source_contract().unwrap();
+    let kind = "real_transaction_land_trade";
+    // Each page: its rows and the count told, or `None` for 03.
+    let cases: [(&str, &[Option<(usize, u64)>], Option<u64>); 6] = [
+        ("whole", &[Some((2, 3)), Some((1, 3))], Some(3)),
+        ("no rows", &[None], Some(0)),
+        ("no data after the first page", &[Some((2, 3)), None], None),
+        ("an empty page", &[Some((2, 3)), Some((0, 3))], None),
+        ("a row came", &[Some((2, 3)), Some((2, 4))], None),
+        ("a row went", &[Some((2, 4)), Some((1, 3))], None),
+    ];
+    for (name, pages, rows) in cases {
+        let server = MockServer::start().await;
+        for (number, page) in (1..).zip(pages) {
+            let response = page.map_or_else(
+                || json!({"header": {"resultCode": "03", "resultMsg": "NO_DATA"}}),
+                |(count, total)| {
+                    json!({"header": {"resultCode": contract.result_codes.ok, "resultMsg": "OK"},
+                           "body": {"items": {"item": vec![json!({}); count]}, "totalCount": total}})
+                },
+            );
+            Mock::given(method("GET"))
+                .and(query_param("pageNo", number.to_string()))
+                .respond_with(
+                    ResponseTemplate::new(200).set_body_json(json!({"response": response})),
+                )
+                .mount(&server)
+                .await;
+        }
+        let mut fetcher = Fetcher {
+            http: reqwest::Client::new(),
+            base_uri: server.uri(),
+            service_key: "test".to_owned(),
+            rates: ApiRates::default(),
+        };
+        let answer = ask_month(
+            &mut fetcher,
+            &contract,
+            &mut State::default(),
+            kind,
+            month_index("2026-10").unwrap(),
+            &["00000".to_owned()],
+            at("2026-12-23T00:00:00Z"),
+        )
+        .await;
+        let read = answer.ok().map(|answer| match answer {
+            MonthAnswer::Whole(asked) => asked.rows,
+            MonthAnswer::Stopped => panic!("{name}: nothing stopped it"),
+        });
+        assert_eq!(read, rows, "{name}");
+    }
 }
