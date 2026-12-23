@@ -20,7 +20,7 @@ enum Command {
     /// of what it did; with `--photos`, only the photo keys those listings alone name; with `--shown-photos`, only the
     /// photo keys a version the public sees names.
     EraseOwner(foundation_listing_api::erase::EraseSettings),
-    /// Prints the offices and businesses with a published or paused listing, as one JSON line; changes nothing.
+    /// Prints the offices and businesses with a listing not closed, as one JSON line; changes nothing.
     Listers(foundation_listing_api::hold::HoldSettings),
     /// Pauses the published listings of `--stopped` offices and businesses and publishes again the paused listings of
     /// `--open` ones, prints one JSON line of what it did.

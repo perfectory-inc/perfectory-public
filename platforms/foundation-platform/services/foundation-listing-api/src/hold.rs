@@ -1,13 +1,16 @@
-//! The daily standing run's step for the listing store: a stopped office's or business's listings pause.
+//! The daily standing run's step for the listing store: a stopped office's or business's listings pause, a closed one's
+//! close.
 //!
-//! An office or business that stopped (closed, suspended, or with no member left) shows no listing, and one open again
-//! shows its listings again (12-02 notifications brief 11.4, 11.8).
+//! An office or business that stopped (suspended, or with no member left) shows no listing, and one open again shows its
+//! listings again (12-02 notifications brief 11.4, 11.8). One closed for good does not come back: its listings close, so
+//! the days its papers are kept for start.
 //!
-//! `listers` names every office and business with a published or paused listing; the member service says which of them
-//! stopped (`foundation-member-api lister-standing`, the one rule of an open office or business); `hold` then appends
-//! to each published listing of a stopped one a paused copy (the contract's `pause`, by `system`) and to each paused
-//! listing of an open one a published copy (`resume`), each with its outbox event and one audit event of source
-//! `listing`, in one transaction. A second run changes nothing.
+//! `listers` names every office and business with a listing not closed; the member service says which of them
+//! stopped or closed (`foundation-member-api lister-standing`, the one rule of an open office or business); `hold` then
+//! appends to each published listing of a stopped one a paused copy (the contract's `pause`, by `system`), to each
+//! paused listing of an open one a published copy (`resume`) and to each listing of a closed one a closed copy
+//! (`wind_up`), each with its outbox event and one audit event of source `standing`, in one transaction. A second run
+//! changes nothing.
 
 use std::collections::BTreeSet;
 
@@ -34,12 +37,15 @@ pub struct HoldSettings {
     /// Offices and businesses the member service holds stopped: their published listings pause.
     #[arg(long, num_args = 0..)]
     pub stopped: Vec<Uuid>,
+    /// Offices and businesses the member service holds closed for good: their listings close.
+    #[arg(long, num_args = 0..)]
+    pub closed: Vec<Uuid>,
     /// Offices and businesses the member service holds open: their paused listings are published again.
     #[arg(long, num_args = 0..)]
     pub open: Vec<Uuid>,
 }
 
-/// The offices and businesses with a published or paused listing, as `listers` prints them.
+/// The offices and businesses with a listing not closed, as `listers` prints them.
 #[derive(Debug, Default, Eq, PartialEq, Serialize)]
 pub struct Listers {
     /// Offices, sorted.
@@ -56,7 +62,7 @@ pub async fn listers(pool: &PgPool) -> anyhow::Result<Listers> {
     let (brokerages, businesses): (Vec<Option<Uuid>>, Vec<Option<Uuid>>) =
         sqlx::query_as::<_, (Option<Uuid>, Option<Uuid>)>(
             "SELECT DISTINCT brokerage_id, business_id FROM listing.listing_current \
-             WHERE status IN ('published', 'paused')",
+             WHERE status <> 'closed'",
         )
         .fetch_all(pool)
         .await?
@@ -82,25 +88,38 @@ pub struct Holding {
     pub paused: usize,
     /// The listings it published again.
     pub resumed: usize,
+    /// The listings it closed.
+    pub closed: usize,
 }
 
-/// Pauses the published listings of `stopped` and publishes again the paused listings of `open`.
+/// Pauses the published listings of `stopped`, closes every listing of `closed` and publishes again the paused listings
+/// of `open`.
 ///
 /// # Errors
-/// An id is both stopped and open, the store refuses a read or a write, or another write changed a listing meanwhile
+/// An id is in two of the three, the store refuses a read or a write, or another write changed a listing meanwhile
 /// (a second run finishes it).
 pub async fn hold(
     pool: &PgPool,
     contract: &Contract,
     lifecycle: &Lifecycle,
     stopped: &[Uuid],
+    closed: &[Uuid],
     open: &[Uuid],
 ) -> anyhow::Result<Holding> {
-    if stopped.iter().any(|id| open.contains(id)) {
-        bail!("an office or business is both stopped and open");
+    let named = [stopped, closed, open].concat();
+    if named.iter().collect::<BTreeSet<_>>().len() != named.len() {
+        bail!("an office or business is named twice: stopped, closed or open");
     }
     let mut done = Holding::default();
-    for (action, from, of) in [("pause", "published", stopped), ("resume", "paused", open)] {
+    for (action, from, of) in [
+        ("pause", "published", stopped),
+        ("wind_up", "draft", closed),
+        ("wind_up", "in_review", closed),
+        ("wind_up", "rejected", closed),
+        ("wind_up", "published", closed),
+        ("wind_up", "paused", closed),
+        ("resume", "paused", open),
+    ] {
         let listings: Vec<Uuid> = sqlx::query_scalar(
             "SELECT listing_id FROM listing.listing_current WHERE status = $1 \
              AND (brokerage_id = ANY($2) OR business_id = ANY($2)) ORDER BY listing_id",
@@ -146,10 +165,10 @@ pub async fn hold(
             if !commit(pool, contract, &write).await? {
                 bail!("listing {listing_id} changed while it was held; run again");
             }
-            if action == "pause" {
-                done.paused += 1;
-            } else {
-                done.resumed += 1;
+            match action {
+                "pause" => done.paused += 1,
+                "wind_up" => done.closed += 1,
+                _ => done.resumed += 1,
             }
         }
     }
@@ -172,6 +191,7 @@ pub async fn run(settings: &HoldSettings, list: bool) -> anyhow::Result<serde_js
         &Contract::load()?,
         &Lifecycle::from_contract(&crate::schema()?)?,
         &settings.stopped,
+        &settings.closed,
         &settings.open,
     )
     .await?;

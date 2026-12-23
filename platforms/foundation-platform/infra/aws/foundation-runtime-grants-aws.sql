@@ -165,9 +165,9 @@ GRANT EXECUTE ON FUNCTION
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_listing_eraser;
 
--- The daily standing run's listing side: listers reads which offices and businesses list, hold appends a pause or a
--- resume with its outbox event and one audit event of source standing (listing.pause, listing.resume); the version's
--- triggers hold it to those.
+-- The daily standing run's listing side: listers reads which offices and businesses list, hold appends a pause, a
+-- resume or a closed lister's close with its outbox event and one audit event of source standing (listing.pause,
+-- listing.resume, listing.wind_up); the version's triggers hold it to those.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_holder;
 GRANT SELECT ON TABLE listing.listing_current TO foundation_listing_holder;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_holder;

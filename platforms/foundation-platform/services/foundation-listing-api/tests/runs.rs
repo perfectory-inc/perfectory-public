@@ -109,13 +109,19 @@ async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> Test
         acts(&admin, broker, Some(office)).await?;
         acts(&admin, owner, None).await?;
         let mut ids = Vec::new();
-        for (by, brokerage, business) in [(broker, Some(office), None), (owner, None, Some(firm))] {
+        for (by, brokerage, business, status) in [
+            (broker, Some(office), None, "published"),
+            (owner, None, Some(firm), "published"),
+            (broker, Some(office), None, "draft"),
+            (owner, None, Some(firm), "in_review"),
+            (owner, None, Some(firm), "rejected"),
+        ] {
             let id = Uuid::now_v7();
             let now = json!(chrono::Utc::now());
             let mut listing = fields();
             listing["listing_id"] = json!(id);
             listing["version"] = json!(1);
-            listing["status"] = json!("published");
+            listing["status"] = json!(status);
             listing["updated_at"] = now.clone();
             listing["published_at"] = now;
             assert!(
@@ -142,10 +148,16 @@ async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> Test
             }
         );
         assert!(
-            hold(&pool, &contract, &lifecycle, &[office], &[office])
+            hold(&pool, &contract, &lifecycle, &[office], &[], &[office])
                 .await
                 .is_err(),
             "stopped and open at once"
+        );
+        assert!(
+            hold(&pool, &contract, &lifecycle, &[office], &[office], &[])
+                .await
+                .is_err(),
+            "stopped and closed at once"
         );
         let app = app_without_writes(login(&admin, LISTING).await?)?;
         let (paused, other) = (
@@ -155,14 +167,14 @@ async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> Test
 
         // The stopped office's listing pauses and is shown to no one; the open business's stays; again changes nothing.
         assert_eq!(
-            hold(&pool, &contract, &lifecycle, &[office], &[firm]).await?,
+            hold(&pool, &contract, &lifecycle, &[office], &[], &[firm]).await?,
             Holding {
                 paused: 1,
-                resumed: 0
+                ..Holding::default()
             }
         );
         assert_eq!(
-            hold(&pool, &contract, &lifecycle, &[office], &[firm]).await?,
+            hold(&pool, &contract, &lifecycle, &[office], &[], &[firm]).await?,
             Holding::default()
         );
         assert_eq!(
@@ -184,22 +196,47 @@ async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> Test
 
         // Open again, it is published again.
         assert_eq!(
-            hold(&pool, &contract, &lifecycle, &[], &[office, firm]).await?,
+            hold(&pool, &contract, &lifecycle, &[], &[], &[office, firm]).await?,
             Holding {
-                paused: 0,
-                resumed: 1
+                resumed: 1,
+                ..Holding::default()
             }
         );
         assert_eq!(
             ask(&app, Method::GET, &paused, None, None, None).await?.0,
             StatusCode::OK
         );
+
+        // Closed for good, their listings close whatever their status, once, and opening again brings neither back.
+        hold(&pool, &contract, &lifecycle, &[office], &[], &[firm]).await?;
+        assert_eq!(
+            hold(&pool, &contract, &lifecycle, &[], &[office, firm], &[]).await?,
+            Holding { closed: 5, ..Holding::default() }
+        );
+        assert_eq!(
+            hold(&pool, &contract, &lifecycle, &[], &[office, firm], &[]).await?,
+            Holding::default()
+        );
+        assert_eq!(
+            hold(&pool, &contract, &lifecycle, &[], &[], &[office, firm]).await?,
+            Holding::default()
+        );
+        for listing in [&paused, &other] {
+            assert_eq!(ask(&app, Method::GET, listing, None, None, None).await?.0, StatusCode::NOT_FOUND);
+        }
+        let told: Vec<String> = sqlx::query_scalar(
+            "SELECT payload->>'status' FROM listing.outbox_event WHERE payload->>'status' = 'closed'",
+        )
+        .fetch_all(&admin)
+        .await?;
+        assert_eq!(told.len(), 5, "the member service hears of each close: a paper's days start at it");
         let actions: Vec<String> = sqlx::query_scalar(
             "SELECT action FROM listing.audit_event WHERE source = 'standing' ORDER BY event_id",
         )
         .fetch_all(&admin)
         .await?;
-        assert_eq!(actions, ["listing.pause", "listing.resume"]);
+        assert_eq!(actions[..3], ["listing.pause", "listing.resume", "listing.pause"]);
+        assert_eq!(actions[3..], ["listing.wind_up"; 5]);
         Ok(())
     })
     .await

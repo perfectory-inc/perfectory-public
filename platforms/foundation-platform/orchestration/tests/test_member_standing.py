@@ -63,16 +63,17 @@ class TheHold(unittest.TestCase):
 
         def run(command, env, **_):
             commands.append((command, env))
-            answer = {"listers": {"brokerages": ["o1", "o2"], "businesses": ["b1"]},
-                      "lister-standing": {"brokerages": {"o1": "stopped", "o2": "open"}, "businesses": {"b1": "open"}},
-                      "hold": {"paused": 1, "resumed": 2}}[command[1]]
+            answer = {"listers": {"brokerages": ["o1", "o2"], "businesses": ["b1", "b2"]},
+                      "lister-standing": {"brokerages": {"o1": "stopped", "o2": "open"},
+                                          "businesses": {"b1": "open", "b2": "closed"}},
+                      "hold": {"paused": 1, "resumed": 2, "closed": 1}}[command[1]]
             return subprocess.CompletedProcess(command, 0, stdout=json.dumps(answer) + "\n", stderr="")
 
         self.assertEqual(member_standing.hold_listings("postgres://listing", "postgres://member", run=run),
-                         {"paused": 1, "resumed": 2})
+                         {"paused": 1, "resumed": 2, "closed": 1})
         (listers, listing_env), (ask, member_env), (hold, hold_env) = commands
-        self.assertEqual(ask[1:], ["lister-standing", "--brokerages", "o1", "o2", "--businesses", "b1"])
-        self.assertEqual(hold[1:], ["hold", "--stopped", "o1", "--open", "b1", "o2"])
+        self.assertEqual(ask[1:], ["lister-standing", "--brokerages", "o1", "o2", "--businesses", "b1", "b2"])
+        self.assertEqual(hold[1:], ["hold", "--stopped", "o1", "--closed", "b2", "--open", "b1", "o2"])
         self.assertIn("postgres://listing", listing_env.values())
         self.assertIn("postgres://listing", hold_env.values())
         self.assertIn("postgres://member", member_env.values())
@@ -86,7 +87,7 @@ class TheHold(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"brokerages": [], "businesses": []}),
                                                stderr="")
 
-        self.assertEqual(member_standing.hold_listings("l", "m", run=run), {"paused": 0, "resumed": 0})
+        self.assertEqual(member_standing.hold_listings("l", "m", run=run), {"paused": 0, "resumed": 0, "closed": 0})
         self.assertEqual(len(commands), 1)
 
     def test_an_office_the_member_service_did_not_answer_fails_the_run(self):
