@@ -11,7 +11,7 @@ use std::sync::Arc;
 use axum::extract::{Query, State};
 use axum::Json;
 use catalog_application::complex_search::{
-    parse_development_stage_filter, parse_status_filter, ComplexSearchPaging, ComplexSearchQuery,
+    parse_development_stage_filter, ComplexSearchPaging, ComplexSearchQuery,
     ComplexSearchQueryError, ComplexSearchSort, ComplexSearchText, SidoCodeFilter,
 };
 use catalog_application::ports::CatalogRepository;
@@ -35,9 +35,6 @@ pub struct ListComplexesQuery {
     pub q: Option<String>,
     /// Two-digit province code the complex's resolved address falls in.
     pub sido_code: Option<String>,
-    /// Development lifecycle filter, comma-separated (e.g. `"operating,developing"`). Deprecated
-    /// with `status`; use `development_stage`.
-    pub status: Option<String>,
     /// Development stage filter, comma-separated (e.g. `"preparing,compensating"`).
     pub development_stage: Option<String>,
     /// Zero-indexed page number (default `0`).
@@ -67,12 +64,6 @@ impl ListComplexesQuery {
                 .filter(|value| !value.is_empty())
                 .map(SidoCodeFilter::try_new)
                 .transpose()?,
-            statuses: self
-                .status
-                .as_deref()
-                .map(parse_status_filter)
-                .transpose()?
-                .unwrap_or_default(),
             development_stages: self
                 .development_stage
                 .as_deref()
@@ -102,7 +93,6 @@ impl ListComplexesQuery {
     params(
         ("q" = Option<String>, Query, description = "Substring of the complex name or official complex code"),
         ("sido_code" = Option<String>, Query, description = "Two-digit province code", min_length = 2, max_length = 2, pattern = "^[0-9]{2}$"),
-        ("status" = Option<String>, Query, deprecated, description = "Deprecated: comma-separated development lifecycle filter: planned, developing, operating, changed, abolished, unknown. Use development_stage."),
         ("development_stage" = Option<String>, Query, description = "Comma-separated development stage filter: site_completed (조성완료), site_in_progress (조성중), preparing (준비중), compensating (보상중)"),
         ("page" = Option<u32>, Query, description = "Zero-indexed page number (default 0)"),
         ("size" = Option<u32>, Query, description = "Page size (default 20, maximum 100)", minimum = 1, maximum = 100),
@@ -164,7 +154,7 @@ mod tests {
     fn list_query(
         q: Option<&str>,
         sido_code: Option<&str>,
-        status: Option<&str>,
+        development_stage: Option<&str>,
         page: Option<u32>,
         size: Option<u32>,
         sort: Option<&str>,
@@ -172,8 +162,7 @@ mod tests {
         ListComplexesQuery {
             q: q.map(ToOwned::to_owned),
             sido_code: sido_code.map(ToOwned::to_owned),
-            status: status.map(ToOwned::to_owned),
-            development_stage: None,
+            development_stage: development_stage.map(ToOwned::to_owned),
             page,
             size,
             sort: sort.map(ToOwned::to_owned),
@@ -207,7 +196,7 @@ mod tests {
         assert_eq!(query.sort.wire_name(), "name_asc");
         assert!(query.text.is_none());
         assert!(query.sido_code.is_none());
-        assert!(query.statuses.is_empty());
+        assert!(query.development_stages.is_empty());
     }
 
     #[test]
@@ -231,10 +220,17 @@ mod tests {
             ComplexSearchQueryError::InvalidSidoCode("411".to_owned())
         );
         assert_eq!(
-            list_query(None, None, Some("operating,sold_out"), None, None, None)
-                .into_search_query()
-                .expect_err("sold_out is not a lifecycle value"),
-            ComplexSearchQueryError::UnknownStatus("sold_out".to_owned())
+            list_query(
+                None,
+                None,
+                Some("site_completed,sold_out"),
+                None,
+                None,
+                None
+            )
+            .into_search_query()
+            .expect_err("sold_out is not a stage"),
+            ComplexSearchQueryError::UnknownDevelopmentStage("sold_out".to_owned())
         );
         assert_eq!(
             list_query(None, None, None, None, None, Some("price_asc"))

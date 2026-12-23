@@ -5,7 +5,7 @@
 //! [`ComplexSearchText`] cannot hold a pattern whose wildcards came from the caller — so a route
 //! that forgets to validate does not build a query that skips the bound, it fails to build one.
 
-use catalog_domain::{IndustrialComplexDevelopmentStage, IndustrialComplexStatus};
+use catalog_domain::IndustrialComplexDevelopmentStage;
 use thiserror::Error;
 
 /// Page size served when the caller states none.
@@ -218,9 +218,6 @@ pub struct ComplexSearchQuery {
     /// Filtering by it excludes the complexes whose address resolved to no code at all — the honest
     /// answer, because such a complex is not known to be in any province.
     pub sido_code: Option<SidoCodeFilter>,
-    /// Development lifecycle values to keep. Empty means every value, including none at all.
-    /// Deprecated with `status`.
-    pub statuses: Vec<IndustrialComplexStatus>,
     /// Development stages to keep. Empty means every stage, including none at all.
     pub development_stages: Vec<IndustrialComplexDevelopmentStage>,
     /// Page and page size.
@@ -271,9 +268,6 @@ pub enum ComplexSearchQueryError {
     /// `sort` named an order this route does not serve.
     #[error("unknown sort: {0:?}")]
     UnknownSort(String),
-    /// `status` named a lifecycle value the domain does not define.
-    #[error("unknown status: {0:?}")]
-    UnknownStatus(String),
     /// `development_stage` named a stage the domain does not define.
     #[error("unknown development_stage: {0:?}")]
     UnknownDevelopmentStage(String),
@@ -294,24 +288,6 @@ pub fn parse_development_stage_filter(
         .map(|value| {
             IndustrialComplexDevelopmentStage::from_wire(value)
                 .map_err(|_| ComplexSearchQueryError::UnknownDevelopmentStage(value.to_owned()))
-        })
-        .collect()
-}
-
-/// Parses a comma-separated `status` filter into domain values.
-///
-/// # Errors
-///
-/// Returns [`ComplexSearchQueryError::UnknownStatus`] when an element is not a domain wire value.
-pub fn parse_status_filter(
-    raw: &str,
-) -> Result<Vec<IndustrialComplexStatus>, ComplexSearchQueryError> {
-    raw.split(',')
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(|value| {
-            IndustrialComplexStatus::from_wire(value)
-                .map_err(|_| ComplexSearchQueryError::UnknownStatus(value.to_owned()))
         })
         .collect()
 }
@@ -456,31 +432,7 @@ mod tests {
             Err(ComplexSearchQueryError::UnknownDevelopmentStage(
                 "planned".to_owned()
             )),
-            "a legacy status value is not a stage"
-        );
-    }
-
-    #[test]
-    fn a_status_filter_parses_every_domain_value() {
-        assert_eq!(
-            parse_status_filter("operating, developing ,planned").expect("domain values"),
-            vec![
-                IndustrialComplexStatus::Operating,
-                IndustrialComplexStatus::Developing,
-                IndustrialComplexStatus::Planned,
-            ]
-        );
-        // `unknown` is a stored value, not a parse failure, so it must be filterable.
-        assert_eq!(
-            parse_status_filter("unknown").expect("domain value"),
-            vec![IndustrialComplexStatus::Unknown]
-        );
-        assert_eq!(parse_status_filter("").expect("no values"), Vec::new());
-        assert_eq!(
-            parse_status_filter("operating,sold_out"),
-            Err(ComplexSearchQueryError::UnknownStatus(
-                "sold_out".to_owned()
-            ))
+            "a word of another vocabulary is not a stage"
         );
     }
 }
