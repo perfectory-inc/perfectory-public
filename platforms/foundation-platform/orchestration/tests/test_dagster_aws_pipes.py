@@ -246,6 +246,7 @@ class UnderPipes(unittest.TestCase):
     def test_a_lane_with_a_dataset_folder_compares_its_stage_with_it(self):
         for lane, command in (
             ("gold_parcel_register_masters_versions_build", "build-parcel-register-masters-dataset-versions"),
+            ("gold_parcel_demolitions_versions_build", "build-parcel-demolitions-dataset-versions"),
             ("gold_parcel_panel_versions_build", "build-parcel-land-dataset-versions"),
         ):
             with self.subTest(lane):

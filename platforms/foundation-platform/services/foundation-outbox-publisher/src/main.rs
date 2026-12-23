@@ -458,6 +458,8 @@ enum Command {
     BuildPlaceIdVersions,
     #[command(name = "build-parcel-register-masters-dataset-versions")]
     BuildRegisterMastersDatasetVersions,
+    #[command(name = "build-parcel-demolitions-dataset-versions")]
+    BuildDemolitionsDatasetVersions,
     #[command(name = "build-parcel-land-dataset-versions")]
     BuildParcelLandDatasetVersions,
     #[command(name = "build-place-link-versions")]
@@ -1039,6 +1041,9 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::BuildPlaceIdVersions => Box::pin(place_id_versions_build::run()),
         Command::BuildRegisterMastersDatasetVersions => Box::pin(dataset_rehearsal::run(
             &dataset_rehearsal::REGISTER_MASTERS_FOLDER,
+        )),
+        Command::BuildDemolitionsDatasetVersions => Box::pin(dataset_rehearsal::run(
+            &dataset_rehearsal::DEMOLITIONS_FOLDER,
         )),
         Command::BuildParcelLandDatasetVersions => Box::pin(dataset_rehearsal::run(
             &dataset_rehearsal::PARCEL_LAND_FOLDER,

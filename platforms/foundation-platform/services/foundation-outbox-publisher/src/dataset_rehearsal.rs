@@ -20,7 +20,7 @@ use foundation_publisher_silver::{
     parcel_nearby_stage::{NearbyPins, Source},
     parcel_panel_stage::PANEL,
     process_memory,
-    record_kind_stage::REGISTER_MASTERS,
+    record_kind_stage::{DEMOLITIONS, REGISTER_MASTERS},
     row_fold::{content_columns, rows_on_one_side_sql},
 };
 use foundation_shared_kernel::settings;
@@ -48,6 +48,14 @@ pub(crate) const REGISTER_MASTERS_FOLDER: Comparison = Comparison {
     stage: &REGISTER_MASTERS,
     folder: dataset_stage::register_masters,
     held: "register_master_total",
+};
+
+pub(crate) const DEMOLITIONS_FOLDER: Comparison = Comparison {
+    job: "build-parcel-demolitions-dataset-versions",
+    table: "gold.parcel_demolition",
+    stage: &DEMOLITIONS,
+    folder: dataset_stage::demolitions,
+    held: "demolition_total",
 };
 
 pub(crate) const PARCEL_LAND_FOLDER: Comparison = Comparison {
