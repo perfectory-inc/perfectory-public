@@ -7,6 +7,8 @@
 # beside a dashboard rule until 2026-12-02; an OpenTofu stack owning the list next to it
 # would have undone every expiry it added, or it would have dropped the stack's rules. A change of the list is
 # an edit of the contract.
+# The call is PutBucketLifecycleConfiguration; CloudTrail records it as PutBucketLifecycle, so a rule that watches for the
+# record names the shorter one and writes nothing.
 rules:
   - id: one-writer-of-the-lakehouse-lifecycle
     languages: [regex]
@@ -26,4 +28,4 @@ rules:
         - /tools/semgrep/rules/one-writer-of-the-lakehouse-lifecycle.py
       exclude:
         - /platforms/foundation-platform/infra/lakehouse-bucket/
-    pattern-regex: cloudflare_r2_bucket_lifecycle|put_bucket_lifecycle|PutBucketLifecycle|r2/buckets/[^\s"'`]*/lifecycle|r2 bucket lifecycle (?:add|set|remove)
+    pattern-regex: cloudflare_r2_bucket_lifecycle|put_bucket_lifecycle|PutBucketLifecycleConfiguration|r2/buckets/[^\s"'`]*/lifecycle|r2 bucket lifecycle (?:add|set|remove)
