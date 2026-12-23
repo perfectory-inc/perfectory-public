@@ -72,37 +72,17 @@ data "cloudflare_zero_trust_tunnel_cloudflared_token" "listing_api" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.listing_api.id
 }
 
-# The listing service asks the member service, server to server, who a caller is and which office they hold a place in
-# (foundation-listing-api write.rs Members): its own Access service token, which the member hostname
-# admits (member-api-edge.tf), and the token's pair in the listing task's edge secret below.
-# The state keeps its client_secret: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).
-resource "cloudflare_zero_trust_access_service_token" "listing_api_members" {
-  account_id = var.account_id
-  name       = "${local.listing_api.tunnel}-members"
-  duration   = "forever"
-}
-
-resource "cloudflare_zero_trust_access_policy" "listing_api_members" {
-  account_id = var.account_id
-  name       = "${local.listing_api.tunnel}-members"
-  decision   = "non_identity"
-  include    = [{ service_token = { token_id = cloudflare_zero_trust_access_service_token.listing_api_members.id } }]
-}
-
-# The listing task's tunnel token and its Access service token in one secret (contract listing_api.edge_secret): this
-# stack writes both and the listing task's execution role alone reads both (contract secrets.rule). The values are the
-# Cloudflare resources' own: nothing new is made.
+# The listing task's tunnel token (contract listing_api.edge_secret): this stack writes it and the listing task's
+# execution role alone reads it (contract secrets.rule). The value is the Cloudflare resource's own: nothing new is made.
 resource "aws_secretsmanager_secret" "listing_api_edge" {
   name        = local.listing_api.edge_secret
-  description = "The listing API task's tunnel token and its Access service token to the member API (${local.member_api.hostname}); written by infra/identity-edge only."
+  description = "The listing API task's Cloudflare tunnel token (${local.listing_api.hostname}); written by infra/identity-edge only."
 }
 
 resource "aws_secretsmanager_secret_version" "listing_api_edge" {
   secret_id = aws_secretsmanager_secret.listing_api_edge.id
   secret_string_wo = jsonencode({
-    tunnel_token  = data.cloudflare_zero_trust_tunnel_cloudflared_token.listing_api.token
-    client_id     = cloudflare_zero_trust_access_service_token.listing_api_members.client_id
-    client_secret = cloudflare_zero_trust_access_service_token.listing_api_members.client_secret
+    tunnel_token = data.cloudflare_zero_trust_tunnel_cloudflared_token.listing_api.token
   })
-  secret_string_wo_version = 1
+  secret_string_wo_version = 2
 }

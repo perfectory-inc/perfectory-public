@@ -45,7 +45,7 @@ locals {
   )
 }
 
-# The tunnel's token and the Access service token the listing API shows the member API's edge, in the one secret
+# The tunnel's token, in the secret
 # infra/identity-edge makes (listing-api-edge.tf, contract listing_api.edge_secret), by its full ARN, as the identity and
 # staff tasks name theirs (identity.tf, staff.tf): the task named it by its ARN without the random suffix and Secrets
 # Manager refused the execution role (prod-check aws-describe 2026-12-17: AccessDenied however the policy named it).
@@ -271,10 +271,8 @@ resource "aws_ecs_service" "listing_api" {
     assign_public_ip = false
   }
   wait_for_steady_state = true
-  # The identity configuration writes the results' <service>_audience its task reads; it runs first. The member API's
-  # service and rules: a task that asks by the private name finds it answering.
-  depends_on = [aws_iam_role_policy.listing_api_execution, aws_iam_role_policy.listing_api, terraform_data.database_bootstrap, terraform_data.identity_config,
-  aws_ecs_service.member_api, aws_vpc_security_group_ingress_rule.member_internal, aws_vpc_security_group_egress_rule.member_internal]
+  # The identity configuration writes the results' <service>_audience its task reads; it runs first.
+  depends_on = [aws_iam_role_policy.listing_api_execution, aws_iam_role_policy.listing_api, terraform_data.database_bootstrap, terraform_data.identity_config]
   # Application Auto Scaling owns the count (autoscaling.tf).
   lifecycle {
     ignore_changes = [desired_count]

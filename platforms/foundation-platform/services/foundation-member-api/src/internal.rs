@@ -16,22 +16,23 @@ use crate::{business, found, standing, AppState};
 
 /// Every route a caller inside asks: the public ones (a member's own, with their token) and the internal.
 pub fn router(state: AppState) -> Router {
-    crate::router(state.clone()).merge(
-        Router::new()
-            .route(
-                "/v1/brokerages/{brokerage_id}/members/{member_id}",
-                get(membership),
-            )
-            .route(
-                "/v1/businesses/{business_id}/members/{member_id}",
-                get(business::membership),
-            )
-            .route(
-                "/v1/businesses/{business_id}/standing",
-                get(standing::business_standing),
-            )
-            .with_state(state),
-    )
+    crate::routes().merge(routes()).with_state(state)
+}
+
+fn routes() -> Router<AppState> {
+    Router::new()
+        .route(
+            "/v1/brokerages/{brokerage_id}/members/{member_id}",
+            get(membership),
+        )
+        .route(
+            "/v1/businesses/{business_id}/members/{member_id}",
+            get(business::membership),
+        )
+        .route(
+            "/v1/businesses/{business_id}/standing",
+            get(standing::business_standing),
+        )
 }
 
 /// `GET /v1/brokerages/{brokerage_id}/members/{member_id}`: `200` when the member holds a place in the office now, with
@@ -47,4 +48,13 @@ async fn membership(
             .await,
         "membership",
     )
+}
+
+#[cfg(test)]
+mod tests {
+    /// Axum refuses to merge two routers that answer one route.
+    #[test]
+    fn no_internal_route_is_a_public_one() {
+        let _ = crate::routes().merge(super::routes());
+    }
 }

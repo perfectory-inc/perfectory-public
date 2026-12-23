@@ -807,10 +807,14 @@ pub struct AppState {
     pub mailbox: Option<Arc<dyn inquiry::Mailbox>>,
 }
 
-/// The public routes.
+/// The public routes, on the listener the tunnel reaches.
+pub fn router(state: AppState) -> Router {
+    routes().with_state(state)
+}
+
 // One route table: splitting it would only scatter the routes.
 #[allow(clippy::too_many_lines)]
-pub fn router(state: AppState) -> Router {
+fn routes() -> Router<AppState> {
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route(
@@ -940,7 +944,6 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/sign-in/password", post(sign_in::password))
         .route("/v1/sign-in/idp", post(sign_in::start))
         .route("/v1/sign-in/idp/finish", post(sign_in::finish))
-        .with_state(state)
 }
 
 /// The token of `Authorization: Bearer <token>`, or `None`.
@@ -1425,9 +1428,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         sign_in: members_sign_in(settings)?,
         mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
     };
-    // The tunnel's listener still answers a listing task of the release before, which asks through it; the next
-    // release's serves `router` alone.
-    let public = axum::serve(listener, internal::router(state.clone()))
+    let public = axum::serve(listener, router(state.clone()))
         .with_graceful_shutdown(foundation_shared_kernel::stop::stopped());
     let inside = axum::serve(internal_listener, internal::router(state))
         .with_graceful_shutdown(foundation_shared_kernel::stop::stopped());

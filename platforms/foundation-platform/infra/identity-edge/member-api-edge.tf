@@ -2,8 +2,7 @@
 # foundation-member-api on the task's loopback, the token in the task's secret, and its hostname behind Access, as the
 # data API's (data-api-edge.tf). The member task (infra/aws member-api.tf) runs the connector.
 #
-# Access admits staff (the console's policy), the API edge Worker (api-edge.tf, its service token) and the listing service
-# (listing-api-edge.tf, its own service token, server to server): the public reach
+# Access admits staff (the console's policy) and the API edge Worker (api-edge.tf, its service token): the public reach
 # the hostname only through the Worker, on the routes the OpenAPI document declares, which forwards a member's sign-in
 # token and never keeps an answer to one. Each route's security in that document says who may ask it, `{}` anyone.
 
@@ -12,8 +11,7 @@ locals {
   member_api_origin = "http://127.0.0.1:${local.member_api.service.api_port}"
   # The routes are the OpenAPI document's (one definition, generated from the service): each path's
   # first segment after /v1/. Every other path is 404.
-  # businesses: a listing task of the release before asks it here until its own rollout; the next release takes it out.
-  member_api_routes = distinct(concat(["businesses"], [for path in keys(jsondecode(file("${path.module}/../../generated/openapi/member.v1.json")).paths) : regex("^/v1/([a-z-]+)", path)[0]]))
+  member_api_routes = distinct([for path in keys(jsondecode(file("${path.module}/../../generated/openapi/member.v1.json")).paths) : regex("^/v1/([a-z-]+)", path)[0]])
   member_api_path   = "^/v1/(${join("|", local.member_api_routes)})([/:].*)?$"
 }
 
@@ -54,7 +52,6 @@ resource "cloudflare_zero_trust_access_application" "member_api" {
   policies = [
     { id = cloudflare_zero_trust_access_policy.console.id, precedence = 1 },
     { id = cloudflare_zero_trust_access_policy.api_edge.id, precedence = 2 },
-    { id = cloudflare_zero_trust_access_policy.listing_api_members.id, precedence = 3 },
   ]
 }
 
