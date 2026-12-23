@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   fetchPublicAuction,
   joinBlocks,
@@ -45,7 +45,12 @@ const document = () => ({
 const photoSha = "a".repeat(64);
 const appraisalSha = "b".repeat(64);
 
-afterEach(() => vi.unstubAllGlobals());
+// Before every synthetic round's bidding ends.
+beforeEach(() => vi.useFakeTimers({ now: new Date("2026-01-03T00:00:00.000Z"), toFake: ["Date"] }));
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("public auction edge", () => {
   it("requests the lane directly and returns its rounds", async () => {
@@ -58,6 +63,17 @@ describe("public auction edge", () => {
       `https://catalog.example.test/v1/parcels/public-auction/by-pnu/${pnu}`,
       { signal, headers: { accept: "application/json" } },
     );
+  });
+
+  it("drops a round whose bidding ended since the document was built", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => Promise.resolve(Response.json(document()))),
+    );
+    vi.setSystemTime(new Date("2026-01-05T07:59:59.000Z"));
+    expect(await fetchPublicAuction(pnu)).toHaveLength(1);
+    vi.setSystemTime(new Date("2026-01-05T08:00:00.000Z"));
+    expect(await fetchPublicAuction(pnu)).toEqual([]);
   });
 
   it("reads 404 as no auctions and propagates outages", async () => {
