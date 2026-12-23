@@ -65,7 +65,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 사진 한 장을 올릴 미리 서명된 PUT. 파일의 SHA-256 과 형식이 서명에 들어가, 다른 바이트는 저장소가 받지 않는다. */
+        /** 사진 한 장을 올릴 미리 서명된 PUT. 파일의 SHA-256 과 크기, 형식이 서명에 들어가, 다른 바이트는 저장소가 받지 않는다. */
         post: operations["uploadListingPhoto"];
         delete?: never;
         options?: never;
@@ -665,6 +665,11 @@ export interface components {
             media_type: string;
             /** @description 파일 바이트의 SHA-256 (소문자 hex). */
             sha256: string;
+            /**
+             * Format: int64
+             * @description 파일의 바이트 수, 계약 x-listing.photo_upload.max_bytes 까지.
+             */
+            size_bytes: number;
         };
         Photo: {
             /** @description 사진의 키 (매물 photos 의 한 항목). */
@@ -1017,8 +1022,15 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description sha256 이 소문자 hex 다이제스트가 아니거나, 받지 않는 형식이다. */
+            /** @description sha256 이 소문자 hex 다이제스트가 아니거나, 받지 않는 형식이거나, 비었거나 계약보다 크다. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 하루에 올릴 수 있는 장수를 넘었다. */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
