@@ -91,6 +91,8 @@ resource "cloudflare_zero_trust_access_policy" "api_edge" {
   name       = local.api_edge.worker
   decision   = "non_identity"
   include    = [{ service_token = { token_id = cloudflare_zero_trust_access_service_token.api_edge.id } }]
+  # Cloudflare refuses to delete a policy an application holds: the application lets go first.
+  lifecycle { create_before_destroy = true }
 }
 
 # The state keeps its secret_text bindings: the Cloudflare provider has no write-only field for it; move it to one when it has (contract secrets.in_state).

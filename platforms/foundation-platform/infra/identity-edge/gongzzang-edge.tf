@@ -79,6 +79,8 @@ resource "cloudflare_zero_trust_access_policy" "gongzzang_load" {
   name       = "${local.gongzzang.tunnel}-load-test"
   decision   = "non_identity"
   include    = [{ service_token = { token_id = cloudflare_zero_trust_access_service_token.gongzzang_load.id } }]
+  # Cloudflare refuses to delete a policy an application holds: the application lets go first.
+  lifecycle { create_before_destroy = true }
 }
 
 resource "aws_secretsmanager_secret" "gongzzang_load_access" {

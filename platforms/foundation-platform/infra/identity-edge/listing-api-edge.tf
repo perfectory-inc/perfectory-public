@@ -72,6 +72,22 @@ data "cloudflare_zero_trust_tunnel_cloudflared_token" "listing_api" {
   tunnel_id  = cloudflare_zero_trust_tunnel_cloudflared.listing_api.id
 }
 
+# Out of use, and off the member hostname's application (member-api-edge.tf) in this change; the next one deletes both.
+resource "cloudflare_zero_trust_access_service_token" "listing_api_members" {
+  account_id = var.account_id
+  name       = "${local.listing_api.tunnel}-members"
+  duration   = "forever"
+}
+
+resource "cloudflare_zero_trust_access_policy" "listing_api_members" {
+  account_id = var.account_id
+  name       = "${local.listing_api.tunnel}-members"
+  decision   = "non_identity"
+  include    = [{ service_token = { token_id = cloudflare_zero_trust_access_service_token.listing_api_members.id } }]
+  # Cloudflare refuses to delete a policy an application holds: the application lets go first.
+  lifecycle { create_before_destroy = true }
+}
+
 # The listing task's tunnel token (contract listing_api.edge_secret): this stack writes it and the listing task's
 # execution role alone reads it (contract secrets.rule). The value is the Cloudflare resource's own: nothing new is made.
 resource "aws_secretsmanager_secret" "listing_api_edge" {

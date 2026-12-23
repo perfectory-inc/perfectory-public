@@ -80,7 +80,9 @@ resource "cloudflare_zero_trust_access_policy" "console" {
   # e-mail allowlist goes with this change).
   include = [{ login_method = { id = cloudflare_zero_trust_access_identity_provider.console_zitadel.id } }]
   lifecycle {
-    prevent_destroy = true
+    # Cloudflare refuses to delete a policy an application holds: the application lets go first.
+    create_before_destroy = true
+    prevent_destroy       = true
   }
   depends_on = [cloudflare_zero_trust_organization.console]
 }
