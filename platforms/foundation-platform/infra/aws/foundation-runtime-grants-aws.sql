@@ -44,6 +44,8 @@ GRANT SELECT ON TABLE listing.posting_restriction TO foundation_listing;
 GRANT USAGE ON SCHEMA member TO foundation_listing;
 GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing;
 GRANT SELECT (brokerage_id) ON TABLE member.acting_brokerage TO foundation_listing;
+-- The photo uploads a member asked for, counted over a day (x-listing.photo_upload).
+GRANT SELECT, INSERT ON TABLE listing.photo_upload TO foundation_listing;
 -- Its events were the catalog's outbox's until the listing service had its own: what it held there goes.
 REVOKE INSERT ON TABLE catalog.outbox_event FROM foundation_listing, foundation_listing_eraser;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_listing, foundation_listing_eraser;
@@ -145,7 +147,8 @@ GRANT EXECUTE ON FUNCTION
 -- (listing.erase). Deleting a closed listing once its period ends comes with its own narrow function, not a DELETE:
 -- listing.photos_past_retention names its photos for the erasure run to delete first, then
 -- listing.listings_past_retention deletes its versions and their outbox events. A decided report leaves once its own
--- period (dispute_record) ends through listing.listing_reports_past_retention.
+-- period (dispute_record) ends through listing.listing_reports_past_retention. The count of a leaving member's photo
+-- uploads, and of anyone's past its day, leaves through listing.photo_uploads_ended.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_eraser;
 GRANT SELECT ON TABLE listing.listing_current TO foundation_listing_eraser;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_eraser;
@@ -155,7 +158,7 @@ GRANT USAGE ON SCHEMA member TO foundation_listing_eraser;
 GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing_eraser;
 GRANT SELECT (brokerage_id) ON TABLE member.acting_brokerage TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer),
-    listing.listing_reports_past_retention(integer) TO foundation_listing_eraser;
+    listing.listing_reports_past_retention(integer), listing.photo_uploads_ended(uuid[]) TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION
     listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)

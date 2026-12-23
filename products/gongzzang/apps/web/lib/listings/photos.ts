@@ -1,5 +1,5 @@
 /**
- * A listing photo's upload: the platform signs a PUT for the file's SHA-256 and type, the browser puts the bytes
+ * A listing photo's upload: the platform signs a PUT for the file's SHA-256, size and type, the browser puts the bytes
  * straight to the photo store (no server in between), and the confirm answers the key a listing names in `photos`.
  * The store refuses any other bytes than the signed hash.
  */
@@ -19,7 +19,7 @@ export async function sha256Hex(file: Blob): Promise<string> {
 /** Uploads `file` and answers its key. */
 export async function uploadPhoto(file: File): Promise<string> {
   const upload = await apiProxyClient.listingPhotoUpload.postJson<PhotoUpload>({
-    json: { sha256: await sha256Hex(file), media_type: file.type },
+    json: { sha256: await sha256Hex(file), media_type: file.type, size_bytes: file.size },
   });
   const put = await fetch(upload.url, { method: "PUT", headers: upload.headers, body: file });
   if (!put.ok) throw new Error(`the photo store refused the upload (${put.status})`);

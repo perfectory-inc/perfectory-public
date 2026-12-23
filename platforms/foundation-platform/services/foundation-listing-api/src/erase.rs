@@ -111,7 +111,7 @@ pub struct Erased {
 /// Hands the members' office listings over and closes the rest, then ends what is past its period.
 ///
 /// Hands every office's listing `members` own over to its office and closes every other, then deletes every listing closed longer ago than [`EXPIRES`]' days in `keep`
-/// and every report decided longer ago than [`REPORTS_EXPIRE`]' days.
+/// and every report decided longer ago than [`REPORTS_EXPIRE`]' days, and the members' photo upload counts.
 ///
 /// # Errors
 /// `keep` does not name both kinds once and nothing else, the store refuses a read or a write, a listing's status has no `erase` in the
@@ -194,6 +194,11 @@ pub async fn erase_owners(
             erased.listings_closed += 1;
         }
     }
+    sqlx::query("SELECT listing.photo_uploads_ended($1)")
+        .bind(&members)
+        .execute(pool)
+        .await
+        .context("ending the count of photo uploads")?;
     let expired: Vec<Uuid> = sqlx::query_scalar("SELECT listing.listings_past_retention($1)")
         .bind(i32::from(days))
         .fetch_all(pool)

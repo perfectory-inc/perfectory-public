@@ -2,8 +2,8 @@
 //!
 //! A member asks for a presigned PUT at an upload key (the naming contract's
 //! `listing_photo_upload`), puts the file there, and confirms it; the confirm copies it to the key of its bytes
-//! (`listing_photo`), which a listing then names in `photos`. The PUT signs the file's SHA-256 (`x-amz-checksum-sha256`),
-//! so the store refuses any other bytes, and its type; the confirm reads back the hash the PUT signed, the type and the
+//! (`listing_photo`), which a listing then names in `photos`. The PUT signs the file's SHA-256 (`x-amz-checksum-sha256`)
+//! and its size, so the store refuses any other bytes, and its type; a member asks for so many in a day. The confirm reads back the hash the PUT signed, the type and the
 //! size, and copies. Nothing is deleted here: the bucket's lifecycle expires the upload key after a day, and only the
 //! erasure run deletes a photo. The service's keys are the R2 credential vendor's, on the photo prefixes alone
 //! (`listing_api.photos` of the AWS contract), minted for an hour and asked again before they expire.
@@ -16,7 +16,10 @@ use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use anyhow::{anyhow, bail, Context};
 use aws_credential_types::provider::{error::CredentialsError, future, ProvideCredentials};
-use aws_sdk_s3::{config::Credentials, presigning::PresigningConfig};
+use aws_sdk_s3::{
+    config::Credentials,
+    presigning::{PresignedRequest, PresigningConfig},
+};
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
@@ -42,6 +45,8 @@ struct Rules {
     media_types: Vec<String>,
     max_bytes: i64,
     url_seconds: u64,
+    /// How many uploads one member asks for in 24 hours.
+    per_member_per_day: i64,
 }
 
 /// Where photos are put and what they may be.
@@ -130,6 +135,29 @@ impl Photos {
             marker_form: form("listing_photo_public")?,
             purge: None,
         })
+    }
+
+    /// The presigned PUT of `new` at the upload key of `upload_id`: its hash, size and type are signed, so the store takes
+    /// no other file there.
+    async fn put_url(
+        &self,
+        upload_id: Uuid,
+        new: &NewUpload,
+        hash: &Sha256Hex,
+        expires: Duration,
+    ) -> anyhow::Result<PresignedRequest> {
+        self.storage
+            .client()
+            .put_object()
+            .bucket(self.storage.bucket_name())
+            .key(self.upload_key(upload_id))
+            .content_type(&new.media_type)
+            .content_length(new.size_bytes)
+            .checksum_sha256(checksum(hash))
+            .metadata(SHA256_METADATA, hash.as_str())
+            .presigned(PresigningConfig::expires_in(expires)?)
+            .await
+            .map_err(|error| anyhow!("{}", aws_sdk_s3::error::DisplayErrorContext(error)))
     }
 
     /// Sends `photos` to be purged before their markers are deleted: a send that fails leaves the markers, which the
@@ -279,24 +307,63 @@ impl ProvideCredentials for Vendor {
 pub struct NewUpload {
     sha256: String,
     media_type: String,
+    size_bytes: i64,
+}
+
+/// Counts `upload_id` as one of `member`'s uploads of the day; `false`, counting nothing, once they asked for `most`.
+///
+/// # Errors
+/// The store refuses the read or the write.
+pub async fn counted(
+    pool: &PgPool,
+    member: Uuid,
+    upload_id: Uuid,
+    most: i64,
+) -> anyhow::Result<bool> {
+    let mut tx = pool.begin().await?;
+    // One member's uploads are counted one at a time, so requests sent together do not pass the limit together.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('photo_upload:' || $1::text, 0))")
+        .bind(member)
+        .execute(&mut *tx)
+        .await?;
+    let today: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM listing.photo_upload \
+         WHERE member_id = $1 AND asked_at > now() - interval '24 hours'",
+    )
+    .bind(member)
+    .fetch_one(&mut *tx)
+    .await?;
+    if today >= most {
+        return Ok(false);
+    }
+    sqlx::query("INSERT INTO listing.photo_upload (upload_id, member_id) VALUES ($1, $2)")
+        .bind(upload_id)
+        .bind(member)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(true)
 }
 
 fn status(code: StatusCode, detail: &str) -> Response {
     (code, Json(json!({ "detail": detail }))).into_response()
 }
 
-/// The photo store and a member's call, or the answer that ends the request.
-async fn member_call<'s>(state: &'s AppState, headers: &HeaderMap) -> Result<&'s Photos, Response> {
+/// The photo store and the member calling, or the answer that ends the request.
+async fn member_call<'s>(
+    state: &'s AppState,
+    headers: &HeaderMap,
+) -> Result<(&'s Photos, Uuid), Response> {
     let Some(photos) = state.photos.as_deref() else {
         return Err(status(
             StatusCode::SERVICE_UNAVAILABLE,
             "this service takes no photos",
         ));
     };
-    if write::member(state, headers).await?.is_none() {
+    let Some(member) = write::member(state, headers).await? else {
         return Err(status(StatusCode::FORBIDDEN, "only a member puts photos"));
-    }
-    Ok(photos)
+    };
+    Ok((photos, member))
 }
 
 fn failed(error: &impl std::fmt::Display, what: &str) -> Response {
@@ -511,8 +578,8 @@ pub async fn upload(
     headers: HeaderMap,
     Json(new): Json<NewUpload>,
 ) -> Response {
-    let photos = match member_call(&state, &headers).await {
-        Ok(photos) => photos,
+    let (photos, member) = match member_call(&state, &headers).await {
+        Ok(called) => called,
         Err(refusal) => return refusal,
     };
     let (Ok(hash), Some(_)) = (
@@ -524,27 +591,34 @@ pub async fn upload(
             "sha256 is no lowercase hex digest or the type is not taken",
         );
     };
+    if !(1..=photos.rules.max_bytes).contains(&new.size_bytes) {
+        return status(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            &format!("a photo is 1 to {} bytes", photos.rules.max_bytes),
+        );
+    }
     let upload_id = Uuid::now_v7();
-    let expires = Duration::from_secs(photos.rules.url_seconds);
-    let presigned = match PresigningConfig::expires_in(expires) {
-        Ok(config) => {
-            photos
-                .storage
-                .client()
-                .put_object()
-                .bucket(photos.storage.bucket_name())
-                .key(photos.upload_key(upload_id))
-                .content_type(&new.media_type)
-                .checksum_sha256(checksum(&hash))
-                .metadata(SHA256_METADATA, hash.as_str())
-                .presigned(config)
-                .await
+    let most = photos.rules.per_member_per_day;
+    match counted(&state.pool, member, upload_id, most).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return status(
+                StatusCode::TOO_MANY_REQUESTS,
+                &format!("a member uploads at most {most} photos a day"),
+            )
         }
-        Err(error) => return failed(&error, "presigning"),
-    };
-    let presigned = match presigned {
+        Err(error) => {
+            tracing::error!(
+                error = format!("{error:#}"),
+                "a photo upload could not be counted"
+            );
+            return StatusCode::SERVICE_UNAVAILABLE.into_response();
+        }
+    }
+    let expires = Duration::from_secs(photos.rules.url_seconds);
+    let presigned = match photos.put_url(upload_id, &new, &hash, expires).await {
         Ok(presigned) => presigned,
-        Err(error) => return failed(&aws_sdk_s3::error::DisplayErrorContext(error), "presigning"),
+        Err(error) => return failed(&format!("{error:#}"), "presigning"),
     };
     let headers: serde_json::Map<String, Value> = presigned
         .headers()
@@ -574,7 +648,7 @@ pub async fn confirm(
     Path(upload_id): Path<Uuid>,
 ) -> Response {
     let photos = match member_call(&state, &headers).await {
-        Ok(photos) => photos,
+        Ok((photos, _)) => photos,
         Err(refusal) => return refusal,
     };
     let upload = photos.upload_key(upload_id);
@@ -679,8 +753,8 @@ pub fn operations(document: &mut Value) {
     });
     let mut upload = refused.clone();
     upload["201"] = json!({ "description": "미리 서명된 PUT: url 에 headers 를 그대로 실어 파일을 올린다.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PhotoUpload" } } } });
-    upload["422"] =
-        json!({ "description": "sha256 이 소문자 hex 다이제스트가 아니거나, 받지 않는 형식이다." });
+    upload["422"] = json!({ "description": "sha256 이 소문자 hex 다이제스트가 아니거나, 받지 않는 형식이거나, 비었거나 계약보다 크다." });
+    upload["429"] = json!({ "description": "하루에 올릴 수 있는 장수를 넘었다." });
     let mut confirmed = refused;
     confirmed["200"] = json!({ "description": "사진의 키: 매물의 photos 에 적는다.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Photo" } } } });
     confirmed["404"] =
@@ -689,7 +763,7 @@ pub fn operations(document: &mut Value) {
         json!({ "description": "미리 서명된 헤더 없이 올렸거나, 비었거나 계약보다 크다." });
     document["paths"]["/v1/listings/photos"]["post"] = json!({
         "operationId": "uploadListingPhoto",
-        "summary": "사진 한 장을 올릴 미리 서명된 PUT. 파일의 SHA-256 과 형식이 서명에 들어가, 다른 바이트는 저장소가 받지 않는다.",
+        "summary": "사진 한 장을 올릴 미리 서명된 PUT. 파일의 SHA-256 과 크기, 형식이 서명에 들어가, 다른 바이트는 저장소가 받지 않는다.",
         "security": [{ "member": [] }],
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewPhotoUpload" } } } },
         "responses": upload
@@ -703,10 +777,11 @@ pub fn operations(document: &mut Value) {
     });
     let schemas = &mut document["components"]["schemas"];
     schemas["NewPhotoUpload"] = json!({
-        "type": "object", "additionalProperties": false, "required": ["sha256", "media_type"],
+        "type": "object", "additionalProperties": false, "required": ["sha256", "media_type", "size_bytes"],
         "properties": {
             "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "파일 바이트의 SHA-256 (소문자 hex)." },
-            "media_type": { "type": "string", "description": "파일 형식 (계약 x-listing.photo_upload.media_types)." }
+            "media_type": { "type": "string", "description": "파일 형식 (계약 x-listing.photo_upload.media_types)." },
+            "size_bytes": { "type": "integer", "format": "int64", "minimum": 1, "description": "파일의 바이트 수, 계약 x-listing.photo_upload.max_bytes 까지." }
         }
     });
     schemas["PhotoUpload"] = json!({
@@ -749,6 +824,39 @@ mod tests {
         assert_eq!(
             checksum(&hash),
             "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_put_is_signed_for_one_size() -> anyhow::Result<()> {
+        let photos = Photos::new(
+            "synthetic-bucket",
+            "https://synthetic.example.test",
+            Credentials::new("synthetic", "synthetic", None, None, "test"),
+        )?;
+        let new = NewUpload {
+            sha256: "a".repeat(64),
+            media_type: "image/jpeg".to_owned(),
+            size_bytes: 1234,
+        };
+        let hash = Sha256Hex::parse(&new.sha256)?;
+        let put = photos
+            .put_url(Uuid::nil(), &new, &hash, Duration::from_secs(60))
+            .await?;
+        let signed = put
+            .uri()
+            .split('&')
+            .find_map(|part| part.strip_prefix("X-Amz-SignedHeaders="))
+            .unwrap_or_default()
+            .to_owned();
+        for header in ["content-length", "content-type"] {
+            assert!(signed.split("%3B").any(|name| name == header), "{signed}");
+        }
+        assert_eq!(
+            put.headers()
+                .find_map(|(name, value)| (name == "content-length").then_some(value)),
+            Some("1234")
         );
         Ok(())
     }
