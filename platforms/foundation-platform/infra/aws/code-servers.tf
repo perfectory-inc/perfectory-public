@@ -176,7 +176,7 @@ resource "aws_ecs_task_definition" "code_server" {
       interval    = 30
       timeout     = 10
       retries     = 3
-      startPeriod = 120
+      startPeriod = 240
     }
     logConfiguration = {
       logDriver = "awslogs"
