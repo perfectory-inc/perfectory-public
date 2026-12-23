@@ -37,6 +37,11 @@ GATES = (
 WORKFLOW = "foundation-ci.yml"
 CONTRACT = change_scope.load_contract()
 POSTSUBMIT = change_scope.postsubmit_jobs(CONTRACT, WORKFLOW)
+# The one POSTSUBMIT job a presubmit keeps when the change can alter what a database test finds
+# (`reaches_database_tests`): a permission or schema fault otherwise reached main under a green branch.
+POSTGRES_JOB = "postgres-integration"
+# Where a crate says it holds such a test; `cargo xtask integration` finds its targets by the same words.
+DATABASE_TEST = '#[ignore = "live:postgres'
 
 # Which changed path calls for which job: tools/ci/change-scope.json `jobs` (SSOT 34), the one list beside the
 # workflow's own inputs, which `change_scope.py check` holds them inside. Globs name owned components rather than
@@ -50,7 +55,7 @@ RULES = {gate: JOB_PATHS[gate] for gate in GATES}
 # rust-quality and postgres-integration: the change reaches no crate (`change_scope.py crates`);
 # suites: it selects no Python or Node suite (`change_scope.py suites`); supply-chain: it changes
 # no manifest, lock, cargo-deny policy or pinned tool (SUPPLY_CHAIN_RULE).
-CRATE_JOBS = ("rust-quality", "postgres-integration")
+CRATE_JOBS = ("rust-quality", POSTGRES_JOB)
 SUITE_JOB = "suites"
 SUPPLY_CHAIN_JOB = "supply-chain"
 # The release build as a dry run (no attestation, no push). It has work exactly when
@@ -251,12 +256,39 @@ def release_image_selected(event_name: str, paths: Iterable[str] | None) -> bool
     return run
 
 
+def reaches_database_tests(paths: Iterable[str] | None, root: Path = change_scope.ROOT) -> bool:
+    """Whether the change edits Rust or SQL that a crate with a database test is built from; unknown paths: yes.
+    A lock, a definition or a config file alone selects crates too, but leaves this job to the push to main."""
+    if paths is None:
+        return True
+    edited = {path for path in paths if path.endswith((".rs", ".sql", "/Cargo.toml"))}
+    if not edited:
+        return False
+    members = change_scope.workspace_members(root, WORKSPACE)
+    tracked = sorted(set(change_scope.checkout_files(root)) | edited)
+    reads = change_scope.member_reads(root, WORKSPACE, members, tracked)
+    selected, changed, _, _ = change_scope.decide_crates(CONTRACT, WORKSPACE, "pull_request", edited, members, reads)
+    if selected is None:
+        return True
+    return any(
+        DATABASE_TEST in source.read_text(encoding="utf-8")
+        for name in change_scope.closure(members, changed)
+        for source in (root / members[name][0]).rglob("*.rs")
+    )
+
+
+def left_by_presubmit(database_tests: bool) -> frozenset[str]:
+    """The jobs a presubmit leaves to the push to main."""
+    return POSTSUBMIT - {POSTGRES_JOB} if database_tests else POSTSUBMIT
+
+
 def skipped_jobs(
     *, selected: set[str], paths: Iterable[str] | None, crates_answer: str, suites_answer: str,
-    event_name: str,
+    event_name: str, database_tests: bool = False,
 ) -> list[str]:
     """The Foundation CI jobs with no work, from the gate selection and the crate
-    and suite selectors' answers. An empty (unreadable) answer skips none of its jobs."""
+    and suite selectors' answers. An empty (unreadable) answer skips none of its jobs.
+    `database_tests`: `reaches_database_tests`, which only a presubmit asks."""
     skipped = {gate for gate in GATES if gate not in selected}
     if not release_image_selected(event_name, paths):
         skipped.add(RELEASE_JOB)
@@ -272,16 +304,18 @@ def skipped_jobs(
     if not supply_chain_selected(paths, crates_kind != "some"):
         skipped.add(SUPPLY_CHAIN_JOB)
     if event_name == "pull_request":
-        skipped.update(POSTSUBMIT)
+        skipped.update(left_by_presubmit(database_tests))
     return sorted(skipped)
 
 
-def left_to_main_push(*, paths: Iterable[str] | None, crates_answer: str, suites_answer: str) -> list[str]:
+def left_to_main_push(
+    *, paths: Iterable[str] | None, crates_answer: str, suites_answer: str, database_tests: bool = False
+) -> list[str]:
     """The POSTSUBMIT jobs besides the gates this presubmit would have run: what the push to main runs."""
     on_main = skipped_jobs(
         selected=set(GATES), paths=paths, crates_answer=crates_answer, suites_answer=suites_answer, event_name="push",
     )
-    return sorted(job for job in POSTSUBMIT - set(GATES) if job not in on_main)
+    return sorted(job for job in left_by_presubmit(database_tests) - set(GATES) if job not in on_main)
 
 
 def _selector(command: str) -> str:
@@ -315,15 +349,18 @@ def skipped_jobs_main(args: argparse.Namespace) -> int:
             paths, by_path = None, set(GATES)
             selected = by_path - deferred_gates(args.event_name, by_path)
         crates_answer, suites_answer = _selector("crates"), _selector("suites")
+        database_tests = args.event_name == "pull_request" and reaches_database_tests(paths)
         skipped = skipped_jobs(
             selected=selected, paths=paths, crates_answer=crates_answer, suites_answer=suites_answer,
-            event_name=args.event_name,
+            event_name=args.event_name, database_tests=database_tests,
         )
         if args.event_name == "pull_request":
             # The gate jobs do not start on a presubmit, so their own warning (`--gate`) is never
             # printed there: the scope job says what the push to main will run.
             left = sorted(deferred_gates(args.event_name, by_path))
-            left += left_to_main_push(paths=paths, crates_answer=crates_answer, suites_answer=suites_answer)
+            left += left_to_main_push(
+                paths=paths, crates_answer=crates_answer, suites_answer=suites_answer, database_tests=database_tests,
+            )
             for job in left:
                 print(deferral_warning(job))
     print(json.dumps({"affected": args.affected, "skipped_jobs": skipped}, sort_keys=True))
