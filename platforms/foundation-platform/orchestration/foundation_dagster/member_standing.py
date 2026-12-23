@@ -122,7 +122,7 @@ def definitions(platform=None):
 
     sensor = AutomationConditionSensorDefinition(
         "member_standing_automation", target=[key], run_tags=run_tags(platform),
-        default_status=instigators.default_status(platform),
+        default_status=instigators.job_status(standing),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description="Starts members/standing after the roster's load and at its beat with its run's role and size.")
     return Definitions(assets=[member_standing], sensors=[sensor])

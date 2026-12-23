@@ -352,7 +352,7 @@ def definitions(platform=None):
 
     sensors = [AutomationConditionSensorDefinition(
         f"audit_{which}_automation", target=[key], run_tags=run_tags(platform, which),
-        default_status=instigators.default_status(platform),
+        default_status=instigators.job_status(audit[which]),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description=f"Starts audit/{which} on its cron with its run's role and size.")
         for which, key in (("import", import_key), ("digest", digest_key))]

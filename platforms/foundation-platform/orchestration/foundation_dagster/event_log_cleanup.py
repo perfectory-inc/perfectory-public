@@ -132,7 +132,7 @@ def definitions(platform=None):
 
     tags = run_tags(platform)
     sensor = AutomationConditionSensorDefinition(
-        f"{KIND}_automation", target=[key], run_tags=tags, default_status=instigators.default_status(platform),
+        f"{KIND}_automation", target=[key], run_tags=tags, default_status=instigators.job_status(settings),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description="Starts the event log's cleanup at its beat.")
     job = define_asset_job(JOB, selection=[key], run_tags=tags, description="The event log's cleanup, by hand.")

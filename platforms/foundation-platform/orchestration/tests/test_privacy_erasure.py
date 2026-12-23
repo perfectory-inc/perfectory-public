@@ -12,11 +12,13 @@ import pathlib
 import sys
 import unittest
 import urllib.error
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 import aws_stack  # noqa: E402
+from fake_aws import fake_boto3  # noqa: E402
 from foundation_dagster import privacy  # noqa: E402
 
 try:
@@ -306,6 +308,37 @@ class DefinedWithTheMemberService(unittest.TestCase):
         self.assertEqual([asset.key.path for asset in defs.assets], [["privacy", "erasure"]])
         [sensor] = defs.sensors
         self.assertIn("privacy-erase", json.loads(sensor.run_tags["ecs/task_overrides"])["taskRoleArn"])
+
+    def test_a_run_changes_nothing_while_the_contract_does_not_delete(self):
+        platform = privacy.collect_lane.contract()
+        platform["member_api"]["service"]["desired_count"] = 1
+        platform["privacy"]["erase"]["delete"] = False
+        [erasure] = privacy.definitions(platform).assets
+        now = datetime.datetime.now(datetime.timezone.utc)
+        photo = privacy.photo_prefixes(platform)[0]
+        shown, hidden = f"{privacy.marker_prefix()}a.jpg", f"{privacy.marker_prefix()}b.jpg"
+
+        def run(requests):
+            s3 = FakeS3({f"{LEDGER['requests_prefix']}{member}.json": at for member, at in requests.items()}
+                        | {f"{LEDGER['results_prefix']}done.json": now, shown: now, hidden: now})
+            session = mock.Mock()
+            session.client.side_effect = lambda name: {"s3": s3}.get(name, mock.Mock(spec=[]))
+            answers = {"--photos": [f"{photo}c.jpg", "elsewhere/d.jpg"], "--shown-photos": [f"{photo}a.jpg"]}
+            # Any other call of a store, a queue or a machine fails the run: the mocks above have no method.
+            with fake_boto3(), mock.patch.object(privacy, "database_url", return_value="postgres://x"), \
+                    mock.patch.object(privacy, "erase_owner", side_effect=lambda ask, *_: answers[ask[0]]), \
+                    mock.patch.object(privacy.collect_lane, "vended", return_value={"bucket": "b"}), \
+                    mock.patch.object(privacy.collect_lane, "object_store", return_value=s3):
+                sys.modules["boto3"].Session.return_value = session
+                result = erasure(dagster.build_asset_context())
+            self.assertEqual(s3.put, [])
+            return result.metadata
+
+        young = now - datetime.timedelta(days=1)
+        self.assertEqual(run({"done": young, "new": young}),
+                         {"requests": 2, "members_to_erase": 1, "photos_to_delete": 1, "markers_to_delete": 1})
+        with self.assertRaisesRegex(RuntimeError, "deadline"):
+            run({"late": now - datetime.timedelta(days=11)})
 
 
 if __name__ == "__main__":
