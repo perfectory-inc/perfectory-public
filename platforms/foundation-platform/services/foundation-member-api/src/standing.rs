@@ -1,8 +1,8 @@
 //! The daily standing run (`check-standing`): what the roster and the tax office say today ends the memberships they
 //! no longer bear out, the old Gongzzang's imported ones with the rest.
 //!
-//! - An office the roster dropped (a row loaded before, none now: closed) or holds as 업무정지 ends every membership in
-//!   it. A representative the roster proved (`verified_roster_member_id`) and no longer holds at that office is only
+//! - An office the roster dropped (a row loaded before, none now: closed) or holds as 폐업 or 업무정지 ends every
+//!   membership in it. A representative the roster proved (`verified_roster_member_id`) and no longer holds at that office is only
 //!   counted, as is everyone else the roster drops: no one's membership ends and no one is told; the representative
 //!   takes people out (owner 2026-12-02: the roster is not the last word on an office's people). An office the roster
 //!   never held (staff placed it on documents) is not the roster's to end.
@@ -70,11 +70,14 @@ pub async fn run_lister_standing(settings: &ListerStandingSettings) -> anyhow::R
     Ok(lister_standing(&pool, &settings.brokerages, &settings.businesses).await?)
 }
 
-/// `{"brokerages": {id: "open"|"stopped"}, "businesses": {…}}` from what is kept, nothing asked of the tax office.
+/// `{"brokerages": {id: "open"|"stopped"|"closed"}, "businesses": {…}}` from what is kept, nothing asked of the tax
+/// office.
 ///
 /// An office is open while the roster holds it neither 휴업 (as the membership answer's `suspended`), 폐업 nor 업무정지
 /// and it has an active member; a business is open while its kept standing is neither suspended nor closed and it has
-/// an active representative. An id there is no such office or business of is stopped.
+/// an active representative. Closed is for good, as its listings close: a business whose kept standing is closed, an
+/// office the roster holds 폐업 or has left out of two loads in a row (one load gone wrong closes none), and not one the
+/// roster holds under another district now. Every other, an id there is no such office or business of too, is stopped.
 ///
 /// # Errors
 /// The store failed.
@@ -103,27 +106,54 @@ pub async fn lister_standing(
     .bind(businesses)
     .fetch_all(pool)
     .await?;
-    let answer = |asked: &[Uuid], open: &[Uuid]| {
+    let closed_offices: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT b.brokerage_id FROM member.brokerage b \
+         JOIN member.real_estate_broker_office o USING (sigungu_code, registration_no) \
+         WHERE b.brokerage_id = ANY($1) \
+         GROUP BY b.brokerage_id \
+         HAVING (bool_or(o.retired_by_load_id IS NULL) \
+                 AND bool_and(o.retired_by_load_id IS NOT NULL OR o.status_name IS NOT DISTINCT FROM '폐업')) \
+             OR (NOT EXISTS (SELECT FROM member.real_estate_broker_office h \
+                             WHERE h.registration_key = ANY(array_agg(o.registration_key)) AND h.retired_by_load_id IS NULL) \
+                 AND 2 <= (SELECT count(*) FROM member.real_estate_broker_lookup_load l \
+                           WHERE l.completes_load AND l.id >= max(o.retired_by_load_id)))",
+    )
+    .bind(brokerages)
+    .fetch_all(pool)
+    .await?;
+    let closed_businesses: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT business_id FROM member.business_standing_current WHERE business_id = ANY($1) AND standing = 'closed'",
+    )
+    .bind(businesses)
+    .fetch_all(pool)
+    .await?;
+    let answer = |asked: &[Uuid], open: &[Uuid], closed: &[Uuid]| {
         asked
             .iter()
             .map(|id| {
                 (
                     id.to_string(),
-                    if open.contains(id) { "open" } else { "stopped" },
+                    if open.contains(id) {
+                        "open"
+                    } else if closed.contains(id) {
+                        "closed"
+                    } else {
+                        "stopped"
+                    },
                 )
             })
             .collect::<BTreeMap<_, _>>()
     };
     Ok(json!({
-        "brokerages": answer(brokerages, &open_offices),
-        "businesses": answer(businesses, &open_businesses),
+        "brokerages": answer(brokerages, &open_offices, &closed_offices),
+        "businesses": answer(businesses, &open_businesses, &closed_businesses),
     }))
 }
 
 /// What a run did, as its one JSON line says it.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct StandingReport {
-    /// Office memberships ended, by why: `office_gone`, `office_stopped`.
+    /// Office memberships ended, by why: `office_gone`, `office_closed`, `office_stopped`.
     pub brokerage_ended: BTreeMap<String, u64>,
     /// Representatives the roster no longer holds at their office: counted, their membership kept.
     pub representatives_off_roster: u64,
@@ -228,11 +258,15 @@ async fn broker_office_memberships(
 
 /// The active office memberships the roster no longer bears out, with why (`person_gone` is only counted).
 const UNBORNE_OFFICE_MEMBERSHIPS: &str = "\
-SELECT brokerage_id, member_id, version, role, why FROM (
+SELECT DISTINCT brokerage_id, member_id, version, role, why FROM (
 SELECT s.brokerage_id, s.member_id, s.version, s.role,
        CASE WHEN o.id IS NULL AND EXISTS (SELECT FROM member.real_estate_broker_office r
                                            WHERE r.sigungu_code = b.sigungu_code AND r.registration_no = b.registration_no)
               THEN 'office_gone'
+            WHEN o.status_name = '폐업' AND NOT EXISTS (SELECT FROM member.real_estate_broker_office h
+                          WHERE h.sigungu_code = b.sigungu_code AND h.registration_no = b.registration_no
+                            AND h.retired_by_load_id IS NULL AND h.status_name IS DISTINCT FROM '폐업')
+              THEN 'office_closed'
             WHEN o.status_name = '업무정지' THEN 'office_stopped'
             WHEN s.role = 'representative' AND EXISTS (SELECT FROM member.real_estate_broker_member v
                           WHERE v.id = s.verified_roster_member_id

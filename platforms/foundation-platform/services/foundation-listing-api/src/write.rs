@@ -1423,6 +1423,11 @@ mod tests {
         for (action, from, to) in [
             ("pause", "published", "paused"),
             ("resume", "paused", "published"),
+            ("wind_up", "draft", "closed"),
+            ("wind_up", "in_review", "closed"),
+            ("wind_up", "rejected", "closed"),
+            ("wind_up", "published", "closed"),
+            ("wind_up", "paused", "closed"),
         ] {
             let made = lifecycle
                 .find(action, Some(from), "direct")

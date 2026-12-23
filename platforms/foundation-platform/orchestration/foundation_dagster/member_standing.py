@@ -8,9 +8,9 @@ business the National Tax Service says closed, and keeps each business's standin
 (휴업) office or business lists nothing new (the listing service asks the membership answer). The old Gongzzang's
 imported memberships are checked with the rest. Then it holds the listings to the same standing (12-02 notifications
 brief 11.4, 11.8): the listing API's `listers` (as the listing hold role, database.foundation listing_holder_secret) names
-the offices and businesses with a published or paused listing, the member API's `lister-standing` says which stopped
-(closed, suspended, or with no member left; the one rule of an open one), and the listing API's `hold` pauses a stopped
-one's published listings and publishes an open one's paused listings again. A failed run tells Slack and the next day's
+the offices and businesses with a listing not closed, the member API's `lister-standing` says which stopped
+(suspended, or with no member left) and which closed for good (the one rule of an open one), and the listing API's `hold`
+pauses a stopped one's published listings, closes a closed one's and publishes an open one's paused listings again. A failed run tells Slack and the next day's
 run asks again.
 """
 
@@ -63,12 +63,12 @@ def one_line(command, env, run):
 
 
 def hold_listings(listing_url, member_url, run=subprocess.run):
-    """Pauses the listings of the offices and businesses that stopped and publishes those of the open ones again: the
-    counts of `hold`."""
+    """Pauses the listings of the offices and businesses that stopped, closes those of the closed ones and publishes
+    those of the open ones again: the counts of `hold`."""
     listing_env = {collect_lane.env_name("LISTING_HOLD_DATABASE_URL"): listing_url}
     listers = one_line([privacy.LISTING_API, "listers"], listing_env, run)
     if not listers["brokerages"] and not listers["businesses"]:
-        return {"paused": 0, "resumed": 0}
+        return {"paused": 0, "resumed": 0, "closed": 0}
     ask = [os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", privacy.MEMBER_API), "lister-standing"]
     for flag, ids in (("--brokerages", listers["brokerages"]), ("--businesses", listers["businesses"])):
         if ids:
@@ -79,7 +79,7 @@ def hold_listings(listing_url, member_url, run=subprocess.run):
     if unanswered:
         raise RuntimeError(f"lister-standing did not answer for {len(unanswered)} office(s) or business(es)")
     hold = [privacy.LISTING_API, "hold"]
-    for flag, kind in (("--stopped", "stopped"), ("--open", "open")):
+    for flag, kind in (("--stopped", "stopped"), ("--closed", "closed"), ("--open", "open")):
         ids = sorted(lister for lister, said in standing.items() if said == kind)
         if ids:
             hold += [flag, *ids]
@@ -118,7 +118,8 @@ def definitions(platform=None):
         ended = counts.pop("brokerage_ended")
         held = hold_listings(privacy.database_url(secrets, platform, "listing_holder"), member_url)
         return MaterializeResult(metadata={**counts, **{f"brokerage_ended_{why}": n for why, n in ended.items()},
-                                           "listings_paused": held["paused"], "listings_resumed": held["resumed"]})
+                                           "listings_paused": held["paused"], "listings_resumed": held["resumed"],
+                                           "listings_closed": held["closed"]})
 
     sensor = AutomationConditionSensorDefinition(
         "member_standing_automation", target=[key], run_tags=run_tags(platform),
