@@ -94,12 +94,12 @@ INSERT INTO silver_land_right_registration
   SELECT '{P2}', lpad(CAST(i AS VARCHAR), 4, '0'), NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, 's1',
     TIMESTAMP '2099-01-01', NULL FROM range(201) t(i);
 CREATE OR REPLACE TABLE silver_legal_dong_code (region_cd VARCHAR, full_name VARCHAR,
-  status VARCHAR, snapshot_date DATE, lowest_name VARCHAR);
+  status VARCHAR, snapshot_date DATE, lowest_name VARCHAR, ingested_at_utc TIMESTAMP);
 INSERT INTO silver_legal_dong_code VALUES
-  ('9999910100', '옛 이름', '존재', DATE '2099-01-01', '옛'),
-  ('9999910100', ' 합성시 합성동 ', '존재', DATE '2099-02-01', '합성동'),
-  ('9999910300', '합성시 새동', '존재', DATE '2099-02-01', NULL),
-  ('9999910200', '합성시 옛동', '폐지', DATE '2099-02-01', '옛동');
+  ('9999910100', '옛 이름', '존재', DATE '2099-01-01', '옛', TIMESTAMP '2099-01-01'),
+  ('9999910100', ' 합성시 합성동 ', '존재', DATE '2099-02-01', '합성동', TIMESTAMP '2099-02-01'),
+  ('9999910300', '합성시 새동', '존재', DATE '2099-02-01', NULL, TIMESTAMP '2099-02-01'),
+  ('9999910200', '합성시 옛동', '폐지', DATE '2099-02-01', '옛동', TIMESTAMP '2099-02-01');
 CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR,
   valid_from VARCHAR, valid_to VARCHAR, method VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMPTZ,
   row_digest VARCHAR, version_seq BIGINT, row_state VARCHAR);
@@ -374,8 +374,8 @@ fn a_served_parcel_under_a_superseded_code_takes_its_place_s_latest_official_nam
 INSERT INTO silver_parcel_boundary VALUES ('{RELABELLED}', NULL, '{EDITION}', NULL),
   ('{RETIRED}', NULL, '{EDITION}', NULL), ('{SPLIT}', NULL, '{EDITION}', NULL);
 INSERT INTO silver_legal_dong_code VALUES
-  ('9999910400', '합성시 사라진동', '폐지', DATE '2099-02-01', '사라진동'),
-  ('9999910500', '합성구 이어진동', '존재', DATE '2099-02-01', '이어진동');
+  ('9999910400', '합성시 사라진동', '폐지', DATE '2099-02-01', '사라진동', TIMESTAMP '2099-02-01'),
+  ('9999910500', '합성구 이어진동', '존재', DATE '2099-02-01', '이어진동', TIMESTAMP '2099-02-01');
 INSERT INTO gold_place_id_bridge VALUES
   ('parcel', 's', 'pl-r', '{RELABELLED}', '2099-01-01', NULL, NULL, 'r1', NULL, NULL, 1, NULL),
   ('parcel', 's', 'pl-r', '{RELABELLED}', '2099-01-01', '2099-02-01', 'code_change_official', 'r2', NULL,
