@@ -55,6 +55,7 @@ import os
 from dagster import (AssetKey, DagsterEventType, DagsterRunStatus, DefaultSensorStatus, Definitions, RunsFilter,
                      SensorEvaluationContext, SkipReason, StaticPartitionsDefinition, sensor)
 from dagster._core.definitions.data_version import CachingStaleStatusResolver, StaleCauseCategory, StaleStatus
+from dagster._core.definitions.events import AssetKeyPartitionKey
 from dagster._core.event_api import RunStatusChangeRecordsFilter
 from dagster._core.loader import LoadingContext
 from dagster._core.scheduler.instigation import InstigatorStatus
@@ -65,6 +66,7 @@ from dagster._time import get_current_timestamp
 from foundation_dagster import code_change
 from foundation_dagster import collect_lane
 from foundation_dagster import findings
+from foundation_dagster import instigators
 from foundation_dagster import sido_partitions
 
 TOPIC_ENVIRONMENT = "DAGSTER_ALARM_TOPIC_ARN"
@@ -307,16 +309,21 @@ def settled(instance, key, partition=None):
     return record if record is not None or partition is None else settled_in(instance, key, None)
 
 
+def settles(record, partition):
+    """Whether materialization `record` settled partition `partition` (None: the whole table)."""
+    metadata = record.asset_materialization.metadata or {}
+    outcome = metadata.get("outcome")
+    return ((outcome is None or outcome.value not in (collect_lane.WAITING, collect_lane.HELD, code_change.NOT_REBUILT))
+            and sido_partitions.ONE_SIDO not in metadata and record.partition_key == partition)
+
+
 def settled_in(instance, key, partition):
     """settled of the materializations of partition `partition` alone (None: of the whole table)."""
     cursor = None
     while True:
         page = sido_partitions.materializations(instance, key, partition, SETTLED_PAGE, cursor)
         for record in page.records:
-            metadata = record.asset_materialization.metadata or {}
-            outcome = metadata.get("outcome")
-            if (outcome is None or outcome.value not in (collect_lane.WAITING, collect_lane.HELD, code_change.NOT_REBUILT)) \
-                    and sido_partitions.ONE_SIDO not in metadata and record.partition_key == partition:
+            if settles(record, partition):
                 return record
         if not page.has_more:
             return None
@@ -324,7 +331,7 @@ def settled_in(instance, key, partition):
 
 
 # The materializations read at a time while looking past a lane's waiting ones (a page, not a bound).
-SETTLED_PAGE = 50
+SETTLED_PAGE = 10
 
 
 @sensor(name="alarm_on_lane_incidents", default_status=DefaultSensorStatus.RUNNING, minimum_interval_seconds=60)
@@ -452,32 +459,38 @@ def behind_loads(instance, asset_graph):
     reads it fresh (W129). The lane and the time are of what it last settled (settled), so a run that waits does not
     restart the day; one that never settled has no time (-inf). A partitioned asset has no stale status without its
     partition (dagster 1.13 data_version.py): a table cut into 시도 (sido_partitions) is judged a partition at a time,
-    `<table>[<시도>]`; a files or editions partition is no load's table."""
-    lanes = collect_lane.contract()["collect"]["lanes"]
+    `<table>[<시도>]`; a files or editions partition is no load's table.
+
+    Its reads are batched, and an asset's newest record is read once, by the resolver's own cached reader: read one by
+    one they took over a tick's 60 s, so no hour's judgement was ever saved (66 failed ticks a day, 2026-12-23)."""
+    platform = collect_lane.contract()
+    declared = platform["collect"]["lanes"]
+    lanes = {name for name, lane in declared.items() if judged(platform, lane)}
     resolver = CachingStaleStatusResolver(instance, asset_graph, TickReads(instance))
-    keys = sorted(asset_graph.materializable_asset_keys, key=lambda key: key.to_user_string())
-    pairs = [(key, partition) for key in keys for partition in partitions_judged(asset_graph.get(key))]
-    # Every unpartitioned load's latest materialization in one read, not one an asset (newest_evaluations).
-    latest_of = {record.asset_entry.asset_key: record.asset_entry.last_materialization
-                 for record in instance.get_asset_records([key for key, partition in pairs if partition is None])}
-    found = {}
+    ops = {key: asset_graph.get(key).assets_def.node_def.name for key in asset_graph.materializable_asset_keys}
+    pairs = [(key, partition) for key in sorted(ops, key=lambda key: key.to_user_string())
+             if ops[key] in lanes or ops[key] not in declared for partition in partitions_judged(asset_graph.get(key))]
+    reads = resolver.instance_queryer
+    reads.prefetch_asset_records(asset_graph.get_all_asset_keys())
+    found, behind = {}, {}
     for key, partition in pairs:
-        latest = latest_of.get(key) if partition is None else sido_partitions.latest(instance, key, partition)
+        latest = reads.get_latest_materialization_or_observation_record(AssetKeyPartitionKey(key, partition))
         shown = key.to_user_string() + (f"[{partition}]" if partition is not None else "")
         if latest is None:
-            name = never_made(instance, asset_graph, key, lanes)
-            if name is not None:
-                found[shown] = (name, float("-inf"))
+            if ops[key] in lanes and never_made(reads, asset_graph, key):
+                found[shown] = (ops[key], float("-inf"))
             continue
-        if not waited(latest) and (resolver.get_status(key, partition) != StaleStatus.STALE or all(
+        if not waited(latest.event_log_entry) and (resolver.get_status(key, partition) != StaleStatus.STALE or all(
                 cause.category == StaleCauseCategory.DEPENDENCIES
                 for cause in resolver.get_stale_causes(key, partition))):
             continue
-        record = settled(instance, key, partition)
-        event = record.event_log_entry if record is not None else latest
-        run = instance.get_run_by_id(event.run_id)
-        name = run.tags.get(collect_lane.LANE_TAG) if run is not None else None
-        if name in lanes and collect_lane.started_by_inputs(lanes[name]):
+        record = latest if settles(latest, partition) else settled(instance, key, partition)
+        behind[shown] = ((record or latest).run_id, record)
+    runs = {run.run_id: run for run in instance.get_runs(RunsFilter(run_ids=sorted({run_id for run_id, _ in behind.values()})))
+            } if behind else {}
+    for shown, (run_id, record) in behind.items():
+        name = runs[run_id].tags.get(collect_lane.LANE_TAG) if run_id in runs else None
+        if name in lanes:
             found[shown] = (name, record.timestamp if record is not None else float("-inf"))
     return found
 
@@ -490,18 +503,20 @@ def partitions_judged(node):
     return node.partitions_def.get_partition_keys() if isinstance(node.partitions_def, StaticPartitionsDefinition) else []
 
 
-def never_made(instance, asset_graph, key, lanes):
-    """The lane of load table `key` that no run ever materialized though one of its inputs was, None otherwise: behind
-    since its inputs were made. A lane whose first run never comes (its automation never asks, or every run fails before
-    it reports) was skipped here, so a served output with no running producer alerted nothing (coordinator 2026-12-16,
-    W136). Its lane is the asset's op (a lane's multi_asset is named by its job id); a paused lane is stopped on purpose
-    (contract `paused`, the only stop switch) and is not judged."""
-    name = asset_graph.get(key).assets_def.node_def.name
-    lane = lanes.get(name)
-    if lane is None or not collect_lane.started_by_inputs(lane) or lane.get("paused") is True:
-        return None
-    parents = asset_graph.get(key).parent_keys
-    return name if any(instance.get_latest_materialization_event(parent) is not None for parent in parents) else None
+def judged(platform, lane):
+    """Whether contract lane `lane` is a load whose falling behind is news: one stopped on purpose, by its own `paused` or
+    with every data lane (instigators.lane_status), falls behind because it was stopped."""
+    return (collect_lane.started_by_inputs(lane) and lane.get("paused") is not True
+            and instigators.lane_status(platform, lane) == DefaultSensorStatus.RUNNING)
+
+
+def never_made(reads, asset_graph, key):
+    """Whether one of the inputs of load table `key`, that no run ever materialized, was made: it is behind since. A lane
+    whose first run never comes (its automation never asks, or every run fails before it reports) was skipped here, so a
+    served output with no running producer alerted nothing (coordinator 2026-12-16, W136). Its lane is the asset's op (a
+    lane's multi_asset is named by its job id)."""
+    parents = [reads.get_asset_record(parent) for parent in asset_graph.get(key).parent_keys]
+    return any(parent and parent.asset_entry.last_materialization for parent in parents)
 
 
 def waited(entry):
