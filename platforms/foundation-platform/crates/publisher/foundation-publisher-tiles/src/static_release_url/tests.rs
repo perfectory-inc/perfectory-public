@@ -1,42 +1,5 @@
 use super::*;
-use crate::runtime_environment::RUNTIME_ENVIRONMENT_ENV;
-#[test]
-fn static_guard_requires_explicit_environment_and_public_staging_address() {
-    const CHILD: &str = "STATIC_URL_GUARD_TEST_CHILD";
-    if let Ok(environment) = std::env::var(CHILD) {
-        let result = guard_static_promotion_url(
-            "static_pmtiles",
-            "http://127.0.0.1:3111/parcels-test/{z}/{x}/{y}",
-        );
-        assert_eq!(
-            result.is_ok(),
-            matches!(environment.as_str(), "local" | "ci")
-        );
-        if environment == "missing" {
-            assert!(result
-                .unwrap_err()
-                .to_string()
-                .contains(RUNTIME_ENVIRONMENT_ENV));
-        }
-        return;
-    }
-    for environment in ["missing", "staging", "production", "local", "ci", "invalid"] {
-        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
-        command.args(["--exact", "static_release_url::tests::static_guard_requires_explicit_environment_and_public_staging_address", "--nocapture"])
-            .env(CHILD, environment)
-            .env_remove(RUNTIME_ENVIRONMENT_ENV);
-        if environment != "missing" {
-            command.env(RUNTIME_ENVIRONMENT_ENV, environment);
-        }
-        let output = command.output().unwrap();
-        assert!(
-            output.status.success(),
-            "{environment}: {}{}",
-            String::from_utf8_lossy(&output.stdout),
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-}
+
 #[test]
 fn public_tile_address_refuses_what_a_browser_cannot_reach() {
     for refused in [
@@ -86,30 +49,4 @@ fn public_tile_address_refuses_what_a_browser_cannot_reach() {
             .as_deref(),
         Some("https://tiles.example.com/v1")
     );
-}
-
-#[test]
-fn production_guard_refuses_static_loopback_but_keeps_local_proofs() {
-    let template = "http://127.0.0.1:3111/parcels-test/{z}/{x}/{y}";
-    assert!(validate_static_promotion_url(
-        RuntimeEnvironment::Production,
-        "static_pmtiles",
-        template
-    )
-    .is_err());
-    for environment in [RuntimeEnvironment::Local, RuntimeEnvironment::Ci] {
-        assert!(validate_static_promotion_url(environment, "static_pmtiles", template).is_ok());
-    }
-    assert!(validate_static_promotion_url(
-        RuntimeEnvironment::Production,
-        "dynamic_postgis",
-        template
-    )
-    .is_ok());
-    assert!(validate_static_promotion_url(
-        RuntimeEnvironment::Production,
-        "static_pmtiles",
-        "https://tiles.example.com/parcels-test/{z}/{x}/{y}"
-    )
-    .is_ok());
 }

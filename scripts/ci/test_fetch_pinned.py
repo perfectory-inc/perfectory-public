@@ -288,21 +288,12 @@ class RegistryTest(unittest.TestCase):
                     resolved += 1
         self.assertGreater(resolved, 0)
 
-    def test_a_ci_runner_resolves_every_tool_and_the_static_release_contract(self) -> None:
+    def test_a_ci_runner_resolves_every_tool_and_the_contracts_files(self) -> None:
         registry = fetch_pinned.load_registry()
         names = {name for name, _, _ in fetch_pinned.all_pins(registry, "linux", "x86_64")}
         ci_tools = {name for name, spec in registry["tools"].items() if fetch_pinned.used_by_ci(spec, "linux")}
         self.assertTrue(ci_tools <= names)
         self.assertGreater(len(names), len(ci_tools))
-
-    def test_the_windows_runner_prefetches_only_the_static_release_toolchain(self) -> None:
-        # Its one job (static-release-toolchain-windows) runs only the contract's tools; the cache
-        # held every tool, 350 MB of a 300 MB budget shared with Linux (2026-11-21).
-        registry = fetch_pinned.load_registry()
-        names = {name for name, _, _ in fetch_pinned.all_pins(registry, "windows", "x86_64")}
-        contract = {fetch_pinned._asset_name(url) for url, _ in fetch_pinned.contract_pins(registry, "windows", "x86_64")}
-        self.assertEqual(names, contract)
-        self.assertTrue(contract)
 
     def test_ci_names_only_systems_the_tool_is_pinned_for(self) -> None:
         spec = {"os": {"linux": "linux"}}

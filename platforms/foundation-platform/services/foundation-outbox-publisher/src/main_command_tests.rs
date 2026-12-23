@@ -472,39 +472,6 @@ fn import_provider_acquisition_landing_command_is_explicit() -> anyhow::Result<(
 }
 
 #[test]
-fn boundary_publication_commands_are_explicit() -> anyhow::Result<()> {
-    let cases = [
-        (
-            "write-official-administrative-boundary-source-snapshot",
-            Command::WriteOfficialAdministrativeBoundarySourceSnapshot,
-        ),
-        (
-            "publish-administrative-boundary-postgis",
-            Command::PublishAdministrativeBoundaryPostgis,
-        ),
-        (
-            "publish-industrial-complex-boundary-postgis",
-            Command::PublishIndustrialComplexBoundaryPostgis,
-        ),
-        (
-            "publish-parcel-boundary-postgis",
-            Command::PublishParcelBoundaryPostgis,
-        ),
-        (
-            "promote-administrative-boundary-runtime",
-            Command::PromoteAdministrativeBoundaryRuntime,
-        ),
-    ];
-    for (raw, expected) in cases {
-        assert_eq!(
-            parse_command(["foundation-outbox-publisher", raw])?,
-            expected
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn verify_lakehouse_engine_extensions_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
@@ -566,30 +533,6 @@ fn the_silver_lane_commands_are_explicit() -> anyhow::Result<()> {
             command
         );
     }
-    Ok(())
-}
-
-#[test]
-fn static_release_toolchain_preflight_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "verify-static-release-toolchain",
-        ])?,
-        Command::VerifyStaticReleaseToolchain
-    );
-    Ok(())
-}
-
-#[test]
-fn industrial_complex_static_release_publish_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "publish-industrial-complex-boundary-static-release",
-        ])?,
-        Command::PublishIndustrialComplexBoundaryStaticRelease
-    );
     Ok(())
 }
 

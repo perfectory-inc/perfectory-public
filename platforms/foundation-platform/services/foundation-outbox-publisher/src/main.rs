@@ -36,8 +36,6 @@ use tokio::sync::watch;
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 mod administrative_boundary_load;
-mod administrative_boundary_postgis_publish;
-mod administrative_boundary_runtime_promote;
 use foundation_publisher_collection::bronze_file_landing;
 use foundation_publisher_collection::bronze_line_objects;
 use foundation_publisher_collection::bronze_object_members;
@@ -48,7 +46,6 @@ use foundation_publisher_collection::building_hub_bulk_collection_plan;
 use foundation_publisher_collection::building_hub_bulk_ingest;
 use foundation_publisher_silver::building_register_floor_silver_export;
 use foundation_publisher_silver::hub_provider_release;
-use foundation_publisher_tiles::boundary_static_release_publish;
 mod bronze_ledger_objects;
 mod building_register_title_silver_export;
 mod building_register_unit_area_silver_export;
@@ -70,9 +67,7 @@ mod describe_checks;
 mod industrial_complex_address_resolution_build;
 mod industrial_complex_address_source_collect;
 mod industrial_complex_boundary_load;
-mod industrial_complex_boundary_postgis_publish;
 mod industrial_complex_boundary_silver_export;
-mod industrial_complex_boundary_static_release_publish;
 mod industrial_complex_bronze_raw_jsonl_export;
 mod industrial_complex_canonical_load;
 mod industrial_complex_gold_pointer_publish;
@@ -129,15 +124,10 @@ mod lineage_review_queue_versions_build;
 mod lineage_steward_fold;
 mod map_edit_fold_lane;
 mod map_edit_handoff_export;
-mod official_administrative_boundary_source_snapshot;
 mod parcel_boundary_handoff_export;
 mod parcel_lineage_derive;
 mod polygon_handoff_export;
 use foundation_publisher_collection::page_collector;
-mod parcel_boundary_postgis_publish;
-mod parcel_boundary_runtime_promote;
-mod parcel_projection_digest;
-mod parcel_publication_contract;
 mod place_id_versions_build;
 mod place_link_versions_build;
 use foundation_publisher_collection::provider_acquisition_import;
@@ -149,13 +139,6 @@ use foundation_publisher_silver::remote_lakehouse_job;
 #[cfg(test)]
 use publisher_runtime::parse_webhook_endpoint_specs;
 use publisher_runtime::{run_publisher, run_publisher_once};
-mod scoring_pairs_export;
-mod served_handoff;
-mod serving_source_lineage_register;
-mod shapefile_polygon_reader;
-mod tile_assets;
-mod zoning_handoff_export;
-use foundation_publisher_tiles::static_release_toolchain;
 mod audit_digest;
 mod audit_import;
 mod audit_import_file;
@@ -170,12 +153,16 @@ mod parcel_boundaries_silver_load;
 mod parcel_registry_load;
 mod real_estate_broker_lookup_load;
 mod rt_molit_silver_load;
+mod scoring_pairs_export;
+mod served_handoff;
+mod shapefile_polygon_reader;
+mod tile_assets;
 mod unit_official_price_versions_build;
+mod zoning_handoff_export;
 use foundation_publisher_collection::vworld_cadastral_silver_shard_export;
 use foundation_publisher_collection::vworld_dataset_collection_plan;
 use foundation_publisher_collection::vworld_dataset_file_ingest;
 use foundation_publisher_collection::vworld_dataset_file_inventory;
-use foundation_publisher_tiles::vector_tile_runtime_promote;
 
 const TOKIO_WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
 /// `1` makes the command end with its `foundation-run-usage` line (`run_usage_line`). Opt-in: a command that
@@ -342,14 +329,6 @@ enum Command {
     PlanBuildingHubBulkCollection,
     #[command(name = "plan-vworld-dataset-collection")]
     PlanVWorldDatasetCollection,
-    #[command(name = "publish-administrative-boundary-postgis")]
-    PublishAdministrativeBoundaryPostgis,
-    #[command(name = "publish-industrial-complex-boundary-postgis")]
-    PublishIndustrialComplexBoundaryPostgis,
-    #[command(name = "publish-industrial-complex-boundary-static-release")]
-    PublishIndustrialComplexBoundaryStaticRelease,
-    #[command(name = "publish-parcel-boundary-postgis")]
-    PublishParcelBoundaryPostgis,
     #[command(name = "run-map-edit-fold")]
     RunMapEditFold,
     #[command(name = "bake-lakehouse-tiles")]
@@ -413,12 +392,6 @@ enum Command {
     ExportLegalDongStewardDecisions,
     #[command(name = "record-lineage-steward-folds")]
     RecordLineageStewardFolds,
-    #[command(name = "promote-administrative-boundary-runtime")]
-    PromoteAdministrativeBoundaryRuntime,
-    #[command(name = "promote-parcel-boundary-runtime")]
-    PromoteParcelBoundaryRuntime,
-    #[command(name = "write-official-administrative-boundary-source-snapshot")]
-    WriteOfficialAdministrativeBoundarySourceSnapshot,
     #[command(name = "import-provider-acquisition-landing")]
     ImportProviderAcquisitionLanding,
     #[command(name = "load-industrial-complex-canonical")]
@@ -435,16 +408,12 @@ enum Command {
     ShowBuildingByPnuServingState,
     #[command(name = "publish-outbox-once")]
     PublishOutboxOnce,
-    #[command(name = "register-serving-source-lineage")]
-    RegisterServingSourceLineage,
     #[command(name = "run")]
     RunPublisher,
     #[command(name = "lakehouse-query")]
     LakehouseQuery(answers_file::AnswersFile),
     #[command(name = "lakehouse-rebuild-publish")]
     LakehouseRebuildPublish,
-    #[command(name = "verify-static-release-toolchain")]
-    VerifyStaticReleaseToolchain,
     #[command(name = "verify-lakehouse-engine-extensions")]
     VerifyLakehouseEngineExtensions,
     #[command(name = "verify-search-engine")]
@@ -816,16 +785,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         }
         Command::PlanVWorldDatasetCollection => Box::pin(vworld_dataset_collection_plan::run()),
         Command::RunSilverRefresh => Box::pin(remote_lakehouse_job::run_silver_refresh()),
-        Command::PublishAdministrativeBoundaryPostgis => {
-            Box::pin(administrative_boundary_postgis_publish::run())
-        }
-        Command::PublishIndustrialComplexBoundaryPostgis => {
-            Box::pin(industrial_complex_boundary_postgis_publish::run())
-        }
-        Command::PublishIndustrialComplexBoundaryStaticRelease => {
-            Box::pin(industrial_complex_boundary_static_release_publish::run())
-        }
-        Command::PublishParcelBoundaryPostgis => Box::pin(parcel_boundary_postgis_publish::run()),
         Command::RunMapEditFold => Box::pin(map_edit_fold_lane::run()),
         Command::BakeLakehouseTiles => Box::pin(lakehouse_tile_bake::run()),
         Command::RunTileStep => Box::pin(tile_assets::run_step()),
@@ -869,29 +828,16 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(lineage_steward_fold::export_legal_dong())
         }
         Command::RecordLineageStewardFolds => Box::pin(lineage_steward_fold::record()),
-        Command::PromoteAdministrativeBoundaryRuntime => {
-            Box::pin(administrative_boundary_runtime_promote::run())
-        }
-        Command::PromoteParcelBoundaryRuntime => Box::pin(parcel_boundary_runtime_promote::run()),
-        Command::WriteOfficialAdministrativeBoundarySourceSnapshot => {
-            Box::pin(async { official_administrative_boundary_source_snapshot::write() })
-        }
         Command::PublishIndustrialComplexGoldPointer => {
             Box::pin(industrial_complex_gold_pointer_publish::run())
         }
         Command::PublishOutboxOnce => Box::pin(run_publisher_once()),
         Command::IngestVWorldDatasetFiles => Box::pin(vworld_dataset_file_ingest::run()),
         Command::InventoryVWorldDatasetFiles => Box::pin(vworld_dataset_file_inventory::run()),
-        Command::RegisterServingSourceLineage => Box::pin(serving_source_lineage_register::run()),
         Command::RunPublisher => Box::pin(run_publisher()),
         // main() runs it before any runtime starts and exits with its outcome.
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),
         Command::LakehouseRebuildPublish => Box::pin(lakehouse_rebuild_publish::run()),
-        Command::VerifyStaticReleaseToolchain => Box::pin(async {
-            static_release_toolchain::verify(std::time::Duration::from_secs(30))
-                .await
-                .map(|_| ())
-        }),
         Command::VerifyLakehouseEngineExtensions => {
             Box::pin(async { foundation_publisher_silver::duckdb_extensions::verify() })
         }

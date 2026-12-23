@@ -1,5 +1,4 @@
-//! Shared address policy for immutable static tile publication and production promotion.
-use crate::runtime_environment::RuntimeEnvironment;
+//! Shared address policy for immutable static tile publication.
 use anyhow::{ensure, Context as _};
 
 /// The base of the tile URL written into the release. That URL is immutable once published and
@@ -66,37 +65,9 @@ pub fn base_url(raw: &str) -> anyhow::Result<String> {
     let value = raw.trim_end_matches('/');
     ensure!(
         value.starts_with("http://") || value.starts_with("https://"),
-        "Martin base URLs must use http or https"
+        "tile base URLs must use http or https"
     );
     Ok(value.to_owned())
-}
-
-/// Keep local/CI proofs usable while checking production static selections at the final gate.
-pub fn guard_static_promotion_url(source_kind: &str, template: &str) -> anyhow::Result<()> {
-    if source_kind != "static_pmtiles" {
-        return Ok(());
-    }
-    let environment = RuntimeEnvironment::from_env()?;
-    validate_static_promotion_url(environment, source_kind, template)
-}
-
-fn validate_static_promotion_url(
-    environment: RuntimeEnvironment,
-    source_kind: &str,
-    template: &str,
-) -> anyhow::Result<()> {
-    if !matches!(
-        environment,
-        RuntimeEnvironment::Local | RuntimeEnvironment::Ci
-    ) && source_kind == "static_pmtiles"
-    {
-        let address = template
-            .strip_suffix("/{z}/{x}/{y}")
-            .context("static tile template must end with /{z}/{x}/{y}")?;
-        public_tiles_base_url(address)
-            .context("staging/production static promotion requires a public tile address")?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -82,15 +82,6 @@
   ],
   "dependencies": [
     {
-      "from": "serving-admin-boundary",
-      "to": "admin-tiles",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "promote-administrative-boundary-runtime"
-      ]
-    },
-    {
       "from": "map-edit-store",
       "to": "silver-map-edit-ledger",
       "relation": "feeds",

@@ -60,9 +60,7 @@ use sha2::{Digest as _, Sha256};
 use sqlx::{PgPool, Row as _};
 use uuid::Uuid;
 
-use crate::boundary_static_release_publish::{
-    bounded_failure_reason, create_only_upload_and_rehash,
-};
+use crate::create_only_upload::{bounded_failure_reason, create_only_upload_and_rehash};
 use crate::tile_derivative_object_storage::TileDerivativeR2Config;
 
 #[path = "pmtiles_feature_ids.rs"]
