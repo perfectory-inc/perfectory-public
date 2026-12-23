@@ -14,7 +14,6 @@ export type Route =
   | { page: "review-list" }
   | { page: "review-item"; itemId: string }
   | { page: "flow"; tab: FlowTab; focus: FlowFocus | null }
-  | { page: "tiles" }
   | { page: "complexes" }
   | { page: "listing-review-list" }
   | { page: "listing-review-item"; listingId: string }
@@ -47,7 +46,6 @@ export function resolveRoute(path: string): Route {
     const tab = FLOW_TABS.find((candidate) => candidate.id === flow[1])?.id ?? "freshness";
     return { page: "flow", tab, focus: flowFocus(new URLSearchParams(query)) };
   }
-  if (target === "/tiles") return { page: "tiles" };
   if (target === "/complexes") return { page: "complexes" };
   if (target === "/listings") return { page: "listing-review-list" };
   const listingId = target.match(/^\/listings\/([0-9a-f-]{36})$/)?.[1];
@@ -91,7 +89,6 @@ function flowFocus(params: URLSearchParams): FlowFocus | null {
 export const MENU = [
   { href: "#/", label: "필지 계보 검토", page: ["review-list", "review-item"] },
   { href: "#/flow", label: "데이터 흐름", page: ["flow"] },
-  { href: "#/tiles", label: "지도 타일 발행", page: ["tiles"] },
   { href: "#/complexes", label: "산업단지", page: ["complexes"] },
   { href: "#/listings", label: "매물 검토", page: ["listing-review-list", "listing-review-item"] },
   { href: "#/reports", label: "매물 신고", page: ["report-list", "report-item"] },

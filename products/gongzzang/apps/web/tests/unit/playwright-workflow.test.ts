@@ -22,7 +22,6 @@ const XTASK_MAIN = resolve(__dirname, "../../../../../../tools/xtask/src/main.rs
 
 const REQUIRED_BUILD_ENV = [
   "GONGZZANG_API_URL",
-  "NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL",
   "NAVER_MAPS_CLIENT_ID",
   "ZITADEL_ISSUER",
   "ZITADEL_CLIENT_ID",

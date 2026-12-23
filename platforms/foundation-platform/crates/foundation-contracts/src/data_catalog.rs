@@ -48,10 +48,8 @@ pub struct DataCatalogSearchPage {
 pub struct DataCatalogField {
     /// Column path.
     pub path: String,
-    /// Type as the catalog records it.
-    pub native_type: Option<String>,
-    /// What the column holds.
-    pub description: Option<String>,
+    /// The column's type, as the table's contract names it.
+    pub native_type: String,
 }
 
 /// An entity and the entities one step before and after it.

@@ -34,7 +34,7 @@ describe("routes", () => {
   });
 
   it("has one menu for the flow and none for the moved pages", () => {
-    expect(MENU.map((item) => item.href)).toEqual(["#/", "#/flow", "#/tiles", "#/complexes", "#/listings", "#/reports", "#/terms", "#/office-members", "#/inquiries", "#/audit"]);
+    expect(MENU.map((item) => item.href)).toEqual(["#/", "#/flow", "#/complexes", "#/listings", "#/reports", "#/terms", "#/office-members", "#/inquiries", "#/audit"]);
   });
 
   it("opens the terms versions", () => {
@@ -72,7 +72,6 @@ describe("routes", () => {
       page: "review-item",
       itemId: "00000000-0000-0000-0000-000000000001",
     });
-    expect(resolveRoute("/tiles")).toEqual({ page: "tiles" });
     expect(resolveRoute("/complexes")).toEqual({ page: "complexes" });
   });
 

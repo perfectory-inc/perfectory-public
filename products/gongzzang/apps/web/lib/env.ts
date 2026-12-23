@@ -126,11 +126,7 @@ const requiredZitadelIdentifier = z
 // The Gongzzang API, which only the server calls (the browser goes through /api/proxy): in the same task, so a
 // loopback http URL is right in production too.
 const gongzzangApiUrl = isProduction ? requiredUrl : requiredUrl.default("http://localhost:8080");
-// A local platform serves the runtime manifest at its own origin; without one, the map reads the tile gateway's
-// (lib/map/vector-tile-manifest.ts).
-const foundationPlatformBaseUrl = (
-  isProduction ? optionalProductionPublicUrl : optionalUrl
-).transform((url) => url && asBase(url));
+// The runtime manifest the map reads; absent, the tile gateway's (lib/map/vector-tile-manifest.ts).
 const tilesManifestUrl = isProduction ? optionalProductionPublicUrl : optionalUrl;
 // The R2 edge that serves pre-baked parcel-by-PNU JSON. Parcel detail reads
 // this directly, no server hop: the browser fetches the baked object through the thin
@@ -145,7 +141,6 @@ const platformServingUrl = (gateway: keyof typeof platformHosts.public) =>
 const parcelEdgeBaseUrl = platformServingUrl("parcel_by_pnu_gateway");
 
 const PublicEnvSchema = z.object({
-  NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: foundationPlatformBaseUrl,
   NEXT_PUBLIC_TILES_MANIFEST_URL: tilesManifestUrl,
   NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: parcelEdgeBaseUrl,
   NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: platformServingUrl("building_by_pnu_gateway"),
@@ -197,7 +192,6 @@ const isServer = typeof window === "undefined";
 const Schema = isServer ? ServerEnvSchema : PublicEnvSchema;
 
 const parsed = Schema.safeParse({
-  NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL: process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL,
   NEXT_PUBLIC_TILES_MANIFEST_URL: process.env.NEXT_PUBLIC_TILES_MANIFEST_URL,
   NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: process.env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL,
   NEXT_PUBLIC_BUILDING_EDGE_BASE_URL: process.env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL,

@@ -15,7 +15,6 @@ import { ReviewItemPage } from "./pages/ReviewItemPage";
 import { ReviewListPage } from "./pages/ReviewListPage";
 import { OfficeMembersPage } from "./pages/OfficeMembersPage";
 import { TermsPage } from "./pages/TermsPage";
-import { TilesPage } from "./pages/TilesPage";
 
 function useHashRoute(): string {
   const [hash, setHash] = useState(window.location.hash);
@@ -92,8 +91,6 @@ export function App() {
           <ReviewItemPage client={client} itemId={page.itemId} me={current.sub} />
         ) : page.page === "flow" ? (
           <FlowPage client={client} tab={page.tab} focus={page.focus} />
-        ) : page.page === "tiles" ? (
-          <TilesPage client={client} />
         ) : page.page === "complexes" ? (
           <ComplexesPage client={client} />
         ) : page.page === "listing-review-list" ? (

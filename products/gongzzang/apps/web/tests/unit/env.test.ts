@@ -16,8 +16,6 @@ describe("env schema (SP6-i extension)", () => {
     process.env.SESSION_SECRET = "production-session-secret-32-bytes-valid";
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL =
-      "https://foundation-platform.gongzzang.test";
     process.env.INTERNAL_AUTH_SECRET = "production-internal-auth-secret-32-valid";
     process.env.DB_POOL_MAX = "2";
   };
@@ -32,7 +30,6 @@ describe("env schema (SP6-i extension)", () => {
     delete process.env.DB_POOL_MAX;
     delete process.env.ZITADEL_ORGANIZATION_ID;
     delete process.env.NEXT_PUBLIC_TILES_MANIFEST_URL;
-    delete process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL;
   });
 
   it("takes the web's pool size from its task, required in production", async () => {
@@ -49,11 +46,9 @@ describe("env schema (SP6-i extension)", () => {
 
   it("holds a base address without its closing slash", async () => {
     setValidProductionEnv();
-    process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL = "https://foundation.example.com/";
     vi.stubEnv("NEXT_PUBLIC_PARCEL_EDGE_BASE_URL", "https://parcels.example.com/");
     const { env } = await import("@/lib/env");
     vi.unstubAllEnvs();
-    expect(env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL).toBe("https://foundation.example.com");
     expect(env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL).toBe("https://parcels.example.com");
   });
 
@@ -129,14 +124,6 @@ describe("env schema (SP6-i extension)", () => {
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
   });
 
-  it("leaves NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL unset in production", async () => {
-    setValidProductionEnv();
-    delete process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL;
-
-    const { env } = await import("@/lib/env");
-    expect(env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL).toBeUndefined();
-  });
-
   it("throws on missing SESSION_SECRET", async () => {
     delete process.env.SESSION_SECRET;
     process.env.ZITADEL_ISSUER = "http://localhost:8443";
@@ -174,8 +161,6 @@ describe("env schema (SP6-i extension)", () => {
     process.env.SESSION_SECRET = "change-me-to-random-32-byte-base64-string-aaaaaaaaaa";
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL =
-      "https://foundation-platform.gongzzang.test";
     process.env.INTERNAL_AUTH_SECRET = "production-internal-auth-secret-32-valid";
 
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
@@ -199,8 +184,6 @@ describe("env schema (SP6-i extension)", () => {
     process.env.SESSION_SECRET = "x".repeat(32);
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL =
-      "https://foundation-platform.gongzzang.test";
     delete process.env.INTERNAL_AUTH_SECRET;
 
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
@@ -217,8 +200,6 @@ describe("env schema (SP6-i extension)", () => {
     process.env.SESSION_SECRET = "x".repeat(32);
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL =
-      "https://foundation-platform.gongzzang.test";
     process.env.INTERNAL_AUTH_SECRET = "dev-internal-auth-must-be-shared";
 
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
@@ -249,8 +230,6 @@ describe("env schema (SP6-i extension)", () => {
     process.env.SESSION_SECRET = "production-session-secret-32-bytes-valid";
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL =
-      "https://foundation-platform.gongzzang.test";
     process.env.INTERNAL_AUTH_SECRET = "production-internal-auth-secret-32-valid";
 
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
@@ -267,8 +246,6 @@ describe("env schema (SP6-i extension)", () => {
     process.env.SESSION_SECRET = "production-session-secret-32-bytes-valid";
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL =
-      "https://foundation-platform.gongzzang.test";
     process.env.INTERNAL_AUTH_SECRET = "production-internal-auth-secret-32-valid";
 
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
@@ -280,13 +257,6 @@ describe("env schema (SP6-i extension)", () => {
 
     const { env } = await import("@/lib/env");
     expect(env.GONGZZANG_API_URL).toBe("http://127.0.0.1:8080");
-  });
-
-  it("throws on localhost NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL in production", async () => {
-    setValidProductionEnv();
-    process.env.NEXT_PUBLIC_FOUNDATION_PLATFORM_BASE_URL = "http://127.0.0.1:18082";
-
-    await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
   });
 
   it("throws on http ZITADEL_ISSUER in production", async () => {

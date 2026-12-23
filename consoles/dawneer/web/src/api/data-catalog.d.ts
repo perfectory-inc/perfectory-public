@@ -299,10 +299,8 @@ export interface components {
         DataCatalogEntityKind: "dataset" | "job";
         /** @description One column of a dataset. */
         DataCatalogField: {
-            /** @description What the column holds. */
-            description?: string | null;
-            /** @description Type as the catalog records it. */
-            native_type?: string | null;
+            /** @description The column's type, as the table's contract names it. */
+            native_type: string;
             /** @description Column path. */
             path: string;
         };
@@ -632,7 +630,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiErrorResponse"];
                 };
             };
-            /** @description The data catalog is not configured or not reachable */
+            /** @description The pipeline graph could not be read */
             503: {
                 headers: {
                     [name: string]: unknown;
@@ -801,7 +799,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description The data catalog is not configured or not reachable */
+            /** @description The pipeline graph could not be read */
             503: {
                 headers: {
                     [name: string]: unknown;
