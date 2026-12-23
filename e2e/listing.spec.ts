@@ -13,6 +13,29 @@ async function person(browser: Browser, refused: string[], options: BrowserConte
   return page;
 }
 
+/** The address search and the parcel's own record are served outside this stack: a made-up parcel answers for them. */
+async function standInParcel(page: Page): Promise<void> {
+  const pnu = "9999900101100010000";
+  const headers = { "access-control-allow-origin": "*" };
+  await page.route("**/v1/search?*", (route) =>
+    route.fulfill({
+      headers,
+      json: { lots: [{ pnu, place_id: "p1", label: "가상도 가상시 가상동 1", matched: "exact" }], groups: [] },
+    }),
+  );
+  await page.route(`**/v1/parcels/by-pnu/${pnu}`, (route) =>
+    route.fulfill({
+      headers,
+      json: {
+        schema_version: "1",
+        pnu,
+        legal_dong: { name: "가상도 가상시 가상동" },
+        characteristics: { area_m2: 330.5, land_category: "공장용지" },
+      },
+    }),
+  );
+}
+
 async function picture(page: Page): Promise<{ name: string; mimeType: string; buffer: Buffer }> {
   return { name: "photo.jpg", mimeType: "image/jpeg", buffer: await page.screenshot({ type: "jpeg" }) };
 }
@@ -49,11 +72,14 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
 
   await test.step("회원이 사진과 함께 매물을 등록한다", async () => {
     await expect(member.locator("#lister")).toContainText("직거래");
-    await member.locator("#pnu").fill("9999900101100010000");
-    await member.locator("#category").selectOption({ index: 1 });
-    await member.locator("#asset_type").selectOption({ index: 1 });
+    await standInParcel(member);
+    await member.getByLabel("매물 주소").fill("가상동 1");
+    await member.getByRole("button", { name: "가상도 가상시 가상동 1", exact: true }).click();
+    await expect(member.getByText("330.5㎡ (100.0평) · 공장용지")).toBeVisible();
+    await member.locator("#category").selectOption("factory");
     await member.locator("#deal_type").selectOption("sale");
     await member.locator("#sale_price_krw").fill("1234567000");
+    await expect(member.getByText("12억 3,456만 7,000원")).toBeVisible();
     await member.locator("#visibility").selectOption("public");
     await member.locator("#description").fill(words);
     const most = Number(setting("PHOTO_MAX_BYTES"));

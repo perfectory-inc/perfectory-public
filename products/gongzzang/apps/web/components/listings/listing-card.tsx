@@ -4,7 +4,7 @@ import { useTranslations } from "next-intl";
 import { PhotoTile } from "@/components/media/photo-grid";
 import { parcelMediaStore } from "@/lib/api/public-auction";
 import { formatPriceKrw } from "@/lib/listings/format";
-import { descriptionText, type Listing } from "@/lib/listings/platform";
+import { descriptionText, type Listing, lacksBuilding } from "@/lib/listings/platform";
 import { storedPhoto } from "@/lib/media/photo-src";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 
@@ -64,6 +64,7 @@ export function ListingCard({ data }: ListingCardProps) {
             {data.price_negotiable && <Badge variant="outline">{t("card.negotiable")}</Badge>}
           </div>
           <div className="text-title-lg font-semibold text-ink">{price}</div>
+          {lacksBuilding(data) && <p className="text-body-sm text-muted">{t("card.noBuilding")}</p>}
           {text && <p className="line-clamp-2 text-body-sm text-muted">{text}</p>}
           {tags.length > 0 && (
             <div className="flex flex-wrap gap-1 text-caption text-muted">

@@ -8,7 +8,7 @@
  * the platform's short-lived signed address for one the listing already had.
  */
 
-import { Button } from "@gongzzang/ui";
+import { Button, FileUpload } from "@gongzzang/ui";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -41,9 +41,7 @@ export function PhotoManager({
   const t = useTranslations("listingForm.photos");
   const [uploading, setUploading] = useState(0);
 
-  async function add(files: FileList | null): Promise<void> {
-    const picked = Array.from(files ?? []);
-    if (picked.length === 0) return;
+  async function add(picked: File[]): Promise<void> {
     setUploading(picked.length);
     onBusyChange(true);
     const added: ListingPhoto[] = [];
@@ -125,20 +123,14 @@ export function PhotoManager({
           ))}
         </ol>
       ) : null}
-      <label className="inline-block cursor-pointer text-sm underline">
+      <FileUpload
+        accept="image/jpeg,image/png,image/webp"
+        multiple
+        disabled={uploading > 0}
+        onFiles={(files) => void add(files)}
+      >
         {uploading > 0 ? t("uploading", { count: uploading }) : t("add")}
-        <input
-          type="file"
-          accept="image/jpeg,image/png,image/webp"
-          multiple
-          className="sr-only"
-          disabled={uploading > 0}
-          onChange={(event) => {
-            void add(event.target.files);
-            event.target.value = "";
-          }}
-        />
-      </label>
+      </FileUpload>
     </fieldset>
   );
 }

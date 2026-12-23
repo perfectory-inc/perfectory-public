@@ -8,6 +8,7 @@ export {
   CardHeader,
   CardTitle,
 } from "./card";
+export { Checkbox } from "./checkbox";
 export {
   Dialog,
   DialogClose,
@@ -18,9 +19,11 @@ export {
   DialogTitle,
   DialogTrigger,
 } from "./dialog";
-export { Label } from "./form";
+export { FileUpload, type FileUploadProps } from "./file-upload";
+export { Field, type FieldControl, Label } from "./form";
 export { Input, type InputProps } from "./input";
 export { MultiSelect } from "./multi-select";
+export { NativeSelect } from "./native-select";
 export { RangeSlider } from "./range-slider";
 export {
   Select,
@@ -33,3 +36,4 @@ export {
 export { Separator } from "./separator";
 export { Skeleton } from "./skeleton";
 export { Toaster, toast } from "./sonner";
+export { Textarea } from "./textarea";

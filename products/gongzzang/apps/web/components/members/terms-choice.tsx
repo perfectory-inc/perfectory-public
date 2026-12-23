@@ -1,5 +1,6 @@
 "use client";
 
+import { Checkbox } from "@gongzzang/ui";
 import { useTranslations } from "next-intl";
 import type { ConsentAction, ConsentTerms } from "@/lib/members/membership";
 
@@ -38,16 +39,14 @@ export function TermsChoice({
 
   const item = (version: ConsentTerms, required: boolean) => (
     <li key={version.terms_id} className="rounded-md border border-hairline px-4 py-3 text-sm">
-      <label className="flex items-center gap-2 text-ink">
-        <input
-          type="checkbox"
-          checked={chosen.has(version.terms_id)}
-          onChange={(event) => toggle(version.terms_id, event.target.checked)}
-        />
+      <Checkbox
+        checked={chosen.has(version.terms_id)}
+        onChange={(event) => toggle(version.terms_id, event.target.checked)}
+      >
         <span className="font-medium">
           {t(required ? "required" : "optional")} {version.title}
         </span>
-      </label>
+      </Checkbox>
       {version.recipients.length > 0 && (
         <ul className="mt-2 flex flex-col gap-1 text-muted">
           {version.recipients.map((recipient) => (
@@ -80,14 +79,13 @@ export function TermsChoice({
     <div className="flex flex-col gap-6">
       {terms.required.length > 0 && (
         <section className="flex flex-col gap-3">
-          <label className="flex items-center gap-2 font-semibold text-ink">
-            <input
-              type="checkbox"
-              checked={allRequired}
-              onChange={(event) => chooseAllRequired(event.target.checked)}
-            />
+          <Checkbox
+            className="font-semibold"
+            checked={allRequired}
+            onChange={(event) => chooseAllRequired(event.target.checked)}
+          >
             {t("allRequired")}
-          </label>
+          </Checkbox>
           <ul className="flex flex-col gap-3">
             {terms.required.map((version) => item(version, true))}
           </ul>

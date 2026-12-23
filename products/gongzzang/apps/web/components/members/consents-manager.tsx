@@ -1,6 +1,6 @@
 "use client";
 
-import { QueryState } from "@gongzzang/ui";
+import { Checkbox, QueryState } from "@gongzzang/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { answerConsents, fetchConsents, givenKinds } from "@/lib/members/membership";
@@ -42,19 +42,17 @@ export function ConsentsManager(): React.ReactElement {
                       <span className="text-muted">{t("leaveOnly")}</span>
                     </p>
                   ) : (
-                    <label className="flex items-center gap-2 text-ink">
-                      <input
-                        type="checkbox"
-                        checked={given.has(version.kind)}
-                        disabled={answer.isPending}
-                        onChange={(event) =>
-                          answer.mutate({ terms_id: version.terms_id, given: event.target.checked })
-                        }
-                      />
+                    <Checkbox
+                      checked={given.has(version.kind)}
+                      disabled={answer.isPending}
+                      onChange={(event) =>
+                        answer.mutate({ terms_id: version.terms_id, given: event.target.checked })
+                      }
+                    >
                       <span className="font-medium">
                         {tTerms("optional")} {version.title}
                       </span>
-                    </label>
+                    </Checkbox>
                   )}
                   <details className="mt-2">
                     <summary className="cursor-pointer text-muted">{tTerms("body")}</summary>

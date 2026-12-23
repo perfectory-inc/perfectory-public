@@ -5,11 +5,16 @@ import { useTranslations } from "next-intl";
 import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
 import { ReportListingButton } from "@/components/listings/report-listing";
 import { PhotoGrid, PhotoTile } from "@/components/media/photo-grid";
-import { fetchParcel, jibunOf } from "@/lib/api/parcels";
+import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { parcelMediaStore } from "@/lib/api/public-auction";
 import { formatAreaM2, formatAreaPyeong, formatPriceKrw } from "@/lib/listings/format";
 import { optionRows } from "@/lib/listings/options";
-import { descriptionText, fetchShownPhotos, type Listing } from "@/lib/listings/platform";
+import {
+  descriptionText,
+  fetchShownPhotos,
+  type Listing,
+  lacksBuilding,
+} from "@/lib/listings/platform";
 import { type StoredFile, storedPhoto } from "@/lib/media/photo-src";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -35,13 +40,7 @@ export function ListingSummaryCard({
   const tParcel = useTranslations("panels.parcel.summary");
   const tPanels = useTranslations("panels");
   const pnu = data?.primary_pnu ?? null;
-  // The parcel panel's summary read, under its key: one fetch for both panels.
-  const parcel = useQuery({
-    queryKey: ["panel", "parcel", "summary", pnu],
-    queryFn: ({ signal }) => fetchParcel(pnu ?? "", signal),
-    enabled: pnu !== null,
-    staleTime: 5 * 60_000,
-  });
+  const parcel = useQuery({ ...parcelQuery(pnu ?? ""), enabled: pnu !== null });
   // The panel renders "empty" for a null listing before it reaches here.
   if (!data) return null;
   const kind = data.category
@@ -55,9 +54,9 @@ export function ListingSummaryCard({
           rent: formatPriceKrw(data.monthly_rent_krw ?? 0),
         });
   const tags = data.tags ?? [];
-  const jibun = pnu ? jibunOf(pnu, tParcel("mountain")) : null;
-  const dong = parcel.data?.legal_dong;
-  const address = jibun && dong ? `${dong.name} ${jibun}` : jibun;
+  const address = pnu
+    ? parcelAddress(pnu, parcel.data?.legal_dong?.name, tParcel("mountain"))
+    : null;
   const area = parcel.data?.characteristics?.area_m2;
 
   const terms = listingTerms(
@@ -78,7 +77,13 @@ export function ListingSummaryCard({
       )}
       <ListingHeader data={data} kind={kind} price={price} address={address} />
       <ReadsFailed what={tPanels("parcel.errors.loadFailed")} reads={[parcel]} />
-      <Rows rows={terms} />
+      <Rows
+        rows={
+          lacksBuilding(data)
+            ? [...terms, [tListings("filter.has_building"), t("buildingUnsaid")]]
+            : terms
+        }
+      />
       {assets.map((asset, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: an asset has no id of its own; its order is its identity.
         <AssetOptions key={index} asset={asset} />
