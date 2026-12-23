@@ -1,9 +1,10 @@
 # Backups and the monthly restore drill (owner 2026-12-04, W127 plan §10 Q5; W130; contract backup.reason).
 #
 # Daily: the platform database's automated backups at backup.daily.retention_days (dagster.tf; the catalog's database
-# keeps its own as long, infra/aws-lakekeeper database.tf), with point-in-time recovery over the same days. Monthly: this AWS Backup plan, a snapshot into this Region's vault kept
+# keeps its own as long, infra/aws-lakekeeper database.tf), with point-in-time recovery over the same days, and this AWS
+# Backup plan's daily snapshot into this Region's locked vault, kept as long. Monthly: the same plan's snapshot, kept
 # backup.monthly.delete_after_days; no copy in another Region (owner 2026-12-19). The drill:
-# AWS Backup restore testing restores the latest monthly snapshot as a new instance in the database's own subnet
+# AWS Backup restore testing restores the vault's latest snapshot as a new instance in the database's own subnet
 # group, checks its databases (restore-validation.tf) and deletes it after the validation window. A job that fails
 # tells the alarm topic.
 #
@@ -60,6 +61,16 @@ resource "aws_iam_role_policy_attachment" "backup" {
 
 resource "aws_backup_plan" "platform" {
   name = local.backup.plan
+  # On the 1st both rules start together: AWS Backup takes one copy, under the longer life.
+  rule {
+    rule_name                    = "daily"
+    target_vault_name            = aws_backup_vault.platform.name
+    schedule                     = local.backup.daily.copy_schedule
+    schedule_expression_timezone = local.backup.timezone
+    lifecycle {
+      delete_after = local.backup.daily.retention_days
+    }
+  }
   rule {
     rule_name                    = "monthly"
     target_vault_name            = aws_backup_vault.platform.name

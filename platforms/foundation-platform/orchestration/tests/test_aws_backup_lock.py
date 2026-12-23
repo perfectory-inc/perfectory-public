@@ -19,6 +19,14 @@ class TheVaultsLock(unittest.TestCase):
             "min_retention_days": "${local.backup.daily.retention_days}",
             "max_retention_days": "${local.backup.monthly.delete_after_days}"})
 
+    def test_a_locked_copy_is_taken_every_day_and_every_month_each_with_its_own_life(self) -> None:
+        self.assertEqual({rule["rule_name"]: (rule["target_vault_name"], rule["schedule"], rule["lifecycle"][0]["delete_after"])
+                          for rule in body("aws_backup_plan.platform", STACK)["rule"]}, {
+            "daily": ("${aws_backup_vault.platform.name}", "${local.backup.daily.copy_schedule}",
+                      "${local.backup.daily.retention_days}"),
+            "monthly": ("${aws_backup_vault.platform.name}", "${local.backup.monthly.schedule}",
+                        "${local.backup.monthly.delete_after_days}")})
+
     def test_ci_sets_that_lock_alone_and_never_lifts_it(self) -> None:
         documents = {address: statements(address, CI_STACK) for address, _ in blocks(CI_STACK)
                      if address.startswith("data.aws_iam_policy_document.")}
