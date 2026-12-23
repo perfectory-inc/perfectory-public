@@ -1,0 +1,354 @@
+//! Synthetic papers for the tests: pages drawn letter by letter at any angle, a reader that says only what their pixels
+//! still show, and a store of papers in memory.
+#![allow(dead_code, reason = "each test file takes what it needs")]
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, Mutex, MutexGuard, PoisonError},
+    time::Duration,
+};
+
+use async_trait::async_trait;
+use foundation_member_api::{
+    certificate::{Line, TextReader, Word},
+    papers::{
+        open::{self, Opener},
+        Area, PaperStore, Papers,
+    },
+};
+use image::{Rgb, RgbImage};
+use uuid::Uuid;
+
+/// Papers kept in `store`, read by `reader` and opened by the service's own program.
+pub fn papers(store: Arc<dyn PaperStore>, reader: Arc<dyn TextReader>) -> Papers {
+    Papers {
+        store,
+        opener: Opener::new(env!("CARGO_BIN_EXE_foundation-member-api").into()),
+        reader,
+    }
+}
+
+/// A reader nothing is read with.
+pub struct NoReader;
+
+#[async_trait]
+impl TextReader for NoReader {
+    async fn lines(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
+        anyhow::bail!("nothing is read here")
+    }
+}
+
+/// What was asked to be deleted: every paper of a member, or the one named.
+type Deleted = (Area, Uuid, Option<String>);
+
+/// The papers' bucket in memory: a link names the object it opens.
+#[derive(Default)]
+pub struct MemoryPapers {
+    objects: Mutex<BTreeMap<(Area, Uuid, String), Vec<u8>>>,
+    deleted: Mutex<Vec<Deleted>>,
+}
+
+fn locked<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl MemoryPapers {
+    /// What is in `area` now, as (member, name), in order.
+    pub fn names(&self, area: Area) -> Vec<(Uuid, String)> {
+        locked(&self.objects)
+            .keys()
+            .filter(|key| key.0 == area)
+            .map(|key| (key.1, key.2.clone()))
+            .collect()
+    }
+
+    /// What was asked to be deleted from where painted papers are, since this was last asked.
+    pub fn deleted(&self) -> Vec<(Uuid, Option<String>)> {
+        std::mem::take(&mut *locked(&self.deleted))
+            .into_iter()
+            .filter(|deleted| deleted.0 == Area::Kept)
+            .map(|(_, member_id, name)| (member_id, name))
+            .collect()
+    }
+}
+
+#[async_trait]
+impl PaperStore for MemoryPapers {
+    async fn put(&self, area: Area, member: Uuid, name: &str, body: Vec<u8>) -> anyhow::Result<()> {
+        locked(&self.objects).insert((area, member, name.to_owned()), body);
+        Ok(())
+    }
+    async fn get(&self, area: Area, member: Uuid, name: &str) -> anyhow::Result<Option<Vec<u8>>> {
+        Ok(locked(&self.objects)
+            .get(&(area, member, name.to_owned()))
+            .cloned())
+    }
+    async fn delete(&self, area: Area, member: Uuid, name: Option<&str>) -> anyhow::Result<()> {
+        let prefix = name.unwrap_or_default();
+        locked(&self.objects)
+            .retain(|key, _| !(key.0 == area && key.1 == member && key.2.starts_with(prefix)));
+        locked(&self.deleted).push((area, member, name.map(str::to_owned)));
+        Ok(())
+    }
+    async fn view_url(
+        &self,
+        _: Area,
+        member: Uuid,
+        name: &str,
+        _: Duration,
+    ) -> anyhow::Result<String> {
+        Ok(format!("https://example.invalid/{member}/{name}"))
+    }
+}
+
+/// How many pixels a letter's dots are apart, and a row of 3 by 5 of them is high.
+const DOT: f32 = 4.0;
+const HIGH: f32 = 5.0 * DOT;
+
+/// The dots of `letter`, 3 across and 5 down: a digit's and a dash's own, any other's a frame of its corners.
+fn dots(letter: char) -> [bool; 15] {
+    let drawn = match letter {
+        '0' => "111101101101111",
+        '1' => "010110010010111",
+        '2' => "111001111100111",
+        '3' => "111001111001111",
+        '4' => "101101111001001",
+        '5' => "111100111001111",
+        '6' => "111100111101111",
+        '7' => "111001001001001",
+        '8' => "111101111101111",
+        '9' => "111101111001111",
+        '-' => "000000111000000",
+        '*' => "000010111010000",
+        _ => "101000010000101",
+    };
+    let mut dots = [false; 15];
+    for (dot, on) in dots.iter_mut().zip(drawn.chars()) {
+        *dot = on == '1';
+    }
+    dots
+}
+
+/// How far a letter is from the next: not quite what the covering takes it for, as in print.
+const fn advance(letter: char) -> f32 {
+    match letter {
+        '0'..='9' => 16.0,
+        c if c.is_ascii() => 13.0,
+        _ => 27.0,
+    }
+}
+
+/// A letter where it stands before the page is turned: its left and top.
+struct Letter {
+    says: char,
+    at: (f32, f32),
+}
+
+/// A page of text, drawn and read by its pixels.
+#[derive(Clone)]
+pub struct Sheet {
+    /// How many pixels wide it is, which tells it from the reader's other pages.
+    pub width: u32,
+    /// How far it is turned, in degrees.
+    pub turned: f32,
+    /// The reader names a word's corners as the page lies, not as its letters stand.
+    pub corners_as_it_lies: bool,
+    /// Its lines and where each starts, before it is turned.
+    pub lines: Vec<(f32, f32, String)>,
+}
+
+impl Sheet {
+    /// A page `width` wide whose `lines` stand one under another.
+    pub fn new(width: u32, lines: &[&str]) -> Self {
+        Self {
+            width,
+            turned: 0.0,
+            corners_as_it_lies: false,
+            lines: (0_u8..)
+                .zip(lines)
+                .map(|(at, line)| {
+                    (
+                        250.0,
+                        f32::from(at).mul_add(36.0, 500.0),
+                        (*line).to_owned(),
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    /// The page turned by `degrees`.
+    pub const fn turned(mut self, degrees: f32) -> Self {
+        self.turned = degrees;
+        self
+    }
+
+    const fn height(&self) -> u32 {
+        self.width + 300
+    }
+
+    #[allow(clippy::cast_precision_loss, reason = "a page is a few hundred pixels")]
+    const fn size(&self) -> (f32, f32) {
+        (self.width as f32, self.height() as f32)
+    }
+
+    /// Where the point `at` of the page is once it is turned about its middle.
+    fn turn(&self, at: (f32, f32)) -> (f32, f32) {
+        let (wide, high) = self.size();
+        let (x, y) = (at.0 - wide / 2.0, at.1 - high / 2.0);
+        let (sin, cos) = self.turned.to_radians().sin_cos();
+        (
+            y.mul_add(-sin, x.mul_add(cos, wide / 2.0)),
+            y.mul_add(cos, x.mul_add(sin, high / 2.0)),
+        )
+    }
+
+    /// The letters of each word of `line`.
+    fn words(line: &(f32, f32, String)) -> Vec<Vec<Letter>> {
+        let mut left = line.0;
+        line.2
+            .split(' ')
+            .map(|word| {
+                let letters = word
+                    .chars()
+                    .map(|says| {
+                        let at = (left, line.1);
+                        left += advance(says);
+                        Letter { says, at }
+                    })
+                    .collect();
+                left += advance(' ');
+                letters
+            })
+            .collect()
+    }
+
+    /// The page as a photo.
+    pub fn photo(&self) -> anyhow::Result<Vec<u8>> {
+        let mut page = RgbImage::from_pixel(self.width, self.height(), Rgb([250, 250, 250]));
+        for letter in self.lines.iter().flat_map(Self::words).flatten() {
+            for (at, _) in spots(letter.at)
+                .into_iter()
+                .zip(dots(letter.says))
+                .filter(|(_, on)| *on)
+            {
+                for step in 0_u8..64 {
+                    let (across, down) = (f32::from(step % 8) / 2.0, f32::from(step / 8) / 2.0);
+                    let (x, y) = pixel(self.turn((at.0 + across, at.1 + down)));
+                    if let Some(pixel) = page.get_pixel_mut_checked(x, y) {
+                        *pixel = Rgb([20, 20, 20]);
+                    }
+                }
+            }
+        }
+        open::jpeg(&page)
+    }
+
+    /// What `letter` reads as on `page`: nothing when it is all black, a digit or a dash as its dots are nearest to.
+    fn seen(&self, page: &RgbImage, letter: &Letter) -> Option<char> {
+        let dark = spots(letter.at).map(|(x, y)| {
+            let (x, y) = pixel(self.turn((x + DOT / 2.0, y + DOT / 2.0)));
+            page.get_pixel_checked(x, y)
+                .is_none_or(|pixel| pixel.0[0] < 128)
+        });
+        if dark == [true; 15] {
+            return None;
+        }
+        if !letter.says.is_ascii_digit() {
+            return Some(letter.says);
+        }
+        "0123456789".chars().min_by_key(|digit| {
+            dots(*digit)
+                .iter()
+                .zip(dark)
+                .filter(|(on, dark)| **on != *dark)
+                .count()
+        })
+    }
+
+    /// What `page`, this sheet painted or not, still says.
+    fn read(&self, page: &RgbImage) -> Vec<Line> {
+        self.lines
+            .iter()
+            .filter_map(|line| {
+                let words: Vec<Word> = Self::words(line)
+                    .iter()
+                    .flat_map(|letters| {
+                        let seen: Vec<_> = letters
+                            .iter()
+                            .map(|letter| (letter, self.seen(page, letter)))
+                            .collect();
+                        // Painted letters part a word in two.
+                        seen.split(|(_, seen)| seen.is_none())
+                            .filter_map(|part| self.word(part))
+                            .collect::<Vec<_>>()
+                    })
+                    .collect();
+                let text: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
+                (!words.is_empty()).then(|| Line {
+                    text: text.join(" "),
+                    confidence: 99.0,
+                    page: 1,
+                    words: words.clone(),
+                    ..Line::default()
+                })
+            })
+            .collect()
+    }
+
+    fn word(&self, letters: &[(&Letter, Option<char>)]) -> Option<Word> {
+        let (first, last) = (letters.first()?.0, letters.last()?.0);
+        let (left, top) = first.at;
+        let (right, bottom) = (last.at.0 + advance(last.says), top + HIGH);
+        let (wide, high) = self.size();
+        let mut corners = [(left, top), (right, top), (right, bottom), (left, bottom)].map(|at| {
+            let (x, y) = self.turn(at);
+            (x / wide, y / high)
+        });
+        if self.corners_as_it_lies {
+            corners.rotate_left(2);
+        }
+        Some(Word {
+            text: letters.iter().filter_map(|letter| letter.1).collect(),
+            corners,
+        })
+    }
+}
+
+/// Where the dots of the letter at `at` start, a little in from its left.
+fn spots(at: (f32, f32)) -> [(f32, f32); 15] {
+    let mut spots = [(0.0, 0.0); 15];
+    for (nth, spot) in (0_u8..).zip(spots.iter_mut()) {
+        *spot = (
+            f32::from(nth % 3).mul_add(DOT, at.0 + 1.0),
+            f32::from(nth / 3).mul_add(DOT, at.1),
+        );
+    }
+    spots
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a point of the page is a small positive number"
+)]
+const fn pixel((x, y): (f32, f32)) -> (u32, u32) {
+    (x.max(0.0) as u32, y.max(0.0) as u32)
+}
+
+/// A reader of these sheets by the pixels it is sent; it refuses any other page.
+pub struct Reads(pub Vec<Sheet>);
+
+#[async_trait]
+impl TextReader for Reads {
+    async fn lines(&self, document: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
+        let widths: BTreeSet<u32> = self.0.iter().map(|sheet| sheet.width).collect();
+        anyhow::ensure!(widths.len() == self.0.len(), "two sheets of one width");
+        let page = open::pixels(document)?;
+        Ok(self
+            .0
+            .iter()
+            .find(|sheet| sheet.width == page.width())
+            .map(|sheet| sheet.read(&page)))
+    }
+}

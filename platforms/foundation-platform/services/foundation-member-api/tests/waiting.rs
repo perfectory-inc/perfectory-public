@@ -2,9 +2,11 @@
 //! left, also after a restore took the leaving back, no place in an office is theirs, and nothing of theirs is deleted
 //! but the papers that wait for no days. One who asked not to wait is erased by an order the audit record names.
 
-use async_trait::async_trait;
+mod shared;
+
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
-use foundation_member_api::{erasure, vault::MemberKeys};
+use foundation_member_api::erasure;
+use shared::MemoryPapers;
 use uuid::{uuid, Uuid};
 
 const WAITING: Uuid = uuid!("99999999-0000-7000-8000-000000000001");
@@ -26,38 +28,6 @@ VALUES ('99999999-0000-7000-8000-000000000004', '99999999-0000-7000-8000-0000000
        ('99999999-0000-7000-8000-000000000005', '99999999-0000-7000-8000-000000000001', 'power_of_attorney',
         'business-documents/attorney', repeat('b', 64), 'image/png', 1);";
 
-/// The files the run deleted.
-#[derive(Default)]
-struct Files(std::sync::Mutex<Vec<Option<String>>>);
-
-#[async_trait]
-impl MemberKeys for Files {
-    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
-        Ok(None)
-    }
-    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
-        Ok(true)
-    }
-    async fn shred(&self, _: Uuid, only: Option<&str>) -> anyhow::Result<()> {
-        self.0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .push(only.map(str::to_owned));
-        Ok(())
-    }
-    async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
-        Ok(())
-    }
-    async fn view_url(
-        &self,
-        _: Uuid,
-        name: &str,
-        _: std::time::Duration,
-    ) -> anyhow::Result<String> {
-        Ok(format!("https://example.invalid/{name}"))
-    }
-}
-
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_member_waiting_to_be_erased_stays_left_after_a_restore_and_loses_only_what_waits_for_no_days(
@@ -66,7 +36,7 @@ async fn a_member_waiting_to_be_erased_stays_left_after_a_restore_and_loses_only
         sqlx::raw_sql(MEMBER).execute(&admin).await?;
         erasure::left(&login(&admin, "foundation_member").await?, WAITING).await?;
         let pool = login(&admin, "foundation_member_erase").await?;
-        let (files, at_once) = (Files::default(), ["seal_certificate".to_owned()]);
+        let (papers, at_once) = (MemoryPapers::default(), ["seal_certificate".to_owned()]);
         for restored in [false, true] {
             if restored {
                 sqlx::query("DELETE FROM member.member_version WHERE left_at IS NOT NULL")
@@ -75,7 +45,7 @@ async fn a_member_waiting_to_be_erased_stays_left_after_a_restore_and_loses_only
             }
             let nobody = Uuid::now_v7();
             assert_eq!(
-                erasure::hold_left(&pool, &files, &[WAITING, nobody], &at_once).await?,
+                erasure::hold_left(&pool, &papers, &[WAITING, nobody], &at_once).await?,
                 [
                     serde_json::json!({ "member_id": WAITING, "waiting": true, "left_at_restored": restored, "papers": i32::from(!restored) }),
                     serde_json::json!({ "member_id": nobody, "skipped": "unknown" }),
@@ -97,8 +67,8 @@ async fn a_member_waiting_to_be_erased_stays_left_after_a_restore_and_loses_only
             );
         }
         assert_eq!(
-            *files.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner),
-            [Some("business-documents/seal".to_owned())]
+            papers.deleted(),
+            [(WAITING, Some("business-documents/seal".to_owned()))]
         );
         // They asked not to wait: who started the run and why is recorded, for a member the store knows.
         erasure::ordered(&pool, &[WAITING, Uuid::now_v7()], "github:99999", "they asked").await?;

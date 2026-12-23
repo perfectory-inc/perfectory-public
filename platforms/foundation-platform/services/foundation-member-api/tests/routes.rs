@@ -2,6 +2,8 @@
 //! no one but the few the public reads, a route of our own services' takes the one service's secret alone, and a member
 //! suspended or a staff member without the role is refused at the next request.
 
+mod shared;
+
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
 use anyhow::Context as _;
@@ -22,15 +24,17 @@ use foundation_member_api::{
     erasure::ErasureLedger,
     link::ZitadelLogins,
     openapi_document,
+    papers::{self, open, Area, PaperStore},
     roster::PgRealEstateBrokerRoster,
     router, schema,
     sign_in::{SignIn, ZitadelDirectory},
-    vault::{MemberKeys, Vault},
+    vault::Vault,
     zitadel::Api,
     ActingMembers, AppState, MemberKind, NewContact, NewMember, Queries, GONGZZANG, LISTING,
 };
 use serde_json::{json, Value};
 use service_shell::Identities;
+use shared::{MemoryPapers, NoReader};
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -82,44 +86,28 @@ impl Vault for Unused {
 }
 
 #[async_trait]
-impl MemberKeys for Unused {
-    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
-        anyhow::bail!("unused")
-    }
-    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
-        anyhow::bail!("unused")
-    }
-    async fn shred(&self, _: Uuid, _: Option<&str>) -> anyhow::Result<()> {
-        anyhow::bail!("unused")
-    }
-    async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
-        anyhow::bail!("unused")
-    }
-    async fn view_url(&self, _: Uuid, _: &str, _: Duration) -> anyhow::Result<String> {
-        anyhow::bail!("unused")
-    }
-}
-
-#[async_trait]
 impl ErasureLedger for Unused {
     async fn request(&self, _: Uuid) -> anyhow::Result<()> {
         anyhow::bail!("unused")
     }
 }
 
-#[async_trait]
-impl TextReader for Unused {
-    async fn lines(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
-        anyhow::bail!("unused")
-    }
-}
-
 /// What the service asks beyond its store (S3, KMS, Textract), each finding the pool's connection free: a request that
 /// holds it while it waits for them keeps every other from the store.
-struct Beyond(PgPool);
+#[derive(Clone)]
+struct Beyond(PgPool, Arc<MemoryPapers>);
 
-/// The photo they fail on.
-const FAILS: &[u8] = b"synthetic failure";
+/// A photo like no other, `side` pixels each way.
+fn photo(side: u32) -> TestResult<Vec<u8>> {
+    Ok(open::jpeg(&image::RgbImage::new(side, side))?)
+}
+
+/// How many pixels each way the photo they fail on is.
+const FAILS: u32 = 9;
+
+fn fails(photo: &[u8]) -> bool {
+    foundation_media_originals::dimensions(photo) == Some((FAILS, FAILS))
+}
 
 impl Beyond {
     async fn asked(&self) -> anyhow::Result<()> {
@@ -150,30 +138,36 @@ impl Vault for Beyond {
 }
 
 #[async_trait]
-impl MemberKeys for Beyond {
-    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
-        anyhow::bail!("unused")
-    }
-    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
-        anyhow::bail!("unused")
-    }
-    async fn shred(&self, _: Uuid, _: Option<&str>) -> anyhow::Result<()> {
-        anyhow::bail!("unused")
-    }
-    async fn keep(&self, _: Uuid, _: &str, photo: Vec<u8>, _: &str) -> anyhow::Result<()> {
-        anyhow::ensure!(photo != FAILS, "synthetic");
-        self.asked().await
-    }
-    async fn view_url(&self, _: Uuid, name: &str, _: Duration) -> anyhow::Result<String> {
+impl PaperStore for Beyond {
+    async fn put(&self, area: Area, member: Uuid, name: &str, body: Vec<u8>) -> anyhow::Result<()> {
+        anyhow::ensure!(!fails(&body), "synthetic");
         self.asked().await?;
-        Ok(format!("https://example.invalid/{name}"))
+        self.1.put(area, member, name, body).await
+    }
+    async fn get(&self, area: Area, member: Uuid, name: &str) -> anyhow::Result<Option<Vec<u8>>> {
+        self.asked().await?;
+        self.1.get(area, member, name).await
+    }
+    async fn delete(&self, area: Area, member: Uuid, name: Option<&str>) -> anyhow::Result<()> {
+        self.asked().await?;
+        self.1.delete(area, member, name).await
+    }
+    async fn view_url(
+        &self,
+        area: Area,
+        member: Uuid,
+        name: &str,
+        lasts: Duration,
+    ) -> anyhow::Result<String> {
+        self.asked().await?;
+        self.1.view_url(area, member, name, lasts).await
     }
 }
 
 #[async_trait]
 impl TextReader for Beyond {
-    async fn lines(&self, photo: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
-        anyhow::ensure!(photo != FAILS, "synthetic");
+    async fn lines(&self, page: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
+        anyhow::ensure!(!fails(page), "synthetic");
         self.asked().await?;
         Ok(Some(Vec::new()))
     }
@@ -228,8 +222,10 @@ fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState, Ide
         ledger: Arc::new(Unused),
         registry: None,
         standing: None,
-        reader: Arc::new(Unused),
-        files: Arc::new(Unused),
+        papers: Arc::new(shared::papers(
+            Arc::new(MemoryPapers::default()),
+            Arc::new(NoReader),
+        )),
         synthetic: Arc::default(),
         sign_in: Some(Arc::new(SignIn::new(
             Arc::new(ZitadelDirectory::new(api()?)),
@@ -525,7 +521,7 @@ async fn send(
     app: &Router,
     path: &str,
     token: &str,
-    photo: String,
+    photo: Vec<u8>,
 ) -> TestResult<(StatusCode, Value)> {
     let request = Request::post(path)
         .header(header::AUTHORIZATION, format!("Bearer {token}"))
@@ -552,9 +548,10 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
             .await?;
         let issuer = issuer().await;
         let (mut state, identities) = parts(one.clone(), &issuer.uri(), &issuer.uri())?;
-        state.vault = Arc::new(Beyond(one.clone()));
-        state.files = Arc::new(Beyond(one.clone()));
-        state.reader = Arc::new(Beyond(one.clone()));
+        let store = Arc::new(MemoryPapers::default());
+        let beyond = Arc::new(Beyond(one.clone(), store.clone()));
+        state.vault = beyond.clone();
+        state.papers = Arc::new(shared::papers(beyond.clone(), beyond));
         let app = router(&state, identities)?;
         let theirs = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;
         let staff = token(&issuer.uri(), STAFF, "staff-sub", &["BrokerVerifier"])?;
@@ -598,7 +595,7 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
         assert_eq!((status, people.as_array().map(Vec::len)), (StatusCode::OK, Some(1)), "{people}");
 
         let certificates = "/v1/members/me/business-certificates";
-        let (status, told) = send(&app, certificates, &theirs, "synthetic".to_owned()).await?;
+        let (status, told) = send(&app, certificates, &theirs, photo(8)?).await?;
         assert_eq!(status, StatusCode::CREATED, "{told}");
         // The day's documents are counted apart from certificates, and one file is one document however often sent.
         let documents = "/v1/members/me/business-documents?kind=power_of_attorney";
@@ -606,7 +603,7 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
             .as_u64()
             .ok_or("no daily limit")?;
         // A failure that is not the member's takes nothing from their day.
-        let failing = String::from_utf8(FAILS.to_vec())?;
+        let failing = photo(FAILS)?;
         for _ in 0..per_day {
             for photos in [certificates, documents] {
                 let (status, told) = send(&app, photos, &theirs, failing.clone()).await?;
@@ -614,23 +611,37 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
             }
         }
         let mut kept = Vec::new();
-        for photo in 0..per_day {
-            let (status, told) = send(&app, documents, &theirs, format!("synthetic {photo}")).await?;
+        let sides = 100..100 + u32::try_from(per_day)?;
+        for side in sides {
+            let (status, told) = send(&app, documents, &theirs, photo(side)?).await?;
             assert_eq!(status, StatusCode::CREATED, "{told}");
             kept.push(told);
         }
-        let (status, told) = send(&app, documents, &theirs, "one more".to_owned()).await?;
+        let (status, told) = send(&app, documents, &theirs, photo(99)?).await?;
         assert_eq!((status, &told["code"]), (StatusCode::TOO_MANY_REQUESTS, &json!("too_many_uploads")));
-        let again = send(&app, documents, &theirs, "synthetic 0".to_owned()).await?;
+        let again = send(&app, documents, &theirs, photo(100)?).await?;
         assert_eq!(again, (StatusCode::CREATED, kept[0].clone()));
 
-        let (status, told) = send(&app, certificates, &theirs, "synthetic".to_owned()).await?;
+        let (status, told) = send(&app, certificates, &theirs, photo(8)?).await?;
         assert_eq!(status, StatusCode::CREATED, "{told}");
-        for (list, len) in [("business-certificates", 2), ("business-documents", kept.len())] {
-            let list = format!("/v1/staff/members/{member_id}/{list}");
+        // An uploaded document is painted apart from its upload, and only what is painted is kept.
+        let photos = kept.len();
+        for (masking, pages, at) in [("running", 0, (photos, 0)), ("waiting", 1, (0, photos))] {
+            let arrived = store.names(Area::Arriving).len();
+            let waiting = store.names(Area::Waiting).iter().filter(|name| name.1.starts_with("business-documents/")).count();
+            assert_eq!((arrived, waiting), at);
+            let list = format!("/v1/staff/members/{member_id}/business-documents");
             let (status, seen) = ask(&app, Method::GET, &list, &staff, None).await?;
-            assert_eq!((status, seen.as_array().map(Vec::len)), (StatusCode::OK, Some(len)), "{list} {seen}");
+            assert_eq!((status, seen.as_array().map(Vec::len)), (StatusCode::OK, Some(photos)), "{seen}");
+            assert_eq!((&seen[0]["masking"], seen[0]["pages"].as_array().map(Vec::len)), (&json!(masking), Some(pages)));
+            papers::mask_waiting(&state).await?;
         }
+        let list = format!("/v1/staff/members/{member_id}/business-certificates");
+        let (status, seen) = ask(&app, Method::GET, &list, &staff, None).await?;
+        assert_eq!((status, seen.as_array().map(Vec::len)), (StatusCode::OK, Some(2)), "{seen}");
+        // What does not open is the member's to send again.
+        let (status, told) = send(&app, certificates, &theirs, b"synthetic".to_vec()).await?;
+        assert_eq!((status, &told["code"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("unreadable")));
         Ok(())
     })
     .await

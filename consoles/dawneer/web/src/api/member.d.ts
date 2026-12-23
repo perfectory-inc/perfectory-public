@@ -273,7 +273,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 사업자등록증 사진(JPEG·PNG, 또는 한 쪽짜리 PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 사진은 회원과 함께 지워진다. */
+        /** 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다. */
         post: operations["uploadBusinessCertificate"];
         delete?: never;
         options?: never;
@@ -307,7 +307,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 회사 담당자(대표가 아닌 사람)가 사업자 인증 신청에 낼 위임장(`power_of_attorney`) 또는 대표의 인감증명서(`seal_certificate`), 직거래 매물을 올린 사람이 그 매물의 등기부(`title_deed`, 등기사항증명서) 사진(JPEG·PNG·PDF, 10MB 까지)을 올린다. 신청(POST /v1/members/me/businesses 의 agent)에 그 id 를 넣거나 `listing_id` 로 자기 매물에 붙이면 직원이 본다. 등기부는 `listing_id` 가 꼭 있고, Textract 가 소재지·소유자를 읽어 직원 카드에 보인다(`GET /v1/staff/listings/{listing_id}/ownership`). 같은 파일을 다시 올리면 전에 남긴 것의 id 와 종류를 돌려준다. 사진은 회원과 함께 지워지고, 붙은 매물이 모두 닫히고 낸 사업자 신청이 모두 직원 결정된 지 30일 뒤에도 지워진다(신청과 결정 기록은 남는다). 위임장·인감증명서는 글자를 읽지 않는다. */
+        /** 회사 담당자(대표가 아닌 사람)가 사업자 인증 신청에 낼 위임장(`power_of_attorney`) 또는 대표의 인감증명서(`seal_certificate`), 직거래 매물을 올린 사람이 그 매물의 등기부(`title_deed`, 등기사항증명서) 사진(JPEG·PNG·PDF, 10MB 까지)을 올린다. 신청(POST /v1/members/me/businesses 의 agent)에 그 id 를 넣거나 `listing_id` 로 자기 매물에 붙이면 직원이 본다. 등기부는 `listing_id` 가 꼭 있고, Textract 가 소재지·소유자를 읽어 직원 카드에 보인다(`GET /v1/staff/listings/{listing_id}/ownership`). 같은 파일을 다시 올리면 전에 남긴 것의 id 와 종류를 돌려준다. 사진은 회원과 함께 지워지고, 붙은 매물이 모두 닫히고 낸 사업자 신청이 모두 직원 결정된 지 30일 뒤에도 지워진다(신청과 결정 기록은 남는다). 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 번호는 앞 7자리까지만 회원의 키로 봉인해 남긴다. */
         post: operations["uploadBusinessDocument"];
         delete?: never;
         options?: never;
@@ -665,7 +665,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원이 직거래 매물의 소유 확인 서류(올린 등기부, 대리인이면 위임장·인감증명서)를 본다: 각 사진을 5분 동안 여는 서명 링크, 등기부는 Textract 가 읽은 소재지(배치된 `place_id`)·소유자 대조(본인인증 실명·사업자 대표·법인등록번호)·근거 상자. 결정은 직원이 한다. 볼 때마다 감사한다. */
+        /** 직원이 직거래 매물의 소유 확인 서류(올린 등기부, 대리인이면 위임장·인감증명서)를 본다: 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다), 등기부는 Textract 가 읽은 소재지(배치된 `place_id`)·소유자 대조(본인인증 실명·사업자 대표·법인등록번호)·근거 상자. 결정은 직원이 한다. 볼 때마다 감사한다. */
         get: operations["staffListingOwnership"];
         put?: never;
         post?: never;
@@ -734,7 +734,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원이 회원이 올린 사업자등록증을 본다: 최신 20장, 각 사진을 5분 동안 여는 서명 링크와 읽은 것. 볼 때마다 감사한다. */
+        /** 직원이 회원이 올린 사업자등록증을 본다: 최신 20장, 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다)와 읽은 것. 볼 때마다 감사한다. */
         get: operations["staffMemberBusinessCertificates"];
         put?: never;
         post?: never;
@@ -751,7 +751,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원이 회원의 서류(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류)를 본다: 최신 20장, 각 사진을 5분 동안 여는 서명 링크. 볼 때마다 감사한다. */
+        /** 직원이 회원의 서류(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류)를 본다: 최신 20장, 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다). 볼 때마다 감사한다. */
         get: operations["staffMemberBusinessDocuments"];
         put?: never;
         post?: never;
@@ -1124,6 +1124,8 @@ export interface components {
             height: number;
             /** @description 상자의 왼쪽, 쪽 너비에 대한 비율. */
             left: number;
+            /** @description 쪽, 1부터. */
+            page: number;
             /** @description 그 칸에 읽어 남긴 값(개업연월일은 YYYY-MM-DD). */
             text: string;
             /** @description 상자의 위쪽, 쪽 높이에 대한 비율. */
@@ -1549,7 +1551,7 @@ export interface components {
             /** @description 근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
             evidence: string;
         };
-        /** @description 직원이 보는 회원의 사업자등록증 하나: 읽은 것과, 사진을 잠깐 여는 서명 링크. 볼 때마다 감사한다. */
+        /** @description 직원이 보는 회원의 사업자등록증 하나: 읽은 것과, 쪽을 잠깐 여는 서명 링크. 볼 때마다 감사한다. */
         StaffBusinessCertificate: {
             /** @description 사업장 소재지. 못 읽었으면 null. */
             address: string | null;
@@ -1565,10 +1567,12 @@ export interface components {
             /** @description 종목, 적힌 그대로. */
             items: string[];
             /**
-             * @description 사진의 종류.
+             * @description 주민등록번호 가리기: running 하는 중(보통 1분 안), waiting 기계가 못 읽었거나 확신이 없어 직원이 가려야 함(pages 는 아직 가리지 않은 쪽), done 끝남.
              * @enum {unknown}
              */
-            media_type: "image/jpeg" | "image/png" | "application/pdf";
+            masking: "running" | "waiting" | "done";
+            /** @description 쪽마다 그림을 여는 서명 링크(5분), 첫 쪽부터. 주민등록번호의 뒤 6자리는 칠해져 있다. masking 이 running 이거나 열리지 않는 파일이면 비어 있다. */
+            pages: string[];
             /**
              * Format: date-time
              * @description 올린 때.
@@ -1584,15 +1588,10 @@ export interface components {
             /** @description 상호(법인은 법인명). 못 읽었으면 null. */
             trade_name: string | null;
             /**
-             * @description 등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음, not_read 옛 공짱에서 가져와 아직 읽지 않음, unreadable 가져온 사진을 Textract 가 읽지 못함(여러 쪽·깨진 파일). 읽었으면 null.
+             * @description 등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음. 읽었으면 null.
              * @enum {unknown}
              */
-            unread_reason: "no_text" | "no_number" | "not_read" | "unreadable" | null;
-            /**
-             * Format: uri
-             * @description 사진을 여는 서명 링크. url_expires_at 까지만 열린다.
-             */
-            url: string;
+            unread_reason: "no_text" | "no_number" | null;
             /**
              * Format: date-time
              * @description 링크가 닫히는 때(5분 뒤).
@@ -1606,7 +1605,7 @@ export interface components {
             /** @description 근거: 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
             evidence: string;
         };
-        /** @description 직원이 보는 회원의 서류 하나(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류): 사진을 잠깐 여는 서명 링크. 볼 때마다 감사한다. */
+        /** @description 직원이 보는 회원의 서류 하나(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류): 쪽을 잠깐 여는 서명 링크. 볼 때마다 감사한다. */
         StaffBusinessDocument: {
             /**
              * Format: uuid
@@ -1616,20 +1615,17 @@ export interface components {
             /** @description power_of_attorney 위임장, seal_certificate 인감증명서, 그 밖에는 옛 공짱이 붙인 종류 그대로. */
             document_type: string;
             /**
-             * @description 사진의 종류.
+             * @description 주민등록번호 가리기: running 하는 중(보통 1분 안), waiting 기계가 못 읽었거나 확신이 없어 직원이 가려야 함(pages 는 아직 가리지 않은 쪽), done 끝남.
              * @enum {unknown}
              */
-            media_type: "image/jpeg" | "image/png" | "application/pdf";
+            masking: "running" | "waiting" | "done";
+            /** @description 쪽마다 그림을 여는 서명 링크(5분), 첫 쪽부터. 주민등록번호의 뒤 6자리는 칠해져 있다. masking 이 running 이거나 열리지 않는 파일이면 비어 있다. */
+            pages: string[];
             /**
              * Format: date-time
              * @description 올린(가져온) 때.
              */
             recorded_at: string;
-            /**
-             * Format: uri
-             * @description 사진을 여는 서명 링크(5분).
-             */
-            url: string;
             /**
              * Format: date-time
              * @description 링크가 닫히는 때.
@@ -1726,7 +1722,7 @@ export interface components {
             /** @description true 정지, false 풀기. */
             suspended: boolean;
         };
-        /** @description 직원이 보는 직거래 매물의 소유 확인 서류 하나(올린 등기부, 대리인이면 위임장·인감증명서): 사진을 잠깐 여는 서명 링크, 등기부면 읽은 것과 대조. 결정은 직원이 한다. 볼 때마다 감사한다. */
+        /** @description 직원이 보는 직거래 매물의 소유 확인 서류 하나(올린 등기부, 대리인이면 위임장·인감증명서): 쪽을 잠깐 여는 서명 링크, 등기부면 읽은 것과 대조. 결정은 직원이 한다. 볼 때마다 감사한다. */
         StaffOwnershipDocument: {
             /** @description 등기부(kind title_deed)만: Textract 가 읽은 것과 대조. */
             deed?: components["schemas"]["StaffTitleDeed"];
@@ -1738,20 +1734,17 @@ export interface components {
             /** @description title_deed 등기부, power_of_attorney 위임장, seal_certificate 인감증명서. */
             kind: string;
             /**
-             * @description 사진의 종류.
+             * @description 주민등록번호 가리기: running 하는 중(보통 1분 안), waiting 기계가 못 읽었거나 확신이 없어 직원이 가려야 함(pages 는 아직 가리지 않은 쪽), done 끝남.
              * @enum {unknown}
              */
-            media_type: "image/jpeg" | "image/png" | "application/pdf";
+            masking: "running" | "waiting" | "done";
+            /** @description 쪽마다 그림을 여는 서명 링크(5분), 첫 쪽부터. 주민등록번호의 뒤 6자리는 칠해져 있다. masking 이 running 이거나 열리지 않는 파일이면 비어 있다. */
+            pages: string[];
             /**
              * Format: date-time
              * @description 올린 때.
              */
             recorded_at: string;
-            /**
-             * Format: uri
-             * @description 사진을 여는 서명 링크(5분).
-             */
-            url: string;
             /**
              * Format: date-time
              * @description 링크가 닫히는 때.
@@ -1788,10 +1781,10 @@ export interface components {
              */
             state: "reading" | "read" | "unread";
             /**
-             * @description refused Textract 가 받지 않음(깨진 파일·지원하지 않는 형식), failed 읽다 실패, job_gone 읽은 결과가 7일 지나 사라짐.
+             * @description refused 읽을 글자를 찾지 못했거나 열리지 않는 파일.
              * @enum {unknown}
              */
-            unread_reason?: "refused" | "failed" | "job_gone";
+            unread_reason?: "refused";
         };
         /** @description 초안의 마지막 개정에 대한 결정: 승인(게시, 그 개정을 쓴 직원도 한다)이나 철회. */
         TermsDecision: {
@@ -2764,7 +2757,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code empty 빈 본문, unreadable 읽을 수 없는 문서(여러 쪽 PDF·암호 PDF·깨진 파일). 아무것도 남기지 않는다. */
+            /** @description code empty 빈 본문, unreadable 열 수 없는 파일(깨졌거나 암호가 걸림), too_many_pages 쪽이 x-member.certificates.pages 보다 많음. 아무것도 남기지 않는다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -2861,7 +2854,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code kind 종류가 셋 중 하나가 아님, listing 등기부에 listing_id 가 없거나 자기 매물이 아님, empty 빈 본문. 아무것도 남기지 않는다. */
+            /** @description code kind 종류가 셋 중 하나가 아님, listing 등기부에 listing_id 가 없거나 자기 매물이 아님, empty 빈 본문, unreadable 열 수 없는 파일(깨졌거나 암호가 걸림), too_many_pages 쪽이 x-member.business_documents.pages 보다 많음. 아무것도 남기지 않는다. */
             422: {
                 headers: {
                     [name: string]: unknown;

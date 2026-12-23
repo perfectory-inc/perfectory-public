@@ -126,7 +126,7 @@ const ReadingSchema = z.object({
 /** 등록증 사진에서 읽은 값. 못 읽은 칸은 null 이고, 등록번호를 못 읽으면 `unread_reason` 이 있어요. */
 export type CertificateReading = z.infer<typeof ReadingSchema>;
 
-/** 올릴 수 있는 등록증 파일: 사진(JPEG·PNG)이나 한 쪽짜리 PDF. */
+/** 올릴 수 있는 등록증 파일: 사진(JPEG·PNG)이나 PDF. */
 export const CERTIFICATE_ACCEPT = "image/jpeg,image/png,application/pdf";
 
 /** 이보다 긴 변의 사진은 줄여 보내요. 등록증 글자는 이 크기로 충분히 읽혀요. */

@@ -6,8 +6,6 @@
 locals {
   contact_keys     = local.member_api.contact_keys
   contact_keys_url = "s3://${aws_s3_bucket.member_keys.id}/${local.contact_keys.prefix}"
-  # Where a signed address of a member's document points: the staff console lets its screens show pictures from there.
-  member_documents_origin = "https://${aws_s3_bucket.member_keys.bucket_regional_domain_name}"
 }
 
 resource "aws_s3_bucket" "member_keys" {
@@ -70,8 +68,7 @@ resource "aws_s3_bucket_lifecycle_configuration" "member_keys" {
   depends_on = [aws_s3_bucket_versioning.member_keys]
 }
 
-# Read and create a member's key (and the member task a certificate's photo beside it), never rewrite or delete one:
-# the member task's and the import's.
+# Read and create a member's key, never rewrite or delete one: the member task's and the import's.
 data "aws_iam_policy_document" "member_keys_use" {
   statement {
     sid       = "ReadAMembersKey"
@@ -115,24 +112,12 @@ resource "aws_iam_role_policy" "member_import_keys" {
   policy = data.aws_iam_policy_document.member_keys_use.json
 }
 
-# The erasure run deletes a member's key (a delete marker; the old version expires noncurrent_days later), and a closed
-# listing's paper alone once its days are past (privacy-retention ownership_document).
+# The erasure run deletes a member's key (a delete marker; the old version expires noncurrent_days later).
 data "aws_iam_policy_document" "member_keys_shred" {
   statement {
     sid       = "DeleteALeftMembersKey"
     actions   = ["s3:DeleteObject"]
     resources = ["${aws_s3_bucket.member_keys.arn}/${local.contact_keys.prefix}*"]
-  }
-  # And every object kept beside it (a certificate's photo), which it finds by listing the member's prefix.
-  statement {
-    sid       = "ListALeftMembersObjects"
-    actions   = ["s3:ListBucket"]
-    resources = [aws_s3_bucket.member_keys.arn]
-    condition {
-      test     = "StringLike"
-      variable = "s3:prefix"
-      values   = ["${local.contact_keys.prefix}*"]
-    }
   }
 }
 

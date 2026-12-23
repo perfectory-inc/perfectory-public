@@ -81,6 +81,8 @@ pub enum Reason {
     PhotoEmpty,
     /// The reader cannot read the photo.
     PhotoUnreadable,
+    /// The paper has more pages than we take.
+    TooManyPages,
     /// The photo is not of a type we take.
     PhotoType,
     /// Not a kind of document we take.
@@ -204,6 +206,7 @@ impl Reason {
             Self::PhoneInvalid => (INVALID, "phone_invalid", "전화번호에 숫자가 없습니다."),
             Self::PhotoEmpty => (INVALID, "empty", "빈 파일입니다."),
             Self::PhotoUnreadable => (INVALID, "unreadable", "읽을 수 없는 파일입니다."),
+            Self::TooManyPages => (INVALID, "too_many_pages", "쪽이 너무 많아요."),
             Self::PhotoType => (
                 StatusCode::UNSUPPORTED_MEDIA_TYPE,
                 "photo_type",

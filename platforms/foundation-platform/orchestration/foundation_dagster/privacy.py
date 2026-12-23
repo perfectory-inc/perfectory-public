@@ -156,12 +156,20 @@ def order_arguments(order):
             f"--ordered-by={order['ordered_by']}", f"--reason={order['reason']}"]
 
 
-def erase_members(members, waiting, url, days, keys, papers, order, run=subprocess.run):
-    """The member API's `erase` as the erasure role, deleting each of `members`' data key at `keys`, holding each of
-    `waiting` as left and deleting their papers of the types `papers` alone, recording who gave `order`, and ending each
-    kept kind past its `days` ({kind: days}): {member_id: its line}."""
+def member_papers(platform):
+    """Where the members' papers are (contract member_api.papers): erase deletes the erased members' and those past
+    their days."""
+    papers = platform["member_api"]["papers"]
+    return f"s3://{papers['bucket']}/{papers['prefix']}"
+
+
+def erase_members(members, waiting, url, days, keys, papers_at, papers, order, run=subprocess.run):
+    """The member API's `erase` as the erasure role, deleting each of `members`' data key at `keys` and
+    papers at `papers_at`, holding each of `waiting` as left and deleting their papers of the types `papers` alone,
+    recording who gave `order`, and ending each kept kind past its `days` ({kind: days}): {member_id: its line}."""
     env = {**os.environ, collect_lane.env_name("MEMBER_API_DATABASE_URL"): url,
-           collect_lane.env_name("MEMBER_API_CONTACT_KEYS"): keys}
+           collect_lane.env_name("MEMBER_API_CONTACT_KEYS"): keys,
+           collect_lane.env_name("MEMBER_API_PAPERS"): papers_at}
     done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", MEMBER_API), "erase", *keep_arguments(days),
                 *(argument for paper in papers for argument in ("--at-once", paper)), *order_arguments(order),
                 *(argument for member in waiting for argument in ("--waiting", member)), *members],
@@ -451,7 +459,8 @@ def definitions(platform=None, terms=None):
                                    "privacy.erase.delete")
             return MaterializeResult(metadata=found)
         answers = erase_members(due, waiting, database_url(session.client("secretsmanager"), platform),
-                                kept(terms, "member"), contact_keys(platform), at_once(terms), order)
+                                kept(terms, "member"), contact_keys(platform), member_papers(platform),
+                                at_once(terms), order)
         known = {member for member, line in answers.items() if "skipped" not in line}
         lines = {member: answers[member] for member in due}
         erased = known & set(due)

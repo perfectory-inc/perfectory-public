@@ -94,6 +94,7 @@ class TheStores(unittest.TestCase):
                                            "--ordered-by=github:9", "--reason=they asked", "--waiting", "w1", *members])
             self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_DATABASE_URL", env)
             self.assertEqual(env["FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS"], "s3://keys/members/")
+            self.assertEqual(env["FOUNDATION_PLATFORM_MEMBER_API_PAPERS"], "s3://papers/papers/")
             out = "\n".join(json.dumps(each) for each in [
                 {"member_id": "w1", "waiting": True, "left_at_restored": True}, line("m1", "1"),
                 {"member_id": "m2", "skipped": "unknown"}])
@@ -102,12 +103,14 @@ class TheStores(unittest.TestCase):
         days, papers = privacy.kept(privacy.retention(), "member"), privacy.at_once(privacy.retention())
         order = {"erase_now": ["m1"], "ordered_by": "github:9", "reason": "they asked"}
         members = ["m1", "m2"]
-        found = privacy.erase_members(members, ["w1"], "postgres://x", days, "s3://keys/members/", papers, order, run=run)
+        found = privacy.erase_members(members, ["w1"], "postgres://x", days, "s3://keys/members/",
+                                      "s3://papers/papers/", papers, order, run=run)
         self.assertEqual(found["m2"]["skipped"], "unknown")
         self.assertTrue(found["w1"]["left_at_restored"])
         with self.assertRaises(RuntimeError):
             members = ["m1", "m2", "m3"]
-            privacy.erase_members(members, ["w1"], "postgres://x", days, "s3://keys/members/", papers, order, run=run)
+            privacy.erase_members(members, ["w1"], "postgres://x", days, "s3://keys/members/",
+                                  "s3://papers/papers/", papers, order, run=run)
 
     def test_erase_owner_closes_the_erased_members_listings_or_the_run_fails(self):
         days = privacy.kept(privacy.retention(), "listing")

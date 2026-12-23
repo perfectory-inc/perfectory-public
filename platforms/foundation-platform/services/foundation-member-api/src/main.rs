@@ -28,6 +28,8 @@ enum Command {
     CheckCanary(foundation_member_api::canary::CheckSettings),
     /// Ends the memberships the roster and the tax office no longer bear out, prints the counts as one JSON line.
     CheckStanding(foundation_member_api::standing::StandingSettings),
+    /// Draws a member's paper from the standard input as pictures of its pages, in a process of its own (papers/open.rs).
+    OpenPaper(foundation_member_api::papers::open::OpenSettings),
     /// Prints whether each office and business named may still list, from what is kept, as one JSON line.
     ListerStanding(foundation_member_api::standing::ListerStandingSettings),
 }
@@ -41,6 +43,7 @@ async fn main() -> anyhow::Result<()> {
     }
     service_shell::log();
     match cli.command {
+        Some(Command::OpenPaper(settings)) => foundation_member_api::papers::open::run(&settings),
         Some(Command::Erase(settings)) => {
             let lines = foundation_member_api::erasure::run(&settings).await?;
             let mut out = std::io::stdout().lock();
