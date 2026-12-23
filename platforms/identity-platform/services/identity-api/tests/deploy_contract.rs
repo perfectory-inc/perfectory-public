@@ -14,35 +14,6 @@ type TestResult = Result<(), Box<dyn Error>>;
 const IDENTITY_CI_WORKFLOW: &str = "../../.github/workflows/identity-ci.yml";
 
 #[test]
-fn compose_exposes_only_independent_least_privilege_identity_runtimes() -> TestResult {
-    let compose = read_area_file("docker-compose.yml")?;
-
-    for required in [
-        "identity_api:${IDENTITY_API_PASSWORD:?set IDENTITY_API_PASSWORD}",
-        "identity_policy_worker:${IDENTITY_POLICY_WORKER_PASSWORD:?set IDENTITY_POLICY_WORKER_PASSWORD}",
-        "identity_provisioner:${IDENTITY_PROVISIONER_PASSWORD:?set IDENTITY_PROVISIONER_PASSWORD}",
-        "IDENTITY_WORKLOAD_PRINCIPAL_BINDINGS",
-        "IDENTITY_BOOTSTRAP_ADMIN_ZITADEL_SUBJECT",
-        "IDENTITY_BOOTSTRAP_ADMIN_EMAIL",
-        "IDENTITY_BOOTSTRAP_ADMIN_DISPLAY_NAME",
-        "identity-api:\n",
-        "identity-policy-worker:\n",
-        "identity-workload-provisioner:\n",
-        "healthcheck:\n",
-    ] {
-        assert!(compose.contains(required), "Compose is missing {required}");
-    }
-    assert_eq!(
-        compose
-            .matches("dockerfile: services/identity-api/Dockerfile")
-            .count(),
-        1,
-        "the shared runtime image must have exactly one Compose builder"
-    );
-    Ok(())
-}
-
-#[test]
 fn runtime_images_are_locked_non_root_and_health_checked() -> TestResult {
     for dockerfile in [
         "services/identity-api/Dockerfile",
@@ -74,96 +45,6 @@ fn runtime_images_are_locked_non_root_and_health_checked() -> TestResult {
 }
 
 #[test]
-fn compose_pins_external_images_and_runs_all_one_shots_non_root() -> TestResult {
-    let compose = read_area_file("docker-compose.yml")?;
-    for image in compose
-        .lines()
-        .map(str::trim)
-        .filter_map(|line| line.strip_prefix("image: "))
-    {
-        assert!(
-            image.ends_with(":local") || image.contains("@sha256:"),
-            "mutable Compose image: {image}"
-        );
-    }
-    assert_eq!(compose.matches("user: \"70:70\"").count(), 3);
-
-    let smoke = read_area_file("scripts/compose-smoke.sh")?;
-    for service in [
-        "identity-bootstrap",
-        "identity-database-migrator",
-        "identity-runtime-grants",
-        "identity-workload-provisioner",
-        "identity-finalize",
-    ] {
-        assert!(
-            smoke.contains(format!("run_uid_probe {service}").as_str()),
-            "Compose smoke does not prove non-root execution for {service}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn compose_smoke_requires_terminal_zero_exit_before_postconditions() -> TestResult {
-    let smoke = read_area_file("scripts/compose-smoke.sh")?;
-    for required in [
-        "ONE_SHOT_TIMEOUT_SECONDS",
-        "timeout --foreground",
-        "run --rm -T --no-deps",
-        "--interactive=false",
-        "state=exited exit=0 postcondition=PASS",
-        "reason=helper_timeout_or_exit",
-        "postcondition",
-        "id -u",
-    ] {
-        assert!(
-            smoke.contains(required),
-            "Compose smoke is missing {required}"
-        );
-    }
-    assert!(!smoke.contains("state=retained postcondition=PASS"));
-    assert!(!smoke.contains("run -d --no-deps"));
-
-    let ci = read_area_file(IDENTITY_CI_WORKFLOW)?;
-    assert!(ci.contains("timeout-minutes: 30"));
-    assert!(ci.contains("scripts/compose-smoke.sh -- start-all"));
-    assert!(ci.contains("scripts/compose-smoke.sh -- rerun-all"));
-    assert!(
-        ci.matches("docker compose run --rm -T --no-deps").count() >= 2,
-        "CI worker health probes must be explicitly non-interactive"
-    );
-    assert!(
-        ci.matches("--interactive=false").count() >= 2,
-        "CI worker health probes must close stdin"
-    );
-    Ok(())
-}
-
-#[test]
-fn api_health_probes_use_the_native_command_and_bind_aware_listener() -> TestResult {
-    let compose = read_area_file("docker-compose.yml")?;
-    assert!(compose.contains("[\"CMD\", \"/usr/local/bin/identity-api\", \"--healthcheck\"]"));
-    assert!(
-        compose.contains("[\"CMD\", \"/usr/local/bin/identity-policy-worker\", \"--healthcheck\"]")
-    );
-    assert!(!compose.contains("/usr/local/bin/busybox"));
-
-    let main = read_area_file("services/identity-api/src/main.rs")?;
-    assert!(main.contains("healthcheck_address(bind_address()?)"));
-    assert!(main.contains("address.is_unspecified()"));
-    for path in ["scripts/compose-smoke.sh", IDENTITY_CI_WORKFLOW] {
-        let contents = read_area_file(path)?;
-        assert!(
-            contents.contains("State.Health.Status"),
-            "{path} does not consume the native Identity runtime health result"
-        );
-        assert!(!contents.contains("/usr/local/bin/busybox"));
-    }
-    Ok(())
-}
-
-#[test]
 fn worker_healthcheck_validates_config_and_read_only_database_readiness() -> TestResult {
     let main = read_area_file("services/identity-policy-worker/src/main.rs")?;
     for required in [
@@ -179,39 +60,11 @@ fn worker_healthcheck_validates_config_and_read_only_database_readiness() -> Tes
     }
     assert!(!main.contains("if Cli::parse().healthcheck {\n        return Ok(());"));
 
-    let ci = read_area_file(IDENTITY_CI_WORKFLOW)?;
-    for required in [
-        "Verify worker healthcheck rejects missing configuration",
-        "Verify worker healthcheck rejects unreachable database",
-        "Verify worker healthcheck accepts migrated database",
-        "[ \"$status\" -eq 124 ]",
-        "{{.State.Health.Status}}",
-    ] {
-        assert!(ci.contains(required), "CI is missing {required}");
-    }
     Ok(())
 }
 
 #[test]
-fn examples_and_ci_cover_independent_bootstrap_migration_and_compose() -> TestResult {
-    let example = read_area_file(".env.example")?;
-    for required in [
-        "IDENTITY_ADMIN_PASSWORD=REPLACE_WITH_",
-        "IDENTITY_MIGRATOR_PASSWORD=REPLACE_WITH_",
-        "IDENTITY_API_PASSWORD=REPLACE_WITH_",
-        "IDENTITY_POLICY_WORKER_PASSWORD=REPLACE_WITH_",
-        "IDENTITY_PROVISIONER_PASSWORD=REPLACE_WITH_",
-        "IDENTITY_WORKLOAD_PRINCIPAL_BINDINGS_FILE=",
-        "IDENTITY_BOOTSTRAP_ADMIN_ZITADEL_SUBJECT=",
-        "IDENTITY_BOOTSTRAP_ADMIN_EMAIL=",
-        "IDENTITY_BOOTSTRAP_ADMIN_DISPLAY_NAME=",
-    ] {
-        assert!(
-            example.contains(required),
-            ".env.example is missing {required}"
-        );
-    }
-
+fn ci_verifies_the_area_and_its_live_database_contracts() -> TestResult {
     let ci = read_area_file(IDENTITY_CI_WORKFLOW)?;
     for required in [
         // Full-workspace fmt/clippy/test verification is owned by the
@@ -220,9 +73,6 @@ fn examples_and_ci_cover_independent_bootstrap_migration_and_compose() -> TestRe
         // the whole workspace.
         "cargo xtask verify identity",
         "Run identity live database contracts",
-        "Build and start clean Compose stack",
-        "NOT has_table_privilege('identity_api', 'identity.staff', 'UPDATE')",
-        "docker compose down -v --remove-orphans",
     ] {
         assert!(ci.contains(required), "CI is missing {required}");
     }
@@ -241,11 +91,9 @@ fn runtime_role_cannot_modify_staff_profile_fields() -> TestResult {
 }
 
 #[test]
-fn provisioner_is_a_fail_closed_atomic_least_privilege_deployment_job() -> TestResult {
-    let compose = read_area_file("docker-compose.yml")?;
+fn provisioner_ships_in_the_runtime_image_with_least_privilege() -> TestResult {
     let grants = read_area_file("infra/compose/grant-identity-runtime-access.sql")?;
     let dockerfile = read_area_file("services/identity-api/Dockerfile")?;
-    let smoke = read_area_file("scripts/compose-smoke.sh")?;
 
     for required in [
         "identity-service-provisioner --bin identity-service-provisioner",
@@ -255,15 +103,6 @@ fn provisioner_is_a_fail_closed_atomic_least_privilege_deployment_job() -> TestR
             dockerfile.contains(required),
             "runtime image is missing {required}"
         );
-    }
-    for required in [
-        "identity-workload-provisioner:\n",
-        "IDENTITY_PROVISIONER_DATABASE_URL",
-        "IDENTITY_WORKLOAD_PRINCIPAL_BINDINGS",
-        "identity-runtime-grants:\n        condition: service_completed_successfully",
-        "identity-workload-provisioner:\n        condition: service_completed_successfully",
-    ] {
-        assert!(compose.contains(required), "Compose is missing {required}");
     }
     for required in [
         "GRANT SELECT, INSERT, UPDATE ON identity.service_principal",
@@ -283,8 +122,6 @@ fn provisioner_is_a_fail_closed_atomic_least_privilege_deployment_job() -> TestR
     assert!(!grants.contains("UPDATE ON identity.service_capability_grant"));
     assert!(!grants.contains("DELETE ON identity.service_principal_record"));
     assert!(!grants.contains("UPDATE ON identity.service_principal_record"));
-    assert!(smoke.contains("verify_provisioner_acl"));
-    assert!(smoke.contains("forbidden_sql_succeeded"));
     Ok(())
 }
 

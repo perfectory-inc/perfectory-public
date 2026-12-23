@@ -10,7 +10,6 @@ use serde_json::{json, Value};
 const POLICY: &str = include_str!("../../../config/workload-principal-policy.v1.json");
 const BINDINGS_EXAMPLE: &str =
     include_str!("../../../config/workload-principal-bindings.example.v1.json");
-const COMPOSE_SMOKE_BINDINGS: &str = include_str!("fixtures/compose-smoke-bindings.v1.json");
 
 #[test]
 fn committed_policy_is_the_least_privilege_ssot() -> Result<(), Box<dyn std::error::Error>> {
@@ -67,16 +66,6 @@ fn exact_environment_bindings_resolve_without_repeating_capabilities(
         resolved.principals[0].capabilities[0].as_str(),
         "foundation.catalog:read"
     );
-    Ok(())
-}
-
-#[test]
-fn compose_smoke_bindings_match_compiled_policy() -> Result<(), Box<dyn std::error::Error>> {
-    let policy = parse_policy(POLICY)?;
-    let bindings = parse_bindings(COMPOSE_SMOKE_BINDINGS)?;
-    let resolved = resolve_manifest(policy, bindings)?;
-
-    assert_eq!(resolved.principals.len(), 2);
     Ok(())
 }
 

@@ -58,8 +58,8 @@ workflow='.github/workflows/foundation-ci.yml'
 if [ -f "$workflow" ]; then
   ci_runtime_count=$(grep -Ec '^[[:space:]]*FOUNDATION_PLATFORM_RUNTIME_ENV:[[:space:]]+ci[[:space:]]*$' "$workflow" || true)
   ci_context_count=$(grep -Ec '^[[:space:]]*FOUNDATION_PLATFORM_EXECUTION_CONTEXT:[[:space:]]+ci[[:space:]]*$' "$workflow" || true)
-  if [ "$ci_runtime_count" -lt 2 ] || [ "$ci_context_count" -lt 2 ]; then
-    echo "FAIL backend-profile: foundation CI must set runtime=ci and execution_context=ci for integration and compose smoke" >&2
+  if [ "$ci_runtime_count" -lt 1 ] || [ "$ci_context_count" -lt 1 ]; then
+    echo "FAIL backend-profile: foundation CI must set runtime=ci and execution_context=ci for the integration tests" >&2
     fail=1
   fi
 fi

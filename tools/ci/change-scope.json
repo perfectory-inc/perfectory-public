@@ -121,6 +121,7 @@
     "gongzzang-walking-skeleton.yml": {
       "paths": [
         "products/gongzzang/**",
+        "scripts/ci/apt-install.sh",
         "tools/xtask/**",
         ".cargo/config.toml",
         "rust-toolchain.toml",
@@ -299,7 +300,6 @@
   "postsubmit": {
     "$comment": "What a push to a worker branch (w/**) leaves to the push to main: workflow -> the job ids that run only on a push to main, a manual run and the nightly one, or [\"*\"] for the whole workflow (its `push:` then names main only). A worker branch runs the fast checks: fmt, lint, the changed crates' unit tests, the guards. One exception: a branch whose Rust or SQL reaches a crate with a database test runs `postgres-integration` too (foundation_ci_scope.py `reaches_database_tests`). The one list; scripts/ci/foundation_ci_scope.py reads it, and `check` keeps it true to the workflows.",
     "foundation-ci.yml": [
-      "compose-smoke",
       "dagster-aws",
       "postgres-integration"
     ],
@@ -329,20 +329,6 @@
         "scripts/ci/foundation_ci_scope.py",
         "**/Cargo.lock",
         "**/pnpm-lock.yaml"
-      ],
-      "compose-smoke": [
-        "platforms/foundation-platform/.dockerignore",
-        "platforms/foundation-platform/docker-compose.yml",
-        "platforms/foundation-platform/scripts/compose-smoke.sh",
-        "platforms/foundation-platform/crates/catalog/**",
-        "platforms/foundation-platform/crates/foundation-contracts/**",
-        "platforms/foundation-platform/crates/foundation-shared-kernel/**",
-        "platforms/foundation-platform/crates/lakehouse/**",
-        "platforms/foundation-platform/crates/normalization/**",
-        "platforms/foundation-platform/infra/compose/**",
-        "platforms/foundation-platform/infra/db/init/**",
-        "platforms/foundation-platform/migrations/**",
-        "platforms/foundation-platform/services/foundation-api/**"
       ],
       "dagster-aws": [
         "platforms/foundation-platform/config/r2-connections.contract.json",

@@ -47,19 +47,11 @@ Rust 버전은 `tools/technology-versions.contract.json` 의 `rust_toolchain` �
 
 ```bash
 cp .env.example .env   # placeholder를 로컬 시크릿으로 교체
-docker compose up -d   # Postgres+PostGIS(127.0.0.1:15434)·Valkey — bootstrap→migrate→grants→finalize→api
 ```
 
-compose 스택이 마이그레이션과 최소 권한 역할 부여(foundation_migrator/foundation_api)까지
-한다. 이미지 태그·다이제스트는 `tools/technology-versions.contract.json` 의 `container_images` 가
-정본이다. 사후 조건 검사를 포함한 점검 기동:
-
-```bash
-bash scripts/compose-smoke.sh -- start-api
-```
-
-compose 파일은 `docker-compose.yml`(로컬 개발 스택)과 `compose.*.yml` 이다. 각 파일의 용도와
-실행 방법은 그 파일의 머리 주석이 정본이다.
+시험이 쓰는 데이터베이스는 `cargo xtask integration foundation` 이 스스로 띄운다. 서비스 전체를 운영과 같은
+이미지·역할·권한으로 띄우는 것은 저장소 루트의 [`e2e/run.sh`](../../e2e/run.sh) 하나다. `docker-compose.yml` 은
+런타임 이미지를 굽는 정의만 가진다.
 
 ## 검증
 

@@ -578,123 +578,6 @@ jobs:
           path: ~/.cache/perfectory/apt
           key: apt-packages-v1-${{ runner.os }}-${{ github.job }}-${{ env.PERFECTORY_APT_CACHE_SAVE }}
 
-  compose-smoke:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.affected == 'true' && !contains(fromJSON(needs.scope.outputs.skipped), 'compose-smoke') }}
-    name: Independent Foundation Compose smoke
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      FOUNDATION_ADMIN_PASSWORD: compose_admin_ci
-      FOUNDATION_MIGRATOR_PASSWORD: compose_migrator_ci
-      FOUNDATION_API_PASSWORD: compose_api_ci
-      DAWNEER_SESSION_DATABASE_PASSWORD: compose_dawneer_session_ci
-      FOUNDATION_DB_PORT: 15434
-      FOUNDATION_API_PORT: 18080
-      FOUNDATION_PLATFORM_RUNTIME_ENV: ci
-      FOUNDATION_PLATFORM_EXECUTION_CONTEXT: ci
-      FOUNDATION_PLATFORM_OBJECT_STORAGE_DRIVER: log
-      IDENTITY_API_BASE_URL: https://identity.example.test
-      ZITADEL_ISSUER_URL: http://127.0.0.1:18081
-      FOUNDATION_PLATFORM_ZITADEL_AUDIENCE: foundation-api
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd  # v6.0.2 (SHA pin)
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: Generate the declared artifacts
-        shell: bash
-        run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-
-      - name: Select Compose smoke gate
-        working-directory: ${{ github.workspace }}
-        shell: bash
-        env:
-          FOUNDATION_CI_EVENT_NAME: ${{ github.event_name }}
-          FOUNDATION_CI_BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
-          FOUNDATION_CI_HEAD: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.event.after || github.sha }}
-          FOUNDATION_CI_REPOSITORY: ${{ github.workspace }}
-        run: |
-          python3 scripts/ci/foundation_ci_scope.py \
-            --gate compose-smoke \
-            --event-name "$FOUNDATION_CI_EVENT_NAME" \
-            --base "$FOUNDATION_CI_BASE" \
-            --head "$FOUNDATION_CI_HEAD" \
-            --repository "$FOUNDATION_CI_REPOSITORY" \
-            --github-env "$GITHUB_ENV"
-
-      - name: Build and start clean Compose stack
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Foundation Compose inputs are unaffected; stack startup is not needed."
-            exit 0
-          fi
-          scripts/compose-smoke.sh -- start-api
-
-      - name: Wait for Foundation API readiness
-        shell: bash
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Foundation Compose inputs are unaffected; readiness is already satisfied."
-            exit 0
-          fi
-          set -euo pipefail
-          container_id="$(timeout --foreground 10s docker compose --profile compose-smoke ps -q foundation-api-smoke)"
-          test -n "$container_id"
-          test "$(timeout --foreground 10s docker inspect --format '{{.State.Health.Status}}' "$container_id")" = healthy
-
-      - name: Verify one-shot helper UIDs
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Foundation Compose inputs are unaffected; UID verification is not needed."
-            exit 0
-          fi
-          scripts/compose-smoke.sh -- verify-uids
-
-      - name: Re-run migration chain on the same volume
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Foundation Compose inputs are unaffected; migration replay is not needed."
-            exit 0
-          fi
-          scripts/compose-smoke.sh -- rerun-api
-
-      - name: Verify migration and least-privilege runtime contract
-        shell: bash
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Foundation Compose inputs are unaffected; runtime contract is already satisfied."
-            exit 0
-          fi
-          set -euo pipefail
-          contract="$(docker compose exec -T postgres psql -X -A -t -v ON_ERROR_STOP=1 -U foundation_admin -d foundation -c "
-            SELECT
-              NOT EXISTS (
-                SELECT 1 FROM pg_catalog.pg_roles
-                WHERE rolname IN ('foundation_migrator','foundation_api')
-                  AND (rolsuper OR rolcreatedb OR rolcreaterole OR rolinherit OR rolreplication OR rolbypassrls)
-              )
-              AND has_schema_privilege('foundation_api', 'catalog', 'USAGE')
-              AND NOT has_schema_privilege('foundation_api', 'catalog', 'CREATE')
-              AND has_table_privilege('foundation_api', 'catalog.industrial_complex', 'SELECT,INSERT,UPDATE,DELETE')
-              AND NOT EXISTS (
-                SELECT 1 FROM public._sqlx_migrations
-                WHERE NOT success
-              );")"
-          test "$contract" = "t"
-          ! docker compose exec -T foundation-api env | grep -E 'FOUNDATION_(ADMIN|MIGRATOR)_PASSWORD|foundation_(admin|migrator)'
-
-      - name: Clean Compose resources
-        if: always()
-        run: |
-          if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then
-            echo "Foundation Compose inputs are unaffected; no containers require cleanup."
-            exit 0
-          fi
-          timeout --foreground 120s docker compose down -v --remove-orphans
-
   # The release build's x86 image (.github/workflows/foundation-release-build.yml aws-raon), built
   # here as a dry run: the amd64 publisher and the RAON task image on it from the same script, read from main's
   # build cache, and nothing attested, pushed or uploaded (this job holds no write permission). The data host's
@@ -828,7 +711,7 @@ jobs:
   # was not needed. A job the change scope skipped is skipped, not failed, so an untouched area is green.
   required:
     name: required/foundation
-    needs: [scope, rust-quality, suites, supply-chain, postgres-integration, compose-smoke, release-image, aws-images, dagster-aws]
+    needs: [scope, rust-quality, suites, supply-chain, postgres-integration, release-image, aws-images, dagster-aws]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

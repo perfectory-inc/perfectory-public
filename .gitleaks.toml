@@ -116,15 +116,3 @@ paths = [
 regexes = [
   '''^test-naver-client$''',
 ]
-
-[[allowlists]]
-targetRules = ["curl-auth-header"]
-description = "Deliberately invalid bearer token used by the walking-skeleton 401 test."
-condition = "AND"
-regexTarget = "secret"
-paths = [
-  '''^products/gongzzang/scripts/ci/walking-skeleton-e2e\.sh$''',
-]
-regexes = [
-  '''^bogus\.token$''',
-]

@@ -37,13 +37,6 @@ def pnpm_caches_without_pnpm(workflow: str) -> list[str]:
 class FoundationCiScopeTest(unittest.TestCase):
     def test_each_gate_covers_every_independent_witness(self) -> None:
         witnesses = {
-            "compose-smoke": (
-                "platforms/foundation-platform/.dockerignore",
-                "platforms/foundation-platform/docker-compose.yml",
-                "platforms/foundation-platform/infra/compose/bootstrap-foundation.sql",
-                "platforms/foundation-platform/migrations/20260719000001_foundation_platform_schema.sql",
-                "platforms/foundation-platform/services/foundation-api/Dockerfile",
-            ),
             "dagster-aws": (
                 "scripts/verify/foundation-dagster-aws.sh",
                 "platforms/foundation-platform/orchestration/deploy/Dockerfile.aws",
@@ -84,15 +77,15 @@ class FoundationCiScopeTest(unittest.TestCase):
             set(scope.GATES),
         )
 
-    def test_a_presubmit_leaves_the_compose_smoke_to_main_push(self) -> None:
-        compose = ["platforms/foundation-platform/docker-compose.yml"]
+    def test_a_presubmit_leaves_a_gate_to_main_push(self) -> None:
+        reached = ["scripts/verify/foundation-dagster-aws.sh"]
         self.assertIn(
-            "compose-smoke",
-            scope.selected_gates(event_name="push", base="a" * 40, head="b" * 40, paths=compose),
+            "dagster-aws",
+            scope.selected_gates(event_name="push", base="a" * 40, head="b" * 40, paths=reached),
         )
         self.assertNotIn(
-            "compose-smoke",
-            scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=compose),
+            "dagster-aws",
+            scope.selected_gates(event_name="pull_request", base="a" * 40, head="b" * 40, paths=reached),
         )
         # A presubmit leaves every gate to the push to main (all are in
         # change-scope.json postsubmit), even when a lock change selects them all; a push to main runs them all.
@@ -108,8 +101,8 @@ class FoundationCiScopeTest(unittest.TestCase):
     def test_a_presubmit_leaves_every_postsubmit_gate_to_main_push(self) -> None:
         self.assertLessEqual(set(scope.GATES), scope.POSTSUBMIT)
         self.assertEqual(
-            scope.deferred_gates("pull_request", {"compose-smoke", "dagster-aws"}),
-            {"compose-smoke", "dagster-aws"},
+            scope.deferred_gates("pull_request", {"dagster-aws"}),
+            {"dagster-aws"},
         )
         for event in ("push", "schedule"):
             self.assertEqual(scope.deferred_gates(event, set(scope.GATES)), set())
@@ -120,19 +113,19 @@ class FoundationCiScopeTest(unittest.TestCase):
             with mock.patch.object(scope, "git_changed_paths", return_value=paths), \
                     redirect_stdout(io.StringIO()) as out:
                 scope.main([
-                    "--gate", "compose-smoke", "--event-name", event_name,
+                    "--gate", "dagster-aws", "--event-name", event_name,
                     "--base", "a" * 40, "--head", "b" * 40, "--github-env", str(github_env),
                 ])
             return out.getvalue(), github_env.read_text(encoding="utf-8")
 
     def test_a_deferred_slice_warns_on_the_presubmit_and_only_then(self) -> None:
-        compose = {"platforms/foundation-platform/docker-compose.yml"}
-        out, env = self.run_selector("pull_request", compose)
-        self.assertIn("::warning title=compose-smoke deferred to main push::", out)
+        reached = {"scripts/verify/foundation-dagster-aws.sh"}
+        out, env = self.run_selector("pull_request", reached)
+        self.assertIn("::warning title=dagster-aws deferred to main push::", out)
         self.assertIn("FOUNDATION_CI_GATE_SELECTED=false", env)
-        self.assertIn('"deferred_to_main_push": ["compose-smoke"]', out)
+        self.assertIn('"deferred_to_main_push": ["dagster-aws"]', out)
 
-        out, env = self.run_selector("push", compose)
+        out, env = self.run_selector("push", reached)
         self.assertNotIn("::warning", out)
         self.assertIn("FOUNDATION_CI_GATE_SELECTED=true", env)
 
@@ -155,7 +148,7 @@ class FoundationCiScopeTest(unittest.TestCase):
         # every gate, the Postgres integration job and the AWS images; the release dry run is by hand only.
         self.assertEqual(
             skipped,
-            ["aws-images", "compose-smoke", "dagster-aws",
+            ["aws-images", "dagster-aws",
              "postgres-integration", "release-image", "suites", "supply-chain"],
         )
         self.assertNotIn("rust-quality", skipped)
@@ -302,7 +295,7 @@ class FoundationCiScopeTest(unittest.TestCase):
         out, skipped = run("pull_request", {crate}, database_tests=True)
         self.assertNotIn("title=postgres-integration", out)
         self.assertNotIn("postgres-integration", skipped)
-        self.assertIn("compose-smoke", skipped)
+        self.assertIn("dagster-aws", skipped)
 
         out, skipped = run("schedule", {crate})
         self.assertNotIn("::warning", out)
@@ -352,8 +345,6 @@ class FoundationCiScopeTest(unittest.TestCase):
 
     def test_removing_a_required_route_is_detected(self) -> None:
         mutations = (
-            ("compose-smoke", "platforms/foundation-platform/infra/compose/**"),
-            ("compose-smoke", "platforms/foundation-platform/.dockerignore"),
             ("dagster-aws", "platforms/foundation-platform/orchestration/deploy/**"),
             ("dagster-aws", "scripts/verify/foundation-dagster-aws.sh"),
         )
@@ -443,14 +434,14 @@ class FoundationCiScopeTest(unittest.TestCase):
             selected = scope.path_selected_gates(
                 event_name="pull_request", base=base, head=head, repository=repository
             )
-            self.assertNotIn("compose-smoke", selected)
+            self.assertNotIn("dagster-aws", selected)
 
-            # A change that must select the Compose smoke still does.
-            head = commit("platforms/foundation-platform/docker-compose.yml", "the compose file")
+            # A change that must select the gate still does.
+            head = commit("scripts/verify/foundation-dagster-aws.sh", "the runner")
             selected = scope.path_selected_gates(
                 event_name="pull_request", base=base, head=head, repository=repository
             )
-            self.assertIn("compose-smoke", selected)
+            self.assertIn("dagster-aws", selected)
 
 
 class FoundationWorkflowScopeContractTest(unittest.TestCase):
@@ -515,7 +506,7 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
                 self._assert_all_post_selector_steps_are_guarded(gate, section)
 
     def test_unguarded_post_selector_step_is_rejected(self) -> None:
-        gate = "compose-smoke"
+        gate = "dagster-aws"
         section = self._job_section(gate)
         guard = 'if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then'
         mutated = section.replace(guard, "if false; then", 1)
@@ -524,14 +515,14 @@ class FoundationWorkflowScopeContractTest(unittest.TestCase):
             self._assert_all_post_selector_steps_are_guarded(gate, mutated)
 
     def test_post_selector_action_step_is_rejected(self) -> None:
-        gate = "compose-smoke"
+        gate = "dagster-aws"
         section = self._job_section(gate)
         mutated = section + "      - uses: example/action@" + "1" * 40 + "\n"
         with self.assertRaises(AssertionError):
             self._assert_all_post_selector_steps_are_guarded(gate, mutated)
 
     def test_work_before_the_guard_is_rejected(self) -> None:
-        gate = "compose-smoke"
+        gate = "dagster-aws"
         section = self._job_section(gate)
         guard = 'if [ "${FOUNDATION_CI_GATE_SELECTED:-false}" != true ]; then'
         mutated = section.replace(guard, f"echo UNGUARDED_WORK\n          {guard}", 1)

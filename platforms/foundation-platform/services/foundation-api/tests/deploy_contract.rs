@@ -27,53 +27,6 @@ const FOUNDATION_BASELINE_MIGRATIONS: [&str; 4] = [
 ];
 
 #[test]
-fn compose_builds_migrates_and_runs_the_foundation_api_with_separate_roles() -> TestResult {
-    let compose = read_area_file("docker-compose.yml")?;
-
-    for required in [
-        "foundation-migrate:\n",
-        "foundation-runtime-grants:\n",
-        "foundation-api:\n",
-        "foundation_migrator:${FOUNDATION_MIGRATOR_PASSWORD:?set FOUNDATION_MIGRATOR_PASSWORD}",
-        "foundation_api:${FOUNDATION_API_PASSWORD:?set FOUNDATION_API_PASSWORD}",
-        concat!(
-            "FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED: ${FOUNDATION_TILE_RUNTIME_MANIFEST_V2_ENABLED:",
-            "-false}"
-        ),
-        "dockerfile: services/foundation-api/Dockerfile",
-        "healthcheck:\n",
-    ] {
-        assert!(compose.contains(required), "Compose is missing {required}");
-    }
-    assert_eq!(
-        compose
-            .matches("dockerfile: services/foundation-api/Dockerfile")
-            .count(),
-        1,
-        "the shared runtime image must have exactly one Compose builder"
-    );
-    assert!(!compose.contains("foundation_platform_dev_2026"));
-    Ok(())
-}
-
-#[test]
-fn the_api_service_restarts_unless_stopped() -> TestResult {
-    let compose = read_area_file("docker-compose.yml")?;
-    let service_contract = compose
-        .lines()
-        .skip_while(|line| *line != "  foundation-api:")
-        .skip(1)
-        .take_while(|line| !line.starts_with("  ") || line.starts_with("    "))
-        .collect::<Vec<_>>()
-        .join("\n");
-    assert!(
-        service_contract.contains("restart: unless-stopped"),
-        "foundation-api must preserve its declared runtime lifecycle"
-    );
-    Ok(())
-}
-
-#[test]
 fn api_image_is_locked_non_root_and_health_checked() -> TestResult {
     let dockerfile = read_area_file("services/foundation-api/Dockerfile")?;
 
@@ -133,7 +86,7 @@ fn api_image_carries_the_repository_files_it_reads_at_run_time() -> TestResult {
 }
 
 #[test]
-fn all_docker_and_compose_images_are_immutable_and_helpers_are_non_root() -> TestResult {
+fn every_dockerfile_takes_immutable_images_and_locked_packages() -> TestResult {
     for dockerfile in [
         "services/foundation-api/Dockerfile",
         "services/foundation-outbox-publisher/Dockerfile.lakehouse-control",
@@ -161,19 +114,6 @@ fn all_docker_and_compose_images_are_immutable_and_helpers_are_non_root() -> Tes
         assert_versioned_apt_installs(dockerfile, &contents);
     }
 
-    let compose = read_area_file("docker-compose.yml")?;
-    for image in compose
-        .lines()
-        .map(str::trim)
-        .filter_map(|line| line.strip_prefix("image: "))
-    {
-        assert!(
-            image.ends_with(":local") || image.contains("@sha256:"),
-            "mutable Compose image: {image}"
-        );
-    }
-    assert_eq!(compose.matches("user: \"70:70\"").count(), 3);
-
     let provider_lock =
         read_area_file("services/foundation-provider-acquisition-worker/requirements.lock")?;
     assert!(provider_lock.contains("--hash=sha256:"));
@@ -193,111 +133,6 @@ fn all_docker_and_compose_images_are_immutable_and_helpers_are_non_root() -> Tes
         read_area_file("services/foundation-outbox-publisher/Dockerfile.lakehouse-control")?;
     assert!(lakehouse_control.contains("USER 10001:10001"));
     assert!(lakehouse_control.contains("COPY config /src/config"));
-    assert!(!compose.contains("chown -R"));
-
-    let smoke = read_area_file("scripts/compose-smoke.sh")?;
-    for service in [
-        "foundation-bootstrap",
-        "foundation-migrate",
-        "foundation-runtime-grants",
-        "foundation-finalize",
-    ] {
-        assert!(
-            smoke.contains(format!("run_uid_probe {service}").as_str()),
-            "Compose smoke does not prove non-root execution for {service}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn compose_smoke_requires_terminal_zero_exit_before_postconditions() -> TestResult {
-    let smoke = read_area_file("scripts/compose-smoke.sh")?;
-    for required in [
-        "ONE_SHOT_TIMEOUT_SECONDS",
-        "timeout --foreground",
-        "run --rm -T --no-deps",
-        "--interactive=false",
-        "state=exited exit=0 postcondition=PASS",
-        "reason=helper_timeout_or_exit",
-        "postcondition",
-        "id -u",
-    ] {
-        assert!(
-            smoke.contains(required),
-            "Compose smoke is missing {required}"
-        );
-    }
-    assert!(!smoke.contains("state=retained postcondition=PASS"));
-    assert!(!smoke.contains("run -d --no-deps"));
-
-    let ci = read_area_file(FOUNDATION_CI_WORKFLOW)?;
-    assert!(ci.contains("scripts/compose-smoke.sh -- start-api"));
-    assert!(ci.contains("scripts/compose-smoke.sh -- rerun-api"));
-    Ok(())
-}
-
-#[test]
-fn api_health_probes_use_the_native_command_and_bind_aware_listener() -> TestResult {
-    let compose = read_area_file("docker-compose.yml")?;
-    assert!(compose.contains("[\"CMD\", \"/usr/local/bin/foundation-api\", \"--healthcheck\"]"));
-    assert!(!compose.contains("/usr/local/bin/busybox"));
-
-    let runtime = read_area_file("services/foundation-api/src/lib.rs")?;
-    assert!(runtime.contains("healthcheck_address(bind_addr_from_env()?)"));
-    assert!(runtime.contains("address.is_unspecified()"));
-    for path in ["scripts/compose-smoke.sh", FOUNDATION_CI_WORKFLOW] {
-        let contents = read_area_file(path)?;
-        assert!(
-            contents.contains("State.Health.Status"),
-            "{path} does not consume the native Foundation API health result"
-        );
-        assert!(!contents.contains("/usr/local/bin/busybox"));
-    }
-    Ok(())
-}
-
-#[test]
-fn compose_smoke_provisions_a_bounded_oidc_verifier_fixture() -> TestResult {
-    let compose = read_area_file("docker-compose.yml")?;
-    for required in [
-        "foundation-oidc-smoke:\n",
-        "foundation-api-smoke:\n",
-        "profiles:\n      - compose-smoke",
-        "busybox:1.36@sha256:",
-        "user: \"65534:65534\"",
-        "./infra/compose/oidc-smoke:/www:ro",
-        "network_mode: \"service:foundation-oidc-smoke\"",
-        "IDENTITY_API_BASE_URL: http://127.0.0.1:18082",
-    ] {
-        assert!(compose.contains(required), "Compose is missing {required}");
-    }
-
-    let discovery = read_area_file("infra/compose/oidc-smoke/.well-known/openid-configuration")?;
-    let discovery: serde_json::Value = serde_json::from_str(&discovery)?;
-    assert_eq!(discovery["issuer"], "http://127.0.0.1:18081");
-    assert_eq!(discovery["jwks_uri"], "http://127.0.0.1:18081/jwks.json");
-    let jwks = read_area_file("infra/compose/oidc-smoke/jwks.json")?;
-    let jwks: serde_json::Value = serde_json::from_str(&jwks)?;
-    assert_eq!(jwks["keys"][0]["alg"], "RS256");
-
-    let smoke = read_area_file("scripts/compose-smoke.sh")?;
-    assert!(smoke.contains("wait_oidc_fixture"));
-    assert!(smoke.contains("oidc_fixture_issuer=\"http://127.0.0.1:18081\""));
-    let ci = read_area_file(FOUNDATION_CI_WORKFLOW)?;
-    assert!(ci.contains("ZITADEL_ISSUER_URL: http://127.0.0.1:18081"));
-    Ok(())
-}
-
-#[test]
-fn migration_database_create_is_open_only_for_the_migration_window() -> TestResult {
-    let bootstrap = read_area_file("infra/compose/bootstrap-foundation.sql")?;
-    let finalize = read_area_file("infra/compose/finalize-foundation.sql")?;
-
-    // The database psql is connected to, so the same files bootstrap `foundation` under compose and
-    // `foundation_staging` for the staging smoke.
-    assert!(bootstrap.contains("GRANT CREATE ON DATABASE :\"DBNAME\" TO foundation_migrator"));
-    assert!(finalize.contains("REVOKE CREATE ON DATABASE :\"DBNAME\" FROM foundation_migrator"));
     Ok(())
 }
 
@@ -327,9 +162,6 @@ fn foundation_api_cannot_write_parcel_publication_ledgers_directly() -> TestResu
 fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
     let example = read_area_file(".env.example")?;
     for required in [
-        "FOUNDATION_ADMIN_PASSWORD=REPLACE_WITH_",
-        "FOUNDATION_MIGRATOR_PASSWORD=REPLACE_WITH_",
-        "FOUNDATION_API_PASSWORD=REPLACE_WITH_",
         "DATABASE_URL=postgres://foundation_api:",
         "IDENTITY_API_BASE_URL=",
         "FOUNDATION_PLATFORM_ZITADEL_AUDIENCE=foundation-api",
@@ -379,8 +211,6 @@ fn examples_and_ci_cover_independent_foundation_deployability() -> TestResult {
         node_setup_line.as_str(),
         // The edge Workers' one lockfile keys the pnpm cache.
         "platforms/foundation-platform/services/pnpm-lock.yaml",
-        "scripts/compose-smoke.sh -- start-api",
-        "docker compose down -v --remove-orphans",
     ] {
         assert!(ci.contains(required), "CI is missing {required}");
     }
@@ -575,127 +405,6 @@ fn env_assignment_count(contents: &str, key: &str) -> usize {
 fn env_assignment<'a>(contents: &'a str, key: &str) -> Option<&'a str> {
     let prefix = format!("{key}=");
     contents.lines().find_map(|line| line.strip_prefix(&prefix))
-}
-
-const SIGNED_OIDC_SMOKE_REQUIRED_CONTRACT: &[&str] = &[
-    "set +x",
-    "trap cleanup EXIT",
-    "TASK9_SMOKE_TEMP_ROOT",
-    "${FOUNDATION_CHECKOUT}/target",
-    "export DOCKER_CONFIG=",
-    "{\"auths\":{}}",
-    "CURL_CONNECT_TIMEOUT_SECONDS",
-    "CURL_MAX_TIME_SECONDS",
-    "DOCKER_COMMAND_TIMEOUT_SECONDS",
-    "PGCONNECT_TIMEOUT",
-    "LOGIN_PAGE_ATTEMPTS",
-    "MACHINE_TOKEN_ATTEMPTS",
-    "ZITADEL_PROJECTION_ATTEMPTS",
-    "zitadel_host_relay",
-    "zitadel_internal_port=8080",
-    "bounded_curl",
-    "bounded_docker",
-    "ghcr.io/zitadel/zitadel:v2.65.1@sha256:",
-    "postgres:17-alpine@sha256:",
-    "principal_kind",
-    "issuer=\"http://127.0.0.1:",
-    "--user 1000:1000",
-    "${temp_dir}/admin.pat:/pat-out/pat",
-    "--user 65534:65534",
-    "--network \"container:${identity_container_id}\"",
-    "--network \"container:${foundation_container_id}\"",
-    "stage=\"identity_zitadel_relay_restart\"",
-    "/oauth/v2/device_authorization",
-    "zcurl -L -c",
-    "device_interval=\"$(validate_device_interval",
-    "validate_device_interval",
-    "zcurl_projection_retry",
-    "Errors.User.Machine.Secret.NotExisting",
-    "Errors.User.NotFound",
-    "Errors.Project.NotFound",
-    "ports: !override",
-    "compose port",
-    "for login_page_attempt in $(seq 1 \"${LOGIN_PAGE_ATTEMPTS}\")",
-    "sleep \"${device_interval}\"",
-    "/oauth/v2/token",
-    "/oauth/v2/keys",
-    "assertion_1",
-    "assertion_2",
-    "assertion_3",
-    "assertion_4",
-    "assertion_5",
-    "assertion_6",
-    "assertion_7",
-    "assertion_8",
-    "expect_status 503 \"${status}\"",
-    "expiry_ordered=1 expiry_matches_token=1 stored_jti=1",
-    "expected_exp",
-    "IDENTITY_RUNTIME_IMAGE",
-    "FOUNDATION_RUNTIME_IMAGE",
-    "ZITADEL_ISSUER_URL=\"${issuer}\"",
-    "IDENTITY_API_BASE_URL=\"http://127.0.0.1:${identity_relay_port}\"",
-    "docker image rm -f",
-    "docker compose",
-    "down --volumes --remove-orphans",
-    "label=com.docker.compose.project=",
-    "force_remove_compose_project",
-    "task9_resources_remain",
-    "cleanup_failed=1",
-    "identity_provisioner_container",
-    "identity_cross_probe_container",
-    "foundation_cross_probe_container",
-    "127.0.0.1::5432",
-    "127.0.0.1::6379",
-    "stage=\"zitadel_management_ready\"",
-    "/management/v1/projects/_search",
-    "i_compose up -d --no-deps identity-api >/dev/null 2>&1",
-];
-
-#[test]
-fn signed_oidc_smoke_is_disposable_secret_safe_and_covers_all_boundaries() -> TestResult {
-    let smoke = read_area_file("scripts/smoke/identity-foundation-signed-oidc.sh")?;
-
-    for required in SIGNED_OIDC_SMOKE_REQUIRED_CONTRACT {
-        assert!(
-            smoke.contains(required),
-            "signed OIDC smoke is missing {required}"
-        );
-    }
-    assert!(!smoke.contains("set -x"));
-    assert!(smoke.contains("human_password=\"Aa1!$(random_hex 18)\""));
-    assert!(smoke.contains("ZITADEL_FIRSTINSTANCE_ORG_HUMAN_PASSWORD=${human_password}"));
-    assert!(!smoke.contains("Authorization: Bearer ${"));
-    assert!(!smoke.contains("identity-platform-runtime:local"));
-    assert!(!smoke.contains("foundation-platform-runtime:local"));
-    assert!(!smoke.contains("zitadel_pat_volume"));
-    assert!(!smoke.contains("chown 1000:1000 /pat-out"));
-    assert!(!smoke.contains("bounded_docker run --rm"));
-    assert!(!smoke.contains("-e PGPASSWORD=\"${"));
-    assert!(!smoke.contains("free_port()"));
-    assert!(!smoke.contains("ZITADEL_PUBLISH_ATTEMPTS"));
-    assert!(smoke.contains("\"${cleanup_failed}\" == \"0\" && \"${stage}\" == \"complete\""));
-    assert_eq!(
-        smoke
-            .matches("identity_port=\"$(resolve_identity_port)\"")
-            .count(),
-        2,
-        "identity's Docker-assigned host port must be resolved after initial start and restart"
-    );
-    assert!(
-        !smoke.lines().any(|line| {
-            let trimmed = line.trim_start();
-            trimmed.starts_with("curl ") || line.contains("$(curl ")
-        }),
-        "signed OIDC smoke has an unbounded curl invocation"
-    );
-    assert!(
-        !smoke.lines().any(|line| {
-            let trimmed = line.trim_start();
-            trimmed.starts_with("docker ") || line.contains("$(docker ")
-        }),
-        "signed OIDC smoke has an unbounded docker invocation"
-    );
-    Ok(())
 }
 
 #[test]

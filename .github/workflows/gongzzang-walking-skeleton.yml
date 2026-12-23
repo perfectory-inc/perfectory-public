@@ -67,7 +67,7 @@ jobs:
   e2e:
     needs: [scope]
     if: ${{ needs.scope.outputs.affected == 'true' }}
-    name: API + Auth E2E (mock JWT mode)
+    name: Postgres integration tests
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
@@ -99,9 +99,7 @@ jobs:
       - name: Set up Rust
         uses: ./.github/actions/rust-setup
         with:
-          # Reads gongzzang's dependency cache for the registry and sources and saves nothing:
-          # its own 0.67 GB release-build entry pushed the caches other runs read
-          # out of the 10 GB limit; the release build here compiles cold, about 4–5 minutes more.
+          # Reads gongzzang's dependency cache and saves nothing.
           workspaces: |
             products/gongzzang
             tools/xtask
@@ -120,26 +118,17 @@ jobs:
         env:
           SQLX_CLI_CACHED: ${{ steps.sqlx-cli.outputs.cache-hit }}
         run: |
-          bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" curl postgresql-client python3
+          bash "$GITHUB_WORKSPACE/scripts/ci/apt-install.sh" postgresql-client
           if [ "${SQLX_CLI_CACHED}" != true ]; then
             cargo install sqlx-cli --version 0.8.6 --locked --no-default-features --features postgres,rustls
           fi
 
-      # Native replacement for the deleted ci_walking_skeleton_e2e graph-build
-      # transition target (was just a wrapper around
-      # run_ci_transition_task.sh::run_walking_skeleton_e2e).
-      - name: Run walking-skeleton E2E
-        run: bash scripts/ci/walking-skeleton-e2e.sh
-
-      - name: Dump API log on failure
-        if: failure()
-        run: |
-          echo "=== gongzzang-api.log ==="
-          if [ -f /tmp/gongzzang-api.log ]; then
-            cat /tmp/gongzzang-api.log
-          else
-            echo "gongzzang-api.log missing"
-          fi
+      - name: Migrate the test database
+        run: sqlx migrate run --source migrations
+      # The gongzzang database tests; `cargo xtask` is the repository root's alias.
+      - name: Run the Postgres integration lane
+        working-directory: .
+        run: cargo xtask integration gongzzang postgres
 
   # The one context the launch gate requires of this workflow (tools/github/main-launch-gate.json): every job passed or
   # was not needed. A job the change scope skipped is skipped, not failed, so an untouched area is green.

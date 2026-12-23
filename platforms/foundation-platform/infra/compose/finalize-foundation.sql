@@ -1,6 +1,6 @@
 \set ON_ERROR_STOP on
 
--- The connected database (bootstrap-foundation.sql says why).
+-- The connected database, so one file serves every copy of it.
 REVOKE CREATE ON DATABASE :"DBNAME" FROM foundation_migrator;
 REVOKE CREATE ON SCHEMA public FROM foundation_migrator;
 

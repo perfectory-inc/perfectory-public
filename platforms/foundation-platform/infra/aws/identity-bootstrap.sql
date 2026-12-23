@@ -1,8 +1,7 @@
 -- Identity's two databases on the platform RDS instance (owner 2026-12-04, W127 plan §10: identity on the platform
 -- instance for now, Multi-AZ at launch; coordinator 2026-12-08 D2: a fresh Zitadel v4). `zitadel` is Zitadel's own,
 -- owned by its login (Zitadel's docs, Database: the user owns its database for `zitadel init`); `identity` is the
--- identity ledger's, with the roles platforms/identity-platform/infra/compose/bootstrap-identity.sql makes on the
--- host. SUPERUSER, REPLICATION and BYPASSRLS are left out: the RDS master may not name them (PostgreSQL 16+ refuses
+-- identity ledger's, with the roles its migrations and runtime grants name. SUPERUSER, REPLICATION and BYPASSRLS are left out: the RDS master may not name them (PostgreSQL 16+ refuses
 -- even NOSUPERUSER), a role it creates never has them, and finalize-identity.sql checks that. The identity database's
 -- access list is set before each migration by the identity migrate task's first step (identity-migrate-open.sql).
 -- Run by the rollout's bootstrap task as the master user, connected to `postgres` (foundation-database.tf).
