@@ -36,7 +36,6 @@ use tokio::sync::watch;
 use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 mod administrative_boundary_load;
-mod administrative_boundary_postgis_publish;
 use foundation_publisher_collection::bronze_file_landing;
 use foundation_publisher_collection::bronze_line_objects;
 use foundation_publisher_collection::bronze_object_members;
@@ -60,7 +59,6 @@ mod describe_checks;
 mod industrial_complex_address_resolution_build;
 mod industrial_complex_address_source_collect;
 mod industrial_complex_boundary_load;
-mod industrial_complex_boundary_postgis_publish;
 mod industrial_complex_boundary_silver_export;
 mod industrial_complex_bronze_raw_jsonl_export;
 mod industrial_complex_canonical_load;
@@ -114,15 +112,11 @@ mod lineage_review_queue_versions_build;
 mod lineage_steward_fold;
 mod map_edit_fold_lane;
 mod map_edit_handoff_export;
-mod official_administrative_boundary_source_snapshot;
 mod parcel_boundary_handoff_export;
 mod parcel_lineage_derive;
 mod polygon_handoff_export;
 use foundation_publisher_collection::page_collector;
-mod parcel_boundary_postgis_publish;
 mod parcel_number_gate;
-mod parcel_projection_digest;
-mod parcel_publication_contract;
 mod place_id_versions_build;
 use foundation_publisher_collection::provider_acquisition_import;
 use foundation_publisher_core::public_data_control_support;
@@ -148,7 +142,6 @@ mod real_estate_broker_lookup_load;
 mod rt_molit_silver_load;
 mod scoring_pairs_export;
 mod served_handoff;
-mod serving_source_lineage_register;
 mod shapefile_polygon_reader;
 mod tile_assets;
 mod unit_official_price_versions_build;
@@ -298,12 +291,6 @@ enum Command {
     ExportRealEstateBrokerOfficeSilverHandoff,
     #[command(name = "export-real-estate-broker-member-silver-handoff")]
     ExportRealEstateBrokerMemberSilverHandoff,
-    #[command(name = "publish-administrative-boundary-postgis")]
-    PublishAdministrativeBoundaryPostgis,
-    #[command(name = "publish-industrial-complex-boundary-postgis")]
-    PublishIndustrialComplexBoundaryPostgis,
-    #[command(name = "publish-parcel-boundary-postgis")]
-    PublishParcelBoundaryPostgis,
     #[command(name = "run-map-edit-fold")]
     RunMapEditFold,
     /// A tile lane's asset step (`tile_assets`).
@@ -363,8 +350,6 @@ enum Command {
     ExportLegalDongStewardDecisions,
     #[command(name = "record-lineage-steward-folds")]
     RecordLineageStewardFolds,
-    #[command(name = "write-official-administrative-boundary-source-snapshot")]
-    WriteOfficialAdministrativeBoundarySourceSnapshot,
     #[command(name = "import-provider-acquisition-landing")]
     ImportProviderAcquisitionLanding,
     #[command(name = "load-industrial-complex-canonical")]
@@ -377,8 +362,6 @@ enum Command {
     ShowBuildingByPnuServingState,
     #[command(name = "publish-outbox-once")]
     PublishOutboxOnce,
-    #[command(name = "register-serving-source-lineage")]
-    RegisterServingSourceLineage,
     #[command(name = "run")]
     RunPublisher,
     #[command(name = "lakehouse-query")]
@@ -737,13 +720,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(industrial_complex_canonical_load::run())
         }
         Command::RunSilverRefresh => Box::pin(remote_lakehouse_job::run_silver_refresh()),
-        Command::PublishAdministrativeBoundaryPostgis => {
-            Box::pin(administrative_boundary_postgis_publish::run())
-        }
-        Command::PublishIndustrialComplexBoundaryPostgis => {
-            Box::pin(industrial_complex_boundary_postgis_publish::run())
-        }
-        Command::PublishParcelBoundaryPostgis => Box::pin(parcel_boundary_postgis_publish::run()),
         Command::RunMapEditFold => Box::pin(map_edit_fold_lane::run()),
         Command::RunTileStep => Box::pin(tile_assets::run_step()),
         Command::LoadRealEstateBrokerLookup => Box::pin(real_estate_broker_lookup_load::run()),
@@ -781,14 +757,10 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(lineage_steward_fold::export_legal_dong())
         }
         Command::RecordLineageStewardFolds => Box::pin(lineage_steward_fold::record()),
-        Command::WriteOfficialAdministrativeBoundarySourceSnapshot => {
-            Box::pin(async { official_administrative_boundary_source_snapshot::write() })
-        }
         Command::PublishIndustrialComplexGoldPointer => {
             Box::pin(industrial_complex_gold_pointer_publish::run())
         }
         Command::PublishOutboxOnce => Box::pin(run_publisher_once()),
-        Command::RegisterServingSourceLineage => Box::pin(serving_source_lineage_register::run()),
         Command::RunPublisher => Box::pin(run_publisher()),
         // main() runs it before any runtime starts and exits with its outcome.
         Command::LakehouseQuery(answers) => Box::pin(lakehouse_query::run(answers)),

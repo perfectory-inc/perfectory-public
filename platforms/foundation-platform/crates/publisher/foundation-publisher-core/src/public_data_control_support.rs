@@ -1,11 +1,9 @@
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 use anyhow::{bail, Context};
-use chrono::{SecondsFormat, Utc};
 use serde::Serialize;
 use serde_json::Value as JsonValue;
 
@@ -117,71 +115,6 @@ pub const BRONZE_FORCE_REFETCH_ENV: &str =
 /// Bails when the variable is present but is not one of the accepted boolean tokens.
 pub fn bronze_force_refetch_enabled() -> anyhow::Result<bool> {
     Ok(foundation_shared_kernel::settings::one_switch(BRONZE_FORCE_REFETCH_ENV)?.unwrap_or(false))
-}
-
-pub fn resolve_repo_path(root: &Path, path: &Path, label: &str) -> anyhow::Result<PathBuf> {
-    if path
-        .components()
-        .any(|component| matches!(component, std::path::Component::ParentDir))
-    {
-        bail!("{label} must not contain parent directory segments");
-    }
-    let resolved = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        root.join(path)
-    };
-    if !path_is_within_root(root, &resolved) {
-        bail!("{label} must stay within repo root");
-    }
-    Ok(resolved)
-}
-
-fn path_is_within_root(root: &Path, candidate: &Path) -> bool {
-    let normalized_root = normalize_path_for_prefix(root);
-    let normalized_candidate = normalize_path_for_prefix(candidate);
-    normalized_candidate == normalized_root
-        || normalized_candidate
-            .strip_prefix(normalized_root.as_str())
-            .is_some_and(|suffix| suffix.starts_with('/'))
-}
-
-fn normalize_path_for_prefix(path: &Path) -> String {
-    let normalized = path.to_string_lossy().replace('\\', "/");
-    let normalized = normalized
-        .strip_prefix("//?/")
-        .unwrap_or(normalized.as_str());
-    if cfg!(windows) {
-        normalized.trim_end_matches('/').to_ascii_lowercase()
-    } else {
-        normalized.trim_end_matches('/').to_owned()
-    }
-}
-
-pub fn repo_relative_path(root: &Path, path: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
-}
-
-pub fn utc_now() -> String {
-    Utc::now().to_rfc3339_opts(SecondsFormat::Nanos, true)
-}
-
-pub fn git_head(root: &Path) -> String {
-    Command::new("git")
-        .args(["-C", &root.to_string_lossy(), "rev-parse", "HEAD"])
-        .output()
-        .ok()
-        .and_then(|output| {
-            if output.status.success() {
-                Some(String::from_utf8_lossy(&output.stdout).trim().to_owned())
-            } else {
-                None
-            }
-        })
-        .unwrap_or_default()
 }
 
 fn strip_utf8_bom(bytes: &[u8]) -> &[u8] {

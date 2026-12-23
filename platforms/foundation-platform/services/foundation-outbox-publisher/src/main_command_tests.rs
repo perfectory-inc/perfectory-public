@@ -463,35 +463,6 @@ fn import_provider_acquisition_landing_command_is_explicit() -> anyhow::Result<(
 }
 
 #[test]
-fn boundary_publication_commands_are_explicit() -> anyhow::Result<()> {
-    let cases = [
-        (
-            "write-official-administrative-boundary-source-snapshot",
-            Command::WriteOfficialAdministrativeBoundarySourceSnapshot,
-        ),
-        (
-            "publish-administrative-boundary-postgis",
-            Command::PublishAdministrativeBoundaryPostgis,
-        ),
-        (
-            "publish-industrial-complex-boundary-postgis",
-            Command::PublishIndustrialComplexBoundaryPostgis,
-        ),
-        (
-            "publish-parcel-boundary-postgis",
-            Command::PublishParcelBoundaryPostgis,
-        ),
-    ];
-    for (raw, expected) in cases {
-        assert_eq!(
-            parse_command(["foundation-outbox-publisher", raw])?,
-            expected
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn verify_lakehouse_engine_extensions_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
