@@ -1,7 +1,7 @@
-//! The routes our own services ask inside the VPC (contract `member_api.internal`), beside the public ones: the listing
-//! service asks who holds a place where, and a business's standing, before it writes a listing.
+//! The routes our own services ask inside the VPC (contract `member_api.internal`), beside the public ones.
 //!
-//! They ask no token: the listener they are on takes the contract's callers alone (infra/aws `member-internal.tf`), so
+//! The listing service asks who holds a place where, and a business's standing, before it writes a listing. They ask
+//! no token: the listener they are on takes the contract's callers alone (infra/aws `member-internal.tf`), so
 //! they are in no public document.
 
 use axum::{

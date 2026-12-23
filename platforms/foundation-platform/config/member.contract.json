@@ -50,7 +50,9 @@
     "office_staff": ["BrokerVerifier"],
     "office_staff_reason": "Staff put a member in an office or take them out by documents they checked, when the identity verification cannot be had or the roster lists the office late (coordinator 2026-12-20): the same membership versions, verified_by staff, with the staff member's subject and the memo. A staff token reaches these routes alone (its own verifier, the staff project's audience), and only with this one platform project role (identity-platform member-applications.v1.json roles); every decision writes one audit event naming the office and the role, never the memo. The same staff put a member in a business as its 대표, or take them out, when the tax office cannot be asked (direct listings, owner 2026-12-20): business membership versions, verified_by staff, the same memo rule.",
     "inquiry_staff": ["Admin", "Operator"],
-    "inquiry_staff_reason": "The staff roles that read customers' mail to the inquiry address in the console (owner's before-launch list, coordinator 2026-12-22): the roles that answer for the service, as the terms'. A mail is anyone's words with their address, so no other role reads one, and every list and read writes one audit event naming the mails by id."
+    "inquiry_staff_reason": "The staff roles that read customers' mail to the inquiry address in the console (owner's before-launch list, coordinator 2026-12-22): the roles that answer for the service, as the terms'. A mail is anyone's words with their address, so no other role reads one, and every list and read writes one audit event naming the mails by id.",
+    "suspension_staff": ["Admin", "Operator"],
+    "suspension_staff_reason": "The staff roles that suspend a member and lift it (이용약관 제12조; owner 2026-12-23: a suspended member is out at their next request): the roles that answer for the service, as the terms'. Every decision is a version naming the staff member and the reason, and one audit event naming the version, never the reason."
   },
   "title": "Members and customers",
   "$defs": {
@@ -522,6 +524,27 @@
       "x-member": { "request": true },
       "properties": {
         "evidence": { "description": "근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다.", "type": "string", "minLength": 1, "maxLength": 2000, "x-member": { "pii": "sensitive" } }
+      }
+    },
+    "StaffMemberSuspension": {
+      "description": "직원이 회원을 정지하거나 정지를 푼다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["suspended", "reason"],
+      "x-member": { "request": true },
+      "properties": {
+        "suspended": { "description": "true 정지, false 풀기.", "type": "boolean", "x-member": { "pii": "none" } },
+        "reason": { "description": "까닭. 개인정보(실명·연락처 등)는 적지 않는다. 정지 판에만 남고 탈퇴하면 함께 지운다.", "type": "string", "minLength": 1, "maxLength": 2000, "x-member": { "pii": "sensitive" } }
+      }
+    },
+    "MemberSuspension": {
+      "description": "회원 하나의 지금 정지 상태.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["member_id", "suspended"],
+      "properties": {
+        "member_id": { "description": "회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
+        "suspended": { "description": "지금 정지되어 있으면 true.", "type": "boolean", "x-member": { "pii": "none" } }
       }
     },
     "StaffInquiryHead": {

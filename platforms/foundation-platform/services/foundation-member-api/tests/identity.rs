@@ -64,6 +64,10 @@ impl Logins for Moved {
             .push((from.to_owned(), to.to_owned()));
         Ok(())
     }
+
+    async fn set_active(&self, _user: &str, _active: bool) -> anyhow::Result<()> {
+        Ok(())
+    }
 }
 
 /// The erasure ledger, as the members it was told about.

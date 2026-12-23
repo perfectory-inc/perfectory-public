@@ -545,7 +545,7 @@ pub fn unsigned() -> Value {
 }
 
 pub fn no_member() -> Value {
-    json!({ "description": "이 로그인의 회원이 없거나 탈퇴했다." })
+    json!({ "description": "이 로그인의 회원이 없다(탈퇴·정지도 같다)." })
 }
 
 pub fn unavailable() -> Value {

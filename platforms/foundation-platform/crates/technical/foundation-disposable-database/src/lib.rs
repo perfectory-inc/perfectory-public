@@ -11,6 +11,8 @@
 //! because two workspace members now need it: the Catalog infrastructure tests, and the outbox
 //! publisher tests that drive a command binary which connects to `DATABASE_URL` itself.
 
+pub mod issuer;
+
 use std::{error::Error, future::Future, str::FromStr};
 
 use foundation_shared_kernel::settings;

@@ -45,4 +45,5 @@ foundation-workspace-hack.workspace = true
 [dev-dependencies]
 async-trait = { workspace = true }
 foundation-disposable-database = { workspace = true }
+tower = { workspace = true }
 wiremock = { workspace = true }

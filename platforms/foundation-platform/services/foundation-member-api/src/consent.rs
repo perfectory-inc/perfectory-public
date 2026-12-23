@@ -23,7 +23,7 @@ use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    answer, audit, body,
+    answer, audit, body, enumerated,
     inbox::{list, me, no_member, unavailable, unsigned},
     staff::staff_holding,
     uuid_parameter, AppState, Queries,
@@ -181,6 +181,32 @@ pub struct Staff {
     pub office_roles: BTreeSet<String>,
     /// The roles that may read customers' mail (`x-member.inquiry_staff`).
     pub inquiry_roles: BTreeSet<String>,
+    /// The roles that may suspend a member (`x-member.suspension_staff`).
+    pub suspension_roles: BTreeSet<String>,
+}
+
+impl Staff {
+    /// The staff `verifier` lets in, each route's by the roles `contract` names.
+    ///
+    /// # Errors
+    /// The contract names no role for a route.
+    pub fn from_contract(
+        contract: &Value,
+        verifier: IdentityTokenVerifier,
+    ) -> anyhow::Result<Self> {
+        let roles = |name: &str| -> anyhow::Result<BTreeSet<String>> {
+            let roles = enumerated(contract, &format!("/x-member/{name}"))?;
+            anyhow::ensure!(!roles.is_empty(), "x-member.{name} names no role");
+            Ok(roles.into_iter().collect())
+        };
+        Ok(Self {
+            verifier,
+            roles: roles("terms_staff")?,
+            office_roles: roles("office_staff")?,
+            inquiry_roles: roles("inquiry_staff")?,
+            suspension_roles: roles("suspension_staff")?,
+        })
+    }
 }
 
 /// The staff member of the request, or the answer that refuses it: `503` when the service takes no staff tokens.
@@ -882,7 +908,7 @@ pub fn openapi_paths() -> serde_json::Map<String, Value> {
                 "parameters": [action_parameter()],
                 "responses": {
                     "200": answer("남은 판.", "ConsentAction"),
-                    "401": unsigned, "404": { "description": "그런 행동이 없거나, 이 로그인의 회원이 없거나 탈퇴했다." }, "503": unavailable
+                    "401": unsigned, "404": { "description": "그런 행동이 없거나, 이 로그인의 회원이 없다(탈퇴·정지도 같다)." }, "503": unavailable
                 }
             }
         },

@@ -8,7 +8,7 @@
 
 use std::{future::IntoFuture as _, net::SocketAddr, sync::Arc, time::Duration};
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{bail, Context};
 use axum::{
     extract::{DefaultBodyLimit, Path, State},
     http::{header::AUTHORIZATION, HeaderMap, StatusCode},
@@ -38,7 +38,7 @@ pub mod import;
 pub mod import_documents;
 mod inbox;
 pub mod inquiry;
-mod internal;
+pub mod internal;
 pub mod link;
 pub mod nice;
 mod office;
@@ -48,6 +48,7 @@ pub mod roster;
 pub mod sign_in;
 pub mod staff;
 pub mod standing;
+pub mod suspension;
 pub mod synthetic;
 pub mod title_deed;
 pub mod vault;
@@ -188,11 +189,9 @@ impl Queries {
         };
         Ok(Self {
             me: format!(
-                "SELECT jsonb_build_object('member_id', m.member_id, 'kind', v.kind, 'joined_at', m.recorded_at, \
-                 'contact', (SELECT jsonb_build_object({contact}) FROM member.contact_current c WHERE c.contact_id = v.contact_id), \
-                 'brokerages', {}) \
-                 FROM member.member m JOIN member.member_current v ON v.member_id = m.member_id \
-                 WHERE m.zitadel_sub = $1 AND v.left_at IS NULL",
+                "SELECT jsonb_build_object('member_id', m.member_id, 'kind', m.kind, 'joined_at', m.joined_at, \
+                 'contact', (SELECT jsonb_build_object({contact}) FROM member.contact_current c WHERE c.contact_id = m.contact_id), \
+                 'brokerages', {}) FROM member.acting_member m WHERE m.zitadel_sub = $1",
                 held("s", "s.member_id = m.member_id")
             ),
             brokerage: format!(
@@ -251,7 +250,7 @@ impl Queries {
         })
     }
 
-    /// The member who signs in as `zitadel_sub`, or `None`: no such member, or they left. The answer
+    /// The member who signs in as `zitadel_sub`, or `None`: no such member, one who left or one suspended. The answer
     /// holds their contact, so it is audited in the read's own transaction: one
     /// `member.read` event, actor and object the member, or no answer.
     ///
@@ -546,7 +545,7 @@ impl Queries {
     }
 
     /// The member who signs in as `zitadel_sub` and whether they hold an identity verification (a synthetic member's
-    /// mark stands in for one), or `None`: no such member, or they left. No personal value, so no audit.
+    /// mark stands in for one), or `None`: no such member now. No personal value, so no audit.
     ///
     /// # Errors
     /// The store cannot be read.
@@ -558,15 +557,14 @@ impl Queries {
         Ok(sqlx::query_as(
             "SELECT m.member_id, EXISTS (SELECT FROM member.identity_verification i WHERE i.member_id = m.member_id) \
              OR EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
-             FROM member.member m JOIN member.member_current v ON v.member_id = m.member_id \
-             WHERE m.zitadel_sub = $1 AND v.left_at IS NULL",
+             FROM member.acting_member m WHERE m.zitadel_sub = $1",
         )
         .bind(zitadel_sub)
         .fetch_optional(pool)
         .await?)
     }
 
-    /// The id of the member who signs in as `zitadel_sub`, or `None`: no such member, or they left. No
+    /// The id of the member who signs in as `zitadel_sub`, or `None`: no such member now. No
     /// personal value, so no audit: what a write elsewhere (a listing) names its author by.
     ///
     /// # Errors
@@ -576,13 +574,12 @@ impl Queries {
         pool: &PgPool,
         zitadel_sub: &str,
     ) -> anyhow::Result<Option<Uuid>> {
-        Ok(sqlx::query_scalar(
-            "SELECT m.member_id FROM member.member m JOIN member.member_current v ON v.member_id = m.member_id \
-             WHERE m.zitadel_sub = $1 AND v.left_at IS NULL",
+        Ok(
+            sqlx::query_scalar("SELECT member_id FROM member.acting_member WHERE zitadel_sub = $1")
+                .bind(zitadel_sub)
+                .fetch_optional(pool)
+                .await?,
         )
-        .bind(zitadel_sub)
-        .fetch_optional(pool)
-        .await?)
     }
 
     /// The office `brokerage_id` with its roster row's name and standing, or `None`.
@@ -936,6 +933,10 @@ fn routes() -> Router<AppState> {
         .route(
             "/v1/staff/business-requests/{claim_id}/decision",
             post(business_review::staff_decide),
+        )
+        .route(
+            "/v1/staff/members/{member_id}/suspension",
+            post(suspension::suspend),
         )
         .route("/v1/staff/inquiries", get(inquiry::staff_list))
         .route("/v1/staff/inquiries/{inquiry_id}", get(inquiry::staff_read))
@@ -1329,11 +1330,6 @@ fn staff(settings: &MemberApiSettings, contract: &Value) -> anyhow::Result<Optio
     let Some(audience) = &settings.staff_audience else {
         return Ok(None);
     };
-    let roles = |name: &str| -> anyhow::Result<std::collections::BTreeSet<String>> {
-        let roles = enumerated(contract, &format!("/x-member/{name}"))?;
-        ensure!(!roles.is_empty(), "x-member.{name} names no role");
-        Ok(roles.into_iter().collect())
-    };
     let verifier = IdentityTokenVerifier::new(
         &settings.oidc_issuer,
         audience.as_str(),
@@ -1341,12 +1337,7 @@ fn staff(settings: &MemberApiSettings, contract: &Value) -> anyhow::Result<Optio
         Duration::from_secs(5),
     )
     .map_err(|error| anyhow::anyhow!("the staff token verifier: {error}"))?;
-    Ok(Some(Arc::new(Staff {
-        verifier,
-        roles: roles("terms_staff")?,
-        office_roles: roles("office_staff")?,
-        inquiry_roles: roles("inquiry_staff")?,
-    })))
+    Ok(Some(Arc::new(Staff::from_contract(contract, verifier)?)))
 }
 
 /// Serves until the process is stopped.

@@ -4,14 +4,17 @@
 //! it; a member of its office edits it while the published version stays shown; and every write is one audit event in
 //! its transaction. The erasure run closes a leaving member's open listings once, audited by ids alone.
 
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use axum::{
     body::{to_bytes, Body},
     http::{header, Method, Request, StatusCode},
     Router,
 };
-use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_disposable_database::{
+    issuer::{self, issuer},
+    run_in_disposable_database, TestResult,
+};
 use foundation_identity_token::IdentityTokenVerifier;
 use foundation_listing_api::{
     append_in,
@@ -24,7 +27,6 @@ use foundation_listing_api::{
     write::{Lifecycle, Members, Writes},
     AppState, Contract, Writer,
 };
-use jsonwebtoken::{encode, Algorithm, EncodingKey, Header};
 use serde_json::{json, Value};
 use sqlx::PgPool;
 use tower::ServiceExt as _;
@@ -44,77 +46,10 @@ const SEEDED: Writer<'static> = Writer {
 };
 
 const AUDIENCE: &str = "platform-project";
-const KID: &str = "listing-test-key";
-
-/// A signing key made when the tests run, so no private key sits in the repository (as foundation-api's tests).
-struct TestKey {
-    encoding: EncodingKey,
-    n: String,
-    e: String,
-}
-
-#[allow(clippy::expect_used, clippy::panic)]
-fn key() -> &'static TestKey {
-    use base64::Engine as _;
-    static KEY: OnceLock<TestKey> = OnceLock::new();
-    KEY.get_or_init(|| {
-        let pair = aws_lc_rs::rsa::KeyPair::generate(aws_lc_rs::rsa::KeySize::Rsa2048)
-            .expect("generate an RSA test key");
-        let der: aws_lc_rs::encoding::Pkcs8V1Der<'static> =
-            aws_lc_rs::encoding::AsDer::as_der(&pair).expect("encode the test key as PKCS#8");
-        let pem = format!(
-            "-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
-            base64::engine::general_purpose::STANDARD.encode(der.as_ref())
-        );
-        let encoding = EncodingKey::from_rsa_pem(pem.as_bytes()).expect("read the test key");
-        let jwk = jsonwebtoken::jwk::Jwk::from_encoding_key(&encoding, Algorithm::RS256)
-            .expect("test key JWK");
-        let jsonwebtoken::jwk::AlgorithmParameters::RSA(rsa) = jwk.algorithm else {
-            panic!("an RSA key gives RSA parameters");
-        };
-        TestKey {
-            encoding,
-            n: rsa.n,
-            e: rsa.e,
-        }
-    })
-}
 
 /// A sign-in token of `subject` holding `roles`.
 fn token(issuer: &str, subject: &str, roles: &[&str]) -> TestResult<String> {
-    let mut header = Header::new(Algorithm::RS256);
-    header.kid = Some(KID.to_owned());
-    let now = chrono::Utc::now().timestamp();
-    let roles: serde_json::Map<String, Value> = roles
-        .iter()
-        .map(|role| ((*role).to_owned(), json!({ "1": "example.test" })))
-        .collect();
-    Ok(encode(
-        &header,
-        &json!({ "sub": subject, "iss": issuer, "aud": AUDIENCE, "iat": now, "exp": now + 300,
-                 "urn:zitadel:iam:org:project:roles": roles }),
-        &key().encoding,
-    )?)
-}
-
-async fn issuer() -> MockServer {
-    let server = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path("/.well-known/openid-configuration"))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({ "jwks_uri": format!("{}/keys", server.uri()) })),
-        )
-        .mount(&server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/keys"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "keys": [
-            { "kty": "RSA", "use": "sig", "kid": KID, "alg": "RS256", "n": key().n, "e": key().e }
-        ] })))
-        .mount(&server)
-        .await;
-    server
+    issuer::token(issuer, AUDIENCE, subject, roles)
 }
 
 /// The member service: each token's member, and the office's members; every other ask is 404.
@@ -237,6 +172,36 @@ fn app(pool: PgPool, issuer: &MockServer, members: &MockServer) -> TestResult<Ro
         })),
         photos: None,
     }))
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_member_suspended_between_two_writes_is_refused_the_second() -> TestResult<()> {
+    run_in_disposable_database("listing_suspended", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO listing.audit_writer (source, writer_role) VALUES ('listing', session_user)")
+            .execute(&pool)
+            .await?;
+        let issuer = issuer().await;
+        let (broker, office) = (Uuid::now_v7(), Uuid::now_v7());
+        let token = token(&issuer.uri(), "suspended-sub", &["Broker"])?;
+        // The member service names them once; from then on they are suspended, no member there.
+        let members = members(&[], office, &[broker]).await;
+        Mock::given(method("GET"))
+            .and(path("/v1/members/me/id"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "member_id": broker })))
+            .up_to_n_times(1)
+            .mount(&members)
+            .await;
+        let app = app(pool, &issuer, &members)?;
+        let uri = format!("/v1/listings?brokerage_id={office}");
+        let fields = fields();
+        let write = || ask(&app, Method::POST, &uri, Some(token.as_str()), None, Some(&fields));
+        assert_eq!(write().await?.0, StatusCode::CREATED);
+        assert_eq!(write().await?.0, StatusCode::FORBIDDEN);
+        Ok(())
+    })
+    .await
 }
 
 // One story, read top to bottom: each step stands on the one before.

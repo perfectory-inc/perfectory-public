@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 
 use crate::{
     answer, body, business, business_document, business_review, certificate, consent, identity,
-    inbox, inquiry, office, schema, staff, title_deed, uuid_parameter,
+    inbox, inquiry, office, schema, staff, suspension, title_deed, uuid_parameter,
 };
 
 /// The member API's `OpenAPI` 3.1 document (`generated/openapi/member.v1.json`): the contract's
@@ -31,7 +31,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                     "responses": {
                         "200": answer("로그인 토큰이 가리키는 회원.", "Member"),
                         "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
-                        "404": { "description": "이 로그인의 회원이 없거나 탈퇴했다." },
+                        "404": { "description": "이 로그인의 회원이 없다(탈퇴·정지도 같다)." },
                         "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 읽기 감사를 쓰지 못했다(감사 없이는 개인정보를 내보내지 않는다)." }
                     }
                 },
@@ -56,7 +56,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                     "responses": {
                         "202": { "description": "탈퇴를 받았다. 지우기는 다음 삭제 run 에서 끝난다." },
                         "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
-                        "404": { "description": "이 로그인의 회원이 없거나 탈퇴했다." },
+                        "404": { "description": "이 로그인의 회원이 없다(탈퇴·정지도 같다)." },
                         "503": { "description": "로그인 토큰의 서명 키를 읽지 못했거나, 삭제 원장에 쓰지 못했다(그러면 탈퇴 판도 쌓지 않는다)." }
                     }
                 }
@@ -69,7 +69,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
                     "responses": {
                         "200": answer("회원 id.", "MemberRef"),
                         "401": { "description": "로그인 토큰이 없거나 검증되지 않았다." },
-                        "404": { "description": "이 로그인의 회원이 없거나 탈퇴했다." },
+                        "404": { "description": "이 로그인의 회원이 없다(탈퇴·정지도 같다)." },
                         "503": { "description": "로그인 토큰의 서명 키를 읽지 못했다." }
                     }
                 }
@@ -92,7 +92,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
             "securitySchemes": {
                 "memberToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "회원의 로그인 토큰 (Zitadel)." },
                 "productCaller": { "type": "http", "scheme": "bearer", "description": "공짱 API 만 가진 비밀(회원 로그인 경로): 회원 API 와 둘이 나눠 가진다." },
-                "staffToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "직원의 토큰 (Zitadel 직원 프로젝트, 더니어가 옮긴다). 경로마다 역할: 약관은 x-member.terms_staff, 사무소 소속은 x-member.office_staff, 문의함은 x-member.inquiry_staff." }
+                "staffToken": { "type": "http", "scheme": "bearer", "bearerFormat": "JWT", "description": "직원의 토큰 (Zitadel 직원 프로젝트, 더니어가 옮긴다). 경로마다 역할: 약관은 x-member.terms_staff, 사무소 소속은 x-member.office_staff, 문의함은 x-member.inquiry_staff, 회원 정지는 x-member.suspension_staff." }
             }
         }
     });
@@ -101,6 +101,7 @@ pub fn openapi_document() -> anyhow::Result<Value> {
         paths.extend(consent::openapi_paths());
         paths.extend(office::openapi_paths());
         paths.extend(staff::openapi_paths());
+        paths.extend(suspension::openapi_paths());
         paths.extend(inquiry::openapi_paths());
         paths.extend(business::openapi_paths());
         paths.extend(business_review::openapi_paths());

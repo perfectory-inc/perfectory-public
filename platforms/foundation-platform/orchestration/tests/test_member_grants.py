@@ -32,7 +32,7 @@ ERASE_GRANTS = {
     "member.brokerage_claim_failure, member.business_membership_version, member.listing_event, member.listing_report_event, "
     "member.business_claim, member.business_claim_place, member.business_claim_decision, member.business_claim_review, "
     "member.business_certificate, member.business_certificate_attempt, member.broker_document, member.listing_document, "
-    "member.title_deed_reading, member.title_deed_place TO foundation_member_erase",
+    "member.title_deed_reading, member.title_deed_place, member.member_suspension TO foundation_member_erase",
 }
 IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing.

@@ -26,6 +26,10 @@
     {
       "path": "consoles/dawneer/server/src/oidc.rs",
       "reason": "The staff console's sign-in verifies the ID token with openidconnect 4.1: it fetches the key set once per sign-in through the crate's CoreJsonWebKeySet::fetch_async, never per request, so it holds no cache."
+    },
+    {
+      "path": "platforms/foundation-platform/crates/technical/foundation-disposable-database/src/issuer.rs",
+      "reason": "Test support only (a dev-dependency of the member and listing APIs): the stand-in issuer serves a key set for the area's verifier to read, and fetches none."
     }
   ]
 }

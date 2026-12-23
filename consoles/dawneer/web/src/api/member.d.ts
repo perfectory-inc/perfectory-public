@@ -796,6 +796,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/members/{member_id}/suspension": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원이 회원을 정지하거나 정지를 푼다. 다음 요청부터 그 회원은 회원·매물 서비스에서 회원이 아니고, 새 로그인과 로그인 갱신도 거절된다. 까닭은 판에 남고 감사 기록에는 판 번호만 싣는다. 이미 그 상태면 판을 더하지 않는다. */
+        post: operations["staffSuspendMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1267,6 +1284,16 @@ export interface components {
              */
             member_id: string;
         };
+        /** @description 회원 하나의 지금 정지 상태. */
+        MemberSuspension: {
+            /**
+             * Format: uuid
+             * @description 회원 id.
+             */
+            member_id: string;
+            /** @description 지금 정지되어 있으면 true. */
+            suspended: boolean;
+        };
         /** @description 동의 또는 철회. 동의는 지금의 판에만 준다. */
         NewConsent: {
             /** @description 동의면 true, 철회면 false. */
@@ -1578,6 +1605,13 @@ export interface components {
             /** @description 서류에 적힌 휴대폰 번호. 숫자만 비교한다. */
             phone: string;
         };
+        /** @description 직원이 회원을 정지하거나 정지를 푼다. */
+        StaffMemberSuspension: {
+            /** @description 까닭. 개인정보(실명·연락처 등)는 적지 않는다. 정지 판에만 남고 탈퇴하면 함께 지운다. */
+            reason: string;
+            /** @description true 정지, false 풀기. */
+            suspended: boolean;
+        };
         /** @description 직원이 보는 직거래 매물의 소유 확인 서류 하나(올린 등기부, 대리인이면 위임장·인감증명서): 사진을 잠깐 여는 서명 링크, 등기부면 읽은 것과 대조. 결정은 직원이 한다. 볼 때마다 감사한다. */
         StaffOwnershipDocument: {
             /** @description 등기부(kind title_deed)만: Textract 가 읽은 것과 대조. */
@@ -1749,7 +1783,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -1818,7 +1852,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2200,7 +2234,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2300,7 +2334,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2341,7 +2375,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2393,7 +2427,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2701,7 +2735,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2770,7 +2804,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2821,7 +2855,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2890,7 +2924,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -2951,7 +2985,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3006,7 +3040,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3051,7 +3085,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3108,7 +3142,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 그런 행동이 없거나, 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 그런 행동이 없거나, 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3149,7 +3183,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3192,7 +3226,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3294,7 +3328,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3440,7 +3474,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3483,7 +3517,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -3531,7 +3565,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 이 로그인의 회원이 없거나 탈퇴했다. */
+            /** @description 이 로그인의 회원이 없다(탈퇴·정지도 같다). */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -4557,6 +4591,67 @@ export interface operations {
                 content?: never;
             };
             /** @description 직원 토큰 검증이 설정되지 않았거나 서명 키를 읽지 못했다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    staffSuspendMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffMemberSuspension"];
+            };
+        };
+        responses: {
+            /** @description 지금 상태. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberSuspension"];
+                };
+            };
+            /** @description 직원 토큰이 없거나 검증되지 않았다. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰에 회원 정지 역할(x-member.suspension_staff)이 없다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 까닭이 비었거나 2000자를 넘는다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직원 토큰 검증이나 로그인 디렉터리(Zitadel)가 설정되지 않았거나 답하지 않았다. 디렉터리가 답하지 않았으면 회원 쪽은 이미 바뀌었다: 같은 요청을 다시 보내면 로그인 쪽도 끝난다. */
             503: {
                 headers: {
                     [name: string]: unknown;

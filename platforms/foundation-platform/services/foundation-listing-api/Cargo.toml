@@ -43,8 +43,6 @@ lakehouse-infrastructure = { workspace = true }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
-aws-lc-rs = { workspace = true }
 foundation-disposable-database = { workspace = true }
-jsonwebtoken = { workspace = true }
 tower = { workspace = true }
 wiremock = { workspace = true }

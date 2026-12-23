@@ -7,7 +7,7 @@
 //! contacts of those whose consent to it stands. A leaving is appended once, and the erasure deletes what the
 //! member left, restores a leaving a restore lost, and deletes nothing more the second time.
 
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use async_trait::async_trait;
 use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
@@ -84,12 +84,8 @@ struct Shredded(std::sync::Mutex<Vec<Uuid>>);
 
 impl Shredded {
     fn taken(&self) -> Vec<Uuid> {
-        std::mem::take(
-            &mut *self
-                .0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
+        let mut asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut *asked)
     }
 }
 
@@ -104,7 +100,7 @@ impl MemberKeys for Shredded {
     async fn shred(&self, member_id: Uuid, _: Option<&str>) -> anyhow::Result<()> {
         self.0
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .push(member_id);
         Ok(())
     }
@@ -228,12 +224,8 @@ struct Moved(std::sync::Mutex<Vec<(String, String)>>);
 
 impl Moved {
     fn taken(&self) -> Vec<(String, String)> {
-        std::mem::take(
-            &mut *self
-                .0
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        )
+        let mut asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::take(&mut *asked)
     }
 }
 
@@ -242,8 +234,12 @@ impl Logins for Moved {
     async fn move_to(&self, from: &str, to: &str) -> anyhow::Result<()> {
         self.0
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .unwrap_or_else(PoisonError::into_inner)
             .push((from.to_owned(), to.to_owned()));
+        Ok(())
+    }
+
+    async fn set_active(&self, _user: &str, _active: bool) -> anyhow::Result<()> {
         Ok(())
     }
 }
@@ -1286,7 +1282,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "deleted": {
                     "notification_read": 2, "notification": 2, "interest_version": 1,
                     "listing_event": 0, "listing_report_event": 0, "brokerage_membership_version": 1, "brokerage_claim_failure": 0,
-                    "identity_verification": 1, "business_claim_place": 0, "business_claim_decision": 0, "business_claim_review": 0, "business_claim": 0, "business_certificate": 0, "business_certificate_attempt": 0, "title_deed_place": 0, "title_deed_reading": 0, "listing_document": 0, "broker_document": 0, "business_membership_version": 0, "contact_version": 1 } }),
+                    "identity_verification": 1, "business_claim_place": 0, "business_claim_decision": 0, "business_claim_review": 0, "business_claim": 0, "business_certificate": 0, "business_certificate_attempt": 0, "title_deed_place": 0, "title_deed_reading": 0, "listing_document": 0, "broker_document": 0, "member_suspension": 0, "business_membership_version": 0, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
             ]

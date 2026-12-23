@@ -2804,11 +2804,17 @@ dependencies = [
 name = "foundation-disposable-database"
 version = "0.1.0"
 dependencies = [
+ "aws-lc-rs",
+ "base64 0.22.1",
+ "chrono",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
+ "jsonwebtoken 11.1.0",
+ "serde_json",
  "sqlx",
  "tokio",
  "uuid",
+ "wiremock",
 ]
 
 [[package]]
@@ -2844,7 +2850,6 @@ dependencies = [
  "anyhow",
  "aws-config",
  "aws-credential-types",
- "aws-lc-rs",
  "aws-sdk-lambda",
  "aws-sdk-s3",
  "aws-sdk-sqs",
@@ -2861,7 +2866,6 @@ dependencies = [
  "foundation-shared-kernel",
  "foundation-workspace-hack",
  "jsonschema",
- "jsonwebtoken 11.1.0",
  "lakehouse-domain",
  "lakehouse-infrastructure",
  "reqwest 0.12.28",
@@ -2918,6 +2922,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "tokio",
+ "tower",
  "tracing",
  "tracing-subscriber",
  "uuid",

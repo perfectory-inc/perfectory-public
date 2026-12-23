@@ -1,0 +1,443 @@
+//! The whole router by address, on the migrated store with a stand-in token issuer: no route answers a caller who names
+//! no one but the few the public reads, a route of our own services' is none of the public's, and a member suspended or
+//! a staff member without the role is refused at the next request.
+
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
+
+use async_trait::async_trait;
+use axum::{
+    body::{to_bytes, Body},
+    http::{header, Method, Request, StatusCode},
+    Router,
+};
+use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
+use foundation_disposable_database::{
+    issuer::{issuer, token},
+    run_in_disposable_database, TestResult,
+};
+use foundation_identity_token::IdentityTokenVerifier;
+use foundation_member_api::{
+    certificate::{Line, TextReader},
+    erasure::ErasureLedger,
+    internal,
+    link::ZitadelLogins,
+    openapi_document,
+    roster::PgRealEstateBrokerRoster,
+    router, schema,
+    sign_in::{SignIn, ZitadelDirectory},
+    vault::{MemberKeys, Vault},
+    zitadel::Api,
+    AppState, Queries, Staff,
+};
+use serde_json::{json, Value};
+use sqlx::PgPool;
+use tower::ServiceExt as _;
+use uuid::Uuid;
+use wiremock::{
+    matchers::{method, path},
+    Mock, MockServer, ResponseTemplate,
+};
+
+static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
+
+const MEMBERS: &str = "member-project";
+const STAFF: &str = "staff-project";
+const ORGANIZATION: &str = "members-organization";
+
+/// What answers a caller who names no one, and why. Every other route of the router refuses them.
+const PUBLIC: [(&str, &str); 5] = [
+    ("/healthz", "the load balancer's and the deployment's check"),
+    ("/v1/brokerages/{brokerage_id}", "an office's public page"),
+    (
+        "/v1/consents/actions/{action}",
+        "the terms a sign-up shows before there is a member",
+    ),
+    ("/v1/consents/terms", "the terms in force, published by law"),
+    (
+        "/v1/consents/terms/versions",
+        "the terms' earlier versions, published by law",
+    ),
+];
+
+/// What these requests never reach: every one that does fails.
+struct Unused;
+
+#[async_trait]
+impl Vault for Unused {
+    async fn seal(&self, _: Uuid, _: &str, _: Uuid, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("unused")
+    }
+    async fn open(&self, _: Uuid, _: &str, _: Uuid, _: &[u8]) -> anyhow::Result<String> {
+        anyhow::bail!("unused")
+    }
+    async fn lookup(&self, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("unused")
+    }
+    async fn identity(&self, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("unused")
+    }
+}
+
+#[async_trait]
+impl MemberKeys for Unused {
+    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
+        anyhow::bail!("unused")
+    }
+    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
+        anyhow::bail!("unused")
+    }
+    async fn shred(&self, _: Uuid, _: Option<&str>) -> anyhow::Result<()> {
+        anyhow::bail!("unused")
+    }
+    async fn keep(&self, _: Uuid, _: &str, _: Vec<u8>, _: &str) -> anyhow::Result<()> {
+        anyhow::bail!("unused")
+    }
+    async fn view_url(&self, _: Uuid, _: &str, _: Duration) -> anyhow::Result<String> {
+        anyhow::bail!("unused")
+    }
+}
+
+#[async_trait]
+impl ErasureLedger for Unused {
+    async fn request(&self, _: Uuid) -> anyhow::Result<()> {
+        anyhow::bail!("unused")
+    }
+}
+
+#[async_trait]
+impl TextReader for Unused {
+    async fn lines(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
+        anyhow::bail!("unused")
+    }
+}
+
+/// The service's state on `pool`: its tokens are `issuer`'s, its sign-in directory `zitadel`.
+fn state(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<AppState> {
+    let verifier = |audience: &str| {
+        IdentityTokenVerifier::new(
+            issuer,
+            audience,
+            Duration::from_secs(2),
+            Duration::from_secs(5),
+        )
+        .map_err(|error| error.to_string())
+    };
+    let api = || {
+        Api::new(
+            zitadel.to_owned(),
+            "id.example.invalid".into(),
+            "synthetic".into(),
+        )
+    };
+    let roster = Arc::new(PgRealEstateBrokerRoster::new(pool.clone()));
+    Ok(AppState {
+        pool,
+        queries: Arc::new(Queries::from_contract(&schema()?)?),
+        verifier: Arc::new(verifier(MEMBERS)?),
+        broker: VerifyRealEstateBroker::new(roster, None),
+        identity: None,
+        logins: Some(Arc::new(ZitadelLogins::new(api()?, ORGANIZATION.into()))),
+        vault: Arc::new(Unused),
+        ledger: Arc::new(Unused),
+        staff: Some(Arc::new(Staff::from_contract(
+            &schema()?,
+            verifier(STAFF)?,
+        )?)),
+        registry: None,
+        standing: None,
+        reader: Arc::new(Unused),
+        files: Arc::new(Unused),
+        synthetic: Arc::default(),
+        sign_in: Some(Arc::new(SignIn::new(
+            Arc::new(ZitadelDirectory::new(api()?)),
+            ORGANIZATION.into(),
+            Vec::new(),
+            Vec::new(),
+            "the product's own secret".into(),
+        ))),
+        mailbox: None,
+    })
+}
+
+/// The paths `router` serves, read from the router itself: a route added is in here with no list to keep.
+fn paths(router: &Router) -> BTreeSet<String> {
+    let printed = format!("{router:?}");
+    // `Node { paths: {RouteId(0): "/healthz", …} } }, fallback_router: …`, the last being axum's own answer to the rest.
+    printed
+        .split("fallback_router")
+        .next()
+        .unwrap_or_default()
+        .split("RouteId(")
+        .filter_map(|entry| entry.split_once("): \"/"))
+        .filter(|(id, _)| id.bytes().all(|byte| byte.is_ascii_digit()))
+        .filter_map(|(_, rest)| rest.split_once('"'))
+        .map(|(path, _)| format!("/{path}"))
+        .collect()
+}
+
+/// A value `schema` (of `document`) takes: what a caller who read the document would send.
+fn sample(document: &Value, schema: &Value) -> Value {
+    if let Some(at) = schema["$ref"].as_str() {
+        return document
+            .pointer(at.trim_start_matches('#'))
+            .map_or(Value::Null, |schema| sample(document, schema));
+    }
+    if let Some(value) = schema["enum"].get(0) {
+        return value.clone();
+    }
+    let kind = schema["type"]
+        .as_str()
+        .or_else(|| schema["type"][0].as_str());
+    match kind {
+        Some("object") => schema["required"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .map(|name| {
+                let value = sample(document, &schema["properties"][name]);
+                (name.to_owned(), value)
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into(),
+        Some("array") => json!([]),
+        Some("integer" | "number") => json!(1),
+        Some("boolean") => json!(true),
+        _ if schema["format"] == "uuid" => json!(Uuid::nil()),
+        _ => json!("x"),
+    }
+}
+
+/// `method` of `path` as `document` describes it, sent with no token.
+fn unsigned(document: &Value, method: &Method, path: &str) -> TestResult<Request<Body>> {
+    let operation = &document["paths"][path][method.as_str().to_lowercase()];
+    let uri: String = path
+        .split('/')
+        .map(|part| match part.strip_prefix('{') {
+            Some(name) if !name.contains("_id") => "x".to_owned(),
+            Some(_) => Uuid::nil().to_string(),
+            None => part.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("/");
+    let query: Vec<String> = operation["parameters"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|parameter| parameter["in"] == "query" && parameter["required"] == true)
+        .map(|parameter| {
+            let value = sample(document, &parameter["schema"]);
+            let value = value
+                .as_str()
+                .map_or_else(|| value.to_string(), str::to_owned);
+            format!("{}={value}", parameter["name"].as_str().unwrap_or_default())
+        })
+        .collect();
+    let request = Request::builder()
+        .method(method)
+        .uri(format!("{uri}?{}", query.join("&")));
+    let content = operation["requestBody"]["content"]
+        .as_object()
+        .and_then(|content| content.iter().next());
+    Ok(match content {
+        Some((media_type, body)) => request
+            .header(header::CONTENT_TYPE, media_type)
+            .body(Body::from(sample(document, &body["schema"]).to_string()))?,
+        None => request.body(Body::empty())?,
+    })
+}
+
+#[tokio::test]
+async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one() -> TestResult {
+    let issuer = issuer().await;
+    // No request here reads the store: one that would is a caller let in, and fails.
+    let pool = PgPool::connect_lazy("postgres://nobody@127.0.0.1:1/none")?;
+    let state = state(pool, &issuer.uri(), &issuer.uri())?;
+    let (public, inside) = (router(state.clone()), internal::router(state));
+    let document = openapi_document()?;
+    let served = paths(&public);
+    let described: BTreeSet<String> = document["paths"]
+        .as_object()
+        .ok_or("no paths")?
+        .keys()
+        .cloned()
+        .chain(["/healthz".to_owned()])
+        .collect();
+    assert_eq!(
+        served, described,
+        "every public route is in the document, and no other"
+    );
+
+    let open: BTreeSet<&str> = PUBLIC.iter().map(|(path, _)| *path).collect();
+    let mut wrong = Vec::new();
+    for path in &served {
+        for method in [
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ] {
+            let operation = &document["paths"][path][method.as_str().to_lowercase()];
+            if open.contains(path.as_str()) && method == Method::GET {
+                if path != "/healthz" && operation["security"] != json!([{}]) {
+                    wrong.push(format!(
+                        "{method} {path} is public here and not in the document"
+                    ));
+                }
+                continue;
+            }
+            let expected = if operation.is_null() {
+                StatusCode::METHOD_NOT_ALLOWED
+            } else if operation["security"] == json!([{ "productCaller": [] }]) {
+                // The product's API names itself by its own secret, not by a sign-in.
+                StatusCode::FORBIDDEN
+            } else {
+                StatusCode::UNAUTHORIZED
+            };
+            let answered = public
+                .clone()
+                .oneshot(unsigned(&document, &method, path)?)
+                .await?
+                .status();
+            if answered != expected {
+                wrong.push(format!(
+                    "{method} {path} answered {answered}, not {expected}"
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+
+    let ours: BTreeSet<String> = paths(&inside).difference(&served).cloned().collect();
+    assert!(
+        !ours.is_empty(),
+        "the internal routes are read from the router"
+    );
+    for path in &ours {
+        let answered = public
+            .clone()
+            .oneshot(unsigned(&document, &Method::GET, path)?)
+            .await?
+            .status();
+        assert_eq!(
+            answered,
+            StatusCode::NOT_FOUND,
+            "{path} is our own services' alone"
+        );
+    }
+    Ok(())
+}
+
+/// The status and body `token`'s holder gets for `method` of `path`.
+async fn ask(
+    app: &Router,
+    method: Method,
+    path: &str,
+    token: &str,
+    body: Option<Value>,
+) -> TestResult<(StatusCode, Value)> {
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))?;
+    let answer = app.clone().oneshot(request).await?;
+    let status = answer.status();
+    let body = to_bytes(answer.into_body(), 1 << 20).await?;
+    Ok((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
+}
+
+/// A synthetic member who signs in as `sub`, left when `left`.
+async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
+    let member_id = Uuid::now_v7();
+    sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
+        .bind(member_id)
+        .bind(sub)
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO member.member_version (member_id, version, kind, left_at) \
+         VALUES ($1, 1, 'person', CASE WHEN $2 THEN now() END)",
+    )
+    .bind(member_id)
+    .bind(left)
+    .execute(pool)
+    .await?;
+    Ok(member_id)
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_suspended_member_and_a_staff_member_without_the_role_are_refused_at_the_next_request(
+) -> TestResult {
+    run_in_disposable_database("member_routes", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query("INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)")
+            .execute(&pool)
+            .await?;
+        let (issuer, zitadel) = (issuer().await, MockServer::start().await);
+        Mock::given(method("GET"))
+            .and(path("/v2/users/member-sub"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "user": {
+                "state": "USER_STATE_ACTIVE", "details": { "resourceOwner": ORGANIZATION } } })))
+            .mount(&zitadel)
+            .await;
+        // Asked once: the second decision finds nothing to change here, and the directory does.
+        Mock::given(method("POST"))
+            .and(path("/v2/users/member-sub/deactivate"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
+            .expect(1)
+            .mount(&zitadel)
+            .await;
+        let app = router(state(pool.clone(), &issuer.uri(), &zitadel.uri())?);
+        let member_id = member(&pool, "member-sub", false).await?;
+        let left = member(&pool, "left-sub", true).await?;
+        let theirs = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;
+        let staff = token(&issuer.uri(), STAFF, "staff-sub", &["Operator"])?;
+        // The same staff member's token once the role was taken: Zitadel's next one names none.
+        let former = token(&issuer.uri(), STAFF, "staff-sub", &[])?;
+        let me = "/v1/members/me/id";
+        let suspension = format!("/v1/staff/members/{member_id}/suspension");
+        let decision = |suspended| Some(json!({ "suspended": suspended, "reason": "합성 까닭" }));
+
+        assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, StatusCode::OK);
+        for refused in [&former, &theirs] {
+            let (status, _) = ask(&app, Method::POST, &suspension, refused, decision(true)).await?;
+            assert!(matches!(status, StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED), "{status}");
+        }
+        assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, StatusCode::OK);
+
+        let (status, now) = ask(&app, Method::POST, &suspension, &staff, decision(true)).await?;
+        assert_eq!((status, now), (StatusCode::OK, json!({ "member_id": member_id, "suspended": true })));
+        for path in [me, "/v1/members/me", "/v1/members/me/brokerages", "/v1/members/me/businesses"] {
+            assert_eq!(ask(&app, Method::GET, path, &theirs, None).await?.0, StatusCode::NOT_FOUND, "{path}");
+        }
+
+        assert_eq!(ask(&app, Method::POST, &suspension, &staff, decision(false)).await?.0, StatusCode::OK);
+        assert_eq!(ask(&app, Method::POST, &suspension, &staff, decision(false)).await?.0, StatusCode::OK);
+        assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, StatusCode::OK);
+        let gone = format!("/v1/staff/members/{left}/suspension");
+        assert_eq!(ask(&app, Method::POST, &gone, &staff, decision(true)).await?.0, StatusCode::NOT_FOUND);
+
+        // Every decision is kept, one a change; the audit names the version, never the reason.
+        let kept: Vec<(i32, bool, String, String)> = sqlx::query_as(
+            "SELECT version, suspended, staff_subject, reason FROM member.member_suspension ORDER BY version",
+        )
+        .fetch_all(&pool)
+        .await?;
+        let row = |version, suspended| (version, suspended, "staff-sub".to_owned(), "합성 까닭".to_owned());
+        assert_eq!(kept, [row(1, true), row(2, false)]);
+        let audited: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT action, actor_subject, after::text FROM member.audit_event ORDER BY event_id",
+        )
+        .fetch_all(&pool)
+        .await?;
+        let actions: Vec<&str> = audited.iter().map(|(action, _, _)| action.as_str()).collect();
+        assert_eq!(actions, ["member.staff_suspend", "member.staff_restore"]);
+        assert!(audited.iter().all(|(_, actor, after)| actor == "staff:staff-sub" && !after.contains("합성")));
+        Ok(())
+    })
+    .await
+}
