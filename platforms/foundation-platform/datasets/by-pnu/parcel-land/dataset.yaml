@@ -1,0 +1,16 @@
+# 필지 문서의 토지 부분. 부분마다 SQL 을 따로 저장하지 않고 문서를 지을 때 함께 센다: 부분 하나만 읽는 곳이 없다.
+table: gold.parcel_profile
+key: [pnu]
+split: sido
+reads:
+  parcels:
+    table: silver.parcel_boundary
+  zonings:
+    table: silver.land_use_plan
+    columns: [inclusion_code, zone_code, zone_name]
+  zone_anchors:
+    table: silver.land_use_zone_code
+    columns: [ucode, parent_ucode]
+    # 필지가 아니라 용도지역 코드마다 한 줄인 작은 표. 코드의 줄이 바뀌면 그 코드를 가진 필지만 다시 짓는다.
+    lookup: {key: zone_code, sql: zone_anchors.sql}
+sql: document.sql

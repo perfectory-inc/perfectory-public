@@ -461,6 +461,8 @@ enum Command {
     BuildPlaceIdVersions,
     #[command(name = "build-parcel-register-masters-dataset-versions")]
     BuildRegisterMastersDatasetVersions,
+    #[command(name = "build-parcel-land-dataset-versions")]
+    BuildParcelLandDatasetVersions,
     #[command(name = "build-place-link-versions")]
     BuildPlaceLinkVersions,
     #[command(name = "sync-search-names")]
@@ -1045,7 +1047,12 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(lineage_review_queue_versions_build::run())
         }
         Command::BuildPlaceIdVersions => Box::pin(place_id_versions_build::run()),
-        Command::BuildRegisterMastersDatasetVersions => Box::pin(dataset_rehearsal::run()),
+        Command::BuildRegisterMastersDatasetVersions => Box::pin(dataset_rehearsal::run(
+            &dataset_rehearsal::REGISTER_MASTERS_FOLDER,
+        )),
+        Command::BuildParcelLandDatasetVersions => Box::pin(dataset_rehearsal::run(
+            &dataset_rehearsal::PARCEL_LAND_FOLDER,
+        )),
         Command::BuildPlaceLinkVersions => Box::pin(place_link_versions_build::run()),
         Command::SyncSearchNames => Box::pin(search_name_index_sync::run()),
         Command::InitSearchServing => Box::pin(search_serving_init::run()),

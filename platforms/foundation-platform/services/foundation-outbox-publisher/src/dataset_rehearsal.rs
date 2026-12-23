@@ -1,8 +1,9 @@
-// one-off: until the 총괄표제부 lane is built from its dataset folder: this command, its line in the
-// launch contract, `DuckDbParquetStage::hold_to` and `record_kind_stage::REGISTER_MASTERS` go in that change.
-//! `build-parcel-register-masters-dataset-versions`: one 시도 of the 총괄표제부 built twice from the
-//! same input snapshots, by the stage that serves it and by its dataset folder, and the two results
-//! compared. Nothing is committed: it holds no committer.
+// one-off: until the lanes compared here are built from their dataset folders: a comparison goes in the change that
+// switches its lane, with its command, its line in the launch contract and the stage it compares with; the last one
+// takes `DuckDbParquetStage::hold_to` along.
+//! `build-<dataset>-dataset-versions`: one 시도 of a table built twice from the same input snapshots, by
+//! the stage that serves it and by its dataset folder, and the two results compared. Nothing is
+//! committed: it holds no committer.
 //!
 //! Both sides read each input's own rows at its pin, by the contract's current-rows rule, and not its current
 //! table: which rows are current is the same either way, and the current tables are first built by the national run.
@@ -12,11 +13,12 @@ use std::{collections::BTreeMap, path::Path, time::Instant};
 use anyhow::{ensure, Context};
 use foundation_publisher_core::lakehouse_catalog::CatalogSettings;
 use foundation_publisher_silver::{
-    dataset_stage,
+    dataset_stage::{self, DatasetStage},
     duckdb::Connection,
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     kind_versions_stage::{build_in_parts, load_region, spool, KindVersionsStage, PARCEL_SOURCE},
     parcel_nearby_stage::{NearbyPins, Source},
+    parcel_panel_stage::PANEL,
     process_memory,
     record_kind_stage::REGISTER_MASTERS,
     row_fold::{content_columns, rows_on_one_side_sql},
@@ -30,8 +32,36 @@ use crate::{
     kind_versions_build::{Spool, SUMMARY_ENV},
 };
 
-const JOB: &str = "build-parcel-register-masters-dataset-versions";
-const TABLE: &str = "gold.parcel_register_master";
+/// One table's stage beside its folder.
+pub(crate) struct Comparison {
+    job: &'static str,
+    table: &'static str,
+    stage: &'static dyn KindVersionsStage,
+    folder: fn() -> anyhow::Result<DatasetStage>,
+    /// The content columns the folder shapes so far; none when it shapes them all, and then the digest too.
+    shaped: Option<&'static [&'static str]>,
+    /// What a document holds, as SQL: a side whose documents hold nothing has nothing to compare.
+    held: &'static str,
+}
+
+pub(crate) const REGISTER_MASTERS_FOLDER: Comparison = Comparison {
+    job: "build-parcel-register-masters-dataset-versions",
+    table: "gold.parcel_register_master",
+    stage: &REGISTER_MASTERS,
+    folder: dataset_stage::register_masters,
+    shaped: None,
+    held: "register_master_total",
+};
+
+pub(crate) const PARCEL_LAND_FOLDER: Comparison = Comparison {
+    job: "build-parcel-land-dataset-versions",
+    table: "gold.parcel_profile",
+    stage: &PANEL,
+    folder: dataset_stage::parcel_land,
+    shaped: Some(&["zonings_json"]),
+    held: "json_array_length(zonings_json)",
+};
+
 /// 세종, the 시도 of the fewest parcels.
 const SIDO: &str = "36";
 /// The memory the folder is built in once more, to see what the build needs.
@@ -41,20 +71,23 @@ const HELD_TO_BYTES: u64 = 4_000_000_000;
 ///
 /// # Errors
 /// An input cannot be read, a side does not build, or a side is empty.
-pub(crate) async fn run() -> anyhow::Result<()> {
+pub(crate) async fn run(comparison: &Comparison) -> anyhow::Result<()> {
     let started = Instant::now();
     let summary_path = settings::required(SUMMARY_ENV)?;
-    let folder = dataset_stage::register_masters()?;
-    let inputs = REGISTER_MASTERS.inputs();
+    let &Comparison {
+        job, table, stage, ..
+    } = comparison;
+    let folder = (comparison.folder)()?;
+    let inputs = stage.inputs();
     ensure!(
-        folder.inputs() == inputs,
+        folder.inputs().iter().all(|read| inputs.contains(read)),
         "the folder reads {:?}, the stage {inputs:?}",
         folder.inputs()
     );
     let catalog = CatalogSettings::reader_from_env()?.rest_catalog().await?;
     // Before anything is read: an input that does not exist or holds no snapshot stops the run here, by its name.
     let planned =
-        versions::planned_inputs(&catalog, TABLE, TABLE, &inputs, served_edition()?).await?;
+        versions::planned_inputs(&catalog, table, table, &inputs, served_edition()?).await?;
     let snapshot = planned
         .pins
         .get(PARCEL_SOURCE.as_str())
@@ -76,6 +109,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 served_edition: &planned.served_edition,
                 snapshot: &snapshot,
                 stamp: &stamp,
+                held: comparison.held,
             },
             rows,
             stage,
@@ -83,7 +117,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         )
     };
     let sides = BTreeMap::from([
-        ("stage_rows", side("stage_rows", &REGISTER_MASTERS, None)?),
+        ("stage_rows", side("stage_rows", stage, None)?),
         ("folder_rows", side("folder_rows", &folder, None)?),
     ]);
     let duck = DuckDbParquetStage::open_reading_lakehouse(work, &read)?;
@@ -94,24 +128,29 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             built_file(work, rows)?
         ))?;
     }
-    let mut columns = content_columns(contract(TABLE)?);
-    let content = differ(connection, &columns.join(", "))?;
-    columns.push("row_digest");
+    let columns = comparison.shaped.map_or_else(
+        || {
+            let mut columns = content_columns(contract(table)?);
+            columns.push("row_digest");
+            anyhow::Ok(columns)
+        },
+        |shaped| Ok(shaped.to_vec()),
+    )?;
     let mut compared = json!({
-        "sido": SIDO, "sides": sides, "content": content,
-        "digest": differ(connection, "pnu, row_digest")?,
+        "sido": SIDO, "sides": sides, "columns": columns,
+        "rows": differ(connection, &format!("pnu, {}", columns.join(", ")))?,
         "first_differences": first_differences(connection, &columns)?,
     });
-    println!("dataset-rehearsal {TABLE} {compared}");
+    println!("dataset-rehearsal {table} {compared}");
     // Last, and its failure is an answer: how little memory the build needs, not whether it is right.
     let held = side("held_rows", &folder, Some(HELD_TO_BYTES))
         .unwrap_or_else(|why| json!({"failed": format!("{why:#}")}));
-    println!("dataset-rehearsal {TABLE} held to {HELD_TO_BYTES} bytes {held}");
+    println!("dataset-rehearsal {table} held to {HELD_TO_BYTES} bytes {held}");
     compared["folder_held_to_less_memory"] = held;
     write_summary(
         &summary_path,
         &json!({
-            "job": JOB, "engine": "duckdb", "table": TABLE, "outcome": "rehearsed",
+            "job": job, "engine": "duckdb", "table": table, "outcome": "rehearsed",
             "served_edition": planned.served_edition, "pins": planned.pins, "compared": compared,
             "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
             "seconds": started.elapsed().as_secs_f64(),
@@ -127,19 +166,35 @@ struct SideInput<'a> {
     served_edition: &'a str,
     snapshot: &'a str,
     stamp: &'a str,
+    held: &'static str,
 }
 
 /// Names each pinned input as the stage's `Source::Local` reads it (`<namespace>_<table>`): read so, a table's current
-/// rows are its contract's rule over its rows at the pin.
-fn name_inputs(connection: &Connection, pins: &NearbyPins) -> anyhow::Result<()> {
+/// rows are its contract's rule over its rows at the pin. Of a table of parcels' rows only the 시도's are read, so the
+/// rule ranks no other's: rows filed under a code of another 시도 are missing from both sides alike.
+fn name_inputs(
+    connection: &Connection,
+    pins: &NearbyPins,
+    stage: &dyn KindVersionsStage,
+) -> anyhow::Result<()> {
+    let of_parcels: BTreeMap<_, _> = stage
+        .row_sets()
+        .iter()
+        .map(|set| (set.source, set.pnu))
+        .collect();
     let pinned = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
         pins,
     };
     for table in pins.0.keys() {
+        let kept = of_parcels
+            .get(table.as_str())
+            .map_or_else(String::new, |pnu| {
+                format!(" WHERE {pnu} >= '{SIDO}' AND {pnu} < '{SIDO}:'")
+            });
         connection
             .execute_batch(&format!(
-                "CREATE VIEW {} AS FROM {};",
+                "CREATE VIEW {} AS FROM {}{kept};",
                 Source::Local.of(table)?,
                 pinned.of(table)?
             ))
@@ -163,7 +218,7 @@ fn build_side(
     }
     let connection = duck.connection();
     connection.execute_batch(MEASURED_SQL)?;
-    name_inputs(connection, input.pins)?;
+    name_inputs(connection, input.pins, stage)?;
     let dir = Spool::new(input.work.join("spool"))?;
     let spooled = spool(
         stage,
@@ -185,7 +240,10 @@ fn build_side(
         built_file(input.work, rows)?
     ))?;
     let (documents, records): (i64, i64) = connection.query_row(
-        "SELECT count(*), CAST(coalesce(sum(register_master_total), 0) AS BIGINT) FROM built",
+        &format!(
+            "SELECT count(*), CAST(coalesce(sum({}), 0) AS BIGINT) FROM built",
+            input.held
+        ),
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
@@ -193,15 +251,13 @@ fn build_side(
         documents > 0 && records > 0 && loaded > 0,
         "{rows} of 시도 {SIDO} is empty: nothing to compare"
     );
-    Ok(
-        json!({"documents": documents, "register_master_total_sum": records,
+    Ok(json!({"documents": documents, "records_held": records,
                "input_rows": loaded, "served_parcels": spooled.served_parcels,
                "seconds": seconds, "read_seconds": read_seconds,
                "read_millis": spooled.read_millis, "lakehouse_bytes_read": lakehouse_bytes,
                "duckdb_peak_buffer_bytes": peaks.buffer_bytes,
                "duckdb_peak_spill_bytes": peaks.spill_bytes,
-               "duckdb_memory_limit_bytes": duck.memory_limit_bytes()?}),
-    )
+               "duckdb_memory_limit_bytes": duck.memory_limit_bytes()?}))
 }
 
 /// Keeps every statement's peaks and bytes read where [`measured`] sums them.

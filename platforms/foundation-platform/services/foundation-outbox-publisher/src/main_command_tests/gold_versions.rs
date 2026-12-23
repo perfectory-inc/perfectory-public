@@ -17,6 +17,10 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
             Command::BuildRegisterMastersDatasetVersions,
         ),
         (
+            "build-parcel-land-dataset-versions",
+            Command::BuildParcelLandDatasetVersions,
+        ),
+        (
             "build-unit-official-price-versions",
             Command::BuildUnitOfficialPriceVersions,
         ),
