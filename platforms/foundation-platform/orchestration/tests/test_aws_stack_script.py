@@ -1337,5 +1337,102 @@ class OnlyTheStacksAReleaseChanges(unittest.TestCase):
             self.assertEqual(aws_stack.yaml_file(ROOT / ".github" / "workflows" / wf)["env"]["INPUTS_RECORD"], "1")
 
 
+
+class AResourceMovesWithItsState(unittest.TestCase):
+    """A declaration that moves to another stack takes its state (contract state.moves); one that did not stops the plan."""
+
+    MOVED = {"mode": "managed", "type": "aws_sns_topic", "name": "alarms", "instances": [{"attributes": {"name": "alarms"}}]}
+    ALIKE = {"mode": "managed", "type": "aws_security_group", "name": "database", "instances": [{"attributes": {"name": "catalog-database"}}]}
+
+    def setUp(self) -> None:
+        self.module = load()
+        self.contract = self.module.contract()
+
+    def elsewhere(self, *creates: tuple[str, dict]) -> list[str]:
+        states = {"aws-platform/terraform.tfstate": [self.MOVED], "aws-base/terraform.tfstate": [self.MOVED],
+                  "lakekeeper-prod/terraform.tfstate": [self.ALIKE], "aws-platform/inputs.sha256": None}
+
+        def aws(*args):
+            if args[1] == "list-objects-v2":
+                return json.dumps(list(states))
+            pathlib.Path(args[-1]).write_text(json.dumps({"resources": states[args[5]]}), encoding="utf-8")
+            return "{}"
+
+        plan = {"resource_changes": [{"address": address, "change": {"actions": ["create"], "after": after}} for address, after in creates]}
+        with mock.patch.object(self.module, "aws", side_effect=aws):
+            return self.module.held_elsewhere(self.contract, "platform", self.contract["ci"]["stacks"]["platform"], plan)
+
+    def test_what_another_state_holds_is_not_made_again(self) -> None:
+        self.assertEqual(self.elsewhere(("aws_sns_topic.alarms", {"name": "alarms"})), ["aws_sns_topic.alarms in aws-base/terraform.tfstate"])
+
+    def test_two_stacks_may_use_one_address_for_two_things(self) -> None:
+        self.assertEqual(self.elsewhere(("aws_security_group.database", {"name": "platform-database"}), ("terraform_data.x", {"input": 1})), [])
+
+    def test_every_plan_is_checked_before_anything_is_printed_or_applied(self) -> None:
+        source = inspect.getsource(self.module.run)
+        self.assertLess(source.index("held_elsewhere("), source.index("render("))
+
+    def test_the_files_say_what_moves_and_a_half_done_move_ends(self) -> None:
+        moves = self.module.state_moves()
+        here, there = scratch(self), scratch(self)
+        (here / "a.tf").write_text('resource "aws_sns_topic" "alarms" {\n}\nmodule "nat" {\n}\n', encoding="utf-8")
+        (there / "b.tf").write_text('resource "aws_sns_topic" "other" {\n}\n', encoding="utf-8")
+        nat = {"mode": "managed", "module": "module.nat[0].module.x", "type": "aws_instance", "name": "nat", "instances": []}
+        other = {"mode": "managed", "type": "aws_sns_topic", "name": "other", "instances": []}
+
+        class States:
+            def __init__(self, ours, theirs):
+                self.held, self.calls = {"new": ours, "old": theirs}, []
+
+            def pull(self, key):
+                return json.dumps({"resources": self.held[key]}) if self.held[key] is not None else ""
+
+            def moved(self, names, ours, theirs):
+                self.calls.append(("move", *names))
+                left = [each for each in json.loads(theirs)["resources"] if not moves.held(json.dumps({"resources": [each]})) & set(names)]
+                taken = [{"mode": "managed", "type": name.split(".")[0], "name": name.split(".")[1], "instances": []} if not name.startswith("module.")
+                         else nat for name in names]
+                paths = here / "takes.json", here / "gives.json"
+                for path, resources in zip(paths, (taken, left)):
+                    path.write_text(json.dumps({"resources": resources}), encoding="utf-8")
+                return paths
+
+            def push(self, key, path):
+                self.calls.append(("push", key))
+                self.held[key] = json.loads(path.read_text(encoding="utf-8"))["resources"]
+
+            def version(self, *_):
+                return "v"
+
+            def lock(self, key):
+                self.calls.append(("lock", key))
+                return key
+
+            def unlock(self, key):
+                self.calls.append(("unlock", key))
+
+        locked = [("lock", "new"), ("lock", "old")]
+        move = [("move", "aws_sns_topic.alarms", "module.nat"), ("push", "new"), ("push", "old"), ("unlock", "new"), ("unlock", "old")]
+        with redirect_stdout(io.StringIO()):
+            first = States(None, [self.MOVED, nat, other])
+            moves.settle(first, "base", "new", "old", here, there, False)
+            self.assertEqual(first.calls, locked + move)
+            self.assertEqual(first.held["old"], [other])
+            half = States([self.MOVED, nat], [self.MOVED, nat, other])
+            moves.settle(half, "base", "new", "old", here, there, False)
+            self.assertEqual((half.calls, half.held["old"]), (locked + move, [other]))
+            done = States([self.MOVED, nat], [other])
+            self.assertIsNone(moves.settle(done, "base", "new", "old", here, there, False))
+            self.assertEqual(done.calls, [])
+            giver = States(None, [self.MOVED, nat, other])
+            with self.assertRaisesRegex(SystemExit, "takes them first"):
+                moves.settle(giver, "rest", "old", "new", there, here, False)
+            self.assertEqual(giver.calls, [])
+            # The split is reverted: the new stack has no files, and the old one declares everything again.
+            back = States([other], [self.MOVED, nat])
+            moves.settle(back, "rest", "new", "old", here, None, False)
+            self.assertEqual(back.calls, locked + move)
+
+
 if __name__ == "__main__":
     unittest.main()
