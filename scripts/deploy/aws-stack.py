@@ -51,7 +51,7 @@ running) is not <ref>'s: every job checks out the release, so main's workflow wo
 and contracts (2026-12-02 03:13Z: release 9ceef878 under the workflow of e5ddb8ab, which asked its scripts for a flag
 and a contract key they did not have yet). The workflow is in the release's change scope, so the commit that changed
 it has a release of its own, and that one applies.
-`presubmit` (the aws-plan workflow): on a push to a worker branch (refs/heads/w/*) or the launch gate's merge-queue
+`presubmit` (ci.yml's infra-plan job): on a push to a worker branch (refs/heads/w/*) or the launch gate's merge-queue
 group (refs/heads/gh-readonly-queue/main/*), plan every stack
 of `ci.stacks` without the lock, with the newest release's images, and validate the edge stacks; the plans' names go
 to the job's summary. On any other event (the nightly run), where no plan role is given, validate every stack
@@ -1014,7 +1014,7 @@ def run(arguments: argparse.Namespace) -> int:
         if holds:
             raise fail(f"{arguments.stack}: the apply would delete what running tasks still hold, which the API refuses: "
                        f"{'; '.join(holds)}. Take the hold off in one change and delete in the next, once its apply has run")
-        # A plan only: a branch's plan gates its landing (ci_wait waits for aws-plan) and the plan role alone may start
+        # A plan only: a branch's plan gates its landing (ci_wait waits for infra-plan) and the plan role alone may start
         # the check (infra/aws-ci inputs.tf); main's apply applies what landed.
         raising = raised_services(plan, c) if arguments.command == "plan" else {}
         if raising:

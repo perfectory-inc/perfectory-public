@@ -1,4 +1,4 @@
-# One member's way through the images a release ships (e2e/run.sh), where they were just built (foundation-ci.yml) and
+# One member's way through the images a release ships (e2e/run.sh), where they were just built (ci.yml) and
 # where the release's own were pushed, before its record is written (foundation-release-build.yml).
 name: Release flow
 description: Signs in, lists with a photo, approves and shows it, on the images named, and keeps what explains a failure.

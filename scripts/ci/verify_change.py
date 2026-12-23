@@ -13,8 +13,7 @@
    4 GB free (owner 2026-12-17); when the branch changes more than one, it lints none and the worker branch's
    CI lints them all, with their dependents.
 4. tests: a changed test file, and the test_<name>.py of a changed <name>.py or .sh, beside it or in a tests/
-   directory above it. CI's suite job runs every test the change scope says the change reaches (165 modules for
-   one line of foundation-data-api, 2026-12-17: 13 minutes, and Linux-only); the presubmit push runs those.
+   directory above it. CI's suite job runs every test.
 
 What this prevents: thread 4's SSOT 1 change (2026-12-17) took three CI rounds of about 25 minutes, each
 failing on something a local run would have caught: five generators found one at a time, clippy and the

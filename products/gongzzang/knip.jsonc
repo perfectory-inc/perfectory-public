@@ -9,7 +9,7 @@
   ],
   "ignoreDependencies": [
     "@types/navermaps", // the global `naver`
-    "markdownlint-cli2" // lefthook and gongzzang-frontend.yml call it
+    "markdownlint-cli2" // lefthook and ci.yml call it
   ],
   "ignoreIssues": { "**/*.generated.ts": ["exports", "types"] }
 }
