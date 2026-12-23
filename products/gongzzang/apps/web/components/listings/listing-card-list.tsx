@@ -3,6 +3,7 @@ import { Skeleton } from "@gongzzang/ui";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef } from "react";
 import { ListingCard } from "@/components/listings/listing-card";
+import { LoadFailed } from "@/components/load-failed";
 import { useListingsQuery } from "@/lib/listings/use-listings-query";
 
 const SKELETON_KEYS = ["sk-0", "sk-1", "sk-2", "sk-3", "sk-4", "sk-5"] as const;
@@ -35,8 +36,8 @@ export function ListingCardList() {
 
   if (query.isError) {
     return (
-      <div className="p-8 text-center text-[length:var(--text-body-sm)] text-[var(--color-error)]">
-        {t("errors.fetchFailed")}
+      <div className="p-5">
+        <LoadFailed what={t("errors.fetchFailed")} error={query.error} retry={query.refetch} />
       </div>
     );
   }

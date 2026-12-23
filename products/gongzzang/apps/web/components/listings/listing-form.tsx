@@ -18,8 +18,8 @@ import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 import { type UseFormRegister, useForm } from "react-hook-form";
 import { toast } from "sonner";
-
 import { type ListingPhoto, PhotoManager } from "@/components/listings/photo-manager";
+import { ReadsFailed } from "@/components/load-failed";
 import {
   createListing,
   editListing,
@@ -182,7 +182,7 @@ function useListers(enabled: boolean) {
     ({ lister: option }) => `${option.kind}:${option.id}` === listerKey,
   )?.lister;
   const loaded = enabled && brokerages.isSuccess && businesses.isSuccess;
-  return { listers, listerKey, setListerKey, lister, loaded };
+  return { listers, listerKey, setListerKey, lister, loaded, reads: [brokerages, businesses] };
 }
 
 interface ListingFormProps {
@@ -226,7 +226,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
   );
   const [uploading, setUploading] = useState(false);
   // A new draft names who lists it; an edit keeps the listing's.
-  const { listers, listerKey, setListerKey, lister, loaded: listersLoaded } = useListers(!held);
+  const { listers, listerKey, setListerKey, lister, loaded, reads } = useListers(!held);
 
   const dealType = watch("deal_type");
   const amounts: readonly ("sale_price_krw" | "deposit_krw" | "monthly_rent_krw")[] = dealType
@@ -257,12 +257,13 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
       className="space-y-6"
       noValidate
     >
+      <ReadsFailed what={t("lister.loadFailed")} reads={reads} />
       {held ? null : (
         <ListerField
           listers={listers}
           listerKey={listerKey}
           onChange={setListerKey}
-          loaded={listersLoaded}
+          loaded={loaded}
         />
       )}
 
@@ -278,7 +279,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
         {errors.pnu ? <p className="text-sm text-red-600">{tErr(errors.pnu.message)}</p> : null}
       </div>
 
-      <div className="grid grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <SelectField
           name="category"
           label={tField("category")}
