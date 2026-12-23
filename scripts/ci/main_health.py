@@ -13,6 +13,7 @@ This reads the runs GitHub already made and decides, per job, from what last hap
 - a job of a gating workflow that last FAILED (a step failed; a runner that died is not a verdict)
   on main itself (the nightly full run, a manual run, or a push run) in the last 26
   hours is red;
+- the same for a workflow on a schedule that has no alarm of its own, since its failure otherwise reaches no one;
 - a later success of the same job on main (push, nightly, manual) clears it. A skipped job says
   nothing.
 
@@ -59,6 +60,7 @@ RED_ANNOTATIONS = 9
 # Runs that speak for main's own tree. They count past one nightly.
 MAIN_EVENTS = frozenset({"push", "schedule", "workflow_dispatch"})
 MAIN_HOURS = 26
+SCHEDULE_DAYS = 8
 # Failed runs are read 100 a page; 2026-11-11 had about 150 in a day.
 FAILURE_PAGES = 5
 # A job's success is looked for in every finished run of its workflow on main, whatever the run's own verdict, read
@@ -153,11 +155,17 @@ def render(found: dict[tuple[str, str], list[dict]], blamed: dict[tuple[str, str
 
 
 def gating_workflows(root: Path = ROOT) -> frozenset[str]:
-    """The workflow files whose jobs a change runs (tools/ci/change-scope.json names every one). A
-    schedule-only report (the cache budget, the advisories) speaks about the repository at that hour
-    on its own."""
+    """The workflow files whose jobs a change runs (tools/ci/change-scope.json names every one)."""
     contract = json.loads((root / "tools/ci/change-scope.json").read_text(encoding="utf-8"))
     return frozenset(job["workflow"] for job in contract["jobs"].values())
+
+
+def scheduled_workflows(root: Path = ROOT) -> frozenset[str]:
+    """The workflow files with a schedule that tell no one of their failure themselves. The cache budget failed every
+    day for two months and nobody saw it; here a failed one is red until it passes, and no change is blamed for it."""
+    texts = {file.name: file.read_text(encoding="utf-8") for file in (root / ".github/workflows").glob("*.yml")}
+    return frozenset(name for name, text in texts.items()
+                     if re.search(r"^  schedule:", text, re.MULTILINE) and "ci_alert.py" not in text)
 
 
 def gh(*args: str) -> str:
@@ -171,8 +179,10 @@ def api(path: str) -> dict:
     return json.loads(gh("api", path))
 
 
-def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str]) -> dict[tuple[str, str], list[dict]]:
-    """Per (workflow, job): its failures on main of the last MAIN_HOURS and its successes since the oldest of them.
+def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str],
+            scheduled: frozenset[str] = frozenset()) -> dict[tuple[str, str], list[dict]]:
+    """Per (workflow, job): its failures on main of the last MAIN_HOURS (a `scheduled` file's scheduled runs: of the
+    last SCHEDULE_DAYS, a week between two runs being usual) and its successes since the oldest of them.
     `bounded` leaves out what finished after `now`: the answer a past moment would have had."""
     until = now.strftime(STAMP)
     as_of = until if bounded else "9"  # "9" sorts after every ISO time: nothing is left out
@@ -184,16 +194,17 @@ def observe(repo: str, now: datetime, bounded: bool, gating: frozenset[str]) -> 
         return jobs_of[run["id"]]
 
     def counts(run: dict) -> bool:
-        return source(run) is not None and PurePosixPath(run["path"]).name in gating and run["updated_at"] <= as_of
+        return source(run) is not None and PurePosixPath(run["path"]).name in gating | scheduled and run["updated_at"] <= as_of
 
     failed: list[dict] = []
     since = (now - timedelta(hours=MAIN_HOURS)).strftime(STAMP)
     for event in sorted(MAIN_EVENTS):
+        start = (now - timedelta(days=SCHEDULE_DAYS)).strftime(STAMP) if event == "schedule" and scheduled else since
         for page in range(1, FAILURE_PAGES + 1):
             listed = api(
-                f"repos/{repo}/actions/runs?event={event}&branch=main&status=failure&per_page=100&page={page}&created={since}..{until}"
+                f"repos/{repo}/actions/runs?event={event}&branch=main&status=failure&per_page=100&page={page}&created={start}..{until}"
             )["workflow_runs"]
-            failed += listed
+            failed += [run for run in listed if run["updated_at"] >= since or PurePosixPath(run["path"]).name in scheduled - gating]
             if len(listed) < 100:
                 break
     failures: dict[tuple[str, str], list[dict]] = {}
@@ -431,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
     now = datetime.fromisoformat(args.as_of.replace("Z", "+00:00")) if args.as_of else datetime.now(timezone.utc)
     try:
         gating = gating_workflows()
-        observed = observe(repo, now, bool(args.as_of), gating)
+        observed = observe(repo, now, bool(args.as_of), gating, scheduled_workflows())
         stalled = {} if args.as_of else stuck(repo, now, gating)
     except GitHubUnreadable as error:
         # A 502 or a spent rate limit is not a verdict on main. The run fails with no main-red-count,
@@ -439,13 +450,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"::warning title=main-health-unreadable::{annotate(str(error))}")
         return 0 if args.dry_run or args.as_of else 1
     found = {key: streak for key, observations in observed.items() if (streak := red(observations))}
+    # What a change can have broken: a daily report's failure names no commit, reverts none and is not run again here.
+    broken = {key: streak for key, streak in found.items() if all(o.get("file") in gating for o in streak)}
     found |= stalled
     for (workflow, job), streak in sorted(found.items()):
         print(f"main-health: RED {workflow} / {job}: {', '.join(o['source'] for o in streak)}")
     print(f"main-health: {len(found)} red job(s) as of {now.strftime(STAMP)}")
     if args.as_of or not found:
         return 0
-    blamed = blame_all(repo, found)
+    blamed = blame_all(repo, broken)
     for (workflow, job), answer in sorted(blamed.items()):
         print(f"main-health: BLAME {workflow} / {job}: {json.dumps(answer, ensure_ascii=False)}")
     target = revert_target(blamed, stalled)
@@ -455,7 +468,7 @@ def main(argv: list[str] | None = None) -> int:
     if target and reverted_already(repo, [s["full_sha"] for s in target]):
         # Reverted by an earlier run, whose workflows have not turned main green yet: no second revert job.
         target = None
-    outputs = revert_outputs(target, found)
+    outputs = revert_outputs(target, broken)
     print(f"main-health: REVERT {outputs['revert'] or 'none'} {outputs['revert_subject']}")
     if args.dry_run:
         return 0
