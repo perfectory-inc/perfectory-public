@@ -1637,7 +1637,7 @@ export interface components {
              */
             unread_reason?: "refused" | "failed" | "job_gone";
         };
-        /** @description 초안의 마지막 개정에 대한 결정: 승인(그 개정을 쓰지 않은 직원만, 게시)이나 철회. */
+        /** @description 초안의 마지막 개정에 대한 결정: 승인(게시, 그 개정을 쓴 직원도 한다)이나 철회. */
         TermsDecision: {
             /**
              * @description approved 는 게시, withdrawn 은 초안을 끝낸다.
@@ -1666,6 +1666,8 @@ export interface components {
              * @description 초안 id.
              */
             draft_id: string;
+            /** @description 지금 회원 수(탈퇴한 회원과 합성 회원은 뺀다): 중대한 변경을 승인하면 다시 묻는 사람 수. 초안 목록에만 있다. */
+            members?: number;
             /** @description 마지막 개정 번호(1부터). */
             revision: number;
             /** @description 마지막 개정의 판. */

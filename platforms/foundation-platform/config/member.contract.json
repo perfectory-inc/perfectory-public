@@ -46,7 +46,7 @@
       "reason": "행동마다 동의해야 하는 약관 종류(required)와 같이 내놓는 선택 종류(offered): 한 곳. 회원 서비스가 이 지도로 막고, 화면은 회원 서비스에 행동의 판을 묻는다. 어느 행동에도 없는 종류는 동의 관리에서만 받는다."
     },
     "terms_staff": ["Admin", "Operator"],
-    "terms_staff_reason": "The staff roles (the staff project's, in a staff token the console relays) that write a terms draft and approve one in the console (owner 2026-12-20: managed in the admin, versions going up as a large company's do). Approval is two people's: never the writer of the revision approved, and an imported draft only after someone writes a revision.",
+    "terms_staff_reason": "The staff roles (the staff project's, in a staff token the console relays) that write a terms draft and approve one in the console (owner 2026-12-20: managed in the admin, versions going up as a large company's do). One staff member may write a revision and approve it (owner 2026-12-21).",
     "office_staff": ["BrokerVerifier"],
     "office_staff_reason": "Staff put a member in an office or take them out by documents they checked, when the identity verification cannot be had or the roster lists the office late (coordinator 2026-12-20): the same membership versions, verified_by staff, with the staff member's subject and the memo. A staff token reaches these routes alone (its own verifier, the staff project's audience), and only with this one platform project role (identity-platform member-applications.v1.json roles); every decision writes one audit event naming the office and the role, never the memo. The same staff put a member in a business as its 대표, or take them out, when the tax office cannot be asked (direct listings, owner 2026-12-20): business membership versions, verified_by staff, the same memo rule.",
     "inquiry_staff": ["Admin", "Operator"],
@@ -692,11 +692,12 @@
         "written_at": { "description": "마지막 개정을 쓴 시각.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
         "decision": { "description": "결정: 열린 초안은 null.", "enum": ["approved", "withdrawn", null], "x-member": { "pii": "none" } },
         "decided_by": { "description": "결정한 직원(토큰의 sub).", "type": ["string", "null"], "x-member": { "pii": "none" } },
-        "decided_at": { "description": "결정한 시각.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } }
+        "decided_at": { "description": "결정한 시각.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } },
+        "members": { "description": "지금 회원 수(탈퇴한 회원과 합성 회원은 뺀다): 중대한 변경을 승인하면 다시 묻는 사람 수. 초안 목록에만 있다.", "type": "integer", "minimum": 0, "x-member": { "pii": "none" } }
       }
     },
     "TermsDecision": {
-      "description": "초안의 마지막 개정에 대한 결정: 승인(그 개정을 쓰지 않은 직원만, 게시)이나 철회.",
+      "description": "초안의 마지막 개정에 대한 결정: 승인(게시, 그 개정을 쓴 직원도 한다)이나 철회.",
       "type": "object",
       "additionalProperties": false,
       "required": ["revision", "decision"],

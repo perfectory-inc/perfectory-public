@@ -5,7 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { ApiError, type DawneerClient, type RunNowRecorded } from "../api/client";
-import { runNowProblem } from "../lib/runNow";
+import { runNowProblem, runsOf } from "../lib/runNow";
 
 export function runNowMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -24,6 +24,7 @@ export function RunNow({ client, laneId }: { client: DawneerClient; laneId: stri
   const [reason, setReason] = useState("");
   const [notice, setNotice] = useState<string | null>(null);
   const problem = runNowProblem(reason);
+  const runs = runsOf(laneId);
   const send = useMutation({
     mutationFn: () => {
       if (problem) throw new Error(problem);
@@ -43,7 +44,12 @@ export function RunNow({ client, laneId }: { client: DawneerClient; laneId: stri
         send.mutate();
       }}
     >
-      <span className="text-slate-500">10분 안에 한 번 시작합니다. 실행 기록은 Dagster 화면에서 봅니다.</span>
+      <span className="text-slate-500">
+        {runs > 1
+          ? `시도마다 따로 돌아, 한 번 누르면 실행 ${runs}개가 10분 안에 줄을 서고 하나씩 돕니다.`
+          : "한 번 누르면 실행 1개가 10분 안에 시작합니다."}{" "}
+        누를 때마다 새로 돌고 그만큼 돈이 듭니다. 지금 도는 중인지는 Dagster 화면에서 먼저 봐 주세요.
+      </span>
       <input
         aria-label={`${laneId} 이유`}
         className="rounded border border-slate-300 px-1 py-0.5"
@@ -51,8 +57,12 @@ export function RunNow({ client, laneId }: { client: DawneerClient; laneId: stri
         value={reason}
         onChange={(event) => setReason(event.target.value)}
       />
-      <button type="submit" disabled={send.isPending || problem !== null} className="rounded bg-slate-900 px-2 py-1 text-white disabled:opacity-40">
-        지금 한 번 돌리기
+      <button
+        type="submit"
+        disabled={send.isPending || problem !== null}
+        className="rounded bg-slate-900 px-2 py-1 text-white disabled:opacity-40"
+      >
+        {runs > 1 ? `지금 돌리기 (실행 ${runs}개)` : "지금 한 번 돌리기"}
       </button>
       {notice ? (
         <span role="status" className="text-slate-700">

@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient } from "../api/client";
+import { ApiError } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 
 const VERIFIED_LABEL: Record<string, string> = {
@@ -36,7 +37,6 @@ export function MemberBusinesses({
 	const queries = useQueryClient();
 	const [no, setNo] = useState("");
 	const [evidence, setEvidence] = useState("");
-	const [removal, setRemoval] = useState("");
 	const businesses = useQuery({
 		queryKey: ["staff-businesses", memberId],
 		queryFn: () => client.staffMemberBusinesses(memberId),
@@ -59,18 +59,23 @@ export function MemberBusinesses({
 		onError: (e) => onNotice(describe(e)),
 	});
 	const remove = useMutation({
-		mutationFn: (businessId: string) =>
-			client.staffRemoveMemberFromBusiness(
-				memberId,
-				businessId,
-				removal.trim(),
-			),
+		mutationFn: ({
+			businessId,
+			evidence,
+		}: {
+			businessId: string;
+			evidence: string;
+		}) => client.staffRemoveMemberFromBusiness(memberId, businessId, evidence),
 		onSuccess: () => {
 			onNotice("사업자 대표에서 뺐습니다.");
-			setRemoval("");
-			refresh();
 		},
-		onError: (e) => onNotice(describe(e)),
+		onError: (e) =>
+			onNotice(
+				e instanceof ApiError && e.status === 404
+					? "지금 이 사업자의 대표가 아닙니다. 이미 빠졌을 수 있습니다."
+					: describe(e),
+			),
+		onSettled: refresh,
 	});
 	const busy = place.isPending || remove.isPending;
 	const placeable =
@@ -101,11 +106,22 @@ export function MemberBusinesses({
 								</span>
 								<ConfirmAction
 									label="빼기"
-									question={`이 회원을 사업자 ${businessNo(b.business_no)} 의 대표에서 뺄까요? 그 사업자의 일을 바로 못 하게 됩니다.`}
-									disabled={busy || !removal.trim()}
-									onConfirm={() => {
+									title="사업자 대표에서 빼기"
+									now={[
+										["회원", memberId],
+										["사업자", businessNo(b.business_no)],
+										["확인", VERIFIED_LABEL[b.verified_by] ?? b.verified_by],
+									]}
+									effects={[
+										"이 사업자의 매물과 문의를 다루는 일을 바로 못 하게 됩니다.",
+										"이 회원이 올린 매물은 내려가지 않고 사업자에 남습니다.",
+										"회원에게 알림은 가지 않습니다. 되돌리려면 아래에서 서류를 확인하고 다시 넣습니다.",
+									]}
+									memo="근거 (필수, 폐업·대표 교체 등 확인한 것 — 개인정보는 적지 마세요)"
+									disabled={busy}
+									onConfirm={(evidence) => {
 										onNotice(null);
-										remove.mutate(b.business_id);
+										remove.mutate({ businessId: b.business_id, evidence });
 									}}
 									className="rounded border border-red-300 px-2 py-0.5 text-red-700 disabled:opacity-40"
 								/>
@@ -113,19 +129,6 @@ export function MemberBusinesses({
 						))}
 					</ul>
 				))}
-			<label className="block text-sm">
-				<span className="text-slate-500">
-					사업자에서 뺄 때 근거 (필수, 폐업·대표 교체 등 확인한 것 — 개인정보는
-					적지 마세요)
-				</span>
-				<textarea
-					className="mt-1 w-full rounded border border-slate-300 p-2"
-					rows={2}
-					maxLength={2000}
-					value={removal}
-					onChange={(e) => setRemoval(e.target.value)}
-				/>
-			</label>
 			<label className="block text-sm">
 				<span className="text-slate-500">사업자등록번호 (10자리)</span>
 				<input

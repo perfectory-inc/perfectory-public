@@ -395,7 +395,10 @@ impl Queries {
     /// The store cannot be read.
     pub async fn terms_drafts(&self, pool: &PgPool) -> sqlx::Result<Value> {
         sqlx::query_scalar(&format!(
-            "SELECT COALESCE(jsonb_agg({DRAFT} ORDER BY r.recorded_at DESC, r.draft_id), '[]'::jsonb) \
+            "SELECT COALESCE(jsonb_agg({DRAFT} || jsonb_build_object('members', \
+                 (SELECT count(*) FROM member.member_current m WHERE m.left_at IS NULL \
+                  AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id))) \
+                 ORDER BY r.recorded_at DESC, r.draft_id), '[]'::jsonb) \
              FROM member.consent_terms_draft_current r LEFT JOIN member.consent_terms_decision d USING (draft_id)"
         ))
         .fetch_one(pool)
@@ -449,7 +452,7 @@ impl Queries {
         Ok(Drafted::Written(written))
     }
 
-    /// `decider` decides on `draft_id`: an approval of its latest revision, written by someone else, publishes the
+    /// `decider` decides on `draft_id`: an approval of its latest revision publishes the
     /// version (members see it from its effective date); a withdrawal ends the draft.
     ///
     /// # Errors
@@ -745,8 +748,8 @@ async fn write(
     }
 }
 
-/// `POST /v1/consents/terms/drafts/{draft_id}/decision`: another staff member approves the latest revision, which is
-/// published, or anyone of the staff withdraws the draft.
+/// `POST /v1/consents/terms/drafts/{draft_id}/decision`: staff approve the latest revision, which is published, or
+/// withdraw the draft.
 pub async fn decide(
     State(state): State<AppState>,
     headers: HeaderMap,

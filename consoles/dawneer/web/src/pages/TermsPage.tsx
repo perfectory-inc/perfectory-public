@@ -5,6 +5,7 @@ import type { ConsentTerms, DawneerClient, TermsDraft } from "../api/client";
 import { ApiError } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import {
+  changedLines,
   koreaToday,
   TERMS_KIND_LABEL,
   TERMS_STATUS_LABEL,
@@ -13,9 +14,7 @@ import {
 } from "../lib/terms";
 
 const message = (error: unknown) =>
-  error instanceof ApiError
-    ? `${error.message} (${error.status})`
-    : String((error as Error)?.message ?? error);
+  error instanceof ApiError ? `${error.message} (${error.status})` : String((error as Error)?.message ?? error);
 
 const DECISION_LABEL = { approved: "승인(게시)", withdrawn: "철회" } as const;
 
@@ -71,11 +70,23 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
   });
   const decide = useMutation({
     mutationFn: ({ draft, decision }: { draft: TermsDraft; decision: "approved" | "withdrawn" }) =>
-      client.decideTermsDraft(draft.draft_id, { revision: draft.revision, decision }),
+      client.decideTermsDraft(draft.draft_id, {
+        revision: draft.revision,
+        decision,
+      }),
     onSuccess: settled,
     onError: (e) => setNotice(message(e)),
   });
   const statuses = versions.data ? termsStatuses(versions.data, koreaToday()) : new Map<string, TermsStatus>();
+  const inEffect = (kind: ConsentTerms["kind"]) =>
+    versions.data?.find((version) => version.kind === kind && statuses.get(version.terms_id) === "current");
+  const draftNow = (draft: TermsDraft): [string, string][] => {
+    const current = inEffect(draft.version.kind);
+    return [
+      ["초안", `${draft.version.title} · 개정 ${draft.revision}`],
+      ["시행 중인 판", current ? `${current.title} (${current.effective_from}부터)` : "없음"],
+    ];
+  };
   const busy = write.isPending || decide.isPending;
 
   return (
@@ -156,20 +167,41 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
                             type="button"
                             className="text-blue-700 hover:underline disabled:opacity-50"
                             disabled={busy}
-                            onClick={() => setEditing({ draftId: draft.draft_id, version: draft.version })}
+                            onClick={() =>
+                              setEditing({
+                                draftId: draft.draft_id,
+                                version: draft.version,
+                              })
+                            }
                           >
                             고치기
                           </button>
                           <ConfirmAction
                             label="승인"
-                            question={`"${draft.version.title}" 개정 ${draft.revision}을(를) 승인할까요? ${draft.version.effective_from} 에 회원에게 게시되고, 그 뒤에는 고칠 수 없습니다.`}
+                            title={`${TERMS_KIND_LABEL[draft.version.kind]} 승인`}
+                            now={draftNow(draft)}
+                            effects={[
+                              draft.version.effective_from <= koreaToday()
+                                ? "바로 시행됩니다."
+                                : `${draft.version.effective_from} 에 시행됩니다. 그때까지는 지금 판이 그대로입니다.`,
+                              draft.version.major
+                                ? `중대한 변경이라 회원 ${draft.members?.toLocaleString("ko-KR") ?? "모두"}${draft.members === undefined ? "" : "명"}에게 시행일 뒤 다음 로그인 때 다시 묻습니다.`
+                                : "중대한 변경이 아니라 이미 동의한 회원에게는 다시 묻지 않습니다.",
+                              "승인한 판은 고치거나 거둘 수 없습니다. 바꾸려면 새 초안을 씁니다.",
+                              <Changes key="changes" before={inEffect(draft.version.kind)} after={draft.version} />,
+                            ]}
                             className="text-green-700 hover:underline disabled:opacity-50"
-                            disabled={busy}
+                            disabled={busy || !versions.data}
                             onConfirm={() => decide.mutate({ draft, decision: "approved" })}
                           />
                           <ConfirmAction
                             label="철회"
-                            question={`"${draft.version.title}" 초안을 철회할까요? 되돌릴 수 없고, 다시 하려면 새 초안을 써야 합니다.`}
+                            title={`${TERMS_KIND_LABEL[draft.version.kind]} 초안 철회`}
+                            now={draftNow(draft)}
+                            effects={[
+                              "이 초안이 끝나고 되돌릴 수 없습니다. 다시 하려면 새 초안을 씁니다.",
+                              "회원에게 보이는 판은 바뀌지 않습니다.",
+                            ]}
                             className="text-red-700 hover:underline disabled:opacity-50"
                             disabled={busy}
                             onConfirm={() => decide.mutate({ draft, decision: "withdrawn" })}
@@ -229,6 +261,30 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
   );
 }
 
+/** The lines a draft adds and takes out against the version in effect. */
+function Changes({ before, after }: { before: ConsentTerms | undefined; after: ConsentTerms }) {
+  const { gone, added } = changedLines(before, after);
+  return (
+    <>
+      {before
+        ? `시행 중인 판과 견주어 ${gone.length}줄이 빠지고 ${added.length}줄이 새로 들어갑니다.`
+        : `처음 내는 판입니다(${added.length}줄).`}
+      {before && gone.length + added.length > 0 && (
+        <div className="mt-1 max-h-60 overflow-y-auto rounded border border-slate-200 p-2 text-xs">
+          {gone.length > 0 && (
+            <del className="block whitespace-pre-wrap text-red-700">{gone.map((line) => `− ${line}`).join("\n")}</del>
+          )}
+          {added.length > 0 && (
+            <ins className="block whitespace-pre-wrap text-green-800 no-underline">
+              {added.map((line) => `+ ${line}`).join("\n")}
+            </ins>
+          )}
+        </div>
+      )}
+    </>
+  );
+}
+
 const FIELD = "mt-1 w-full rounded border border-slate-300 px-2 py-1";
 
 /** A version's fields; recipients are edited as their JSON list. */
@@ -253,7 +309,10 @@ function DraftForm({
     try {
       const parsed: unknown = JSON.parse(recipients);
       if (!Array.isArray(parsed)) throw new Error("not a list");
-      onSubmit({ ...version, recipients: parsed as ConsentTerms["recipients"] });
+      onSubmit({
+        ...version,
+        recipients: parsed as ConsentTerms["recipients"],
+      });
     } catch {
       onInvalid("받는 자는 JSON 목록이어야 합니다.");
     }
@@ -294,7 +353,12 @@ function DraftForm({
       </label>
       <label>
         제목
-        <input className={FIELD} value={version.title} required onChange={(event) => set("title", event.target.value)} />
+        <input
+          className={FIELD}
+          value={version.title}
+          required
+          onChange={(event) => set("title", event.target.value)}
+        />
       </label>
       <label>
         시행일
