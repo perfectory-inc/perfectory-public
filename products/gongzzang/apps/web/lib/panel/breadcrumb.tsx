@@ -1,7 +1,6 @@
 "use client";
 
 import { useTranslations } from "next-intl";
-import { getKindDefinition } from "./registry";
 import type { PanelStack, PanelStackEntry } from "./types";
 import { usePanelStack } from "./use-panel-stack";
 
@@ -18,23 +17,6 @@ interface BreadcrumbItemProps {
   isDimmed: boolean;
   label: string;
   onSelect: (depth: number) => void;
-}
-
-function fallbackLabel(
-  kind: PanelStackEntry["kind"],
-  translateLabel: (key: string) => string,
-): string {
-  return kind === "parcel" ? translateLabel("parcel.summary") : translateLabel("listing.summary");
-}
-
-function breadcrumbLabel(entry: PanelStackEntry, translateLabel: (key: string) => string): string {
-  if (!getKindDefinition(entry.kind)) return fallbackLabel(entry.kind, translateLabel);
-
-  try {
-    return translateLabel(`${entry.kind}.${entry.view}`);
-  } catch {
-    return fallbackLabel(entry.kind, translateLabel);
-  }
 }
 
 function BreadcrumbItem({ entry, index, isLast, isDimmed, label, onSelect }: BreadcrumbItemProps) {
@@ -78,7 +60,7 @@ export function Breadcrumb({ stack, greyedBeforeIndex = -1 }: BreadcrumbProps) {
           index={index}
           isLast={index === stack.entries.length - 1}
           isDimmed={greyedBeforeIndex >= 0 && index < greyedBeforeIndex}
-          label={breadcrumbLabel(entry, tLabels)}
+          label={tLabels(`${entry.kind}.${entry.view}` as never)}
           onSelect={truncate}
         />
       ))}

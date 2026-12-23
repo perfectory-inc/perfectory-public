@@ -3,6 +3,7 @@
 import { type Read, ReadsFailed } from "@gongzzang/ui";
 import { useQuery } from "@tanstack/react-query";
 import { groupBy } from "es-toolkit";
+import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -165,26 +166,7 @@ export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelD
         ]}
       />
       {sections.length > 1 && (
-        <nav
-          aria-label={t("anchorsLabel")}
-          className="flex gap-1 overflow-x-auto border-b border-hairline px-3"
-        >
-          {sections.map((section) => (
-            <button
-              key={section.id}
-              type="button"
-              aria-current={active === section.id ? "true" : undefined}
-              onClick={() => jump(section.id)}
-              className={`whitespace-nowrap border-b-2 px-3 py-2 text-body-sm ${
-                active === section.id
-                  ? "border-ink font-semibold text-ink"
-                  : "border-transparent text-muted"
-              }`}
-            >
-              {section.label}
-            </button>
-          ))}
-        </nav>
+        <SectionTabs label={t("anchorsLabel")} sections={sections} active={active} onPick={jump} />
       )}
       <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto">
         {sections.map((section) => (
@@ -214,7 +196,7 @@ export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelD
                 setCategory(c.key);
                 scrollRef.current?.scrollTo({ top: 0 });
               }}
-              className={`border-t-2 py-2.5 text-caption ${
+              className={`min-h-11 border-t-2 text-caption ${
                 category === c.key
                   ? "border-ink font-semibold text-ink"
                   : "border-transparent text-muted"
@@ -227,6 +209,68 @@ export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelD
         </nav>
       )}
     </div>
+  );
+}
+
+/** The sections' tabs in one row that slides: the one being read comes to the middle, and an arrow says there are more. */
+function SectionTabs({
+  label,
+  sections,
+  active,
+  onPick,
+}: {
+  label: string;
+  sections: readonly Section[];
+  active: string | null;
+  onPick: (id: string) => void;
+}) {
+  const row = useRef<HTMLDivElement>(null);
+  const [more, setMore] = useState(false);
+  const look = () => {
+    const el = row.current;
+    if (el) setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `active` and the tabs are what move the row; the effect reads them from the DOM.
+  useEffect(() => {
+    look();
+    const tab = row.current?.querySelector<HTMLElement>("[aria-current]");
+    if (!row.current || !tab) return;
+    row.current.scrollTo({
+      left: tab.offsetLeft - (row.current.clientWidth - tab.offsetWidth) / 2,
+    });
+  }, [active, sections.length]);
+  return (
+    <nav aria-label={label} className="relative shrink-0 border-b border-hairline">
+      <div
+        ref={row}
+        onScroll={look}
+        className="relative flex gap-1 overflow-x-auto px-3 [scrollbar-width:none]"
+      >
+        {sections.map((section) => (
+          <button
+            key={section.id}
+            type="button"
+            aria-current={active === section.id ? "true" : undefined}
+            onClick={() => onPick(section.id)}
+            className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-body-sm ${
+              active === section.id
+                ? "border-ink font-semibold text-ink"
+                : "border-transparent text-muted"
+            }`}
+          >
+            {section.label}
+          </button>
+        ))}
+      </div>
+      {more && (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-0 right-0 flex w-14 items-center justify-end bg-linear-to-r from-transparent to-60% to-canvas pr-2 text-muted"
+        >
+          <ChevronRight className="h-5 w-5" />
+        </span>
+      )}
+    </nav>
   );
 }
 
