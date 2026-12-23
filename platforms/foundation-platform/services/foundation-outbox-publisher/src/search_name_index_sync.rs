@@ -655,7 +655,8 @@ fn road_addresses(
 }
 
 /// `target`: every building number of a road in `serving_road_addresses` with the parcel of `parcels` it stands on,
-/// one of `parts` of the parcel codes at a time.
+/// one of `parts` of the parcel codes at a time, then in the order of the roads' names: a road typed with no region is
+/// found without reading the nation's (2026-12-24: by 시군구 it was, on half a CPU the searches beside it share).
 fn write_roads(
     connection: &Connection,
     target: &str,
@@ -666,14 +667,16 @@ fn write_roads(
         format!(
             "SELECT r.sigungu, r.road_name, r.main_no, r.sub_no, r.underground, r.pnu, c.place_id \
              FROM search_road_addresses('serving_road_addresses') r JOIN {parcels} c ON c.pnu = r.pnu \
-             WHERE {filter} \
-             ORDER BY r.sigungu, r.road_name, r.main_no, r.sub_no, r.underground, r.pnu"
+             WHERE {filter}"
         )
     };
-    connection.execute_batch(&format!("CREATE TABLE {target} AS {};", rows("FALSE")))?;
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE road_parts AS {};",
+        rows("FALSE")
+    ))?;
     for part in parts {
         connection.execute_batch(&format!(
-            "INSERT INTO {target} {};",
+            "INSERT INTO road_parts {};",
             rows(&format!(
                 "{} AND {}",
                 in_part("r.pnu", part),
@@ -681,6 +684,11 @@ fn write_roads(
             ))
         ))?;
     }
+    connection.execute_batch(&format!(
+        "CREATE TABLE {target} AS SELECT * FROM road_parts \
+         ORDER BY road_name, sigungu, main_no, sub_no, underground, pnu; \
+         DROP TABLE road_parts;"
+    ))?;
     Ok(())
 }
 
@@ -1299,6 +1307,7 @@ mod tests {
              INSERT INTO serving_road_addresses VALUES \
                ('9999910101100010000', '99999', '가상로', 7, 0, false), \
                ('9999910101100010000', '99999', '가상로', 7, 0, false), \
+               ('9999910101100010000', '99999', '나상로', 8, 0, false), \
                ('9999920101100020000', '99999', '가상로', 3, 1, false), \
                ('9999920101100090000', '99999', '가상로', 9, 0, false), \
                (NULL, '99999', '가상로', 5, 0, false); \
@@ -1311,14 +1320,14 @@ mod tests {
         write_roads(&connection, "roads", "served", &parts)?;
         let copied = connection
             .prepare(
-                "SELECT main_no || '-' || sub_no || ' ' || place_id FROM roads ORDER BY main_no",
+                "SELECT road_name || ' ' || main_no || '-' || sub_no || ' ' || place_id FROM roads ORDER BY rowid",
             )?
             .query_map([], |row| row.get::<_, String>(0))?
             .collect::<Result<Vec<_>, _>>()?;
         assert_eq!(
             copied,
-            ["3-1 p2", "7-0 p1"],
-            "once each, on a served parcel alone"
+            ["가상로 3-1 p2", "가상로 7-0 p1", "나상로 8-0 p1"],
+            "once each, on a served parcel alone, by the road's name over every part"
         );
         Ok(())
     }
