@@ -17,7 +17,7 @@ is erased by a run a person starts with their id (`erase_now`, run_config), and 
 2. the listing API's `erase-owner --keep dispute_record=<days> --keep listing_advertisement=<days> <member_id…>` as foundation_listing_eraser for
    every member who left, waiting or erased: closes each listing whose newest version is still open (a copy of it, status closed), so a
    restore's reopened listing closes again, then deletes every listing closed longer ago than its days with its outbox
-   events, and every report decided longer ago than its days, every day. Before it, `erase-owner --photos` names the
+   events, and every report decided, or filed and never decided, longer ago than its days, every day. Before it, `erase-owner --photos` names the
    photo keys only those listings name, and the run
    deletes them from R2 (its own alias of the credential vendor, the photo prefix alone) and from the copy bucket (its
    role alone may delete there), so a run that fails between leaves the listings for the next run to finish. After it,
