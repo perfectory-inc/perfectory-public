@@ -77,6 +77,46 @@ class TheNatInstance(unittest.TestCase):
         self.assertTrue(0 < saturated["percent"] < 100)
 
 
+class TheWayOutOverIpv6(unittest.TestCase):
+    """infra/aws ipv6.tf: what has an IPv6 address is reached past the NAT, and nothing comes in."""
+
+    LAKEKEEPER = PLATFORM / "infra" / "aws-lakekeeper"
+
+    def test_the_private_subnets_go_out_and_nothing_comes_in(self) -> None:
+        self.assertIs(body("aws_vpc.platform", STACK)["assign_generated_ipv6_cidr_block"], True)
+        route = body("aws_route.private_ipv6", STACK)
+        self.assertEqual((route["route_table_id"], route["destination_ipv6_cidr_block"], route["egress_only_gateway_id"]),
+                         ("${aws_route_table.private.id}", "::/0", "${aws_egress_only_internet_gateway.platform.id}"))
+        self.assertNotIn("ipv6_cidr_block", body("aws_subnet.public", STACK))
+        for stack in (STACK, self.LAKEKEEPER):
+            for name, rule in aws_stack.stack(stack)["resource"]["aws_vpc_security_group_ingress_rule"].items():
+                self.assertNotIn("cidr_ipv6", rule, name)
+
+    def test_an_address_is_given_only_once_its_way_out_stands(self) -> None:
+        # A client tries an IPv6 address first, and a group with no IPv6 rule drops the attempt without an answer.
+        subnet = body("aws_subnet.private", STACK)
+        self.assertIs(subnet["assign_ipv6_address_on_creation"], True)
+        self.assertEqual(set(subnet["depends_on"]), {"${aws_route.private_ipv6}", "${aws_vpc_security_group_egress_rule.https_ipv6}",
+                                                     "${aws_vpc_security_group_egress_rule.tunnel_ipv6}"})
+
+    def test_every_group_with_a_way_out_over_ipv4_has_it_over_ipv6(self) -> None:
+        def group(rule: dict) -> str:
+            return re.search(r"aws_security_group\.(\w+)", rule["security_group_id"]).group(1)
+        rules = aws_stack.stack(STACK)["resource"]["aws_vpc_security_group_egress_rule"]
+        internet = {(group(rule), str(rule["from_port"])) for rule in rules.values() if rule.get("cidr_ipv4") == "0.0.0.0/0"}
+        # Named in ipv6.tf: the load test's instances and SES's SMTP endpoint stay on IPv4.
+        internet -= {("load", "443"), ("identity_mail", "${local.contract.identity.smtp.port}")}
+        text = (STACK / "ipv6.tf").read_text(encoding="utf-8")
+        https, tunnels = text.split("ipv6_https = {", 1)[1].split("ipv6_tunnels = ", 1)
+        named = {(name, "443") for name in re.findall(r"aws_security_group\.(\w+)\.id", https)}
+        named |= {(name, "${local.tunnel_edge_port}") for name in re.findall(r"aws_security_group\.(\w+)\.id", tunnels.split("resource ", 1)[0])}
+        self.assertEqual(internet, named)
+        catalog = aws_stack.stack(self.LAKEKEEPER)["resource"]["aws_vpc_security_group_egress_rule"]
+        internet = {group(rule) for rule in catalog.values() if isinstance(rule.get("for_each"), (dict, str)) and "0.0.0.0/0" in str(rule["for_each"])}
+        text = (self.LAKEKEEPER / "ipv6.tf").read_text(encoding="utf-8")
+        self.assertEqual(internet, set(re.findall(r"aws_security_group\.(\w+)\.id", text)))
+
+
 class NoTaskHoldsAPublicAddress(unittest.TestCase):
     """Every task of both stacks sits in the private subnets with no public IPv4 address and goes out through the NAT
     instance: the services, the one-off tasks (pre-deploy.sh, probe.sh) and so the runs, which take the daemon's network
