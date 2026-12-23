@@ -484,10 +484,15 @@ pub async fn decide(
     };
     let outcome = async {
         let mut tx = state.pool.begin().await?;
+        // One decision of a report at a time. No row lock: that needs the UPDATE right, and the service only appends.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('report_decision:' || $1::text, 0))")
+            .bind(report_id)
+            .execute(&mut *tx)
+            .await?;
         let report: Option<Reported> = sqlx::query_as(
             "SELECT r.listing_id, r.reporter_member_id, r.owner_member_id, r.brokerage_id, \
                  EXISTS (SELECT FROM listing.listing_report_decision d WHERE d.report_id = r.report_id) \
-             FROM listing.listing_report r WHERE r.report_id = $1 FOR UPDATE",
+             FROM listing.listing_report r WHERE r.report_id = $1",
         )
         .bind(report_id)
         .fetch_optional(&mut *tx)

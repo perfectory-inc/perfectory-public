@@ -722,8 +722,9 @@ pub(crate) async fn place(
     staff: Option<(&str, &str)>,
     takes_over: bool,
 ) -> anyhow::Result<bool> {
-    // One placement per business at a time: two 대표 deciding together would otherwise both stay.
-    sqlx::query("SELECT 1 FROM member.business WHERE business_id = $1 FOR UPDATE")
+    // One placement per business at a time: two 대표 deciding together would otherwise both stay. No row lock: that
+    // needs the UPDATE right, and the service only appends.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('business:' || $1::text, 0))")
         .bind(business_id)
         .execute(&mut *tx)
         .await?;

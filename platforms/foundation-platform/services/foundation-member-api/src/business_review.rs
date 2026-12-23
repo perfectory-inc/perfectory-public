@@ -96,14 +96,20 @@ impl Queries {
         let memo = evidence(&decision.evidence)
             .ok_or_else(|| anyhow::anyhow!("a decision without its memo"))?;
         let mut tx = pool.begin().await?;
-        // The claim's row is locked so two staff deciding it at once decide it once.
+        // One decision of a claim at a time, so two staff at once decide it once. No row lock: that needs the UPDATE
+        // right, and the service only appends.
+        sqlx::query(
+            "SELECT pg_advisory_xact_lock(hashtextextended('business_claim:' || $1::text, 0))",
+        )
+        .bind(claim_id)
+        .execute(&mut *tx)
+        .await?;
         let waiting: Option<(Uuid, String)> = sqlx::query_as(
             "SELECT c.member_id, c.business_no FROM member.business_claim c \
              JOIN member.business_claim_decision d USING (claim_id) \
              JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
              WHERE c.claim_id = $1 AND d.outcome IN ('represented', 'address_unchecked', 'named_in_building', 'delegated') \
-               AND NOT EXISTS (SELECT FROM member.business_claim_review r WHERE r.claim_id = c.claim_id) \
-             FOR UPDATE OF c",
+               AND NOT EXISTS (SELECT FROM member.business_claim_review r WHERE r.claim_id = c.claim_id)",
         )
         .bind(claim_id)
         .fetch_optional(&mut *tx)
