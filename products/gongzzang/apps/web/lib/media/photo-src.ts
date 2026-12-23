@@ -1,10 +1,11 @@
 // The one way the web names a stored photo and its display sizes: every photo the screens show — 공매, 경매
 // and 매물 — is stored once under its content hash in a media store
 // (`<prefix>/<folder>/sha256/<hex>.<ext>`: display, or listing-photo for a customer's listing photo, which the edge
-// serves only while a published listing names it). Its display sizes are made at the edge when it is viewed:
+// serves only while a published listing names it, and at its display sizes alone). Its display sizes are made at the edge when it is viewed:
 // Cloudflare's image transformation of the stored file, at a width and in a format of the contract's
 // list (`config/r2-connections.contract.json` `parcel_media.display`), and the zone's WAF rule lets
-// only those through (`infra/cdn/photos.tf`). A store is where it is served from and its key prefix;
+// only those through (`infra/cdn/photos.tf`); a listing photo's sizes are the parcel gateway's, named by the same
+// options (`parcel_media.marked`). A store is where it is served from and its key prefix;
 // the screens differ only in which store they read. Moving to another resizer (imgproxy) changes this
 // file and the edge, nothing else.
 
@@ -32,9 +33,13 @@ export type StoredFile = {
 export const PHOTO_DISPLAY = {
   widths: [400, 960, 1920],
   fit: "scale-down",
+  metadata: "none",
   formats: [{ format: "avif", max_width: 1200 }, { format: "webp" }],
   source_formats: ["jpg", "png", "gif", "webp"],
 } as const;
+
+/** Where each folder's display sizes are: Cloudflare's own transformation path, or the gateway's for listing photos. */
+export const SIZED_ROOT = { display: "cdn-cgi/image", "listing-photo": "media/sized" } as const;
 
 export type DisplayFormat = (typeof PHOTO_DISPLAY.formats)[number]["format"];
 
@@ -63,9 +68,15 @@ function storedPath(file: StoredFile): string {
   return `${file.folder ?? "display"}/sha256/${file.sha256}.${file.media_format}`;
 }
 
-/** The URL of a stored file itself (a photo's original, a map, a PDF). */
+/**
+ * The URL a stored file opens at: the file itself (a photo's original, a map, a PDF), or its largest display size for a
+ * listing photo of the public store, whose file is not served.
+ */
 export function mediaFileSrc(store: MediaStore, file: StoredFile): string {
   if ("file" in store) return store.file(file);
+  if (file.folder === "listing-photo") {
+    return sizedSrc(store, file, Math.max(...displayWidths("webp")), "webp");
+  }
   return `${root(store)}/${storedPath(file)}`;
 }
 
@@ -90,8 +101,8 @@ function sizedSrc(
   width: number,
   format: DisplayFormat,
 ): string {
-  const options = `width=${width},fit=${PHOTO_DISPLAY.fit},format=${format}`;
-  return `${store.base}/cdn-cgi/image/${options}/${store.prefix}/${storedPath(file)}`;
+  const options = `width=${width},fit=${PHOTO_DISPLAY.fit},format=${format},metadata=${PHOTO_DISPLAY.metadata}`;
+  return `${store.base}/${SIZED_ROOT[file.folder ?? "display"]}/${options}/${store.prefix}/${storedPath(file)}`;
 }
 
 /**
@@ -111,7 +122,7 @@ export function photoSrcSet(
 
 /**
  * The smallest WebP display size: the `src` (WebP is read by 97% of browsers, caniuse 2026-11; a browser
- * that reads neither falls back to the stored file on error). The stored file itself when the edge makes
+ * that reads neither falls back to {@link mediaFileSrc} on error). The stored file itself when the edge makes
  * none of it.
  */
 export function photoSrc(store: MediaStore, file: StoredFile): string {
