@@ -7,6 +7,7 @@ import type {
 	StaffBrokeragePlacement,
 } from "../api/client";
 import { ApiError } from "../api/client";
+import { ConfirmAction } from "../components/ConfirmAction";
 import { BusinessRequests } from "./BusinessRequests";
 import { MemberBusinesses } from "./MemberBusinesses";
 
@@ -219,17 +220,16 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 													"—"}
 											</td>
 											<td className="py-1 text-right">
-												<button
-													type="button"
+												<ConfirmAction
+													label="빼기"
+													question={`이 회원을 사무소 ${b.sigungu_code} · ${b.registration_no} 에서 뺄까요? 그 사무소의 일을 바로 못 하게 됩니다.`}
 													disabled={busy || !removal.trim()}
-													onClick={() => {
+													onConfirm={() => {
 														setNotice(null);
 														remove.mutate(b.brokerage_id);
 													}}
 													className="rounded border border-red-300 px-2 py-0.5 text-red-700 disabled:opacity-40"
-												>
-													빼기
-												</button>
+												/>
 											</td>
 										</tr>
 									))}

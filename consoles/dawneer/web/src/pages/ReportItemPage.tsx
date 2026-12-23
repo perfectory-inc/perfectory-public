@@ -3,6 +3,7 @@ import { useState } from "react";
 
 import type { DawneerClient, ListingReport, ReportDecision, ReviewReport } from "../api/client";
 import { ApiError } from "../api/client";
+import { ConfirmAction } from "../components/ConfirmAction";
 import { CATEGORY_LABEL, descriptionText, LISTING_STATUS_LABEL, priceText } from "../lib/listingReview";
 import {
   DECISION_LABEL,
@@ -152,17 +153,16 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
                 onChange={(e) => setNote(e.target.value)}
               />
             </label>
-            <button
-              type="button"
+            <ConfirmAction
+              label={DECISION_LABEL[decision]}
+              question={`이 신고를 "${DECISION_LABEL[decision]}${decision === "restrict" ? ` ${days}일` : ""}"(으)로 처리할까요? 결정은 한 번만 하고 바꿀 수 없습니다.`}
               disabled={decide.isPending || !decisionReady(decision, note)}
-              onClick={() => {
+              onConfirm={() => {
                 setNotice(null);
                 decide.mutate();
               }}
               className="rounded bg-slate-900 px-4 py-1.5 text-sm text-white disabled:opacity-40"
-            >
-              {DECISION_LABEL[decision]}
-            </button>
+            />
           </>
         ) : (
           <p className="text-sm">{decided(report)}</p>
