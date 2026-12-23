@@ -1393,7 +1393,7 @@ class AResourceMovesWithItsState(unittest.TestCase):
                 taken = [{"mode": "managed", "type": name.split(".")[0], "name": name.split(".")[1], "instances": []} if not name.startswith("module.")
                          else nat for name in names]
                 paths = here / "takes.json", here / "gives.json"
-                for path, resources in zip(paths, (taken, left)):
+                for path, resources in zip(paths, (taken, left), strict=True):
                     path.write_text(json.dumps({"resources": resources}), encoding="utf-8")
                 return paths
 

@@ -18,8 +18,12 @@ import json
 import pathlib
 import re
 import subprocess
+import sys
 import uuid
 from typing import Callable
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
+from redact import redact  # noqa: E402
 
 DECLARES = re.compile(r'^(resource|module) "([^"]+)"(?: "([^"]+)")? \{', re.MULTILINE)
 
@@ -49,7 +53,7 @@ class States:
         done = subprocess.run([self.tofu, *args], cwd=directory, env=self.env, capture_output=True, text=True,
                               encoding="utf-8", check=False)
         if done.returncode != 0:
-            raise SystemExit(f"FAIL state-moves: tofu {' '.join(args[:2])}: {done.stderr.strip()[-600:]}")
+            raise SystemExit(f"FAIL state-moves: tofu {' '.join(args[:2])}: {redact(done.stderr).strip()[-600:]}")
         return done.stdout
 
     def root(self, key: str) -> pathlib.Path:
