@@ -650,6 +650,10 @@ jobs:
             echo "No Foundation crate is verified; no migration runs."
             exit 0
           fi
+          # A worker branch's migrations are new against main, not against its own last push.
+          case "$GITHUB_REF" in
+            refs/heads/w/*) SHAPE_BASE="$(git merge-base origin/main HEAD)" ;;
+          esac
           cargo xtask ci postgres-production-shape "$DATABASE_URL" "$SHAPE_BASE"
 
       - name: Run migrations through the production runner

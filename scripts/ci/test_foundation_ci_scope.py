@@ -197,6 +197,26 @@ class FoundationCiScopeTest(unittest.TestCase):
         self.assertIn("rust-quality", doc)
         self.assertIn("postgres-integration", doc)
 
+    def test_a_branch_runs_the_database_tests_its_rust_or_sql_reaches(self) -> None:
+        area = "platforms/foundation-platform"
+        reached = (
+            f"{area}/migrations/20260719000001_foundation_platform_schema.sql",
+            f"{area}/infra/aws/foundation-runtime-grants-aws.sql",
+            # A crate with a database test, one such a crate is built from, and the test frame itself.
+            f"{area}/crates/foundation-outbox/src/lib.rs",
+            f"{area}/crates/foundation-shared-kernel/src/lib.rs",
+            f"{area}/crates/technical/foundation-disposable-database/src/production.rs",
+        )
+        for path in reached:
+            with self.subTest(path=path):
+                self.assertTrue((REPO_ROOT / path).is_file(), "the example names a file that exists")
+                self.assertTrue(scope.reaches_database_tests([path]))
+        self.assertTrue(scope.reaches_database_tests(None), "unknown paths run")
+        self.assertFalse(scope.reaches_database_tests([
+            f"{area}/README.md", f"{area}/Cargo.lock", f"{area}/config/aws-platform.contract.json",
+            f"{area}/infra/aws/foundation-database.tf", "products/gongzzang/apps/web/page.tsx",
+        ]))
+
     def test_the_release_dry_run_runs_only_when_started_by_hand(self) -> None:
         """From 2026-10-29 (#939): the release workflow's own scope decides, and
         only a run started by hand (workflow_dispatch) asks it."""
@@ -264,12 +284,15 @@ class FoundationCiScopeTest(unittest.TestCase):
         crate = "platforms/foundation-platform/crates/foundation-outbox/src/lib.rs"
         answer = "some\t1 crate(s) changed\nchanged\tfoundation-outbox\naffected\tfoundation-outbox\n"
 
-        def run(event_name: str, paths: set[str] | None, failing: bool = False) -> tuple[str, list[str]]:
+        def run(
+            event_name: str, paths: set[str] | None, failing: bool = False, database_tests: bool = False
+        ) -> tuple[str, list[str]]:
             changed = mock.Mock(side_effect=OSError("no git")) if failing else mock.Mock(return_value=paths)
             with tempfile.TemporaryDirectory() as temporary:
                 output = Path(temporary) / "out"
                 with mock.patch.object(scope, "git_changed_paths", changed), \
                         mock.patch.object(scope, "_selector", return_value=answer), \
+                        mock.patch.object(scope, "reaches_database_tests", return_value=database_tests), \
                         redirect_stdout(io.StringIO()) as out:
                     scope.main(["--skipped-jobs", "--affected", "true", "--event-name", event_name,
                                 "--base", "a" * 40, "--head", "b" * 40, "--github-output", str(output)])
@@ -282,6 +305,12 @@ class FoundationCiScopeTest(unittest.TestCase):
         self.assertNotIn("title=dagster-aws", out, "a gate the change does not reach is not announced")
         # Main runs no release dry run, so none is announced.
         self.assertNotIn("title=release-image", out)
+
+        # The change reaches a database test: the branch runs the job, so nothing is left to announce.
+        out, skipped = run("pull_request", {crate}, database_tests=True)
+        self.assertNotIn("title=postgres-integration", out)
+        self.assertNotIn("postgres-integration", skipped)
+        self.assertIn("compose-smoke", skipped)
 
         out, skipped = run("schedule", {crate})
         self.assertNotIn("::warning", out)
@@ -310,6 +339,7 @@ class FoundationCiScopeTest(unittest.TestCase):
                         mock.patch.object(scope.change_scope.subprocess, "run", return_value=merge_base), \
                         mock.patch.object(scope, "git_changed_paths", return_value={crate}), \
                         mock.patch.object(scope, "_selector", return_value=answer), \
+                        mock.patch.object(scope, "reaches_database_tests", return_value=False), \
                         redirect_stdout(io.StringIO()) as out:
                     scope.main(["--skipped-jobs", "--affected", "true", "--event-name", "push",
                                 "--base", "a" * 40, "--head", "b" * 40, "--github-output", str(output)])
