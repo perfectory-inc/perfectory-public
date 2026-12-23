@@ -48,7 +48,7 @@ last_reviewed: 2026-12-22
 |---|---|---|---|---|---|
 | S01 | 상시 서비스가 모두 작업 한 개, 한 구역(한 벌 출시). 작업이 죽으면 1~2분 멈춘다 | 서비스마다 두 구역에 2개 이상, 자동확장 | 유료 고객·제휴사와 SLA 를 맺을 때, 한 벌 때문에 회원 경로가 멈춘 첫 사고 | 서비스마다 +8~17 | `platforms/foundation-platform/config/aws-platform.contract.json` (`at_launch`, `*_service.desired_count`) |
 | S02 | 신원(Zitadel·로그인·cloudflared) 작업 한 개, 자동확장 1~4 | 두 구역에 2개(`at_launch` 에 2개·0.25 vCPU 로 준비돼 있음) | S01 과 같음. 로그인 부하 시험 통과가 조건 | 두 개 작은 크기가 지금 한 개보다 싸다 | `platforms/foundation-platform/infra/aws/identity.tf` |
-| S03 | Lakekeeper 카탈로그 작업 한 개, OpenFGA 작업 한 개(1 vCPU·2 GB) | 둘 다 2개(OpenFGA 0.5 vCPU·1 GB 씩, 1 vCPU 는 되돌림 값) | 업그레이드 카나리와 50 동시 시험(T13) 통과 뒤 | 두 번째 사본은 크기를 줄여 거의 0 | `platforms/foundation-platform/config/lakekeeper-prod.contract.json` (`at_launch`) |
+| S03 | Lakekeeper 카탈로그 작업 한 개, OpenFGA 작업 한 개(0.5 vCPU·1 GB) | 둘 다 2개(1 vCPU·2 GB 는 OpenFGA 의 되돌림 값) | 업그레이드 카나리와 50 동시 시험(T13) 통과 뒤 | OpenFGA 두 번째 사본 월 16.58달러 | `platforms/foundation-platform/config/lakekeeper-prod.contract.json` (`at_launch`) |
 | S04 | Dagster 데몬과 코드 서버 한 개씩 | 데몬은 배포에 하나가 Dagster 규칙이라 그대로. 코드 서버는 사본이 안전한지 확인한 뒤 2개 | 코드 서버가 죽어 run 이 멈춘 사고 | +8 안팎 | `platforms/foundation-platform/infra/aws/code-servers.tf`, `platforms/foundation-platform/infra/aws/dagster.tf` |
 | S05 | 직원 작업 하나에 foundation-api·identity-api·더니어를 묶고 한 개 고정 | 서비스별로 나누고 각자 확장 | 직원 수가 늘거나 CPU 가 계속 높을 때 | 서비스마다 +8 | `platforms/foundation-platform/infra/aws/staff.tf` |
 | S06 | 자동확장은 CPU 목표 60%(임시)와 자리값 상한 | 부하 시험에서 처음 SLO 가 깨지는 지점에서 여유를 뺀 서비스별 목표·상한, 메모리 기준, 로드밸런서 뒤 요청 수 기준 | 2차 부하 시험(데이터 API 를 켠 뒤) | 시험 한 번 10 이하 | `platforms/foundation-platform/config/load-test.contract.json`, `platforms/foundation-platform/infra/aws/autoscaling.tf` |

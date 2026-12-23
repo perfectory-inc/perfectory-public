@@ -162,6 +162,8 @@ resource "aws_ecs_task_definition" "authz" {
       { name = "OPENFGA_DATASTORE_MAX_IDLE_CONNS", value = tostring(local.authz.max_idle_connections) },
       # Opened at start and kept (PostgreSQL only): a burst never waits for new connections (T13).
       { name = "OPENFGA_DATASTORE_MIN_OPEN_CONNS", value = tostring(local.authz.min_open_connections) },
+      # OpenFGA's own is 3 s: a burst of lanes is then refused where it could have waited (authz.reason).
+      { name = "OPENFGA_REQUEST_TIMEOUT", value = "${local.authz.request_timeout_seconds}s" },
       # Lakekeeper's production advice for OpenFGA (upstream authorization-openfga, "OpenFGA in Production").
       { name = "OPENFGA_CACHE_CONTROLLER_ENABLED", value = "true" },
       { name = "OPENFGA_CHECK_QUERY_CACHE_ENABLED", value = "true" },
