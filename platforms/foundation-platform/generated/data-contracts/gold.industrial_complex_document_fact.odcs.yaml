@@ -2,7 +2,7 @@
 # pipeline graph. Do not edit: change the source and re-render.
 apiVersion: "v3.1.0"
 kind: "DataContract"
-id: "gold.complex_document_facts"
+id: "gold.industrial_complex_document_fact"
 name: "산업단지 고시에서 읽은 사실(패널용)"
 version: "1.0.0"
 status: "active"
@@ -16,8 +16,8 @@ servers:
     type: "custom"
     catalog: "lakehouse"
 schema:
-  - name: "gold.complex_document_facts"
-    physicalName: "gold.complex_document_facts"
+  - name: "gold.industrial_complex_document_fact"
+    physicalName: "gold.industrial_complex_document_fact"
     logicalType: "object"
     physicalType: "table"
     properties:
@@ -74,7 +74,7 @@ schema:
         description: "the table does not lose its current rows to a load"
 customProperties:
   - property: "pipelineGraphNode"
-    value: "gold-complex-document-facts"
+    value: "gold-industrial-complex-document-fact"
   - property: "declaredStatus"
     value: "implemented"
   - property: "servingRole"

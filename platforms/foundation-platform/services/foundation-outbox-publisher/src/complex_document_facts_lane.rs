@@ -2,7 +2,7 @@
 //! Dagster lane `complex_document_facts`.
 //!
 //! A complex is owed a read when its newest notice, the register's area of it or the reading rules
-//! are not the ones its row of `gold.complex_document_facts` was read with; nothing else is kept.
+//! are not the ones its row of `gold.industrial_complex_document_fact` was read with; nothing else is kept.
 //! The owed complexes are read a batch at a time by the intelligence platform's reader
 //! (`document_text.area_run`, a child process of this image), which opens a complex's notices
 //! newest first and stops at the first table that proves itself, and each batch is one append, so
@@ -168,7 +168,7 @@ fn document<'a>(owed: &'a Owed, line: &JsonValue) -> &'a Attachment {
         .unwrap_or(&owed.attachments[0])
 }
 
-/// The row of `gold.complex_document_facts` a reader's line becomes.
+/// The row of `gold.industrial_complex_document_fact` a reader's line becomes.
 fn fact_row(
     owed: &Owed,
     line: &JsonValue,
