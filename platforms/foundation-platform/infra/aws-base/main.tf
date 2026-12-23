@@ -78,6 +78,20 @@ provider "aws" {
   region              = local.contract.region
   allowed_account_ids = [local.contract.account.id]
   default_tags {
+    tags = merge(local.contract.tags, { (local.contract.ci.deployers.tag) = "base" })
+  }
+}
+
+# What another stack's deploy role or tasks change or read as well, so without the base's mark (infra/aws-ci-root
+# deployers.tf closes a marked resource to them): a secret that a service of another stack reads too, the audit runs' key,
+# and the groups other stacks give rules to. The state bucket too: its settings, its tags among them, are the SSO profile's.
+# And the NAT, whose template carries the provider's tags, so a mark would replace the instance; no other deploy role holds
+# the calls that change it (infra/aws-ci roles.tf).
+provider "aws" {
+  alias               = "shared"
+  region              = local.contract.region
+  allowed_account_ids = [local.contract.account.id]
+  default_tags {
     tags = local.contract.tags
   }
 }
@@ -135,7 +149,8 @@ resource "aws_budgets_budget" "check_runner" {
 }
 
 resource "aws_s3_bucket" "state" {
-  bucket = local.contract.state.bucket
+  provider = aws.shared
+  bucket   = local.contract.state.bucket
   lifecycle {
     prevent_destroy = true
   }
@@ -330,6 +345,20 @@ locals {
 resource "aws_service_discovery_private_dns_namespace" "platform" {
   name = local.contract.dagster.namespace
   vpc  = aws_vpc.platform.id
+}
+
+# The cluster and the log group of this stack's own tasks: another stack's deploy role reaches neither.
+resource "aws_ecs_cluster" "base" {
+  name = local.contract.base.cluster
+  setting {
+    name  = "containerInsights"
+    value = "disabled"
+  }
+}
+
+resource "aws_cloudwatch_log_group" "base" {
+  name              = local.contract.base.log_group
+  retention_in_days = local.contract.logs.retention_days
 }
 
 data "aws_iam_policy_document" "ecs_tasks_assume" {

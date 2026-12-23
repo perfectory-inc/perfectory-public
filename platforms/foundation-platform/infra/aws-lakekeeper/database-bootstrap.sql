@@ -4,7 +4,7 @@
 -- instance. Run by the bootstrap task as the instance's master user, connected to `postgres`. Idempotent. Names,
 -- limits and passwords come from the task's environment (the passwords from their secrets, injected by ECS), read
 -- with \getenv so none is on a command line.
--- The same moves as infra/aws/database-bootstrap.sql, which makes Dagster's.
+-- The same moves as infra/aws-base/database-bootstrap.sql, which makes Dagster's.
 \set ON_ERROR_STOP on
 \getenv catalog_user CATALOG_USER
 \getenv catalog_db CATALOG_DB

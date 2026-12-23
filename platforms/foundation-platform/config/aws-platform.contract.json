@@ -315,7 +315,7 @@
           "run_role_path": "/perfectory-platform/run/members/"
         }
       },
-      "reason": "One deploy role per owner of a stack (coordinator 2026-12-23): base applies what every stack stands on (the network, the databases and their bootstrap and migrations, the backups, the audit, the alarm channel, later the load balancer), members the services that hold the members (Zitadel, the member and staff APIs, the members' keys), and ci.apply the rest. Each stack makes its roles under role_paths, in the managed names, and marks what it makes with the tag; the fixed layer (infra/aws-ci-root deployers.tf) attaches a guard to each deploy role that keeps another deployer's resources and roles read-only to it, and the workload boundary keeps a deployer's secrets, keys and roles to the roles its own stack makes. workflow is the one file whose jobs may assume them. The roles hold no permission until infra/aws-ci gives them their stack's."
+      "reason": "One deploy role per owner of a stack (coordinator 2026-12-23): base applies what every stack stands on (the network, the databases and their bootstrap and migrations, the backups, the audit, the alarm channel, later the load balancer), members the services that hold the members (Zitadel, the member and staff APIs, the members' keys), and ci.apply the rest. Each stack makes its roles under role_paths, in the managed names, and marks what it makes with the tag; the fixed layer (infra/aws-ci-root deployers.tf) attaches a guard to each deploy role that keeps another deployer's resources and roles read-only to it, and the workload boundary keeps a deployer's secrets, keys and roles to the roles its own stack makes. workflow is the one file whose jobs may assume them. A stack names its deployer (ci.stacks.*.deployer; none: ci.apply), whose role and environment its job takes. The members' role holds no permission until infra/aws-ci gives it its stack's."
     },
     "size_limits": {
       "margin": 0.8,
@@ -403,6 +403,7 @@
       "base": {
         "dir": "infra/aws-base",
         "applied_by": "ci",
+        "deployer": "base",
         "state_key": "aws-base/terraform.tfstate",
         "after": "ci",
         "variables": ["budget_alert_emails", "vpc_cidr", "slack_team_id", "slack_channel_id", "runtime_image", "source_commit"]
@@ -479,6 +480,11 @@
     },
     "address_reason": "The VPC's own address block is given at apply time (TF_VAR_vpc_cidr), not written here: this repository is public and holds no private network addressing (scripts/guard/public-repository-safety.sh). This file decides the shape: a /16 cut into /20 subnets, each subnet the netnum its zone has in public_subnets or private_subnets (cidrsubnet). Once the VPC exists the runbook reads its block back from AWS, and the VPC and its subnets refuse to be destroyed (prevent_destroy), so a wrong block stops the plan instead of replacing the network.",
     "reason": "No NAT gateway and no load balancer. The private subnets go out through the NAT instance (egress, W128 L3) and hold the database (RDS needs subnets in two zones); the tasks move there from the public subnets, where they held a public IPv4 address each and no inbound rule. Two zones, because RDS requires them; 2a and 2c because every Fargate and RDS class is offered there. The account's default VPC is left as it is and used by nothing here."
+  },
+  "base": {
+    "cluster": "perfectory-platform-base",
+    "log_group": "/perfectory-platform/base",
+    "reason": "Where the base stack runs its own one-off tasks (the database's bootstrap and migrations): apart from the services' cluster and log group, so another stack's deploy role reaches neither."
   },
   "ecs": {
     "cluster": "perfectory-platform",
@@ -3588,7 +3594,7 @@
   },
   "reader": {
     "policy": "perfectory-platform-reader",
-    "reads": ["dagster", "database", "data_api", "listing_api", "member_api", "staff", "gongzzang_app", "identity"],
+    "reads": ["base", "dagster", "database", "data_api", "listing_api", "member_api", "staff", "gongzzang_app", "identity"],
     "withheld": [],
     "reason": "What a read-only reader of the platform may read, defined once as one customer managed policy (infra/aws check.tf), which every reader's role attaches and none copies: the check task's role (ci.check.task.role) now, the Dawneer server's role later. Explicit allows only, never ReadOnlyAccess (no state, no secret value, no object): the events and Logs Insights queries of the platform's log groups, each by its exact name: the log group of each block reads names (its own log_group, its task's or its service's: Dagster's, each API's, the staff console's, the Gongzzang site's; coordinator 2026-12-21: a check that cannot read a service's log leaves production unchecked) and the Lakekeeper catalog's, as config/reader-log-groups.v1.json lists them (generated, scripts/catalog/declared_definitions.py reader_log_groups). The identity service's log is read too (coordinator 2026-12-21: its rollout failed and nobody could read why), though its lines may name a person (a login name): so this policy stays on the check task's role alone, whose lines reach the private repository's run only and pass redact; a later reader that must not see a person gets a policy of its own. Deny by default: every block that declares a log group is in reads or in withheld (a log that must not be read), and one in neither fails generating, so no new log is read undecided, the ECS control plane's descriptions and lists, the CloudWatch alarms and metrics, and Cost Explorer's costs. Its catalog half is infra/aws-lakekeeper's readers: one Lakekeeper principal per reader, each with select on every declared table (reconciler.tf), its client read by that reader's role alone (parameters.tf); the check task's is checks.catalog_principal. An R2 read-only vend alias joins it with the checks that read rows."
   },

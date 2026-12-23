@@ -1,7 +1,7 @@
 """The monthly restore drill's content check: a restored copy is a pass only when its databases answer with their tables.
 
 AWS Backup restore testing restores each instance's latest monthly snapshot and deletes the copy after the validation
-window (infra/aws backup.tf). When a restore job of the plan completes, EventBridge starts the restore validation state
+window (infra/aws-base backup.tf). When a restore job of the plan completes, EventBridge starts the restore validation state
 machine, which runs this file in its own task (infra/aws restore-validation.tf) with the event's detail as one JSON
 argument. It reads the copy's endpoint and the source's master secret, logs in to each database the contract expects on
 that instance (RESTORE_EXPECTED_DATABASES), counts its tables and their estimated rows, and puts the verdict on the

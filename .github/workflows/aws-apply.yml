@@ -13,10 +13,11 @@ name: aws-apply
 # than the commit its state recorded: when they changed, a job of aws-platform-prod plans every stack at main's HEAD
 # with the newest release's images as the plan role and, if one fails, a fresh aws-ci-iam job applies infra/aws-ci as
 # it was last applied, so a merged change cannot leave every pull request unable to plan. Then, as the apply role (it
-# trusts only environment aws-platform-prod; both environments let only main in), whatever the CI's apply gave: the
+# trusts only environment aws-platform-prod; every environment lets only main in), whatever the CI's apply gave: the
 # Lakekeeper canary (a job, not a stack; it runs only when prod's plan changes its inputs,
 # terraform_data.canary_inputs), then Lakekeeper prod (a manual snapshot of its database first); beside them the base
-# (the network, the database and its migrations, the alarm channel), then platform, only when the base was applied. The
+# (the network, the database and its migrations, the alarm channel) as its own role in aws-base-prod, then platform,
+# only when the base was applied. The
 # canary and the base run after the CI's job whatever its result: the order only.
 # The CI identity's fixed layer (infra/aws-ci-root) only SSO applies; its job plans main's HEAD on every run,
 # fails while that stack has changes, and stops nothing. One job per stack and one concurrency group per stack. A
@@ -85,7 +86,7 @@ jobs:
     name: Apply base
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 230
-    environment: aws-platform-prod
+    environment: aws-base-prod
     concurrency:
       group: aws-apply-base
       cancel-in-progress: false
@@ -106,11 +107,11 @@ jobs:
         run: bash scripts/ci/install-tofu.sh "$RUNNER_TEMP/bin"
       - name: Name the AWS roles from the platform contract (SSOT item 8)
         id: aws
-        run: python3 scripts/ci/aws-role.py apply
-      - name: Assume the apply role
+        run: python3 scripts/ci/aws-role.py base
+      - name: Assume the base role
         uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
         with:
-          role-to-assume: ${{ steps.aws.outputs.apply }}
+          role-to-assume: ${{ steps.aws.outputs.base }}
           aws-region: ${{ steps.aws.outputs.region }}
           role-session-name: aws-apply-base-${{ github.run_id }}
           role-duration-seconds: 14400

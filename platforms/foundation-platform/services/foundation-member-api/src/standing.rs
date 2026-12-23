@@ -235,7 +235,7 @@ pub async fn count_for_move(pool: &PgPool) -> sqlx::Result<Value> {
 /// # Errors
 /// The store or the tax office failed, or the roster holds no office at all.
 pub async fn run(settings: &StandingSettings) -> anyhow::Result<StandingReport> {
-    // The member service's login ends a statement in a screen's 5 s (infra/aws/foundation-bootstrap.sql); this daily job
+    // The member service's login ends a statement in a screen's 5 s (infra/aws-base/foundation-bootstrap.sql); this daily job
     // reads the whole roster at once.
     let options = settings
         .database_url

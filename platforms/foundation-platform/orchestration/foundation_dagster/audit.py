@@ -11,7 +11,7 @@
   Rekor log, then record-audit-digest keeps each bundle; the first run of each week also verifies every kept bundle
   against a declared key (the KMS key, or a retired one under config/audit-witness-keys).
 
-Each run carries its own role (infra/aws audit.tf) under the run path and reads the audit writer's database secret,
+Each run carries its own role (infra/aws-base audit.tf) under the run path and reads the audit writer's database secret,
 which logs in as foundation_audit_importer (§4).
 """
 

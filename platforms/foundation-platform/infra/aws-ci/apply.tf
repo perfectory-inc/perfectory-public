@@ -260,17 +260,14 @@ data "aws_iam_policy_document" "apply_services" {
 # The stacks' S3 buckets, each made and kept by its name. The policy keeps its old name and description (it held the
 # by-PNU shadow's grants, which went with the shadow, 2026-12-16): a changed description replaces a managed policy.
 data "aws_iam_policy_document" "apply_serving" {
-  # Here, not in the services' policy: that one reached 5,651 of its 6,144 characters with the customer photo copy
-  # (aws-plan 2026-12-19 23:42Z, past aws-stack.py's 90% margin). The apply role holds 8 policies here and 3 of the fixed
-  # layer's (ReadOnlyAccess, its reads, the AI node's guard); aws-stack.py over_attached holds them to the account's
-  # quota on every plan.
-  # The audit chain's bucket (infra/aws-base audit.tf), made and kept by its name. No bucket policy: the
-  # ceiling refuses one (NoSharingUserKeyOrTrust), and none is needed (only IAM policies of this account name the bucket).
+  # The root user's sign-in is recorded in one of these Regions, and a rule in each sends it to this Region's bus
+  # (infra/aws keep-alarm.tf).
   statement {
-    sid       = "KeepTheAuditBucket"
-    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
-    resources = [local.audit_bucket]
+    sid       = "RelayTheRootSignIn"
+    actions   = ["events:DeleteRule", "events:PutRule", "events:PutTargets", "events:RemoveTargets", "events:TagResource", "events:UntagResource"]
+    resources = [for region in ["us-east-1", "us-east-2", "us-west-2"] : "arn:aws:events:${region}:${local.account}:rule/${local.contract.tags.project}-root-sign-in"]
   }
+
   # The load test's results bucket (infra/aws check.tf), made and kept by its name, its objects
   # expired by its lifecycle rule; no object in it is the apply role's.
   statement {
@@ -331,13 +328,17 @@ data "aws_iam_policy_document" "apply_serving" {
   }
 }
 
-# What watches the account and tells the team: the alarm channel, the budget, Cost Anomaly Detection and IAM Access
-# Analyzer (W141). Its own
-# policy, apart from the services': the services' managed policy had reached 5,791 of its 6,144 characters with the
-# anomaly monitor's grant, past aws-stack.py's 90% margin, and every apply of the CI's own permissions failed from
-# 2026-12-12 until it moved here (roles.tf: a role takes 10 managed policies; the apply role holds 7 and the fixed
-# layer's 2 reads).
+# What watches the account and tells the team: the alarm channel, the budget, Cost Anomaly Detection, IAM Access
+# Analyzer (W141) and the audit chain's bucket. The base role's alone.
 data "aws_iam_policy_document" "apply_watch" {
+  # The audit chain's bucket (infra/aws-base audit.tf), made and kept by its name. No bucket policy: the
+  # ceiling refuses one (NoSharingUserKeyOrTrust), and none is needed (only IAM policies of this account name the bucket).
+  statement {
+    sid       = "KeepTheAuditBucket"
+    actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutBucketVersioning", "s3:PutEncryptionConfiguration"]
+    resources = [local.audit_bucket]
+  }
+
   # The alarm channel's configuration lives in the service's control Region (contract alarms.chatbot).
   statement {
     sid       = "ManageTheAlarmChannel"
@@ -358,13 +359,6 @@ data "aws_iam_policy_document" "apply_watch" {
     resources = ["arn:aws:events:us-east-1:${local.account}:rule/${local.contract.alarms.topic}-state"]
   }
 
-  # The root user's sign-in is recorded in one of these Regions, and a rule in each sends it to this Region's bus
-  # (infra/aws keep-alarm.tf).
-  statement {
-    sid       = "RelayTheRootSignIn"
-    actions   = ["events:DeleteRule", "events:PutRule", "events:PutTargets", "events:RemoveTargets", "events:TagResource", "events:UntagResource"]
-    resources = [for region in ["us-east-1", "us-east-2", "us-west-2"] : "arn:aws:events:${region}:${local.account}:rule/${local.contract.tags.project}-root-sign-in"]
-  }
 
   statement {
     sid       = "ManageTheBudget"

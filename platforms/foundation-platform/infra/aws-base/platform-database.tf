@@ -3,6 +3,7 @@
 
 # The service and its run tasks: nothing comes in; out to the internet over TLS and to the database.
 resource "aws_security_group" "tasks" {
+  provider    = aws.shared
   name        = "${local.project}-tasks"
   description = "Dagster service and run tasks: no inbound"
   vpc_id      = aws_vpc.platform.id
@@ -162,6 +163,7 @@ resource "aws_iam_role_policy_attachment" "rds_monitoring" {
 # A new password: raise its number in the contract (database.password_versions) and apply. The rollout's bootstrap sets it, then the
 # service starts again with it (the service's triggers); a run task reads it when it starts.
 resource "aws_secretsmanager_secret" "dagster_database" {
+  provider    = aws.shared
   name        = local.database.app_secret
   description = "The Dagster database's own role (not the RDS master user)."
 }

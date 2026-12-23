@@ -48,7 +48,7 @@ class WhatCannotBeTakenBackIsTold(unittest.TestCase):
         rule, target = body("aws_cloudwatch_event_rule.root_sign_in"), body("aws_cloudwatch_event_target.root_sign_in")
         self.assertEqual((rule["for_each"], rule["region"], target["region"]), ("${local.root_sign_in_regions}", "${each.key}", "${each.key}"))
         self.assertEqual(target["arn"], "arn:aws:events:${local.contract.region}:${local.contract.account.id}:event-bus/default")
-        [allowed] = [statement for sid, statement in statements("data.aws_iam_policy_document.apply_watch", CI_STACK).items() if sid == "RelayTheRootSignIn"] or [None]
+        [allowed] = [statement for sid, statement in statements("data.aws_iam_policy_document.apply_serving", CI_STACK).items() if sid == "RelayTheRootSignIn"] or [None]
         self.assertIsNotNone(allowed, "the apply role may make the rules")
         for region in regions:
             self.assertIn(region, json.dumps(allowed["resources"]))

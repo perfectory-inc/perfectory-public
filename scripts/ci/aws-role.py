@@ -2,7 +2,7 @@
 """The AWS roles a workflow job assumes, named from the AWS platform contract (SSOT item 8).
 
 `python3 scripts/ci/aws-role.py apply canary` appends to $GITHUB_OUTPUT `region=<the account's region>` and, for each
-key under the contract's `ci`, `<key>=<the role's ARN>`; the job's aws-actions/configure-aws-credentials reads
+key under the contract's `ci` or its `deployers.roles`, `<key>=<the role's ARN>`; the job's aws-actions/configure-aws-credentials reads
 `steps.aws.outputs.<key>` and `steps.aws.outputs.region`. The account, the region, the paths and the role names live
 once, in platforms/foundation-platform/config/aws-platform.contract.json, which infra/aws-ci and infra/aws-ci-root
 make the roles from; no workflow writes them (tools/conftest/workflow/contracts.rego refuses one that does).
@@ -25,7 +25,8 @@ def outputs(contract: dict, keys: list[str]) -> list[str]:
     lines = [f"region={contract['region']}"]
     for key in keys:
         path = ci["root"]["path"] if key == "iam" else ci["path"]
-        lines.append(f"{key}=arn:aws:iam::{contract['account']['id']}:role{path}{ci[key]['role']}")
+        role = (ci["deployers"]["roles"].get(key) or ci[key])["role"]
+        lines.append(f"{key}=arn:aws:iam::{contract['account']['id']}:role{path}{role}")
     return lines
 
 

@@ -108,8 +108,9 @@ class AServicesErrorLineIsTold(unittest.TestCase):
         read = json.loads((aws_stack.PLATFORM / "config" / "reader-log-groups.v1.json").read_text(encoding="utf-8"))
         project = aws_stack.contract()["tags"]["project"]
         services = {name.removeprefix(f"/{project}/") for name in read["log_groups"] if name.startswith(f"/{project}/")}
-        # Dagster's lanes tell their own errors, so its group is counted for the outbox's line alone.
-        services -= {"dagster"}
+        # Dagster's lanes tell their own errors, so its group is counted for the outbox's line alone; the base's tasks fail
+        # the apply that runs them.
+        services -= {"dagster", "base"}
         self.assertEqual(set(counted) - {"outbox"}, services, "a service whose errors nobody is told")
         for name in services:
             self.assertEqual(counted[name], {"group": "${aws_cloudwatch_log_group.%s.name}" % name.replace("-", "_"),

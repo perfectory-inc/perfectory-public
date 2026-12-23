@@ -4,7 +4,7 @@
 -- staff console's session role (staff.tf). SUPERUSER, REPLICATION and BYPASSRLS are left out: the RDS master may not name them, a role it
 -- creates never has them, and finalize-foundation.sql checks that. Run by the rollout's bootstrap task
 -- as the master user, connected to `postgres`, when its definition or a password's version changes
--- (infra/aws/foundation-database.tf). CREATE for the migrator is granted before each migration by the
+-- (infra/aws-base/foundation-database.tf). CREATE for the migrator is granted before each migration by the
 -- migrate task's first step (foundation-migrate-open.sql). Idempotent. psql variable: db_name; the
 -- passwords are the environment's (their secrets, injected by ECS), read with \getenv.
 -- A service's login carries its own limits (Lakekeeper's production advice, the shape for any service on Postgres): a

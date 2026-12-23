@@ -27,7 +27,8 @@ data "aws_ami" "nat" {
 }
 
 module "nat" {
-  source = "./fck-nat"
+  source    = "./fck-nat"
+  providers = { aws = aws.shared }
 
   name                     = "${local.project}-nat"
   vpc_id                   = aws_vpc.platform.id

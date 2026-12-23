@@ -3,7 +3,7 @@
 foundation-api records an operator's run_now in the append-only ledger catalog.operator_action, under a staff identity
 with a reason and a ten-minute expiry; on AWS that row is the request (it writes no file: there is no switch directory).
 The sensor operator_run_now reads the rows recorded since its cursor, as the role foundation_operator_requests, which may
-SELECT that table and nothing else (infra/aws foundation-runtime-grants-aws.sql), and asks for one run of each request's
+SELECT that table and nothing else (infra/aws-base foundation-runtime-grants-aws.sql), and asks for one run of each request's
 lane job:
 
 - run_key is the request's id, so Dagster starts a request once however often a tick reads it;

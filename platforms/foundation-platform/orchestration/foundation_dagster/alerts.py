@@ -41,7 +41,7 @@ incident too, unless it names (`NAMES`) something it had not: sent when it turns
 check failing on every run was sent on every run, and the budget's notices drowned in the channel). The cursor holds,
 per check, the storage id of the last evaluation already looked at, and the checks that are failing with what they named.
 
-The topic's rule (coordinator 2026-11-26, infra/aws/chatbot.tf): Chatbot may store and process a
+The topic's rule (coordinator 2026-11-26, infra/aws-base/chatbot.tf): Chatbot may store and process a
 notification in a Region outside ap-northeast-2, so a message carries names and ids only, never an error
 text, a log line or a row. A run's failure message can quote the source's answer or a run's last log lines
 (dagster-aws quotes them), so it is not sent: the run id leads to it in Dagster.

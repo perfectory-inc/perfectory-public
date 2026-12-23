@@ -169,7 +169,8 @@ def resolve(text: str, stack_dir: pathlib.Path, environment: str | None = None) 
                 raise AssertionError(f"cannot resolve `{expression}` in {stack_dir.name}")
             return resolve(local, stack_dir, environment)
         for key in path[2:]:
-            node = node[key]
+            name, _, index = key.partition("[")
+            node = node[name][int(index[:-1])] if index else node[name]
         return str(node)
 
     return re.sub(r"\$\{([^}]+)\}", lambda match: value(match.group(1)), text)
@@ -195,7 +196,7 @@ def role_documents(role: str) -> list[str]:
     policies = body("local.ci_policies", CI_STACK)
     documents = []
     for attachment in body("local.ci_attachments", CI_STACK).values():
-        if attachment["role"] == f"${{local.ci.{role}.role}}":
+        if attachment["role"] in (f"${{local.ci.{role}.role}}", f"${{local.ci.deployers.roles.{role}.role}}"):
             [document] = re.fullmatch(r"\$\{(data\.aws_iam_policy_document\.[a-z_]+)\.json\}", policies[attachment["policy"]]["document"]).groups()
             documents.append(document)
     # The plan role reads through the fixed layer's ReadOnlyAccess and floor alone (TheReadsUnderReadOnlyAccess).
@@ -211,6 +212,11 @@ def role_statements(role: str) -> dict[str, dict]:
             assert sid not in found, f"{role}: sid {sid} twice"
             found[sid] = statement
     return found
+
+
+def deployer(stack: dict) -> str:
+    """The CI role that applies a stack: its deployer's, or the apply role."""
+    return stack.get("deployer", "apply")
 
 
 def role_allowed(role: str) -> list[str]:
@@ -290,6 +296,7 @@ class TheFixedLayer(unittest.TestCase):
         # a key, a secret or anything with a resource policy is the fixed layer's (the 2026-12-05 review).
         self.assertLessEqual(set(aws_stack.stack(CI_STACK)["resource"]), {"aws_iam_policy", "aws_iam_role_policy", "aws_iam_role_policy_attachment"})
         names = {f"${{local.ci.{role}.role}}" for role in ("plan", "apply", "audit", "check")} | {f"${{local.{role}.role}}" for role in ("cloudflare", "alarm", "canary")}
+        names |= {f"${{local.ci.deployers.roles.{role}.role}}" for role in ci()["deployers"]["roles"]}
         for address, block in aws_stack.blocks(CI_STACK):
             if address.startswith("aws_iam_role_policy."):
                 self.assertIn(block["role"], names, address)
@@ -666,9 +673,9 @@ WHOLE_SERVICES = {"apigateway", "chatbot", "cognito-idp", "ecs", "events", "lamb
 
 class TheNatInstanceIsHeldToTheProject(unittest.TestCase):
     def test_no_other_service_is_granted_whole(self) -> None:
-        whole = {action.split(":")[0] for action in role_allowed("apply") if re.fullmatch(r"[a-z0-9-]+:\*", action)}
+        whole = {action.split(":")[0] for role in ("apply", "base") for action in role_allowed(role) if re.fullmatch(r"[a-z0-9-]+:\*", action)}
         self.assertLessEqual(whole, WHOLE_SERVICES)
-        for statement in role_statements("apply").values():
+        for statement in (*role_statements("apply").values(), *role_statements("base").values()):
             if statement.get("effect", "Allow") == "Allow" and any(action.split(":")[0] in WHOLE_SERVICES and action.endswith(":*")
                                                                     for action in statement.get("actions", [])):
                 # Each in one Region: the account's, or the alarm channel's control Region for chatbot.
@@ -676,8 +683,10 @@ class TheNatInstanceIsHeldToTheProject(unittest.TestCase):
                 self.assertEqual([condition["test"] for condition in regions], ["StringEquals"], statement.get("sid"))
 
     def test_no_instance_is_stopped_or_terminated_and_every_launch_is_from_the_project_s_template(self) -> None:
-        apply = role_statements("apply")
-        for sid, statement in apply.items():
+        base, apply = role_statements("base"), role_statements("apply")
+        # The NAT is the base's: no other deploy role launches an instance or changes the group.
+        self.assertFalse(set(statements("data.aws_iam_policy_document.apply_nat", CI_STACK)) & set(apply))
+        for sid, statement in {**apply, **base}.items():
             if statement.get("effect", "Allow") != "Allow":
                 continue
             for call in ("ec2:TerminateInstances", "ec2:StopInstances", "ec2:RebootInstances", "ec2:ModifyInstanceAttribute"):
@@ -685,8 +694,8 @@ class TheNatInstanceIsHeldToTheProject(unittest.TestCase):
             if any(fnmatch.fnmatchcase("ec2:RunInstances", action) for action in statement.get("actions", [])):
                 variables = {condition["variable"] for condition in statement.get("condition", [])}
                 self.assertTrue(variables & {"ec2:LaunchTemplate", "aws:ResourceTag/project"}, sid)
-        self.assertEqual(apply["LaunchOnlyFromTheProjectsTemplates"]["resources"], ["arn:aws:ec2:${local.region}:${local.account}:launch-template/*"])
-        self.assertEqual(apply["KeepTheNatGroup"]["resources"], "${local.managed_autoscaling_groups}")
+        self.assertEqual(base["LaunchOnlyFromTheProjectsTemplates"]["resources"], ["arn:aws:ec2:${local.region}:${local.account}:launch-template/*"])
+        self.assertEqual(base["KeepTheNatGroup"]["resources"], "${local.managed_autoscaling_groups}")
         self.assertIn("local.ci.managed_names", body("local.managed_autoscaling_groups", CI_STACK))
 
     def test_an_ec2_tag_is_set_only_as_a_resource_is_made_or_on_the_project_s_own(self) -> None:
@@ -800,8 +809,8 @@ class TheParametersAndTheirKey(unittest.TestCase):
 class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
     def test_every_type_s_service_is_written_by_the_apply(self) -> None:
         # Reading is ReadOnlyAccess's, every service's (TheReadsUnderReadOnlyAccess).
-        writes = {action.split(":")[0] for action in role_allowed("apply")}
         for name, stack in ci()["stacks"].items():
+            writes = {action.split(":")[0] for action in role_allowed(deployer(stack))}
             parsed = aws_stack.stack(directory(stack))
             for kind in ("resource", "data", "ephemeral"):
                 for type_ in parsed[kind]:
@@ -811,7 +820,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
                     if service is None:
                         continue
                     if kind == "resource":
-                        self.assertIn(service, writes, f"{name}: resource {type_} writes {service}, which the apply role does not")
+                        self.assertIn(service, writes, f"{name}: resource {type_} writes {service}, which its deploy role does not")
 
     def test_every_role_and_policy_of_a_ci_stack_is_within_the_managed_names(self) -> None:
         patterns = [pattern for name in ci()["managed_names"] for pattern in (f"/{name}-*", f"/{name}/*")]
@@ -943,7 +952,7 @@ class TheRolesCoverWhatTheStacksDeclare(unittest.TestCase):
         # Bucket settings only on the stacks' own buckets by their names (the audit bucket;
         # the load test's results; W140: the work store; the customer photo copy; the members' data keys; their papers; the customers' mail), never a wildcard that would reach the state bucket's (which the
         # ceiling refuses besides).
-        settings_statements = [statement for statement in apply.values() if statement.get("effect", "Allow") == "Allow"
+        settings_statements = [statement for statement in {**apply, **role_statements("base")}.values() if statement.get("effect", "Allow") == "Allow"
                                and any(action.startswith("s3:PutBucket") for action in statement.get("actions", []))]
         self.assertEqual(sorted(resource for statement in settings_statements for resource in statement["resources"]),
                          ["${local.audit_bucket}", "${local.customer_photo_copy}", "${local.inquiry_bucket}", "${local.load_results_bucket}",
@@ -977,8 +986,8 @@ class EveryAwsStackKeepsItsStateAndItsAccount(unittest.TestCase):
             self.assertEqual(resolve(s3["key"], stack_dir, environment), key, name)
             self.assertEqual([resolve(value, stack_dir, environment) for value in s3["allowed_account_ids"]], [contract()["account"]["id"]], name)
             self.assertEqual((s3["use_lockfile"], s3["encrypt"]), (True, True), name)
-            [aws] = parsed["provider"]["aws"]
-            self.assertEqual([resolve(value, stack_dir, environment) for value in aws["allowed_account_ids"]], [contract()["account"]["id"]], name)
+            for aws in parsed["provider"]["aws"]:
+                self.assertEqual([resolve(value, stack_dir, environment) for value in aws["allowed_account_ids"]], [contract()["account"]["id"]], name)
         self.assertEqual(len({key for _, key in expected.values()}), len(expected), "two stacks share a state key")
 
 
@@ -1029,7 +1038,8 @@ def assumed(job: dict) -> list[dict]:
 
 
 def role_arn(role: str) -> str:
-    return f"arn:aws:iam::{contract()['account']['id']}:role{ci()['path']}{ci()[role]['role']}"
+    named = ci()["deployers"]["roles"].get(role) or ci()[role]
+    return f"arn:aws:iam::{contract()['account']['id']}:role{ci()['path']}{named['role']}"
 
 
 class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
@@ -1067,11 +1077,12 @@ class TheWorkflowsAssumeTheContractsRoles(unittest.TestCase):
     def test_each_stack_ci_applies_has_its_own_job_in_the_environment(self) -> None:
         jobs = workflow("aws-apply.yml")["jobs"]
         expected = {name: f"apply {name}" for name in ci_stacks()}
-        for job_id in expected:
+        for job_id, stack in ci_stacks().items():
             job = jobs[job_id]
             [apply] = assumed(job)
-            self.assertEqual(job["environment"], ci()["environment"], job_id)
-            self.assertEqual(apply["role-to-assume"], role_arn("apply"), job_id)
+            environment = ci()["deployers"]["roles"][stack["deployer"]]["environment"] if "deployer" in stack else ci()["environment"]
+            self.assertEqual(job["environment"], environment, job_id)
+            self.assertEqual(apply["role-to-assume"], role_arn(deployer(stack)), job_id)
             self.assertEqual(job["concurrency"], {"group": f"aws-apply-{job_id.removesuffix('-identity')}", "cancel-in-progress": False}, job_id)
             self.assertLess(job["timeout-minutes"], ci()["apply"]["session_minutes"], job_id)
             self.assertLessEqual(int(apply["role-duration-seconds"]), ci()["apply"]["session_minutes"] * 60, job_id)

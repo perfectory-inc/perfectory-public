@@ -100,6 +100,7 @@ resource "aws_backup_selection" "catalog" {
 # tasks, which the database's own group lets in, nor the catalog's) but the drill's content check
 # (restore-validation.tf) and sign-in (restore-sign-in.tf), until it is deleted after the validation window.
 resource "aws_security_group" "restore_drill" {
+  provider    = aws.shared
   name        = "${local.project}-restore-drill"
   description = "A restore drill copy of a database"
   vpc_id      = aws_vpc.platform.id

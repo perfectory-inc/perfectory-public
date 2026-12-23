@@ -440,7 +440,7 @@ pub(super) async fn insert_static_runtime_manifest_tx(
 /// Bounds every lock wait in this transaction so contention is answerable instead of opaque.
 ///
 /// Without it a duplicate blocked on the ledger key or the pointer lock runs into the login's
-/// `statement_timeout` (2500ms, `infra/aws/foundation-bootstrap.sql`), surfaces as `57014`, and is served as
+/// `statement_timeout` (2500ms, `infra/aws-base/foundation-bootstrap.sql`), surfaces as `57014`, and is served as
 /// a redacted 500 — the one case where the client's correct action, retrying the same key, is exactly
 /// what it cannot infer. `SET LOCAL` so the setting dies with the transaction and cannot leak back
 /// into the pooled connection.

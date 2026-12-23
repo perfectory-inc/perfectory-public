@@ -55,6 +55,7 @@ resource "aws_secretsmanager_secret_version" "foundation_migrator" {
 }
 
 resource "aws_secretsmanager_secret" "foundation_runtime" {
+  provider    = aws.shared
   name        = local.foundation.runtime_secret
   description = "The foundation database's runtime role (rows only)."
 }
@@ -65,6 +66,7 @@ ephemeral "aws_secretsmanager_random_password" "foundation_runtime" {
 }
 
 resource "aws_secretsmanager_secret" "foundation_audit_importer" {
+  provider    = aws.shared
   name        = local.foundation.audit_importer_secret
   description = "The foundation database's audit writer: audit.append only."
 }
@@ -128,6 +130,7 @@ resource "aws_secretsmanager_secret_version" "foundation_publisher" {
 # The AWS staff task's foundation-api (contract database.foundation.staff_*): the
 # runtime role's rights and alone the operator ledger's INSERT. Only the staff task's execution role injects it.
 resource "aws_secretsmanager_secret" "foundation_staff" {
+  provider    = aws.shared
   name        = local.foundation.staff_secret
   description = "The foundation database's staff console role (the runtime role's rows and the operator ledger's requests)."
 }
@@ -162,6 +165,7 @@ resource "aws_secretsmanager_secret_version" "foundation_staff" {
 # The listing service's role (contract database.foundation.listing_*): the listing schema's reads
 # alone (foundation-runtime-grants-aws.sql). Only the listing task's execution role injects it (listing-api.tf).
 resource "aws_secretsmanager_secret" "foundation_listing" {
+  provider    = aws.shared
   name        = local.foundation.listing_secret
   description = "The foundation database's listing service role (the listing schema only)."
 }
@@ -187,6 +191,7 @@ resource "aws_secretsmanager_secret_version" "foundation_listing" {
 # The member service's role (contract database.foundation.member_*): the only role on the schema member
 # (foundation-runtime-grants-aws.sql). Only the member task's execution role injects it (member-api.tf).
 resource "aws_secretsmanager_secret" "foundation_member" {
+  provider    = aws.shared
   name        = local.foundation.member_secret
   description = "The foundation database's member service role (the member schema and the broker roster only)."
 }
@@ -212,6 +217,7 @@ resource "aws_secretsmanager_secret_version" "foundation_member" {
 # The erasure run's two roles in one secret (contract database.foundation.erasure_secret): the run alone reads them and the
 # bootstrap sets both (contract secrets.rule). Each role's keys are its name's: member_erase_*, listing_eraser_*.
 resource "aws_secretsmanager_secret" "foundation_erasure" {
+  provider    = aws.shared
   name        = local.foundation.erasure_secret
   description = "The foundation database's two erasure roles (a left member's rows; a leaving owner's listings)."
 }
@@ -240,6 +246,7 @@ resource "aws_secretsmanager_secret_version" "foundation_erasure" {
 # The old Gongzzang members' import's role (contract database.foundation.member_import_*,
 # config/gongzzang-member-import.contract.json): adds the members it maps and nothing else (foundation-runtime-grants-aws.sql).
 resource "aws_secretsmanager_secret" "foundation_member_import" {
+  provider    = aws.shared
   name        = local.foundation.member_import_secret
   description = "The foundation database's member import role (adds the old Gongzzang members it maps only)."
 }
@@ -265,6 +272,7 @@ resource "aws_secretsmanager_secret_version" "foundation_member_import" {
 # The daily standing run's listing side (contract database.foundation.listing_holder_*): pauses a stopped office's or
 # business's published listings and publishes them again, nothing else (foundation-runtime-grants-aws.sql).
 resource "aws_secretsmanager_secret" "foundation_listing_holder" {
+  provider    = aws.shared
   name        = local.foundation.listing_holder_secret
   description = "The foundation database's listing hold role (pauses and resumes listings by their lister's standing)."
 }
@@ -290,6 +298,7 @@ resource "aws_secretsmanager_secret_version" "foundation_listing_holder" {
 # The code location's reader of the console's run-now requests (contract database.foundation.operator_requests_*): SELECT
 # on catalog.operator_action alone. Only the code servers' execution role injects it.
 resource "aws_secretsmanager_secret" "foundation_operator_requests" {
+  provider    = aws.shared
   name        = local.foundation.operator_requests_secret
   description = "The foundation database's reader of the console's run-now requests (catalog.operator_action only)."
 }
@@ -332,7 +341,7 @@ locals {
   one_off_logs = {
     logDriver = "awslogs"
     options = {
-      awslogs-group  = local.contract.dagster.log_group
+      awslogs-group  = aws_cloudwatch_log_group.base.name
       awslogs-region = local.contract.region
     }
   }
@@ -374,6 +383,7 @@ locals {
 resource "aws_iam_role" "one_off_execution" {
   for_each             = local.one_off_secrets
   name                 = "${local.project}-database-${each.key}-execution"
+  path                 = local.contract.ci.deployers.roles.base.role_paths[0]
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
   permissions_boundary = local.workload_boundary
 }
@@ -383,7 +393,7 @@ data "aws_iam_policy_document" "one_off_execution" {
   statement {
     sid       = "WriteItsLogs"
     actions   = ["logs:CreateLogStream", "logs:PutLogEvents"]
-    resources = ["arn:aws:logs:${local.contract.region}:${local.contract.account.id}:log-group:${local.contract.dagster.log_group}:log-stream:database-${each.key}/*"]
+    resources = ["${aws_cloudwatch_log_group.base.arn}:log-stream:database-${each.key}/*"]
   }
   statement {
     sid       = "InjectItsPasswords"
@@ -586,7 +596,7 @@ locals {
       database_migrate   = aws_ecs_task_definition.database_migrate
       } : name => {
       REGION          = local.contract.region
-      CLUSTER         = local.contract.ecs.cluster
+      CLUSTER         = aws_ecs_cluster.base.name
       SUBNETS         = join(",", local.egress_subnets)
       SECURITY_GROUP  = aws_security_group.tasks.id
       TASK_DEFINITION = "${task.family}:${task.revision}"
@@ -606,6 +616,7 @@ output "foundation_database" {
 # Every identity database login's password, one key each (local.identity_database_passwords). A new set: raise its
 # number in the contract (database.password_versions) and apply; the bootstrap sets them and the service starts again.
 resource "aws_secretsmanager_secret" "identity_database" {
+  provider    = aws.shared
   name        = local.identity.secrets.database
   description = "The passwords of Zitadel's database login and the identity ledger's logins (not the RDS master user)."
 }
@@ -625,6 +636,7 @@ resource "aws_secretsmanager_secret_version" "identity_database" {
 }
 
 resource "aws_secretsmanager_secret" "identity_config" {
+  provider    = aws.shared
   name        = local.identity.secrets.config
   description = "The Zitadel configuration's state passphrase and the password of its state database's login (${local.identity.zitadel.config_username})."
 }

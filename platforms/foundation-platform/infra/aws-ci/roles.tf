@@ -21,16 +21,21 @@ locals {
     serving  = { document = data.aws_iam_policy_document.apply_serving.json, purpose = "the by-PNU shadow table and its HTTP API" }
     inputs   = { document = data.aws_iam_policy_document.plan_inputs.json, purpose = "the snapshot check a plan starts before a service is raised" }
   }
-  # Each role's policies: the apply role applies; the plan role starts the snapshot check.
+  # Each role's policies: the apply and base roles apply, each its own stacks (what neither may do to the other's is the
+  # fixed layer's, infra/aws-ci-root deployers.tf); the plan role starts the snapshot check.
   ci_attachments = {
     apply-services = { role = local.ci.apply.role, policy = "services" }
     apply-keys     = { role = local.ci.apply.role, policy = "keys" }
-    apply-nat      = { role = local.ci.apply.role, policy = "nat" }
     apply-identity = { role = local.ci.apply.role, policy = "identity" }
     apply-guards   = { role = local.ci.apply.role, policy = "guards" }
     apply-node     = { role = local.ci.apply.role, policy = "node" }
-    apply-watch    = { role = local.ci.apply.role, policy = "watch" }
     apply-serving  = { role = local.ci.apply.role, policy = "serving" }
+    base-services  = { role = local.ci.deployers.roles.base.role, policy = "services" }
+    base-keys      = { role = local.ci.deployers.roles.base.role, policy = "keys" }
+    base-nat       = { role = local.ci.deployers.roles.base.role, policy = "nat" }
+    base-identity  = { role = local.ci.deployers.roles.base.role, policy = "identity" }
+    base-guards    = { role = local.ci.deployers.roles.base.role, policy = "guards" }
+    base-watch     = { role = local.ci.deployers.roles.base.role, policy = "watch" }
     plan-inputs    = { role = local.ci.plan.role, policy = "inputs" }
   }
 }

@@ -3,11 +3,13 @@ marks as its own is read-only to every other deploy role, and its secrets, keys 
 
 from __future__ import annotations
 
+import re
 import unittest
 
-from aws_stack import body, statements
+import secrets_terraform
+from aws_stack import BASE, STACK, blocks, body, contract, stack, statements
 from test_aws_ci_ceiling import _matches, normalized, refused
-from test_aws_ci_identity import ENVIRONMENTS, ROOT, ROOT_STACK, ci, contract, resolve, subject
+from test_aws_ci_identity import ENVIRONMENTS, ROOT, ROOT_STACK, ci, resolve, subject
 
 ACCOUNT, REGION = contract()["account"]["id"], contract()["region"]
 DEPLOYERS = ci()["deployers"]
@@ -159,6 +161,39 @@ class TheDeployRoles(unittest.TestCase):
         daemon = {"aws:PrincipalArn": arn("iam", "role/perfectory-platform-synthetic")}
         self.assertTrue(refused(boundary(), "iam:PassRole", [MEMBER_ROLE], daemon))
         self.assertFalse(refused(boundary(), "iam:PassRole", [MEMBER_RUN], daemon), "the daemon starts the members' runs")
+
+
+class TheBasesMark(unittest.TestCase):
+    """infra/aws-base marks what it makes, but for what another stack changes or reads as well (provider aws.shared)."""
+
+    SHARED = "${aws.shared}"
+
+    def shared(self, kind: str) -> set[str]:
+        return {name for name, block in stack(BASE)["resource"][kind].items() if block.get("provider") == self.SHARED}
+
+    def test_the_stack_marks_what_it_makes(self) -> None:
+        marked, shared = stack(BASE)["provider"]["aws"]
+        self.assertEqual(marked["default_tags"], [{"tags": '${merge(local.contract.tags, { (local.contract.ci.deployers.tag) = "base" })}'}])
+        self.assertEqual((shared["alias"], shared["default_tags"]), ("shared", [{"tags": "${local.contract.tags}"}]))
+
+    def test_a_secret_is_marked_when_only_the_bases_own_roles_read_it(self) -> None:
+        roles = stack(BASE)["resource"]["aws_iam_role"]
+        own = {f"aws-base:{name}" for name, role in roles.items() if role.get("path") == "${local.contract.ci.deployers.roles.base.role_paths[0]}"}
+        for secret, (made_by, address) in secrets_terraform.made().items():
+            if made_by == "aws-base":
+                readers = {reader.partition("[")[0] for reader in contract()["secrets"]["declared"][secret]["readers"]}
+                self.assertEqual(address.rpartition(".")[2] in self.shared("aws_secretsmanager_secret"), not readers <= own, secret)
+
+    def test_what_another_stack_changes_or_uses_is_not_marked(self) -> None:
+        ruled = {group for address, block in blocks(STACK) if "_security_group_" in address
+                 for group in re.findall(r"data\.aws_security_group\.(\w+)", str(block["security_group_id"]))}
+        self.assertLessEqual({"tasks", "restore_drill"}, ruled)
+        self.assertEqual(self.shared("aws_security_group"), ruled)
+        # The audit's runs, lanes' by their path, sign with it.
+        self.assertEqual(self.shared("aws_kms_key"), {"audit_witness"})
+        # Its tags are its settings, which the ceiling keeps from every CI role.
+        self.assertEqual(self.shared("aws_s3_bucket"), {"state"})
+        self.assertEqual(stack(BASE)["module"]["nat"]["providers"], {"aws": self.SHARED})
 
 
 if __name__ == "__main__":
