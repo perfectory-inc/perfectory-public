@@ -6,16 +6,20 @@
 import { describe, expect, it } from "vitest";
 import type { Listing } from "@/lib/listings/platform";
 import {
+  type CreateListingFormValues,
   createListingBody,
   createListingSchema,
   editListingBody,
   listingFormValues,
 } from "@/lib/listings/schema";
 
+const PARCEL = "9999900101100010000";
+const OTHER = "9999900101100020000";
+
 const sale = {
-  pnu: "9999900101100010000",
+  pnus: ["9999900101100010000"],
   category: "factory",
-  asset_type: "building",
+  unit_only: false,
   deal_type: "sale",
   sale_price_krw: 500_000_000,
   deposit_krw: null,
@@ -23,7 +27,7 @@ const sale = {
   price_negotiable: false,
   visibility: "public",
   description: "합성 설명",
-} as const;
+} satisfies CreateListingFormValues;
 
 function failedFields(values: unknown): string[] {
   const result = createListingSchema.safeParse(values);
@@ -43,8 +47,8 @@ describe("createListingSchema", () => {
     ]);
   });
 
-  it("refuses a PNU that is not 19 digits and an unchosen category", () => {
-    expect(failedFields({ ...sale, pnu: "123", category: "" })).toEqual(["pnu", "category"]);
+  it("refuses a listing on no parcel and an unchosen category", () => {
+    expect(failedFields({ ...sale, pnus: [], category: "" })).toEqual(["pnus", "category"]);
   });
 });
 
@@ -57,8 +61,8 @@ describe("createListingBody", () => {
       deal_type: "sale",
       visibility: "public",
       sale_price_krw: 500_000_000,
-      primary_pnu: sale.pnu,
-      assets: [{ asset_type: "building", is_primary: true, order_number: 0, pnu: sale.pnu }],
+      primary_pnu: PARCEL,
+      assets: [{ asset_type: "building", is_primary: true, order_number: 0, pnu: PARCEL }],
       description: {
         type: "doc",
         content: [{ type: "paragraph", content: [{ type: "text", text: "합성 설명" }] }],
@@ -68,6 +72,21 @@ describe("createListingBody", () => {
     expect(body).not.toHaveProperty("deposit_krw");
     // The platform sets the deal's way from who lists it.
     expect(body).not.toHaveProperty("transaction_method");
+  });
+
+  it("says what is offered from the category and whether it is one unit", () => {
+    const type = (over: Partial<CreateListingFormValues>) =>
+      createListingBody({ ...sale, ...over }).asset_type;
+    expect(type({ category: "warehouse" })).toBe("building");
+    expect(type({ unit_only: true })).toBe("unit");
+    expect(type({ category: "land", unit_only: true })).toBe("land");
+  });
+
+  it("adds the land of each parcel after the first", () => {
+    expect(createListingBody({ ...sale, pnus: [PARCEL, OTHER] }).assets).toEqual([
+      { asset_type: "building", is_primary: true, order_number: 0, pnu: PARCEL },
+      { asset_type: "land", is_primary: false, order_number: 1, pnu: OTHER },
+    ]);
   });
 
   it("sends an empty document for an empty description", () => {
@@ -109,7 +128,7 @@ describe("editListingBody", () => {
       listing,
       {
         ...listingFormValues(listing),
-        pnu: "9999900101100020000",
+        pnus: [OTHER],
         deal_type: "lease",
         deposit_krw: 1,
         monthly_rent_krw: 2,
@@ -118,7 +137,36 @@ describe("editListingBody", () => {
     );
     expect(body).not.toHaveProperty("sale_price_krw");
     expect(body.assets).toEqual([
-      { asset_type: "building", is_primary: true, order_number: 0, pnu: "9999900101100020000" },
+      { asset_type: "building", is_primary: true, order_number: 0, pnu: OTHER },
+    ]);
+  });
+
+  it("keeps what a listing says of the parcels still chosen", () => {
+    const land = { asset_type: "land", is_primary: true, order_number: 0, pnu: PARCEL };
+    const building = {
+      asset_type: "building",
+      is_primary: false,
+      order_number: 1,
+      pnu: PARCEL,
+      building_options: { floor_height_m: 8 },
+    };
+    // A factory listed by its land, as the imported ones are.
+    const listed = { ...listing, asset_type: "land", assets: [land, building] } as Listing;
+    const values = listingFormValues(listed);
+    expect(editListingBody(listed, values, [])).toMatchObject({
+      asset_type: "land",
+      assets: [land, building],
+    });
+    expect(editListingBody(listed, { ...values, pnus: [PARCEL, OTHER] }, []).assets).toEqual([
+      land,
+      building,
+      { asset_type: "land", is_primary: false, order_number: 2, pnu: OTHER },
+    ]);
+    expect(editListingBody(listed, { ...values, pnus: [OTHER] }, []).assets).toEqual([
+      { ...land, pnu: OTHER },
+    ]);
+    expect(editListingBody(listed, { ...values, unit_only: true }, []).assets).toEqual([
+      { ...land, asset_type: "unit" },
     ]);
   });
 });

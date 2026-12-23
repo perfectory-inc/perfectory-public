@@ -17,7 +17,6 @@ describe("filterControls", () => {
     const controls = filterControls();
     expect(controls.map((c) => `${c.kind}:${c.name}`)).toEqual([
       "in:category",
-      "in:asset_type",
       "in:deal_type",
       "range:sale_price_krw",
       "range:deposit_krw",

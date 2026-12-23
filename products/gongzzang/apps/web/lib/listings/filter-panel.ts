@@ -44,13 +44,15 @@ const schemaName = (name: string) =>
 
 /**
  * The bar's controls in the contract's order: `in` → chips over the values, `range` → one slider, `eq` over values →
- * one select. An `eq` with no value list (the parcel's PNU) has no control: the parcel panel sets it.
+ * one select. An `eq` with no value list (the parcel's PNU) has no control: the parcel panel sets it. Nor has the
+ * primary asset's type: a visitor looks for a factory, a warehouse or land, which the category says.
  */
 export function filterControls(
   filters: readonly ListingFilterSpec[] = LISTING_FILTERS,
 ): FilterControl[] {
   return filters.flatMap((filter): FilterControl[] => {
     const { name, op, description } = filter;
+    if (name === "asset_type") return [];
     if (op === "range" && filter.slider)
       return [
         {

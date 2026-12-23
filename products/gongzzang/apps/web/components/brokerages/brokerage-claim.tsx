@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Input, Label, QueryState } from "@gongzzang/ui";
+import { Button, Input, Label, NativeSelect, QueryState } from "@gongzzang/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
@@ -222,7 +222,7 @@ function OfficeMembers({
               >
                 <span>{member.contact_hint ?? t("members.unknown")}</span>
                 <span className="flex gap-2">
-                  <select
+                  <NativeSelect
                     aria-label={t("members.role")}
                     value={member.role}
                     disabled={change.isPending}
@@ -232,14 +232,14 @@ function OfficeMembers({
                         role: event.target.value as (typeof STAFF_ROLES)[number],
                       })
                     }
-                    className="rounded-md border border-input px-2"
+                    className="w-auto"
                   >
                     {STAFF_ROLES.map((role) => (
                       <option key={role} value={role}>
                         {t(`role.${role}`)}
                       </option>
                     ))}
-                  </select>
+                  </NativeSelect>
                   <Button
                     type="button"
                     variant="secondary"

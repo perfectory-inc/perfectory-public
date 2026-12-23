@@ -13,12 +13,14 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  Field,
   Label,
   Select,
   SelectContent,
   SelectItem,
   SelectTrigger,
   SelectValue,
+  Textarea,
 } from "@gongzzang/ui";
 import { useMutation } from "@tanstack/react-query";
 import { isHTTPError } from "ky";
@@ -97,17 +99,17 @@ function ReportDialog({ listingId }: { listingId: string }) {
             </SelectContent>
           </Select>
         </div>
-        <div className="space-y-2">
-          <Label htmlFor="report-memo">{t("memo")}</Label>
-          <textarea
-            id="report-memo"
-            rows={4}
-            maxLength={REPORT_MEMO_MAX}
-            value={memo}
-            onChange={(event) => setMemo(event.target.value)}
-            className="flex w-full rounded-md border border-input bg-canvas p-3.5"
-          />
-        </div>
+        <Field id="report-memo" label={t("memo")}>
+          {(control) => (
+            <Textarea
+              {...control}
+              rows={4}
+              maxLength={REPORT_MEMO_MAX}
+              value={memo}
+              onChange={(event) => setMemo(event.target.value)}
+            />
+          )}
+        </Field>
         <div className="flex justify-end gap-2">
           <DialogClose asChild>
             <Button type="button" variant="ghost" size="sm">

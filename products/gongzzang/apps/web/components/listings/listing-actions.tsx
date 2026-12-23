@@ -11,6 +11,7 @@
 
 import {
   Button,
+  Checkbox,
   Dialog,
   DialogClose,
   DialogContent,
@@ -24,7 +25,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { DocumentUpload } from "@/components/businesses/agent-fields";
-import { showCreateListingHttpError } from "@/components/listings/listing-form";
+import { listingRefusal } from "@/components/listings/listing-form";
 import {
   actOnListing,
   type MemberAction,
@@ -59,7 +60,7 @@ export function ListingActions({ listing }: { listing: Listing }): React.ReactEl
     },
     async onError(error) {
       if (isHTTPError(error) && error.response.status === 412) toast.error(t("moved"));
-      else await showCreateListingHttpError(error, t("error"), refused);
+      else toast.error(await listingRefusal(error, t("error"), refused));
     },
     onSettled() {
       void queryClient.invalidateQueries({ queryKey: MY_LISTINGS_KEY });
@@ -197,14 +198,12 @@ function SubmitWithDeed({
             uploaded={up.deed}
             onUploaded={() => setUp((now) => ({ ...now, deed: true }))}
           />
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={up.agent}
-              onChange={(event) => setUp((now) => ({ ...now, agent: event.target.checked }))}
-            />
+          <Checkbox
+            checked={up.agent}
+            onChange={(event) => setUp((now) => ({ ...now, agent: event.target.checked }))}
+          >
             {t("confirmSubmit.agentToggle")}
-          </label>
+          </Checkbox>
           {up.agent && (
             <>
               <DocumentUpload
