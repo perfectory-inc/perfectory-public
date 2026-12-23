@@ -15,7 +15,7 @@ import { usePanelStack } from "./use-panel-stack";
 /**
  * Panel-local @suspensive/react boundary. It catches *render-time* exceptions
  * from registry view components (a synchronous throw during render or a hook).
- * Async/fetch errors stay with TanStack Query (query.isError → state="error").
+ * Async/fetch errors stay with TanStack Query (query.isLoadingError → state="error").
  *
  * On catch, `onError` stores the exception in the parent. The boundary's
  * ReactNode fallback is null; PanelCard then renders the registry errorComponent
@@ -86,11 +86,11 @@ export function PanelEntryView({
     if (!def || !viewDef) return "error" as const;
     if (renderError) return "error" as const;
     if (query.isLoading) return "loading" as const;
-    if (query.isError) return "error" as const;
+    if (query.isLoadingError) return "error" as const;
     const data = query.data;
     if (data === null || (Array.isArray(data) && data.length === 0)) return "empty" as const;
     return "ok" as const;
-  }, [def, viewDef, renderError, query.isLoading, query.isError, query.data]);
+  }, [def, viewDef, renderError, query.isLoading, query.isLoadingError, query.data]);
 
   if (!def || !viewDef) {
     return (

@@ -41,7 +41,7 @@ export function NotificationList(): React.ReactElement {
     }
   };
 
-  const { data, error, isLoading, isError, refetch } = useQuery({
+  const { data, error, isLoading, refetch } = useQuery({
     queryKey: ["notifications", "list"],
     queryFn: () => fetchNotifications({ limit: 100 }),
   });
@@ -61,7 +61,7 @@ export function NotificationList(): React.ReactElement {
     return <p className="text-sm text-[var(--color-muted)]">{t("loading")}</p>;
   }
 
-  if (isError || !data) {
+  if (!data) {
     return <LoadFailed what={t("loadError")} error={error} retry={refetch} />;
   }
 

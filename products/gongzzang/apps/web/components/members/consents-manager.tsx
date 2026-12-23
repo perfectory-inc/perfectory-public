@@ -20,7 +20,7 @@ export function ConsentsManager(): React.ReactElement {
     onSettled: () => queryClient.invalidateQueries({ queryKey: CONSENTS_KEY }),
   });
 
-  if (consents.isError) {
+  if (consents.isLoadingError) {
     return (
       <p role="alert" className="text-sm text-[var(--color-error)]">
         {t("error")}

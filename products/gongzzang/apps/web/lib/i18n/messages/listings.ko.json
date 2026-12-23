@@ -156,7 +156,8 @@
     "loading": "매물을 불러오는 중이에요",
     "clearPnuFilter": "필지 필터 해제",
     "errors": {
-      "fetchFailed": "매물을 불러오지 못했어요"
+      "fetchFailed": "매물을 불러오지 못했어요",
+      "moreFailed": "다음 매물을 불러오지 못했어요"
     },
     "fields": {
       "directions": "향",

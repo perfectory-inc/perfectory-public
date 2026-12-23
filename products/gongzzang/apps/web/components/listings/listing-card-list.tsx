@@ -14,9 +14,10 @@ export function ListingCardList() {
 
   const sentinelRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!sentinelRef.current) return;
+    // A page that did not come is asked again by the reader, not by the sentinel still in view.
+    if (!sentinelRef.current || query.isFetchNextPageError) return;
     const obs = new IntersectionObserver((entries) => {
-      if (entries[0]?.isIntersecting && query.hasNextPage && !query.isFetchingNextPage) {
+      if (entries[0]?.isIntersecting && query.hasNextPage && !query.isFetching) {
         void query.fetchNextPage();
       }
     });
@@ -34,7 +35,7 @@ export function ListingCardList() {
     );
   }
 
-  if (query.isError) {
+  if (query.isLoadingError) {
     return (
       <div className="p-5">
         <LoadFailed what={t("errors.fetchFailed")} error={query.error} retry={query.refetch} />
@@ -62,6 +63,9 @@ export function ListingCardList() {
         <div className="text-center text-[length:var(--text-caption)] text-[var(--color-muted)]">
           {t("loading")}
         </div>
+      )}
+      {query.isFetchNextPageError && (
+        <LoadFailed what={t("errors.moreFailed")} error={query.error} retry={query.fetchNextPage} />
       )}
     </div>
   );
