@@ -95,7 +95,7 @@ prefix = "FOUNDATION_PLATFORM_GOLD_VERSIONS"
 assert os.environ[prefix + "_REHEARSAL"] == "1"
 (pathlib.Path(os.environ[prefix + "_OUTPUT_DIR"]) / "summary.json").write_text(json.dumps({
     "outcome": os.environ["FAKE_OUTCOME"], "diff": {"added": 0, "changed": 0, "removed": 0}, "moved_inputs": [],
-    "checks": [{"samples": ["a row"]}]}))
+    "compared": os.environ[prefix + "_BUILD"], "checks": [{"samples": ["a row"]}]}))
 print("foundation-job-outcome unchanged")
 """
 
@@ -209,12 +209,11 @@ class UnderPipes(unittest.TestCase):
         self.assertTrue(self.versions(result), "every table of the load is materialized")
         self.assertEqual(set(self.versions(result).values()), {collect_lane.WAITING})
 
-    def rehearse(self, outcome):
-        """The building profile's rehearsal job, its command a fake that writes the build's summary."""
+    def rehearse(self, outcome, job_id="gold_building_profile_versions_build"):
+        """A versions build's rehearsal job (the building profile's by default), its command a fake that writes the build's summary."""
         import test_aws_collect_lane as plain
 
         module, collect_lane = collectors().load()
-        job_id = "gold_building_profile_versions_build"
         name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
         client = {**{f"/{name}/principal/{job_id}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
                   **{f"/{name}/catalog/{field}": plain.CLIENT[field]
@@ -243,6 +242,12 @@ class UnderPipes(unittest.TestCase):
         self.assertEqual((facts["diff"], facts["moved_inputs"]), ({"added": 0, "changed": 0, "removed": 0}, []))
         self.assertNotIn("checks", facts, "a check's samples stay out of the log")
         self.assertEqual((facts["peak_rss_mib"], facts["cpu_seconds"]), (2, 9.5))
+
+    def test_the_register_masters_rehearsal_compares_the_stage_with_its_dataset_folder(self):
+        result = self.rehearse("rehearsed", "gold_parcel_register_masters_versions_build")
+        (output,) = [event for event in result.all_events if event.event_type_value == "STEP_OUTPUT"]
+        self.assertEqual(output.event_specific_data.metadata["rehearsal"].value["compared"],
+                         "build-parcel-register-masters-dataset-versions")
 
     def test_a_rehearsal_whose_build_was_held_fails(self):
         self.assertFalse(self.rehearse("held").success)

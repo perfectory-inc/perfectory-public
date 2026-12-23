@@ -1,0 +1,20 @@
+# 엔진이 읽는 정의. 칸의 목록은 닫혀 있다(`dataset_stage.rs`): 모르는 칸은 거절한다.
+table: gold.parcel_register_master
+key: [pnu]
+split: sido
+reads:
+  registers:
+    table: silver.building_register_master
+    columns:
+      - mgmt_key
+      - plot_area_m2
+      - building_area_m2
+      - total_floor_area_m2
+      - main_purpose_name
+      - main_building_count
+      - annex_building_count
+      - parking_count
+      - permit_date
+      - start_date
+      - use_approval_date
+sql: document.sql

@@ -1,6 +1,6 @@
 use duckdb::Connection;
 
-use super::changed_keys_sql;
+use super::{changed_keys_sql, content_columns, rows_on_one_side_sql};
 
 fn sides() -> anyhow::Result<Connection> {
     let connection = Connection::open_in_memory()?;
@@ -70,5 +70,51 @@ fn without_keys_compares_the_sides_whole() -> anyhow::Result<()> {
     assert_eq!(rows("a", "a")?, 0);
     assert_eq!(rows("none_a", "none_b")?, 0);
     assert_eq!(rows("none_a", "(SELECT 'x' AS k)")?, 1);
+    Ok(())
+}
+
+#[test]
+fn counts_the_rows_of_each_side_as_except_all_does() -> anyhow::Result<()> {
+    let connection = sides()?;
+    let pair = |sql: &str| -> anyhow::Result<(i64, i64)> {
+        Ok(connection.query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))?)
+    };
+    for (left, right) in [("a", "a"), ("a", "b"), ("b", "a"), ("none_a", "none_b")] {
+        let row_wise = format!(
+            "SELECT (SELECT count(*) FROM (FROM {left} EXCEPT ALL FROM {right})), \
+                    (SELECT count(*) FROM (FROM {right} EXCEPT ALL FROM {left}))"
+        );
+        assert_eq!(
+            pair(&rows_on_one_side_sql(left, right))?,
+            pair(&row_wise)?,
+            "{left} {right}"
+        );
+    }
+    // x once too often and z's old value; z's new value and w.
+    assert_eq!(pair(&rows_on_one_side_sql("a", "b"))?, (2, 2));
+    Ok(())
+}
+
+#[test]
+fn the_content_is_what_no_load_and_no_build_stamps() -> anyhow::Result<()> {
+    let named = |table: &str| {
+        lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(table)
+            .map(content_columns)
+            .ok_or_else(|| anyhow::anyhow!("no contract of {table}"))
+    };
+    assert_eq!(
+        named("gold.parcel_register_master")?,
+        [
+            "pnu",
+            "register_masters_json",
+            "register_master_total",
+            "attached_via",
+            "place_id",
+            "place_unit",
+            "place_code_until"
+        ]
+    );
+    let silver = named("silver.building_register_master")?;
+    assert!(silver.contains(&"mgmt_key") && !silver.contains(&"ingested_at_utc"));
     Ok(())
 }
