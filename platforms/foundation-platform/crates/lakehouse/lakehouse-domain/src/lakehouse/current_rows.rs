@@ -38,6 +38,8 @@ pub const CURRENT_ROWS_COLUMNS: &str = "{columns}";
 pub const CURRENT_ROWS_FILTER: &str = "{filter}";
 /// The rank column the query adds inside; a caller's projection never names it.
 const RANK: &str = "foundation_current_rank";
+/// The place of a row among its key's, [`LakehouseCurrentRowLatest::untied_rows_sql`] adds inside.
+const PLACE: &str = "foundation_current_place";
 /// The edition rank and the per-edition maxima [`LakehouseTableContract::newest_edition_sql`] adds
 /// inside; a caller's projection never names them.
 const EDITION_RANK: &str = "foundation_edition_rank";
@@ -58,13 +60,40 @@ impl LakehouseCurrentRowLatest {
             .replace(CURRENT_ROWS_FILTER, filter)
     }
 
-    fn render(&self, predicate: Option<&str>) -> String {
-        let order = self
-            .newest_first
+    /// [`Self::current_rows_sql`] that stops when two newest rows of one key tie, for a table that forbids it
+    /// (`keep_ties` is false): the check is one more column of the one window, so nothing is read twice. `DuckDB` alone
+    /// runs it (`error`).
+    #[must_use]
+    pub fn untied_rows_sql(&self, source: &str, columns: &[&str], filter: &str) -> String {
+        let place = format!(
+            "SELECT *, row_number() OVER (PARTITION BY {} ORDER BY {}) AS {PLACE}, rank()",
+            self.key.join(", "),
+            self.order()
+        );
+        // Under the rank's own condition: the engine orders the conjuncts of a filter as it likes.
+        let untied = format!(
+            "WHERE CASE WHEN {RANK} = 1 AND {PLACE} > 1 \
+             THEN CAST(error('two current rows of one key tie on their version order') AS BOOLEAN) \
+             ELSE TRUE END AND {RANK} = 1"
+        );
+        self.render(None)
+            .replacen("SELECT *, rank()", &place, 1)
+            .replacen(&format!("WHERE {RANK} = 1"), &untied, 1)
+            .replace(CURRENT_ROWS_COLUMNS, &columns.join(", "))
+            .replace(CURRENT_ROWS_SOURCE, source)
+            .replace(CURRENT_ROWS_FILTER, filter)
+    }
+
+    fn order(&self) -> String {
+        self.newest_first
             .iter()
             .map(|column| format!("{column} DESC NULLS LAST"))
             .collect::<Vec<_>>()
-            .join(", ");
+            .join(", ")
+    }
+
+    fn render(&self, predicate: Option<&str>) -> String {
+        let order = self.order();
         let predicate = predicate.map_or_else(String::new, |text| format!(" AND ({text})"));
         let removal = self.removal_column.map_or_else(String::new, |column| {
             format!(" AND ({column} IS NULL OR {column} <> '{REMOVED_MARKER}')")

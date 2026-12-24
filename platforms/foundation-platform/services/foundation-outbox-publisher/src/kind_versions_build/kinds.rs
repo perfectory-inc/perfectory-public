@@ -336,14 +336,11 @@ pub(crate) const SEARCH_NAME_BUILD: KindBuild = KindBuild {
 /// The places' filter attributes the place list and count read, keyed and cut
 /// by the parcel; nothing is replaced, so no takeover compares it.
 pub(crate) const PLACE_FILTER_ATTRIBUTE_BUILD: KindBuild = KindBuild {
-    table: place_filter_attribute_stage::TABLE.as_str(),
-    lane: Serves::Table(place_filter_attribute_stage::TABLE.as_str()),
-    replaced: place_filter_attribute_stage::TABLE.as_str(),
+    table: "gold.place_filter_attribute",
+    lane: Serves::Table("gold.place_filter_attribute"),
+    replaced: "gold.place_filter_attribute",
     job: "build-place-filter-attribute-versions",
-    partitioning: Partitioning::Sido {
-        stage: &place_filter_attribute_stage::PLACE_FILTER_ATTRIBUTES,
-        per_sido_commits: true,
-    },
+    partitioning: Partitioning::Folder("by-pnu/filter-attributes"),
 };
 
 /// The parcels' marker points, of the same rows as the served parcel boundaries. It is a table and

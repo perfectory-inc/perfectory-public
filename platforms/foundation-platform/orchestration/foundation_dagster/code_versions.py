@@ -59,6 +59,7 @@ DATASETS = "datasets"
 DATASET_ENGINES = {split: ("crates/publisher/foundation-publisher-silver", (module,))
                    for split, module in (("sido", "dataset_stage"), ("whole", "dataset_whole"))}
 SPLIT = re.compile(r"^split: (\w+)$", re.M)
+CONTRACT_FILES = re.compile(r"^contracts:\n((?:  .+\n)+)", re.M)
 # The list of every folder: what names it (the build registry, and all that reaches it) runs none of them by that.
 DATASET_LIST = ("crates/publisher/foundation-publisher-silver", ("dataset_folders",))
 # Where the release image bakes every lane's version (the image carries no Rust sources to compute it from).
@@ -336,12 +337,14 @@ def _kind_folders(platform: pathlib.Path) -> dict[str, str]:
 
 
 def _folder_files(platform: pathlib.Path, lane: dict) -> set[str]:
-    """The definition and SQL files of `lane`'s dataset folder; none for a lane built by a stage."""
+    """The definition and SQL files of `lane`'s dataset folder and the contract files it names; none for a lane built
+    by a stage."""
     folder = _kind_folders(platform).get(lane.get("environment", {}).get(SELECTOR))
     if folder is None:
         return set()
     directory = f"{DATASETS}/{folder}"
-    return {f"{directory}/dataset.yaml",
+    named = CONTRACT_FILES.search(_read(platform, f"{directory}/dataset.yaml"))
+    return {f"{directory}/dataset.yaml", *(re.findall(r": (\S+)", named[1]) if named else ()),
             *(path.relative_to(platform).as_posix() for path in (platform / directory).glob("*.sql"))}
 
 

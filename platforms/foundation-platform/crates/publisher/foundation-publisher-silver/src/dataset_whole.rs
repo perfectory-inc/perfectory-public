@@ -57,6 +57,7 @@ impl WholeDataset {
             key,
             split,
             reads,
+            contracts,
             steps,
             sql,
             renumbering_reissues,
@@ -66,6 +67,7 @@ impl WholeDataset {
         let own_key = contract.current_row_latest().map(|latest| latest.key);
         ensure!(
             split == Split::Whole
+                && contracts.is_empty()
                 && steps.is_empty()
                 && renumbering_reissues.is_empty()
                 && pins.is_empty(),

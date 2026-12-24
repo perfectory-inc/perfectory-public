@@ -45,7 +45,7 @@ use foundation_publisher_silver::{
     parcel_boundary_served_stage::SERVED_BOUNDARIES,
     parcel_marker_stage,
     parcel_nearby_stage::{NearbyPins, Source, NEARBY, PARCEL_SOURCE},
-    place_filter_attribute_stage, process_memory,
+    process_memory,
     real_transaction_versions_stage::REAL_TRANSACTION,
     regulation_zone_stage::REGULATION_ZONES,
     unit_price_stage::UNIT_PRICE,
