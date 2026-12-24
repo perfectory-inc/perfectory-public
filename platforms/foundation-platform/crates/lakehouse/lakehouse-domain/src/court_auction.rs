@@ -93,6 +93,7 @@ pub const SILVER_COURT_AUCTION_ITEM: LakehouseTableContract = LakehouseTableCont
         key: KEY,
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
+        not_content: &[],
         keep_ties: false,
     }),
     columns: SILVER_COURT_AUCTION_ITEM_COLUMNS,
@@ -123,6 +124,7 @@ pub const SILVER_COURT_AUCTION_SALE_RESULT: LakehouseTableContract = LakehouseTa
         key: KEY,
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     }),
     columns: SILVER_COURT_AUCTION_SALE_RESULT_COLUMNS,
@@ -174,6 +176,7 @@ pub const SILVER_COURT_AUCTION_ITEM_DETAIL: LakehouseTableContract = LakehouseTa
         key: DETAIL_KEY,
         newest_first: LATEST,
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     }),
     columns: with_load_columns!(
@@ -213,6 +216,7 @@ pub const SILVER_COURT_AUCTION_ITEM_PHOTO: LakehouseTableContract = LakehouseTab
         key: PHOTO_KEY,
         newest_first: LATEST,
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     }),
     columns: with_load_columns!(
@@ -278,6 +282,7 @@ pub const SILVER_COURT_AUCTION_CASE: LakehouseTableContract = LakehouseTableCont
         key: CASE_KEY,
         newest_first: LATEST,
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     }),
     columns: with_load_columns!(
@@ -327,6 +332,7 @@ pub const SILVER_COURT_AUCTION_ITEM_SPEC: LakehouseTableContract = LakehouseTabl
         key: DETAIL_KEY,
         newest_first: LATEST,
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     }),
     columns: with_load_columns!(
@@ -548,6 +554,7 @@ pub const SILVER_COURT_AUCTION_CODE: LakehouseTableContract = LakehouseTableCont
         key: CODE_KEY,
         newest_first: LATEST,
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     }),
     columns: with_load_columns!(
@@ -589,6 +596,7 @@ pub const SILVER_COURT_AUCTION_CASE_DOCUMENT_READ: LakehouseTableContract =
             key: CASE_DOCUMENT_READ_KEY,
             newest_first: LATEST,
             removal_column: None,
+            not_content: &[],
             keep_ties: false,
         }),
         columns: with_load_columns!(
@@ -724,6 +732,7 @@ pub const SILVER_COURT_AUCTION_SURVEY: LakehouseTableContract = LakehouseTableCo
         key: PER_CASE_ROUND,
         newest_first: LATEST,
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     }),
     columns: with_load_columns!(
@@ -808,6 +817,7 @@ pub const SILVER_COURT_AUCTION_APPRAISAL: LakehouseTableContract = LakehouseTabl
         key: PER_CASE_ROUND,
         newest_first: LATEST,
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     }),
     columns: with_load_columns!(
@@ -858,6 +868,7 @@ pub const SILVER_COURT_AUCTION_APPRAISAL_REPORT: LakehouseTableContract = Lakeho
         key: APPRAISAL_REPORT_KEY,
         newest_first: LATEST,
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     }),
     columns: with_load_columns!(
@@ -897,6 +908,7 @@ pub const SILVER_COURT_AUCTION_APPRAISAL_REPORT_READ: LakehouseTableContract =
             key: APPRAISAL_REPORT_KEY,
             newest_first: LATEST,
             removal_column: None,
+            not_content: &[],
             keep_ties: false,
         }),
         columns: with_load_columns!(
@@ -943,6 +955,7 @@ pub const SILVER_COURT_AUCTION_SALE_SPECIFICATION_READ: LakehouseTableContract =
             key: SALE_SPECIFICATION_KEY,
             newest_first: LATEST,
             removal_column: None,
+            not_content: &[],
             keep_ties: false,
         }),
         columns: with_load_columns!(
@@ -1105,6 +1118,7 @@ pub const SILVER_COURT_AUCTION_SALE_NOTICE: LakehouseTableContract = LakehouseTa
         key: SALE_NOTICE_KEY,
         newest_first: LATEST,
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     }),
     columns: with_load_columns!(
@@ -1202,6 +1216,7 @@ pub const SILVER_COURT_AUCTION_DIVIDEND_NOTICE: LakehouseTableContract = Lakehou
         key: DIVIDEND_CASE_KEY,
         newest_first: LATEST,
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     }),
     columns: with_load_columns!(
@@ -1247,6 +1262,7 @@ pub const SILVER_COURT_AUCTION_DIVIDEND_OBJECT: LakehouseTableContract = Lakehou
         key: DIVIDEND_OBJECT_KEY,
         newest_first: LATEST,
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     }),
     columns: with_load_columns!(

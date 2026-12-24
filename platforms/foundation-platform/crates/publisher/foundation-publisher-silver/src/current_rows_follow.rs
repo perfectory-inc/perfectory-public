@@ -501,6 +501,7 @@ mod tests {
             key: &["code"],
             newest_first: &["seq"],
             removal_column: Some("marker"),
+            not_content: &[],
             keep_ties: false,
         };
         let columns = ["code", "seq", "marker", "value"];

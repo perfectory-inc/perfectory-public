@@ -1019,7 +1019,7 @@ pub fn appended(
         Keep::Changed => {
             let out = format!("{}_changed", staged.staged);
             let mut compared = table_key(contract)?;
-            compared.extend(content_columns(contract, &[])?);
+            compared.extend(content_columns(contract)?);
             let rows = silver_changes::changed_of(
                 stage,
                 contract,

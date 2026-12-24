@@ -58,6 +58,7 @@ pub const SILVER_INDUSTRIAL_LAND_SALE_NOTICE_FETCH_ATTEMPT: LakehouseTableContra
             key: READ_KEY,
             newest_first: LATEST,
             removal_column: None,
+            not_content: &[],
             keep_ties: false,
         }),
         columns: with_load_columns!(
@@ -98,6 +99,7 @@ pub const SILVER_INDUSTRIAL_LAND_SALE_NOTICE_ATTACHMENT: LakehouseTableContract 
             key: ATTACHMENT_KEY,
             newest_first: LATEST,
             removal_column: None,
+            not_content: &[],
             keep_ties: false,
         }),
         columns: with_load_columns!(

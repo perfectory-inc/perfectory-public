@@ -36,6 +36,7 @@ const fn latest(key: &'static [&'static str]) -> LakehouseRowVersions {
         key,
         newest_first: NEWEST,
         removal_column: None,
+        not_content: &[],
         keep_ties: false,
     })
 }

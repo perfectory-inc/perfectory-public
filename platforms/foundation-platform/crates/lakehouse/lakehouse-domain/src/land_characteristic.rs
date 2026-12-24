@@ -169,6 +169,7 @@ pub const SILVER_LAND_CHARACTERISTIC: LakehouseTableContract = LakehouseTableCon
         // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
+        not_content: &[],
         keep_ties: true,
     }),
     columns: SILVER_LAND_CHARACTERISTIC_COLUMNS,

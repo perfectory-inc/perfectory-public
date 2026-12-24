@@ -60,6 +60,7 @@ pub const SILVER_REAL_ESTATE_BROKER_OFFICE: LakehouseTableContract = LakehouseTa
         // The release's file date, then the commit instant.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
+        not_content: &[],
         keep_ties: true,
     }),
     columns: SILVER_REAL_ESTATE_BROKER_OFFICE_COLUMNS,
@@ -116,6 +117,7 @@ pub const SILVER_REAL_ESTATE_BROKER_MEMBER: LakehouseTableContract = LakehouseTa
         key: &["sigungu_code", "registration_no"],
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
+        not_content: &[],
         keep_ties: true,
     }),
     columns: SILVER_REAL_ESTATE_BROKER_MEMBER_COLUMNS,
