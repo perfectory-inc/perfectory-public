@@ -41,6 +41,14 @@ pub struct ConsentAction {
     pub required: Vec<ConsentTerms>,
     /// Asked beside, unchosen at first.
     pub offered: Vec<ConsentTerms>,
+    /// Whether 본인인증 can be started now. A member service that does not say so yet is taken as able: the start itself
+    /// still refuses.
+    #[serde(default = "said_nothing_is_ready")]
+    pub identity_ready: bool,
+}
+
+const fn said_nothing_is_ready() -> bool {
+    true
 }
 
 /// A member's consent to or withdrawal from one version as it now stands (`Consent` of the member contract).
@@ -176,7 +184,20 @@ fn action_segment(action: &str) -> Result<&str, MemberApiError> {
 
 #[cfg(test)]
 mod tests {
-    use super::action_segment;
+    use serde::Deserialize;
+
+    use super::{action_segment, ConsentAction};
+
+    #[test]
+    fn an_action_that_says_nothing_of_identity_is_ready() -> Result<(), serde_json::Error> {
+        let mut action = serde_json::json!({
+            "action": "membership", "published": true, "required": [], "offered": [],
+        });
+        assert!(ConsentAction::deserialize(&action)?.identity_ready);
+        action["identity_ready"] = false.into();
+        assert!(!ConsentAction::deserialize(&action)?.identity_ready);
+        Ok(())
+    }
 
     #[test]
     fn an_action_is_one_lowercase_segment() {

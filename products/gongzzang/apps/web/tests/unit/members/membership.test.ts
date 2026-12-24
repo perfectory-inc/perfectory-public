@@ -40,7 +40,7 @@ async function refusedWith(
 }
 
 function action(required: ConsentTerms[], offered: ConsentTerms[] = []): ConsentAction {
-  return { action: "membership", published: true, required, offered };
+  return { action: "membership", published: true, required, offered, identity_ready: true };
 }
 
 function version(terms_id: string, kind: ConsentTerms["kind"]): ConsentTerms {

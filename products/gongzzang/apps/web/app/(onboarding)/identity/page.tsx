@@ -1,7 +1,9 @@
 import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { IdentityGate } from "@/components/members/identity-gate";
 import { IdentityRecordForm } from "@/components/members/identity-record-form";
+import { LogOut } from "@/components/members/log-out";
 import { fetchServerMembership } from "@/lib/members/membership-server";
 import { ROUTES } from "@/lib/routes";
 import { requireSession } from "@/lib/session/require-session";
@@ -17,6 +19,7 @@ export default async function IdentityPage(): Promise<React.ReactElement> {
       (membership.terms.required.length > 0 ? ROUTES.consents : ROUTES.listings.index) as Route,
     );
   }
+  const ready = membership.terms.identity_ready;
   const t = await getTranslations("identity.record");
   return (
     <>
@@ -24,7 +27,10 @@ export default async function IdentityPage(): Promise<React.ReactElement> {
         <h1 className="text-2xl font-bold text-ink">{t("title")}</h1>
         <p className="mt-2 text-sm text-muted">{t("description")}</p>
       </header>
-      <IdentityRecordForm />
+      <IdentityGate ready={ready}>
+        <IdentityRecordForm />
+      </IdentityGate>
+      <LogOut note={!ready} />
     </>
   );
 }

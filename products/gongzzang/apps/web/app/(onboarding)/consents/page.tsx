@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { ConsentsForm } from "@/components/members/consents-form";
 import { ConsentsManager } from "@/components/members/consents-manager";
+import { LogOut } from "@/components/members/log-out";
 import { fetchServerMembership } from "@/lib/members/membership-server";
 import { ROUTES } from "@/lib/routes";
 import { requireSession } from "@/lib/session/require-session";
@@ -25,6 +26,7 @@ export default async function ConsentsPage(): Promise<React.ReactElement> {
         <p className="mt-2 text-sm text-muted">{t("description")}</p>
       </header>
       {asking ? <ConsentsForm terms={membership.terms} /> : <ConsentsManager />}
+      {asking && <LogOut />}
     </>
   );
 }
