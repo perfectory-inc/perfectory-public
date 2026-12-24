@@ -12,6 +12,7 @@ import {
   BottomSheet,
   Button,
   Card,
+  ChatBubbles,
   Checkbox,
   Chip,
   ChipGroup,
@@ -108,6 +109,16 @@ const Sheet = (props: { onStop?: (at: number) => void; onClose?: () => void }) =
 };
 
 const PARTS: Record<string, ReactElement> = {
+  ChatBubbles: (
+    <ChatBubbles
+      who="느티나무"
+      about="공장 매매"
+      items={[{ id: "a", text: "네", when: "오전 10:20", day: "오늘" }]}
+    />
+  ),
+  "MultilineTextField 보내는 칸": (
+    <MultilineTextField label="보낼 글" value="" onChange={noop} onSend={noop} />
+  ),
   BottomSheet: <Sheet />,
   TabBar: (
     <TabBar
@@ -897,4 +908,68 @@ test("휴대폰의 폭은 CSS 와 부품이 같고, 그 폭에서 Popover 는 �
   } finally {
     window.matchMedia = wide;
   }
+});
+
+const said = [
+  {
+    id: "a",
+    text: "토요일에 볼 수 있을까요?",
+    when: "오전 10:02",
+    day: "12월 24일",
+    mine: true,
+    read: true,
+  },
+  { id: "b", text: "네, 오전이면 좋아요.", when: "오전 10:20" },
+];
+
+test("ChatBubbles 는 누가 한 말인지 읽어 주고, 지난 글을 읽는 중이면 받은 글에 내려가지 않는다", () => {
+  const talk = (items: typeof said) => (
+    <main>
+      <Panel open title="느티나무">
+        <ChatBubbles who="느티나무" items={items} />
+      </Panel>
+    </main>
+  );
+  const { rerender } = render(talk(said));
+  const log = screen.getByRole("log", { name: "느티나무 대화" });
+  expect(log.textContent).toBe(
+    "12월 24일나: 토요일에 볼 수 있을까요?읽음 · 오전 10:02느티나무: 네, 오전이면 좋아요.오전 10:20",
+  );
+  const box = log.closest(".scroll__box") as HTMLElement;
+  Object.defineProperties(box, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
+  for (const top of [600, 100]) {
+    box.scrollTop = top;
+    fireEvent.scroll(box);
+  }
+  rerender(talk([...said, { id: "c", text: "정문에서 뵐게요.", when: "오전 10:21" }]));
+  expect(box.scrollTop).toBe(100);
+  rerender(
+    talk([...said, { id: "d", text: "네.", when: "오전 10:22", mine: true, read: false, day: "" }]),
+  );
+  expect(box.scrollTop).toBe(900);
+});
+
+test("글 보내는 칸은 Enter 로 보내고, 한글을 맺는 Enter 와 빈 글과 Shift+Enter 는 보내지 않는다", async () => {
+  const send = vi.fn();
+  function Write() {
+    const [text, setText] = useState("");
+    return (
+      <MultilineTextField
+        label="보낼 글"
+        value={text}
+        onChange={setText}
+        onSend={() => send(text)}
+      />
+    );
+  }
+  show(<Write />);
+  const box = screen.getByRole("textbox", { name: "보낼 글" });
+  await userEvent.click(screen.getByRole("button", { name: "보내기" }));
+  expect(document.activeElement).toBe(box);
+  await userEvent.type(box, "안녕{Shift>}{Enter}{/Shift}하세요");
+  fireEvent.keyDown(box, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(box, { key: "Enter", keyCode: 229 });
+  expect(send).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Enter}");
+  expect(send).toHaveBeenCalledExactlyOnceWith("안녕\n하세요");
 });

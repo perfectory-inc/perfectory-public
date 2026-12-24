@@ -72,6 +72,13 @@
   padding: 10px 12px;
 }
 
+.text-field__box--send {
+  min-height: var(--control-l);
+  max-height: 132px;
+  flex: 1;
+  padding: 12px 14px;
+}
+
 .text-field__box--tall {
   max-height: 70vh;
 }
@@ -146,4 +153,12 @@
 
 .text-field__see.is-hovered {
   background-color: var(--bg-neutral);
+}
+
+.send-field {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: flex-end;
+  gap: 8px;
 }
