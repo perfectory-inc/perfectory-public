@@ -196,6 +196,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
                       ["매물", listing && status ? `${listingTitle(listing)} (${status[1]})` : "지워짐"],
                       ["게시 제한", restricted],
                     ]}
+                    seen={listing?.version}
                     effects={decisionEffects(decision, days, listing?.status)}
                     memo="메모"
                     memoHelp="직원만 봅니다. 신고한 회원과 매물을 올린 회원에게는 보이지 않습니다."
