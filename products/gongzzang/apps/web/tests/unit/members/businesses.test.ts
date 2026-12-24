@@ -40,6 +40,7 @@ describe("사업자 인증", () => {
       mainSector: " 도매 및 소매업 ",
       mainItem: "",
       corpNo: " 110111-1234567 ",
+      certificateId: "k",
     };
     expect(await claimBusiness(certificate)).toEqual(claim);
     expect(post).toHaveBeenCalledWith({
@@ -52,6 +53,7 @@ describe("사업자 인증", () => {
         main_item: "",
         representative_name: "합성 대표",
         corp_no: "110111-1234567",
+        certificate_id: "k",
       },
     });
   });

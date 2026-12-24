@@ -17,16 +17,21 @@
       "reason": "An office's invite code (BrokerageInvite) is its representative's consent to whoever holds it: a code passed on and forgotten keeps letting people in, so it lasts this many days, and the representative's next look at it makes a new one. Owner's provisional default, 2026-12-02."
     },
     "certificates": {
-      "per_day": 5,
+      "per_day": 30,
       "pages": 3,
       "confidence_floor": 90,
       "confidence_floor_reason": "A field read from a line Textract is less than this sure of (Block Confidence, 0-100) is marked on the claim's form for the member to check against their photo before claiming (BusinessCertificate unsure). One threshold, here: the form and staff's view read it from the reading, never their own. 90: clear print reads 95 and over; a blurred or angled photo's lines fall below.",
-      "reason": "A member's registration certificate (BusinessCertificate) is read by Amazon Textract as it is uploaded, a paid call a page (0.0015 USD in Seoul), and one more for each time a page showing a resident registration number is painted over and read again: per_day bounds what one member makes in a day (429 past it), enough for a retake or two of each of a few businesses, and pages what one certificate holds (422 past it)."
+      "reason": "A member's registration certificate (BusinessCertificate) is read by Amazon Textract as it is uploaded, a paid call a page (0.0015 USD in Seoul), and one more for each time a page showing a resident registration number is painted over and read again: per_day bounds what one member makes in a day (429 past it): room for many retakes, since a page costs less than turning a member away, and the claim takes fields written by hand all the same; the same photo sent again is answered with what was read of it and not counted; and pages what one certificate holds (422 past it)."
     },
     "business_documents": {
-      "per_day": 10,
+      "per_day": 30,
       "pages": 30,
-      "reason": "A company agent's power of attorney and seal certificate and a direct listing's title deed (BusinessDocument) are drawn as pictures of their pages, each read (as a certificate's) so the last six digits of a resident registration number are painted over, and kept so alone. per_day bounds what one member keeps in a day (429 past it), enough for both documents of a few businesses and a retake each, and pages what one holds (422 past it, the only refusal of a document that opens): a title deed is some ten pages, one with many rights more."
+      "reason": "A company agent's power of attorney and seal certificate and a direct listing's title deed (BusinessDocument) are drawn as pictures of their pages, each read (as a certificate's) so the last six digits of a resident registration number are painted over, and kept so alone. per_day bounds what one member keeps in a day (429 past it), with room for many retakes, and pages what one holds (422 past it, the only refusal of a document that opens): a title deed is some ten pages, one with many rights more."
+    },
+    "papers": {
+      "read_pages_per_day": 500,
+      "read_pages_per_member": 100,
+      "reason": "The pages Textract reads in a day, every member's papers together: what bounds the money however many members send papers. A page is 0.0015 USD, a page painted over is read up to three times more, so 500 is 0.75 USD and at most 3: abuse going on for a month stays under a fifth of the account's cap. From four fifths of it each reading says one ERROR line, which alarms (aws-platform.contract.json alarms.logged_errors). read_pages_per_member is one member's share of it, some ten title deeds, so none of them alone uses it up. Past either a certificate is not read (429) and its claim is written by hand; a document's upload stands and is read by itself once the day has room."
     },
     "broker_office": {
       "sector_words": ["부동산중개"],
@@ -115,7 +120,8 @@
         "main_item": { "description": "사업자등록증의 주종목(첫 종목), 적힌 그대로. main_sector 와 같이 다룬다(b_type).", "type": "string", "maxLength": 100, "x-member": { "pii": "none" } },
         "representative_name": { "description": "사업자등록증의 대표자명, 적힌 그대로. 대표 본인이면 가입 때 본인인증한 이름과 같아야 한다(띄어쓰기는 따지지 않는다). 국세청에 이 이름으로 묻고, 잠근 값(해시)만 남긴다.", "type": "string", "minLength": 1, "maxLength": 50, "x-member": { "pii": "identity" } },
         "agent": { "description": "회사 담당자(대표가 아닌 사람)의 신청: 위임장·인감증명서. 있으면 대표자명을 본인인증한 이름과 견주지 않고, 국세청이 맞다 하면 직원이 서류를 확인한다(delegated). 대표 본인이면 뺀다.", "$ref": "#/$defs/BusinessAgent", "x-member": { "pii": "identity" } },
-        "corp_no": { "description": "법인이면 사업자등록증의 법인등록번호 13자리(하이픈 있어도 됨). 있으면 국세청 진위확인에 같이 보내(corp_no) 맞아야 하고, 신청에 남아 직거래 매물 등기부의 법인 소유자와 맞춘다. 개인사업자면 뺀다.", "type": "string", "pattern": "^[0-9]{6}-?[0-9]{7}$", "x-member": { "pii": "none" } }
+        "corp_no": { "description": "법인이면 사업자등록증의 법인등록번호 13자리(하이픈 있어도 됨). 있으면 국세청 진위확인에 같이 보내(corp_no) 맞아야 하고, 신청에 남아 직거래 매물 등기부의 법인 소유자와 맞춘다. 개인사업자면 뺀다.", "type": "string", "pattern": "^[0-9]{6}-?[0-9]{7}$", "x-member": { "pii": "none" } },
+        "certificate_id": { "description": "칸을 채운 등록증(POST /v1/members/me/business-certificates 의 답)의 id. 신청에 남아 직원이 그 등록증을 신청과 함께 본다. 이 회원의 것이어야 한다. 손으로 적었으면 뺀다.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } }
       }
     },
     "BusinessAgent": {

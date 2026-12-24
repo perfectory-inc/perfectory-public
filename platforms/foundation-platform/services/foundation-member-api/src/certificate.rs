@@ -10,6 +10,7 @@
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::sync::LazyLock;
 
 use anyhow::Context as _;
 use async_trait::async_trait;
@@ -204,8 +205,11 @@ impl TextReader for Textract {
     }
 }
 
+/// What the rules of this file are: a photo other rules read is read again.
+static RULES: LazyLock<String> = LazyLock::new(|| sha256(include_bytes!("certificate.rs")));
+
 /// What a certificate says, as far as the rules read it.
-#[derive(Debug, Default, PartialEq, Eq, Serialize)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Reading {
     /// 등록번호, ten digits.
     pub business_no: Option<String>,
@@ -222,7 +226,6 @@ pub struct Reading {
     /// 종목.
     pub items: Vec<String>,
     /// Which lines each value was read from, in the order read.
-    #[serde(skip)]
     pub traced: Vec<Traced>,
 }
 
@@ -551,19 +554,43 @@ pub fn evidence(lines: &[Line], reading: &Reading) -> Value {
 /// The fields whose value (the first, of 업태·종목: the claim's) was read from a line below `floor` confidence
 /// (`x-member.certificates.confidence_floor`): the member is asked to check them against the photo.
 #[must_use]
-pub fn unsure(lines: &[Line], reading: &Reading, floor: f32) -> Vec<&'static str> {
+pub fn unsure(evidence: &Value, floor: f32) -> Vec<&Value> {
     let (mut seen, mut fields) = (Vec::new(), Vec::new());
-    for traced in &reading.traced {
-        if seen.contains(&traced.field) {
+    for read in evidence.as_array().into_iter().flatten() {
+        let field = &read["field"];
+        if seen.contains(&field) {
             continue;
         }
-        seen.push(traced.field);
-        let mut on = traced.lines.iter().filter_map(|at| lines.get(*at));
-        if on.any(|line| line.confidence < floor) {
-            fields.push(traced.field);
+        seen.push(field);
+        if read["confidence"].as_f64() < Some(f64::from(floor)) {
+            fields.push(field);
         }
     }
     fields
+}
+
+/// `BusinessCertificate`: what was read of the certificate `certificate_id`, by where each value was ([`evidence`]).
+fn answer(certificate_id: Uuid, unread: Option<&str>, evidence: &Value, floor: f32) -> Value {
+    let read = |field: &'static str| {
+        evidence
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(move |one| one["field"] == field)
+            .map(|one| &one["text"])
+    };
+    json!({
+        "certificate_id": certificate_id,
+        "unread_reason": unread,
+        "business_no": read("business_no").next(),
+        "trade_name": read("trade_name").next(),
+        "corp_no": read("corp_no").next(),
+        "start_date": read("start_date").next(),
+        "address": read("address").next(),
+        "sectors": read("sectors").collect::<Vec<_>>(),
+        "items": read("items").collect::<Vec<_>>(),
+        "unsure": unsure(evidence, floor),
+    })
 }
 
 /// The 대표 names the certificate writes, each without spaces (Textract may space a name's letters; `외 1명` left
@@ -611,7 +638,7 @@ pub(crate) fn photo_type(headers: &HeaderMap) -> Result<&'static str, Reason> {
         .ok_or(Reason::PhotoType)
 }
 
-/// 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다.
+/// 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 같은 사진을 다시 올리면 앞서 읽은 것을 답하고 세지 않는다. 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다.
 #[utoipa::path(
     post,
     path = "/v1/members/me/business-certificates",
@@ -622,7 +649,7 @@ pub(crate) fn photo_type(headers: &HeaderMap) -> Result<&'static str, Reason> {
         (status = 413, description = "10MB 를 넘는다."),
         (status = 415, description = "JPEG·PNG·PDF 가 아니다."),
         (status = 422, description = "code empty 빈 본문, unreadable 열 수 없는 파일(깨졌거나 암호가 걸림), too_many_pages 쪽이 x-member.certificates.pages 보다 많음. 아무것도 남기지 않는다."),
-        (status = 429, description = "지난 하루 읽기가 x-member.certificates.per_day 에 닿았다(못 읽은 것도 센다, 한 장마다 유료 읽기)."),
+        (status = 429, description = "지난 하루 읽기가 x-member.certificates.per_day 에 닿았거나(못 읽은 것도 센다, 한 장마다 유료 읽기), 하루에 읽는 쪽수 x-member.papers 에 닿았다(회원마다, 모두 합쳐). 신청은 읽은 것 없이도 된다."),
     )
 )]
 pub(crate) async fn upload(
@@ -636,6 +663,23 @@ pub(crate) async fn upload(
         return Err(Reason::PhotoEmpty.into());
     }
     let member_id = caller.member_id;
+    let (sha256, floor) = (sha256(&photo), state.queries.certificate_confidence_floor);
+    let before: Option<(Uuid, Option<String>, Value)> = sqlx::query_as(
+        "SELECT certificate_id, unread_reason, evidence FROM member.business_certificate \
+         WHERE member_id = $1 AND sha256 = $2 AND read_rules = $3 ORDER BY recorded_at DESC LIMIT 1",
+    )
+    .bind(member_id)
+    .bind(&sha256)
+    .bind(&*RULES)
+    .fetch_optional(&state.pool)
+    .await?;
+    if let Some((certificate_id, unread, evidence)) = before {
+        let read = answer(certificate_id, unread.as_deref(), &evidence, floor);
+        return Ok((StatusCode::CREATED, Json(read)));
+    }
+    if papers::reading_is_spent(&state.pool, member_id, state.queries.days_reading).await? {
+        return Err(Reason::TooManyUploads.into());
+    }
     // Each read is paid, so it is counted before it, whatever it says; one Textract did not answer is given back.
     let mut tx = state.pool.begin().await?;
     let per_day = state.queries.certificates_per_day;
@@ -660,12 +704,17 @@ pub(crate) async fn upload(
             return Err(Problem::unavailable(error));
         }
     };
+    let file = File {
+        media_type,
+        sha256: &sha256,
+        bytes: i32::try_from(photo.len()).context("a photo past i32")?,
+        source: "upload",
+    };
     let reading = read(&paper.lines);
-    let floor = state.queries.certificate_confidence_floor;
-    let unsure = unsure(&paper.lines, &reading, floor);
-    let mut certificate = keep(&state, member_id, media_type, &photo, &paper, &reading).await?;
-    certificate["unsure"] = json!(unsure);
-    Ok((StatusCode::CREATED, Json(certificate)))
+    let (certificate_id, unread) = keep(&state, member_id, &file, &paper, &reading).await?;
+    let evidence = evidence(&paper.lines, &reading);
+    let read = answer(certificate_id, unread, &evidence, floor);
+    Ok((StatusCode::CREATED, Json(read)))
 }
 
 /// Counts one more upload by `member_id` in `tx`, a certificate's or the document's whose photo will be `document`, or
@@ -746,8 +795,8 @@ pub(crate) async fn record(
     let reason = unread_reason(&paper.lines, reading);
     sqlx::query(
         "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, bytes, \
-         business_no, unread_reason, trade_name, start_date, address, sectors, items, evidence, source) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+         business_no, unread_reason, trade_name, start_date, address, sectors, items, evidence, source, read_rules) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)",
     )
     .bind(certificate_id)
     .bind(member_id)
@@ -764,6 +813,7 @@ pub(crate) async fn record(
     .bind(&reading.items)
     .bind(evidence(&paper.lines, reading))
     .bind(file.source)
+    .bind(&*RULES)
     .execute(&mut *tx)
     .await?;
     papers::record(tx, PaperId::Certificate(certificate_id), paper, sealed).await?;
@@ -781,31 +831,24 @@ pub(crate) fn sha256(body: &[u8]) -> String {
         })
 }
 
-/// Keeps `paper`, painted from the uploaded `photo`, as `member_id`'s certificate: the certificate as
-/// `BusinessCertificate`.
+/// Keeps `paper`, painted from the uploaded `file`, as `member_id`'s certificate: its id, and why its number was not
+/// read, if it was not.
 async fn keep(
     state: &AppState,
     member_id: Uuid,
-    media_type: &str,
-    photo: &[u8],
+    file: &File<'_>,
     paper: &Masked,
     reading: &Reading,
-) -> anyhow::Result<Value> {
+) -> anyhow::Result<(Uuid, Option<&'static str>)> {
     let certificate_id = Uuid::now_v7();
     let object = format!("certificates/{certificate_id}");
-    let file = File {
-        media_type,
-        sha256: &sha256(photo),
-        bytes: i32::try_from(photo.len()).context("a photo past i32")?,
-        source: "upload",
-    };
     // The pages first, no transaction waiting for them: pages not kept leave no row. Pages whose row then fails stay
     // until their member is erased, which deletes every paper under them.
     state.papers.keep(member_id, &object, paper).await?;
     let sealed = papers::seal(&*state.vault, member_id, certificate_id, paper).await?;
     let mut tx = state.pool.begin().await?;
     let of = (member_id, certificate_id, object.as_str());
-    let reason = record(&mut tx, of, &file, (paper, sealed), reading).await?;
+    let reason = record(&mut tx, of, file, (paper, sealed), reading).await?;
     audit(
         &mut tx,
         "business.certificate",
@@ -815,10 +858,7 @@ async fn keep(
     )
     .await?;
     tx.commit().await?;
-    let mut certificate = serde_json::to_value(reading)?;
-    certificate["certificate_id"] = json!(certificate_id);
-    certificate["unread_reason"] = json!(reason);
-    Ok(certificate)
+    Ok((certificate_id, reason))
 }
 
 /// 직원이 회원이 올린 사업자등록증을 본다: 최신 20장, 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다)와 읽은 것. 볼 때마다 감사한다.
@@ -1066,8 +1106,8 @@ mod tests {
     use chrono::NaiveDate;
 
     use super::{
-        evidence, labelled, read, representatives, unread_reason, unsure, Frame, Line, Reading,
-        Traced,
+        answer, evidence, labelled, read, representatives, unread_reason, unsure, Frame, Line,
+        Reading, Traced,
     };
 
     fn lines(text: &str) -> Vec<Line> {
@@ -1182,9 +1222,15 @@ mod tests {
             !written.contains("김예시") && !written.contains("1980") && !written.contains("대 표")
         );
         // The first 업태 is the claim's: the second, surer one does not clear it.
+        assert_eq!(unsure(&kept, 90.0), ["trade_name", "sectors", "items"]);
+        let id = uuid::Uuid::nil();
         assert_eq!(
-            unsure(&lines, &reading, 90.0),
-            ["trade_name", "sectors", "items"]
+            answer(id, None, &kept, 90.0),
+            serde_json::json!({
+                "certificate_id": id, "unread_reason": null, "business_no": "0000000000", "trade_name": "예시 금속",
+                "corp_no": null, "start_date": "2015-03-02", "address": null, "sectors": ["제조업", "도매업"],
+                "items": ["금속가공"], "unsure": ["trade_name", "sectors", "items"],
+            })
         );
     }
 
@@ -1294,7 +1340,7 @@ mod tests {
         assert_eq!(kept[1]["text"], "금속가공(예시부품)");
         assert_eq!(kept[1]["confidence"], 60.0);
         assert_eq!(kept[1]["top"], serde_json::json!(0.50_f32));
-        assert_eq!(unsure(&lines, &reading, 90.0), ["items"]);
+        assert_eq!(unsure(&kept, 90.0), ["items"]);
     }
 
     #[test]

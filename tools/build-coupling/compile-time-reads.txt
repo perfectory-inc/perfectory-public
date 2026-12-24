@@ -146,6 +146,7 @@ platforms/foundation-platform/services/foundation-data-api/src/queryables.rs:1
 platforms/foundation-platform/services/foundation-listing-api/src/filter.rs:1
 platforms/foundation-platform/services/foundation-listing-api/src/lib.rs:1
 platforms/foundation-platform/services/foundation-listing-api/src/photo.rs:1
+platforms/foundation-platform/services/foundation-member-api/src/certificate.rs:1
 platforms/foundation-platform/services/foundation-member-api/src/import.rs:1
 platforms/foundation-platform/services/foundation-member-api/src/lib.rs:1
 platforms/foundation-platform/services/foundation-member-api/src/paper_check.rs:3

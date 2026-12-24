@@ -71,6 +71,8 @@ export interface BusinessCertificate {
   mainItem: string;
   /** 법인등록번호 — 법인만, 국세청이 같이 확인해요. 비워도 돼요. */
   corpNo?: string;
+  /** 칸을 채운 등록증의 id — 직원이 신청과 함께 봐요. 손으로 적었으면 없어요. */
+  certificateId?: string;
 }
 
 /** 대표가 아닌 회사 담당자의 신청 쪽: 먼저 올린 위임장·인감증명서의 id. */
@@ -97,6 +99,7 @@ export async function claimBusiness(
       main_item: certificate.mainItem.trim(),
       representative_name: certificate.representativeName.trim(),
       ...(certificate.corpNo?.trim() && { corp_no: certificate.corpNo.trim() }),
+      ...(certificate.certificateId && { certificate_id: certificate.certificateId }),
       ...(agent && {
         agent: {
           power_of_attorney: agent.powerOfAttorney,
