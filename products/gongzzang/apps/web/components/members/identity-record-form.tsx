@@ -25,9 +25,9 @@ export function IdentityRecordForm(): React.ReactElement {
     mutationFn: async (verification: Promise<string | null>) =>
       recordIdentity(await identityToken(verification)),
     onMutate: () => setFailure(null),
-    onError: async (error) => {
+    onError: (error) => {
       const stopped = identityRefusal(error);
-      setFailure(stopped ? tIdentity(stopped) : await claimRefusal(error));
+      setFailure(stopped ? tIdentity(stopped) : claimRefusal(error));
     },
     onSuccess: (result) => {
       if (result.kind === "joined") {

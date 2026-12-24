@@ -7,6 +7,7 @@
 import { isHTTPError } from "ky";
 import { z } from "zod";
 import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
+import { refusalOf } from "@/lib/api/refusal";
 import { ROUTES } from "@/lib/routes";
 
 export const BROKERAGES_QUERY_KEY = ["brokerages"] as const;
@@ -132,13 +133,7 @@ export async function removeOfficeMember(brokerageId: string, memberId: string):
 }
 
 /** 공짱 API 가 거절한 사유(문제 응답의 `title`) — 명부에 없음, 본인인증이 다름, 하루 시도 초과 등. */
-export async function claimRefusal(error: unknown): Promise<string | null> {
-  if (!isHTTPError(error)) return null;
-  try {
-    const body: unknown = await error.response.json();
-    const title = (body as { title?: unknown } | null)?.title;
-    return typeof title === "string" && title.length > 0 ? title : null;
-  } catch {
-    return null;
-  }
+export function claimRefusal(error: unknown): string | null {
+  const { title } = refusalOf(error);
+  return typeof title === "string" && title.length > 0 ? title : null;
 }
