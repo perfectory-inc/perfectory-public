@@ -1,12 +1,13 @@
 import { devices, type PlaywrightTestConfig } from "@playwright/test";
 import stack from "./playwright.config.ts";
 
-/** The web's production build, as `next build` left it (gongzzang-frontend.yml), and nothing behind it. */
+/** The web's production build, as `next build` left it (ci.yml), and nothing behind it. */
 const web = "http://127.0.0.1:3000";
 
 const config: PlaywrightTestConfig = {
   ...stack,
   testMatch: "screens.spec.ts",
+  testIgnore: [],
   timeout: 60_000,
   use: { ...stack.use, baseURL: web, proxy: { server: "http://127.0.0.1:9", bypass: "127.0.0.1" } },
   projects: [

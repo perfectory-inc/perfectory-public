@@ -2,7 +2,6 @@
   "$schema": "https://unpkg.com/knip@6/schema-jsonc.json",
   "ignoreExportsUsedInFile": true,
   "ignoreFiles": [
-    "tests/load/**", // k6 runs these
     "**/*.d.mts", // the types of the .mjs beside it
     "apps/web/public/**", // served by path
     "apps/web/components/members/consent-gate.tsx" // the deal request screen draws it; drop this line with that screen
