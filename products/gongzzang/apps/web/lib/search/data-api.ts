@@ -26,32 +26,30 @@ export async function fetchSearch(q: string, signal?: AbortSignal): Promise<Sear
   return (await response.json()) as SearchResponse;
 }
 
-/** One place: its current code (a parcel's PNU) among the rest. */
-export async function fetchPlace(placeId: string, signal?: AbortSignal): Promise<Place> {
-  const response = await fetch(`${base()}/v1/places/${encodeURIComponent(placeId)}`, {
+async function readPlace<T>(path: string, signal: AbortSignal | undefined): Promise<T> {
+  const response = await fetch(`${base()}/v1/places${path}`, {
     signal,
     headers: { accept: "application/json" },
   });
   if (!response.ok) throw new Error(`place read failed: ${response.status}`);
-  return (await response.json()) as Place;
+  return response.json();
 }
+
+/** One place: its current code (a parcel's PNU) among the rest. */
+export const fetchPlace = (placeId: string, signal?: AbortSignal): Promise<Place> =>
+  readPlace(`/${encodeURIComponent(placeId)}`, signal);
+
+/** The place of the parcel `pnu`: the lookup sends on to it. */
+export const fetchParcelPlace = (pnu: string, signal?: AbortSignal): Promise<Place> =>
+  readPlace(`:lookup?pnu=${encodeURIComponent(pnu)}`, signal);
 
 /** The land of the buildings on the parcel `pnu`: their registers' 대지 and 부속지번, each with its area. */
 export async function fetchBuildingSites(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<BuildingSites> {
-  const read = async (path: string) => {
-    const response = await fetch(`${base()}${path}`, {
-      signal,
-      headers: { accept: "application/json" },
-    });
-    if (!response.ok) throw new Error(`building sites read failed: ${response.status}`);
-    return response.json();
-  };
-  // The lookup sends on to the parcel's place.
-  const { place_id }: Place = await read(`/v1/places:lookup?pnu=${encodeURIComponent(pnu)}`);
-  return read(`/v1/places/${encodeURIComponent(place_id)}/building-sites`);
+  const { place_id } = await fetchParcelPlace(pnu, signal);
+  return readPlace(`/${encodeURIComponent(place_id)}/building-sites`, signal);
 }
 
 /** What choosing a result does: open a panel, read its place first, or move the map. */
