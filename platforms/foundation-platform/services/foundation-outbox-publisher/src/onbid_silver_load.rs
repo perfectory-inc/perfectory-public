@@ -81,16 +81,17 @@ fn into_place_rows(stage: &DuckDbParquetStage, keep: bool) -> anyhow::Result<()>
     Ok(())
 }
 
-/// The rows the dataset folder `folder` reads from `object` beside `onbid_rows`, which are the ones loaded: how many only one of
+/// The rows the dataset folder `folder` reads from `object` beside `own`, which are the ones loaded: how many only one of
 /// them holds. The folder takes the stage's place once no object differs.
 fn against_folder(
     stage: &DuckDbParquetStage,
     folder: &str,
+    own: &str,
     object: &PlannedObject,
     ingested_at: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<Value> {
     let read = dataset_folders::object(folder)?.read(
-        stage.connection(),
+        stage,
         &LandedObject {
             path: &object.path,
             object_key: &object.object_key,
@@ -106,10 +107,12 @@ fn against_folder(
         )?)
     };
     Ok(json!({
+        "lines": read.lines,
+        "lines_with_rows": read.lines_with_rows,
         "rows": read.rows,
         "whole": read.whole,
-        "only_folder": only(ROWS, "onbid_rows")?,
-        "only_stage": only("onbid_rows", ROWS)?,
+        "only_folder": only(ROWS, own)?,
+        "only_stage": only(own, ROWS)?,
     }))
 }
 
@@ -163,12 +166,6 @@ impl Run {
                 "unrepresented_fields": read.unrepresented_fields,
                 "unreadable_answers": read.unreadable_answers,
             });
-            if let Some(folder) = object.role.folder() {
-                line["folder"] = match against_folder(stage, folder, object, self.ingested_at) {
-                    Ok(found) => found,
-                    Err(error) => json!({"refused": format!("{error:#}")}),
-                };
-            }
             let staged = match object.role {
                 Role::ItemList => {
                     into_place_rows(stage, false)?;
@@ -211,6 +208,19 @@ impl Run {
                     "onbid_changed"
                 }
             };
+            // After the load's own rows are placed: the folder's go through the same tables of the resolver.
+            if let Some(folder) = object.role.folder() {
+                let own = if object.role == Role::ItemList {
+                    "onbid_staged"
+                } else {
+                    "onbid_rows"
+                };
+                line["folder"] = match against_folder(stage, folder, own, object, self.ingested_at)
+                {
+                    Ok(found) => found,
+                    Err(error) => json!({"refused": format!("{error:#}")}),
+                };
+            }
             (line, staged)
         };
         // Recorded with the pass even when it holds no row; an object the table records already

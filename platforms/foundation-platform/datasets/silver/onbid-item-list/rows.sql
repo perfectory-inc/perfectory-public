@@ -2,7 +2,7 @@
 SELECT
   py_text(item['cltrMngNo']) AS cltr_mng_no,
   onbid_whole(item['pbctCdtnNo']) AS pbct_cdtn_no,
-  onbid_pnu(item['ltnoPnu']) AS pnu,
+  onbid_pnu(item['ltnoPnu']) AS source_pnu,
   py_text(item['ltnoPnu']) AS ltno_pnu_raw,
   py_text(item['rdnmPnu']) AS rdnm_pnu_raw,
   onbid_whole(item['onbidCltrno']) AS onbid_cltr_no,
@@ -63,9 +63,6 @@ SELECT
   py_text(item['twtmGthrBidPsblYn']) AS twtm_gthr_bid_psbl_yn,
   py_text(item['subtBidPsblYn']) AS subt_bid_psbl_yn,
   py_text(item['evcRsbyTrgtCont']) AS evc_rsby_trgt_cont,
-  onbid_decimal(item['feeRate']) AS fee_rate,
-  -- 필지를 찾는 일은 이 줄이 나온 뒤다.
-  NULL AS pnu_basis,
-  NULL AS pnu_unresolved_reason
+  onbid_decimal(item['feeRate']) AS fee_rate
 FROM (SELECT line_number, unnest(onbid_items(onbid_answer(http_status, body)), max_depth := 2) FROM answers)
 QUALIFY row_number() OVER (PARTITION BY cltr_mng_no, pbct_cdtn_no ORDER BY line_number DESC, ordinal DESC) = 1
