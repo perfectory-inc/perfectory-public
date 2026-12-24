@@ -24,8 +24,8 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/datasets/gold/complex-catalog/dataset.definition.json",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/complex_catalog_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/complex_catalog_versions_build.rs"
+        "platforms/foundation-platform/datasets/national/industrial-complexes/document.sql",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     }
@@ -37,7 +37,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/complex_catalog_stage.rs"
+        "platforms/foundation-platform/datasets/national/industrial-complexes/document.sql"
       ],
       "description": "단지마다 계약의 현재 행(official_complex_code 마다 가장 새 행)을 읽는다(DuckDB). 입력이 움직이면 목록 전체를 한 번에 다시 짓고 내용이 바뀐 단지만 덧붙인다."
     },
@@ -47,7 +47,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/complex_catalog_stage.rs"
+        "platforms/foundation-platform/datasets/national/industrial-complexes/document.sql"
       ],
       "description": "옛 법정동 코드를 오늘 시행 중인 코드에 잇는 해석(SSOT 항목 1)을 이 표에서 핀으로 읽는다: 레인이 변경 표의 짝을 스스로 풀지 않는다(변경 표는 주소의 옛 이름 읽기에만 쓴다). 둘 이상으로 갈라지거나 도는 코드는 넘기지 않는다."
     },
@@ -57,7 +57,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/complex_catalog_stage.rs"
+        "platforms/foundation-platform/datasets/national/industrial-complexes/document.sql"
       ],
       "description": "현재 시도 코드의 이름을 가장 새 법정동 스냅숏에서 읽는다(시도 행 먼저, 없으면 가장 작은 코드)."
     }

@@ -53,10 +53,12 @@ ENTRY_CRATE = "services/foundation-outbox-publisher"
 KIND_REGISTRY = "services/foundation-outbox-publisher/src/kind_versions_build/kinds.rs"
 # The registry's parent module, whose use lines name its stages (kinds.rs has `use super::*`).
 KIND_REGISTRY_PARENT = ("kind_versions_build",)
-# Where the registry's dataset folders lie, and the module that builds one: a folder lane's version counts it by its
-# declaration, so a plumbing change there builds no lane again.
+# Where the registry's dataset folders lie, and the module that builds one, by how its dataset.yaml cuts the table: a
+# folder lane's version counts it by its declaration, so a plumbing change there builds no lane again.
 DATASETS = "datasets"
-DATASET_ENGINE = ("crates/publisher/foundation-publisher-silver", ("dataset_stage",))
+DATASET_ENGINES = {split: ("crates/publisher/foundation-publisher-silver", (module,))
+                   for split, module in (("sido", "dataset_stage"), ("whole", "dataset_whole"))}
+SPLIT = re.compile(r"^split: (\w+)$", re.M)
 # The list of every folder: what names it (the build registry, and all that reaches it) runs none of them by that.
 DATASET_LIST = ("crates/publisher/foundation-publisher-silver", ("dataset_folders",))
 # Where the release image bakes every lane's version (the image carries no Rust sources to compute it from).
@@ -360,8 +362,8 @@ def entry(platform: pathlib.Path, lane: dict) -> set[tuple]:
     """The modules a lane resolves to: its BUILD's stage in the build registry, else its commands' dispatch arms with
     the stage modules they name (_with_stages)."""
     build = lane.get("environment", {}).get(SELECTOR)
-    if build in _kind_folders(platform):
-        return {DATASET_ENGINE}
+    if folder := _kind_folders(platform).get(build):
+        return {DATASET_ENGINES[SPLIT.search(_read(platform, f"{DATASETS}/{folder}/dataset.yaml"))[1]]}
     if build:
         stage = _kind_stages(platform).get(build)
         defining = _defining_module(platform, stage) if stage else None
