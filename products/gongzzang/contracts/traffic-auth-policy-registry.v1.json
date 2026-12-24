@@ -71,7 +71,7 @@
       "methods": ["GET"],
       "rate_policy": {
         "key_prefix": "public-page:listings",
-        "limit": 120,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "map/too-many-public-requests"
       },
@@ -93,7 +93,7 @@
       "methods": ["GET"],
       "rate_policy": {
         "key_prefix": "public-page:complexes",
-        "limit": 120,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "map/too-many-public-requests"
       },
@@ -205,7 +205,7 @@
       "description": "Per-user read budget for authenticated API proxy routes.",
       "key_prefix": "api-proxy:authenticated-read",
       "key_strategy": "session_sub",
-      "limit": 240,
+      "limit": 1200,
       "window_seconds": 60,
       "problem_type": "proxy/too-many-requests"
     },
@@ -214,7 +214,7 @@
       "description": "Per-user mutation budget for authenticated API proxy routes.",
       "key_prefix": "api-proxy:authenticated-write",
       "key_strategy": "session_sub",
-      "limit": 120,
+      "limit": 300,
       "window_seconds": 60,
       "problem_type": "proxy/too-many-requests"
     },
@@ -223,7 +223,7 @@
       "description": "Per-user mutation budget for listing write API proxy routes.",
       "key_prefix": "api-proxy:privileged-write",
       "key_strategy": "session_sub",
-      "limit": 60,
+      "limit": 300,
       "window_seconds": 60,
       "problem_type": "proxy/too-many-requests"
     }

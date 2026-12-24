@@ -14,7 +14,7 @@
       "rate": {
         "key_strategy": "client_ip",
         "key_prefix": "public-page:listings",
-        "limit": 120,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "map/too-many-public-requests"
       },
@@ -29,7 +29,7 @@
       "rate": {
         "key_strategy": "client_ip",
         "key_prefix": "public-page:complexes",
-        "limit": 120,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "map/too-many-public-requests"
       },
@@ -134,7 +134,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -150,7 +150,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -166,7 +166,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -182,7 +182,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -198,7 +198,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -214,7 +214,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -230,7 +230,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -246,7 +246,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -262,7 +262,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -278,7 +278,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -294,7 +294,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -310,7 +310,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-write",
-        "limit": 120,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -326,7 +326,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -342,7 +342,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -358,7 +358,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-write",
-        "limit": 120,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -374,7 +374,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-write",
-        "limit": 120,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -390,7 +390,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -406,7 +406,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -422,7 +422,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -438,7 +438,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -454,7 +454,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -470,7 +470,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -486,7 +486,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -502,7 +502,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -518,7 +518,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -534,7 +534,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -550,7 +550,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -566,7 +566,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -582,7 +582,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-write",
-        "limit": 120,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -598,7 +598,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -614,7 +614,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -630,7 +630,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -646,7 +646,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -662,7 +662,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:authenticated-read",
-        "limit": 240,
+        "limit": 1200,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -678,7 +678,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }
@@ -694,7 +694,7 @@
       "rate": {
         "key_strategy": "session_sub",
         "key_prefix": "api-proxy:privileged-write",
-        "limit": 60,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "proxy/too-many-requests"
       }

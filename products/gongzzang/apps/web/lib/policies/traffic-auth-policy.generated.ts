@@ -137,7 +137,7 @@ export const GENERATED_PUBLIC_MAP_ROUTE_POLICIES: readonly GeneratedPublicMapRou
       rawRecordAccess: "forbidden",
       bulkExport: "forbidden",
     },
-    rate: { keyPrefix: "public-page:listings", limit: 120, windowSec: 60 },
+    rate: { keyPrefix: "public-page:listings", limit: 1200, windowSec: 60 },
   },
   {
     kind: "exact",
@@ -148,7 +148,7 @@ export const GENERATED_PUBLIC_MAP_ROUTE_POLICIES: readonly GeneratedPublicMapRou
       rawRecordAccess: "forbidden",
       bulkExport: "forbidden",
     },
-    rate: { keyPrefix: "public-page:complexes", limit: 120, windowSec: 60 },
+    rate: { keyPrefix: "public-page:complexes", limit: 1200, windowSec: 60 },
   },
 ];
 
@@ -177,7 +177,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -191,7 +191,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -205,7 +205,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -219,7 +219,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -233,7 +233,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -247,7 +247,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -261,7 +261,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -275,7 +275,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -289,7 +289,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -303,7 +303,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -317,7 +317,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -331,7 +331,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-write",
       keyStrategy: "session_sub",
-      limit: 120,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -345,7 +345,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -359,7 +359,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -373,7 +373,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-write",
       keyStrategy: "session_sub",
-      limit: 120,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -387,7 +387,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-write",
       keyStrategy: "session_sub",
-      limit: 120,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -401,7 +401,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -415,7 +415,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -429,7 +429,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -443,7 +443,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -457,7 +457,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -471,7 +471,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -485,7 +485,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -499,7 +499,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -513,7 +513,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -527,7 +527,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -541,7 +541,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -555,7 +555,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -569,7 +569,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-write",
       keyStrategy: "session_sub",
-      limit: 120,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -583,7 +583,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -597,7 +597,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -611,7 +611,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -625,7 +625,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -639,7 +639,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:authenticated-read",
       keyStrategy: "session_sub",
-      limit: 240,
+      limit: 1200,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -653,7 +653,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },
@@ -667,7 +667,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
     rate: {
       keyPrefix: "api-proxy:privileged-write",
       keyStrategy: "session_sub",
-      limit: 60,
+      limit: 300,
       windowSec: 60,
       problemType: "proxy/too-many-requests",
     },

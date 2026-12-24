@@ -9,7 +9,7 @@
       "source_policy_id": "gongzzang.public.listings_page",
       "priority": 1000,
       "aggregate_key_type": "IP",
-      "limit_per_5m": 600,
+      "limit_per_5m": 6000,
       "match": {
         "path_match": "STARTS_WITH",
         "methods": ["GET"],
@@ -20,7 +20,7 @@
       "source_policy_id": "gongzzang.public.complexes_page",
       "priority": 1010,
       "aggregate_key_type": "IP",
-      "limit_per_5m": 600,
+      "limit_per_5m": 6000,
       "match": {
         "path_match": "EXACT",
         "methods": ["GET"],

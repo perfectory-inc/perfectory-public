@@ -29,7 +29,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -41,7 +41,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -53,7 +53,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -65,7 +65,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -77,7 +77,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -89,7 +89,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -101,7 +101,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -113,7 +113,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -125,7 +125,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -137,7 +137,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -149,7 +149,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -161,7 +161,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -173,7 +173,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 120,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -185,7 +185,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 120,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -197,7 +197,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -209,7 +209,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -221,7 +221,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -233,7 +233,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -245,7 +245,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -257,7 +257,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -269,7 +269,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -281,7 +281,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -293,7 +293,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -305,7 +305,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -317,7 +317,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -329,7 +329,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -341,7 +341,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 120,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -353,7 +353,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -365,7 +365,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -377,7 +377,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -389,7 +389,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -401,7 +401,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -413,7 +413,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -425,7 +425,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 60,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -437,7 +437,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -449,7 +449,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 240,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -461,7 +461,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 120,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -473,7 +473,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 120,
+            limit: 300,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
