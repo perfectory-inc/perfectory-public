@@ -361,7 +361,7 @@
     },
     "default": "알림이 도착했어요",
     "approved": {
-      "title": "매물이 승인됐어요",
+      "title": "매물이 검토를 통과했어요",
       "description": "검토가 끝났어요. 지금 공개 범위는 {visibility}예요.",
       "plain": "검토가 끝났어요."
     },
@@ -434,12 +434,12 @@
       "empty": "알림이 없어요.",
       "groupHeader": "{label} ({count})",
       "kind": {
-        "listing_approved": "매물 승인",
+        "listing_approved": "매물 검토 통과",
         "listing_rejected": "매물 돌려보냄",
         "listing_report_decided": "신고 결과",
         "listing_taken_down": "매물 내림",
         "listing_warned": "경고",
-        "posting_restricted": "등록 제한",
+        "posting_restricted": "올리기 제한",
         "business_taken_over": "사업자 이어받음",
         "business_claim_approved": "인증 완료",
         "business_claim_refused": "인증 거절",
