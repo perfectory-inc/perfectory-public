@@ -26,7 +26,7 @@
 use std::{collections::BTreeSet, path::Path, time::Instant};
 
 use anyhow::Context;
-use foundation_publisher_core::code_change;
+use foundation_publisher_core::{code_change, pipes};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{sql_path, DuckDbParquetStage, LakehouseRead},
     remote_lakehouse_job::{append_release, CompareRelease, CompareTarget, ReleaseAppend},
@@ -165,18 +165,26 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let mut turn = 0_u32;
     let last = loop {
         let child_summary = format!("{summary_path}.vintage-{turn}");
-        let status = std::process::Command::new(
+        let mut child = std::process::Command::new(
             std::env::current_exe().context("cannot locate the running publisher")?,
-        )
-        .arg(JOB)
-        .env(ONE_VINTAGE_ENV, "1")
-        .env(SUMMARY_ENV, &child_summary)
-        .status()
-        .with_context(|| format!("{JOB}: cannot start the child of turn {turn}"))?;
+        );
+        child
+            .arg(JOB)
+            .env(ONE_VINTAGE_ENV, "1")
+            .env(SUMMARY_ENV, &child_summary);
+        let gates = pipes::child_of_the_run(&mut child);
+        let status = child
+            .status()
+            .with_context(|| format!("{JOB}: cannot start the child of turn {turn}"))?;
+        // Taken before the exit code is read, so a refused vintage still hands over its verdict.
+        let taken = gates
+            .take()
+            .with_context(|| format!("{JOB}: cannot take the acceptance gates turn {turn} judged"));
         anyhow::ensure!(
             status.success(),
             "{JOB}: the child of turn {turn} failed ({status})"
         );
+        taken?;
         let summary: Value = serde_json::from_slice(
             &std::fs::read(&child_summary)
                 .with_context(|| format!("{JOB}: the child of turn {turn} wrote no summary"))?,
