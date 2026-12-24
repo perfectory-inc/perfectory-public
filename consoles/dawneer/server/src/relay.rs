@@ -166,6 +166,8 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("end"),
         ],
     ),
+    // The roster's offices with a registration number, to put a member in one.
+    (Method::GET, &[Literal("staff"), Literal("broker-offices")]),
     // A member suspended for breaking a rule of the terms, and the suspension lifted.
     (
         Method::POST,
