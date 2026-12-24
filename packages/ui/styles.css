@@ -25,4 +25,9 @@
 @import "./parts/press-card.css";
 @import "./parts/panel.css";
 @import "./parts/side-nav.css";
+@import "./parts/tabs.css";
+@import "./parts/search-suggest.css";
+@import "./parts/range-slider.css";
+@import "./parts/map-buttons.css";
+@import "./parts/accordion.css";
 @import "./web/base.css";

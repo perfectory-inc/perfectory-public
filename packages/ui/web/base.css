@@ -40,6 +40,8 @@ body {
 .pressable,
 .text-field__box,
 .search-field__input,
+.search-suggest__input,
+.search-suggest__list,
 .date-picker__segment {
   outline: none;
 }
@@ -108,6 +110,31 @@ body {
 .side-nav__items,
 .panel__list {
   list-style: none;
+}
+
+.search-suggest__input::placeholder {
+  color: var(--fg-tertiary);
+  opacity: 1;
+}
+
+/* 묶음으로 내려가면 위에 붙은 탭 바로 아래에 선다. */
+.panel-section {
+  scroll-margin-top: calc(var(--control-l) - 8px);
+}
+
+.info-list__row--look-lines:last-child {
+  border-bottom: 0;
+}
+
+.tabs__bar {
+  transition:
+    translate var(--motion-small),
+    width var(--motion-small);
+}
+
+.range-slider__thumb,
+.tabs__panel {
+  outline-offset: 2px;
 }
 
 /* 막대는 부품이 내용 위에 그린다. 브라우저의 막대는 내용의 폭을 줄인다. */
