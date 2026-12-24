@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components/Button";
 import { Group } from "react-aria-components/Group";
 import { Input } from "react-aria-components/Input";
@@ -138,11 +138,20 @@ export function Field({
   autoComplete?: string;
   children: ReactNode;
 }) {
-  const empty = required && !value.trim() ? "적어 주세요." : undefined;
+  const wrong = check ?? (required && !value.trim() ? "적어 주세요." : undefined);
+  const box = useRef<HTMLDivElement>(null);
+  const was = useRef(wrong);
+  // 고치는 순간 말이 사라진다. React Aria 는 칸을 떠날 때의 `change` 에서야 다시 본다.
+  useEffect(() => {
+    if (was.current && !wrong)
+      box.current?.querySelector("input, textarea")?.dispatchEvent(new Event("change"));
+    was.current = wrong;
+  }, [wrong]);
   return (
     <Base
       {...field}
-      {...checked({ check: check ?? empty, ...(name ? { name } : {}) })}
+      {...checked({ check: wrong, ...(name ? { name } : {}) })}
+      ref={box}
       type={type}
       value={value}
       isRequired={required}

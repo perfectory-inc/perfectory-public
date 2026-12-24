@@ -711,6 +711,25 @@ test("Form 은 빠진 칸마다 말하고 첫 칸으로 가며, 파일과 체크
   expect(send).toHaveBeenCalledOnce();
 });
 
+test("글칸의 고칠 말은 다 고친 순간 사라지고, 다시 틀려도 떠나기 전에는 말하지 않는다", async () => {
+  function Memo() {
+    const [memo, setMemo] = useState("");
+    return (
+      <Form onSubmit={noop}>
+        <TextField label="메모" required value={memo} onChange={setMemo} />
+        <Button type="submit">저장</Button>
+      </Form>
+    );
+  }
+  show(<Memo />);
+  await userEvent.click(screen.getByRole("button", { name: "저장" }));
+  expect(screen.getByText("적어 주세요.")).toBeTruthy();
+  await userEvent.keyboard("가");
+  expect(screen.queryByText("적어 주세요.")).toBeNull();
+  await userEvent.keyboard("{Backspace}");
+  expect(screen.queryByText("적어 주세요.")).toBeNull();
+});
+
 test("Form 이 받은 서버의 거절은 그 칸에 보이고, 고치면 사라진다", async () => {
   function Login() {
     const [secret, setSecret] = useState("aaaa");
