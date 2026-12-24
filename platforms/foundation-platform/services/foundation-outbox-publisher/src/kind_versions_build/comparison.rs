@@ -23,6 +23,9 @@ pub(super) struct Comparison {
     held: &'static str,
     /// Of a lane whose two sides place its rows by rules of their own. Every 시도 of it is compared.
     placed: Option<Placed>,
+    /// Of a lane whose rows need not all stand on a parcel: the spool of them and the column of their key. Each side
+    /// counts the nation's keys it gives a parcel and, where its spool keeps them, those it gives none.
+    keyed: Option<(&'static str, &'static str)>,
 }
 
 /// What tells two placements apart.
@@ -35,18 +38,20 @@ struct Placed {
     rounds: &'static str,
 }
 
-static COMPARISONS: [Comparison; 5] = [
+static COMPARISONS: [Comparison; 6] = [
     Comparison {
         job: "build-parcel-sub-parcels-versions",
         folder: "by-pnu/sub-parcels",
         held: "CAST(sub_parcels_json->>'on_other_total' AS BIGINT)",
         placed: None,
+        keyed: None,
     },
     Comparison {
         job: "build-parcel-building-permits-versions",
         folder: "by-pnu/building-permits",
         held: "building_permit_total",
         placed: None,
+        keyed: None,
     },
     // The folder files a register row under the number its parcel stands under now, the stage under the one it names.
     Comparison {
@@ -54,6 +59,14 @@ static COMPARISONS: [Comparison; 5] = [
         folder: "by-pnu/building-profile",
         held: "json_array_length(buildings_json) + json_array_length(unlinked_units_json)",
         placed: None,
+        keyed: None,
+    },
+    Comparison {
+        job: "build-unit-price-versions",
+        folder: "by-pnu/unit-price",
+        held: "json_array_length(units_json)",
+        placed: None,
+        keyed: Some(("prices", "mgm_bldrgst_pk")),
     },
     Comparison {
         job: "build-parcel-public-auction-versions",
@@ -64,6 +77,7 @@ static COMPARISONS: [Comparison; 5] = [
                {'key': [entry->>'cltr_mng_no', entry->>'pbct_cdtn_no'], 'via': entry->>'attached_via'})",
             rounds: "entries",
         }),
+        keyed: None,
     },
     Comparison {
         job: "build-parcel-court-auction-versions",
@@ -79,6 +93,7 @@ static COMPARISONS: [Comparison; 5] = [
                  'via': entry->>'attached_via'})",
             rounds: "rounds",
         }),
+        keyed: None,
     },
 ];
 
@@ -134,6 +149,7 @@ pub(super) async fn run(kind: &KindBuild, comparison: &Comparison) -> anyhow::Re
         snapshot: &snapshot,
         stamp: &chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
         held: comparison.held,
+        keyed: comparison.keyed,
         // One limit for both, under what the first side leaves the second: a session's own is what is free when it opens.
         memory: DuckDbParquetStage::open(work)?.memory_limit_bytes()? / 4 * 3,
     };
@@ -157,6 +173,10 @@ pub(super) async fn run(kind: &KindBuild, comparison: &Comparison) -> anyhow::Re
             built_file(work, rows, "*")?
         ))?;
     }
+    let key = contract(table)?
+        .current_row_latest()
+        .with_context(|| format!("{table} has no row key"))?
+        .key;
     let mut columns = content_columns(contract(table)?);
     let content = differ(connection, &columns.join(", "))?;
     columns.push("row_digest");
@@ -164,7 +184,7 @@ pub(super) async fn run(kind: &KindBuild, comparison: &Comparison) -> anyhow::Re
         "sides": sides, "parcels": differ(connection, "pnu")?, "content": content,
         "placed": comparison.placed.as_ref().map(|placed| placed_apart(connection, placed.entries)).transpose()?,
         "digest": differ(connection, "pnu, row_digest")?,
-        "first_differences": first_differences(connection, &columns)?,
+        "first_differences": first_differences(connection, key, &columns)?,
     });
     println!("dataset-rehearsal {table} {compared}");
     write_summary(
@@ -191,6 +211,7 @@ struct SideInput<'a> {
     snapshot: &'a str,
     stamp: &'a str,
     held: &'static str,
+    keyed: Option<(&'static str, &'static str)>,
     memory: u64,
 }
 
@@ -260,6 +281,10 @@ fn build_side(
     let read_seconds = at.elapsed().as_secs_f64();
     // Before the 시도 is loaded, every byte read came from the lakehouse.
     let lakehouse_bytes = measured(connection)?.bytes_read;
+    let keys = input
+        .keyed
+        .map(|(rows, key)| keys_placed(connection, dir.path(), rows, key))
+        .transpose()?;
     let sidos = if input.every_sido {
         spooled.sidos.clone()
     } else {
@@ -294,7 +319,7 @@ fn build_side(
     );
     Ok(
         json!({"sidos": sidos, "documents": documents, "records_held": records,
-               "parcels_cut": rounds.map(|_| cut),
+               "parcels_cut": rounds.map(|_| cut), "keys": keys,
                "input_rows": loaded, "served_parcels": spooled.served_parcels,
                "seconds": seconds, "read_seconds": read_seconds,
                "read_millis": spooled.read_millis, "lakehouse_bytes_read": lakehouse_bytes,
@@ -302,6 +327,26 @@ fn build_side(
                "duckdb_peak_spill_bytes": peaks.spill_bytes,
                "duckdb_memory_limit_bytes": duck.memory_limit_bytes()?}),
     )
+}
+
+/// How many of the `key`s the spool `rows` under `dir` holds stand on a parcel, and how many on none.
+fn keys_placed(
+    connection: &Connection,
+    dir: &Path,
+    rows: &str,
+    key: &str,
+) -> anyhow::Result<Value> {
+    let files = foundation_publisher_silver::duckdb_parquet_stage::sql_path(
+        &dir.join(rows).join("*").join("*.parquet"),
+    )?;
+    Ok(connection.query_row(
+        &format!(
+            "SELECT count(DISTINCT {key}) FILTER (pnu IS NOT NULL), count(DISTINCT {key}) FILTER (pnu IS NULL) \
+             FROM read_parquet('{files}', hive_partitioning = false)"
+        ),
+        [],
+        |row| Ok(json!({"on_a_parcel": row.get::<_, i64>(0)?, "on_none": row.get::<_, i64>(1)?})),
+    )?)
 }
 
 /// How many parcels hold more rows in the loaded `rounds` than the `document` built of them lists.
@@ -362,8 +407,13 @@ fn built_file(work: &Path, rows: &str, sido: &str) -> anyhow::Result<String> {
     ))
 }
 
-/// Up to five keys whose rows differ, each with the names of the columns that do; no value.
-fn first_differences(connection: &Connection, columns: &[&str]) -> anyhow::Result<Vec<Value>> {
+/// Up to five rows that differ, each by its `key` with the names of the columns that do; no value.
+fn first_differences(
+    connection: &Connection,
+    key: &[&str],
+    columns: &[&str],
+) -> anyhow::Result<Vec<Value>> {
+    let key = key.join(", ");
     let differs = |column: &&str| format!("s.{column} IS DISTINCT FROM f.{column}");
     let named = columns
         .iter()
@@ -372,8 +422,8 @@ fn first_differences(connection: &Connection, columns: &[&str]) -> anyhow::Resul
         .join(", ");
     let any = columns.iter().map(differs).collect::<Vec<_>>().join(" OR ");
     let mut statement = connection.prepare(&format!(
-        "SELECT to_json({{'key': pnu, 'columns': list_filter([{named}], lambda name: name IS NOT NULL)}})::VARCHAR \
-         FROM stage_rows s FULL JOIN folder_rows f USING (pnu) WHERE {any} ORDER BY pnu LIMIT 5"
+        "SELECT to_json({{'key': [{key}], 'columns': list_filter([{named}], lambda name: name IS NOT NULL)}})::VARCHAR \
+         FROM stage_rows s FULL JOIN folder_rows f USING ({key}) WHERE {any} ORDER BY {key} LIMIT 5"
     ))?;
     let rows = statement
         .query_map([], |row| row.get::<_, String>(0))?
@@ -441,6 +491,37 @@ mod tests {
                 assert!(served.contains(&read), "{job}: {read}");
             }
         }
+        Ok(())
+    }
+
+    /// Two buildings of one parcel are two rows, and only the one that differs is named; a price no parcel holds is
+    /// counted apart.
+    #[test]
+    fn a_table_of_more_than_one_row_a_parcel_is_compared_row_by_row() -> anyhow::Result<()> {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE stage_rows AS FROM (VALUES ('9', 'a', '1'), ('9', 'b', '2')) v(pnu, building_id, units_json); \
+             CREATE TABLE folder_rows AS FROM (VALUES ('9', 'a', '1'), ('9', 'b', '3')) v(pnu, building_id, units_json);",
+        )?;
+        let key = contract("gold.unit_official_price")?
+            .current_row_latest()
+            .context("a row key")?
+            .key;
+        assert_eq!(
+            first_differences(&connection, key, &["pnu", "building_id", "units_json"])?,
+            [json!({"key": ["9", "b"], "columns": ["units_json"]})]
+        );
+        let dir = tempfile::tempdir()?;
+        foundation_publisher_silver::kind_versions_stage::spool_by_sido(
+            &connection,
+            "SELECT * FROM (VALUES ('99', 'u1'), ('99', 'u1'), (NULL, 'u2')) v(pnu, unit)",
+            &foundation_publisher_silver::duckdb_parquet_stage::sql_path(dir.path())?,
+            "prices",
+        )?;
+        assert_eq!(
+            keys_placed(&connection, dir.path(), "prices", "unit")?,
+            json!({"on_a_parcel": 1, "on_none": 1})
+        );
         Ok(())
     }
 
@@ -537,10 +618,10 @@ mod tests {
             json!({"stage_only": 2, "folder_only": 1})
         );
         assert_eq!(
-            first_differences(&connection, &["j", "n"])?,
+            first_differences(&connection, &["pnu"], &["j", "n"])?,
             [
-                json!({"key": "9999900002", "columns": ["j"]}),
-                json!({"key": "9999900003", "columns": ["j", "n"]})
+                json!({"key": ["9999900002"], "columns": ["j"]}),
+                json!({"key": ["9999900003"], "columns": ["j", "n"]})
             ]
         );
         connection.execute_batch(

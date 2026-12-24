@@ -14,6 +14,7 @@ mod ownership;
 mod parcel_land;
 mod registers;
 mod sub_parcels;
+mod unit_price;
 
 pub use parcel_land::{build_all, built, load, EDITION, P1};
 
@@ -27,6 +28,7 @@ fn a_definition_past_the_closed_list_is_refused() {
         ("split: sido", "split: sigungu"),
         ("split: sido", "split: sido\nretries: 3"),
         ("key: [pnu]", "key: [mgmt_key]"),
+        ("key: [pnu]", "key: [pnu, mgmt_key]"),
         ("- mgmt_key", "- no_such_column"),
         ("silver.building_register_master", "silver.no_such_table"),
         ("registers:", "Registers; DROP:"),
