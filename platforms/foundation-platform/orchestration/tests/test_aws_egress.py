@@ -223,7 +223,7 @@ class TheContractNamesTheExceptions(unittest.TestCase):
         for lane, reason in egress["exceptions"].items():
             self.assertIn(lane, named)
             self.assertTrue(reason.strip(), lane)
-        self.assertEqual(sorted(egress["filtering_providers"]), ["ca.kapanet.or.kr", "rt.molit.go.kr"])
+        self.assertEqual(sorted(egress["filtering_providers"]), ["ca.kapanet.or.kr"])
         for provider, reason in egress["filtering_providers"].items():
             self.assertTrue(reason.strip(), provider)
 

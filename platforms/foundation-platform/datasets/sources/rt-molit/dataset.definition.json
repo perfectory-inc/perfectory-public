@@ -7,7 +7,7 @@
       "id": "silver-real-transaction",
       "type": "silver_table",
       "title": "실거래가",
-      "description": "12종의 (데이터셋, 계약 달) 전국 내보내기마다 새 이름·바뀐 행과 빠진 이름의 삭제 표지를 쌓는다. 계약해제는 같은 행의 새 판이다. 법정동과 PNU 는 정본 해석기로 정하고, 가린 지번은 법정동까지만 잇는다. 적재 레인이 돌고, 실거래 by-PNU 종류(gold.parcel_real_transaction)가 매 빌드 원천 열에서 다시 이어 읽는다.",
+      "description": "12종의 (데이터셋, 계약 달) 전국 묶음마다 새 이름·바뀐 행과 빠진 이름의 삭제 표지를 쌓는다. 계약해제는 같은 행의 새 판이다. 법정동과 PNU 는 정본 해석기로 정하고, 가린 지번은 법정동까지만 잇는다. 적재 레인이 돌고, 실거래 by-PNU 종류(gold.parcel_real_transaction)가 매 빌드 원천 열에서 다시 이어 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -18,32 +18,6 @@
     }
   ],
   "dependencies": [
-    {
-      "from": "source-rt-molit-bulk",
-      "to": "silver-real-transaction",
-      "relation": "feeds",
-      "status": "partial",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/rt_molit_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/rt_molit_silver_stage.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
-      ],
-      "source_slugs": [
-        "rtmolitgokr__real_transaction_apartment_presale",
-        "rtmolitgokr__real_transaction_apartment_rent",
-        "rtmolitgokr__real_transaction_apartment_trade",
-        "rtmolitgokr__real_transaction_commercial_trade",
-        "rtmolitgokr__real_transaction_detached_house_rent",
-        "rtmolitgokr__real_transaction_detached_house_trade",
-        "rtmolitgokr__real_transaction_industrial_trade",
-        "rtmolitgokr__real_transaction_land_trade",
-        "rtmolitgokr__real_transaction_officetel_rent",
-        "rtmolitgokr__real_transaction_officetel_trade",
-        "rtmolitgokr__real_transaction_row_house_rent",
-        "rtmolitgokr__real_transaction_row_house_trade"
-      ],
-      "description": "2026-12-03 까지 받은 전국 월 CSV 를 이력으로 싣는다. 달마다 바뀐 행과 빠진 이름의 삭제 표지를 쌓는다. 더 받지 않는다."
-    },
     {
       "from": "source-real-transaction-open-api",
       "to": "silver-real-transaction",

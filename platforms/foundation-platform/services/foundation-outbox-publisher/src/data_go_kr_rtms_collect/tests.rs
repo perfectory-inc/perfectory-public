@@ -1,11 +1,11 @@
 use chrono::{DateTime, Utc};
-use foundation_publisher_collection::rt_molit_real_transaction_collect::{month_index, Stage};
 use foundation_publisher_silver::legal_dong_code_snapshot_stage::CodeRow;
 
 use outbound_http_infrastructure::unreachable_warning;
 use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
+use super::months::Stage;
 use super::*;
 
 fn at(text: &str) -> DateTime<Utc> {
@@ -31,25 +31,16 @@ fn named(region_cd: &str, full_name: &str, status: &str) -> CodeRow {
 }
 
 #[test]
-fn the_contract_reads_and_has_the_twelve_kinds_of_the_export() {
+fn the_contract_has_every_dataset_the_silver_load_reads() {
     let contract = source_contract().unwrap();
     assert_eq!(contract.kinds.len(), 12);
-    let export =
-        foundation_publisher_collection::rt_molit_real_transaction_collect::source_contract()
-            .unwrap();
     assert_eq!(
         contract.kinds.keys().collect::<Vec<_>>(),
-        export.datasets.keys().collect::<Vec<_>>(),
-        "the same kinds as the export it replaces"
-    );
-    assert_eq!(
-        contract.kinds["real_transaction_land_trade"].first_month,
-        export.datasets["real_transaction_land_trade"].first_month,
-        "each kind's first month is the export's"
-    );
-    assert_eq!(
-        contract.plan.priority, export.plan.priority,
-        "the export's plan"
+        rt_molit_silver_stage::RtMolitSource::compiled()
+            .unwrap()
+            .datasets
+            .iter()
+            .collect::<Vec<_>>()
     );
 }
 
@@ -98,7 +89,7 @@ fn a_month_asked_for_other_districts_is_owed_again_at_once() {
     let now = at("2026-12-15T03:00:00Z");
     let month = month_index("2010-05").unwrap();
     let key = month_key("real_transaction_land_trade", month);
-    let owed = |asked: Option<&str>, recorded: Option<&str>| {
+    let owed = |asked: &str, recorded: Option<&str>| {
         let mut state = State::default();
         state.months.insert(
             key.clone(),
@@ -125,10 +116,10 @@ fn a_month_asked_for_other_districts_is_owed_again_at_once() {
         .map(|item| item.stage)
     };
     // A history month read whole for today's list is not asked again.
-    assert_eq!(owed(Some("a"), Some("a")), None);
+    assert_eq!(owed("a", Some("a")), None);
     // Asked for another list, or before the list was recorded: owed again at once.
-    assert_eq!(owed(Some("b"), Some("a")), Some(Stage::Recheck));
-    assert_eq!(owed(Some("a"), None), Some(Stage::Recheck));
+    assert_eq!(owed("b", Some("a")), Some(Stage::Recheck));
+    assert_eq!(owed("a", None), Some(Stage::Recheck));
     assert_eq!(
         districts_digest(&["43740".to_owned()]),
         districts_digest(&["43740".to_owned()])
@@ -172,7 +163,7 @@ fn the_months_owed_are_the_export_s_plan_from_the_history_value() {
             .iter()
             .map(|(name, first)| (name.as_str(), first.as_str())),
         &State::default().months,
-        None,
+        "",
         at("2026-11-30T15:40:00Z"),
     )
     .unwrap();

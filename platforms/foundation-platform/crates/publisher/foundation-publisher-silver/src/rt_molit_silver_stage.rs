@@ -39,7 +39,8 @@ pub const TABLE: lakehouse_domain::TableName = lakehouse_domain::SILVER_REAL_TRA
 pub const REJECTED_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_REAL_TRANSACTION_REJECTED.table_name;
 use crate::silver_load_plan::PLAN_SCHEMA;
-const SOURCE_CONTRACT: &str =
+/// The source contract both the collector and this load read.
+pub const SOURCE_CONTRACT: &str =
     include_str!("../../../../datasets/sources/rt-molit/rt-molit-real-transaction.contract.json");
 const LOTS_SQL: &str = include_str!("rt_molit_silver_stage/lots.sql");
 const COLUMNS_SQL: &str = include_str!("rt_molit_silver_stage/columns.sql");
