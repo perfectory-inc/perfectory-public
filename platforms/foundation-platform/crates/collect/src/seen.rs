@@ -3,13 +3,17 @@
 //! `landed` rows are the Bronze ledger's own facts, so a ledger that lost them is filled from it again when it is
 //! [`Seen::load`]ed: a run killed between the Bronze commit and its row here, or a table made after the objects. `noted`
 //! rows are what the provider said of an item (the file an earlier edition names, the day the current one stands for),
-//! and asking again tells it again.
+//! and asking again tells it again. Of a source whose objects each hold many answers the `noted` rows are what the lines of
+//! its landed objects tell ([`Seen::load_answers`]), so they too are made again from Bronze.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, io::BufRead as _};
 
 use anyhow::Context as _;
 use chrono::{DateTime, Utc};
+use flate2::read::MultiGzDecoder;
+use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::ids::IngestionRunId;
+use serde_json::Value as JsonValue;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -19,6 +23,12 @@ struct Given {
     fingerprint: String,
     at: DateTime<Utc>,
 }
+
+/// What the lines of one landed object tell of the items they answer, given what was seen before them.
+pub type Told = fn(
+    &Seen,
+    &mut dyn Iterator<Item = anyhow::Result<JsonValue>>,
+) -> anyhow::Result<BTreeMap<String, String>>;
 
 /// What one Bronze source has given, as this run found it and has added to it.
 pub struct Seen {
@@ -61,6 +71,94 @@ impl Seen {
         .execute(ledger)
         .await
         .with_context(|| format!("failed to fill collect.seen of {source} from Bronze"))?;
+        Self::read(ledger, source).await
+    }
+
+    /// As [`Self::load`], for a source whose gzip JSON Lines objects each hold many answers. What the lines of an object not
+    /// counted yet tell is noted with its landing, as of when it was collected; a run only lands, and the next load counts it.
+    ///
+    /// # Errors
+    /// The database refuses, or an object cannot be read back.
+    pub async fn load_answers(
+        ledger: &PgPool,
+        source: &str,
+        storage: &dyn ObjectStorageService,
+        told: Told,
+    ) -> anyhow::Result<Self> {
+        let mut seen = Self::read(ledger, source).await?;
+        let uncounted: Vec<(String, String, String, Uuid, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT object.object_key, held.item, held.fingerprint, held.run_id, held.seen_at
+               FROM collect.seen_in_bronze AS held
+               JOIN catalog.source_catalog AS source ON source.slug = held.source
+               JOIN catalog.bronze_object AS object
+                 ON object.source_catalog_id = source.id AND object.ingestion_run_id = held.run_id
+                    AND object.checksum_sha256 = held.fingerprint
+              WHERE held.source = $1
+                AND NOT EXISTS (
+                    SELECT FROM collect.seen
+                     WHERE seen.source = held.source AND seen.item = held.item
+                       AND seen.run_id = held.run_id AND seen.fingerprint = held.fingerprint)
+              ORDER BY held.seen_at, object.object_key",
+        )
+        .bind(source)
+        .fetch_all(ledger)
+        .await
+        .with_context(|| format!("failed to read what Bronze holds of {source}"))?;
+        for (key, item, sha256, run, at) in uncounted {
+            let object = storage
+                .read_object_bytes(&key)
+                .await
+                .with_context(|| format!("failed to read {key} back"))?;
+            let (items, fingerprints): (Vec<_>, Vec<_>) = seen
+                .count(&object, told, at)
+                .with_context(|| format!("failed to read the lines of {key}"))?
+                .into_iter()
+                .unzip();
+            sqlx::query(
+                "WITH landed AS (
+                    INSERT INTO collect.seen (source, item, fingerprint, state, run_id, seen_at)
+                    VALUES ($1, $2, $3, 'landed', $4, $5))
+                 INSERT INTO collect.seen (source, item, fingerprint, state, seen_at)
+                 SELECT $1, item, fingerprint, 'noted', $5
+                   FROM unnest($6::text[], $7::text[]) AS answered(item, fingerprint)",
+            )
+            .bind(source)
+            .bind(&item)
+            .bind(&sha256)
+            .bind(run)
+            .bind(at)
+            .bind(items)
+            .bind(fingerprints)
+            .execute(ledger)
+            .await
+            .with_context(|| format!("failed to record what {key} answered"))?;
+            seen.give(&item, &sha256, at);
+            seen.last_landed = Some(item);
+        }
+        Ok(seen)
+    }
+
+    /// Adds what the lines of a gzip JSON Lines `object` tell, and returns it.
+    ///
+    /// # Errors
+    /// The object is none.
+    pub fn count(
+        &mut self,
+        object: &[u8],
+        told: Told,
+        at: DateTime<Utc>,
+    ) -> anyhow::Result<BTreeMap<String, String>> {
+        let mut lines = std::io::BufReader::new(MultiGzDecoder::new(object))
+            .lines()
+            .map(|line| Ok(serde_json::from_str(&line?)?));
+        let told = told(self, &mut lines)?;
+        for (item, fingerprint) in &told {
+            self.give(item, fingerprint, at);
+        }
+        Ok(told)
+    }
+
+    async fn read(ledger: &PgPool, source: &str) -> anyhow::Result<Self> {
         let items = sqlx::query_as::<_, (String, String, DateTime<Utc>)>(
             "SELECT DISTINCT ON (item) item, fingerprint, seen_at
                FROM collect.seen
@@ -89,6 +187,13 @@ impl Seen {
                 .collect(),
             last_landed,
         })
+    }
+
+    /// Every item, its last fingerprint and when it gave that.
+    pub fn items(&self) -> impl Iterator<Item = (&str, &str, DateTime<Utc>)> {
+        self.items
+            .iter()
+            .map(|(item, given)| (item.as_str(), given.fingerprint.as_str(), given.at))
     }
 
     /// The last fingerprint of `item`; none when it was never seen.
@@ -170,12 +275,16 @@ impl Seen {
             .await
             .with_context(|| format!("failed to record {item} of {} as seen", self.source))?;
         }
+        self.give(item, fingerprint, at);
+        Ok(())
+    }
+
+    fn give(&mut self, item: &str, fingerprint: &str, at: DateTime<Utc>) {
         let given = Given {
             fingerprint: fingerprint.to_owned(),
             at,
         };
         self.items.insert(item.to_owned(), given);
-        Ok(())
     }
 }
 

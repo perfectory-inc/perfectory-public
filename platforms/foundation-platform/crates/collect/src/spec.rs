@@ -22,6 +22,8 @@ pub struct Spec {
     pub releases: Option<Limits>,
     /// What holds of every dataset of [`Mode::Months`].
     pub months: Option<MonthRules>,
+    /// How the files its answers name are downloaded.
+    pub media: Option<MediaRules>,
     pub datasets: BTreeMap<String, Dataset>,
 }
 
@@ -35,6 +37,18 @@ pub struct Limits {
     pub agent_file_bytes: u64,
     /// What every file is, when all are the same.
     pub format: Option<FileFormat>,
+}
+
+/// How a source's media are downloaded.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MediaRules {
+    /// The only host asked for a file.
+    pub host: String,
+    pub timeout_seconds: u64,
+    /// A larger file is not stored.
+    pub max_file_bytes: u64,
+    pub at_once: usize,
 }
 
 /// How the months of a source are asked, and when one is asked again.
@@ -73,11 +87,36 @@ pub struct Dataset {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
+    Answers(Answers),
     Files(Files),
     Months(Months),
     Pages(Pages),
     Releases(Releases),
     Table(Table),
+}
+
+/// Every answer of one run: each stands alone, and what it was asked is what it is.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Answers {
+    /// The provider's address of the API, whose last name is its operation.
+    pub path: String,
+    /// What a run's file is called in Bronze.
+    pub file: String,
+    /// The rows of a page, the most the provider gives; none when an answer is one page.
+    pub page_rows: Option<u64>,
+    /// The days it is listed for, when it is listed by day.
+    pub opened: Option<Window>,
+    /// The dataset whose rows it is asked for.
+    pub asked_of: Option<String>,
+}
+
+/// The days around today.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Window {
+    pub days_before: i64,
+    pub days_after: i64,
 }
 
 /// Whole files, each an edition.
@@ -223,12 +262,12 @@ impl Spec {
             base_url: Some(self.base_url.clone()),
             auth_kind: match &dataset.mode {
                 Mode::Files(_) | Mode::Pages(_) | Mode::Table(_) => SourceAuthKind::NoAuth,
-                Mode::Months(_) => SourceAuthKind::ServiceKey,
+                Mode::Answers(_) | Mode::Months(_) => SourceAuthKind::ServiceKey,
                 Mode::Releases(_) => SourceAuthKind::Manual,
             },
             payload_format: match &dataset.mode {
                 Mode::Files(files) => files.format.into(),
-                Mode::Months(_) | Mode::Pages(_) => SourcePayloadFormat::Json,
+                Mode::Answers(_) | Mode::Months(_) | Mode::Pages(_) => SourcePayloadFormat::Json,
                 Mode::Table(_) => SourcePayloadFormat::Html,
                 Mode::Releases(_) => self
                     .releases
@@ -255,15 +294,16 @@ impl Dataset {
     #[must_use]
     pub fn leaf(&self) -> String {
         match &self.mode {
+            Mode::Answers(answers) => answers.file.clone(),
             Mode::Table(table) => table.file.clone(),
             _ => self.slug.replace('_', "-"),
         }
     }
 
-    /// The provider's `id` of one edition in the ledger's alphabet, under the dataset's name; a table has no editions.
+    /// The provider's `id` of one edition in the ledger's alphabet, under the dataset's name; answers and a table have no editions.
     #[must_use]
     pub fn edition_id(&self, id: &str) -> String {
-        if matches!(self.mode, Mode::Table(_)) {
+        if matches!(self.mode, Mode::Answers(_) | Mode::Table(_)) {
             return self.leaf();
         }
         format!(
@@ -278,13 +318,23 @@ impl Dataset {
     pub fn operation(&self) -> String {
         match &self.mode {
             Mode::Files(files) => format!("fileData{}", files.pk),
-            Mode::Months(months) => {
-                let operation = months.path.rsplit('/').next();
-                operation.unwrap_or_default().to_owned()
+            Mode::Answers(Answers { path, .. }) | Mode::Months(Months { path }) => {
+                path.rsplit('/').next().unwrap_or_default().to_owned()
             }
             Mode::Pages(pages) => format!("stdData{}", pages.pk),
             Mode::Releases(_) => self.slug.clone(),
             Mode::Table(table) => table.operation.clone(),
+        }
+    }
+
+    /// Its API.
+    ///
+    /// # Errors
+    /// It is received in another shape.
+    pub fn answers(&self) -> anyhow::Result<&Answers> {
+        match &self.mode {
+            Mode::Answers(answers) => Ok(answers),
+            _ => bail!("{} is not received by its answers", self.slug),
         }
     }
 

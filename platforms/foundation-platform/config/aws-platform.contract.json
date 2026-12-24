@@ -1074,7 +1074,6 @@
       "copy-customer-photos": "FOUNDATION_PLATFORM_CUSTOMER_PHOTO_COPY",
       "run-complex-document-facts": "FOUNDATION_PLATFORM_COMPLEX_DOCUMENT_FACTS",
       "collect-courtauction-go-kr": "FOUNDATION_PLATFORM_COURT_AUCTION",
-      "collect-data-go-kr-onbid": "FOUNDATION_PLATFORM_DATA_GO_KR_ONBID",
       "collect-industrial-complex-address-source": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_ADDRESS_SOURCE",
       "collect-industrial-complex-notice-attachments": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_NOTICE",
       "collect-industrial-land-sale-notices": "FOUNDATION_PLATFORM_INDUSTRIAL_LAND_SALE_NOTICE",
@@ -2958,12 +2957,16 @@
       },
       "onbid_public_auction_collect": {
         "role": "collect-onbid",
-        "command": "collect-data-go-kr-onbid",
-        "beat": {"every": "day", "window": {"from": 0, "hours": 2, "timezone": "Asia/Seoul"}, "reason": "Within the first two hours of the KST day: the provider counts each API's daily traffic by KST day, so the one run spends that day's budget and ends before the next. Once a day (owner decision 2026-11-27, after the check the owner asked for on 2026-11-26). The owner accepts the rounds a daily read never sees: a round leaves the item list when its bidding ends and a round the list never showed is never asked at item_bid_result, so a round listed under a day is lost for good. Measured in Silver 2026-11-27 (rounds first listed 11-10..11-26 that had ended): 12 of 2,227 rounds (0.54 %) were listed under 24 h, 9 under 12 h; median 167.7 h. The bid results of the rounds it does see are not lost: a closed round is asked after it closes (pending_results). On the host the job ran hourly with a full list pass every 3 hours (item_list.every_hours). One daily run does what 24 hourly runs did: every per-run limit is 24 times its hourly size, never above the media's daily limit, and the media time budgets are 24 times theirs. Since 2026-12-02 (owner) no API has a bound of our own: the provider's quota answer stops it for the KST day."},
+        "command": "collect",
+        "beat": {"every": "day", "window": {"from": 0, "hours": 2, "timezone": "Asia/Seoul"}, "reason": "Within the first two hours of the KST day: the provider counts each API's daily traffic by KST day, so the one run spends that day's and ends before the next. A daily read never sees a round listed for less than a day: 12 of 2,227 (0.54 %) of the rounds that ended 11-10..11-26 were listed under 24 h, median 167.7 h (Silver, measured 2026-11-27). The owner accepts those. The results of the rounds it sees are not lost: a round is asked for after it leaves the list."},
         "size": "large",
         "handover": "none",
+        "state": "ledger",
         "secrets": ["DATA_GO_KR_SERVICE_KEY"],
-        "environment": {},
+        "environment": {
+          "SOURCE": "data-go-kr-onbid",
+          "DATASETS": "onbid_real_estate_item,onbid_item_bid_result,onbid_real_estate_item_detail,onbid_item_bid_info,onbid_announcement,onbid_announcement_detail,onbid_announcement_bid_result"
+        },
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=datagokr__onbid_announcement/",

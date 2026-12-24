@@ -5,12 +5,14 @@ use std::path::PathBuf;
 use anyhow::Context as _;
 use chrono::Utc;
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
+use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::{
     ledger_pool, pipes,
     provider_outcome::{self, Stopped},
     public_data_control_support::bronze_force_refetch_enabled,
 };
 use foundation_shared_kernel::settings;
+use sqlx::PgPool;
 
 use crate::{
     bronze::Bronze,
@@ -20,11 +22,12 @@ use crate::{
     },
     content_spool::SpoolDir,
     http::Http,
+    media_store::MediaStore,
     mode::releases::{distinct, newest_first, receive, Catalogue, Spool},
     seen::Seen,
     source::Source,
     sources::{self, code_go_kr, Make},
-    spec::Dataset,
+    spec::{Dataset, Spec},
 };
 
 /// Collects the datasets `FOUNDATION_PLATFORM_COLLECT_DATASETS` names of the source `FOUNDATION_PLATFORM_COLLECT_SOURCE`.
@@ -33,7 +36,7 @@ use crate::{
 /// The settings are wrong or the ledger is out of reach. A dataset that fails does not stop the others: the run ends
 /// failed and names each.
 pub async fn run() -> anyhow::Result<()> {
-    let (spec, make) = sources::named(&settings::required("FOUNDATION_PLATFORM_COLLECT_SOURCE")?)?;
+    let (spec, kind) = sources::named(&settings::required("FOUNDATION_PLATFORM_COLLECT_SOURCE")?)?;
     let datasets = spec.selected(&settings::required("FOUNDATION_PLATFORM_COLLECT_DATASETS")?)?;
     live_write_target_preflight().context("the collection may not write to this target")?;
     let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
@@ -41,15 +44,34 @@ pub async fn run() -> anyhow::Result<()> {
     let storage = live_write_bronze_object_storage_from_env().await?;
     let http = Http::new(&spec, &spec.base_url)?;
     let at = Utc::now();
-    let regions = match make {
+    let regions = match kind {
         Make::Regions(_) => Some(code_go_kr::regions(&pool, &ledger, at).await?),
         _ => None,
     };
+    let streaming = match &spec.media {
+        Some(_) => Some(live_write_bronze_streaming_object_storage_from_env().await?),
+        None => None,
+    };
     let (mut landed, mut failed) = (0, Vec::new());
     for dataset in datasets {
-        let seen = Seen::load(&pool, &spec.bronze_source(dataset)?).await?;
+        let seen = seen_of(&pool, &spec, dataset, storage.as_ref(), kind).await?;
         let mut out = Bronze::new(&spec, dataset, seen, &ledger, storage.as_ref(), at);
-        let failures = match make {
+        out.media = streaming.as_deref().map(|stream| MediaStore {
+            head: storage.as_ref(),
+            stream,
+        });
+        let failures = match kind {
+            Make::Answers(make, _) => {
+                let listed = match &dataset.answers()?.asked_of {
+                    Some(list) => {
+                        let list = spec.datasets.get(list).context("asked of no dataset")?;
+                        Some(seen_of(&pool, &spec, list, storage.as_ref(), kind).await?)
+                    }
+                    None => None,
+                };
+                let sources = make(&spec, dataset, &out.seen, listed.as_ref(), at)?;
+                collect(&sources, &http, &mut out).await
+            }
             Make::Sources(make) => collect(&make(dataset)?, &http, &mut out).await,
             Make::Regions(make) => {
                 let regions = regions.as_ref().context("the regions were read")?;
@@ -86,6 +108,23 @@ fn ended(failed: Failed) -> anyhow::Result<Option<String>> {
         Some(error) if left => Ok(Some(format!("{error:#}"))),
         Some(error) => Err(error),
         None => Ok(None),
+    }
+}
+
+/// What `dataset` gave before.
+async fn seen_of(
+    ledger: &PgPool,
+    spec: &Spec,
+    dataset: &Dataset,
+    storage: &dyn ObjectStorageService,
+    kind: Make,
+) -> anyhow::Result<Seen> {
+    let source = spec.bronze_source(dataset)?;
+    match kind {
+        Make::Answers(_, told) => {
+            Seen::load_answers(ledger, &source, storage, told(dataset.answers()?)?).await
+        }
+        _ => Seen::load(ledger, &source).await,
     }
 }
 

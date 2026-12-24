@@ -33,7 +33,7 @@ use tokio::time::Instant;
 
 use super::{Asking, Collection, Search, SourceContract, Stop, KST_HOURS};
 use crate::bronze_line_objects::JsonLinesWriter;
-use crate::media_store::{store_bytes, Stored};
+use collect::media_store::{store_bytes, Stored};
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct PhotoFields {
@@ -285,7 +285,7 @@ pub(crate) fn photo_prefix_of(object_prefix_from: &str) -> anyhow::Result<Object
         file == "data-go-kr-onbid.contract.json",
         "photos.object_prefix_from names {file}; the store's writer contract is data-go-kr-onbid.contract.json"
     );
-    let onbid: JsonValue = serde_json::from_str(crate::data_go_kr_onbid_collect::CONTRACT_JSON)
+    let onbid: JsonValue = serde_json::from_str(collect::sources::onbid::CONTRACT)
         .context("data-go-kr-onbid.contract.json is not valid")?;
     let prefix = onbid
         .pointer(pointer)
@@ -322,7 +322,7 @@ pub(crate) struct Named {
     sha256: String,
     media_format: String,
     size_bytes: u64,
-    source: Option<crate::media_store::SourceMedia>,
+    source: Option<collect::media_store::SourceMedia>,
 }
 
 /// The photos a run has stored or found stored, by the received bytes' hash: a case's properties

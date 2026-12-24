@@ -211,6 +211,60 @@ async fn a_month_is_seen_by_the_name_in_its_key() -> TestResult {
     Ok(())
 }
 
+/// An object of answers is counted once, by the load after the run that landed it, and what it tells is as of its run.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create databases and roles, and psql"]
+async fn what_the_answers_of_bronze_tell_is_counted_once() -> TestResult {
+    let pool = shared_login("foundation_api").await?;
+    let slug = format!("answers_{}", Uuid::now_v7().simple());
+    let spec = Spec::of(&format!(
+        "provider: data.go.kr\nbase_url: https://example.invalid\nuser_agent: test\nrequest_timeout_seconds: 1\ndatasets:\n  {slug}:\n    name_ko: 합성\n    institution_ko: 합성기관\n    mode:\n      answers:\n        path: /SyntheticSvc/getSynthetic\n        file: synthetic\n"
+    ))?;
+    let source = format!("datagokr__{slug}");
+    let root = tempfile::tempdir()?;
+    let storage = FileObjectStorage::new(root.path())?;
+    let ledger = PgBronzeIngestUnitOfWork::new(pool.clone());
+    let at = DateTime::parse_from_rfc3339("2020-05-02T03:04:05Z")?.to_utc();
+    // How many answers named each item, over the ones before.
+    let told: Told = |seen, lines| {
+        let mut told = BTreeMap::new();
+        for line in lines {
+            let item = line?["item"].as_str().context("item")?.to_owned();
+            let before = told.get(&item).map(String::as_str).or(seen.get(&item));
+            let before: u32 = before.map_or(Ok(0), str::parse)?;
+            told.insert(item, (before + 1).to_string());
+        }
+        Ok(told)
+    };
+    let seen = Seen::load_answers(&pool, &source, &storage, told).await?;
+    let mut out = Bronze::new(&spec, &spec.datasets[&slug], seen, &ledger, &storage, at);
+    for lines in [["A", "B"], ["B", "C"]] {
+        let lines = lines.map(|item| format!("{{\"item\": \"{item}\"}}"));
+        out.answers(&lines, Whole::body()).await?;
+        out.at += Duration::hours(1);
+    }
+    assert_eq!(out.landed(), 2);
+    assert!(landed(&pool, &source).await?[0].is_empty());
+
+    let seen = Seen::load_answers(&pool, &source, &storage, told).await?;
+    let [ledger, bronze] = landed(&pool, &source).await?;
+    assert_eq!(ledger.len(), 2);
+    assert_eq!(ledger, bronze);
+    let later = at + Duration::hours(1);
+    for (item, answers, when) in [("A", "1", at), ("B", "2", later), ("C", "1", later)] {
+        assert_eq!(
+            (seen.get(item), seen.when(item)),
+            (Some(answers), Some(when))
+        );
+    }
+
+    let again = Seen::load_answers(&pool, &source, &storage, told).await?;
+    assert_eq!(landed(&pool, &source).await?[0].len(), 2);
+    assert_eq!(again.items, seen.items);
+    assert_eq!(again.last_landed(), seen.last_landed());
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create databases and roles, and psql"]
 async fn nothing_seen_is_changed_or_removed() -> TestResult {

@@ -702,16 +702,6 @@ fn industrial_complex_address_source_commands_are_explicit() -> anyhow::Result<(
     Ok(())
 }
 
-/// The Onbid public-auction collector: one subcommand, every due API in one run.
-#[test]
-fn data_go_kr_onbid_collect_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "collect-data-go-kr-onbid"])?,
-        Command::CollectDataGoKrOnbid
-    );
-    Ok(())
-}
-
 /// The collection engine; the lane's environment names the source.
 #[test]
 fn collect_command_is_explicit() -> anyhow::Result<()> {

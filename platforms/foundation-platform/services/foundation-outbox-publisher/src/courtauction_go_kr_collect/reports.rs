@@ -25,7 +25,7 @@ use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;
 
 use super::{specs::says_gone, Search, Stop};
-use crate::media_store::{spool_response, store_spooled_shown, MediaStore, Stored};
+use collect::media_store::{spool_response, store_spooled_shown, MediaStore, Stored};
 
 /// The contract's `appraisal_reports`.
 #[derive(Clone, Debug, Deserialize)]

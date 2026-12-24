@@ -60,7 +60,7 @@ use crate::bronze_object_storage::{
 use crate::industrial_complex_notice_collect::{
     media_prefix, store_attachment, AttachmentReport, StoreOutcome,
 };
-use crate::media_store::{MediaStore, Spooled};
+use collect::media_store::{MediaStore, Spooled};
 use foundation_shared_kernel::settings;
 
 /// `datasets/silver/industrial-land-sale-notice/industrial-land-sale-notice.contract.json`, as compiled in.

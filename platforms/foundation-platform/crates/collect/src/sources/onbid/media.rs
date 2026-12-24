@@ -1,0 +1,320 @@
+//! The files 온비드's details name: photos, appraisals, maps and attachments. Each is stored once by its content, and the
+//! line that named it by address names it by hash, which the Silver media index reads.
+//!
+//! The photo a detail names is a thumbnail. Its original is asked for by the contract's rule and written beside it.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use anyhow::{ensure, Context as _};
+use foundation_shared_kernel::ObjectKeyPrefix;
+use futures_util::StreamExt as _;
+use reqwest::Url;
+use serde::Deserialize;
+use serde_json::{json, Value as JsonValue};
+
+use crate::{
+    media_store::{spool_response, store_spooled_shown, MediaStore, Stored, StoredMedia},
+    spec::{MediaRules, Spec},
+};
+
+/// The key beside a list (`<field>Original`) naming the originals of its thumbnails.
+const ORIGINAL: &str = "Original";
+
+/// The contract's `media`, as far as the collector reads it.
+#[derive(Clone, Deserialize)]
+pub struct Contract {
+    object_prefix: String,
+    fields: Fields,
+}
+
+/// Which fields of an answer name files, by shape; the value is the Silver index's kind.
+#[derive(Clone, Deserialize)]
+struct Fields {
+    /// `[{urlAdr}]`.
+    list: BTreeMap<String, String>,
+    /// Addresses joined by `|`.
+    pipe: BTreeMap<String, String>,
+    /// The lists whose files are thumbnails.
+    originals: BTreeMap<String, OriginalRule>,
+}
+
+/// How a thumbnail's address becomes its original's: on a path that ends with `path_suffix`, each `query` key is set.
+#[derive(Clone, Deserialize)]
+struct OriginalRule {
+    path_suffix: String,
+    query: BTreeMap<String, String>,
+    /// The longest side of the provider's thumbnails: an original is larger.
+    thumbnail_longest_px: u32,
+}
+
+impl OriginalRule {
+    /// The original's address; none when the rule does not hold of `url` or changes nothing.
+    fn of(&self, url: &str) -> Option<String> {
+        let mut parsed = Url::parse(url).ok()?;
+        if !parsed.path().ends_with(&self.path_suffix) {
+            return None;
+        }
+        let kept: Vec<_> = parsed
+            .query_pairs()
+            .filter(|(key, _)| !self.query.contains_key(key.as_ref()))
+            .map(|(key, value)| (key.into_owned(), value.into_owned()))
+            .collect();
+        parsed
+            .query_pairs_mut()
+            .clear()
+            .extend_pairs(kept)
+            .extend_pairs(&self.query);
+        let original = parsed.to_string();
+        (original != url).then_some(original)
+    }
+}
+
+impl Contract {
+    /// Whether every file `item`, a landed answer's row, names is stored. A thumbnail without an original is not: the
+    /// provider has none, or it did not come.
+    pub fn all_stored(&self, item: &JsonValue) -> bool {
+        let sequences = |field: String| -> BTreeSet<u64> {
+            let stored = item[field.as_str()].as_array().into_iter().flatten();
+            stored
+                .filter_map(|file| file["sequence"].as_u64())
+                .collect()
+        };
+        let all_in = |stored: &BTreeSet<u64>, count: usize| {
+            (0..count as u64).all(|sequence| stored.contains(&sequence))
+        };
+        let lists = self.fields.list.keys().all(|field| {
+            let files = item[field.as_str()].as_array().into_iter().flatten();
+            files
+                .filter(|file| {
+                    file["urlAdr"]
+                        .as_str()
+                        .is_some_and(|url| !url.trim().is_empty())
+                })
+                .all(|file| file["sha256"].is_string())
+        });
+        let pipes = self.fields.pipe.keys().all(|field| {
+            all_in(
+                &sequences(format!("{field}Media")),
+                addresses(&item[field.as_str()]).len(),
+            )
+        });
+        let originals = self.fields.originals.keys().all(|field| {
+            let count = item[field.as_str()].as_array().map_or(0, Vec::len);
+            all_in(&sequences(format!("{field}{ORIGINAL}")), count)
+        });
+        lists && pipes && originals
+    }
+}
+
+/// The media side of one API.
+pub struct Media {
+    rules: MediaRules,
+    fields: Fields,
+    prefix: ObjectKeyPrefix,
+    client: reqwest::Client,
+}
+
+impl Media {
+    pub fn of(spec: &Spec, contract: Contract) -> anyhow::Result<Self> {
+        let rules = spec.media.clone().context("source.yaml says no media")?;
+        Ok(Self {
+            client: reqwest::Client::builder()
+                .user_agent(&spec.user_agent)
+                .timeout(std::time::Duration::from_secs(rules.timeout_seconds))
+                .build()
+                .context("failed to build the media client")?,
+            prefix: ObjectKeyPrefix::parse(&contract.object_prefix)
+                .context("media.object_prefix")?,
+            fields: contract.fields,
+            rules,
+        })
+    }
+
+    /// Stores the files the answer of `line` names, and returns the line that names them by hash; none when nothing was
+    /// stored. A file that does not come leaves its address, so the answer is not whole and is asked again.
+    pub async fn stored(&self, line: &str, store: MediaStore<'_>) -> Option<String> {
+        let mut record: JsonValue = serde_json::from_str(line).ok()?;
+        let mut answer: JsonValue = serde_json::from_str(record["body"].as_str()?).ok()?;
+        let items = answer.pointer_mut("/body/items/item")?;
+        let items = match items {
+            JsonValue::Array(items) => items.as_mut_slice(),
+            item => std::slice::from_mut(item),
+        };
+        let files = self.files(items, store).await;
+        let mut changed = false;
+        for item in items {
+            changed |= self.name_by_hash(item, &files);
+        }
+        if !changed {
+            return None;
+        }
+        record["body"] = serde_json::to_string(&answer).ok()?.into();
+        serde_json::to_string(&record).ok()
+    }
+
+    /// The stored files of `items`, by address.
+    async fn files(
+        &self,
+        items: &[JsonValue],
+        store: MediaStore<'_>,
+    ) -> HashMap<String, StoredMedia> {
+        // An address, and the longest side of the thumbnail when it is an original's.
+        let mut wanted: BTreeMap<String, Option<u32>> = BTreeMap::new();
+        for item in items {
+            for field in self.fields.list.keys().chain(self.fields.pipe.keys()) {
+                for url in addresses(&item[field.as_str()]) {
+                    if !self.is_the_providers(&url) {
+                        continue;
+                    }
+                    if let Some(rule) = self.fields.originals.get(field) {
+                        if let Some(original) = rule.of(&url) {
+                            wanted.insert(original, Some(rule.thumbnail_longest_px));
+                        }
+                    }
+                    wanted.insert(url, None);
+                }
+            }
+        }
+        futures_util::stream::iter(wanted)
+            .map(|(url, thumbnail)| async move {
+                let stored = self.store(&url, store).await;
+                let file = match stored {
+                    Ok(Stored::New(file) | Stored::Deduplicated(file)) => file,
+                    Ok(Stored::Oversize | Stored::UnknownFormat | Stored::Gone) => return None,
+                    Err(error) => {
+                        tracing::warn!(error = %format!("{error:#}"), "a file did not come");
+                        return None;
+                    }
+                };
+                // An image no larger than the thumbnail: the rule no longer reaches originals. One whose size cannot be
+                // told is let through.
+                let is_thumbnail = thumbnail
+                    .zip(file.longest_px)
+                    .is_some_and(|(thumbnail, longest)| longest <= thumbnail);
+                (!is_thumbnail).then_some((url, file))
+            })
+            .buffer_unordered(self.rules.at_once)
+            .filter_map(|file| async { file })
+            .collect()
+            .await
+    }
+
+    /// Only the provider's own host is asked: an answer cannot send the collector elsewhere.
+    fn is_the_providers(&self, url: &str) -> bool {
+        Url::parse(url).is_ok_and(|url| {
+            url.host_str()
+                .is_some_and(|host| host.eq_ignore_ascii_case(&self.rules.host))
+        })
+    }
+
+    async fn store(&self, url: &str, store: MediaStore<'_>) -> anyhow::Result<Stored> {
+        let response = self.client.get(url).send().await;
+        let response = response.map_err(|error| error.without_url())?;
+        let status = response.status();
+        if status.is_client_error() {
+            return Ok(Stored::Gone);
+        }
+        ensure!(status.is_success(), "a file answered HTTP {status}");
+        let cap = self.rules.max_file_bytes;
+        if response.content_length().is_some_and(|bytes| bytes > cap) {
+            return Ok(Stored::Oversize);
+        }
+        let spooled = spool_response(response, cap).await?;
+        store_spooled_shown(&spooled, &self.prefix, store).await
+    }
+
+    /// Names the stored files of one row, and returns whether there was any: an entry of a list by its hash instead of its
+    /// address, a joined field's files in `<field>Media` and a thumbnail's original in `<field>Original`, by their place.
+    fn name_by_hash(&self, item: &mut JsonValue, files: &HashMap<String, StoredMedia>) -> bool {
+        let mut beside = Vec::new();
+        for field in self.fields.pipe.keys() {
+            let urls = addresses(&item[field.as_str()]);
+            let named = urls.iter().enumerate();
+            let named = named.filter_map(|(at, url)| Some(at_its_place(at, files.get(url)?)));
+            beside.push((format!("{field}Media"), named.collect()));
+        }
+        for (field, rule) in &self.fields.originals {
+            let mut named = Vec::new();
+            let thumbnails = item[field.as_str()].as_array().into_iter().flatten();
+            for (sequence, entry) in thumbnails.enumerate() {
+                let url = entry["urlAdr"].as_str().unwrap_or_default().trim();
+                let Some(original) = rule.of(url).and_then(|original| files.get(&original)) else {
+                    continue;
+                };
+                // The same bytes: the thumbnail is the original already.
+                if files
+                    .get(url)
+                    .is_none_or(|file| file.sha256 != original.sha256)
+                {
+                    named.push(at_its_place(sequence, original));
+                }
+            }
+            beside.push((format!("{field}{ORIGINAL}"), named));
+        }
+        let mut changed = false;
+        for (field, named) in beside {
+            if !named.is_empty() {
+                item[field.as_str()] = JsonValue::Array(named);
+                changed = true;
+            }
+        }
+        for field in self.fields.list.keys() {
+            let entries = item
+                .get_mut(field.as_str())
+                .and_then(JsonValue::as_array_mut);
+            for entry in entries.into_iter().flatten() {
+                let file = entry["urlAdr"]
+                    .as_str()
+                    .and_then(|url| files.get(url.trim()));
+                if let (Some(file), Some(entry)) = (file, entry.as_object_mut()) {
+                    entry.insert(
+                        "urlAdr".to_owned(),
+                        format!("sha256:{}", file.sha256).into(),
+                    );
+                    entry.extend(facts(file));
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+}
+
+/// The addresses a field holds, in order.
+fn addresses(value: &JsonValue) -> Vec<String> {
+    let texts: Vec<&str> = match value {
+        JsonValue::String(text) => text.split('|').collect(),
+        JsonValue::Array(entries) => entries
+            .iter()
+            .filter_map(|entry| entry.as_str().or_else(|| entry["urlAdr"].as_str()))
+            .collect(),
+        _ => Vec::new(),
+    };
+    texts
+        .into_iter()
+        .map(str::trim)
+        .filter(|url| !url.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+fn at_its_place(sequence: usize, file: &StoredMedia) -> JsonValue {
+    let mut named = serde_json::Map::from_iter([("sequence".to_owned(), sequence.into())]);
+    named.extend(facts(file));
+    named.into()
+}
+
+/// What the Silver index reads of a stored file; of a display master, the file it was made from too.
+fn facts(file: &StoredMedia) -> serde_json::Map<String, JsonValue> {
+    let mut facts = serde_json::Map::from_iter([
+        ("sha256".to_owned(), json!(file.sha256)),
+        ("media_format".to_owned(), json!(file.media_format)),
+        ("size_bytes".to_owned(), json!(file.size_bytes)),
+    ]);
+    if let Some(source) = &file.source {
+        facts.insert("source_sha256".to_owned(), json!(source.sha256));
+        facts.insert("source_media_format".to_owned(), json!(source.media_format));
+        facts.insert("source_size_bytes".to_owned(), json!(source.size_bytes));
+    }
+    facts
+}

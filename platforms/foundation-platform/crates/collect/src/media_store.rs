@@ -1,5 +1,5 @@
 //! The one content-addressed media store every photo source writes to:
-//! 공매 downloads (`onbid_media.rs`) and 경매 photos both end in [`store_bytes`], so
+//! 공매 downloads (`sources/onbid/media.rs`) and 경매 photos both end in [`store_bytes`], so
 //! the key, the format sniffing, the size cap, the dedup and the cache policy cannot differ between
 //! sources. A photo's display sizes are made at the edge when it is viewed.
 //!
@@ -47,29 +47,29 @@ fn parcel_media() -> anyhow::Result<&'static ParcelMedia> {
 
 /// The content-addressed facts a stored (or already-present) media file yields for a Silver photo
 /// index. Identical bytes always give the same three, so a re-seen or deduplicated file still maps.
-pub(crate) struct StoredMedia {
-    pub(crate) sha256: String,
+pub struct StoredMedia {
+    pub sha256: String,
     /// `MediaFormat::extension` of the stored file.
-    pub(crate) media_format: String,
-    pub(crate) size_bytes: u64,
+    pub media_format: String,
+    pub size_bytes: u64,
     /// The longest side its header declares, when stored this run and readable.
-    pub(crate) longest_px: Option<u32>,
+    pub longest_px: Option<u32>,
     /// The file as received, when it is not one the screens read and this is its display master:
     /// kept under `<prefix>/received/sha256/`, named in the Bronze line beside it.
-    pub(crate) source: Option<SourceMedia>,
+    pub source: Option<SourceMedia>,
 }
 
 /// A received file kept as is beside its display master.
 #[derive(Clone, Debug, Eq, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(crate) struct SourceMedia {
-    pub(crate) sha256: String,
+pub struct SourceMedia {
+    pub sha256: String,
     /// `MediaFormat::extension` of the received file (`bmp`, `tif`).
-    pub(crate) media_format: String,
-    pub(crate) size_bytes: u64,
+    pub media_format: String,
+    pub size_bytes: u64,
 }
 
 /// What storing one file came to.
-pub(crate) enum Stored {
+pub enum Stored {
     New(StoredMedia),
     Deduplicated(StoredMedia),
     Oversize,
@@ -88,7 +88,7 @@ pub(crate) enum Stored {
 ///
 /// # Errors
 /// The store refused the HEAD or the write (retried by a later run).
-pub(crate) async fn store_bytes(
+pub async fn store_bytes(
     bytes: &[u8],
     prefix: &ObjectKeyPrefix,
     storage: &dyn ObjectStorageService,
@@ -145,15 +145,15 @@ pub(crate) async fn store_bytes(
 /// The two ports an attachment is stored through: the HEAD that finds its content key already there,
 /// so a file seen before is not sent again, and the streaming put that sends a spooled file from disk.
 #[derive(Clone, Copy)]
-pub(crate) struct MediaStore<'a> {
-    pub(crate) head: &'a dyn ObjectStorageService,
-    pub(crate) stream: &'a dyn ObjectStorageStreamingService,
+pub struct MediaStore<'a> {
+    pub head: &'a dyn ObjectStorageService,
+    pub stream: &'a dyn ObjectStorageStreamingService,
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "test-fixtures"))]
 impl<'a> MediaStore<'a> {
     /// Both ports of one adapter that is both (the file store the tests write to).
-    pub(crate) fn of<Storage>(storage: &'a Storage) -> Self
+    pub fn of<Storage>(storage: &'a Storage) -> Self
     where
         Storage: ObjectStorageService + ObjectStorageStreamingService,
     {
@@ -177,7 +177,7 @@ const SPOOL_START_BYTES: usize = 4096;
 /// attachment whole, and a copy of it for the put, took Factory-on's first run to 977.6 MB under its
 /// 1 GB cap (2026-11-22). Bytes past `max_bytes` are hashed and counted but not kept: the file is then
 /// `oversize` and is not stored.
-pub(crate) struct Spool {
+pub struct Spool {
     file: tokio::fs::File,
     path: tempfile::TempPath,
     hasher: Sha256,
@@ -190,18 +190,18 @@ pub(crate) struct Spool {
 }
 
 /// A spooled file: its hash, length and format, and the file on disk, removed when this drops.
-pub(crate) struct Spooled {
+pub struct Spooled {
     path: tempfile::TempPath,
-    pub(crate) sha256: Sha256Hex,
-    pub(crate) size_bytes: u64,
-    pub(crate) format: MediaFormat,
+    pub sha256: Sha256Hex,
+    pub size_bytes: u64,
+    pub format: MediaFormat,
     /// Whether [`MediaFormat::sniff`] names the format: a photo source stores only such a file.
-    pub(crate) shown: bool,
+    pub shown: bool,
     /// The file's first bytes (at most [`SPOOL_START_BYTES`]).
     // Read by the court auction collector, which is built on unix only.
     #[cfg_attr(not(any(unix, test)), allow(dead_code))]
-    pub(crate) start: Vec<u8>,
-    pub(crate) oversize: bool,
+    pub start: Vec<u8>,
+    pub oversize: bool,
     longest_px: Option<u32>,
 }
 
@@ -210,7 +210,7 @@ impl Spool {
     ///
     /// # Errors
     /// The temporary file could not be made.
-    pub(crate) fn create(max_bytes: u64) -> anyhow::Result<Self> {
+    pub fn create(max_bytes: u64) -> anyhow::Result<Self> {
         let (file, path) = tempfile::NamedTempFile::new()
             .context("failed to create a spool file")?
             .into_parts();
@@ -230,7 +230,7 @@ impl Spool {
     ///
     /// # Errors
     /// The spool file could not be written.
-    pub(crate) async fn push(&mut self, chunk: &[u8]) -> anyhow::Result<()> {
+    pub async fn push(&mut self, chunk: &[u8]) -> anyhow::Result<()> {
         self.hasher.update(chunk);
         let room = usize::try_from(self.max_bytes.saturating_sub(self.size_bytes))
             .unwrap_or(usize::MAX)
@@ -268,7 +268,7 @@ impl Spool {
     ///
     /// # Errors
     /// The spool file could not be flushed.
-    pub(crate) async fn finish(mut self) -> anyhow::Result<Spooled> {
+    pub async fn finish(mut self) -> anyhow::Result<Spooled> {
         self.file
             .flush()
             .await
@@ -305,7 +305,7 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
 ///
 /// # Errors
 /// The body broke off, or the spool file could not be written.
-pub(crate) async fn spool_response(
+pub async fn spool_response(
     mut response: reqwest::Response,
     max_bytes: u64,
 ) -> anyhow::Result<Spooled> {
@@ -326,7 +326,7 @@ pub(crate) async fn spool_response(
 ///
 /// # Errors
 /// The store refused the HEAD or the write (retried by a later run).
-pub(crate) async fn store_spooled(
+pub async fn store_spooled(
     spooled: &Spooled,
     prefix: &ObjectKeyPrefix,
     store: MediaStore<'_>,
@@ -346,7 +346,7 @@ pub(crate) async fn store_spooled(
 /// The store refused the HEAD or the write (retried by a later run).
 // Called by the court auction collector, which is built on unix only.
 #[cfg_attr(not(unix), allow(dead_code))]
-pub(crate) async fn store_spooled_document(
+pub async fn store_spooled_document(
     spooled: &Spooled,
     prefix: &ObjectKeyPrefix,
     store: MediaStore<'_>,
@@ -419,7 +419,7 @@ async fn store_spooled_at(
 ///
 /// # Errors
 /// The store refused the HEAD or the write (retried by a later run), or the spool could not be read.
-pub(crate) async fn store_spooled_shown(
+pub async fn store_spooled_shown(
     spooled: &Spooled,
     prefix: &ObjectKeyPrefix,
     store: MediaStore<'_>,
@@ -467,7 +467,7 @@ async fn store_served(
 }
 
 /// Writes `body` once at its content key; `false` when the key was already there (the same bytes).
-pub(crate) async fn put_once(
+pub async fn put_once(
     storage: &dyn ObjectStorageService,
     key: &ObjectKey,
     body: Vec<u8>,
