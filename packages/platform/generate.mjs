@@ -1,0 +1,63 @@
+// Writes generated/ from the platform services' OpenAPI documents: for each service its types, one function an
+// operation and the TanStack Query options of each, and the table of what a web's relay passes on (relay.ts).
+import { readFileSync, writeFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { createClient } from "@hey-api/openapi-ts";
+
+process.chdir(fileURLToPath(new URL(".", import.meta.url)));
+
+/** The services a web calls as its member; each is a folder here and an entry of package.json `exports`. */
+const SERVICES = ["member"];
+const document = (service) =>
+  `../../platforms/foundation-platform/generated/openapi/${service}.v1.json`;
+
+for (const service of SERVICES) {
+  await createClient({
+    input: document(service),
+    output: { path: `generated/${service}` },
+    logs: { level: "error" },
+    plugins: [
+      { name: "@hey-api/client-next", throwOnError: true, runtimeConfigPath: "./browser" },
+      "@hey-api/typescript",
+      "@hey-api/sdk",
+      { name: "@tanstack/react-query", mutationOptions: true },
+    ],
+  });
+}
+
+// An operation is relayed when its service's door takes a member's token; one that also answers without a token says
+// `signedIn: false`. A staff, a service or a public operation is not in the table, so no relay can reach it.
+const operations = SERVICES.flatMap((service) =>
+  Object.entries(JSON.parse(readFileSync(document(service), "utf8")).paths).flatMap(
+    ([path, methods]) =>
+      Object.entries(methods)
+        .filter(([, operation]) => operation.security?.some((door) => "memberToken" in door))
+        .map(([method, { operationId, security }]) => ({
+          service,
+          operationId,
+          method: method.toUpperCase(),
+          path,
+          signedIn: security.every((door) => "memberToken" in door),
+        })),
+  ),
+);
+const twice = operations.find(
+  (one, at) =>
+    operations.findIndex((other) => other.method === one.method && other.path === one.path) !== at,
+);
+if (twice) throw new Error(`two services answer ${twice.method} ${twice.path}`);
+
+writeFileSync(
+  "generated/relay.ts",
+  `// Written by generate.mjs.
+export type Service = ${SERVICES.map((service) => JSON.stringify(service)).join(" | ")};
+export type RelayedOperation = {
+  readonly service: Service;
+  readonly operationId: string;
+  readonly method: string;
+  readonly path: string;
+  readonly signedIn: boolean;
+};
+export const RELAYED: readonly RelayedOperation[] = ${JSON.stringify(operations, null, 2)};
+`,
+);

@@ -25,7 +25,7 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, "../../../.."),
   // Naver Maps gl 이 React Strict Mode 의 이중 마운트와 호환 안 됨 (지도 이중 렌더링).
   reactStrictMode: false,
-  transpilePackages: ["@gongzzang/ui"],
+  transpilePackages: ["@gongzzang/ui", "@perfectory/platform"],
   typedRoutes: true,
   async headers() {
     const headers = process.env.NODE_ENV === "production" ? productionHeaders : baseHeaders;

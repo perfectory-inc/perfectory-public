@@ -1,0 +1,33 @@
+/** What a platform service refused: its status, the code it gives (`code`), and its whole answer. */
+export class PlatformError extends Error {
+  override name = "PlatformError";
+  constructor(
+    readonly status: number,
+    readonly code: string | undefined,
+    readonly body: unknown,
+  ) {
+    super(`the platform answered ${status}${code ? ` ${code}` : ""}`);
+  }
+}
+
+const DOT_SEGMENT = /(^|\/)(\.|%2e){1,2}(?=\/|\?|$)/i;
+
+/**
+ * The one way out of every generated client. The address before the path is put here and not in the client's `baseUrl`:
+ * a query key holds the `baseUrl`, so a page read on the server would not match the browser's, and would carry the
+ * inner address in its HTML.
+ */
+export function through(prefix: () => string, send: typeof fetch = (...a) => fetch(...a)) {
+  return async (input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> => {
+    const path = String(input);
+    if (DOT_SEGMENT.test(path)) throw new TypeError("a path value may not be a dot segment");
+    const headers = new Headers(init.headers);
+    // The generated call says the document's first media type; the file knows its own.
+    if (init.body instanceof Blob && init.body.type) headers.set("content-type", init.body.type);
+    const answer = await send(prefix() + path, { ...init, headers });
+    if (answer.ok) return answer;
+    const body: unknown = await answer.json().catch(() => undefined);
+    const code = (body as { code?: unknown } | undefined)?.code;
+    throw new PlatformError(answer.status, typeof code === "string" ? code : undefined, body);
+  };
+}
