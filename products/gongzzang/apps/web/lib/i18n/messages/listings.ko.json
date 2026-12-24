@@ -237,7 +237,6 @@
       "area": "토지 면적",
       "publishedAt": "게시",
       "updatedAt": "수정",
-      "verified": "실소유 확인",
       "openParcel": "필지 정보 보기",
       "asset": "{kind} {n}",
       "photosFailed": "사진을 불러오지 못했어요"

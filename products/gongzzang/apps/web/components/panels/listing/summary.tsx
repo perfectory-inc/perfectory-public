@@ -203,7 +203,6 @@ function ListingHeader({
         <Badge>{kind}</Badge>
         <Badge variant="outline">{tListings(`values.DealType.${data.deal_type}`)}</Badge>
         {data.price_negotiable && <Badge variant="outline">{tListings("card.negotiable")}</Badge>}
-        {data.real_ownership_verified && <Badge variant="outline">{t("verified")}</Badge>}
         <div className="ml-auto flex items-center">
           <BookmarkButton listingId={data.listing_id} />
           <ReportListingButton listingId={data.listing_id} />
