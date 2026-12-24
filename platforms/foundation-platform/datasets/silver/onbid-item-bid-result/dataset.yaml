@@ -1,0 +1,16 @@
+# 온비드 물건의 입찰 결과. 입찰이 끝난 회차마다 온비드가 답한 낙찰가와 입찰자 수를 그대로 싣는다.
+table: silver.onbid_item_bid_result
+key: [cltr_mng_no, pbct_cdtn_no]
+split: object
+reads:
+  answers:
+    bronze: datagokr__onbid_item_bid_result
+    columns: [http_status, body]
+contracts:
+  onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
+functions:
+  onbid_items: datasets/functions/onbid_items.sql
+  onbid_whole: datasets/functions/onbid_whole.sql
+  onbid_decimal: datasets/functions/onbid_decimal.sql
+  onbid_kst: datasets/functions/onbid_kst.sql
+sql: rows.sql

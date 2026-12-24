@@ -41,7 +41,12 @@ const SOURCE_CONTRACT: &str =
     include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json");
 const FIELDS: &str =
     include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json");
-const VALUES_SQL: &str = include_str!("onbid_silver_stage/values.sql");
+const VALUES_SQL: &str = concat!(
+    include_str!("../../../../datasets/functions/onbid_whole.sql"),
+    include_str!("../../../../datasets/functions/onbid_decimal.sql"),
+    include_str!("../../../../datasets/functions/onbid_kst.sql"),
+    include_str!("onbid_silver_stage/values.sql"),
+);
 const ANSWERS_SQL: &str = include_str!("onbid_silver_stage/answers.sql");
 const ITEM_CHANGES_SQL: &str = include_str!("onbid_silver_stage/item_changes.sql");
 
