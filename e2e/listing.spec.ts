@@ -224,6 +224,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await staff.mouse.move(at.x + at.width * 0.5, at.y + at.height * 0.3, { steps: 5 });
     await staff.mouse.up();
     await staff.getByRole("button", { name: "1곳 가려서 저장" }).click();
+    await staff.getByRole("alertdialog").getByRole("button", { name: "저장" }).click();
     await expect(staff.getByText("직접 가려야 이 서류로")).toHaveCount(0);
     await shown(staff.getByAltText("등기부 1쪽"));
     await staff.getByRole("button", { name: "게시", exact: true }).click();
