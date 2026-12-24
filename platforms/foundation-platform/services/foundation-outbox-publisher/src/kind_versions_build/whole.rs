@@ -19,7 +19,7 @@ use serde_json::json;
 
 use super::{
     checks::{declared, run_result_checks},
-    content_columns, plan, whole_table_bounds, KindBuild, Plan,
+    content_columns, plan, whole_table_bounds, KindBuild, Opened, Plan,
 };
 use crate::{
     gold_versions_commit::{self as versions, Commit},
@@ -47,12 +47,17 @@ pub(super) async fn run(
         catalog,
         committer,
         created,
-        history: _,
-        base,
-        head,
-        pins,
-        shadow,
-    } = plan(table, kind.lane, &stage.inputs()).await?;
+        opened:
+            Opened {
+                base,
+                head,
+                pins,
+                edition,
+                shadow,
+                currents,
+                ..
+            },
+    } = plan(kind).await?;
     ensure!(
         !rehearsal,
         "{table} is built whole and serves no tiles: there is no rehearsal of it"
@@ -88,7 +93,7 @@ pub(super) async fn run(
     }
     // A versioned input is read through its current table only: one not standing
     // at the input's pin holds the run before it reads anything.
-    let currents = match versions::current_pins(&catalog, &pins).await? {
+    let currents = match currents {
         Ok(currents) => currents,
         Err(why) => {
             let committer = Some(&committer);
@@ -171,7 +176,7 @@ pub(super) async fn run(
     let built_from = versions::BuiltFrom {
         pins: pins.clone(),
         code_version: code.clone(),
-        served_edition: String::new(),
+        served_edition: edition,
     };
     let properties = super::commit_properties(
         &commit,
