@@ -33,7 +33,7 @@ export function OwnershipEvidence({
 				</button>
 				{documents.isError && (
 					<p role="alert" className="text-red-700">
-						{documentRefusal(documents.error)}
+						서류를 열지 못했습니다: {documentRefusal(documents.error)}
 					</p>
 				)}
 				{documents.data?.length === 0 && (

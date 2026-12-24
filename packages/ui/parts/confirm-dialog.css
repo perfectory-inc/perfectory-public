@@ -1,0 +1,58 @@
+.dialog-scrim {
+  position: fixed;
+  z-index: 100;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background-color: var(--bg-scrim);
+  transition: opacity var(--motion-small);
+}
+
+.dialog-scrim.is-entering {
+  opacity: 0;
+}
+
+.dialog-scrim.is-exiting {
+  opacity: 0;
+}
+
+.dialog {
+  box-sizing: border-box;
+  width: 320px;
+  padding: 24px 20px 20px;
+  border-radius: 20px;
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-dialog);
+  transition: transform var(--motion-small);
+}
+
+.dialog.is-entering {
+  transform: scale(0.96);
+}
+
+.dialog__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.dialog__title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 30px;
+}
+
+.dialog__actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.dialog__action {
+  flex: 1;
+}

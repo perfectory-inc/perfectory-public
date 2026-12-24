@@ -7,7 +7,8 @@
   "files": {
     "includes": [
       "**",
-      "!**/node_modules"
+      "!**/node_modules",
+      "!**/generated"
     ]
   }
 }

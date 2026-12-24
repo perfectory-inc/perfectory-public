@@ -1,0 +1,30 @@
+.select__list {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.select__item {
+  display: flex;
+  box-sizing: border-box;
+  min-height: 36px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  color: var(--fg-primary);
+  font-size: 14px;
+}
+
+.select__item.is-focused {
+  background-color: var(--bg-hover);
+}
+
+.select__item.is-selected {
+  color: var(--fg-brand);
+  font-weight: 600;
+}
+
+.select__item.is-disabled {
+  color: var(--fg-disabled);
+}

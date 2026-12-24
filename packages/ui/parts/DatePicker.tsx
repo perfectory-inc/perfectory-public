@@ -1,0 +1,139 @@
+"use client";
+
+import { type CalendarDate, parseDate } from "@internationalized/date";
+import { useState } from "react";
+import { Button } from "react-aria-components/Button";
+import {
+  Calendar,
+  CalendarCell,
+  CalendarGrid,
+  CalendarGridBody,
+  CalendarGridHeader,
+  CalendarHeaderCell,
+  CalendarHeading,
+} from "react-aria-components/Calendar";
+import { DatePicker as Base, DateInput, DateSegment } from "react-aria-components/DatePicker";
+import { Dialog } from "react-aria-components/Dialog";
+import { Group } from "react-aria-components/Group";
+import { Popover } from "react-aria-components/Popover";
+import { cls } from "../cls";
+import { CalendarMark, ChevronLeft, ChevronRight } from "./icons";
+
+export type DatePickerProps = {
+  /** 칸 안에 흐리게 보이는 이름. */
+  label: string;
+  /** `2026-12-25` */
+  value: string | undefined;
+  onChange: (value: string | undefined) => void;
+  size?: "s" | "m";
+};
+
+/** 주소에서 온 값은 날짜가 아닐 수 있다. */
+function dateOf(value: string | undefined): CalendarDate | null {
+  try {
+    return value ? parseDate(value) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** 날짜 하나. 쳐 넣거나 달력에서 고른다. */
+export function DatePicker({ label, value, onChange, size = "s" }: DatePickerProps) {
+  const [draft, setDraft] = useState(() => dateOf(value));
+  const [seen, setSeen] = useState(value);
+  const [open, setOpen] = useState(false);
+  if (seen !== value) {
+    setSeen(value);
+    setDraft(dateOf(value));
+  }
+  const take = (date: CalendarDate | null) => {
+    const next = date?.toString();
+    if (next !== value) onChange(next);
+  };
+  const icon = (state: object) =>
+    `${cls("pressable", { size: "small" })} ${cls("date-picker__open", {}, state)}`;
+  return (
+    <Base<CalendarDate>
+      aria-label={label}
+      value={draft}
+      isOpen={open}
+      onOpenChange={setOpen}
+      // 쳐 넣는 동안의 날짜는 아직 고른 날이 아니다(해를 한 자 칠 때마다 다른 날이다). 칸을 떠날 때 받는다.
+      onChange={(date) => {
+        setDraft(date);
+        if (open) take(date);
+      }}
+      onBlur={() => take(draft)}
+    >
+      <Group
+        className={({ isHovered, isFocusWithin, isDisabled }) =>
+          cls("field", { size }, { isHovered, isFocusWithin, isDisabled })
+        }
+      >
+        <span className="field__label" aria-hidden="true">
+          {label}
+        </span>
+        <DateInput className="date-picker__input">
+          {(segment) => (
+            <DateSegment
+              segment={segment}
+              className={({ isPlaceholder, isFocused }) =>
+                cls("date-picker__segment", {}, { isPlaceholder, isFocused })
+              }
+            />
+          )}
+        </DateInput>
+        <Button className={icon}>
+          <CalendarMark />
+        </Button>
+      </Group>
+      <Popover offset={6} className={(state) => cls("popover", {}, state)}>
+        <Dialog className="date-picker__body" aria-label={label}>
+          <Calendar>
+            <div className="date-picker__head">
+              <Button slot="previous" className={icon}>
+                <ChevronLeft />
+              </Button>
+              <CalendarHeading className="date-picker__title" />
+              <Button slot="next" className={icon}>
+                <ChevronRight />
+              </Button>
+            </div>
+            <CalendarGrid>
+              <CalendarGridHeader>
+                {(day) => (
+                  <CalendarHeaderCell className="date-picker__weekday">{day}</CalendarHeaderCell>
+                )}
+              </CalendarGridHeader>
+              <CalendarGridBody>
+                {(date) => (
+                  <CalendarCell
+                    date={date}
+                    className={(state) =>
+                      `${cls("pressable")} ${cls("date-picker__day", {}, state)}`
+                    }
+                  />
+                )}
+              </CalendarGridBody>
+            </CalendarGrid>
+          </Calendar>
+          {draft ? (
+            <Button
+              slot={null}
+              className={(state) =>
+                `${cls("pressable")} ${cls("text-button", { size: "body-small", color: "neutral" }, state)}`
+              }
+              onPress={() => {
+                setDraft(null);
+                setOpen(false);
+                take(null);
+              }}
+            >
+              날짜 지우기
+            </Button>
+          ) : null}
+        </Dialog>
+      </Popover>
+    </Base>
+  );
+}

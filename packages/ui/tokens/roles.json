@@ -1,0 +1,87 @@
+{
+  "fg": {
+    "$type": "color",
+    "primary": { "$value": "{grey.900}" },
+    "secondary": { "$value": "{grey.700}" },
+    "tertiary": { "$value": "{grey.600}" },
+    "disabled": { "$value": "{grey.400}" },
+    "inverse": { "$value": "{white}" },
+    "brand": { "$value": "{blue.600}" },
+    "danger": { "$value": "{red.600}" },
+    "positive": { "$value": "{green.700}" },
+    "warning": { "$value": "{orange.700}" }
+  },
+  "bg": {
+    "$type": "color",
+    "surface": { "$value": "{white}" },
+    "sunken": { "$value": "{grey.100}" },
+    "hover": { "$value": "{grey.50}" },
+    "neutral": { "$value": "{grey.100}" },
+    "neutral-strong": { "$value": "{grey.200}" },
+    "solid": { "$value": "{grey.700}" },
+    "solid-strong": { "$value": "{grey.800}" },
+    "brand": { "$value": "{blue.600}" },
+    "brand-strong": { "$value": "{blue.700}" },
+    "brand-weak": { "$value": "{blue.50}" },
+    "brand-weak-strong": { "$value": "{blue.100}" },
+    "danger": { "$value": "{red.600}" },
+    "danger-strong": { "$value": "{red.700}" },
+    "danger-weak": { "$value": "{red.50}" },
+    "danger-weak-strong": { "$value": "{red.100}" },
+    "positive-weak": { "$value": "{green.50}" },
+    "warning-weak": { "$value": "{orange.50}" },
+    "scrim": { "$value": "rgba(0, 0, 0, 0.4)" }
+  },
+  "line": {
+    "$type": "color",
+    "hairline": { "$value": "{grey.200}" },
+    "field": { "$value": "{grey.300}" },
+    "brand": { "$value": "{blue.500}" },
+    "danger": { "$value": "{red.500}" }
+  },
+  "shadow": {
+    "$type": "shadow",
+    "pill": { "$value": "0 1px 2px rgba(0, 0, 0, 0.09)" },
+    "popover": { "$value": "0 4px 16px rgba(0, 0, 0, 0.12)" },
+    "dialog": { "$value": "0 8px 32px rgba(0, 0, 0, 0.18)" }
+  },
+  "control": {
+    "$type": "dimension",
+    "xs": { "$value": "24px" },
+    "s": { "$value": "32px" },
+    "m": { "$value": "38px" },
+    "l": { "$value": "48px" },
+    "xl": { "$value": "56px" }
+  },
+  "text": {
+    "$type": "text",
+    "display": { "$value": [32, 42, 700] },
+    "headline": { "$value": [26, 35, 700] },
+    "title": { "$value": [22, 30, 700] },
+    "title-small": { "$value": [18, 24, 700] },
+    "body-large": { "$value": [18, 24, 400] },
+    "body": { "$value": [16, 22, 400] },
+    "body-small": { "$value": [14, 19, 400] },
+    "caption": { "$value": [13, 18, 400] },
+    "caption-small": { "$value": [12, 16, 400] }
+  },
+  "press": {
+    "$type": "scale",
+    "button": { "$value": 0.96 },
+    "small": { "$value": 0.9 },
+    "wide": { "$value": 0.98 }
+  },
+  "loop": {
+    "$type": "duration",
+    "dot": { "$value": "1200ms" },
+    "pulse": { "$value": "1200ms" },
+    "step": { "$value": "150ms" }
+  },
+  "motion": {
+    "$type": "spring",
+    "rapid": { "$value": [1000, 55] },
+    "quick": { "$value": [800, 55] },
+    "small": { "$value": [480, 50] },
+    "basic": { "$value": [200, 30] }
+  }
+}
