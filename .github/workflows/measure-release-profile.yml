@@ -32,6 +32,9 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
+      - name: Generate the declared artifacts
+        working-directory: .
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE" && bash scripts/ci/generate-declared.sh
       - run: apt-get update && apt-get install -y --no-install-recommends cmake pkg-config libclang-dev
       - name: Cold build
         run: time cargo build --locked --release -p foundation-outbox-publisher -p foundation-data-api -p foundation-listing-api -p foundation-member-api
