@@ -88,7 +88,7 @@ export function AuditPage({
   const one = [
     filter.actor && filter.actor !== "me" && actorText({ actor_kind: "staff", actor_staff_id: filter.actor }),
     filter.actorExternal && actorText({ actor_kind: "unlinked", actor_external: filter.actorExternal }),
-    filter.objectType && objectText(filter.objectType, filter.objectId ?? ""),
+    filter.objectType && objectText(filter.objectType, filter.objectId ?? "", rows?.[0]?.action),
   ].filter(Boolean);
 
   return (
@@ -170,13 +170,14 @@ export function AuditPage({
               },
               {
                 title: "무엇을",
+                wide: true,
                 cell: (event) => (
                   <TextButton
                     color="neutral"
                     title={event.object_id}
                     onPress={() => show({ objectType: event.object_type, objectId: event.object_id })}
                   >
-                    {objectText(event.object_type, event.object_id)}
+                    {objectText(event.object_type, event.object_id, event.action)}
                   </TextButton>
                 ),
               },
@@ -304,7 +305,7 @@ function ChangeChain({ client, changeId, seq }: { client: DawneerClient; changeI
   if (others.length === 0) return null;
   return (
     <Stack gap="4">
-      <Text as="h3" typography="body-small" strong>
+      <Text as="h2" typography="body-small" strong>
         함께 일어난 일
       </Text>
       <Stack as="ul" gap="4">
