@@ -18,7 +18,7 @@ use super::members::{client, refused, Members};
 use crate::http::problem::{problem, ProblemResponse};
 
 /// 가입과 회원 유지(회원 계약 x-member.consents 의 이름).
-const MEMBERSHIP: &str = "membership";
+pub(super) const MEMBERSHIP: &str = "membership";
 
 /// 핸들러 공유 상태.
 #[derive(Clone)]

@@ -83,7 +83,7 @@
         "contact_id": { "description": "연락처 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "member_id": { "description": "이 연락처의 회원. 회원이 아니면 null.", "type": ["string", "null"], "format": "uuid", "x-member": { "pii": "none" } },
         "name": { "description": "이름. 회원이면 본인인증한 이름이다(옛 공짱에서 본인인증 없이 온 회원은 스스로 적은 이름).", "type": ["string", "null"], "x-member": { "pii": "contact" } },
-        "email": { "description": "연락용 이메일. 로그인 이메일은 Zitadel 의 것이다.", "type": ["string", "null"], "format": "email", "x-member": { "pii": "contact" } },
+        "email": { "description": "이메일. 회원이 본인인증하고 정했거나(POST /v1/sign-in/password/new) 옛 공짱에서 온 것이고, 다른 회원과 겹치지 않는다. 없으면 null.", "type": ["string", "null"], "format": "email", "x-member": { "pii": "contact" } },
         "phone": { "description": "휴대폰 번호. 회원이면 본인인증한 번호다.", "type": ["string", "null"], "x-member": { "pii": "contact" } }
       }
     },

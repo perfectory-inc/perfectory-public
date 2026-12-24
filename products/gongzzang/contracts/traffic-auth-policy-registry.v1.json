@@ -161,7 +161,7 @@
     },
     {
       "id": "gongzzang.auth.sign_in",
-      "description": "Member password sign-in on our own login page (temporary and test members).",
+      "description": "Member password sign-in on our own login page.",
       "path_source": "API.auth.signIn",
       "methods": ["POST"],
       "rate_policy": {
@@ -194,6 +194,45 @@
         "key_prefix": "auth:sign-in-idp-done",
         "key_strategy": "client_ip",
         "limit": 300,
+        "window_seconds": 60,
+        "problem_type": "auth/too-many-requests"
+      }
+    },
+    {
+      "id": "gongzzang.auth.sign_in_identity",
+      "description": "A signed-out person starts verifying who they are, to join or to set how they sign in.",
+      "path_source": "API.auth.identity",
+      "methods": ["POST"],
+      "rate_policy": {
+        "key_prefix": "auth:sign-in-identity",
+        "key_strategy": "client_ip",
+        "limit": 300,
+        "window_seconds": 60,
+        "problem_type": "auth/too-many-requests"
+      }
+    },
+    {
+      "id": "gongzzang.auth.sign_in_identity_finish",
+      "description": "The verification is over: whose account it is, or a new one.",
+      "path_source": "API.auth.identityFinish",
+      "methods": ["POST"],
+      "rate_policy": {
+        "key_prefix": "auth:sign-in-identity-finish",
+        "key_strategy": "client_ip",
+        "limit": 300,
+        "window_seconds": 60,
+        "problem_type": "auth/too-many-requests"
+      }
+    },
+    {
+      "id": "gongzzang.auth.sign_in_password_new",
+      "description": "The e-mail and password a verified person signs in by from now on.",
+      "path_source": "API.auth.passwordNew",
+      "methods": ["POST"],
+      "rate_policy": {
+        "key_prefix": "auth:sign-in-password-new",
+        "key_strategy": "client_ip",
+        "limit": 30,
         "window_seconds": 60,
         "problem_type": "auth/too-many-requests"
       }
@@ -378,6 +417,14 @@
       "id": "gongzzang.api_proxy.my_memberships",
       "target_path_kind": "exact",
       "target_path": "me/memberships",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.api_proxy.my_info",
+      "target_path_kind": "exact",
+      "target_path": "members/me",
       "methods": ["GET"],
       "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.authenticated_read"
@@ -697,6 +744,15 @@
       "rate_profile": "api_proxy.authenticated_read"
     },
     {
+      "id": "gongzzang.backend.my_info",
+      "path": "/members/me",
+      "methods": ["GET"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
       "id": "gongzzang.backend.my_claims",
       "path": "/me/claims",
       "methods": ["GET"],
@@ -938,6 +994,38 @@
     {
       "id": "gongzzang.backend.internal_sign_in_idp_finish",
       "path": "/internal/sign-in/idp/finish",
+      "methods": ["POST"],
+      "router_group": "internal",
+      "exposure_class": "service_to_service",
+      "auth_policy": "internal_shared_secret"
+    },
+    {
+      "id": "gongzzang.backend.internal_sign_in_terms",
+      "path": "/internal/sign-in/terms",
+      "methods": ["POST"],
+      "router_group": "internal",
+      "exposure_class": "service_to_service",
+      "auth_policy": "internal_shared_secret"
+    },
+    {
+      "id": "gongzzang.backend.internal_sign_in_identity",
+      "path": "/internal/sign-in/identity",
+      "methods": ["POST"],
+      "router_group": "internal",
+      "exposure_class": "service_to_service",
+      "auth_policy": "internal_shared_secret"
+    },
+    {
+      "id": "gongzzang.backend.internal_sign_in_identity_finish",
+      "path": "/internal/sign-in/identity/finish",
+      "methods": ["POST"],
+      "router_group": "internal",
+      "exposure_class": "service_to_service",
+      "auth_policy": "internal_shared_secret"
+    },
+    {
+      "id": "gongzzang.backend.internal_sign_in_password_new",
+      "path": "/internal/sign-in/password/new",
       "methods": ["POST"],
       "router_group": "internal",
       "exposure_class": "service_to_service",

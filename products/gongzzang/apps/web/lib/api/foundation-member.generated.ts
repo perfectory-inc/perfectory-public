@@ -522,6 +522,40 @@ export interface paths {
         patch: operations["setMemberRole"];
         trace?: never;
     };
+    "/v1/sign-in/identity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 로그인하지 않은 사람의 본인인증을 시작한다. 가입, 아이디 찾기, 비밀번호 다시 정하기가 같은 길이다. */
+        post: operations["startAccountIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sign-in/identity/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 본인인증을 끝내고 그 사람의 계정을 찾는다. `consents` 를 냈고 회원이 아니면 회원으로 만든다. 본인이니 이메일을 그대로 보여 준다. */
+        post: operations["finishAccountIdentity"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/sign-in/idp": {
         parameters: {
             query?: never;
@@ -548,7 +582,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 외부 로그인 끝: 연결된 회원으로, 없으면 제공자의 프로필로 새 회원 로그인을 만들어 로그인한다. */
+        /** 외부 로그인 끝: 연결된 회원으로, 없으면 번호만 가진 새 회원 로그인을 만들어 로그인한다. 제공자가 준 이름과 이메일은 쓰지 않는다. */
         post: operations["finishSignInWithIdp"];
         delete?: never;
         options?: never;
@@ -582,8 +616,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 아이디와 비밀번호로 로그인(시험 회원만, 비밀번호 가입은 없다). 회원 조직 안에서만 찾는다. */
+        /** 이메일과 비밀번호로 로그인(시험 회원은 아이디로). 회원 조직 안에서만 찾는다. */
         post: operations["signInWithPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/sign-in/password/new": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 본인인증한 사람이 로그인할 이메일과 비밀번호를 정한다. 앞의 비밀번호는 끝난다. */
+        post: operations["setSignIn"];
         delete?: never;
         options?: never;
         head?: never;
@@ -885,6 +936,29 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description 본인인증한 사람의 계정. */
+        Account: {
+            /** @description 이 회원의 이메일. 아직 없으면 null. */
+            email: string | null;
+            /** @description 이메일과 비밀번호를 정할 때 낸다. 10분 동안 쓴다. */
+            proof: string;
+        };
+        /** @description 로그인하지 않은 사람의 본인인증 끝. */
+        AccountIdentityFinish: {
+            /** @description 시작할 때 낸 값. */
+            browser: string;
+            /** @description 가입이면 동의한 지금의 판들(`membership` 의 필수 판 모두). 없으면 가입하지 않고 찾기만 한다. */
+            consents?: string[] | null;
+            /** @description `<handle>.<web_transaction_id>`. */
+            identity_token: string;
+        };
+        /** @description 로그인하지 않은 사람의 본인인증 시작. */
+        AccountIdentityStart: {
+            /** @description 부른 앱이 이 브라우저에만 준 값. 시작한 브라우저만 끝낼 수 있다. */
+            browser: string;
+            /** @description 창이 끝나고 돌아갈 우리 앱의 화면. */
+            return_url: string;
+        };
         /** @description 신청을 받는다. */
         Approval: {
             /** @description 참이면 앞 대표들을 끝내고 받는다. 거짓이면 모두 대표로 둔다. */
@@ -1109,7 +1183,7 @@ export interface components {
             contact_id: string;
             /**
              * Format: email
-             * @description 연락용 이메일. 로그인 이메일은 Zitadel 의 것이다.
+             * @description 이메일. 회원이 본인인증하고 정했거나(POST /v1/sign-in/password/new) 옛 공짱에서 온 것이고, 다른 회원과 겹치지 않는다. 없으면 null.
              */
             email: string | null;
             /**
@@ -1488,6 +1562,17 @@ export interface components {
              */
             kind: "person" | "company";
         };
+        /** @description 로그인할 이메일과 비밀번호. */
+        NewSignIn: {
+            /** @description 본인인증을 시작할 때 낸 값. */
+            browser: string;
+            /** @description 로그인할 이메일. */
+            email: string;
+            /** @description 새 비밀번호. */
+            password: string;
+            /** @description 본인인증을 끝내고 받은 값. */
+            proof: string;
+        };
         /** @description 직원이 회원을 정지한다. 이미 정지된 회원이면 끝나는 때와 까닭이 이것으로 바뀐다. */
         NewSuspension: {
             /** @description 직원의 메모. 회원에게 보이지 않는다. 개인정보(실명·연락처)는 적지 않는다. */
@@ -1819,11 +1904,11 @@ export interface components {
             /** @description 제공자들. */
             idps: components["schemas"]["Idp"][];
         };
-        /** @description 아이디와 비밀번호로 하는 로그인. */
+        /** @description 이메일과 비밀번호로 하는 로그인. */
         SignInPassword: {
             /** @description Zitadel 의 로그인 요청(auth request) id. */
             auth_request: string;
-            /** @description 아이디. */
+            /** @description 회원의 이메일. 시험 회원은 그 아이디. */
             login_name: string;
             /** @description 비밀번호. */
             password: string;
@@ -1832,6 +1917,11 @@ export interface components {
         SignInRequest: {
             /** @description Zitadel 의 로그인 요청(auth request) id. */
             auth_request: string;
+        };
+        /** @description 정한 이메일과 비밀번호의 주인. */
+        SignInSet: {
+            /** @description 이 회원의 로그인(토큰의 `sub`). 부른 앱은 이 사람의 세션을 모두 끝낸다. */
+            sub: string;
         };
         /** @description 외부 로그인 시작. */
         SignInStart: {
@@ -3768,6 +3858,121 @@ export interface operations {
             };
         };
     };
+    startAccountIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountIdentityStart"];
+            };
+        };
+        responses: {
+            /** @description 본인인증 창과 이 브라우저에 봉인된 handle. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityVerification"];
+                };
+            };
+            /** @description code return_url_refused: 돌아갈 주소가 우리 앱(browser_origins)의 것이 아니다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본인인증 기관이 아직 설정되지 않았거나 닿지 않는다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    finishAccountIdentity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountIdentityFinish"];
+            };
+        };
+        responses: {
+            /** @description 이 사람의 이메일과, 이메일·비밀번호를 정할 수 있는 증거. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Account"];
+                };
+            };
+            /** @description code consent_required: 가입의 필수 판 가운데 동의하지 않은 판이 있다. 본인인증을 쓰기 전에 거절한다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code not_a_member: 이 사람은 회원이 아니다. 가입한다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code erasing: 탈퇴한 뒤 지우는 중이다. 다 지운 뒤에 가입한다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code identity_refused: 본인인증 기관이 토큰을 받지 않았다. code consent_not_current: 지금의 판이 아닌 id 가 있다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본인인증 기관이나 로그인 디렉터리에 닿지 못했다. code consent_unpublished: 가입의 필수 종류에 지금의 판이 없다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     startSignInWithIdp: {
         parameters: {
             query?: never;
@@ -3851,7 +4056,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code wrong: 외부 로그인을 확인하지 못했다. code needs_email: 제공자가 이메일을 주지 않아 새 회원을 만들 수 없다. */
+            /** @description code wrong: 외부 로그인을 확인하지 못했다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3952,7 +4157,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code wrong: 아이디나 비밀번호가 틀렸다(어느 쪽인지 말하지 않는다). */
+            /** @description code wrong: 이메일이나 비밀번호가 틀렸다(어느 쪽인지 말하지 않고, 없는 이메일도 같은 답이다). */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -3966,8 +4171,55 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code resting: 이 아이디로 1분에 열 번 틀렸다. 1분 안에 풀린다(없는 아이디도 똑같이 답한다). */
+            /** @description code resting: 이 이메일이나 아이디로 1분에 열 번 틀렸다. 1분 안에 풀린다(없는 것도 똑같이 답한다). */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setSignIn: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewSignIn"];
+            };
+        };
+        responses: {
+            /** @description 이 이메일과 비밀번호로 로그인할 수 있다. 앞의 세션은 부른 앱이 모두 끝낸다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInSet"];
+                };
+            };
+            /** @description code email_taken: 다른 회원의 이메일이다(같은 증거로 다시 낼 수 있다). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code identity_refused: 증거가 이 브라우저의 것이 아니거나 10분이 지났다. code email_invalid: 이메일의 모양이 아니다. code password_weak: 비밀번호 규칙에 맞지 않는다(같은 증거로 다시 낼 수 있다). */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

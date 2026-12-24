@@ -20,12 +20,14 @@ use service_shell::{Caller, Identities, Json, MemberEvenSuspended, Problem, Sign
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
+mod account;
 pub mod canary;
 pub mod claim;
 mod consent;
 pub mod contact;
 mod contract;
 pub mod document;
+pub mod email;
 pub mod erasure;
 pub mod identity;
 pub mod import;
@@ -439,16 +441,8 @@ impl Queries {
             None => {}
         }
         // The verification of a member who left stays until the erasure run takes it (left_identity keeps its HMAC).
-        let holder: Option<(Uuid, String, bool)> = sqlx::query_as(
-            "SELECT m.member_id, m.zitadel_sub, c.left_at IS NOT NULL FROM member.identity_verification v \
-             JOIN member.member m ON m.member_id = v.member_id \
-             JOIN member.member_current c ON c.member_id = v.member_id WHERE v.ci_hmac = $1",
-        )
-        .bind(ci_hmac)
-        .fetch_optional(pool)
-        .await
-        .map_err(PersonalReadError::Store)?;
-        match holder {
+        let holder = identity::holder(pool, ci_hmac).await;
+        match holder.map_err(PersonalReadError::Store)? {
             // The same person: they come back as they were, unless their erasing began.
             Some((member_id, _, true))
                 if !erasure::come_back(pool, ledger, member_id)
@@ -940,7 +934,10 @@ fn logins(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<dyn link::L
 /// # Errors
 /// The token comes without the Zitadel URL's organization or the member apps, the issuer has no host, or the HTTP
 /// client cannot be built.
-fn members_sign_in(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<sign_in::SignIn>>> {
+fn members_sign_in(
+    settings: &MemberApiSettings,
+    emails: email::StoredEmails,
+) -> anyhow::Result<Option<Arc<sign_in::SignIn>>> {
     let (Some(token), Some(url)) = (&settings.sign_in_token, &settings.zitadel_url) else {
         return Ok(None);
     };
@@ -959,6 +956,7 @@ fn members_sign_in(settings: &MemberApiSettings) -> anyhow::Result<Option<Arc<si
     let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
     Ok(Some(Arc::new(sign_in::SignIn::new(
         Arc::new(sign_in::ZitadelDirectory::new(api)),
+        Arc::new(emails),
         organization,
         clients,
         listed(settings.identity_return_origins.as_deref()),
@@ -1028,7 +1026,11 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     let broker =
         VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
     let agency = identity(settings)?;
-    let sign_in = members_sign_in(settings)?;
+    let emails = email::StoredEmails {
+        pool: pool.clone(),
+        vault: vault.clone(),
+    };
+    let sign_in = members_sign_in(settings, emails)?;
     tokio::spawn(inbox::tell_listing_news(pool.clone()));
     let decider = claim::decide::Decider {
         pool: pool.clone(),

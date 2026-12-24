@@ -9,6 +9,8 @@
 //! one of the member apps and its scope names the members' organization, and the person signed in is a user of the
 //! members' organization. A staff user is refused here whatever their password.
 //!
+//! A member types the e-mail they set (or a name code gave them): Zitadel knows a number alone.
+//!
 //! The routes answer the product's API alone (their door), so no one on the internet checks a password here past the
 //! web's limits.
 
@@ -17,15 +19,16 @@ use std::hash::{BuildHasher, RandomState};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail, Context};
+use anyhow::{anyhow, bail, ensure, Context};
 use async_trait::async_trait;
 use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use service_shell::{Json, Problem};
 use utoipa::ToSchema;
+use uuid::Uuid;
 
-use crate::{Answer, AppState};
+use crate::{zitadel::numbered_user, Answer, AppState};
 
 /// An OIDC auth request, as far as a sign-in reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,8 +73,10 @@ pub enum Checked {
 pub struct Intent {
     /// The user the provider's account is linked to, if any.
     pub user_id: Option<String>,
-    /// Zitadel's prefilled `AddHumanUser` request for a new user from the provider's profile, if it made one.
-    pub new_user: Option<Value>,
+    /// The provider.
+    pub idp: String,
+    /// The provider's id of the account.
+    pub account: String,
 }
 
 /// Zitadel as the login client reaches it.
@@ -102,8 +107,17 @@ pub trait Directory: Send + Sync {
         -> anyhow::Result<String>;
     /// The finished external login `intent`; none when its token does not match.
     async fn retrieve_intent(&self, intent: &str, token: &str) -> anyhow::Result<Option<Intent>>;
-    /// Makes the user `request` (an `AddHumanUser` body) in `organization`: its id.
-    async fn create_user(&self, organization: &str, request: Value) -> anyhow::Result<String>;
+    /// Makes the user `request` (an `AddHumanUser` body): its id.
+    async fn create_user(&self, request: Value) -> anyhow::Result<String>;
+    /// Gives `user` the password `password`: whether the policy took it.
+    async fn set_password(&self, user: &str, password: &str) -> anyhow::Result<bool>;
+}
+
+/// Whose sign-in an e-mail is.
+#[async_trait]
+pub trait Emails: Send + Sync {
+    /// The user of the member who confirmed `email`; none when it is no one's.
+    async fn sign_in_of(&self, email: &str) -> anyhow::Result<Option<String>>;
 }
 
 /// Why no one is signed in.
@@ -119,9 +133,11 @@ pub enum Turned {
     Locked,
     /// The name rests for up to a minute after [`WRONG_A_MINUTE`] wrong passwords, whether a user has it or not.
     Resting,
-    /// The provider gave no e-mail, which a new member needs.
-    NeedsEmail,
 }
+
+/// The longest password a member may have (Zitadel's own limit).
+// shortcut: the OpenAPI document of `NewPassword` says it again, until utoipa reads a constant there.
+pub(crate) const LONGEST_PASSWORD: usize = 200;
 
 /// The wrong passwords one name may give in a minute.
 const WRONG_A_MINUTE: u32 = 10;
@@ -163,6 +179,7 @@ impl WrongPasswords {
 /// The members' sign-in.
 pub struct SignIn {
     directory: Arc<dyn Directory>,
+    emails: Arc<dyn Emails>,
     organization: String,
     clients: Vec<String>,
     origins: Vec<String>,
@@ -178,18 +195,25 @@ fn an_id(value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
 }
 
+/// The number a new user is.
+fn new_number() -> String {
+    Uuid::now_v7().as_u128().to_string()
+}
+
 impl SignIn {
-    /// Sign-ins to `organization` through `directory` for the member apps `clients`, sending a person back only to
+    /// Sign-ins to `organization` through `directory`, an e-mail found by `emails`, for the member apps `clients`, sending a person back only to
     /// `origins` (the browser origins).
     #[must_use]
     pub fn new(
         directory: Arc<dyn Directory>,
+        emails: Arc<dyn Emails>,
         organization: String,
         clients: Vec<String>,
         origins: Vec<String>,
     ) -> Self {
         Self {
             directory,
+            emails,
             organization,
             clients,
             origins,
@@ -247,7 +271,7 @@ impl SignIn {
         }
     }
 
-    /// Signs in with a name and a password (the temporary and test members': no one signs up with a password).
+    /// Signs in with a member's e-mail, or a synthetic member's name, and a password.
     ///
     /// # Errors
     /// Zitadel could not be asked.
@@ -265,6 +289,10 @@ impl SignIn {
         let Some(tried) = self.wrong.begin(name, Instant::now()) else {
             return Ok(Err(Turned::Resting));
         };
+        // No one's: Zitadel fails on one too long, which would say whose name has a password.
+        if password.is_empty() || password.len() > LONGEST_PASSWORD {
+            return Ok(Err(Turned::Wrong));
+        }
         let answer = self.check_password(request, name, password).await;
         if !matches!(answer, Ok(Err(Turned::Wrong))) {
             self.wrong.not_wrong(tried);
@@ -279,12 +307,15 @@ impl SignIn {
         name: &str,
         password: &str,
     ) -> anyhow::Result<Result<String, Turned>> {
-        // Found in the members' organization alone: a staff user of the same name is never reached.
-        let Some(user) = self
-            .directory
-            .user_by_name(&self.organization, name)
-            .await?
-        else {
+        let user = if name.contains('@') {
+            self.emails.sign_in_of(name).await?
+        } else {
+            // Found in the members' organization alone: a staff user of the same name is never reached.
+            self.directory
+                .user_by_name(&self.organization, name)
+                .await?
+        };
+        let Some(user) = user else {
             return Ok(Err(Turned::Wrong));
         };
         if !self.a_member(&user).await? {
@@ -292,6 +323,25 @@ impl SignIn {
         }
         let checked = self.directory.password_session(&user, password).await?;
         self.finish(request, checked).await
+    }
+
+    /// A new user of the members' organization, a number with no way in yet: its id.
+    ///
+    /// # Errors
+    /// Zitadel could not be asked.
+    pub async fn new_user(&self) -> anyhow::Result<String> {
+        self.directory
+            .create_user(numbered_user(&new_number(), &self.organization))
+            .await
+    }
+
+    /// Gives the member's user `user` the password `password`: whether the policy took it.
+    ///
+    /// # Errors
+    /// Zitadel could not be asked, or `user` is not of the members' organization.
+    pub async fn set_password(&self, user: &str, password: &str) -> anyhow::Result<bool> {
+        ensure!(self.a_member(user).await?, "not a member's sign-in");
+        self.directory.set_password(user, password).await
     }
 
     /// Starts an external login with `idp`, back to `success` or `failure`: the provider's URL, or `Err(turned)`.
@@ -331,8 +381,8 @@ impl SignIn {
         })
     }
 
-    /// Finishes an external login: the provider's account signs in as its user, or as a new member made from its
-    /// profile when it has none yet (joined to an existing member later by identity verification, `link`).
+    /// Finishes an external login: the provider's account signs in as its user, or as a new number
+    /// when it has none yet (joined to an existing member later by identity verification, `link`).
     ///
     /// # Errors
     /// Zitadel could not be asked.
@@ -353,26 +403,18 @@ impl SignIn {
         let Some(found) = self.directory.retrieve_intent(intent, token).await? else {
             return Ok(Err(Turned::Refused));
         };
-        let user = match (found.user_id, found.new_user) {
-            (Some(user), _) => {
-                if !self.a_member(&user).await? {
-                    return Ok(Err(Turned::Refused));
-                }
-                user
+        let user = if let Some(user) = found.user_id {
+            if !self.a_member(&user).await? {
+                return Ok(Err(Turned::Refused));
             }
-            (None, Some(mut new_user)) => {
-                if new_user["email"]["email"]
-                    .as_str()
-                    .is_none_or(str::is_empty)
-                {
-                    return Ok(Err(Turned::NeedsEmail));
-                }
-                new_user["organization"] = json!({ "orgId": self.organization });
-                self.directory
-                    .create_user(&self.organization, new_user)
-                    .await?
-            }
-            (None, None) => bail!("Zitadel's intent names no user and makes none"),
+            user
+        } else {
+            let id = new_number();
+            let mut new_user = numbered_user(&id, &self.organization);
+            // The account's name at the provider is the person's: the number stands for it.
+            new_user["idpLinks"] =
+                json!([{ "idpId": found.idp, "userId": found.account, "userName": id }]);
+            self.directory.create_user(new_user).await?
         };
         let checked = self.directory.intent_session(&user, intent, token).await?;
         self.finish(request, checked).await
@@ -453,9 +495,10 @@ impl ZitadelDirectory {
                 match id.as_str() {
                     // The lock itself, and a user it (or an administrator) made inactive.
                     "COMMAND-JLK35" | "COMMAND-SFA3t" | "SESSION-Gj4ko" => Ok(Checked::Locked),
-                    // The password; the user gone; an external login unfinished, expired or another user's.
-                    "COMMAND-3M0fs" | "COMMAND-Df4b3" | "COMMAND-Df4bw" | "COMMAND-SAf42"
-                    | "COMMAND-O8xk3w" => Ok(Checked::Wrong),
+                    // The password, or none made yet; the user gone; an external login unfinished, expired or another
+                    // user's.
+                    "COMMAND-3M0fs" | "COMMAND-3nJ4t" | "COMMAND-Df4b3" | "COMMAND-Df4bw"
+                    | "COMMAND-SAf42" | "COMMAND-O8xk3w" => Ok(Checked::Wrong),
                     _ => bail!("Zitadel refused CreateSession: {id}"),
                 }
             }
@@ -644,14 +687,18 @@ impl Directory for ZitadelDirectory {
                 .as_str()
                 .filter(|id| !id.is_empty())
                 .map(str::to_owned),
-            new_user: body
-                .get("addHumanUser")
-                .filter(|user| user.is_object())
-                .cloned(),
+            idp: body["idpInformation"]["idpId"]
+                .as_str()
+                .context("the intent names no provider")?
+                .to_owned(),
+            account: body["idpInformation"]["userId"]
+                .as_str()
+                .context("the intent names no account")?
+                .to_owned(),
         }))
     }
 
-    async fn create_user(&self, organization: &str, request: Value) -> anyhow::Result<String> {
+    async fn create_user(&self, request: Value) -> anyhow::Result<String> {
         let request = self
             .api
             .request(reqwest::Method::POST, "/v2/users/human")
@@ -661,10 +708,23 @@ impl Directory for ZitadelDirectory {
                 .as_str()
                 .context("AddHumanUser gave no id")?
                 .to_owned()),
-            Err(body) => bail!(
-                "Zitadel refused AddHumanUser in {organization}: {}",
-                error_id(&body)
-            ),
+            Err(body) => bail!("Zitadel refused AddHumanUser: {}", error_id(&body)),
+        }
+    }
+
+    async fn set_password(&self, user: &str, password: &str) -> anyhow::Result<bool> {
+        let request = self
+            .api
+            .request(reqwest::Method::POST, &format!("/v2/users/{user}/password"))
+            .json(&json!({ "newPassword": { "password": password, "changeRequired": false } }));
+        match self.send(request, "SetPassword").await? {
+            Ok(_) => Ok(true),
+            Err(body) => match error_id(&body).as_str() {
+                // Too short, or without a lower or upper case letter, a number or a symbol.
+                "DOMAIN-HuJf6" | "DOMAIN-co3Xw" | "DOMAIN-VoaRj" | "DOMAIN-ZBv4H"
+                | "DOMAIN-ZDLwA" => Ok(false),
+                id => bail!("Zitadel refused SetPassword: {id}"),
+            },
         }
     }
 }
@@ -678,14 +738,14 @@ pub struct SignInRequest {
     auth_request: String,
 }
 
-/// 아이디와 비밀번호로 하는 로그인.
+/// 이메일과 비밀번호로 하는 로그인.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SignInPassword {
     /// Zitadel 의 로그인 요청(auth request) id.
     #[schema(min_length = 1)]
     auth_request: String,
-    /// 아이디.
+    /// 회원의 이메일. 시험 회원은 그 아이디.
     #[schema(min_length = 1)]
     login_name: String,
     /// 비밀번호.
@@ -748,7 +808,7 @@ pub struct SignInFinished {
 }
 
 /// The members' sign-in, once it is set up.
-fn ready(state: &AppState) -> Result<&SignIn, Problem> {
+pub(crate) fn ready(state: &AppState) -> Result<&SignIn, Problem> {
     state
         .sign_in
         .as_deref()
@@ -757,7 +817,7 @@ fn ready(state: &AppState) -> Result<&SignIn, Problem> {
 
 /// What Zitadel answered, or that it could not be asked, or that it refused for a reason we do not know: its errors
 /// name ids, never a name or a password.
-fn answered<T>(asked: anyhow::Result<Result<T, Turned>>) -> Result<T, Problem> {
+pub(crate) fn answered<T>(asked: anyhow::Result<Result<T, Turned>>) -> Result<T, Problem> {
     Ok(asked.map_err(|error| {
         if error.is::<Unreachable>() {
             Problem::unavailable(error)
@@ -787,7 +847,10 @@ pub(crate) async fn options(
     Ok(Json(SignInOptions { idps }))
 }
 
-/// 아이디와 비밀번호로 로그인(시험 회원만, 비밀번호 가입은 없다). 회원 조직 안에서만 찾는다.
+/// How long a wrong name or password takes at least: one no member has is told no sooner than one a member has.
+const WRONG_TAKES: Duration = Duration::from_secs(1);
+
+/// 이메일과 비밀번호로 로그인(시험 회원은 아이디로). 회원 조직 안에서만 찾는다.
 #[utoipa::path(
     post,
     path = "/v1/sign-in/password",
@@ -795,20 +858,24 @@ pub(crate) async fn options(
     request_body = SignInPassword,
     responses(
         (status = 200, description = "로그인 끝: 브라우저를 callback_url(앱의 callback, code 포함)로 보낸다.", body = SignInFinished),
-        (status = 422, description = "code wrong: 아이디나 비밀번호가 틀렸다(어느 쪽인지 말하지 않는다)."),
+        (status = 422, description = "code wrong: 이메일이나 비밀번호가 틀렸다(어느 쪽인지 말하지 않고, 없는 이메일도 같은 답이다)."),
         (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). code left: 탈퇴한 회원이다(로그인이 맞을 때만 말한다)."),
         (status = 404, description = "code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다."),
         (status = 423, description = "code locked: 관리자가 잠근 계정이다(비밀번호를 틀려서는 잠기지 않는다)."),
-        (status = 429, description = "code resting: 이 아이디로 1분에 열 번 틀렸다. 1분 안에 풀린다(없는 아이디도 똑같이 답한다)."),
+        (status = 429, description = "code resting: 이 이메일이나 아이디로 1분에 열 번 틀렸다. 1분 안에 풀린다(없는 것도 똑같이 답한다)."),
     )
 )]
 pub(crate) async fn password(
     State(state): State<AppState>,
     Json(body): Json<SignInPassword>,
 ) -> Answer<Json<SignInFinished>> {
+    let asked = tokio::time::Instant::now();
     let signed_in = ready(&state)?
         .password(&body.auth_request, &body.login_name, &body.password)
         .await;
+    if matches!(signed_in, Ok(Err(Turned::Wrong))) {
+        tokio::time::sleep_until(asked + WRONG_TAKES).await;
+    }
     let callback_url = answered(signed_in)?;
     Ok(Json(SignInFinished { callback_url }))
 }
@@ -841,7 +908,7 @@ pub(crate) async fn start(
     Ok(Json(SignInStarted { auth_url }))
 }
 
-/// 외부 로그인 끝: 연결된 회원으로, 없으면 제공자의 프로필로 새 회원 로그인을 만들어 로그인한다.
+/// 외부 로그인 끝: 연결된 회원으로, 없으면 번호만 가진 새 회원 로그인을 만들어 로그인한다. 제공자가 준 이름과 이메일은 쓰지 않는다.
 #[utoipa::path(
     post,
     path = "/v1/sign-in/idp/finish",
@@ -851,7 +918,7 @@ pub(crate) async fn start(
         (status = 200, description = "로그인 끝: 브라우저를 callback_url(앱의 callback, code 포함)로 보낸다.", body = SignInFinished),
         (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). code left: 탈퇴한 회원이다(로그인이 맞을 때만 말한다)."),
         (status = 404, description = "code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다."),
-        (status = 422, description = "code wrong: 외부 로그인을 확인하지 못했다. code needs_email: 제공자가 이메일을 주지 않아 새 회원을 만들 수 없다."),
+        (status = 422, description = "code wrong: 외부 로그인을 확인하지 못했다."),
     )
 )]
 pub(crate) async fn finish(
@@ -902,6 +969,7 @@ mod tests {
         let refuse = |Json(body): Json<Value>| async move {
             let (id, message) = match body["checks"]["password"]["password"].as_str() {
                 Some("wrong") => ("COMMAND-3M0fs", "Password is invalid"),
+                Some("none") => ("COMMAND-3nJ4t", "User has not set a password"),
                 Some("locked") => ("SESSION-Gj4ko", "Errors.User.NotActive"),
                 _ => ("QUERY-0000", "something else"),
             };
@@ -914,8 +982,11 @@ mod tests {
         tokio::spawn(async move { axum::serve(listener, app).await });
         let api = crate::zitadel::Api::new(url, "id.example.com".into(), "token".into())?;
         let zitadel = ZitadelDirectory::new(api);
-        let wrong = zitadel.password_session("member", "wrong").await?;
-        assert!(matches!(wrong, Checked::Wrong));
+        // Who has made no password yet is not told from who typed a wrong one.
+        for password in ["wrong", "none"] {
+            let wrong = zitadel.password_session("member", password).await?;
+            assert!(matches!(wrong, Checked::Wrong));
+        }
         let locked = zitadel.password_session("member", "locked").await?;
         assert!(matches!(locked, Checked::Locked));
         assert!(zitadel.password_session("member", "other").await.is_err());

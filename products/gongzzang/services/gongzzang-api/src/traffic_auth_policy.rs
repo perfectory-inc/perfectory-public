@@ -217,6 +217,18 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "GET",
+        path: "/members/me",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:authenticated-read",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 1200,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "GET",
         path: "/me/claims",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
@@ -518,6 +530,30 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     BackendRoutePolicy {
         method: "POST",
         path: "/internal/sign-in/idp/finish",
+        rate: None,
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/internal/sign-in/terms",
+        rate: None,
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/internal/sign-in/identity",
+        rate: None,
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/internal/sign-in/identity/finish",
+        rate: None,
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/internal/sign-in/password/new",
         rate: None,
         required_roles: &[],
     },

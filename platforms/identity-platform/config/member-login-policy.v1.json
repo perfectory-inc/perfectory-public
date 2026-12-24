@@ -2,9 +2,9 @@
   "schema_version": "identity-platform.member_login_policy.v1",
   "description": "The members' organization's Zitadel login policy and identity providers (infra/identity-zitadel). The decision lives here and only here; each provider is made once the owner's client for it is in the contract's identity.secrets.member_idps.",
   "allow_username_password": true,
-  "allow_username_password_reason": "A member may sign in with an e-mail and a password, beside the social providers (owner: Naver, Kakao, Google and e-mail).",
-  "allow_register": true,
-  "allow_register_reason": "Members register themselves; Zitadel verifies the e-mail address before the account is used. Who a member is (one person, one account) is the member service's, by the identity verification's CI.",
+  "allow_username_password_reason": "A member may sign in with an e-mail and a password, beside the social providers (owner: Naver, Kakao, Google and e-mail). The member service finds the member by the e-mail; Zitadel knows a number alone.",
+  "allow_register": false,
+  "allow_register_reason": "A member's user is made by the member service alone, as a number (foundation-member-api src/zitadel.rs): Zitadel's own registration would keep a name and an address in its events for good. Who a member is (one person, one account) is the member service's, by the identity verification's CI.",
   "allow_external_idp": true,
   "allow_external_idp_reason": "The providers below.",
   "ignore_unknown_usernames": true,
@@ -16,9 +16,10 @@
       "key": "google",
       "kind": "google",
       "name": "Google",
-      "scopes": ["openid", "profile", "email"],
+      "scopes": ["openid"],
+      "scopes_reason": "The account's id alone: Zitadel writes what a provider answers into its events, where nothing is ever deleted. So too for the providers below.",
       "auto_linking": "AUTO_LINKING_OPTION_UNSPECIFIED",
-      "auto_linking_reason": "Off even though Google verifies its address: self-registration is open, so an e-mail account someone made in a victim's name before verifying it would gain the victim's Google login once linked (pre-account takeover). Turn it on only after checking that Zitadel links to an account whose address is verified. The same person's accounts are joined by the identity-verification (CI) path."
+      "auto_linking_reason": "No address is asked, so none links an account. The same person's accounts are joined by the identity-verification (CI) path."
     },
     {
       "key": "kakao",
@@ -27,7 +28,7 @@
       "issuer": "https://kauth.kakao.com",
       "scopes": ["openid"],
       "auto_linking": "AUTO_LINKING_OPTION_UNSPECIFIED",
-      "auto_linking_reason": "Kakao's ID token has no email_verified claim (its discovery's claims_supported), so its address does not link an account. The consent items set in Kakao's console (account e-mail, nickname) are asked at the first login and ride in the ID token."
+      "auto_linking_reason": "Kakao's ID token has no email_verified claim (its discovery's claims_supported), so its address does not link an account. A consent item set in Kakao's console (account e-mail, nickname) would ride in the ID token: set none."
     },
     {
       "key": "naver",
@@ -38,7 +39,7 @@
         "openid"
       ],
       "auto_linking": "AUTO_LINKING_OPTION_UNSPECIFIED",
-      "auto_linking_reason": "Naver's ID token holds only sub (its discovery's claims_supported), no address, so nothing links an account; Login V2 asks the member's name and e-mail on its complete-registration form at the first sign-in. The sub is the same value as Naver's profile API response.id (naver/naveridlogin-API issue 92), so earlier links stay."
+      "auto_linking_reason": "Naver's ID token holds only sub (its discovery's claims_supported), no address, so nothing links an account. The sub is the same value as Naver's profile API response.id (naver/naveridlogin-API issue 92), so earlier links stay."
     }
   ]
 }

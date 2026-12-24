@@ -98,6 +98,42 @@
         "path": "/api/auth/sign-in/idp/done",
         "path_source": "API.auth.signInIdpDone"
       }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.sign_in_identity",
+      "priority": 1080,
+      "aggregate_key_type": "IP",
+      "limit_per_5m": 1500,
+      "match": {
+        "path_match": "EXACT",
+        "methods": ["POST"],
+        "path": "/api/auth/sign-in/identity",
+        "path_source": "API.auth.identity"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.sign_in_identity_finish",
+      "priority": 1090,
+      "aggregate_key_type": "IP",
+      "limit_per_5m": 1500,
+      "match": {
+        "path_match": "EXACT",
+        "methods": ["POST"],
+        "path": "/api/auth/sign-in/identity/finish",
+        "path_source": "API.auth.identityFinish"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.sign_in_password_new",
+      "priority": 1100,
+      "aggregate_key_type": "IP",
+      "limit_per_5m": 150,
+      "match": {
+        "path_match": "EXACT",
+        "methods": ["POST"],
+        "path": "/api/auth/sign-in/password/new",
+        "path_source": "API.auth.passwordNew"
+      }
     }
   ],
   "blocked_query_shape_rules": [],
@@ -176,6 +212,10 @@
     },
     {
       "source_policy_id": "gongzzang.api_proxy.my_memberships",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.my_info",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {

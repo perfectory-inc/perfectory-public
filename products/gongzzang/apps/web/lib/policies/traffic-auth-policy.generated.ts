@@ -91,6 +91,39 @@ export const GENERATED_AUTH_RATE_ROUTE_POLICIES: readonly GeneratedAuthRateRoute
       problemType: "auth/too-many-requests",
     },
   },
+  {
+    pathSource: "API.auth.identity",
+    methods: ["POST"],
+    rate: {
+      keyPrefix: "auth:sign-in-identity",
+      keyStrategy: "client_ip",
+      limit: 300,
+      windowSec: 60,
+      problemType: "auth/too-many-requests",
+    },
+  },
+  {
+    pathSource: "API.auth.identityFinish",
+    methods: ["POST"],
+    rate: {
+      keyPrefix: "auth:sign-in-identity-finish",
+      keyStrategy: "client_ip",
+      limit: 300,
+      windowSec: 60,
+      problemType: "auth/too-many-requests",
+    },
+  },
+  {
+    pathSource: "API.auth.passwordNew",
+    methods: ["POST"],
+    rate: {
+      keyPrefix: "auth:sign-in-password-new",
+      keyStrategy: "client_ip",
+      limit: 30,
+      windowSec: 60,
+      problemType: "auth/too-many-requests",
+    },
+  },
 ];
 
 export type GeneratedPageRoutePolicy = {
@@ -409,6 +442,20 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
   {
     kind: "exact",
     targetPath: "me/memberships",
+    methods: ["GET"],
+    exposureClass: "authenticated_user",
+    requiredRoles: [],
+    rate: {
+      keyPrefix: "api-proxy:authenticated-read",
+      keyStrategy: "session_sub",
+      limit: 1200,
+      windowSec: 60,
+      problemType: "proxy/too-many-requests",
+    },
+  },
+  {
+    kind: "exact",
+    targetPath: "members/me",
     methods: ["GET"],
     exposureClass: "authenticated_user",
     requiredRoles: [],

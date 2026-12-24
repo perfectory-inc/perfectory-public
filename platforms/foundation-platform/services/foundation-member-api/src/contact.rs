@@ -96,7 +96,7 @@ impl SealedContact {
     /// Appends the contact's next version: these values, and the newest version's where one is not given.
     ///
     /// # Errors
-    /// The store refuses it.
+    /// The store refuses it: another member holds the e-mail (`member_sign_in_email`), say.
     pub async fn change(self, tx: &mut PgConnection) -> sqlx::Result<()> {
         sqlx::query(
             "INSERT INTO member.contact_version \

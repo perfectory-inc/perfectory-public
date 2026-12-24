@@ -6,7 +6,8 @@
 //! CI's keyed hash (`Vault::identity`); everything the agency gave is kept sealed with the member's own key
 //! (`member.identity_record`), and the name and phone it gave are their contact's. A person verifies once, as they join;
 //! a claim compares the name written on it with that name ([`name_is`]). They verify again only when their name or phone
-//! changed or no verification gave one. The agency is NICE (`crate::nice`).
+//! changed or no verification gave one. Someone not signed in verifies the same way, for their browser (`crate::account`).
+//! The agency is NICE (`crate::nice`).
 
 use anyhow::anyhow;
 use async_trait::async_trait;
@@ -163,8 +164,20 @@ pub(crate) async fn start(
     caller: Caller<SignedIn>,
     Json(body): Json<IdentityVerificationStart>,
 ) -> Answer<(StatusCode, Json<Value>)> {
-    let started = agency(&state)?
-        .start(&caller.subject, &body.return_url)
+    started(&state, &caller.subject, &body.return_url).await
+}
+
+/// A verification started for `subject`, back to `return_url`: the window and the handle, as a route answers them.
+///
+/// # Errors
+/// No agency is set up or it could not be asked, or `return_url` is not our apps'.
+pub(crate) async fn started(
+    state: &AppState,
+    subject: &str,
+    return_url: &str,
+) -> Answer<(StatusCode, Json<Value>)> {
+    let started = agency(state)?
+        .start(subject, return_url)
         .await
         .map_err(|error| match error {
             IdentityError::Refused => Reason::ReturnUrlRefused.into(),
@@ -223,6 +236,23 @@ pub(crate) async fn is_of(
     .bind(member_id)
     .bind(ci_hmac)
     .fetch_one(pool)
+    .await
+}
+
+/// Who holds the verification whose CI's HMAC is `ci_hmac`: the member, their sign-in, and whether they left.
+///
+/// # Errors
+/// The store cannot be read.
+pub(crate) async fn holder(
+    pool: &sqlx::PgPool,
+    ci_hmac: &[u8],
+) -> sqlx::Result<Option<(uuid::Uuid, String, bool)>> {
+    sqlx::query_as(
+        "SELECT m.member_id, m.zitadel_sub, m.left_at IS NOT NULL FROM member.identity_verification v \
+         JOIN member.member m USING (member_id) WHERE v.ci_hmac = $1 AND m.version IS NOT NULL",
+    )
+    .bind(ci_hmac)
+    .fetch_optional(pool)
     .await
 }
 
@@ -348,15 +378,7 @@ pub async fn record(
         }
         return keep(pool, vault, member_id, (ci_hmac, person)).await;
     }
-    let holder: Option<(uuid::Uuid, String, bool)> = sqlx::query_as(
-        "SELECT m.member_id, m.zitadel_sub, c.left_at IS NOT NULL FROM member.identity_verification v \
-         JOIN member.member m ON m.member_id = v.member_id \
-         JOIN member.member_current c ON c.member_id = v.member_id WHERE v.ci_hmac = $1",
-    )
-    .bind(ci_hmac)
-    .fetch_optional(pool)
-    .await?;
-    match holder {
+    match holder(pool, ci_hmac).await? {
         Some((_, _, true)) => Ok(Recorded::Leaving),
         Some((holder_id, holder_sub, false)) => {
             logins.move_to(zitadel_sub, &holder_sub).await?;

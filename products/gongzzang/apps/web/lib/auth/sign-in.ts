@@ -7,14 +7,24 @@ import { createServerApi } from "@/lib/api";
 import { env } from "@/lib/env";
 import { ROUTES } from "@/lib/routes";
 
-export type SignInStep = "options" | "password" | "idp" | "idp/finish";
+export type SignInStep =
+  | "options"
+  | "password"
+  | "password/new"
+  | "terms"
+  | "identity"
+  | "identity/finish"
+  | "idp"
+  | "idp/finish";
 
-/** 회원 서비스의 답: 200 이면 `callback_url`·`idps`·`auth_url`, 아니면 `code`(gone·refused·wrong·locked·resting·left·needs_email·unavailable·internal). */
+/** 회원 서비스의 답: 200 이면 `callback_url`·`idps`·`auth_url`, 아니면 `code`(gone·refused·wrong·locked·resting·left·unavailable·internal). */
 export type SignInAnswer = {
   readonly status: number;
   readonly body: {
     readonly callback_url?: string;
     readonly auth_url?: string;
+    /** 이메일과 비밀번호를 정한 회원의 로그인. */
+    readonly sub?: string;
     readonly idps?: readonly { readonly id: string; readonly name: string }[];
     readonly code?: string;
   };
@@ -22,7 +32,7 @@ export type SignInAnswer = {
 
 export async function signInStep(
   step: SignInStep,
-  body: Record<string, string>,
+  body: Readonly<Record<string, unknown>>,
 ): Promise<SignInAnswer> {
   const res = await createServerApi().post(`internal/sign-in/${step}`, {
     headers: { "x-internal-auth": env.INTERNAL_AUTH_SECRET },

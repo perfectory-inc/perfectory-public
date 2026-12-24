@@ -1,4 +1,6 @@
 import { Input, Label, PostForm } from "@gongzzang/ui";
+import type { Route } from "next";
+import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { Inquiry } from "@/components/members/inquiry";
 import { failureOf, signInStep } from "@/lib/auth/sign-in";
@@ -11,7 +13,6 @@ const FAILURES = [
   "gone",
   "refused",
   "idp",
-  "needs_email",
   "unavailable",
   "internal",
 ] as const;
@@ -22,7 +23,7 @@ function failure(value: string): Failure {
 }
 
 /**
- * 로그인. Zitadel 은 회원 앱의 로그인을 이 화면으로 보내요(`?authRequest=`): 여기서 아이디·비밀번호나 소셜 로그인으로
+ * 로그인. Zitadel 은 회원 앱의 로그인을 이 화면으로 보내요(`?authRequest=`): 여기서 이메일·비밀번호나 소셜 로그인으로
  * 사람을 확인하고, 회원 서비스가 Zitadel 에 그 요청을 끝내게 해요. 요청 없이 오면 로그인을 시작해요.
  */
 export default async function LoginPage({
@@ -114,6 +115,14 @@ export default async function LoginPage({
           )}
         </>
       )}
+      <nav className="flex w-full flex-col items-center gap-3 text-sm text-muted">
+        <Link href={ROUTES.loginJoin as Route} className="underline">
+          {t("signupButton")}
+        </Link>
+        <Link href={ROUTES.loginPassword as Route} className="underline">
+          {t("forgot")}
+        </Link>
+      </nav>
     </main>
   );
 }

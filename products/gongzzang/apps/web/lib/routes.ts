@@ -18,10 +18,14 @@ const API_PROXY_BASE = "/api/proxy";
 export const ROUTES = {
   home: "/",
   login: "/login",
+  /** 가입: 약관, 본인인증, 이메일과 비밀번호 (`(public)/login/join/page.tsx`). */
+  loginJoin: "/login/join",
+  /** 본인인증으로 이메일을 찾고 이메일·비밀번호를 다시 정하기 (`(public)/login/password/page.tsx`). */
+  loginPassword: "/login/password",
   forbidden: "/forbidden",
   /** 한 주소에서 요청이 너무 많을 때 (`(public)/busy/page.tsx`, `proxy.ts` 가 보내요). */
   busy: "/busy",
-  /** 가입: 로그인했지만 회원이 아니면 약관에 동의하고 가입해요 (`(onboarding)/sign-up/page.tsx`). */
+  /** 소셜로 들어온 사람의 가입: 로그인했지만 회원이 아니면 약관에 동의하고 가입해요 (`(onboarding)/sign-up/page.tsx`). */
   signUp: "/sign-up",
   /** 중대한 변경으로 다시 묻는 약관 (`(onboarding)/consents/page.tsx`). */
   consents: "/consents",
@@ -64,14 +68,24 @@ export const API = {
   auth: {
     login: "/api/auth/login",
     logout: "/api/auth/logout",
+    /** 모든 기기에서 로그아웃. */
+    logoutEverywhere: "/api/auth/logout/everywhere",
     callback: "/api/auth/callback",
     refresh: "/api/auth/refresh",
-    /** 우리 로그인 화면의 아이디·비밀번호 제출(비밀번호를 가진 시험 회원). */
+    /** 탈퇴. */
+    withdraw: "/api/auth/withdraw",
+    /** 우리 로그인 화면의 이메일(아이디)·비밀번호 제출. */
     signIn: "/api/auth/sign-in",
     /** 소셜 로그인 시작. */
     signInIdp: "/api/auth/sign-in/idp",
     /** 소셜 로그인 기관에서 돌아오는 곳. */
     signInIdpDone: "/api/auth/sign-in/idp/done",
+    /** 로그인하지 않은 사람의 본인인증 시작. */
+    identity: "/api/auth/sign-in/identity",
+    /** 본인인증을 끝내고 계정 찾기(가입). */
+    identityFinish: "/api/auth/sign-in/identity/finish",
+    /** 로그인할 이메일과 비밀번호 정하기. */
+    passwordNew: "/api/auth/sign-in/password/new",
   },
   proxy: {
     base: API_PROXY_BASE,

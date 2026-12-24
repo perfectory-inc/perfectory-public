@@ -1,12 +1,10 @@
-import { type NextRequest, NextResponse } from "next/server";
-import { emitAuthEvent } from "@/lib/auth/internal-event";
+import type { NextRequest } from "next/server";
 import { env } from "@/lib/env";
 import { problem } from "@/lib/http/problem";
-import { buildEndSessionUrl, discoverAs, revokeRefreshToken } from "@/lib/oidc";
-import { deleteSidCookie, SID_COOKIE_NAME } from "@/lib/session/cookie";
+import { SID_COOKIE_NAME } from "@/lib/session/cookie";
+import { signOutEverywhere } from "@/lib/session/everywhere";
 import { createMemberApi } from "@/lib/session/member-api";
-import { denyToken, getSession, takeMemberSessions } from "@/lib/session/store";
-import { siteOrigin } from "@/lib/site-origin";
+import { getSession } from "@/lib/session/store";
 
 /**
  * 탈퇴: 회원 API(`DELETE /v1/members/me`)가 202 로 받은 뒤에만 이 사람의 세션을 전부 지우고
@@ -46,39 +44,6 @@ export async function POST(req: NextRequest) {
     }).toResponse();
   }
 
-  // 다른 기기의 세션까지 지운다. 지운 세션마다 남은 접근 토큰을 거부하고 refresh token 을 폐기한다.
-  const now = Math.floor(Date.now() / 1000);
-  const sessions = await takeMemberSessions(session.sub);
-  for (const each of [session, ...sessions.filter((s) => s.jti !== session.jti)]) {
-    await denyToken(each.jti, Math.max(1, each.exp - now));
-    if (each.refresh_token) {
-      await revokeRefreshToken({
-        issuer: env.ZITADEL_ISSUER,
-        clientId: env.ZITADEL_CLIENT_ID,
-        refresh_token: each.refresh_token,
-      }).catch((err: unknown) => {
-        console.error("[auth/withdraw] refresh token revocation failed:", err);
-      });
-    }
-  }
-  await emitAuthEvent("Logout", { user_sub: session.sub, jti: session.jti });
-
-  const redirectOrigin = siteOrigin();
-  const endUrl = await discoverAs(env.ZITADEL_ISSUER)
-    .then((as) =>
-      buildEndSessionUrl(as, {
-        clientId: env.ZITADEL_CLIENT_ID,
-        idTokenHint: session.id_token,
-        postLogoutRedirectUri: `${redirectOrigin}/`,
-      }),
-    )
-    .catch((err: unknown) => {
-      console.error("[auth/withdraw] discovery failed; signing out locally only:", err);
-      return null;
-    });
-
-  return new NextResponse(null, {
-    status: 302,
-    headers: { Location: endUrl ?? "/", "Set-Cookie": deleteSidCookie() },
-  });
+  // 화면이 답을 읽고 옮겨 간다: 접수되지 않은 까닭은 그 자리에서 말한다.
+  return signOutEverywhere(session);
 }

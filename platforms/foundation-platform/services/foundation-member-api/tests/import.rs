@@ -80,6 +80,10 @@ impl Vault for TestVault {
         Ok(format!("lookup:{}", found_by(contact)).into_bytes())
     }
 
+    async fn proof(&self, said: &str) -> anyhow::Result<Vec<u8>> {
+        Ok(format!("proof:{said}").into_bytes())
+    }
+
     async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>> {
         let mut hmac = [0_u8; 32];
         for (at, byte) in ci.bytes().enumerate() {
@@ -89,23 +93,15 @@ impl Vault for TestVault {
     }
 }
 
-/// Zitadel: takes every user once, refuses the e-mail `taken@example.com`.
+/// Zitadel: takes every user once.
 #[derive(Default)]
 struct TestDirectory(Mutex<BTreeSet<String>>);
 
 #[async_trait]
 impl Directory for TestDirectory {
-    async fn ensure(
-        &self,
-        user_id: &str,
-        _member: &OldMember,
-        email: Option<&str>,
-    ) -> anyhow::Result<bool> {
-        if email == Some("taken@example.com") {
-            return Ok(false);
-        }
+    async fn ensure(&self, user_id: &str, _old: Uuid) -> anyhow::Result<()> {
         self.0.lock().await.insert(user_id.to_owned());
-        Ok(true)
+        Ok(())
     }
 }
 
@@ -126,7 +122,7 @@ fn person(n: u128, active: bool, email: Option<&str>, ci: u32, day: u32) -> OldM
     }
 }
 
-/// A run's counts with the copy's one merged person and two members held without their e-mail.
+/// A run's counts with the copy's one merged person and one member held without their e-mail.
 const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compared: u64) -> Report {
     Report {
         imported,
@@ -134,7 +130,7 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
         unchanged,
         left,
         merged: 1,
-        email_dropped: 2,
+        email_dropped: 1,
         skipped: BTreeMap::new(),
         compared,
         no_ci: 0,
@@ -215,6 +211,46 @@ async fn count(pool: &PgPool, query: &str) -> sqlx::Result<i64> {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_email_a_member_proved_here_goes_to_no_other_of_the_copy() -> TestResult {
+    run_in_production_database("member_import_email", |admin| async move {
+        let importer = login(&admin, "foundation_member_import").await?;
+        let (vault, directory, ledger) =
+            (TestVault, TestDirectory::default(), MemoryLedger::default());
+        let mut members = vec![
+            person(1, true, Some("one@example.com"), 1, 9),
+            person(2, true, None, 2, 9),
+        ];
+        import::import(&importer, &vault, &directory, &ledger, &members).await?;
+        // Member 2 proves an e-mail here, which the copy then holds for member 1.
+        sqlx::query(
+            "INSERT INTO member.contact_version (contact_id, version, member_id, email_lookup) \
+             SELECT m.contact_id, 2, m.member_id, 'lookup:moved@example.com' FROM member.member m \
+             JOIN member.gongzzang_import g USING (member_id) WHERE g.gongzzang_user_id = $1",
+        )
+        .bind(Uuid::from_u128(2))
+        .execute(&login(&admin, "foundation_member").await?)
+        .await?;
+        members[0].email = Some("Moved@example.com".to_owned());
+        assert_eq!(
+            import::import(&importer, &vault, &directory, &ledger, &members)
+                .await?
+                .email_dropped,
+            1
+        );
+        let held: Vec<Option<String>> = sqlx::query_scalar(
+            "SELECT convert_from(m.sign_in_email, 'UTF8') FROM member.member m \
+             JOIN member.gongzzang_import g USING (member_id) ORDER BY g.gongzzang_user_id",
+        )
+        .fetch_all(&admin)
+        .await?;
+        assert_eq!(held, [None, Some("lookup:moved@example.com".to_owned())]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 // One member's whole way through the runs: each step is over what the one before left.
 #[allow(clippy::too_many_lines)]
 async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
@@ -227,8 +263,8 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
             person(1, true, Some("member@example.com"), 1, 9),
             // No e-mail in the copy: made without one, not counted as dropped.
             person(2, true, None, 2, 9),
-            // Zitadel holds this e-mail for someone else: made without it.
-            person(3, true, Some("taken@example.com"), 3, 9),
+            // A third person with their own e-mail.
+            person(3, true, Some("three@example.com"), 3, 9),
             person(4, false, Some("left@example.com"), 4, 9),
             // Member 1's e-mail, another person, changed earlier: made without it.
             person(5, true, Some("MEMBER@example.com"), 5, 2),
@@ -719,6 +755,8 @@ async fn an_old_user_is_bound_only_to_a_member_the_import_makes() -> TestResult 
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+// The whole copied schema and each way it can be wrong.
+#[allow(clippy::too_many_lines)]
 async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
     run_in_disposable_database("member_import_copy", |pool| async move {
         sqlx::raw_sql(

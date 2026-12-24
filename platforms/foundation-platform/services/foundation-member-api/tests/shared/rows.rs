@@ -208,3 +208,34 @@ pub async fn read(
         .await?;
     Ok(())
 }
+
+/// Publishes `versions` as the console does, each a draft one staff member wrote and another approved; the store
+/// takes an approval of a past day (the service refuses one).
+pub async fn publish(pool: &PgPool, versions: &serde_json::Value) -> TestResult {
+    for version in versions.as_array().ok_or("no versions")? {
+        let draft_id = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO member.consent_terms_draft (draft_id, revision, terms_id, kind, effective_from, body, written_by) \
+             VALUES ($1, 1, $2->>'terms_id', $2->>'kind', ($2->>'effective_from')::date, $2, 'synthetic-writer')",
+        )
+        .bind(draft_id)
+        .bind(version)
+        .execute(pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO member.consent_terms_decision (draft_id, revision, decision, decided_by) \
+             VALUES ($1, 1, 'approved', 'synthetic-approver')",
+        )
+        .bind(draft_id)
+        .execute(pool)
+        .await?;
+        sqlx::query(
+            "INSERT INTO member.consent_terms (terms_id, kind, effective_from, body) \
+             VALUES ($1->>'terms_id', $1->>'kind', ($1->>'effective_from')::date, $1)",
+        )
+        .bind(version)
+        .execute(pool)
+        .await?;
+    }
+    Ok(())
+}

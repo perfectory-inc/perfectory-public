@@ -19,6 +19,10 @@ function refusal(error: Error): string {
   return error.message;
 }
 
+/** A reply in the staff member's own mail program. The address is a stranger's: nothing in it may add a header. */
+const replyTo = (address: string, subject: string | null) =>
+  `mailto:${encodeURIComponent(address).replace("%40", "@")}?subject=${encodeURIComponent(`Re: ${subject ?? ""}`)}`;
+
 const sender = (mail: Head) =>
   mail.from_name ? `${mail.from_name} <${mail.from_address ?? "주소 없음"}>` : (mail.from_address ?? "보낸 사람 없음");
 
@@ -43,7 +47,7 @@ export function InquiryListPage({ client }: { client: DawneerClient }) {
       <h1 className="text-xl font-semibold">문의함</h1>
       <p className="mt-1 text-sm text-slate-500">
         고객이 문의 주소로 보낸 메일을 새것부터 봅니다. 받은 날부터 3년 뒤 지워지며, 누가 보았는지 감사 기록에 남습니다.
-        답장은 아직 못 보냅니다.
+        답장은 회사 메일로 합니다.
       </p>
       {page.isPending && <p className="mt-6 text-slate-500">불러오는 중…</p>}
       {page.isError && <p className="mt-6 text-red-700">{refusal(page.error)}</p>}
@@ -123,6 +127,18 @@ export function InquiryPage({ client, inquiryId }: { client: DawneerClient; inqu
           <p className="mt-1 text-sm text-slate-500">
             {sender(mail.data)} · {new Date(mail.data.received_at).toLocaleString("ko-KR")}
           </p>
+          {mail.data.from_address && (
+            <p className="mt-2 text-sm text-slate-500">
+              회사 메일로 답해 주세요:{" "}
+              <a
+                href={replyTo(mail.data.from_address, mail.data.subject)}
+                className="text-blue-700 hover:underline"
+              >
+                {mail.data.from_address}
+              </a>
+              . 회원의 이메일과 같다는 것만으로 본인이라고 보지 마세요.
+            </p>
+          )}
           {mail.data.blocked ? (
             <p className="mt-6 text-red-700">{BLOCKED[mail.data.blocked]}</p>
           ) : (
