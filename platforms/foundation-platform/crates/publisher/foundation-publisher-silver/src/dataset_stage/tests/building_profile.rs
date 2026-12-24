@@ -14,16 +14,16 @@ use crate::{
     kind_versions_stage::{partial_for_test, read_for_test, KindVersionsStage},
 };
 
-const EDITION: &str = "synthetic__parcel-209906";
-const TITLES: &str = "silver.building_register_title";
-const UNITS: &str = "silver.building_register_unit";
+pub(super) const EDITION: &str = "synthetic__parcel-209906";
+pub(super) const TITLES: &str = "silver.building_register_title";
+pub(super) const UNITS: &str = "silver.building_register_unit";
 const FLOORS: &str = "silver.building_register_floor";
 const AREAS: &str = "silver.building_register_unit_area";
-const PRICES: &str = "silver.unit_official_price";
+pub(super) const PRICES: &str = "silver.unit_official_price";
 /// The number the first parcel stood under before, in the test that gives it one.
-const BEFORE: &str = "9999910100100990000";
+pub(super) const BEFORE: &str = "9999910100100990000";
 
-fn parcel(lot: u32) -> String {
+pub(super) fn parcel(lot: u32) -> String {
     format!("999991010010{lot:03}0000")
 }
 
@@ -66,7 +66,7 @@ INSERT INTO silver_unit_official_price BY NAME SELECT 'u' || (i % 1550) AS mgm_b
 const APPLICATION: &str = "12345678-1234-1234-1234-123456789abc";
 
 /// The inputs, then `change`; each `(place, code, until)` of `lines` a number of a place.
-fn setup(
+pub(super) fn setup(
     connection: &Connection,
     lines: &[(&str, &str, bool)],
     change: &str,

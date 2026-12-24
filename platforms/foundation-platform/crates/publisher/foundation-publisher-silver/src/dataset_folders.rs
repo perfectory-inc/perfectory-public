@@ -76,7 +76,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 14] = [
+static FOLDERS: [Folder; 15] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -128,6 +128,10 @@ static FOLDERS: [Folder; 14] = [
             (
                 "datasets/functions/catalog_id.sql",
                 include_str!("../../../../datasets/functions/catalog_id.sql"),
+            ),
+            (
+                "datasets/functions/checked_register.sql",
+                include_str!("../../../../datasets/functions/checked_register.sql"),
             ),
             (
                 "datasets/functions/evidenced_building.sql",
@@ -292,6 +296,36 @@ static FOLDERS: [Folder; 14] = [
             "document.sql",
             include_str!("../../../../datasets/national/search-names/document.sql"),
         )],
+    ),
+    Folder::new(
+        "by-pnu/unit-price",
+        include_str!("../../../../datasets/by-pnu/unit-price/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/by-pnu/unit-price/document.sql"),
+            ),
+            (
+                "prices.sql",
+                include_str!("../../../../datasets/by-pnu/unit-price/prices.sql"),
+            ),
+            (
+                "datasets/functions/catalog_id.sql",
+                include_str!("../../../../datasets/functions/catalog_id.sql"),
+            ),
+            (
+                "datasets/functions/checked_register.sql",
+                include_str!("../../../../datasets/functions/checked_register.sql"),
+            ),
+            (
+                "datasets/functions/evidenced_building.sql",
+                include_str!("../../../../datasets/functions/evidenced_building.sql"),
+            ),
+            (
+                "contracts/lakehouse/building-unit-handoff.json",
+                include_str!("../../../../contracts/lakehouse/building-unit-handoff.json"),
+            ),
+        ],
     ),
 ];
 
