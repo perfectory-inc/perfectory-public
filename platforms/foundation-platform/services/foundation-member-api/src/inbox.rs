@@ -30,9 +30,10 @@ pub const LISTING_NEWS_EVERY: Duration = Duration::from_secs(30);
 const LISTING_NEWS_LATE: Duration = Duration::from_secs(600);
 
 /// Up to which transaction all have ended, and the one that may move the cursor there: a version numbered before it and
-/// committed after a look would be passed over by one that read by time.
-const ENDED: &str =
-    "SELECT pg_snapshot_xmin(pg_current_snapshot())::text FROM member.listing_news FOR UPDATE";
+/// committed after a look would be passed over by one that read by time. Beside it, whether the cursor stands past every
+/// number this server ever gave.
+const ENDED: &str = "SELECT pg_snapshot_xmin(pg_current_snapshot())::text, \
+     read_to > pg_snapshot_xmax(pg_current_snapshot()) FROM member.listing_news FOR UPDATE";
 
 /// The news a look reads: past the cursor, and before the transaction `$1`.
 macro_rules! since_the_last_look {
@@ -41,38 +42,45 @@ macro_rules! since_the_last_look {
     };
 }
 
-/// Tells each owner of a listing's version that review just published or rejected. One who left or is synthetic
-/// (`identity.synthetic_members`) hears nothing. An approval says who may see the listing, a rejection whether an older
+/// Who hears of the listing of `e`: its owner, or when none is still a member, its organization's 대표, or with none its
+/// longest-standing 소속 공인중개사, never an 중개보조원 (owner 2026-12-02).
+macro_rules! who_holds_it {
+    () => {
+        "CROSS JOIN LATERAL (SELECT coalesce( \
+             (SELECT o.member_id FROM member.member_current o WHERE o.member_id = e.owner_member_id AND o.left_at IS NULL), \
+             (SELECT s.member_id FROM member.membership_current s \
+              WHERE s.organization_id = e.organization_id AND s.role IN ('representative', 'broker') \
+              ORDER BY s.role <> 'representative', s.joined_at, s.member_id LIMIT 1)) AS member_id) AS holder "
+    };
+}
+
+/// Tells who holds a listing ([`who_holds_it`]) that review just published or rejected its version. One who left or is
+/// synthetic (`identity.synthetic_members`) hears nothing. An approval says who may see the listing, a rejection whether an older
 /// version is shown still; why it was rejected is the reviewer's own words, which stay with the listing.
 const TELL_REVIEWED: &str = concat!(
     "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
-     SELECT md5(e.listing_id || ':' || e.version)::uuid, e.owner_member_id, \
+     SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, \
          CASE WHEN e.approved THEN 'listing_approved' ELSE 'listing_rejected' END, 'listing', e.listing_id::text, \
          CASE WHEN e.approved THEN jsonb_strip_nulls(jsonb_build_object('visibility', e.visibility)) \
              ELSE jsonb_build_object('still_shown', e.still_shown) END \
-     FROM listing.review_news e \
-     JOIN member.member_current m ON m.member_id = e.owner_member_id AND m.left_at IS NULL \
+     FROM listing.review_news e ",
+    who_holds_it!(),
+    "JOIN member.member_current m ON m.member_id = holder.member_id AND m.left_at IS NULL \
      AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
      WHERE ",
     since_the_last_look!(),
     " ON CONFLICT DO NOTHING"
 );
 
-/// Tells a report's reporter its decision, and the listing's owner what a decision did (nothing for a dismissal, or a
-/// take-down of a listing closed already). Neither names the other (no actor); one who left or is synthetic hears nothing.
-/// A listing with no owner who is still a member is its office's: the office's 대표 hears instead, or with none its
-/// longest-standing 소속 공인중개사, never an 중개보조원 (owner 2026-12-02). A restriction holds the whole organization, so
-/// everyone in it hears of it.
+/// Tells a report's reporter its decision, and who holds the listing ([`who_holds_it`]) what a decision did (nothing for a
+/// dismissal, or a take-down of a listing closed already). Neither names the other (no actor); one who left or is
+/// synthetic hears nothing. A restriction holds the whole organization, so everyone in it hears of it.
 const TELL_DECIDED_REPORTS: &str = concat!(
     "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
      SELECT told.notification_id, told.member_id, told.kind, 'listing', e.listing_id::text, jsonb_strip_nulls(told.detail) \
-     FROM listing.report_news e \
-     CROSS JOIN LATERAL (SELECT coalesce( \
-             (SELECT o.member_id FROM member.member_current o WHERE o.member_id = e.owner_member_id AND o.left_at IS NULL), \
-             (SELECT s.member_id FROM member.membership_current s \
-              WHERE s.organization_id = e.organization_id AND s.role IN ('representative', 'broker') \
-              ORDER BY s.role <> 'representative', s.joined_at, s.member_id LIMIT 1)) AS member_id) AS holder \
-     CROSS JOIN LATERAL ( \
+     FROM listing.report_news e ",
+    who_holds_it!(),
+    "CROSS JOIN LATERAL ( \
          SELECT md5(e.report_id || ':reporter')::uuid, e.reporter_member_id, 'listing_report_decided', jsonb_build_object('outcome', \
              CASE e.decision WHEN 'dismiss' THEN 'no_problem' \
                  WHEN 'take_down' THEN CASE WHEN e.listing_closed THEN 'taken_down' ELSE 'already_down' END ELSE 'acted' END) \
@@ -287,10 +295,16 @@ impl Queries {
 /// [`TELL_DECIDED_REPORTS`]), and moves the cursor past them; how many were told.
 ///
 /// # Errors
-/// The store cannot be read or written: the next look reads the same news.
+/// The store cannot be read or written: the next look reads the same news. Or the cursor is another server's: one the
+/// store moved to counts its transactions anew, and until it counts past the cursor every news would be passed over.
 pub async fn tell_listing_news(pool: &PgPool) -> sqlx::Result<u64> {
     let mut tx = pool.begin().await?;
-    let ended: String = sqlx::query_scalar(ENDED).fetch_one(&mut *tx).await?;
+    let (ended, of_another): (String, bool) = sqlx::query_as(ENDED).fetch_one(&mut *tx).await?;
+    if of_another {
+        return Err(sqlx::Error::Protocol(
+            "member.listing_news.read_to is past this server's transactions: the store moved, set it anew".to_owned(),
+        ));
+    }
     let mut told = 0;
     for tell in [TELL_REVIEWED, TELL_DECIDED_REPORTS] {
         let done = sqlx::query(tell).bind(&ended).execute(&mut *tx).await?;

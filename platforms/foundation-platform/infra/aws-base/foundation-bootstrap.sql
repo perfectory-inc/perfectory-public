@@ -116,7 +116,7 @@ ALTER ROLE foundation_listing_eraser WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROL
 SELECT pg_temp.set_password('foundation_listing_eraser', $1) \bind :listing_eraser_password \g
 
 -- The daily standing run's listing side (contract database.foundation.listing_holder_username): ends the
--- listings of an office or business closed for good (foundation-runtime-grants-aws.sql), no membership of any other role.
+-- listings of an office or business that is over (foundation-runtime-grants-aws.sql), no membership of any other role.
 SELECT 'CREATE ROLE foundation_listing_holder'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'foundation_listing_holder') \gexec
 ALTER ROLE foundation_listing_holder WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;

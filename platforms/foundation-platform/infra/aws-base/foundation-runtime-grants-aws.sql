@@ -183,13 +183,13 @@ GRANT EXECUTE ON FUNCTION
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_listing_eraser;
 
--- The daily standing run's listing side: wind-up ends the listings of an office or business that closed for good, with a
--- version and one audit event of source standing (listing.wind_up); the version's trigger holds it to that.
+-- The daily standing run's listing side: wind-up ends the listings of an office or business that is over, with a version and
+-- one audit event of source standing (listing.wind_up); the version's trigger holds it to that.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_holder;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_holder;
 GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_holder;
 GRANT USAGE ON SCHEMA member TO foundation_listing_holder;
-GRANT SELECT (organization_id, standing) ON TABLE member.organization_standing TO foundation_listing_holder;
+GRANT SELECT ON TABLE member.organization_ending TO foundation_listing_holder;
 GRANT EXECUTE ON FUNCTION
     listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)

@@ -1,10 +1,11 @@
-//! Closing the listings of members who left (config/privacy-retention.contract.json): the daily erasure run's step
+//! Letting go the listings of erased members (config/privacy-retention.contract.json): the daily erasure run's step
 //! for the listing store.
 //!
-//! An office's listing is the office's, so a leaving member's is handed over: one more version, the newest's copy with no
-//! owner, and its office's members hold it. Any other of theirs ends (`erase`). Both are written by `system` with one
-//! audit event of source `erasure`, in one transaction. A handed-over listing names the member no more and an ended one
-//! is left as it is, so a second run changes nothing.
+//! An organization's listing is the organization's, so an erased member's is handed over: one more version, the newest's
+//! copy with no owner. Those in it hold it, and with no one in it no one sees it, until `wind_up` ends it. An old one of
+//! no organization ends (`erase`). Both are written by `system` with one audit event of source `erasure`, in one
+//! transaction. A handed-over listing names the member no more and an ended one is left as it is, so a second run changes
+//! nothing. One who left and may still come back is not asked for: until then what is theirs is only not seen.
 //!
 //! Then, whoever left, every listing whose newest version was closed longer ago than the store's kept kind's days
 //! (`listing_advertisement`) leaves whole through `listing.listings_past_retention`, its versions with it. Before it, the erasure run asks `erase-owner --photos` for the photo keys
@@ -33,7 +34,6 @@ use crate::{
         store::{commit_in, load_to_write, Listing, Write},
         write::ended_by_program,
     },
-    members::OrganizationKind,
 };
 
 /// `erase-owner`'s settings.
@@ -54,7 +54,7 @@ pub struct EraseSettings {
     /// and change nothing: the erasure run deletes every other marker after it closes and deletes listings.
     #[arg(long, conflicts_with_all = ["members", "photos"])]
     pub shown_photos: bool,
-    /// The members who left; none on a day with no leaving, when the run only ends the listings past their period.
+    /// The members erased; none on a day with no erasing, when the run only ends the listings past their period.
     pub members: Vec<Uuid>,
 }
 
@@ -102,7 +102,7 @@ pub struct Erased {
     pub owners: usize,
     /// The listings it closed.
     pub listings_closed: usize,
-    /// The offices' listings it handed over to their office.
+    /// The listings it handed over to their organization.
     pub listings_handed_over: usize,
     /// Their listings that were closed already.
     pub already_closed: usize,
@@ -112,7 +112,7 @@ pub struct Erased {
     pub reports_expired: usize,
 }
 
-/// Hands the listing `listing_id` of an office over to it: no member owns it any more. `false` when no one did.
+/// Hands the listing `listing_id` over to its organization: no member owns it any more. `false` when no one did.
 async fn handed_over(pool: &PgPool, contract: &Contract, listing_id: Uuid) -> anyhow::Result<bool> {
     let mut tx = pool.begin().await?;
     let Some(listing) = load_to_write(&mut tx, listing_id)
@@ -140,7 +140,7 @@ async fn handed_over(pool: &PgPool, contract: &Contract, listing_id: Uuid) -> an
     Ok(true)
 }
 
-/// Hands the members' office listings over and ends the rest, then ends what is past its period.
+/// Hands the members' listings over to their organizations and ends those of none, then ends what is past its period.
 ///
 /// Past it is every listing closed
 /// longer ago than [`EXPIRES`]' days in `keep`, every report decided, or filed and never decided, longer ago than
@@ -167,14 +167,15 @@ pub async fn erase_owners(
         owners: members.len(),
         ..Erased::default()
     };
-    let listings: Vec<(Uuid, Option<OrganizationKind>)> = sqlx::query_as(
-        "SELECT listing_id, organization_kind FROM listing.listing WHERE owner_member_id = ANY($1) ORDER BY listing_id",
+    let listings: Vec<(Uuid, bool)> = sqlx::query_as(
+        "SELECT listing_id, organization_id IS NOT NULL FROM listing.listing WHERE owner_member_id = ANY($1) \
+         ORDER BY listing_id",
     )
     .bind(&members)
     .fetch_all(pool)
     .await?;
-    for (listing_id, kind) in listings {
-        if kind == Some(OrganizationKind::Brokerage) {
+    for (listing_id, an_organizations) in listings {
+        if an_organizations {
             if handed_over(pool, contract, listing_id).await? {
                 erased.listings_handed_over += 1;
             }

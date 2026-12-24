@@ -100,7 +100,7 @@ RUNTIME_GRANTS = {
 }
 
 # What each listing role reads of the members: who asks and whom they list for, whether an owner and an organization may
-# act now, and which organization closed for good. No name, no phone, no paper.
+# act now, and which organization is over. No name, no phone, no paper.
 LISTING_GRANTS = {role: {f"GRANT {held} TO {role}" for held in ("USAGE ON SCHEMA member", *reads)} for role, reads in {
     "foundation_listing": (
         "SELECT (member_id, zitadel_sub, version, left_at, suspended_until) ON TABLE member.member",
@@ -111,7 +111,7 @@ LISTING_GRANTS = {role: {f"GRANT {held} TO {role}" for held in ("USAGE ON SCHEMA
     "foundation_listing_eraser": (
         "SELECT (member_id) ON TABLE member.acting_member",
         "SELECT (organization_id) ON TABLE member.organization_open"),
-    "foundation_listing_holder": ("SELECT (organization_id, standing) ON TABLE member.organization_standing",),
+    "foundation_listing_holder": ("SELECT ON TABLE member.organization_ending",),
 }.items()}
 
 

@@ -14,9 +14,11 @@ are over is erased, every day again. One who asked not to wait is erased by a ru
    data key (member_api.contact_keys, so their contact opens in no backup either) and papers deleted; then it ends the
    kinds the member store keeps after a leaving once past their days and a closed listing's papers (file and rows) once
    it has been closed theirs (`--keep <kind>=<days>`, kept(terms, "member")), every day, also with no leaving;
-2. the listing API's `erase-owner --keep dispute_record=<days> --keep listing_advertisement=<days> <member_id…>` as foundation_listing_eraser for
-   every member who left, waiting or erased: closes each listing whose newest version is still open (a copy of it, status closed), so a
-   restore's reopened listing closes again, then deletes every listing closed longer ago than its days with its outbox
+2. the listing API's `erase-owner --keep dispute_record=<days> --keep listing_advertisement=<days> <member_id…>` as
+   foundation_listing_eraser for every erased member: a listing of an office or business is that organization's and stays
+   as it is, without its owner, and an old one of none is closed, so a restore's reopened listing closes again. One who
+   left and may come back is left out: their old listing is not seen meanwhile, nor is one of an organization with no one
+   in it, which the standing run ends (member_standing.py). Then it deletes every listing closed longer ago than its days with its outbox
    events, and every report decided, or filed and never decided, longer ago than its days, every day. Before it, `erase-owner --photos` names the
    photo keys only those listings name, and the run
    deletes them from R2 (its own alias of the credential vendor, the photo prefix alone) and from the copy bucket (its
@@ -196,7 +198,7 @@ def shown_photos(url, run=subprocess.run):
 
 
 def erase_owners(members, url, days, run=subprocess.run):
-    """Closes the members' listings and deletes the listings past their period ({kind: days}): its counts."""
+    """Lets go the erased members' listings and deletes the listings past their period ({kind: days}): its counts."""
     counts = erase_owner([*keep_arguments(days), *members], url, run)
     if counts["owners"] != len(set(members)):
         raise RuntimeError("erase-owner did not take every member it was given")
@@ -430,7 +432,7 @@ def definitions(platform=None, terms=None):
         ours = customer_photos(platform, photos)
         purge(sqs, platform, ours)
         delete_photos(session, platform, ours, context.run_id)
-        closed = erase_owners(sorted([*erased, *waiting]), listing_url, listing_days)
+        closed = erase_owners(erased, listing_url, listing_days)
         markers = delete_stale_markers(session, platform, lambda: shown_photos(listing_url), context.run_id, sqs)
         subjects = sorted(line["zitadel_sub"] for line in lines.values() if changed(line, results))
         if subjects:
