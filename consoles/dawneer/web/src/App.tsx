@@ -101,7 +101,7 @@ export function App() {
         ) : page.page === "flow" ? (
           <FlowPage client={client} tab={page.tab} focus={page.focus} />
         ) : page.page === "complexes" ? (
-          <ComplexesPage client={client} />
+          <ComplexesPage client={client} complexId={page.complexId} />
         ) : page.page === "listing-review-list" ? (
           <ListingReviewListPage client={client} />
         ) : page.page === "listing-review-item" ? (

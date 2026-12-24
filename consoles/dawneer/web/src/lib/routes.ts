@@ -14,7 +14,7 @@ export type Route =
   | { page: "review-list" }
   | { page: "review-item"; itemId: string }
   | { page: "flow"; tab: FlowTab; focus: FlowFocus | null }
-  | { page: "complexes" }
+  | { page: "complexes"; complexId: string | null }
   | { page: "listing-review-list" }
   | { page: "listing-review-item"; listingId: string }
   | { page: "report-list" }
@@ -49,7 +49,8 @@ export function resolveRoute(path: string): Route {
     const tab = FLOW_TABS.find((candidate) => candidate.id === flow[1])?.id ?? "freshness";
     return { page: "flow", tab, focus: flowFocus(new URLSearchParams(query)) };
   }
-  if (target === "/complexes") return { page: "complexes" };
+  const complex = target.match(/^\/complexes(?:\/([0-9a-f-]{36}))?$/);
+  if (complex) return { page: "complexes", complexId: complex[1] ?? null };
   if (target === "/listings") return { page: "listing-review-list" };
   const listingId = target.match(/^\/listings\/([0-9a-f-]{36})$/)?.[1];
   if (listingId) return { page: "listing-review-item", listingId };

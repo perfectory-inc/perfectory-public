@@ -1,236 +1,173 @@
+/** @jsxImportSource @perfectory/ui */
+import { formatArea, formatDay, formatNumber, formatTime } from "@perfectory/korean";
+import { Badge, Card, InfoList, Result, SearchField, Select, Skeleton, Stack, Table, Text, TextButton } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 
-import type { Complex, ComplexFilter, DawneerClient } from "../api/client";
-import {
-  COMPLEX_KIND_LABEL,
-  DEVELOPMENT_STAGE_LABEL,
-  formatArea,
-  label,
-  LOT_SALES_LABEL,
-  sourceWord,
-} from "../lib/catalogLabels";
+import { ApiError, type ComplexFilter, type DawneerClient } from "../api/client";
+import { COMPLEX_KIND_LABEL, DEVELOPMENT_STAGE_LABEL, LOT_SALES_LABEL, sourceWord } from "../lib/catalogLabels";
+import { Failed } from "../parts/Failed";
+import { PageButtons } from "../parts/PageButtons";
 
 const PAGE_SIZE = 50;
+const STAGES = Object.entries(DEVELOPMENT_STAGE_LABEL).map(([value, label]) => ({ value, label }));
 
-function Row({ name, children }: { name: string; children: ReactNode }) {
-  return (
-    <div className="grid grid-cols-[8rem_1fr] gap-3 border-b border-slate-100 py-2 text-sm">
-      <dt className="text-slate-500">{name}</dt>
-      <dd className="min-w-0 whitespace-pre-line break-words text-slate-800">{children ?? "—"}</dd>
-    </div>
-  );
+const refusal = (error: Error) =>
+  error instanceof ApiError && error.status === 404 ? "없는 산업단지입니다." : "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
+const day = (date: string | null | undefined) => date && formatDay(date);
+
+/** The industrial complexes, searchable, or the one opened. */
+export function ComplexesPage({ client, complexId }: { client: DawneerClient; complexId: string | null }) {
+  // Kept while a complex is open, so its way back leads to the same page of the list.
+  const [filter, setFilter] = useState<ComplexFilter>({ sort: "name_asc", page: 0, size: PAGE_SIZE });
+  if (complexId) return <ComplexView key={complexId} client={client} complexId={complexId} />;
+  return <ComplexList client={client} filter={filter} onFilter={setFilter} />;
 }
 
-function ComplexDetail({ client, complexId, onClose }: { client: DawneerClient; complexId: string; onClose: () => void }) {
-  const complex = useQuery({ queryKey: ["complex", complexId], queryFn: () => client.getComplex(complexId) });
-  if (complex.isPending) return <p className="p-5 text-slate-500">불러오는 중…</p>;
-  if (complex.isError) return <p className="p-5 text-red-700">단지를 읽지 못했습니다: {complex.error.message}</p>;
-  const c: Complex = complex.data;
-  return (
-    <div className="p-5">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="text-lg font-semibold">{c.name}</h2>
-          <p className="text-sm text-slate-500">
-            유형 {sourceWord(c.kind_raw, COMPLEX_KIND_LABEL, c.kind)} · {c.official_complex_code}
-          </p>
-        </div>
-        <button type="button" onClick={onClose} className="rounded border border-slate-300 px-2 py-0.5 text-sm hover:bg-slate-100">
-          닫기
-        </button>
-      </div>
-      <dl className="mt-4">
-        <Row name="조성 단계">{sourceWord(c.status_raw, DEVELOPMENT_STAGE_LABEL, c.development_stage)}</Row>
-        <Row name="분양">{sourceWord(c.lot_sales_status_raw, LOT_SALES_LABEL, c.lot_sales_status)}</Row>
-        <Row name="면적">{formatArea(c.area_m2)}</Row>
-        <Row name="진척률">{c.development_progress_percent ? `${c.development_progress_percent}%` : null}</Row>
-        <Row name="주소">{c.address_text}</Row>
-        <Row name="관리기관">{c.management_agency_name}</Row>
-        <Row name="시행자">{c.developer_name}</Row>
-        <Row name="지정일">{c.designated_date}</Row>
-        <Row name="착공일">{c.construction_start_date}</Row>
-        <Row name="준공일">{c.completion_date}</Row>
-        <Row name="사업기간">{c.business_period_raw}</Row>
-        <Row name="근거법">{c.designation_basis_law_raw}</Row>
-        <Row name="개발방식">{c.development_method_raw}</Row>
-        <Row name="유치업종">{c.invited_industries_raw}</Row>
-        <Row name="개발목적">{c.development_purpose_raw}</Row>
-        <Row name="Foundation id">
-          <span className="font-mono text-xs">{c.id}</span>
-        </Row>
-        <Row name="마지막 변경">
-          {new Date(c.updated_at).toLocaleString("ko-KR")} · 판 {c.version}
-        </Row>
-      </dl>
-    </div>
-  );
-}
-
-/** The canonical industrial complexes, searchable, with one complex's full record beside the list. */
-export function ComplexesPage({ client }: { client: DawneerClient }) {
-  const [q, setQ] = useState("");
-  const [sidoCode, setSidoCode] = useState("");
-  const [developmentStage, setDevelopmentStage] = useState("");
-  const [sort, setSort] = useState<NonNullable<ComplexFilter["sort"]>>("name_asc");
-  const [page, setPage] = useState(0);
-  const [selected, setSelected] = useState<string | null>(null);
-
-  const filter: ComplexFilter = { q: q.trim(), sidoCode, developmentStage, sort, page, size: PAGE_SIZE };
+function ComplexList({
+  client,
+  filter,
+  onFilter,
+}: {
+  client: DawneerClient;
+  filter: ComplexFilter;
+  onFilter: (filter: ComplexFilter) => void;
+}) {
   const list = useQuery({ queryKey: ["complexes", filter], queryFn: () => client.listComplexes(filter) });
-  // 시도 options and names come from the API's facet (법정동 code table); it does not
-  // depend on the filter, so the last one stays while the next page loads.
-  const sidoNames = useRef<Record<string, string>>({});
-  if (list.data) {
-    sidoNames.current = Object.fromEntries(list.data.sido_facet.map((e) => [e.sido_code, e.sido_name ?? e.sido_code]));
-  }
-  const reset = () => setPage(0);
-  const select = "rounded border border-slate-300 bg-white px-2 py-1";
+  // The 시도 names come with the list and do not depend on the filter: the last ones stay while the next page loads.
+  const sidos = useRef<{ value: string; label: string }[]>([]);
+  if (list.data) sidos.current = list.data.sido_facet.map((one) => ({ value: one.sido_code, label: one.sido_name ?? one.sido_code }));
+  const show = (change: ComplexFilter) => onFilter({ ...filter, page: 0, ...change });
+  const page = filter.page ?? 0;
 
   return (
-    <section>
-      <div className="flex flex-wrap items-end gap-4">
-        <h1 className="mr-auto text-xl font-semibold">산업단지</h1>
-        <label className="text-sm">
-          <span className="block text-slate-500">이름 또는 단지코드</span>
-          <input
-            className="w-56 rounded border border-slate-300 px-2 py-1"
-            value={q}
-            onChange={(e) => {
-              setQ(e.target.value);
-              reset();
-            }}
+    <Stack as="section" gap="16">
+      <Text as="h1" typography="title">
+        산업단지
+      </Text>
+      <Card gap="16">
+        <Stack row wrap gap="8">
+          <SearchField label="이름이나 단지 번호" value={filter.q ?? ""} onSearch={(q) => show({ q })} />
+          <Select label="시도" none="모두" value={filter.sidoCode} options={sidos.current} onChange={(sidoCode) => show({ sidoCode })} />
+          <Select
+            label="조성 단계"
+            none="모두"
+            value={filter.developmentStage}
+            options={STAGES}
+            onChange={(developmentStage) => show({ developmentStage })}
           />
-        </label>
-        <label className="text-sm">
-          <span className="block text-slate-500">시도</span>
-          <select
-            className={select}
-            value={sidoCode}
-            onChange={(e) => {
-              setSidoCode(e.target.value);
-              reset();
-            }}
-          >
-            <option value="">전체</option>
-            {Object.entries(sidoNames.current).map(([code, name]) => (
-              <option key={code} value={code}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          <span className="block text-slate-500">조성 단계</span>
-          <select
-            className={select}
-            value={developmentStage}
-            onChange={(e) => {
-              setDevelopmentStage(e.target.value);
-              reset();
-            }}
-          >
-            <option value="">전체</option>
-            {Object.entries(DEVELOPMENT_STAGE_LABEL).map(([code, name]) => (
-              <option key={code} value={code}>
-                {name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="text-sm">
-          <span className="block text-slate-500">정렬</span>
-          <select
-            className={select}
-            value={sort}
-            onChange={(e) => {
-              setSort(e.target.value as NonNullable<ComplexFilter["sort"]>);
-              reset();
-            }}
-          >
-            <option value="name_asc">이름순</option>
-            <option value="area_desc">면적 큰 순</option>
-            <option value="official_complex_code_asc">단지코드순</option>
-          </select>
-        </label>
-      </div>
-
-      <div className="mt-4 grid gap-4 xl:grid-cols-[1fr_28rem]">
-        <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white">
-          {list.isPending ? (
-            <p className="p-5 text-slate-500">불러오는 중…</p>
-          ) : list.isError ? (
-            <p className="p-5 text-red-700">목록을 읽지 못했습니다: {list.error.message}</p>
-          ) : list.data.complexes.length === 0 ? (
-            <p className="p-5 text-slate-500">조건에 맞는 단지가 없습니다.</p>
-          ) : (
-            <table className="w-full text-sm">
-              <thead className="bg-slate-50 text-left text-slate-500">
-                <tr>
-                  <th className="px-3 py-2 font-normal">단지</th>
-                  <th className="px-3 py-2 font-normal">유형</th>
-                  <th className="px-3 py-2 font-normal">시도</th>
-                  <th className="px-3 py-2 font-normal">조성 단계</th>
-                  <th className="px-3 py-2 text-right font-normal">면적(㎡)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.data.complexes.map((c) => (
-                  <tr
-                    key={c.id}
-                    onClick={() => setSelected(c.id)}
-                    className={`cursor-pointer border-t border-slate-100 hover:bg-slate-50 ${selected === c.id ? "bg-sky-50" : ""}`}
-                  >
-                    <td className="px-3 py-2">
-                      <button type="button" className="text-left font-medium hover:underline" onClick={() => setSelected(c.id)}>
-                        {c.name}
-                      </button>
-                      <span className="ml-2 font-mono text-xs text-slate-400">{c.official_complex_code}</span>
-                    </td>
-                    <td className="px-3 py-2">{sourceWord(c.kind_raw, COMPLEX_KIND_LABEL, c.kind)}</td>
-                    <td className="px-3 py-2">{label(sidoNames.current, c.sido_code)}</td>
-                    <td className="px-3 py-2">{sourceWord(c.status_raw, DEVELOPMENT_STAGE_LABEL, c.development_stage)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{c.area_m2.toLocaleString("ko-KR")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-          {list.data ? (
-            <div className="flex items-center justify-between border-t border-slate-100 px-3 py-2 text-sm text-slate-600">
-              <span>
-                전체 {list.data.total.toLocaleString("ko-KR")}개 중 {page * PAGE_SIZE + 1}–
-                {page * PAGE_SIZE + list.data.complexes.length}
-              </span>
-              <span className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={page === 0}
-                  onClick={() => setPage(page - 1)}
-                  className="rounded border border-slate-300 px-2 py-0.5 disabled:opacity-40"
-                >
-                  이전
-                </button>
-                <button
-                  type="button"
-                  disabled={!list.data.has_next}
-                  onClick={() => setPage(page + 1)}
-                  className="rounded border border-slate-300 px-2 py-0.5 disabled:opacity-40"
-                >
-                  다음
-                </button>
-              </span>
-            </div>
-          ) : null}
-        </div>
-        <aside className="self-start rounded-lg border border-slate-200 bg-white xl:sticky xl:top-4">
-          {selected ? (
-            <ComplexDetail client={client} complexId={selected} onClose={() => setSelected(null)} />
-          ) : (
-            <p className="p-5 text-sm text-slate-500">단지를 누르면 전체 기록이 여기 나옵니다.</p>
-          )}
-        </aside>
-      </div>
-    </section>
+          <Select
+            label="차례"
+            none="이름"
+            value={filter.sort === "name_asc" ? undefined : filter.sort}
+            options={[
+              { value: "area_desc", label: "면적이 큰 것부터" },
+              { value: "official_complex_code_asc", label: "단지 번호" },
+            ]}
+            onChange={(sort) => show({ sort: sort ?? "name_asc" })}
+          />
+        </Stack>
+        {list.isError ? (
+          <Failed title="산업단지를 불러오지 못했습니다" why={refusal(list.error)} query={list} />
+        ) : list.data?.complexes.length === 0 ? (
+          <Result title="그런 산업단지가 없습니다" />
+        ) : (
+          <Table
+            label="산업단지"
+            rows={list.data?.complexes}
+            rowKey={(one) => one.id}
+            columns={[
+              {
+                title: "이름",
+                rowHeader: true,
+                wide: true,
+                cell: (one) => <TextButton href={`#/complexes/${one.id}`}>{one.name}</TextButton>,
+              },
+              { title: "단지 번호", nowrap: true, cell: (one) => one.official_complex_code },
+              { title: "유형", nowrap: true, cell: (one) => sourceWord(one.kind_raw, COMPLEX_KIND_LABEL, one.kind) },
+              {
+                title: "시도",
+                nowrap: true,
+                cell: (one) => sidos.current.find((sido) => sido.value === one.sido_code)?.label,
+              },
+              {
+                title: "조성 단계",
+                nowrap: true,
+                cell: (one) => sourceWord(one.status_raw, DEVELOPMENT_STAGE_LABEL, one.development_stage),
+              },
+              { title: "면적", align: "end", nowrap: true, cell: (one) => formatArea(one.area_m2) },
+            ]}
+          />
+        )}
+        {list.data && list.data.complexes.length > 0 && (
+          <Text typography="caption" color="tertiary">
+            모두 {formatNumber(list.data.total)}개 가운데 {formatNumber(page * PAGE_SIZE + 1)}–
+            {formatNumber(page * PAGE_SIZE + list.data.complexes.length)}
+          </Text>
+        )}
+        <PageButtons previous={page > 0 && (() => show({ page: page - 1 }))} next={list.data?.has_next && (() => show({ page: page + 1 }))} />
+      </Card>
+    </Stack>
   );
+}
+
+/** One complex, with everything its source says of it. */
+function ComplexView({ client, complexId }: { client: DawneerClient; complexId: string }) {
+  const complex = useQuery({ queryKey: ["complex", complexId], queryFn: () => client.getComplex(complexId) });
+  const one = complex.data;
+  return (
+    <Stack as="section" gap="16">
+      <Text typography="body-small">
+        <TextButton href="#/complexes" back color="neutral">
+          산업단지
+        </TextButton>
+      </Text>
+      {complex.isError ? (
+        <Failed title="산업단지를 불러오지 못했습니다" why={refusal(complex.error)} query={complex} />
+      ) : !one ? (
+        <div aria-busy="true" aria-label="산업단지를 불러오는 중">
+          <Skeleton size="block" />
+        </div>
+      ) : (
+        <>
+          <Stack row wrap gap="8">
+            <Text as="h1" typography="title">
+              {one.name}
+            </Text>
+            <Badge>{sourceWord(one.kind_raw, COMPLEX_KIND_LABEL, one.kind)}</Badge>
+            <Text typography="body-small" color="tertiary">
+              {formatTime(one.updated_at)}에 바뀜
+            </Text>
+          </Stack>
+          <Card>
+            <InfoList
+              rows={[
+                ["단지 번호", one.official_complex_code],
+                ["주소", one.address_text],
+                ["면적", formatArea(one.area_m2)],
+                ["조성 단계", sourceWord(one.status_raw, DEVELOPMENT_STAGE_LABEL, one.development_stage)],
+                ["조성이 끝난 만큼", one.development_progress_percent && `${one.development_progress_percent}%`],
+                ["분양", sourceWord(one.lot_sales_status_raw, LOT_SALES_LABEL, one.lot_sales_status)],
+                ["유치 업종", one.invited_industries_raw && <Lines key="industries">{one.invited_industries_raw}</Lines>],
+                ["관리 기관", one.management_agency_name],
+                ["시행자", one.developer_name],
+                ["지정한 날", day(one.designated_date)],
+                ["착공한 날", day(one.construction_start_date)],
+                ["준공한 날", day(one.completion_date)],
+                ["사업 기간", one.business_period_raw],
+                ["근거 법", one.designation_basis_law_raw],
+                ["개발 방식", one.development_method_raw],
+                ["개발 목적", one.development_purpose_raw && <Lines key="purpose">{one.development_purpose_raw}</Lines>],
+              ]}
+            />
+          </Card>
+        </>
+      )}
+    </Stack>
+  );
+}
+
+/** Text as its source broke it into lines. */
+function Lines({ children }: { children: string }) {
+  return <Text lines>{children}</Text>;
 }

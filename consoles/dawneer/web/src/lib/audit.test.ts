@@ -1,11 +1,24 @@
 import { describe, expect, it } from "vitest";
 
-import { ACTOR_KIND_LABELS, RESULT_LABELS, SOURCE_LABELS, actorText, appliedViaHref, auditQuery, changedKeys } from "./audit";
+import {
+  ACTION_LABELS,
+  ACTOR_KIND_LABELS,
+  actorText,
+  appliedViaHref,
+  auditQuery,
+  changedKeys,
+  IMPORT_STATE,
+  objectText,
+  RESULT_LABELS,
+  SOURCE_LABELS,
+} from "./audit";
 
 interface AuditContract {
   actor_kinds: string[];
   results: string[];
   writers: { source: string }[];
+  actions: { action: string }[];
+  cursor_states: string[];
 }
 // Read at test time: the console image builds from web/ alone, so tsc must not resolve this file.
 const AUDIT_CONTRACT = "../../../../../platforms/foundation-platform/config/audit-events.contract.json";
@@ -16,6 +29,8 @@ describe("labels", () => {
     const contract = ((await import(/* @vite-ignore */ new URL(AUDIT_CONTRACT, import.meta.url).href)) as { default: AuditContract }).default;
     expect(Object.keys(ACTOR_KIND_LABELS).sort()).toEqual([...contract.actor_kinds].sort());
     expect(Object.keys(RESULT_LABELS).sort()).toEqual([...contract.results].sort());
+    expect(Object.keys(ACTION_LABELS).sort()).toEqual(contract.actions.map(({ action }) => action).sort());
+    expect(Object.keys(IMPORT_STATE).sort()).toEqual([...contract.cursor_states].sort());
     expect(Object.keys(SOURCE_LABELS).sort()).toEqual([...new Set(contract.writers.map((writer) => writer.source))].sort());
   });
 });
@@ -49,12 +64,19 @@ describe("changedKeys", () => {
 });
 
 describe("actorText", () => {
-  it("prefers the staff account, then the source's own id", () => {
-    expect(actorText({ actor_kind: "staff", actor_staff_id: "00000000-0000-4000-8000-0000000000aa" })).toBe(
-      "직원 00000000",
-    );
+  it("prefers the staff account, then a member, then the source's own id", () => {
+    const id = "00000000-0000-4000-8000-0000000000aa";
+    expect(actorText({ actor_kind: "staff", actor_staff_id: id })).toBe("직원 0000…00aa");
+    expect(actorText({ actor_kind: "unlinked", actor_external: `member:${id}` })).toBe("회원 0000…00aa");
     expect(actorText({ actor_kind: "unlinked", actor_external: "unix:1000@ai-server" })).toBe("unix:1000@ai-server");
-    expect(actorText({ actor_kind: "system" })).toBe("시스템");
+    expect(actorText({ actor_kind: "system", actor_external: "hold" })).toBe("시스템");
+  });
+});
+
+describe("objectText", () => {
+  it("names the kind and shortens an id, not a name", () => {
+    expect(objectText("listing", "00000000-0000-4000-8000-0000000000aa")).toBe("매물 0000…00aa");
+    expect(objectText("lane", "real_transaction")).toBe("작업 real_transaction");
   });
 });
 

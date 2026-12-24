@@ -1,22 +1,35 @@
+/** @jsxImportSource @perfectory/ui */
+import { formatDay, formatNumber, formatTime, koreaToday } from "@perfectory/korean";
+import {
+  Badge,
+  Button,
+  Card,
+  Checkbox,
+  DatePicker,
+  Grid,
+  MultilineTextField,
+  Result,
+  Select,
+  Stack,
+  Table,
+  Text,
+  TextButton,
+  TextField,
+} from "@perfectory/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { ConsentTerms, DawneerClient, TermsDraft } from "../api/client";
-import { ApiError } from "../api/client";
+import { ApiError, type ConsentTerms, type DawneerClient, type TermsDraft } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
-import {
-  changedLines,
-  koreaToday,
-  TERMS_KIND_LABEL,
-  TERMS_STATUS_LABEL,
-  type TermsStatus,
-  termsStatuses,
-} from "../lib/terms";
+import { shortId } from "../lib/documents";
+import { asSent, changedLines, TERMS_KIND_LABEL, TERMS_STATUS_LABEL, type TermsStatus, termsStatuses, whole } from "../lib/terms";
+import { Failed } from "../parts/Failed";
 
-const message = (error: unknown) =>
-  error instanceof ApiError ? `${error.message} (${error.status})` : String((error as Error)?.message ?? error);
+type Kind = ConsentTerms["kind"];
+type Recipient = ConsentTerms["recipients"][number];
 
-const DECISION_LABEL = { approved: "승인(게시)", withdrawn: "철회" } as const;
+const KINDS = (Object.keys(TERMS_KIND_LABEL) as Kind[]).map((value) => ({ value, label: TERMS_KIND_LABEL[value] }));
+const STATUS_COLOR: Record<TermsStatus, "blue" | "green" | "grey"> = { announced: "blue", current: "green", past: "grey" };
 
 const EMPTY: ConsentTerms = {
   terms_id: "",
@@ -29,394 +42,386 @@ const EMPTY: ConsentTerms = {
   refusal_right: "",
   refusal_consequence: "",
 };
+const NOBODY: Recipient = { recipient_id: "", name: "", purpose: "", items: [], retention: "" };
 
-/** What the form is writing: a new draft, or a revision of an open one. */
-type Editing = { draftId: string | null; version: ConsentTerms };
+function refusal(error: Error): string {
+  if (!(error instanceof ApiError)) return "서버에 닿지 못했습니다. 잠시 뒤 다시 하세요.";
+  if (error.status === 403) return "약관을 다룰 권한이 없습니다.";
+  if (error.status === 404) return "없는 초안입니다.";
+  if (error.status === 409) return "그 사이에 초안이 바뀌었거나 이미 끝났습니다. 닫고 다시 확인하세요.";
+  if (error.status === 422) return "빠지거나 잘못 적은 것이 있습니다. 「확인 필요」로 남긴 곳이 있는지도 보세요.";
+  return "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
+}
+
+function CardTitle({ children }: { children: string }) {
+  return (
+    <Text as="h2" typography="body" strong>
+      {children}
+    </Text>
+  );
+}
 
 /**
- * The member service's terms. Staff write a draft here and approve its latest revision (one staff member may do both,
- * owner 2026-12-21), and the approved version is published on its effective date; published versions never change (the
- * database refuses). The member service checks the staff role and that nothing is left to confirm.
+ * The member service's terms. Staff write a draft here and approve its latest revision (one staff member may do both),
+ * and the approved version is published on its effective date; published versions never change (the database refuses).
+ * The member service checks the staff role and that nothing is left to confirm.
  */
 export function TermsPage({ client, me }: { client: DawneerClient; me: string }) {
   const queries = useQueryClient();
-  const [editing, setEditing] = useState<Editing | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const versions = useQuery({
-    queryKey: ["terms-versions"],
-    queryFn: () => client.termsVersions(),
-  });
-  const drafts = useQuery({
-    queryKey: ["terms-drafts"],
-    queryFn: () => client.termsDrafts(),
-  });
-  const settled = (draft: TermsDraft) => {
+  // What the form writes: a new draft, or a revision of an open one.
+  const [editing, setEditing] = useState<{ draftId: string | null; version: ConsentTerms } | null>(null);
+  const [opened, setOpened] = useState<string | null>(null);
+  const [outcome, setOutcome] = useState<string | null>(null);
+  const versions = useQuery({ queryKey: ["terms-versions"], queryFn: () => client.termsVersions() });
+  const drafts = useQuery({ queryKey: ["terms-drafts"], queryFn: () => client.termsDrafts() });
+  const settled = (said: string) => {
+    setOutcome(said);
     void queries.invalidateQueries({ queryKey: ["terms-drafts"] });
     void queries.invalidateQueries({ queryKey: ["terms-versions"] });
-    setNotice(
-      draft.decision
-        ? `${draft.version.terms_id}: ${DECISION_LABEL[draft.decision]}을(를) 기록했습니다.`
-        : `${draft.version.terms_id}: 개정 ${draft.revision}을(를) 저장했습니다.`,
+  };
+  const statuses = termsStatuses(versions.data ?? [], koreaToday());
+  const inEffect = (kind: Kind) =>
+    versions.data?.find((version) => version.kind === kind && statuses.get(version.terms_id) === "current");
+  const who = (staff: string) => (staff === me ? "나" : staff === "import" ? "처음 옮긴 글" : `직원 ${shortId(staff)}`);
+  const title = (key: string, version: ConsentTerms) => (
+    <TextButton expanded={opened === key} onPress={() => setOpened(opened === key ? null : key)}>
+      {version.title}
+    </TextButton>
+  );
+  const text = (key: string, version: ConsentTerms) => opened === key && <TermsText of={version} />;
+
+  const decide = async (draft: TermsDraft, decision: "approved" | "withdrawn") => {
+    await client.decideTermsDraft(draft.draft_id, { revision: draft.revision, decision });
+    settled(`「${draft.version.title}」 초안을 ${decision === "approved" ? "승인했습니다." : "거두었습니다."}`);
+  };
+  const decisions = (draft: TermsDraft) => {
+    const { version } = draft;
+    const current = inEffect(version.kind);
+    const now: [string, string][] = [
+      ["초안", `${version.title} (${draft.revision}번째 고침)`],
+      ["지금 쓰는 판", current ? `${current.title} (${formatDay(current.effective_from)}부터)` : "없음"],
+    ];
+    const same = { size: "s", now, seen: `${draft.draft_id}/${draft.revision}`, refusal } as const;
+    return (
+      <Stack row gap="8">
+        <Button
+          size="s"
+          color="neutral"
+          variant="weak"
+          onPress={() => {
+            setOutcome(null);
+            setEditing({ draftId: draft.draft_id, version });
+          }}
+        >
+          고치기
+        </Button>
+        <ConfirmAction
+          {...same}
+          label="승인"
+          title={`${TERMS_KIND_LABEL[version.kind]} 초안을 승인할까요?`}
+          effects={[
+            version.effective_from <= koreaToday()
+              ? "바로 시행됩니다."
+              : `${formatDay(version.effective_from)}에 시행됩니다. 그때까지는 지금 판을 씁니다.`,
+            version.major
+              ? `회원 ${draft.members === undefined ? "모두" : `${formatNumber(draft.members)}명`}에게 시행한 뒤 다음 로그인 때 다시 묻습니다.`
+              : "이미 동의한 회원에게는 다시 묻지 않습니다.",
+            "승인한 판은 고치거나 거둘 수 없습니다. 바꾸려면 새 초안을 씁니다.",
+            <Changes key="changes" before={current} after={version} />,
+          ]}
+          disabled={!versions.data}
+          onConfirm={() => decide(draft, "approved")}
+        />
+        <ConfirmAction
+          {...same}
+          label="거두기"
+          title={`${TERMS_KIND_LABEL[version.kind]} 초안을 거둘까요?`}
+          effects={["이 초안은 끝나고 되살릴 수 없습니다. 다시 하려면 새 초안을 씁니다.", "회원에게 보이는 판은 바뀌지 않습니다."]}
+          danger
+          onConfirm={() => decide(draft, "withdrawn")}
+        />
+      </Stack>
     );
   };
-  const write = useMutation({
-    mutationFn: ({ draftId, version }: Editing) =>
-      draftId ? client.reviseTermsDraft(draftId, version) : client.newTermsDraft(version),
-    onSuccess: (draft) => {
-      setEditing(null);
-      settled(draft);
-    },
-    onError: (e) => setNotice(message(e)),
-  });
-  const decide = useMutation({
-    mutationFn: ({ draft, decision }: { draft: TermsDraft; decision: "approved" | "withdrawn" }) =>
-      client.decideTermsDraft(draft.draft_id, {
-        revision: draft.revision,
-        decision,
-      }),
-    onSuccess: settled,
-  });
-  const statuses = versions.data ? termsStatuses(versions.data, koreaToday()) : new Map<string, TermsStatus>();
-  const inEffect = (kind: ConsentTerms["kind"]) =>
-    versions.data?.find((version) => version.kind === kind && statuses.get(version.terms_id) === "current");
-  const draftNow = (draft: TermsDraft): [string, string][] => {
-    const current = inEffect(draft.version.kind);
-    return [
-      ["초안", `${draft.version.title} · 개정 ${draft.revision}`],
-      ["시행 중인 판", current ? `${current.title} (${current.effective_from}부터)` : "없음"],
-    ];
-  };
-  const busy = write.isPending || decide.isPending;
 
   return (
-    <section className="space-y-8">
-      <div>
-        <h1 className="text-xl font-semibold">약관</h1>
-        <p className="mt-1 text-sm text-slate-500">
-          직원이 초안을 쓰고 승인하면 시행일에 게시됩니다. 쓴 직원이 승인해도 됩니다. 게시된 판은 고칠 수 없으니
-          바꾸려면 새 판 id 로 새 초안을 씁니다. 중대한 변경은 회원에게 다음 로그인 때 다시 묻습니다.
-        </p>
-        {notice && <p className="mt-3 rounded bg-slate-100 px-3 py-2 text-sm">{notice}</p>}
-      </div>
-
-      <div>
-        <div className="flex items-center justify-between">
-          <h2 className="font-semibold">초안</h2>
-          <button
-            type="button"
-            className="rounded bg-slate-800 px-3 py-1 text-sm text-white disabled:opacity-50"
-            disabled={busy}
-            onClick={() => setEditing({ draftId: null, version: EMPTY })}
-          >
-            새 초안
-          </button>
-        </div>
-        {editing && (
-          <DraftForm
-            editing={editing}
-            busy={busy}
-            onCancel={() => setEditing(null)}
-            onSubmit={(version) => write.mutate({ draftId: editing.draftId, version })}
-            onInvalid={setNotice}
+    <Stack as="section" gap="16">
+      <Stack gap="4">
+        <Text as="h1" typography="title">
+          약관
+        </Text>
+        <Text as="p" typography="body-small" color="tertiary">
+          초안을 쓰고 승인하면 시행일부터 회원에게 보입니다. 쓴 직원이 승인해도 됩니다.
+        </Text>
+      </Stack>
+      {outcome && (
+        <Text as="p" role="status" typography="body-small" color="positive">
+          {outcome}
+        </Text>
+      )}
+      {editing && (
+        <DraftForm
+          key={editing.draftId}
+          first={editing.version}
+          revising={editing.draftId !== null}
+          onClose={() => setEditing(null)}
+          onSave={async (version) => {
+            await (editing.draftId ? client.reviseTermsDraft(editing.draftId, version) : client.newTermsDraft(version));
+            setEditing(null);
+            settled(`「${version.title}」 초안을 저장했습니다.`);
+          }}
+        />
+      )}
+      <Card gap="16">
+        <Stack row between>
+          <CardTitle>초안</CardTitle>
+          {!editing && (
+            <Button
+              size="s"
+              onPress={() => {
+                setOutcome(null);
+                setEditing({ draftId: null, version: EMPTY });
+              }}
+            >
+              새 초안
+            </Button>
+          )}
+        </Stack>
+        {drafts.isError ? (
+          <Failed title="초안을 불러오지 못했습니다" why={refusal(drafts.error)} query={drafts} />
+        ) : drafts.data?.length === 0 ? (
+          <Result title="초안이 없습니다" />
+        ) : (
+          <Table
+            label="초안"
+            rows={drafts.data}
+            rowKey={(draft) => draft.draft_id}
+            opened={(draft) => text(draft.draft_id, draft.version)}
+            columns={[
+              { title: "제목", rowHeader: true, wide: true, cell: (draft) => title(draft.draft_id, draft.version) },
+              { title: "종류", nowrap: true, cell: (draft) => TERMS_KIND_LABEL[draft.version.kind] },
+              { title: "시행일", nowrap: true, cell: (draft) => formatDay(draft.version.effective_from) },
+              { title: "마지막으로 쓴 때", nowrap: true, cell: (draft) => `${formatTime(draft.written_at)} · ${who(draft.written_by)}` },
+              {
+                title: "상태",
+                nowrap: true,
+                cell: ({ decision, decided_by: by }) =>
+                  decision ? (
+                    <Badge color={decision === "approved" ? "green" : "grey"}>
+                      {`${decision === "approved" ? "승인함" : "거둠"}${by ? ` · ${who(by)}` : ""}`}
+                    </Badge>
+                  ) : (
+                    <Badge color="yellow">승인 기다림</Badge>
+                  ),
+              },
+              { title: "할 일", untitled: true, nowrap: true, cell: (draft) => draft.decision === null && decisions(draft) },
+            ]}
           />
         )}
-        {drafts.isPending && <p className="mt-4 text-slate-500">불러오는 중…</p>}
-        {drafts.isError && <p className="mt-4 text-red-700">{message(drafts.error)}</p>}
-        {drafts.data &&
-          (drafts.data.length === 0 ? (
-            <p className="mt-4 text-slate-500">초안이 없습니다.</p>
-          ) : (
-            <table className="mt-4 w-full rounded-lg bg-white text-sm shadow-sm">
-              <thead className="text-left text-slate-500">
-                <tr>
-                  <th className="px-3 py-2">종류</th>
-                  <th className="px-3 py-2">판</th>
-                  <th className="px-3 py-2">시행일</th>
-                  <th className="px-3 py-2">개정</th>
-                  <th className="px-3 py-2">상태</th>
-                  <th className="px-3 py-2" />
-                </tr>
-              </thead>
-              <tbody>
-                {drafts.data.map((draft) => (
-                  <tr key={draft.draft_id} className="border-t border-slate-100 align-top">
-                    <td className="px-3 py-2">{TERMS_KIND_LABEL[draft.version.kind]}</td>
-                    <td className="px-3 py-2">
-                      <details>
-                        <summary className="cursor-pointer">{draft.version.title}</summary>
-                        <p className="mt-1 font-mono text-xs text-slate-500">{draft.version.terms_id}</p>
-                        <div className="mt-2 max-h-96 overflow-y-auto whitespace-pre-wrap text-slate-700">
-                          {draft.version.body}
-                        </div>
-                      </details>
-                    </td>
-                    <td className="px-3 py-2">{draft.version.effective_from}</td>
-                    <td className="px-3 py-2">
-                      {draft.revision} · {draft.written_by === me ? "나" : draft.written_by}
-                    </td>
-                    <td className="px-3 py-2">
-                      {draft.decision
-                        ? `${DECISION_LABEL[draft.decision]} · ${draft.decided_by === me ? "나" : draft.decided_by}`
-                        : "검토 대기"}
-                    </td>
-                    <td className="space-x-2 whitespace-nowrap px-3 py-2 text-right">
-                      {draft.decision === null && (
-                        <>
-                          <button
-                            type="button"
-                            className="text-blue-700 hover:underline disabled:opacity-50"
-                            disabled={busy}
-                            onClick={() =>
-                              setEditing({
-                                draftId: draft.draft_id,
-                                version: draft.version,
-                              })
-                            }
-                          >
-                            고치기
-                          </button>
-                          <ConfirmAction
-                            label="승인"
-                            title={`${TERMS_KIND_LABEL[draft.version.kind]} 승인`}
-                            now={draftNow(draft)}
-                            effects={[
-                              draft.version.effective_from <= koreaToday()
-                                ? "바로 시행됩니다."
-                                : `${draft.version.effective_from} 에 시행됩니다. 그때까지는 지금 판이 그대로입니다.`,
-                              draft.version.major
-                                ? `중대한 변경이라 회원 ${draft.members?.toLocaleString("ko-KR") ?? "모두"}${draft.members === undefined ? "" : "명"}에게 시행일 뒤 다음 로그인 때 다시 묻습니다.`
-                                : "중대한 변경이 아니라 이미 동의한 회원에게는 다시 묻지 않습니다.",
-                              "승인한 판은 고치거나 거둘 수 없습니다. 바꾸려면 새 초안을 씁니다.",
-                              <Changes key="changes" before={inEffect(draft.version.kind)} after={draft.version} />,
-                            ]}
-                            size="s"
-                            refusal={message}
-                            disabled={busy || !versions.data}
-                            onConfirm={() => decide.mutateAsync({ draft, decision: "approved" })}
-                          />
-                          <ConfirmAction
-                            label="철회"
-                            title={`${TERMS_KIND_LABEL[draft.version.kind]} 초안 철회`}
-                            now={draftNow(draft)}
-                            effects={[
-                              "이 초안이 끝나고 되돌릴 수 없습니다. 다시 하려면 새 초안을 씁니다.",
-                              "회원에게 보이는 판은 바뀌지 않습니다.",
-                            ]}
-                            size="s"
-                            danger
-                            refusal={message}
-                            disabled={busy}
-                            onConfirm={() => decide.mutateAsync({ draft, decision: "withdrawn" })}
-                          />
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ))}
-      </div>
+      </Card>
+      <Card gap="16">
+        <CardTitle>승인한 판</CardTitle>
+        {versions.isError ? (
+          <Failed title="승인한 판을 불러오지 못했습니다" why={refusal(versions.error)} query={versions} />
+        ) : versions.data?.length === 0 ? (
+          <Result title="아직 승인한 판이 없습니다" />
+        ) : (
+          <Table
+            label="승인한 판"
+            rows={versions.data}
+            rowKey={(version) => version.terms_id}
+            opened={(version) => text(version.terms_id, version)}
+            columns={[
+              { title: "제목", rowHeader: true, wide: true, cell: (version) => title(version.terms_id, version) },
+              { title: "종류", nowrap: true, cell: (version) => TERMS_KIND_LABEL[version.kind] },
+              { title: "시행일", nowrap: true, cell: (version) => formatDay(version.effective_from) },
+              {
+                title: "상태",
+                nowrap: true,
+                cell: (version) => {
+                  const status = statuses.get(version.terms_id) ?? "past";
+                  return <Badge color={STATUS_COLOR[status]}>{TERMS_STATUS_LABEL[status]}</Badge>;
+                },
+              },
+              { title: "회원에게", nowrap: true, cell: (version) => (version.major ? "다시 물음" : "묻지 않음") },
+              { title: "판 번호", nowrap: true, cell: (version) => version.terms_id },
+            ]}
+          />
+        )}
+      </Card>
+    </Stack>
+  );
+}
 
-      <div>
-        <h2 className="font-semibold">게시된 판</h2>
-        {versions.isPending && <p className="mt-4 text-slate-500">불러오는 중…</p>}
-        {versions.isError && <p className="mt-4 text-red-700">{message(versions.error)}</p>}
-        {versions.data &&
-          (versions.data.length === 0 ? (
-            <p className="mt-4 text-slate-500">아직 게시한 판이 없습니다.</p>
-          ) : (
-            <table className="mt-4 w-full rounded-lg bg-white text-sm shadow-sm">
-              <thead className="text-left text-slate-500">
-                <tr>
-                  <th className="px-3 py-2">종류</th>
-                  <th className="px-3 py-2">제목</th>
-                  <th className="px-3 py-2">시행일</th>
-                  <th className="px-3 py-2">상태</th>
-                  <th className="px-3 py-2">중대한 변경</th>
-                  <th className="px-3 py-2">판 id</th>
-                </tr>
-              </thead>
-              <tbody>
-                {versions.data.map((version) => (
-                  <tr key={version.terms_id} className="border-t border-slate-100 align-top">
-                    <td className="px-3 py-2">{TERMS_KIND_LABEL[version.kind]}</td>
-                    <td className="px-3 py-2">
-                      <details>
-                        <summary className="cursor-pointer">{version.title}</summary>
-                        <div className="mt-2 max-h-96 overflow-y-auto whitespace-pre-wrap text-slate-700">
-                          {version.body}
-                        </div>
-                      </details>
-                    </td>
-                    <td className="px-3 py-2">{version.effective_from}</td>
-                    <td className="px-3 py-2">{TERMS_STATUS_LABEL[statuses.get(version.terms_id) ?? "past"]}</td>
-                    <td className="px-3 py-2">{version.major ? "예(다시 동의)" : "아니요"}</td>
-                    <td className="px-3 py-2 font-mono">{version.terms_id}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ))}
-      </div>
-    </section>
+/** A version as members read it. */
+function TermsText({ of: version }: { of: ConsentTerms }) {
+  return (
+    <Stack gap="16">
+      <Text as="p" typography="body-small" lines>
+        {version.body}
+      </Text>
+      {version.recipients.length > 0 && (
+        <Table
+          label="받는 자"
+          rows={version.recipients}
+          rowKey={(one) => one.recipient_id}
+          columns={[
+            { title: "받는 자", rowHeader: true, cell: (one) => one.name },
+            { title: "쓰는 목적", cell: (one) => one.purpose },
+            { title: "받는 것", cell: (one) => one.items.join(", ") },
+            { title: "가지고 있는 기간", cell: (one) => one.retention },
+          ]}
+        />
+      )}
+      {[version.refusal_right, version.refusal_consequence].filter(Boolean).map((line) => (
+        <Text key={line} as="p" typography="body-small" lines>
+          {line}
+        </Text>
+      ))}
+    </Stack>
   );
 }
 
 /** The lines a draft adds and takes out against the version in effect. */
 function Changes({ before, after }: { before: ConsentTerms | undefined; after: ConsentTerms }) {
   const { gone, added } = changedLines(before, after);
+  if (!before) return `처음 내는 판입니다(${formatNumber(added.length)}줄).`;
+  const lines = (sign: string, list: string[], color: "danger" | "positive") =>
+    list.length > 0 && (
+      <Text as="p" typography="caption" color={color} lines>
+        {list.map((line) => `${sign} ${line}`).join("\n")}
+      </Text>
+    );
   return (
-    <>
-      {before
-        ? `시행 중인 판과 견주어 ${gone.length}줄이 빠지고 ${added.length}줄이 새로 들어갑니다.`
-        : `처음 내는 판입니다(${added.length}줄).`}
-      {before && gone.length + added.length > 0 && (
-        <div className="mt-1 max-h-60 overflow-y-auto rounded border border-slate-200 p-2 text-xs">
-          {gone.length > 0 && (
-            <del className="block whitespace-pre-wrap text-red-700">{gone.map((line) => `− ${line}`).join("\n")}</del>
-          )}
-          {added.length > 0 && (
-            <ins className="block whitespace-pre-wrap text-green-800 no-underline">
-              {added.map((line) => `+ ${line}`).join("\n")}
-            </ins>
-          )}
-        </div>
-      )}
-    </>
+    <Stack gap="4">
+      {`지금 쓰는 판에서 ${formatNumber(gone.length)}줄이 빠지고 ${formatNumber(added.length)}줄이 새로 들어갑니다.`}
+      {lines("−", gone, "danger")}
+      {lines("+", added, "positive")}
+    </Stack>
   );
 }
 
-const FIELD = "mt-1 w-full rounded border border-slate-300 px-2 py-1";
-
-/** A version's fields; recipients are edited as their JSON list. */
+/** A version's fields. */
 function DraftForm({
-  editing,
-  busy,
-  onCancel,
-  onSubmit,
-  onInvalid,
+  first,
+  revising,
+  onClose,
+  onSave,
 }: {
-  editing: Editing;
-  busy: boolean;
-  onCancel: () => void;
-  onSubmit: (version: ConsentTerms) => void;
-  onInvalid: (notice: string) => void;
+  first: ConsentTerms;
+  revising: boolean;
+  onClose: () => void;
+  onSave: (version: ConsentTerms) => Promise<void>;
 }) {
-  const [version, setVersion] = useState<ConsentTerms>(editing.version);
-  const [recipients, setRecipients] = useState(JSON.stringify(editing.version.recipients, null, 2));
-  const set = <K extends keyof ConsentTerms>(key: K, value: ConsentTerms[K]) =>
-    setVersion((current) => ({ ...current, [key]: value }));
-  const submit = () => {
-    try {
-      const parsed: unknown = JSON.parse(recipients);
-      if (!Array.isArray(parsed)) throw new Error("not a list");
-      onSubmit({
-        ...version,
-        recipients: parsed as ConsentTerms["recipients"],
-      });
-    } catch {
-      onInvalid("받는 자는 JSON 목록이어야 합니다.");
-    }
-  };
-
+  const [version, setVersion] = useState(first);
+  const save = useMutation({ mutationFn: () => onSave(asSent(version)) });
+  const set = (change: Partial<ConsentTerms>) => setVersion((now) => ({ ...now, ...change }));
+  const thirdParty = version.kind === "third_party";
   return (
-    <form
-      className="mt-4 grid grid-cols-2 gap-3 rounded-lg bg-white p-4 text-sm shadow-sm"
-      onSubmit={(event) => {
-        event.preventDefault();
-        submit();
-      }}
-    >
-      <p className="col-span-2 font-medium">{editing.draftId ? "초안 고치기(새 개정)" : "새 초안"}</p>
-      <label>
-        종류
-        <select
-          className={FIELD}
-          value={version.kind}
-          disabled={editing.draftId !== null}
-          onChange={(event) => set("kind", event.target.value as ConsentTerms["kind"])}
-        >
-          {Object.entries(TERMS_KIND_LABEL).map(([kind, label]) => (
-            <option key={kind} value={kind}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        판 id
-        <input
-          className={`${FIELD} font-mono`}
+    <Card gap="16">
+      <CardTitle>{revising ? "초안 고치기" : "새 초안"}</CardTitle>
+      <Stack row wrap gap="8">
+        <Select
+          label="종류"
+          none="이용약관"
+          size="m"
+          disabled={revising}
+          value={version.kind === "terms_of_service" ? undefined : version.kind}
+          options={KINDS.filter(({ value }) => value !== "terms_of_service")}
+          onChange={(kind) => set({ kind: kind ?? "terms_of_service", recipients: kind === "third_party" ? [NOBODY] : [] })}
+        />
+        <DatePicker label="시행일" size="m" value={version.effective_from || undefined} onChange={(day) => set({ effective_from: day ?? "" })} />
+      </Stack>
+      <Grid min="480">
+        <TextField label="제목" required value={version.title} onChange={(title) => set({ title })} />
+        <TextField
+          label="판 번호"
+          help="영어 소문자와 숫자, 줄표로 적습니다. 다른 판과 같을 수 없습니다."
+          required
+          maxLength={63}
           value={version.terms_id}
-          required
-          onChange={(event) => set("terms_id", event.target.value)}
+          onChange={(terms_id) => set({ terms_id })}
         />
-      </label>
-      <label>
-        제목
-        <input
-          className={FIELD}
-          value={version.title}
-          required
-          onChange={(event) => set("title", event.target.value)}
-        />
-      </label>
-      <label>
-        시행일
-        <input
-          className={FIELD}
-          type="date"
-          value={version.effective_from}
-          required
-          onChange={(event) => set("effective_from", event.target.value)}
-        />
-      </label>
-      <label className="col-span-2 flex items-center gap-2">
-        <input type="checkbox" checked={version.major} onChange={(event) => set("major", event.target.checked)} />
-        중대한 변경(회원에게 다시 묻기)
-      </label>
-      <label className="col-span-2">
-        전문(Markdown)
-        <textarea
-          className={`${FIELD} h-72 font-mono`}
-          value={version.body}
-          required
-          onChange={(event) => set("body", event.target.value)}
-        />
-      </label>
-      <label>
-        동의를 거부할 권리
-        <textarea
-          className={`${FIELD} h-20`}
-          value={version.refusal_right}
-          onChange={(event) => set("refusal_right", event.target.value)}
-        />
-      </label>
-      <label>
-        거부의 불이익
-        <textarea
-          className={`${FIELD} h-20`}
+      </Grid>
+      {thirdParty ? (
+        <Text as="p" typography="body-small" color="tertiary">
+          제3자 제공 동의는 판이 바뀔 때마다 회원에게 다시 묻습니다.
+        </Text>
+      ) : (
+        <Checkbox label="중요한 내용이 바뀌어 회원에게 다시 묻기" checked={version.major} onChange={(major) => set({ major })} />
+      )}
+      <MultilineTextField label="전문" required tall maxLength={200_000} value={version.body} onChange={(body) => set({ body })} />
+      <Grid min="480">
+        <MultilineTextField label="동의하지 않을 권리" value={version.refusal_right} onChange={(refusal_right) => set({ refusal_right })} />
+        <MultilineTextField
+          label="동의하지 않으면 생기는 일"
           value={version.refusal_consequence}
-          onChange={(event) => set("refusal_consequence", event.target.value)}
+          onChange={(refusal_consequence) => set({ refusal_consequence })}
         />
-      </label>
-      <label className="col-span-2">
-        받는 자(JSON 목록, 마케팅 수신은 빈 목록)
-        <textarea
-          className={`${FIELD} h-32 font-mono`}
-          value={recipients}
-          onChange={(event) => setRecipients(event.target.value)}
-        />
-      </label>
-      <div className="col-span-2 flex justify-end gap-2">
-        <button type="button" className="rounded px-3 py-1" onClick={onCancel}>
-          닫기
-        </button>
-        <button type="submit" className="rounded bg-slate-800 px-3 py-1 text-white disabled:opacity-50" disabled={busy}>
+      </Grid>
+      {thirdParty && <Recipients list={version.recipients} onChange={(recipients) => set({ recipients })} />}
+      {save.error && (
+        <Text as="p" role="alert" typography="body-small" color="danger">
+          {refusal(save.error)}
+        </Text>
+      )}
+      <Stack row gap="8">
+        <Button loading={save.isPending} disabled={!whole(asSent(version))} onPress={() => save.mutate()}>
           저장
-        </button>
-      </div>
-    </form>
+        </Button>
+        <Button color="neutral" variant="weak" disabled={save.isPending} onPress={onClose}>
+          닫기
+        </Button>
+      </Stack>
+    </Card>
+  );
+}
+
+/** Who receives members' data under a third-party version, each with what the law has the consent name. */
+function Recipients({ list, onChange }: { list: Recipient[]; onChange: (list: Recipient[]) => void }) {
+  return (
+    <Stack gap="16">
+      {list.map((one, at) => {
+        const set = (change: Partial<Recipient>) => onChange(list.with(at, { ...one, ...change }));
+        return (
+          <Stack key={at} gap="8">
+            <Stack row between>
+              <Text as="h3" typography="body-small" strong>
+                받는 자 {at + 1}
+              </Text>
+              {list.length > 1 && (
+                <TextButton size="body-small" color="neutral" onPress={() => onChange(list.toSpliced(at, 1))}>
+                  받는 자 {at + 1} 빼기
+                </TextButton>
+              )}
+            </Stack>
+            <Grid min="480">
+              <TextField label="회사 이름" required value={one.name} onChange={(name) => set({ name })} />
+              <TextField
+                label="회사 번호"
+                help="그 회사가 손님 연락처를 받아 갈 때 쓰는 번호입니다."
+                required
+                value={one.recipient_id}
+                onChange={(recipient_id) => set({ recipient_id })}
+              />
+              <TextField label="쓰는 목적" required value={one.purpose} onChange={(purpose) => set({ purpose })} />
+              <TextField label="가지고 있는 기간" required value={one.retention} onChange={(retention) => set({ retention })} />
+              <MultilineTextField
+                label="받는 것"
+                help="한 줄에 하나씩 적습니다."
+                required
+                value={one.items.join("\n")}
+                onChange={(items) => set({ items: items === "" ? [] : items.split("\n") })}
+              />
+            </Grid>
+          </Stack>
+        );
+      })}
+      <Stack row>
+        <Button size="s" color="neutral" variant="weak" onPress={() => onChange([...list, NOBODY])}>
+          받는 자 더하기
+        </Button>
+      </Stack>
+    </Stack>
   );
 }

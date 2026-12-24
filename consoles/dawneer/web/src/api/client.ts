@@ -139,9 +139,9 @@ export interface PipelineGraph {
 /** The complex list's filters, as Foundation names them. */
 export interface ComplexFilter {
 	q?: string;
-	sidoCode?: string;
+	sidoCode?: string | undefined;
 	/** Development stage codes, comma-separated. */
-	developmentStage?: string;
+	developmentStage?: string | undefined;
 	page?: number;
 	size?: number;
 	sort?: "name_asc" | "area_desc" | "official_complex_code_asc";
