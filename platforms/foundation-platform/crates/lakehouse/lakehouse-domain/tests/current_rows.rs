@@ -68,6 +68,7 @@ fn a_number_order_compares_as_numbers_and_mixed_values_have_no_order() {
             key: &["official_complex_code"],
             newest_first: &["version_seq"],
             removal_column: Some("row_state"),
+            not_content: &[],
             keep_ties: false,
         },
     );
