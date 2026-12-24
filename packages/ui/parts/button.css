@@ -17,24 +17,24 @@
   height: var(--control-s);
   padding: 0 12px;
   gap: 4px;
-  border-radius: 8px;
-  font-size: 14px;
+  border-radius: var(--radius-s);
+  font-size: var(--text-body-small-size);
 }
 
 .button--size-m {
   height: var(--control-m);
   padding: 0 14px;
   gap: 6px;
-  border-radius: 10px;
-  font-size: 15px;
+  border-radius: var(--radius-m);
+  font-size: var(--text-body-size);
 }
 
 .button--size-l {
   height: var(--control-l);
   padding: 0 20px;
   gap: 6px;
-  border-radius: 14px;
-  font-size: 18px;
+  border-radius: var(--radius-l);
+  font-size: var(--text-body-large-size);
 }
 
 .button--size-xl {
@@ -42,8 +42,8 @@
   min-width: 96px;
   padding: 0 28px;
   gap: 8px;
-  border-radius: 16px;
-  font-size: 18px;
+  border-radius: var(--radius-xl);
+  font-size: var(--text-body-large-size);
 }
 
 .button--block {
@@ -135,7 +135,7 @@
 .button__dot {
   width: 6px;
   height: 6px;
-  border-radius: 3px;
+  border-radius: var(--radius-full);
   background-color: var(--fg-tertiary);
   animation: button-dot var(--loop-dot) infinite;
 }

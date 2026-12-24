@@ -3,8 +3,8 @@
   align-items: center;
   gap: 8px;
   color: var(--fg-primary);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--text-body-small-size);
+  line-height: var(--text-body-small-line);
 }
 
 .checkbox.is-disabled {
@@ -20,7 +20,7 @@
   align-items: center;
   justify-content: center;
   border: 1.5px solid var(--line-field);
-  border-radius: 5px;
+  border-radius: var(--radius-xs);
   background-color: var(--bg-surface);
   color: var(--fg-inverse);
 }

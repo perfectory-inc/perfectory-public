@@ -37,5 +37,15 @@
     "$type": "color",
     "50": { "$value": "#fff1e5" },
     "700": { "$value": "#863c00" }
+  },
+  "corner": {
+    "$type": "dimension",
+    "6": { "$value": "6px" },
+    "8": { "$value": "8px" },
+    "10": { "$value": "10px" },
+    "12": { "$value": "12px" },
+    "14": { "$value": "14px" },
+    "16": { "$value": "16px" },
+    "full": { "$value": "999px" }
   }
 }

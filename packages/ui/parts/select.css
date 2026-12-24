@@ -11,9 +11,9 @@
   justify-content: space-between;
   gap: 16px;
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-s);
   color: var(--fg-primary);
-  font-size: 14px;
+  font-size: var(--text-body-small-size);
 }
 
 .select__item.is-focused {

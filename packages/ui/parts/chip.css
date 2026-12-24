@@ -1,0 +1,61 @@
+.chip {
+  display: inline-flex;
+  box-sizing: border-box;
+  height: var(--control-m);
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  margin: 0;
+  padding: 0 14px;
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: var(--text-body-small-size);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.chip--shape-pill {
+  border-color: var(--line-hairline);
+  border-radius: var(--radius-full);
+  background-color: var(--bg-surface);
+  color: var(--fg-primary);
+  box-shadow: var(--shadow-pill);
+}
+
+.chip--shape-pill.is-hovered {
+  background-color: var(--bg-hover);
+}
+
+.chip--shape-pill.is-selected {
+  border-color: transparent;
+  background-color: var(--bg-solid-strong);
+  color: var(--fg-inverse);
+}
+
+.chip--shape-square {
+  border-radius: var(--radius-m);
+  background-color: var(--bg-neutral);
+  color: var(--fg-secondary);
+}
+
+.chip--shape-square.is-hovered {
+  background-color: var(--bg-neutral-strong);
+}
+
+.chip--shape-square.is-selected {
+  border-color: var(--line-brand);
+  background-color: var(--bg-brand-weak);
+  color: var(--fg-brand);
+}
+
+.chip.is-disabled {
+  background-color: var(--bg-neutral);
+  color: var(--fg-disabled);
+}
+
+.chip-group {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
