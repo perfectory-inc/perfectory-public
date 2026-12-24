@@ -9,6 +9,7 @@ mod factories;
 mod ownership;
 mod parcel_land;
 mod registers;
+mod sub_parcels;
 
 pub use parcel_land::{build_all, built, load, EDITION, P1};
 
@@ -54,6 +55,36 @@ fn sql_that_reads_what_the_definition_does_not_give_is_refused() {
     ] {
         let read = DatasetStage::of(DEFINITION, &[("document.sql", sql)]);
         assert_eq!(read.is_ok(), taken, "{sql}: {read:?}");
+    }
+}
+
+#[test]
+fn a_step_reads_the_columns_it_names_and_the_renumbering_alone() {
+    let definition = include_str!("../../../../../datasets/by-pnu/sub-parcels/dataset.yaml");
+    let of = |definition: &str, step: &'static str| {
+        DatasetStage::of(
+            definition,
+            &[("document.sql", "SELECT * FROM links"), ("links.sql", step)],
+        )
+    };
+    let taken = "SELECT * FROM sub_parcels LEFT JOIN renumbering ON src = pnu";
+    assert!(of(definition, taken).is_ok());
+    assert!(of(definition, "SELECT * FROM links").is_err());
+    assert!(of(definition, "SELECT * FROM served").is_err());
+    for (from, to) in [
+        ("  links:", "  renumbering:"),
+        ("      sub_parcels:", "      source:"),
+        ("- sub_pnu", "- no_such_column"),
+        ("sql: links.sql", "sql: other.sql"),
+        ("columns: [direction", "columns: [direction + 1"),
+        (
+            "sql: document.sql",
+            "sql: document.sql\nreads:\n  links:\n    table: silver.land_ownership",
+        ),
+    ] {
+        assert!(definition.contains(from), "{from}");
+        let changed = definition.replacen(from, to, 1);
+        assert!(of(&changed, taken).is_err(), "{to}");
     }
 }
 

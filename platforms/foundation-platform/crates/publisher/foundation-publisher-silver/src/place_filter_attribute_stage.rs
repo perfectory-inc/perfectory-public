@@ -170,7 +170,7 @@ fn row_set(
         reads: reads.to_vec(),
         columns,
         joins: Vec::new(),
-        prepared: false,
+        prepared: None,
         distinct: false,
     }
 }

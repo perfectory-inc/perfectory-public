@@ -420,7 +420,7 @@ fn row_set(
             .map(|column| (format!("m.{column}"), *column))
             .collect(),
         joins: Vec::new(),
-        prepared: false,
+        prepared: None,
         distinct,
     }
 }

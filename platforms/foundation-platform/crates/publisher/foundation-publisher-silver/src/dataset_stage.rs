@@ -39,9 +39,20 @@ pub const CODE_VERSION: &str = "1";
 const WRITTEN_HERE: [&str; 4] = ["attached_via", "place_id", "place_unit", "place_code_until"];
 
 /// The tables the driver and this module leave beside the inputs: no input takes one's name.
-const TAKEN_NAMES: [&str; 7] = [
-    "source", "served", "document", "places", "built", "targets", RELABELLED,
+const TAKEN_NAMES: [&str; 8] = [
+    "source",
+    "served",
+    "document",
+    "places",
+    "built",
+    "targets",
+    RELABELLED,
+    RENUMBERING,
 ];
+
+/// What a step's SQL reads beside its own inputs: each 법정동 code a reorganization replaced (`src`) with the one its
+/// parcels stand under (`dst`). The driver renumbers a row's own `pnu`; another parcel the row names is the step's to.
+const RENUMBERING: &str = "renumbering";
 
 /// What `parcels` gives beside `pnu` when a lookup is keyed by it: the 법정동 of the parcel's latest official
 /// number, the one a document shows (`place_id_join::official_pnus_sql`).
@@ -78,7 +89,11 @@ struct Definition {
     /// How a run is cut into the parts that carry state.
     split: Split,
     /// Each input by the name the SQL reads it under.
+    #[serde(default)]
     reads: BTreeMap<String, Read>,
+    /// Each table made once, before the parts are cut, by the name the SQL reads it under.
+    #[serde(default)]
+    steps: BTreeMap<String, StepDefinition>,
     /// The file of the statement that returns the table's own columns.
     sql: String,
     /// The document's fields the provider issues again when a 동 is renumbered
@@ -121,6 +136,30 @@ struct LookupDefinition {
     sql: String,
 }
 
+/// A table of parcels no input holds as it is: a row that lies on two parcels, or one that reaches its parcel through
+/// another table. It holds a row once.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct StepDefinition {
+    /// Each input by the name the step's SQL reads it under: the `columns` named here of a table's current rows, the
+    /// whole nation's.
+    reads: BTreeMap<String, Read>,
+    /// The file of the statement that returns `pnu` and `columns`.
+    sql: String,
+    /// The columns the dataset's SQL reads of it beside `pnu`.
+    columns: Vec<String>,
+}
+
+/// [`StepDefinition`], its tables and columns held by their contracts.
+#[derive(Debug)]
+struct Step {
+    /// The view its row set reads.
+    view: &'static str,
+    /// `(name, table, columns)` of each input.
+    inputs: Vec<(String, &'static str, Vec<&'static str>)>,
+    sql: &'static str,
+}
+
 /// A small table of no parcel, shaped once a read.
 #[derive(Debug)]
 struct Lookup {
@@ -140,6 +179,7 @@ pub struct DatasetStage {
     parcels: Option<String>,
     reads: Vec<RowSet>,
     lookups: Vec<Lookup>,
+    steps: Vec<Step>,
     sql: &'static str,
     renumbering_reissues: Vec<&'static str>,
     pins: Vec<&'static str>,
@@ -207,6 +247,18 @@ fn names_in(node: &Value, read: &mut BTreeSet<String>, own: &mut BTreeSet<String
     }
 }
 
+/// Refuses an input name that SQL cannot read as it is or that the driver gives another table.
+fn is_free(name: &str) -> anyhow::Result<()> {
+    ensure!(
+        name.bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
+            && name.starts_with(|first: char| first.is_ascii_lowercase())
+            && !TAKEN_NAMES.contains(&name),
+        "the input name {name:?} is not lowercase letters and _, or is one of {TAKEN_NAMES:?}"
+    );
+    Ok(())
+}
+
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contract_by_table_name(table)
         .with_context(|| format!("no lakehouse contract for {table}"))
@@ -217,7 +269,8 @@ impl DatasetStage {
     ///
     /// # Errors
     /// Refuses an unknown field, a table or column no contract holds, a key other than the parcel or
-    /// other than the table's own, an input name SQL cannot read, a lookup whose key no parcel's rows hold, and a
+    /// other than the table's own, an input name SQL cannot read or a step shares, a lookup whose key no parcel's rows
+    /// hold, and a
     /// SQL file the folder lacks or that reads what the definition does not give it ([`reads_only`]).
     pub fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
         let Definition {
@@ -225,6 +278,7 @@ impl DatasetStage {
             key,
             split: Split::Sido,
             reads,
+            steps,
             sql,
             renumbering_reissues,
             pins,
@@ -248,12 +302,10 @@ impl DatasetStage {
         };
         let (mut parcels, mut rows, mut lookups) = (None, Vec::new(), Vec::new());
         for (name, read) in reads {
+            is_free(&name)?;
             ensure!(
-                name.bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
-                    && name.starts_with(|first: char| first.is_ascii_lowercase())
-                    && !TAKEN_NAMES.contains(&name.as_str()),
-                "the input name {name:?} is not lowercase letters and _, or is one of {TAKEN_NAMES:?}"
+                !steps.contains_key(&name),
+                "{name} is both an input and a step"
             );
             let (source, columns) = columns_of(&read)?;
             if let Some(LookupDefinition { key, sql }) = read.lookup {
@@ -279,6 +331,12 @@ impl DatasetStage {
             } else {
                 rows.push(row_set(name, source, columns));
             }
+        }
+        let mut made = Vec::new();
+        for (name, definition) in steps {
+            let (step, set) = step_of(&name, definition, &file).with_context(|| name)?;
+            made.push(step);
+            rows.push(set);
         }
         ensure!(!rows.is_empty(), "{table} reads no parcel's rows");
         for lookup in &lookups {
@@ -306,6 +364,7 @@ impl DatasetStage {
             parcels,
             reads: rows,
             lookups,
+            steps: made,
             sql,
             renumbering_reissues: renumbering_reissues.into_iter().map(kept).collect(),
             pins: pins
@@ -349,6 +408,46 @@ fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'static str>)> 
     Ok((source.table_name.as_str(), columns))
 }
 
+/// The step `name` and the row set the dataset's SQL reads of it.
+fn step_of(
+    name: &str,
+    definition: StepDefinition,
+    file: &impl Fn(&str) -> anyhow::Result<&'static str>,
+) -> anyhow::Result<(Step, RowSet)> {
+    is_free(name)?;
+    let mut inputs = Vec::new();
+    for (name, read) in definition.reads {
+        is_free(&name)?;
+        ensure!(
+            read.lookup.is_none() && !read.columns.is_empty(),
+            "{name}: a step reads a table's current rows, by the columns it names"
+        );
+        let (table, columns) = columns_of(&read)?;
+        inputs.push((name, table, columns));
+    }
+    let sql = file(&definition.sql)?;
+    let given = inputs
+        .iter()
+        .map(|(name, ..)| name.as_str())
+        .chain([RENUMBERING])
+        .collect();
+    reads_only(sql, &given)?;
+    for column in &definition.columns {
+        ensure!(
+            is_plain(column),
+            "the column {column:?} is not a plain name"
+        );
+    }
+    let view = kept(format!("{name}_step"));
+    let columns = definition.columns.into_iter().map(kept).collect();
+    let set = RowSet {
+        prepared: Some(inputs.iter().map(|(_, table, _)| *table).collect()),
+        distinct: true,
+        ..row_set(name.to_owned(), view, columns)
+    };
+    Ok((Step { view, inputs, sql }, set))
+}
+
 /// The current rows of a lookup's table: its newest edition, or its newest row per key.
 fn lookup_rows(
     connection: &Connection,
@@ -385,7 +484,7 @@ fn row_set(name: String, source: &'static str, columns: Vec<&'static str>) -> Ro
             .collect(),
         reads: columns,
         joins: Vec::new(),
-        prepared: false,
+        prepared: None,
         distinct: false,
     }
 }
@@ -401,7 +500,12 @@ impl KindVersionsStage for DatasetStage {
 
     fn inputs(&self) -> Vec<&'static str> {
         let mut inputs = vec![PLACES_SOURCE.as_str()];
-        inputs.extend(self.reads.iter().map(|read| read.source));
+        for table in self.reads.iter().flat_map(RowSet::inputs) {
+            // Two steps may read one table.
+            if !inputs.contains(table) {
+                inputs.push(table);
+            }
+        }
         inputs.extend(self.lookups.iter().map(|lookup| lookup.source));
         inputs.extend([CODE_CHANGE_SOURCE.as_str(), BRIDGE_SOURCE.as_str()]);
         inputs.extend(&self.pins);
@@ -448,6 +552,22 @@ impl KindVersionsStage for DatasetStage {
                 "{name} holds {held} rows, more than the {LOOKUP_BOUND} a lookup may"
             );
             read_millis.insert((*table).to_owned(), elapsed(at));
+        }
+        for Step { view, inputs, sql } in &self.steps {
+            let given = inputs
+                .iter()
+                .map(|(name, table, columns)| {
+                    let rows = current_rows_query(connection, source, table, columns, "TRUE")?;
+                    Ok(format!("{name} AS ({rows})"))
+                })
+                .collect::<anyhow::Result<Vec<_>>>()?;
+            // A view: its row set's spool reads it, once.
+            connection
+                .execute_batch(&format!(
+                    "CREATE OR REPLACE TEMP VIEW {view}{suffix} AS WITH {} FROM (\n{sql}\n);",
+                    given.join(", ")
+                ))
+                .with_context(|| format!("the SQL of {view}"))?;
         }
         if self.reads_legal_dong() {
             let at = Instant::now();
