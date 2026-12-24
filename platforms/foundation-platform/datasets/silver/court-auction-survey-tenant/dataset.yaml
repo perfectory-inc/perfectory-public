@@ -1,0 +1,13 @@
+# 법원경매 현황조사서의 임대차 목록.
+table: silver.court_auction_survey_tenant
+key: [court_office_code, case_no, round_seq, tenant_seq]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__case_survey_report
+    columns: [request, read_outcome, body]
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+  court_whole: datasets/functions/court_whole.sql
+sql: rows.sql

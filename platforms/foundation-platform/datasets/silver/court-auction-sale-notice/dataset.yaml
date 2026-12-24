@@ -1,0 +1,15 @@
+# 법원경매 매각공고: 법원의 담당계와 매각기일마다 한 줄.
+table: silver.court_auction_sale_notice
+key: [court_office_code, department_code, sale_date, bid_kind_code]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__sale_notice
+    columns: [operation, request, read_outcome, body]
+contracts:
+  court: datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+  court_whole: datasets/functions/court_whole.sql
+sql: rows.sql

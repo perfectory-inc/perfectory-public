@@ -1,0 +1,21 @@
+# 법원경매가 지금 진행하는 물건. 목록에서 빠진 물건은 닫힌 것이다.
+table: silver.court_auction_item
+key: [court_office_code, case_no, property_seq, item_seq]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__item
+    columns: [request, http_status, body]
+contracts:
+  court: datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json
+functions:
+  court_search: datasets/functions/court_search.sql
+  court_search_item: datasets/functions/court_search_item.sql
+  court_whole: datasets/functions/court_whole.sql
+  court_decimal: datasets/functions/court_decimal.sql
+  court_lot_pnu: datasets/functions/court_lot_pnu.sql
+sql: rows.sql
+removed_when: removed_when.sql
+parcel:
+  code: source_code_pnu_raw
+  addresses: [jibun_address, road_address]

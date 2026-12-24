@@ -1,0 +1,13 @@
+# 법원경매 물건의 사진: 사건의 파일마다 한 줄, 내용의 해시로 가린다. 파일은 수집할 때 이미 받아 두었다.
+table: silver.court_auction_item_photo
+key: [court_office_code, case_no, sha256]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__item_detail
+    columns: [request, read_outcome, body]
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+  court_whole: datasets/functions/court_whole.sql
+sql: rows.sql

@@ -1,0 +1,16 @@
+# 법원경매에서 매각된 물건.
+table: silver.court_auction_sale_result
+key: [court_office_code, case_no, property_seq, item_seq]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__sale_result
+    columns: [http_status, body]
+functions:
+  court_search: datasets/functions/court_search.sql
+  court_search_item: datasets/functions/court_search_item.sql
+  court_whole: datasets/functions/court_whole.sql
+  court_decimal: datasets/functions/court_decimal.sql
+sql: rows.sql
+parcel:
+  addresses: [jibun_address, road_address]
