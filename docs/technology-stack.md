@@ -46,7 +46,6 @@ Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드�
 | Frontend build/test | Tailwind, Vite, Vitest, Turborepo, Biome — 정확한 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json)만 소유 | 매니페스트가 계약 값과 일치하는지 guard가 대조 |
 | Relational database | PostgreSQL — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | 모노레포 전역 규칙. 모든 Compose DB 이미지 통일 |
 | Spatial database | PostGIS on PostgreSQL — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | Foundation/Gongzzang/tile proof Compose 통일 |
-| Static tile release toolchain | `martin-cp`, `mbtiles`, `pmtiles` | 버전·배포물·실행 파일·이미지 신원은 [`static-release-toolchain.contract.json`](../platforms/foundation-platform/config/static-release-toolchain.contract.json)만 소유 |
 | Cache | Valkey (Redis protocol) — 이미지 판은 [technology-versions.contract.json](../tools/technology-versions.contract.json) `container_images` 만 소유 | 모든 앱 Compose 통일 |
 | Edge 게이트웨이(데이터 전달) | Cloudflare Workers(module Worker, Wrangler) — 이름·호스트·캐시 헤더·CPU 한도는 [r2-connections.contract.json](../platforms/foundation-platform/config/r2-connections.contract.json) 만 소유 | 타일·by-PNU·프로필·지도 편집 Worker 가 비공개 R2 를 읽어 낸다. 실행 중 |
 | CDN 앞문 | Amazon CloudFront(별도 AWS 계정, OpenTofu `hashicorp/aws`) — 문·캐시 정책·예산은 [cdn-front-door.contract.json](../platforms/foundation-platform/config/cdn-front-door.contract.json) 만 소유 | 한국 방문자가 읽는 문(타일·카탈로그·건물·단가·프로필·API)을 서울 엣지에서 받고 원점 Worker 의 `Cache-Control` 을 따른다. 실행 중 |
