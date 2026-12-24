@@ -142,7 +142,7 @@ export function documentRefusal(error: unknown): string {
 	if (!(error instanceof ApiError))
 		return error instanceof Error ? error.message : String(error);
 	if (error.status === 403)
-		return "서류를 볼 역할(BrokerVerifier)이 없습니다.";
+		return "서류를 볼 권한이 없습니다. 관리자에게 권한을 받아 주세요.";
 	if (error.status === 404) return "없는 서류이거나 지웠습니다.";
 	return error.message;
 }

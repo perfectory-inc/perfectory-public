@@ -22,7 +22,7 @@ it("writes a business's number in its three parts and an office's as it came", (
 });
 
 it("names the role a refusal is about, and otherwise says the service's words", () => {
-	expect(staffRefusal(new ApiError(403, "no"))).toContain("BrokerVerifier");
+	expect(staffRefusal(new ApiError(403, "no"))).toContain("권한");
 	expect(staffRefusal(new ApiError(409, "그 사이 바뀌었습니다."))).toBe(
 		"그 사이 바뀌었습니다.",
 	);

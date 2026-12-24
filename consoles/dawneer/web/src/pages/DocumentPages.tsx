@@ -2,7 +2,6 @@
 import { formatNumber, formatTime } from "@perfectory/korean";
 import {
   Badge,
-  Button,
   Card,
   DatePicker,
   Result,
@@ -28,6 +27,8 @@ import {
   TONE_COLOR,
   whyUnread,
 } from "../lib/documents";
+import { Failed } from "../parts/Failed";
+import { PageButtons } from "../parts/PageButtons";
 import { DocumentCard, MemberLink, UsedIn } from "./DocumentCard";
 
 /** Every document members uploaded, newest first, used by a claim or listing or not; `attention` keeps the ones staff
@@ -116,16 +117,7 @@ export function DocumentListPage({ client, query }: { client: DawneerClient; que
           )}
         </Stack>
         {page.isError ? (
-          <Result
-            failed
-            title="서류를 불러오지 못했습니다"
-            description={documentRefusal(page.error)}
-            action={
-              <Button size="s" color="neutral" variant="weak" loading={page.isFetching} onPress={() => void page.refetch()}>
-                다시 시도
-              </Button>
-            }
-          />
+          <Failed title="서류를 불러오지 못했습니다" why={documentRefusal(page.error)} query={page} />
         ) : page.data?.items.length === 0 ? (
           <Result title={show === "all" ? "그런 서류가 없습니다" : "확인할 서류가 없습니다"} />
         ) : (
@@ -169,20 +161,10 @@ export function DocumentListPage({ client, query }: { client: DawneerClient; que
             ]}
           />
         )}
-        {(filter.page_token || next) && (
-          <Stack row gap="8">
-            {filter.page_token && (
-              <Button size="s" color="neutral" variant="weak" onPress={() => go({})}>
-                처음 쪽
-              </Button>
-            )}
-            {next && (
-              <Button size="s" color="neutral" variant="weak" onPress={() => go({ page_token: next })}>
-                다음 쪽
-              </Button>
-            )}
-          </Stack>
-        )}
+        <PageButtons
+          first={Boolean(filter.page_token) && (() => go({}))}
+          next={Boolean(next) && (() => go({ page_token: next ?? undefined }))}
+        />
         <Text as="p" typography="caption" color="tertiary">
           올린 회원의 이름만 보입니다. 서류에서 읽은 이름·번호·주소는 서류를 열 때만 나옵니다. 이 목록도 서류도 볼 때마다 누가
           보았는지 기록이 남습니다.

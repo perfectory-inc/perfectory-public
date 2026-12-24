@@ -23,6 +23,7 @@ body {
 
 /* 초점은 아래 한 모양뿐이다. 마우스로 연 목록에 브라우저의 테두리가 뜨지 않는다. */
 .pressable,
+.text-field__box,
 .date-picker__segment {
   outline: none;
 }
@@ -30,6 +31,16 @@ body {
 .is-focus-visible {
   outline: 2px solid var(--line-brand);
   outline-offset: 2px;
+}
+
+/* 글을 적는 칸은 누구나 초점을 테두리 색으로 본다. */
+.text-field__box.is-focus-visible {
+  outline: none;
+}
+
+.text-field__box--multiline {
+  resize: none;
+  field-sizing: content;
 }
 
 .visually-hidden {
