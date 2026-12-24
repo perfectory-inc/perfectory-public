@@ -822,6 +822,7 @@ async fn run_by_sido(
                 max_loss,
                 sido_renumbered.as_ref(),
                 || Ok(explained.clone()),
+                || versions::advanced(duck.connection(), &commit),
             )? {
                 held.push(hold(table.as_str(), sido, why));
                 continue;
