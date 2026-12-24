@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Runs the AWS code location's Dagster tests (platforms/foundation-platform/orchestration/tests/test_dagster_*.py)
+# Runs the AWS code location's Dagster tests (of platforms/foundation-platform/orchestration/tests: test_dagster_*.py, and
+# in any other file the tests that skip where Dagster is not installed, scripts/ci/dagster_only_tests.py)
 # with the Dagster the location runs: an image of the same Python base, installed from the location's CI lock
 # (orchestration/deploy/requirements-ci.txt: the hashed lock Dockerfile.aws installs, requirements-aws.txt, held as a
 # constraint, and the dg CLI the image has no use for). Then the location as a dg project (orchestration/dg.toml):
@@ -42,17 +43,19 @@ RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requ
 DOCKERFILE
 docker build --quiet --tag foundation-dagster-aws-tests:local --file "$work/Dockerfile" ./platforms/foundation-platform/orchestration/deploy
 echo "foundation-dagster-aws: image ready in ${SECONDS}s"
+(cd platforms/foundation-platform && python3 "$ROOT/scripts/ci/dagster_only_tests.py" orchestration/tests) >"$work/tests"
+mapfile -t tests <"$work/tests"
 status=0
 docker run --pull=never --rm --network none -v "$ROOT:/repo:ro" -w /repo/platforms/foundation-platform \
   -e PYTHONDONTWRITEBYTECODE=1 -e PYTHONPATH=orchestration -e HOME=/tmp foundation-dagster-aws-tests:local \
-  python -m pytest -n auto --dist worksteal -p no:cacheprovider -q -rs --durations=10 -o 'python_files=test_dagster_*.py' orchestration/tests \
+  python -m pytest -n auto --dist worksteal -p no:cacheprovider -q -rs --durations=10 "${tests[@]}" \
   >"$log" 2>&1 || status=$?
 grep -v -E ' - dagster - (INFO|DEBUG) - ' "$log" | grep -v -E '^\s*$' || true
 if ((status)); then
   echo "foundation-dagster-aws: FAILED (exit $status)" >&2
   exit "$status"
 fi
-if grep -E "^SKIPPED \[[0-9]+\] [^ ]+: (requires|.*dagster)" "$log"; then
+if grep -iE "^SKIPPED \[[0-9]+\] [^ ]+: (requires|.*dagster)" "$log"; then
   echo "foundation-dagster-aws: FAILED: the tests above skipped for want of the runtime this lane provides" >&2
   exit 1
 fi
