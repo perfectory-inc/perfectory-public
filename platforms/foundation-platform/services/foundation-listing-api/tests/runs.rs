@@ -185,12 +185,21 @@ async fn a_stopped_offices_listings_pause_and_show_again_when_it_opens() -> Test
             "a paused one too"
         );
 
-        // What the move of the versions would find, as the hold's own login: a paused listing is published after.
+        // What the move of the versions would find, as the hold's own login: a paused listing is published after, and
+        // one the old service's staff listed has no office, no owner and the old service's own ownership mark.
+        sqlx::query(
+            r#"INSERT INTO listing.listing_version (listing_id, version, status, updated_at, contract, attributes)
+               VALUES ($1, 1, 'published', now(), 'old', '{"listing_source": "admin", "real_ownership_verified": true}')"#,
+        )
+        .bind(Uuid::now_v7())
+        .execute(&admin)
+        .await?;
         assert_eq!(
             count_for_move(&pool).await?,
-            json!({ "versions": 6, "cannot_move": 0, "published_now": 1, "paused_now": 1,
-                    "published_or_paused_after": 2, "published_without_organization_or_owner": 0,
-                    "published_without_organization_with_owner": 0 })
+            json!({ "versions": 7, "cannot_move": 0, "published_now": 2, "paused_now": 1,
+                    "published_or_paused_after": 3, "published_without_organization_or_owner": 1,
+                    "published_without_organization_with_owner": 0, "published_without_organization_by_admin": 1,
+                    "ownership_marks_from_import": 1, "ownership_marks_from_import_being_edited": 0 })
         );
 
         // Open again, it is published again.

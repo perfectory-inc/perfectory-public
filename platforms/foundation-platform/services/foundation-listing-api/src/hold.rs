@@ -202,8 +202,15 @@ WITH filled AS (
                    WHEN paused_at > greatest(resumed_at, closed_at, 0) THEN 'paused' ELSE 'published' END AS was
       FROM new
 ), old_shown AS (
-    SELECT DISTINCT ON (listing_id) listing_id, status, brokerage_id, business_id, owner_member_id
+    SELECT DISTINCT ON (listing_id) listing_id, status, brokerage_id, business_id, owner_member_id, attributes->>'listing_source' AS source,
+           attributes->'real_ownership_verified' = 'true' AS checked
       FROM listing.listing_version WHERE status IN ('published', 'paused', 'closed') ORDER BY listing_id, version DESC
+), imported_marks AS (
+    SELECT s.listing_id, n.status IN ('draft', 'in_review', 'rejected') AS edited
+      FROM old_shown s JOIN new n ON n.listing_id = s.listing_id AND n.newest
+     WHERE s.checked AND NOT EXISTS (
+        SELECT FROM listing.listing_version r JOIN listing.listing_version p ON p.listing_id = r.listing_id AND p.version = r.version - 1
+         WHERE r.listing_id = s.listing_id AND r.status = 'published' AND p.status = 'in_review')
 )
 SELECT (SELECT count(*) FROM back) AS versions,
        (SELECT count(*) FROM back WHERE was IS DISTINCT FROM status OR (brokerage_id IS NOT NULL AND business_id IS NOT NULL)
@@ -214,13 +221,18 @@ SELECT (SELECT count(*) FROM back) AS versions,
        (SELECT count(*) FROM old_shown WHERE status = 'published' AND brokerage_id IS NULL AND business_id IS NULL
             AND owner_member_id IS NULL) AS published_without_organization_or_owner,
        (SELECT count(*) FROM old_shown WHERE status = 'published' AND brokerage_id IS NULL AND business_id IS NULL
-            AND owner_member_id IS NOT NULL) AS published_without_organization_with_owner
+            AND owner_member_id IS NOT NULL) AS published_without_organization_with_owner,
+       (SELECT count(*) FROM old_shown WHERE status = 'published' AND brokerage_id IS NULL AND business_id IS NULL
+            AND source = 'admin') AS published_without_organization_by_admin,
+       (SELECT count(*) FROM imported_marks) AS ownership_marks_from_import,
+       (SELECT count(*) FROM imported_marks WHERE edited) AS ownership_marks_from_import_being_edited
 ) AS counted";
 
 /// What the move of the store's versions to their new columns would find, in counts.
 ///
 /// The versions that could not move, the listings published now and after, and those published with no office or
-/// business. Read-only, stopped after ten seconds. It goes once the old service's last import is counted.
+/// business (the old service's staff's apart). The old service's own ownership marks are counted too, and how many
+/// of those are being edited. Read-only, stopped after ten seconds. It goes once the old service's last import is counted.
 ///
 /// # Errors
 /// The store does not connect or refuses the read, or the read takes too long.
