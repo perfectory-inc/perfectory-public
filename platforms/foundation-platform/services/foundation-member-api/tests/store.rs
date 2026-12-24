@@ -642,8 +642,8 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .bind(staying)
         .execute(&pool)
         .await?;
-        sqlx::query("INSERT INTO member.notification_read (notification_id) SELECT unnest($1::uuid[])")
-            .bind([received, caused])
+        sqlx::query("UPDATE member.notification SET read_at = now() WHERE notification_id = $1")
+            .bind(received)
             .execute(&pool)
             .await?;
         // Each member's CI as its HMAC: two different 32-byte values.
@@ -693,7 +693,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             lines,
             [
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "restored": false, "deleted": {
-                    "notification_read": 2, "notification": 2, "interest_version": 1, "listing_event": 0,
+                    "notification": 2, "interest_version": 1, "listing_event": 0,
                     "listing_report_event": 0, "membership_version": 1, "refused_attempt": 1, "claim": 1,
                     "listing_document": 1, "document": 1, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
                     "gongzzang_import": 2, "contact_version": 1 } }),
@@ -919,8 +919,7 @@ async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> Tes
             "membership",
             "interest",
             "consent_answer",
-            // And these with the verification they follow.
-            "verified_name",
+            // And this with the verification it follows.
             "identity_record",
         ];
         let answered: BTreeSet<&str> = erased.chain(kept).collect();

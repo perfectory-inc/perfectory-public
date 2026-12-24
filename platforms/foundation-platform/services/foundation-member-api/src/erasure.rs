@@ -533,10 +533,8 @@ fn expiries(keep: &[(String, u16)]) -> anyhow::Result<Vec<(&'static str, &'stati
 }
 
 /// What a leaving member's rows are deleted by, each table's in turn.
-/// A notification's reads go before it; a notification the member caused goes with theirs.
-pub const ERASED: [(&str, &str); 15] = [
-        ("notification_read", "DELETE FROM member.notification_read WHERE notification_id IN \
-          (SELECT notification_id FROM member.notification WHERE member_id = $1 OR actor_member_id = $1)"),
+/// A notification the member caused goes with theirs.
+pub const ERASED: [(&str, &str); 14] = [
         ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
         ("interest_version", "DELETE FROM member.interest_version WHERE member_id = $1"),
         ("listing_event", "DELETE FROM member.listing_event WHERE owner_member_id = $1"),

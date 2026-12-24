@@ -29,7 +29,7 @@ ERASE_GRANTS = {
     "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
-    "member.notification_read, member.membership_version, member.identity_verification, member.refused_attempt, "
+    "member.membership_version, member.identity_verification, member.refused_attempt, "
     "member.listing_event, member.listing_report_event, member.claim, member.document, member.listing_document, "
     "member.member_suspension, member.gongzzang_import, member.paper_statement "
     "TO foundation_member_erase",

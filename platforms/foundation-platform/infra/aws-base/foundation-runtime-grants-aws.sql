@@ -63,7 +63,7 @@ GRANT EXECUTE ON FUNCTION
 GRANT USAGE ON SCHEMA member TO foundation_member;
 GRANT SELECT ON ALL TABLES IN SCHEMA member TO foundation_member;
 GRANT INSERT ON TABLE member.member, member.member_version, member.contact_version, member.organization,
-    member.membership_version, member.interest_version, member.notification, member.notification_read,
+    member.membership_version, member.interest_version, member.notification,
     member.consent_terms, member.consent_terms_draft, member.consent_terms_decision, member.consent,
     member.refused_attempt, member.nts_standing TO foundation_member;
 -- A member's claim to an organization and each of its moves.
@@ -104,8 +104,8 @@ GRANT EXECUTE ON FUNCTION
     TO foundation_member;
 
 -- The erasure run (config/privacy-retention.contract.json, kinds member_contact and member_activity) is the only role that
--- deletes in the schema member: it reads who left and deletes a left member's contact, interests, notifications and their
--- read marks, places in organizations, claims, papers and refused attempts (the member API's `erase`). It reads those
+-- deletes in the schema member: it reads who left and deletes a left member's contact, interests, notifications,
+-- places in organizations, claims, papers and refused attempts (the member API's `erase`). It reads those
 -- tables because a DELETE's WHERE does. A place now, a claim's moves and a paper's readings go with what they are of.
 -- The erasure ledger, not the database, says who left: a member a restore took back gets its leaving version again,
 -- with one audit event of source erasure (member.leave) in the same transaction.
@@ -113,7 +113,7 @@ GRANT USAGE ON SCHEMA member TO foundation_member_erase;
 GRANT SELECT ON TABLE member.member TO foundation_member_erase;
 GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase;
 GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification,
-    member.notification_read, member.membership_version, member.identity_verification, member.refused_attempt,
+    member.membership_version, member.identity_verification, member.refused_attempt,
     member.listing_event, member.listing_report_event, member.claim, member.document, member.listing_document,
     member.member_suspension, member.gongzzang_import,
     member.paper_statement TO foundation_member_erase;
