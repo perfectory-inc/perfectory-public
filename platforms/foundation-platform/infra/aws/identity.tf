@@ -341,8 +341,8 @@ resource "aws_ecs_task_definition" "identity_setup" {
   family                   = "${local.project}-identity-setup"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = local.identity_service.size.cpu
-  memory                   = local.identity_service.size.memory
+  cpu                      = local.identity_service.one_off_size.cpu
+  memory                   = local.identity_service.one_off_size.memory
   execution_role_arn       = aws_iam_role.identity_execution["setup"].arn
   task_role_arn            = aws_iam_role.identity_setup.arn
   runtime_platform {

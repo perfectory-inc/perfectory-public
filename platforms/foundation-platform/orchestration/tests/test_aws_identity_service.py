@@ -387,6 +387,12 @@ class IdentityOnAws(unittest.TestCase):
             if name != "sign-in-proof":
                 self.assertIn("healthCheck", definitions[start:end], name)
 
+    def test_only_the_service_takes_its_small_size(self) -> None:
+        # A one-off starts a Zitadel of its own inside its health check's patience, so it does not shrink with the service.
+        for name in ("identity_setup", "identity_config", "member_import", "owner_password", "privacy_erase", "restore_sign_in"):
+            self.assertEqual(body(f"aws_ecs_task_definition.{name}")["cpu"], "${local.identity_service.one_off_size.cpu}", name)
+        self.assertEqual(body("aws_ecs_task_definition.identity")["cpu"], "${local.identity_service.size.cpu}")
+
     def test_a_database_that_is_away_for_a_moment_replaces_no_copy(self) -> None:
         definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
         zitadel = definitions[:definitions.index('name      = "login"')]

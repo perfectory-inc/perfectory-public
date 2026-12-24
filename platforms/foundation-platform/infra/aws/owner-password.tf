@@ -34,8 +34,8 @@ resource "aws_ecs_task_definition" "owner_password" {
   family                   = "${local.project}-identity-owner-password"
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
-  cpu                      = local.identity_service.size.cpu
-  memory                   = local.identity_service.size.memory
+  cpu                      = local.identity_service.one_off_size.cpu
+  memory                   = local.identity_service.one_off_size.memory
   execution_role_arn       = aws_iam_role.identity_execution["owner_password"].arn
   runtime_platform {
     operating_system_family = "LINUX"
