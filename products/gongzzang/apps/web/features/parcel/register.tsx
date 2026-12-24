@@ -32,7 +32,6 @@ defineKind({
       component: worded(ParcelPanel),
       fetcher: (id, signal) => fetchParcel(id, signal),
       staleTime: 5 * 60_000,
-      links: [],
     }),
     buildings: defineView<"parcel", BuildingsResponse>({
       component: worded(ParcelBuildingsCard),
@@ -40,24 +39,16 @@ defineKind({
       // The units' prices are one document per building, named by the building ids
       // this fetch returns, so the card asks them all at once when it arrives.
       staleTime: 5 * 60_000,
-      links: [],
     }),
     floors: defineView<"parcel", FloorsResponse>({
       component: worded(ParcelFloorsCard),
       fetcher: (id, signal) => fetchFloors(id, signal),
       staleTime: 5 * 60_000,
-      links: [],
     }),
     listings: defineView<"parcel", ListingPage>({
       component: worded(ParcelListingsCard),
       fetcher: (id, signal) => fetchParcelListings(id, signal),
       staleTime: 60_000,
-      links: [],
     }),
   },
-  // parcel data flows through V-World which is auth-gated upstream + the
-  // /listings map (only entry point) is auth-gated, so true is the safe pick.
-  // Spec § 6 example shows false; we diverge consciously here.
-  authGate: { required: true },
-  i18nNamespace: "panels.parcel",
 });

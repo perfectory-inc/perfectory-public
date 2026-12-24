@@ -7,15 +7,6 @@ import type { PanelKind, PanelStackEntry, PanelView } from "./types";
  * Module-singleton: T4/T5 의 register.ts 가 import 시점에 1회 등록.
  */
 
-export interface PanelLink<TFromData> {
-  /** UI label key (i18n) */
-  labelKey: string;
-  /** discriminator: when this link should render (optional predicate on fetched data) */
-  show?: (data: TFromData) => boolean;
-  /** target stack entry — must reference *another* kind's registered view (compile-time enforced) */
-  to: (data: TFromData) => PanelStackEntry;
-}
-
 export interface PanelViewDefinition<K extends PanelKind, TData = unknown> {
   component: ComponentType<{ entry: Extract<PanelStackEntry, { kind: K }>; data: TData }>;
   /**
@@ -31,17 +22,12 @@ export interface PanelViewDefinition<K extends PanelKind, TData = unknown> {
   fetcher: (id: string, signal?: AbortSignal) => Promise<TData | null>;
   /** TanStack Query staleTime ms. spec FU2 = per-kind tune. v1 default 5min. */
   staleTime: number;
-  /** child link list — registry link integrity 는 T4/T5 가 검증 */
-  links: PanelLink<TData>[];
 }
 
 export interface PanelKindDefinition<K extends PanelKind> {
   kind: K;
   idPattern: RegExp;
   views: { [V in PanelView<K>]: PanelViewDefinition<K> };
-  /** auth: required=true → 미인증 시 AuthGate 카드. */
-  authGate: { required: boolean };
-  i18nNamespace: string;
 }
 
 const REGISTRY = new Map<PanelKind, PanelKindDefinition<PanelKind>>();
@@ -79,7 +65,6 @@ export function getView<K extends PanelKind>(
  *   component: ParcelSummaryCard,
  *   fetcher: fetchParcel,
  *   staleTime: 5 * 60_000,
- *   links: [],
  * }),
  * ```
  *

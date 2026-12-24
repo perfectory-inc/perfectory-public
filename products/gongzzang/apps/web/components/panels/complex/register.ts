@@ -21,11 +21,6 @@ defineKind({
       // A designation record changes on the order of years, not minutes, and the panel is opened
       // repeatedly while panning. Same 5 minutes the parcel summary uses.
       staleTime: 5 * 60_000,
-      links: [],
     }),
   },
-  // The backing route is `authenticated_user` in the traffic/auth registry, and the only entry
-  // point — the /listings map — is auth-gated, so an unauthenticated open would fetch a 401.
-  authGate: { required: true },
-  i18nNamespace: "panels.complex",
 });

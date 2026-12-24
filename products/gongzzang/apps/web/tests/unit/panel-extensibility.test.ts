@@ -32,19 +32,16 @@ describe("Panel extensibility", () => {
           component: MockComponent,
           fetcher: async () => ({ msg: "hello" }),
           staleTime: 1000,
-          links: [],
         },
         buildings: {
           component: MockComponent,
           fetcher: async () => ({ items: [] }),
           staleTime: 1000,
-          links: [],
         },
         floors: {
           component: MockComponent,
           fetcher: async () => ({ buildings: [] }),
           staleTime: 1000,
-          links: [],
         },
         listings: {
           component: MockComponent,
@@ -56,11 +53,8 @@ describe("Panel extensibility", () => {
             has_next: false,
           }),
           staleTime: 1000,
-          links: [],
         },
       },
-      authGate: { required: false },
-      i18nNamespace: "panels.mock",
     });
 
     expect(getKindDefinition("parcel")).toBeDefined();

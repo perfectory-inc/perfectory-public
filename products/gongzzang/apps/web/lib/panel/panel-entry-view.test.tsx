@@ -50,19 +50,16 @@ function makeRegistry({
         component: summaryComponent,
         fetcher: summaryFetcher,
         staleTime: 1000,
-        links: [],
       }),
       buildings: {
         component: () => null,
         fetcher: async () => ({ items: [] }),
         staleTime: 1000,
-        links: [],
       },
       floors: {
         component: () => null,
         fetcher: async () => ({ buildings: [] }),
         staleTime: 1000,
-        links: [],
       },
       listings: {
         component: () => null,
@@ -74,11 +71,8 @@ function makeRegistry({
           has_next: false,
         }),
         staleTime: 1000,
-        links: [],
       },
     },
-    authGate: { required: false },
-    i18nNamespace: "panels.parcel",
   });
 }
 

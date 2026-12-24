@@ -15,9 +15,6 @@ defineKind({
       component: ListingSummaryCard,
       fetcher: fetchListing,
       staleTime: 60_000,
-      links: [],
     }),
   },
-  authGate: { required: true },
-  i18nNamespace: "panels.listing",
 });

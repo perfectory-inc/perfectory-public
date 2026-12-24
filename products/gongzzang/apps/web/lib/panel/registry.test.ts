@@ -12,7 +12,6 @@ const dummyView = {
   component: DummyComponent,
   fetcher: async () => ({}),
   staleTime: 60_000,
-  links: [],
 };
 
 const parcelViews = {
@@ -28,8 +27,6 @@ describe("registry", () => {
       kind: "parcel",
       idPattern: /^\d{19}$/,
       views: parcelViews,
-      authGate: { required: false },
-      i18nNamespace: "panels.parcel",
     });
     const def = getKindDefinition("parcel");
     expect(def?.kind).toBe("parcel");
@@ -40,8 +37,6 @@ describe("registry", () => {
       kind: "parcel" as const,
       idPattern: /^\d{19}$/,
       views: parcelViews,
-      authGate: { required: false } as const,
-      i18nNamespace: "panels.parcel",
     };
     defineKind(def);
     expect(() => defineKind(def)).toThrowError(/already registered/i);
@@ -56,8 +51,6 @@ describe("registry", () => {
       kind: "parcel",
       idPattern: /^\d{19}$/,
       views: parcelViews,
-      authGate: { required: false },
-      i18nNamespace: "panels.parcel",
     });
     expect(getView("parcel", "summary")).toBeDefined();
   });
