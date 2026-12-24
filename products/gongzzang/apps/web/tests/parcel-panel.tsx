@@ -25,7 +25,7 @@ export function parcel(extra: Record<string, unknown> = {}): ParcelDocument {
 /** What each fact answers for a parcel with nothing of it; the rest answer null. */
 const NOTHING: Record<string, unknown> = {
   buildings: { buildings: [], unlinked_units: [] },
-  listings: { listings: [], number_matched: 0, next: null },
+  listings: { items: [], next_page_token: null },
   publicAuction: [],
 };
 
