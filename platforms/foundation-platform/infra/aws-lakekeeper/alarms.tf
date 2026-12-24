@@ -20,6 +20,10 @@ locals {
       # The last two are Lakekeeper's own question to OpenFGA every 10 seconds: told with no caller refused yet.
       pattern = "?\"internal_authorization_error\" ?\"AuthorizationBackendError\" ?\"OpenFGA health check failed\" ?\"Health check timed out\""
     }
+    # lakehouse_catalog_reconcile.rs TAKEN_BACK.
+    undeclared-grants = {
+      pattern = "\"undeclared grants taken back\""
+    }
   }
 }
 
@@ -40,6 +44,7 @@ resource "aws_cloudwatch_metric_alarm" "log_signal" {
   for_each = {
     pool-timeouts        = "a Lakekeeper pool waited out its timeout for a database connection"
     authorization-errors = "Lakekeeper could not reach or use OpenFGA, so calls got 503"
+    undeclared-grants    = "the reconciler took back grants of a principal the declaration does not hold: a removed lane's, or one given by hand (the reconciler's log names the principal and each grant)"
   }
   alarm_name          = "${local.name}-${each.key}"
   alarm_description   = "${local.env.title}: ${each.value}."

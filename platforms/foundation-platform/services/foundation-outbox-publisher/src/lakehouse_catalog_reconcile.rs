@@ -38,12 +38,13 @@
 //!    `reconciler.retired`): a table nothing writes or reads any more leaves the catalog in the
 //!    deploy that stops declaring it, and is never drift.
 //!
-//! 9. takes back every grant of a principal the declaration retires (the environment contract's
-//!    `reconciler.retired_principals`): a lane's client goes in the deploy that stops declaring the
-//!    lane, its grants stay in Lakekeeper until taken back.
+//! 9. in `fail` mode takes back every grant of a principal the declaration does not hold, and logs them as
+//!    [`TAKEN_BACK`], which an alarm tells: a lane's client goes in the deploy that stops declaring the lane, its
+//!    grants stay in Lakekeeper until taken back, and a grant made by hand is no one's either. More than
+//!    [`MOST_TAKEN_BACK`] such principals at once is a declaration that lost its lanes: none is taken back.
 //!
 //! It removes nothing else. What it would have to remove or change is drift: a namespace or table
-//! the declaration does not hold, a grant to a principal that is no declared or retired lane, a declared table whose schema is not its contract's or
+//! the declaration does not hold, a grant it did not take back (step 9), a declared table whose schema is not its contract's or
 //! that holds a declared property at another value, a
 //! warehouse whose profile is not the declaration's (its key prefix cannot change). Drift fails
 //! the run in `fail` mode (prod) and is only printed in `report` mode (dev, whose probes make
@@ -113,10 +114,6 @@ struct Declaration {
     /// The tables no longer declared that the reconciler drops, with their files.
     #[serde(default)]
     retired: Vec<String>,
-    /// The principals (`oidc~<client id>`) of lanes no longer declared, whose grants the reconciler
-    /// takes back: the deploy that stops declaring a lane deletes its client, not its grants.
-    #[serde(default)]
-    retired_principals: Vec<String>,
 }
 
 impl Declaration {
@@ -430,8 +427,8 @@ fn grant_requests(change: &str, grants: &[Grant]) -> Vec<Value> {
 }
 
 /// The grants to make (declared, not live), the grants to take back (live, not declared, held by a
-/// declared lane or a retired lane's principal: the declaration is the whole of what a lane may do)
-/// and the drift (live, not declared, held by a principal no lane is or was). The operator's own assignments (its ownership of what
+/// declared lane: the declaration is the whole of what a lane may do) and the undeclared ones (live, not
+/// declared, held by a principal no lane is). The operator's own assignments (its ownership of what
 /// it created) are none of them.
 fn grant_changes(
     live: &BTreeSet<Grant>,
@@ -439,14 +436,51 @@ fn grant_changes(
     declaration: &Declaration,
 ) -> (Vec<Grant>, Vec<Grant>, Vec<Grant>) {
     let missing = declared.difference(live).cloned().collect();
-    let (revoke, extra) = live
+    let (revoke, undeclared) = live
         .difference(declared)
         .filter(|(_, user)| *user != declaration.operator)
         .cloned()
-        .partition(|(_, user)| {
-            declaration.lanes.contains_key(user) || declaration.retired_principals.contains(user)
-        });
-    (missing, revoke, extra)
+        .partition(|(_, user)| declaration.lanes.contains_key(user));
+    (missing, revoke, undeclared)
+}
+
+/// The grants of one table, or of the warehouse, to principals no lane is.
+struct Undeclared {
+    path: String,
+    what: String,
+    grants: Vec<Grant>,
+}
+
+/// How many principals may lose their grants in one run. A deploy retires a lane or two; more is a declaration that
+/// lost its lanes, and taking their grants back would stop them all.
+const MOST_TAKEN_BACK: usize = 3;
+/// What the log says of each grant taken back; `infra/aws-lakekeeper/alarms.tf` alarms on it.
+const TAKEN_BACK: &str = "undeclared grants taken back";
+
+/// The undeclared grants to take back and those left as drift: a role's (only a client's are ours to
+/// take), and every one when more than [`MOST_TAKEN_BACK`] principals hold them or `mode` only reports.
+fn taken_back(mode: DriftMode, undeclared: Vec<Undeclared>) -> (Vec<Undeclared>, Vec<Undeclared>) {
+    let ours = |(_, user): &Grant| user.starts_with("oidc~");
+    let holders: BTreeSet<&str> = undeclared
+        .iter()
+        .flat_map(|on| on.grants.iter().filter(|grant| ours(grant)))
+        .map(|(_, user)| user.as_str())
+        .collect();
+    if mode != DriftMode::Fail || holders.len() > MOST_TAKEN_BACK {
+        return (Vec::new(), undeclared);
+    }
+    undeclared
+        .into_iter()
+        .map(|on| {
+            let (take, leave) = on.grants.into_iter().partition(ours);
+            let part = |grants| Undeclared {
+                path: on.path.clone(),
+                what: on.what.clone(),
+                grants,
+            };
+            (part(take), part(leave))
+        })
+        .unzip()
 }
 
 /// A column by name, type and required (its field id is the catalog's to assign).
@@ -743,14 +777,14 @@ impl Management {
     }
 
     /// Brings the assignments at `path` (those of `what`: a table or the warehouse) to `declared`, and
-    /// returns the drift it may not take back ([`grant_changes`]).
+    /// returns the grants there that no lane holds ([`grant_changes`]).
     async fn settle_grants(
         &self,
         path: &str,
         what: &str,
         declared: &BTreeSet<Grant>,
         declaration: &Declaration,
-    ) -> anyhow::Result<Vec<String>> {
+    ) -> anyhow::Result<Undeclared> {
         let answer = self.call(Method::GET, path, None, OK).await?;
         let live: BTreeSet<Grant> = answer["assignments"]
             .as_array()
@@ -763,7 +797,7 @@ impl Management {
                 (item["type"].as_str().unwrap_or("").to_owned(), who)
             })
             .collect();
-        let (missing, revoke, extra) = grant_changes(&live, declared, declaration);
+        let (missing, revoke, undeclared) = grant_changes(&live, declared, declaration);
         for (done, change, grants) in [("made", "writes", missing), ("revoked", "deletes", revoke)]
         {
             for request in grant_requests(change, &grants) {
@@ -773,10 +807,11 @@ impl Management {
                 println!("{}", json!({done: "grants", "on": what, "grants": grants}));
             }
         }
-        Ok(extra
-            .iter()
-            .map(|(kind, user)| format!("grant {kind} on {what} to {user}: not declared"))
-            .collect())
+        Ok(Undeclared {
+            path: path.to_owned(),
+            what: what.to_owned(),
+            grants: undeclared,
+        })
     }
 }
 
@@ -1141,7 +1176,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         api.call(Method::POST, "/management/v1/user", Some(&request), DONE)
             .await?;
     }
-    drift.extend(
+    let mut undeclared = vec![
         api.settle_grants(
             &format!("/management/v1/permissions/warehouse/{warehouse_id}/assignments"),
             "the warehouse",
@@ -1149,7 +1184,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             &declaration,
         )
         .await?,
-    );
+    ];
     for (table, id) in &table_ids {
         if declaration.protects(table) {
             let path = format!("/management/v1/warehouse/{warehouse_id}/table/{id}/protection");
@@ -1163,11 +1198,27 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         let path =
             format!("/management/v1/permissions/warehouse/{warehouse_id}/table/{id}/assignments");
         let declared = declared_grants(&declaration, table);
-        drift.extend(
+        undeclared.push(
             api.settle_grants(&path, table, &declared, &declaration)
                 .await?,
         );
     }
+    let (take, leave) = taken_back(declaration.drift, undeclared);
+    for on in take.iter().filter(|on| !on.grants.is_empty()) {
+        for request in grant_requests("deletes", &on.grants) {
+            api.call(Method::POST, &on.path, Some(&request), DONE)
+                .await?;
+        }
+        println!(
+            "{}",
+            json!({"done": TAKEN_BACK, "on": on.what, "grants": on.grants})
+        );
+    }
+    drift.extend(leave.iter().flat_map(|on| {
+        on.grants
+            .iter()
+            .map(|(kind, user)| format!("grant {kind} on {} to {user}: not declared", on.what))
+    }));
 
     println!(
         "{}",
