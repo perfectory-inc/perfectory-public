@@ -186,16 +186,32 @@ resource "aws_iam_role" "member_api" {
   permissions_boundary = local.workload_boundary
 }
 
-# A leaving is written to the erasure ledger (config/privacy-retention.contract.json ledger), outside every database
-# backup: the member task only creates a request there (If-None-Match: a request is never rewritten), reads nothing of
-# it back, and cannot write the run's results (results_prefix), which mark a leaving done.
+# A leaving, a return and an erasing are records of the erasure ledger (config/privacy-retention.contract.json ledger),
+# outside every database backup. Whoever changes a member (the member task, the import, the erasure run) reads their
+# newest record and creates the next (If-None-Match: a record is never rewritten); only the run writes its results
+# (results_prefix), which mark a leaving done.
 locals {
   erasure_ledger = jsondecode(file("${path.module}/../../config/privacy-retention.contract.json")).ledger
 }
 
-data "aws_iam_policy_document" "member_api" {
+data "aws_iam_policy_document" "erasure_ledger" {
   statement {
-    sid       = "RecordALeaving"
+    sid       = "ListAMembersRecords"
+    actions   = ["s3:ListBucket"]
+    resources = [data.aws_s3_bucket.audit.arn]
+    condition {
+      test     = "StringLike"
+      variable = "s3:prefix"
+      values   = ["${local.erasure_ledger.requests_prefix}*"]
+    }
+  }
+  statement {
+    sid       = "ReadARecord"
+    actions   = ["s3:GetObject"]
+    resources = ["${data.aws_s3_bucket.audit.arn}/${local.erasure_ledger.requests_prefix}*"]
+  }
+  statement {
+    sid       = "CreateARecord"
     actions   = ["s3:PutObject"]
     resources = ["${data.aws_s3_bucket.audit.arn}/${local.erasure_ledger.requests_prefix}*"]
     condition {
@@ -209,7 +225,7 @@ data "aws_iam_policy_document" "member_api" {
 resource "aws_iam_role_policy" "member_api" {
   name   = "member-api"
   role   = aws_iam_role.member_api.id
-  policy = data.aws_iam_policy_document.member_api.json
+  policy = data.aws_iam_policy_document.erasure_ledger.json
 }
 
 # Each page of a member's paper is read as it is painted (services/foundation-member-api papers.rs), its picture sent in
