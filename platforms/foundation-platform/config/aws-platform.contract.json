@@ -304,6 +304,12 @@
       "workflow": ".github/workflows/release.yml",
       "session_minutes": 60,
       "repository_prefix": "perfectory-platform/",
+      "repositories": ["code-location", "console", "dagster", "documents", "gongzzang-api", "gongzzang-web", "identity", "identity-config", "maintenance", "matching", "raon", "runtime", "tiles"],
+      "mirrors_repository": "mirrors",
+      "keep": 20,
+      "cache_tag": "cache",
+      "pull_policy": "perfectory-platform-image-pull",
+      "repositories_reason": "One private repository for each image an apply runs (scripts/deploy/aws-release-images.py), and one for the images we do not build (images.mirrors), which never expires. A tag is written once; cache_tag alone moves, to the image whose layers the next build reuses. Each holds its newest `keep` images: a rollback goes back that many builds of the image, not that many releases.",
       "reason": "Pushes the images main's release builds into this account's private registry, and nothing else: no other role is granted a push. Its environment is its own because an image build runs the packages it installs: with a deploy role's environment, any of them could ask for that role's token. Repositories refuse a second push of a tag, so what a digest was deployed as stays what the release built."
     },
     "deployers": {

@@ -65,6 +65,7 @@ SERVICES = {
     "aws_backup_": "backup",
     "aws_budgets_": "budgets",
     "aws_chatbot_": "chatbot",
+    "aws_ecr_": "ecr",
     "aws_cloudwatch_event_": "events",
     "aws_cloudwatch_log_": "logs",
     "aws_cloudwatch_metric_alarm": "cloudwatch",
@@ -1290,6 +1291,21 @@ class TheImagesPusher(unittest.TestCase):
         })
         self.assertEqual(body("aws_iam_role.images", ROOT_STACK)["assume_role_policy"], "${data.aws_iam_policy_document.images_trust.json}")
         self.assertEqual(ENVIRONMENTS[images["environment"]], ENVIRONMENTS[ci()["environment"]])
+
+    def test_every_image_an_apply_runs_has_a_repository_and_every_execution_role_may_pull(self) -> None:
+        spec = importlib.util.spec_from_file_location("aws_release_images", ROOT / "scripts/deploy/aws-release-images.py")
+        release = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(release)
+        self.assertEqual(ci()["images"]["repositories"], sorted(release.VARIABLES.values()))
+        for name in ("aws-base", "aws", "aws-lakekeeper"):
+            blocks = dict(aws_stack.blocks(PLATFORM / "infra" / name))
+            attached = [block for address, block in blocks.items() if address.startswith("aws_iam_role_policy_attachment.")]
+            pulls = json.dumps([block for block in attached if block["policy_arn"].endswith("AmazonECSTaskExecutionRolePolicy")
+                                or "image_pull" in block["policy_arn"] or "pull_policy" in block["policy_arn"]])
+            for role in {re.search(r"aws_iam_role\.\w+", block["execution_role_arn"]).group() for address, block in blocks.items()
+                         if address.startswith("aws_ecs_task_definition.")} | ({"aws_iam_role.run_execution"} if name == "aws" else set()):
+                with self.subTest(stack=name, role=role):
+                    self.assertRegex(pulls, re.escape(role) + r"\b")
 
     def test_it_pushes_to_the_platform_s_repositories_and_no_other_role_does(self) -> None:
         found = statements("data.aws_iam_policy_document.images", CI_STACK)
