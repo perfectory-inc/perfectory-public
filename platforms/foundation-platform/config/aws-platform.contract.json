@@ -1069,12 +1069,12 @@
     "source_secret_fields_reason": "A slot that holds several values a lane's command reads (the V-World login of the parcel edition lane, which the owner puts once; coordinator 2026-12-02: both in one slot, read only by that lane): its value is base64 of one JSON object, and collect_lane.source_keys gives each named field to the environment name beside it: a name, or @<file>#<JSON pointer> to the canonical name in config/environment-variable-naming.contract.json (the V-World names live only there and in their adapters). Base64 because Windows PowerShell 5.1 drops the double quotes of a native command's argument, so the owner's aws secretsmanager put-secret-value would store raw JSON broken; base64 arrives intact from PowerShell 5.1 and 7. A field missing or empty leaves the lane not ready, and no message names a value.",
     "source_secrets_reason": "A source key a lane's command reads from its environment (the host's data-go-kr and juso groups until the host retired). On AWS each is one Secrets Manager slot <project>/source/<slot>, put once by the owner; the slot's own policy lets only the roles of the lanes that name it read it. Until it holds a value the lane asks its source nothing and its readiness check fails.",
     "command_env_prefixes": {
+      "collect": "FOUNDATION_PLATFORM_COLLECT",
       "copy-customer-photos": "FOUNDATION_PLATFORM_CUSTOMER_PHOTO_COPY",
       "run-complex-document-facts": "FOUNDATION_PLATFORM_COMPLEX_DOCUMENT_FACTS",
       "collect-building-hub-bulk": "FOUNDATION_PLATFORM_BUILDING_HUB_BULK",
       "collect-code-go-kr-legal-dong": "FOUNDATION_PLATFORM_CODE_GO_KR_LEGAL_DONG",
       "collect-courtauction-go-kr": "FOUNDATION_PLATFORM_COURT_AUCTION",
-      "collect-data-go-kr-file-data": "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA",
       "collect-data-go-kr-onbid": "FOUNDATION_PLATFORM_DATA_GO_KR_ONBID",
       "collect-data-go-kr-rtms": "FOUNDATION_PLATFORM_DATA_GO_KR_RTMS",
       "collect-industrial-complex-address-source": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_ADDRESS_SOURCE",
@@ -2983,12 +2983,13 @@
       },
       "data_go_kr_file_data_collect": {
         "role": "collect-data-go-kr-file-data",
-        "command": "collect-data-go-kr-file-data",
+        "command": "collect",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
+        "state": "ledger",
         "secrets": [],
-        "environment": {"DATASETS": "highway_access_point,household_count,dong_population,railway_station,port,airport,commercial_district,adm_dong_code_linkage,school_location,university,subway_station,standard_land_price,elevator_installation,knowledge_industry_center"},
+        "environment": {"SOURCE": "data-go-kr-file-data", "DATASETS": "highway_access_point,household_count,dong_population,railway_station,port,airport,commercial_district,adm_dong_code_linkage,school_location,university,subway_station,standard_land_price,elevator_installation,knowledge_industry_center"},
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=datagokr__highway_access_point/",
@@ -3009,12 +3010,13 @@
       },
       "employment_insurance_workplace_collect": {
         "role": "collect-employment-insurance-workplace",
-        "command": "collect-data-go-kr-file-data",
+        "command": "collect",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
+        "state": "ledger",
         "secrets": [],
-        "environment": {"DATASETS": "employment_insurance_workplace"},
+        "environment": {"SOURCE": "data-go-kr-file-data", "DATASETS": "employment_insurance_workplace"},
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=datagokr__employment_insurance_workplace/"
@@ -3022,12 +3024,13 @@
       },
       "registered_factory_collect": {
         "role": "collect-registered-factory",
-        "command": "collect-data-go-kr-file-data",
+        "command": "collect",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
+        "state": "ledger",
         "secrets": [],
-        "environment": {"DATASETS": "registered_factory"},
+        "environment": {"SOURCE": "data-go-kr-file-data", "DATASETS": "registered_factory"},
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=datagokr__registered_factory/"
@@ -3035,12 +3038,13 @@
       },
       "pension_workplace_collect": {
         "role": "collect-pension-workplace",
-        "command": "collect-data-go-kr-file-data",
+        "command": "collect",
         "beat": {"every": "day"},
         "size": "medium",
         "handover": "none",
+        "state": "ledger",
         "secrets": [],
-        "environment": {"DATASETS": "pension_workplace"},
+        "environment": {"SOURCE": "data-go-kr-file-data", "DATASETS": "pension_workplace"},
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=datagokr__pension_workplace/"

@@ -47,6 +47,8 @@ pub use file_rows::FileRows;
 pub(crate) const CONTRACT: &str = include_str!(
     "../../../../datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json"
 );
+/// What the collector receives: a file's format is this description's fact, not the contract's.
+const SOURCE: &str = include_str!("../../../../datasets/sources/data-go-kr-file-data/source.yaml");
 /// Every source contract whose files this part loads, and where each lists them.
 ///
 /// The data.go.kr file contract lists its files under `files`, another source contract its Bronze
@@ -164,6 +166,7 @@ impl FileDataSource {
     /// The contract is not the JSON this reads, a file names a table no contract declares, or no
     /// file names the job.
     pub fn compiled_for(job: Option<&str>) -> anyhow::Result<Self> {
+        let received: Value = serde_saphyr::from_str(SOURCE).context("source.yaml")?;
         let mut listed = Vec::new();
         for (text, list) in SOURCE_CONTRACTS {
             let contract: Value = serde_json::from_str(text)?;
@@ -172,7 +175,11 @@ impl FileDataSource {
                 .and_then(Value::as_object)
                 .with_context(|| format!("a source contract lists no {list}"))?;
             for (slug, entry) in entries.iter().filter(|(slug, _)| !slug.starts_with('$')) {
-                listed.push((slug.clone(), resolved(entry, &contract)?));
+                let mut entry = resolved(entry, &contract)?;
+                if entry.get("format").is_none() {
+                    entry["format"] = format_of(&received, slug)?;
+                }
+                listed.push((slug.clone(), entry));
             }
         }
         let files = listed
@@ -211,6 +218,17 @@ impl FileDataSource {
             .find(|file| file.slug == slug)
             .with_context(|| format!("{slug} is not a file this load reads"))
     }
+}
+
+/// The format `slug` is received in: a file's own, or the pages of a 표준데이터 pass.
+fn format_of(received: &Value, slug: &str) -> anyhow::Result<Value> {
+    let mode = &received["datasets"][slug]["mode"];
+    if mode.get("pages").is_some() {
+        return Ok(Value::from("standard_pages"));
+    }
+    let format = &mode["files"]["format"];
+    ensure!(format.is_string(), "source.yaml receives no {slug}");
+    Ok(format.clone())
 }
 
 /// `value` with each `{"$ref": "#/<pointer>"}` replaced by the value at that pointer of `root`.
