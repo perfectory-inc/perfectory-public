@@ -6,6 +6,7 @@ contracts:
   building_unit_handoff: contracts/lakehouse/building-unit-handoff.json
 functions:
   catalog_id: datasets/functions/catalog_id.sql
+  checked_register: datasets/functions/checked_register.sql
   evidenced_building: datasets/functions/evidenced_building.sql
 steps:
   buildings:

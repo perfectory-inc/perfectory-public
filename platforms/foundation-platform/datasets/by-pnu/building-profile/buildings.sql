@@ -39,12 +39,4 @@ FROM titles
 LEFT JOIN rooftops ON title_pk = mgm_bldrgst_pk
 LEFT JOIN relabelled ON relabelled.pnu = trim(titles.pnu, ' ')
 WHERE trim(titles.pnu, ' ') <> ''
-  -- 같은 열쇠의 줄이 둘이면 두 필지에 하나씩 놓일 수도 있어, 문서가 아니라 여기서 멈춘다.
-  AND (
-    SELECT CASE
-      WHEN count(*) > count(DISTINCT mgm_bldrgst_pk) THEN error('표제부: 등록부 열쇠가 없거나 겹친다')
-      WHEN NOT bool_and(is_pnu(trim(pnu, ' '))) THEN error('표제부: 필지 번호의 모양이 틀렸다')
-      ELSE TRUE
-    END
-    FROM titles WHERE trim(pnu, ' ') <> ''
-  )
+  AND (SELECT checked_register('표제부', mgm_bldrgst_pk, pnu) FROM titles WHERE trim(pnu, ' ') <> '')
