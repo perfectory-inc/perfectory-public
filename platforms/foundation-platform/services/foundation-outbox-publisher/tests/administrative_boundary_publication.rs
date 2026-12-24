@@ -1,25 +1,12 @@
-//! The administrative boundary publication path — write the rows, then serve them — under CI.
-//!
-//! Two operator commands, one after the other. `publish-administrative-boundary-postgis` opens a
-//! projection load, writes the geometry rows, and closes the load with the counts those rows
-//! produced. `promote-administrative-boundary-runtime` then builds the immutable release and
-//! complete manifest and moves the runtime pointer, which is what decides the rows the public map
-//! reads.
-//!
-//! Before these tests the only thing that exercised either end to end was a Docker Compose and
-//! Martin slice proof, which is not in CI (it was deleted with the rest of the retired Martin
-//! serving path). That absence is why earlier regressions in exactly this
-//! path reached the branch uncaught. Neither command needs any of that: both are `DATABASE_URL` and
-//! their own inputs.
+//! The administrative boundary publication path under CI: `publish-administrative-boundary-postgis`
+//! opens a projection load, writes the geometry rows, and closes the load with the counts those rows
+//! produced.
 //!
 //! The command is a process, not a function: it reads its whole configuration from the environment
 //! and opens its own pool. So these tests drive the built binary and assert against the rows it
 //! committed, which also keeps the environment-variable contract itself under test.
 //!
-//! Each test takes its own database. `catalog.promote_vector_tile_runtime_manifest` compares a
-//! manifest's unit count against `count(*)` over every publication unit, and this command creates
-//! the `admin` unit — a leaked one would fail the promotion suite while reading like a promotion
-//! bug rather than a leak here.
+//! Each test takes its own database: the command creates the `admin` publication unit.
 
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
@@ -34,22 +21,12 @@ use uuid::Uuid;
 const BINARY: &str = env!("CARGO_BIN_EXE_foundation-outbox-publisher");
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
 
-/// The `unit_key` the command materialises. Declared in the command as well; asserted here so a
-/// rename has to change the test that proves the promote gate can still find the load's unit.
+/// The `unit_key` the command materialises.
 const ADMINISTRATIVE_UNIT_KEY: &str = "admin";
 const SOURCE_SNAPSHOT_ID: &str = "iceberg:administrative-boundary-publish-test";
 const CANONICAL_SNAPSHOT_ID: &str = "841361364657368624";
-/// The snapshot a corrected collection would carry. Strictly greater than the first: the promotion
-/// gate refuses a manifest that moves a dynamic unit to an older canonical snapshot.
-const NEXT_CANONICAL_SNAPSHOT_ID: &str = "841361364657368625";
 const OBJECT_KEY: &str = "publish-test/administrative-boundary/fixture.geojson";
 const VALID_FROM: &str = "2026-07-01T00:00:00Z";
-/// A later legal effective date for the corrected revision. `publish_parent` closes the open period
-/// only when the new date is strictly later, so a second revision dated the same day would leave two
-/// open-ended parent rows and `administrative_unit_parent_one_parent_excl` would refuse it.
-const NEXT_VALID_FROM: &str = "2026-08-01T00:00:00Z";
-/// The promote command requires this shape: `http…` and ending in the unit's tile path.
-const TILES_URL_TEMPLATE: &str = "http://127.0.0.1:3112/admin/{z}/{x}/{y}";
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
@@ -217,207 +194,6 @@ async fn a_publish_naming_an_unknown_revision_leaves_no_load_behind() -> TestRes
     fixture.finish(pool).await
 }
 
-/// The whole operator flow: publish, then move the runtime pointer to the load that publish wrote.
-///
-/// The pointer is what decides which rows the public map reads, and until now the only thing that
-/// exercised the command that moves it needed Docker Compose and a Martin deployment. It does not:
-/// the promotion is `DATABASE_URL` and its own inputs, and Martin only enters when the slice proof
-/// goes on to decode a tile.
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
-async fn a_promotion_moves_the_pointer_to_the_load_its_release_names() -> TestResult {
-    let fixture = Fixture::create("admin_promote_once").await?;
-    let pool = fixture.pool().await?;
-    let load_id = fixture.publish_one_load(&pool, fixture.revision).await?;
-
-    assert_eq!(fixture.pointer(&pool).await?, None, "nothing is served yet");
-    let promotion = Promotion::bootstrap(fixture.revision, load_id);
-    let output = fixture.promote(&promotion)?;
-    assert!(
-        output.status.success(),
-        "promote failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    let (manifest_id, generation) = fixture
-        .pointer(&pool)
-        .await?
-        .ok_or_else(|| std::io::Error::other("promotion left no runtime pointer"))?;
-    assert_eq!(manifest_id, promotion.manifest);
-    assert_eq!(generation, 1, "the first manifest is generation 1");
-
-    // The release names the load, not the revision. That column used to be bound to the data
-    // revision twice over, and the serving views join through it — a release pointing at anything
-    // else serves rows some other run wrote.
-    let served_load: Option<Uuid> = sqlx::query_scalar(
-        "SELECT postgis_projection_revision FROM catalog.vector_tile_release WHERE id = $1",
-    )
-    .bind(promotion.release)
-    .fetch_one(&pool)
-    .await?;
-    assert_eq!(served_load, Some(load_id));
-
-    let unit = sqlx::query(
-        "SELECT unit.serving_generation, unit.active_release_id, selection.release_id
-           FROM catalog.vector_tile_publication_unit AS unit
-           JOIN catalog.vector_tile_runtime_manifest_unit AS selection
-             ON selection.publication_unit_id = unit.id AND selection.manifest_id = $1
-          WHERE unit.unit_key = $2",
-    )
-    .bind(promotion.manifest)
-    .bind(ADMINISTRATIVE_UNIT_KEY)
-    .fetch_one(&pool)
-    .await?;
-    assert_eq!(unit.try_get::<i64, _>("serving_generation")?, 1);
-    assert_eq!(
-        unit.try_get::<Option<Uuid>, _>("active_release_id")?,
-        Some(promotion.release)
-    );
-    assert_eq!(
-        unit.try_get::<Uuid, _>("release_id")?,
-        promotion.release,
-        "the manifest must select the release the unit just became active on"
-    );
-
-    fixture.finish(pool).await
-}
-
-/// A second promotion advances both counters, and they are different facts.
-///
-/// `serving_generation` belongs to one unit's source selection; `manifest_generation` is global.
-/// The command once incremented the serving generation of *every* unit in the manifest, which
-/// `20260730000003` later made wrong — a unit re-selecting the release it already serves holds its
-/// generation. Asserting the promoted unit's counter here is what keeps that narrowing in place.
-///
-/// The second promotion needs a second *revision*, not merely a second load.
-/// `vector_tile_release_unit_revision_snapshot_kind_key` admits one dynamic release per
-/// `(unit, revision, snapshot)`, so re-publishing the same revision and promoting it again is a
-/// state the schema refuses.
-/// That is also the only way the `+ 1` branch is reachable at all.
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
-async fn a_second_promotion_advances_the_serving_and_manifest_generations() -> TestResult {
-    let fixture = Fixture::create("admin_promote_twice").await?;
-    let pool = fixture.pool().await?;
-
-    let first_load = fixture.publish_one_load(&pool, fixture.revision).await?;
-    let first = Promotion::bootstrap(fixture.revision, first_load);
-    assert!(fixture.promote(&first)?.status.success());
-
-    let next = fixture.seed_next_revision(&pool).await?;
-    let second_load = fixture.publish_one_load(&pool, next).await?;
-    assert_ne!(second_load, first_load, "a new revision is a new load");
-    let second = first.after(next, second_load);
-    let output = fixture.promote(&second)?;
-    assert!(
-        output.status.success(),
-        "second promote failed: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-
-    assert_eq!(
-        fixture.pointer(&pool).await?,
-        Some((second.manifest, 2)),
-        "the pointer moves to the second manifest at generation 2"
-    );
-    let serving_generation: i64 = sqlx::query_scalar(
-        "SELECT serving_generation FROM catalog.vector_tile_publication_unit WHERE unit_key = $1",
-    )
-    .bind(ADMINISTRATIVE_UNIT_KEY)
-    .fetch_one(&pool)
-    .await?;
-    assert_eq!(serving_generation, 2);
-
-    fixture.finish(pool).await
-}
-
-/// A promotion that expects a pointer other than the one in place must not move it.
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
-async fn a_promotion_expecting_a_stale_pointer_is_refused() -> TestResult {
-    let fixture = Fixture::create("admin_promote_stale").await?;
-    let pool = fixture.pool().await?;
-
-    let load_id = fixture.publish_one_load(&pool, fixture.revision).await?;
-    let first = Promotion::bootstrap(fixture.revision, load_id);
-    assert!(fixture.promote(&first)?.status.success());
-
-    // Bootstrap again: it expects no pointer, but one is in place now.
-    let stale = Promotion::bootstrap(
-        fixture.revision,
-        fixture.publish_one_load(&pool, fixture.revision).await?,
-    );
-    let output = fixture.promote(&stale)?;
-
-    assert!(!output.status.success());
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("compare-and-swap precondition failed"),
-        "unexpected failure: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(
-        fixture.pointer(&pool).await?,
-        Some((first.manifest, 1)),
-        "a refused promotion leaves the pointer where it was"
-    );
-
-    fixture.finish(pool).await
-}
-
-/// Reusing a release id for a different load is refused, and only the read-back can refuse it.
-///
-/// The release insert is `ON CONFLICT (id) DO NOTHING`, so a second promotion under an existing
-/// release id would keep whatever that row already said while every input was checked against the
-/// environment instead. The promotion gate cannot see it either: an earlier succeeded load for the
-/// same unit, revision and snapshot satisfies every condition it has. The pointer would move while
-/// the serving view kept reading the first load's rows — the exact class of silent staleness the
-/// load ledger exists to prevent.
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with PostGIS and permission to create disposable databases"]
-async fn reusing_a_release_id_for_a_different_load_is_refused() -> TestResult {
-    let fixture = Fixture::create("admin_promote_reuse").await?;
-    let pool = fixture.pool().await?;
-
-    let first_load = fixture.publish_one_load(&pool, fixture.revision).await?;
-    let first = Promotion::bootstrap(fixture.revision, first_load);
-    assert!(fixture.promote(&first)?.status.success());
-
-    let second_load = fixture.publish_one_load(&pool, fixture.revision).await?;
-    let reused = Promotion {
-        revision: fixture.revision,
-        projection_load: second_load,
-        release: first.release,
-        manifest: Uuid::new_v4(),
-        expected_manifest: Some(first.manifest),
-    };
-    let output = fixture.promote(&reused)?;
-
-    assert!(!output.status.success());
-    assert!(
-        String::from_utf8_lossy(&output.stderr).contains("needs a new release id"),
-        "unexpected failure: {}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    assert_eq!(
-        fixture.pointer(&pool).await?,
-        Some((first.manifest, 1)),
-        "the pointer must not move onto a release describing another load"
-    );
-    let served_load: Option<Uuid> = sqlx::query_scalar(
-        "SELECT postgis_projection_revision FROM catalog.vector_tile_release WHERE id = $1",
-    )
-    .bind(first.release)
-    .fetch_one(&pool)
-    .await?;
-    assert_eq!(
-        served_load,
-        Some(first_load),
-        "the existing release still names the load it was created for"
-    );
-
-    fixture.finish(pool).await
-}
-
 /// The encoding assumption the checksum contract rests on, asserted without a database.
 ///
 /// The command hashes the geometry it parsed back out of the file, while a producer hashes the
@@ -439,38 +215,6 @@ fn printing_the_fixture_geometry_is_a_fixed_point() -> TestResult {
     Ok(())
 }
 
-/// One operator promotion: which load to serve, under which release and manifest identity.
-struct Promotion {
-    revision: Revision,
-    projection_load: Uuid,
-    release: Uuid,
-    manifest: Uuid,
-    /// The pointer this promotion expects to replace. `None` is the bootstrap case, not "any".
-    expected_manifest: Option<Uuid>,
-}
-
-impl Promotion {
-    fn bootstrap(revision: Revision, projection_load: Uuid) -> Self {
-        Self {
-            revision,
-            projection_load,
-            release: Uuid::new_v4(),
-            manifest: Uuid::new_v4(),
-            expected_manifest: None,
-        }
-    }
-
-    fn after(&self, revision: Revision, projection_load: Uuid) -> Self {
-        Self {
-            revision,
-            projection_load,
-            release: Uuid::new_v4(),
-            manifest: Uuid::new_v4(),
-            expected_manifest: Some(self.manifest),
-        }
-    }
-}
-
 struct ProjectionLoad {
     id: Uuid,
     status: String,
@@ -483,20 +227,14 @@ struct Fixture {
     root: PathBuf,
     revision: Revision,
     source_record_id: Uuid,
-    source_file_asset_id: Uuid,
 }
 
 /// One administrative boundary fact revision: its id and the canonical snapshot it was built from.
-///
-/// Carried as a pair because everything downstream reads them together. The publish verifies the
-/// ledger row against both, the load records both, and the promotion gate refuses a manifest that
-/// would move a dynamic unit to an older snapshot — so a fixture that varied one without the other
-/// would be describing a state the system does not admit.
 #[derive(Clone, Copy)]
 struct Revision {
     id: Uuid,
     canonical_snapshot: &'static str,
-    /// The legal effective date its facts take. A later revision must carry a later one.
+    /// The legal effective date its facts take.
     valid_from: &'static str,
 }
 
@@ -521,7 +259,6 @@ impl Fixture {
                 valid_from: VALID_FROM,
             },
             source_record_id: Uuid::new_v4(),
-            source_file_asset_id: Uuid::new_v4(),
         };
         fixture.write_source(fixture.revision)?;
         fixture.write_registry_evidence()?;
@@ -556,20 +293,6 @@ impl Fixture {
         .execute(pool)
         .await?;
         self.seed_revision(pool, self.revision).await?;
-        // Promotion lineage. `verify_inputs` requires the release's file asset to exist before the
-        // pointer may move, so the fixture carries the same evidence an operator would.
-        sqlx::query(
-            "INSERT INTO catalog.file_asset
-                (id, object_key, mime_type, size_bytes, checksum_sha256, title,
-                 source_record_id, visibility, version)
-             VALUES ($1, $2, 'application/geo+json', 1, repeat('e', 64),
-                     'Administrative boundary publication fixture', $3, 'internal', 1)",
-        )
-        .bind(self.source_file_asset_id)
-        .bind(OBJECT_KEY)
-        .bind(self.source_record_id)
-        .execute(pool)
-        .await?;
         Ok(())
     }
 
@@ -587,18 +310,6 @@ impl Fixture {
         .execute(pool)
         .await?;
         Ok(())
-    }
-
-    /// The revision a corrected collection would produce: a new id at a newer canonical snapshot.
-    async fn seed_next_revision(&self, pool: &PgPool) -> TestResult<Revision> {
-        let revision = Revision {
-            id: Uuid::new_v4(),
-            canonical_snapshot: NEXT_CANONICAL_SNAPSHOT_ID,
-            valid_from: NEXT_VALID_FROM,
-        };
-        self.seed_revision(pool, revision).await?;
-        self.write_source(revision)?;
-        Ok(revision)
     }
 
     /// One row per level, because `catalog.validate_administrative_unit_parent` requires a
@@ -692,96 +403,6 @@ impl Fixture {
             )
             .output()
             .map_err(Into::into)
-    }
-
-    /// Runs `promote-administrative-boundary-runtime` for one load, under one release and manifest.
-    fn promote(&self, promotion: &Promotion) -> TestResult<std::process::Output> {
-        let mut command = Command::new(BINARY);
-        command
-            .arg("promote-administrative-boundary-runtime")
-            .env(foundation_shared_kernel::settings::names::RUNTIME_ENV, "ci")
-            .env("DATABASE_URL", self.database.url())
-            .env(
-                "FOUNDATION_PLATFORM_ADMINISTRATIVE_BOUNDARY_RUNTIME_PROMOTE_CONFIRM",
-                "1",
-            )
-            .env(
-                "FOUNDATION_PLATFORM_ADMINISTRATIVE_BOUNDARY_RUNTIME_PROMOTE_PROJECTION_LOAD_ID",
-                promotion.projection_load.to_string(),
-            )
-            .env(
-                "FOUNDATION_PLATFORM_ADMINISTRATIVE_BOUNDARY_RUNTIME_PROMOTE_DATA_REVISION",
-                promotion.revision.id.to_string(),
-            )
-            .env(
-                "FOUNDATION_PLATFORM_ADMINISTRATIVE_BOUNDARY_RUNTIME_PROMOTE_CANONICAL_ICEBERG_SNAPSHOT_ID",
-                promotion.revision.canonical_snapshot,
-            )
-            .env(
-                "FOUNDATION_PLATFORM_ADMINISTRATIVE_BOUNDARY_RUNTIME_PROMOTE_SOURCE_RECORD_ID",
-                self.source_record_id.to_string(),
-            )
-            .env(
-                "FOUNDATION_PLATFORM_ADMINISTRATIVE_BOUNDARY_RUNTIME_PROMOTE_SOURCE_FILE_ASSET_ID",
-                self.source_file_asset_id.to_string(),
-            )
-            .env(
-                "FOUNDATION_PLATFORM_ADMINISTRATIVE_BOUNDARY_RUNTIME_PROMOTE_RELEASE_ID",
-                promotion.release.to_string(),
-            )
-            .env(
-                "FOUNDATION_PLATFORM_ADMINISTRATIVE_BOUNDARY_RUNTIME_PROMOTE_MANIFEST_ID",
-                promotion.manifest.to_string(),
-            )
-            .env(
-                "FOUNDATION_PLATFORM_ADMINISTRATIVE_BOUNDARY_RUNTIME_PROMOTE_TILES_URL_TEMPLATE",
-                TILES_URL_TEMPLATE,
-            );
-        // Absent rather than empty when there is no pointer yet. The command reads this one as
-        // optional and compares `Option` to `Option`, so a bootstrap promotion is expressed by the
-        // variable not being there — an empty string would be a parse failure, not a `None`.
-        if let Some(expected) = promotion.expected_manifest {
-            command.env(
-                "FOUNDATION_PLATFORM_ADMINISTRATIVE_BOUNDARY_RUNTIME_PROMOTE_EXPECTED_MANIFEST_ID",
-                expected.to_string(),
-            );
-        }
-        command.output().map_err(Into::into)
-    }
-
-    /// Publishes once and returns the load that run committed, which is what a promotion names.
-    async fn publish_one_load(&self, pool: &PgPool, revision: Revision) -> TestResult<Uuid> {
-        let output = self.publish(revision)?;
-        assert!(
-            output.status.success(),
-            "publish failed: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        let loads = self.loads(pool, revision).await?;
-        Ok(loads
-            .last()
-            .ok_or_else(|| std::io::Error::other("publish committed no projection load"))?
-            .id)
-    }
-
-    /// The runtime pointer and the generation of the manifest it selects, if one has been promoted.
-    async fn pointer(&self, pool: &PgPool) -> TestResult<Option<(Uuid, i64)>> {
-        let row = sqlx::query(
-            "SELECT pointer.manifest_id, manifest.manifest_generation
-               FROM catalog.vector_tile_runtime_manifest_pointer AS pointer
-               JOIN catalog.vector_tile_runtime_manifest AS manifest
-                 ON manifest.id = pointer.manifest_id
-              WHERE pointer.singleton = true",
-        )
-        .fetch_optional(pool)
-        .await?;
-        match row {
-            Some(row) => Ok(Some((
-                row.try_get("manifest_id")?,
-                row.try_get("manifest_generation")?,
-            ))),
-            None => Ok(None),
-        }
     }
 
     /// Every load for this fixture's revision, oldest first.

@@ -86,7 +86,6 @@ fn prefix(prefix: &str, rows: usize, snapshot: &str, through: u64) -> (Partition
         "served_row_count": rows,
         "status": "ready",
         "source_snapshot_id": "edition-1",
-        "handoff_scope": "full",
         "handoff_parts": [{"path": "part-00000.jsonl", "rows": rows, "sha256": "a".repeat(64)}],
     }))
     .expect("a served summary");
@@ -287,7 +286,6 @@ fn config(unit: &str) -> anyhow::Result<Config> {
     Ok(Config {
         unit_key: unit.to_owned(),
         served_handoff: PathBuf::new(),
-        served_summary: PathBuf::new(),
         work_root: PathBuf::new(),
         public_tiles_base_url: String::new(),
         operator_staff_id: StaffId::new(Uuid::now_v7()),
@@ -295,21 +293,24 @@ fn config(unit: &str) -> anyhow::Result<Config> {
         promote_idempotency_key: String::new(),
         tool_timeout: Duration::from_secs(1),
         edit_store: None,
-        container_project: None,
-        tools: tool_place(None)?,
-        rehearsal: false,
         maxzoom_detail: None,
-        partition_prefix: None,
         feature_min_zoom: None,
         low_zoom_generalization: None,
         tile_bytes_budget: None,
         tile_max_zoom: None,
-        partition_deadline: None,
-        join_deadline: None,
     })
 }
 
 #[test]
 fn the_names_of_the_four_units() -> anyhow::Result<()> {
-    bail!("NAMES {:#?}", names()?)
+    assert_eq!(
+        names()?,
+        [
+            "tiles/admin/partitions/99/1f79bf42f217cd464ea1174f12453fea285ea5fca36ea02cdaac633d4f3323ff.pmtiles",
+            "tiles/complex/partitions/99/01c30ad8b7246d40eaae7d3107f6b7f7c1b8712a959b2c48fc71edfb82990b71.pmtiles",
+            "tiles/parcels/partitions/99/5c87ff922e91b20355bb1393fa92c1851d56915bf2f513c98913348af4a69297.pmtiles",
+            "tiles/zoning/partitions/99/2d14a979bd4c44a19abf6a4bafe4c45936872c314cc9fdd63934319d6a94fd15.pmtiles",
+        ]
+    );
+    Ok(())
 }

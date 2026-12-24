@@ -82,15 +82,6 @@
   ],
   "dependencies": [
     {
-      "from": "serving-admin-boundary",
-      "to": "admin-tiles",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "promote-administrative-boundary-runtime"
-      ]
-    },
-    {
       "from": "map-edit-store",
       "to": "silver-map-edit-ledger",
       "relation": "feeds",
@@ -100,16 +91,6 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/map_edit_handoff_export.rs"
       ],
       "description": "접기 레인이 게이트웨이의 접히지 않은 편집 중 원장에 없는 것을 편집이 얹힌 원천 상태에 고정해 한 번씩 덧붙인다."
-    },
-    {
-      "from": "gold-administrative-boundary-served",
-      "to": "admin-tiles",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "bake-lakehouse-tiles"
-      ],
-      "description": "호스트 접기 스크립트의 굽기 입력이었다. 전환(W135) 뒤로는 AWS 타일 레인이 gold.administrative_boundary 를 굽는다."
     },
     {
       "from": "silver-map-edit-ledger",

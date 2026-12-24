@@ -3,7 +3,7 @@
 
 Every CLI tool CI and the guards run is pinned in aqua.yaml and installed by aqua (scripts/ci/aqua.py).
 This brings what is left: aqua itself, the binaries baked into images
-(sccache, cosign) and the files the static-release toolchain and DuckDB extension contracts pin.
+(sccache, cosign) and the files the DuckDB extension contract pins.
 
 Before this, six scripts each ran their own `curl` against GitHub release assets, most of them
 with no retry at all, and one 504 or 500 from the release CDN failed a whole pull request in the

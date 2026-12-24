@@ -2,7 +2,6 @@ use serde_json::json;
 
 use super::pmtiles_feature_ids::tests::{archive, tile, written};
 use super::*;
-use std::io::Write as _;
 
 fn summary(rows: usize) -> ServedSummary {
     serde_json::from_value(json!({
@@ -194,7 +193,6 @@ fn a_handoff_streams_every_part_and_checks_each_against_the_summary() -> anyhow:
     assert_eq!(prepared.ids.len(), 3);
     assert_eq!(prepared.columns, ["pnu"]);
     assert!(String::from_utf8(prepared.csv)?.starts_with("\"pnu\",geometry\n\"9999900001\","));
-    assert!(handoff_bytes(&summary, directory.path())? > 0);
     let repeated = parcel_parts(&[("a.jsonl", &["9999900001"]), ("b.jsonl", &["9999900001"])])?;
     assert!(prepare_handoff(&repeated.1, repeated.0.path(), Vec::new()).is_err());
     Ok(())
@@ -279,7 +277,7 @@ fn check_header(
         .create(&mut out)?
         .finalize()?;
     let reader = pmtiles::PmTilesReader::try_from_source(bytes::Bytes::from(out.into_inner()))?;
-    check_pmtiles_header(reader.get_header(), &complex_layer())
+    gate::check_pmtiles_header(reader.get_header(), &complex_layer())
 }
 
 #[test]
@@ -382,21 +380,6 @@ fn an_active_release_baked_from_the_lakehouse_skips_the_first_release_gate() {
         .and_then(|value| value.get("skipped"))
         .is_some());
     assert!(tile_equivalence::skipped(ActiveOrigin::OtherOven).is_none());
-}
-
-#[test]
-fn a_bake_whose_gate_could_not_match_ids_is_refused_before_it_bakes() -> anyhow::Result<()> {
-    let contract = BakeContract::parse(CONTRACT_JSON)?;
-    let generalized = contract.low_zoom_generalization.get("zoning");
-    assert!(generalized.is_some(), "zoning is generalized below maxzoom");
-    let active = Some("gold/vector-tiles/releases/zoning-synthetic.pmtiles");
-    let refusal = ensure_comparable("zoning", active, generalized)
-        .expect_err("another oven's release cannot be compared with a generalized archive");
-    assert!(refusal.to_string().contains("nothing was baked"));
-    // Nothing to compare (a lakehouse-baked active release), or every zoom keeps its id.
-    ensure_comparable("zoning", None, generalized)?;
-    ensure_comparable("parcels", active, None)?;
-    Ok(())
 }
 
 fn two_zoom_archive(min: u8, max: u8) -> Vec<u8> {
@@ -538,23 +521,6 @@ fn the_real_handoff_reader_classifies_a_missing_rows_geometry() -> anyhow::Resul
 }
 
 #[test]
-fn the_join_run_of_parcels_is_bounded_after_its_partition_budget_and_refused_before_it(
-) -> anyhow::Result<()> {
-    let contract = BakeContract::parse(CONTRACT_JSON)?;
-    // The run that only joins keeps the unit's limit, not the one-tool bound that
-    // stopped the first join run at 3,600 s (2026-11-20).
-    let join = contract.tile_join_run_budget_seconds["parcels"];
-    assert!(join > contract.partition_run_budget_seconds["parcels"]);
-    assert!(join < 115 * 60, "inside the job's 115-minute limit");
-    for (unit, bad) in [("parcels", json!(4200)), ("zoning", json!(6300))] {
-        let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
-        value["tile_join_run_budget_seconds"][unit] = bad;
-        assert!(BakeContract::parse(&value.to_string()).is_err(), "{unit}");
-    }
-    Ok(())
-}
-
-#[test]
 fn the_contract_bakes_parcels_at_maxzoom_detail_13_and_refuses_another_range() -> anyhow::Result<()>
 {
     let contract = BakeContract::parse(CONTRACT_JSON)?;
@@ -589,199 +555,6 @@ fn an_archive_whose_header_zooms_differ_from_the_layer_is_refused() {
     let ids = ["9999900001", "9999900002", "9999900003"];
     assert!(gate(&two_zoom_archive(1, 3), &parcel_layer(1, 2), &ids).is_err());
     assert!(gate(&two_zoom_archive(0, 2), &parcel_layer(1, 2), &ids).is_err());
-}
-
-#[test]
-fn free_work_disk_below_the_minimum_is_refused() {
-    let disk = WorkDisk {
-        min_free_bytes: 1_000,
-        min_free_bytes_per_handoff_byte: 8,
-    };
-    assert!(
-        ensure_work_disk(1_000, 10, &disk).is_ok(),
-        "the floor rules a small handoff"
-    );
-    assert!(ensure_work_disk(999, 10, &disk).is_err());
-    assert!(ensure_work_disk(8_000, 1_000, &disk).is_ok());
-    assert!(
-        ensure_work_disk(7_999, 1_000, &disk).is_err(),
-        "a large handoff needs its multiple"
-    );
-    assert!(ensure_work_disk(u64::MAX - 1, u64::MAX, &disk).is_err());
-}
-
-#[cfg(unix)]
-#[test]
-fn free_bytes_measures_the_filesystem_of_a_path() -> anyhow::Result<()> {
-    let directory = tempfile::tempdir()?;
-    assert!(free_bytes(directory.path())? > 0);
-    assert!(free_bytes(&directory.path().join("absent")).is_err());
-    Ok(())
-}
-
-#[test]
-fn one_run_of_a_unit_holds_its_work_root_at_a_time() -> anyhow::Result<()> {
-    let root = tempfile::tempdir()?;
-    let held = lock_unit(root.path(), "parcels")?;
-    assert!(
-        lock_unit(root.path(), "parcels").is_err(),
-        "a second run of the unit is refused while the first holds the lock"
-    );
-    let _zoning = lock_unit(root.path(), "zoning")?;
-    drop(held);
-    let _again = lock_unit(root.path(), "parcels")?;
-    Ok(())
-}
-
-#[test]
-fn a_run_removes_only_the_work_directories_earlier_runs_of_its_unit_left() -> anyhow::Result<()> {
-    let root = tempfile::tempdir()?;
-    let stale = root.path().join(format!("parcels-{}", Uuid::now_v7()));
-    std::fs::create_dir_all(stale.join("tmp"))?;
-    std::fs::write(stale.join("served.csv"), b"12345")?;
-    std::fs::write(stale.join("tmp").join("tippecanoe"), b"678")?;
-    let other_unit = root.path().join(format!("zoning-{}", Uuid::now_v7()));
-    std::fs::create_dir(&other_unit)?;
-    let caches = [
-        "parcels-partitions",
-        "parcels-feature-index",
-        "parcels-not-a-run",
-    ];
-    for cache in caches {
-        std::fs::create_dir(root.path().join(cache))?;
-    }
-    let file_named_like_a_run = root.path().join(format!("parcels-{}", Uuid::now_v7()));
-    std::fs::write(&file_named_like_a_run, b"")?;
-    let _lock = lock_unit(root.path(), "parcels")?;
-    assert_eq!(
-        remove_stale_work(root.path(), "parcels")?,
-        vec![(stale.clone(), 8)]
-    );
-    assert!(!stale.exists());
-    assert!(
-        other_unit.is_dir(),
-        "another unit's directory is its own runs' to remove"
-    );
-    assert!(file_named_like_a_run.is_file());
-    for cache in caches {
-        assert!(
-            root.path().join(cache).is_dir(),
-            "{cache} is not a run's directory"
-        );
-    }
-    assert!(root.path().join("parcels.lock").is_file());
-    assert!(remove_stale_work(root.path(), "parcels")?.is_empty());
-    Ok(())
-}
-
-#[test]
-fn the_contract_caps_every_container_and_the_runs_pass_the_caps() -> anyhow::Result<()> {
-    let contract = BakeContract::parse(CONTRACT_JSON)?;
-    for image in [&contract.images.gdal, &contract.images.tippecanoe] {
-        let args = run_args(Path::new("/work"), image, None);
-        let at = args
-            .iter()
-            .position(|arg| arg == "--memory")
-            .context("--memory")?;
-        assert_eq!(args[at + 1], OsString::from(&image.memory_limit));
-        let swap = args
-            .iter()
-            .position(|arg| arg == "--memory-swap")
-            .context("--memory-swap")?;
-        assert_eq!(args[swap + 1], OsString::from(&image.memory_limit));
-        assert_eq!(args.last(), Some(&OsString::from(&image.image)));
-    }
-    assert!(contract.work_disk.min_free_bytes > 0);
-    Ok(())
-}
-
-#[test]
-fn a_job_project_labels_every_tool_container_for_its_cleanup() -> anyhow::Result<()> {
-    use foundation_publisher_core::compose_labels::{ONEOFF_LABEL, PROJECT_LABEL};
-    let contract = BakeContract::parse(CONTRACT_JSON)?;
-    let project = format!("foundation-parcel-tile-bake-{}", "a".repeat(32));
-    for image in [&contract.images.gdal, &contract.images.tippecanoe] {
-        let args = run_args(Path::new("/work"), image, Some(&project));
-        let labels: Vec<&OsString> = args
-            .windows(2)
-            .filter(|pair| pair[0] == "--label")
-            .map(|pair| &pair[1])
-            .collect();
-        assert_eq!(
-            labels,
-            [
-                &OsString::from(format!("{PROJECT_LABEL}={project}")),
-                &OsString::from(ONEOFF_LABEL)
-            ]
-        );
-        assert_eq!(args.last(), Some(&OsString::from(&image.image)));
-        assert!(!run_args(Path::new("/work"), image, None).contains(&OsString::from("--label")));
-    }
-    assert_eq!(container_project(Some(project.clone()))?, Some(project));
-    assert_eq!(container_project(None)?, None);
-    for bad in ["", "Foundation", "-x", "a b", "a;b"] {
-        assert!(container_project(Some(bad.to_owned())).is_err(), "{bad}");
-    }
-    Ok(())
-}
-
-#[test]
-fn the_release_tippecanoe_image_replaces_the_hand_built_tag() -> anyhow::Result<()> {
-    let image = format!("sha256:{}", "a".repeat(64));
-    let contract =
-        BakeContract::parse(CONTRACT_JSON)?.with_release_tippecanoe(Some(image.clone()))?;
-    let args = run_args(Path::new("/work"), &contract.images.tippecanoe, None);
-    assert_eq!(args.last(), Some(&OsString::from(&image)));
-    let unchanged = BakeContract::parse(CONTRACT_JSON)?.with_release_tippecanoe(None)?;
-    assert_eq!(
-        unchanged.images.tippecanoe.image,
-        "foundation-tippecanoe:2.79.0-local"
-    );
-    for bad in [
-        "foundation-tippecanoe:latest".to_owned(),
-        format!("sha256:{}", "A".repeat(64)),
-        format!("sha256:{}", "a".repeat(63)),
-        format!("other@sha256:{}", "a".repeat(64)),
-    ] {
-        assert!(
-            BakeContract::parse(CONTRACT_JSON)?
-                .with_release_tippecanoe(Some(bad.clone()))
-                .is_err(),
-            "{bad:?} is refused"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn a_container_profile_without_a_memory_cap_is_refused() -> anyhow::Result<()> {
-    let mut contract: Value = serde_json::from_str(CONTRACT_JSON)?;
-    if let Some(gdal) = contract
-        .pointer_mut("/images/gdal")
-        .and_then(Value::as_object_mut)
-    {
-        gdal.remove("memory_limit");
-    }
-    assert!(BakeContract::parse(&contract.to_string()).is_err());
-    for bad in ["lots", "0g", "8", "8gb", "-1g", ""] {
-        let mut contract: Value = serde_json::from_str(CONTRACT_JSON)?;
-        if let Some(tippecanoe) = contract
-            .pointer_mut("/images/tippecanoe")
-            .and_then(Value::as_object_mut)
-        {
-            tippecanoe.insert("memory_limit".to_owned(), json!(bad));
-        }
-        assert!(
-            BakeContract::parse(&contract.to_string()).is_err(),
-            "{bad:?} is refused"
-        );
-    }
-    let mut no_disk: Value = serde_json::from_str(CONTRACT_JSON)?;
-    if let Some(object) = no_disk.as_object_mut() {
-        object.remove("work_disk");
-    }
-    assert!(BakeContract::parse(&no_disk.to_string()).is_err());
-    Ok(())
 }
 
 #[test]
@@ -825,239 +598,24 @@ fn tippecanoe_keeps_the_measured_flags_and_adds_only_temp_and_parallel_read() {
     );
 }
 
-#[test]
-fn only_one_spelling_makes_a_rehearsal_and_a_misspelt_one_is_refused() -> anyhow::Result<()> {
-    // A rehearsal stops before the catalog; a typo must not silently bake and promote.
-    assert!(!rehearsal_flag(None)?);
-    assert!(!rehearsal_flag(Some("0".to_owned()))?);
-    assert!(rehearsal_flag(Some("1".to_owned()))?);
-    for wrong in ["true", "yes", "2", "on"] {
-        assert!(rehearsal_flag(Some(wrong.to_owned())).is_err(), "{wrong}");
-    }
-    Ok(())
-}
-
-#[test]
-fn the_contract_bakes_parcels_one_archive_per_sido_and_other_units_whole() -> anyhow::Result<()> {
-    let contract = BakeContract::parse(CONTRACT_JSON)?;
-    // The PNU's first two digits are its 시도.
-    assert_eq!(
-        contract.partition_by_feature_id_prefix.get("parcels"),
-        Some(&2)
-    );
-    assert_eq!(contract.partition_by_feature_id_prefix.get("complex"), None);
-    for bad in [0, 11] {
-        let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
-        value["partition_by_feature_id_prefix"]["parcels"] = json!(bad);
-        assert!(BakeContract::parse(&value.to_string()).is_err(), "{bad}");
-    }
-    Ok(())
-}
-
-/// The synthetic PNUs share the reserved 99999 range, so every one is in 시도 "99"; the tests split
-/// them at six characters ("999990" and "999991") to have two partitions.
-const SYNTHETIC_PREFIX_CHARS: usize = 6;
-
-fn partitioned(
-    parts: &[(&str, &[&str])],
-    csv_dir: &Path,
-) -> anyhow::Result<(PreparedHandoff<PartitionedCsv>, Vec<CsvPart>)> {
-    let (handoff, summary) = parcel_parts(parts)?;
-    std::fs::create_dir_all(csv_dir)?;
-    let mut prepared = prepare_handoff(
-        &summary,
-        handoff.path(),
-        PartitionedCsv::new(csv_dir.to_path_buf(), SYNTHETIC_PREFIX_CHARS),
-    )?;
-    let csv = std::mem::replace(
-        &mut prepared.csv,
-        PartitionedCsv::new(csv_dir.to_path_buf(), SYNTHETIC_PREFIX_CHARS),
-    );
-    Ok((prepared, csv.finish()?))
-}
-
-#[test]
-fn a_partitioned_handoff_writes_one_csv_per_prefix_each_with_the_header() -> anyhow::Result<()> {
-    let work = tempfile::tempdir()?;
-    let (prepared, parts) = partitioned(
-        &[(
-            "part-0.jsonl",
-            &[
-                "9999900101100010000",
-                "9999910101100010000",
-                "9999900101100020000",
-            ],
-        )],
-        &work.path().join("csv"),
-    )?;
-    assert_eq!(prepared.ids.len(), 3);
-    let prefixes: Vec<&str> = parts.iter().map(|part| part.prefix.as_str()).collect();
-    assert_eq!(prefixes, ["999990", "999991"]);
-    assert_eq!(
-        parts.iter().map(|part| part.rows).collect::<Vec<_>>(),
-        [2, 1]
-    );
-    for part in &parts {
-        let text = std::fs::read_to_string(&part.csv)?;
-        let mut lines = text.lines();
-        assert_eq!(lines.next(), Some("\"pnu\",geometry"));
-        assert!(
-            lines.all(|line| line.starts_with(&format!("\"{}", part.prefix))),
-            "{text}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
-fn a_partitions_content_ignores_row_order_and_changes_with_any_row() -> anyhow::Result<()> {
-    let work = tempfile::tempdir()?;
-    let (_, first) = partitioned(
-        &[
-            ("a.jsonl", &["9999900101100010000"]),
-            ("b.jsonl", &["9999900101100020000", "9999910101100010000"]),
-        ],
-        &work.path().join("first"),
-    )?;
-    let (_, reordered) = partitioned(
-        &[(
-            "c.jsonl",
-            &[
-                "9999910101100010000",
-                "9999900101100020000",
-                "9999900101100010000",
-            ],
-        )],
-        &work.path().join("reordered"),
-    )?;
-    let (_, changed) = partitioned(
-        &[(
-            "c.jsonl",
-            &[
-                "9999910101100030000",
-                "9999900101100020000",
-                "9999900101100010000",
-            ],
-        )],
-        &work.path().join("changed"),
-    )?;
-    let contents = |parts: &[CsvPart]| -> Vec<String> {
-        parts.iter().map(|part| part.content.clone()).collect()
-    };
-    assert_eq!(contents(&first), contents(&reordered));
-    assert_eq!(contents(&first)[0], contents(&changed)[0]);
-    assert_ne!(contents(&first)[1], contents(&changed)[1]);
-    Ok(())
-}
-
-/// Bakes `parts` with a stub that copies the partition's CSV as its archive, and returns which
-/// partitions it baked.
-async fn stub_bake(
-    work: &Path,
-    root: &Path,
-    parts: Vec<CsvPart>,
-    inputs: &str,
-) -> anyhow::Result<(Vec<(String, PathBuf, bool)>, Vec<String>)> {
-    let mut baked = Vec::new();
-    let archives = bake_partitions(work, root, parts, inputs, |dir: PathBuf| {
-        baked.push(
-            dir.file_name()
-                .map(|name| name.to_string_lossy().into_owned()),
-        );
-        async move {
-            ensure!(dir.join("tmp").is_dir(), "tippecanoe's -t directory exists");
-            std::fs::copy(dir.join("served.csv"), dir.join("unit.pmtiles"))?;
-            Ok(())
-        }
-    })
-    .await?;
-    Ok((archives, baked.into_iter().flatten().collect()))
-}
-
-#[tokio::test]
-async fn only_a_changed_partition_is_rebaked_and_an_unchanged_archive_is_left_untouched(
-) -> anyhow::Result<()> {
-    let work = tempfile::tempdir()?;
-    let root = work.path().join("parcels-partitions");
-    let (_, edition_1) = partitioned(
-        &[("p.jsonl", &["9999900101100010000", "9999910101100010000"])],
-        &work.path().join("csv-1"),
-    )?;
-    let (first, baked) = stub_bake(work.path(), &root, edition_1, "inputs").await?;
-    assert_eq!(baked, ["partition-999990", "partition-999991"]);
-    assert!(first
-        .iter()
-        .all(|(_, archive, baked)| *baked && archive.is_file()));
-    let unchanged = &first[0].1;
-    let (bytes, modified) = (
-        std::fs::read(unchanged)?,
-        std::fs::metadata(unchanged)?.modified()?,
-    );
-
-    // The next edition changes one parcel of 999991 only.
-    let (_, edition_2) = partitioned(
-        &[("p.jsonl", &["9999900101100010000", "9999910101100020000"])],
-        &work.path().join("csv-2"),
-    )?;
-    let (second, baked) = stub_bake(work.path(), &root, edition_2, "inputs").await?;
-    assert_eq!(baked, ["partition-999991"]);
-    assert_eq!(second[0], ("999990".to_owned(), unchanged.clone(), false));
-    assert_eq!(std::fs::read(unchanged)?, bytes);
-    assert_eq!(std::fs::metadata(unchanged)?.modified()?, modified);
-    assert!(second[1].2 && second[1].1 != first[1].1);
-    // Append-only: the earlier edition's 999991 archive stays beside the new one.
-    assert!(first[1].1.is_file() && second[1].1.is_file());
-    assert!(std::fs::read_to_string(&second[1].1)?.contains("9999910101100020000"));
-    // A reused partition's CSV is dropped, and no partition directory is left behind.
-    assert!(!work.path().join("csv-2").join("999990.csv").exists());
-    assert!(!work.path().join("partition-999991").exists());
-
-    // Another bake input (tippecanoe version, flags, CRS) rebakes every partition.
-    let (_, edition_3) = partitioned(
-        &[("p.jsonl", &["9999900101100010000", "9999910101100020000"])],
-        &work.path().join("csv-3"),
-    )?;
-    let (_, baked) = stub_bake(work.path(), &root, edition_3, "other inputs").await?;
-    assert_eq!(baked, ["partition-999990", "partition-999991"]);
-    Ok(())
-}
-
-#[test]
-fn the_contract_registers_zoning_partitioned_by_its_layer_code() -> anyhow::Result<()> {
-    let contract = BakeContract::parse(CONTRACT_JSON)?;
-    let zoning = contract
-        .units_born_from_a_lakehouse_bake
-        .get("zoning")
-        .context("the contract lets the first bake register zoning")?;
-    // `D032` of `D032:<area number>`: each layer is its own archive.
-    assert_eq!(
-        contract.partition_by_feature_id_prefix.get("zoning"),
-        Some(&"D032".len())
-    );
-    let layer = zoning.served_layer();
-    assert_eq!(
-        layer.properties,
-        [
+/// The zoning layer as Catalog serves it.
+fn zoning_layer() -> ServedLayer {
+    ServedLayer {
+        source_layer: "zoning".to_owned(),
+        feature_id_property: "zone_id".to_owned(),
+        tile_min_zoom: 10,
+        tile_max_zoom: 17,
+        render_max_zoom: 22,
+        properties: [
             "zone_id",
             "layer_code",
             "layer_name",
             "zone_code",
-            "zone_name"
+            "zone_name",
         ]
-    );
-    assert_eq!((layer.tile_min_zoom, layer.tile_max_zoom), (10, 17));
-    let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
-    value["units_born_from_a_lakehouse_bake"]["zoning"]["feature_filter_properties"] =
-        json!(["zone_name", "layer_code"]);
-    assert!(BakeContract::parse(&value.to_string()).is_err(), "unsorted");
-    let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
-    value["units_born_from_a_lakehouse_bake"]["zoning"]["source_record_source"] =
-        json!("silver.land_use_zone_area");
-    assert!(
-        BakeContract::parse(&value.to_string()).is_err(),
-        "no lakehouse: prefix"
-    );
-    Ok(())
+        .map(str::to_owned)
+        .into(),
+    }
 }
 
 fn args_of(unit: &str, layer: &ServedLayer, contract: &BakeContract) -> Vec<String> {
@@ -1076,7 +634,7 @@ fn args_of(unit: &str, layer: &ServedLayer, contract: &BakeContract) -> Vec<Stri
 #[test]
 fn zoning_starts_the_urban_facility_layers_at_z11_by_a_zoom_filter() -> anyhow::Result<()> {
     let contract = BakeContract::parse(CONTRACT_JSON)?;
-    let layer = contract.units_born_from_a_lakehouse_bake["zoning"].served_layer();
+    let layer = zoning_layer();
     let args: Vec<String> = tippecanoe_args(
         &layer,
         &layer.properties,
@@ -1151,8 +709,9 @@ fn a_feature_min_zoom_outside_the_layer_or_on_another_property_is_refused() -> a
     ] {
         let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
         *value.pointer_mut(path).context("contract path")? = bad.clone();
+        let min_zoom = &BakeContract::parse(&value.to_string())?.feature_min_zoom["zoning"];
         assert!(
-            BakeContract::parse(&value.to_string()).is_err(),
+            min_zoom.validate_for("zoning", &zoning_layer()).is_err(),
             "{path} = {bad}"
         );
     }
@@ -1160,8 +719,7 @@ fn a_feature_min_zoom_outside_the_layer_or_on_another_property_is_refused() -> a
     let min_zoom: FeatureMinZoom = serde_json::from_value(
         json!({"property": "layer_code", "min_zoom": {"D998": 10}, "default": 12}),
     )?;
-    let layer = BakeContract::parse(CONTRACT_JSON)?.units_born_from_a_lakehouse_bake["zoning"]
-        .served_layer();
+    let layer = zoning_layer();
     assert_eq!(
         serde_json::from_str::<Value>(
             &min_zoom::feature_filter(&layer, &layer.properties, Some(&min_zoom), None)
@@ -1172,48 +730,10 @@ fn a_feature_min_zoom_outside_the_layer_or_on_another_property_is_refused() -> a
     Ok(())
 }
 
-/// Synthetic zones of two reserved layers (D998, D999), never a real area number.
-fn zoning_partitions(ids: &[&str], csv_dir: &Path) -> anyhow::Result<Vec<CsvPart>> {
-    let (handoff, summary) = parcel_parts(&[("part-00000.jsonl", ids)])?;
-    std::fs::create_dir_all(csv_dir)?;
-    let prepared = prepare_handoff(
-        &summary,
-        handoff.path(),
-        PartitionedCsv::new(csv_dir.to_path_buf(), "D999".len()),
-    )?;
-    prepared.csv.finish()
-}
-
-#[tokio::test]
-async fn a_changed_zone_rebakes_only_its_layers_archive() -> anyhow::Result<()> {
-    let work = tempfile::tempdir()?;
-    let root = work.path().join("zoning-partitions");
-    let month_1 = zoning_partitions(
-        &["D998:SYN-0001", "D999:SYN-0001", "D999:SYN-0002"],
-        &work.path().join("csv-1"),
-    )?;
-    let (first, baked) = stub_bake(work.path(), &root, month_1, "inputs").await?;
-    assert_eq!(baked, ["partition-D998", "partition-D999"]);
-    // The next month adds one D999 zone; D998 is untouched.
-    let month_2 = zoning_partitions(
-        &[
-            "D998:SYN-0001",
-            "D999:SYN-0001",
-            "D999:SYN-0002",
-            "D999:SYN-0003",
-        ],
-        &work.path().join("csv-2"),
-    )?;
-    let (second, baked) = stub_bake(work.path(), &root, month_2, "inputs").await?;
-    assert_eq!(baked, ["partition-D999"]);
-    assert_eq!(second[0], ("D998".to_owned(), first[0].1.clone(), false));
-    Ok(())
-}
-
 #[test]
 fn zoning_keeps_only_its_drawn_properties_and_merges_them_below_maxzoom() -> anyhow::Result<()> {
     let contract = BakeContract::parse(CONTRACT_JSON)?;
-    let layer = contract.units_born_from_a_lakehouse_bake["zoning"].served_layer();
+    let layer = zoning_layer();
     let args = args_of("zoning", &layer, &contract);
     for flag in [
         "--simplification=4",
@@ -1255,28 +775,35 @@ fn zoning_keeps_only_its_drawn_properties_and_merges_them_below_maxzoom() -> any
 
 #[test]
 fn a_generalization_that_keeps_the_id_or_an_unknown_property_is_refused() -> anyhow::Result<()> {
+    let with = |path: &str, bad: &Value| -> anyhow::Result<String> {
+        let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
+        *value.pointer_mut(path).context("contract path")? = bad.clone();
+        Ok(value.to_string())
+    };
+    let properties = "/low_zoom_generalization/zoning/properties";
+    for bad in [json!(["layer_code", "zone_id"]), json!(["sigungu_code"])] {
+        let kept =
+            &BakeContract::parse(&with(properties, &bad)?)?.low_zoom_generalization["zoning"];
+        assert!(
+            kept.validate_for("zoning", &zoning_layer()).is_err(),
+            "{bad}"
+        );
+    }
     for (path, bad) in [
-        (
-            "/low_zoom_generalization/zoning/properties",
-            json!(["layer_code", "zone_id"]),
-        ),
-        (
-            "/low_zoom_generalization/zoning/properties",
-            json!(["sigungu_code"]),
-        ),
-        ("/low_zoom_generalization/zoning/properties", json!([])),
+        (properties, json!([])),
         ("/low_zoom_generalization/zoning/simplification", json!(0)),
         ("/low_zoom_generalization/zoning/simplification", json!(11)),
         ("/tile_bytes_budget/zoning", json!(0)),
     ] {
-        let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
-        *value.pointer_mut(path).context("contract path")? = bad.clone();
         assert!(
-            BakeContract::parse(&value.to_string()).is_err(),
+            BakeContract::parse(&with(path, &bad)?).is_err(),
             "{path} = {bad}"
         );
     }
-    Ok(())
+    // What the contract says of zoning fits the layer it is served as.
+    let contract = BakeContract::parse(CONTRACT_JSON)?;
+    contract.feature_min_zoom["zoning"].validate_for("zoning", &zoning_layer())?;
+    contract.low_zoom_generalization["zoning"].validate_for("zoning", &zoning_layer())
 }
 
 #[test]
@@ -1331,7 +858,7 @@ fn a_maxzoom_unit_is_at_most_a_pixel_at_render_max_zoom() -> anyhow::Result<()> 
     ensure_maxzoom_detail_reaches_render_max_zoom(&admin, None)?;
     // Every unit the contract names bakes under the rule with its contract zoom and detail.
     let contract = BakeContract::parse(CONTRACT_JSON)?;
-    let zoning = contract.units_born_from_a_lakehouse_bake["zoning"].served_layer();
+    let zoning = zoning_layer();
     for (unit, mut layer) in [
         ("zoning", zoning),
         ("complex", complex),
@@ -1349,86 +876,11 @@ fn a_maxzoom_unit_is_at_most_a_pixel_at_render_max_zoom() -> anyhow::Result<()> 
 }
 
 #[test]
-fn a_contract_maxzoom_is_a_web_mercator_zoom_and_agrees_with_the_unit_it_bears(
-) -> anyhow::Result<()> {
+fn a_contract_maxzoom_is_a_web_mercator_zoom() -> anyhow::Result<()> {
     for bad in [0, 23] {
         let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
         value["tile_max_zoom"]["parcels"] = json!(bad);
         assert!(BakeContract::parse(&value.to_string()).is_err(), "z{bad}");
     }
-    // A born unit's first release is cut where its birth says; a second number would disagree.
-    let mut value: Value = serde_json::from_str(CONTRACT_JSON)?;
-    value["tile_max_zoom"]["zoning"] = json!(16);
-    assert!(BakeContract::parse(&value.to_string()).is_err());
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_run_past_its_budget_defers_the_partitions_left_and_the_next_run_bakes_only_those(
-) -> anyhow::Result<()> {
-    // The national parcel bake (2026-10-13: GDAL 60 min and tippecanoe 109 min) does
-    // not fit one 115-minute run; a run stops between partitions and the next one continues.
-    let work = tempfile::tempdir()?;
-    let root = work.path().join("parcels-partitions");
-    let (_, parts) = partitioned(
-        &[("p.jsonl", &["9999900101100010000", "9999910101100010000"])],
-        &work.path().join("csv"),
-    )?;
-    let copy = |dir: PathBuf| async move {
-        std::fs::copy(dir.join("served.csv"), dir.join("unit.pmtiles"))?;
-        Ok(())
-    };
-    let past = std::time::Instant::now();
-    let deferred = warm_partitions(work.path(), &root, &parts, "inputs", past, copy).await?;
-    assert_eq!(
-        deferred,
-        Warmed::Deferred {
-            baked: vec![],
-            remaining: vec!["999990".to_owned(), "999991".to_owned()]
-        }
-    );
-    // One partition already in the cache from an earlier run: only the other is baked.
-    let first = partition_archive(&root, &parts[0], "inputs");
-    std::fs::create_dir_all(first.parent().context("archive dir")?)?;
-    std::fs::write(&first, b"earlier run")?;
-    let later = std::time::Instant::now() + Duration::from_secs(3600);
-    assert_eq!(
-        warm_partitions(work.path(), &root, &parts, "inputs", later, copy).await?,
-        Warmed::All
-    );
-    assert_eq!(std::fs::read(&first)?, b"earlier run");
-    assert!(partition_archive(&root, &parts[1], "inputs").is_file());
-    // The CSVs stay for the bake that joins the cached archives.
-    assert!(parts.iter().all(|part| part.csv.is_file()));
-    let (_, baked) = stub_bake(work.path(), &root, parts, "inputs").await?;
-    assert!(baked.is_empty(), "{baked:?}");
-    Ok(())
-}
-
-#[test]
-fn the_joined_archive_is_named_by_the_partition_archives_it_joins_in_any_order() {
-    // A run finds the join an earlier run left for the same partitions, and a
-    // partition baked anew (another archive name) gives another joined archive.
-    let root = Path::new("/w/parcels-partitions");
-    let one = ("11".to_owned(), root.join("11").join("aa.pmtiles"));
-    let two = ("26".to_owned(), root.join("26").join("bb.pmtiles"));
-    let joined = joined_archive(root, &[one.clone(), two.clone()]);
-    assert_eq!(joined.parent(), Some(root.join("joined").as_path()));
-    assert_eq!(joined, joined_archive(root, &[two.clone(), one.clone()]));
-    let rebaked = ("26".to_owned(), root.join("26").join("cc.pmtiles"));
-    assert_ne!(joined, joined_archive(root, &[one, rebaked]));
-}
-
-#[test]
-fn the_join_left_for_the_next_run_reads_back_as_written() -> anyhow::Result<()> {
-    let work = tempfile::tempdir()?;
-    let root = work.path().join("parcels-partitions");
-    assert_eq!(JoinNext::read(&root)?, None);
-    let next = JoinNext {
-        gold_snapshot: "99999".to_owned(),
-        archives: vec![("11".to_owned(), root.join("11").join("aa.pmtiles"))],
-    };
-    next.write(&root)?;
-    assert_eq!(JoinNext::read(&root)?, Some(next));
     Ok(())
 }

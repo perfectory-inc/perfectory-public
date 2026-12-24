@@ -4,10 +4,17 @@
 //! a separate storage security boundary: the publisher may create objects, while Martin receives
 //! a different read-only credential. No delete or overwrite operation is exposed here.
 
+use std::path::Path;
+
 use anyhow::{bail, ensure, Context};
+use foundation_outbox::errors::PublishError;
 use foundation_outbox::object_storage::{
-    R2KeyNamespace, R2ObjectStorageConfig, RUNTIME_ENVIRONMENT_ENV, STAGING_MULTIPART_THRESHOLD_ENV,
+    ByteStream, ObjectStorageStreamingService, ObjectWriteMode, R2KeyNamespace,
+    R2ObjectStorageConfig, StreamingObjectRehash, StreamingPutObjectRequest,
+    RUNTIME_ENVIRONMENT_ENV, STAGING_MULTIPART_THRESHOLD_ENV,
 };
+use sha2::{Digest as _, Sha256};
+use tokio::io::AsyncReadExt as _;
 
 use foundation_shared_kernel::settings::{self, setting};
 
@@ -200,6 +207,83 @@ fn validate_bucket(bucket: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Uploads `path` create-only to `key` and reads it back whole: a key already there is accepted only
+/// when its bytes are this file's.
+pub(crate) async fn create_only_upload_and_rehash(
+    writer: &dyn ObjectStorageStreamingService,
+    reader: &dyn ObjectStorageStreamingService,
+    path: &Path,
+    key: &str,
+) -> anyhow::Result<StreamingObjectRehash> {
+    let local = hash_file(path).await?;
+    let body = ByteStream::from_path(path)
+        .await
+        .with_context(|| format!("failed to open PMTiles stream {}", path.display()))?;
+    let upload = writer
+        .put_streaming_object(StreamingPutObjectRequest {
+            key: key.to_owned(),
+            content_type: "application/vnd.pmtiles".to_owned(),
+            cache_control: "public, max-age=31536000, immutable".to_owned(),
+            size_bytes: local.size_bytes,
+            body,
+            write_mode: ObjectWriteMode::CreateOnly,
+            sha256: None,
+        })
+        .await;
+    match upload {
+        Ok(()) => {}
+        Err(PublishError::ObjectAlreadyExists { key: collided }) if collided == key => {
+            // A retry still performs the create-only request; storage rejects the second write.
+            // Only a full GET rehash equal to this attempt's local archive may reconcile it.
+        }
+        Err(error) => {
+            return Err(anyhow::Error::new(error))
+                .with_context(|| format!("create-only PMTiles upload failed for {key}"));
+        }
+    }
+    let readback = reader
+        .read_object_sha256_and_size_by_rehash(key)
+        .await
+        .with_context(|| format!("exact GET rehash failed for uploaded PMTiles {key}"))?
+        .with_context(|| format!("uploaded PMTiles {key} disappeared before registration"))?;
+    ensure!(
+        readback.checksum_sha256 == local.checksum_sha256
+            && readback.size_bytes == local.size_bytes,
+        "uploaded PMTiles readback mismatch: local sha256={} bytes={}, stored sha256={} bytes={}",
+        local.checksum_sha256,
+        local.size_bytes,
+        readback.checksum_sha256,
+        readback.size_bytes
+    );
+    Ok(readback)
+}
+
+async fn hash_file(path: &Path) -> anyhow::Result<StreamingObjectRehash> {
+    let mut file = tokio::fs::File::open(path)
+        .await
+        .with_context(|| format!("failed to open {} for SHA-256", path.display()))?;
+    let mut hasher = Sha256::new();
+    let mut size_bytes = 0_u64;
+    let mut buffer = vec![0_u8; 1024 * 1024];
+    loop {
+        let read = file.read(&mut buffer).await?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        size_bytes = size_bytes
+            .checked_add(u64::try_from(read)?)
+            .context("PMTiles byte count overflowed u64")?;
+    }
+    ensure!(size_bytes > 0, "PMTiles archive is empty");
+    Ok(StreamingObjectRehash {
+        checksum_sha256: format!("{:x}", hasher.finalize()),
+        size_bytes,
+        observed_e_tag: None,
+        observed_last_modified: None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::{
@@ -343,3 +427,7 @@ mod tests {
         assert!(TileDerivativeR2Config::from_lookup(|name| values.get(name).cloned()).is_err());
     }
 }
+
+#[cfg(test)]
+#[path = "tile_derivative_upload_tests.rs"]
+mod upload_tests;

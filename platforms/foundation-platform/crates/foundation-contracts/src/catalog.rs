@@ -548,8 +548,8 @@ pub struct VectorTileStaticPmtilesResponse {
     pub pmtiles_sha256: String,
     /// `PMTiles` object size in bytes.
     pub pmtiles_bytes: u64,
-    /// The cumulative patch archive over this base the tile URL names as `p<N>`;
-    /// `null` serves the base alone.
+    /// Never set: no publication writes it. Readers still accept the `null` older manifests carry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub patch_generation: Option<u64>,
 }
 
@@ -657,7 +657,7 @@ impl From<catalog_domain::VectorTileRuntimeManifest> for VectorTileRuntimeManife
                                 pmtiles_file_asset_id: source.pmtiles_file_asset_id.as_uuid(),
                                 pmtiles_sha256: source.pmtiles_sha256,
                                 pmtiles_bytes: source.pmtiles_bytes,
-                                patch_generation: source.patch_generation,
+                                patch_generation: None,
                             },
                         )
                     }

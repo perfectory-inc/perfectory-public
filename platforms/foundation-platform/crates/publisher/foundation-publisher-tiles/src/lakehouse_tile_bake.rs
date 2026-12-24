@@ -1,36 +1,19 @@
-//! Bakes a polygon unit's static PMTiles release from a served Gold snapshot and folds the admin
-//! edits it contains, at any size up to a national parcel layer.
+//! Bakes a polygon unit's static PMTiles release from its served rows and folds the admin edits they
+//! contain, at any size up to a national parcel layer. The steps are the tile lanes' assets
+//! ([`assets`]); this module holds what they share.
 //!
-//! The input is what a unit's served-Gold job wrote (`served_gold_common.py`): the served rows —
-//! Silver with every ledgered edit applied, as feature id + tile properties + WKB in the unit's
-//! Silver CRS — and a summary naming the Gold snapshot, the CRS and the last edit it includes. The
-//! rows are create-only JSONL parts in one directory, the handoff path; the summary names each
-//! part with its row count and SHA-256. The bake
-//! is unit-agnostic: it carries exactly the properties the rows carry. In order:
+//! The input is a prefix's handoff: the served rows — Silver with every ledgered edit applied, as
+//! feature id + tile properties + WKB in the unit's Silver CRS, in create-only JSONL parts — and a
+//! summary naming the snapshot, the CRS, the last edit it includes and each part with its row count and
+//! SHA-256. The bake is unit-agnostic: it carries exactly the properties the rows carry.
 //!
-//! 1. take the unit's lock in the work root, remove the work directories earlier runs of the unit
-//!    left, and refuse to start when the work disk has less free space than the contract asks for
-//!    the handoff's size;
-//! 2. stream the handoff once — validating every row, checking each part's hash and count, writing
-//!    the GDAL input, and keeping one 16-byte hash per feature id;
-//! 3. start a `lakehouse_bake` build against the active validated static release;
-//! 4. reproject and repair with GDAL (`-makevalid`), tile with tippecanoe — both pinned containers
-//!    with the memory caps of `config/tile-bake-containers.contract.json`, tippecanoe's temporary
-//!    files under the work directory. A unit the contract partitions (parcels by
-//!    시도) is split by feature-id prefix in step 2, only the partitions whose rows or bake inputs
-//!    changed are baked, each into a create-only archive kept under the work root, and every
-//!    partition's archive is merged into the unit's (`pmtiles_merge`);
-//! 5. gate: the archive is PMTiles v3 MVT over the layer's zoom range, and its maxzoom tiles carry
-//!    exactly the served feature ids, read by streaming the archive without decoding geometry;
-//! 6. upload create-only and rehash, record the result, promote (the unit is left with no fallback);
-//! 7. record the fold in the edit store, which retires the folded edits from the customer overlay.
-//!
-//! No PostGIS is read or written. A failure before the promotion records the build as failed and
-//! changes nothing that is served.
+//! GDAL repairs and reprojects the rows (`-makevalid`), tippecanoe tiles them, both the versions
+//! `config/tile-bake-containers.contract.json` pins. No `PostGIS` is read or written, and a failure
+//! before the promotion changes nothing that is served.
 
 use std::ffi::OsString;
 use std::fs::File;
-use std::io::{BufRead as _, BufReader, BufWriter, Read};
+use std::io::{BufRead as _, BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -38,21 +21,18 @@ use std::time::Duration;
 use anyhow::{bail, ensure, Context as _};
 use catalog_application::ports::{
     PromoteTileLayerStaticCommand, RecordVectorTileBuildResultCommand,
-    RegisterLakehouseTileUnitCommand, RuntimeManifestPublicationCapability,
-    StartLakehouseBakeCommand,
+    RuntimeManifestPublicationCapability, StartLakehouseBakeCommand,
 };
 use catalog_application::{PromoteTileLayerStatic, VectorTileBuildLifecycle};
 use catalog_domain::{
     static_file_asset_id_for_build, static_release_id_for_build, static_release_martin_source_id,
     static_release_pmtiles_object_key, BuildEvidenceDigest, CanonicalIcebergSnapshotId,
-    FeatureIdProperty, PmtilesChecksum, RuntimeTileLayer, RuntimeTilesUrlTemplate,
-    ServingGeneration, ValidatedPmtilesArtifact, VectorTileBuildOutcome,
+    PmtilesChecksum, RuntimeTilesUrlTemplate, ServingGeneration, ValidatedPmtilesArtifact,
+    VectorTileBuildOutcome,
 };
 use catalog_infrastructure::{PgCatalogUnitOfWork, RELEASE_IS_LAKEHOUSE_MADE_SQL};
 use foundation_outbox::object_storage::R2ObjectStorage;
-use foundation_shared_kernel::ids::{
-    FileAssetId, StaffId, VectorTileBuildJobId, VectorTileReleaseId,
-};
+use foundation_shared_kernel::ids::{StaffId, VectorTileBuildJobId, VectorTileReleaseId};
 use foundation_shared_kernel::settings::{self, Database};
 use serde::Deserialize;
 use serde_json::Value;
@@ -60,65 +40,43 @@ use sha2::{Digest as _, Sha256};
 use sqlx::{PgPool, Row as _};
 use uuid::Uuid;
 
-use crate::boundary_static_release_publish::{
-    bounded_failure_reason, create_only_upload_and_rehash,
+use crate::tile_derivative_object_storage::{
+    create_only_upload_and_rehash, TileDerivativeR2Config,
 };
-use crate::tile_derivative_object_storage::TileDerivativeR2Config;
 
 #[path = "pmtiles_feature_ids.rs"]
-pub mod pmtiles_feature_ids;
+mod pmtiles_feature_ids;
 #[path = "pmtiles_merge.rs"]
-pub mod pmtiles_merge;
+mod pmtiles_merge;
 #[path = "subpixel.rs"]
-pub mod subpixel;
+mod subpixel;
 #[path = "tile_equivalence.rs"]
-pub mod tile_equivalence;
+mod tile_equivalence;
 
 #[path = "lakehouse_tile_bake_assets.rs"]
 pub mod assets;
 #[path = "lakehouse_tile_bake_config.rs"]
 mod bake_settings;
-#[path = "lakehouse_tile_bake_birth.rs"]
-mod birth;
 #[path = "lakehouse_tile_bake_gate.rs"]
 mod gate;
 #[path = "lakehouse_tile_bake_min_zoom.rs"]
 mod min_zoom;
-#[path = "lakehouse_tile_patch_partial.rs"]
-pub mod partial;
-#[path = "lakehouse_tile_bake_partitions.rs"]
-mod partitions;
-#[path = "lakehouse_tile_patch.rs"]
-pub mod patch;
-#[path = "lakehouse_tile_patch_run.rs"]
-mod patch_run;
 #[path = "lakehouse_tile_bake_recipe.rs"]
 mod recipe;
 #[path = "lakehouse_tile_bake_tools.rs"]
 mod tools;
 #[path = "lakehouse_tile_bake_upload.rs"]
 mod upload;
-#[path = "lakehouse_tile_bake_work.rs"]
-mod work;
 
-pub use birth::NewbornUnit;
-use birth::{bear, unit_exists};
 use gate::classify_missing;
-pub use gate::{check_pmtiles_header, gate_archive, IdGate, Missing, ServedLayer};
-pub use min_zoom::{FeatureMinZoom, LowZoomGeneralization};
-pub use partitions::{
-    bake_partitions, joined_archive, partition_archive, warm_partitions, CsvOut, CsvPart, JoinNext,
-    PartitionedCsv, Warmed,
-};
-pub use recipe::tippecanoe_args;
+use gate::{gate_archive, IdGate, Missing, ServedLayer};
+use min_zoom::{FeatureMinZoom, LowZoomGeneralization};
+use recipe::tippecanoe_args;
 use recipe::{bake_inputs, gdal_args, recipe_digest};
 use tile_equivalence::{ActiveOrigin, SampleCollector, SampleContract};
-pub(crate) use tools::container_project;
 use tools::run_tool;
-pub use tools::{ensure_banner, run_args, tool_command, tool_place, Tool, ToolPlace};
-use upload::{bake_and_upload, compared_with, ensure_comparable, publish, rehearse, Upload};
-pub use work::{ensure_work_disk, free_bytes, WorkDisk};
-use work::{lock_unit, remove_stale_work};
+use tools::{ensure_banner, tool_command, Tool};
+use upload::{compared_with, publish};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE";
 const CONTRACT_JSON: &str = include_str!("../../../../config/tile-bake-containers.contract.json");
@@ -142,24 +100,14 @@ const MAX_CLASSIFIED_MISSING: usize = 100_000;
 /// Range size for reading the active archive: one directory or a few tiles per request.
 const EQUIVALENCE_READ_CHUNK_BYTES: usize = 256 * 1024;
 
-/// `config/tile-bake-containers.contract.json`: the pinned images, their memory caps, and how much
-/// free work disk a bake needs.
+/// `config/tile-bake-containers.contract.json`: the pinned tools and how each unit is baked.
 #[derive(Debug, Deserialize)]
 pub struct BakeContract {
     images: ImageSet,
-    pub work_disk: WorkDisk,
     /// Tippecanoe's `--full-detail` (maxzoom tile extent `2^detail`) for a unit
     /// whose features its default 12 drops; a unit not listed keeps the default.
     #[serde(default)]
     pub maxzoom_detail: std::collections::BTreeMap<String, u8>,
-    /// A unit listed here is baked one archive per feature-id prefix (a 시도 for
-    /// parcels) and the archives are joined; a prefix whose rows did not change keeps its archive.
-    #[serde(default)]
-    pub partition_by_feature_id_prefix: std::collections::BTreeMap<String, usize>,
-    /// A unit listed here that has no publication unit yet is registered by its
-    /// first lakehouse bake, with this layer; once it exists its layer is read from Catalog.
-    #[serde(default)]
-    pub units_born_from_a_lakehouse_bake: std::collections::BTreeMap<String, NewbornUnit>,
     /// A unit listed here starts some features at a deeper zoom, by a property.
     #[serde(default)]
     pub feature_min_zoom: std::collections::BTreeMap<String, FeatureMinZoom>,
@@ -174,14 +122,6 @@ pub struct BakeContract {
     /// the release the bake promotes carries it.
     #[serde(default)]
     pub tile_max_zoom: std::collections::BTreeMap<String, u8>,
-    /// A partitioned unit listed here starts no partition this many seconds after
-    /// the run started; the run ends deferred and the next start continues from the cache.
-    #[serde(default)]
-    pub partition_run_budget_seconds: std::collections::BTreeMap<String, u64>,
-    /// The run that only joins bounds its merge this many seconds after the run
-    /// started, in place of the one-tool bound; past it the run fails and keeps no joined archive.
-    #[serde(default)]
-    pub tile_join_run_budget_seconds: std::collections::BTreeMap<String, u64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -195,28 +135,11 @@ pub struct Image {
     image: String,
     #[serde(default)]
     version_banner: Option<String>,
-    /// Passed as both `--memory` and `--memory-swap`, so the container cannot swap past it either.
-    pub memory_limit: String,
 }
 
 impl BakeContract {
     pub fn parse(text: &str) -> anyhow::Result<Self> {
         let contract: Self = serde_json::from_str(text).context("tile-bake container contract")?;
-        for (name, image) in [
-            ("gdal", &contract.images.gdal),
-            ("tippecanoe", &contract.images.tippecanoe),
-        ] {
-            ensure!(
-                memory_limit_is_a_size(&image.memory_limit),
-                "the {name} container's memory_limit {:?} is not a size like 512m or 8g",
-                image.memory_limit
-            );
-        }
-        ensure!(
-            contract.work_disk.min_free_bytes > 0
-                && contract.work_disk.min_free_bytes_per_handoff_byte > 0,
-            "the contract's work_disk minimums must be positive"
-        );
         ensure!(
             contract
                 .maxzoom_detail
@@ -224,59 +147,19 @@ impl BakeContract {
                 .all(|detail| (12..=16).contains(detail)),
             "a maxzoom_detail is between tippecanoe's default 12 and 16"
         );
-        ensure!(
-            contract
-                .partition_by_feature_id_prefix
-                .values()
-                .all(|chars| (1..=10).contains(chars)),
-            "a partition_by_feature_id_prefix is between 1 and 10 characters"
-        );
-        for (unit, newborn) in &contract.units_born_from_a_lakehouse_bake {
-            newborn.validate(unit)?;
-        }
         for (unit, min_zoom) in &contract.feature_min_zoom {
             min_zoom.validate(unit)?;
-            if let Some(newborn) = contract.units_born_from_a_lakehouse_bake.get(unit) {
-                min_zoom.validate_for(unit, &newborn.served_layer())?;
-            }
         }
         for (unit, generalization) in &contract.low_zoom_generalization {
             generalization.validate(unit)?;
-            if let Some(newborn) = contract.units_born_from_a_lakehouse_bake.get(unit) {
-                generalization.validate_for(unit, &newborn.served_layer())?;
-            }
         }
         ensure!(
             contract.tile_bytes_budget.values().all(|bytes| *bytes > 0),
             "a tile_bytes_budget is positive"
         );
-        partitions::validate_budgets(&contract)?;
         min_zoom::validate_tile_max_zoom(&contract)?;
         Ok(contract)
     }
-
-    /// Runs the tippecanoe image the admitted release built: the release
-    /// build records its image ID in `build.json` and the job passes it here, in place of the
-    /// contract's hand-built tag. The version banner check still runs against it.
-    pub fn with_release_tippecanoe(mut self, image: Option<String>) -> anyhow::Result<Self> {
-        if let Some(image) = image {
-            ensure!(
-                image.strip_prefix("sha256:").is_some_and(|digest| digest.len() == 64
-                    && digest.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))),
-                "the release tippecanoe image must be an image ID like sha256:<64 hex>, got {image:?}"
-            );
-            self.images.tippecanoe.image = image;
-        }
-        Ok(self)
-    }
-}
-
-fn memory_limit_is_a_size(limit: &str) -> bool {
-    let digits = limit.trim_end_matches(['m', 'g']);
-    limit.len() == digits.len() + 1
-        && !digits.is_empty()
-        && !digits.starts_with('0')
-        && digits.bytes().all(|b| b.is_ascii_digit())
 }
 
 /// One part of a handoff, as the served-Gold job recorded it.
@@ -302,16 +185,6 @@ pub struct ServedSummary {
     #[serde(default)]
     pub source_snapshot_id: Option<String>,
     pub handoff_parts: Vec<HandoffPart>,
-    /// The Iceberg metadata file of the snapshot read, bucket-relative: a newborn unit's first
-    /// release names it as its source.
-    #[serde(default)]
-    pub silver_metadata_object_key: Option<String>,
-    /// `partial` when the handoff holds only the rows of the tiles a change
-    /// touches and `partial` names them; absent or `full` for every row.
-    #[serde(default)]
-    pub handoff_scope: Option<String>,
-    #[serde(default)]
-    pub partial: Option<partial::PartialHandoff>,
 }
 
 impl ServedSummary {
@@ -322,18 +195,10 @@ impl ServedSummary {
             "served summary is for unit {}, not {unit}",
             self.unit
         );
-        match (self.handoff_scope.as_deref(), &self.partial) {
-            (None | Some("full"), None) => ensure!(
-                self.served_row_count > 0,
-                "the served snapshot is empty; baking it would erase the layer"
-            ),
-            // A partial handoff may hold no row: its changes left no zone in their tiles.
-            (Some("partial"), Some(partial)) => partial.validate()?,
-            (scope, partial) => bail!(
-                "handoff_scope {scope:?} with{} a partial block",
-                if partial.is_some() { "" } else { "out" }
-            ),
-        }
+        ensure!(
+            self.served_row_count > 0,
+            "the served snapshot is empty; baking it would erase the layer"
+        );
         ensure!(
             SERVED_SRIDS.contains(&self.geometry_srid),
             "served snapshot CRS EPSG:{} is not one the bake reprojects",
@@ -370,9 +235,8 @@ impl ServedSummary {
     }
 
     fn validate_parts(&self) -> anyhow::Result<()> {
-        // A partial handoff whose changes left no row writes no part; every other names at least one.
         ensure!(
-            !self.handoff_parts.is_empty() || self.served_row_count == 0,
+            !self.handoff_parts.is_empty(),
             "a served summary names its handoff parts"
         );
         let parts = &self.handoff_parts;
@@ -533,20 +397,6 @@ fn for_each_handoff_line(
     })
 }
 
-/// The bytes the handoff's parts occupy, which sizes the work disk it needs.
-pub fn handoff_bytes(summary: &ServedSummary, handoff: &Path) -> anyhow::Result<u64> {
-    summary
-        .handoff_parts
-        .iter()
-        .map(|part| {
-            let path = handoff.join(&part.path);
-            std::fs::metadata(&path)
-                .map(|meta| meta.len())
-                .with_context(|| format!("served handoff {}", path.display()))
-        })
-        .sum()
-}
-
 /// The served handoff, validated and turned into the GDAL input.
 #[derive(Debug)]
 pub struct PreparedHandoff<W> {
@@ -573,7 +423,7 @@ fn csv_line<'a>(fields: impl IntoIterator<Item = &'a str>, last: &str) -> anyhow
 /// Streams the handoff once into `csv` — one CSV row per feature: id, properties, hex WKB —
 /// refusing repeats, a CRS or a property set that differs between rows, a part whose bytes or
 /// count differ from the summary, and a total the summary did not promise.
-pub fn prepare_handoff<W: CsvOut>(
+pub fn prepare_handoff<W: Write>(
     summary: &ServedSummary,
     handoff: &Path,
     mut csv: W,
@@ -612,7 +462,11 @@ pub fn prepare_handoff<W: CsvOut>(
             let names: Vec<String> = std::iter::once(summary.feature_id_property.clone())
                 .chain(row.properties.keys().cloned())
                 .collect();
-            csv.header(&csv_line(names.iter().map(String::as_str), "geometry")?)?;
+            writeln!(
+                csv,
+                "{}",
+                csv_line(names.iter().map(String::as_str), "geometry")?
+            )?;
             columns = Some(names);
         }
         let columns = columns.as_deref().unwrap_or_default();
@@ -621,7 +475,7 @@ pub fn prepare_handoff<W: CsvOut>(
                 .iter()
                 .map(|name| row.properties.get(name).map_or("", String::as_str)),
         );
-        csv.row(&row.feature_id, &csv_line(fields, &row.geometry_wkb_hex)?)?;
+        writeln!(csv, "{}", csv_line(fields, &row.geometry_wkb_hex)?)?;
         hashes.push(id_hash(&row.feature_id));
         Ok(())
     })?;
@@ -672,7 +526,6 @@ fn ids_with_hashes(
 struct Config {
     unit_key: String,
     served_handoff: PathBuf,
-    served_summary: PathBuf,
     work_root: PathBuf,
     public_tiles_base_url: String,
     operator_staff_id: StaffId,
@@ -680,18 +533,8 @@ struct Config {
     promote_idempotency_key: String,
     tool_timeout: Duration,
     edit_store: Option<(String, String)>,
-    /// The Compose project of the job that runs the bake: GDAL and tippecanoe carry its labels so
-    /// the unit's ExecStopPost removes them after a timeout, with the job's Spark container.
-    container_project: Option<String>,
-    /// Where GDAL and tippecanoe run (`{PREFIX}_TOOLS`, W135): the host's pinned containers, or the
-    /// AWS tiles task, whose image holds both tools.
-    tools: ToolPlace,
-    /// Bake and gate only; nothing is recorded, uploaded or promoted.
-    rehearsal: bool,
     /// The contract's maxzoom detail for this unit, if it sets one.
     maxzoom_detail: Option<u8>,
-    /// The contract's partition prefix length for this unit, if it sets one.
-    partition_prefix: Option<usize>,
     /// The contract's per-feature first zooms for this unit, if it sets them.
     feature_min_zoom: Option<FeatureMinZoom>,
     /// W42: the contract's below-maxzoom generalization for this unit, if it sets one.
@@ -700,20 +543,6 @@ struct Config {
     tile_bytes_budget: Option<u64>,
     /// The contract's maxzoom for this unit, if it sets one.
     tile_max_zoom: Option<u8>,
-    /// When this run starts no more partitions, if the contract budgets them.
-    partition_deadline: Option<std::time::Instant>,
-    /// When the merge of a run that only joins is stopped, if the contract says.
-    join_deadline: Option<std::time::Instant>,
-}
-
-/// `{PREFIX}_REHEARSAL`: unset or `0` is a bake, `1` a rehearsal; anything else is refused, so a
-/// misspelt rehearsal never promotes.
-fn rehearsal_flag(value: Option<String>) -> anyhow::Result<bool> {
-    match value.as_deref() {
-        None | Some("0") => Ok(false),
-        Some("1") => Ok(true),
-        Some(other) => bail!("{PREFIX}_REHEARSAL is {other:?}; it is 0 or 1"),
-    }
 }
 
 struct ActiveStatic {
@@ -785,6 +614,20 @@ async fn read_active_static(pool: &PgPool, config: &Config) -> anyhow::Result<Ac
         (tile_min_zoom..=render_max_zoom).contains(&tile_max_zoom),
         "{unit_key} cannot be cut to z{tile_max_zoom}: its tiles start at z{tile_min_zoom} and are drawn to z{render_max_zoom}"
     );
+    let layer = ServedLayer {
+        source_layer: row.try_get("source_layer")?,
+        feature_id_property,
+        tile_min_zoom,
+        tile_max_zoom,
+        render_max_zoom,
+        properties,
+    };
+    if let Some(min_zoom) = &config.feature_min_zoom {
+        min_zoom.validate_for(unit_key, &layer)?;
+    }
+    if let Some(generalization) = &config.low_zoom_generalization {
+        generalization.validate_for(unit_key, &layer)?;
+    }
     Ok(ActiveStatic {
         release_id: VectorTileReleaseId::new(row.try_get("active_release_id")?),
         served_tile_zoom: (tile_min_zoom, served_max_zoom),
@@ -802,65 +645,8 @@ async fn read_active_static(pool: &PgPool, config: &Config) -> anyhow::Result<Ac
         .map_err(anyhow::Error::msg)?,
         snapshot: row.try_get("canonical_iceberg_snapshot_id")?,
         recipe: row.try_get("bake_inputs_sha256")?,
-        layer: ServedLayer {
-            source_layer: row.try_get("source_layer")?,
-            feature_id_property,
-            tile_min_zoom,
-            tile_max_zoom,
-            render_max_zoom,
-            properties,
-        },
+        layer,
     })
-}
-
-async fn build_archive(
-    config: &Config,
-    images: &ImageSet,
-    work: &Path,
-    columns: &[String],
-    srid: i32,
-    layer: &ServedLayer,
-    partitions: Option<Vec<CsvPart>>,
-) -> anyhow::Result<PathBuf> {
-    let missing: Vec<&String> = layer
-        .properties
-        .iter()
-        .filter(|name| !columns.contains(name))
-        .collect();
-    ensure!(
-        missing.is_empty(),
-        "the served snapshot lacks properties the served layer promises: {missing:?}"
-    );
-    let Some(partitions) = partitions else {
-        bake_unit(config, images, work, columns, srid, layer).await?;
-        return Ok(work.join("unit.pmtiles"));
-    };
-    let bake_inputs = bake_inputs(images, srid, layer, columns, config);
-    let root = config
-        .work_root
-        .join(format!("{}-partitions", config.unit_key));
-    let archives = bake_partitions(work, &root, partitions, &bake_inputs, |dir| async move {
-        bake_unit(config, images, &dir, columns, srid, layer).await
-    })
-    .await?;
-    std::fs::remove_dir_all(work_partition_csvs(&work.join("served.csv")))?;
-    let baked: Vec<&str> = archives
-        .iter()
-        .filter(|(_, _, baked)| *baked)
-        .map(|(prefix, _, _)| prefix.as_str())
-        .collect();
-    println!(
-        "lakehouse-tile-bake-partitions unit={} partitions={} baked={} reused={}",
-        config.unit_key,
-        archives.len(),
-        baked.join(","),
-        archives.len() - baked.len()
-    );
-    let archives: Vec<(String, PathBuf)> = archives
-        .into_iter()
-        .map(|(prefix, archive, _)| (prefix, archive))
-        .collect();
-    partitions::join_partitions(config, work, &archives, config.tool_timeout).await
 }
 
 /// Nothing to bake, said on the line the job reads its outcome from.
@@ -900,14 +686,7 @@ async fn bake_unit(
     layer: &ServedLayer,
 ) -> anyhow::Result<()> {
     ensure_maxzoom_detail_reaches_render_max_zoom(layer, config.maxzoom_detail)?;
-    let project = config.container_project.as_deref();
-    let tool = |tool: Tool, args: &[OsString]| {
-        let image = match tool {
-            Tool::Ogr2ogr => &images.gdal,
-            Tool::Tippecanoe => &images.tippecanoe,
-        };
-        tool_command(config.tools, tool, work, image, project, args)
-    };
+    let tool = |tool: Tool, args: &[OsString]| tool_command(tool, work, args);
     let gdal_banner = run_tool(
         tool(Tool::Ogr2ogr, &["--version".into()]),
         config.tool_timeout,
@@ -985,40 +764,10 @@ async fn record_fold(
     Ok(())
 }
 
-/// Runs one lakehouse bake end to end.
-///
-/// # Errors
-/// Refuses bad configuration, inputs or too little work disk; records the build as failed for any
-/// failure after it started and before promotion; returns an error if the fold cannot be recorded
-/// after promotion (the tiles are already correct, and re-running the fold call is safe).
-pub async fn run() -> anyhow::Result<()> {
-    let (mut config, contract) = with_contract(Config::from_env()?)?;
-    // The budget counts from the run's start: reading the handoff is part of the run.
-    config.partition_deadline = contract
-        .partition_run_budget_seconds
-        .get(&config.unit_key)
-        .map(|seconds| std::time::Instant::now() + Duration::from_secs(*seconds));
-    config.join_deadline = contract
-        .tile_join_run_budget_seconds
-        .get(&config.unit_key)
-        .map(|seconds| std::time::Instant::now() + Duration::from_secs(*seconds));
-    let samples = SampleContract::parse(tile_equivalence::SAMPLE_CONTRACT_JSON)?;
-    let summary: ServedSummary =
-        serde_json::from_str(&std::fs::read_to_string(&config.served_summary)?)
-            .context("served summary")?;
-    summary.validate(&config.unit_key)?;
-    run_bake(config, contract, samples, summary).await
-}
-
 /// The contract's settings for the configured unit (its pinned images and what it says of the unit).
 fn with_contract(mut config: Config) -> anyhow::Result<(Config, BakeContract)> {
-    let contract = BakeContract::parse(CONTRACT_JSON)?
-        .with_release_tippecanoe(bake_settings::tippecanoe_image()?)?;
+    let contract = BakeContract::parse(CONTRACT_JSON)?;
     config.maxzoom_detail = contract.maxzoom_detail.get(&config.unit_key).copied();
-    config.partition_prefix = contract
-        .partition_by_feature_id_prefix
-        .get(&config.unit_key)
-        .copied();
     config.feature_min_zoom = contract.feature_min_zoom.get(&config.unit_key).cloned();
     config.low_zoom_generalization = contract
         .low_zoom_generalization
@@ -1027,211 +776,6 @@ fn with_contract(mut config: Config) -> anyhow::Result<(Config, BakeContract)> {
     config.tile_bytes_budget = contract.tile_bytes_budget.get(&config.unit_key).copied();
     config.tile_max_zoom = contract.tile_max_zoom.get(&config.unit_key).copied();
     Ok((config, contract))
-}
-
-/// The host's bake of one handoff, under the unit's lock in its work root.
-async fn run_bake(
-    config: Config,
-    contract: BakeContract,
-    samples: SampleContract,
-    summary: ServedSummary,
-) -> anyhow::Result<()> {
-    let input_bytes = handoff_bytes(&summary, &config.served_handoff)?;
-    std::fs::create_dir_all(&config.work_root)
-        .with_context(|| format!("work root {}", config.work_root.display()))?;
-    // One run of the unit at a time in its work root, and what earlier ones left goes
-    // before the free space is measured. The lock lives until this function returns.
-    let _unit_lock = lock_unit(&config.work_root, &config.unit_key)?;
-    for (path, bytes) in remove_stale_work(&config.work_root, &config.unit_key)? {
-        tracing::info!(path = %path.display(), bytes, "removed the work directory an earlier run of the unit left");
-    }
-    ensure_work_disk(
-        free_bytes(&config.work_root)?,
-        input_bytes,
-        &contract.work_disk,
-    )?;
-    let work = config
-        .work_root
-        .join(format!("{}-{}", config.unit_key, Uuid::now_v7()));
-    std::fs::create_dir_all(work.join("tmp"))
-        .with_context(|| format!("work directory {}", work.display()))?;
-    let result = bake_in(&config, &contract, &samples, summary, &work).await;
-    // The archive is in R2 (or the attempt failed); nothing in the work directory is used again.
-    if let Err(error) = std::fs::remove_dir_all(&work) {
-        tracing::warn!(path = %work.display(), error = %error, "failed to remove the bake work directory");
-    }
-    result
-}
-
-async fn bake_in(
-    config: &Config,
-    contract: &BakeContract,
-    samples: &SampleContract,
-    summary: ServedSummary,
-    work: &Path,
-) -> anyhow::Result<()> {
-    let summary = Arc::new(summary);
-    let pool = PgPool::connect(&settings::load::<Database>()?.url).await?;
-    // A unit the contract lists and Catalog does not hold yet is born from this bake.
-    let newborn = if unit_exists(&pool, &config.unit_key).await? {
-        None
-    } else {
-        Some(
-            contract
-                .units_born_from_a_lakehouse_bake
-                .get(&config.unit_key)
-                .with_context(|| {
-                    format!(
-                        "Catalog has no publication unit {} and the contract does not let a bake register it",
-                        config.unit_key
-                    )
-                })?,
-        )
-    };
-    // A patched unit first tries to publish only the tiles its changes touch. A
-    // newborn unit has no base to patch, but its index lets the next bake patch it.
-    // The join the last run left waiting runs alone, before the handoff is read.
-    if newborn.is_none()
-        && summary.partial.is_none()
-        && partitions::join_ahead(config, &summary, work).await?
-    {
-        return Ok(());
-    }
-    let policy = patch::PatchPolicy::load()?;
-    if summary.partial.is_some() {
-        // A partial handoff patches or declines; it never becomes a base.
-        return partial::bake_partial(config, contract, &policy, &summary, work, newborn.is_some())
-            .await;
-    }
-    let mut indexed = None;
-    if policy.covers(&config.unit_key) {
-        let mut index = patch_run::index_handoff(&summary, &config.served_handoff, work).await?;
-        if newborn.is_none()
-            && patch_run::try_patch(config, contract, &policy, &summary, work, &mut index).await?
-        {
-            return Ok(());
-        }
-        indexed = Some(index);
-    }
-    let prepared = {
-        let (summary, handoff, csv, partition_prefix) = (
-            summary.clone(),
-            config.served_handoff.clone(),
-            work.join("served.csv"),
-            config.partition_prefix,
-        );
-        tokio::task::spawn_blocking(move || -> anyhow::Result<Prepared> {
-            if let Some(chars) = partition_prefix {
-                let dir = work_partition_csvs(&csv);
-                std::fs::create_dir_all(&dir)?;
-                let prepared =
-                    prepare_handoff(&summary, &handoff, PartitionedCsv::new(dir, chars))?;
-                return Ok((prepared.columns, prepared.ids, Some(prepared.csv.finish()?)));
-            }
-            let out = BufWriter::with_capacity(1 << 20, File::create(&csv)?);
-            let prepared = prepare_handoff(&summary, &handoff, out)?;
-            prepared
-                .csv
-                .into_inner()
-                .map_err(|error| error.into_error())?
-                .sync_all()?;
-            Ok((prepared.columns, prepared.ids, None))
-        })
-        .await
-        .context("the handoff reader stopped")??
-    };
-
-    if let Some(newborn) = newborn {
-        return bear(
-            config,
-            contract,
-            samples,
-            summary,
-            work,
-            prepared,
-            pool,
-            newborn,
-            indexed.as_ref(),
-        )
-        .await;
-    }
-    let active = read_active_static(&pool, config).await?;
-    let srid = summary.geometry_srid;
-    let inputs = bake_inputs(&contract.images, srid, &active.layer, &prepared.0, config);
-    let recipe = recipe_digest(&inputs);
-    if active.shows(&summary.canonical_iceberg_snapshot_id, &recipe) {
-        unchanged(&config.unit_key, &active.snapshot);
-        return Ok(());
-    }
-    ensure_comparable(
-        &config.unit_key,
-        compared_with(&active),
-        config.low_zoom_generalization.as_ref(),
-    )?;
-    if let Some(parts) = prepared.2.as_deref() {
-        let unbaked = (&contract.images, prepared.0.as_slice(), srid, &active.layer);
-        if partitions::deferred(config, work, parts, &inputs, &summary, unbaked).await? {
-            return Ok(());
-        }
-    }
-    if config.rehearsal {
-        return rehearse(
-            config,
-            &contract.images,
-            work,
-            prepared,
-            (&active.layer, compared_with(&active)),
-            samples,
-            summary,
-        )
-        .await;
-    }
-    let (images, layer, compare_with) = (&contract.images, &active.layer, compared_with(&active));
-    let skipped = tile_equivalence::skipped(active.origin).unwrap_or_default();
-    let shared = summary.clone();
-    publish(
-        config,
-        &pool,
-        &active,
-        &summary,
-        recipe,
-        |build_job_id| async move {
-            bake_and_upload(
-                config,
-                images,
-                Upload {
-                    label: build_job_id.to_string(),
-                    release_id: static_release_id_for_build(build_job_id),
-                    file_asset_id: static_file_asset_id_for_build(build_job_id),
-                    kind: "lakehouse_bake",
-                    build_job_id: Some(build_job_id),
-                    layer,
-                    compare_with,
-                    skipped,
-                },
-                work,
-                prepared,
-                samples,
-                shared,
-            )
-            .await
-        },
-    )
-    .await?;
-    // The new base's index: the next bake of this unit can patch it.
-    if let Some(indexed) = &indexed {
-        indexed.keep(config, &summary.canonical_iceberg_snapshot_id, &inputs)?;
-    }
-    Ok(())
-}
-
-/// The tile properties, the served ids and, for a partitioned unit, each partition's
-/// GDAL input in place of the one `served.csv`.
-type Prepared = (Vec<String>, ServedIds, Option<Vec<CsvPart>>);
-
-/// The directory a partitioned unit's per-partition CSVs are written to, beside `served.csv`.
-fn work_partition_csvs(served_csv: &Path) -> PathBuf {
-    served_csv.with_file_name("partition-csv")
 }
 
 #[cfg(test)]
