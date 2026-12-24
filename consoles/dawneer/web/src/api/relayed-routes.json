@@ -79,42 +79,27 @@
 		{
 			"method": "GET",
 			"api": "listing",
-			"path": "review/listings"
+			"path": "staff/listings"
 		},
 		{
 			"method": "GET",
 			"api": "listing",
-			"path": "review/listings/00000000-0000-5000-8000-000000000001"
+			"path": "staff/reports"
+		},
+		{
+			"method": "GET",
+			"api": "listing",
+			"path": "staff/cases/listing/00000000-0000-5000-8000-000000000001"
 		},
 		{
 			"method": "POST",
 			"api": "listing",
-			"path": "listings/00000000-0000-5000-8000-000000000001:publish"
+			"path": "staff/cases/listing/00000000-0000-5000-8000-000000000001"
 		},
 		{
 			"method": "GET",
 			"api": "listing",
 			"path": "places/00000000-0000-5000-8000-000000000001/building-sites"
-		},
-		{
-			"method": "POST",
-			"api": "listing",
-			"path": "listings/00000000-0000-5000-8000-000000000001:reject"
-		},
-		{
-			"method": "GET",
-			"api": "listing",
-			"path": "review/reports"
-		},
-		{
-			"method": "GET",
-			"api": "listing",
-			"path": "review/reports/00000000-0000-5000-8000-000000000001"
-		},
-		{
-			"method": "POST",
-			"api": "listing",
-			"path": "review/reports/00000000-0000-5000-8000-000000000001:decide"
 		},
 		{
 			"method": "GET",

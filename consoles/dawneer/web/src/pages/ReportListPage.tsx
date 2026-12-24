@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient } from "../api/client";
-import { REPORT_REASON_LABEL, reportRefusal } from "../lib/listingReport";
+import { reasonText } from "../lib/listingReport";
+import { listingRefusal } from "../lib/listingReview";
 import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
 
@@ -13,11 +14,8 @@ import { PageButtons } from "../parts/PageButtons";
 export function ReportListPage({ client }: { client: DawneerClient }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
-  const page = useQuery({
-    queryKey: ["review-reports", cursor ?? ""],
-    queryFn: () => client.reviewReports(cursor),
-  });
-  const next = page.data?.next_cursor;
+  const page = useQuery({ queryKey: ["review-reports", cursor ?? ""], queryFn: () => client.staffReports(cursor) });
+  const next = page.data?.next_page_token;
 
   return (
     <Stack as="section" gap="16">
@@ -31,13 +29,13 @@ export function ReportListPage({ client }: { client: DawneerClient }) {
       </Stack>
       <Card gap="16">
         {page.isError ? (
-          <Failed title="신고를 불러오지 못했습니다" why={reportRefusal(page.error)} query={page} />
-        ) : page.data?.reports.length === 0 ? (
+          <Failed title="신고를 불러오지 못했습니다" why={listingRefusal(page.error)} query={page} />
+        ) : page.data?.items.length === 0 ? (
           <Result title="결정을 기다리는 신고가 없습니다" />
         ) : (
           <Table
             label="매물 신고"
-            rows={page.data?.reports}
+            rows={page.data?.items}
             rowKey={(report) => report.report_id}
             columns={[
               {
@@ -45,7 +43,9 @@ export function ReportListPage({ client }: { client: DawneerClient }) {
                 rowHeader: true,
                 nowrap: true,
                 cell: (report) => (
-                  <TextButton href={`#/reports/${report.report_id}`}>{REPORT_REASON_LABEL[report.reason]}</TextButton>
+                  <TextButton href={`#/reports/${report.listing_id}/${report.report_id}`}>
+                    {reasonText(report.reason)}
+                  </TextButton>
                 ),
               },
               { title: "회원이 적은 글", wide: true, cell: (report) => report.memo },

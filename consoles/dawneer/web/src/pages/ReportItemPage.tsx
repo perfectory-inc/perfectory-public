@@ -1,10 +1,10 @@
 /** @jsxImportSource @perfectory/ui */
-import { formatNumber, formatPnu, formatTime } from "@perfectory/korean";
+import { formatNumber, formatTime } from "@perfectory/korean";
 import { Badge, Card, Grid, InfoList, SegmentedControl, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { DawneerClient, ListingReport, ReportDecision, ReviewReport } from "../api/client";
+import type { DawneerClient, ListingCase, ListingReport } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { shortId } from "../lib/documents";
 import {
@@ -12,16 +12,16 @@ import {
   decisionEffects,
   decisionOutcome,
   decisionRequest,
-  REPORT_REASON_LABEL,
+  decisionText,
+  reasonText,
+  type ReportDecision,
   RESTRICT_DAYS,
-  type RestrictDays,
-  reportRefusal,
 } from "../lib/listingReport";
-import { descriptionText, LISTING_STATUS, listingTitle } from "../lib/listingReview";
+import { descriptionText, listingRefusal, listingStatus, listingTitle, whereText } from "../lib/listingReview";
 import { Failed } from "../parts/Failed";
 
-type Decision = ReportDecision["decision"];
-const DECISIONS = Object.keys(DECISION_LABEL) as Decision[];
+const DECISIONS = Object.keys(DECISION_LABEL) as ReportDecision[];
+const KIND = { brokerage: "중개사무소", business: "사업자" } as const;
 
 function Title({ children }: { children: string }) {
   return (
@@ -40,13 +40,14 @@ function Member({ id }: { id: string }) {
 }
 
 /** One report: what the member said, the listing as it stands, its other reports, and the one decision. */
-export function ReportItemPage({ client, reportId }: { client: DawneerClient; reportId: string }) {
+export function ReportItemPage({ client, listingId, reportId }: {
+  client: DawneerClient;
+  listingId: string;
+  reportId: string;
+}) {
   const queries = useQueryClient();
-  const view = useQuery({
-    queryKey: ["review-report", reportId],
-    queryFn: () => client.reviewReport(reportId),
-  });
-  const [days, setDays] = useState<RestrictDays>(RESTRICT_DAYS[0] ?? 7);
+  const view = useQuery({ queryKey: ["listing-case", listingId], queryFn: () => client.staffListingCase(listingId) });
+  const [days, setDays] = useState(RESTRICT_DAYS[0] ?? 7);
   const [outcome, setOutcome] = useState<string | null>(null);
 
   const back = (
@@ -60,7 +61,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
     return (
       <Stack as="section" gap="16">
         {back}
-        <Failed title="신고를 불러오지 못했습니다" why={reportRefusal(view.error)} query={view} />
+        <Failed title="신고를 불러오지 못했습니다" why={listingRefusal(view.error)} query={view} />
       </Stack>
     );
   if (view.isPending)
@@ -73,18 +74,34 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
       </Stack>
     );
 
-  const { report, listing, other_reports: others, owner_restrictions: restrictions } = view.data;
-  const now = Date.now();
-  const restricted = restrictions
-    .filter((r) => Date.parse(r.until) > now)
-    .map((r) => `${formatTime(r.until)}까지`)
-    .join(", ");
-  const status = listing && LISTING_STATUS[listing.status];
-  const decide = async (decision: Decision, note: string) => {
-    const next: ReviewReport = await client.decideReport(reportId, decisionRequest(decision, note, days));
-    setOutcome(decisionOutcome(decision, listing?.status, next.listing?.status));
-    queries.setQueryData(["review-report", reportId], next);
-    void queries.invalidateQueries({ queryKey: ["review-reports"] });
+  const { listing: seen, facts, fingerprint, reports } = view.data;
+  const report = reports.find((each) => each.report_id === reportId);
+  if (!report)
+    return (
+      <Stack as="section" gap="16">
+        {back}
+        <Failed title="신고를 불러오지 못했습니다" why="이 매물에 그런 신고가 없습니다." query={view} />
+      </Stack>
+    );
+  const others = reports.filter((each) => each !== report);
+  const listing = seen?.listing;
+  const state = seen?.state ?? undefined;
+  const status = state ? listingStatus(state) : [];
+  const restricted = facts.restricted_until ? `${formatTime(facts.restricted_until)}까지` : "";
+  const decide = async (decision: ReportDecision, note: string) => {
+    try {
+      const next = await client.decideListingCase(
+        listingId,
+        decisionRequest(fingerprint, reportId, decision, note, days),
+      );
+      setOutcome(decisionOutcome(decision, state, next.listing?.state ?? undefined));
+      queries.setQueryData<ListingCase>(["listing-case", listingId], next);
+      void queries.invalidateQueries({ queryKey: ["review-reports"] });
+    } catch (error) {
+      // What was seen may be no longer how it stands: it is read again under the refusal.
+      void view.refetch();
+      throw error;
+    }
   };
 
   return (
@@ -92,7 +109,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
       {back}
       <Stack row wrap gap="8">
         <Text as="h1" typography="title">
-          {REPORT_REASON_LABEL[report.reason]}
+          {reasonText(report.reason)}
         </Text>
         {report.decision ? <Badge color="grey">결정함</Badge> : <Badge color="yellow">결정 대기</Badge>}
         <Text typography="body-small" color="tertiary">
@@ -113,7 +130,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
           </Card>
           <Card>
             <Title>매물</Title>
-            {listing && status ? (
+            {seen && listing ? (
               <InfoList
                 rows={[
                   [
@@ -124,9 +141,13 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
                   ],
                   [
                     "지금 상태",
-                    <Badge key="status" color={status[0]}>
-                      {status[1]}
-                    </Badge>,
+                    <Stack key="status" row wrap gap="4">
+                      {status.map(([color, word]) => (
+                        <Badge key={word} color={color}>
+                          {word}
+                        </Badge>
+                      ))}
+                    </Stack>,
                   ],
                   [
                     "신고한 뒤",
@@ -134,7 +155,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
                       ? "바뀌지 않았습니다."
                       : "매물이 바뀌었습니다. 여기 보이는 것은 바뀐 뒤의 내용입니다.",
                   ],
-                  ["필지", listing.primary_pnu && formatPnu(listing.primary_pnu)],
+                  ["주소", whereText(seen)],
                   ["설명", descriptionText(listing.description)],
                 ]}
               />
@@ -149,8 +170,10 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
             <InfoList
               rows={[
                 ["회원", report.owner_member_id && <Member key="owner" id={report.owner_member_id} />],
-                report.brokerage_id && ["중개사무소", shortId(report.brokerage_id)],
-                report.business_id && ["사업자", shortId(report.business_id)],
+                report.organization_id && [
+                  state?.organization_kind ? KIND[state.organization_kind] : "사무소나 사업자",
+                  shortId(report.organization_id),
+                ],
                 ["올리기 제한", restricted],
               ]}
             />
@@ -162,8 +185,11 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
                 {others.map((other) => (
                   <li key={other.report_id}>
                     <Text typography="body-small">
-                      <TextButton href={`#/reports/${other.report_id}`}>{REPORT_REASON_LABEL[other.reason]}</TextButton>{" "}
-                      {formatTime(other.reported_at)} · {other.decision ? DECISION_LABEL[other.decision.decision] : "결정 대기"}
+                      <TextButton href={`#/reports/${listingId}/${other.report_id}`}>
+                        {reasonText(other.reason)}
+                      </TextButton>{" "}
+                      {formatTime(other.reported_at)} ·{" "}
+                      {other.decision ? decisionText(other.decision.decision) : "결정 대기"}
                     </Text>
                   </li>
                 ))}
@@ -192,18 +218,21 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
                     label={DECISION_LABEL[decision]}
                     title={`신고 처리: ${DECISION_LABEL[decision]}`}
                     now={[
-                      ["신고 이유", REPORT_REASON_LABEL[report.reason]],
-                      ["매물", listing && status ? `${listingTitle(listing)} (${status[1]})` : "지워짐"],
+                      ["신고 이유", reasonText(report.reason)],
+                      [
+                        "매물",
+                        listing ? `${listingTitle(listing)} (${status.map(([, word]) => word).join(", ")})` : "지워짐",
+                      ],
                       ["올리기 제한", restricted],
                     ]}
-                    seen={listing?.version}
-                    effects={decisionEffects(decision, days, listing?.status)}
+                    seen={fingerprint}
+                    effects={decisionEffects(decision, days, state)}
                     memo="그렇게 처리하는 이유"
                     memoHelp="직원만 봅니다. 신고한 회원과 매물을 올린 회원에게는 보이지 않습니다."
                     memoOptional={decision === "dismiss"}
                     danger={decision === "take_down" || decision === "restrict"}
                     onConfirm={(note) => decide(decision, note)}
-                    refusal={reportRefusal}
+                    refusal={listingRefusal}
                   >
                     {decision === "restrict" && (
                       <Stack row>
@@ -212,7 +241,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
                           size="m"
                           value={String(days)}
                           items={RESTRICT_DAYS.map((d) => ({ value: String(d), label: `${d}일` }))}
-                          onChange={(value) => setDays(Number(value) as RestrictDays)}
+                          onChange={(value) => setDays(Number(value))}
                         />
                       </Stack>
                     )}
@@ -232,7 +261,7 @@ function Decided({ decision }: { decision: NonNullable<ListingReport["decision"]
   return (
     <InfoList
       rows={[
-        ["결정", DECISION_LABEL[decision.decision]],
+        ["결정", decisionText(decision.decision)],
         decision.restrict_until && ["제한이 끝나는 때", formatTime(decision.restrict_until)],
         ["결정한 때", formatTime(decision.decided_at)],
         ["결정한 직원", <Text key="staff" title={decision.decided_by}>{shortId(decision.decided_by)}</Text>],

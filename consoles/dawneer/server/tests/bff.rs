@@ -340,7 +340,6 @@ async fn foundation(method: Method, Path(path): Path<String>, headers: HeaderMap
         "path": path,
         "authorization": header("authorization"),
         "idempotency_key": header("idempotency-key"),
-        "if_match": header("if-match"),
         "staff_address": header("x-staff-address"),
     }))
 }
@@ -848,35 +847,30 @@ async fn a_refused_refresh_ends_the_session() -> TestResult {
 }
 
 #[tokio::test]
-async fn a_reviewer_publishes_a_listing_at_the_version_they_read() -> TestResult {
+async fn a_reviewer_decides_a_case_and_sends_no_listing_for_its_owner() -> TestResult {
     let h = harness().await?;
     let (cookie, csrf) = sign_in(&h).await?;
 
-    let published = h
+    let decided = h
         .app
         .clone()
         .oneshot(
-            Request::post(format!("/api/listing/listings/{ITEM}:publish"))
+            Request::post(format!("/api/listing/staff/cases/listing/{ITEM}"))
                 .header(header::COOKIE, &cookie)
                 .header(CSRF_HEADER, &csrf)
-                .header("if-match", "\"3\"")
                 .body(Body::empty())?,
         )
         .await?;
-    assert_eq!(published.status(), StatusCode::OK);
-    let echoed = body_json(published).await?;
-    assert_eq!(echoed["path"], format!("listings/{ITEM}:publish"));
-    assert_eq!(
-        echoed["if_match"], "\"3\"",
-        "the version reaches the listing API"
-    );
+    assert_eq!(decided.status(), StatusCode::OK);
+    let echoed = body_json(decided).await?;
+    assert_eq!(echoed["path"], format!("staff/cases/listing/{ITEM}"));
     assert!(carries(&echoed["authorization"], "access-1"));
 
     let submit = h
         .app
         .clone()
         .oneshot(
-            Request::post(format!("/api/listing/listings/{ITEM}:submit"))
+            Request::post(format!("/api/listing/listings/{ITEM}/submit"))
                 .header(header::COOKIE, &cookie)
                 .header(CSRF_HEADER, &csrf)
                 .body(Body::empty())?,
