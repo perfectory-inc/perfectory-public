@@ -8,7 +8,6 @@ fn valid_v2() -> serde_json::Value {
         "schema_version": 2,
         "current_version": "0196e7e0-3c20-7000-8000-000000000052",
         "manifest_generation": 108,
-        "refresh_after_seconds": 4,
         "published_at": "2026-07-24T00:00:00Z",
         "publication_units": {
             "parcels": {
@@ -65,7 +64,7 @@ fn the_runtime_manifest_round_trips_and_refuses_any_other_version_or_an_invalid_
     }
 
     let mut invalid = valid_v2();
-    invalid["refresh_after_seconds"] = json!(5);
+    invalid["publication_units"] = json!({});
     let read = serde_json::from_value::<VectorTileRuntimeManifestResponse>(invalid);
     assert!(!read.is_ok_and(|manifest| manifest.validate().is_ok()));
     Ok(())

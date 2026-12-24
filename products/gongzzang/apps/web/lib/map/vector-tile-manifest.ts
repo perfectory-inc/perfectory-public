@@ -167,11 +167,9 @@ const RuntimePublicationUnitSchema = contract<Contract["VectorTilePublicationUni
     .strict(),
 );
 
-// Not strict at this level: the contract still sends `refresh_after_seconds`, which the map no longer reads (it asks at
-// its own interval), so the contract can drop the field without a deployment order.
-const VectorTileRuntimeManifestSchema = contract<
-  Omit<Contract["VectorTileRuntimeManifestResponse"], "refresh_after_seconds">
->()(
+// Not strict at this level: the manifest file the gateway serves keeps `refresh_after_seconds` until the next tile
+// release writes it again, and refusing it would leave the map without tiles.
+const VectorTileRuntimeManifestSchema = contract<Contract["VectorTileRuntimeManifestResponse"]>()(
   z
     .object({
       schema_version: z.literal(2),

@@ -717,8 +717,6 @@ pub struct VectorTileRuntimeManifest {
     pub current_version: VectorTileRuntimeManifestId,
     /// Global JavaScript-safe polling generation.
     pub manifest_generation: ManifestGeneration,
-    /// Required bounded polling interval.
-    pub refresh_after_seconds: u16,
     /// Publication timestamp.
     pub published_at: chrono::DateTime<chrono::Utc>,
     /// Non-empty publication units keyed by stable unit name.
@@ -730,7 +728,6 @@ struct RawVectorTileRuntimeManifest {
     schema_version: u32,
     current_version: VectorTileRuntimeManifestId,
     manifest_generation: ManifestGeneration,
-    refresh_after_seconds: u16,
     published_at: chrono::DateTime<chrono::Utc>,
     publication_units: BTreeMap<String, PublicationUnit>,
 }
@@ -745,7 +742,6 @@ impl<'de> Deserialize<'de> for VectorTileRuntimeManifest {
             schema_version: raw.schema_version,
             current_version: raw.current_version,
             manifest_generation: raw.manifest_generation,
-            refresh_after_seconds: raw.refresh_after_seconds,
             published_at: raw.published_at,
             publication_units: raw.publication_units,
         };
@@ -764,9 +760,6 @@ impl VectorTileRuntimeManifest {
     pub fn validate(&self) -> Result<(), String> {
         if self.schema_version != 2 {
             return Err("schema_version must be exactly 2".to_owned());
-        }
-        if self.refresh_after_seconds != 4 {
-            return Err("refresh_after_seconds must be exactly 4".to_owned());
         }
         if self.publication_units.is_empty() {
             return Err("publication_units must not be empty".to_owned());
