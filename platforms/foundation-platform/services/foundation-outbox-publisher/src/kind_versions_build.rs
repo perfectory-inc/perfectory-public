@@ -59,9 +59,9 @@ use self::plan::{content_columns, plan, rehearses, whole_table_bounds, Opened, P
 use crate::{
     gold_documents_check::DocumentRules,
     gold_versions_commit::{
-        self as versions, Commit, Diff, Digests, AS_OF_PROPERTY, CODE_VERSION_PROPERTY,
-        CURRENT_RECORDS_PROPERTY, FINGERPRINT_PROPERTY, KEYS_CHANGED_PROPERTY,
-        SERVED_EDITION_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
+        self as versions, Commit, Diff, Digests, CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY,
+        FINGERPRINT_PROPERTY, KEYS_CHANGED_PROPERTY, SERVED_EDITION_PROPERTY,
+        SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{
         base_pins, contract, held, judge, max_row_loss_fraction_of, write_summary, Verdict,
@@ -82,7 +82,7 @@ pub(crate) use kinds::*;
 
 pub(crate) use checks::{declared, report};
 use checks::{explaining, run_national_checks, run_result_checks, DOCUMENTS_CHECK};
-use replaced::{replaced_as_of, replaced_edition};
+use replaced::replaced_edition;
 use same_rows::same_rows;
 
 pub(crate) const SUMMARY_ENV: &str =
@@ -326,17 +326,6 @@ async fn run_by_sido(
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
         .unwrap_or_else(|| Path::new("."));
-    // A time-dependent kind is built as of an instant: a shadow the one its replaced build was, so
-    // the two tables answer one question; otherwise now.
-    let as_of = if stage.as_of_dependent() {
-        Some(match &shadow {
-            Some(shadow) => replaced_as_of(work, &shadow.replaced, shadow.build)?,
-            None => published_at_utc.clone(),
-        })
-    } else {
-        None
-    };
-    let stamp = as_of.clone().unwrap_or_else(|| published_at_utc.clone());
     // A shadow whose replaced build records no edition builds the one that build's rows carry.
     let edition = match (&shadow, stage.replaced_edition_sql()) {
         (Some(shadow), Some(sql)) if shadow.served_edition.is_none() => {
@@ -372,7 +361,7 @@ async fn run_by_sido(
         code_version: code.clone(),
         served_edition: edition.clone(),
     };
-    let wanted = versions::data_version(&built_from, as_of.as_deref());
+    let wanted = versions::data_version(&built_from);
     // What every commit records it was built from, with the current tables read beside the inputs.
     let built_with = (&built_from, &currents);
     let unchanged = if states.sidos.is_empty() {
@@ -380,7 +369,6 @@ async fn run_by_sido(
             moved.is_empty()
                 && !code_change::moved(Some(&base.code_version), &code)
                 && !edition_moved
-                && base.as_of == as_of
         })
     } else if let Some(keys) = &requested {
         let at = |sido: &String| {
@@ -427,10 +415,6 @@ async fn run_by_sido(
             || (edition_moved && !ranged.is_empty())
             || moved.iter().any(|input| whole.contains(&input.as_str()))
             || !base.pins.keys().all(|input| pins.contains_key(input))
-            // Time moves a time-dependent kind's documents with no input moving: its every run is
-            // whole, from one read of its inputs (finding the change would read them
-            // twice), and appends only the keys whose digest changed.
-            || as_of.is_some()
         });
     // A moved code version explains a change of any size.
     let moved_code = |from: &str| {
@@ -473,10 +457,7 @@ async fn run_by_sido(
     let kept = if rehearsal {
         None
     } else {
-        let key = spool_key(
-            &versions::run_id(table, &pins, &code, &edition),
-            as_of.as_deref(),
-        );
+        let key = versions::run_id(table, &pins, &code, &edition);
         SpoolStore::from_env(kind.job, &key).await?
     };
     let spool_dir = Spool::new(work.join("spool"))?;
@@ -488,16 +469,6 @@ async fn run_by_sido(
     let (duck, restored) = open_session(work, &read, fetched, &session_dir, &spool_dir)?;
     let memory_limit = duck.memory_limit_bytes()?;
     let connection = duck.connection();
-    // The instant a time-dependent stage serves as of, in microseconds since the epoch: compared
-    // with the rows' instants by `epoch_us`, whatever the session's time zone.
-    if let Some(instant) = &as_of {
-        let micros = chrono::DateTime::parse_from_rfc3339(instant)
-            .with_context(|| format!("{instant:?} is not an RFC 3339 instant"))?
-            .timestamp_micros();
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE as_of AS SELECT CAST({micros} AS BIGINT) AS instant_us;"
-        ))?;
-    }
     let new_pins = NearbyPins(pins.clone().into_iter().chain(currents.clone()).collect());
     let source = Source::Pinned {
         catalog: LAKEHOUSE_CATALOG,
@@ -585,7 +556,7 @@ async fn run_by_sido(
         base: base.clone(),
         version_seq,
         source_snapshot_id: source_snapshot.clone(),
-        published_at_utc: stamp.clone(),
+        published_at_utc: published_at_utc.clone(),
         appended_columns: stage.appended_columns(),
     };
     let run = versions::run_id(table, &pins, &code, &edition);
@@ -701,7 +672,13 @@ async fn run_by_sido(
             let connection = duck.connection();
             let at = Instant::now();
             // A part at a time (`kind_versions_parts`): no statement holds a 시도.
-            build_in_parts(stage, connection, named.is_none(), &source_snapshot, &stamp)?;
+            build_in_parts(
+                stage,
+                connection,
+                named.is_none(),
+                &source_snapshot,
+                &published_at_utc,
+            )?;
             phases.add("build", at);
             let at = Instant::now();
             ensure_no_commit_tables(connection)?;
@@ -881,7 +858,6 @@ async fn run_by_sido(
             (fingerprint, current_records),
             built_with,
             sido_diff.keys(),
-            as_of.as_deref(),
         )?;
         properties.insert(
             versions::BUILD_SCOPE_PROPERTY.to_owned(),
@@ -926,7 +902,6 @@ async fn run_by_sido(
             currents: currents.clone(),
             current_records,
             fingerprint,
-            as_of: as_of.clone(),
         });
         commit.version_seq += 1;
         newest = Some(snapshot);
@@ -973,8 +948,7 @@ async fn run_by_sido(
                 .base
                 .as_ref()
                 .map_or(((0, 0), 0), |base| (base.fingerprint, base.current_records));
-            let mut properties =
-                commit_properties(&commit, totals, built_with, 0, as_of.as_deref())?;
+            let mut properties = commit_properties(&commit, totals, built_with, 0)?;
             properties.insert(
                 versions::BUILD_SCOPE_PROPERTY.to_owned(),
                 versions::build_scope(false).to_owned(),
@@ -1013,7 +987,7 @@ async fn run_by_sido(
                 "outcome": if newest.is_some() { "committed" } else { "unchanged" },
                 "created_table": created, "snapshot_id": newest, "parent_snapshot_id": head,
                 "run": run, "pins": pins, "moved": moved, "served_edition": edition,
-                "shadow_of": shadow_build, "code_version": code, "as_of": as_of,
+                "shadow_of": shadow_build, "code_version": code,
                 "data_version": wanted,
                 "version_seq": commit.base.as_ref().map(|base| base.version_seq),
                 // What the table was built under before this run: a probe of one 시도 that changed
@@ -1040,19 +1014,6 @@ async fn run_by_sido(
             diff.keys(),
             started.elapsed().as_secs_f64()
         );
-        return Ok(());
-    }
-    if as_of.is_some() && diff.keys() == 0 && moved.is_empty() && moved_whole.is_none() {
-        write_summary(
-            &summary_path,
-            &json!({
-                "job": kind.job, "engine": "duckdb", "table": table, "outcome": "unchanged",
-                "pins": pins, "served_edition": edition, "shadow_of": shadow_build, "as_of": as_of,
-                "base_as_of": base.as_ref().and_then(|base| base.as_of.clone()),
-                "seconds": started.elapsed().as_secs_f64(),
-            }),
-        )?;
-        println!("gold-versions {table} nothing to do: no input moved and no document changed since its base's instant");
         return Ok(());
     }
     let (fingerprint, current_records) = versions::after_digests(&commit, &diff, digests)?;
@@ -1083,15 +1044,11 @@ async fn run_by_sido(
         (fingerprint, current_records),
         built_with,
         diff.keys(),
-        None,
     )?;
     properties.insert(
         versions::BUILD_SCOPE_PROPERTY.to_owned(),
         versions::build_scope(every_pnu).to_owned(),
     );
-    if let Some(as_of) = &as_of {
-        properties.insert(AS_OF_PROPERTY.to_owned(), as_of.clone());
-    }
     if let (Some(batch), Some(id)) = (batch_input, &chosen_batch) {
         properties.insert(batch.property.to_owned(), id.clone());
     }
@@ -1115,7 +1072,7 @@ async fn run_by_sido(
             "job": kind.job, "engine": "duckdb", "table": table, "outcome": "committed",
             "created_table": created, "snapshot_id": snapshot, "parent_snapshot_id": head,
             "version_seq": version_seq, "run": run, "pins": pins, "moved": moved,
-            "served_edition": edition, "shadow_of": shadow_build, "code_version": code, "as_of": as_of,
+            "served_edition": edition, "shadow_of": shadow_build, "code_version": code,
             "input_batch": chosen_batch, "lost_base_pins": lost,
             "every_pnu": every_pnu, "targets": targets, "recorded_explanation": recorded_explanation,
             "served_parcels": read.served_parcels, "rows": rows, "read_millis": read.read_millis,
@@ -1245,9 +1202,8 @@ fn commit_properties(
     (fingerprint, current_records): ((u64, u128), u64),
     (from, currents): (&versions::BuiltFrom, &BTreeMap<String, i64>),
     keys_changed: u64,
-    as_of: Option<&str>,
 ) -> anyhow::Result<std::collections::BTreeMap<String, String>> {
-    let mut properties = std::collections::BTreeMap::from([
+    Ok(std::collections::BTreeMap::from([
         (
             VERSION_SEQ_PROPERTY.to_owned(),
             commit.version_seq.to_string(),
@@ -1274,11 +1230,7 @@ fn commit_properties(
             SERVED_EDITION_PROPERTY.to_owned(),
             from.served_edition.clone(),
         ),
-    ]);
-    if let Some(as_of) = as_of {
-        properties.insert(AS_OF_PROPERTY.to_owned(), as_of.to_owned());
-    }
-    Ok(properties)
+    ]))
 }
 
 /// The 시도 the head's rows lie in (a removal marker's too: a superset of its current rows').
@@ -1325,21 +1277,6 @@ impl Spool {
             .with_context(|| format!("cannot clear {}", self.0.display()))?;
         std::fs::create_dir_all(&self.0)
             .with_context(|| format!("cannot create {}", self.0.display()))
-    }
-}
-
-/// The identity of a run's spool in the work store.
-///
-/// The run's ([`versions::run_id`]: the table, its pins, the code and the edition) and, for a
-/// time-dependent kind, the instant it is built as of.
-fn spool_key(run: &str, as_of: Option<&str>) -> String {
-    use sha2::Digest as _;
-    match as_of {
-        None => run.to_owned(),
-        Some(instant) => {
-            let digest = format!("{:x}", sha2::Sha256::digest(instant.as_bytes()));
-            format!("{run}-{}", &digest[..12])
-        }
     }
 }
 

@@ -62,9 +62,6 @@ pub(crate) const FINGERPRINT_PROPERTY: &str = "foundation.content-fingerprint";
 /// The keys this commit appended (`gold_incremental.KEYS_CHANGED_PROPERTY`).
 pub(crate) const KEYS_CHANGED_PROPERTY: &str =
     foundation_publisher_core::lakehouse_data_commit::KEYS_CHANGED_PROPERTY;
-/// The instant a time-dependent kind's documents were built as of (an auction serves the rounds still
-/// open then); absent on every other table's commits.
-pub(crate) const AS_OF_PROPERTY: &str = "foundation.as-of";
 /// Whether a commit's keys were found by building every PNU (`full`: a first build, a moved code
 /// version, edition or whole-table input) or only the PNUs whose inputs changed (`partial`, a
 /// parcel boundary fold). A reader that must start from a whole build, as a tile bake's input
@@ -108,8 +105,6 @@ pub(crate) struct Base {
     pub current_records: u64,
     /// The fingerprint of the current rows after it: (rows, digest sum).
     pub fingerprint: (u64, u128),
-    /// The instant its documents were built as of, for a time-dependent kind ([`AS_OF_PROPERTY`]).
-    pub as_of: Option<String>,
 }
 
 /// `rows:<count>;digest_sum:<sum>`.
@@ -157,7 +152,6 @@ pub(crate) fn base(history: &[IcebergSnapshotSummary]) -> anyhow::Result<Option<
             served_edition: summary.get(SERVED_EDITION_PROPERTY).cloned(),
             current_records: required(CURRENT_RECORDS_PROPERTY)?.parse()?,
             fingerprint: parse_fingerprint(required(FINGERPRINT_PROPERTY)?)?,
-            as_of: summary.get(AS_OF_PROPERTY).cloned(),
         }));
     }
     let rows = history
@@ -194,9 +188,9 @@ pub(crate) fn run_id(
     format!("{}-{}", table.replace('.', "-"), &digest[..40])
 }
 
-/// The version a 시도 is built at: what the build reads and, for a
-/// time-dependent kind, the instant it is built as of. Two builds at one version write the same rows.
-pub(crate) fn data_version(from: &BuiltFrom, as_of: Option<&str>) -> String {
+/// The version a 시도 is built at: what the build reads. Two builds at one version write the same
+/// rows.
+pub(crate) fn data_version(from: &BuiltFrom) -> String {
     let mut hash = Sha256::new();
     for (input, snapshot) in &from.pins {
         hash.update(format!("{input}={snapshot};").as_bytes());
@@ -205,8 +199,8 @@ pub(crate) fn data_version(from: &BuiltFrom, as_of: Option<&str>) -> String {
     hash.update(from.code_version.as_bytes());
     hash.update([0]);
     hash.update(from.served_edition.as_bytes());
+    // The last separator is part of every version the tables' commits hold.
     hash.update([0]);
-    hash.update(as_of.unwrap_or_default().as_bytes());
     let digest = format!("{:x}", hash.finalize());
     digest[..32].to_owned()
 }

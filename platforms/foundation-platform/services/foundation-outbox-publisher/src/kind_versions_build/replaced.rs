@@ -1,38 +1,6 @@
-//! What a shadow reads of the replaced table's build: the instant it was built as of, the
-//! edition it served.
+//! What a shadow reads of the replaced table's build: the edition it served.
 
 use super::*;
-
-/// Whether `text` is a UTC instant as the builds write them (`YYYY-MM-DDTHH:MM:SSZ`, with an
-/// optional fraction): safe to write into SQL as a literal.
-pub(super) fn is_instant(text: &str) -> bool {
-    chrono::DateTime::parse_from_rfc3339(text).is_ok()
-        && text.ends_with('Z')
-        && text
-            .bytes()
-            .all(|byte| byte.is_ascii_digit() || matches!(byte, b'-' | b':' | b'T' | b'Z' | b'.'))
-}
-
-/// The instant the replaced table's build commit was built as of: its rows' newest
-/// `published_at_utc` (`onbid_public_auction_silver_to_gold.previous_build_time`; a merge that
-/// rebuilt some PNUs leaves its own instant on those and the older one on the rest).
-///
-/// # Errors
-/// Returns an error when the table cannot be read at `build`, holds no row, or its instant is not one.
-pub(super) fn replaced_as_of(work: &Path, replaced: &str, build: i64) -> anyhow::Result<String> {
-    let instant = replaced_value(
-        work,
-        replaced,
-        build,
-        "SELECT CAST(max(published_at_utc) AS VARCHAR) FROM @rows@",
-    )?
-    .with_context(|| format!("{replaced} holds no row at {build}"))?;
-    ensure!(
-        is_instant(&instant),
-        "{replaced} at {build} was built as of {instant:?}, not a UTC instant"
-    );
-    Ok(instant)
-}
 
 /// The served edition the replaced table's build `build` served, when that build records none:
 /// what the stage's rule reads of its rows ([`KindVersionsStage::replaced_edition_sql`], the one

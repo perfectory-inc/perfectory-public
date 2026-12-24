@@ -54,7 +54,7 @@ export function joinBlocks(auction: PublicAuction): PublicAuctionRound[] {
   }));
 }
 
-/** The rounds still taking bids: the Gold is built once a day, so a round whose bidding ended since is dropped here. */
+/** The rounds still taking bids: the document keeps a round until Onbid takes it off its list, so one whose bidding ended is dropped here. */
 export function biddable(auction: PublicAuction, now: Date = new Date()): PublicAuction {
   return {
     ...auction,

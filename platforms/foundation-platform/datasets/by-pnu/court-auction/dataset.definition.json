@@ -22,7 +22,7 @@
     {
       "id": "gold_court_auction_versions_build",
       "dagster_group": "gold",
-      "description": "경매 kind Gold as a table of appended row versions (publisher build-parcel-court-auction-versions, DuckDB inside the publisher, court_kind_stage): the items in progress as of the build's instant (the site's flag, a sale date on or after that day, not removed), soonest sale first, each with its case's photos and its detail (the 물건상세 and case documents, each code with the site's name), and each parcel's 매각결과 (newest first, at most 50 within 64 KiB, with their total), placed as the 공매 rounds are (auction_placement_stage). Built whole every run and only the PNUs whose digest changed are appended. Since B5 of the Basin move (W136) it is gold.parcel_court_auction itself, built on AWS from its inputs' heads as of the run's instant; the lane's bake reads its current rows, and the takeover verdict is the T17 compare (one 시도) against the Spark table left in Basin.",
+      "description": "경매 kind Gold as a table of appended row versions (publisher build-parcel-court-auction-versions, DuckDB inside the publisher, court_kind_stage): the items the site lists in progress (its flag, a sale date, not removed), soonest sale first (an item whose sale date passed stays until the site takes it off its list, and the reader leaves it out by sale_date), each with its case's photos and its detail (the 물건상세 and case documents, each code with the site's name), and each parcel's 매각결과 (newest first, at most 50 within 64 KiB, with their total), placed as the 공매 rounds are (auction_placement_stage). Built whole when an input moved and only the PNUs whose digest changed are appended. Since B5 of the Basin move (W136) it is gold.parcel_court_auction itself, built on AWS from its inputs' heads; the lane's bake reads its current rows, and the takeover verdict is the T17 compare (one 시도) against the Spark table left in Basin.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-court-auction-item-to-gold-parcel-court-auction",
@@ -80,7 +80,7 @@
       "id": "gold-parcel-court-auction",
       "type": "gold_table",
       "title": "필지 경매 by-PNU 표(판을 쌓는 표)",
-      "description": "경매 by-PNU 표를 판을 쌓는 표로: gold.parcel_court_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 빌드 시각에 진행 중인 물건이 실리므로, 커밋마다 그 시각을 적는다(foundation.as-of). 레인이 옛 표를 넘겨받았다(B5 W136): 입력의 머리와 빌드 시각으로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
+      "description": "경매 by-PNU 표를 판을 쌓는 표로: gold.parcel_court_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 사이트가 진행 중으로 올려 둔 물건이 실린다. 매각기일이 지난 물건도 목록에서 빠질 때까지 들어 있으니, 읽는 쪽이 sale_date 로 거른다. 레인이 옛 표를 넘겨받았다(B5 W136): 입력의 머리로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -100,7 +100,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
-      "description": "물건 목록의 현재 행: 빌드 시각에 진행 중인 물건만(사이트의 진행 표시, 그날 이후 매각기일, 삭제 표지 아님), 위치 PNU 를 현재 법정동 코드로(auction_placement_stage)."
+      "description": "물건 목록의 현재 행: 사이트가 진행 중으로 올려 둔 물건만(진행 표시, 매각기일 있음, 삭제 표지 아님), 위치 PNU 를 현재 법정동 코드로(auction_placement_stage)."
     },
     {
       "from": "silver-court-auction-sale-result",
@@ -433,9 +433,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 11,
+        "revision": 12,
         "schema_version": "foundation-platform.parcel_court_auction_by_pnu.v1",
-        "reason": "each round's detail gains its case's 배당요구종기공고 (detail.dividend_notice: commencement, notice and deadline dates), an optional object"
+        "reason": "the documents hold every item the site lists in progress, one whose sale date passed included until it leaves the list, and the reader leaves it out by its sale_date (descriptions only: no field changes)"
       },
       "consumers": [
         {
