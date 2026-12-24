@@ -23,6 +23,7 @@ use uuid::Uuid;
 pub mod canary;
 pub mod claim;
 mod consent;
+pub mod contact;
 mod contract;
 pub mod document;
 pub mod erasure;
@@ -54,7 +55,7 @@ pub mod zitadel;
 pub use consent::{invalid, Consented, Decided, Decision, Drafted, NewConsent, TermsDecision};
 pub use inbox::{tell_decided_reports, tell_reviewed_listings, UNREAD_COUNT_CAP};
 pub use routes::{openapi_document, router, StoredMembers, GONGZZANG, LISTING};
-use vault::{phone_digits, Vault};
+use vault::Vault;
 
 pub use refusal::Reason;
 
@@ -328,7 +329,7 @@ impl Queries {
         // Sealing asks S3 and KMS, so it is done before the transaction. Of two sign-ups at one moment one is kept; the
         // other leaves a data key that opens nothing.
         let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
-        let sealed = SealedContact::of(vault, member_id, contact_id, &new.contact).await?;
+        let sealed = contact::SealedContact::of(vault, member_id, contact_id, &new.contact).await?;
         let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
         let added = sqlx::query(
             "INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2) ON CONFLICT (zitadel_sub) DO NOTHING",
@@ -341,19 +342,10 @@ impl Queries {
         if added.rows_affected() == 0 {
             return Ok(None);
         }
-        sqlx::query(
-            "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, phone_lookup) \
-             VALUES ($1, 1, $2, $3, $4, $5, $6)",
-        )
-        .bind(contact_id)
-        .bind(member_id)
-        .bind(sealed.name)
-        .bind(sealed.email)
-        .bind(sealed.phone)
-        .bind(sealed.phone_lookup)
-        .execute(&mut *tx)
-        .await
-        .map_err(PersonalReadError::Store)?;
+        sealed
+            .append(&mut tx, 1)
+            .await
+            .map_err(PersonalReadError::Store)?;
         sqlx::query(
             "INSERT INTO member.member_version (member_id, version, kind, contact_id) VALUES ($1, 1, $2, $3)",
         )
@@ -547,7 +539,7 @@ impl MemberKind {
 }
 
 /// A new contact's values (`NewContact` of the contract). No `Debug`: the values are personal.
-#[derive(Deserialize)]
+#[derive(Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct NewContact {
     /// The name.
@@ -615,58 +607,6 @@ async fn audit(
     .execute(&mut *tx)
     .await
     .map(|_| ())
-}
-
-/// A contact as the store keeps it: each value sealed with its member's key, and what a phone is found by.
-struct SealedContact {
-    name: Option<Vec<u8>>,
-    email: Option<Vec<u8>>,
-    phone: Option<Vec<u8>>,
-    phone_lookup: Option<Vec<u8>>,
-}
-
-impl SealedContact {
-    async fn of(
-        vault: &dyn Vault,
-        member_id: Uuid,
-        contact_id: Uuid,
-        contact: &NewContact,
-    ) -> Result<Self, PersonalReadError> {
-        let given = |value: &Option<String>| {
-            value
-                .as_deref()
-                .map(str::trim)
-                .filter(|value| !value.is_empty())
-                .map(str::to_owned)
-        };
-        // shortcut: a phone with no digit is dropped as no phone, until sign-up answers 422 for a malformed contact.
-        let phone = given(&contact.phone).filter(|phone| !phone_digits(phone).is_empty());
-        let seal = |column: &'static str, value: Option<String>| async move {
-            match value {
-                Some(value) => vault
-                    .seal(member_id, column, contact_id, &value)
-                    .await
-                    .map(Some)
-                    .map_err(PersonalReadError::Vault),
-                None => Ok(None),
-            }
-        };
-        let phone_lookup = match &phone {
-            Some(phone) => Some(
-                vault
-                    .lookup(phone)
-                    .await
-                    .map_err(PersonalReadError::Vault)?,
-            ),
-            None => None,
-        };
-        Ok(Self {
-            name: seal("name", given(&contact.name)).await?,
-            email: seal("email", given(&contact.email)).await?,
-            phone: seal("phone", phone).await?,
-            phone_lookup,
-        })
-    }
 }
 
 /// Audits as `action`, in `tx`, that `member`'s contact is given to them.

@@ -1,6 +1,6 @@
 const TABS = [
 	{ id: "claims", href: "#/claims", label: "신청" },
-	{ id: "members", href: "#/members", label: "회원의 소속" },
+	{ id: "members", href: "#/members", label: "회원" },
 ] as const;
 
 /** The two screens of the 회원·신청 menu, the one shown as the page's title. */

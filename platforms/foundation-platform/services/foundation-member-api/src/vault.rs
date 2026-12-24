@@ -1,4 +1,5 @@
-//! A contact's personal columns are sealed with their member's own data key; a phone is found by its HMAC.
+//! A contact's personal columns are sealed with their member's own data key; an e-mail and a phone are found by their
+//! HMAC.
 //!
 //! The store holds ciphertext, and each member's data key, wrapped by the contact KMS key, is kept outside every
 //! database backup (`MemberKeys`). Erasing a member deletes their key, after which nothing sealed with it, in the store
@@ -14,7 +15,7 @@ use aws_sdk_kms::{
 };
 use uuid::Uuid;
 
-/// Seals and opens a contact's column values, and makes the value a phone is found by.
+/// Seals and opens a contact's column values, and makes what an e-mail or a phone is found by.
 #[async_trait]
 pub trait Vault: Send + Sync {
     /// `value` of `column` of the contact `contact_id` of `member_id`, sealed with that member's key to that column of
@@ -34,16 +35,20 @@ pub trait Vault: Send + Sync {
         contact_id: Uuid,
         sealed: &[u8],
     ) -> anyhow::Result<String>;
-    /// What `phone` is found by: the same for every way of writing the same digits.
-    async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>>;
+    /// What `contact`, an e-mail or a phone, is found by: the keyed hash of [`found_by`].
+    async fn lookup(&self, contact: &str) -> anyhow::Result<Vec<u8>>;
     /// What an identity verification's CI is kept as: its HMAC, 32 bytes, never the CI.
     async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>>;
 }
 
-/// The digits of `phone`, how it is compared.
+/// How `contact` is compared: an e-mail (it holds an `@`) in lower case, a phone by its digits. Empty when it is neither.
 #[must_use]
-pub fn phone_digits(phone: &str) -> String {
-    phone.chars().filter(char::is_ascii_digit).collect()
+pub fn found_by(contact: &str) -> String {
+    if contact.contains('@') {
+        contact.trim().to_lowercase()
+    } else {
+        contact.chars().filter(char::is_ascii_digit).collect()
+    }
 }
 
 /// Where each member's data key is kept, wrapped, outside every database backup: one object a member, named by the
@@ -360,21 +365,22 @@ impl Vault for KmsVault {
         open_with(self, &self.keys, member_id, column, contact_id, sealed).await
     }
 
-    async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
+    async fn lookup(&self, contact: &str) -> anyhow::Result<Vec<u8>> {
         let mac = self
             .client
             .generate_mac()
             .key_id(&self.lookup_key)
             .mac_algorithm(MacAlgorithmSpec::HmacSha256)
-            .message(Blob::new(phone_digits(phone).into_bytes()))
+            .message(Blob::new(found_by(contact).into_bytes()))
             .send()
             .await
-            .context("KMS did not make a phone's lookup value")?;
+            .context("KMS did not make a contact's lookup value")?;
         Ok(mac.mac().context("KMS made no MAC")?.as_ref().to_vec())
     }
 
     async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>> {
-        // Under the lookup key, apart from every phone: a phone's message is digits alone.
+        // Under the lookup key, apart from every phone, whose message is digits alone, and e-mail, which holds an `@`: a CI
+        // is base64.
         let mac = self
             .client
             .generate_mac()
@@ -458,9 +464,15 @@ mod tests {
     }
 
     #[test]
-    fn a_phone_is_compared_by_its_digits() {
-        assert_eq!(super::phone_digits("010-0000-0000"), "01000000000");
-        assert_eq!(super::phone_digits(" 010 0000 0000 "), "01000000000");
+    fn a_phone_is_compared_by_its_digits_and_an_email_in_lower_case() {
+        for (contact, by) in [
+            ("010-0000-0000", "01000000000"),
+            (" 010 0000 0000 ", "01000000000"),
+            (" Member.1@Example.com ", "member.1@example.com"),
+            ("전화 없음", ""),
+        ] {
+            assert_eq!(super::found_by(contact), by);
+        }
     }
 
     #[tokio::test]

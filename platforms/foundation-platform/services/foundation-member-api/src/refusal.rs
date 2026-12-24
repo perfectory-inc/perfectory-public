@@ -89,7 +89,7 @@ pub enum Reason {
     /// A placement names no office, business or role that could be.
     PlacementInvalid,
     /// The phone number has no digit.
-    PhoneInvalid,
+    ContactInvalid,
     /// The body holds nothing.
     PhotoEmpty,
     /// The reader cannot read the photo.
@@ -277,7 +277,7 @@ impl Reason {
                 "placement_invalid",
                 "번호와 직위를 다시 확인해 주세요.",
             ),
-            Self::PhoneInvalid => (INVALID, "phone_invalid", "전화번호에 숫자가 없습니다."),
+            Self::ContactInvalid => (INVALID, "contact_invalid", "이메일이나 휴대폰 번호를 적어 주세요."),
             Self::PhotoEmpty => (INVALID, "empty", "빈 파일입니다."),
             Self::PhotoUnreadable => (INVALID, "unreadable", "읽을 수 없는 파일입니다."),
             Self::TooManyPages => (INVALID, "too_many_pages", "쪽이 너무 많아요."),

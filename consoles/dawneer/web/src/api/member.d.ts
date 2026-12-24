@@ -770,7 +770,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 직원이 서류의 휴대폰 번호로 회원을 찾는다. 번호는 키 해시로만 비교하고, 찾은 것은 감사한다. */
+        /** 직원이 이메일이나 휴대폰 번호로 회원을 찾는다. 키 해시로만 비교하고, 찾은 것은 감사한다. */
         post: operations["staffMemberLookup"];
         delete?: never;
         options?: never;
@@ -2059,10 +2059,10 @@ export interface components {
             /** @description 다음 쪽의 before. 마지막 쪽이면 null. */
             next_before: string | null;
         };
-        /** @description 직원이 서류의 휴대폰 번호로 회원을 찾는다(본인인증이 안 되거나 명부에 늦게 오르는 사무소의 수동 확인). 번호는 키 해시로만 찾고 남기지 않는다. */
+        /** @description 직원이 이메일이나 휴대폰 번호로 회원을 찾는다(서류를 직접 확인할 때, 회원이 메일로 제 정보를 물을 때). 키 해시로만 찾고 남기지 않는다. */
         StaffMemberLookup: {
-            /** @description 서류에 적힌 휴대폰 번호. 숫자만 비교한다. */
-            phone: string;
+            /** @description 이메일(대소문자를 가리지 않는다)이나 휴대폰 번호(숫자만 비교한다). */
+            contact: string;
         };
         /** @description 직원이 보는 회원의 소속 하나. 끝난 것도 나온다. */
         StaffMembership: {
@@ -2092,6 +2092,7 @@ export interface components {
             member_name: string | null;
             /** @description 소속들. 지금 것 먼저, 끝난 것도. */
             memberships: components["schemas"]["StaffMembership"][];
+            suspension: null | components["schemas"]["Suspension"];
         };
         /** @description 직원이 서류를 확인하고 회원을 조직에 넣는다. 끝난 소속을 되돌리는 길이기도 하다. */
         StaffPlacement: {
@@ -4480,7 +4481,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 그 번호를 지금 연락처로 가진 회원들. */
+            /** @description 그 이메일이나 번호를 지금 연락처로 가진 회원들. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4489,7 +4490,7 @@ export interface operations {
                     "application/json": components["schemas"]["FoundMember"][];
                 };
             };
-            /** @description 번호에 숫자가 없다. */
+            /** @description 이메일도 번호도 아니다. */
             422: {
                 headers: {
                     [name: string]: unknown;

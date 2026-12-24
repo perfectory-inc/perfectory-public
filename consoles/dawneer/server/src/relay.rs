@@ -176,6 +176,26 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("end"),
         ],
     ),
+    // A member suspended for breaking a rule of the terms, and the suspension lifted.
+    (
+        Method::POST,
+        &[
+            Literal("staff"),
+            Literal("members"),
+            Uuid,
+            Literal("suspension"),
+        ],
+    ),
+    (
+        Method::POST,
+        &[
+            Literal("staff"),
+            Literal("members"),
+            Uuid,
+            Literal("suspension"),
+            Literal("end"),
+        ],
+    ),
     // Claims to an office or a business: the list, one opened and decided, its earlier representatives asked about.
     (Method::GET, &[Literal("staff"), Literal("claims")]),
     (Method::GET, &[Literal("staff"), Literal("claims"), Uuid]),
@@ -464,6 +484,10 @@ mod tests {
         assert!(member_allowed(
             &Method::POST,
             &format!("staff/members/{member}/memberships/{member}/end")
+        ));
+        assert!(!member_allowed(
+            &Method::GET,
+            &format!("staff/members/{member}/suspension")
         ));
         assert!(member_allowed(&Method::GET, "staff/claims"));
         assert!(member_allowed(

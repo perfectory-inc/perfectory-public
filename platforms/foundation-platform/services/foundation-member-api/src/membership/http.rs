@@ -117,6 +117,9 @@ pub struct StaffMemberships {
     /// 회원의 이름. 회원 정보에 이름이 없으면 null.
     #[schema(required = true)]
     pub member_name: Option<String>,
+    /// 지금의 정지. 정지되지 않았으면 null.
+    #[schema(required = true)]
+    pub suspension: Option<Suspension>,
     /// 소속들. 지금 것 먼저, 끝난 것도.
     pub memberships: Vec<StaffMembership>,
 }
@@ -616,6 +619,7 @@ pub(crate) async fn staff_list(
         return Err(Reason::NoSuchMember.into());
     }
     let places = store::of_member(&mut reads, member_id, None, true).await?;
+    let suspension = suspension::now(&mut reads, member_id).await?;
     drop(reads);
     looked(
         &state.pool,
@@ -629,6 +633,7 @@ pub(crate) async fn staff_list(
     let mut names = names(&state.pool, vault, [member_id].into()).await?;
     Ok(Json(StaffMemberships {
         member_name: names.remove(&member_id),
+        suspension,
         memberships: places.into_iter().map(Into::into).collect(),
     }))
 }

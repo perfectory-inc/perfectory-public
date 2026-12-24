@@ -1,6 +1,7 @@
 // Words for a claim to an office or a business, and for the places members hold in them.
 import {
 	ApiError,
+	type NewSuspension,
 	type StaffClaim,
 	type StaffClaimRow,
 	type StaffMembership,
@@ -152,6 +153,15 @@ export const ENDED_LABEL: Record<
 	organization_closed: "폐업함",
 };
 
+/** The rules of the terms a member is suspended for breaking. */
+export const RULE_LABEL: Record<NewSuspension["rule"], string> = {
+	false_listing: "허위·과장 매물, 남의 매물 복제",
+	impersonation: "남의 이름을 쓰거나 인증을 속이려 함",
+	scraping: "자동화된 수단으로 정보를 대량 수집",
+	disruption: "서비스 운영 방해",
+	personal_data: "다른 이용자의 개인정보 수집·공개",
+};
+
 export const STANDING: Record<
 	StaffMembership["organization"]["standing"],
 	[Tone, string]
@@ -161,11 +171,14 @@ export const STANDING: Record<
 	closed: ["bad", "폐업"],
 };
 
-/** A refusal of the member service's staff routes; its own words say which claim or member it is about. */
-export function staffRefusal(error: unknown): string {
+/** A refusal of the member service's staff routes, `needs` the role they ask; its own words say which claim or member
+ * it is about. */
+export function staffRefusal(
+	error: unknown,
+	needs = "회원과 신청을 볼 역할(BrokerVerifier)",
+): string {
 	if (!(error instanceof ApiError))
 		return error instanceof Error ? error.message : String(error);
-	if (error.status === 403)
-		return "회원과 신청을 볼 역할(BrokerVerifier)이 없습니다.";
+	if (error.status === 403) return `${needs}이 없습니다.`;
 	return error.message;
 }

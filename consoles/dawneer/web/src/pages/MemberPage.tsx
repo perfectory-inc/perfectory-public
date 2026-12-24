@@ -1,9 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import type {
 	DawneerClient,
+	NewSuspension,
 	StaffMembership,
+	StaffMemberships,
 	StaffPlacement,
 } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
@@ -12,6 +14,7 @@ import {
 	ENDED_LABEL,
 	KIND_LABEL,
 	ROLE_LABEL,
+	RULE_LABEL,
 	registrationNumber,
 	STANDING,
 	staffRefusal,
@@ -25,7 +28,8 @@ const INPUT = "mt-1 block w-full rounded border border-slate-300 p-1.5";
 const TD = "py-2 pr-3 align-top";
 const MEMO = "메모 (필수, 확인한 서류와 이유. 개인정보는 적지 마세요)";
 
-/** A member's places in offices and businesses, which staff end, put back and add on the documents they checked. */
+/** A member found by e-mail or phone: their places in offices and businesses, which staff end, put back and add on the
+ * documents they checked, and their suspension. */
 export function MemberPage({
 	client,
 	opened,
@@ -34,9 +38,9 @@ export function MemberPage({
 	/** The member a link names. */
 	opened: string | null;
 }) {
-	const [phone, setPhone] = useState("");
+	const [contact, setContact] = useState("");
 	const lookup = useMutation({
-		mutationFn: () => client.staffLookupMember(phone.trim()),
+		mutationFn: () => client.staffLookupMember(contact.trim()),
 		onSuccess: (found) => {
 			const [only, ...others] = found;
 			if (only && others.length === 0)
@@ -54,17 +58,17 @@ export function MemberPage({
 				}}
 			>
 				<label className="block">
-					<span className="text-slate-500">회원의 휴대전화 번호</span>
+					<span className="text-slate-500">회원의 이메일이나 휴대폰 번호</span>
 					<input
-						className="mt-1 block rounded border border-slate-300 p-1.5"
-						inputMode="tel"
-						value={phone}
-						onChange={(event) => setPhone(event.target.value)}
+						className="mt-1 block w-72 rounded border border-slate-300 p-1.5"
+						maxLength={320}
+						value={contact}
+						onChange={(event) => setContact(event.target.value)}
 					/>
 				</label>
 				<button
 					type="submit"
-					disabled={!phone.trim() || lookup.isPending}
+					disabled={!contact.trim() || lookup.isPending}
 					className="rounded bg-slate-900 px-4 py-1.5 text-white disabled:opacity-40"
 				>
 					회원 찾기
@@ -75,7 +79,7 @@ export function MemberPage({
 					</p>
 				)}
 				{lookup.data?.length === 0 && (
-					<p className="text-slate-500">그 번호의 회원이 없습니다.</p>
+					<p className="text-slate-500">그 이메일이나 번호를 쓰는 회원이 없습니다.</p>
 				)}
 				{lookup.data && lookup.data.length > 1 && (
 					<ul className="flex flex-wrap gap-2">
@@ -142,6 +146,14 @@ function OneMember({
 						{staffRefusal(places.error)}
 					</p>
 				)}
+				{places.data && (
+					<Suspended
+						client={client}
+						memberId={memberId}
+						of={places.data}
+						settled={settled.onSettled}
+					/>
+				)}
 				{places.data?.memberships.length === 0 && (
 					<p className="text-slate-500">소속된 곳이 없습니다.</p>
 				)}
@@ -193,6 +205,145 @@ function OneMember({
 			<NewPlace busy={busy} onPlace={(placement) => place.mutate(placement)} />
 			<MemberDocuments client={client} memberId={memberId} />
 		</>
+	);
+}
+
+/** Whether the member is suspended, with the acts that suspend them, change it and lift it. */
+function Suspended({
+	client,
+	memberId,
+	of: { member_name, suspension },
+	settled,
+}: {
+	client: DawneerClient;
+	memberId: string;
+	of: StaffMemberships;
+	settled: () => void;
+}) {
+	const [rule, setRule] = useState<NewSuspension["rule"] | "">("");
+	const [day, setDay] = useState("");
+	const [endless, setEndless] = useState(false);
+	const suspend = useMutation({
+		mutationFn: (suspension: NewSuspension) =>
+			client.staffSuspendMember(memberId, suspension),
+		onSettled: settled,
+	});
+	const lift = useMutation({
+		mutationFn: (note: string) => client.staffEndSuspension(memberId, note),
+		onSettled: settled,
+	});
+	const busy = suspend.isPending || lift.isPending;
+	const last = suspend.submittedAt > lift.submittedAt ? suspend : lift;
+	const stands = suspension ? (
+		<>
+			{suspension.until ? (
+				<>
+					<When iso={suspension.until} /> 까지
+				</>
+			) : (
+				"끝나는 날 없음"
+			)}
+			{suspension.rule && ` · ${RULE_LABEL[suspension.rule]}`}
+		</>
+	) : (
+		"정지되지 않음"
+	);
+	const now: [string, ReactNode][] = [
+		["회원", member_name ?? "이름 모름"],
+		["정지", stands],
+	];
+	return (
+		<div className="flex flex-wrap items-center gap-2">
+			{suspension ? (
+				<>
+					<Badge tone="bad">정지됨</Badge> <span>{stands}</span>
+				</>
+			) : (
+				<Badge tone="ok">쓸 수 있음</Badge>
+			)}
+			<ConfirmAction
+				label={suspension ? "정지 바꾸기" : "정지"}
+				title={suspension ? "회원 정지 바꾸기" : "회원 정지"}
+				now={now}
+				effects={[
+					"다음 요청부터 새로 하는 일이 모두 막힙니다. 로그인해 내 정보를 보고, 문의하고, 탈퇴하는 것은 됩니다.",
+					"회원에게 어긴 항과 끝나는 날이 보입니다. 메모는 보이지 않습니다.",
+					"끝나는 날이 지나면 저절로 풀립니다.",
+				]}
+				memo="메모 (필수, 무엇을 보고 정했는지. 개인정보는 적지 마세요)"
+				disabled={busy}
+				incomplete={!rule || !(day || endless)}
+				onConfirm={(note) =>
+					rule &&
+					suspend.mutate({
+						rule,
+						// The whole of that day here.
+						until: endless
+							? null
+							: new Date(`${day}T23:59:59+09:00`).toISOString(),
+						note,
+					})
+				}
+				className="rounded border border-red-300 px-2 py-0.5 text-red-700 disabled:opacity-40"
+			>
+				<label className="block">
+					<span className="text-slate-500">어긴 항 (필수)</span>
+					<select
+						className={INPUT}
+						value={rule}
+						onChange={(event) =>
+							setRule(event.target.value as NewSuspension["rule"])
+						}
+					>
+						<option value="" disabled>
+							고르세요
+						</option>
+						{Object.entries(RULE_LABEL).map(([id, label]) => (
+							<option key={id} value={id}>
+								{label}
+							</option>
+						))}
+					</select>
+				</label>
+				<label className="block">
+					<span className="text-slate-500">
+						끝나는 날 (필수, 그날까지 정지됩니다)
+					</span>
+					<input
+						type="date"
+						className={INPUT}
+						disabled={endless}
+						value={day}
+						onChange={(event) => setDay(event.target.value)}
+					/>
+				</label>
+				<label className="flex items-center gap-2">
+					<input
+						type="checkbox"
+						checked={endless}
+						onChange={(event) => setEndless(event.target.checked)}
+					/>
+					끝나는 날 없이 정지
+				</label>
+			</ConfirmAction>
+			{suspension && (
+				<ConfirmAction
+					label="정지 풀기"
+					title="회원 정지 풀기"
+					now={now}
+					effects={["회원이 바로 전처럼 쓸 수 있습니다."]}
+					memo="메모 (필수, 푸는 이유. 개인정보는 적지 마세요)"
+					disabled={busy}
+					onConfirm={(note) => lift.mutate(note)}
+					className="rounded border border-slate-300 px-2 py-0.5 disabled:opacity-40"
+				/>
+			)}
+			{last.isError && !busy && (
+				<p role="alert" className="text-red-700">
+					{staffRefusal(last.error, "회원을 정지할 역할(Admin, Operator)")}
+				</p>
+			)}
+		</div>
 	);
 }
 

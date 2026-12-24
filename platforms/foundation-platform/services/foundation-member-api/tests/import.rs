@@ -33,7 +33,7 @@ use foundation_member_api::{
     nts::{Asked, BusinessRegistry, BusinessStatus, Registered},
     organization::Kind,
     papers::Area,
-    vault::{phone_digits, Vault},
+    vault::{found_by, Vault},
 };
 use serde_json::json;
 use shared::{
@@ -74,8 +74,8 @@ impl Vault for TestVault {
         Ok(String::from_utf8(value.iter().map(|byte| !byte).collect())?)
     }
 
-    async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
-        Ok(format!("lookup:{}", phone_digits(phone)).into_bytes())
+    async fn lookup(&self, contact: &str) -> anyhow::Result<Vec<u8>> {
+        Ok(format!("lookup:{}", found_by(contact)).into_bytes())
     }
 
     async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>> {
