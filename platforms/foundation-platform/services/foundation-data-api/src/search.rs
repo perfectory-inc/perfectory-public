@@ -328,13 +328,13 @@ async fn lots(
             // Shown in every region the words name.
             roads.retain(|road| road.matched != LotMatch::Exact || road.name != named.name);
         }
-        let names: BTreeSet<&str> = named
+        let asked: BTreeSet<&str> = named
             .iter()
             .filter(|road| !road.sigungu.is_empty())
             .map(|road| road.name.as_str())
             .chain(roads.iter().map(|road| road.name.as_str()))
             .collect();
-        let addresses = addresses(connection, &state.road_table, &names, &typed)?;
+        let addresses = addresses(connection, &state.road_table, &asked, &typed)?;
         if let Some(named) = &named {
             hits.extend(addresses_under(&addresses, named, &typed, limit));
         }
@@ -791,7 +791,9 @@ fn addresses_of(
         .flat_map(|road| {
             addresses
                 .iter()
-                .filter(|address| address.sigungu == road.sigungu && address.road_name == road.name)
+                .filter(|address| {
+                    (&address.sigungu, &address.road_name) == (&road.sigungu, &road.name)
+                })
                 .map(|address| address.hit(&road.shown, road.matched, typed))
         })
         .take(limit)
@@ -957,8 +959,8 @@ mod tests {
         let words = lot::road_words(&typed.place).unwrap_or_default();
         let road = under(&connection, "regions", &words, &BTreeMap::new(), near)?;
         let names = BTreeSet::from([road.name.as_str()]);
-        let read = addresses(&connection, "road_addresses", &names, &typed)?;
-        Ok(addresses_under(&read, &road, &typed, 4)
+        let buildings = addresses(&connection, "road_addresses", &names, &typed)?;
+        Ok(addresses_under(&buildings, &road, &typed, 4)
             .into_iter()
             .map(|hit| hit.label)
             .collect())
@@ -1053,8 +1055,8 @@ mod tests {
         let hits = |typed: &str, limit| -> anyhow::Result<Vec<LotHit>> {
             let typed = lot::parse(typed).ok_or_else(|| anyhow::anyhow!("not a number"))?;
             let names = BTreeSet::from(["가나대로"]);
-            let read = addresses(&connection, "road_addresses", &names, &typed)?;
-            Ok(addresses_of(&read, &roads, &typed, limit))
+            let buildings = addresses(&connection, "road_addresses", &names, &typed)?;
+            Ok(addresses_of(&buildings, &roads, &typed, limit))
         };
         let found: Vec<(String, String)> = hits("가나대로 12", 10)?
             .into_iter()
