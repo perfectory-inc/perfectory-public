@@ -5,9 +5,9 @@ import "./gate.css";
 /** 로그인 앞에 서는 화면 하나: 가운데에 까닭과 할 일 하나. */
 export function Gate({ title, description, urgent, action }: { title: string; description: string; urgent?: boolean; action: ReactNode }) {
   return (
-    <main className="gate" role={urgent ? "alert" : undefined}>
+    <main className="gate">
       <Card gap="24" as="div">
-        <div className="gate__words">
+        <div className="gate__words" role={urgent ? "alert" : undefined}>
           <Text as="h1" typography="title">
             {title}
           </Text>

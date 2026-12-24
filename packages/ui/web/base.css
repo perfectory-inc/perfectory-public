@@ -68,6 +68,17 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* 펼친 내용은 넓은 표를 옆으로 밀어도 보이는 폭에 그대로 있는다. */
+.table-scroll:has(.table__below) {
+  container-type: inline-size;
+}
+
+.table__below {
+  position: sticky;
+  left: 0;
+  width: calc(100cqi - 8px);
+}
+
 /* 고른 자리로 미끄러진다. 자리는 React Aria 가 translate 로 옮긴다. */
 .segmented__pill {
   transition:

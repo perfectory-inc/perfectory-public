@@ -78,6 +78,14 @@ describe("objectText", () => {
     expect(objectText("listing", "00000000-0000-4000-8000-0000000000aa")).toBe("매물 0000…00aa");
     expect(objectText("lane", "real_transaction")).toBe("작업 real_transaction");
   });
+
+  it("names what the member service calls a member by its action, and a look at many", () => {
+    const id = "00000000-0000-4000-8000-0000000000aa";
+    expect(objectText("member", id, "member.withdraw")).toBe("회원 0000…00aa");
+    expect(objectText("member", id, "terms.approve")).toBe("약관 초안 0000…00aa");
+    expect(objectText("member", "documents", "staff.documents_read")).toBe("서류 여러 건");
+    expect(objectText("listing", "review", "listing.review_read")).toBe("매물 여러 건");
+  });
 });
 
 describe("appliedViaHref", () => {
