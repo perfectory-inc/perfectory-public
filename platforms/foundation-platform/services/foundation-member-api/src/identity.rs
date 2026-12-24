@@ -2,8 +2,10 @@
 //!
 //! The service starts a verification for the signed-in caller and hands the web the agency's window and a handle; the
 //! web hands back the handle with the id the window returned (`<handle>.<id>`, the requests' `identity_token`), and the
-//! service redeems it with the agency, server to server, for the person's CI and name, for that caller alone. Neither is kept: the CI becomes its HMAC (`Vault::identity`) and the name is only
-//! compared. The agency is NICE (`crate::nice`).
+//! service redeems it with the agency, server to server, for the person's CI and name, for that caller alone. Neither is
+//! kept: each becomes a keyed hash (`Vault::identity`). A person verifies once, as they join; a claim compares the name
+//! written on it with that hash ([`name_is`]). They verify again only when their name changed or none was kept. The agency
+//! is NICE (`crate::nice`).
 
 use anyhow::anyhow;
 use async_trait::async_trait;
@@ -78,7 +80,7 @@ pub struct IdentityVerificationStart {
     pub return_url: String,
 }
 
-/// 본인인증 시작: 본인인증 기관(NICE)의 창 주소와 이 로그인에 봉인된 handle 을 준다. 창이 돌려준 `web_transaction_id` 를 붙인 `<handle>.<web_transaction_id>` 가 가입·사업자·사무소 청구의 `identity_token` 이다(10분 안, 한 번).
+/// 본인인증 시작: 본인인증 기관(NICE)의 창 주소와 이 로그인에 봉인된 handle 을 준다. 창이 돌려준 `web_transaction_id` 를 붙인 `<handle>.<web_transaction_id>` 가 가입과 본인인증 다시 하기의 `identity_token` 이다(10분 안, 한 번).
 #[utoipa::path(
     post,
     path = "/v1/members/me/identity-verifications",
@@ -142,8 +144,58 @@ pub(crate) async fn prove(state: &AppState, subject: &str, token: &str) -> Resul
     Ok(Proven { ci_hmac, name_hash })
 }
 
-/// A verification a member who has none records (contract `IdentityRecord`): a member imported from the old
-/// Gongzzang without a CI verifies once at their next sign-in.
+/// What a name written on a claim is to the member who makes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum NameIs {
+    /// The one their verification gave; any at all for the owner's temporary member, whose mark stands in for it.
+    Theirs,
+    /// Another than the one their verification gave.
+    Another,
+    /// Their verification kept no name.
+    Unknown,
+    /// They have no verification.
+    Unverified,
+}
+
+/// The hash of the name the newest verification of `v`, a row of `member.identity_verification`, gave; null when none.
+pub(crate) const NAME_HASH: &str = "coalesce((SELECT n.name_hash FROM member.verified_name n \
+     WHERE n.member_id = v.member_id ORDER BY n.recorded_at DESC LIMIT 1), v.name_hash)";
+
+/// What the name whose keyed hash is `written` is to `member_id`. The mark of a `load` member stands in for nothing
+/// here: only the owner's `temporary` one claims without a verification.
+///
+/// # Errors
+/// The store cannot be read.
+pub(crate) async fn name_is(
+    pool: &sqlx::PgPool,
+    member_id: uuid::Uuid,
+    written: &[u8],
+) -> sqlx::Result<NameIs> {
+    let temporary: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.synthetic_member WHERE member_id = $1 AND kind = 'temporary')",
+    )
+    .bind(member_id)
+    .fetch_one(pool)
+    .await?;
+    if temporary {
+        return Ok(NameIs::Theirs);
+    }
+    let held: Option<Option<Vec<u8>>> = sqlx::query_scalar(&format!(
+        "SELECT {NAME_HASH} FROM member.identity_verification v WHERE v.member_id = $1"
+    ))
+    .bind(member_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(match held {
+        None => NameIs::Unverified,
+        Some(None) => NameIs::Unknown,
+        Some(Some(name)) if name == written => NameIs::Theirs,
+        Some(Some(_)) => NameIs::Another,
+    })
+}
+
+/// A member's verification to record (contract `IdentityRecord`): the first of one imported from the old Gongzzang
+/// without a CI, or another of one whose name changed or was not kept.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IdentityRecord {
@@ -154,7 +206,7 @@ pub struct IdentityRecord {
 /// What recording a member's verification came to.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Recorded {
-    /// The member holds the verification now, or held this one already.
+    /// The member holds the verification now, or held this person's already: its name is theirs from now on.
     Verified,
     /// The member holds another person's verification.
     Mismatch,
@@ -179,17 +231,35 @@ pub async fn record(
     zitadel_sub: &str,
     (ci_hmac, name_hash): (&[u8], &[u8]),
 ) -> anyhow::Result<Recorded> {
-    let own: Option<Vec<u8>> =
-        sqlx::query_scalar("SELECT ci_hmac FROM member.identity_verification WHERE member_id = $1")
-            .bind(member_id)
-            .fetch_optional(pool)
+    let own: Option<(Vec<u8>, Option<Vec<u8>>)> = sqlx::query_as(&format!(
+        "SELECT v.ci_hmac, {NAME_HASH} FROM member.identity_verification v WHERE v.member_id = $1"
+    ))
+    .bind(member_id)
+    .fetch_optional(pool)
+    .await?;
+    if let Some((own, name)) = own {
+        if own != ci_hmac {
+            return Ok(Recorded::Mismatch);
+        }
+        if name.as_deref() != Some(name_hash) {
+            let mut tx = pool.begin().await?;
+            sqlx::query("INSERT INTO member.verified_name (member_id, name_hash) VALUES ($1, $2)")
+                .bind(member_id)
+                .bind(name_hash)
+                .execute(&mut *tx)
+                .await?;
+            let member_id = member_id.to_string();
+            crate::audit(
+                &mut tx,
+                "member.verify",
+                &format!("member:{member_id}"),
+                &member_id,
+                &json!({ "identity": "name_recorded" }),
+            )
             .await?;
-    if let Some(own) = own {
-        return Ok(if own == ci_hmac {
-            Recorded::Verified
-        } else {
-            Recorded::Mismatch
-        });
+            tx.commit().await?;
+        }
+        return Ok(Recorded::Verified);
     }
     let holder: Option<(uuid::Uuid, String, bool)> = sqlx::query_as(
         "SELECT m.member_id, m.zitadel_sub, c.left_at IS NOT NULL FROM member.identity_verification v \
@@ -244,14 +314,14 @@ pub async fn record(
     }
 }
 
-/// 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증한다. 한 사람은 한 회원: 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴한다(중복).
+/// 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름을 바꿨거나 이름이 남아 있지 않은 회원이 다시 한다(그 이름이 이제 이 회원의 이름이다). 한 사람은 한 회원: 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴한다(중복).
 #[utoipa::path(
     post,
     path = "/v1/members/me/identity",
     operation_id = "recordIdentityVerification",
     request_body = contract::IdentityRecord,
     responses(
-        (status = 204, description = "이 회원이 그 본인인증을 가졌다(이미 같은 것을 가졌어도)."),
+        (status = 204, description = "이 회원이 그 본인인증을 가졌다(이미 같은 사람의 것을 가졌으면 이름만 새로 남는다)."),
         (status = 409, description = "code linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). code leaving: 그 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 된다)."),
         (status = 422, description = "code identity_refused: 본인인증 기관이 토큰을 받지 않았다. identity_mismatch: 이 회원은 다른 사람의 본인인증을 가졌다."),
     )

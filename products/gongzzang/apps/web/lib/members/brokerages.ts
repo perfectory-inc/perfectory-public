@@ -1,6 +1,6 @@
 /**
- * 중개사 인증: 회원 서비스가 본인인증 결과의 실명과 사무소 등록번호로 중개사 명부에서 대표를 찾아 소속으로
- * 올려요. 그 밖의 소속(소속 공인중개사·중개보조원)은 대표가 건넨 사무소 초대 링크(코드)로 바로 들어오고, 직위는
+ * 중개사 인증: 회원 서비스가 적은 이름을 가입 때 본인인증한 이름과 견주고, 사무소 등록번호로 중개사 명부에서 대표를 찾아
+ * 소속으로 올려요. 그 밖의 소속(소속 공인중개사·중개보조원)은 대표가 건넨 사무소 초대 링크(코드)로 바로 들어오고, 직위는
  * 대표가 정해요. 소속이 곧 중개사예요(토큰 역할이 아니에요). 공짱 API 가 옮겨 줘요.
  */
 
@@ -59,13 +59,16 @@ export async function fetchMyBrokerages(): Promise<BrokerageMembership[]> {
   return z.object({ brokerages: z.array(MembershipSchema) }).parse(json).brokerages;
 }
 
-/** `POST /me/brokerages` — 대표가 등록번호와 본인인증 결과 토큰으로 인증해요. 이미 소속이면 그대로. */
+/** `POST /me/brokerages` — 대표가 등록번호와 본인인증한 이름으로 인증해요. 이미 소속이면 그대로. */
 export async function claimBrokerage(
   registrationNo: string,
-  identityToken: string,
+  representativeName: string,
 ): Promise<BrokerageMembership> {
   const json = await apiProxyClient.brokerageClaim.postJson<unknown>({
-    json: { registration_no: registrationNo.trim(), identity_token: identityToken },
+    json: {
+      registration_no: registrationNo.trim(),
+      representative_name: representativeName.trim(),
+    },
   });
   return MembershipSchema.parse(json);
 }
@@ -82,7 +85,7 @@ export async function fetchBrokerageInvite(
   return InviteSchema.parse(json);
 }
 
-/** 초대 링크: 이 주소를 열면 로그인·본인인증 뒤 사무소에 합류해요. */
+/** 초대 링크: 이 주소를 열면 로그인·가입 뒤 사무소에 합류해요. */
 export function inviteLink(origin: string, code: string): string {
   return `${origin}${ROUTES.invite(code)}`;
 }
@@ -97,14 +100,11 @@ export async function fetchInvitedBrokerage(code: string): Promise<InvitedBroker
   }
 }
 
-/** `POST /me/brokerage-invites/{code}/join` — 본인인증 결과 토큰으로 합류해요. 이미 소속이면 그대로. */
-export async function joinBrokerage(
-  code: string,
-  identityToken: string,
-): Promise<BrokerageMembership> {
+/** `POST /me/brokerage-invites/{code}/join` — 본인인증한 이름으로 합류해요. 이미 소속이면 그대로. */
+export async function joinBrokerage(code: string, name: string): Promise<BrokerageMembership> {
   const json = await apiProxyClient.brokerageJoin.postJson<unknown>(
     { code },
-    { json: { identity_token: identityToken } },
+    { json: { name: name.trim() } },
   );
   return MembershipSchema.parse(json);
 }
@@ -132,7 +132,7 @@ export async function removeOfficeMember(brokerageId: string, memberId: string):
   await apiProxyClient.officeMemberRemove.post({ brokerage_id: brokerageId, member_id: memberId });
 }
 
-/** 공짱 API 가 거절한 사유(문제 응답의 `title`) — 명부에 없음, 본인인증이 다름, 하루 시도 초과 등. */
+/** 공짱 API 가 거절한 사유(문제 응답의 `title`) — 명부에 없음, 이름이 다름, 하루 시도 초과 등. */
 export function claimRefusal(error: unknown): string | null {
   const { title } = refusalOf(error);
   return typeof title === "string" && title.length > 0 ? title : null;

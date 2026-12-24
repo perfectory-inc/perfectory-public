@@ -30,7 +30,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 초대 코드로 사무소에 합류한다. 코드가 대표의 동의라서 대표가 받는 단계는 없다. 본인인증 실명이 명부의 그 사무소에 있으면 명부의 직위로, 없으면 중개보조원으로 시작하고, 직위는 대표가 바꾼다. 이미 소속이면 그대로 답한다. */
+        /** 초대 코드로 사무소에 합류한다. 코드가 대표의 동의라서 대표가 받는 단계는 없다. 적은 이름은 가입 때 본인인증한 이름과 같아야 하고, 그 이름이 명부의 그 사무소에 있으면 명부의 직위로, 없으면 중개보조원으로 시작하고, 직위는 대표가 바꾼다. 이미 소속이면 그대로 답한다. */
         post: operations["joinBrokerage"];
         delete?: never;
         options?: never;
@@ -187,7 +187,7 @@ export interface paths {
         /** 부른 회원이 지금 소속된 사무소들(대표·소속 공인중개사·중개보조원). */
         get: operations["myBrokerages"];
         put?: never;
-        /** 대표의 사무소 인증: 본인인증 실명과 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 이미 그렇게 서 있으면 그대로 답한다. 소속 공인중개사·중개보조원은 이 길이 아니라 사무소 초대 코드로 든다. */
+        /** 대표의 사무소 인증: 가입 때 본인인증한 이름과 같은 대표자명과 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 이미 그렇게 서 있으면 그대로 답한다. 소속 공인중개사·중개보조원은 이 길이 아니라 사무소 초대 코드로 든다. */
         post: operations["claimBrokerage"];
         delete?: never;
         options?: never;
@@ -325,7 +325,7 @@ export interface paths {
         /** 부른 회원이 지금 대표로 인증된 사업자들. */
         get: operations["myBusinesses"];
         put?: never;
-        /** 사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(본인인증 실명)·상호·사업장 주소를 모두 맞추고 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다. */
+        /** 사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(대표 본인이면 가입 때 본인인증한 이름과 같아야 한다)·상호·사업장 주소를 모두 맞추고 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다. */
         post: operations["claimBusiness"];
         delete?: never;
         options?: never;
@@ -394,7 +394,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증한다. 한 사람은 한 회원: 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴한다(중복). */
+        /** 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름을 바꿨거나 이름이 남아 있지 않은 회원이 다시 한다(그 이름이 이제 이 회원의 이름이다). 한 사람은 한 회원: 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴한다(중복). */
         post: operations["recordIdentityVerification"];
         delete?: never;
         options?: never;
@@ -411,7 +411,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 본인인증 시작: 본인인증 기관(NICE)의 창 주소와 이 로그인에 봉인된 handle 을 준다. 창이 돌려준 `web_transaction_id` 를 붙인 `<handle>.<web_transaction_id>` 가 가입·사업자·사무소 청구의 `identity_token` 이다(10분 안, 한 번). */
+        /** 본인인증 시작: 본인인증 기관(NICE)의 창 주소와 이 로그인에 봉인된 handle 을 준다. 창이 돌려준 `web_transaction_id` 를 붙인 `<handle>.<web_transaction_id>` 가 가입과 본인인증 다시 하기의 `identity_token` 이다(10분 안, 한 번). */
         post: operations["startIdentityVerification"];
         delete?: never;
         options?: never;
@@ -597,7 +597,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, `address_unchecked` 주소를 못 맞췄는데 중개사무소 신호가 있음, `named_in_building` 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다), 오래된 것부터. */
+        /** 직원 확인을 기다리는 사업자 인증 신청들(represented 시험 회원이 신청했는데 다른 회원이 이미 대표, `address_unchecked` 주소를 못 맞췄는데 중개사무소 신호가 있음, `named_in_building` 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다), 오래된 것부터. */
         get: operations["staffBusinessRequests"];
         put?: never;
         post?: never;
@@ -890,12 +890,12 @@ export interface components {
             /** @description 명부의 영업 상태 이름 (영업·휴업·폐업 등). */
             status_name: string | null;
         };
-        /** @description 대표의 사무소 인증: 본인인증 결과의 실명과 중개사무소 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 소속 공인중개사·중개보조원은 사무소 초대 코드로 든다(BrokerageJoin). 실명은 비교에만 쓰고 남기지 않는다. */
+        /** @description 대표의 사무소 인증: 가입 때 본인인증한 이름과 중개사무소 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 소속 공인중개사·중개보조원은 사무소 초대 코드로 든다(BrokerageJoin). */
         BrokerageClaim: {
-            /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번. */
-            identity_token: string;
             /** @description 중개사무소 등록번호 (법정 게시 정보). */
             registration_no: string;
+            /** @description 사무소 대표자명, 곧 신청하는 회원의 이름. 가입 때 본인인증한 이름과 같아야 하고(띄어쓰기는 따지지 않는다), 이 이름을 명부에서 찾는다. 남기지 않는다. */
+            representative_name: string;
         };
         /** @description 사무소의 지금 초대 코드. 대표만 본다. 공짱 화면은 이 코드로 초대 링크를 만들고 코드도 함께 보여 손으로 칠 수 있게 한다. 다시 만들면 옛 코드는 바로 받지 않는다. */
         BrokerageInvite: {
@@ -917,10 +917,10 @@ export interface components {
              */
             made_at: string;
         };
-        /** @description 사무소 초대 코드로 합류: 코드가 대표의 동의라서 대표가 받는 단계는 없다. 본인인증 결과의 실명이 중개사 명부의 그 사무소에 있으면 명부의 직위(소속 공인중개사·중개보조원)로, 없으면 중개보조원으로 시작하고, 직위는 대표가 정한다. 실명은 명부와 비교에만 쓰고 남기지 않는다. */
+        /** @description 사무소 초대 코드로 합류: 코드가 대표의 동의라서 대표가 받는 단계는 없다. 가입 때 본인인증한 이름이 중개사 명부의 그 사무소에 있으면 명부의 직위(소속 공인중개사·중개보조원)로, 없으면 중개보조원으로 시작하고, 직위는 대표가 정한다. */
         BrokerageJoin: {
-            /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번. */
-            identity_token: string;
+            /** @description 합류하는 회원의 이름. 가입 때 본인인증한 이름과 같아야 하고(띄어쓰기는 따지지 않는다), 이 이름을 명부에서 찾는다. 남기지 않는다. */
+            name: string;
         };
         /** @description 회원 하나가 중개사무소 하나에 속함. 이름은 명부에 있고 여기에 싣지 않는다. */
         BrokerageMembership: {
@@ -960,15 +960,13 @@ export interface components {
              */
             role: "broker" | "assistant";
         };
-        /** @description 회사 담당자의 사업자 인증 신청 쪽(인증 브리프 12.0z, 사장 12-02): 국세청은 이 대표자명으로 묻고(본인인증 실명이 아니다, 비교에만 쓰고 남기지 않는다), 맞으면 직원이 위임장과 인감증명서를 보고 받거나 거절한다. 서류는 POST /v1/members/me/business-documents 로 먼저 올린 이 회원의 것이어야 한다. */
+        /** @description 회사 담당자의 사업자 인증 신청 쪽(인증 브리프 12.0z, 사장 12-02): 국세청이 신청의 대표자명을 맞다 하면 직원이 위임장과 인감증명서를 보고 받거나 거절한다. 서류는 POST /v1/members/me/business-documents 로 먼저 올린 이 회원의 것이어야 한다. */
         BusinessAgent: {
             /**
              * Format: uuid
              * @description 올린 위임장(kind power_of_attorney)의 id.
              */
             power_of_attorney: string;
-            /** @description 사업자등록증의 대표자명, 적힌 그대로. */
-            representative_name: string;
             /**
              * Format: uuid
              * @description 올린 대표의 인감증명서(kind seal_certificate)의 id.
@@ -1007,22 +1005,22 @@ export interface components {
             /** @description 신뢰도가 x-member.certificates.confidence_floor 보다 낮은 줄에서 읽은 칸(업태·종목은 첫 줄): 회원이 사진과 맞춰 확인한다. */
             unsure: ("business_no" | "trade_name" | "corp_no" | "start_date" | "address" | "sectors" | "items")[];
         };
-        /** @description 사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 모두 맞아야(valid 01) 하고, 계속사업자여야 한다. 대표자명은 본인인증 결과의 실명이고(폼의 이름이 아니다) 비교에만 쓰고 남기지 않는다. 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 공백만 무시하고 글자를 그대로 맞춘다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState). */
+        /** @description 사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 모두 맞아야(valid 01) 하고, 계속사업자여야 한다. 대표 본인의 신청이면 대표자명이 가입 때 본인인증한 이름과 같아야 하고, 신청 때 본인인증을 다시 하지 않는다(이름을 바꿨거나 이름이 남아 있지 않으면 본인인증을 다시 한다). 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 공백만 무시하고 글자를 그대로 맞춘다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState). */
         BusinessClaim: {
             /** @description 사업자등록증의 사업장 소재지, 적힌 그대로(동·층·호까지). 맞으면 사업자 정보로 신청에 남는다. */
             address: string;
-            /** @description 회사 담당자(대표가 아닌 사람)의 신청: 대표자명과 위임장·인감증명서. 있으면 국세청에 이 대표자명으로 묻고, 맞으면 직원이 서류를 확인한다(delegated). 대표 본인이면 뺀다. */
+            /** @description 회사 담당자(대표가 아닌 사람)의 신청: 위임장·인감증명서. 있으면 대표자명을 본인인증한 이름과 견주지 않고, 국세청이 맞다 하면 직원이 서류를 확인한다(delegated). 대표 본인이면 뺀다. */
             agent?: components["schemas"]["BusinessAgent"];
             /** @description 사업자등록번호 10자리(하이픈 없이). */
             business_no: string;
             /** @description 법인이면 사업자등록증의 법인등록번호 13자리(하이픈 있어도 됨). 있으면 국세청 진위확인에 같이 보내(corp_no) 맞아야 하고, 신청에 남아 직거래 매물 등기부의 법인 소유자와 맞춘다. 개인사업자면 뺀다. */
             corp_no?: string;
-            /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번. */
-            identity_token: string;
             /** @description 사업자등록증의 주종목(첫 종목), 적힌 그대로. main_sector 와 같이 다룬다(b_type). */
             main_item?: string;
             /** @description 사업자등록증의 주업태(첫 업태), 적힌 그대로. 있으면 국세청 진위확인에 같이 보내고(b_sector), 맞지 않아도 거절하지 않고 빼고 다시 묻는다. 국세청이 맞다 한 것만 신청에 남는다. 부동산 중개면 중개사무소로 판정한다. */
             main_sector?: string;
+            /** @description 사업자등록증의 대표자명, 적힌 그대로. 대표 본인이면 가입 때 본인인증한 이름과 같아야 한다(띄어쓰기는 따지지 않는다). 국세청에 이 이름으로 묻고, 잠근 값(해시)만 남긴다. */
+            representative_name: string;
             /**
              * Format: date
              * @description 사업자등록증의 개업일. 맞으면 사업자 정보로 신청에 남는다.
@@ -1031,7 +1029,7 @@ export interface components {
             /** @description 사업자등록증의 상호, 적힌 그대로. 맞으면 사업자 정보로 신청에 남는다. */
             trade_name: string;
         };
-        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 예전 규칙으로 다른 대표가 있어 직원 확인을 기다린 신청(지금은 국세청이 맞다고 한 대표가 사업자를 이어받고 옛 대표는 빠지며 알림을 받는다, 사장 12-02), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다, delegated 회사 담당자의 신청이라 직원이 위임장·인감증명서를 확인한다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다. */
+        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 시험 회원이 신청했는데 다른 대표가 있어 직원 확인을 기다린다(회원의 신청은 국세청이 맞다고 한 대표가 사업자를 이어받고 옛 대표는 빠지며 알림을 받는다, 사장 12-02), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다, delegated 회사 담당자의 신청이라 직원이 위임장·인감증명서를 확인한다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다. */
         BusinessClaimState: {
             /** @description 사업자등록번호 10자리. */
             business_no: string;
@@ -1051,7 +1049,7 @@ export interface components {
              */
             decided_at: string | null;
             /**
-             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 예전 규칙으로 다른 대표가 있어 직원 확인(지금은 이어받음), address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, delegated 담당자 신청이라 위임장·인감증명서 직원 확인, refused 직원이 서류를 보고 거절.
+             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 시험 회원의 신청이고 다른 대표가 있어 직원 확인(회원의 신청은 이어받음), address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, delegated 담당자 신청이라 위임장·인감증명서 직원 확인, refused 직원이 서류를 보고 거절.
              * @enum {unknown}
              */
             state: "checking" | "joined" | "broker_office" | "represented" | "address_unchecked" | "named_in_building" | "delegated" | "refused";
@@ -1128,7 +1126,7 @@ export interface components {
              */
             member_id: string;
             /**
-             * @description represented 예전 규칙으로 다른 회원이 이미 대표(지금은 새 신청이 이어받아 이 대기열에 안 옴), address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음), delegated 회사 담당자가 위임장·인감증명서를 냈다(documents).
+             * @description represented 시험 회원의 신청이고 다른 회원이 이미 대표(회원의 신청은 이어받아 이 대기열에 안 옴), address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음), delegated 회사 담당자가 위임장·인감증명서를 냈다(documents).
              * @enum {unknown}
              */
             outcome: "represented" | "address_unchecked" | "named_in_building" | "delegated";
@@ -1146,6 +1144,8 @@ export interface components {
                  */
                 units: "met" | "unknown";
             } | null;
+            /** @description 참이면 시험 회원의 신청이다(aws-platform.contract.json identity.synthetic_members): 본인인증 없이 신청했고, 출시일에 회원과 함께 지워진다. */
+            test_member: boolean;
             /** @description 국세청이 맞다고 한 상호. */
             trade_name: string;
         };
@@ -1192,7 +1192,7 @@ export interface components {
         ConsentAction: {
             /** @description 행동. */
             action: string;
-            /** @description 지금 본인인증을 받을 수 있나. false 면 본인인증 기관이 아직 이어지지 않아 본인인증 시작이 503 이다: 가입과 신청 화면이 처음부터 준비 중이라고 말한다. */
+            /** @description 지금 본인인증을 받을 수 있나. false 면 본인인증 기관이 아직 이어지지 않아 본인인증 시작이 503 이다: 본인인증을 하는 가입과 본인인증 다시 하기 화면이 처음부터 준비 중이라고 말한다. 사업자·중개사 신청과 합류에는 본인인증이 필요 없다. */
             identity_ready: boolean;
             /** @description 같이 묻는 선택 판(기본 해제). */
             offered: components["schemas"]["ConsentTerms"][];
@@ -1263,9 +1263,9 @@ export interface components {
             /** @description 연락용 전화번호. */
             phone: string | null;
         };
-        /** @description 본인인증이 없는 회원이 한 번 본인인증한다(옛 공짱에서 CI 없이 가져온 회원). */
+        /** @description 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름을 바꿨거나 이름이 남아 있지 않은 회원이 다시 한다. */
         IdentityRecord: {
-            /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>". 회원 서비스가 CI 를 받고 그 HMAC 만 남긴다. */
+            /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>". 회원 서비스가 CI 와 이름을 받고 그 HMAC 만 남긴다. */
             identity_token: string;
         };
         /** @description 시작한 본인인증: 브라우저가 여는 본인인증 기관(NICE)의 창과, 이 로그인에 봉인된 handle. 서버에 남는 것은 없다(handle 이 상태를 싣는다). */
@@ -2002,7 +2002,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다. */
+            /** @description 이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다. */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2045,21 +2045,21 @@ export interface operations {
                     "application/json": components["schemas"]["BrokerageMembership"];
                 };
             };
-            /** @description 본인인증한 회원이 아니다(비교할 본인인증 기록이 없다). */
+            /** @description code not_verified: 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다. */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 거절했다(code: identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님, in_business 회사(사업자)에 소속된 회원). 하루 실패 수에 센다. */
+            /** @description 거절했다(code: invalid 이름이 비었음, name_mismatch 적은 이름이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님, in_business 회사(사업자)에 소속된 회원). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다. */
+            /** @description 이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다. */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -2560,7 +2560,7 @@ export interface operations {
                     "application/json": components["schemas"]["BrokerageMembership"];
                 };
             };
-            /** @description 본인인증한 회원이 아니다(비교할 본인인증 기록이 없다). */
+            /** @description code not_verified: 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다. */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2574,14 +2574,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 거절했다(code: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, in_business 회사(사업자)에 소속된 회원, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다. */
+            /** @description 거절했다(code: invalid 등록번호가 틀리거나 이름이 비었음, name_mismatch 적은 이름이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, in_business 회사(사업자)에 소속된 회원, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다. */
+            /** @description 이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다. */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3034,21 +3034,21 @@ export interface operations {
                     "application/json": components["schemas"]["BusinessClaimState"];
                 };
             };
-            /** @description 본인인증한 회원이 아니다(비교할 본인인증 기록이 없다). */
+            /** @description code not_verified: 견줄 본인인증한 이름이 없다(담당자의 신청은 본인인증 기록이 없다). 본인인증을 하고 다시 한다. */
             403: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소가 비었거나 김, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다. */
+            /** @description 거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소·대표자명이 비었거나 김, name_mismatch 적은 대표자명이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 본인인증을 묻지도 않는다. */
+            /** @description 이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 국세청에 묻지도 않는다. */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3222,7 +3222,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 이 회원이 그 본인인증을 가졌다(이미 같은 것을 가졌어도). */
+            /** @description 이 회원이 그 본인인증을 가졌다(이미 같은 사람의 것을 가졌으면 이름만 새로 남는다). */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -1,11 +1,12 @@
 /**
  * 본인인증(NICE): 회원 서비스가 본인인증 창 주소와 이 로그인에 봉인된 handle 을 주고, 창이 끝나 돌아오는 화면
  * (`ROUTES.identityReturn`)이 창의 거래 번호를 같은 브라우저의 이 화면에 알려요. 둘을 이은 "<handle>.<거래 번호>"
- * 가 사업자·중개사 인증에 보내는 결과 토큰이에요. 이름·CI 는 회원 서비스가 기관에 서버끼리 물어 받고, 웹은 보지 않아요.
+ * 가 가입과 본인인증 다시 하기에 보내는 결과 토큰이에요. 이름·CI 는 회원 서비스가 기관에 서버끼리 물어 받고, 웹은 보지 않아요.
  */
 
 import { z } from "zod";
 import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
+import { refusalOf } from "@/lib/api/refusal";
 import { ROUTES } from "@/lib/routes";
 
 /** 돌아온 화면이 거래 번호(없으면 null)를 알리는 채널. 창이 opener 를 잃어도(기관 화면의 COOP) 같은 출처면 닿아요. */
@@ -63,6 +64,12 @@ export async function identityToken(verification: Promise<string | null>): Promi
   const token = await verification;
   if (token === null) throw new IdentityNotFinished("identity verification not finished");
   return token;
+}
+
+/** 신청이 본인인증 때문에 거절됐는가: 남긴 이름이 없거나, 적은 이름이 본인인증한 이름과 달라요. */
+export function needsIdentity(error: unknown): boolean {
+  const { type } = refusalOf(error);
+  return typeof type === "string" && /\/identity-(not-verified|name-mismatch)$/.test(type);
 }
 
 /** 본인인증 단계에서 멈춘 사유의 문구 열쇠, 그 단계가 아니면 null. */

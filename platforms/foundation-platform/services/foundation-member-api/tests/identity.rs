@@ -108,6 +108,21 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         // Again with the same person: as it is; with another person: refused.
         assert_eq!(record(imported, "synthetic-imported", &[1_u8; 32]).await?, Recorded::Verified);
         assert_eq!(record(imported, "synthetic-imported", &[2_u8; 32]).await?, Recorded::Mismatch);
+        // Again with another name (a change of name): it is theirs from now on, appended beside the first, once.
+        for _ in 0..2 {
+            assert_eq!(
+                identity::record(&pool, &logins, &ledger, imported, "synthetic-imported", (&[1_u8; 32], &[7_u8; 32])).await?,
+                Recorded::Verified
+            );
+        }
+        let names: Vec<Vec<u8>> = sqlx::query_scalar(
+            "SELECT name_hash FROM member.identity_verification WHERE member_id = $1 \
+             UNION ALL SELECT name_hash FROM member.verified_name WHERE member_id = $1",
+        )
+        .bind(imported)
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(names, [b"name".to_vec(), vec![7_u8; 32]]);
         // A second imported account of the same person: its logins join the holder and it leaves, a duplicate.
         let duplicate = member(&pool, "synthetic-duplicate", false).await?;
         assert_eq!(record(duplicate, "synthetic-duplicate", &[1_u8; 32]).await?, Recorded::Linked);
@@ -133,7 +148,7 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         )
         .fetch_all(&pool)
         .await?;
-        assert_eq!(events, ["member.verify", "member.withdraw", "member.link"]);
+        assert_eq!(events, ["member.verify", "member.verify", "member.withdraw", "member.link"]);
         Ok(())
     })
     .await

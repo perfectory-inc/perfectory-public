@@ -15,26 +15,27 @@ use service_shell::{Caller, Json, Member, Path, Problem};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
-use crate::identity::{IdentityError, IdentityVerifier};
+use crate::identity::{name_is, NameIs};
+use crate::title_deed::name_hash;
 use crate::vault::Vault;
 use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
-/// The body of an office claim (`BrokerageClaim` of the contract). No `Debug`: the token names a person.
+/// The body of an office claim (`BrokerageClaim` of the contract). No `Debug`: it holds a person's name.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BrokerageClaim {
     /// The office's 등록번호.
     pub registration_no: String,
-    /// The identity verification's result token.
-    pub identity_token: String,
+    /// The office's 대표, the member themself.
+    pub representative_name: String,
 }
 
-/// The body of a join by an invite code (`BrokerageJoin` of the contract). No `Debug`: the token names a person.
+/// The body of a join by an invite code (`BrokerageJoin` of the contract). No `Debug`: it holds a person's name.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BrokerageJoin {
-    /// The identity verification's result token.
-    pub identity_token: String,
+    /// The member's own name.
+    pub name: String,
 }
 
 /// The body of a representative's change of a member's role (`BrokerageRoleChange` of the contract).
@@ -48,12 +49,10 @@ pub struct BrokerageRoleChange {
 /// Why a claim or a join was refused, counted against the member's day.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The registration number is not one the roster could hold.
+    /// The registration number or the name is not one the roster could hold.
     Invalid,
-    /// The verification agency refused the token.
-    IdentityRefused,
-    /// The verification names another person than the member's own.
-    IdentityMismatch,
+    /// The name written is not the one the member's identity verification gave.
+    NameMismatch,
     /// The roster lists no one by that name in that office: the sources that answered.
     NoMatch(Vec<&'static str>),
     /// The roster does not hold the office 영업중 (휴업, 업무정지 … or no office row).
@@ -72,8 +71,7 @@ impl Refusal {
     pub const fn outcome(&self) -> &'static str {
         match self {
             Self::Invalid => "invalid",
-            Self::IdentityRefused => "identity_refused",
-            Self::IdentityMismatch => "identity_mismatch",
+            Self::NameMismatch => "name_mismatch",
             Self::NoMatch(_) => "no_match",
             Self::OfficeNotOpen => "office_not_open",
             Self::NotRepresentative => "not_representative",
@@ -90,11 +88,11 @@ pub enum Claim {
     Joined(Value),
     /// The sign-in has no member, or they left.
     NotAMember,
-    /// The member has no identity verification on record to compare with.
+    /// No verified name of the member is on record to compare with: they verify first.
     NotVerified,
     /// The member's claims were refused too often in the last day.
     TooManyFailures,
-    /// The verification agency or the roster could not answer.
+    /// The roster could not answer.
     Unavailable,
     /// Refused, and counted.
     Refused(Refusal),
@@ -228,53 +226,28 @@ async fn represents(
 }
 
 impl Queries {
-    /// The name the identity verification `token` redeems gives the member `zitadel_sub`, when its CI is the member's
-    /// own on record, looked up in the roster under `registration_no`: the row that lists that name there, if any.
-    /// Or what the claim came to instead, a refusal counted.
-    #[allow(clippy::too_many_arguments)]
+    /// The member's own name `name`, as their identity verification gave it, looked up in the roster under
+    /// `registration_no`: the row that lists it there, if any. Or what the claim came to instead, a refusal counted.
     async fn look_up(
         pool: &PgPool,
         broker: &VerifyRealEstateBroker,
-        identity: Option<&dyn IdentityVerifier>,
         vault: &dyn Vault,
         member_id: Uuid,
-        zitadel_sub: &str,
         registration_no: &str,
-        token: &str,
+        name: &str,
     ) -> anyhow::Result<Result<(Option<BrokerMatch>, Vec<&'static str>), Claim>> {
-        let Some(identity) = identity else {
-            return Ok(Err(Claim::Unavailable));
+        let Ok(query) = BrokerVerifyQuery::parse(name, None, Some(registration_no)) else {
+            return refuse(pool, member_id, Refusal::Invalid).await.map(Err);
         };
-        let person = match identity.verify(zitadel_sub, token).await {
-            Ok(person) => person,
-            Err(IdentityError::Refused) => {
-                return refuse(pool, member_id, Refusal::IdentityRefused)
+        match name_is(pool, member_id, &name_hash(vault, name).await?).await? {
+            NameIs::Theirs => {}
+            NameIs::Another => {
+                return refuse(pool, member_id, Refusal::NameMismatch)
                     .await
                     .map(Err)
             }
-            Err(IdentityError::Unavailable(why)) => {
-                tracing::warn!(why, "the identity verification agency could not be asked");
-                return Ok(Err(Claim::Unavailable));
-            }
-        };
-        let held: Option<Vec<u8>> = sqlx::query_scalar(
-            "SELECT ci_hmac FROM member.identity_verification WHERE member_id = $1",
-        )
-        .bind(member_id)
-        .fetch_optional(pool)
-        .await?;
-        let Some(held) = held else {
-            return Ok(Err(Claim::NotVerified));
-        };
-        if vault.identity(&person.ci).await? != held {
-            return refuse(pool, member_id, Refusal::IdentityMismatch)
-                .await
-                .map(Err);
+            NameIs::Unknown | NameIs::Unverified => return Ok(Err(Claim::NotVerified)),
         }
-        let Ok(query) = BrokerVerifyQuery::parse(&person.name, None, Some(registration_no)) else {
-            return refuse(pool, member_id, Refusal::Invalid).await.map(Err);
-        };
-        drop(person);
         let Ok(verification) = broker.execute(&query).await else {
             return Ok(Err(Claim::Unavailable));
         };
@@ -286,44 +259,32 @@ impl Queries {
         Ok(Ok((verification.found, checked)))
     }
 
-    /// The office's 대표 `zitadel_sub` claims the office `registration_no` names, by the identity verification
-    /// `token` redeems: the roster must list its name as that office's 대표, the office open. The office is made on
-    /// its first claim. Anyone else the roster lists there is refused (`not_representative`): the representative
-    /// invites them.
+    /// The office's 대표 `zitadel_sub` claims the office `registration_no` names by their own name `name`: the roster
+    /// must list it as that office's 대표, the office open. The office is made on its first claim. Anyone else the
+    /// roster lists there is refused (`not_representative`): the representative invites them.
     ///
     /// # Errors
-    /// The store cannot be read or written, or the vault cannot make the CI's HMAC.
-    #[allow(clippy::too_many_arguments)]
+    /// The store cannot be read or written, or the vault cannot make the name's hash.
     pub async fn claim(
         &self,
         pool: &PgPool,
         broker: &VerifyRealEstateBroker,
-        identity: Option<&dyn IdentityVerifier>,
         vault: &dyn Vault,
         zitadel_sub: &str,
         registration_no: &str,
-        token: &str,
+        name: &str,
     ) -> anyhow::Result<Claim> {
         let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
             return Ok(Claim::NotAMember);
         };
-        if self.claims_refused_today(pool, member_id).await? {
+        let Some(_answering) = self.may_claim(pool, member_id).await? else {
             return Ok(Claim::TooManyFailures);
-        }
+        };
         if in_business(pool, member_id).await? {
             return refuse(pool, member_id, Refusal::InBusiness).await;
         }
-        let found = match Self::look_up(
-            pool,
-            broker,
-            identity,
-            vault,
-            member_id,
-            zitadel_sub,
-            registration_no,
-            token,
-        )
-        .await?
+        let found = match Self::look_up(pool, broker, vault, member_id, registration_no, name)
+            .await?
         {
             Ok((Some(found), _)) => found,
             Ok((None, checked)) => return refuse(pool, member_id, Refusal::NoMatch(checked)).await,
@@ -418,30 +379,27 @@ impl Queries {
     }
 
     /// The member `zitadel_sub` joins the office whose current invite code `typed` is: the code is the
-    /// representative's consent, so no one approves. The identity verification `token` redeems must be the member's
-    /// own; its name, looked up in the roster there, gives the role they start with (a 소속 공인중개사 or 중개보조원
-    /// the roster lists; 중개보조원, the least, when it lists none), which the representative may change. One who
-    /// holds a place there already keeps it as it is.
+    /// representative's consent, so no one approves. The member's own name `name`, looked up in the roster there,
+    /// gives the role they start with (a 소속 공인중개사 or 중개보조원 the roster lists; 중개보조원, the least, when it
+    /// lists none), which the representative may change. One who holds a place there already keeps it as it is.
     ///
     /// # Errors
-    /// The store cannot be read or written, or the vault cannot make the CI's HMAC.
-    #[allow(clippy::too_many_arguments)]
+    /// The store cannot be read or written, or the vault cannot make the name's hash.
     pub async fn join(
         &self,
         pool: &PgPool,
         broker: &VerifyRealEstateBroker,
-        identity: Option<&dyn IdentityVerifier>,
         vault: &dyn Vault,
         zitadel_sub: &str,
         typed: &str,
-        token: &str,
+        name: &str,
     ) -> anyhow::Result<Claim> {
         let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
             return Ok(Claim::NotAMember);
         };
-        if self.claims_refused_today(pool, member_id).await? {
+        let Some(_answering) = self.may_claim(pool, member_id).await? else {
             return Ok(Claim::TooManyFailures);
-        }
+        };
         if in_business(pool, member_id).await? {
             return refuse(pool, member_id, Refusal::InBusiness).await;
         }
@@ -450,24 +408,14 @@ impl Queries {
         else {
             return refuse(pool, member_id, Refusal::UnknownInvite).await;
         };
-        let found = match Self::look_up(
-            pool,
-            broker,
-            identity,
-            vault,
-            member_id,
-            zitadel_sub,
-            &registration_no,
-            token,
-        )
-        .await?
-        {
-            // A registration number is the office's only within its 시군구.
-            Ok((found, _)) => {
-                found.filter(|found| found.sigungu_code.as_deref() == Some(&*sigungu_code))
-            }
-            Err(claim) => return Ok(claim),
-        };
+        let found =
+            match Self::look_up(pool, broker, vault, member_id, &registration_no, name).await? {
+                // A registration number is the office's only within its 시군구.
+                Ok((found, _)) => {
+                    found.filter(|found| found.sigungu_code.as_deref() == Some(&*sigungu_code))
+                }
+                Err(claim) => return Ok(claim),
+            };
         if let Some(refusal) = found.as_ref().and_then(ineligible) {
             return refuse(pool, member_id, refusal).await;
         }
@@ -525,9 +473,9 @@ impl Queries {
         let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
             return Ok(Invited::NotAMember);
         };
-        if self.claims_refused_today(pool, member_id).await? {
+        let Some(_answering) = self.may_claim(pool, member_id).await? else {
             return Ok(Invited::TooManyFailures);
-        }
+        };
         let Some((brokerage_id, ..)) = self.invited_office(pool, typed).await? else {
             refuse(pool, member_id, Refusal::UnknownInvite).await?;
             return Ok(Invited::Unknown);
@@ -808,14 +756,14 @@ fn claimed(claim: Claim) -> Answer {
         Claim::NotVerified => Err(Reason::NotVerified.into()),
         Claim::TooManyFailures => Err(Reason::TooManyFailures.into()),
         Claim::Unavailable => Err(Problem::unavailable(anyhow!(
-            "the verification agency or the roster could not be asked"
+            "the roster could not be asked"
         ))),
         Claim::Refused(refusal) => Err(refusal.into()),
         Claim::OfficeNotInRoster => Err(Reason::OfficeNotInRoster.into()),
     }
 }
 
-/// 대표의 사무소 인증: 본인인증 실명과 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 이미 그렇게 서 있으면 그대로 답한다. 소속 공인중개사·중개보조원은 이 길이 아니라 사무소 초대 코드로 든다.
+/// 대표의 사무소 인증: 가입 때 본인인증한 이름과 같은 대표자명과 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 이미 그렇게 서 있으면 그대로 답한다. 소속 공인중개사·중개보조원은 이 길이 아니라 사무소 초대 코드로 든다.
 #[utoipa::path(
     post,
     path = "/v1/members/me/brokerages",
@@ -823,10 +771,10 @@ fn claimed(claim: Claim) -> Answer {
     request_body = contract::BrokerageClaim,
     responses(
         (status = 200, description = "지금의 소속.", body = contract::BrokerageMembership),
-        (status = 403, description = "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)."),
+        (status = 403, description = "code not_verified: 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다."),
         (status = 409, description = "실시간 등록부에서만 찾았다. 명부에 사무소가 오른 뒤(하루 이틀) 다시 든다."),
-        (status = 422, description = "거절했다(code: invalid 등록번호가 틀림, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, in_business 회사(사업자)에 소속된 회원, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다."),
-        (status = 429, description = "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다."),
+        (status = 422, description = "거절했다(code: invalid 등록번호가 틀리거나 이름이 비었음, name_mismatch 적은 이름이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, in_business 회사(사업자)에 소속된 회원, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다."),
+        (status = 429, description = "이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다."),
     )
 )]
 pub async fn claim(
@@ -840,17 +788,16 @@ pub async fn claim(
             .claim(
                 &state.pool,
                 &state.broker,
-                state.identity.as_deref(),
                 state.vault.as_ref(),
                 &caller.subject,
                 &body.registration_no,
-                &body.identity_token,
+                &body.representative_name,
             )
             .await?,
     )
 }
 
-/// 초대 코드로 사무소에 합류한다. 코드가 대표의 동의라서 대표가 받는 단계는 없다. 본인인증 실명이 명부의 그 사무소에 있으면 명부의 직위로, 없으면 중개보조원으로 시작하고, 직위는 대표가 바꾼다. 이미 소속이면 그대로 답한다.
+/// 초대 코드로 사무소에 합류한다. 코드가 대표의 동의라서 대표가 받는 단계는 없다. 적은 이름은 가입 때 본인인증한 이름과 같아야 하고, 그 이름이 명부의 그 사무소에 있으면 명부의 직위로, 없으면 중개보조원으로 시작하고, 직위는 대표가 바꾼다. 이미 소속이면 그대로 답한다.
 #[utoipa::path(
     post,
     path = "/v1/brokerage-invites/{code}/join",
@@ -859,9 +806,9 @@ pub async fn claim(
     request_body = contract::BrokerageJoin,
     responses(
         (status = 200, description = "지금의 소속.", body = contract::BrokerageMembership),
-        (status = 403, description = "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)."),
-        (status = 422, description = "거절했다(code: identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님, in_business 회사(사업자)에 소속된 회원). 하루 실패 수에 센다."),
-        (status = 429, description = "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다."),
+        (status = 403, description = "code not_verified: 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다."),
+        (status = 422, description = "거절했다(code: invalid 이름이 비었음, name_mismatch 적은 이름이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님, in_business 회사(사업자)에 소속된 회원). 하루 실패 수에 센다."),
+        (status = 429, description = "이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다."),
     )
 )]
 pub async fn join(
@@ -876,11 +823,10 @@ pub async fn join(
             .join(
                 &state.pool,
                 &state.broker,
-                state.identity.as_deref(),
                 state.vault.as_ref(),
                 &caller.subject,
                 &code,
-                &body.identity_token,
+                &body.name,
             )
             .await?,
     )
@@ -895,7 +841,7 @@ pub async fn join(
     responses(
         (status = 200, description = "코드가 부르는 사무소.", body = contract::InvitedBrokerage),
         (status = 422, description = "code: unknown_invite 지금 어느 사무소의 코드도 아니다(다시 만들어 끝난 코드 포함). 하루 실패 수에 센다."),
-        (status = 429, description = "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 본인인증도 코드도 묻지 않는다."),
+        (status = 429, description = "이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다."),
     )
 )]
 pub async fn invited(

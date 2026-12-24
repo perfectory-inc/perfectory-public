@@ -81,8 +81,9 @@ GRANT INSERT ON TABLE member.member_suspension TO foundation_member;
 -- document is for, each look staff took at it and what Textract read in a deed.
 GRANT INSERT ON TABLE member.broker_document, member.listing_document, member.listing_document_look,
     member.title_deed_reading TO foundation_member;
--- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member).
-GRANT INSERT ON TABLE member.identity_verification TO foundation_member;
+-- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member), and verifying
+-- again the name it gave.
+GRANT INSERT ON TABLE member.identity_verification, member.verified_name TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
 GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;

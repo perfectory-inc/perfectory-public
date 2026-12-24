@@ -1,5 +1,5 @@
-//! `/me/businesses` — 사업자 인증(직거래): 회원 서비스가 사업자번호·개업일·상호·사업장 주소와 본인인증 결과의
-//! 실명을 국세청 진위확인에 물어 모두 맞고 계속사업자면 신청을 받아요. 주소를 장소로 놓는 몇 분 동안 '확인 중'이고,
+//! `/me/businesses` — 사업자 인증(직거래): 회원 서비스가 적은 대표자 이름을 가입 때 본인인증한 이름과 견주고,
+//! 사업자번호·개업일·상호·사업장 주소와 함께 국세청 진위확인에 물어 모두 맞고 계속사업자면 신청을 받아요. 주소를 장소로 놓는 몇 분 동안 '확인 중'이고,
 //! 그다음 그 사업자의 대표로 올리거나, 중개사무소면 거절하거나(중개사무소 인증으로), 다른 대표가 있으면 직원
 //! 확인으로 보내요. 그 사업자로 자기 매물을 직접 낼 수 있어요. 실명은 회원 서비스가 비교에만 쓰고, 여기서도
 //! 남기지 않아요.
@@ -64,9 +64,9 @@ pub struct ClaimBusinessRequest {
     /// 사업자등록증의 주종목(첫 종목). 없으면 빈 값.
     #[serde(default)]
     pub main_item: String,
-    /// 본인인증 결과 토큰 — 한 번만 쓸 수 있어요.
-    pub identity_token: String,
-    /// 대표가 아닌 회사 담당자의 신청 — 대표자명과 먼저 올린 위임장·인감증명서. 대표 본인이면 없어요.
+    /// 사업자등록증의 대표자 이름 — 대표 본인이면 본인인증한 이름과 같아야 해요.
+    pub representative_name: String,
+    /// 대표가 아닌 회사 담당자의 신청 — 먼저 올린 위임장·인감증명서. 대표 본인이면 없어요.
     #[serde(default)]
     pub agent: Option<AgentRequest>,
     /// 법인이면 사업자등록증의 법인등록번호 — 국세청이 같이 확인하고, 직거래 매물 등기부의 법인 소유자와 맞춰요.
@@ -74,12 +74,10 @@ pub struct ClaimBusinessRequest {
     pub corp_no: Option<String>,
 }
 
-/// 회사 담당자의 신청 쪽 — 국세청에는 이 대표자명으로 묻고, 맞으면 직원이 서류를 확인해요.
+/// 회사 담당자의 신청 쪽 — 국세청이 맞다고 하면 직원이 서류를 확인해요.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentRequest {
-    /// 사업자등록증의 대표자명.
-    pub representative_name: String,
     /// 올린 위임장의 id.
     pub power_of_attorney: String,
     /// 올린 대표의 인감증명서의 id.
@@ -102,10 +100,10 @@ pub async fn claim_business(
                 start_date: &body.start_date,
                 trade_name: &body.trade_name,
                 address: &body.address,
+                representative_name: &body.representative_name,
                 main_sector: &body.main_sector,
                 main_item: &body.main_item,
                 agent: body.agent.as_ref().map(|agent| BusinessAgent {
-                    representative_name: &agent.representative_name,
                     power_of_attorney: &agent.power_of_attorney,
                     seal_certificate: &agent.seal_certificate,
                 }),
@@ -114,7 +112,6 @@ pub async fn claim_business(
                     .as_deref()
                     .filter(|corp_no| !corp_no.trim().is_empty()),
             },
-            &body.identity_token,
         )
         .await
         .map_err(|error| refused(&error))?;
@@ -136,7 +133,7 @@ pub async fn claim_business(
         ),
         BusinessClaimed::Unavailable => (
             "business-registry-unavailable",
-            "지금은 본인인증이나 국세청 조회를 할 수 없어요. 잠시 후 다시 해 주세요",
+            "지금은 국세청 조회를 할 수 없어요. 잠시 후 다시 해 주세요",
             StatusCode::SERVICE_UNAVAILABLE,
         ),
         BusinessClaimed::NotAMember => (
@@ -151,13 +148,9 @@ pub async fn claim_business(
 /// 회원 서비스가 거절한 사유의 문제 종류.
 fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
     let (type_id, title) = match outcome {
-        "identity_refused" => (
-            "identity-refused",
-            "본인인증이 끝나지 않았거나 이미 쓴 인증이에요. 다시 인증해 주세요",
-        ),
-        "identity_mismatch" => (
-            "identity-mismatch",
-            "가입할 때 본인인증한 분과 다른 분이에요",
+        "name_mismatch" => (
+            "identity-name-mismatch",
+            "적은 이름이 본인인증한 이름과 달라요. 이름을 바꾸셨으면 본인인증을 다시 해 주세요",
         ),
         "no_match" => (
             "business-not-found",
@@ -171,7 +164,7 @@ fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
         ),
         _ => (
             "business-claim-invalid",
-            "사업자번호 10자리·개업일·상호·사업장 주소를 확인해 주세요",
+            "사업자번호 10자리·개업일·대표자 이름·상호·사업장 주소를 확인해 주세요",
         ),
     };
     (type_id, title, StatusCode::UNPROCESSABLE_ENTITY)

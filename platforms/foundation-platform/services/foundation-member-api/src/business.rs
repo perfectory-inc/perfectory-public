@@ -1,13 +1,14 @@
 //! A member's business, for the business owner who lists their own property without a broker.
 //!
 //! A claim is the National Tax Service's 진위확인 of the business number, the opening date, the 대표's name, the trade
-//! name and the address together: the name is the member's identity verification's (본인인증), compared and never kept,
-//! and the business must be open. A confirmed claim waits, kept with the business's facts, until the lane
+//! name and the address together: the name is the one the member's identity verification (본인인증) gave, kept as its
+//! keyed hash alone, and the business must be open. A confirmed claim waits, kept with the business's facts, until the lane
 //! `business_claim_place` places its address; then [`Queries::decide_placed_claims`] refuses a broker office's
 //! (`x-member.broker_office`) and puts the member in the others, taking the business over from whoever held it (one
 //! person a business, owner 2026-12-02). Refused claims count against the member's day with an office claim's (`x-member.claims`).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{anyhow, Context as _};
@@ -22,12 +23,12 @@ use sqlx::PgPool;
 use tokio::time::Instant;
 use uuid::Uuid;
 
-use crate::identity::{IdentityError, IdentityVerifier};
+use crate::identity::{name_is, NameIs};
 use crate::staff::{evidence, is_member, looked};
 use crate::vault::Vault;
 use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
-/// The body of a business claim (`BusinessClaim` of the contract). No `Debug`: the token names a person.
+/// The body of a business claim (`BusinessClaim` of the contract). No `Debug`: it holds a person's name.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BusinessClaim {
@@ -45,10 +46,9 @@ pub struct BusinessClaim {
     /// The 주종목 as the certificate writes it, or empty.
     #[serde(default)]
     pub main_item: String,
-    /// The identity verification's result token.
-    pub identity_token: String,
-    /// A company agent's claim (회사 담당자, not its 대표): the 대표's name and the documents staff check; none when the
-    /// member is the 대표.
+    /// The 대표's name as the certificate writes it: the member's own, unless an agent claims.
+    pub representative_name: String,
+    /// A company agent's claim (회사 담당자, not its 대표): the documents staff check; none when the member is the 대표.
     #[serde(default)]
     pub agent: Option<Agent>,
     /// A corporation's registration number (법인등록번호), thirteen digits, `-` allowed; none for a sole proprietor.
@@ -62,8 +62,6 @@ pub struct BusinessClaim {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Agent {
-    /// The 대표's name as the certificate writes it.
-    pub representative_name: String,
     /// The member's uploaded power of attorney (위임장).
     pub power_of_attorney: Uuid,
     /// The member's uploaded seal certificate of the 대표 (인감증명서).
@@ -326,10 +324,8 @@ fn registered(answer: &Value) -> anyhow::Result<Registered> {
 pub enum BusinessRefusal {
     /// The number or the date is not one the record could hold, or the trade name or the address is empty or too long.
     Invalid,
-    /// The verification agency refused the token.
-    IdentityRefused,
-    /// The verification names another person than the member's own.
-    IdentityMismatch,
+    /// The 대표's name, no agent claiming, is not the one the member's identity verification gave.
+    NameMismatch,
     /// The record does not hold that number with that opening date, name, trade name and address.
     NoMatch,
     /// The business is suspended.
@@ -346,8 +342,7 @@ impl BusinessRefusal {
     pub const fn outcome(&self) -> &'static str {
         match self {
             Self::Invalid => "invalid",
-            Self::IdentityRefused => "identity_refused",
-            Self::IdentityMismatch => "identity_mismatch",
+            Self::NameMismatch => "name_mismatch",
             Self::NoMatch => "no_match",
             Self::Suspended => "suspended",
             Self::Closed => "closed",
@@ -365,11 +360,11 @@ pub enum BusinessClaimed {
     Claimed(Value),
     /// The sign-in has no member, or they left.
     NotAMember,
-    /// The member has no identity verification on record to compare with.
+    /// No verified name of the member is on record to compare with (an agent: no verification): they verify first.
     NotVerified,
     /// The member's claims were refused too often in the last day.
     TooManyFailures,
-    /// The verification agency or the tax office could not answer.
+    /// The tax office could not answer.
     Unavailable,
     /// Refused, and counted.
     Refused(BusinessRefusal),
@@ -385,20 +380,19 @@ pub(crate) fn business_membership_object(alias: &str) -> String {
 }
 
 impl Queries {
-    /// Claims the business `claim` names for the member `zitadel_sub`, by the identity verification its token redeems:
-    /// its CI must be the member's own on record, and the tax office must hold the business with its name as the
+    /// Claims the business `claim` names for the member `zitadel_sub`: its 대표's name must be the member's own as their
+    /// identity verification gave it, unless an agent claims, and the tax office must hold the business with that
     /// 대표 and the claim's trade name and address, open. A business the member represents already answers its
     /// membership; a confirmed claim is kept, checking, until its address is placed.
     ///
     /// # Errors
-    /// The store cannot be read or written, or the vault cannot make the CI's HMAC.
+    /// The store cannot be read or written, or the vault cannot make the name's hash.
     // One claim's steps in order: splitting them would only pass their state around.
-    #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+    #[allow(clippy::too_many_lines)]
     pub async fn claim_business(
         &self,
         pool: &PgPool,
         registry: Option<&dyn BusinessRegistry>,
-        identity: Option<&dyn IdentityVerifier>,
         vault: &dyn Vault,
         zitadel_sub: &str,
         claim: &BusinessClaim,
@@ -406,9 +400,9 @@ impl Queries {
         let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
             return Ok(BusinessClaimed::NotAMember);
         };
-        if self.claims_refused_today(pool, member_id).await? {
+        let Some(_answering) = self.may_claim(pool, member_id).await? else {
             return Ok(BusinessClaimed::TooManyFailures);
-        }
+        };
         let in_office: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT FROM member.brokerage_membership_current WHERE member_id = $1 AND active)",
         )
@@ -418,38 +412,14 @@ impl Queries {
         if in_office {
             return refuse(pool, member_id, BusinessRefusal::InOffice).await;
         }
-        let (Some(registry), Some(identity)) = (registry, identity) else {
+        let Some(registry) = registry else {
             return Ok(BusinessClaimed::Unavailable);
         };
-        let person = match identity.verify(zitadel_sub, &claim.identity_token).await {
-            Ok(person) => person,
-            Err(IdentityError::Refused) => {
-                return refuse(pool, member_id, BusinessRefusal::IdentityRefused).await
-            }
-            Err(IdentityError::Unavailable(why)) => {
-                tracing::warn!(why, "the identity verification agency could not be asked");
-                return Ok(BusinessClaimed::Unavailable);
-            }
-        };
-        let held: Option<Vec<u8>> = sqlx::query_scalar(
-            "SELECT ci_hmac FROM member.identity_verification WHERE member_id = $1",
-        )
-        .bind(member_id)
-        .fetch_optional(pool)
-        .await?;
-        let Some(held) = held else {
-            return Ok(BusinessClaimed::NotVerified);
-        };
-        if vault.identity(&person.ci).await? != held {
-            return refuse(pool, member_id, BusinessRefusal::IdentityMismatch).await;
-        }
         let business_no = claim.business_no.trim();
         let (trade_name, address) = (claim.trade_name.trim(), claim.address.trim());
         let (sector, item) = (claim.main_sector.trim(), claim.main_item.trim());
         let agent = claim.agent.as_ref();
-        let representative = agent.map_or(person.name.as_str(), |agent| {
-            agent.representative_name.trim()
-        });
+        let representative = claim.representative_name.trim();
         let corp_no: Option<String> = claim
             .corp_no
             .as_deref()
@@ -473,6 +443,15 @@ impl Queries {
         ) else {
             return refuse(pool, member_id, BusinessRefusal::Invalid).await;
         };
+        // Staff compare a direct listing's title deed's owners with it too: the hash is kept, never the name.
+        let representative_hash = crate::title_deed::name_hash(vault, representative).await?;
+        match name_is(pool, member_id, &representative_hash).await? {
+            NameIs::Theirs => {}
+            // The 대표 an agent names is another person; staff check the papers.
+            NameIs::Another | NameIs::Unknown if agent.is_some() => {}
+            NameIs::Another => return refuse(pool, member_id, BusinessRefusal::NameMismatch).await,
+            NameIs::Unknown | NameIs::Unverified => return Ok(BusinessClaimed::NotVerified),
+        }
         if let Some(agent) = agent {
             // Both documents the member's own, each of its kind.
             let theirs: i64 = sqlx::query_scalar(
@@ -538,15 +517,12 @@ impl Queries {
         // The roster offices whose 대표 is this person: all that is kept of the name (x-member.broker_office).
         let named_offices: Vec<String> = sqlx::query_scalar(
             "SELECT sigungu_code || ':' || registration_no FROM member.real_estate_broker_office \
-             WHERE retired_by_load_id IS NULL AND regexp_replace($1, '\\s', '', 'g') = ANY (regexp_split_to_array( \
+             WHERE retired_by_load_id IS NULL AND $1 = ANY (regexp_split_to_array( \
                    regexp_replace(coalesce(representative_name, ''), '\\s', '', 'g'), '[,·/]'))",
         )
-        .bind(representative)
+        .bind(crate::title_deed::compact(representative))
         .fetch_all(pool)
         .await?;
-        // What staff compare a direct listing's title deed's owners with: the 대표 name's keyed hash, never the name.
-        let representative_hash = crate::title_deed::name_hash(vault, representative).await?;
-        drop(person);
         let claim_id = Uuid::now_v7();
         let mut tx = pool.begin().await?;
         sqlx::query(
@@ -660,13 +636,29 @@ impl Queries {
             .await?)
     }
 
-    /// Whether the member's claims were refused `x-member.claims.failures_per_day` times in the last day, office and
-    /// business claims together.
-    pub(crate) async fn claims_refused_today(
+    /// Lets the member's claim be answered, held while it is, or `None`: their claims were refused
+    /// `x-member.claims.failures_per_day` times in the last day, office and business claims together, or another of
+    /// theirs is being answered. One at a time, since claims sent together would all pass the count before any of them
+    /// is counted.
+    pub(crate) async fn may_claim(
         &self,
         pool: &PgPool,
         member_id: Uuid,
-    ) -> sqlx::Result<bool> {
+    ) -> sqlx::Result<Option<Answering<'_>>> {
+        // shortcut: held in this process, so each copy of the service lets one through; a row in the store is the
+        // upgrade once more than a few copies run.
+        if !self
+            .answering
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(member_id)
+        {
+            return Ok(None);
+        }
+        let answering = Answering {
+            members: &self.answering,
+            member_id,
+        };
         let failures: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM member.brokerage_claim_failure \
              WHERE member_id = $1 AND failed_at > now() - interval '1 day'",
@@ -674,7 +666,22 @@ impl Queries {
         .bind(member_id)
         .fetch_one(pool)
         .await?;
-        Ok(failures >= self.claim_failures_per_day)
+        Ok((failures < self.claim_failures_per_day).then_some(answering))
+    }
+}
+
+/// A member's claim being answered; dropped, their next may be.
+pub(crate) struct Answering<'a> {
+    members: &'a Mutex<HashSet<Uuid>>,
+    member_id: Uuid,
+}
+
+impl Drop for Answering<'_> {
+    fn drop(&mut self) {
+        self.members
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&self.member_id);
     }
 }
 
@@ -883,7 +890,7 @@ async fn refuse(
     Ok(BusinessClaimed::Refused(refusal))
 }
 
-/// 사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(본인인증 실명)·상호·사업장 주소를 모두 맞추고 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다.
+/// 사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(대표 본인이면 가입 때 본인인증한 이름과 같아야 한다)·상호·사업장 주소를 모두 맞추고 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다.
 #[utoipa::path(
     post,
     path = "/v1/members/me/businesses",
@@ -892,9 +899,9 @@ async fn refuse(
     responses(
         (status = 200, description = "이미 대표로 서 있는 사업자 소속.", body = contract::BusinessMembership),
         (status = 202, description = "국세청이 맞다고 한 신청(checking).", body = contract::BusinessClaimState),
-        (status = 403, description = "본인인증한 회원이 아니다(비교할 본인인증 기록이 없다)."),
-        (status = 422, description = "거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소가 비었거나 김, identity_refused 본인인증 토큰을 받지 않음, identity_mismatch 본인인증이 이 회원의 것이 아님, no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다."),
-        (status = 429, description = "지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 본인인증을 묻지도 않는다."),
+        (status = 403, description = "code not_verified: 견줄 본인인증한 이름이 없다(담당자의 신청은 본인인증 기록이 없다). 본인인증을 하고 다시 한다."),
+        (status = 422, description = "거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소·대표자명이 비었거나 김, name_mismatch 적은 대표자명이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다."),
+        (status = 429, description = "이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 국세청에 묻지도 않는다."),
     )
 )]
 pub(crate) async fn claim(
@@ -907,7 +914,6 @@ pub(crate) async fn claim(
         .claim_business(
             &state.pool,
             state.registry.as_deref(),
-            state.identity.as_deref(),
             state.vault.as_ref(),
             &caller.subject,
             &body,
@@ -920,7 +926,7 @@ pub(crate) async fn claim(
         BusinessClaimed::NotVerified => Err(Reason::NotVerified.into()),
         BusinessClaimed::TooManyFailures => Err(Reason::TooManyFailures.into()),
         BusinessClaimed::Unavailable => Err(Problem::unavailable(anyhow!(
-            "the verification agency or the tax office could not be asked"
+            "the tax office could not be asked"
         ))),
         BusinessClaimed::Refused(refusal) => Err(refusal.into()),
     }
