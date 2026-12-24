@@ -173,7 +173,6 @@ pub(crate) async fn export(request: Request) -> anyhow::Result<serde_json::Value
         "silver_iceberg_snapshot_id": silver,
         "source_snapshot_id": edition,
         "handoff_parts": parts,
-        "handoff_scope": "full",
         "table": table,
         "sido": sido,
     });

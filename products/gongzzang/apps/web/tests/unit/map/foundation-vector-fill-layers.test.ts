@@ -28,7 +28,7 @@ import {
 const MARTIN_BASE = "http://127.0.0.1:3110";
 
 /**
- * The `complex` unit exactly as the runtime manifest publishes it:
+ * The `complex` unit as the runtime manifest publishes it:
  * `feature_id_property` is `complex_id`, the tiles are cut over z6..16 and drawn to z22.
  */
 function complexUnit() {

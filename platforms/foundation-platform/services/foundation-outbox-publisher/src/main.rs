@@ -37,7 +37,6 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 mod administrative_boundary_load;
 mod administrative_boundary_postgis_publish;
-mod administrative_boundary_runtime_promote;
 use foundation_publisher_collection::bronze_file_landing;
 use foundation_publisher_collection::bronze_line_objects;
 use foundation_publisher_collection::bronze_object_members;
@@ -48,7 +47,6 @@ use foundation_publisher_collection::building_hub_bulk_collection_plan;
 use foundation_publisher_collection::building_hub_bulk_ingest;
 use foundation_publisher_silver::building_register_floor_silver_export;
 use foundation_publisher_silver::hub_provider_release;
-use foundation_publisher_tiles::boundary_static_release_publish;
 mod bronze_ledger_objects;
 mod building_register_title_silver_export;
 mod building_register_unit_area_silver_export;
@@ -72,7 +70,6 @@ mod industrial_complex_address_source_collect;
 mod industrial_complex_boundary_load;
 mod industrial_complex_boundary_postgis_publish;
 mod industrial_complex_boundary_silver_export;
-mod industrial_complex_boundary_static_release_publish;
 mod industrial_complex_bronze_raw_jsonl_export;
 mod industrial_complex_canonical_load;
 mod industrial_complex_gold_pointer_publish;
@@ -112,17 +109,16 @@ mod onbid_media;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export;
 use foundation_publisher_by_pnu::by_pnu_serving_state;
 use foundation_publisher_core::by_pnu_gateway_contract;
-mod handoff_object_support;
-mod juso_electronic_map_base;
-mod juso_electronic_map_collect;
-use foundation_publisher_tiles::lakehouse_tile_bake;
 mod by_pnu_bake_lane;
 mod gold_documents_check;
 mod gold_versions_change_set;
 mod gold_versions_commit;
 mod gold_versions_lane;
 mod gold_versions_support;
+mod handoff_object_support;
 mod industrial_complex_silver_load;
+mod juso_electronic_map_base;
+mod juso_electronic_map_collect;
 mod kind_versions_build;
 mod lineage_review_items_load;
 mod lineage_review_queue_versions_build;
@@ -135,7 +131,6 @@ mod parcel_lineage_derive;
 mod polygon_handoff_export;
 use foundation_publisher_collection::page_collector;
 mod parcel_boundary_postgis_publish;
-mod parcel_boundary_runtime_promote;
 mod parcel_number_gate;
 mod parcel_projection_digest;
 mod parcel_publication_contract;
@@ -176,7 +171,6 @@ use foundation_publisher_collection::vworld_cadastral_silver_shard_export;
 use foundation_publisher_collection::vworld_dataset_collection_plan;
 use foundation_publisher_collection::vworld_dataset_file_ingest;
 use foundation_publisher_collection::vworld_dataset_file_inventory;
-use foundation_publisher_tiles::vector_tile_runtime_promote;
 
 const TOKIO_WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
 /// `1` makes the command end with its `foundation-run-usage` line (`run_usage_line`). Opt-in: a command that
@@ -347,14 +341,10 @@ enum Command {
     PublishAdministrativeBoundaryPostgis,
     #[command(name = "publish-industrial-complex-boundary-postgis")]
     PublishIndustrialComplexBoundaryPostgis,
-    #[command(name = "publish-industrial-complex-boundary-static-release")]
-    PublishIndustrialComplexBoundaryStaticRelease,
     #[command(name = "publish-parcel-boundary-postgis")]
     PublishParcelBoundaryPostgis,
     #[command(name = "run-map-edit-fold")]
     RunMapEditFold,
-    #[command(name = "bake-lakehouse-tiles")]
-    BakeLakehouseTiles,
     /// A tile lane's asset step (`tile_assets`).
     #[command(name = "run-tile-step")]
     RunTileStep,
@@ -426,10 +416,6 @@ enum Command {
     ExportLegalDongStewardDecisions,
     #[command(name = "record-lineage-steward-folds")]
     RecordLineageStewardFolds,
-    #[command(name = "promote-administrative-boundary-runtime")]
-    PromoteAdministrativeBoundaryRuntime,
-    #[command(name = "promote-parcel-boundary-runtime")]
-    PromoteParcelBoundaryRuntime,
     #[command(name = "write-official-administrative-boundary-source-snapshot")]
     WriteOfficialAdministrativeBoundarySourceSnapshot,
     #[command(name = "import-provider-acquisition-landing")]
@@ -833,12 +819,8 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PublishIndustrialComplexBoundaryPostgis => {
             Box::pin(industrial_complex_boundary_postgis_publish::run())
         }
-        Command::PublishIndustrialComplexBoundaryStaticRelease => {
-            Box::pin(industrial_complex_boundary_static_release_publish::run())
-        }
         Command::PublishParcelBoundaryPostgis => Box::pin(parcel_boundary_postgis_publish::run()),
         Command::RunMapEditFold => Box::pin(map_edit_fold_lane::run()),
-        Command::BakeLakehouseTiles => Box::pin(lakehouse_tile_bake::run()),
         Command::RunTileStep => Box::pin(tile_assets::run_step()),
         Command::LoadUnitOfficialPriceProjection => {
             Box::pin(unit_official_price_projection_load::run())
@@ -890,10 +872,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(lineage_steward_fold::export_legal_dong())
         }
         Command::RecordLineageStewardFolds => Box::pin(lineage_steward_fold::record()),
-        Command::PromoteAdministrativeBoundaryRuntime => {
-            Box::pin(administrative_boundary_runtime_promote::run())
-        }
-        Command::PromoteParcelBoundaryRuntime => Box::pin(parcel_boundary_runtime_promote::run()),
         Command::WriteOfficialAdministrativeBoundarySourceSnapshot => {
             Box::pin(async { official_administrative_boundary_source_snapshot::write() })
         }

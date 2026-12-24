@@ -18,7 +18,7 @@ describe("foundation tile gateway", () => {
   let bucket: FakeBucket;
   let cached: Map<string, Response>;
   let pending: Promise<unknown>[];
-  let env: Record<string, string | Pick<R2Bucket, "get">>;
+  let env: Record<string, string | Pick<R2Bucket, "get"> | { limit(o: { key: string }): Promise<{ success: boolean }> }>;
 
   async function request(url = TILE_URL, init?: RequestInit): Promise<Response> {
     const response = await worker.default.fetch(new Request(url, init), env, {
@@ -114,7 +114,7 @@ describe("foundation tile gateway", () => {
   it.each([
     "/0/0/0.pbf", "/0/0/0.mvt", "/0/0/0?download=1", "/0/0/0?", "/0/1/0", "/0/0/1",
     "/25/0/0", "/01/0/0", "/1/00/0", "/1/0/00", "/-1/0/0", "/1/-1/0",
-    "/1/0/2", "/1/2/0", "/1/0/0/", "/1/0", "/1/0/0/extra", "/1/0/0.0", "/1/%30/0",
+    "/1/0/2", "/1/2/0", "/1/0/0/", "/1/0", "/1/0/0/extra", "/p1/0/0/0", "/1/0/0.0", "/1/%30/0",
   ])("rejects noncanonical coordinates without R2 access: %s", async (path) => {
     expect((await request(`${URL_ROOT}${path}`)).status).toBe(404);
     expect(bucket.reads).toHaveLength(0);
@@ -140,6 +140,15 @@ describe("foundation tile gateway", () => {
     expect(response.status).toBe(405);
     expect(response.headers.get("Allow")).toBe("GET, HEAD, OPTIONS");
     expect(bucket.reads).toHaveLength(0);
+  });
+
+  it("answers a visitor who spent the period's allowance 429 before any read", async () => {
+    env[connectionContract.visitor_rate_limit.binding] = { limit: async () => ({ success: false }) };
+    const response = await request(TILE_URL, { headers: { "CF-Connecting-IP": "198.51.100.9" } });
+    expect(response.status).toBe(429);
+    expect(response.headers.get("Cache-Control")).toBe("no-store");
+    expect(bucket.reads).toHaveLength(0);
+    expect(cached.size).toBe(0);
   });
 
   it("keeps cache entries origin-neutral and checks Origin even on cache hits", async () => {

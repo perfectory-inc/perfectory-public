@@ -195,7 +195,6 @@ pub(crate) fn export(
         "served_row_count": written,
         "output_path": output.display().to_string(),
         "silver_iceberg_snapshot_id": silver,
-        "handoff_scope": "full",
         "handoff_parts": parts,
         "table": table,
     });

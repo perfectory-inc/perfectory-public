@@ -147,18 +147,6 @@ pub fn for_each_entry<B: SyncBackend + Send + Sync>(
     Ok(())
 }
 
-/// The stored bytes of the tile with this id, still in the archive's tile compression (root
-/// A patch copies tiles between archives without re-encoding them), or `None`.
-///
-/// # Errors
-/// The id is not a tile id, or the archive cannot be read there.
-pub fn stored<B: SyncBackend + Send + Sync>(
-    archive: &Archive<B>,
-    id: u64,
-) -> anyhow::Result<Option<Bytes>> {
-    Ok(archive.get_tile(TileId::new(id)?)?)
-}
-
 /// The decompressed bytes of the tile with this id, or `None`.
 ///
 /// # Errors

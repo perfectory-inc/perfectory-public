@@ -23,19 +23,14 @@
 
 //! The outbox-publisher tile and static-release lane.
 //!
-//! The lakehouse tile bake, boundary static-release publication, vector tile runtime promotion,
-//! static-release readdressing, the static-release toolchain identity and the tile derivative
-//! object storage they share. The publisher executable parses the commands and calls `run` here;
+//! The lakehouse tile bake, static-release readdressing and the tile derivative object storage they
+//! share. The publisher executable parses the commands and calls `run` here;
 //! this crate depends on `foundation-publisher-core` and on no other lane.
 
 // The shared modules keep their `crate::` paths in this lane.
 use foundation_publisher_core::r2_layout;
-use foundation_publisher_core::runtime_environment;
 
-pub mod boundary_static_release_publish;
 pub mod lakehouse_tile_bake;
 pub mod static_release_readdress;
-pub mod static_release_toolchain;
-pub mod static_release_url;
+mod static_release_url;
 pub mod tile_derivative_object_storage;
-pub mod vector_tile_runtime_promote;

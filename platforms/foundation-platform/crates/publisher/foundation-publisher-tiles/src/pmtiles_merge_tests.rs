@@ -503,7 +503,7 @@ fn the_merge_of_two_baked_partitions_is_what_tile_join_writes() -> anyhow::Resul
             (None, None) => panic!("tile {id} is in neither partition"),
         }
     }
-    // The bake's walk (the id gate, the byte budget, the patch path) reads what the writer wrote:
+    // The bake's walk (the id gate, the byte budget) reads what the writer wrote:
     // the same tiles, in tile-id order, the same bytes once decompressed.
     let archive = pmtiles_feature_ids::open(&out)?;
     let mut walked = Vec::new();
@@ -536,7 +536,7 @@ fn the_merge_of_two_baked_partitions_is_what_tile_join_writes() -> anyhow::Resul
     Ok(())
 }
 
-/// The bake's reads (the id gate, the byte budget, the patch path) find in the frozen tile-join
+/// The bake's reads (the id gate, the byte budget) find in the frozen tile-join
 /// output, which tippecanoe wrote, what the spec lays out. The values were recorded when the bake's
 /// own reader gave way to the crate's, by a reader written from the spec alone
 /// (`protomaps/PMTiles` `spec/v3/spec.md`, the MVT 2.1 protobuf): every tile's stored and
@@ -552,7 +552,10 @@ fn the_bakes_reads_find_in_the_tile_join_fixture_what_the_spec_lays_out() -> any
     pmtiles_feature_ids::for_each_entry(&archive, (0, u64::MAX), |entry| {
         for id in entry.tile_id()..entry.tile_id() + u64::from(entry.run_length()) {
             for (digest, bytes) in [
-                (&mut stored, pmtiles_feature_ids::stored(&archive, id)?),
+                (
+                    &mut stored,
+                    pmtiles_feature_ids::tests::stored(&archive, id)?,
+                ),
                 (&mut plain, pmtiles_feature_ids::tile(&archive, id)?),
             ] {
                 let bytes = bytes.context("a tile the walk met")?;

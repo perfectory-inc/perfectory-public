@@ -20,15 +20,6 @@ fn silver_refresh_takes_its_lane_from_the_environment_not_an_argument() -> anyho
 }
 
 #[test]
-fn lakehouse_tile_bake_command_is_explicit_and_accepts_no_arguments() {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "bake-lakehouse-tiles"]).unwrap(),
-        Command::BakeLakehouseTiles
-    );
-    assert!(parse_command(["foundation-outbox-publisher", "bake-lakehouse-tiles", "x"]).is_err());
-}
-
-#[test]
 fn unit_official_price_projection_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([
@@ -502,10 +493,6 @@ fn boundary_publication_commands_are_explicit() -> anyhow::Result<()> {
             "publish-parcel-boundary-postgis",
             Command::PublishParcelBoundaryPostgis,
         ),
-        (
-            "promote-administrative-boundary-runtime",
-            Command::PromoteAdministrativeBoundaryRuntime,
-        ),
     ];
     for (raw, expected) in cases {
         assert_eq!(
@@ -578,18 +565,6 @@ fn the_silver_lane_commands_are_explicit() -> anyhow::Result<()> {
             command
         );
     }
-    Ok(())
-}
-
-#[test]
-fn industrial_complex_static_release_publish_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "publish-industrial-complex-boundary-static-release",
-        ])?,
-        Command::PublishIndustrialComplexBoundaryStaticRelease
-    );
     Ok(())
 }
 

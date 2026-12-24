@@ -6,7 +6,7 @@
     {
       "id": "parcel_tile_bake",
       "dagster_group": "gold",
-      "description": "The second half of the national parcel tile bake: take the served Gold run parcel_served_gold made ready and bake, gate and promote it with bake-lakehouse-tiles: GDAL and tippecanoe in their capped containers, the maxzoom id gate, the first-release equivalence gate against the active release, the create-only upload and the promotion. It first tries a patch (base plus patches): only the tiles the changed parcels touch are baked and published by a manifest swap, and a new base is baked only when the patch policy's bounds say so. Started when the Gold half reports a ready run, and daily as the fallback; with none waiting, nothing to do. Nothing reads PostGIS.",
+      "description": "The national parcel map tiles: the AWS tile lane bakes one archive per 시도 of gold.parcel_boundary whose rows moved, merges them, gates the merged archive and publishes it. Started when the Gold lane reports a change, and daily as the fallback.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "gold-parcel-boundary-to-parcel-tiles"
@@ -35,25 +35,5 @@
       }
     }
   ],
-  "dependencies": [
-    {
-      "from": "serving-parcel-boundary",
-      "to": "parcel-tiles",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "promote-parcel-boundary-runtime"
-      ]
-    },
-    {
-      "from": "gold-parcel-boundary-served",
-      "to": "parcel-tiles",
-      "relation": "feeds",
-      "status": "disabled",
-      "via": [
-        "bake-lakehouse-tiles"
-      ],
-      "description": "옛 호스트 굽기의 입력이었다: 오븐이 v2 요약의 조각을 흘려 읽어 전국을 다시 굽는다. 서빙 경계가 AWS 로 옮겨 간 뒤 필지 타일은 gold.parcel_boundary 를 AWS 타일 레인에서 굽는다(W135)."
-    }
-  ]
+  "dependencies": []
 }

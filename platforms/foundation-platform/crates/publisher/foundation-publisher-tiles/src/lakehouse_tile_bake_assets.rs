@@ -17,7 +17,7 @@
 //!   promotion and the fold of the edits it carries.
 
 use std::collections::BTreeMap;
-use std::io::{BufWriter, Write as _};
+use std::io::BufWriter;
 
 use foundation_outbox::object_storage::{ObjectStorageStreamingService as _, R2ObjectStorage};
 use foundation_outbox::vector_tile_manifest::{
@@ -26,7 +26,7 @@ use foundation_outbox::vector_tile_manifest::{
 use foundation_publisher_core::ledger_pool;
 use serde::{Deserialize, Serialize};
 
-use super::upload::{gate_built, upload_gated, Archive, Classify, Facts, Upload};
+use super::upload::{gate_built, upload_gated, Classify};
 use super::*;
 
 #[path = "lakehouse_tile_bake_cache.rs"]
@@ -179,10 +179,7 @@ async fn download(reader: &R2ObjectStorage, key: &str, path: &Path) -> anyhow::R
 /// The settings of one asset step: the configured unit and its contract, with the handoff it reads
 /// (none for the merge and the release, which read the prefixes' archives) and the idempotency keys
 /// of the run that started it.
-fn step_config(
-    (handoff, summary): (PathBuf, PathBuf),
-    run_id: &str,
-) -> anyhow::Result<(Config, BakeContract)> {
+fn step_config(handoff: PathBuf, run_id: &str) -> anyhow::Result<(Config, BakeContract)> {
     ensure!(
         !run_id.is_empty()
             && run_id
@@ -190,14 +187,13 @@ fn step_config(
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'),
         "{run_id:?} is not a run id"
     );
-    let (config, contract) = with_contract(Config::from_env_parts(
-        (handoff, summary.clone()),
+    with_contract(Config::from_env(
+        handoff,
         (
             format!("tile-assets-{run_id}-build"),
             format!("tile-assets-{run_id}-promote"),
         ),
-    )?)?;
-    Ok((config, contract))
+    )?)
 }
 
 /// The unit's served summary at the head `snapshot` of its prefixes' ones, each read at the
@@ -293,7 +289,7 @@ pub async fn bake_partition(
     (handoff, summary): (PathBuf, PathBuf),
     run_id: &str,
 ) -> anyhow::Result<Partition> {
-    let (config, contract) = step_config((handoff, summary.clone()), run_id)?;
+    let (config, contract) = step_config(handoff, run_id)?;
     let served: ServedSummary =
         serde_json::from_str(&std::fs::read_to_string(&summary)?).context("served summary")?;
     served.validate(&config.unit_key)?;
@@ -415,7 +411,7 @@ pub async fn merge_partitions(
     head: &Head,
     run_id: &str,
 ) -> anyhow::Result<MergeEvidence> {
-    let (config, _contract) = step_config((PathBuf::new(), PathBuf::new()), run_id)?;
+    let (config, _contract) = step_config(PathBuf::new(), run_id)?;
     partitions.sort_by(|a, b| a.prefix.cmp(&b.prefix));
     let (writer, reader) = storage()?;
     let merged = merged_key(&config.unit_key, &partitions)?;
@@ -601,7 +597,7 @@ async fn gate_merge(
 /// The evidence did not pass, the active release moved since, or the build, its upload or the
 /// promotion is refused.
 pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
-    let (config, _contract) = step_config((PathBuf::new(), PathBuf::new()), run_id)?;
+    let (config, _contract) = step_config(PathBuf::new(), run_id)?;
     let (_, reader) = storage()?;
     let evidence: MergeEvidence =
         serde_json::from_slice(&reader.get_object_bytes(evidence_key).await?)
@@ -645,9 +641,6 @@ pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
             .context("passing evidence names its id digest")?,
         subpixel: evidence.subpixel.clone(),
     };
-    let (layer, compare_with) = (&active.layer, compared_with(&active));
-    let skipped = tile_equivalence::skipped(active.origin).unwrap_or_default();
-    let facts = Facts::of(&served);
     let published = publish(
         &config,
         &pool,
@@ -655,33 +648,14 @@ pub async fn release(evidence_key: &str, run_id: &str) -> anyhow::Result<bool> {
         &served,
         evidence.recipe.clone(),
         |build_job_id| {
-            let (config, id_gate, equivalence, facts) =
-                (&config, &id_gate, evidence.equivalence.clone(), &facts);
-            async move {
-                upload_gated(
-                    config,
-                    &Upload {
-                        label: build_job_id.to_string(),
-                        release_id: static_release_id_for_build(build_job_id),
-                        file_asset_id: static_file_asset_id_for_build(build_job_id),
-                        kind: "lakehouse_bake",
-                        build_job_id: Some(build_job_id),
-                        layer,
-                        compare_with,
-                        skipped,
-                    },
-                    (
-                        Archive::Stored {
-                            key: archive_key,
-                            rehash,
-                        },
-                        id_gate,
-                    ),
-                    equivalence,
-                    facts,
-                )
-                .await
-            }
+            upload_gated(
+                &config,
+                build_job_id,
+                (archive_key, rehash),
+                &id_gate,
+                evidence.equivalence.clone(),
+                &served,
+            )
         },
     )
     .await;

@@ -5,10 +5,9 @@
 //! layer's input version is its current rows' count and digest sum at the head, and a layer whose rows
 //! did not move keeps its cached archive while a changed one is baked again.
 //!
-//! The feature id is `<layer_code>:<zone_feature_id>:<sigungu_code>`, the host's
-//! (`land_use_zone_area_tile_handoff.py`): unique, since the provider ships one area split at a 시군구
-//! boundary as two polygons sharing the area number, and its first four characters are the layer, the
-//! bake's partition prefix (`tile-bake-containers.contract.json` `partition_by_feature_id_prefix`).
+//! The feature id is `<layer_code>:<zone_feature_id>:<sigungu_code>`: unique, since the provider ships
+//! one area split at a 시군구 boundary as two polygons sharing the area number, and its first four
+//! characters are the layer, the bake's partition prefix.
 
 use std::{
     collections::BTreeMap,
@@ -34,7 +33,7 @@ pub(crate) const UNIT: &str = "zoning";
 pub(crate) const TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_LAND_USE_ZONE_AREA.table_name;
 const JOB: &str = "zoning_tile_bake";
-/// The bake's feature id property for the unit (`units_born_from_a_lakehouse_bake.zoning`).
+/// The feature id property of the unit's layer in Catalog.
 const FEATURE_ID_PROPERTY: &str = "zone_id";
 /// The provider's own words, as the host's handoff gave them.
 const TILE_PROPERTIES: [&str; 4] = ["layer_code", "layer_name", "zone_code", "zone_name"];
@@ -247,7 +246,6 @@ pub(crate) fn export(
         "served_row_count": written,
         "output_path": output.display().to_string(),
         "silver_iceberg_snapshot_id": snapshot.to_string(),
-        "handoff_scope": "full",
         "handoff_parts": parts,
         "table": TABLE,
         "layer": layer,

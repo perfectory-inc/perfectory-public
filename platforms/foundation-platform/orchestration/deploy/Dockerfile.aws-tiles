@@ -2,8 +2,7 @@
 # ECS task of their own that their lane's run starts through Dagster Pipes (orchestration/foundation_dagster/task_lane.py, as
 # the RAON archives' task), so no code server stays on for GDAL and tippecanoe and no other lane's image carries them.
 # The task holds the lane's whole command (the contract's collect.lanes.<id>.task): the publisher, its DuckDB extension
-# files, GDAL and tippecanoe, which the bake runs installed (FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_TOOLS=installed, not
-# docker run), and the lane runner's Python. linux/arm64 only, built on the arm64 runner by
+# files, GDAL and tippecanoe, which the bake runs, and the lane runner's Python. linux/arm64 only, built on the arm64 runner by
 # scripts/deploy/aws-images-build.py on three named build contexts of the same run:
 #   foundation-outbox-publisher:local   the publisher image of this commit for the target platform
 #   foundation-engine-extensions:local  the extension files duckdb-extensions.contract.json pins for that platform
@@ -38,9 +37,7 @@ COPY docs/catalog /opt/foundation-platform/current/docs/catalog
 
 RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin lane
 
-# The bake runs the tools this image holds, not docker run (lakehouse_tile_bake.rs ToolPlace).
-ENV FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_TOOLS=installed \
-    PYTHONDONTWRITEBYTECODE=1 \
+ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/opt/lane:/opt/foundation-platform/current/orchestration \
     PATH="/opt/foundation-platform/release:${PATH}"
