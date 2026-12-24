@@ -72,6 +72,9 @@ pub struct ClaimBusinessRequest {
     /// 법인이면 사업자등록증의 법인등록번호 — 국세청이 같이 확인하고, 직거래 매물 등기부의 법인 소유자와 맞춰요.
     #[serde(default)]
     pub corp_no: Option<String>,
+    /// 칸을 채운 등록증(`POST /me/business-certificates` 의 답)의 id. 손으로 적었으면 없어요.
+    #[serde(default)]
+    pub certificate_id: Option<String>,
 }
 
 /// 회사 담당자의 신청 쪽 — 국세청이 맞다고 하면 직원이 서류를 확인해요.
@@ -111,6 +114,7 @@ pub async fn claim_business(
                     .corp_no
                     .as_deref()
                     .filter(|corp_no| !corp_no.trim().is_empty()),
+                certificate_id: body.certificate_id.as_deref(),
             },
         )
         .await
@@ -219,7 +223,7 @@ pub async fn upload_business_certificate(
         CertificateUploaded::TooLarge => return Err(too_large()),
         CertificateUploaded::TooMany => (
             "certificate-too-many",
-            "오늘은 등록증을 더 올릴 수 없어요. 내일 다시 하거나 직접 적어 주세요",
+            "오늘은 더 읽을 수 없어요. 직접 적어 신청할 수 있어요",
             StatusCode::TOO_MANY_REQUESTS,
         ),
         CertificateUploaded::Unsupported => (

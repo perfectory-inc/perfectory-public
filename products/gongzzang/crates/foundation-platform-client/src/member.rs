@@ -112,6 +112,8 @@ pub struct BusinessClaim<'a> {
     pub agent: Option<BusinessAgent<'a>>,
     /// A corporation's registration number (법인등록번호); none for a sole proprietor.
     pub corp_no: Option<&'a str>,
+    /// The uploaded certificate the fields were filled from; none when they were written by hand.
+    pub certificate_id: Option<&'a str>,
 }
 
 /// What a business claim came to (`claimBusiness`'s answers).
@@ -146,6 +148,9 @@ pub struct BusinessCertificateReading {
     pub unread_reason: Option<String>,
     /// 상호 (a corporation's 법인명).
     pub trade_name: Option<String>,
+    /// 법인등록번호, thirteen digits; none on a sole proprietor's or when it was not read.
+    #[serde(default)]
+    pub corp_no: Option<String>,
     /// 개업연월일 (`YYYY-MM-DD`).
     pub start_date: Option<String>,
     /// 사업장 소재지.
@@ -163,7 +168,7 @@ pub struct BusinessCertificateReading {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CertificateUploaded {
     /// Kept and read (201).
-    Read(BusinessCertificateReading),
+    Read(Box<BusinessCertificateReading>),
     /// The sign-in has no member, or they left (404).
     NotAMember,
     /// Nothing kept (422): `empty`, `unreadable` (a file that does not open) or `too_many_pages`.
@@ -714,6 +719,9 @@ impl MemberApiClient {
         });
         if let Some(corp_no) = claim.corp_no {
             body["corp_no"] = serde_json::json!(corp_no);
+        }
+        if let Some(certificate_id) = claim.certificate_id {
+            body["certificate_id"] = serde_json::json!(certificate_id);
         }
         if let Some(agent) = claim.agent {
             body["agent"] = serde_json::json!({
@@ -1294,7 +1302,22 @@ fn not_signed_up(status: StatusCode, code: &str) -> Result<SignedUp, MemberApiEr
 mod tests {
     use reqwest::StatusCode;
 
-    use super::{code_segment, not_signed_up, uuid_segment, MemberApiClient, SignedUp};
+    use super::{
+        code_segment, not_signed_up, uuid_segment, BusinessCertificateReading, MemberApiClient,
+        SignedUp,
+    };
+
+    #[test]
+    fn a_certificates_reading_is_passed_on_whole() -> Result<(), serde_json::Error> {
+        let answer = serde_json::json!({
+            "certificate_id": "k", "business_no": "9999900001", "unread_reason": null, "trade_name": "합성 상회",
+            "corp_no": "1101110123456", "start_date": "2020-01-01", "address": null, "sectors": ["제조업"],
+            "items": [], "unsure": ["corp_no"],
+        });
+        let reading: BusinessCertificateReading = serde_json::from_value(answer.clone())?;
+        assert_eq!(serde_json::to_value(reading)?, answer);
+        Ok(())
+    }
 
     #[test]
     fn a_target_is_one_path_segment_each() {

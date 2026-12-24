@@ -151,6 +151,7 @@ fn business_claim(business_no: &str, start_date: &str, representative: &str) -> 
         representative_name: representative.to_owned(),
         agent: None,
         corp_no: None,
+        certificate_id: None,
     }
 }
 
@@ -578,6 +579,12 @@ async fn a_company_agent_claims_with_their_own_documents_and_staff_hand_them_the
             claim(as_agent(seal, attorney)).await?,
             BusinessClaimed::Refused(BusinessRefusal::Invalid)
         ));
+        let mut filled = as_agent(attorney, seal);
+        filled.certificate_id = Some(Uuid::now_v7());
+        assert!(
+            matches!(claim(filled).await?, BusinessClaimed::Refused(BusinessRefusal::Invalid)),
+            "a certificate that is not theirs"
+        );
         // Without the documents they claim as the 대표 themself, and no verified name of theirs bears that out: as a
         // member the old Gongzzang's import made, they verify first.
         assert!(matches!(

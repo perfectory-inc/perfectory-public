@@ -145,7 +145,11 @@ export function BusinessClaim(): React.ReactElement {
       setFilling(true);
       setCertificateNote(t(reading.business_no ? "certificate.read" : "certificate.unread"));
     },
-    onError: (error) => setCertificateNote(claimRefusal(error) ?? t("certificate.error")),
+    onError: (error) => {
+      // A photo not read never stops a claim: the fields open to be written by hand.
+      setFilling(true);
+      setCertificateNote(claimRefusal(error) ?? t("certificate.error"));
+    },
   });
 
   const claim = useMutation({
@@ -160,6 +164,7 @@ export function BusinessClaim(): React.ReactElement {
           mainSector,
           mainItem,
           corpNo,
+          certificateId: read.data?.certificate_id,
         },
         ready ?? undefined,
       ),

@@ -106,7 +106,9 @@ pub fn read<L: AsRef<str>>(lines: &[L]) -> DeedReading {
     };
     let address = lines.iter().enumerate().find_map(|(at, line)| {
         let found = location.captures(line.as_ref())?;
-        Some((found.get(2)?.as_str().trim().to_owned(), at))
+        let place = found.get(2)?.as_str().trim();
+        // As long as an address is kept: a longer one is none.
+        (place.chars().count() <= 300).then(|| (place.to_owned(), at))
     });
     // The summary names only the current owners, a corporation's number on its own row.
     let mut owners: Vec<Owner> = lines
@@ -545,6 +547,13 @@ mod tests {
             numbers,
             [None, None, None, Some("1101110123456".to_owned())]
         );
+    }
+
+    #[test]
+    fn an_address_longer_than_is_kept_is_none() {
+        let line = |long: usize| format!("[건물] {}", "가".repeat(long));
+        assert!(read(&[line(300)]).address.is_some());
+        assert_eq!(read(&[line(301)]).address, None);
     }
 
     #[test]

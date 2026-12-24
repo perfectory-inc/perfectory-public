@@ -698,8 +698,10 @@ async fn staff_paint_the_paper_left_to_them_and_until_then_nothing_is_decided_on
     .await
 }
 
+// One member's papers over one connection, in order.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
 async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> TestResult {
     run_in_production_database("member_waits", |admin| async move {
         let pool = login(&admin, "foundation_member").await?;
@@ -759,6 +761,7 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
         let certificates = "/v1/members/me/business-certificates";
         let (status, told) = send(&app, certificates, &theirs, photo(8)?).await?;
         assert_eq!(status, StatusCode::CREATED, "{told}");
+        let read_once = told;
         // The day's documents are counted apart from certificates, and one file is one document however often sent.
         let documents = "/v1/members/me/business-documents?kind=power_of_attorney";
         let per_day = schema()?["x-member"]["business_documents"]["per_day"]
@@ -784,8 +787,37 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
         let again = send(&app, documents, &theirs, photo(100)?).await?;
         assert_eq!(again, (StatusCode::CREATED, kept[0].clone()));
 
+        // The same certificate is what was read of it before, until other rules read; another is read.
+        let rows = "SELECT count(*) FROM member.business_certificate";
+        let taken = "SELECT count(*) FROM member.business_certificate_attempt WHERE kind = 'certificate'";
+        let before: i64 = sqlx::query_scalar(taken).fetch_one(&admin).await?;
+        let again = send(&app, certificates, &theirs, photo(8)?).await?;
+        assert_eq!(again, (StatusCode::CREATED, read_once.clone()));
+        assert_eq!(sqlx::query_scalar::<_, i64>(rows).fetch_one(&admin).await?, 1);
+        assert_eq!(sqlx::query_scalar::<_, i64>(taken).fetch_one(&admin).await?, before);
+        sqlx::query("UPDATE member.business_certificate SET read_rules = NULL")
+            .execute(&admin)
+            .await?;
         let (status, told) = send(&app, certificates, &theirs, photo(8)?).await?;
         assert_eq!(status, StatusCode::CREATED, "{told}");
+        assert_ne!(told["certificate_id"], read_once["certificate_id"]);
+        // Once the day's reading is used up, theirs or everyone's, no certificate is read, and an upload waits for the next.
+        let pages = "UPDATE member.paper_masking SET pages = $1";
+        for limit in ["read_pages_per_member", "read_pages_per_day"] {
+            let spent = schema()?["x-member"]["papers"][limit].as_i64().ok_or("no limit")?;
+            sqlx::query(pages).bind(i16::try_from(spent)?).execute(&admin).await?;
+            let (status, told) = send(&app, certificates, &theirs, photo(98)?).await?;
+            assert_eq!((status, &told["code"]), (StatusCode::TOO_MANY_REQUESTS, &json!("too_many_uploads")));
+            assert!(papers::mask_waiting(&state).await?);
+        }
+        assert_eq!(store.names(Area::Arriving).len(), kept.len());
+        // What went to staff unread is none of the day's reading.
+        for held in [false, true, false] {
+            sqlx::query("UPDATE member.paper_masking SET held = $1").bind(held).execute(&admin).await?;
+            let spent = papers::reading_is_spent(&admin, member_id.parse()?, state.queries.days_reading).await?;
+            assert_eq!(spent, !held);
+        }
+        sqlx::query(pages).bind(1_i16).execute(&admin).await?;
         // An uploaded document is painted apart from its upload, and only what is painted is kept.
         let photos = kept.len();
         for (masking, pages, at) in [("running", 0, (photos, 0)), ("waiting", 1, (0, photos))] {

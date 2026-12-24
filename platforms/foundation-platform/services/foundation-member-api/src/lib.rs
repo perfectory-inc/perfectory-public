@@ -133,6 +133,8 @@ pub struct Queries {
     business_documents_per_day: i64,
     /// The pages a document may have (`x-member.business_documents.pages`).
     pub document_pages: usize,
+    /// The pages read in a day (`x-member.papers`).
+    pub days_reading: papers::DaysReading,
     /// The words of a broker office's trade name (`x-member.broker_office.trade_name_words`).
     broker_office_words: Vec<String>,
     /// The roster's name of an open office's standing (`x-member.broker_office.open_status_name`).
@@ -256,6 +258,10 @@ impl Queries {
                 as f32,
             business_documents_per_day: positive(schema, "/x-member/business_documents/per_day")?,
             document_pages: positive(schema, "/x-member/business_documents/pages")?.try_into()?,
+            days_reading: papers::DaysReading {
+                all: positive(schema, "/x-member/papers/read_pages_per_day")?,
+                each: positive(schema, "/x-member/papers/read_pages_per_member")?,
+            },
             broker_office_words: enumerated(schema, "/x-member/broker_office/trade_name_words")?,
             broker_sector_words: enumerated(schema, "/x-member/broker_office/sector_words")?,
             broker_office_open: schema

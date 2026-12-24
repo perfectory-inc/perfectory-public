@@ -55,6 +55,9 @@ pub struct BusinessClaim {
     /// The tax office confirms it, and staff compare it with a direct listing's title deed.
     #[serde(default)]
     pub corp_no: Option<String>,
+    /// The member's uploaded certificate the fields were filled from; none when they were written by hand.
+    #[serde(default)]
+    pub certificate_id: Option<Uuid>,
 }
 
 /// A company agent's side of a business claim (`BusinessAgent` of the contract): the tax office is asked with the
@@ -468,6 +471,18 @@ impl Queries {
                 return refuse(pool, member_id, BusinessRefusal::Invalid).await;
             }
         }
+        if let Some(certificate_id) = claim.certificate_id {
+            let theirs: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM member.business_certificate WHERE certificate_id = $1 AND member_id = $2)",
+            )
+            .bind(certificate_id)
+            .bind(member_id)
+            .fetch_one(pool)
+            .await?;
+            if !theirs {
+                return refuse(pool, member_id, BusinessRefusal::Invalid).await;
+            }
+        }
         let statement = format!(
             "SELECT {} FROM member.business_membership_current s JOIN member.business b USING (business_id) \
              WHERE b.business_no = $1 AND s.member_id = $2 AND s.active",
@@ -528,8 +543,9 @@ impl Queries {
         sqlx::query(
             "INSERT INTO member.business_claim \
              (claim_id, member_id, business_no, start_date, trade_name, address, address_unit, named_offices, \
-              main_sector, main_item, power_of_attorney, seal_certificate, representative_hash, corp_no) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
+              main_sector, main_item, power_of_attorney, seal_certificate, representative_hash, corp_no, \
+              certificate_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
         )
         .bind(claim_id)
         .bind(member_id)
@@ -545,6 +561,7 @@ impl Queries {
         .bind(agent.map(|agent| agent.seal_certificate))
         .bind(representative_hash)
         .bind(&corp_no)
+        .bind(claim.certificate_id)
         .execute(&mut *tx)
         .await?;
         audit(

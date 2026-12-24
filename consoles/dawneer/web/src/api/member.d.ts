@@ -273,7 +273,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다. */
+        /** 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 같은 사진을 다시 올리면 앞서 읽은 것을 답하고 세지 않는다. 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다. */
         post: operations["uploadBusinessCertificate"];
         delete?: never;
         options?: never;
@@ -1013,6 +1013,11 @@ export interface components {
             agent?: components["schemas"]["BusinessAgent"];
             /** @description 사업자등록번호 10자리(하이픈 없이). */
             business_no: string;
+            /**
+             * Format: uuid
+             * @description 칸을 채운 등록증(POST /v1/members/me/business-certificates 의 답)의 id. 신청에 남아 직원이 그 등록증을 신청과 함께 본다. 이 회원의 것이어야 한다. 손으로 적었으면 뺀다.
+             */
+            certificate_id?: string;
             /** @description 법인이면 사업자등록증의 법인등록번호 13자리(하이픈 있어도 됨). 있으면 국세청 진위확인에 같이 보내(corp_no) 맞아야 하고, 신청에 남아 직거래 매물 등기부의 법인 소유자와 맞춘다. 개인사업자면 뺀다. */
             corp_no?: string;
             /** @description 사업자등록증의 주종목(첫 종목), 적힌 그대로. main_sector 와 같이 다룬다(b_type). */
@@ -2859,7 +2864,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 지난 하루 읽기가 x-member.certificates.per_day 에 닿았다(못 읽은 것도 센다, 한 장마다 유료 읽기). */
+            /** @description 지난 하루 읽기가 x-member.certificates.per_day 에 닿았거나(못 읽은 것도 센다, 한 장마다 유료 읽기), 하루에 읽는 쪽수 x-member.papers 에 닿았다(회원마다, 모두 합쳐). 신청은 읽은 것 없이도 된다. */
             429: {
                 headers: {
                     [name: string]: unknown;
