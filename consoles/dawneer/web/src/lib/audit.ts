@@ -2,21 +2,22 @@
 // the chain's own words, and what changed between before and after.
 
 import type { AuditEvent } from "../api/client";
+import { shortId } from "./documents";
 
 /** What the screen filters by. `actor` is a staff account id, or `me` for the signed-in account. */
 export interface AuditFilter {
-  actor?: string;
-  actorExternal?: string;
-  objectType?: string;
-  objectId?: string;
-  source?: string;
-  action?: string;
-  result?: string;
+  actor?: string | undefined;
+  actorExternal?: string | undefined;
+  objectType?: string | undefined;
+  objectId?: string | undefined;
+  source?: string | undefined;
+  action?: string | undefined;
+  result?: string | undefined;
   changeId?: string;
   /** `YYYY-MM-DD`, KST: from the start of that day. */
-  from?: string;
+  from?: string | undefined;
   /** `YYYY-MM-DD`, KST: up to the end of that day. */
-  to?: string;
+  to?: string | undefined;
 }
 
 /** A KST calendar day's start as an RFC 3339 instant. */
@@ -52,40 +53,191 @@ export function auditQuery(filter: AuditFilter, extra: Record<string, string> = 
 export const SOURCE_LABELS: Record<string, string> = {
   dawneer: "더니어",
   audit: "감사 기록",
-  aws: "AWS 변경",
-  github: "GitHub PR",
-  merge_queue: "merge queue",
-  deploy: "자동 배포",
-  host_command: "호스트 명령",
-  repo_settings: "저장소 설정",
-  identity: "신원",
-  member: "회원 읽기",
-  listing: "매물 쓰기",
-  erasure: "탈퇴 삭제",
-  member_import: "옛 공짱 회원 가져오기",
-  standing: "매일 소속 확인",
+  aws: "AWS 설정",
+  github: "코드 변경",
+  merge_queue: "코드 합치기",
+  deploy: "배포",
+  host_command: "서버 명령",
+  repo_settings: "코드 저장소 설정",
+  identity: "로그인·권한",
+  member: "회원",
+  listing: "매물",
+  erasure: "탈퇴 뒤 지우기",
+  member_import: "옛 공짱 회원 옮기기",
+  standing: "매일 하는 영업 확인",
 };
 
 export const RESULT_LABELS: Record<string, string> = {
-  requested: "요청",
-  succeeded: "성공",
+  requested: "요청함",
+  succeeded: "됨",
   failed: "실패",
-  refused: "거부",
-  expired: "만료",
+  refused: "거절됨",
+  expired: "기한 지남",
 };
 
 export const ACTOR_KIND_LABELS: Record<string, string> = {
   staff: "직원",
   service: "서비스",
   system: "시스템",
-  unlinked: "연결 안 된 계정",
+  unlinked: "모르는 계정",
 };
 
-/** Who acted, in a few characters: a staff account's short id, else the source's own id. */
+export const ACTION_LABELS: Record<string, string> = {
+  "operator_action.pause": "작업 멈춤",
+  "operator_action.resume": "작업 다시 켬",
+  "operator_action.run_now": "작업 바로 실행",
+  "operator_action.stop": "실행 중인 작업 중단",
+  "operator_action.set_window": "작업 시간 정함",
+  "operator_action.clear_window": "작업 시간 풂",
+  "operator_action.promote_edition": "새 판을 내보냄",
+  "operator_action.approve_cutover": "새 판으로 바꾸기 승인",
+  "operator_action.force_full": "처음부터 다시 만들기",
+  "map_edit.upsert": "지도 고침",
+  "map_edit.delete": "지도에서 지움",
+  "audit.exported": "감사 기록 내려받음",
+  "audit.import_gap": "가져온 기록에 빈 곳 있음",
+  "github.pull_request_merged": "코드 변경 합침",
+  "aws.change": "AWS 설정 바꿈",
+  "member.read": "내 정보 봄",
+  "member.create": "가입",
+  "member.consent": "약관 동의 바꿈",
+  "customer.read": "동의한 손님 연락처를 받아 감",
+  "staff.sign_in": "직원 로그인",
+  "staff.sign_out": "직원 로그아웃",
+  "staff.sign_out_idle": "쓰지 않아 로그아웃됨",
+  "staff.member_read": "회원 정보 봄",
+  "staff.business_requests_read": "사업자 인증 목록 봄",
+  "member.withdraw": "탈퇴",
+  "member.rejoin": "다시 가입",
+  "brokerage.claim": "사무소 인증 냄",
+  "brokerage.claim_refused": "사무소 인증 거절됨",
+  "brokerage.request": "사무소 확인 요청",
+  "brokerage.requests_read": "사무소 확인 요청 목록 봄",
+  "brokerage.approve": "사무소 인증함",
+  "brokerage.refuse": "사무소 인증 거절",
+  "brokerage.join": "사무소에 들어감",
+  "brokerage.invite_made": "사무소 초대 만듦",
+  "brokerage.members_read": "사무소 사람 목록 봄",
+  "brokerage.role_set": "사무소 역할 바꿈",
+  "brokerage.remove": "사무소에서 뺌",
+  "terms.draft": "약관 초안 씀",
+  "terms.revise": "약관 초안 고침",
+  "terms.approve": "약관 승인",
+  "terms.withdraw": "약관 초안 거둠",
+  "member.link": "로그인 방법 이음",
+  "member.verify": "본인 확인",
+  "member.staff_suspend": "회원 정지",
+  "member.staff_restore": "회원 정지 풂",
+  "claim.made": "인증 냄",
+  "claim.refused": "인증 거절됨",
+  "claim.decided": "인증 결정",
+  "claim.asked_again": "국세청에 다시 물음",
+  "membership.join": "소속에 들어감",
+  "membership.role_set": "소속 역할 바꿈",
+  "membership.end": "소속 끝남",
+  "organization.invite_made": "초대 만듦",
+  "organization.members_read": "소속 사람 목록 봄",
+  "document.upload": "서류 올림",
+  "staff.claim_view": "인증 열어 봄",
+  "staff.member_lookup": "회원 찾음",
+  "staff.documents_read": "서류 목록 봄",
+  "staff.document_view": "서류 열어 봄",
+  "staff.document_read_again": "서류 다시 읽힘",
+  "staff.document_mask": "서류의 번호 가림",
+  "inquiry.list": "문의 목록 봄",
+  "inquiry.read": "문의 열어 봄",
+  "listing.create": "매물 만듦",
+  "listing.edit": "매물 고침",
+  "listing.submit": "매물 검토 맡김",
+  "listing.publish": "매물 공개",
+  "listing.reject": "매물 돌려보냄",
+  "listing.close": "매물 내림",
+  "listing.review_read": "검토할 매물 봄",
+  "listing.pause": "매물 멈춤",
+  "listing.resume": "매물 다시 공개",
+  "listing.wind_up": "영업이 끝나 매물 내림",
+  "listing.place": "매물 자리 찾음",
+  "listing_report.file": "매물 신고",
+  "listing_report.decide": "신고 결정",
+  "listing_report.review_read": "신고 봄",
+  "member.leave": "탈퇴한 회원의 매물 감춤",
+  "member.return": "돌아온 회원의 매물 되살림",
+  "member.erase": "회원 정보 지움",
+  "listing.erase": "매물 지움",
+  "listing.hand_over": "매물 넘김",
+  "member.import": "옛 회원 옮김",
+  "deploy.succeeded": "배포함",
+  "deploy.failed": "배포 실패",
+  "deploy.refused": "배포 거절됨",
+  "host_command.cutover": "새 판으로 바꿈",
+  "host_command.bake": "지도 만듦",
+  "host_command.equality": "앞뒤 자료가 같은지 견줌",
+  "host_command.latency": "응답 시간 잼",
+  "host_command.publish": "자료 내보냄",
+  "host_command.monitor_sample": "상태 살핌",
+  "host_command.rollback_rehearsal": "되돌리기 연습",
+  "host_command.gold_rebuild": "서비스 자료 다시 만듦",
+  "host_command.kind_sizes": "자료 크기 잼",
+  "host_command.rebuild": "다시 만듦",
+  "host_command.rehearse": "미리 해 봄",
+  "host_command.build": "만듦",
+  "host_command.run": "실행함",
+  "host_command.migrate_versions": "자료의 판 옮김",
+  "host_command.other": "그 밖의 명령",
+};
+
+const OBJECT_LABELS: Record<string, string> = {
+  audit: "감사 기록",
+  audit_source: "가져오는 기록",
+  commit: "배포한 코드",
+  job: "작업",
+  lane: "작업",
+  listing: "매물",
+  listing_report: "신고",
+  map_feature: "지도의 도형",
+  member: "회원",
+  pull_request: "코드 변경",
+};
+
+const APPLIED_VIA_LABELS: Record<string, string> = {
+  pull_request: "코드 변경",
+  approval: "승인",
+  host_command: "서버 명령",
+  deploy: "배포",
+  api: "화면이나 서비스",
+};
+
+/** How far an importer has read its source, and whether staff must look: `cursor_states` of the contract. */
+export const IMPORT_STATE: Record<string, ["green" | "yellow" | "red", string]> = {
+  running: ["green", "이어지고 있음"],
+  waiting_for_credential: ["yellow", "열쇠가 없어 멈춤"],
+  gap: ["red", "빈 곳이 있음"],
+};
+
+const named = (labels: Record<string, string>, code: string) => labels[code] ?? code;
+
+export const actionText = (action: string) => named(ACTION_LABELS, action);
+export const sourceText = (source: string) => named(SOURCE_LABELS, source);
+export const resultText = (result: string) => named(RESULT_LABELS, result);
+
+/** What was changed: its kind, and its id short enough for a row. */
+export const objectText = (type: string, id: string) => `${named(OBJECT_LABELS, type)} ${isUuid(id) ? shortId(id) : id}`;
+
+export const appliedViaText = (kind: string, ref: string | null | undefined) =>
+  [named(APPLIED_VIA_LABELS, kind), ref].filter(Boolean).join(" ");
+
+const isUuid = (id: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
+
+/** Who acted: a staff account or a member by its short id, else the source's own id. */
 export function actorText(event: Pick<AuditEvent, "actor_kind" | "actor_staff_id" | "actor_external">): string {
-  if (event.actor_staff_id) return `직원 ${event.actor_staff_id.slice(0, 8)}`;
-  if (event.actor_external) return event.actor_external;
-  return ACTOR_KIND_LABELS[event.actor_kind] ?? event.actor_kind;
+  if (event.actor_staff_id) return `직원 ${shortId(event.actor_staff_id)}`;
+  // A system's external name is its own process, which says nothing to staff.
+  if (event.actor_external && event.actor_kind !== "system") {
+    const [kind, id] = event.actor_external.split(":", 2);
+    if (id && (kind === "member" || kind === "staff")) return `${kind === "member" ? "회원" : "직원"} ${shortId(id)}`;
+    return event.actor_external;
+  }
+  return named(ACTOR_KIND_LABELS, event.actor_kind);
 }
 
 /** One key that differs between before and after. */
