@@ -199,7 +199,7 @@ async fn a_person_joins_by_a_verification_and_signs_in_by_the_email_they_set() -
         let done = rig.post(web, SET, set(MINE, "new@example.com", "right")).await?;
         assert_eq!(done, (200, json!({ "sub": "sub-new" })));
 
-        let (_, me) = rig.get(&rig.member("sub-new")?, "/v1/members/me").await?;
+        let (_, me) = rig.get(&rig.member("sub-new")?, "/v1/me").await?;
         assert_eq!(
             (&me["contact"]["email"], &me["contact"]["name"]),
             (&json!("New@example.com"), &json!("합성 본인"))
@@ -242,7 +242,7 @@ async fn a_member_who_forgot_is_found_and_a_proof_is_good_for_ten_minutes_as_it_
         verified_as(&rig.admin, imported, "ci-old", None).await?;
         let (status, found) = rig.post(web, FINISH, finish("ci-old", None)).await?;
         assert_eq!((status, &found["email"]), (200, &json!("member@example.com")));
-        let (_, me) = rig.get(&rig.member("sub-new")?, "/v1/members/me").await?;
+        let (_, me) = rig.get(&rig.member("sub-new")?, "/v1/me").await?;
         assert_eq!(me["contact"]["name"], "합성 본인", "what the verification gave is kept");
 
         let proof = found["proof"].as_str().ok_or("no proof")?;

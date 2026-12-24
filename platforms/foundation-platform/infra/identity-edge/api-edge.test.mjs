@@ -7,8 +7,8 @@ const env = (allowed = true) => ({
     { origin: "listing.example.test", pattern: "^/v1/listings$", methods: ["GET"] },
     { origin: "listing.example.test", pattern: "^/v1/listings/[^/]+$", methods: ["GET", "PUT"] },
     { origin: "listing.example.test", pattern: "^/v1/listings/[^/]+:submit$", methods: ["POST"] },
-    { origin: "member.example.test", pattern: "^/v1/members/me/interests$", methods: ["GET"] },
-    { origin: "member.example.test", pattern: "^/v1/members/me/consents$", methods: ["POST"] },
+    { origin: "member.example.test", pattern: "^/v1/me/interests$", methods: ["GET"] },
+    { origin: "member.example.test", pattern: "^/v1/me/consents$", methods: ["POST"] },
   ],
   ACCESS_CLIENT_ID: "id",
   ACCESS_CLIENT_SECRET: "secret",
@@ -149,7 +149,7 @@ test("a member's token and a write's body reach the service, and an answer to a 
     return new Response("[]", { status: 200, headers: { etag: '"me"' } });
   };
   const mine = await answer(
-    new Request("https://api.example.test/v1/members/me/interests", { headers: { authorization: "Bearer member" } }),
+    new Request("https://api.example.test/v1/me/interests", { headers: { authorization: "Bearer member" } }),
     env(),
     service,
     store,
@@ -157,7 +157,7 @@ test("a member's token and a write's body reach the service, and an answer to a 
   assert.equal(mine.status, 200);
   assert.equal(kept.size, 0);
   const sent = await answer(
-    new Request("https://api.example.test/v1/members/me/consents", {
+    new Request("https://api.example.test/v1/me/consents", {
       method: "POST",
       headers: { authorization: "Bearer member", "content-type": "application/json" },
       body: '{"given":true}',

@@ -182,7 +182,7 @@ impl Queries {
             recipient_contacts: format!(
                 "SELECT jsonb_build_object({contact}) \
                  FROM member.consent_terms_current t \
-                 JOIN member.consent_current g ON g.terms_id = t.terms_id AND g.given \
+                 JOIN member.consent_answer g ON g.terms_id = t.terms_id AND g.given \
                  JOIN member.member_current v ON v.member_id = g.member_id AND v.left_at IS NULL \
                  JOIN member.contact_current c ON c.contact_id = v.contact_id \
                  WHERE g.member_id <> member.canary_id() \
@@ -700,7 +700,7 @@ impl AppState {
 /// 로그인한 회원 자신. 정지된 회원도 본다.
 #[utoipa::path(
     get,
-    path = "/v1/members/me",
+    path = "/v1/me",
     operation_id = "me",
     responses(
         (status = 200, description = "로그인 토큰이 가리키는 회원.", body = contract::Member),
@@ -718,7 +718,7 @@ async fn me(State(state): State<AppState>, caller: Caller<MemberEvenSuspended>) 
 /// 로그인한 회원의 id 와 본인인증을 가졌는지. 개인 값이 없어 감사하지 않는다. 정지된 회원과 탈퇴한 회원은 403 이다(code suspended, left). 다른 서비스의 쓰기가 작성자를 적는 데, 웹이 본인인증 없는 회원(옛 공짱에서 CI 없이 가져온 회원)에게 본인인증을 받는 데 쓴다.
 #[utoipa::path(
     get,
-    path = "/v1/members/me/id",
+    path = "/v1/me/id",
     operation_id = "myMemberId",
     responses(
         (status = 200, description = "회원 id.", body = contract::MemberRef),
@@ -738,12 +738,12 @@ async fn me_id(State(state): State<AppState>, caller: Caller<SignedIn>) -> Answe
 /// 가입: 로그인 토큰의 사람을 본인인증(필수)으로 회원으로 만든다. 한 사람은 한 회원.
 #[utoipa::path(
     post,
-    path = "/v1/members/me",
+    path = "/v1/me",
     operation_id = "signUp",
     request_body = contract::NewMember,
     responses(
         (status = 201, description = "새 회원.", body = contract::Member),
-        (status = 403, description = "code consent_required: 가입의 필수 판(x-member.consents.membership) 가운데 동의하지 않은 판이 있다(GET /v1/consents/actions/membership 의 required). 본인인증을 쓰기 전에 거절한다."),
+        (status = 403, description = "code consent_required: 가입의 필수 판(x-member.consents.membership) 가운데 동의하지 않은 판이 있다(GET /v1/terms/actions/membership 의 required). 본인인증을 쓰기 전에 거절한다."),
         (status = 409, description = "code already_member: 이 로그인의 회원이 이미 있다. 한 사람은 한 회원: code linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), 다시 로그인하면 그 회원이고, 탈퇴했던 회원이면 돌아왔다. code leaving 은 이 로그인의 회원이 탈퇴했다(가입이 아니라 POST /v1/me/return 으로 돌아온다), code erasing 은 그 본인인증의 회원이 탈퇴해 지우는 중이다(다 지운 뒤에 가입)."),
         (status = 422, description = "code identity_refused: 본인인증 기관이 토큰을 받지 않았다(위조·재사용·만료). code consent_not_current: consents 에 가입이 묻는 지금의 판이 아닌 id 가 있다."),
         (status = 503, description = "감사를 쓰지 못했거나(그러면 아무것도 남기지 않는다) 본인인증 기관이나 로그인 디렉터리(Zitadel)에 닿지 못했거나 아직 설정되지 않았다(계약 전 값 없음: 가입도 받지 않는다). code consent_unpublished: 가입의 필수 종류에 지금의 판이 없다(약관이 게시되기 전엔 가입을 받지 않는다)."),

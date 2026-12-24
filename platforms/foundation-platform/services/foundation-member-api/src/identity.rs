@@ -151,7 +151,7 @@ pub struct IdentityVerificationStart {
 /// 본인인증 시작: 본인인증 기관(NICE)의 창 주소와 이 로그인에 봉인된 handle 을 준다. 창이 돌려준 `web_transaction_id` 를 붙인 `<handle>.<web_transaction_id>` 가 가입과 본인인증 다시 하기의 `identity_token` 이다(10분 안, 한 번).
 #[utoipa::path(
     post,
-    path = "/v1/members/me/identity-verifications",
+    path = "/v1/me/identity-verifications",
     operation_id = "startIdentityVerification",
     request_body = contract::IdentityVerificationStart,
     responses(
@@ -464,7 +464,7 @@ pub(crate) async fn keep(
 /// 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름이나 휴대폰 번호를 바꿨거나 본인인증한 이름이 없는 회원이 다시 한다(그 이름과 번호가 이제 이 회원의 것이다). 한 사람은 한 회원: 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴한다(중복).
 #[utoipa::path(
     post,
-    path = "/v1/members/me/identity",
+    path = "/v1/me/identity",
     operation_id = "recordIdentityVerification",
     request_body = contract::IdentityRecord,
     responses(

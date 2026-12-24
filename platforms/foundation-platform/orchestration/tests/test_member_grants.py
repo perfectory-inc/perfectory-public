@@ -35,8 +35,9 @@ ERASE_GRANTS = {
     "TO foundation_member_erase",
 }
 # How a claim stands (each move is a row of claim_decision too), when a paper's file was stored, a reading's start and
-# finish. All else is only added to.
+# finish, when a notification was read. All else is only added to.
 MEMBER_REWRITES = {
+    "GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member",
     "GRANT UPDATE (state, state_reason, organization_id, power_of_attorney_id, seal_certificate_id) "
     "ON TABLE member.claim TO foundation_member",
     "GRANT UPDATE (stored_at) ON TABLE member.document TO foundation_member",

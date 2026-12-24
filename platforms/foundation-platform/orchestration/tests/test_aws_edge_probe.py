@@ -388,7 +388,7 @@ class TheSignIn(unittest.TestCase):
 
     def test_the_sign_in_run_reads_the_members_api_onto_its_own_metric(self):
         services = {"api_edge.member_api": {"hostname": "api.example.invalid", "enabled": True,
-                                            "health": {"kind": "http", "path": "/v1/consents/terms", "status": 200}},
+                                            "health": {"kind": "http", "path": "/v1/terms", "status": 200}},
                     "b_gw": {"hostname": "b.example.invalid", "enabled": True,
                              "health": {"kind": "http", "path": "/", "status": 200}}}
         ssm = mock.Mock(**{"get_parameter.return_value": {"Parameter": {"Value": "{}"}}})

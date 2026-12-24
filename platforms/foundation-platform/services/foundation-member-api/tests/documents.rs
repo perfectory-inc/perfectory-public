@@ -521,7 +521,7 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
     run_in_production_database("member_waits", |admin| async move {
         let (rig, theirs, member_id) = on_one_connection(admin).await?;
         let staff = rig.staff("staff-1")?;
-        let (status, me) = rig.get(&theirs, "/v1/members/me").await?;
+        let (status, me) = rig.get(&theirs, "/v1/me").await?;
         assert_eq!(
             (status, &me["contact"]["phone"]),
             (200, &json!("01000000000"))

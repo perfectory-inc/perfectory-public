@@ -240,11 +240,11 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         assert!(new);
         assert_eq!(interest["target_id"], "lst_synthetic_1");
         assert!(!queries.take_interest(&pool, fan, "listing", "lst_synthetic_1").await?.0);
-        queries.take_interest(&pool, fan, "parcel", "9999999999999999999").await?;
+        queries.take_interest(&pool, fan, "parcel", "place-synthetic-1").await?;
         let held = queries.interests(&pool, fan, None).await?;
         assert_eq!(held.as_array().map(Vec::len), Some(2));
         let parcels = queries.interests(&pool, fan, Some("parcel")).await?;
-        assert_eq!(parcels[0]["target_id"], "9999999999999999999");
+        assert_eq!(parcels[0]["target_id"], "place-synthetic-1");
         queries.drop_interest(&pool, fan, "listing", "lst_synthetic_1").await?;
         queries.drop_interest(&pool, fan, "listing", "lst_synthetic_1").await?;
         assert_eq!(queries.interests(&pool, fan, Some("listing")).await?, serde_json::json!([]));
@@ -289,7 +289,7 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         let unread = queries.notifications(&pool, owner, true, 50).await?;
         assert_eq!(unread.as_array().map(Vec::len).map(i64::try_from).transpose()?, Some(told - 1));
         assert_eq!(queries.read_all(&pool, owner, Some("listing_approved")).await?, 1);
-        assert_eq!(queries.read_all(&pool, owner, None).await?, told - 2);
+        assert_eq!(i64::try_from(queries.read_all(&pool, owner, None).await?)?, told - 2);
         assert_eq!(queries.read_all(&pool, owner, None).await?, 0);
         assert_eq!(queries.unread(&pool, owner).await?, 0);
         assert_eq!(queries.notifications(&pool, owner, false, 2).await?.as_array().map(Vec::len), Some(2));
@@ -540,9 +540,13 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
         .execute(&pool)
         .await?;
         erasure::end_past(&pool, &MemoryPapers::default(), &keep()).await?;
-        let mut kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.consent")
-            .fetch_all(&pool)
-            .await?;
+        // Their answers now go with the ledger's rows.
+        let mut kept: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT member_id FROM member.consent JOIN member.consent_answer USING (consent_id, member_id)
+             UNION SELECT member_id FROM member.consent_answer",
+        )
+        .fetch_all(&pool)
+        .await?;
         kept.sort();
         let mut want = vec![recent, staying, returned];
         want.sort();
@@ -619,7 +623,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             .await?;
         sqlx::query(
             "INSERT INTO member.interest_version (member_id, target_kind, target_id, version, active)
-             VALUES ($1, 'parcel', '9999910100100010000', 1, true), ($2, 'parcel', '9999910100100010000', 1, true)",
+             VALUES ($1, 'parcel', 'place-synthetic-1', 1, true), ($2, 'parcel', 'place-synthetic-1', 1, true)",
         )
         .bind(leaving)
         .bind(staying)
@@ -713,11 +717,13 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         assert_eq!(left, 3, "the staying member keeps their contact, interest and verification");
         let went_with: i64 = sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM member.membership) + (SELECT count(*) FROM member.claim_decision)
-                  + (SELECT count(*) FROM member.document_reading)",
+                  + (SELECT count(*) FROM member.document_reading)
+                  + (SELECT count(*) FROM member.interest WHERE member_id = $1)",
         )
+        .bind(leaving)
         .fetch_one(&pool)
         .await?;
-        assert_eq!(went_with, 0, "the place now, a claim's decisions and a paper's readings go with what they are of");
+        assert_eq!(went_with, 0, "the interest and the place now, a claim's decisions and a paper's readings go with what they are of");
         let kept: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT member_id, encode(ci_hmac, 'hex') FROM member.left_identity",
         )
@@ -909,8 +915,10 @@ async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> Tes
             "left_identity",
             // The mark of a test member, no person's.
             "synthetic_member",
-            // It goes with its newest version.
+            // They go with the newest version or answer they are.
             "membership",
+            "interest",
+            "consent_answer",
             // And these with the verification they follow.
             "verified_name",
             "identity_record",

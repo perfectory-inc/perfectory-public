@@ -1,7 +1,7 @@
 //! Rows of the member schema the tests write themselves.
 
 use foundation_disposable_database::TestResult;
-use foundation_member_api::{me, membership::Role, organization::Kind};
+use foundation_member_api::{me, membership::Role, organization::Kind, schema};
 use service_shell::Standing;
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -15,6 +15,23 @@ pub async fn acting(pool: &PgPool, subject: &str) -> sqlx::Result<Option<(Uuid, 
     Ok(known
         .filter(|known| known.standing == Standing::Acting)
         .map(|known| (known.member_id, known.verified)))
+}
+
+/// The notifications whose kind or target kind is no word of the member contract: the table takes any.
+pub async fn told_in_other_words(pool: &PgPool) -> TestResult<Vec<(String, String)>> {
+    let schema = schema()?;
+    let words = |property: &str| -> TestResult<Vec<String>> {
+        let words = &schema["$defs"]["Notification"]["properties"][property]["enum"];
+        Ok(serde_json::from_value(words.clone())?)
+    };
+    Ok(sqlx::query_as(
+        "SELECT DISTINCT kind, target_kind FROM member.notification \
+         WHERE kind <> ALL ($1) OR target_kind <> ALL ($2)",
+    )
+    .bind(words("kind")?)
+    .bind(words("target_kind")?)
+    .fetch_all(pool)
+    .await?)
 }
 
 /// The organization of `kind` numbered `number`, made when there is none.

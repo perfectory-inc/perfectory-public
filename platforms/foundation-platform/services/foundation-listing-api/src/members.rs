@@ -109,7 +109,7 @@ impl Members {
             })
     }
 
-    /// The member the sign-in token `bearer` names (`GET /v1/members/me/id`); `None` when its person is no member who may act.
+    /// The member the sign-in token `bearer` names (`GET /v1/me/id`); `None` when its person is no member who may act.
     ///
     /// # Errors
     /// The member service refused the token, or did not answer.
@@ -118,7 +118,7 @@ impl Members {
         struct MemberRef {
             member_id: Uuid,
         }
-        let response = self.get("/v1/members/me/id", bearer).await?;
+        let response = self.get("/v1/me/id", bearer).await?;
         match response.status() {
             reqwest::StatusCode::OK => response
                 .json::<MemberRef>()

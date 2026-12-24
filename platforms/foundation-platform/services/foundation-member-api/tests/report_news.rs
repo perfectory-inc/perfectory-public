@@ -12,7 +12,7 @@ use foundation_member_api::{
     schema, tell_decided_reports, tell_reviewed_listings, Queries,
 };
 use serde_json::json;
-use shared::rows::{organization, place};
+use shared::rows::{organization, place, told_in_other_words};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -156,6 +156,7 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
             .fetch_one(&pool)
             .await?;
         assert_eq!(already_down, 1);
+        assert!(told_in_other_words(&pool).await?.is_empty());
         Ok(())
     })
     .await
@@ -317,6 +318,7 @@ async fn a_listings_owner_hears_its_review_from_its_version_events_and_no_intere
             .fetch_one(&pool)
             .await?;
         assert_eq!(notifications, 3);
+        assert!(told_in_other_words(&pool).await?.is_empty());
         Ok(())
     })
     .await

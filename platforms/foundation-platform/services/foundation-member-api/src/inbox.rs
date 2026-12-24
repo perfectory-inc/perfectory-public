@@ -13,9 +13,9 @@ use uuid::Uuid;
 
 use crate::{contract, refusal::Reason, Answer, AppState, Queries};
 
-/// An interest of `member.interest_current i`, in the contract's shape.
+/// An interest of `member.interest i`, in the contract's shape.
 const INTEREST: &str =
-    "jsonb_build_object('target_kind', i.target_kind, 'target_id', i.target_id, 'since', i.recorded_at)";
+    "jsonb_build_object('target_kind', i.target_kind, 'target_id', i.target_id, 'since', i.since)";
 
 /// What the lists and the badge look back over: a notification is a year's news.
 const NOTIFIED_WITHIN: &str = "n.recorded_at > now() - interval '365 days'";
@@ -95,8 +95,8 @@ impl Queries {
         target_kind: Option<&str>,
     ) -> sqlx::Result<Value> {
         sqlx::query_scalar(&format!(
-            "SELECT COALESCE(jsonb_agg({INTEREST} ORDER BY i.recorded_at DESC, i.target_kind, i.target_id), '[]'::jsonb) \
-             FROM member.interest_current i WHERE i.member_id = $1 AND i.active AND ($2::text IS NULL OR i.target_kind = $2)"
+            "SELECT COALESCE(jsonb_agg({INTEREST} ORDER BY i.since DESC, i.target_kind, i.target_id), '[]'::jsonb) \
+             FROM member.interest i WHERE i.member_id = $1 AND i.active AND ($2::text IS NULL OR i.target_kind = $2)"
         ))
         .bind(member_id)
         .bind(target_kind)
@@ -118,7 +118,7 @@ impl Queries {
     ) -> sqlx::Result<(bool, Value)> {
         let mut tx = pool.begin().await?;
         let current: Option<(i32, bool)> = sqlx::query_as(
-            "SELECT version, active FROM member.interest_current WHERE member_id = $1 AND target_kind = $2 AND target_id = $3",
+            "SELECT version, active FROM member.interest WHERE member_id = $1 AND target_kind = $2 AND target_id = $3",
         )
         .bind(member_id)
         .bind(target_kind)
@@ -140,7 +140,7 @@ impl Queries {
             .await?;
         }
         let interest = sqlx::query_scalar(&format!(
-            "SELECT {INTEREST} FROM member.interest_current i \
+            "SELECT {INTEREST} FROM member.interest i \
              WHERE i.member_id = $1 AND i.target_kind = $2 AND i.target_id = $3"
         ))
         .bind(member_id)
@@ -165,7 +165,7 @@ impl Queries {
     ) -> sqlx::Result<()> {
         sqlx::query(
             "INSERT INTO member.interest_version (member_id, target_kind, target_id, version, active) \
-             SELECT member_id, target_kind, target_id, version + 1, false FROM member.interest_current \
+             SELECT member_id, target_kind, target_id, version + 1, false FROM member.interest \
              WHERE member_id = $1 AND target_kind = $2 AND target_id = $3 AND active ON CONFLICT DO NOTHING",
         )
         .bind(member_id)
@@ -191,9 +191,9 @@ impl Queries {
             "SELECT COALESCE(jsonb_agg(s.notification ORDER BY s.recorded_at DESC, s.notification_id DESC), '[]'::jsonb) \
              FROM (SELECT jsonb_build_object('notification_id', n.notification_id, 'kind', n.kind, \
                    'target_kind', n.target_kind, 'target_id', n.target_id, 'detail', n.detail, \
-                   'read_at', r.recorded_at, 'created_at', n.recorded_at) AS notification, n.recorded_at, n.notification_id \
-                   FROM member.notification n LEFT JOIN member.notification_read r ON r.notification_id = n.notification_id \
-                   WHERE n.member_id = $1 AND {NOTIFIED_WITHIN} AND (NOT $2 OR r.notification_id IS NULL) \
+                   'read_at', n.read_at, 'created_at', n.recorded_at) AS notification, n.recorded_at, n.notification_id \
+                   FROM member.notification n \
+                   WHERE n.member_id = $1 AND {NOTIFIED_WITHIN} AND (NOT $2 OR n.read_at IS NULL) \
                    ORDER BY n.recorded_at DESC, n.notification_id DESC LIMIT $3) s"
         ))
         .bind(member_id)
@@ -210,8 +210,7 @@ impl Queries {
     pub async fn unread(&self, pool: &PgPool, member_id: Uuid) -> sqlx::Result<i64> {
         sqlx::query_scalar(&format!(
             "SELECT count(*) FROM (SELECT 1 FROM member.notification n WHERE n.member_id = $1 AND {NOTIFIED_WITHIN} \
-             AND NOT EXISTS (SELECT 1 FROM member.notification_read r WHERE r.notification_id = n.notification_id) \
-             LIMIT $2) s"
+             AND n.read_at IS NULL LIMIT $2) s"
         ))
         .bind(member_id)
         .bind(UNREAD_COUNT_CAP)
@@ -230,9 +229,9 @@ impl Queries {
         notification_id: Uuid,
     ) -> sqlx::Result<bool> {
         sqlx::query_scalar(
-            "WITH mine AS (SELECT notification_id FROM member.notification WHERE notification_id = $1 AND member_id = $2), \
-             added AS (INSERT INTO member.notification_read (notification_id) SELECT notification_id FROM mine \
-             ON CONFLICT DO NOTHING) SELECT EXISTS (SELECT 1 FROM mine)",
+            "WITH marked AS (UPDATE member.notification SET read_at = now() \
+                 WHERE notification_id = $1 AND member_id = $2 AND read_at IS NULL) \
+             SELECT EXISTS (SELECT FROM member.notification WHERE notification_id = $1 AND member_id = $2)",
         )
         .bind(notification_id)
         .bind(member_id)
@@ -249,17 +248,17 @@ impl Queries {
         pool: &PgPool,
         member_id: Uuid,
         kind: Option<&str>,
-    ) -> sqlx::Result<i64> {
-        sqlx::query_scalar(
-            "WITH added AS (INSERT INTO member.notification_read (notification_id) \
-             SELECT n.notification_id FROM member.notification n WHERE n.member_id = $1 AND ($2::text IS NULL OR n.kind = $2) \
-             AND NOT EXISTS (SELECT 1 FROM member.notification_read r WHERE r.notification_id = n.notification_id) \
-             ON CONFLICT DO NOTHING RETURNING 1) SELECT count(*) FROM added",
+    ) -> sqlx::Result<u64> {
+        let marked = sqlx::query(
+            "UPDATE member.notification SET read_at = now() \
+             WHERE member_id = $1 AND read_at IS NULL AND ($2::text IS NULL OR kind = $2)",
         )
         .bind(member_id)
         .bind(kind)
-        .fetch_one(pool)
-        .await
+        .execute(pool)
+        .await?
+        .rows_affected();
+        Ok(marked)
     }
 }
 
@@ -314,14 +313,19 @@ fn target_id(raw: &str) -> Option<&str> {
     (!id.is_empty() && id.chars().count() <= 64).then_some(id)
 }
 
+/// Whether `id` is a PNU. A parcel is followed by its `place_id`: its PNU changes with its district or its lot.
+fn is_pnu(id: &str) -> bool {
+    id.len() == 19 && id.bytes().all(|byte| byte.is_ascii_digit())
+}
+
 /// What an interest's address names, or its refusal.
 fn target<'a>(queries: &Queries, kind: &str, id: &'a str) -> Result<&'a str, Reason> {
     target_id(id)
-        .filter(|_| queries.is_target_kind(kind))
+        .filter(|id| queries.is_target_kind(kind) && !(kind == "parcel" && is_pnu(id)))
         .ok_or(Reason::NoSuchTarget)
 }
 
-/// `GET /v1/members/me/interests` query.
+/// `GET /v1/me/interests` query.
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct InterestsQuery {
@@ -332,7 +336,7 @@ pub struct InterestsQuery {
 /// 회원의 관심(찜) 목록, 최근 것부터. 대상은 종류와 id 만.
 #[utoipa::path(
     get,
-    path = "/v1/members/me/interests",
+    path = "/v1/me/interests",
     operation_id = "interests",
     params(InterestsQuery),
     responses(
@@ -360,7 +364,7 @@ pub async fn interests(
 /// 관심 두기. 이미 두고 있으면 그대로 답한다.
 #[utoipa::path(
     put,
-    path = "/v1/members/me/interests/{target_kind}/{target_id}",
+    path = "/v1/me/interests/{target_kind}/{target_id}",
     operation_id = "takeInterest",
     params(("target_kind" = inline(contract::TargetKind), Path), ("target_id" = String, Path, min_length = 1, max_length = 64)),
     responses(
@@ -390,7 +394,7 @@ pub async fn take_interest(
 /// 관심 거두기. 두지 않았어도 같은 답.
 #[utoipa::path(
     delete,
-    path = "/v1/members/me/interests/{target_kind}/{target_id}",
+    path = "/v1/me/interests/{target_kind}/{target_id}",
     operation_id = "dropInterest",
     params(("target_kind" = inline(contract::TargetKind), Path), ("target_id" = String, Path, min_length = 1, max_length = 64)),
     responses(
@@ -411,7 +415,7 @@ pub async fn drop_interest(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// `GET /v1/members/me/notifications` query.
+/// `GET /v1/me/notifications` query.
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct NotificationsQuery {
@@ -425,7 +429,7 @@ pub struct NotificationsQuery {
 /// 회원의 최근 1년 알림, 최근 것부터.
 #[utoipa::path(
     get,
-    path = "/v1/members/me/notifications",
+    path = "/v1/me/notifications",
     operation_id = "notifications",
     params(NotificationsQuery),
     responses(
@@ -449,7 +453,7 @@ pub async fn notifications(
 /// 안 읽은 알림 수 (배지).
 #[utoipa::path(
     get,
-    path = "/v1/members/me/notifications/unread",
+    path = "/v1/me/notifications/unread",
     operation_id = "unreadNotifications",
     responses(
         (status = 200, description = "안 읽은 알림 수.", body = contract::UnreadNotifications),
@@ -463,7 +467,7 @@ pub async fn unread(State(state): State<AppState>, caller: Caller<Member>) -> An
 /// 알림 하나를 읽음으로. 이미 읽었어도 같은 답.
 #[utoipa::path(
     post,
-    path = "/v1/members/me/notifications/{notification_id}/read",
+    path = "/v1/me/notifications/{notification_id}/read",
     operation_id = "readNotification",
     responses(
         (status = 204, description = "읽음이다."),
@@ -486,7 +490,7 @@ pub async fn read(
     }
 }
 
-/// `POST /v1/members/me/notifications/read` query.
+/// `POST /v1/me/notifications/read` query.
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct ReadAllQuery {
@@ -497,7 +501,7 @@ pub struct ReadAllQuery {
 /// 안 읽은 알림을 모두 읽음으로. kind 를 주면 그 종류만.
 #[utoipa::path(
     post,
-    path = "/v1/members/me/notifications/read",
+    path = "/v1/me/notifications/read",
     operation_id = "readAllNotifications",
     params(ReadAllQuery),
     responses(
@@ -542,5 +546,14 @@ mod tests {
             Some(64 * 3)
         );
         assert_eq!(super::target_id(&"가".repeat(65)), None);
+    }
+
+    #[test]
+    fn a_parcel_is_followed_by_its_place_not_its_pnu() -> anyhow::Result<()> {
+        let queries = crate::Queries::from_contract(&crate::schema()?)?;
+        assert!(super::target(&queries, "parcel", "9999999999999999999").is_err());
+        assert!(super::target(&queries, "parcel", "place-synthetic-1").is_ok());
+        assert!(super::target(&queries, "listing", "9999999999999999999").is_ok());
+        Ok(())
     }
 }

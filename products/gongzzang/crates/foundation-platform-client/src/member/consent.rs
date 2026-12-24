@@ -1,4 +1,4 @@
-//! Terms and consents (`v1/consents/...`, `v1/members/me/consents...`): the member API keeps the versions and the ledger,
+//! Terms and consents (`v1/terms...`, `v1/me/consents...`): the member API keeps the versions and the ledger,
 //! and says which versions an action asks (`ConsentAction`).
 
 use reqwest::{Method, StatusCode};
@@ -81,8 +81,7 @@ impl MemberApiClient {
     /// # Errors
     /// The call failed or its answer does not parse.
     pub async fn current_terms(&self) -> Result<Vec<ConsentTerms>, MemberApiError> {
-        self.get_consents("consent_terms", "v1/consents/terms", "")
-            .await
+        self.get_consents("consent_terms", "v1/terms", "").await
     }
 
     /// `action`'s current versions, for anyone (the sign-up form).
@@ -90,7 +89,7 @@ impl MemberApiClient {
     /// # Errors
     /// The call failed, there is no such action or its answer does not parse.
     pub async fn action_terms(&self, action: &str) -> Result<ConsentAction, MemberApiError> {
-        let path = format!("v1/consents/actions/{}", action_segment(action)?);
+        let path = format!("v1/terms/actions/{}", action_segment(action)?);
         self.get_consents("action_consent_terms", &path, "").await
     }
 
@@ -103,7 +102,7 @@ impl MemberApiClient {
         token: &str,
         action: &str,
     ) -> Result<ConsentAction, MemberApiError> {
-        let path = format!("v1/members/me/consents/actions/{}", action_segment(action)?);
+        let path = format!("v1/me/consents/actions/{}", action_segment(action)?);
         self.get_consents("my_action_consent_terms", &path, token)
             .await
     }
@@ -113,8 +112,7 @@ impl MemberApiClient {
     /// # Errors
     /// The call failed, was refused or its answer does not parse.
     pub async fn consents(&self, token: &str) -> Result<Vec<Consent>, MemberApiError> {
-        self.get_consents("consents", "v1/members/me/consents", token)
-            .await
+        self.get_consents("consents", "v1/me/consents", token).await
     }
 
     async fn get_consents<T: serde::de::DeserializeOwned>(
@@ -152,7 +150,7 @@ impl MemberApiClient {
             .send(Call {
                 operation: "consent",
                 method: Method::POST,
-                path: "v1/members/me/consents",
+                path: "v1/me/consents",
                 query: &[],
                 token,
                 body: Some(&body),

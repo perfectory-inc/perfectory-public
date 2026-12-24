@@ -87,7 +87,7 @@ describe("withdraw route", () => {
     const response = await POST(signedInRequest());
 
     const [request] = fetchMock.mock.calls[0] as [Request];
-    expect(request.url).toMatch(/[^/]\/v1\/members\/me$/);
+    expect(request.url).toMatch(/[^/]\/v1\/me$/);
     expect(request.method).toBe("DELETE");
     expect(request.headers.get("authorization")).toBe("Bearer access-token-1");
     expect(takeMemberSessionsMock).toHaveBeenCalledWith("user_1");

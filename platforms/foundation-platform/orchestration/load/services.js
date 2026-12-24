@@ -173,7 +173,7 @@ export function setup() {
   if (scenario.flow === "login_page" && !(signIn && signIn.issuer && signIn.client_id && signIn.redirect_uri)) throw new Error("SIGN_IN_APP names no app");
   if (scenario.flow === "gongzzang_member") {
     if (!(gongzzang && gongzzang.members.length > 0)) throw new Error("GONGZZANG_LOAD names no load member");
-    const terms = read(api + "/v1/consents/terms", apiHeaders, "setup terms");
+    const terms = read(api + "/v1/terms", apiHeaders, "setup terms");
     const answers = terms.map((each) => ({ terms_id: each.terms_id, given: flow.required_terms.indexOf(each.kind) >= 0 }));
     data.sessions = gongzzang.members.map((member) => signInMember(member, answers));
     listAsMember(data.sessions[0]);
@@ -301,7 +301,7 @@ function listAsMember(cookies) {
 
 export function member_read() {
   begin();
-  step(flow.steps.terms, [request(api + "/v1/consents/terms", apiHeaders, "terms"), request(api + "/v1/consents/terms/versions", apiHeaders, "terms versions")]);
+  step(flow.steps.terms, [request(api + "/v1/terms", apiHeaders, "terms"), request(api + "/v1/terms/versions", apiHeaders, "terms versions")]);
 }
 
 export function gongzzang_member(data) {

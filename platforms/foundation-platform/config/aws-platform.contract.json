@@ -3908,7 +3908,7 @@
   },
   "member_api": {
     "health": {
-      "path": "/v1/consents/terms",
+      "path": "/v1/terms",
       "status": 200
     },
     "health_reason": "The one read the edge probe asks of the member API on the API edge (config/public-services.v1.json, generated): the current consent terms, which anyone may read and which come from the member schema, so a 200 says the edge, the tunnel, the service and its database answer.",

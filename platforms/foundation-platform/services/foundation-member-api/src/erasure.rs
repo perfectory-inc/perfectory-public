@@ -3,7 +3,7 @@
 //! The erasure ledger, outside every database backup, holds each member's leaving, return and erasing as numbered
 //! records written once ([`Step`]), and its newest record says what the member is; the store follows it. Whoever changes
 //! a member locks them ([`lock`]), reads their newest record and writes the next number, so of a return and an erasure at
-//! the same time one is refused. `DELETE /v1/members/me` writes a leaving and [`come_back`] a return: from a leaving on
+//! the same time one is refused. `DELETE /v1/me` writes a leaving and [`come_back`] a return: from a leaving on
 //! every read takes the member for gone.
 //!
 //! The daily erasure run gives `erase` every member of the ledger, as `foundation_member_erase`, and [`settle`] makes the
@@ -253,7 +253,7 @@ pub(crate) async fn leave_in(
 /// 탈퇴: 삭제 원장에 요청을 남기고 탈퇴 판을 쌓는다. 이때부터 회원은 없는 사람이다. 연락처·관심·알림·사무소 소속은 정해 둔 기간(privacy-retention 계약의 `after_leave_days`) 동안 누구에게도 보이지 않게 두었다가 매일 도는 삭제 run 이 지운다.
 #[utoipa::path(
     delete,
-    path = "/v1/members/me",
+    path = "/v1/me",
     operation_id = "leave",
     responses(
         (status = 202, description = "탈퇴를 받았다. 지우기는 정해 둔 기간이 지난 뒤의 삭제 run 에서 끝난다."),

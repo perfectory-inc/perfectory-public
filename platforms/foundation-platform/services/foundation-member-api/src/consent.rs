@@ -238,7 +238,7 @@ pub enum Consented {
     Required,
 }
 
-/// A consent of `member.consent_current g` joined to its version `t`, in the contract's shape.
+/// A consent of `member.consent_answer g` joined to its version `t`, in the contract's shape.
 const CONSENT: &str = "jsonb_build_object('terms_id', g.terms_id, 'kind', t.kind, 'given', g.given, 'at', g.recorded_at)";
 
 impl Queries {
@@ -287,7 +287,7 @@ impl Queries {
             "WITH open AS ( \
                  SELECT t.kind, t.body FROM member.consent_terms_current t \
                  WHERE t.kind = ANY($2::text[] || $3::text[]) AND ($4::uuid IS NULL OR NOT COALESCE(( \
-                     SELECT g.given FROM member.consent_current g JOIN member.consent_terms o ON o.terms_id = g.terms_id \
+                     SELECT g.given FROM member.consent_answer g JOIN member.consent_terms o ON o.terms_id = g.terms_id \
                      WHERE g.member_id = $4 AND o.kind = t.kind AND o.effective_from <= t.effective_from \
                      AND o.effective_from >= COALESCE(( \
                          SELECT max(m.effective_from) FROM member.consent_terms m \
@@ -316,7 +316,7 @@ impl Queries {
     pub async fn consents(&self, pool: &PgPool, member_id: Uuid) -> sqlx::Result<Value> {
         sqlx::query_scalar(&format!(
             "SELECT COALESCE(jsonb_agg({CONSENT} ORDER BY g.recorded_at DESC, g.terms_id), '[]'::jsonb) \
-             FROM member.consent_current g JOIN member.consent_terms t ON t.terms_id = g.terms_id \
+             FROM member.consent_answer g JOIN member.consent_terms t ON t.terms_id = g.terms_id \
              WHERE g.member_id = $1"
         ))
         .bind(member_id)
@@ -357,7 +357,7 @@ impl Queries {
         }
         record(&mut tx, member_id, &new.terms_id, new.given).await?;
         let consent = sqlx::query_scalar(&format!(
-            "SELECT {CONSENT} FROM member.consent_current g JOIN member.consent_terms t ON t.terms_id = g.terms_id \
+            "SELECT {CONSENT} FROM member.consent_answer g JOIN member.consent_terms t ON t.terms_id = g.terms_id \
              WHERE g.member_id = $1 AND g.terms_id = $2"
         ))
         .bind(member_id)
@@ -580,7 +580,7 @@ pub async fn sign_up_consents(state: &AppState, consents: &[String]) -> Result<(
 /// 지금의 약관·동의서 판, 종류마다 하나. 전문, 받는 자·목적·항목·보유 기간과 거부할 권리·불이익.
 #[utoipa::path(
     get,
-    path = "/v1/consents/terms",
+    path = "/v1/terms",
     operation_id = "consentTerms",
     responses(
         (status = 200, description = "지금의 판들.", body = [contract::ConsentTerms]),
@@ -593,7 +593,7 @@ pub async fn current_terms(State(state): State<AppState>) -> Answer {
 /// 낸 판 전부, 시행일이 늦은 것부터: 지난 판, 지금의 판, 시행일 전에 공지한 판.
 #[utoipa::path(
     get,
-    path = "/v1/consents/terms/versions",
+    path = "/v1/terms/versions",
     operation_id = "consentTermsVersions",
     responses(
         (status = 200, description = "낸 판들.", body = [contract::ConsentTerms]),
@@ -613,7 +613,7 @@ fn before_action(state: &AppState, terms: Option<Value>) -> Answer {
 /// 한 행동(x-member.consents: membership 가입, `deal_request` 매수·매도 의뢰)의 지금 판: 필수 판과 같이 묻는 선택 판. 가입 화면이 읽는다.
 #[utoipa::path(
     get,
-    path = "/v1/consents/actions/{action}",
+    path = "/v1/terms/actions/{action}",
     operation_id = "actionConsentTerms",
     params(("action" = String, Path, pattern = "^[a-z_]{1,40}$")),
     responses(
@@ -632,7 +632,7 @@ pub async fn action_terms(State(state): State<AppState>, Path(action): Path<Stri
 /// 한 행동의 지금 판 가운데 회원이 아직 동의하지 않은 것. 행동의 API 는 처리 첫 줄에 이것을 묻고, required 가 남았으면 403(code `consent_required`)으로 거절한다. 화면은 그 판을 보여 주고 동의를 받은 뒤 같은 요청을 다시 보낸다. 가입의 필수 판이 남았으면 로그인 때 묻는다.
 #[utoipa::path(
     get,
-    path = "/v1/members/me/consents/actions/{action}",
+    path = "/v1/me/consents/actions/{action}",
     operation_id = "myActionConsentTerms",
     params(("action" = String, Path, pattern = "^[a-z_]{1,40}$")),
     responses(
@@ -655,7 +655,7 @@ pub async fn my_action_terms(
 /// 회원이 답한 판마다 지금의 동의 또는 철회.
 #[utoipa::path(
     get,
-    path = "/v1/members/me/consents",
+    path = "/v1/me/consents",
     operation_id = "consents",
     responses(
         (status = 200, description = "지금의 동의.", body = [contract::Consent]),
@@ -675,7 +675,7 @@ pub async fn consents(
 /// 동의 또는 철회. 동의는 지금의 판에만 주고, 철회는 낸 판 어디에나 한다(이용약관·개인정보 수집·이용은 탈퇴로만 끝난다). 중대한 변경의 판은 옛 판의 동의를 잇지 않는다.
 #[utoipa::path(
     post,
-    path = "/v1/members/me/consents",
+    path = "/v1/me/consents",
     operation_id = "consent",
     request_body = contract::NewConsent,
     responses(
@@ -703,7 +703,7 @@ pub async fn consent(
 /// 직원: 약관 초안마다 마지막 개정과 결정(열림·승인·철회). 승인된 판은 시행일부터 회원에게 보인다.
 #[utoipa::path(
     get,
-    path = "/v1/consents/terms/drafts",
+    path = "/v1/staff/terms",
     operation_id = "termsDrafts",
     responses(
         (status = 200, description = "초안들, 마지막에 쓴 것부터.", body = [contract::TermsDraft]),
@@ -716,7 +716,7 @@ pub async fn drafts(State(state): State<AppState>) -> Answer {
 /// 직원: 새 약관 초안(개정 1). 판은 승인되기 전까지 회원에게 보이지 않는다.
 #[utoipa::path(
     post,
-    path = "/v1/consents/terms/drafts",
+    path = "/v1/staff/terms",
     operation_id = "newTermsDraft",
     request_body = contract::ConsentTerms,
     responses(
@@ -735,7 +735,7 @@ pub async fn new_draft(
 /// 직원: 열린 초안의 다음 개정. 앞 개정은 그대로 남는다.
 #[utoipa::path(
     post,
-    path = "/v1/consents/terms/drafts/{draft_id}/revisions",
+    path = "/v1/staff/terms/{draft_id}/revisions",
     operation_id = "reviseTermsDraft",
     request_body = contract::ConsentTerms,
     responses(
@@ -780,7 +780,7 @@ async fn write(
 /// 직원: 마지막 개정을 승인(게시, 시행일부터 지금의 판)하거나 초안을 철회. 그 개정을 쓴 직원도 승인한다(직원이 한 명).
 #[utoipa::path(
     post,
-    path = "/v1/consents/terms/drafts/{draft_id}/decision",
+    path = "/v1/staff/terms/{draft_id}/decision",
     operation_id = "decideTermsDraft",
     request_body = contract::TermsDecision,
     responses(

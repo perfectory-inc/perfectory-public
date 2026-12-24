@@ -217,7 +217,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "GET",
-        path: "/members/me",
+        path: "/me",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
