@@ -1250,14 +1250,12 @@ pub(crate) async fn shadow_of(
     shadow(versions, served, refs.refs.get(BUILD_TAG), &history)
 }
 
-/// The pins and served edition one run of `versions` builds from, and its shadow, if any: while
-/// its lane serves the replaced table, the replaced table's build-tag commit's (the edition when it
-/// records none is `edition_now`), and an input that build did not read at its head; otherwise
-/// every input at its head and `edition_now`.
+/// The pins one run of `versions` builds from, and its shadow, if any: while its lane serves the
+/// replaced table, the replaced table's build-tag commit's, and an input that build did not read at
+/// its head; otherwise every input at its head.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct Planned {
     pub pins: BTreeMap<String, i64>,
-    pub served_edition: String,
     pub shadow: Option<Shadow>,
 }
 
@@ -1281,7 +1279,6 @@ pub(crate) async fn planned_inputs(
     versions: &str,
     served: &str,
     inputs: &[&str],
-    edition_now: String,
 ) -> anyhow::Result<Planned> {
     let shadow = shadow_of(catalog, versions, served).await?;
     let mut pins = shadow
@@ -1317,15 +1314,7 @@ pub(crate) async fn planned_inputs(
             None => return Err(anyhow::Error::new(InputNotReady(input.to_owned()))),
         }
     }
-    let served_edition = shadow
-        .as_ref()
-        .and_then(|shadow| shadow.served_edition.clone())
-        .unwrap_or(edition_now);
-    Ok(Planned {
-        pins,
-        served_edition,
-        shadow,
-    })
+    Ok(Planned { pins, shadow })
 }
 
 /// The current tables a run reads beside its inputs: for each pinned input that

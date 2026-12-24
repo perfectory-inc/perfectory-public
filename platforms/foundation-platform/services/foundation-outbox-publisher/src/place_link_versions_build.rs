@@ -313,14 +313,8 @@ async fn build() -> anyhow::Result<()> {
     // Plan: the shared inputs and the placed sources' tables at their heads.
     let mut inputs = vec![BRIDGE_SOURCE.as_str(), REGISTRY_SOURCE.as_str()];
     inputs.extend(sources.iter().map(|source| source.table.as_str()));
-    let versions::Planned { pins, .. } = versions::planned_inputs(
-        &catalog,
-        LINK.as_str(),
-        LINK.as_str(),
-        &inputs,
-        String::new(),
-    )
-    .await?;
+    let versions::Planned { pins, .. } =
+        versions::planned_inputs(&catalog, LINK.as_str(), LINK.as_str(), &inputs).await?;
     let mut table_names = vec![LINK];
     for source in &sources {
         if !table_names

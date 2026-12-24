@@ -262,8 +262,6 @@ async fn build() -> anyhow::Result<()> {
             ADMIN_SOURCE.as_str(),
             CODE_CURRENT_SOURCE.as_str(),
         ],
-        // No replaced table to shadow, so no edition to name: this build chooses it below.
-        String::new(),
     )
     .await?;
     let currents = match versions::current_pins(&catalog, &pins).await? {

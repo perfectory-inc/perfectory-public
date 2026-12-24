@@ -70,8 +70,8 @@ use crate::{
         SERVED_EDITION_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{
-        base_pins, contract, held, judge, max_row_loss_fraction_of, write_summary, Verdict,
-        REBUILD_CONTRACT,
+        base_pins, contract, edition_of, held, judge, max_row_loss_fraction_of, write_summary,
+        Verdict, REBUILD_CONTRACT,
     },
 };
 
@@ -242,9 +242,9 @@ async fn run_by_sido(
         base,
         head,
         mut pins,
-        edition,
         shadow,
     } = plan(table, kind.lane, &stage.inputs()).await?;
+    let edition = edition_of(&catalog, shadow.as_ref()).await?;
     let ranged = stage.ranged_reads();
     let whole = stage.whole_table_inputs();
     ensure!(

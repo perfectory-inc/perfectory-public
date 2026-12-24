@@ -19,7 +19,7 @@ use super::{Serves, PARTITIONS_ENV, REHEARSAL_ENV};
 use crate::{
     by_pnu_gateway_contract::ByPnuLane,
     gold_versions_commit as versions,
-    gold_versions_support::{contract, judge_commit, served_edition},
+    gold_versions_support::{contract, judge_commit},
 };
 
 /// The bounds on a commit of the whole table, against its base
@@ -73,13 +73,10 @@ pub(super) struct Plan {
     pub(super) base: Option<versions::Base>,
     pub(super) head: Option<i64>,
     pub(super) pins: BTreeMap<String, i64>,
-    /// The served parcel edition the run builds against.
-    pub(super) edition: String,
     pub(super) shadow: Option<versions::Shadow>,
 }
 
-/// [`Plan`] of the versions table `table`, which the lane `lane` serves and which reads `inputs`
-/// against the served parcel edition ([`served_edition`]).
+/// [`Plan`] of the versions table `table`, which the lane `lane` serves and which reads `inputs`.
 ///
 /// # Errors
 /// Returns the catalog's or the committer's failure, a versions table that does not exist after its
@@ -133,11 +130,7 @@ pub(super) async fn plan(
         }
     };
     // A rehearsal builds its candidate from the inputs' heads, never as a shadow.
-    let versions::Planned {
-        pins,
-        served_edition: edition,
-        shadow,
-    } = versions::planned_inputs(
+    let versions::Planned { pins, shadow } = versions::planned_inputs(
         &catalog,
         table.as_str(),
         if rehearsal {
@@ -146,7 +139,6 @@ pub(super) async fn plan(
             served_table.as_str()
         },
         inputs,
-        served_edition(&catalog).await?,
     )
     .await?;
     Ok(Plan {
@@ -158,7 +150,6 @@ pub(super) async fn plan(
         base,
         head,
         pins,
-        edition,
         shadow,
     })
 }

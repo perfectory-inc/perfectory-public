@@ -52,7 +52,6 @@ pub(super) async fn run(
         head,
         pins,
         shadow,
-        ..
     } = plan(table, kind.lane, &stage.inputs()).await?;
     ensure!(
         !rehearsal,

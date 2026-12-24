@@ -31,7 +31,7 @@ use serde_json::{json, Value};
 
 use crate::{
     gold_versions_commit as versions,
-    gold_versions_support::{contract, served_edition, write_summary},
+    gold_versions_support::{contract, edition_of, write_summary},
     kind_versions_build::{Spool, SUMMARY_ENV},
 };
 
@@ -117,8 +117,8 @@ pub(crate) async fn run(comparison: &Comparison) -> anyhow::Result<()> {
     );
     let catalog = CatalogSettings::reader_from_env()?.rest_catalog().await?;
     // Before anything is read: an input that does not exist or holds no snapshot stops the run here, by its name.
-    let edition = served_edition(&catalog).await?;
-    let planned = versions::planned_inputs(&catalog, table, table, &inputs, edition).await?;
+    let planned = versions::planned_inputs(&catalog, table, table, &inputs).await?;
+    let edition = edition_of(&catalog, planned.shadow.as_ref()).await?;
     let snapshot = planned
         .pins
         .get(PLACES_SOURCE.as_str())
@@ -137,7 +137,7 @@ pub(crate) async fn run(comparison: &Comparison) -> anyhow::Result<()> {
                 work,
                 read: &read,
                 pins: &pins,
-                served_edition: &planned.served_edition,
+                served_edition: &edition,
                 snapshot: &snapshot,
                 stamp: &stamp,
                 held: comparison.held,
@@ -177,7 +177,7 @@ pub(crate) async fn run(comparison: &Comparison) -> anyhow::Result<()> {
         &summary_path,
         &json!({
             "job": job, "engine": "duckdb", "table": table, "outcome": "rehearsed",
-            "served_edition": planned.served_edition, "pins": planned.pins, "compared": compared,
+            "served_edition": edition, "pins": planned.pins, "compared": compared,
             "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
             "seconds": started.elapsed().as_secs_f64(),
         }),

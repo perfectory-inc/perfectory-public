@@ -165,6 +165,21 @@ pub(crate) async fn served_edition(catalog: &IcebergRestCatalog) -> anyhow::Resu
         .with_context(|| format!("no commit of {releases} names the served parcel edition"))
 }
 
+/// The parcel edition a build reads: its shadow's replaced build's, else the served one. Asked only
+/// by a build that reads the parcels, whose job alone names the place registry.
+///
+/// # Errors
+/// As [`served_edition`].
+pub(crate) async fn edition_of(
+    catalog: &IcebergRestCatalog,
+    shadow: Option<&crate::gold_versions_commit::Shadow>,
+) -> anyhow::Result<String> {
+    match shadow.and_then(|shadow| shadow.served_edition.clone()) {
+        Some(edition) => Ok(edition),
+        None => served_edition(catalog).await,
+    }
+}
+
 /// Writes the run's summary file, what the unit's script and the cut-over's gold step read.
 /// A run's outcome when an input's current table stands at no snapshot of its pin's rows: it waits
 /// for the owner's approved national run that builds it, as a load Dagster holds

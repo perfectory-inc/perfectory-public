@@ -201,10 +201,15 @@ fn every_lakekeeper_input_a_build_reads_is_one_its_lane_may_select() -> anyhow::
             .find(|(_, lane)| lane["environment"]["BUILD"] == kind.job)
             .map(|(id, _)| id.as_str())
             .with_context(|| format!("no AWS lane runs {}", kind.job))?;
-        let inputs = match kind.partitioning {
+        let mut inputs = match kind.partitioning {
             Partitioning::Sido { stage, .. } => stage.inputs(),
             Partitioning::Whole { stage, .. } => stage.inputs(),
         };
+        // The shared run of a lane by 시도 asks the served parcel edition of the place registry
+        // (`edition_of`); a whole-table lane reads its inputs and nothing else.
+        if kind.sido_stage().is_some() {
+            inputs.push(lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name.as_str());
+        }
         let selected = declaration["lanes"][lane]["select"]
             .as_array()
             .cloned()
