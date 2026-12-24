@@ -15,10 +15,6 @@ vi.mock("@/lib/api/api-proxy-client.generated", () => ({
     listingAct: { postJson: (...args: unknown[]) => act(...args) },
   },
 }));
-vi.mock("@/lib/members/organizations", async (original) => ({
-  ...(await original<object>()),
-  uploadDocument: () => upload(),
-}));
 
 const toastError = vi.hoisted(() => vi.fn());
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: toastError } }));
