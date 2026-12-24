@@ -36,7 +36,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::config::Config;
-use crate::session::IDLE_TTL;
+use crate::session::SESSION_TTL;
 
 /// The discovery fields the crate's core metadata leaves out.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -301,7 +301,7 @@ impl Provider {
                     .into_iter()
                     .map(Scope::new),
             )
-            .set_max_age(IDLE_TTL)
+            .set_max_age(SESSION_TTL)
             .set_pkce_challenge(challenge);
         let (url, state, nonce) = if ask {
             request.add_prompt(CoreAuthPrompt::Login)
@@ -336,7 +336,7 @@ impl Provider {
     /// # Errors
     /// Returns [`OidcError`] when the issuer refuses, the ID token is missing or does not verify,
     /// the access token is not the ID token's, or userinfo names another subject. [`OidcError::Stale`] when the person
-    /// gave their credentials longer ago than [`IDLE_TTL`]: Zitadel 4.21.0's login page does not read `max_age`.
+    /// gave their credentials longer ago than [`SESSION_TTL`]: Zitadel 4.21.0's login page does not read `max_age`.
     pub async fn finish(
         &self,
         http: &reqwest::Client,
@@ -376,7 +376,7 @@ impl Provider {
             }
         }
         let given = claims.auth_time().map(SystemTime::from);
-        if given.is_none_or(|given| given + IDLE_TTL < SystemTime::now()) {
+        if given.is_none_or(|given| given + SESSION_TTL < SystemTime::now()) {
             return Err(OidcError::Stale);
         }
         let subject = claims.subject().clone();
