@@ -2,7 +2,6 @@
 // The parcel views' reads, keyed as `PanelEntryView` keys a view (`["panel", kind, view, id]`), so
 // the panel's own sections and the pushed views share one cache entry per read.
 
-import { fetchBuildingPermits } from "@/lib/api/building-permits";
 import { fetchBuildings } from "@/lib/api/buildings";
 import { fetchCourtAuction } from "@/lib/api/court-auction";
 import { fetchNearby } from "@/lib/api/nearby";
@@ -55,13 +54,6 @@ export const parcelPlaceQuery = (pnu: string) => ({
 export const parcelBuildingSitesQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "building-sites", pnu] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildingSites(pnu, signal),
-  staleTime: 60 * 60_000,
-});
-
-export const parcelBuildingPermitsQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "building-permits", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildingPermits(pnu, signal),
-  // The 건축인허가 기본개요 is a monthly hub.go.kr release.
   staleTime: 60 * 60_000,
 });
 

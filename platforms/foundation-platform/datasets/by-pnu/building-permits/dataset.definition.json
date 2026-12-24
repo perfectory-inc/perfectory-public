@@ -332,7 +332,7 @@
         },
         {
           "name": "web",
-          "at": "products/gongzzang/apps/web/lib/api/building-permits.generated.ts",
+          "at": "products/gongzzang/apps/web/features/parcel/facts/building-permits/building-permits.generated.ts",
           "reason": "the parcel panel's 건축인허가 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
           "reads": [
             {

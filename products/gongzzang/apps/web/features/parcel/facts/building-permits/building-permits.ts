@@ -1,15 +1,15 @@
 import type { z } from "zod";
-import { PnuSchema } from "./building-edge";
+import { PnuSchema } from "@/lib/api/building-edge";
+import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelBuildingPermitsByPnuSchema as Generated } from "./building-permits.generated";
-import { parcelLaneDocument } from "./edge-document";
 
 // A parcel's 건축인허가 기본개요 (one per permit) is its own by-PNU document on the parcel edge
 // (`parcel-building-permits` lane): each permit in the provider's words (건축구분명,
 // 주용도명, 대지·건축·연면적, 건축허가·착공예정·착공연기·실제착공·사용승인일), and one list per other
 // file of the permit family and for the 주택인허가 기본개요. The document's shape is the schema registry's.
-export const BuildingPermitsDocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
 
-export type BuildingPermits = z.infer<typeof BuildingPermitsDocumentSchema>["building_permits"] & {
+export type BuildingPermits = z.infer<typeof DocumentSchema>["building_permits"] & {
   total: number;
 };
 
@@ -18,12 +18,7 @@ export async function fetchBuildingPermits(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<BuildingPermits | null> {
-  const document = await parcelLaneDocument(
-    "building-permits",
-    BuildingPermitsDocumentSchema,
-    pnu,
-    signal,
-  );
+  const document = await parcelLaneDocument("building-permits", DocumentSchema, pnu, signal);
   if (document === null) return null;
   return {
     ...document.building_permits,
