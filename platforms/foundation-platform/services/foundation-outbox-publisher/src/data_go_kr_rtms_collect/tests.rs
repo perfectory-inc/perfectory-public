@@ -1,5 +1,5 @@
 use chrono::{DateTime, Utc};
-use foundation_publisher_silver::legal_dong_code_snapshot_stage::CodeRow;
+use foundation_publisher_core::legal_dong_table::CodeRow;
 
 use outbound_http_infrastructure::unreachable_warning;
 use wiremock::matchers::{method, path, query_param};

@@ -191,7 +191,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-code-go-kr-legal-dong",
+        "collect",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_code_snapshot_stage.rs"
       ],
       "source_slugs": [

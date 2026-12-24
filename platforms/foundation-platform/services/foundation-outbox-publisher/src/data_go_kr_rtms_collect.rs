@@ -14,7 +14,7 @@
 //! and some APIs count seconds there). A month the provider's quota stops is dropped whole and asked again
 //! on a later day. The 시군구 are
 //! the active 5-digit codes of the newest code.go.kr 법정동 table in Bronze, read by the parser the
-//! reference table's load uses (`legal_dong_code_snapshot_stage::FullTableContract`).
+//! reference table's load uses (`legal_dong_table::FullTableContract`).
 //!
 //! Every response is kept raw as a Bronze line (operation, request, time, HTTP status, body); the
 //! object's key carries its checksum, so a month whose answers did not change is the same object.
@@ -34,9 +34,9 @@ use foundation_outbox::object_storage::{
     R2InventoryRequest, R2ObjectStorage, R2ObjectStorageConfig,
 };
 use foundation_outbox::ObjectStorageService;
-use foundation_publisher_core::ledger_pool;
-use foundation_publisher_silver::legal_dong_code_snapshot_stage::{
-    CodeRow, FullTableContract, EXISTS,
+use foundation_publisher_core::{
+    ledger_pool,
+    legal_dong_table::{CodeRow, FullTableContract, EXISTS},
 };
 use foundation_publisher_silver::rt_molit_silver_stage;
 use foundation_shared_kernel::ids::SourceCatalogId;
