@@ -311,6 +311,12 @@ fn status(code: StatusCode, detail: &str) -> Response {
     (code, Json(json!({ "detail": detail }))).into_response()
 }
 
+/// A photo the rules refuse: `reason` for the screen to say in its own words, `most` the rule's own number.
+fn refused(code: StatusCode, reason: &str, most: i64, detail: &str) -> Response {
+    let said = json!({ "detail": detail, "reason": reason, "most": most });
+    (code, Json(said)).into_response()
+}
+
 /// The photo store and the member calling, or the answer that ends the request.
 async fn member_call<'s>(
     state: &'s AppState,
@@ -544,19 +550,27 @@ pub async fn upload(
         Ok(called) => called,
         Err(refusal) => return refusal,
     };
-    let (Ok(hash), Some(_)) = (
-        Sha256Hex::parse(&new.sha256),
-        photos.format(&new.media_type),
-    ) else {
+    let Ok(hash) = Sha256Hex::parse(&new.sha256) else {
         return status(
             StatusCode::UNPROCESSABLE_ENTITY,
-            "sha256 is no lowercase hex digest or the type is not taken",
+            "sha256 is no lowercase hex digest",
         );
     };
-    if !(1..=photos.rules.max_bytes).contains(&new.size_bytes) {
-        return status(
+    let largest = photos.rules.max_bytes;
+    if photos.format(&new.media_type).is_none() {
+        return refused(
             StatusCode::UNPROCESSABLE_ENTITY,
-            &format!("a photo is 1 to {} bytes", photos.rules.max_bytes),
+            "photo_type",
+            largest,
+            "the type is not taken",
+        );
+    }
+    if !(1..=largest).contains(&new.size_bytes) {
+        return refused(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "photo_size",
+            largest,
+            &format!("a photo is 1 to {largest} bytes"),
         );
     }
     let upload_id = Uuid::now_v7();
@@ -564,8 +578,10 @@ pub async fn upload(
     match counted(&state.pool, member, upload_id, most).await {
         Ok(true) => {}
         Ok(false) => {
-            return status(
+            return refused(
                 StatusCode::TOO_MANY_REQUESTS,
+                "photos_a_day",
+                most,
                 &format!("a member uploads at most {most} photos a day"),
             )
         }

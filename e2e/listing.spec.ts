@@ -84,6 +84,7 @@ async function refusedPhoto(
   file: Parameters<ReturnType<Page["locator"]>["setInputFiles"]>[0],
   status: number,
   why: string,
+  says: string,
 ): Promise<void> {
   const answered = page.waitForResponse((response) => response.url().endsWith("/listings/photos"));
   await page.locator('input[type="file"]').setInputFiles(file);
@@ -91,6 +92,7 @@ async function refusedPhoto(
   expect(answer.status()).toBe(status);
   expect((await answer.json()).detail).toBe(why);
   await expect(page.getByText("올리지 못했어요").last()).toBeVisible();
+  await expect(page.getByText(says).last()).toBeVisible();
 }
 
 async function shows(page: Page, listing: ReturnType<Page["locator"]>): Promise<void> {
@@ -139,12 +141,18 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     const file = openSync(tooLarge, "w");
     ftruncateSync(file, most + 1);
     closeSync(file);
-    await refusedPhoto(member, tooLarge, 422, `a photo is 1 to ${most} bytes`);
+    await refusedPhoto(member, tooLarge, 422, `a photo is 1 to ${most} bytes`, `${most / 1024 / 1024}MB까지`);
     await member.locator('input[type="file"]').setInputFiles(await picture(member));
     await expect(member.getByAltText("매물 사진 1")).toBeVisible();
     // The seed left the member one upload for the day, and that was it.
     const aDay = setting("PHOTOS_A_DAY");
-    await refusedPhoto(member, await picture(member), 429, `a member uploads at most ${aDay} photos a day`);
+    await refusedPhoto(
+      member,
+      await picture(member),
+      429,
+      `a member uploads at most ${aDay} photos a day`,
+      `${Number(aDay).toLocaleString("ko-KR")}장까지`,
+    );
     await expect(member.getByAltText("매물 사진 2")).toHaveCount(0);
     // Nothing here is refused for its business, so one refusal stands in: its reason is what the screen says.
     await member.route(
