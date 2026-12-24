@@ -4,10 +4,6 @@
     {
       "service_slug": "dawneer-web",
       "zitadel_subject": "REPLACE_WITH_ZITADEL_SUBJECT_DAWNEER_WEB"
-    },
-    {
-      "service_slug": "intelligence-normalization",
-      "zitadel_subject": "REPLACE_WITH_ZITADEL_SUBJECT_INTELLIGENCE_NORMALIZATION"
     }
   ]
 }
