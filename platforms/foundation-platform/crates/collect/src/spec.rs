@@ -18,19 +18,21 @@ pub struct Spec {
     pub user_agent: String,
     pub request_timeout_seconds: u64,
     pub terms_url: Option<String>,
-    /// What one run of a source of [`Mode::Releases`] takes.
+    /// What holds of every dataset of [`Mode::Releases`].
     pub releases: Option<Limits>,
     pub datasets: BTreeMap<String, Dataset>,
 }
 
-/// How much of what Bronze lacks one run takes; the rest waits for the next.
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
+/// What the releases of a source are, and how much of what Bronze lacks one run takes; the rest waits for the next.
+#[derive(Clone, Copy, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
 pub struct Limits {
-    /// The listed bytes of the files it downloads.
-    pub new_bytes_per_run: u64,
-    /// The largest file the provider's own download agent may be given.
+    /// The listed bytes of the files it downloads; without it, every file.
+    pub new_bytes_per_run: Option<u64>,
+    /// The largest file the provider's own download agent may be given; without it, none.
     pub agent_file_bytes: u64,
+    /// What every file is, when all are the same.
+    pub format: Option<FileFormat>,
 }
 
 /// One dataset of a source, a Bronze source of its own (`<provider id>__<slug>`).
@@ -69,7 +71,7 @@ pub struct Files {
     pub past_per_run: Option<usize>,
 }
 
-/// Files listed with the day each was uploaded.
+/// Files the provider lists by number.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Releases {
@@ -166,12 +168,12 @@ impl Spec {
                 Mode::Releases(_) => SourceAuthKind::Manual,
             },
             payload_format: match &dataset.mode {
-                Mode::Files(files) => match files.format {
-                    FileFormat::Zip => SourcePayloadFormat::Zip,
-                    FileFormat::Csv => SourcePayloadFormat::Csv,
-                },
+                Mode::Files(files) => files.format.into(),
                 Mode::Pages(_) => SourcePayloadFormat::Json,
-                Mode::Releases(_) => SourcePayloadFormat::Unknown,
+                Mode::Releases(_) => self
+                    .releases
+                    .and_then(|releases| releases.format)
+                    .map_or(SourcePayloadFormat::Unknown, Into::into),
             },
             license_name: None,
             license_url: None,
@@ -225,6 +227,15 @@ impl Dataset {
             Mode::Files(_) | Mode::Pages(_) => {
                 bail!("{} is not received by its releases", self.slug)
             }
+        }
+    }
+}
+
+impl From<FileFormat> for SourcePayloadFormat {
+    fn from(format: FileFormat) -> Self {
+        match format {
+            FileFormat::Zip => Self::Zip,
+            FileFormat::Csv => Self::Csv,
         }
     }
 }

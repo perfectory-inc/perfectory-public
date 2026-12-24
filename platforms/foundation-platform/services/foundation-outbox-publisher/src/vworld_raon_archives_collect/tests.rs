@@ -13,6 +13,7 @@ fn file(number: &str) -> Listed {
         edition: "2099-12".to_owned(),
         bytes: 600,
         by_agent: true,
+        once: false,
     }
 }
 

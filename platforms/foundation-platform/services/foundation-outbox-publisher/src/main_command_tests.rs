@@ -560,18 +560,6 @@ fn the_silver_lane_commands_are_explicit() -> anyhow::Result<()> {
 fn remaining_commands_are_explicit() -> anyhow::Result<()> {
     let cases = [
         (
-            "ingest-building-hub-bulk-file",
-            Command::IngestBuildingHubBulkFile,
-        ),
-        (
-            "ingest-building-hub-bulk-collection",
-            Command::IngestBuildingHubBulkCollection,
-        ),
-        (
-            "plan-building-hub-bulk-collection",
-            Command::PlanBuildingHubBulkCollection,
-        ),
-        (
             "export-building-register-floor-silver-handoff",
             Command::ExportBuildingRegisterFloorSilverHandoff,
         ),

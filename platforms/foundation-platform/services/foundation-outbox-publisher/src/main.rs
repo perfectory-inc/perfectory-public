@@ -42,9 +42,6 @@ use foundation_publisher_collection::bronze_line_objects;
 use foundation_publisher_collection::bronze_object_members;
 use foundation_publisher_collection::bronze_object_storage;
 use foundation_publisher_collection::bronze_schema_profile;
-use foundation_publisher_collection::building_hub_bulk_collect;
-use foundation_publisher_collection::building_hub_bulk_collection_plan;
-use foundation_publisher_collection::building_hub_bulk_ingest;
 use foundation_publisher_silver::building_register_floor_silver_export;
 use foundation_publisher_silver::hub_provider_release;
 mod bronze_ledger_objects;
@@ -190,10 +187,6 @@ enum Command {
     CollectVWorldParcelEdition,
     #[command(name = "collect-vworld-raon-archives")]
     CollectVWorldRaonArchives,
-    #[command(name = "collect-building-hub-bulk")]
-    CollectBuildingHubBulk,
-    #[command(name = "collect-building-hub-files")]
-    CollectBuildingHubFiles,
     #[command(name = "load-data-go-kr-onbid-silver")]
     LoadDataGoKrOnbidSilver,
     #[command(name = "load-data-go-kr-file-data-silver")]
@@ -316,12 +309,6 @@ enum Command {
     ExportRealEstateBrokerOfficeSilverHandoff,
     #[command(name = "export-real-estate-broker-member-silver-handoff")]
     ExportRealEstateBrokerMemberSilverHandoff,
-    #[command(name = "ingest-building-hub-bulk-collection")]
-    IngestBuildingHubBulkCollection,
-    #[command(name = "ingest-building-hub-bulk-file")]
-    IngestBuildingHubBulkFile,
-    #[command(name = "plan-building-hub-bulk-collection")]
-    PlanBuildingHubBulkCollection,
     #[command(name = "publish-administrative-boundary-postgis")]
     PublishAdministrativeBoundaryPostgis,
     #[command(name = "publish-industrial-complex-boundary-postgis")]
@@ -602,8 +589,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectDataGoKrRtms => Box::pin(data_go_kr_rtms_collect::run()),
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::CollectVWorldRaonArchives => Box::pin(vworld_raon_archives_collect::run()),
-        Command::CollectBuildingHubBulk => Box::pin(building_hub_bulk_collect::run()),
-        Command::CollectBuildingHubFiles => Box::pin(building_hub_bulk_collect::run_files()),
         Command::LoadDataGoKrOnbidSilver => Box::pin(onbid_silver_load::run()),
         Command::LoadDataGoKrFileDataSilver => {
             Box::pin(data_go_kr_file_data_silver_load::run())
@@ -764,13 +749,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::ImportProviderAcquisitionLanding => Box::pin(provider_acquisition_import::run()),
         Command::LoadIndustrialComplexCanonical => {
             Box::pin(industrial_complex_canonical_load::run())
-        }
-        Command::IngestBuildingHubBulkCollection => {
-            Box::pin(building_hub_bulk_ingest::run_collection())
-        }
-        Command::IngestBuildingHubBulkFile => Box::pin(building_hub_bulk_ingest::run()),
-        Command::PlanBuildingHubBulkCollection => {
-            Box::pin(building_hub_bulk_collection_plan::run())
         }
         Command::RunSilverRefresh => Box::pin(remote_lakehouse_job::run_silver_refresh()),
         Command::PublishAdministrativeBoundaryPostgis => {

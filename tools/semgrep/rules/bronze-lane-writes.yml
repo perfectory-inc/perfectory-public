@@ -18,7 +18,6 @@ rules:
       BronzeCommitter and its write adapters.
     paths:
       include:
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/building_hub_bulk_ingest.rs
         - /platforms/foundation-platform/crates/collect/src/bronze.rs
     patterns:
       - pattern-either:
@@ -38,7 +37,6 @@ rules:
       run collected an object is its ledger row's collected_at.
     paths:
       include:
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/building_hub_bulk_ingest.rs
         - /platforms/foundation-platform/crates/collect/src/bronze.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs

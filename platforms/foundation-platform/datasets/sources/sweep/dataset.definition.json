@@ -33,8 +33,8 @@
       "relation": "schedules",
       "status": "implemented",
       "via": [
-        "collect-building-hub-bulk",
-        "collect-building-hub-files"
+        "collect-plan",
+        "collect-files"
       ]
     },
     {
@@ -66,7 +66,7 @@
       "id": "building_hub_bulk_sweep",
       "dagster_group": "collect",
       "started_by": "schedule",
-      "description": "The HUB half of the daily source sweep on AWS (W123g, coordinator 2026-12-03 D1): at its beat the publisher's collect-building-hub-bulk plans the building_hub_bulk endpoints whose own_job it is (every one but the titles), checked against the provider's whole inventory first, and the step adds the plan's new files as Dagster partitions of collect/<job>/files; one run of the new partitions (collect-building-hub-files) puts each file Bronze does not hold, content-addressed, then measures the members of the new ZIPs. It waits until the AWS ledger holds the host's rows of the plan's sources. Its AWS lane (same id) keeps no state beyond the Bronze ledger.",
+      "description": "The HUB half of the daily source sweep on AWS (W123g, coordinator 2026-12-03 D1): at its beat the publisher's collect-plan lists the datasets its lane names of datasets/sources/building-hub/source.yaml (every one but the titles), checked against the provider's whole list first, and adds the files Bronze lacks as Dagster partitions of collect/<job>/files; one run of the new partitions (collect-files) puts each file under its number, then measures the members of the new ZIPs. Its AWS lane (same id) keeps no state beyond the Bronze ledger.",
       "pipeline_graph_edges": [
         "daily-source-sweep-to-source-building-hub-bulk"
       ],

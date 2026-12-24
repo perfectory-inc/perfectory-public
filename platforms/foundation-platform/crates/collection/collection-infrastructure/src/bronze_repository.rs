@@ -169,28 +169,6 @@ impl BronzeIngestRepository for PgBronzeIngestRepository {
         rows.iter().map(row_to_bronze_object).collect()
     }
 
-    async fn find_bronze_object_by_source_partition_key(
-        &self,
-        source_catalog_id: SourceCatalogId,
-        source_partition_key: &str,
-    ) -> Result<Option<BronzeObject>, CollectionError> {
-        let query = format!(
-            "SELECT {BRONZE_OBJECT_COLUMNS}
-             FROM catalog.bronze_object
-             WHERE source_catalog_id = $1 AND source_partition_key = $2
-             ORDER BY collected_at DESC, created_at DESC, id DESC
-             LIMIT 1"
-        );
-        let row = sqlx::query(&query)
-            .bind(source_catalog_id.as_uuid())
-            .bind(source_partition_key.trim())
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|error| map_sqlx(&error))?;
-
-        row.as_ref().map(row_to_bronze_object).transpose()
-    }
-
     async fn list_schema_profiles_by_run(
         &self,
         run_id: IngestionRunId,

@@ -106,7 +106,7 @@ pub struct RunConfig {
 impl RunConfig {
     /// A run over exactly `sources`, with the default limit and concurrency, named by the admitted
     /// release when the environment carries one: a collector's own measurement of what it landed
-    /// (`collect-building-hub-bulk`), with no `FOUNDATION_PLATFORM_BRONZE_MEMBER_*` settings.
+    /// (`collect-files`), with no `FOUNDATION_PLATFORM_BRONZE_MEMBER_*` settings.
     ///
     /// # Errors
     /// A source is not a slug, or the release id is malformed.

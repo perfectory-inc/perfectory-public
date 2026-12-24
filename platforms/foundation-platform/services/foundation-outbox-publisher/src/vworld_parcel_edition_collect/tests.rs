@@ -69,6 +69,7 @@ fn listing(edition: &str, uploaded: &str) -> Vec<Listed> {
             edition: format!("{}-{}", &edition[..4], &edition[4..]),
             bytes: 1000,
             by_agent: false,
+            once: false,
         })
         .collect()
 }

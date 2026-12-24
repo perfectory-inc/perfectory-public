@@ -8,27 +8,28 @@ use crate::{
     spec::{Dataset, Spec},
 };
 
+pub mod building_hub;
 pub mod data_go_kr_file_data;
 pub mod vworld_dataset;
 
-/// What makes a dataset's side of the engine.
+/// What makes a source's side of the engine.
 #[derive(Clone, Copy)]
 pub enum Make {
     /// The [`Source`]s of a dataset, in the order they run.
     Sources(fn(&Dataset) -> anyhow::Result<Vec<Box<dyn Source>>>),
-    /// The list of its releases.
-    Catalogue(fn(&Spec, &Dataset) -> anyhow::Result<Box<dyn Catalogue>>),
+    /// The lists of the source's releases.
+    Catalogue(fn(&Spec) -> anyhow::Result<Box<dyn Catalogue>>),
 }
 
 impl Make {
-    /// The list of `dataset`'s releases.
+    /// The lists of `spec`'s releases.
     ///
     /// # Errors
     /// The source lists none.
-    pub fn catalogue(self, spec: &Spec, dataset: &Dataset) -> anyhow::Result<Box<dyn Catalogue>> {
+    pub fn catalogue(self, spec: &Spec) -> anyhow::Result<Box<dyn Catalogue>> {
         match self {
-            Self::Catalogue(make) => make(spec, dataset),
-            Self::Sources(_) => bail!("{} lists no releases", dataset.slug),
+            Self::Catalogue(make) => make(spec),
+            Self::Sources(_) => bail!("{} lists no releases", spec.provider),
         }
     }
 }
@@ -39,13 +40,17 @@ impl Make {
 /// There is no such source, or its `source.yaml` does not read.
 pub fn named(name: &str) -> anyhow::Result<(Spec, Make)> {
     let (text, make): (&str, Make) = match name {
+        "building-hub" => (
+            building_hub::SOURCE,
+            Make::Catalogue(building_hub::of_source),
+        ),
         "data-go-kr-file-data" => (
             data_go_kr_file_data::SOURCE,
             Make::Sources(data_go_kr_file_data::of_dataset),
         ),
         "vworld-dataset" => (
             vworld_dataset::SOURCE,
-            Make::Catalogue(vworld_dataset::of_dataset),
+            Make::Catalogue(vworld_dataset::of_source),
         ),
         _ => bail!("there is no source {name:?}"),
     };

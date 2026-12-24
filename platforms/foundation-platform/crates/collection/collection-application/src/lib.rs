@@ -7,8 +7,6 @@
 
 /// Single-seam Bronze commit boundary.
 pub mod bronze_committer;
-/// Planning helpers for catalog-driven `hub.go.kr` bulk collection.
-pub mod building_hub_bulk_collection_plan;
 /// Asking 법원경매정보 through a pool of browser sessions until it answers.
 pub mod court_auction_asking;
 /// Planning helpers for ILIS industrial-complex Bronze ingestion pages.
@@ -27,11 +25,6 @@ pub use bronze_committer::{
     PlannedBronzeObject, PlannedStreamingBronzeObject, PublicDataPageCommitInput,
     PublicDataPageCommitOutcome, StreamedObjectRehash, StreamingBronzeCommitOutcome,
     StreamingBronzeRecord,
-};
-pub use building_hub_bulk_collection_plan::{
-    plan_building_hub_bulk_collection, BuildingHubBulkCollectionJob, BuildingHubBulkCollectionPlan,
-    BuildingHubBulkCollectionPlanError, BuildingHubBulkEndpoint, BuildingHubBulkInventoryFile,
-    BuildingHubBulkInventorySelector,
 };
 pub use court_auction_asking::{
     ask, AskCounts, AskRules, AskTally, Asked, CourtAuctionSessions, PaceGate, PacePermit,

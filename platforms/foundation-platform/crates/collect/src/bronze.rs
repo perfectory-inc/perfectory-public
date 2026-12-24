@@ -20,9 +20,11 @@ use uuid::Uuid;
 
 use crate::{
     bronze_file_landing::{
-        content_named_payload, land_file, land_stream, Landed, Landing, ProviderFile, StreamLanding,
+        content_named_payload, land_file, land_stream, Landed, Landing, ProviderFile,
+        StreamLanding, StreamPayload,
     },
     bronze_line_objects::{JsonLinesWriter, LineObjects, Target},
+    bulk_streaming_bronze::BronzeStreamingObjectStorageWriter,
     content_spool::spool_payload,
     mode::releases::{Body, Listed, Spool},
     seen::Seen,
@@ -200,7 +202,8 @@ impl<'a> Bronze<'a> {
             .await
     }
 
-    /// Lands one listed file through the disk, under the key its bytes name. It is [`Self::received`] when this returns.
+    /// Lands one listed file: through the disk under the key its bytes name, or straight into the store under its number
+    /// when the provider never uses that again. It is [`Self::received`] when this returns.
     ///
     /// # Errors
     /// The body is not whole or is a page, the disk has no room for it, or the ledger or the store refuses.
@@ -232,23 +235,35 @@ impl<'a> Bronze<'a> {
                 identity: identity.clone(),
             })
             .with_context(|| format!("failed to plan the Bronze object of {}", file.id))?;
-        let spooled = Arc::new(
-            spool_payload(
+        let payload = if file.once {
+            StreamPayload {
+                object_key: location.object_key.clone(),
+                content_type: body.content_type.clone(),
+                size_bytes: body.bytes,
+                checksum_sha256: None,
+                writer: BronzeStreamingObjectStorageWriter::new(
+                    spool.storage,
+                    body.content_type,
+                    body.stream,
+                ),
+            }
+        } else {
+            let spooled = spool_payload(
                 &spool.dir,
                 body.stream,
                 &body.content_type,
                 body.bytes,
                 &file.id,
             )
-            .await?,
-        );
-        let payload = content_named_payload(
-            spool.storage,
-            &location,
-            &body.content_type,
-            spooled.hashed_file(),
-        )
-        .await?;
+            .await?;
+            content_named_payload(
+                spool.storage,
+                &location,
+                &body.content_type,
+                Arc::new(spooled).hashed_file(),
+            )
+            .await?
+        };
         land_stream(
             self.ledger,
             StreamLanding {

@@ -84,16 +84,6 @@ pub trait BronzeIngestRepository: Send + Sync {
         run_id: IngestionRunId,
     ) -> Result<Vec<BronzeObject>, CollectionError>;
 
-    /// Finds a previously recorded Bronze object by immutable source partition.
-    ///
-    /// # Errors
-    /// Returns [`CollectionError`] when repository access fails.
-    async fn find_bronze_object_by_source_partition_key(
-        &self,
-        source_catalog_id: SourceCatalogId,
-        source_partition_key: &str,
-    ) -> Result<Option<BronzeObject>, CollectionError>;
-
     /// Lists schema profiles produced by one ingestion run.
     ///
     /// # Errors

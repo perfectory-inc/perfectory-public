@@ -25,10 +25,10 @@ use collect::{
     bronze::{objects_of, Object},
     bronze_object_members::{self, ObjectRanges},
     lane::release_files,
-    mode::releases::Listed,
+    mode::releases::{Catalogue, Listed},
     run::{as_one, waits_for_the_owner},
     seen::Seen,
-    sources::{self, Make},
+    sources,
     spec::{Dataset, Spec},
 };
 use foundation_outbox::object_storage::{
@@ -226,7 +226,7 @@ async fn measure(ranges: &dyn ObjectRanges, key: String, size: u64) -> anyhow::R
 /// The parcel dataset through the collection engine.
 struct Engine {
     spec: Spec,
-    make: Make,
+    from: Box<dyn Catalogue>,
     pool: PgPool,
     work: PathBuf,
 }
@@ -234,10 +234,11 @@ struct Engine {
 impl Engine {
     async fn new(work: PathBuf) -> anyhow::Result<Self> {
         let (spec, make) = sources::named("vworld-dataset")?;
+        let from = make.catalogue(&spec)?;
         let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
         Ok(Self {
             spec,
-            make,
+            from,
             pool,
             work,
         })
@@ -255,7 +256,7 @@ impl Engine {
 impl Provider for Engine {
     async fn list(&self) -> anyhow::Result<Vec<Listed>> {
         let dataset = self.dataset()?;
-        self.make.catalogue(&self.spec, dataset)?.list().await
+        self.from.list(dataset).await
     }
 
     async fn collect(&self, files: &[&Listed]) -> anyhow::Result<Vec<Object>> {
@@ -268,7 +269,12 @@ impl Provider for Engine {
             .map(|file| (*file).clone())
             .collect();
         let failed = release_files(
-            &self.spec, self.make, dataset, &lacked, &self.pool, &self.work,
+            &self.spec,
+            self.from.as_ref(),
+            dataset,
+            &lacked,
+            &self.pool,
+            &self.work,
         )
         .await?;
         if let Some(error) = as_one(failed) {

@@ -22,6 +22,7 @@ use crate::{
     seen::Seen,
     source::Source,
     sources::{self, Make},
+    spec::Dataset,
 };
 
 /// Collects the datasets `FOUNDATION_PLATFORM_COLLECT_DATASETS` names of the source `FOUNDATION_PLATFORM_COLLECT_SOURCE`.
@@ -45,7 +46,7 @@ pub async fn run() -> anyhow::Result<()> {
         let failures = match make {
             Make::Sources(make) => collect(&make(dataset)?, &http, &mut out).await,
             Make::Catalogue(make) => {
-                match every_release(make(&spec, dataset)?.as_ref(), &mut out).await {
+                match every_release(make(&spec)?.as_ref(), dataset, &mut out).await {
                     Err(error) if waits_for_the_owner(&error) => return Ok(()),
                     Err(error) => vec![("plan".to_owned(), error)],
                     Ok(failures) => failures,
@@ -85,9 +86,13 @@ pub fn as_one(mut failed: Failed) -> Option<anyhow::Error> {
     Some(failed.swap_remove(ours).1.context(names))
 }
 
-/// Receives every release `from` lists that Bronze lacks, and returns what failed.
-async fn every_release(from: &dyn Catalogue, out: &mut Bronze<'_>) -> anyhow::Result<Failed> {
-    let mut files = from.list().await?;
+/// Receives every release `from` lists of `dataset` that Bronze lacks, and returns what failed.
+async fn every_release(
+    from: &dyn Catalogue,
+    dataset: &Dataset,
+    out: &mut Bronze<'_>,
+) -> anyhow::Result<Failed> {
+    let mut files = from.list(dataset).await?;
     distinct(&files)?;
     // The provider may change a file's bytes under the same number and day; a person then asks for all of them again.
     let again = bronze_force_refetch_enabled()?;
