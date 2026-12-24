@@ -1,5 +1,7 @@
 //! Who sees which listings: one by one, in a list and on the map, each by the same rule.
 
+use std::fmt::Write as _;
+
 use axum::http::{header, StatusCode};
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_listing_api::{
@@ -416,5 +418,9 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
 /// `filter` as a query's value.
 fn in_a_query(filter: &Value) -> String {
     let text = filter.to_string();
-    text.bytes().map(|byte| format!("%{byte:02X}")).collect()
+    text.bytes().fold(String::new(), |mut said, byte| {
+        // Writing to a `String` does not fail.
+        let _ = write!(said, "%{byte:02X}");
+        said
+    })
 }

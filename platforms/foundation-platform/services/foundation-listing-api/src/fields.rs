@@ -176,10 +176,10 @@ impl Contract {
     /// another's area is not.
     #[must_use]
     pub fn reviews_again(&self, before: &Fields, after: &Fields) -> bool {
-        let answers = first_says_what_it_offers(before, after);
+        let answered = first_answer(before, after);
         self.review_again_on
             .iter()
-            .filter(|(name, _)| !(answers && *name == "scope"))
+            .filter(|(name, _)| !answered.contains(&name.as_str()))
             .any(|(name, of_each)| checked(before, name, of_each) != checked(after, name, of_each))
     }
 }
@@ -325,13 +325,34 @@ fn checked(fields: &Fields, name: &str, of_each: &[String]) -> Vec<String> {
     said
 }
 
-/// Whether `after` answers for the first time what is offered (`scope`) of a listing that never said: an answer to a
-/// blank, no change. One that names a unit or a part stays one, so that a room is not turned into the building unseen.
-fn first_says_what_it_offers(before: &Fields, after: &Fields) -> bool {
-    !before.contains_key("scope")
-        && after
-            .get("scope")
-            .is_some_and(|scope| scope == "part" || !names_a_part(before))
+/// The fields that `after` answers for the first time of a listing that never said what it offers (`scope`): an answer to a
+/// blank, no change. Its spaces go with it while they are the same property told closer: all of it names every building
+/// named before, and a part is of one of them. One that named a unit or a part says nothing new of it.
+fn first_answer(before: &Fields, after: &Fields) -> &'static [&'static str] {
+    let Some(scope) = after.get("scope").filter(|_| !before.contains_key("scope")) else {
+        return &[];
+    };
+    let a_part = scope == "part";
+    if names_a_part(before) {
+        return if a_part { &["scope"] } else { &[] };
+    }
+    let named = |fields: &Fields| -> BTreeSet<Option<String>> {
+        lines(fields, "spaces")
+            .map(|space| Some(space.get("building_register_key")?.as_str()?.to_owned()))
+            .collect()
+    };
+    let (mut was, is) = (named(before), named(after));
+    was.remove(&None);
+    let same = if a_part {
+        is.is_subset(&was)
+    } else {
+        was.is_subset(&is)
+    };
+    if was.is_empty() || same {
+        &["scope", "spaces"]
+    } else {
+        &["scope"]
+    }
 }
 
 #[cfg(test)]
@@ -511,9 +532,25 @@ mod tests {
                 json!({ "parcels": [{ "pnu": OTHER }] }),
                 true,
             ),
-            // The first answer lets nothing else by.
+            // The first answer may tell the same property closer, not name another.
             (unsaid.clone(), json!({ "spaces": [b] }), true),
-            (unsaid, json!({ "scope": "part", "spaces": [small] }), true),
+            (unsaid.clone(), json!({ "spaces": [a, b] }), false),
+            (
+                unsaid.clone(),
+                json!({ "scope": "part", "spaces": [small] }),
+                false,
+            ),
+            (
+                unsaid.clone(),
+                json!({ "scope": "part", "spaces": [small_b] }),
+                true,
+            ),
+            (unsaid, json!({ "scope": "part", "spaces": [unit] }), true),
+            (
+                json!({ "scope": null, "spaces": [{ "pnu": PNU }] }),
+                json!({ "scope": "part", "spaces": [unit] }),
+                false,
+            ),
             // Two lines that take each other's area are other lines.
             (
                 json!({ "scope": "part", "spaces": [small, large_b] }),
