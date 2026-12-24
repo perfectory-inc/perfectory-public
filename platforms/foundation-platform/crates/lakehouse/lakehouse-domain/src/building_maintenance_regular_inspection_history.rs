@@ -1,9 +1,8 @@
 //! HUB 건축물 정기점검이력: one row per building a regular inspection covered.
 
-use crate::lakehouse::{
-    LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
-    LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
-    LakehouseWriteDistribution,
+use crate::{
+    hub_lane_family::hub_release_table,
+    lakehouse::{LakehouseColumn, LakehouseTableContract},
 };
 
 const fn text(name: &'static str) -> LakehouseColumn {
@@ -69,34 +68,13 @@ const COLUMNS: &[LakehouseColumn] = &[
 
 /// Append-only inspection observations, keyed by their own content. No `pnu`: a row reaches its
 /// parcel through `building_register_key` and the titles' current rows at read.
+///
+/// A row is its own key: a monthly release appends only rows it has not held and a removal
+/// marker per row it no longer holds.
 pub const SILVER_BUILDING_MAINTENANCE_REGULAR_INSPECTION_HISTORY: LakehouseTableContract =
-    LakehouseTableContract {
-        table_name: crate::TableName::new("silver.building_maintenance_regular_inspection_history"),
-        layer: LakehouseLayer::Silver,
-        physical_format: LakehousePhysicalFormat::Parquet,
-        serving_role: LakehouseServingRole::Canonical,
-        current_row_predicate: None,
-        // A row is its own key: a monthly release appends only rows it has not held and a removal
-        // marker per row it no longer holds.
-        row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-            key: &["mgmt_key"],
-            newest_first: &["vintage", "ingested_at_utc"],
-            removal_column: Some("row_state"),
-            keep_ties: true,
-        }),
-        columns: COLUMNS,
-        partition_spec: &["vintage"],
-        sort_order: &["building_register_key", "mgmt_key"],
-        write_distribution: LakehouseWriteDistribution::Hash,
-        quality_gates: &[
-            "append_only",
-            "raw_columns_not_null",
-            "vintage_not_null",
-            "source_part_id_not_null",
-        ],
-        load: LakehouseLoadUnit::Object {
-            column: "source_part_id",
-            object_prefix: None,
-            object_suffix_separator: None,
-        },
-    };
+    hub_release_table(
+        crate::TableName::new("silver.building_maintenance_regular_inspection_history"),
+        &["mgmt_key"],
+        &["building_register_key", "mgmt_key"],
+        COLUMNS,
+    );

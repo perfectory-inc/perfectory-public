@@ -304,23 +304,62 @@ fn table_contract(snake: &str, named: &[&str]) -> LakehouseTableContract {
             .map(|(name, kind, required)| column(name, kind, *required)),
     );
     columns.push(column(REMOVAL, "string", false));
+    hub_release_table(
+        crate::TableName::new(leak(format!("silver.{snake}"))),
+        &["mgmt_key"],
+        &["pnu", "mgmt_key"],
+        Box::leak(columns.into_boxed_slice()),
+    )
+}
+
+/// The columns of a HUB Silver table: the ones its file names, the lineage and the removal marker (`removed` on a
+/// marker, null on every row the source holds).
+///
+/// # Panics
+///
+/// When `ALL` is not the columns named and the nine every table has. In a constant that is a compile error.
+#[must_use]
+pub const fn hub_release_columns<const NAMED: usize, const ALL: usize>(
+    named: [&'static str; NAMED],
+) -> [LakehouseColumn; ALL] {
+    assert!(ALL == NAMED + LINEAGE.len() + 1);
+    let mut columns = [column(REMOVAL, "string", false); ALL];
+    let mut index = 0;
+    while index < NAMED {
+        columns[index] = column(named[index], "string", false);
+        index += 1;
+    }
+    while index < NAMED + LINEAGE.len() {
+        let (name, kind, required) = LINEAGE[index - NAMED];
+        columns[index] = column(name, kind, required);
+        index += 1;
+    }
+    columns
+}
+
+/// The Silver table of a HUB `|` bulk file. A monthly release appends only its changed keys and a removal marker per
+/// vanished key; a key's version is its newest vintage's rows.
+pub const fn hub_release_table(
+    table_name: crate::TableName,
+    key: &'static [&'static str],
+    sort_order: &'static [&'static str],
+    columns: &'static [LakehouseColumn],
+) -> LakehouseTableContract {
     LakehouseTableContract {
-        table_name: crate::TableName::new(leak(format!("silver.{snake}"))),
+        table_name,
         layer: LakehouseLayer::Silver,
         physical_format: LakehousePhysicalFormat::Parquet,
         serving_role: LakehouseServingRole::Canonical,
         current_row_predicate: None,
-        // A monthly release appends only its changed keys and a removal marker per vanished
-        // key; a key's version is its newest vintage's rows.
         row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-            key: &["mgmt_key"],
+            key,
             newest_first: &["vintage", "ingested_at_utc"],
             removal_column: Some(REMOVAL),
             keep_ties: true,
         }),
-        columns: Box::leak(columns.into_boxed_slice()),
+        columns,
         partition_spec: &["vintage"],
-        sort_order: &["pnu", "mgmt_key"],
+        sort_order,
         write_distribution: LakehouseWriteDistribution::Hash,
         quality_gates: &[
             "append_only",
