@@ -37,7 +37,9 @@ class CustomersMail(unittest.TestCase):
             self.assertIn('local.inquiry_zone != ""', body(name, EDGE)["count"], name)
         contract = json.loads((PLATFORM / "config" / "aws-platform.contract.json").read_text(encoding="utf-8"))
         address = contract["member_api"]["inquiry"]["address"]
-        self.assertTrue(address is None or address.count("@") == 1)
+        self.assertEqual(address.count("@"), 1)
+        # An address of a zone we do not hold would show people an inbox that receives nothing.
+        self.assertIn(address.split("@")[1], contract["ci"]["cloudflare"]["zones"])
 
 
 if __name__ == "__main__":
