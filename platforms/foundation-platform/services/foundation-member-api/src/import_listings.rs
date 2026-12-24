@@ -12,10 +12,7 @@ use catalog_domain::real_estate_broker::number_key;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use crate::{
-    import::{business_digits, OldMember},
-    standing::lister_standing,
-};
+use crate::import::{business_digits, OldMember};
 
 /// Who an old listing was written by and for, by the old ids.
 pub struct OldListing {
@@ -173,14 +170,18 @@ async fn business(pool: &PgPool, business_no: Option<&str>) -> sqlx::Result<Opti
     .await
 }
 
-/// Whether the daily hold would pause or close a listing of this office or business: by its own rule,
-/// [`lister_standing`].
+/// Whether this office or business may not list now: a listing of one is shown to no one.
 async fn stopped(
     pool: &PgPool,
     brokerage: Option<Uuid>,
     business: Option<Uuid>,
 ) -> sqlx::Result<bool> {
     let lists_as: Vec<Uuid> = brokerage.into_iter().chain(business).collect();
-    let standing = lister_standing(pool, &lists_as).await?;
-    Ok(standing.values().any(|answer| *answer != "open"))
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM unnest($1::uuid[]) AS lists (organization_id) \
+             WHERE NOT EXISTS (SELECT FROM member.organization_open o WHERE o.organization_id = lists.organization_id))",
+    )
+    .bind(lists_as)
+    .fetch_one(pool)
+    .await
 }

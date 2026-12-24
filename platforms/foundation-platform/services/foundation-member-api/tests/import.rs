@@ -971,9 +971,12 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
         ];
         for listing in &listings[..9] {
             sqlx::query(
-                "INSERT INTO listing.listing_version \
-                     (listing_id, version, status, published_at, updated_at, contract, attributes) \
-                 VALUES ($1, 1, 'published', now(), now(), 'c', '{\"visibility\": \"public\"}')",
+                "WITH written AS (INSERT INTO listing.listing_version \
+                     (listing_id, version, publication, revision, published_at, updated_at, contract, body) \
+                     VALUES ($1, 1, 'published', 'none', now(), now(), 'c', '{\"visibility\": \"public\"}')) \
+                 INSERT INTO listing.listing \
+                     (listing_id, version, publication, revision, published_version, published_at, updated_at, filterable, body) \
+                 VALUES ($1, 1, 'published', 'none', 1, now(), now(), '{}', '{\"visibility\": \"public\"}')",
             )
             .bind(listing.listing_id)
             .execute(&pool)
@@ -998,8 +1001,9 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
             }
         );
         let owned: Vec<(Uuid, Uuid, bool, bool)> = sqlx::query_as(
-            "SELECT c.listing_id, g.gongzzang_user_id, c.brokerage_id IS NOT NULL, c.business_id IS NOT NULL \
-             FROM listing.listing_current c \
+            "SELECT c.listing_id, g.gongzzang_user_id, c.organization_kind IS NOT DISTINCT FROM 'brokerage', \
+                 c.organization_kind IS NOT DISTINCT FROM 'business' \
+             FROM listing.listing c \
              JOIN member.gongzzang_import g ON g.member_id = c.owner_member_id AND NOT g.merged ORDER BY 1",
         )
         .fetch_all(&pool)

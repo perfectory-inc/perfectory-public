@@ -403,10 +403,9 @@ pub const EXPIRIES: [(&str, &str); 4] = [
          WHERE (EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id) \
              OR EXISTS (SELECT 1 FROM member.claim c \
                  WHERE d.document_id IN (c.power_of_attorney_id, c.seal_certificate_id))) \
-         AND NOT EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id \
-             AND NOT coalesce((SELECT e.status = 'closed' AND e.occurred_at < now() - make_interval(days => $1) \
-                 FROM member.listing_event e WHERE e.listing_id = l.listing_id::text \
-                 ORDER BY e.version DESC, e.occurred_at DESC LIMIT 1), false)) \
+         AND NOT EXISTS (SELECT 1 FROM member.listing_document l JOIN listing.listing_of o USING (listing_id) \
+             WHERE l.document_id = d.document_id \
+             AND (o.closed_at IS NULL OR o.closed_at >= now() - make_interval(days => $1))) \
          AND NOT EXISTS (SELECT 1 FROM member.claim c \
              WHERE d.document_id IN (c.power_of_attorney_id, c.seal_certificate_id) \
              AND (c.state NOT IN ('joined', 'refused') OR EXISTS (SELECT 1 FROM member.claim_decision r \
@@ -448,9 +447,8 @@ const NEEDED_NO_MORE: &str = concat!(
     " IS NOT NULL \
      AND d.source = 'upload' AND d.kind IN ('power_of_attorney', 'seal_certificate', 'title_deed') \
      AND d.recorded_at < now() - make_interval(days => $1) \
-     AND NOT EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id \
-         AND NOT coalesce((SELECT e.status = 'closed' FROM member.listing_event e \
-             WHERE e.listing_id = l.listing_id::text ORDER BY e.version DESC, e.occurred_at DESC LIMIT 1), false)) \
+     AND NOT EXISTS (SELECT 1 FROM member.listing_document l JOIN listing.listing_of o USING (listing_id) \
+         WHERE l.document_id = d.document_id AND o.closed_at IS NULL) \
      AND NOT EXISTS (SELECT 1 FROM member.claim c \
          WHERE d.document_id IN (c.power_of_attorney_id, c.seal_certificate_id) \
          AND c.state NOT IN ('joined', 'refused'))"

@@ -78,33 +78,30 @@ async fn confirmed(vault: &dyn Vault, claim: Claim) -> anyhow::Result<Confirmed>
     })
 }
 
-/// A listing's newest version, and the claim by which its business's 대표 joined.
+/// A listing as it is, and the claim by which its business's 대표 joined.
 #[derive(sqlx::FromRow)]
-struct Newest {
-    listing_id: String,
+struct Listed {
+    listing_id: Uuid,
     place_id: Option<String>,
     by_business: bool,
     claim_id: Option<Uuid>,
 }
 
-/// The listings `ids` as their newest version says.
+/// The listings `ids` as they are now.
 async fn listings(pool: &PgPool, ids: &[Uuid]) -> sqlx::Result<Vec<Listing>> {
-    let rows: Vec<Newest> = sqlx::query_as(
-        "SELECT DISTINCT ON (e.listing_id) e.listing_id, e.place_id, e.business_id IS NOT NULL AS by_business, \
-                (SELECT c.claim_id FROM member.claim c WHERE c.organization_id = e.business_id AND c.state = 'joined' \
+    let rows: Vec<Listed> = sqlx::query_as(
+        "SELECT l.listing_id, l.place_id, l.organization_kind IS NOT DISTINCT FROM 'business' AS by_business, \
+                (SELECT c.claim_id FROM member.claim c WHERE l.organization_kind = 'business' \
+                 AND c.organization_id = l.organization_id AND c.state = 'joined' \
                  ORDER BY c.recorded_at DESC LIMIT 1) AS claim_id \
-         FROM member.listing_event e WHERE e.listing_id = ANY (SELECT unnest($1::uuid[])::text) \
-         ORDER BY e.listing_id, e.version DESC",
+         FROM listing.listing_of l WHERE l.listing_id = ANY ($1) ORDER BY l.listing_id",
     )
     .bind(ids)
     .fetch_all(pool)
     .await?;
     let mut listings = Vec::with_capacity(rows.len());
-    for newest in rows {
-        let Ok(id) = newest.listing_id.parse() else {
-            continue;
-        };
-        let claim = match newest.claim_id {
+    for listed in rows {
+        let claim = match listed.claim_id {
             Some(claim_id) => {
                 let mut reads = pool.acquire().await?;
                 claim::store::one(&mut reads, claim_id).await?
@@ -112,9 +109,9 @@ async fn listings(pool: &PgPool, ids: &[Uuid]) -> sqlx::Result<Vec<Listing>> {
             None => None,
         };
         listings.push(Listing {
-            id,
-            place_id: newest.place_id,
-            by_business: newest.by_business,
+            id: listed.listing_id,
+            place_id: listed.place_id,
+            by_business: listed.by_business,
             claim,
         });
     }

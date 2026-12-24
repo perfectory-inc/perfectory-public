@@ -1,18 +1,20 @@
-//! What a member hears of listings. A review tells its owner. A report's decision, read from the report decision events in the member service's inbox alone, tells its reporter and, unless it
-//! dismisses, the listing's owner, each what came of it; never who reported, never one who left, and a second look adds none. A listing with
-//! no owner who is still a member tells its office's 대표, or with none its longest-standing 소속 공인중개사, never an
-//! 중개보조원.
+//! What a member hears of listings, read from the listing service's news of them. A review tells its owner. A report's
+//! decision tells its reporter and, unless it dismisses, the listing's owner, each what came of it; never who reported,
+//! never one who left, and a second look adds none. A listing with no owner who is still a member tells its office's 대표,
+//! or with none its longest-standing 소속 공인중개사, never an 중개보조원. News committed late is told all the same.
 
 mod shared;
+
+use std::time::Duration;
 
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
     membership::Role::{self, Assistant, Broker, Representative},
     organization::Kind,
-    schema, tell_decided_reports, tell_reviewed_listings, Queries,
+    schema, tell_listing_news, Queries,
 };
 use serde_json::json;
-use shared::rows::{organization, place, told_in_other_words};
+use shared::rows::{listing, organization, place, told_in_other_words};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -53,28 +55,56 @@ async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
     Ok(member_id)
 }
 
-/// One report decision event in the member service's inbox, as the outbox relay delivers it.
+/// A listing's id that spells `name`.
+fn id(name: &str) -> Uuid {
+    Uuid::from_u128(
+        name.bytes()
+            .fold(0, |id, byte| (id << 8) | u128::from(byte)),
+    )
+}
+
+/// How many the member service tells of all that is committed now. Another test's write on this server that began before
+/// holds the news back until it ends.
+async fn told_now(pool: &PgPool) -> TestResult<u64> {
+    let now: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+        .fetch_one(pool)
+        .await?;
+    let mut told = 0;
+    for _ in 0..600 {
+        told += tell_listing_news(pool).await?;
+        let read: bool = sqlx::query_scalar("SELECT read_to > $1::xid8 FROM member.listing_news")
+            .bind(&now)
+            .fetch_one(pool)
+            .await?;
+        if read {
+            return Ok(told);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Err("a write on this server did not end within a minute".into())
+}
+
+/// A report on the listing `name` spells, decided: the decision, and whether it closed the listing.
 async fn report_decided(
     pool: &PgPool,
-    decision: &str,
+    (name, decision, listing_closed): (&str, &str, bool),
     reporter: Uuid,
     owner: Option<Uuid>,
     office: Option<Uuid>,
 ) -> TestResult {
     sqlx::query(
-        "INSERT INTO member.listing_report_event \
-         (event_id, report_id, listing_id, decision, reporter_member_id, owner_member_id, brokerage_id, listing_closed, \
-          reason, restrict_until, occurred_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $4 = 'take_down', 'wrong_price', \
-             CASE WHEN $4 = 'restrict' THEN '2099-01-01T00:00:00Z'::timestamptz END, now())",
+        "WITH report AS (INSERT INTO listing.listing_report (report_id, listing_id, listing_version, reporter_member_id, \
+                 owner_member_id, organization_id, reason) VALUES ($1, $2, 1, $3, $4, $5, 'wrong_price')) \
+         INSERT INTO listing.listing_report_decision (report_id, decision, listing_closed, restrict_until, decided_by) \
+         VALUES ($1, $6, $7, CASE WHEN $6 = 'restrict' THEN '2099-01-01T00:00:00Z'::timestamptz END, 'staff')",
     )
     .bind(Uuid::now_v7())
-    .bind(Uuid::now_v7())
-    .bind(format!("l-{decision}"))
-    .bind(decision)
+    .bind(id(name))
     .bind(reporter)
     .bind(owner)
     .bind(office)
+    .bind(decision)
+    .bind(listing_closed)
     .execute(pool)
     .await?;
     Ok(())
@@ -90,14 +120,14 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
         let owner = member(&pool, "synthetic-sub-owner", false).await?;
         let left = member(&pool, "synthetic-sub-left", true).await?;
         for decision in ["dismiss", "take_down", "warn", "restrict"] {
-            report_decided(&pool, decision, reporter, Some(owner), None).await?;
+            report_decided(&pool, (decision, decision, decision == "take_down"), reporter, Some(owner), None).await?;
         }
         // An owner who left, and a listing that named no owner, tell only the reporter.
-        report_decided(&pool, "take_down", reporter, Some(left), None).await?;
-        report_decided(&pool, "warn", reporter, None, None).await?;
+        report_decided(&pool, ("take_down", "take_down", true), reporter, Some(left), None).await?;
+        report_decided(&pool, ("warn", "warn", false), reporter, None, None).await?;
 
-        assert_eq!(tell_decided_reports(&pool).await?, 9);
-        assert_eq!(tell_decided_reports(&pool).await?, 0, "a second look adds none");
+        assert_eq!(told_now(&pool).await?, 9);
+        assert_eq!(told_now(&pool).await?, 0, "a second look adds none");
         let told = |member: Uuid| {
             let pool = pool.clone();
             async move {
@@ -116,9 +146,9 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
         assert_eq!(
             to_owner,
             vec![
-                ("listing_taken_down".to_owned(), "l-take_down".to_owned(), None),
-                ("listing_warned".to_owned(), "l-warn".to_owned(), None),
-                ("posting_restricted".to_owned(), "l-restrict".to_owned(), None),
+                ("listing_taken_down".to_owned(), id("take_down").to_string(), None),
+                ("listing_warned".to_owned(), id("warn").to_string(), None),
+                ("posting_restricted".to_owned(), id("restrict").to_string(), None),
             ],
             "never a dismissal, never who reported"
         );
@@ -137,20 +167,17 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
         };
         assert_eq!(
             details(reporter).await?,
-            json!({"l-dismiss": {"outcome": "no_problem"}, "l-take_down": {"outcome": "taken_down"},
-                   "l-warn": {"outcome": "acted"}, "l-restrict": {"outcome": "acted"}})
+            json!({id("dismiss").to_string(): {"outcome": "no_problem"}, id("take_down").to_string(): {"outcome": "taken_down"},
+                   id("warn").to_string(): {"outcome": "acted"}, id("restrict").to_string(): {"outcome": "acted"}})
         );
         let heard = details(owner).await?;
-        assert_eq!(heard["l-take_down"], json!({"reason": "wrong_price"}));
-        assert_eq!(heard["l-warn"], json!({"reason": "wrong_price"}));
-        assert!(heard["l-restrict"]["until"].as_str().is_some_and(|until| until.starts_with("2099-01-01")));
+        assert_eq!(heard[id("take_down").to_string()], json!({"reason": "wrong_price"}));
+        assert_eq!(heard[id("warn").to_string()], json!({"reason": "wrong_price"}));
+        assert!(heard[id("restrict").to_string()]["until"].as_str().is_some_and(|until| until.starts_with("2099-01-01")));
 
         // A take-down that found the listing closed already took nothing down: only its reporter hears of it.
-        report_decided(&pool, "take_down", reporter, Some(owner), None).await?;
-        sqlx::query("UPDATE member.listing_report_event SET listing_closed = false WHERE event_id = (SELECT max(event_id::text)::uuid FROM member.listing_report_event)")
-            .execute(&pool)
-            .await?;
-        assert_eq!(tell_decided_reports(&pool).await?, 1);
+        report_decided(&pool, ("already_down", "take_down", false), reporter, Some(owner), None).await?;
+        assert_eq!(told_now(&pool).await?, 1);
         assert_eq!(told(owner).await?.len(), 3);
         let already_down: i64 = sqlx::query_scalar("SELECT count(*) FROM member.notification WHERE detail->>'outcome' = 'already_down'")
             .fetch_one(&pool)
@@ -197,17 +224,14 @@ async fn a_decision_on_a_listing_with_no_owner_tells_its_offices_representative_
         // A 대표 who left the platform is passed over for the broker.
         let rep_left = office(&pool, "99999-2026-00004", &[(left, Representative), (stayed, Broker)]).await?;
 
-        report_decided(&pool, "warn", reporter, None, Some(with_representative)).await?;
-        report_decided(&pool, "take_down", reporter, Some(left), Some(brokers_only)).await?;
-        report_decided(&pool, "restrict", reporter, None, Some(assistants_only)).await?;
-        sqlx::query("UPDATE member.listing_report_event SET listing_id = 'l-assistants-only' WHERE listing_id = 'l-restrict'")
-            .execute(&pool)
-            .await?;
-        report_decided(&pool, "restrict", reporter, None, Some(rep_left)).await?;
+        report_decided(&pool, ("warn", "warn", false), reporter, None, Some(with_representative)).await?;
+        report_decided(&pool, ("take_down", "take_down", true), reporter, Some(left), Some(brokers_only)).await?;
+        report_decided(&pool, ("assistants-only", "restrict", false), reporter, None, Some(assistants_only)).await?;
+        report_decided(&pool, ("restrict", "restrict", false), reporter, None, Some(rep_left)).await?;
 
         // The reporter hears all four; a restriction holds the whole office, so its 중개보조원 hears that one too.
-        assert_eq!(tell_decided_reports(&pool).await?, 8);
-        assert_eq!(tell_decided_reports(&pool).await?, 0, "a second look adds none");
+        assert_eq!(told_now(&pool).await?, 8);
+        assert_eq!(told_now(&pool).await?, 0, "a second look adds none");
         let told: Vec<(Uuid, String, String)> = sqlx::query_as(
             "SELECT member_id, kind, target_id FROM member.notification WHERE member_id <> $1 ORDER BY target_id",
         )
@@ -217,10 +241,10 @@ async fn a_decision_on_a_listing_with_no_owner_tells_its_offices_representative_
         assert_eq!(
             told,
             vec![
-                (lone_assistant, "posting_restricted".to_owned(), "l-assistants-only".to_owned()),
-                (stayed, "posting_restricted".to_owned(), "l-restrict".to_owned()),
-                (first_broker, "listing_taken_down".to_owned(), "l-take_down".to_owned()),
-                (representative, "listing_warned".to_owned(), "l-warn".to_owned()),
+                (representative, "listing_warned".to_owned(), id("warn").to_string()),
+                (stayed, "posting_restricted".to_owned(), id("restrict").to_string()),
+                (first_broker, "listing_taken_down".to_owned(), id("take_down").to_string()),
+                (lone_assistant, "posting_restricted".to_owned(), id("assistants-only").to_string()),
             ]
         );
         Ok(())
@@ -228,58 +252,36 @@ async fn a_decision_on_a_listing_with_no_owner_tells_its_offices_representative_
     .await
 }
 
-/// One version event of the listing service, as the outbox relay delivers it to the member service's inbox.
-async fn listing_event(
-    pool: &PgPool,
-    listing_id: &str,
-    version: i32,
-    status: &str,
-    owner: Uuid,
-) -> TestResult {
-    sqlx::query(
-        "INSERT INTO member.listing_event (event_id, listing_id, version, status, owner_member_id, visibility, occurred_at) \
-         VALUES ($1, $2, $3, $4, $5, 'private', now())",
-    )
-    .bind(Uuid::now_v7())
-    .bind(listing_id)
-    .bind(version)
-    .bind(status)
-    .bind(owner)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_listings_owner_hears_its_review_from_its_version_events_and_no_interest() -> TestResult {
+async fn a_listings_owner_hears_its_review_and_no_interest() -> TestResult {
     run_in_disposable_database("member_listing_news", |pool| async move {
         MIGRATOR.run(&pool).await?;
         let queries = Queries::from_contract(&schema()?)?;
         let owner = member(&pool, "synthetic-sub-owner", false).await?;
         let fan = member(&pool, "synthetic-sub-fan", false).await?;
         let left = member(&pool, "synthetic-sub-left", true).await?;
-        let (approved, rejected, edited, gone) = ("l-approved", "l-rejected", "l-edited", "l-gone");
-        for (listing, owner, last) in [
-            (approved, owner, "published"),
-            (rejected, owner, "rejected"),
-            (gone, left, "published"),
+        let [approved, rejected, edited, gone] = ["approved", "rejected", "edited", "gone"].map(id);
+        for (its, owner, publication, revision) in [
+            (approved, owner, "published", "none"),
+            (rejected, owner, "unpublished", "rejected"),
+            (gone, left, "published", "none"),
         ] {
-            listing_event(&pool, listing, 1, "draft", owner).await?;
-            listing_event(&pool, listing, 2, "in_review", owner).await?;
-            listing_event(&pool, listing, 3, last, owner).await?;
+            listing(&pool, its, (1, "unpublished", "draft"), (owner, None), 0).await?;
+            listing(&pool, its, (2, "unpublished", "in_review"), (owner, None), 0).await?;
+            listing(&pool, its, (3, publication, revision), (owner, None), 0).await?;
         }
         // A published listing edited and rejected again: the version before stays shown.
-        for (version, status) in [(4, "draft"), (5, "in_review"), (6, "rejected")] {
-            listing_event(&pool, approved, version, status, owner).await?;
+        for (version, revision) in [(4, "draft"), (5, "in_review"), (6, "rejected")] {
+            listing(&pool, approved, (version, "published", revision), (owner, None), 0).await?;
         }
         // Published, then closed by its owner: no review in between, nothing to tell of the closing.
-        listing_event(&pool, edited, 1, "published", owner).await?;
-        listing_event(&pool, edited, 2, "closed", owner).await?;
+        listing(&pool, edited, (1, "published", "none"), (owner, None), 0).await?;
+        listing(&pool, edited, (2, "closed", "none"), (owner, None), 0).await?;
 
-        assert_eq!(tell_reviewed_listings(&pool).await?, 3);
+        assert_eq!(told_now(&pool).await?, 3);
         assert_eq!(
-            tell_reviewed_listings(&pool).await?,
+            told_now(&pool).await?,
             0,
             "a second look adds none"
         );
@@ -294,17 +296,17 @@ async fn a_listings_owner_hears_its_review_from_its_version_events_and_no_intere
             vec![
                 (
                     "listing_approved".to_owned(),
-                    approved.to_owned(),
+                    approved.to_string(),
                     json!({"visibility": "private"})
                 ),
                 (
                     "listing_rejected".to_owned(),
-                    approved.to_owned(),
+                    approved.to_string(),
                     json!({"still_shown": true})
                 ),
                 (
                     "listing_rejected".to_owned(),
-                    rejected.to_owned(),
+                    rejected.to_string(),
                     json!({"still_shown": false})
                 )
             ]
@@ -312,13 +314,45 @@ async fn a_listings_owner_hears_its_review_from_its_version_events_and_no_intere
 
         // An interest tells no one: who is interested, or how many, is never the owner's to hear (owner 2026-12-02).
         queries
-            .take_interest(&pool, fan, "listing", approved)
+            .take_interest(&pool, fan, "listing", &approved.to_string())
             .await?;
         let notifications: i64 = sqlx::query_scalar("SELECT count(*) FROM member.notification")
             .fetch_one(&pool)
             .await?;
         assert_eq!(notifications, 3);
         assert!(told_in_other_words(&pool).await?.is_empty());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_review_numbered_first_and_committed_last_is_not_passed_over() -> TestResult {
+    run_in_disposable_database("member_late_news", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let owner = member(&pool, "synthetic-sub-owner", false).await?;
+        let (late, soon) = (id("late"), id("soon"));
+        for its in [late, soon] {
+            listing(
+                &pool,
+                its,
+                (1, "unpublished", "in_review"),
+                (owner, None),
+                0,
+            )
+            .await?;
+        }
+        let mut open = pool.begin().await?;
+        listing(&mut *open, late, (2, "published", "none"), (owner, None), 0).await?;
+        listing(&pool, soon, (2, "published", "none"), (owner, None), 0).await?;
+        assert_eq!(
+            tell_listing_news(&pool).await?,
+            0,
+            "the later one waits with it"
+        );
+        open.commit().await?;
+        assert_eq!(told_now(&pool).await?, 2);
         Ok(())
     })
     .await

@@ -58,7 +58,7 @@ pub mod zitadel;
 
 pub use consent::{invalid, Consented, Decided, Decision, Drafted, NewConsent, TermsDecision};
 use identity::{SealedRecord, VerifiedPerson};
-pub use inbox::{tell_decided_reports, tell_reviewed_listings, UNREAD_COUNT_CAP};
+pub use inbox::{tell_listing_news, UNREAD_COUNT_CAP};
 pub use routes::{openapi_document, router, StoredMembers, GONGZZANG, LISTING};
 use vault::Vault;
 
@@ -1041,7 +1041,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         vault: vault.clone(),
     };
     let sign_in = members_sign_in(settings, emails)?;
-    tokio::spawn(inbox::tell_listing_news(pool.clone()));
+    tokio::spawn(inbox::follow_listing_news(pool.clone()));
     let decider = claim::decide::Decider {
         pool: pool.clone(),
         queries: queries.clone(),
