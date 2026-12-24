@@ -457,12 +457,10 @@
         "categoriesLabel": "필지 정보 갈래",
         "anchorsLabel": "구획",
         "categories": {
-          "parcel": "필지정보",
-          "realTransaction": "실거래"
+          "parcel": "필지정보"
         },
         "mountain": "산",
         "priceLine": "개별공시지가 {value}원/㎡ · {year}년 {month}월 기준",
-        "none": "-",
         "parcelNumber": "필지 고유번호 {pnu}",
         "copy": "복사",
         "copied": "복사됨",
@@ -484,59 +482,6 @@
           "all_floors": "전층",
           "multi_floor_lower": "{number}층",
           "multi_floor_upper": "{number}층"
-        }
-      },
-      "realTransaction": {
-        "ownSection": "이 필지의 실거래",
-        "comparablesSection": "같은 동 참고 거래",
-        "ownTitle": "이 필지의 실거래 ({count})",
-        "none": "이 필지로 이어진 실거래가 없어요",
-        "comparablesTitle": "같은 동 참고 거래 (이 필지 거래 아님)",
-        "comparablesNote": "이 필지와 같은 법정동의 공장·창고 등 매매예요. {from} 이후 해제되지 않은 거래, 새 순 20건. 지번은 공개된 표기 그대로예요",
-        "median": "법정동 대지 ㎡당 중앙값 {price} (최근 12개월 {count}건)",
-        "lot": "지번 {jibun}",
-        "cancelled": "해제 {date}",
-        "share": "지분",
-        "inferred": "추정",
-        "inferredAccuracy": "추정 · 정확도 {percent}%",
-        "candidate": "후보",
-        "candidateAccuracy": "후보 · 정확도 {percent}%",
-        "candidateUnmeasured": "후보 · 정확도 미측정",
-        "candidateNote": "후보 거래는 지번이 가려져 이 필지의 거래인지 확정하지 못한 거래예요. 정확도는 같은 점수대에서 맞았던 비율이고, 서로 다른 두 정답이 어긋나 잴 수 없는 점수대는 미측정이에요",
-        "bundleLots": "함께 거래된 필지 {lots}",
-        "omitted": "오래된 거래 {count}건은 싣지 않았어요",
-        "coverage": "{datasets} {month} 이후",
-        "coverageNone": "{datasets} 아직 없음",
-        "fields": {
-          "dealDate": "계약일",
-          "dealAmount": "거래금액",
-          "deposit": "보증금",
-          "monthlyRent": "월세금",
-          "totalFloorArea": "연면적",
-          "exclusiveArea": "전용면적",
-          "exclusiveOrTotalFloorArea": "전용/연면적",
-          "area": "면적",
-          "contractArea": "계약면적",
-          "plottage": "대지면적",
-          "landRightArea": "대지권면적",
-          "landArea": "토지면적",
-          "floor": "층",
-          "buildYear": "건축년도",
-          "landUse": "용도지역"
-        },
-        "datasets": {
-          "real_transaction_industrial_trade": "공장/창고 등 매매",
-          "real_transaction_land_trade": "토지 매매",
-          "real_transaction_commercial_trade": "상업/업무용 매매",
-          "real_transaction_apartment_trade": "아파트 매매",
-          "real_transaction_apartment_rent": "아파트 전월세",
-          "real_transaction_apartment_presale": "아파트 분양/입주권",
-          "real_transaction_officetel_trade": "오피스텔 매매",
-          "real_transaction_officetel_rent": "오피스텔 전월세",
-          "real_transaction_row_house_trade": "연립/다세대 매매",
-          "real_transaction_row_house_rent": "연립/다세대 전월세",
-          "real_transaction_detached_house_trade": "단독/다가구 매매",
-          "real_transaction_detached_house_rent": "단독/다가구 전월세"
         }
       },
       "buildings": {

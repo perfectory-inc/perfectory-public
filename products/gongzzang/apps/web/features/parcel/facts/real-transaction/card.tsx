@@ -1,7 +1,7 @@
-// apps/web/components/panels/parcel/real-transaction.tsx
 "use client";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { formatAreaM2 } from "@/lib/listings/format";
 import {
   accuracyPercent,
   CANDIDATE_TIER,
@@ -16,8 +16,7 @@ import {
   lotOfPnu,
   type RealTransaction,
   UNMEASURED,
-} from "@/lib/api/real-transaction";
-import { formatAreaM2 } from "@/lib/listings/format";
+} from "./real-transaction";
 
 type T = ReturnType<typeof useTranslations>;
 
@@ -37,7 +36,7 @@ const LAND_AREA: Record<string, string> = {
 
 /** The parcel's own deals, newest contract first; a cancelled one stays and says so. */
 export function ParcelRealTransactionsCard({ data }: { data: RealTransaction }) {
-  const t = useTranslations("panels.parcel.realTransaction");
+  const t = useTranslations("parcel.realTransaction");
   if (data.transactions.length === 0) {
     return (
       <div className="flex flex-col gap-2 p-6 text-center text-muted">
@@ -104,7 +103,7 @@ function CoverageNote({ t, data }: { t: T; data: RealTransaction }) {
 
 /** The newest 공장창고 deals of the parcel's 법정동, masked lots as the provider writes them. */
 export function ParcelComparablesCard({ data }: { data: RealTransaction }) {
-  const t = useTranslations("panels.parcel.realTransaction");
+  const t = useTranslations("parcel.realTransaction");
   const region = industrialRegion(data);
   const median = region?.land_price_per_m2_10k_krw?.median;
   return (

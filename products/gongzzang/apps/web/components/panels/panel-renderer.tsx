@@ -7,7 +7,7 @@
 // kind is registered wherever a panel can open — the `complex` kind is never left out again.
 import "./complex/register";
 import "./listing/register";
-import "./parcel/register";
+import "@/features/parcel/register";
 import { PanelRenderer as FrameworkPanelRenderer } from "@/lib/panel/panel-renderer";
 
 export function PanelRenderer() {

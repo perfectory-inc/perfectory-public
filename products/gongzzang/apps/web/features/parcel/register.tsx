@@ -1,17 +1,17 @@
 // Side effect only: importing this file registers the parcel kind once.
 import type { ComponentType } from "react";
-import { FactWords } from "@/features/parcel/fact-words";
-import { ParcelFloorsCard } from "@/features/parcel/facts/buildings/floors";
-import { ParcelBuildingsCard } from "@/features/parcel/facts/buildings/units";
-import { ParcelListingsCard } from "@/features/parcel/facts/listings/card";
-import { fetchParcelListings } from "@/features/parcel/facts/listings/listings";
-import { ParcelPanel } from "@/features/parcel/panel";
 import { type BuildingsResponse, fetchBuildings } from "@/lib/api/buildings";
 import { type FloorsResponse, fetchFloors } from "@/lib/api/floors";
 import { fetchParcel, type ParcelDocument } from "@/lib/api/parcels";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import type { ListingPage } from "@/lib/listings/platform";
 import { defineKind, defineView } from "@/lib/panel/registry";
+import { FactWords } from "./fact-words";
+import { ParcelFloorsCard } from "./facts/buildings/floors";
+import { ParcelBuildingsCard } from "./facts/buildings/units";
+import { ParcelListingsCard } from "./facts/listings/card";
+import { fetchParcelListings } from "./facts/listings/listings";
+import { ParcelPanel } from "./panel";
 
 /** A view that can read the facts' own words. */
 function worded<Props extends object>(View: ComponentType<Props>) {

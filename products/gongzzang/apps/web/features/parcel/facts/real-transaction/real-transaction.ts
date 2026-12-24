@@ -1,6 +1,6 @@
 import type { z } from "zod";
-import { PnuSchema } from "./building-edge";
-import { parcelLaneDocument } from "./edge-document";
+import { PnuSchema } from "@/lib/api/building-edge";
+import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelRealTransactionByPnuSchema as Generated } from "./real-transaction.generated";
 
 // A parcel's 국토교통부 실거래 are their own by-PNU document on the parcel edge (`parcel-real-transaction`
@@ -8,9 +8,9 @@ import { ParcelRealTransactionByPnuSchema as Generated } from "./real-transactio
 // Amounts are the provider's 만원; a masked lot's deal carries its tier (linked or a listed
 // candidate) and the accuracy its band measured, which the panel shows. The document's shape is
 // the schema registry's, narrowed to what the panel reads; this file only extends it.
-export const RealTransactionDocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
 
-export type RealTransaction = z.infer<typeof RealTransactionDocumentSchema>["real_transaction"] & {
+export type RealTransaction = z.infer<typeof DocumentSchema>["real_transaction"] & {
   transactionTotal: number;
 };
 export type Deal = RealTransaction["transactions"][number];
@@ -21,12 +21,7 @@ export async function fetchRealTransaction(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<RealTransaction | null> {
-  const document = await parcelLaneDocument(
-    "real-transaction",
-    RealTransactionDocumentSchema,
-    pnu,
-    signal,
-  );
+  const document = await parcelLaneDocument("real-transaction", DocumentSchema, pnu, signal);
   if (document === null) return null;
   return {
     ...document.real_transaction,

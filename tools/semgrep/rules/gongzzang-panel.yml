@@ -11,7 +11,7 @@ rules:
     languages: [typescript]
     severity: ERROR
     message: >-
-      lib/panel/** imports $MOD. The panel framework must not depend on components/panels/**
+      lib/panel/** imports $MOD. The panel framework must not depend on components/panels/** or features/**
       (kinds register themselves) — SP10 spec § 9 #5.
     paths:
       include:
@@ -27,7 +27,7 @@ rules:
           - pattern: import("$MOD")
       - metavariable-regex:
           metavariable: $MOD
-          regex: ^@/components/panels/
+          regex: ^@/(components/panels|features)/
 
   - id: gongzzang-panel-url-grammar-stays-in-the-codec
     languages: [typescript]

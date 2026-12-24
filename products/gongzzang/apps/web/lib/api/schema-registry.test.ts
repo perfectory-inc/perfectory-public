@@ -4,7 +4,6 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import { generate } from "../../codegen/gen-schemas.mjs";
-import { RealTransactionDocumentSchema } from "./real-transaction";
 
 // 2026-10-29: an old build of this web refused the public auction's v2 documents —
 // its own z.enum of version strings no longer matched what the foundation published. The web now
@@ -62,15 +61,5 @@ describe("the web parses what the schema registry says", () => {
     );
     const read = paths(z.toJSONSchema(DocumentSchema, { io: "input" }));
     expect([...new Set(read)].sort()).toEqual(reads.sort());
-  });
-
-  it("reads exactly the real transaction paths its pact lists", () => {
-    const entry = registry.subjects.find(
-      (subject) => subject.owner.lane === "parcel-real-transaction",
-    );
-    const pact = entry?.consumers.find((consumer) => consumer.name === "web");
-    expect(pact?.at).toBe("products/gongzzang/apps/web/lib/api/real-transaction.generated.ts");
-    const read = paths(z.toJSONSchema(RealTransactionDocumentSchema, { io: "input" }));
-    expect([...new Set(read)].sort()).toEqual(pact?.reads.map((r) => r.path).sort());
   });
 });

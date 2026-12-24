@@ -2,7 +2,6 @@
 // the panel's own sections and the pushed views share one cache entry per read.
 
 import { fetchBuildings } from "@/lib/api/buildings";
-import { fetchRealTransaction } from "@/lib/api/real-transaction";
 import { fetchBuildingSites, fetchParcelPlace } from "@/lib/search/data-api";
 
 export const parcelBuildingsQuery = (pnu: string) => ({
@@ -20,12 +19,5 @@ export const parcelPlaceQuery = (pnu: string) => ({
 export const parcelBuildingSitesQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "building-sites", pnu] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildingSites(pnu, signal),
-  staleTime: 60 * 60_000,
-});
-
-export const parcelRealTransactionQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "real-transaction", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchRealTransaction(pnu, signal),
-  // The lane's Gold is rebuilt once a day.
   staleTime: 60 * 60_000,
 });

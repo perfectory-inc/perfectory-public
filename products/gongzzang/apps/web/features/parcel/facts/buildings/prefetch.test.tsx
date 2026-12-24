@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import koMessages from "@/lib/i18n/ko.json";
 import { PanelEntryView } from "@/lib/panel/panel-entry-view";
 import { NO_BUILDING } from "./price-query";
-import "@/components/panels/parcel/register";
+import "@/features/parcel/register";
 
 const PNU = "9999900000100000000";
 const fetchBuildings = vi.hoisted(() => vi.fn());

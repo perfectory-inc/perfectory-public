@@ -1,10 +1,10 @@
 // Fixture for tools/semgrep/rules/gongzzang-panel.yml (`opengrep scan --test`). Not compiled.
 // ruleid: gongzzang-panel-framework-does-not-import-kinds
-import "@/components/panels/parcel/register";
+import "@/features/parcel/register";
 // ruleid: gongzzang-panel-framework-does-not-import-kinds
-import ParcelPanel from "@/components/panels/parcel/panel";
+import ParcelPanel from "@/features/parcel/panel";
 // ruleid: gongzzang-panel-framework-does-not-import-kinds
-import { registerParcel } from "@/components/panels/parcel/register";
+import { registerParcel } from "@/features/parcel/register";
 // ruleid: gongzzang-panel-framework-does-not-import-kinds
 import * as kinds from "@/components/panels/index";
 // ruleid: gongzzang-panel-framework-does-not-import-kinds
@@ -16,7 +16,7 @@ import { PanelCard } from "@/components/panel-card";
 
 export async function loadKind() {
   // ruleid: gongzzang-panel-framework-does-not-import-kinds
-  return import("@/components/panels/parcel/register");
+  return import("@/features/parcel/register");
 }
 
 // ruleid: gongzzang-panel-url-grammar-stays-in-the-codec

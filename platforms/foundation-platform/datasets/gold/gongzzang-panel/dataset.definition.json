@@ -48,7 +48,7 @@
       "relation": "serves",
       "status": "implemented",
       "via": [
-        "products/gongzzang/apps/web/components/panels/parcel/summary.tsx",
+        "products/gongzzang/apps/web/features/parcel/panel.tsx",
         "products/gongzzang/apps/web/components/panels/complex/summary.tsx"
       ]
     },
