@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
 import { ReportListingButton } from "@/components/listings/report-listing";
 import { PhotoGrid, PhotoTile } from "@/components/media/photo-grid";
+import { Facts } from "@/components/panels/facts";
 import { useBuildingWords } from "@/components/panels/parcel/building-words";
 import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
@@ -243,7 +244,7 @@ function AssetOptions({ asset }: { asset: Asset }) {
       </h3>
       {building && (
         <p className="text-body-sm text-muted">
-          {[words(building).name, words(building).facts].filter(Boolean).join(" · ")}
+          <Facts of={[words(building).name, ...words(building).facts]} />
         </p>
       )}
       <Rows rows={rows} />

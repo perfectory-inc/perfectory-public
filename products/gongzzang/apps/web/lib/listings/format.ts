@@ -51,6 +51,11 @@ export function formatAreaM2(m2: number): string {
   return `${m2.toLocaleString("ko-KR", { maximumFractionDigits: 2 })}${AREA_M2}`;
 }
 
+/** "3,305.5㎡ (999.9평)" 형식. */
+export function formatArea(m2: number): string {
+  return `${formatAreaM2(m2)} (${formatAreaPyeong(m2)})`;
+}
+
 /** 한국 도메인 단위 — caller 가 직접 표기할 때 사용 (예: '5,000 원 · 100 ㎡'). */
 export const UNITS = {
   krw: KRW_UNIT,
