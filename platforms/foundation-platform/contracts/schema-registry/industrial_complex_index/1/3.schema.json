@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.industrial_complex_index major 1 revision 2",
+  "title": "foundation-platform.industrial_complex_index major 1 revision 3",
   "description": "Every industrial complex's list fields and the key of its current Gold profile, one document at gold/industrial-complex/index.json on the parcel edge, complex_id order. generation counts the index's changes; each one is also kept create-only at gold/industrial-complex/index-history/<generation>.json. content_sha256 is the hash of the complex's Gold row without its run columns (iceberg_snapshot_id, published_at_utc): a complex whose hash did not change keeps its profile. source is the Gold snapshot the last change was read from. A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
@@ -112,6 +112,13 @@
               null
             ],
             "description": "How the parent is known: official (ILIS states it) or inferred_code_scheme (a level-1 code's first five characters and 0, a complex ILIS lists at level 0). An official value replaces an inferred one when ILIS states it."
+          },
+          "part_complex_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The complex_id of every part of this complex, of either level; absent when it has none and for a part. A place's enclosing_complex_id is a part's when the complex is drawn by its parts, so what stands in a complex is asked for by its own id and these."
           },
           "profile_object_key": {
             "type": "string"
