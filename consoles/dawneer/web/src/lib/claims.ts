@@ -171,15 +171,15 @@ export const STANDING: Record<
 	closed: ["bad", "폐업"],
 };
 
-/** A refusal of the member service's staff routes, `needs` the role they ask; its own words say which claim or member
- * it is about. */
+/** A refusal of the member service's staff routes, `act` what the refused role may not do; its own words say which
+ * claim or member it is about. */
 export function staffRefusal(
 	error: unknown,
-	needs = "회원과 신청을 볼 역할(BrokerVerifier)",
+	act = "회원과 인증을 볼",
 ): string {
 	if (!(error instanceof ApiError))
 		return error instanceof Error ? error.message : String(error);
 	if (error.status === 403)
-		return "회원과 인증을 볼 권한이 없습니다. 관리자에게 권한을 받아 주세요.";
+		return `${act} 권한이 없습니다. 관리자에게 권한을 받아 주세요.`;
 	return error.message;
 }

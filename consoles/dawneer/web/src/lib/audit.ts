@@ -126,6 +126,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "terms.withdraw": "약관 초안 철회함",
   "member.link": "로그인 방법 이음",
   "member.verify": "본인 확인",
+  "member.sign_in_set": "로그인 이메일·비밀번호 정함",
   "member.staff_suspend": "회원 정지",
   "member.staff_restore": "회원 정지 풂",
   "claim.made": "인증 냄",

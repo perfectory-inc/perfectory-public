@@ -84,6 +84,9 @@ export type StaffMemberships = MemberComponents["schemas"]["StaffMemberships"];
 export type FoundMember = MemberComponents["schemas"]["FoundMember"];
 /** Staff put a member in an office or a business on the documents they checked; `note` is that memo. */
 export type StaffPlacement = MemberComponents["schemas"]["StaffPlacement"];
+/** An office on the brokers' roster, as the roster writes it; null where the roster is silent. */
+export type RosterBrokerOffice =
+	MemberComponents["schemas"]["RosterBrokerOffice"];
 /** Staff suspend a member until a time, or with no end; the rule is shown to the member, the memo is not. */
 export type NewSuspension = MemberComponents["schemas"]["NewSuspension"];
 /** A page of customers' mails, newest first; `next_before` asks for the next. */
@@ -531,6 +534,16 @@ export class DawneerClient {
 			{ method: "POST", body: JSON.stringify({ note }) },
 			"member",
 		);
+	}
+
+	/** The roster's offices with a registration number, however its spaces and dashes are typed. */
+	staffBrokerOffices(
+		registrationNumber: string,
+	): Promise<RosterBrokerOffice[]> {
+		const query = new URLSearchParams({
+			registration_number: registrationNumber,
+		});
+		return this.call(`staff/broker-offices?${query}`, {}, "member");
 	}
 
 	/** Suspends a member, or changes the end and the rule of one suspended already. */
