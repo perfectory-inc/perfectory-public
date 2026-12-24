@@ -5,7 +5,10 @@
 //! reads each input by the name the definition gives it. What every table carries beside them (the
 //! place id, the digest, the build's stamps) is written here once, so no SQL file names it.
 
-use std::{collections::BTreeMap, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Instant,
+};
 
 use anyhow::{ensure, Context};
 use duckdb::Connection;
@@ -16,9 +19,10 @@ use lakehouse_domain::{
 };
 use serde::Deserialize;
 use serde_json::json;
+use serde_json::Value;
 
 use crate::{
-    duckdb_parquet_stage::{duckdb_type, with_contract_columns},
+    duckdb_parquet_stage::{duckdb_type, open_engine, with_contract_columns},
     kind_versions_stage::{
         current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, BASE_SUFFIX,
         CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
@@ -141,6 +145,68 @@ pub struct DatasetStage {
     pins: Vec<&'static str>,
 }
 
+/// The table functions a folder's SQL may call: those that read nothing from outside the statement.
+const PURE_TABLE_FUNCTIONS: [&str; 3] = ["generate_series", "range", "unnest"];
+
+/// Refuses `sql` when it reads anything but `inputs` and its own `WITH` names: a table by its catalog's
+/// name, a file, or a function that opens one. The session it runs in has the lakehouse attached.
+fn reads_only(sql: &str, inputs: &BTreeSet<&str>) -> anyhow::Result<()> {
+    let parsed: String = open_engine(None, None)?.query_row(
+        "SELECT CAST(json_serialize_sql(CAST(? AS VARCHAR)) AS VARCHAR)",
+        [sql],
+        |row| row.get(0),
+    )?;
+    let parsed: Value = serde_json::from_str(&parsed)?;
+    ensure!(
+        parsed["error"] == false,
+        "not one SELECT: {}",
+        parsed["error_message"]
+    );
+    let (mut read, mut own) = (BTreeSet::new(), BTreeSet::new());
+    names_in(&parsed, &mut read, &mut own);
+    let others: Vec<_> = read
+        .iter()
+        .filter(|name| !inputs.contains(name.as_str()) && !own.contains(*name))
+        .collect();
+    ensure!(
+        others.is_empty(),
+        "reads {others:?}, which dataset.yaml does not give it: it gives {inputs:?}"
+    );
+    Ok(())
+}
+
+/// Every table and table function `node` of a parsed statement reads, and the names its `WITH`s give.
+fn names_in(node: &Value, read: &mut BTreeSet<String>, own: &mut BTreeSet<String>) {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
+    match node {
+        Value::Array(nodes) => nodes.iter().for_each(|node| names_in(node, read, own)),
+        Value::Object(fields) => {
+            match fields.get("type").and_then(Value::as_str) {
+                Some("BASE_TABLE") => {
+                    let name = ["catalog_name", "schema_name", "table_name"]
+                        .map(|part| text(&node[part]))
+                        .into_iter()
+                        .filter(|part| !part.is_empty())
+                        .collect::<Vec<_>>();
+                    read.insert(name.join("."));
+                }
+                Some("TABLE_FUNCTION") => {
+                    let name = text(&node["function"]["function_name"]);
+                    if !PURE_TABLE_FUNCTIONS.contains(&name.as_str()) {
+                        read.insert(format!("{name}()"));
+                    }
+                }
+                _ => {}
+            }
+            for given in node["cte_map"]["map"].as_array().into_iter().flatten() {
+                own.insert(text(&given["key"]));
+            }
+            fields.values().for_each(|node| names_in(node, read, own));
+        }
+        _ => {}
+    }
+}
+
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contract_by_table_name(table)
         .with_context(|| format!("no lakehouse contract for {table}"))
@@ -152,7 +218,7 @@ impl DatasetStage {
     /// # Errors
     /// Refuses an unknown field, a table or column no contract holds, a key other than the parcel or
     /// other than the table's own, an input name SQL cannot read, a lookup whose key no parcel's rows hold, and a
-    /// SQL file the folder lacks.
+    /// SQL file the folder lacks or that reads what the definition does not give it ([`reads_only`]).
     pub fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
         let Definition {
             table,
@@ -196,6 +262,7 @@ impl DatasetStage {
                     "{name}: the key {key:?} is not a plain name"
                 );
                 let sql = file(&sql)?;
+                reads_only(sql, &BTreeSet::from(["source"])).with_context(|| name.clone())?;
                 lookups.push(Lookup {
                     name,
                     source,
@@ -226,6 +293,13 @@ impl DatasetStage {
             );
         }
         let sql = file(&sql)?;
+        let given = rows
+            .iter()
+            .map(|set| set.name)
+            .chain(lookups.iter().map(|lookup| lookup.name.as_str()))
+            .chain(parcels.as_deref())
+            .collect();
+        reads_only(sql, &given).with_context(|| format!("the SQL of {table}"))?;
         Ok(Self {
             contract,
             section,

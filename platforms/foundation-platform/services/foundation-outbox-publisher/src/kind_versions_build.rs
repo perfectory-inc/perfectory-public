@@ -57,7 +57,7 @@ use foundation_shared_kernel::settings;
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
-use self::plan::{content_columns, plan, whole_table_bounds, Plan};
+use self::plan::{content_columns, plan, whole_table_bounds, Opened, Plan};
 use crate::{
     gold_documents_check::DocumentRules,
     gold_versions_commit::{
@@ -66,8 +66,8 @@ use crate::{
         SERVED_EDITION_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{
-        base_pins, contract, edition_of, held, judge, max_row_loss_fraction_of, write_summary,
-        Verdict, REBUILD_CONTRACT,
+        base_pins, contract, held, judge, max_row_loss_fraction_of, write_summary, Verdict,
+        REBUILD_CONTRACT,
     },
 };
 
@@ -147,6 +147,18 @@ impl KindBuild {
             Partitioning::Folder(path) => Some(dataset_folders::stage(path)?),
             Partitioning::Sido { stage, .. } => Some(stage),
             Partitioning::Whole { .. } => None,
+        })
+    }
+
+    /// The tables its build reads.
+    ///
+    /// # Errors
+    /// The lane's dataset folder is refused.
+    pub(crate) fn inputs(&self) -> anyhow::Result<Vec<&'static str>> {
+        Ok(match self.partitioning {
+            Partitioning::Folder(path) => dataset_folders::stage(path)?.inputs(),
+            Partitioning::Sido { stage, .. } => stage.inputs(),
+            Partitioning::Whole { stage, .. } => stage.inputs(),
         })
     }
 
@@ -246,13 +258,17 @@ async fn run_by_sido(
         catalog,
         committer,
         created,
-        history,
-        base,
-        head,
-        mut pins,
-        shadow,
-    } = plan(table, kind.lane, &stage.inputs()).await?;
-    let edition = edition_of(&catalog, shadow.as_ref()).await?;
+        opened:
+            Opened {
+                history,
+                base,
+                head,
+                pins,
+                edition,
+                shadow,
+                currents,
+            },
+    } = plan(kind).await?;
     let ranged = stage.ranged_reads();
     let whole = stage.whole_table_inputs();
     ensure!(
@@ -260,13 +276,7 @@ async fn run_by_sido(
         "{table} reads an input by its ranges that is not whole-table: a partial run has no spool \
          of it to compare"
     );
-    // Once the lane is no shadow, the inputs its rebuild contract entry names in `pins_from` are
-    // read at the snapshots the host Gold's build read (a unit's price lies under the
-    // PNU the building Gold places the unit at); a shadow reads its replaced build's pins.
-    if shadow.is_none() {
-        pins.extend(host_pins(&catalog, kind.replaced).await?);
-    }
-    let currents = match versions::current_pins(&catalog, &pins).await? {
+    let currents = match currents {
         Ok(currents) => currents,
         Err(why) => {
             let committer = committer.as_ref();

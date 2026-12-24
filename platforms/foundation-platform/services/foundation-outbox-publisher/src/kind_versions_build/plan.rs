@@ -15,11 +15,11 @@ use lakehouse_domain::{
 };
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 
-use super::{Serves, PARTITIONS_ENV, REHEARSAL_ENV};
+use super::{host_pins, KindBuild, Serves, PARTITIONS_ENV, REHEARSAL_ENV};
 use crate::{
     by_pnu_gateway_contract::ByPnuLane,
     gold_versions_commit as versions,
-    gold_versions_support::{contract, judge_commit},
+    gold_versions_support::{contract, edition_of, judge_commit},
 };
 
 /// The bounds on a commit of the whole table, against its base
@@ -61,31 +61,41 @@ pub(super) fn content_columns(versions_contract: &LakehouseTableContract) -> Vec
 }
 
 /// What a lane's run settles before it computes anything: whether it rehearses,
-/// the catalog and the committer it writes with, the versions table's history and base commit, and
-/// the inputs it reads at (a shadow's are its replaced build's).
+/// the catalog and the committer it writes with, and what it opened.
 pub(super) struct Plan {
     pub(super) rehearsal: bool,
     pub(super) catalog: IcebergRestCatalog,
     pub(super) committer: Option<LakehouseDataCommitter>,
     /// Whether this run created the versions table.
     pub(super) created: bool,
+    pub(super) opened: Opened,
+}
+
+/// Every table a run asks the catalog of before it computes: the versions table's history and base
+/// commit, and the inputs it reads at (a shadow's are its replaced build's).
+///
+/// A test opens every lane so over its own job's list of tables (`tests::opening`), so what is read
+/// here for all of them is on the list of each.
+pub(super) struct Opened {
     pub(super) history: Vec<IcebergSnapshotSummary>,
     pub(super) base: Option<versions::Base>,
     pub(super) head: Option<i64>,
     pub(super) pins: BTreeMap<String, i64>,
+    /// The parcel edition the run builds against; empty for a table built whole, which reads no
+    /// parcels.
+    pub(super) edition: String,
     pub(super) shadow: Option<versions::Shadow>,
+    /// The inputs' current tables (`versions::current_pins`), or why the run is held.
+    pub(super) currents: Result<BTreeMap<String, i64>, String>,
 }
 
-/// [`Plan`] of the versions table `table`, which the lane `lane` serves and which reads `inputs`.
+/// [`Plan`] of `kind`'s run.
 ///
 /// # Errors
 /// Returns the catalog's or the committer's failure, a versions table that does not exist after its
 /// creation, and a lane the contract does not name.
-pub(super) async fn plan(
-    table: lakehouse_domain::TableName,
-    lane: Serves,
-    inputs: &[&'static str],
-) -> anyhow::Result<Plan> {
+pub(super) async fn plan(kind: &KindBuild) -> anyhow::Result<Plan> {
+    let table = foundation_publisher_core::lakehouse_catalog::contract_table(kind.table)?;
     let versions_contract = contract(table.as_str())?;
     // A rehearsal reads with the reader's catalog token and writes nothing.
     let rehearsal = settings::one(REHEARSAL_ENV)?
@@ -110,7 +120,26 @@ pub(super) async fn plan(
         Some(committer) => committer.create_table_if_absent(versions_contract).await?,
         None => false,
     };
+    let opened = open(&catalog, kind, rehearsal).await?;
+    Ok(Plan {
+        rehearsal,
+        catalog,
+        committer,
+        created,
+        opened,
+    })
+}
 
+/// [`Opened`] of `kind`'s run.
+///
+/// # Errors
+/// The catalog's failure, a versions table that does not exist, and a lane the contract does not name.
+pub(super) async fn open(
+    catalog: &IcebergRestCatalog,
+    kind: &KindBuild,
+    rehearsal: bool,
+) -> anyhow::Result<Opened> {
+    let table = foundation_publisher_core::lakehouse_catalog::contract_table(kind.table)?;
     // A rehearsal of a table that does not exist yet rehearses its first build.
     let history = catalog.load_main_snapshot_history(table).await?;
     ensure!(
@@ -120,7 +149,7 @@ pub(super) async fn plan(
     let history = history.unwrap_or_default();
     let base = versions::base(&history)?;
     let head = history.first().map(|snapshot| snapshot.snapshot_id);
-    let served_table = match lane {
+    let served_table = match kind.lane {
         Serves::ByPnuLane(name) => by_pnu_serving_manifest_publish::gold_table(
             ByPnuLane::named(name)?
                 .with_context(|| format!("the contract names no {name} lane"))?,
@@ -130,27 +159,37 @@ pub(super) async fn plan(
         }
     };
     // A rehearsal builds its candidate from the inputs' heads, never as a shadow.
-    let versions::Planned { pins, shadow } = versions::planned_inputs(
-        &catalog,
+    let versions::Planned { mut pins, shadow } = versions::planned_inputs(
+        catalog,
         table.as_str(),
         if rehearsal {
             table.as_str()
         } else {
             served_table.as_str()
         },
-        inputs,
+        &kind.inputs()?,
     )
     .await?;
-    Ok(Plan {
-        rehearsal,
-        catalog,
-        committer,
-        created,
+    let edition = if kind.sido_stage()?.is_some() {
+        // Once the lane is no shadow, the inputs its rebuild contract entry names in `pins_from` are
+        // read at the snapshots the host Gold's build read (a unit's price lies under the
+        // PNU the building Gold places the unit at); a shadow reads its replaced build's pins.
+        if shadow.is_none() {
+            pins.extend(host_pins(catalog, kind.replaced).await?);
+        }
+        edition_of(catalog, shadow.as_ref()).await?
+    } else {
+        String::new()
+    };
+    let currents = versions::current_pins(catalog, &pins).await?;
+    Ok(Opened {
         history,
         base,
         head,
         pins,
+        edition,
         shadow,
+        currents,
     })
 }
 

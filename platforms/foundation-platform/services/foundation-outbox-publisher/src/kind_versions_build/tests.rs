@@ -1,6 +1,8 @@
 use super::replaced::is_instant;
 use super::*;
 
+mod opening;
+
 #[test]
 fn the_head_is_read_by_the_literal_ranges_of_the_changed_sigungu() -> anyhow::Result<()> {
     assert_eq!(
@@ -165,70 +167,6 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
             );
         }
     }
-    Ok(())
-}
-
-/// Every Lakekeeper table a build reads is one its lane may select: the generated declaration
-/// (scripts/catalog/declared_definitions.py generate, CI's generate-declared step) grants a lane
-/// select only on the tables its job's definition edges start from, so an input added in code
-/// without its edge is refused 403 in the run. 2026-12-18: the 실거래 build read the 토지이동이력
-/// and 부속지번 without edges (fixed in f61fb0541f). The lane is the AWS lane whose `BUILD` is the
-/// build's command (config/aws-platform.contract.json).
-#[test]
-fn every_lakekeeper_input_a_build_reads_is_one_its_lane_may_select() -> anyhow::Result<()> {
-    let config = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../config");
-    let read = |name: &str| -> anyhow::Result<Value> {
-        let path = config.join(name);
-        let text = std::fs::read_to_string(&path).with_context(|| {
-            format!(
-                "{} (the declaration: scripts/catalog/declared_definitions.py generate)",
-                path.display()
-            )
-        })?;
-        Ok(serde_json::from_str(&text)?)
-    };
-    let declaration = read("lakekeeper-declaration.v1.json")?;
-    let lanes = read("aws-platform.contract.json")?["collect"]["lanes"].clone();
-    let held: Vec<&str> = declaration["tables"]
-        .as_array()
-        .context("the declaration's tables")?
-        .iter()
-        .filter_map(Value::as_str)
-        .collect();
-    let mut missing = Vec::new();
-    for kind in KIND_BUILDS {
-        let lane = lanes
-            .as_object()
-            .context("the AWS lanes")?
-            .iter()
-            .find(|(_, lane)| lane["environment"]["BUILD"] == kind.job)
-            .map(|(id, _)| id.as_str())
-            .with_context(|| format!("no AWS lane runs {}", kind.job))?;
-        let mut inputs = match kind.partitioning {
-            Partitioning::Folder(path) => dataset_folders::stage(path)?.inputs(),
-            Partitioning::Sido { stage, .. } => stage.inputs(),
-            Partitioning::Whole { stage, .. } => stage.inputs(),
-        };
-        // The shared run of a lane by 시도 asks the served parcel edition of the place registry
-        // (`edition_of`); a whole-table lane reads its inputs and nothing else.
-        if kind.sido_stage()?.is_some() {
-            inputs.push(lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name.as_str());
-        }
-        let selected = declaration["lanes"][lane]["select"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default();
-        for input in inputs {
-            if held.contains(&input) && !selected.iter().any(|table| table == input) {
-                missing.push(format!("{lane} ({}) reads {input}", kind.job));
-            }
-        }
-    }
-    assert!(
-        missing.is_empty(),
-        "inputs with no definition edge into the build's job (its pipeline_graph_edges and the \
-         definition's dependencies): {missing:?}"
-    );
     Ok(())
 }
 
