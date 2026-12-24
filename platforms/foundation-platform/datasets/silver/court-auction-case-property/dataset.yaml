@@ -1,0 +1,16 @@
+# 법원경매 사건의 목적물 목록.
+table: silver.court_auction_case_property
+key: [court_office_code, case_no, object_seq]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__case_detail
+    columns: [request, read_outcome, body]
+contracts:
+  court: datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+  court_whole: datasets/functions/court_whole.sql
+  court_dong_code: datasets/functions/court_dong_code.sql
+sql: rows.sql

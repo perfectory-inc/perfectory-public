@@ -1,0 +1,17 @@
+# 법원경매 물건의 목적물 목록: 종류, 면적, 주소, 지분.
+table: silver.court_auction_item_property
+key: [court_office_code, case_no, property_seq, object_seq]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__item_detail
+    columns: [request, read_outcome, body]
+contracts:
+  court: datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+  court_whole: datasets/functions/court_whole.sql
+  court_decimal: datasets/functions/court_decimal.sql
+  court_dong_code: datasets/functions/court_dong_code.sql
+sql: rows.sql

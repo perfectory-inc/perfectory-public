@@ -1,0 +1,13 @@
+# 법원경매 물건의 기일 목록.
+table: silver.court_auction_item_schedule
+key: [court_office_code, case_no, property_seq, schedule_seq]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__item_detail
+    columns: [request, read_outcome, body]
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+  court_whole: datasets/functions/court_whole.sql
+sql: rows.sql

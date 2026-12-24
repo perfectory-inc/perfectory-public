@@ -1,0 +1,12 @@
+# 법원경매 공통코드: 문서에 적힌 코드에 법원 화면이 붙이는 이름.
+table: silver.court_auction_code
+key: [system_code, owner_code, group_code, code]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__common_code
+    columns: [read_outcome, body]
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+sql: rows.sql

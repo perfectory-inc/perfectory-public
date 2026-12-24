@@ -18,7 +18,9 @@ use std::path::PathBuf;
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
-use lakehouse_domain::LakehouseTableContract;
+use lakehouse_domain::{
+    industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
+};
 use serde_json::Value;
 
 use crate::data_go_kr_file_data_stage::{self, PlaceInputs, PlaceLink};
@@ -26,8 +28,6 @@ use crate::duckdb_parquet_stage::{sql_path, text_bytes, DuckDbParquetStage, PYTH
 use crate::place_identity_stage;
 use crate::silver_changes::{self, content_columns, table_key};
 use crate::silver_load_plan::{snapshot_id, PLAN_SCHEMA};
-
-pub mod names;
 
 const SOURCE_CONTRACT: &str = include_str!(
     "../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
@@ -249,57 +249,6 @@ impl Role {
         }
     }
 
-    /// The free-text columns of each table that may name a person, masked after the rows are built
-    /// (the job's `masked_text`).
-    #[must_use]
-    pub const fn masked(self) -> &'static [(&'static str, &'static [&'static str])] {
-        match self {
-            Self::CaseSurvey => &[
-                (
-                    "silver.court_auction_survey",
-                    &[
-                        "possession_summary",
-                        "first_possession",
-                        "second_possession",
-                        "lease_text",
-                    ],
-                ),
-                (
-                    "silver.court_auction_survey_property",
-                    &["possession_text", "remarks"],
-                ),
-            ],
-            Self::CaseAppraisal => &[("silver.court_auction_appraisal", &["opinion"])],
-            Self::CaseSurveyReport => &[(
-                "silver.court_auction_survey_tenant",
-                &["leased_part_raw", "possession_text", "remarks"],
-            )],
-            Self::ItemDetail => &[
-                (
-                    "silver.court_auction_item_spec",
-                    &[
-                        "assumed_rights",
-                        "superficies",
-                        "spec_remarks",
-                        "first_rank_setting",
-                        "item_remarks",
-                    ],
-                ),
-                ("silver.court_auction_item_annex", &["remarks"]),
-                ("silver.court_auction_appraisal_point", &["content"]),
-            ],
-            Self::CommonCodes
-            | Self::AppraisalReports
-            | Self::SaleSpecifications
-            | Self::DividendNotices
-            | Self::SaleNotices
-            | Self::CaseDetail
-            | Self::CaseFilings
-            | Self::ItemSearch
-            | Self::SaleResultSearch => &[],
-        }
-    }
-
     const fn sql(self) -> &'static str {
         match self {
             Self::CommonCodes => include_str!("courtauction_silver_stage/common_codes.sql"),
@@ -390,7 +339,6 @@ impl Role {
 #[derive(Clone, Debug)]
 pub struct CourtAuctionSource {
     contract: Value,
-    mask: names::NameMask,
 }
 
 /// A JSON pointer (`/data/sccdLst`) as a `DuckDB` JSON path (`$.data.sccdLst`).
@@ -436,8 +384,7 @@ impl CourtAuctionSource {
     pub fn compiled() -> anyhow::Result<Self> {
         let contract: Value = serde_json::from_str(SOURCE_CONTRACT)
             .context("courtauction-go-kr.contract.json is not JSON")?;
-        let mask = names::NameMask::new(&contract["personal_names"])?;
-        Ok(Self { contract, mask })
+        Ok(Self { contract })
     }
 
     /// A role's section of the contract: `case_documents.documents[]` for a 사건 문서.
@@ -470,14 +417,6 @@ impl CourtAuctionSource {
             "{SLUG_PREFIX}{}",
             self.field(role, "dataset_slug")?
         ))
-    }
-
-    /// The contract's `personal_names`, compiled.
-    ///
-    /// # Errors
-    /// Refuses rules that are not the contract's shape.
-    pub fn name_mask(&self) -> anyhow::Result<names::NameMask> {
-        names::NameMask::new(&self.contract["personal_names"])
     }
 
     /// `code_of(item, OBJECT_CODE)` as SQL over `item`: the 물건상세's four legal-dong code fields,
@@ -795,40 +734,6 @@ fn count(stage: &DuckDbParquetStage, table: &str) -> anyhow::Result<u64> {
     Ok(u64::try_from(value)?)
 }
 
-/// Masks the names in `columns` of `staged`: each distinct text masked once, in Rust (the patterns
-/// look around a word, which `DuckDB`'s RE2 does not), then written back.
-fn mask_columns(
-    stage: &DuckDbParquetStage,
-    mask: &names::NameMask,
-    staged: &str,
-    columns: &[&str],
-) -> anyhow::Result<()> {
-    let connection = stage.connection();
-    for column in columns {
-        let texts = connection
-            .prepare(&format!(
-                "SELECT DISTINCT {column} FROM {staged} WHERE {column} IS NOT NULL"
-            ))?
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        connection
-            .execute_batch("CREATE OR REPLACE TEMP TABLE ca_masks (raw VARCHAR, masked VARCHAR)")?;
-        {
-            let mut appender = connection.appender("ca_masks")?;
-            for text in &texts {
-                appender.append_row(duckdb::params![text, mask.apply(text)?])?;
-            }
-            appender.flush()?;
-        }
-        connection
-            .execute_batch(&format!(
-                "UPDATE {staged} SET {column} = m.masked FROM ca_masks m WHERE {staged}.{column} = m.raw"
-            ))
-            .with_context(|| format!("DuckDB failed to mask {staged}.{column}"))?;
-    }
-    Ok(())
-}
-
 /// What one table of an object stages.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StagedTable {
@@ -973,8 +878,10 @@ pub fn read_object(
             .execute_batch(&search_pages_sql(source, object.role)?)
             .with_context(|| format!("DuckDB failed to read the pages of {}", object.object_key))?;
     }
-    for (table, columns) in object.role.masked() {
-        mask_columns(stage, &source.mask, &Role::staged(table), columns)?;
+    for (table, _) in object.role.tables() {
+        let own = industrial_complex_lakehouse_contract_by_table_name(table)
+            .with_context(|| format!("no contract for {table}"))?;
+        crate::personal_names::name_mask()?.mask_rows(stage, own, &Role::staged(table))?;
     }
     object
         .role
