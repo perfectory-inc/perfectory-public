@@ -34,7 +34,7 @@ export function FoldLine({
   );
 }
 
-/** An address over what is written of it, when the listing has more than one. */
+/** A parcel's address, in a line of its own; nothing until it is read. */
 export function PlaceName({ pnu }: { pnu: string }): React.ReactElement | null {
   const mountain = useTranslations("panels.parcel.summary")("mountain");
   const dong = useQuery(parcelQuery(pnu)).data?.legal_dong;

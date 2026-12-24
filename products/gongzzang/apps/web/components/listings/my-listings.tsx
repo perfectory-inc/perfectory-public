@@ -13,9 +13,17 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
+import { PlaceName } from "@/components/listings/facilities-fold";
 import { ListingActions, ListingStatus } from "@/components/listings/listing-actions";
-import { fetchMyListings, type MyListingsScope, myListingsKey } from "@/lib/listings/mutations";
+import {
+  fetchMyListings,
+  type MyListings as MyListingsPage,
+  type MyListingsScope,
+  myListingsKey,
+} from "@/lib/listings/mutations";
+import { useOfferedBadges } from "@/lib/listings/offered";
 import { descriptionText, type Listing } from "@/lib/listings/platform";
+import { useListingPrice } from "@/lib/listings/price";
 import { scopeOf } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
 
@@ -60,10 +68,43 @@ export function MyListings(): React.ReactElement {
   );
 }
 
+/** One listing: what is offered of which address for how much, so a member tells one of theirs from another. */
+function Mine({
+  listing,
+  rejection_reason,
+}: MyListingsPage["listings"][number]): React.ReactElement {
+  const t = useTranslations("listingForm.myListings");
+  const tValue = useTranslations("listings.values");
+  const price = useListingPrice();
+  const offered = useOfferedBadges(listing);
+  const kind = listing.category
+    ? tValue(`Category.${listing.category}`)
+    : tValue(`AssetType.${listing.asset_type}`);
+  const text = descriptionText(listing.description);
+  return (
+    <li className="space-y-2 rounded-md border border-hairline px-4 py-3">
+      <p className="text-sm font-medium text-ink">
+        {[kind, tValue(`DealType.${listing.deal_type}`), ...offered, price(listing)].join(" · ")}
+      </p>
+      {listing.primary_pnu ? <PlaceName pnu={listing.primary_pnu} /> : null}
+      {text ? <p className="line-clamp-1 text-sm text-muted">{text}</p> : null}
+      <ListingStatus listing={listing} rejectionReason={rejection_reason} />
+      {scopeUnsaid(listing) ? (
+        <p className="text-sm text-ink">{t(`scopeUnsaid.${listing.deal_type}`)}</p>
+      ) : null}
+      <div className="flex gap-2">
+        <Button asChild variant="ghost" size="sm">
+          <Link href={ROUTES.listings.edit(listing.listing_id) as Route}>{t("edit")}</Link>
+        </Button>
+        <ListingActions listing={listing} />
+      </div>
+    </li>
+  );
+}
+
 function ScopeList({ scope }: { scope: MyListingsScope }): React.ReactElement {
   const t = useTranslations("listingForm.myListings");
   const tStatus = useTranslations("listingForm.editPage.statusValues");
-  const tValue = useTranslations("listings.values");
   const tError = useTranslations("listings.errors");
   const mine = useInfiniteQuery({
     queryKey: myListingsKey(scope),
@@ -95,35 +136,8 @@ function ScopeList({ scope }: { scope: MyListingsScope }): React.ReactElement {
                   {t("section", { status: tStatus(status), count: rows.length })}
                 </h2>
                 <ul className="space-y-3">
-                  {rows.map(({ listing, rejection_reason }) => (
-                    <li
-                      key={listing.listing_id}
-                      className="space-y-2 rounded-md border border-hairline px-4 py-3"
-                    >
-                      <p className="text-sm font-medium text-ink">
-                        {listing.category
-                          ? tValue(`Category.${listing.category}`)
-                          : tValue(`AssetType.${listing.asset_type}`)}{" "}
-                        · {tValue(`DealType.${listing.deal_type}`)}
-                      </p>
-                      {descriptionText(listing.description) ? (
-                        <p className="line-clamp-1 text-sm text-muted">
-                          {descriptionText(listing.description)}
-                        </p>
-                      ) : null}
-                      <ListingStatus listing={listing} rejectionReason={rejection_reason} />
-                      {scopeUnsaid(listing) ? (
-                        <p className="text-sm text-ink">{t(`scopeUnsaid.${listing.deal_type}`)}</p>
-                      ) : null}
-                      <div className="flex gap-2">
-                        <Button asChild variant="ghost" size="sm">
-                          <Link href={ROUTES.listings.edit(listing.listing_id) as Route}>
-                            {t("edit")}
-                          </Link>
-                        </Button>
-                        <ListingActions listing={listing} />
-                      </div>
-                    </li>
+                  {rows.map((row) => (
+                    <Mine key={row.listing.listing_id} {...row} />
                   ))}
                 </ul>
               </section>
