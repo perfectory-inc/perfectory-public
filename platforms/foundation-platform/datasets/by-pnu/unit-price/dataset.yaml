@@ -1,0 +1,35 @@
+# 필지와 건물마다 그 안에서 공시가격이 있는 호와 해마다의 가격. 호가 놓이는 필지는 건물 자료의 것과 같다.
+table: gold.unit_official_price
+key: [pnu, building_id]
+split: sido
+contracts:
+  building_unit_handoff: contracts/lakehouse/building-unit-handoff.json
+functions:
+  catalog_id: datasets/functions/catalog_id.sql
+  checked_register: datasets/functions/checked_register.sql
+  evidenced_building: datasets/functions/evidenced_building.sql
+steps:
+  # 1억 8천만 줄이라 이력으로 묶는 일은 시군구로 나눠 짓는 document.sql 이 한다. 나라 전체를 한 번에 묶으면 메모리가 모자란다.
+  prices:
+    reads:
+      titles:
+        table: silver.building_register_title
+        columns: [pnu, mgm_bldrgst_pk]
+      units:
+        table: silver.building_register_unit
+        columns:
+          - pnu
+          - mgm_bldrgst_pk
+          - building_mgm_bldrgst_pk
+          - unit_row_id
+          - building_link_method
+          - building_link_source_record_id
+          - building_link_input_sha256
+          - building_link_reason
+          - normalization_application_id
+      unit_prices:
+        table: silver.unit_official_price
+        columns: [mgm_bldrgst_pk, base_date, price_won]
+    sql: prices.sql
+    columns: [mgm_bldrgst_pk, title_pk, base_date, price_won]
+sql: document.sql

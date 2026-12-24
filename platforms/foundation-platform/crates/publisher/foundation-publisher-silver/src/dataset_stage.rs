@@ -427,8 +427,8 @@ impl DatasetStage {
     /// The dataset `definition` (the text of `dataset.yaml`) with the folder's SQL `files`.
     ///
     /// # Errors
-    /// Refuses an unknown field, a table or column no contract holds, a key other than the parcel or
-    /// other than the table's own, an input name SQL cannot read or a step shares, a lookup whose key no parcel's rows
+    /// Refuses an unknown field, a table or column no contract holds, a key that does not begin with the parcel or is
+    /// not the table's own, an input name SQL cannot read or a step shares, a lookup whose key no parcel's rows
     /// hold, and a
     /// SQL file the folder lacks or that reads what the definition does not give it ([`reads_only`]).
     pub fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
@@ -447,8 +447,10 @@ impl DatasetStage {
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
         ensure!(
-            split == Split::Sido && key == ["pnu"] && own_key == Some(&["pnu"]),
-            "{table} is split by 시도, so its key is the parcel's [pnu]: not {key:?}, the contract's is {own_key:?}"
+            split == Split::Sido
+                && key.first().is_some_and(|first| first == "pnu")
+                && own_key.is_some_and(|own| key == own),
+            "{table} is split by 시도, so its key begins with the parcel's pnu: not {key:?}, the contract's is {own_key:?}"
         );
         let section = section_of(contract)?;
         let file = |wanted: &str| folder_file(&table, files, wanted);
@@ -494,17 +496,7 @@ impl DatasetStage {
             rows.push(set);
         }
         ensure!(!rows.is_empty(), "{table} reads no parcel's rows");
-        for lookup in &lookups {
-            ensure!(
-                (lookup.key == LEGAL_DONG_KEY && parcels.is_some())
-                    || rows
-                        .iter()
-                        .any(|set| set.reads.contains(&lookup.key.as_str())),
-                "{}: no parcel's rows hold its key {}",
-                lookup.name,
-                lookup.key
-            );
-        }
+        keys_are_held(&lookups, &rows, parcels.is_some())?;
         let sql = file(&sql)?;
         let given = rows
             .iter()
@@ -548,6 +540,18 @@ impl DatasetStage {
             .filter(|column| !WRITTEN_HERE.contains(column))
             .collect()
     }
+}
+
+/// Refuses a lookup whose key no parcel's rows hold. The 법정동 is held where the served parcels are read.
+fn keys_are_held(lookups: &[Lookup], rows: &[RowSet], parcels: bool) -> anyhow::Result<()> {
+    for Lookup { name, key, .. } in lookups {
+        ensure!(
+            (key == LEGAL_DONG_KEY && parcels)
+                || rows.iter().any(|set| set.reads.contains(&key.as_str())),
+            "{name}: no parcel's rows hold its key {key}"
+        );
+    }
+    Ok(())
 }
 
 /// The table `read` names and the columns it reads, each held by its contract.
