@@ -42,6 +42,8 @@ pub mod bronze_schema_profile;
 pub mod building_hub_bulk_collect;
 pub mod building_hub_bulk_collection_plan;
 pub mod building_hub_bulk_ingest;
+#[cfg(test)]
+mod old_vworld;
 pub mod page_collector;
 pub mod provider_acquisition_import;
 pub mod vworld_cadastral_silver_shard_export;
