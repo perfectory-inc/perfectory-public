@@ -21,6 +21,10 @@ import { MyOrganizations } from "@/components/organizations/my-organizations";
 import koMessages from "@/lib/i18n/ko.json";
 
 const T = koMessages.organization;
+const NAMED = T.nextStep.fields_differ.replace(
+  "{fields}",
+  `${T.business.field.trade_name}, ${T.business.field.address}`,
+);
 const READ = {
   document_id: "d",
   kind: "business_certificate",
@@ -184,9 +188,13 @@ it("맞지 않았던 서류는 그 자리에서 그것만 다시 올려요", asy
   const refused = claimed("refused", "replace_power_of_attorney");
   standing.mockResolvedValue({ memberships: [], claims: [refused] });
   await open(T.nextStep.replace_power_of_attorney);
-  expect(
-    screen.getByLabelText(new RegExp(`${T.business.powerOfAttorney}.*${T.paper.upload}`)),
-  ).toBeTruthy();
+  const paper = () =>
+    screen.getByLabelText<HTMLInputElement>(
+      new RegExp(`${T.business.powerOfAttorney}.*${T.paper.upload}`),
+    );
+  expect(paper().disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(T.paper.statement));
+  expect(paper().disabled).toBe(false);
   expect(button(T.claims.again)).toBeNull();
 });
 
@@ -222,10 +230,60 @@ it("국세청 기록과 다른 칸을 짚고, 등록증이 도움이 될 때만 
     );
   };
   await refusedFor("trade_name", "address");
-  expect(screen.queryByText(T.business.certificateHelps)).not.toBeNull();
+  expect(screen.getByRole("alert").textContent).toBe(NAMED);
   await refusedFor("registration_number", "opened_on", "representative");
   expect(await screen.findAllByText(T.business.oneOfThree)).toHaveLength(3);
-  expect(screen.queryByText(T.business.certificateHelps)).toBeNull();
+  expect(screen.getByRole("alert").textContent).toBe(T.nextStep.one_of_three_differs);
+});
+
+it("나중에 거절된 신청의 카드도 다른 칸의 이름을 말해요", async () => {
+  standing.mockResolvedValue({
+    memberships: [],
+    claims: [
+      { ...claimed("refused", "check_values"), differing_fields: ["trade_name", "address"] },
+    ],
+  });
+  await open(NAMED);
+});
+
+it("대표를 대신하는 직원은 확인하고 서류 두 장을 올려 신청해요", async () => {
+  await open();
+  choose(T.choose.kind.business);
+  fireEvent.click(button(T.certificate.byHand) as HTMLElement);
+  for (const [field, value] of Object.entries({
+    registration_number: "9999900001",
+    trade_name: "합성 상회",
+    representative_name: "합성대표",
+    opened_on: "2020-01-02",
+    address: "예시로 99",
+  }))
+    fireEvent.change(
+      screen.getByLabelText(T.business.field[field as keyof typeof T.business.field]),
+      { target: { value } },
+    );
+  choose(T.business.delegate);
+  const paper = (label: string) =>
+    screen.getByLabelText<HTMLInputElement>(new RegExp(`^${label}.*${T.paper.upload}`));
+  expect(paper(T.business.powerOfAttorney).disabled).toBe(true);
+  fireEvent.click(screen.getByLabelText(T.paper.statement));
+  upload.mockImplementation((kind: string) => Promise.resolve({ document_id: kind }));
+  const file = new File(["%PDF"], "p.pdf", { type: "application/pdf" });
+  for (const label of [T.business.powerOfAttorney, T.business.sealCertificate])
+    fireEvent.change(paper(label), { target: { files: [file] } });
+  await waitFor(() => expect(screen.getAllByText(T.paper.uploaded)).toHaveLength(2));
+  for (const kind of ["power_of_attorney", "seal_certificate"])
+    expect(upload).toHaveBeenCalledWith(kind, file, { listingId: undefined, stated: true });
+  claim.mockResolvedValue(claimed("waiting"));
+  fireEvent.click(button(T.business.submit) as HTMLElement);
+  await waitFor(() =>
+    expect(claim.mock.calls[0]?.[0]).toMatchObject({
+      delegated: {
+        power_of_attorney_id: "power_of_attorney",
+        seal_certificate_id: "seal_certificate",
+      },
+    }),
+  );
+  await waitFor(() => expect(button(T.business.submit)).toBeNull());
 });
 
 it("명부에 아직 없는 사무소의 신청은 기다리면 된다고 말해요", async () => {
@@ -235,4 +293,6 @@ it("명부에 아직 없는 사무소의 신청은 기다리면 된다고 말해
   });
   await open(T.claims.state.unlisted);
   expect(question()).toBeNull();
+  fireEvent.click(button(T.claims.fixNumber) as HTMLElement);
+  expect(box(T.office.registration)).not.toBeNull();
 });

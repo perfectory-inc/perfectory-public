@@ -35,6 +35,25 @@ pub enum Kind {
     Other,
 }
 
+impl Kind {
+    /// Whether it says its member acts for another: they say it is genuine as they hand it in.
+    #[must_use]
+    pub const fn gives_power(self) -> bool {
+        matches!(self, Self::PowerOfAttorney | Self::SealCertificate)
+    }
+}
+
+/// 위임장이나 인감증명서를 내며 회원이 확인한 글의 판. 글을 바꾸면 새 판을 더한다.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, ToSchema, sqlx::Type)]
+#[sqlx(type_name = "text")]
+#[schema(as = PaperStatement)]
+pub enum Statement {
+    /// "진짜 서류이고, 서류에 적힌 분이 맡긴 일이 맞아요. 사실과 다르면 제가 법적 책임을 져요."
+    #[serde(rename = "2026-12-24")]
+    #[sqlx(rename = "2026-12-24")]
+    Genuine,
+}
+
 /// 서류를 읽은 상태. 저장하지 않고 가장 새 읽기에서 정한다.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "snake_case")]

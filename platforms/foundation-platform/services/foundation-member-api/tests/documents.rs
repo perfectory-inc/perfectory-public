@@ -505,7 +505,11 @@ async fn on_one_connection(admin: PgPool) -> TestResult<(Rig, String, Uuid)> {
 
 /// `who` uploads `photo` as a paper of `kind`.
 async fn upload(rig: &Rig, who: &str, kind: &str, photo: Vec<u8>) -> TestResult<(u16, Value)> {
-    let path = format!("{DOCUMENTS}?kind={kind}");
+    let said = match kind {
+        "power_of_attorney" | "seal_certificate" => "&statement=2026-12-24",
+        _ => "",
+    };
+    let path = format!("{DOCUMENTS}?kind={kind}{said}");
     send(&rig.app, Method::POST, &path, who, ("image/jpeg", photo)).await
 }
 
@@ -597,6 +601,20 @@ async fn a_day_has_its_uploads_a_failed_one_is_none_and_one_file_is_one_paper() 
             let (status, again) = upload(&rig, &theirs, kind, photo(8)?).await?;
             assert_eq!((status, &again["document_id"]), (200, &last["document_id"]), "counted once");
         }
+        // Each time a mandate's paper is handed in its member says it is genuine, and no other paper asks for that.
+        for asked in ["kind=power_of_attorney", "kind=business_certificate&statement=2026-12-24"] {
+            let path = format!("{DOCUMENTS}?{asked}");
+            let answer = send(&rig.app, Method::POST, &path, &theirs, ("image/jpeg", photo(8)?)).await?;
+            assert_eq!(refused(&answer), (422, "paper_statement"), "{asked}");
+        }
+        let said: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT s.words, count(*) FROM member.paper_statement s JOIN member.document d USING (document_id, member_id) \
+             WHERE d.kind = 'power_of_attorney' AND s.member_id = $1 GROUP BY s.words",
+        )
+        .bind(member_id)
+        .fetch_all(&rig.admin)
+        .await?;
+        assert_eq!(said, [("2026-12-24".to_owned(), 2)]);
         Ok(())
     })
     .await

@@ -6,7 +6,7 @@
 import { isHTTPError } from "ky";
 import { api } from "@/lib/api";
 import { API_PROXY_CLIENT_OPERATIONS, apiProxyClient } from "@/lib/api/api-proxy-client.generated";
-import type { components } from "@/lib/api/foundation-member.generated";
+import type { components, operations } from "@/lib/api/foundation-member.generated";
 import { ROUTES } from "@/lib/routes";
 
 type Schemas = components["schemas"];
@@ -134,14 +134,9 @@ export function differingFields(made: Claim | undefined): BusinessField[] {
   );
 }
 
-/** 다른 칸 아래에 보일 말. */
+/** 다른 칸 아래에 보일 말. 셋이 맞으면 나머지 칸(`differs`)은 등록증 사진으로 확인돼요. */
 export function differsHow(field: BusinessField): "oneOfThree" | "differs" {
   return TOGETHER.includes(field) ? "oneOfThree" : "differs";
-}
-
-/** 번호·개업일·대표가 맞으면 나머지 칸은 등록증 사진으로 확인돼요. */
-export function certificateHelps(differing: readonly BusinessField[]): boolean {
-  return differing.length > 0 && !differing.some((field) => TOGETHER.includes(field));
 }
 
 /** 칸의 값으로 만든 사업자 신청. */
@@ -252,17 +247,26 @@ async function shrink(file: File): Promise<Blob> {
   );
 }
 
-/** 서류를 올려요. 읽기는 뒤에서 하니 `fetchDocument` 로 다시 물어요. `listingId` 를 주면 그 내 매물에 붙어요. */
+/** 위임장·인감증명서를 낼 때 회원이 확인하는 글(`organization.paper.statement`)의 판. */
+export const PAPER_STATEMENT: NonNullable<
+  operations["uploadDocument"]["parameters"]["query"]["statement"]
+> = "2026-12-24";
+
+/** 서류를 올려요. 읽기는 뒤에서 하니 `fetchDocument` 로 다시 물어요. `listingId` 를 주면 그 내 매물에 붙고, `stated` 는 회원이 확인했다는 뜻이에요. */
 export async function uploadDocument(
   kind: DocumentKind,
   file: File,
-  listingId?: string,
+  { listingId, stated }: { listingId?: string | undefined; stated?: boolean | undefined } = {},
 ): Promise<MyDocument> {
   const body = await shrink(file);
   // The generated client sends JSON only; the bytes go to the same path as they are.
   return api
     .post(API_PROXY_CLIENT_OPERATIONS.documentUpload.targetPath, {
-      searchParams: { kind, ...(listingId && { listing_id: listingId }) },
+      searchParams: {
+        kind,
+        ...(listingId && { listing_id: listingId }),
+        ...(stated && { statement: PAPER_STATEMENT }),
+      },
       headers: { "content-type": body.type },
       body,
       timeout: CLAIM_TIMEOUT_MS,

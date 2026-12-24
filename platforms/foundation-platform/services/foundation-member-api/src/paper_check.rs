@@ -272,7 +272,14 @@ struct Kept {
 async fn send(state: &AppState, member_id: Uuid, paper: &Synthetic) -> anyhow::Result<Kept> {
     let headers =
         HeaderMap::from_iter([(CONTENT_TYPE, HeaderValue::from_static(paper.media_type))]);
-    let to = (paper.kind, None);
+    let to = document::http::Upload {
+        kind: paper.kind,
+        listing_id: None,
+        statement: paper
+            .kind
+            .gives_power()
+            .then_some(document::Statement::Genuine),
+    };
     let document_id = document::upload::upload(state, member_id, to, &headers, paper.body)
         .await
         .map_err(|_| anyhow::anyhow!("a {:?} was refused", paper.kind))?;

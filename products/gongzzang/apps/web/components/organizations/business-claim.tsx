@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 
 import { useRefusal } from "@/components/members/refused";
 import { BusinessForm } from "@/components/organizations/business-form";
+import { UploadInquiry } from "@/components/organizations/paper-upload";
 import {
   DOCUMENT_ACCEPT,
   fetchDocument,
@@ -105,6 +106,7 @@ export function BusinessClaim({
               {refusal(upload.error, t("error"))}
             </p>
           )}
+          <UploadInquiry error={upload.error} />
           <BusinessForm
             key={byHand ? "by-hand" : certificateId}
             certificateId={read ? read.document_id : null}

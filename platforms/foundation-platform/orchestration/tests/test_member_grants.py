@@ -31,7 +31,8 @@ ERASE_GRANTS = {
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
     "member.notification_read, member.membership_version, member.identity_verification, member.refused_attempt, "
     "member.listing_event, member.listing_report_event, member.claim, member.document, member.listing_document, "
-    "member.member_suspension, member.gongzzang_import TO foundation_member_erase",
+    "member.member_suspension, member.gongzzang_import, member.paper_statement "
+    "TO foundation_member_erase",
 }
 # How a claim stands (each move is a row of claim_decision too), when a paper's file was stored, a reading's start and
 # finish. All else is only added to.

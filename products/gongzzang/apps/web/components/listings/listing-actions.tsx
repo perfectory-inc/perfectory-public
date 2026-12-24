@@ -2,7 +2,7 @@
 
 /**
  * What a member does with a listing besides editing it: an office's draft is published at once (the broker answers for
- * it), a direct one goes to review with its title deed (and an agent's power of attorney and the owner's seal
+ * it), a direct one goes to review with its title deed (and each other owner's power of attorney and seal
  * certificate) for staff to check ownership, and one in any other status but closed is closed: taken off the public list, or
  * given up before it ever was on it. The platform's lifecycle decides which applies (its transitions `publish`, `submit`
  * and `close`); a rejection is edited into a draft first. After a
@@ -25,6 +25,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 
 import { listingRefusal } from "@/components/listings/listing-form";
+import { type AgentPaper, AgentPapers } from "@/components/organizations/agent-papers";
 import { PaperUpload } from "@/components/organizations/paper-upload";
 import {
   actOnListing,
@@ -147,15 +148,8 @@ function CloseListing({
   );
 }
 
-/** Which of a direct listing's ownership documents are up: the deed, and an agent's two when the member is no owner. */
-interface Uploaded {
-  deed: boolean;
-  agent: boolean;
-  powerOfAttorney: boolean;
-  sealCertificate: boolean;
-}
-
-/** A direct draft's review request: asks for its title deed (and an agent's documents) first, each put on the listing. */
+/** A direct draft's review request: asks for its title deed (and two papers of each other owner) first, each put on the
+ * listing. */
 function SubmitWithDeed({
   listingId,
   busy,
@@ -167,13 +161,10 @@ function SubmitWithDeed({
 }): React.ReactElement {
   const t = useTranslations("listingForm.actions");
   const [open, setOpen] = useState(false);
-  const [up, setUp] = useState<Uploaded>({
-    deed: false,
-    agent: false,
-    powerOfAttorney: false,
-    sealCertificate: false,
-  });
-  const ready = up.deed && (!up.agent || (up.powerOfAttorney && up.sealCertificate));
+  const [deed, setDeed] = useState(false);
+  // What is up of each other owner's two papers.
+  const [others, setOthers] = useState<readonly (readonly AgentPaper[])[]>([]);
+  const ready = deed && others.every((up) => up.length === 2);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <Button
@@ -195,32 +186,48 @@ function SubmitWithDeed({
             kind="title_deed"
             label={t("confirmSubmit.deed")}
             listingId={listingId}
-            uploaded={up.deed}
-            onUploaded={() => setUp((now) => ({ ...now, deed: true }))}
+            uploaded={deed}
+            onUploaded={() => setDeed(true)}
           />
           <Checkbox
-            checked={up.agent}
-            onChange={(event) => setUp((now) => ({ ...now, agent: event.target.checked }))}
+            checked={others.length > 0}
+            onChange={(event) => setOthers(event.target.checked ? [[]] : [])}
           >
-            {t("confirmSubmit.agentToggle")}
+            {t("confirmSubmit.othersToggle")}
           </Checkbox>
-          {up.agent && (
-            <>
-              <PaperUpload
-                kind="power_of_attorney"
-                label={t("confirmSubmit.powerOfAttorney")}
+          {others.map((up, at) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: an owner is their place in the list, and none is taken out
+            <section key={at} className="flex flex-col gap-2">
+              <h3 className="text-sm font-semibold text-ink">
+                {t("confirmSubmit.other", { number: at + 1 })}
+              </h3>
+              <AgentPapers
+                papers={[
+                  { kind: "power_of_attorney", label: t("confirmSubmit.powerOfAttorney") },
+                  { kind: "seal_certificate", label: t("confirmSubmit.sealCertificate") },
+                ]}
                 listingId={listingId}
-                uploaded={up.powerOfAttorney}
-                onUploaded={() => setUp((now) => ({ ...now, powerOfAttorney: true }))}
+                uploaded={(kind) => up.includes(kind)}
+                onUploaded={(kind) =>
+                  setOthers((now) =>
+                    now.map((theirs, owner) =>
+                      owner === at ? [...new Set([...theirs, kind])] : theirs,
+                    ),
+                  )
+                }
               />
-              <PaperUpload
-                kind="seal_certificate"
-                label={t("confirmSubmit.sealCertificate")}
-                listingId={listingId}
-                uploaded={up.sealCertificate}
-                onUploaded={() => setUp((now) => ({ ...now, sealCertificate: true }))}
-              />
-            </>
+            </section>
+          ))}
+          {others.length > 0 && (
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="self-start px-0"
+              onClick={() => setOthers((now) => [...now, []])}
+            >
+              {t("confirmSubmit.anotherOwner")}
+            </Button>
           )}
         </div>
         <div className="flex justify-end gap-2">

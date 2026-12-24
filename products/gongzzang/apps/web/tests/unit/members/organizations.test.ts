@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const claims = vi.fn();
@@ -11,6 +12,7 @@ vi.mock("@/lib/api/api-proxy-client.generated", async (original) => ({
 }));
 
 import { HTTPError } from "ky";
+import messages from "@/lib/i18n/ko.json";
 import {
   businessClaimOf,
   type CertificateReading,
@@ -22,6 +24,7 @@ import {
   inviteLink,
   isUnsure,
   lacks,
+  PAPER_STATEMENT,
   uploadDocument,
   valuesOf,
 } from "@/lib/members/organizations";
@@ -100,10 +103,22 @@ describe("서류 올리기", () => {
 
   it("파일을 그대로, 갈래와 매물 id 는 주소에 실어 보내요", async () => {
     const file = new File(["%PDF"], "deed.pdf", { type: "application/pdf" });
-    expect((await uploadDocument("title_deed", file, "l-1")).document_id).toBe("d");
+    expect((await uploadDocument("title_deed", file, { listingId: "l-1" })).document_id).toBe("d");
     const [url, type, body] = sent.mock.calls[0] ?? [];
     expect(new URL(url).search).toBe("?kind=title_deed&listing_id=l-1");
     expect([type, body]).toEqual(["application/pdf", "%PDF"]);
+  });
+
+  it("위임장은 회원이 확인한 글의 판을 함께 보내고, 그 글은 계약의 글과 같아요", async () => {
+    const file = new File(["%PDF"], "power.pdf", { type: "application/pdf" });
+    sent.mockClear();
+    await uploadDocument("power_of_attorney", file, { stated: true });
+    const [url] = sent.mock.calls[0] ?? [];
+    expect(new URL(url).search).toBe(`?kind=power_of_attorney&statement=${PAPER_STATEMENT}`);
+    const contract = readFileSync("lib/api/foundation-member.generated.ts", "utf8");
+    expect(contract).toContain(
+      `\`${PAPER_STATEMENT}\`: "${messages.organization.paper.statement}"`,
+    );
   });
 });
 

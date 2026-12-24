@@ -521,7 +521,7 @@ fn expiries(keep: &[(String, u16)]) -> anyhow::Result<Vec<(&'static str, &'stati
 
 /// What a leaving member's rows are deleted by, each table's in turn.
 /// A notification's reads go before it; a notification the member caused goes with theirs.
-pub const ERASED: [(&str, &str); 14] = [
+pub const ERASED: [(&str, &str); 15] = [
         ("notification_read", "DELETE FROM member.notification_read WHERE notification_id IN \
           (SELECT notification_id FROM member.notification WHERE member_id = $1 OR actor_member_id = $1)"),
         ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
@@ -536,6 +536,7 @@ pub const ERASED: [(&str, &str); 14] = [
         ("listing_document", "DELETE FROM member.listing_document WHERE document_id IN \
           (SELECT document_id FROM member.document WHERE member_id = $1)"),
         ("document", "DELETE FROM member.document WHERE member_id = $1"),
+        ("paper_statement", "DELETE FROM member.paper_statement WHERE member_id = $1"),
         ("member_suspension", "DELETE FROM member.member_suspension WHERE member_id = $1"),
         ("identity_verification", "DELETE FROM member.identity_verification WHERE member_id = $1"),
         // The account they were made for stays, the mark the import finds them by; the others merged into it go.

@@ -3,15 +3,13 @@
 import { Button, Field, Input, type InputProps, NativeSelect } from "@gongzzang/ui";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-
+import { AgentPapers } from "@/components/organizations/agent-papers";
 import { ClaimAnswer, useClaim } from "@/components/organizations/claim-form";
-import { PaperUpload } from "@/components/organizations/paper-upload";
 import { RadioCards } from "@/components/organizations/radio-cards";
 import {
   type BusinessField,
   businessClaimOf,
   type CertificateReading,
-  certificateHelps,
   differingFields,
   differsHow,
   formatDay,
@@ -163,18 +161,21 @@ export function BusinessForm({
         />
         {delegated && (
           <div className="flex flex-col gap-2">
-            <PaperUpload
-              kind="power_of_attorney"
-              label={t("powerOfAttorney")}
-              uploaded={powerOfAttorney !== null}
-              onUploaded={setPowerOfAttorney}
-            />
-            <PaperUpload
-              kind="seal_certificate"
-              label={t("sealCertificate")}
-              hint={t("sealCertificateHint")}
-              uploaded={sealCertificate !== null}
-              onUploaded={setSealCertificate}
+            <AgentPapers
+              papers={[
+                { kind: "power_of_attorney", label: t("powerOfAttorney") },
+                {
+                  kind: "seal_certificate",
+                  label: t("sealCertificate"),
+                  hint: t("sealCertificateHint"),
+                },
+              ]}
+              uploaded={(kind) =>
+                (kind === "power_of_attorney" ? powerOfAttorney : sealCertificate) !== null
+              }
+              onUploaded={(kind, documentId) =>
+                (kind === "power_of_attorney" ? setPowerOfAttorney : setSealCertificate)(documentId)
+              }
             />
             <p className="text-sm text-muted">{t("masked")}</p>
           </div>
@@ -184,9 +185,6 @@ export function BusinessForm({
         </Button>
       </form>
       <ClaimAnswer claim={claim} />
-      {certificateId === null && certificateHelps(differing) && (
-        <p className="text-sm font-medium text-ink">{t("certificateHelps")}</p>
-      )}
     </div>
   );
 

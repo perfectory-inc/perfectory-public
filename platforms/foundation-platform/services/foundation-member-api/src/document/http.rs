@@ -18,7 +18,7 @@ use super::{
     store::{self, Which},
     upload,
     values::Values,
-    Field, Kind, Masking, MaskingWait, State, UnreadReason,
+    Field, Kind, Masking, MaskingWait, State, Statement, UnreadReason,
 };
 use crate::{
     audit, contract,
@@ -36,6 +36,9 @@ pub struct Upload {
     pub kind: Kind,
     /// 이 서류를 붙일 나의 매물.
     pub listing_id: Option<Uuid>,
+    /// 위임장과 인감증명서에만, 꼭 있다. 회원이 확인하고 누른 글의 판. `2026-12-24`: "진짜 서류이고, 서류에 적힌 분이 맡긴 일이 맞아요. 사실과 다르면 제가 법적 책임을 져요."
+    #[param(inline)]
+    pub statement: Option<Statement>,
 }
 
 /// 내가 올린 서류 하나. 읽기는 뒤에서 하므로 `state` 가 `waiting`·`reading` 인 동안 다시 묻는다.
@@ -367,19 +370,18 @@ pub struct MaskRegions {
         (status = 200, description = "올린 서류.", body = MyDocument),
         (status = 413, description = "10MB 를 넘는다."),
         (status = 415, description = "JPEG·PNG·PDF 가 아니다."),
-        (status = 422, description = "파일이 비었거나 쪽이 너무 많거나, 매물이 이 회원의 것이 아니다."),
+        (status = 422, description = "파일이 비었거나 쪽이 너무 많거나, 매물이 이 회원의 것이 아니거나, 위임장·인감증명서에 확인이 없다."),
         (status = 429, description = "하루에 올릴 수 있는 수를 넘었다."),
     )
 )]
 pub(crate) async fn upload(
     Extracted(state): Extracted<AppState>,
     caller: Caller<Member>,
-    Query(Upload { kind, listing_id }): Query<Upload>,
+    Query(to): Query<Upload>,
     headers: HeaderMap,
     Bytes(file): Bytes,
 ) -> Answer<Json<MyDocument>> {
-    let paper = (kind, listing_id);
-    let document_id = upload::upload(&state, caller.member_id, paper, &headers, &file).await?;
+    let document_id = upload::upload(&state, caller.member_id, to, &headers, &file).await?;
     Ok(Json(theirs(&state, caller.member_id, document_id).await?))
 }
 
