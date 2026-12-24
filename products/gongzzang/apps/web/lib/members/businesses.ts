@@ -1,5 +1,5 @@
 /**
- * 사업자 인증(직거래): 회원 서비스가 사업자번호·개업일·상호·사업장 주소와 본인인증 결과의 실명을 국세청 진위확인에 물어
+ * 사업자 인증(직거래): 회원 서비스가 사업자번호·개업일·상호·사업장 주소와 본인인증한 이름을 국세청 진위확인에 물어
  * 모두 맞고 계속사업자면 신청을 받아요. 주소를 장소로 놓는 몇 분 동안 '확인 중'이고, 그다음 대표로 올리거나 중개사무소면
  * 거절하거나(중개사 인증으로) 애매하거나 회사 담당자의 신청이면 직원 확인으로 보내요. 그 사업자로 자기 매물을 직접 내요. 공짱 API 가
  * 옮겨 줘요.
@@ -64,6 +64,8 @@ export interface BusinessCertificate {
   startDate: string;
   tradeName: string;
   address: string;
+  /** 대표자 이름 — 대표 본인이면 본인인증한 이름과 같아야 해요. */
+  representativeName: string;
   /** 주업태(첫 업태)·주종목(첫 종목) — 국세청이 맞다고 해야 중개사무소 판정에 쓰여요. 비워도 돼요. */
   mainSector: string;
   mainItem: string;
@@ -71,21 +73,18 @@ export interface BusinessCertificate {
   corpNo?: string;
 }
 
-/** 대표가 아닌 회사 담당자의 신청 쪽: 사업자등록증의 대표자명과 먼저 올린 위임장·인감증명서의 id. */
+/** 대표가 아닌 회사 담당자의 신청 쪽: 먼저 올린 위임장·인감증명서의 id. */
 export interface BusinessAgent {
-  representativeName: string;
   powerOfAttorney: string;
   sealCertificate: string;
 }
 
 /**
- * `POST /me/businesses` — 사업자등록증의 값과 본인인증 결과 토큰으로 신청해요. 이미 대표면 그 사업자, 국세청이 맞다고
- * 하면 신청(확인 중 또는 직원 확인)을 돌려줘요. 회사 담당자는 `agent` 를 함께 보내 국세청에 대표자명으로 묻고, 직원이
- * 서류를 확인해요.
+ * `POST /me/businesses` — 사업자등록증의 값으로 신청해요. 이미 대표면 그 사업자, 국세청이 맞다고
+ * 하면 신청(확인 중 또는 직원 확인)을 돌려줘요. 회사 담당자는 `agent` 를 함께 보내고, 직원이 서류를 확인해요.
  */
 export async function claimBusiness(
   certificate: BusinessCertificate,
-  identityToken: string,
   agent?: BusinessAgent,
 ): Promise<BusinessMembership | BusinessClaimState> {
   const json = await apiProxyClient.businessClaim.postJson<unknown>({
@@ -96,11 +95,10 @@ export async function claimBusiness(
       address: certificate.address.trim(),
       main_sector: certificate.mainSector.trim(),
       main_item: certificate.mainItem.trim(),
-      identity_token: identityToken,
+      representative_name: certificate.representativeName.trim(),
       ...(certificate.corpNo?.trim() && { corp_no: certificate.corpNo.trim() }),
       ...(agent && {
         agent: {
-          representative_name: agent.representativeName.trim(),
           power_of_attorney: agent.powerOfAttorney,
           seal_certificate: agent.sealCertificate,
         },

@@ -118,6 +118,8 @@ pub struct Queries {
     consent_actions: std::collections::BTreeMap<String, consent::Action>,
     /// The refused office claims a member may have in a day (`x-member.claims.failures_per_day`).
     claim_failures_per_day: i64,
+    /// The members whose claim this process is answering ([`business::Answering`]).
+    answering: std::sync::Mutex<std::collections::HashSet<uuid::Uuid>>,
     /// The certificate photos a member may upload in a day (`x-member.certificates.per_day`).
     certificates_per_day: i64,
     /// The pages a certificate may have (`x-member.certificates.pages`).
@@ -202,6 +204,7 @@ impl Queries {
             )
         };
         Ok(Self {
+            answering: std::sync::Mutex::default(),
             me: format!(
                 "SELECT jsonb_build_object('member_id', m.member_id, 'kind', m.kind, 'joined_at', m.joined_at, \
                  'contact', (SELECT jsonb_build_object({contact}) FROM member.contact_current c WHERE c.contact_id = m.contact_id), \

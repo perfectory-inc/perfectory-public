@@ -6,12 +6,9 @@ use serde::{Deserialize, Serialize};
 
 use super::{Call, CallBody, MemberApiClient, MemberApiError};
 
-/// A company agent's side of a business claim (`BusinessAgent` of the member contract): the tax office is asked with
-/// the 대표's name, and staff check the documents.
+/// A company agent's side of a business claim (`BusinessAgent` of the member contract): staff check the documents.
 #[derive(Debug, Clone, Copy)]
 pub struct BusinessAgent<'a> {
-    /// The 대표's name as the certificate writes it.
-    pub representative_name: &'a str,
     /// The uploaded power of attorney's id.
     pub power_of_attorney: &'a str,
     /// The uploaded seal certificate's id.

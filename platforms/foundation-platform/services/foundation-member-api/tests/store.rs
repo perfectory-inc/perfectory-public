@@ -18,10 +18,9 @@ use foundation_member_api::link::Logins;
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_member_api::sign_in::Members;
 use foundation_member_api::staff::StaffBrokeragePlacement;
+use foundation_member_api::title_deed::name_hash;
 use foundation_member_api::{
-    canary, erasure,
-    identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson},
-    schema,
+    canary, erasure, schema,
     vault::{phone_digits, MemberKeys, Vault},
     Changed, Claim, Consented, Invited, MemberKind, NewConsent, NewContact, NewMember,
     PersonalReadError, Proof, Queries, Refusal, SignUp,
@@ -179,38 +178,23 @@ async fn roster_assistant(pool: &PgPool, load: i64) -> TestResult<i64> {
     .await?)
 }
 
-/// The member's identity verification on record: the HMAC of `ci`.
-async fn verified(pool: &PgPool, member_id: Uuid, ci: &str) -> TestResult {
+/// The member's identity verification on record: the HMAC of `ci` and the hash of the name it gave, or none kept.
+async fn verified(pool: &PgPool, member_id: Uuid, ci: &str, name: Option<&str>) -> TestResult {
+    let name_hash = match name {
+        Some(name) => Some(name_hash(&TestVault, name).await?),
+        None => None,
+    };
     sqlx::query(
-        "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
+        "INSERT INTO member.identity_verification (member_id, ci_hmac, name_hash, verified_at) VALUES ($1, $2, $3, now())",
     )
     .bind(member_id)
     .bind(TestVault.identity(ci).await?)
+    .bind(name_hash)
     .execute(pool)
     .await?;
     Ok(())
 }
 
-/// A verification agency without the agency: a token `<ci>|<name>` names that person, any other is refused.
-struct FakeIdentity;
-
-#[async_trait]
-impl IdentityVerifier for FakeIdentity {
-    async fn start(&self, _subject: &str, return_url: &str) -> Result<Started, IdentityError> {
-        Ok(Started {
-            auth_url: format!("{return_url}#window"),
-            handle: "handle".to_owned(),
-        })
-    }
-
-    async fn verify(&self, _subject: &str, token: &str) -> Result<VerifiedPerson, IdentityError> {
-        let (ci, name) = token.split_once('|').ok_or(IdentityError::Refused)?;
-        Ok(VerifiedPerson {
-            ci: ci.to_owned(),
-            name: name.to_owned(),
-        })
-    }
-}
 /// A sign-in directory without the directory: each move it is asked for, in order.
 #[derive(Default)]
 struct Moved(std::sync::Mutex<Vec<(String, String)>>);
@@ -515,45 +499,40 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         let broker =
             VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
         let representative = member(&pool, "synthetic-sub-1", false).await?;
-        verified(&pool, representative, "synthetic-ci-1").await?;
-        let claim = |sub: &'static str, registration: &'static str, token: &'static str| {
+        verified(&pool, representative, "synthetic-ci-1", Some("합성 중개사")).await?;
+        let claim = |sub: &'static str, registration: &'static str, name: &'static str| {
             let (queries, pool, broker) = (&queries, &pool, &broker);
             async move {
                 queries
-                    .claim(pool, broker, Some(&FakeIdentity), &TestVault, sub, registration, token)
+                    .claim(pool, broker, &TestVault, sub, registration, name)
                     .await
             }
         };
-        let join = |sub: &'static str, code: String, token: &'static str| {
+        let join = |sub: &'static str, code: String, name: &'static str| {
             let (queries, pool, broker) = (&queries, &pool, &broker);
             async move {
                 queries
-                    .join(pool, broker, Some(&FakeIdentity), &TestVault, sub, &code, token)
+                    .join(pool, broker, &TestVault, sub, &code, name)
                     .await
             }
         };
         assert!(matches!(
-            queries
-                .claim(&pool, &broker, None, &TestVault, "synthetic-sub-1", ROSTER_KEY.1, "x")
-                .await?,
-            Claim::Unavailable
-        ));
-        assert!(matches!(
-            claim("no-such-sub", ROSTER_KEY.1, "synthetic-ci-1|합성 중개사").await?,
+            claim("no-such-sub", ROSTER_KEY.1, "합성 중개사").await?,
             Claim::NotAMember
         ));
-        // Another person's verification, and a name the office does not list, are refused and counted.
+        // A name other than the one the member verified, though the office lists it, and an office that does not list
+        // their own are refused and counted.
         assert!(matches!(
-            claim("synthetic-sub-1", ROSTER_KEY.1, "synthetic-ci-2|합성 중개사").await?,
-            Claim::Refused(Refusal::IdentityMismatch)
+            claim("synthetic-sub-1", ROSTER_KEY.1, "합성 소속").await?,
+            Claim::Refused(Refusal::NameMismatch)
         ));
         assert!(matches!(
-            claim("synthetic-sub-1", "99999-2099-09999", "synthetic-ci-1|합성 중개사").await?,
+            claim("synthetic-sub-1", "99999-2099-09999", "합성 중개사").await?,
             Claim::Refused(Refusal::NoMatch(checked)) if checked == vec!["registry"]
         ));
         for _ in 0..2 {
             let Claim::Joined(membership) =
-                claim("synthetic-sub-1", ROSTER_KEY.1, "synthetic-ci-1|합성 중개사").await?
+                claim("synthetic-sub-1", ROSTER_KEY.1, "합성 중개사").await?
             else {
                 return Err("the roster's representative did not join".into());
             };
@@ -573,9 +552,9 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         // A 소속공인중개사 the roster lists does not claim the office by its number: they join by its code.
         roster_broker(&pool, load).await?;
         let colleague = member(&pool, "synthetic-sub-2", false).await?;
-        verified(&pool, colleague, "synthetic-ci-2").await?;
+        verified(&pool, colleague, "synthetic-ci-2", Some("합성 소속")).await?;
         assert!(matches!(
-            claim("synthetic-sub-2", ROSTER_KEY.1, "synthetic-ci-2|합성 소속").await?,
+            claim("synthetic-sub-2", ROSTER_KEY.1, "합성 소속").await?,
             Claim::Refused(Refusal::NotRepresentative)
         ));
         assert!(queries.invite(&pool, "synthetic-sub-2", office, false).await?.is_none());
@@ -605,12 +584,12 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         let code = remade["code"].as_str().ok_or("no code")?.to_owned();
         assert_ne!(code, first);
         assert!(matches!(
-            join("synthetic-sub-2", first.clone(), "synthetic-ci-2|합성 소속").await?,
+            join("synthetic-sub-2", first.clone(), "합성 소속").await?,
             Claim::Refused(Refusal::UnknownInvite)
         ));
         for _ in 0..2 {
             let Claim::Joined(membership) =
-                join("synthetic-sub-2", code.clone(), "synthetic-ci-2|합성 소속").await?
+                join("synthetic-sub-2", code.clone(), "합성 소속").await?
             else {
                 return Err("the roster's broker did not join".into());
             };
@@ -623,17 +602,17 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         // with no roster row named. Each version names the representative whose code it was.
         roster_assistant(&pool, load).await?;
         let assistant = member(&pool, "synthetic-sub-4", false).await?;
-        verified(&pool, assistant, "synthetic-ci-4").await?;
+        verified(&pool, assistant, "synthetic-ci-4", Some("합성 보조")).await?;
         let Claim::Joined(membership) =
-            join("synthetic-sub-4", code.clone(), "synthetic-ci-4|합성 보조").await?
+            join("synthetic-sub-4", code.clone(), "합성 보조").await?
         else {
             return Err("the roster's assistant did not join".into());
         };
         assert_eq!(membership["role"], "assistant");
         let stranger = member(&pool, "synthetic-sub-5", false).await?;
-        verified(&pool, stranger, "synthetic-ci-5").await?;
+        verified(&pool, stranger, "synthetic-ci-5", Some("합성 아무개")).await?;
         let Claim::Joined(membership) =
-            join("synthetic-sub-5", code.clone(), "synthetic-ci-5|합성 아무개").await?
+            join("synthetic-sub-5", code.clone(), "합성 아무개").await?
         else {
             return Err("a name the roster does not list did not join".into());
         };
@@ -706,17 +685,36 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
             ]
         );
 
-        // A member with no verification on record has nothing to compare; one refused too often is stopped first.
-        member(&pool, "synthetic-sub-3", false).await?;
+        // A member with no verification on record, or one that kept no name (the old Gongzzang's), has nothing to
+        // compare; one refused too often is stopped first.
+        let unverified = member(&pool, "synthetic-sub-3", false).await?;
         assert!(matches!(
-            join("synthetic-sub-3", code.clone(), "synthetic-ci-3|합성 소속").await?,
+            join("synthetic-sub-3", code.clone(), "합성 소속").await?,
             Claim::NotVerified
         ));
+        verified(&pool, unverified, "synthetic-ci-3", None).await?;
+        for claimed in [
+            join("synthetic-sub-3", code.clone(), "합성 소속").await?,
+            claim("synthetic-sub-3", ROSTER_KEY.1, "합성 중개사").await?,
+        ] {
+            assert!(matches!(claimed, Claim::NotVerified), "{claimed:?}");
+        }
+        // The owner's temporary member claims by any name the roster lists as the 대표; a load member does not.
+        for (sub, kind) in [("synthetic-load", "load"), ("synthetic-trial", "temporary")] {
+            let marked = member(&pool, sub, false).await?;
+            sqlx::query("INSERT INTO member.synthetic_member (member_id, kind) VALUES ($1, $2)")
+                .bind(marked)
+                .bind(kind)
+                .execute(&pool)
+                .await?;
+        }
+        assert!(matches!(claim("synthetic-load", ROSTER_KEY.1, "합성 중개사").await?, Claim::NotVerified));
+        assert!(matches!(claim("synthetic-trial", ROSTER_KEY.1, "합성 중개사").await?, Claim::Joined(_)));
         for _ in 0..3 {
             claim("synthetic-sub-1", ROSTER_KEY.1, "refused").await?;
         }
         assert!(matches!(
-            claim("synthetic-sub-1", ROSTER_KEY.1, "synthetic-ci-1|합성 중개사").await?,
+            claim("synthetic-sub-1", ROSTER_KEY.1, "합성 중개사").await?,
             Claim::TooManyFailures
         ));
         assert!(matches!(
@@ -734,11 +732,12 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
                 "brokerage.claim_refused", "brokerage.claim_refused", "brokerage.claim", "brokerage.claim_refused",
                 "brokerage.invite_made", "brokerage.invite_made", "brokerage.claim_refused", "brokerage.join",
                 "brokerage.join", "brokerage.join", "brokerage.members_read", "brokerage.role_set",
-                "brokerage.remove", "brokerage.claim_refused", "brokerage.claim_refused", "brokerage.claim_refused",
+                "brokerage.remove", "brokerage.claim", "brokerage.claim_refused", "brokerage.claim_refused",
+                "brokerage.claim_refused",
             ]
         );
         let read = queries.brokerage(&pool, office).await?.ok_or("no office")?;
-        assert_eq!(read["members"].as_array().map(Vec::len), Some(3));
+        assert_eq!(read["members"].as_array().map(Vec::len), Some(4));
         Ok(())
     })
     .await
@@ -1170,6 +1169,18 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         let staying = member(&pool, "sub-staying", false).await?;
         let office = brokerage(&pool, ("99999", "erase-0001")).await?;
         hold(&pool, office, leaving, 1, true).await?;
+        // The owner's temporary member, who goes on launch day: what they claimed and hold goes, the mark stays.
+        sqlx::raw_sql(&format!(
+            "INSERT INTO member.synthetic_member (member_id, kind) VALUES ('{leaving}', 'temporary');
+             INSERT INTO member.business_claim (claim_id, member_id, business_no, start_date, trade_name, address)
+             VALUES ('{0}', '{leaving}', '9999900001', '2020-01-01', '합성 상호', '예시도');
+             INSERT INTO member.business (business_id, business_no) VALUES ('{0}', '9999900001');
+             INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by)
+             VALUES ('{0}', '{leaving}', 1, true, 'nts');",
+            Uuid::now_v7()
+        ))
+        .execute(&pool)
+        .await?;
         sqlx::query(
             "INSERT INTO member.interest_version (member_id, target_kind, target_id, version, active)
              VALUES ($1, 'parcel', '9999910100100010000', 1, true), ($2, 'parcel', '9999910100100010000', 1, true)",
@@ -1236,7 +1247,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "deleted": {
                     "notification_read": 2, "notification": 2, "interest_version": 1,
                     "listing_event": 0, "listing_report_event": 0, "brokerage_membership_version": 1, "brokerage_claim_failure": 0,
-                    "identity_verification": 1, "business_claim_place": 0, "business_claim_decision": 0, "business_claim_review": 0, "business_claim": 0, "business_certificate": 0, "business_certificate_attempt": 0, "title_deed_place": 0, "title_deed_reading": 0, "listing_document": 0, "broker_document": 0, "member_suspension": 0, "business_membership_version": 0, "gongzzang_import": 2, "contact_version": 1 } }),
+                    "identity_verification": 1, "business_claim_place": 0, "business_claim_decision": 0, "business_claim_review": 0, "business_claim": 1, "business_certificate": 0, "business_certificate_attempt": 0, "title_deed_place": 0, "title_deed_reading": 0, "listing_document": 0, "broker_document": 0, "member_suspension": 0, "business_membership_version": 1, "gongzzang_import": 2, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
             ]
@@ -1361,7 +1372,7 @@ async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> T
         assert_eq!(queries.rejoined(&pool, again).await?, Some(erased), "a leaving resets no benefit or sanction");
         // Left, not erased yet: the verification and the sign-in are still theirs, so the sign-up waits for the erasure.
         let leaving = member(&pool, "synthetic-leaving", true).await?;
-        verified(&pool, leaving, "ci-leaving").await?;
+        verified(&pool, leaving, "ci-leaving", None).await?;
         let waiting = TestVault.identity("ci-leaving").await?;
         assert!(matches!(
             queries.sign_up_verified(&pool, &TestVault, &logins, "synthetic-soon", &new, (&waiting, b"name")).await?,
@@ -1373,7 +1384,7 @@ async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> T
         ));
         assert!(logins.taken().is_empty());
         let stays = member(&pool, "synthetic-stays", false).await?;
-        verified(&pool, stays, "ci-stays").await?;
+        verified(&pool, stays, "ci-stays", None).await?;
         assert_eq!(queries.rejoined(&pool, stays).await?, None);
         Ok(())
     })

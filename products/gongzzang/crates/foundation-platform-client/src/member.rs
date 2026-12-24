@@ -91,7 +91,7 @@ pub struct BusinessClaimState {
     pub decided_at: Option<String>,
 }
 
-/// What a business claim asks the tax office, as the certificate writes it (`BusinessClaim` less the token).
+/// What a business claim asks the tax office, as the certificate writes it (`BusinessClaim`).
 #[derive(Debug, Clone, Copy)]
 pub struct BusinessClaim<'a> {
     /// The business registration number, ten digits.
@@ -102,6 +102,8 @@ pub struct BusinessClaim<'a> {
     pub trade_name: &'a str,
     /// The business's address.
     pub address: &'a str,
+    /// The 대표's name: the member's own as verified, unless an agent claims.
+    pub representative_name: &'a str,
     /// 주업태, as read or written; empty when none. The tax office must confirm it to count.
     pub main_sector: &'a str,
     /// 주종목, as read or written; empty when none.
@@ -123,7 +125,7 @@ pub enum BusinessClaimed {
     NotAMember,
     /// The member has no identity verification on record (403).
     NotVerified,
-    /// Refused, and counted against the member's day (422): `invalid`, `identity_refused`, `identity_mismatch`,
+    /// Refused, and counted against the member's day (422): `invalid`, `name_mismatch`,
     /// `no_match`, `suspended` or `closed`.
     Refused(String),
     /// Refused too often in the last day, office claims counted with them (429).
@@ -298,15 +300,15 @@ pub enum BrokerageClaimed {
     NotAMember,
     /// The member has no identity verification on record (403).
     NotVerified,
-    /// Refused, and counted against the member's day (422): `invalid`, `identity_refused`,
-    /// `identity_mismatch`, `no_match`, `office_not_open`, `not_representative` (a claim by one the roster lists
+    /// Refused, and counted against the member's day (422): `invalid`, `name_mismatch`,
+    /// `no_match`, `office_not_open`, `not_representative` (a claim by one the roster lists
     /// in the office but not as its 대표) or `unknown_invite` (a join by a code no office holds now).
     Refused(String),
     /// Refused too often in the last day (429).
     TooManyFailures,
     /// Found only in the live register; the roster takes the office in a day or two (409).
     OfficeNotInRoster,
-    /// The verification agency or the roster could not answer (503).
+    /// The live register could not answer (503).
     Unavailable,
 }
 
@@ -690,9 +692,9 @@ impl MemberApiClient {
         Self::json(response).await
     }
 
-    /// Claims the business `claim` names for the member `token` signs in as, by the identity verification
-    /// `identity_token` names: its name is compared with the tax office's 대표 and never kept, and the trade name and
-    /// the address must be the certificate's. Sent once: the token may be good for one redemption.
+    /// Claims the business `claim` names for the member `token` signs in as: the 대표's name is compared with the name
+    /// the member verified and with the tax office's, and the trade name and the address must be the certificate's.
+    /// Sent once: a refusal counts against the member's day.
     ///
     /// # Errors
     /// The call failed or its answer does not parse.
@@ -700,23 +702,21 @@ impl MemberApiClient {
         &self,
         token: &str,
         claim: &BusinessClaim<'_>,
-        identity_token: &str,
     ) -> Result<BusinessClaimed, MemberApiError> {
         let mut body = serde_json::json!({
             "business_no": claim.business_no,
             "start_date": claim.start_date,
             "trade_name": claim.trade_name,
             "address": claim.address,
+            "representative_name": claim.representative_name,
             "main_sector": claim.main_sector,
             "main_item": claim.main_item,
-            "identity_token": identity_token,
         });
         if let Some(corp_no) = claim.corp_no {
             body["corp_no"] = serde_json::json!(corp_no);
         }
         if let Some(agent) = claim.agent {
             body["agent"] = serde_json::json!({
-                "representative_name": agent.representative_name,
                 "power_of_attorney": agent.power_of_attorney,
                 "seal_certificate": agent.seal_certificate,
             });
@@ -782,9 +782,9 @@ impl MemberApiClient {
         }
     }
 
-    /// Claims the brokerage `registration_no` names for the member `token` signs in as, by the identity verification
-    /// `identity_token` names: its name is compared with the broker roster and never kept. Sent once: the token may be
-    /// good for one redemption.
+    /// Claims the brokerage `registration_no` names for the member `token` signs in as, its 대표:
+    /// `representative_name` is compared with the name the member verified and with the broker roster. Sent once: a
+    /// refusal counts against the member's day.
     ///
     /// # Errors
     /// The call failed or its answer does not parse.
@@ -792,11 +792,11 @@ impl MemberApiClient {
         &self,
         token: &str,
         registration_no: &str,
-        identity_token: &str,
+        representative_name: &str,
     ) -> Result<BrokerageClaimed, MemberApiError> {
         let body = serde_json::json!({
             "registration_no": registration_no,
-            "identity_token": identity_token,
+            "representative_name": representative_name,
         });
         let response = self
             .send(Call {
@@ -968,9 +968,8 @@ impl MemberApiClient {
         }
     }
 
-    /// The member `token` signs in as joins the office whose invite code is `code`, by the identity verification
-    /// `identity_token` names: the roster must list their name there. Sent once: the verification may be good for one
-    /// redemption.
+    /// The member `token` signs in as joins the office whose invite code is `code`, under `name`, the name
+    /// they verified. Sent once: a refusal counts against the member's day.
     ///
     /// # Errors
     /// The call failed or its answer does not parse.
@@ -978,13 +977,13 @@ impl MemberApiClient {
         &self,
         token: &str,
         code: &str,
-        identity_token: &str,
+        name: &str,
     ) -> Result<BrokerageClaimed, MemberApiError> {
         let Some(code) = code_segment(code) else {
             return Ok(BrokerageClaimed::Refused("unknown_invite".to_owned()));
         };
         let path = format!("v1/brokerage-invites/{code}/join");
-        let body = serde_json::json!({ "identity_token": identity_token });
+        let body = serde_json::json!({ "name": name });
         let response = self
             .send(Call {
                 operation: "join_brokerage",

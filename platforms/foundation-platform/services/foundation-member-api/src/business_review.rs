@@ -1,8 +1,7 @@
 //! Staff's decision on a business claim left to them.
 //!
-//! A claim was left to staff when another member already represented the business (`represented`, before a verified
-//! 대표 took the business over, owner 2026-12-02), or is when its address
-//! could not be compared and its trade name or the roster says broker (`address_unchecked`), or when the person is the
+//! A claim is left to staff when it is a test member's and another represents the business (`represented`; a member's
+//! own takes it over), or when its address could not be compared and its trade name or the roster says broker (`address_unchecked`), or when the person is the
 //! 대표 of an open roster office in its building (`named_in_building`), or when a company agent claims it with a power
 //! of attorney and the 대표's seal certificate (`delegated`). Staff decide each once on the documents they check, with a
 //! memo: approved, its member takes the business over as a confirmed 대표 would, whoever held it told; refused, they
@@ -73,6 +72,7 @@ impl Queries {
             "SELECT jsonb_build_object('claim_id', c.claim_id, 'member_id', c.member_id, \
              'business_no', c.business_no, 'trade_name', c.trade_name, \
              'outcome', d.outcome, 'claimed_at', c.recorded_at, \
+             'test_member', EXISTS (SELECT FROM member.synthetic_member t WHERE t.member_id = c.member_id), \
              'documents', CASE WHEN d.outcome = 'delegated' THEN jsonb_build_object( \
                                  'power_of_attorney', c.power_of_attorney, 'seal_certificate', c.seal_certificate) END, \
              'roster_office', (SELECT jsonb_build_object('registration_no', o.registration_no, 'units', \
@@ -189,7 +189,7 @@ impl Queries {
     }
 }
 
-/// 직원 확인을 기다리는 사업자 인증 신청들(represented 다른 회원이 이미 대표, `address_unchecked` 주소를 못 맞췄는데 중개사무소 신호가 있음, `named_in_building` 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다), 오래된 것부터.
+/// 직원 확인을 기다리는 사업자 인증 신청들(represented 시험 회원이 신청했는데 다른 회원이 이미 대표, `address_unchecked` 주소를 못 맞췄는데 중개사무소 신호가 있음, `named_in_building` 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다), 오래된 것부터.
 #[utoipa::path(
     get,
     path = "/v1/staff/business-requests",

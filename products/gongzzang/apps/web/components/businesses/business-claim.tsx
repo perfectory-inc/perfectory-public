@@ -7,6 +7,7 @@ import { type FormEvent, useState } from "react";
 import { flushSync } from "react-dom";
 
 import { type AgentDraft, AgentFields, readyAgent } from "@/components/businesses/agent-fields";
+import { ClaimRefused } from "@/components/members/claim-refused";
 import { claimRefusal } from "@/lib/members/brokerages";
 import {
   BUSINESS_STANDING_QUERY_KEY,
@@ -18,7 +19,6 @@ import {
   formatBusinessNo,
   uploadBusinessCertificate,
 } from "@/lib/members/businesses";
-import { identityRefusal, identityToken, verifyIdentity } from "@/lib/members/identity";
 
 /** 확인 중인 신청이 있는 동안 다시 읽는 간격. 주소 확인은 몇 분 걸려요. */
 const CHECKING_REFETCH_MS = 5_000;
@@ -111,17 +111,16 @@ export function MyBusinesses(): React.ReactElement {
 /** 사업자 인증 신청 폼. */
 export function BusinessClaim(): React.ReactElement {
   const t = useTranslations("business");
-  const tIdentity = useTranslations("identity");
   const queryClient = useQueryClient();
   const [businessNo, setBusinessNo] = useState("");
   const [startDate, setStartDate] = useState("");
   const [tradeName, setTradeName] = useState("");
   const [address, setAddress] = useState("");
+  const [representativeName, setRepresentativeName] = useState("");
   const [mainSector, setMainSector] = useState("");
   const [mainItem, setMainItem] = useState("");
   const [corpNo, setCorpNo] = useState("");
   const [unsure, setUnsure] = useState<string[]>([]);
-  const [refusal, setRefusal] = useState<string | null>(null);
   const [certificateNote, setCertificateNote] = useState<string | null>(null);
   // The fields come after the certificate: to check what it filled, or to write without one.
   const [filling, setFilling] = useState(false);
@@ -150,175 +149,191 @@ export function BusinessClaim(): React.ReactElement {
   });
 
   const claim = useMutation({
-    mutationFn: async (verification: Promise<string | null>) =>
+    mutationFn: () =>
       claimBusiness(
-        { businessNo, startDate, tradeName, address, mainSector, mainItem, corpNo },
-        await identityToken(verification),
+        {
+          businessNo,
+          startDate,
+          tradeName,
+          address,
+          representativeName,
+          mainSector,
+          mainItem,
+          corpNo,
+        },
         ready ?? undefined,
       ),
-    onMutate: () => setRefusal(null),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: BUSINESSES_QUERY_KEY }),
-    onError: (error) => {
-      const stopped = identityRefusal(error);
-      setRefusal(stopped ? tIdentity(stopped) : (claimRefusal(error) ?? t("claim.error")));
-    },
   });
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    // The verification window opens in the click itself, or the browser blocks it.
-    claim.mutate(verifyIdentity());
+    claim.mutate();
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-      <p className="text-sm text-muted">{t("claim.identity")}</p>
-      <div className="flex flex-col gap-1.5">
-        <FileUpload
-          variant={filling ? "secondary" : "primary"}
-          className={filling ? undefined : "h-12 self-stretch"}
-          accept={CERTIFICATE_ACCEPT}
-          disabled={read.isPending}
-          onFiles={([file]) => file && read.mutate(file)}
-        >
-          {t(
-            read.isPending
-              ? "certificate.reading"
-              : read.data
-                ? "certificate.again"
-                : "certificate.upload",
-          )}
-        </FileUpload>
-        {certificateNote && (
-          <p role="status" className="text-sm text-muted">
-            {certificateNote}
-          </p>
-        )}
-      </div>
-      {filling ? (
-        <>
-          <p className="text-sm text-muted">{t("claim.asWritten")}</p>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="business-no">{t("claim.businessNo")}</Label>
-            <Input
-              id="business-no"
-              aria-describedby={unsureNoteId(unsure, "business_no", "business-no-unsure")}
-              inputMode="numeric"
-              required
-              placeholder="000-00-00000"
-              value={businessNo}
-              onChange={(event) => setBusinessNo(event.target.value)}
-            />
-            <UnsureNote unsure={unsure} field="business_no" id="business-no-unsure" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="business-start">{t("claim.startDate")}</Label>
-            <Input
-              id="business-start"
-              aria-describedby={unsureNoteId(unsure, "start_date", "business-start-unsure")}
-              type="date"
-              required
-              value={startDate}
-              onChange={(event) => setStartDate(event.target.value)}
-            />
-            <UnsureNote unsure={unsure} field="start_date" id="business-start-unsure" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="business-trade-name">{t("claim.tradeName")}</Label>
-            <Input
-              id="business-trade-name"
-              aria-describedby={unsureNoteId(unsure, "trade_name", "business-trade-name-unsure")}
-              required
-              maxLength={200}
-              value={tradeName}
-              onChange={(event) => setTradeName(event.target.value)}
-            />
-            <UnsureNote unsure={unsure} field="trade_name" id="business-trade-name-unsure" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="business-address">{t("claim.address")}</Label>
-            <Input
-              id="business-address"
-              aria-describedby={unsureNoteId(unsure, "address", "business-address-unsure")}
-              required
-              maxLength={300}
-              autoComplete="off"
-              value={address}
-              onChange={(event) => setAddress(event.target.value)}
-            />
-            <UnsureNote unsure={unsure} field="address" id="business-address-unsure" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="business-main-sector">{t("claim.mainSector")}</Label>
-            <Input
-              id="business-main-sector"
-              aria-describedby={unsureNoteId(unsure, "sectors", "business-main-sector-unsure")}
-              maxLength={100}
-              autoComplete="off"
-              value={mainSector}
-              onChange={(event) => setMainSector(event.target.value)}
-            />
-            <UnsureNote unsure={unsure} field="sectors" id="business-main-sector-unsure" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="business-main-item">{t("claim.mainItem")}</Label>
-            <Input
-              id="business-main-item"
-              aria-describedby={unsureNoteId(unsure, "items", "business-main-item-unsure")}
-              maxLength={100}
-              autoComplete="off"
-              value={mainItem}
-              onChange={(event) => setMainItem(event.target.value)}
-            />
-            <UnsureNote unsure={unsure} field="items" id="business-main-item-unsure" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="business-corp-no">{t("claim.corpNo")}</Label>
-            <Input
-              id="business-corp-no"
-              inputMode="numeric"
-              maxLength={14}
-              autoComplete="off"
-              value={corpNo}
-              aria-describedby={unsureNoteId(unsure, "corp_no", "business-corp-no-unsure")}
-              onChange={(event) => setCorpNo(event.target.value)}
-            />
-            <UnsureNote unsure={unsure} field="corp_no" id="business-corp-no-unsure" />
-          </div>
-          <AgentFields draft={agent} onChange={setAgent} />
-          {refusal && (
-            <div role="alert" className="flex flex-col gap-1 text-sm text-error">
-              <p>{refusal}</p>
-              <p className="text-muted">{t("claim.staffHelp")}</p>
-            </div>
-          )}
-          <Button
-            type="submit"
-            disabled={
-              claim.isPending ||
-              businessNo.trim() === "" ||
-              startDate === "" ||
-              tradeName.trim() === "" ||
-              address.trim() === "" ||
-              (agent !== null && !ready)
-            }
+    <div className="flex flex-col gap-4">
+      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+        <p className="text-sm text-muted">{t("claim.identity")}</p>
+        <div className="flex flex-col gap-1.5">
+          <FileUpload
+            variant={filling ? "secondary" : "primary"}
+            className={filling ? undefined : "h-12 self-stretch"}
+            accept={CERTIFICATE_ACCEPT}
+            disabled={read.isPending}
+            onFiles={([file]) => file && read.mutate(file)}
           >
-            {t("claim.submit")}
+            {t(
+              read.isPending
+                ? "certificate.reading"
+                : read.data
+                  ? "certificate.again"
+                  : "certificate.upload",
+            )}
+          </FileUpload>
+          {certificateNote && (
+            <p role="status" className="text-sm text-muted">
+              {certificateNote}
+            </p>
+          )}
+        </div>
+        {filling ? (
+          <>
+            <p className="text-sm text-muted">{t("claim.asWritten")}</p>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="business-no">{t("claim.businessNo")}</Label>
+              <Input
+                id="business-no"
+                aria-describedby={unsureNoteId(unsure, "business_no", "business-no-unsure")}
+                inputMode="numeric"
+                required
+                placeholder="000-00-00000"
+                value={businessNo}
+                onChange={(event) => setBusinessNo(event.target.value)}
+              />
+              <UnsureNote unsure={unsure} field="business_no" id="business-no-unsure" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="business-start">{t("claim.startDate")}</Label>
+              <Input
+                id="business-start"
+                aria-describedby={unsureNoteId(unsure, "start_date", "business-start-unsure")}
+                type="date"
+                required
+                value={startDate}
+                onChange={(event) => setStartDate(event.target.value)}
+              />
+              <UnsureNote unsure={unsure} field="start_date" id="business-start-unsure" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="business-representative">{t("claim.representativeName")}</Label>
+              <Input
+                id="business-representative"
+                required
+                maxLength={50}
+                autoComplete="off"
+                value={representativeName}
+                onChange={(event) => setRepresentativeName(event.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="business-trade-name">{t("claim.tradeName")}</Label>
+              <Input
+                id="business-trade-name"
+                aria-describedby={unsureNoteId(unsure, "trade_name", "business-trade-name-unsure")}
+                required
+                maxLength={200}
+                value={tradeName}
+                onChange={(event) => setTradeName(event.target.value)}
+              />
+              <UnsureNote unsure={unsure} field="trade_name" id="business-trade-name-unsure" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="business-address">{t("claim.address")}</Label>
+              <Input
+                id="business-address"
+                aria-describedby={unsureNoteId(unsure, "address", "business-address-unsure")}
+                required
+                maxLength={300}
+                autoComplete="off"
+                value={address}
+                onChange={(event) => setAddress(event.target.value)}
+              />
+              <UnsureNote unsure={unsure} field="address" id="business-address-unsure" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="business-main-sector">{t("claim.mainSector")}</Label>
+              <Input
+                id="business-main-sector"
+                aria-describedby={unsureNoteId(unsure, "sectors", "business-main-sector-unsure")}
+                maxLength={100}
+                autoComplete="off"
+                value={mainSector}
+                onChange={(event) => setMainSector(event.target.value)}
+              />
+              <UnsureNote unsure={unsure} field="sectors" id="business-main-sector-unsure" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="business-main-item">{t("claim.mainItem")}</Label>
+              <Input
+                id="business-main-item"
+                aria-describedby={unsureNoteId(unsure, "items", "business-main-item-unsure")}
+                maxLength={100}
+                autoComplete="off"
+                value={mainItem}
+                onChange={(event) => setMainItem(event.target.value)}
+              />
+              <UnsureNote unsure={unsure} field="items" id="business-main-item-unsure" />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="business-corp-no">{t("claim.corpNo")}</Label>
+              <Input
+                id="business-corp-no"
+                inputMode="numeric"
+                maxLength={14}
+                autoComplete="off"
+                value={corpNo}
+                aria-describedby={unsureNoteId(unsure, "corp_no", "business-corp-no-unsure")}
+                onChange={(event) => setCorpNo(event.target.value)}
+              />
+              <UnsureNote unsure={unsure} field="corp_no" id="business-corp-no-unsure" />
+            </div>
+            <AgentFields draft={agent} onChange={setAgent} />
+            <Button
+              type="submit"
+              disabled={
+                claim.isPending ||
+                businessNo.trim() === "" ||
+                startDate === "" ||
+                representativeName.trim() === "" ||
+                tradeName.trim() === "" ||
+                address.trim() === "" ||
+                (agent !== null && !ready)
+              }
+            >
+              {t("claim.submit")}
+            </Button>
+          </>
+        ) : (
+          <Button
+            type="button"
+            variant="link"
+            className="self-start px-0"
+            onClick={() => {
+              flushSync(() => setFilling(true));
+              document.getElementById("business-no")?.focus();
+            }}
+          >
+            {t("certificate.byHand")}
           </Button>
+        )}
+      </form>
+      {claim.isError && (
+        <>
+          <ClaimRefused error={claim.error} fallback={t("claim.error")} />
+          <p className="text-sm text-muted">{t("claim.staffHelp")}</p>
         </>
-      ) : (
-        <Button
-          type="button"
-          variant="link"
-          className="self-start px-0"
-          onClick={() => {
-            flushSync(() => setFilling(true));
-            document.getElementById("business-no")?.focus();
-          }}
-        >
-          {t("certificate.byHand")}
-        </Button>
       )}
-    </form>
+    </div>
   );
 }

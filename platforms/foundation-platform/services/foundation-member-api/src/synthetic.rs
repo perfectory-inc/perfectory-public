@@ -2,8 +2,8 @@
 //!
 //! `infra/identity-zitadel` makes their sign-ins (`aws-platform.contract.json` `identity.synthetic_members`) and names
 //! each, with its kind, in the member link secret. The service makes a member of such a sign-in at its first look,
-//! marked in `member.synthetic_member` in the same transaction. The mark alone stands in for an identity verification,
-//! and keeps the member out of the third-party recipients and the notifications.
+//! marked in `member.synthetic_member` in the same transaction. The mark alone stands in for an identity verification
+//! (in a claim, the temporary member's alone: `identity::name_is`), and keeps the member out of the third-party recipients and the notifications.
 use std::collections::HashMap;
 
 use anyhow::{ensure, Context};
