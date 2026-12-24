@@ -208,7 +208,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "NAVER_MAPS_CLIENT_ID", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.NAVER_MAPS_CLIENT_ID}::" },
       ])
       dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]
-      healthCheck      = merge(local.health_check, { command = ["CMD-SHELL", "curl -s -o /dev/null -w '%%{http_code}' http://127.0.0.1:${local.gongzzang_service.web_port}/ | grep -q '^[234]'"], startPeriod = 30 })
+      # As the API's: the image has bash and no curl. robots.txt answers 200 with no session; / is a redirect.
+      healthCheck      = merge(local.health_check, { command = ["CMD", "bash", "-c", format(local.http_health, local.gongzzang_service.web_port, "/robots.txt")], startPeriod = 30 })
       logConfiguration = local.gongzzang_logs
     },
     {
