@@ -454,8 +454,8 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_SYNTHETIC", valueFrom = "${aws_secretsmanager_secret.identity_member_link.arn}:synthetic::" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_IDENTITY_AGENCY", valueFrom = aws_secretsmanager_secret.member_api_identity_agency.arn },
       ]
-      # The image has Python and no curl: the health route, which reads nothing.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.member_api_service.api_port}/healthz', timeout=4)"], startPeriod = 15 })
+      # The health route, which reads nothing.
+      healthCheck      = merge(local.health_check, { command = ["CMD", "bash", "-c", format(local.http_health, local.member_api_service.api_port, "/healthz")], startPeriod = 15 })
       logConfiguration = local.member_api_logs
     },
     {

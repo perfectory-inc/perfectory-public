@@ -10,6 +10,9 @@ locals {
   workload_boundary = "arn:aws:iam::${local.contract.account.id}:policy${local.contract.ci.path}${local.contract.ci.boundary}"
   # Every service container's health-check rhythm; each container adds its own command and startPeriod.
   health_check = { interval = 15, timeout = 5, retries = 4 }
+  # A service's own GET (its port, its path) for a health check, in the shell: a Python started for it every 15 seconds
+  # used up the half vCPU the whole task shares, and the requests of that moment waited (2026-12-24, the data API).
+  http_health = "exec 3<>/dev/tcp/127.0.0.1/%s && printf 'GET %s HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"
   # Every service's deploy, here alone: a deployment whose new tasks never turn healthy stops and goes back to the
   # last one that did (ECS deployment circuit breaker), so no service is ever left with no healthy task by a deploy.
   deployment_circuit_breaker = { enable = true, rollback = true }
