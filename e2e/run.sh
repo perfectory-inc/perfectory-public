@@ -227,7 +227,7 @@ standing() {
   counts="$(sed -n 's/.*member standing: //p' "$RUN/standing.log" | tail -1)"
   status="$(compose exec -T db psql --no-psqlrc --set ON_ERROR_STOP=1 -At -U "$DB_ADMIN" -d foundation -c 'SELECT status FROM listing.listing_current')"
   echo "the tax office says '$1': $counts, the listing is $status"
-  [[ "$status" == "$3" ]] && jq -e "$2" >/dev/null <<<"$counts"
+  { [[ "$status" == "$3" ]] && jq -e "$2" >/dev/null <<<"$counts"; } || { cat "$RUN/standing.log"; return 1; }
 }
 standing "" '.businesses_asked == 1 and .businesses_unknown == 1 and .listings_paused == 0 and .business_ended == 0' published
 standing 02 '.businesses_suspended == 1 and .listings_paused == 1 and .business_ended == 0' paused
