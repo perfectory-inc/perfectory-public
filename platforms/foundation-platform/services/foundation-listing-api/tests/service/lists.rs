@@ -321,13 +321,13 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
 ) -> TestResult {
     run_in_production_database("listing_found", |admin| async move {
         let stage = Stage::new(admin).await?;
-        for (pnu, place, lon) in [(PNU, "p1", 127.0), (OTHER_PNU, "p2", 127.5)] {
+        for (pnu, place, lon) in [(PNU, "p1", 127.1231), (OTHER_PNU, "p2", 127.1239)] {
             stage.placed(pnu, place).await;
             Mock::given(method("GET"))
                 .and(path(format!("/v1/places/{place}")))
                 .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                     "place_id": place, "status": "current", "current_code": pnu, "document": "there",
-                    "lon": lon, "lat": 37.5 })))
+                    "lon": lon, "lat": 36.123 })))
                 .mount(&stage.others)
                 .await;
         }
@@ -360,7 +360,7 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         let refused = stage.get(As::Guest, "/v1/listings?filter=%7B%7D").await?;
         assert_eq!(refused.refused(), (400, "bad_filter"));
         let at = stage.get(As::Guest, &format!("/v1/listings?pnu={PNU}")).await?;
-        assert_eq!((at.listed(), &at.body["items"][0]["point"]), (vec![cheap], &json!([127.0, 37.5])));
+        assert_eq!((at.listed(), &at.body["items"][0]["point"]), (vec![cheap], &json!([127.1231, 36.123])));
 
         // In every order; one that does not say what it goes by is last, and a page goes on where the one before ended.
         for (sort, order) in [
@@ -376,7 +376,7 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
             let next = stage.get(As::Guest, &format!("/v1/listings?sort={sort}&page_size=1&page_token={after}")).await?;
             assert_eq!((next.listed(), &next.body["next_page_token"]), (vec![order[1]], &Value::Null), "{sort}");
         }
-        let within = stage.get(As::Guest, "/v1/listings?bbox=127.4,37,127.6,38").await?;
+        let within = stage.get(As::Guest, "/v1/listings?bbox=127.1235,36,128,37").await?;
         assert_eq!(within.listed(), [dear]);
         let said = &within.body["items"][0];
         let price = said["listing"]["sale_price_krw"].as_f64().ok_or("no price")?;
@@ -399,7 +399,7 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         let moving = stage.shown(owner, firm, &land()).await?;
         values::read(&places, &stage.pool, moving).await?;
         let case = format!("/v1/listings/{moving}?view=mine");
-        let point = json!([127.0, 37.5]);
+        let point = json!([127.1231, 36.123]);
         assert_eq!(stage.get(As::Member(owner), &case).await?.body["point"], point);
         stage.edit(owner, moving, &land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }))).await?.ok()?;
         assert_eq!(stage.get(As::Member(owner), &case).await?.body["point"], Value::Null);
@@ -422,7 +422,7 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         assert!(!named(&far.bytes, cheap) && !named(&far.bytes, dear));
         assert!(!far.bytes.windows(9).any(|bytes| bytes == b"deal_type"), "it is no one listing's");
         // Close by, a parcel's point tells the price of the newest there.
-        let near = stage.get(As::Guest, "/v1/listings/tiles/14/13971/6348").await?;
+        let near = stage.get(As::Guest, "/v1/listings/tiles/14/13977/6426").await?;
         assert!(near.bytes.windows(14).any(|bytes| bytes == b"sale_price_krw"));
         let filter = in_a_query(&compare("<=", "sale_price_krw", json!(100)));
         let one = stage.get(As::Guest, &format!("/v1/listings/tiles/5/27/12?filter={filter}")).await?;

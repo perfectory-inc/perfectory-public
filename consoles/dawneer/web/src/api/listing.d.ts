@@ -1169,7 +1169,7 @@ export interface operations {
                 view?: "mine" | "organization";
                 /**
                  * @description 이 네모 안의 매물, `서,남,동,북` 의 경도와 위도.
-                 * @example 126.8,37.4,127.2,37.7
+                 * @example 127.1231,36.1231,127.1239,36.1239
                  */
                 bbox?: string;
                 /** @description 공개된 매물의 차례. 없으면 `newest`. `view` 와 같이 쓰지 않는다. */
