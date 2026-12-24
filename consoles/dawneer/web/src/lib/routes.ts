@@ -24,8 +24,7 @@ export type Route =
   | { page: "members"; memberId: string | null }
   | { page: "document-list"; query: string }
   | { page: "document"; documentId: string }
-  | { page: "inquiry-list" }
-  | { page: "inquiry"; inquiryId: string }
+  | { page: "inquiries"; inquiryId: string | null }
   | { page: "audit"; actor: string | null; objectType: string | null; objectId: string | null };
 
 /** Addresses that moved, and where they live now; an old link must still land somewhere. */
@@ -65,9 +64,9 @@ export function resolveRoute(path: string): Route {
   if (target === "/documents") return { page: "document-list", query };
   const documentId = target.match(/^\/documents\/([0-9a-f-]{36})$/)?.[1];
   if (documentId) return { page: "document", documentId };
-  if (target === "/inquiries") return { page: "inquiry-list" };
+  if (target === "/inquiries") return { page: "inquiries", inquiryId: null };
   const inquiryId = target.match(/^\/inquiries\/([0-9A-Za-z-]+)$/)?.[1];
-  if (inquiryId) return { page: "inquiry", inquiryId };
+  if (inquiryId) return { page: "inquiries", inquiryId };
   if (target === "/audit") return { page: "audit", actor: null, objectType: null, objectId: null };
   const actor = target.match(/^\/audit\/actor\/([0-9a-f-]{36}|me)$/)?.[1];
   if (actor) return { page: "audit", actor, objectType: null, objectId: null };
@@ -105,6 +104,6 @@ export const MENU = [
   { href: "#/terms", label: "약관", page: ["terms"] },
   { href: "#/claims", label: "회원·인증", page: ["claims", "members"] },
   { href: "#/documents", label: "서류", page: ["document-list", "document"] },
-  { href: "#/inquiries", label: "문의함", page: ["inquiry-list", "inquiry"] },
+  { href: "#/inquiries", label: "문의함", page: ["inquiries"] },
   { href: "#/audit", label: "감사 기록", page: ["audit"] },
 ] as const;

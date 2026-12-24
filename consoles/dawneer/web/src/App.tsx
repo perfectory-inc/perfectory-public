@@ -9,7 +9,7 @@ import { ClaimsPage } from "./pages/ClaimsPage";
 import { ComplexesPage } from "./pages/ComplexesPage";
 import { DocumentListPage, DocumentPage } from "./pages/DocumentPages";
 import { FlowPage } from "./pages/FlowPage";
-import { InquiryListPage, InquiryPage } from "./pages/InquiryPages";
+import { InquiriesPage } from "./pages/InquiryPages";
 import { ListingReviewItemPage } from "./pages/ListingReviewItemPage";
 import { ListingReviewListPage } from "./pages/ListingReviewListPage";
 import { MemberPage } from "./pages/MemberPage";
@@ -111,10 +111,8 @@ export function App() {
           <DocumentListPage client={client} query={page.query} />
         ) : page.page === "document" ? (
           <DocumentPage key={page.documentId} client={client} documentId={page.documentId} />
-        ) : page.page === "inquiry-list" ? (
-          <InquiryListPage client={client} />
-        ) : page.page === "inquiry" ? (
-          <InquiryPage key={page.inquiryId} client={client} inquiryId={page.inquiryId} />
+        ) : page.page === "inquiries" ? (
+          <InquiriesPage client={client} inquiryId={page.inquiryId} />
         ) : page.page === "audit" ? (
           <AuditPage
             key={`${page.actor}/${page.objectType}/${page.objectId}`}

@@ -13,6 +13,13 @@ export const LISTING_STATUS: Record<Listing["status"], [BadgeColor, string]> = {
   closed: ["grey", "내림"],
 };
 
+/** Who sees a published listing, as its lister chose: the words of the lister's own form, and what publishing does. */
+export const VISIBILITY: Record<Listing["visibility"], [label: string, published: string]> = {
+  public: ["전체 공개", "누구나 바로 볼 수 있습니다."],
+  verified_business: ["인증 사업자만", "인증한 사업자만 볼 수 있습니다. 매물을 올린 회원이 그렇게 골랐습니다."],
+  private: ["비공개", "올린 쪽만 봅니다. 매물을 올린 회원이 비공개로 골랐습니다."],
+};
+
 const CATEGORY_LABEL: Record<string, string> = {
   factory: "공장",
   warehouse: "창고",
