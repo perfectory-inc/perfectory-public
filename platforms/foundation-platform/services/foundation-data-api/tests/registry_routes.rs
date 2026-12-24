@@ -63,7 +63,7 @@ fn write_copy(path: &std::path::Path, more: &str) -> Outcome {
     copy.execute_batch(
         "CREATE TABLE parcel_codes AS SELECT * FROM (VALUES \
            ('9999910101100010000', 'p1', NULL::DOUBLE, NULL::DOUBLE), \
-           ('9999910101100020000', 'p2', 37.2::DOUBLE, 127.1235::DOUBLE)) AS t(pnu, place_id, lat, lon); \
+           ('9999910101100020000', 'p2', 36.1235::DOUBLE, 127.1235::DOUBLE)) AS t(pnu, place_id, lat, lon); \
          CREATE TABLE place_current AS SELECT * FROM (VALUES \
            ('parcel', '99', 'p1', 'current', '9999910101100010000', NULL, 3), \
            ('parcel', '99', 'p2', 'current', '9999910101100020000', NULL, 2), \
@@ -144,7 +144,7 @@ async fn a_place_answers_with_its_code_history_and_its_document() -> Outcome {
         .ends_with("/9999910101100020000"));
     assert_eq!(
         (&place["lat"], &place["lon"]),
-        (&serde_json::json!(37.2), &serde_json::json!(127.1235))
+        (&serde_json::json!(36.1235), &serde_json::json!(127.1235))
     );
     let (_, _, pointless) = get(&app, "/v1/places/p1").await?;
     assert!(pointless["lat"].is_null() && pointless["lon"].is_null());
