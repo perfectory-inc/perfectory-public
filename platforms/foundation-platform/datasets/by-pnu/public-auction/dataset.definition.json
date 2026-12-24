@@ -6,7 +6,7 @@
     {
       "id": "gold_public_auction_versions_build",
       "dagster_group": "gold",
-      "description": "공매 kind Gold as a table of appended row versions (publisher build-parcel-public-auction-versions): gold.parcel_public_auction_versions, the rounds open as of the build's instant on each PNU they are served under (auction_placement_stage: the located PNU carried to the current code, lineage successors, merges, the served edition's older code forms; a round no path leaves is counted, never served), soonest-closing first under the 256 KiB ceiling, with each named item's and announcement round's block once, in the form the schema registry's current revision describes (not Spark's bytes: the takeover verdict compares the documents as values and the switch re-bakes the lane once). Built whole from one read of its inputs on every run (time closes rounds with no input moving); only the PNUs whose digest changed are appended, each commit one version_seq and its instant (foundation.as-of). Since B5 of the Basin move (W136) it is gold.parcel_public_auction itself, built on AWS from its inputs' heads as of the run's instant; the lane's bake reads its current rows, and the takeover verdict is the T17 compare (one 시도) against the Spark table left in Basin.",
+      "description": "공매 kind Gold as a table of appended row versions (publisher build-parcel-public-auction-versions): gold.parcel_public_auction_versions, the rounds Onbid lists, a round whose bidding ended included until it leaves the list (the reader leaves it out by bid_ends_at), on each PNU they are served under (auction_placement_stage: the located PNU carried to the current code, lineage successors, merges, the served edition's older code forms; a round no path leaves is counted, never served), soonest-closing first under the 256 KiB ceiling, with each named item's and announcement round's block once, in the form the schema registry's current revision describes (not Spark's bytes: the takeover verdict compares the documents as values and the switch re-bakes the lane once). Built whole from one read of its inputs when one moved; only the PNUs whose digest changed are appended, each commit one version_seq. Since B5 of the Basin move (W136) it is gold.parcel_public_auction itself, built on AWS from its inputs' heads; the lane's bake reads its current rows, and the takeover verdict is the T17 compare (one 시도) against the Spark table left in Basin.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-onbid-real-estate-item-to-gold-parcel-public-auction",
@@ -53,7 +53,7 @@
       "id": "gold-parcel-public-auction",
       "type": "gold_table",
       "title": "필지 공매 by-PNU 표(판을 쌓는 표)",
-      "description": "공매 by-PNU 표를 판을 쌓는 표로: gold.parcel_public_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 빌드 시각에 열린 회차를 싣고, 커밋마다 그 시각을 적는다(foundation.as-of). 레인이 옛 표를 넘겨받았다(B5 W136): 입력의 머리와 빌드 시각으로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
+      "description": "공매 by-PNU 표를 판을 쌓는 표로: gold.parcel_public_auction 의 칸에 version_seq·row_state 를 더해 바뀐 PNU 의 행만 덧붙인다. 현재 행은 PNU 마다 version_seq 가 가장 큰 행이고 row_state 가 removed 면 그 PNU 는 없다. 온비드가 목록에 올려 둔 회차를 싣는다. 입찰이 끝난 회차도 목록에서 빠질 때까지 들어 있으니, 읽는 쪽이 bid_ends_at 으로 거른다. 레인이 옛 표를 넘겨받았다(B5 W136): 입력의 머리로 짓고, 굽기가 이 표의 현재 행을 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -86,7 +86,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs"
       ],
-      "description": "회차 목록의 현재 행: 빌드 시각에 열린 회차만(bid_ends_at 이 그 시각 뒤), 위치 PNU 를 현재 법정동 코드로(auction_placement_stage)."
+      "description": "회차 목록의 현재 행: 입찰 마감 시각이 있는 회차(bid_ends_at), 위치 PNU 를 현재 법정동 코드로(auction_placement_stage)."
     },
     {
       "from": "silver-onbid-real-estate-item-photo",
@@ -269,9 +269,9 @@
       },
       "revision": {
         "major": 1,
-        "revision": 4,
+        "revision": 5,
         "schema_version": "foundation-platform.parcel_public_auction_by_pnu.v1",
-        "reason": "each round photo gains its full-size original (rounds[].photos[].original: sha256, media_format, size_bytes), an optional object: the photo's own file is the provider's 178x134 thumbnail (measured 2026-11-06)",
+        "reason": "the documents hold every round Onbid lists, one whose bidding ended included until it leaves the list, and the reader leaves it out by rounds[].bid_ends_at (descriptions only: no field changes)",
         "aliases": [
           "foundation-platform.parcel_public_auction_by_pnu.v2"
         ]

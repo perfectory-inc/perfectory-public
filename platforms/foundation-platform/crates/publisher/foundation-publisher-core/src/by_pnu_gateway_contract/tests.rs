@@ -249,7 +249,10 @@ fn a_registered_lane_takes_its_document_schema_from_the_registry_alone() -> anyh
         auction.document_schema_expands,
         [format!("{}.v2", subject.subject)]
     );
-    assert_eq!(auction.document_schema_revision, Some(4));
+    assert_eq!(
+        auction.document_schema_revision,
+        Some(subject.current().revision)
+    );
     let contract = written()?;
     let line = &contract["by_pnu_lanes"]["parcel-public-auction"];
     for field in [

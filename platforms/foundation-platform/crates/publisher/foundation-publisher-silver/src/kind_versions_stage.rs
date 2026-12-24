@@ -86,7 +86,7 @@ impl RowSet {
 /// The check of a kind whose documents are exactly its placed input's PNUs.
 ///
 /// Every PNU the input holds is built with a non-empty section, and no other PNU is: the auctions
-/// serve the Silver current set as of the build, so a round that closed leaves by rule and no count
+/// serve the Silver current set, so a round the source took off its list leaves by rule and no count
 /// of PNUs can tell that from a loss.
 pub const INPUT_PNUS_CHECK: &str = "every_input_pnu_is_built_and_no_other";
 
@@ -382,16 +382,6 @@ pub trait KindVersionsStage: Sync {
     ) -> anyhow::Result<BTreeMap<String, u64>> {
         let _ = (connection, source, suffix);
         Ok(BTreeMap::new())
-    }
-    /// Whether the kind's documents depend on the instant they are built as of, not only on its
-    /// inputs: an auction serves the rounds still open then, so a round leaves its
-    /// document when it closes with no input moving. The build then stamps `published_at_utc` with
-    /// that instant (`as_of`, the Spark producers' `published_at_utc`), records it on the commit
-    /// (`foundation.as-of`), builds a shadow as of the instant the replaced build was, leaves
-    /// `as_of(instant_us)` (microseconds since the epoch) on the connection before [`spool`], and
-    /// builds every PNU on every run: no partial run is planned for it.
-    fn as_of_dependent(&self) -> bool {
-        false
     }
     /// Reads what the kind places by its own rule rather than as a row set re-keyed to the served
     /// code (an auction's rounds: located, carried by the lineage), once, into

@@ -1,5 +1,5 @@
-//! The 경매 kind on synthetic inputs (PNUs under `99999`, dates in 2099): the items in progress as of
-//! the build, soonest sale first, each with its case's photos and its detail (a code's name beside
+//! The 경매 kind on synthetic inputs (PNUs under `99999`, dates in 2099): the items the site
+//! lists in progress, soonest sale first, each with its case's photos and its detail (a code's name beside
 //! it, the parties counted by kind); the sale results with their total; the registry's fields and no
 //! other.
 
@@ -76,9 +76,7 @@ fn setup(connection: &Connection) -> anyhow::Result<()> {
            row_count BIGINT, derived_at_utc TIMESTAMPTZ, marker_id VARCHAR); \
          CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, place_id VARCHAR, code VARCHAR, \
            valid_from VARCHAR, valid_to VARCHAR); \
-         INSERT INTO gold_place_id_bridge VALUES ('parcel', 'P-1', '{PNU}', '2099-01-01', NULL); \
-         CREATE OR REPLACE TABLE as_of AS \
-           SELECT epoch_us(TIMESTAMPTZ '2099-01-10 00:00:00+00') AS instant_us;"
+         INSERT INTO gold_place_id_bridge VALUES ('parcel', 'P-1', '{PNU}', '2099-01-01', NULL);"
     ))?;
     for table in [
         ITEM_SOURCE.as_str(),
@@ -99,10 +97,11 @@ fn setup(connection: &Connection) -> anyhow::Result<()> {
         &[
             // In progress, sold on the 20th.
             &format!("('B999999', '20990130000001', 1, 1, {pnu}, NULL, 'Y', DATE '2099-01-20', NULL, 100, '20990101T000000Z', 'r', 1)"),
-            // Placed by its code PNU; sold sooner, so it is first.
+            // Placed by its code PNU; sold sooner.
             &format!("('B999999', '20990130000002', 1, 1, NULL, {pnu}, 'Y', DATE '2099-01-15', NULL, 200, '20990101T000000Z', 'r', 2)"),
-            // Sold before the build's day, not in progress, and removed: none is served.
+            // Its sale date passed and the site lists it still: the reader leaves it out.
             &format!("('B999999', '20990130000003', 1, 1, {pnu}, NULL, 'Y', DATE '2099-01-05', NULL, 300, '20990101T000000Z', 'r', 3)"),
+            // Not in progress, and removed: neither is served.
             &format!("('B999999', '20990130000004', 1, 1, {pnu}, NULL, 'N', DATE '2099-01-25', NULL, 400, '20990101T000000Z', 'r', 4)"),
             &format!("('B999999', '20990130000005', 1, 1, {pnu}, NULL, 'Y', DATE '2099-01-25', 'removed', 500, '20990101T000000Z', 'r', 5)"),
         ],
@@ -201,14 +200,17 @@ fn a_document_serves_the_items_in_progress_soonest_first_and_the_sale_results() 
         .iter()
         .map(|round| round["case_no"].as_str().unwrap_or_default())
         .collect();
-    assert_eq!(cases, ["20990130000002", "20990130000001"]);
-    assert_eq!(rounds[1]["sale_date"], "2099-01-20");
-    assert_eq!(rounds[1]["photos"][0]["sha256"], "aa");
-    assert_eq!(rounds[1]["photos"][0]["media_kind"], "photo");
-    assert_eq!(rounds[1]["photos"][0]["kind_code"], "000241");
-    assert_eq!(rounds[0]["photos"], Value::Array(Vec::new()));
+    assert_eq!(
+        cases,
+        ["20990130000003", "20990130000002", "20990130000001"]
+    );
+    assert_eq!(rounds[2]["sale_date"], "2099-01-20");
+    assert_eq!(rounds[2]["photos"][0]["sha256"], "aa");
+    assert_eq!(rounds[2]["photos"][0]["media_kind"], "photo");
+    assert_eq!(rounds[2]["photos"][0]["kind_code"], "000241");
+    assert_eq!(rounds[1]["photos"], Value::Array(Vec::new()));
     // The property's 물건상세 was read: its detail, a code's name beside it, parties by kind.
-    let detail = &rounds[1]["detail"];
+    let detail = &rounds[2]["detail"];
     assert_eq!(detail["case"]["case_name"], "부동산임의경매");
     assert_eq!(detail["spec"]["item_usage_code"], "01");
     assert_eq!(detail["spec"]["item_usage_name"], "토지");
@@ -219,7 +221,7 @@ fn a_document_serves_the_items_in_progress_soonest_first_and_the_sale_results() 
     assert_eq!(detail["schedule"], Value::Array(Vec::new()));
     assert_eq!(detail["survey"], Value::Null);
     // The other was never read: no detail.
-    assert_eq!(rounds[0]["detail"], Value::Null);
+    assert_eq!(rounds[1]["detail"], Value::Null);
     let sales = document["sale_results"]
         .as_array()
         .cloned()
@@ -292,7 +294,7 @@ fn a_document_holds_only_the_registry_s_fields() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The renderer reads the registry's revision 11 (`SCHEMA`): a revision added to the subject must
+/// The renderer reads the registry's revision 12 (`SCHEMA`): a revision added to the subject must
 /// move it, or documents would miss its fields.
 #[test]
 fn the_registry_revision_read_is_the_subject_s_current_one() -> anyhow::Result<()> {
@@ -301,7 +303,7 @@ fn the_registry_revision_read_is_the_subject_s_current_one() -> anyhow::Result<(
             .ok_or_else(|| anyhow::anyhow!("the registry lists the lane's documents"))?;
     assert_eq!(
         (subject.current().major, subject.current().revision),
-        (1, 11)
+        (1, 12)
     );
     Ok(())
 }

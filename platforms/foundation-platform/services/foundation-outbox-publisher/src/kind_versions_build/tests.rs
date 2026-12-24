@@ -1,4 +1,3 @@
-use super::replaced::is_instant;
 use super::*;
 
 mod opening;
@@ -123,12 +122,13 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
             // W143: a table committed whole holds every 시도's staged files on the task's disk until
             // its one commit, and a run that dies keeps nothing (the parcel profile's partial runs
             // filled the disk, 2026-12-12..15). Only what judges every 시도 together keeps a lane
-            // whole, or a kind built as of an instant, whose every run rebuilds every 시도 anyway.
+            // whole, or a kind that places its small national inputs itself: a run of one 시도 would
+            // read them all.
             assert!(
                 !national.is_empty()
                     || stage.batch_input().is_some()
                     || stage.change_explanation().is_some()
-                    || stage.as_of_dependent(),
+                    || stage.whole_table_inputs() == stage.inputs(),
                 "{} is committed whole with nothing that judges every 시도 together: it commits a \
                  시도 at a time",
                 kind.table
@@ -168,21 +168,6 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
         }
     }
     Ok(())
-}
-
-#[test]
-fn an_instant_is_a_utc_rfc3339_time_and_nothing_else() {
-    for good in ["2099-01-02T03:04:05Z", "2099-01-02T03:04:05.123Z"] {
-        assert!(is_instant(good), "{good}");
-    }
-    for bad in [
-        "2099-01-02 03:04:05",
-        "2099-01-02T03:04:05+09:00",
-        "2099-01-02T03:04:05Z'",
-        "",
-    ] {
-        assert!(!is_instant(bad), "{bad}");
-    }
 }
 
 #[test]

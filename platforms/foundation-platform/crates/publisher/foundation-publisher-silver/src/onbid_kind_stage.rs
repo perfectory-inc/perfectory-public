@@ -4,8 +4,9 @@
 //! Spark's bytes (coordinator, 2026-11-22: the takeover verdict compares the documents as values
 //! and the switch re-bakes the lane once).
 //!
-//! A PNU's document carries the rounds still open as of the build (`bid_ends_at` after the instant
-//! the build serves as of), soonest-closing first, each with the provider's names
+//! A PNU's document carries the rounds the provider lists, soonest-closing first: a round whose
+//! bidding ended stays until the provider takes it off its list, and the reader leaves it out by its
+//! `bid_ends_at`, so no document changes because a day passed. Each round has the provider's names
 //! of its codes, its media and the path it was placed by; and once per document the blocks of the
 //! items and announcement rounds those rounds name. Rounds past the document
 //! ceiling (256 KiB less an envelope) are left out, latest-closing first; a block counts with the
@@ -18,8 +19,8 @@
 //! `<name>_json` text in the provider's keys, so a document holds exactly the registry's fields.
 //! Instants are written `YYYY-MM-DDTHH:MM:SSZ`.
 //!
-//! The kind is built whole on every run from one read of its inputs (tens of thousands of rounds):
-//! time closes rounds with no input moving, so finding the change would read every input twice.
+//! The kind is built whole when an input moved, from one read of its inputs (tens of thousands of
+//! rounds): finding the changed parcels first would read every input twice.
 //! The publisher appends only the PNUs whose digest changed.
 
 use std::collections::BTreeMap;
@@ -68,11 +69,9 @@ pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_st
 /// The lineage's run markers, read with it (`current_lineage`).
 pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
     crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
-/// What the rules are; part of the build's code version.
-pub const RULES_VERSION: &str = "parcel-public-auction-duckdb-v1";
 /// The registry's current revision of the document (`schema_registry` holds it current).
 pub const SCHEMA: &str = include_str!(
-    "../../../../contracts/schema-registry/parcel_public_auction_by_pnu/1/4.schema.json"
+    "../../../../contracts/schema-registry/parcel_public_auction_by_pnu/1/5.schema.json"
 );
 /// The Onbid source contract: which media kinds are a thumbnail's full-size original.
 const SOURCE_CONTRACT: &str =
@@ -619,7 +618,7 @@ impl KindVersionsStage for PublicAuctionKind {
             blocking: true,
             samples_sql: Some(repeated_block_keys(table, key, "block_key")),
         }));
-        // The documents are the placed items as of the build.
+        // The documents are the placed rounds.
         checks.push(input_pnus_check(ENTRIES, self.section_column()));
         checks
     }
@@ -655,10 +654,6 @@ impl KindVersionsStage for PublicAuctionKind {
         true
     }
 
-    fn as_of_dependent(&self) -> bool {
-        true
-    }
-
     fn pnu_spools(&self) -> Vec<&'static str> {
         vec![ENTRIES]
     }
@@ -687,16 +682,16 @@ impl KindVersionsStage for PublicAuctionKind {
                 load_current(connection, source, table.as_str(), into)?,
             );
         }
-        // The rounds open as of the build's instant (a round without a close time is never served).
+        // A round without a close time is never served: no reader can tell whether it is open.
         connection.execute_batch(
-            "CREATE OR REPLACE TEMP TABLE open_rounds AS SELECT * FROM item_versions_current \
-             WHERE bid_ends_at IS NOT NULL AND epoch_us(bid_ends_at) > (SELECT instant_us FROM as_of);",
+            "CREATE OR REPLACE TEMP TABLE dated_rounds AS SELECT * FROM item_versions_current \
+             WHERE bid_ends_at IS NOT NULL;",
         )?;
         placement::crosswalk(
             connection,
             &source.of(placement::CODE_CURRENT_SOURCE.as_str())?,
         )?;
-        placement::locate(connection, "open_rounds", "pnu", "ltno_pnu_raw")?;
+        placement::locate(connection, "dated_rounds", "pnu", "ltno_pnu_raw")?;
         let at = Instant::now();
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TABLE lineage AS SELECT predecessor_pnu, successor_pnu, relation, grade, \

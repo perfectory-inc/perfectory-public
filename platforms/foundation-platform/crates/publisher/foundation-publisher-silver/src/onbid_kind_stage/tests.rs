@@ -1,5 +1,5 @@
-//! The 공매 kind on synthetic inputs (PNUs under `99999`, instants in 2099): the rounds open as of
-//! the build, soonest-closing first; a round placed by the source's own PNU text; the item and
+//! The 공매 kind on synthetic inputs (PNUs under `99999`, instants in 2099): the rounds the
+//! provider lists, soonest-closing first; a round placed by the source's own PNU text; the item and
 //! announcement blocks once; a photo's original; the provider's lists in the document's keys; the
 //! registry's fields and no other; and the document ceiling.
 
@@ -83,9 +83,7 @@ fn setup(connection: &Connection, rounds: &[String]) -> anyhow::Result<()> {
            row_count BIGINT, derived_at_utc TIMESTAMPTZ, marker_id VARCHAR); \
          CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, place_id VARCHAR, code VARCHAR, \
            valid_from VARCHAR, valid_to VARCHAR); \
-         INSERT INTO gold_place_id_bridge VALUES ('parcel', 'P-1', '{PNU}', '2099-01-01', NULL); \
-         CREATE OR REPLACE TABLE as_of AS \
-           SELECT epoch_us(TIMESTAMPTZ '2099-01-01 00:00:00+00') AS instant_us;"
+         INSERT INTO gold_place_id_bridge VALUES ('parcel', 'P-1', '{PNU}', '2099-01-01', NULL);"
     ))?;
     for table in [
         ITEM_SOURCE,
@@ -174,15 +172,16 @@ fn rounds() -> Vec<String> {
     let pnu = format!("'{PNU}'");
     vec![
         round("C1", 1, &pnu, "NULL", "2099-02-01 00:00:00+00", "공장"),
-        // Closed before the instant the build serves as of: not served.
+        // Its bidding ended and the provider lists it still: the reader leaves it out.
         round("C1", 2, &pnu, "NULL", "2098-12-01 00:00:00+00", "공장"),
-        // Placed by the source's own PNU text; closes sooner, so it is first.
+        // Placed by the source's own PNU text; closes before C1's open round.
         round("C2", 1, "NULL", &pnu, "2099-01-20 00:00:00+00", "창고"),
     ]
 }
 
 #[test]
-fn a_document_serves_the_open_rounds_soonest_first_with_their_blocks_once() -> anyhow::Result<()> {
+fn a_document_serves_the_listed_rounds_soonest_first_with_their_blocks_once() -> anyhow::Result<()>
+{
     let connection = crate::duckdb_parquet_stage::open_engine(None, None)?;
     setup(&connection, &rounds())?;
     read_for_test(&PUBLIC_AUCTION, &connection, EDITION, "")?;
@@ -202,11 +201,18 @@ fn a_document_serves_the_open_rounds_soonest_first_with_their_blocks_once() -> a
             )
         })
         .collect();
-    assert_eq!(keys, [("C2".to_owned(), 1), ("C1".to_owned(), 1)]);
-    assert_eq!(rounds[1]["bid_ends_at"], "2099-02-01T00:00:00Z");
-    assert_eq!(rounds[1]["usg_lcls_ctgr_name"], "대지");
+    assert_eq!(
+        keys,
+        [
+            ("C1".to_owned(), 2),
+            ("C2".to_owned(), 1),
+            ("C1".to_owned(), 1)
+        ]
+    );
+    assert_eq!(rounds[2]["bid_ends_at"], "2099-02-01T00:00:00Z");
+    assert_eq!(rounds[2]["usg_lcls_ctgr_name"], "대지");
     // The round's photo carries its latest original; the item's map is the item's media.
-    let photos = rounds[1]["photos"].as_array().cloned().unwrap_or_default();
+    let photos = rounds[2]["photos"].as_array().cloned().unwrap_or_default();
     assert_eq!(photos.len(), 1);
     assert_eq!(
         (
@@ -215,7 +221,7 @@ fn a_document_serves_the_open_rounds_soonest_first_with_their_blocks_once() -> a
         ),
         ("aa".into(), "bb".into())
     );
-    assert_eq!(rounds[0]["photos"], Value::Array(Vec::new()));
+    assert_eq!(rounds[1]["photos"], Value::Array(Vec::new()));
     let items = document["items"].as_array().cloned().unwrap_or_default();
     assert_eq!(
         items
@@ -292,8 +298,8 @@ fn a_list_without_entries_is_empty_and_an_announcement_round_has_one_detail() ->
     build(&connection)?;
     let built = documents(&connection)?;
     let document = &built[0].1;
-    // Each open round once, though its announcement round has two details.
-    assert_eq!(document["rounds"].as_array().map(Vec::len), Some(2));
+    // Each round once, though its announcement round has two details.
+    assert_eq!(document["rounds"].as_array().map(Vec::len), Some(3));
     let announcements = document["announcements"]
         .as_array()
         .cloned()
@@ -423,7 +429,7 @@ fn a_document_holds_only_the_registry_s_fields() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The renderer reads the registry's revision 4 (`SCHEMA`): a revision added to the subject must
+/// The renderer reads the registry's revision 5 (`SCHEMA`): a revision added to the subject must
 /// move it, or documents would miss its fields.
 #[test]
 fn the_registry_revision_read_is_the_subject_s_current_one() -> anyhow::Result<()> {
@@ -432,7 +438,7 @@ fn the_registry_revision_read_is_the_subject_s_current_one() -> anyhow::Result<(
             .ok_or_else(|| anyhow::anyhow!("the registry lists the lane's documents"))?;
     assert_eq!(
         (subject.current().major, subject.current().revision),
-        (1, 4)
+        (1, 5)
     );
     Ok(())
 }
