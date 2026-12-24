@@ -142,7 +142,10 @@ pub(super) fn compare(
         ))?;
         let same = match served.remove(complex_id.as_str()) {
             Some(entry) => {
-                complex_index::entry(row, entry.profile_object_key.clone(), content)? == *entry
+                // Its parts are other rows' own.
+                let mut now = complex_index::entry(row, entry.profile_object_key.clone(), content)?;
+                now.part_complex_ids.clone_from(&entry.part_complex_ids);
+                now == *entry
             }
             None => false,
         };

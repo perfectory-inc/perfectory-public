@@ -6,6 +6,8 @@
 //! profile and is not written again, so a Gold rebuild that changed ten complexes writes ten
 //! profiles, not every one.
 
+use std::collections::BTreeMap;
+
 use anyhow::Context;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
@@ -38,6 +40,9 @@ pub(super) struct IndexEntry {
     pub(super) parent_official_complex_code: Option<String>,
     #[serde(default)]
     pub(super) parent_method: Option<String>,
+    /// The parts of a complex, of either level ([`name_parts`]); empty for a part and for one without parts.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) part_complex_ids: Vec<String>,
     pub(super) profile_object_key: String,
     pub(super) content_sha256: String,
 }
@@ -70,6 +75,7 @@ impl IndexDocument {
         whole: bool,
     ) -> anyhow::Result<Option<Self>> {
         complexes.sort_by(|a, b| a.complex_id.cmp(&b.complex_id));
+        name_parts(&mut complexes);
         if !whole && previous.is_some_and(|previous| previous.complexes == complexes) {
             return Ok(None);
         }
@@ -92,6 +98,32 @@ impl IndexDocument {
         let sha256 = format!("{:x}", Sha256::digest(&body));
         Ok((body, sha256))
     }
+}
+
+/// Gives each complex the ids of its parts. A part's code is its complex's five leading characters and one of its own
+/// (`126011` and `12601A` of `126010`): of a part's part that names the complex though not the part it is under, so
+/// `parent_official_complex_code` is empty there.
+fn name_parts(complexes: &mut [IndexEntry]) {
+    let mut parts: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for part in complexes.iter().filter(|entry| is_part(entry)) {
+        if let Some((family, _)) = part.official_complex_code.split_at_checked(5) {
+            parts
+                .entry(family.to_owned())
+                .or_default()
+                .push(part.complex_id.clone());
+        }
+    }
+    for complex in complexes.iter_mut().filter(|entry| !is_part(entry)) {
+        complex.part_complex_ids = complex
+            .official_complex_code
+            .strip_suffix('0')
+            .and_then(|family| parts.get(family).cloned())
+            .unwrap_or_default();
+    }
+}
+
+fn is_part(entry: &IndexEntry) -> bool {
+    entry.hierarchy_level.is_some_and(|level| level > 0)
 }
 
 /// The hash of a Gold row without its run columns. `serde_json`'s map is ordered by key here (no
@@ -133,6 +165,7 @@ pub(super) fn entry(
         hierarchy_level: row.get("hierarchy_level").and_then(JsonValue::as_i64),
         parent_official_complex_code: text("parent_official_complex_code"),
         parent_method: text("parent_method"),
+        part_complex_ids: Vec::new(),
         profile_object_key,
         content_sha256,
     })
@@ -182,6 +215,43 @@ mod tests {
         assert_ne!(
             first,
             content_sha256(&row("renamed complex", "999990000000000002"))?
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn a_complex_names_its_parts_of_either_level() -> anyhow::Result<()> {
+        let one = |id: &str, code: &str, level: Option<i64>| -> anyhow::Result<_> {
+            let mut row = row("fixture complex", "999990000000000001");
+            row.insert("complex_id".to_owned(), json!(id));
+            row.insert("official_complex_code".to_owned(), json!(code));
+            row.insert("hierarchy_level".to_owned(), json!(level));
+            entry(&row, "serving/k.json".to_owned(), content_sha256(&row)?)
+        };
+        let index = IndexDocument::next(
+            None,
+            source(),
+            vec![
+                one("c0", "999990", Some(0))?,
+                one("c1", "999991", Some(1))?,
+                one("c2", "99999A", Some(2))?,
+                one("d0", "999980", Some(0))?,
+                one("e0", "999970", None)?,
+                one("e1", "999971", None)?,
+            ],
+            false,
+        )?
+        .ok_or_else(|| anyhow::anyhow!("the first index is written"))?;
+        let parts: Vec<(&str, String)> = index
+            .complexes
+            .iter()
+            .filter(|entry| !entry.part_complex_ids.is_empty())
+            .map(|entry| (entry.complex_id.as_str(), entry.part_complex_ids.join(" ")))
+            .collect();
+        assert_eq!(
+            parts,
+            [("c0", "c1 c2".to_owned())],
+            "ILIS calls a complex a part by its level alone"
         );
         Ok(())
     }
