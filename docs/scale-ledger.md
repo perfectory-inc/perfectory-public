@@ -102,7 +102,7 @@ last_reviewed: 2026-12-22
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
 | S34 | 세션·거부 토큰·갱신 잠금·속도 창이 플랫폼 DB 의 표다(더니어도 Postgres 세션) | Redis·Valkey 묶음(코드는 이미 Redis 프로토콜 클라이언트) | 세션·제한 부하나 DB 연결 압박 | Valkey Serverless 약 7.5 | `platforms/foundation-platform/config/aws-platform.contract.json` (`gongzzang_app.reason`), `consoles/dawneer/server/src/session.rs` |
-| S35 | 검색 엔진(Meilisearch)이 데이터 API 작업 안의 컨테이너(대마다 하나), 12-22부터 전국 색인을 들고 시작할 때마다 다시 만든다 | 색인 레인이 Meilisearch 스냅숏을 올리고 작업은 그것으로 시작(`--import-snapshot`, 같은 엔진 판), 더 크면 별도 검색 묶음(색인 빌드와 서빙 분리, 복제) | 스냅숏 시작: 지금(결정됨, 2026-12-26 까지). 별도 검색 묶음: 검색 부하나 색인 크기가 작업 하나를 넘을 때 | 데이터 API 25.5 안 | `platforms/foundation-platform/config/search-index.contract.json`, `platforms/foundation-platform/infra/aws/data-api.tf` |
+| S35 | 검색 엔진(Meilisearch)이 데이터 API 작업 안의 컨테이너(대마다 하나), 전국 색인을 레인이 올린 스냅숏으로 시작한다(12-24부터, 그 전에는 시작할 때마다 다시 만들었다) | 별도 검색 묶음(색인 빌드와 서빙 분리, 복제) | 검색 부하나 색인 크기가 작업 하나를 넘을 때 | 데이터 API 25.5 안 | `platforms/foundation-platform/config/search-index.contract.json`, `platforms/foundation-platform/infra/aws/data-api.tf` |
 | S36 | 데이터 API 작업마다 전국 DuckDB 사본 파일을 통째로 받아 들고, 새 판도 통째로 받아 재배포 없이 바꾼다(`copy.rs`) | 별도 서빙 층(작업이 사본을 들지 않음) | 사본 두 벌이 작업 디스크를 넘거나 판 갱신이 한 시간보다 잦아질 때 | 미정 | `platforms/foundation-platform/infra/aws/data-api.tf` |
 | S37 | 매물 필터를 메모리에서 하고(수백 행) 웹이 지도 상자의 모든 쪽을 가져온다 | 같은 필터를 SQL 과 타일로 | 매물이 많아질 때 | 0 | `platforms/foundation-platform/services/foundation-listing-api/src/lib.rs`, `products/gongzzang/apps/web/lib/listings/platform.ts` |
 | S38 | 카탈로그 검색이 `ILIKE '%…%'` 전체 스캔(약 1,448 행) | `pg_trgm` GIN 인덱스 | 10만 행을 넘거나 키 입력마다 많은 세션이 부를 때 | 0 | `platforms/foundation-platform/crates/catalog/catalog-infrastructure/src/sqlx_repository.rs` |

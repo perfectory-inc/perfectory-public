@@ -234,8 +234,8 @@ resource "aws_ecs_task_definition" "listing_api" {
           { name = "FOUNDATION_PLATFORM_EDGE_CACHE_WRITER_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_photo_purge.arn },
         ],
       )
-      # The image has Python and no curl: the health route, which reads nothing.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${local.listing_api_service.api_port}/healthz', timeout=4)"], startPeriod = 15 })
+      # The health route, which reads nothing.
+      healthCheck      = merge(local.health_check, { command = ["CMD", "bash", "-c", format(local.http_health, local.listing_api_service.api_port, "/healthz")], startPeriod = 15 })
       logConfiguration = local.listing_api_logs
     },
     {

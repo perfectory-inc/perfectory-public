@@ -178,7 +178,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
       ])
       # The image is Debian with bash and no curl: the liveness route over bash's own TCP.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/${local.gongzzang_service.api_port} && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200 '"], startPeriod = 15 })
+      healthCheck      = merge(local.health_check, { command = ["CMD", "bash", "-c", format(local.http_health, local.gongzzang_service.api_port, "/healthz")], startPeriod = 15 })
       logConfiguration = local.gongzzang_logs
     },
     {
