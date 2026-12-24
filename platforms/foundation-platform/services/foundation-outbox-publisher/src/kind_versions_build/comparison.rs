@@ -22,11 +22,18 @@ pub(super) struct Comparison {
     held: &'static str,
 }
 
-static COMPARISONS: [Comparison; 1] = [Comparison {
-    job: "build-parcel-sub-parcels-versions",
-    folder: "by-pnu/sub-parcels",
-    held: "CAST(sub_parcels_json->>'on_other_total' AS BIGINT)",
-}];
+static COMPARISONS: [Comparison; 2] = [
+    Comparison {
+        job: "build-parcel-sub-parcels-versions",
+        folder: "by-pnu/sub-parcels",
+        held: "CAST(sub_parcels_json->>'on_other_total' AS BIGINT)",
+    },
+    Comparison {
+        job: "build-parcel-building-permits-versions",
+        folder: "by-pnu/building-permits",
+        held: "building_permit_total",
+    },
+];
 
 /// 세종, the 시도 of the fewest parcels.
 const SIDO: &str = "36";
