@@ -17,7 +17,7 @@ mkdir -m 777 "$RUN/tokens" "$RUN/results"; mkdir -m 755 "$RUN/tax"
 SECRET="$(openssl rand -hex 16)"; export SECRET
 PASSWORD="E2e-$(openssl rand -hex 12)!"; export PASSWORD STAFF_LOGIN=staff@example.test
 LONG_SECRET="$SECRET$SECRET"; export LONG_SECRET
-OLD_PASSWORD="old $(openssl rand -hex 8)!"; export OLD_PASSWORD OLD_LOGIN=old.member@example.test
+OLD_PASSWORD="old $(openssl rand -hex 8)!"; export OLD_PASSWORD OLD_LOGIN=old.member@example.test OLD_UNCONFIRMED=old.unconfirmed@example.test
 # compose.yml's names for the images: what the release ships, and the ones it takes as they are, by the digest AWS runs.
 name_image() {
   [[ "$2" != *@* ]] || bash "$root/scripts/ci/docker-pull.sh" "$2"
@@ -207,8 +207,8 @@ $CONSOLE_HOST /
 EOF
 
 echo "== an old member"
-# The old service's tables, every column its contract names, and the old login server's as the import reads them: one
-# member, whose password is kept as Keycloak keeps one.
+# The old service's tables, every column its contract names, and the old login server's as the import reads them: two
+# members, one of whom never confirmed their e-mail, their password kept as Keycloak keeps one.
 for database in old_service old_logins; do sql "$DB_ADMIN" postgres <<<"CREATE DATABASE $database"; done
 {
   echo 'CREATE SCHEMA gz_core;'
@@ -216,8 +216,8 @@ for database in old_service old_logins; do sql "$DB_ADMIN" postgres <<<"CREATE D
     if test("(^|_)id$") then " uuid" elif test("_at$") then " timestamptz" elif test("^active$|_verified$") then " boolean"
     elif . == "version" then " integer" else " text" end)] | join(", ")));"' "$platform/config/gongzzang-member-import.contract.json"
   cat "$here/old-member.sql"
-} | sql "$DB_ADMIN" old_service --set login="$OLD_LOGIN"
-OLD_PASSWORD="$OLD_PASSWORD" python3 - <<'PY' | sql "$DB_ADMIN" old_logins --set login="$OLD_LOGIN"
+} | sql "$DB_ADMIN" old_service --set login="$OLD_LOGIN" --set unconfirmed="$OLD_UNCONFIRMED"
+OLD_PASSWORD="$OLD_PASSWORD" python3 - <<'PY' | sql "$DB_ADMIN" old_logins --set login="$OLD_LOGIN" --set unconfirmed="$OLD_UNCONFIRMED"
 import base64, hashlib, json, os
 salt = os.urandom(16)
 value = hashlib.pbkdf2_hmac("sha512", os.environ["OLD_PASSWORD"].encode(), salt, 210_000)
@@ -228,11 +228,12 @@ CREATE TABLE user_entity (id varchar(36), realm_id varchar(255), username varcha
                           email_verified boolean, enabled boolean);
 CREATE TABLE credential (user_id varchar(36), type varchar(255), credential_data text, secret_data text);
 INSERT INTO realm VALUES ('members', 'GongzzangPlatform');
-INSERT INTO user_entity VALUES ('00000000-0000-4000-8000-000000000001', 'members', :'login', :'login', true, true);
-INSERT INTO credential VALUES ('00000000-0000-4000-8000-000000000001', 'password', '{json.dumps(cost)}',
-                               '{json.dumps({**encoded, "additionalParameters": {}})}');""")
+INSERT INTO user_entity VALUES ('00000000-0000-4000-8000-000000000001', 'members', :'login', :'login', true, true),
+    ('00000000-0000-4000-8000-000000000002', 'members', :'unconfirmed', :'unconfirmed', false, true);
+INSERT INTO credential SELECT id, 'password', '{json.dumps(cost)}',
+                              '{json.dumps({**encoded, "additionalParameters": {}})}' FROM user_entity;""")
 PY
-once member-import | jq -e 'if .imported == 1 and .passwords == 1 then . else error end'
+once member-import | jq -e 'if .imported == 2 and .passwords == 2 then . else error end'
 
 echo "== the flow"
 wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
