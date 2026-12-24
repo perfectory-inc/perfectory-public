@@ -34,7 +34,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 6] = [
+static FOLDERS: [Folder; 7] = [
     Folder::new(
         "by-pnu/demolitions",
         include_str!("../../../../datasets/by-pnu/demolitions/dataset.yaml"),
@@ -92,6 +92,20 @@ static FOLDERS: [Folder; 6] = [
             "document.sql",
             include_str!("../../../../datasets/by-pnu/register-masters/document.sql"),
         )],
+    ),
+    Folder::new(
+        "by-pnu/sub-parcels",
+        include_str!("../../../../datasets/by-pnu/sub-parcels/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/by-pnu/sub-parcels/document.sql"),
+            ),
+            (
+                "links.sql",
+                include_str!("../../../../datasets/by-pnu/sub-parcels/links.sql"),
+            ),
+        ],
     ),
 ];
 

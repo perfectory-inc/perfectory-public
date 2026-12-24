@@ -89,6 +89,18 @@ pub(super) struct Opened {
     pub(super) currents: Result<BTreeMap<String, i64>, String>,
 }
 
+/// Whether the run is a rehearsal ([`REHEARSAL_ENV`]).
+///
+/// # Errors
+/// The setting is neither on nor off.
+pub(super) fn rehearses() -> anyhow::Result<bool> {
+    Ok(settings::one(REHEARSAL_ENV)?
+        .map(|value| settings::switch(&value))
+        .transpose()
+        .map_err(|why| anyhow::anyhow!("{REHEARSAL_ENV} {why}"))?
+        .unwrap_or(false))
+}
+
 /// [`Plan`] of `kind`'s run.
 ///
 /// # Errors
@@ -98,11 +110,7 @@ pub(super) async fn plan(kind: &KindBuild) -> anyhow::Result<Plan> {
     let table = foundation_publisher_core::lakehouse_catalog::contract_table(kind.table)?;
     let versions_contract = contract(table.as_str())?;
     // A rehearsal reads with the reader's catalog token and writes nothing.
-    let rehearsal = settings::one(REHEARSAL_ENV)?
-        .map(|value| settings::switch(&value))
-        .transpose()
-        .map_err(|why| anyhow::anyhow!("{REHEARSAL_ENV} {why}"))?
-        .unwrap_or(false);
+    let rehearsal = rehearses()?;
     // The catalog as the run's environment names it: on AWS the lane's Lakekeeper client, whose
     // grants decide what it reads and writes; on the host its token.
     let catalog_settings = if rehearsal {

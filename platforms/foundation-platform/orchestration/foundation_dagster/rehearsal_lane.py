@@ -15,7 +15,7 @@ from foundation_dagster import collect_lane
 REHEARSAL = "rehearsal"
 # What a rehearsal records of its build's summary (kind_versions_build run_by_sido): counts and versions, no row.
 REHEARSAL_FACTS = ("table", "served_edition", "code_version", "moved_inputs", "moved_code_or_edition", "rows", "diff",
-                   "seconds", "phase_millis", "memory_peak_bytes", "duckdb_memory_limit_bytes", "pins")
+                   "seconds", "phase_millis", "memory_peak_bytes", "duckdb_memory_limit_bytes", "pins", "compared")
 
 
 def rehearsal_job(job_id, lane, platform, job_list, launcher):
