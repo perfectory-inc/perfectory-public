@@ -62,6 +62,7 @@ resource "aws_iam_role" "member_import" {
 }
 
 data "aws_iam_policy_document" "member_import" {
+  source_policy_documents = [data.aws_iam_policy_document.erasure_ledger.json]
   # The old members' document photos, which the old account's bucket policy lets this role alone read until the final
   # run (the import contract's documents); the task keeps each with its numbers painted over (member-papers.tf).
   statement {
@@ -74,16 +75,6 @@ data "aws_iam_policy_document" "member_import" {
     sid       = "ReadACertificate"
     actions   = ["textract:DetectDocumentText"]
     resources = ["*"]
-  }
-  statement {
-    sid       = "RecordALeaving"
-    actions   = ["s3:PutObject"]
-    resources = ["${data.aws_s3_bucket.audit.arn}/${local.erasure_ledger.requests_prefix}*"]
-    condition {
-      test     = "StringEquals"
-      variable = "s3:if-none-match"
-      values   = ["*"]
-    }
   }
 }
 

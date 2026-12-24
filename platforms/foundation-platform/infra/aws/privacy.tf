@@ -1,8 +1,8 @@
 # The erasure run (owner 2026-12-19, items 13 and 16; contract privacy, config/privacy-retention.contract.json): its run
 # role, under the run path Dagster may pass, and the one-off task that deletes the erased members' Zitadel users.
 #
-# The run (orchestration/foundation_dagster/privacy.py) reads the requests and writes the results of the erasure ledger
-# in the audit bucket and runs the member API's `erase` as the erasure role. For Zitadel it starts the state machine
+# The run (orchestration/foundation_dagster/privacy.py) follows the erasure ledger in the audit bucket, writes its
+# results there and runs the member API's `erase` as the erasure role. For Zitadel it starts the state machine
 # `launcher` with the subjects alone: the machine refuses anything but digits and commas and starts the task with its
 # command fixed, so no run can change what the task runs nor hand it another role (ECS lets RunTask's caller override
 # both). The task runs its own Zitadel, as the owner's password gate's (owner-password.tf: nothing else in the VPC
@@ -17,7 +17,6 @@ locals {
   privacy_erase    = local.contract.privacy.erase
   privacy_launcher = "arn:aws:states:${local.contract.region}:${local.contract.account.id}:stateMachine:${local.privacy_erase.launcher}"
   privacy_task     = "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.privacy_erase.zitadel_family}"
-  privacy_prefixes = [local.erasure_ledger.requests_prefix, local.erasure_ledger.results_prefix]
   photo_prefixes   = local.lane_prefixes[local.contract.customer_photos.lane].read_prefixes
 }
 
@@ -35,22 +34,22 @@ resource "aws_iam_role" "privacy_erase" {
 }
 
 data "aws_iam_policy_document" "privacy_erase" {
+  source_policy_documents = [data.aws_iam_policy_document.erasure_ledger.json]
   statement {
     sid       = "ReadTheErasureRoles"
     actions   = ["secretsmanager:GetSecretValue"]
     resources = [data.aws_secretsmanager_secret.foundation_erasure.arn]
   }
   statement {
-    sid       = "ListTheLedger"
+    sid       = "ListTheResults"
     actions   = ["s3:ListBucket"]
     resources = [data.aws_s3_bucket.audit.arn]
     condition {
       test     = "StringLike"
       variable = "s3:prefix"
-      values   = [for prefix in local.privacy_prefixes : "${prefix}*"]
+      values   = ["${local.erasure_ledger.results_prefix}*"]
     }
   }
-  # Only the results: a request is the member service's to create, and the run reads it by its listing alone.
   statement {
     sid       = "WriteTheResults"
     actions   = ["s3:PutObject"]

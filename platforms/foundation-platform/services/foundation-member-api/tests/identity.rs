@@ -2,13 +2,16 @@
 //! next sign-in: the same person again stays as it is, another person is refused, and a second account of a person
 //! already verified moves its logins to that member and leaves; a holder who left today makes it wait for the erasure.
 
+mod shared;
+
 use std::sync::{Mutex, PoisonError};
 
 use async_trait::async_trait;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::identity::{self, Recorded};
 use foundation_member_api::link::Logins;
-use foundation_member_api::{erasure, schema, Queries};
+use foundation_member_api::{erasure::Step, schema, Queries};
+use shared::MemoryLedger;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -70,21 +73,6 @@ impl Logins for Moved {
     }
 }
 
-/// The erasure ledger, as the members it was told about.
-#[derive(Default)]
-struct Requested(Mutex<Vec<Uuid>>);
-
-#[async_trait]
-impl erasure::ErasureLedger for Requested {
-    async fn request(&self, member_id: Uuid) -> anyhow::Result<()> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(member_id);
-        Ok(())
-    }
-}
-
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_holder() -> TestResult
@@ -96,7 +84,7 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         )
         .execute(&pool)
         .await?;
-        let (queries, logins, ledger) = (Queries::from_contract(&schema()?)?, Moved::default(), Requested::default());
+        let (queries, logins, ledger) = (Queries::from_contract(&schema()?)?, Moved::default(), MemoryLedger::default());
         let imported = member(&pool, "synthetic-imported", false).await?;
         assert_eq!(queries.member_ref(&pool, "synthetic-imported").await?, Some((imported, false)));
         let record = |member_id: Uuid, sub: &'static str, ci_hmac: &'static [u8]| {
@@ -130,7 +118,7 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
             *logins.0.lock().unwrap_or_else(PoisonError::into_inner),
             [("synthetic-duplicate".to_owned(), "synthetic-imported".to_owned())]
         );
-        assert_eq!(*ledger.0.lock().unwrap_or_else(PoisonError::into_inner), [duplicate]);
+        assert_eq!(ledger.steps(duplicate), [Step::Left]);
         assert!(queries.member_id(&pool, "synthetic-duplicate").await?.is_none());
         // The holder left today: the verification waits a day for the erasure run.
         let leaving = member(&pool, "synthetic-leaving", true).await?;

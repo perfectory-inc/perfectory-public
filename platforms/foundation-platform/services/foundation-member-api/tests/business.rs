@@ -23,9 +23,9 @@ use foundation_member_api::erasure;
 use foundation_member_api::papers::{self, waits, Masked, PaperId};
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_member_api::title_deed::{self, ownership, title_deed_opened};
-use foundation_member_api::vault::{MemberKeys, Vault};
+use foundation_member_api::vault::Vault;
 use foundation_member_api::{schema, Claim, Queries, Reason, Refusal};
-use shared::{papers as kept_in, MemoryPapers, NoReader};
+use shared::{papers as kept_in, MemoryLedger, MemoryPapers, NoReader};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -1134,7 +1134,7 @@ async fn staff_see_a_listings_title_deed_read_and_its_owners_compared_with_the_l
         assert!(!title_deed_opened(&pool, listing, now + chrono::TimeDelta::minutes(5)).await?, "opened before the review");
         assert!(!title_deed_opened(&pool, Uuid::now_v7(), ago).await?, "another listing's");
         // Their owner left: no one's to see while they wait for the erasure.
-        foundation_member_api::erasure::left(&pool, owner).await?;
+        foundation_member_api::erasure::left(&pool, &MemoryLedger::default(), owner).await?;
         assert!(ownership(&pool, &store, "staff-1", listing, Some(business))
             .await?
             .is_empty());
@@ -1222,22 +1222,6 @@ async fn only_the_owners_temporary_member_claims_without_a_verification_and_staf
     .await
 }
 
-/// The members' keys, none of which is deleted here.
-struct NoKeys;
-
-#[async_trait]
-impl MemberKeys for NoKeys {
-    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
-        anyhow::bail!("no key is read")
-    }
-    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
-        anyhow::bail!("no key is made")
-    }
-    async fn shred(&self, _: Uuid) -> anyhow::Result<()> {
-        anyhow::bail!("no member is erased")
-    }
-}
-
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_days_before(
@@ -1302,7 +1286,7 @@ async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_
         let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30)]
             .map(|(kind, days)| (kind.to_owned(), days));
         let kept_papers = MemoryPapers::default();
-        assert!(erasure::erase(&pool, &NoKeys, &kept_papers, &[], &keep).await?.is_empty());
+        erasure::end_past(&pool, &kept_papers, &keep).await?;
         // Only the paper on the one listing closed past its days and the papers of the one claim decided past them go,
         // each file first, then every row of it; the claim and its decision stay. The photo no document has goes too.
         let mut shredded = kept_papers.deleted();
@@ -1334,7 +1318,7 @@ async fn a_papers_go_once_its_listings_closed_and_its_claims_were_decided_their_
         want.sort();
         assert_eq!(kept, want);
         // A second run ends nothing more.
-        erasure::erase(&pool, &NoKeys, &kept_papers, &[], &keep).await?;
+        erasure::end_past(&pool, &kept_papers, &keep).await?;
         assert!(kept_papers.deleted().is_empty());
         Ok(())
     })

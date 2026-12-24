@@ -1,5 +1,5 @@
 //! Synthetic papers for the tests: pages drawn letter by letter at any angle, a reader that says only what their pixels
-//! still show, and a store of papers in memory.
+//! still show, a store of papers, the erasure ledger and the members' keys in memory.
 #![allow(dead_code, reason = "each test file takes what it needs")]
 
 use std::{
@@ -9,12 +9,15 @@ use std::{
 };
 
 use async_trait::async_trait;
+use chrono::{TimeDelta, Utc};
 use foundation_member_api::{
     certificate::{Line, TextReader, Word},
+    erasure::{ErasureLedger, Record, Step},
     papers::{
         open::{self, Opener},
         Area, PaperStore, Papers,
     },
+    vault::MemberKeys,
 };
 use image::{Rgb, RgbImage};
 use uuid::Uuid;
@@ -98,6 +101,93 @@ impl PaperStore for MemoryPapers {
         _: Duration,
     ) -> anyhow::Result<String> {
         Ok(format!("https://example.invalid/{member}/{name}"))
+    }
+}
+
+/// The erasure ledger in memory.
+#[derive(Default)]
+pub struct MemoryLedger {
+    records: Mutex<BTreeMap<Uuid, Vec<Record>>>,
+    dark: Mutex<BTreeSet<Uuid>>,
+}
+
+impl MemoryLedger {
+    /// What `member`'s records say, the oldest first.
+    pub fn steps(&self, member: Uuid) -> Vec<Step> {
+        locked(&self.records)
+            .get(&member)
+            .map(|of| of.iter().map(|record| record.step).collect())
+            .unwrap_or_default()
+    }
+
+    /// Makes every record of `member` `days` older.
+    pub fn age(&self, member: Uuid, days: i64) {
+        locked(&self.records)
+            .entry(member)
+            .or_default()
+            .iter_mut()
+            .for_each(|record| record.at -= TimeDelta::days(days));
+    }
+
+    /// Whether `member`'s records do not answer from now on.
+    pub fn darken(&self, member: Uuid, dark: bool) {
+        if dark {
+            locked(&self.dark).insert(member);
+        } else {
+            locked(&self.dark).remove(&member);
+        }
+    }
+}
+
+#[async_trait]
+impl ErasureLedger for MemoryLedger {
+    async fn newest(&self, member: Uuid) -> anyhow::Result<Option<Record>> {
+        let dark = locked(&self.dark).contains(&member);
+        anyhow::ensure!(!dark, "no answer");
+        let newest = locked(&self.records)
+            .get(&member)
+            .and_then(|of| of.last().copied());
+        // As long as S3 takes: another who did not wait for the member's lock would read the same record meanwhile.
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        Ok(newest)
+    }
+
+    async fn append(&self, member: Uuid, number: u32, step: Step) -> anyhow::Result<()> {
+        let mut records = locked(&self.records);
+        let of = records.entry(member).or_default();
+        let next = of.last().map_or(1, |newest| newest.number + 1);
+        if number == next {
+            let at = Utc::now();
+            of.push(Record { number, step, at });
+        }
+        drop(records);
+        anyhow::ensure!(number == next, "record {number}, where {next} is next");
+        Ok(())
+    }
+}
+
+/// The members' keys: none is kept, and which were asked to be deleted.
+#[derive(Default)]
+pub struct Shredded(Mutex<Vec<Uuid>>);
+
+impl Shredded {
+    /// Whose key was asked to be deleted since this was last asked.
+    pub fn taken(&self) -> Vec<Uuid> {
+        std::mem::take(&mut *locked(&self.0))
+    }
+}
+
+#[async_trait]
+impl MemberKeys for Shredded {
+    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
+        Ok(None)
+    }
+    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
+        Ok(true)
+    }
+    async fn shred(&self, member_id: Uuid) -> anyhow::Result<()> {
+        locked(&self.0).push(member_id);
+        Ok(())
     }
 }
 

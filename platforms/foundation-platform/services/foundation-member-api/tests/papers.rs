@@ -18,7 +18,6 @@ use foundation_member_api::{
     certificate::{Frame, Line, TextReader},
     erasure,
     papers::{numbers, open::pixels, waits, Area, Masked, PaperStore as _},
-    vault::MemberKeys,
 };
 use shared::{papers, MemoryPapers, NoReader, Reads, Sheet};
 use sqlx::PgPool;
@@ -388,22 +387,6 @@ async fn what_is_uploaded_opens_as_pictures_of_its_pages_or_not_at_all() -> Test
     Ok(())
 }
 
-/// The members' keys, none of which is deleted here.
-struct NoKeys;
-
-#[async_trait::async_trait]
-impl MemberKeys for NoKeys {
-    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
-        anyhow::bail!("no key is read")
-    }
-    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
-        anyhow::bail!("no key is made")
-    }
-    async fn shred(&self, _: Uuid) -> anyhow::Result<()> {
-        anyhow::bail!("no member is erased")
-    }
-}
-
 /// `member_id`'s document of `kind` uploaded `days` ago, whose page staff are to paint: its id.
 async fn waiting(
     pool: &PgPool,
@@ -497,7 +480,7 @@ async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult
         waiting(&admin, &kept, left, "license", 0).await?;
         let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30)]
             .map(|(kind, days)| (kind.to_owned(), days));
-        erasure::erase(&eraser, &NoKeys, &kept, &[], &keep).await?;
+        erasure::end_past(&eraser, &kept, &keep).await?;
         let mut want: Vec<(Uuid, String)> = needed
             .iter()
             .map(|document_id| (stays, format!("business-documents/{document_id}/1.jpg")))
