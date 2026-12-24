@@ -718,7 +718,7 @@ pub use read::{file_values, newest_period_rows, read_file, snapshot_of};
 
 mod lines;
 pub use lines::{changed, changed_relation, stage_lines, RelationRows, LINES};
-pub(crate) use read::{member_name, py_space};
+pub(crate) use read::member_name;
 
 /// The id of the edition at `path`.
 ///

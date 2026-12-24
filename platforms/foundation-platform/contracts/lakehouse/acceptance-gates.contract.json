@@ -357,7 +357,7 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/legal_dong_code_snapshot_stage.rs"
+          "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/legal_dong_table.rs"
         ],
         "tables": [
           "silver.legal_dong_code"

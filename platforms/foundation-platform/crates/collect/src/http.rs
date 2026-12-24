@@ -7,7 +7,7 @@ use outbound_http_infrastructure::{
     execute_paced, redact_transport_error, AttemptError, OutboundHttpError, ProviderRate,
     ResilienceAudit, ResilienceCtx, ResiliencePolicy, DATA_GO_KR_FILE,
 };
-use reqwest::{RequestBuilder, Response};
+use reqwest::{header::HeaderMap, RequestBuilder, Response};
 
 use crate::spec::Spec;
 
@@ -24,6 +24,7 @@ const POLICY: ResiliencePolicy = ResiliencePolicy {
 /// An answer the provider gave with a 2xx status.
 pub struct Answer<T> {
     pub status: u16,
+    pub headers: HeaderMap,
     pub body: T,
 }
 
@@ -54,11 +55,17 @@ impl Http {
     }
 
     pub fn get(&self, path: &str) -> RequestBuilder {
-        self.client.get(format!("{}{path}", self.base_url))
+        self.client.get(self.url(path))
     }
 
     pub fn post(&self, path: &str) -> RequestBuilder {
-        self.client.post(format!("{}{path}", self.base_url))
+        self.client.post(self.url(path))
+    }
+
+    /// The address of `path`.
+    #[must_use]
+    pub fn url(&self, path: &str) -> String {
+        format!("{}{path}", self.base_url)
     }
 
     /// Asks `request`, called `what` in an error, and reads its text.
@@ -122,6 +129,7 @@ impl Http {
             }
             Ok(Answer {
                 status: status.as_u16(),
+                headers: response.headers().clone(),
                 body: read(response).await.map_err(failed)?,
             })
         })

@@ -1,0 +1,45 @@
+# 행정표준코드관리시스템의 법정동 전체 표: 어떻게 묻는가. 언제 전체를 다시 받는지는 crates/collect/src/sources/code_go_kr.rs 에,
+# 받은 것을 표로 읽는 법은 옆의 code-go-kr-legal-dong.contract.json 에 있다. 코드변경안내 게시판은 원천이 아니다.
+provider: code.go.kr
+base_url: https://www.code.go.kr
+user_agent: "foundation-platform-code-go-kr-collector/1 (one run per day)"
+request_timeout_seconds: 120
+datasets:
+  legal_dong_code:
+    name_ko: 행정표준코드 법정동 전체 표
+    institution_ko: 행정안전부
+    published: irregularly
+    mode:
+      table:
+        operation: regCodeL
+        file: regcode
+        path: /stdcode/regCodeL.do
+        # 현존과 폐지를 모두(disuseAt=ALL), 모든 칸을 달라는 양식. chk* 는 화면이 "전체 항목"에 보내는 값이다.
+        # 2026-10-04 실측: 53,403줄, 약 58MB, 5초.
+        form:
+          codeseId: "00002"
+          pageSize: "60000"
+          cPage: "1"
+          searchOk: "0"
+          disuseAt: ALL
+          sidoCd: ""
+          sggCd: ""
+          umdCd: ""
+          riCd: ""
+          chkWantCnt: "8"
+          chkHigh: "0"
+          chkOrder: "0"
+          chkCrtDt: "0"
+          chkClsDt: "0"
+          chkLocatDt: "0"
+          chkLow: "0"
+          chkJumin: "0"
+          chkJijuk: "0"
+        # 화면의 "변경기간". 끝 날이 비면 아무것도 주지 않는다(2026-10-28 실측: 석 달에 32줄, 72KB).
+        changes:
+          from_field: stdate
+          to_field: enddate
+          to_day: "9999-12-31"
+          lookback_days: 31
+          # 날짜 없이 바뀐 이름은 변경기간에 안 나온다. 전체 표를 적어도 이레에 한 번 읽어 찾는다.
+          kept_days: 7
