@@ -208,6 +208,7 @@ services:
     <<: *service
     image: e2e-code-location:local
     command: [/opt/foundation-platform/release/foundation-member-api]
+    networks: { default: { aliases: [member-api.e2e.internal] } }
     environment:
       <<: [*trust, *aws]
       FOUNDATION_PLATFORM_MEMBER_API_LISTEN: 0.0.0.0:8080
@@ -234,6 +235,7 @@ services:
     <<: *service
     image: e2e-code-location:local
     command: [/opt/foundation-platform/release/foundation-listing-api]
+    networks: { default: { aliases: [listing-api.e2e.internal] } }
     environment:
       <<: [*trust, *aws]
       FOUNDATION_PLATFORM_LISTING_API_LISTEN: 0.0.0.0:8080
@@ -259,7 +261,8 @@ services:
       DB_MAX_CONNECTIONS: "4"
       PGPASSWORD: ${SECRET:?run.sh sets it}
       CLIENT_IP_SOURCE: CfConnectingIp
-      FOUNDATION_PLATFORM_API_BASE_URL: https://${API_HOST}
+      FOUNDATION_PLATFORM_LISTING_API_URL: http://listing-api.e2e.internal:8080
+      FOUNDATION_PLATFORM_MEMBER_API_URL: http://member-api.e2e.internal:8080
       FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: ${SECRET}
       ZITADEL_ISSUER: https://${ISSUER_HOST}
       ZITADEL_AUDIENCE: ${GONGZZANG_AUDIENCE:-}

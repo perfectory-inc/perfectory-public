@@ -939,8 +939,7 @@ pub struct ListingApiSettings {
     /// The secret this service sends as its bearer on the member service's routes only it asks.
     #[arg(long = "member-caller", env = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER", hide_env_values = true, value_parser = non_blank)]
     pub member_caller: Option<String>,
-    /// The data API's origin as the products read it (the API edge, `https://api.…`): its place lookup places each
-    /// listing's PNUs. Without it every new place waits (`pending`).
+    /// The data API's origin inside the VPC (contract `data_api.internal`): its place lookup places each listing's PNUs. Without it every new place waits (`pending`).
     #[arg(long = "data-api-url", env = "FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL", value_parser = non_blank)]
     pub data_api_url: Option<String>,
     /// The R2 credential vendor's function name; with the alias, the service takes photo uploads.

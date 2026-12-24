@@ -202,11 +202,11 @@ pub fn build_members(
     dev_mode: bool,
 ) -> Result<(routes::members::Members, Arc<dyn MemberDirectory>), StartupError> {
     let settings = Settings::from_env();
-    let members = match optional_setting(settings.foundation_platform_api_base_url) {
+    let members = match optional_setting(settings.foundation_platform_member_api_url) {
         Some(base_url) => {
             let client = MemberApiClient::new(&base_url).map_err(|error| {
                 production_config_error(format!(
-                    "FOUNDATION_PLATFORM_API_BASE_URL invalid: {error}"
+                    "FOUNDATION_PLATFORM_MEMBER_API_URL invalid: {error}"
                 ))
             })?;
             Some(Arc::new(client))
@@ -218,7 +218,7 @@ pub fn build_members(
     } else {
         members.clone().ok_or_else(|| {
             production_config_error(
-                "FOUNDATION_PLATFORM_API_BASE_URL must be set because a sign-in is a member of the platform member service",
+                "FOUNDATION_PLATFORM_MEMBER_API_URL must be set because a sign-in is a member of the platform member service",
             )
         })?
     };
@@ -231,13 +231,13 @@ pub fn build_members(
 ///
 /// Returns a startup error when the platform API endpoint fails validation.
 pub fn build_listing_api() -> Result<Option<Arc<ListingApiClient>>, StartupError> {
-    optional_setting(Settings::from_env().foundation_platform_api_base_url)
+    optional_setting(Settings::from_env().foundation_platform_listing_api_url)
         .map(|base_url| {
             ListingApiClient::new(&base_url)
                 .map(Arc::new)
                 .map_err(|error| {
                     production_config_error(format!(
-                        "FOUNDATION_PLATFORM_API_BASE_URL invalid: {error}"
+                        "FOUNDATION_PLATFORM_LISTING_API_URL invalid: {error}"
                     ))
                 })
         })

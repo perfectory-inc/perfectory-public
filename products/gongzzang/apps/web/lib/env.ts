@@ -159,6 +159,10 @@ const PublicEnvSchema = z.object({
  */
 const ServerEnvSchema = PublicEnvSchema.extend({
   GONGZZANG_API_URL: gongzzangApiUrl,
+  // The platform's member API as the server asks it (withdraw): in AWS its name inside the VPC, over http.
+  FOUNDATION_PLATFORM_MEMBER_API_URL: requiredUrl
+    .default(`https://${platformHosts.public.api_edge}`)
+    .transform(asBase),
   // Public (every page's map script carries it), but read at run time so one image serves every environment; the
   // root layout renders per request.
   NAVER_MAPS_CLIENT_ID: requiredPublicClientId,
@@ -200,6 +204,7 @@ const parsed = Schema.safeParse({
   NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: process.env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL,
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: process.env.NEXT_PUBLIC_PLATFORM_API_BASE_URL,
   GONGZZANG_API_URL: process.env.GONGZZANG_API_URL,
+  FOUNDATION_PLATFORM_MEMBER_API_URL: process.env.FOUNDATION_PLATFORM_MEMBER_API_URL,
   NAVER_MAPS_CLIENT_ID: process.env.NAVER_MAPS_CLIENT_ID,
   ZITADEL_ISSUER: process.env.ZITADEL_ISSUER,
   ZITADEL_CLIENT_ID: process.env.ZITADEL_CLIENT_ID,

@@ -28,10 +28,12 @@ pub struct Settings {
     /// (`database.connection_budget` `gongzzang_api`); required in production.
     #[arg(long, env = "DB_MAX_CONNECTIONS")]
     pub db_max_connections: Option<String>,
-    /// The platform API (its public edge): the member API, where members' interests and notifications live, and the
-    /// listing API, where listings live.
-    #[arg(long, env = "FOUNDATION_PLATFORM_API_BASE_URL")]
-    pub foundation_platform_api_base_url: Option<String>,
+    /// The platform's listing API, where listings live: its name inside the VPC.
+    #[arg(long, env = "FOUNDATION_PLATFORM_LISTING_API_URL")]
+    pub foundation_platform_listing_api_url: Option<String>,
+    /// The platform's member API, where members, their interests and notifications live: its name inside the VPC.
+    #[arg(long, env = "FOUNDATION_PLATFORM_MEMBER_API_URL")]
+    pub foundation_platform_member_api_url: Option<String>,
     /// Our bearer on the member API's sign-in routes, which answer no other caller; with none they answer `503`.
     #[arg(
         long,

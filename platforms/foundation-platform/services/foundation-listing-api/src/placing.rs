@@ -62,7 +62,7 @@ enum Answer {
 }
 
 impl Lookup {
-    /// The lookup at `base` (the API edge, as the products read the data API).
+    /// The lookup at `base`, the data API.
     ///
     /// # Errors
     /// The HTTP client cannot be built.

@@ -214,8 +214,8 @@ resource "aws_ecs_task_definition" "listing_api" {
         # which offices they hold, as the member task verifies (member-api.tf).
         { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value = local.internal_urls["member_api"] },
-        # Places: each listing's PNUs asked of the data API's place lookup through the API edge, as the products read it.
-        { name = "FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL", value = "https://${local.contract.api_edge.hostname}" },
+        # Places: each listing's PNUs asked of the data API's place lookup, by its private name.
+        { name = "FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL", value = local.internal_urls["data_api"] },
         # Photo uploads: the vendor's keys through the task's own alias.
         { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR", value = aws_lambda_function.r2_vend.function_name },
         { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS", value = aws_lambda_alias.listing_photos.name },

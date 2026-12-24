@@ -170,7 +170,9 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
         # The tunnel's edge writes the caller's address (cloudflared forwards Cloudflare's headers).
         { name = "CLIENT_IP_SOURCE", value = "CfConnectingIp" },
-        { name = "FOUNDATION_PLATFORM_API_BASE_URL", value = "https://${local.contract.api_edge.hostname}" },
+        # The platform's services by their names inside the VPC (internal-apis.tf).
+        { name = "FOUNDATION_PLATFORM_LISTING_API_URL", value = local.internal_urls["listing_api"] },
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_URL", value = local.internal_urls["member_api"] },
       ]
       secrets = concat(local.gongzzang_shared_secrets, [
         { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:api::" },
@@ -189,6 +191,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "HOSTNAME", value = "127.0.0.1" },
         { name = "PORT", value = tostring(local.gongzzang_service.web_port) },
         { name = "GONGZZANG_API_URL", value = "http://127.0.0.1:${local.gongzzang_service.api_port}" },
+        # A member's leaving (app/api/auth/withdraw), which ends their sessions here once the member API takes it.
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_URL", value = local.internal_urls["member_api"] },
         # node-postgres with libpq's meaning of require (encrypted, the server's certificate not checked), as sqlx's.
         { name = "DATABASE_URL", value = "${local.gongzzang_db_url.web}?sslmode=require&uselibpqcompat=true&application_name=gongzzang-web" },
         { name = "DB_POOL_MAX", value = tostring(local.contract.database.connection_budget.clients.gongzzang_web.per_task) },

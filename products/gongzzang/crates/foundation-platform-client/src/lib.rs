@@ -18,8 +18,9 @@ pub use member::{
 
 /// Parses and validates a Foundation Platform endpoint URL.
 ///
-/// Production endpoints must use HTTPS. Plain HTTP is accepted only for the
-/// exact loopback hosts `localhost`, `127.0.0.1`, and `::1`. Credentials,
+/// Plain HTTP is accepted only for the exact loopback hosts `localhost`,
+/// `127.0.0.1` and `::1`, and for the platform's names inside the VPC: `.internal`
+/// is reserved for private use, so no public address answers to one. Credentials,
 /// query strings, and fragments are rejected so constructors cannot inherit
 /// ambiguous request authority or routing metadata.
 ///
@@ -41,7 +42,10 @@ pub fn parse_foundation_endpoint_url(
         parsed.host_str(),
         Some("localhost" | "127.0.0.1" | "::1" | "[::1]")
     );
-    if parsed.scheme() != "https" && !(parsed.scheme() == "http" && loopback) {
+    let private = parsed
+        .host_str()
+        .is_some_and(|host| host.ends_with(".internal"));
+    if parsed.scheme() != "https" && !(parsed.scheme() == "http" && (loopback || private)) {
         return Err(FoundationEndpointUrlError::InsecureTransport);
     }
     if !parsed.username().is_empty() || parsed.password().is_some() {
@@ -70,8 +74,10 @@ pub enum FoundationEndpointUrlError {
     /// The configured endpoint is not a valid absolute URL.
     #[error("Foundation Platform endpoint URL is invalid: {0}")]
     Invalid(String),
-    /// The endpoint does not use HTTPS or explicit loopback HTTP.
-    #[error("Foundation Platform endpoint URL must use HTTPS except for loopback")]
+    /// The endpoint uses plain HTTP to a host that is neither loopback nor `.internal`.
+    #[error(
+        "Foundation Platform endpoint URL must use HTTPS except for loopback and .internal hosts"
+    )]
     InsecureTransport,
     /// The endpoint embeds user information.
     #[error("Foundation Platform endpoint URL must not contain credentials")]
