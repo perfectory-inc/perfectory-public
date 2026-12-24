@@ -179,6 +179,55 @@ pub struct StandingReport {
     pub business_ended: u64,
     /// Business memberships ended because the trade name and the roster say broker office today.
     pub business_ended_broker_office: u64,
+    /// [`count_for_move`]'s counts; none when the count failed, which fails no run.
+    pub to_move: Option<Value>,
+}
+
+/// The counts of [`count_for_move`]: numbers alone, no id leaves.
+const MOVE_COUNT: &str = "SELECT to_jsonb(counted) FROM (
+WITH held AS (
+    SELECT member_id, 'brokerage' AS kind, verified_by FROM member.brokerage_membership_current WHERE active
+    UNION ALL SELECT member_id, 'business', verified_by FROM member.business_membership_current WHERE active
+), claims AS (
+    SELECT c.claim_id, c.member_id, c.business_no,
+           CASE WHEN r.approved THEN 'joined' WHEN NOT r.approved THEN 'refused' ELSE coalesce(d.outcome, 'checking') END AS state
+      FROM member.business_claim c LEFT JOIN member.business_claim_decision d USING (claim_id)
+      LEFT JOIN member.business_claim_review r USING (claim_id)
+)
+SELECT (SELECT count(*) FROM member.brokerage) AS brokerages,
+       (SELECT count(*) FROM member.business) AS businesses,
+       (SELECT count(*) FROM member.brokerage JOIN member.business ON brokerage_id = business_id) AS same_id,
+       (SELECT coalesce(jsonb_object_agg(what, n), '{}') FROM (
+           SELECT kind || ':' || coalesce(verified_by, 'none') AS what, count(*) AS n FROM held GROUP BY 1) h) AS held,
+       (SELECT count(*) FROM (SELECT FROM held GROUP BY member_id HAVING count(DISTINCT kind) > 1) b) AS in_both_kinds,
+       (SELECT count(*) FROM member.brokerage_membership_version WHERE pending) AS pending,
+       (SELECT coalesce(jsonb_object_agg(state, n), '{}') FROM (
+           SELECT state, count(*) AS n FROM claims GROUP BY 1) c) AS claims,
+       (SELECT count(*) FROM (SELECT FROM claims WHERE state NOT IN ('joined', 'refused', 'broker_office')
+           GROUP BY member_id, business_no HAVING count(*) > 1) w) AS waiting_twice,
+       (SELECT count(*) FROM (SELECT FROM member.business_membership_current WHERE active
+           GROUP BY business_id HAVING count(*) > 1) r) AS businesses_with_two,
+       (SELECT count(*) FROM member.business_certificate) AS certificates,
+       (SELECT coalesce(jsonb_object_agg(document_type, n), '{}') FROM (
+           SELECT document_type, count(*) AS n FROM member.broker_document GROUP BY 1) p) AS documents,
+       (SELECT count(*) FROM member.audit_event WHERE action = 'brokerage.standing_end') AS ended_by_roster
+) AS counted";
+
+/// What moving the offices, businesses, memberships, claims and papers to one table each would find, in counts.
+///
+/// Read-only, stopped after ten seconds. It goes with that move.
+///
+/// # Errors
+/// The store refuses the read, or the read takes too long.
+pub async fn count_for_move(pool: &PgPool) -> sqlx::Result<Value> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET TRANSACTION READ ONLY")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("SET LOCAL statement_timeout = '10s'")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query_scalar(MOVE_COUNT).fetch_one(&mut *tx).await
 }
 
 /// Runs the standing checks on the store `settings` names.
@@ -199,7 +248,12 @@ pub async fn run(settings: &StandingSettings) -> anyhow::Result<StandingReport> 
         .context("the member store does not connect")?;
     let registry = NtsRegistry::new(NTS_STATUS_URL, settings.data_go_kr_service_key.clone())?;
     let queries = Queries::from_contract(&crate::schema()?)?;
-    check(&pool, &registry, &queries).await
+    let mut report = check(&pool, &registry, &queries).await?;
+    report.to_move = count_for_move(&pool)
+        .await
+        .inspect_err(|error| tracing::warn!(%error, "the rows to move were not counted"))
+        .ok();
+    Ok(report)
 }
 
 /// The roster's checks, then the tax office's, then the businesses decided again by their trade names.
