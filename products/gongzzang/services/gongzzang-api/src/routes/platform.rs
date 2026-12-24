@@ -1,12 +1,12 @@
 //! A member's call to the platform's listing and member services, as the signed-in member: the same method at the same
-//! path and query under `/v1`, with its body, its media type and its `If-Match`, and the platform's answer comes back as
-//! it is. Who may do what, and what a listing, a claim or a membership holds, is the platform's to say.
+//! path and query under `/v1`, with its body, its media type, its `If-Match` and its `Idempotency-Key`, and the
+//! platform's answer comes back as it is. Who may do what, and what a listing, a claim or a membership holds, is the platform's to say.
 
 use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::{MatchedPath, State};
-use axum::http::{header, request::Parts, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{header, request::Parts, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Extension;
 use foundation_platform_client::{PlatformApiCall, PlatformApiClient};
@@ -53,13 +53,17 @@ async fn pass(
             None,
         )
     })?;
-    let headers: HeaderMap = [header::CONTENT_TYPE, header::IF_MATCH]
-        .into_iter()
-        .filter_map(|name| {
-            let value = call.headers.get(&name)?.clone();
-            Some((name, value))
-        })
-        .collect();
+    let headers: HeaderMap = [
+        header::CONTENT_TYPE,
+        header::IF_MATCH,
+        HeaderName::from_static("idempotency-key"),
+    ]
+    .into_iter()
+    .filter_map(|name| {
+        let value = call.headers.get(&name)?.clone();
+        Some((name, value))
+    })
+    .collect();
     let path = call
         .uri
         .path_and_query()

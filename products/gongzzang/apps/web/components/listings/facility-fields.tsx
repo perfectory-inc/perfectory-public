@@ -5,28 +5,27 @@ import { X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useId } from "react";
 import {
-  type Asset,
-  FIELDS,
+  type FIELDS,
   FIRST_FIELDS,
   type FieldKind,
-  optionsOf,
+  type Options,
   withOption,
-  withOptions,
-} from "@/lib/listings/asset-fields";
+} from "@/lib/listings/facilities";
 
 type Crane = { lifting_type?: string; capacity_ton?: number };
 
-/** What an asset has (its floor height, power, cranes…): none of it asked for. */
-export function AssetFields({
-  asset,
+/** What a building, a unit or a parcel has (its floor height, power, cranes…): none of it asked for. */
+export function FacilityFields({
+  fields: all,
+  options,
   onChange,
 }: {
-  asset: Asset;
-  onChange: (asset: Asset) => void;
+  fields: (typeof FIELDS)[keyof typeof FIELDS];
+  options: Options;
+  onChange: (options: Options) => void;
 }): React.ReactElement {
   const t = useTranslations("listingForm.options");
-  const options = optionsOf(asset);
-  const asked = Object.entries(FIELDS[asset.asset_type]).filter(
+  const asked = Object.entries(all).filter(
     ([name, kind]) => kind !== "kept" && (kind !== "held" || options[name] === true),
   );
   const fields = (some: typeof asked) => (
@@ -37,7 +36,7 @@ export function AssetFields({
           name={name}
           kind={kind}
           value={options[name]}
-          onChange={(value) => onChange(withOptions(asset, withOption(options, name, value)))}
+          onChange={(value) => onChange(withOption(options, name, value))}
         />
       ))}
     </div>

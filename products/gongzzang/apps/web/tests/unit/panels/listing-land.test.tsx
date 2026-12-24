@@ -5,7 +5,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { ListingSummaryCard } from "@/components/panels/listing/summary";
 import koMessages from "@/lib/i18n/ko.json";
 import listingsMessages from "@/lib/i18n/messages/listings.ko.json";
-import type { Listing } from "@/lib/listings/platform";
+import type { ListingView } from "@/lib/listings/platform";
 
 vi.mock("@/lib/panel/use-panel-stack", () => ({ usePanelStack: () => ({ push: () => {} }) }));
 vi.mock("@/components/bookmarks/bookmark-button", () => ({ BookmarkButton: () => null }));
@@ -43,23 +43,25 @@ async function landOfListing(changes: object, site: object = whole) {
   const listing = {
     listing_id: "00000000-0000-7000-8000-000000000001",
     category: "factory",
-    asset_type: "building",
     deal_type: "sale",
     sale_price_krw: 1,
     visibility: "public",
-    primary_pnu: PNU,
     updated_at: "2026-12-24T00:00:00Z",
     description: { type: "doc", content: [] },
     scope: "all",
-    assets: [{ asset_type: "building", is_primary: true, order_number: 0, pnu: PNU }],
+    parcels: [{ pnu: PNU }],
+    spaces: [{ pnu: PNU }],
     ...changes,
-  } as unknown as Listing;
+  };
   render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <NextIntlClientProvider locale="ko" messages={{ ...koMessages, ...listingsMessages }}>
-        <ListingSummaryCard entry={{ kind: "listing" } as never} data={listing} />
+        <ListingSummaryCard
+          entry={{ kind: "listing" } as never}
+          data={{ listing } as unknown as ListingView}
+        />
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );
@@ -77,9 +79,7 @@ it("says the land its building stands on, each parcel once, and what of it is no
   const together = "1,330.5㎡ · 402.5평 (2필지 합계)";
   expect((await landOfListing({})).said).toEqual(["토지 면적", together]);
   // The other parcel named too is not counted twice.
-  const named = { asset_type: "land", is_primary: false, order_number: 1, pnu: LOT };
-  const building = { asset_type: "building", is_primary: true, order_number: 0, pnu: PNU };
-  expect((await landOfListing({ assets: [building, named] })).said[1]).toBe(together);
+  expect((await landOfListing({ parcels: [{ pnu: PNU }, { pnu: LOT }] })).said[1]).toBe(together);
   // Where the land is not offered its area does not read as what is.
   for (const scope of ["building_only", "part"]) {
     expect((await landOfListing({ scope })).said).toEqual(["건물이 선 땅", together]);
@@ -91,14 +91,9 @@ it("says the land its building stands on, each parcel once, and what of it is no
   expect(out).toContain("1,000㎡ · 302.5평");
 });
 
-it("says the land goes too when an unanswered listing lists it under every building", async () => {
-  const at = (asset_type: string, pnu: string) => ({ asset_type, pnu });
-  const offered = async (...assets: object[]) =>
-    (await landOfListing({ scope: undefined, assets })).offered;
-  const unsaid = "땅 포함 여부 확인 필요";
-  expect(await offered(at("land", PNU), at("building", PNU))).toBe("땅 포함");
-  expect(await offered(at("building", PNU))).toBe(unsaid);
-  expect(await offered(at("land", PNU), at("building", PNU), at("building", LOT))).toBe(unsaid);
+it("says whether the land goes too, and that it was not said", async () => {
+  expect((await landOfListing({})).offered).toBe("땅 포함");
+  expect((await landOfListing({ scope: undefined })).offered).toBe("땅 포함 여부 확인 필요");
 });
 
 it("says the named parcel alone when another is not known, and asks nothing more of land", async () => {
@@ -110,8 +105,7 @@ it("says the named parcel alone when another is not known, and asks nothing more
   expect((await landOfListing({}, unknown)).said[1]).toBe(
     "적힌 주소만 330.5㎡ · 100.0평 · 외 1필지",
   );
-  const land = { asset_type: "land", is_primary: true, order_number: 0, pnu: PNU };
-  expect(await landOfListing({ category: "land", assets: [land] })).toEqual({
+  expect(await landOfListing({ category: "land", spaces: [] })).toEqual({
     said: ["토지 면적", "330.5㎡ · 100.0평"],
     asked: false,
   });

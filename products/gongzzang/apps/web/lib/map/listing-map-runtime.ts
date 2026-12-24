@@ -12,14 +12,8 @@ import {
   startFoundationVectorManifestPolling,
 } from "@/lib/map/foundation-vector-source-refresh";
 import {
-  LISTING_OPENED_LAYER,
-  LISTING_OPENED_SOURCE_ID,
-  LISTING_POINT_LAYER,
-  LISTING_POINT_LAYER_ID,
-  LISTING_POINT_SOURCE,
-  LISTING_POINT_SOURCE_ID,
-  LISTING_POINT_TOUCH_LAYER,
   LISTING_POINT_TOUCH_LAYER_ID,
+  type ListingPoint,
   nearestListing,
 } from "@/lib/map/listing-points";
 import {
@@ -52,6 +46,8 @@ export type MapboxGLLike = {
   ) => readonly unknown[];
 };
 
+type LngLat = { readonly lng: number; readonly lat: number };
+
 type MapboxLayerApi = MapboxGLLike & {
   addSource: NonNullable<MapboxGLLike["addSource"]>;
   addLayer: NonNullable<MapboxGLLike["addLayer"]>;
@@ -66,7 +62,7 @@ export async function setupMapboxRuntime(
   cleanups: Array<() => void>,
   isCancelled: () => boolean,
   onParcelClick: (pnu: string) => void,
-  onListingClick: (listingId: string) => void,
+  onListingClick: (point: ListingPoint, at: LngLat | undefined) => void,
   onMapboxReady: (mb: MapboxGLLike) => void,
   onComplexClick: (lakehouseComplexId: string) => void,
 ): Promise<void> {
@@ -82,7 +78,8 @@ export async function setupMapboxRuntime(
   // The runtime manifest (v2) is the one answer to what the map draws.
   const runtimeManifest = await loadFoundationPlatformVectorTileRuntimeManifest();
   setupPolygonLayers(mb, onParcelClick, runtimeManifest, onComplexClick);
-  setupListingPointLayer(mb, onListingClick);
+  // The listing map draws the dots themselves (components/listings/listing-map.tsx).
+  registerListingClick(mb, onListingClick);
   if (isCancelled()) return;
   for (const unit of MAP_EDIT_OVERLAY_UNITS) {
     const stopMapEditOverlay = startMapEditOverlay(mb, unit);
@@ -387,35 +384,20 @@ function anyDrawnAt(mb: MapboxGLLike, point: unknown, layerIds: readonly string[
   }
 }
 
-function setupListingPointLayer(
+/** Hands on what a press near a dot of the listings hit, and where. */
+export function registerListingClick(
   mb: MapboxGLLike,
-  onListingClick: (listingId: string) => void,
+  onListingClick: (point: ListingPoint, at: LngLat | undefined) => void,
 ): void {
-  if (typeof mb.addSource !== "function" || typeof mb.addLayer !== "function") {
-    console.warn("[ListingMap] mapbox addSource/addLayer unavailable; listing points skipped");
-    return;
-  }
-  try {
-    // The listing map fills the source (components/listings/listing-map.tsx).
-    if (!mb.getSource?.(LISTING_POINT_SOURCE_ID))
-      mb.addSource(LISTING_POINT_SOURCE_ID, LISTING_POINT_SOURCE);
-    if (!mb.getLayer?.(LISTING_POINT_TOUCH_LAYER_ID)) mb.addLayer(LISTING_POINT_TOUCH_LAYER);
-    if (!mb.getLayer?.(LISTING_POINT_LAYER_ID)) mb.addLayer(LISTING_POINT_LAYER);
-    if (!mb.getSource?.(LISTING_OPENED_SOURCE_ID)) {
-      mb.addSource(LISTING_OPENED_SOURCE_ID, LISTING_POINT_SOURCE);
-      mb.addLayer(LISTING_OPENED_LAYER);
-    }
-    mb.on?.("click", LISTING_POINT_TOUCH_LAYER_ID, (e: unknown) => {
-      const { features, point } = e as {
-        features?: Parameters<typeof nearestListing>[0];
-        point?: { x: number; y: number };
-      };
-      const listingId = nearestListing(features ?? [], point, mb.project?.bind(mb));
-      if (listingId) onListingClick(listingId);
-    });
-  } catch (err) {
-    logMapLayerFailure("listing-points", err, { kind: "core", source: "listing" });
-  }
+  mb.on?.("click", LISTING_POINT_TOUCH_LAYER_ID, (e: unknown) => {
+    const { features, point, lngLat } = e as {
+      features?: Parameters<typeof nearestListing>[0];
+      point?: { x: number; y: number };
+      lngLat?: LngLat;
+    };
+    const hit = nearestListing(features ?? [], point, mb.project?.bind(mb));
+    if (hit) onListingClick(hit, lngLat);
+  });
 }
 
 function setupWebGlRecovery(mb: MapboxGLLike): (() => void) | undefined {

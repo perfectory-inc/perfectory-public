@@ -66,6 +66,9 @@ async function buildProxyRequestOptions(req: NextRequest, requestId: string): Pr
   // A listing edit names the version it changes; the platform answers 428 without it.
   const ifMatch = req.headers.get("if-match");
   if (ifMatch) headers["If-Match"] = ifMatch;
+  // A new listing sent twice is made once.
+  const idempotencyKey = req.headers.get("idempotency-key");
+  if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   // The API skips its rate limit for our load test's token too, so it goes on.
   const loadToken = req.headers.get(LOAD_TOKEN_HEADER);
   if (loadToken) headers[LOAD_TOKEN_HEADER] = loadToken;
@@ -266,6 +269,8 @@ async function forward(req: NextRequest, params: { path: string[] }): Promise<Ne
       headers: {
         "content-type": contentType,
         "x-request-id": responseRequestId,
+        // An answer to a session is its member's alone: no cache on the way keeps it.
+        ...(exposureGate.session ? { "cache-control": "private, no-store" } : {}),
       },
     });
   } catch {
@@ -275,7 +280,8 @@ async function forward(req: NextRequest, params: { path: string[] }): Promise<Ne
 }
 
 function isBinaryProxyResponse(contentType: string): boolean {
-  return contentType.toLowerCase().startsWith("image/");
+  const type = contentType.toLowerCase();
+  return type.startsWith("image/") || type.startsWith("application/vnd.mapbox-vector-tile");
 }
 
 export async function GET(req: NextRequest, ctx: { params: Promise<{ path: string[] }> }) {

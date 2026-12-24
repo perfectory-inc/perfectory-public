@@ -209,21 +209,26 @@ function signInMember(member, answers) {
   const answered = Object.assign({ "Content-Type": "application/json" }, siteHeaders);
   signInStep("POST", gongzzang.site + "/api/proxy/me/consents", JSON.stringify({ answers }), answered, jar, "setup consents");
   const list = signInStep("GET", gongzzang.site + flow.member_list, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup member list");
-  if (!(JSON.parse(list.body).listings.length > 0)) throw new Error("a signed-in member's list holds no listing");
+  if (!(JSON.parse(list.body).items.length > 0)) throw new Error("a signed-in member's list holds no listing");
   return cookies;
 }
 
 export function listing_read() {
   begin();
   const [west, south, east, north] = load.sampling.bbox;
-  const x = between(west, east - flow.bbox_degrees);
-  const y = between(south, north - flow.bbox_degrees);
-  const box = [x, y, x + flow.bbox_degrees, y + flow.bbox_degrees].map((value) => value.toFixed(4)).join(",");
-  const [page] = step(flow.steps.list, [request(api + "/v1/listings?bbox=" + box + "&limit=" + flow.page_limit, apiHeaders, "listings", true)]);
-  const listings = (json(page) || { listings: [] }).listings;
-  const chosen = pick(listings, flow.details_per_list);
+  const [shallowest, deepest] = flow.tile_zooms;
+  const zoom = Math.floor(between(shallowest, deepest + 1));
+  // The Web Mercator tile over the point.
+  const latitude = (between(south, north) * Math.PI) / 180;
+  const x = Math.floor(((between(west, east) + 180) / 360) * 2 ** zoom);
+  const y = Math.floor(((1 - Math.asinh(Math.tan(latitude)) / Math.PI) / 2) * 2 ** zoom);
+  const [page] = step(flow.steps.list, [
+    request(api + "/v1/listings?page_size=" + flow.page_limit, apiHeaders, "listings", true),
+    request(api + "/v1/listings/tiles/" + [zoom, x, y].join("/"), apiHeaders, "listing tile"),
+  ]);
+  const chosen = pick((json(page) || { items: [] }).items, flow.details_per_list);
   if (chosen.length === 0) return;
-  step(flow.steps.detail, chosen.map((listing) => request(api + "/v1/listings/" + encodeURIComponent(listing.listing_id), apiHeaders, "listing")));
+  step(flow.steps.detail, chosen.map(({ listing }) => request(api + "/v1/listings/" + encodeURIComponent(listing.listing_id), apiHeaders, "listing")));
 }
 
 export function data_read(data) {
@@ -283,7 +288,7 @@ export function login_page() {
 }
 
 // What a member does to list, up to the save: a photo put in the store through its signed address and confirmed, and a
-// new listing refused for the one reason a load member has, a business it does not represent. No listing is written.
+// new listing refused for the one reason a load member has, a business it has no seat in. No listing is written.
 function listAsMember(cookies) {
   const headers = Object.assign({ "Content-Type": "application/json", Cookie: cookies }, siteHeaders);
   const jar = new http.CookieJar();
@@ -296,7 +301,7 @@ function listAsMember(cookies) {
   const refused = http.post(gongzzang.site + flow.member_new_listing + NO_BUSINESS, "{}", {
     headers, jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: "setup new listing" }, responseCallback: http.expectedStatuses(403),
   });
-  if (refused.status !== 403 || JSON.parse(refused.body).detail !== flow.new_listing_refusal) throw new Error("a new listing answered " + refused.status + ", not that its member is not of the business");
+  if (refused.status !== 403 || JSON.parse(refused.body).code !== flow.new_listing_refusal) throw new Error("a new listing answered " + refused.status + ", not that its member has no seat in the business");
 }
 
 export function member_read() {

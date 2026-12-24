@@ -3,7 +3,7 @@ import { Badge, Card } from "@gongzzang/ui";
 import { useTranslations } from "next-intl";
 import { PhotoTile } from "@/components/media/photo-grid";
 import { useOfferedBadges } from "@/lib/listings/offered";
-import { descriptionText, type Listing, lacksBuilding } from "@/lib/listings/platform";
+import { descriptionText, kindOf, type Listing, lacksBuilding } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { storedPhoto } from "@/lib/media/photo-src";
@@ -24,13 +24,11 @@ interface ListingCardProps {
 export function ListingCard({ data }: ListingCardProps) {
   const t = useTranslations("listings");
   const { push } = usePanelStack();
-  const kind = data.category
-    ? t(`values.Category.${data.category}`)
-    : t(`values.AssetType.${data.asset_type}`);
+  const kind = t(`values.${kindOf(data)}`);
   const price = useListingPrice()(data);
   const offered = useOfferedBadges(data);
   const text = descriptionText(data.description);
-  // The contract leaves an unset price or tag list out: 0 and none (its serde defaults).
+  // The contract leaves an unset price or tag list out: 0 and none.
   const tags = data.tags ?? [];
   const cover = storedPhoto(data.photos?.[0] ?? "");
 

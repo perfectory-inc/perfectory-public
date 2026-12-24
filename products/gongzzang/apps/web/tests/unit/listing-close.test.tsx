@@ -1,6 +1,6 @@
 /**
- * A member takes a listing down whatever its newest version waits for, in the words of what that does: a public one is
- * closed, one in review has its review called off, a draft or a rejection never published is given up.
+ * A member takes back a change or closes what is out, each in the words of what it does: a review is called off, a change
+ * beside a version that stays is thrown away, a listing never published is given up, one that is out ends for a reason.
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -10,7 +10,6 @@ import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const act = vi.fn();
-const upload = vi.fn();
 vi.mock("@/lib/api/api-proxy-client.generated", () => ({
   apiProxyClient: {
     listingAct: { postJson: (...args: unknown[]) => act(...args) },
@@ -26,107 +25,99 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: toastError } }));
 
 import { ListingActions } from "@/components/listings/listing-actions";
 import koMessages from "@/lib/i18n/ko.json";
-import type { Listing } from "@/lib/listings/platform";
+import type { ListingState, MyListing } from "@/lib/listings/mutations";
 
 const ID = "0192f0aa-0000-7000-8000-000000000001";
-const PUBLISHED = "2026-01-02T00:00:00Z";
+type Stands = readonly [ListingState["publication"], ListingState["revision"]];
 
 function show(
-  status: Listing["status"],
-  published_at: string | null,
+  [publication, revision]: Stands,
   transaction_method = "direct",
   submitting = false,
 ): void {
-  const listing = {
-    listing_id: ID,
-    version: 3,
-    status,
-    published_at,
-    transaction_method,
-  } as Listing;
+  const of = {
+    listing: { listing_id: ID, version: 3, transaction_method },
+    state: { publication, revision },
+  } as MyListing;
   render(
     <QueryClientProvider client={new QueryClient()}>
       <NextIntlClientProvider locale="ko" messages={koMessages}>
-        <ListingActions listing={listing} submitting={submitting} />
+        <ListingActions of={of} submitting={submitting} />
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );
 }
 
-it("a listing a report took down says why it does not come back", async () => {
-  const refused = async () =>
-    Response.json({ detail: "in English", reason: "taken_down" }, { status: 403 });
+it("a refused step says why in the platform's words", async () => {
+  const detail = "신고를 확인해 내린 매물이라 다시 올릴 수 없어요";
+  const refused = async () => Response.json({ detail, code: "taken_down" }, { status: 403 });
   act.mockImplementation(() => ky.post("https://gongzzang.invalid", { fetch: refused }));
-  show("draft", null, "brokerage");
+  show(["unpublished", "draft"], "brokerage");
   fireEvent.click(screen.getByRole("button", { name: "바로 올리기" }));
-  await waitFor(() =>
-    expect(toastError).toHaveBeenCalledWith("신고를 확인해 내린 매물이라 다시 올릴 수 없어요"),
-  );
+  await waitFor(() => expect(toastError).toHaveBeenCalledWith(detail));
 });
 
 it("a direct listing just saved asks for its deed, and can be left for later", () => {
-  show("draft", null, "direct", true);
+  show(["unpublished", "draft"], "direct", true);
   const dialog = screen.getByRole("dialog", { name: "소유 확인 서류를 올려 주세요" });
   fireEvent.click(within(dialog).getByText("나중에", { selector: "button" }));
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(act).not.toHaveBeenCalled();
 });
 
-it("a deed sent before the member service knows the listing is sent again", async () => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  const refused = async () =>
-    Response.json({ code: "listing", detail: "내 매물이 아닙니다." }, { status: 422 });
-  upload.mockImplementationOnce(() =>
-    ky.post("https://gongzzang.invalid", { fetch: refused, retry: 0 }).json(),
-  );
-  upload.mockResolvedValue({ document_id: "d" });
-  show("draft", null, "direct", true);
-  const deed = new File(["%PDF"], "deed.pdf", { type: "application/pdf" });
-  const input = document.querySelector('input[type="file"]') as HTMLInputElement;
-  fireEvent.change(input, { target: { files: [deed] } });
-  await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
-  await vi.advanceTimersByTimeAsync(2_500);
-  await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
-  const send = within(screen.getByRole("dialog")).getByRole("button", { name: "검토 요청" });
-  await waitFor(() => expect(send).toHaveProperty("disabled", false));
-  expect(screen.queryByRole("alert")).toBeNull();
-  vi.useRealTimers();
-});
-
-describe("closing a listing", () => {
+describe("taking a listing down", () => {
   beforeEach(() => {
     act.mockReset();
     act.mockResolvedValue({});
   });
 
+  const headers = { "If-Match": '"3"' };
+
   it.each([
-    ["published", PUBLISHED, "닫기"],
-    ["paused", PUBLISHED, "닫기"],
-    ["in_review", PUBLISHED, "닫기"],
-    ["rejected", PUBLISHED, "닫기"],
-    ["draft", PUBLISHED, "닫기"],
-    ["in_review", null, "검토 거두기"],
-    ["rejected", null, "지우기"],
-    ["draft", null, "지우기"],
-  ] as const)("of a listing %s (published %s) says %s", async (status, published, words) => {
-    show(status, published);
+    [["published", "in_review"], "검토 거두기", "withdraw"],
+    [["unpublished", "in_review"], "검토 거두기", "withdraw"],
+    [["published", "draft"], "고친 내용 버리기", "discard"],
+    [["published", "rejected"], "고친 내용 버리기", "discard"],
+    [["closed", "draft"], "고친 내용 버리기", "discard"],
+    [["unpublished", "rejected"], "지우기", "discard"],
+    [["unpublished", "draft"], "지우기", "discard"],
+  ] as const)("a change of one that stands %s says %s", async (stands, words, step) => {
+    show(stands);
 
     fireEvent.click(screen.getByRole("button", { name: words }));
     expect(act).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: words }));
 
-    await waitFor(() =>
-      expect(act).toHaveBeenCalledWith({ id: `${ID}:close` }, { headers: { "If-Match": '"3"' } }),
-    );
+    await waitFor(() => expect(act).toHaveBeenCalledWith({ id: ID, step }, { headers }));
   });
 
+  it.each(["none", "draft", "in_review", "rejected"] as const)(
+    "one that is out is closed for a reason, its change %s",
+    async (revision) => {
+      show(["published", revision]);
+      fireEvent.click(screen.getByRole("button", { name: "닫기" }));
+      const dialog = within(screen.getByRole("dialog"));
+      const close = dialog.getByRole("button", { name: "닫기" });
+      expect(close).toHaveProperty("disabled", true);
+      fireEvent.click(dialog.getByRole("radio", { name: "거래됐어요" }));
+      fireEvent.click(close);
+      await waitFor(() =>
+        expect(act).toHaveBeenCalledWith(
+          { id: ID, step: "close" },
+          { headers, json: { reason: "sold" } },
+        ),
+      );
+    },
+  );
+
   it("leaves a draft its next step", () => {
-    show("draft", null);
+    show(["unpublished", "draft"]);
     expect(screen.getByRole("button", { name: "검토 요청" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "닫기" })).toBeNull();
   });
 
   it("offers nothing on a closed listing", () => {
-    show("closed", PUBLISHED);
+    show(["closed", "none"]);
     expect(screen.queryByRole("button")).toBeNull();
   });
 });

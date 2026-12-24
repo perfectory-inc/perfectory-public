@@ -1,7 +1,8 @@
-import type { Listing } from "@/lib/listings/platform";
+import type { Parcel, Space } from "@/lib/listings/platform";
 
-export type Asset = Listing["assets"][number];
-export type AssetType = Asset["asset_type"];
+export type Facilities = NonNullable<Space["facilities"]>;
+/** What a parcel has of its own: electricity, gas and water. */
+export type Utilities = Omit<Parcel, "pnu" | "place_id" | "place_unresolved_reason">;
 
 /**
  * How a member writes an option. `held` is a bare yes the imported listings carry beside the fields that say it: shown
@@ -9,10 +10,28 @@ export type AssetType = Asset["asset_type"];
  */
 export type FieldKind = "number" | "count" | "yes" | "many" | "one" | "cranes" | "held" | "kept";
 
-type FieldsOf<Key extends keyof Asset> = Record<keyof NonNullable<Asset[Key]>, FieldKind>;
-
-/** The contract's options of each kind of asset, in the order they are asked: the most written ones first. */
-const BUILDING: FieldsOf<"building_options"> = {
+/** What is asked of each, in the order it is asked: the most written ones first. */
+const UNIT = {
+  floor_height_m: "number",
+  contract_power_kw: "number",
+  floor_load_kg_m2: "number",
+  elevator_count: "count",
+  has_freight_elevator: "yes",
+  has_drive_in: "yes",
+  drive_in_vehicle_type: "one",
+  has_parking: "yes",
+  drive_in_structure: "one",
+  hoist_cranes: "cranes",
+  power_rate_type: "one",
+  power_expansion_possible: "yes",
+  directions: "many",
+  has_floor_height: "held",
+  has_floor_load: "held",
+  industry_codes: "kept",
+} as const satisfies Partial<Record<keyof Facilities, FieldKind>>;
+/** With the unit's, every field of the contract. */
+const BUILDING: Partial<Record<keyof Facilities, FieldKind>> &
+  Record<Exclude<keyof Facilities, keyof typeof UNIT>, FieldKind> = {
   floor_height_m: "number",
   contract_power_kw: "number",
   vehicle_access_types: "many",
@@ -54,7 +73,7 @@ const BUILDING: FieldsOf<"building_options"> = {
   has_sewage_treatment: "held",
   industry_codes: "kept",
 };
-const LAND: FieldsOf<"land_options"> = {
+const LAND: Record<keyof Utilities, FieldKind> = {
   electricity_connected: "yes",
   electricity_available: "yes",
   gas_connected: "yes",
@@ -62,53 +81,22 @@ const LAND: FieldsOf<"land_options"> = {
   water_connected: "yes",
   water_available: "yes",
 };
-const UNIT: FieldsOf<"unit_options"> = {
-  floor_height_m: "number",
-  contract_power_kw: "number",
-  floor_load_kg_m2: "number",
-  elevator_count: "count",
-  has_freight_elevator: "yes",
-  has_drive_in: "yes",
-  drive_in_vehicle_type: "one",
-  has_parking: "yes",
-  drive_in_structure: "one",
-  hoist_cranes: "cranes",
-  power_rate_type: "one",
-  power_expansion_possible: "yes",
-  is_knowledge_center: "yes",
-  directions: "many",
-  has_floor_height: "held",
-  has_floor_load: "held",
-  industry_codes: "kept",
-};
 
-export const FIELDS = { building: BUILDING, land: LAND, unit: UNIT } as const satisfies Record<
-  AssetType,
-  Record<string, FieldKind>
->;
-
-/** Where an asset's options stand in it. */
-export const OPTIONS_KEY = {
-  building: "building_options",
-  land: "land_options",
-  unit: "unit_options",
-} as const satisfies Record<AssetType, keyof Asset>;
+export const FIELDS: Readonly<
+  Record<"building" | "unit" | "land", Readonly<Record<string, FieldKind>>>
+> = { building: BUILDING, unit: UNIT, land: LAND };
 
 /** The fields open at once; the rest stand behind "더 적기". */
 export const FIRST_FIELDS = 8;
 
 export type Options = Readonly<Record<string, unknown>>;
 
-export function optionsOf(asset: Asset): Options {
-  return (asset[OPTIONS_KEY[asset.asset_type]] ?? {}) as Options;
-}
+export const facilitiesOf = (space: Space): Options => space.facilities ?? {};
 
-/** `asset` with `options`, or with none when nothing is written. */
-export function withOptions(asset: Asset, options: Options): Asset {
-  const { [OPTIONS_KEY[asset.asset_type]]: _before, ...rest } = asset;
-  return (
-    Object.keys(options).length > 0 ? { ...rest, [OPTIONS_KEY[asset.asset_type]]: options } : rest
-  ) as Asset;
+/** `space` with `options`, or with none when nothing is written. */
+export function withFacilities<Of extends Space>(space: Of, options: Options): Of {
+  const { facilities: _before, ...rest } = space;
+  return (Object.keys(options).length > 0 ? { ...rest, facilities: options } : rest) as Of;
 }
 
 /** `options` with `name` said to be `value`; an empty value takes the field off. */

@@ -7,7 +7,7 @@ import { toast } from "sonner";
 
 import { ListingCard } from "@/components/listings/listing-card";
 import { BOOKMARKS_QUERY_KEY, fetchMyBookmarks, removeBookmark } from "@/lib/listings/bookmarks";
-import { fetchListing } from "@/lib/listings/platform";
+import { fetchListing, listingPanelKey } from "@/lib/listings/platform";
 
 /** 관심 매물: 담은 매물마다 플랫폼 매물을 읽어 목록 카드로 보여 줘요. 내려간 매물은 뺄 수 있게 한 줄로 남겨요. */
 export function BookmarkList(): React.ReactElement {
@@ -18,7 +18,7 @@ export function BookmarkList(): React.ReactElement {
   // The listing panel's own read, under its key: a card opened here is already loaded.
   const listings = useQueries({
     queries: (bookmarks.data ?? []).map((b) => ({
-      queryKey: ["panel", "listing", "summary", b.listing_id],
+      queryKey: listingPanelKey(b.listing_id),
       queryFn: ({ signal }: { signal: AbortSignal }) => fetchListing(b.listing_id, signal),
       staleTime: 5 * 60_000,
     })),
@@ -61,7 +61,7 @@ export function BookmarkList(): React.ReactElement {
                       </div>
                     }
                   >
-                    {(shown) => <ListingCard data={shown} />}
+                    {(shown) => <ListingCard data={shown.listing} />}
                   </QueryState>
                 )}
               </li>

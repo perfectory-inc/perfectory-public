@@ -35,7 +35,7 @@ function valuesOf(schema: Schema): string[] {
   ];
 }
 
-/** `asset_type` is worded as `AssetType`, an option's list under its own name. */
+/** `deal_type` is worded as `DealType`, an option's list under its own name. */
 function wordsOf(property: string): Record<string, string> {
   const pascal = property.replace(/(^|_)([a-z])/g, (_, _start, letter) => letter.toUpperCase());
   return words[pascal] ?? words[property] ?? {};
@@ -43,11 +43,18 @@ function wordsOf(property: string): Record<string, string> {
 
 describe("the listing contract's values", () => {
   it("each have a word, so no screen shows a message's own name", () => {
-    const said = ["Listing", "Asset", "BuildingOptions", "LandOptions", "UnitOptions", "HoistCrane"]
-      .flatMap((name) => Object.entries(schemas[name]?.properties ?? {}))
+    const said = ["Listing", "Space", "Parcel", "Facilities", "HoistCrane", "Occupancy"]
+      .flatMap((name) => {
+        const properties = Object.entries(schemas[name]?.properties ?? {});
+        expect(properties, name).not.toEqual([]);
+        // A `kind` is worded by what it is a kind of.
+        return properties.map(
+          ([property, schema]) => [property === "kind" ? `${name}Kind` : property, schema] as const,
+        );
+      })
       .filter(([property]) => !UNSAID.has(property))
       .flatMap(([property, schema]) => valuesOf(schema).map((value) => [property, value] as const));
-    expect(said).toContainEqual(["asset_type", "building"]);
+    expect(said).toContainEqual(["OccupancyKind", "vacant"]);
     expect(said).toContainEqual(["directions", "north"]);
     expect(said.filter(([property, value]) => !wordsOf(property)[value])).toEqual([]);
   });

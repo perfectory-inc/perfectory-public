@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * 내 매물: a member's listings by status (the platform's five, in the order a member acts on them), each with its
- * edit, its next transition and the reason of a rejection not yet left behind. The office tab reads the listings of
+ * 내 매물: a member's listings by where they stand (in the order a member acts on them), each with its edit, its next
+ * step and the reason of a rejection not yet left behind. The office tab reads the listings of
  * the offices the member holds a place in and the businesses they represent; the platform's rules decide what they may do with each.
  */
 
@@ -14,20 +14,24 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { PlaceName } from "@/components/listings/facilities-fold";
-import { ListingActions, RejectionReason } from "@/components/listings/listing-actions";
+import {
+  ListingActions,
+  type Standing,
+  StandingNotes,
+  standingOf,
+} from "@/components/listings/listing-actions";
 import {
   fetchMyListings,
-  type MyListings as MyListingsPage,
+  type MyListing,
   type MyListingsScope,
   myListingsKey,
 } from "@/lib/listings/mutations";
 import { useOfferedBadges } from "@/lib/listings/offered";
-import { descriptionText, type Listing } from "@/lib/listings/platform";
+import { descriptionText, kindOf } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
-import { scopeOf } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
 
-const ORDER: readonly Listing["status"][] = [
+const ORDER: readonly Standing[] = [
   "draft",
   "rejected",
   "in_review",
@@ -38,8 +42,8 @@ const ORDER: readonly Listing["status"][] = [
 const SCOPES: readonly MyListingsScope[] = ["own", "office"];
 
 /** Whether its seller is still to say what it offers: a factory or a warehouse imported from before the question. */
-const scopeUnsaid = (listing: Listing) =>
-  !scopeOf(listing) && listing.category !== "land" && listing.status !== "closed";
+const scopeUnsaid = ({ listing, state }: MyListing) =>
+  !listing.scope && listing.category !== "land" && standingOf(state) !== "closed";
 
 export function MyListings(): React.ReactElement {
   const t = useTranslations("listingForm.myListings");
@@ -69,34 +73,38 @@ export function MyListings(): React.ReactElement {
 }
 
 /** One listing: what is offered of which address for how much, so a member tells one of theirs from another. */
-function Mine({
-  listing,
-  rejection_reason,
-}: MyListingsPage["listings"][number]): React.ReactElement {
+function Mine({ of }: { of: MyListing }): React.ReactElement {
+  const { listing, state } = of;
   const t = useTranslations("listingForm.myListings");
   const tValue = useTranslations("listings.values");
   const price = useListingPrice();
   const offered = useOfferedBadges(listing, true);
-  const kind = listing.category
-    ? tValue(`Category.${listing.category}`)
-    : tValue(`AssetType.${listing.asset_type}`);
+  const [first] = listing.parcels;
   const text = descriptionText(listing.description);
   return (
     <li className="space-y-2 rounded-md border border-hairline px-4 py-3">
       <p className="text-sm font-medium text-ink">
-        {[kind, tValue(`DealType.${listing.deal_type}`), ...offered, price(listing)].join(" · ")}
+        {[
+          tValue(kindOf(listing)),
+          tValue(`DealType.${listing.deal_type}`),
+          ...offered,
+          price(listing),
+        ].join(" · ")}
       </p>
-      {listing.primary_pnu ? <PlaceName pnu={listing.primary_pnu} /> : null}
+      {first ? <PlaceName pnu={first.pnu} /> : null}
       {text ? <p className="line-clamp-1 text-sm text-muted">{text}</p> : null}
-      <RejectionReason listing={listing} reason={rejection_reason} />
-      {scopeUnsaid(listing) ? (
+      <StandingNotes state={state} />
+      {scopeUnsaid(of) ? (
         <p className="text-sm text-ink">{t(`scopeUnsaid.${listing.deal_type}`)}</p>
       ) : null}
       <div className="flex gap-2">
-        <Button asChild variant="ghost" size="sm">
-          <Link href={ROUTES.listings.edit(listing.listing_id) as Route}>{t("edit")}</Link>
-        </Button>
-        <ListingActions listing={listing} />
+        {/* One a report took down does not come back. */}
+        {state.closed_reason !== "reported" && (
+          <Button asChild variant="ghost" size="sm">
+            <Link href={ROUTES.listings.edit(listing.listing_id) as Route}>{t("edit")}</Link>
+          </Button>
+        )}
+        <ListingActions of={of} />
       </div>
     </li>
   );
@@ -110,7 +118,7 @@ function ScopeList({ scope }: { scope: MyListingsScope }): React.ReactElement {
     queryKey: myListingsKey(scope),
     queryFn: ({ pageParam }) => fetchMyListings(scope, pageParam),
     initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.next_cursor,
+    getNextPageParam: (page) => page.next_page_token,
   });
 
   return (
@@ -118,14 +126,14 @@ function ScopeList({ scope }: { scope: MyListingsScope }): React.ReactElement {
       read={mine}
       failed={t("loadError")}
       empty={t(`empty.${scope}`)}
-      isEmpty={({ pages }) => pages.every((page) => page.listings.length === 0)}
+      isEmpty={({ pages }) => pages.every((page) => page.items.length === 0)}
     >
       {({ pages }) => (
         <div className="space-y-8">
           {ORDER.map((status) => {
             const rows = pages
-              .flatMap((page) => page.listings)
-              .filter((row) => row.listing.status === status);
+              .flatMap((page) => page.items)
+              .filter(({ state }) => standingOf(state) === status);
             if (rows.length === 0) return null;
             return (
               <section key={status} aria-labelledby={`mine-${scope}-${status}`}>
@@ -137,7 +145,7 @@ function ScopeList({ scope }: { scope: MyListingsScope }): React.ReactElement {
                 </h2>
                 <ul className="space-y-3">
                   {rows.map((row) => (
-                    <Mine key={row.listing.listing_id} {...row} />
+                    <Mine key={row.listing.listing_id} of={row} />
                   ))}
                 </ul>
               </section>

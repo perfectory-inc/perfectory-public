@@ -12,6 +12,13 @@ vi.mock("@/lib/listings/mutations", async (original) => ({
   fetchMyListings: vi.fn(),
 }));
 
+/** What stands so, nothing else said of it. */
+const row = (listing: object, publication = "unpublished", revision = "draft") => ({
+  listing: { parcels: [], spaces: [], ...listing },
+  state: { publication, revision },
+});
+const page = (items: object[]) => ({ items, next_page_token: null }) as never;
+
 const shown = () =>
   render(
     <NextIntlClientProvider locale="ko" messages={{ ...koMessages, ...listingMessages }}>
@@ -33,25 +40,14 @@ it("tells one listing from another by the part it offers, its price and its addr
   );
   const listing = {
     listing_id: "one",
-    status: "draft",
     category: "factory",
-    asset_type: "unit",
     deal_type: "sale",
     sale_price_krw: 480_000_000,
-    primary_pnu: pnu,
     scope: "part",
-    assets: [
-      {
-        asset_type: "building",
-        pnu,
-        part: { floors: [{ floor_kind: "above_ground", floor_number: 7 }] },
-      },
-    ],
+    parcels: [{ pnu }],
+    spaces: [{ pnu, floors: [{ floor_kind: "above_ground", floor_number: 7 }] }],
   };
-  vi.mocked(fetchMyListings).mockResolvedValue({
-    listings: [{ listing, rejection_reason: null }],
-    next_cursor: null,
-  } as never);
+  vi.mocked(fetchMyListings).mockResolvedValue(page([row(listing)]));
   shown();
   expect(await screen.findByText("공장 · 매매 · 건물 일부 · 7층 · 4억 8,000만원")).toBeTruthy();
   expect(await screen.findByText("가상도 가상시 가상동 1-2")).toBeTruthy();
@@ -88,53 +84,44 @@ it("names the units its owner offers, so two on one floor are told apart", async
       }),
     ),
   );
-  const row = (listing_id: string, offered: typeof units) => ({
-    listing: {
+  const of = (listing_id: string, offered: typeof units) =>
+    row({
       listing_id,
-      status: "draft",
       category: "factory",
-      asset_type: "unit",
       deal_type: "sale",
       sale_price_krw: 480_000_000,
       scope: "part",
-      assets: offered.map(({ id }) => ({ asset_type: "unit", pnu, unit_id: id })),
-    },
-    rejection_reason: null,
-  });
-  vi.mocked(fetchMyListings).mockResolvedValue({
-    listings: [row("one", units.slice(0, 1)), row("two", units.slice(1, 3))],
-    next_cursor: null,
-  } as never);
+      spaces: offered.map(({ id }) => ({ pnu, unit_id: id })),
+    });
+  vi.mocked(fetchMyListings).mockResolvedValue(
+    page([of("one", units.slice(0, 1)), of("two", units.slice(1, 3))]),
+  );
   shown();
   expect(await screen.findByText("공장 · 매매 · 701호 · 7층 · 4억 8,000만원")).toBeTruthy();
   expect(await screen.findByText("공장 · 매매 · 702호 외 1곳 · 4억 8,000만원")).toBeTruthy();
 });
 
 it("asks the seller of an imported listing what is offered, and nobody who answered or sells land", async () => {
-  const row = (listing_id: string, fields: Record<string, unknown>) => ({
-    listing: {
-      listing_id,
-      status: "published",
-      published_at: "2026-12-01T00:00:00Z",
-      category: "factory",
-      asset_type: "building",
-      deal_type: "sale",
-      ...fields,
-    },
-    rejection_reason: null,
-  });
-  vi.mocked(fetchMyListings).mockResolvedValue({
-    listings: [
-      row("unsaid", {}),
-      row("unsaid-lease", { deal_type: "lease" }),
-      row("said", { scope: "all" }),
-      row("land-listed", { assets: [{ asset_type: "land" }, { asset_type: "building" }] }),
-      row("land", { category: "land" }),
-      row("closed", { status: "closed" }),
-    ],
-    next_cursor: null,
-  } as never);
+  const of = (listing_id: string, fields: object, ...stands: [string?, string?]) =>
+    row({ listing_id, category: "factory", deal_type: "sale", ...fields }, ...stands);
+  vi.mocked(fetchMyListings).mockResolvedValue(
+    page([
+      of("unsaid", {}, "published", "none"),
+      of("unsaid-lease", { deal_type: "lease" }, "published", "none"),
+      of("said", { scope: "all" }, "published", "none"),
+      of("land", { category: "land" }, "published", "none"),
+      of("closed", {}, "closed", "none"),
+    ]),
+  );
   shown();
   expect(await screen.findAllByText(/무엇을 파나요/)).toHaveLength(1);
   expect(screen.getAllByText(/무엇을 빌려주나요/)).toHaveLength(1);
+});
+
+it("puts a closed listing being changed with the others being changed", async () => {
+  const listing = { listing_id: "one", category: "land", deal_type: "sale" };
+  vi.mocked(fetchMyListings).mockResolvedValue(page([row(listing, "closed", "draft")]));
+  shown();
+  expect(await screen.findByRole("heading", { name: /아직 안 올렸어요/ })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "고친 내용 버리기" })).toBeTruthy();
 });
