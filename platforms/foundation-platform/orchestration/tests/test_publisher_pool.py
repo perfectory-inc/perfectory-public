@@ -31,10 +31,8 @@ LANE_COMMANDS = {
     # Its children open the steward database one step at a time.
     "run-lineage-stewardship": {f"{SERVICE}/lineage_review_items_load.rs": {"connect"},
                                 f"{SERVICE}/lineage_steward_fold.rs": {"connect"}},
-    # The edition's file ingest (a child process) writes config.max_in_flight files at a time.
-    "collect-vworld-parcel-edition": {f"{COLLECTION}/vworld_dataset_file_ingest.rs": {"connect", "connect_concurrent"}},
-    # The same file ingest, for the 30527 files (W101e): config.max_in_flight files at a time.
-    "collect-vworld-parcel-number-change": {f"{COLLECTION}/vworld_dataset_file_ingest.rs": {"connect", "connect_concurrent"}},
+    # The engine's own landing, one step at a time.
+    "collect-vworld-parcel-edition": {f"{SERVICE}/vworld_parcel_edition_collect.rs": {"connect"}},
     # Its pages (HTTP) and photo stores (R2) run side by side; its ledger writes go one step at a time.
     "collect-courtauction-go-kr": {f"{SERVICE}/courtauction_go_kr_collect.rs": {"connect"}},
     # The HUB lane's plan reads the provider's inventory, and the ledger once for the host import it waits for (W123g).
@@ -43,20 +41,14 @@ LANE_COMMANDS = {
     # Its files' ingest (config.max_in_flight jobs at a time), then its member measurement (config.concurrency objects).
     "collect-building-hub-files": {f"{COLLECTION}/building_hub_bulk_ingest.rs": {"connect", "connect_concurrent"},
                                    f"{COLLECTION}/building_hub_bulk_collect.rs": {"connect_concurrent"}},
-    # The V-World sweep's plan reads the ledger one step at a time: the host import it waits for, then which listed
-    # files Bronze holds (W123g).
-    "collect-vworld-dataset-sweep": {f"{SERVICE}/vworld_dataset_sweep_collect.rs": {"connect"},
-                                     f"{COLLECTION}/vworld_dataset_file_ingest/sweep_plan.rs": {"connect"}},
-    # Its releases' ingest (a child process, config.max_in_flight files at a time), then its member measurement.
-    "collect-vworld-dataset-files": {f"{SERVICE}/vworld_dataset_sweep_collect.rs": {"connect", "connect_concurrent"},
-                                     f"{COLLECTION}/vworld_dataset_file_ingest.rs": {"connect", "connect_concurrent"}},
+    # A lane by release: its plan and its landings one step at a time, then its member measurement (config.concurrency).
+    "collect-plan": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"}},
+    "collect-files": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"}},
     # The ILIS address source: its pages one at a time, its ledger writes one step at a time (W123g).
     "collect-industrial-complex-address-source": {
         f"{SERVICE}/industrial_complex_address_source_collect.rs": {"connect"}},
-    # The V-World sweep's files task (its RAON archives, W123h option B): the files run's pools, which archives Bronze
-    # holds one step at a time, and each file the worker's batch lands through a child import-provider-acquisition-landing.
-    "collect-vworld-raon-archives": {f"{SERVICE}/vworld_dataset_sweep_collect.rs": {"connect", "connect_concurrent"},
-                                     f"{COLLECTION}/vworld_dataset_file_ingest/sweep_plan.rs": {"connect"},
+    # The files run whose files the worker's batch lands, each through a child import-provider-acquisition-landing.
+    "collect-vworld-raon-archives": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"},
                                      f"{COLLECTION}/provider_acquisition_import.rs": {"connect"}},
     # A Silver refresh reads the Bronze ledger once, then loads with DuckDB (the HUB titles lane).
     "run-silver-refresh": {f"{SILVER}/remote_lakehouse_job/silver_refresh.rs": {"connect"}},

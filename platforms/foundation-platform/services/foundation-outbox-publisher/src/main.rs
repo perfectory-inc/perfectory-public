@@ -88,9 +88,7 @@ mod silver_load_lane;
 mod silver_load_objects;
 #[cfg(test)]
 mod test_table_pass;
-mod vworld_dataset_sweep_collect;
 mod vworld_parcel_edition_collect;
-mod vworld_parcel_number_change_collect;
 mod vworld_raon_archives_collect;
 use foundation_publisher_core::industrial_complex_gold_profile_store;
 mod answers_file;
@@ -171,9 +169,6 @@ mod unit_official_price_projection_load;
 mod unit_official_price_versions_build;
 mod zoning_handoff_export;
 use foundation_publisher_collection::vworld_cadastral_silver_shard_export;
-use foundation_publisher_collection::vworld_dataset_collection_plan;
-use foundation_publisher_collection::vworld_dataset_file_ingest;
-use foundation_publisher_collection::vworld_dataset_file_inventory;
 use foundation_publisher_tiles::vector_tile_runtime_promote;
 
 const TOKIO_WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
@@ -201,14 +196,8 @@ enum Command {
     CollectDataGoKrRtms,
     #[command(name = "collect-vworld-parcel-edition")]
     CollectVWorldParcelEdition,
-    #[command(name = "collect-vworld-dataset-sweep")]
-    CollectVWorldDatasetSweep,
-    #[command(name = "collect-vworld-dataset-files")]
-    CollectVWorldDatasetFiles,
     #[command(name = "collect-vworld-raon-archives")]
     CollectVWorldRaonArchives,
-    #[command(name = "collect-vworld-parcel-number-change")]
-    CollectVWorldParcelNumberChange,
     #[command(name = "collect-building-hub-bulk")]
     CollectBuildingHubBulk,
     #[command(name = "collect-building-hub-files")]
@@ -231,6 +220,10 @@ enum Command {
     LoadCourtauctionGoKrSilver,
     #[command(name = "collect")]
     Collect,
+    #[command(name = "collect-plan")]
+    CollectPlan,
+    #[command(name = "collect-files")]
+    CollectFiles,
     #[command(name = "collect-juso-electronic-map")]
     CollectJusoElectronicMap,
     #[command(name = "plan-silver-load-objects")]
@@ -337,8 +330,6 @@ enum Command {
     IngestBuildingHubBulkFile,
     #[command(name = "plan-building-hub-bulk-collection")]
     PlanBuildingHubBulkCollection,
-    #[command(name = "plan-vworld-dataset-collection")]
-    PlanVWorldDatasetCollection,
     #[command(name = "publish-administrative-boundary-postgis")]
     PublishAdministrativeBoundaryPostgis,
     #[command(name = "publish-industrial-complex-boundary-postgis")]
@@ -432,10 +423,6 @@ enum Command {
     ImportProviderAcquisitionLanding,
     #[command(name = "load-industrial-complex-canonical")]
     LoadIndustrialComplexCanonical,
-    #[command(name = "ingest-vworld-dataset-files")]
-    IngestVWorldDatasetFiles,
-    #[command(name = "inventory-vworld-dataset-files")]
-    InventoryVWorldDatasetFiles,
     #[command(name = "publish-industrial-complex-gold-pointer")]
     PublishIndustrialComplexGoldPointer,
     #[command(name = "show-parcel-by-pnu-serving-state")]
@@ -644,12 +631,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CollectDataGoKrOnbid => Box::pin(data_go_kr_onbid_collect::run()),
         Command::CollectDataGoKrRtms => Box::pin(data_go_kr_rtms_collect::run()),
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
-        Command::CollectVWorldDatasetSweep => Box::pin(vworld_dataset_sweep_collect::run()),
-        Command::CollectVWorldDatasetFiles => Box::pin(vworld_dataset_sweep_collect::run_files()),
         Command::CollectVWorldRaonArchives => Box::pin(vworld_raon_archives_collect::run()),
-        Command::CollectVWorldParcelNumberChange => {
-            Box::pin(vworld_parcel_number_change_collect::run())
-        }
         Command::CollectBuildingHubBulk => Box::pin(building_hub_bulk_collect::run()),
         Command::CollectBuildingHubFiles => Box::pin(building_hub_bulk_collect::run_files()),
         Command::LoadDataGoKrOnbidSilver => Box::pin(onbid_silver_load::run()),
@@ -673,6 +655,8 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             bail!("check-courtauction-go-kr-reach runs on Linux only (BoringSSL)")
         }),
         Command::Collect => Box::pin(collect::run::run()),
+        Command::CollectPlan => Box::pin(collect::lane::plan()),
+        Command::CollectFiles => Box::pin(collect::lane::files(None)),
         Command::CollectJusoElectronicMap => Box::pin(juso_electronic_map_collect::run()),
         Command::PlanSilverLoadObjects => Box::pin(silver_load_objects::run()),
         Command::ReconcileMedia => Box::pin(media_reconcile::run()),
@@ -818,7 +802,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::PlanBuildingHubBulkCollection => {
             Box::pin(building_hub_bulk_collection_plan::run())
         }
-        Command::PlanVWorldDatasetCollection => Box::pin(vworld_dataset_collection_plan::run()),
         Command::RunSilverRefresh => Box::pin(remote_lakehouse_job::run_silver_refresh()),
         Command::PublishAdministrativeBoundaryPostgis => {
             Box::pin(administrative_boundary_postgis_publish::run())
@@ -894,8 +877,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(industrial_complex_gold_pointer_publish::run())
         }
         Command::PublishOutboxOnce => Box::pin(run_publisher_once()),
-        Command::IngestVWorldDatasetFiles => Box::pin(vworld_dataset_file_ingest::run()),
-        Command::InventoryVWorldDatasetFiles => Box::pin(vworld_dataset_file_inventory::run()),
         Command::RegisterServingSourceLineage => Box::pin(serving_source_lineage_register::run()),
         Command::RunPublisher => Box::pin(run_publisher()),
         // main() runs it before any runtime starts and exits with its outcome.

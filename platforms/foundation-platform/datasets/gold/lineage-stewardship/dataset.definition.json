@@ -216,8 +216,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "ingest-vworld-dataset-files",
-        "collect-vworld-parcel-number-change",
+        "collect",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs"
       ],
       "source_slugs": [

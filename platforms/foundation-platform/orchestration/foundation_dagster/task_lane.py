@@ -6,7 +6,7 @@ Graviton with its reason, and orchestration/tests/test_task_lane.py allows no ot
 
 - The plan's command reports them as `task_files` (releases); `task_keys` makes them the partitions of the lane's
   files with the task's `key_prefix`, and `split` gives a files run's partitions back as the ones its own command
-  runs and the releases the task takes. A plan gives the task the catalog's count (the command's own limit); an
+  runs and the releases the task takes. A plan gives the task the contract's count (`files_per_run`); an
   attended plan run's tag MAX_TASK_FILES_TAG sets another count for that run (`plan_environment`), as the backlog's
   rounds did (W123n, W123o; until the backlog started, the contract kept the task to attended runs).
 - `collect(context, job_id, lane, platform, releases)`, in the files step (the AWS location's own run task, with the
@@ -32,8 +32,7 @@ import zlib
 
 from foundation_dagster import collect_lane
 
-# An attended plan run's count of the files its task takes (a whole number), which the plan's command gets as
-# `<env_prefix>_MAX_TASK_FILES`.
+# An attended plan run's count of the files its task takes (a whole number), in place of the contract's `files_per_run`.
 MAX_TASK_FILES_TAG = "perfectory-platform/max-task-files"
 # What an attended plan run that gave its task a backlog set its lane's pool to (`<pool>=<slots>`, W123n).
 BACKLOG_WIDTH_TAG = "perfectory-platform/backlog-width"
@@ -54,12 +53,12 @@ def task_lanes(platform):
 
 
 def plan_environment(lane, tags):
-    """What a plan run's command gets from its run's tags: an attended run's count of the files its task takes, or
-    nothing, and the command gives the task the catalog's count."""
-    task = lane.get("files", {}).get("task")
-    count = tags.get(MAX_TASK_FILES_TAG)
-    if task is None or count is None:
+    """The count of the files its task takes, for a plan run's command (`<env_prefix>_MAX_TASK_FILES`): the run's tag's,
+    or the contract's."""
+    declared = files_per_run(lane)
+    if declared is None:
         return {}
+    count = tags.get(MAX_TASK_FILES_TAG, str(declared))
     if not count.isdigit():
         raise collect_lane.RunFailed(f"the tag {MAX_TASK_FILES_TAG} is not a whole number")
     return {f"{lane['env_prefix']}_MAX_TASK_FILES": count}
@@ -68,8 +67,7 @@ def plan_environment(lane, tags):
 def files_per_run(lane):
     """How many of the lane's files one run takes, the contract's `files.task.files_per_run` (the files a plan gives the
     task, W123o); None for a lane without it, whose files run one a run."""
-    declared = lane.get("files", {}).get("task", {}).get("files_per_run")
-    return None if declared is None else int(collect_lane.declared_name(declared))
+    return lane.get("files", {}).get("task", {}).get("files_per_run")
 
 
 def backlog_width(lane, tags, added):

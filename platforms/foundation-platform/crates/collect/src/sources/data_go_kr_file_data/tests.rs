@@ -46,7 +46,11 @@ impl Bench {
         let http = Http::new(&self.spec, &self.portal.uri())?;
         let at = chrono::DateTime::parse_from_rfc3339("2099-01-02T03:04:05Z")?.to_utc();
         let mut out = Bronze::new(&self.spec, dataset, seen, &self.ledger, &self.storage, at);
-        let failed = collect(&of_dataset(dataset), &http, &mut out).await;
+        let failed = collect(&of_dataset(dataset)?, &http, &mut out)
+            .await
+            .into_iter()
+            .map(|(what, error)| format!("{what}: {error:#}"))
+            .collect();
         let landed = out.landed();
         Ok((out.seen, landed, failed))
     }
@@ -176,12 +180,16 @@ fn unzipped(root: &Path, key: &str) -> anyhow::Result<String> {
 
 #[test]
 fn every_dataset_is_a_bronze_source_of_its_own() -> anyhow::Result<()> {
-    let (spec, make) = sources::named("data-go-kr-file-data")?;
+    let (spec, _) = sources::named("data-go-kr-file-data")?;
     assert_eq!(spec.datasets.len(), 17);
     for (slug, dataset) in &spec.datasets {
         assert_eq!(spec.bronze_source(dataset)?, format!("datagokr__{slug}"));
         let earlier = matches!(&dataset.mode, Mode::Files(files) if files.past_per_run.is_some());
-        assert_eq!(make(dataset).len(), if earlier { 2 } else { 1 }, "{slug}");
+        assert_eq!(
+            of_dataset(dataset)?.len(),
+            if earlier { 2 } else { 1 },
+            "{slug}"
+        );
     }
     let picked = spec.selected("airport, port")?;
     assert_eq!(
@@ -373,7 +381,7 @@ async fn a_run_asks_at_most_its_cap_of_earlier_editions() -> anyhow::Result<()> 
     bench.list(&rows).await;
     let mut seen = nothing(slug);
     seen.note(&keys[5], FILE_ID, Utc::now()).await?;
-    let sources = of_dataset(&bench.spec.datasets[slug]);
+    let sources = of_dataset(&bench.spec.datasets[slug])?;
     let http = Http::new(&bench.spec, &bench.portal.uri())?;
     let owed = sources[1].plan(&seen, &http).await?;
     let owed: Vec<&str> = owed.iter().map(|task| task.0.as_str()).collect();
