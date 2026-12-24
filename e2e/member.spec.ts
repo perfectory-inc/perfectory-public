@@ -5,6 +5,12 @@ test("회원: 로그인하면 보려던 화면이 열리고, 없는 주소는 �
   await signIn(page, "/profile");
   await expect(page.getByRole("heading", { name: "내 정보" })).toBeVisible();
   await accessible(page);
+  // Nothing here verifies who somebody is, and the page says what the service answered.
+  await page.goto("/me/brokerage");
+  await page.getByRole("radio", { name: "중개사무소예요" }).check();
+  await page.getByLabel("중개사무소 등록번호").fill("99999-2026-00001");
+  await page.getByRole("button", { name: "인증하기", exact: true }).click();
+  await expect(page.getByText("본인인증 준비 중이에요")).toBeVisible();
   await page.goto("/nowhere");
   await expect(page.getByRole("heading", { name: "페이지를 찾을 수 없어요" })).toBeVisible();
   await accessible(page);
