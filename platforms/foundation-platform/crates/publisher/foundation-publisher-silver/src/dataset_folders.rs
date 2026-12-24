@@ -56,7 +56,7 @@ struct Folder {
     path: &'static str,
     /// Its `dataset.yaml`.
     definition: &'static str,
-    /// Its SQL files, each by its name, and the contract files it names, each by its path under the platform.
+    /// Its SQL files, each by its name, and the contract and function files it names, each by its path under the platform.
     sql: &'static [(&'static str, &'static str)],
     read: OnceLock<Dataset>,
 }
@@ -76,7 +76,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 13] = [
+static FOLDERS: [Folder; 14] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -94,6 +94,48 @@ static FOLDERS: [Folder; 13] = [
                 include_str!(
                     "../../../../datasets/by-pnu/building-permits/regular_inspections.sql"
                 ),
+            ),
+        ],
+    ),
+    Folder::new(
+        "by-pnu/building-profile",
+        include_str!("../../../../datasets/by-pnu/building-profile/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/by-pnu/building-profile/document.sql"),
+            ),
+            (
+                "buildings.sql",
+                include_str!("../../../../datasets/by-pnu/building-profile/buildings.sql"),
+            ),
+            (
+                "floors.sql",
+                include_str!("../../../../datasets/by-pnu/building-profile/floors.sql"),
+            ),
+            (
+                "units.sql",
+                include_str!("../../../../datasets/by-pnu/building-profile/units.sql"),
+            ),
+            (
+                "unit_parcels.sql",
+                include_str!("../../../../datasets/by-pnu/building-profile/unit_parcels.sql"),
+            ),
+            (
+                "prices.sql",
+                include_str!("../../../../datasets/by-pnu/building-profile/prices.sql"),
+            ),
+            (
+                "datasets/functions/catalog_id.sql",
+                include_str!("../../../../datasets/functions/catalog_id.sql"),
+            ),
+            (
+                "datasets/functions/evidenced_building.sql",
+                include_str!("../../../../datasets/functions/evidenced_building.sql"),
+            ),
+            (
+                "contracts/lakehouse/building-unit-handoff.json",
+                include_str!("../../../../contracts/lakehouse/building-unit-handoff.json"),
             ),
         ],
     ),

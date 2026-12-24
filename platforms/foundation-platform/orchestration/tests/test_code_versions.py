@@ -183,6 +183,24 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                 elif build in stages:
                     self.assertTrue(any(path.endswith("_stage.rs") for path in found["entry"]), found["entry"])
 
+    def test_a_function_file_counts_for_the_folders_that_name_it_alone(self):
+        folders = {path.parent.relative_to(PLATFORM / "datasets").as_posix(): path.read_text(encoding="utf-8")
+                   for path in (PLATFORM / "datasets").glob("*/*/dataset.yaml")}
+        lane = {"environment": {code_versions.SELECTOR: "build-synthetic"}}
+        named = set()
+        for folder, definition in folders.items():
+            with mock.patch.object(code_versions, "_kind_folders", return_value={"build-synthetic": folder}):
+                files = code_versions._folder_files(PLATFORM, lane)
+            functions = {path for path in files if path.startswith("datasets/functions/")}
+            self.assertEqual(bool(functions), "\nfunctions:\n" in definition, folder)
+            for path in functions:
+                self.assertIn(path, definition)
+            named |= functions
+            if folder == "by-pnu/building-profile":
+                self.assertIn("contracts/lakehouse/building-unit-handoff.json", files)
+        self.assertEqual(named, {path.relative_to(PLATFORM).as_posix()
+                                 for path in (PLATFORM / "datasets" / "functions").iterdir()}, "a function no folder names")
+
     def test_two_builds_of_different_stages_have_different_versions(self):
         self.assertNotEqual(code_versions.rust_version(PLATFORM, LANES["gold_place_id_versions_build"]),
                             code_versions.rust_version(PLATFORM, LANES["gold_court_auction_versions_build"]))
