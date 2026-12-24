@@ -35,7 +35,7 @@ struct Placed {
     rounds: &'static str,
 }
 
-static COMPARISONS: [Comparison; 4] = [
+static COMPARISONS: [Comparison; 5] = [
     Comparison {
         job: "build-parcel-sub-parcels-versions",
         folder: "by-pnu/sub-parcels",
@@ -46,6 +46,13 @@ static COMPARISONS: [Comparison; 4] = [
         job: "build-parcel-building-permits-versions",
         folder: "by-pnu/building-permits",
         held: "building_permit_total",
+        placed: None,
+    },
+    // The folder files a register row under the number its parcel stands under now, the stage under the one it names.
+    Comparison {
+        job: "build-building-profile-versions",
+        folder: "by-pnu/building-profile",
+        held: "json_array_length(buildings_json) + json_array_length(unlinked_units_json)",
         placed: None,
     },
     Comparison {
@@ -154,7 +161,7 @@ pub(super) async fn run(kind: &KindBuild, comparison: &Comparison) -> anyhow::Re
     let content = differ(connection, &columns.join(", "))?;
     columns.push("row_digest");
     let compared = json!({
-        "sides": sides, "content": content,
+        "sides": sides, "parcels": differ(connection, "pnu")?, "content": content,
         "placed": comparison.placed.as_ref().map(|placed| placed_apart(connection, placed.entries)).transpose()?,
         "digest": differ(connection, "pnu, row_digest")?,
         "first_differences": first_differences(connection, &columns)?,
