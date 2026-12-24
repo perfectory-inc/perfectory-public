@@ -43,6 +43,10 @@
   transform: rotate(180deg);
 }
 
+.accordion__body {
+  padding-bottom: 16px;
+}
+
 .accordion__panel {
   overflow: hidden;
   height: var(--disclosure-panel-height);
