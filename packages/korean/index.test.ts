@@ -1,0 +1,74 @@
+import { describe, expect, it } from "vitest";
+import {
+  formatAgo,
+  formatArea,
+  formatAreaM2,
+  formatAreaPyeong,
+  formatBusinessNo,
+  formatClock,
+  formatDay,
+  formatManwon,
+  formatPnu,
+  formatPriceKrw,
+  formatTime,
+  koreaToday,
+  lotOfPnu,
+} from "./index";
+
+describe("금액과 면적", () => {
+  it.each([
+    [0, "0원"],
+    [800_000, "800,000원"],
+    [1_000_000, "100만원"],
+    [345_678_000, "3억 4,567만 8,000원"],
+    [1_500_000_000_000, "1조 5,000억원"],
+  ])("%d원", (won, said) => expect(formatPriceKrw(won)).toBe(said));
+
+  it.each([
+    [0, "0원"],
+    [50, "50만원"],
+    [8000, "8,000만원"],
+    [20_000, "2억원"],
+    [52_300, "5억 2,300만원"],
+  ])("%d만원", (manwon, said) => expect(formatManwon(manwon)).toBe(said));
+
+  it("㎡ 와 평", () => {
+    expect(formatAreaM2(84.97)).toBe("84.97㎡");
+    expect(formatAreaPyeong(400)).toBe("121.0평");
+    expect(formatArea(3305.5)).toBe("3,305.5㎡ (999.9평)");
+  });
+});
+
+describe("날짜는 보는 컴퓨터가 아니라 서울의 것", () => {
+  // 서울에서는 다음 날 0시 5분.
+  const at = "2026-11-30T15:05:00Z";
+
+  it("날과 때", () => {
+    expect(formatDay(at)).toBe("2026년 12월 1일");
+    expect(formatDay("2015-03-02")).toBe("2015년 3월 2일");
+    expect(formatTime(at)).toBe("2026. 12. 1. 오전 12:05");
+    expect(formatClock(at)).toBe("오전 12:05");
+    expect(koreaToday(new Date(at))).toBe("2026-12-01");
+  });
+
+  it.each([
+    [-5, "방금"],
+    [59, "방금"],
+    [60, "1분 전"],
+    [3600, "1시간 전"],
+    [47 * 3600, "47시간 전"],
+    [48 * 3600, "2일 전"],
+  ])("%d초 뒤", (seconds, said) =>
+    expect(formatAgo(at, new Date(Date.parse(at) + seconds * 1000))).toBe(said),
+  );
+});
+
+describe("번호", () => {
+  it("모양이 맞을 때만 나눈다", () => {
+    expect(formatBusinessNo("9999900001")).toBe("999-99-00001");
+    expect(formatBusinessNo("99999")).toBe("99999");
+    expect(lotOfPnu("9999900000203000001")).toBe("산 300-1");
+    expect(formatPnu("9999900000100120000")).toBe("9999900000 12");
+    expect(formatPnu("99999")).toBe("99999");
+  });
+});

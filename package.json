@@ -1,0 +1,11 @@
+{
+  "name": "perfectory",
+  "private": true,
+  "license": "UNLICENSED",
+  "description": "웹 둘(공짱, 더니어)과 둘이 함께 쓰는 꾸러미",
+  "packageManager": "pnpm@12.21.0",
+  "engines": {
+    "node": "24.24.0",
+    "pnpm": "12.21.0"
+  }
+}

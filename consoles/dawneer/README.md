@@ -45,7 +45,7 @@ consoles/dawneer/
 
 | 무엇 | 어디 |
 |---|---|
-| 이미지 | `Dockerfile`. CI 가 서명한 릴리스에 든다. 호스트는 빌드하지 않는다 |
+| 이미지 | `Dockerfile`(짓는 자리는 저장소 맨 위: 화면이 `packages/` 와 맨 위 잠금 파일을 읽는다). CI 가 서명한 릴리스에 든다. 호스트는 빌드하지 않는다 |
 | 컨테이너 | AWS 직원 작업(`platforms/foundation-platform/infra/aws/staff.tf`, 계약 `aws-platform.contract.json` 의 `staff`)의 `console`. 같은 작업의 foundation-api·identity-api 를 루프백으로 부르고, 같은 작업의 cloudflared 가 콘솔 터널에 붙는다. 데이터 호스트의 콘솔은 W130e 에 은퇴했다 |
 | 켜지는 조건 | 계약 `staff.serving`(issuer 가 AWS 에서 답한 뒤) |
 | 설정 | `DAWNEER_PUBLIC_BASE_URL`, `DAWNEER_ZITADEL_ISSUER_URL`, `DAWNEER_ZITADEL_INTERNAL_URL`(요청마다 토큰의 지금 상태를 묻는 Zitadel 의 사설 이름. 없으면 발급자 주소), `DAWNEER_ZITADEL_PROJECT_ID`, `DAWNEER_ZITADEL_ORG_ID`(직원 조직, 로그인이 그 조직에서만 찾음), `DAWNEER_FOUNDATION_API_BASE_URL`, `DAWNEER_LISTING_API_BASE_URL`(매물 검토, API 엣지), `DAWNEER_DOCUMENT_PHOTO_ORIGIN`(검토자가 보는 사업자등록증 사진이 있는 곳, 화면의 콘텐츠 정책이 그림을 허용하는 주소), `DAWNEER_BIND`, `DAWNEER_WEB_DIR`, 그리고 신원 설정(`infra/identity-zitadel` 의 결과 비밀)이 준 `OIDC_CLIENT_ID`·`OIDC_CLIENT_SECRET` |

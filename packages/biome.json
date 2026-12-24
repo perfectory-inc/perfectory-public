@@ -1,0 +1,13 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.5.12/schema.json",
+  "extends": [
+    "../tools/biome/one-library-per-role.jsonc",
+    "../tools/biome/web.jsonc"
+  ],
+  "files": {
+    "includes": [
+      "**",
+      "!**/node_modules"
+    ]
+  }
+}
