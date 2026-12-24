@@ -1,0 +1,38 @@
+# Measurement only, never merged: the same work by each release profile's program, turn about on one machine.
+name: measure-profile-speed
+on:
+  push:
+    branches: [w/t5-measure-speed]
+permissions:
+  contents: read
+jobs:
+  speed:
+    runs-on: ubuntu-24.04-arm
+    container: rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e
+    timeout-minutes: 90
+    env:
+      SQLX_OFFLINE: "true"
+    defaults:
+      run:
+        shell: bash
+        working-directory: platforms/foundation-platform
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Generate the declared artifacts
+        working-directory: .
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE" && bash scripts/ci/generate-declared.sh
+      - run: apt-get update && apt-get install -y --no-install-recommends cmake pkg-config libclang-dev
+      - name: Build the three programs
+        run: |
+          for each in thin:1 off:1 off:16; do
+            export CARGO_PROFILE_RELEASE_LTO="${each%:*}" CARGO_PROFILE_RELEASE_CODEGEN_UNITS="${each#*:}" CARGO_TARGET_DIR="$RUNNER_TEMP/${each/:/-}"
+            cargo build --locked --release -p foundation-publisher-by-pnu --example measure_profile
+            ls -l "$CARGO_TARGET_DIR/release/examples/measure_profile"
+          done
+      - name: Turn about, five rounds
+        run: |
+          for round in 1 2 3 4 5; do for each in thin-1 off-1 off-16; do
+            printf '%s ' "$each"; "$RUNNER_TEMP/$each/release/examples/measure_profile"
+          done; done
