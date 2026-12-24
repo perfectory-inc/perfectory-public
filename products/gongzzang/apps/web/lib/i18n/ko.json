@@ -101,10 +101,11 @@
       "parcelRequired": "주소를 찾아 골라 주세요",
       "required": "골라 주세요",
       "amountMin": "금액은 0 보다 커야 해요",
-      "amountRequired": "이 거래 종류는 이 금액이 필요해요"
+      "amountRequired": "이 거래 종류는 이 금액이 필요해요",
+      "buildingsUnread": "건물을 아직 불러오지 못했어요. 위에서 다시 불러와 주세요",
+      "nothingOffered": "내놓는 건물을 하나는 골라 주세요"
     },
     "labels": {
-      "unitOnly": "건물 한 칸(호실)만 내놓아요",
       "negotiable": "가격을 협의할 수 있어요",
       "amount": "{field} (원)",
       "description": "설명",
@@ -113,7 +114,7 @@
     },
     "parcels": {
       "label": "매물 주소",
-      "hint": "주소를 고르면 땅의 면적을 보여 드려요. 맞는지 확인해 주세요. 여러 땅에 걸친 매물은 주소를 더 고르면 돼요.",
+      "hint": "주소를 고르면 그곳의 건물을 보여 드려요. 건물에 딸린 땅은 따로 고르지 않아도 돼요. 다른 주소도 함께 내놓으면 더 고르세요.",
       "placeholder": "지번이나 도로명주소로 찾기",
       "addAnother": "주소 더 고르기",
       "empty": "주소를 찾지 못했어요. 동과 번지, 또는 도로명과 건물번호까지 적어 주세요.",
@@ -122,7 +123,31 @@
       "loadingFacts": "면적을 불러오는 중…",
       "unread": "주소를 불러오지 못했어요",
       "noFacts": "면적 정보를 불러오지 못했어요",
-      "remove": "{address} 빼기"
+      "remove": "{address} 빼기",
+      "main": "대표 주소",
+      "makeMain": "대표 주소로",
+      "offers": "이 주소에서 내놓는 것",
+      "offered": {
+        "building": "건물",
+        "land": "땅만",
+        "unit": "건물 안의 호실"
+      },
+      "other": {
+        "building": "건물 {n}",
+        "unlisted": "대장에서 찾지 못한 건물 {n}",
+        "land": "땅",
+        "unit": "호실 {n}"
+      },
+      "removeOther": "{what} 빼기",
+      "addUnit": "호실 더하기",
+      "buildings": {
+        "list": "이 주소의 건물",
+        "choose": "내놓지 않는 건물은 꺼 주세요",
+        "loading": "건물을 불러오는 중…",
+        "none": "건축물대장에서 이 주소의 건물을 찾지 못했어요. 대장에 없는 건물로 올라가요.",
+        "unread": "건축물대장을 불러오지 못했어요",
+        "without": "건물을 고르지 않고 적기"
+      }
     },
     "submit": {
       "idle": "매물 등록",
@@ -218,6 +243,25 @@
       "moveLater": "{index}번째 사진을 뒤로",
       "remove": "{index}번째 사진 빼기",
       "removeShort": "빼기"
+    },
+    "offering": "내놓는 것: {what}",
+    "counted": {
+      "building": "건물 {count}동",
+      "land": "땅 {count}곳",
+      "unit": "호실 {count}칸"
+    },
+    "options": {
+      "open": "시설 정보 적기 (선택)",
+      "written": "시설 정보 {count}개 적음",
+      "more": "더 적기",
+      "sameAsBefore": "앞 건물과 같게",
+      "cranes": {
+        "add": "더하기",
+        "kind": "{n}번째 종류",
+        "capacity": "{n}번째 톤수",
+        "tons": "톤",
+        "remove": "{n}번째 빼기"
+      }
     }
   },
   "bookmark": {

@@ -111,6 +111,7 @@ it("has the prices on their way before a building's units are opened", async () 
     buildings: [
       {
         id: BUILDING_ID,
+        register_pk: "99999-1",
         name: "",
         purpose: null,
         total_area_m2: null,
@@ -130,6 +131,7 @@ it("asks for no prices for a parcel without units", async () => {
     buildings: [
       {
         id: "00000000-0000-8000-8000-000000000003",
+        register_pk: "99999-1",
         name: "",
         purpose: null,
         total_area_m2: null,
