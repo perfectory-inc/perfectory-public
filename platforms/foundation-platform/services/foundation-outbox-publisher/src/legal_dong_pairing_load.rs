@@ -18,11 +18,12 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{
+    lakehouse_data_commit::LakehouseDataCommitter, legal_dong_table::FullTableContract,
+};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     legal_dong_code_change_stage::ChangeRow,
-    legal_dong_code_snapshot_stage::FullTableContract,
     legal_dong_pairing_rules::{
         crosswalk_of_changes, db_decisions, edition_evidence, judge_run, judgement_summary,
         official_links, projection_document, review_handoff, snapshot_rows, validate_summary,

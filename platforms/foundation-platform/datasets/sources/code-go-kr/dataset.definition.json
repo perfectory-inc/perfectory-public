@@ -11,7 +11,7 @@
       "status": "partial",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/code_go_kr_legal_dong_collect.rs",
+        "platforms/foundation-platform/datasets/sources/code-go-kr/source.yaml",
         "platforms/foundation-platform/datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json"
       ],
       "endpoint_catalog_group": "code_go_kr",

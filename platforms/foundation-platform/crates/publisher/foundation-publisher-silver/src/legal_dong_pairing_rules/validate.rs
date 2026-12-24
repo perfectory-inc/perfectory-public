@@ -11,10 +11,8 @@ use super::{
     fold_steward_decisions, pairing_run_id, plan_derivation, Evidence, OfficialLink, Plan,
     PlanInputs, StewardDecision, TableRow,
 };
-use crate::{
-    code_go_kr_legal_dong_contract::CONTRACT_JSON, legal_dong_code_change_stage::ChangeRow,
-    vworld_parcel_editions::cadastral_sido,
-};
+use crate::{legal_dong_code_change_stage::ChangeRow, vworld_parcel_editions::cadastral_sido};
+use foundation_publisher_core::legal_dong_table::CONTRACT_JSON;
 
 /// What a validating run reads.
 #[derive(Clone, Copy, Debug)]

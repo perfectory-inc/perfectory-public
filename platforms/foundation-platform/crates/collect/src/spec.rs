@@ -56,6 +56,7 @@ pub enum Mode {
     Files(Files),
     Pages(Pages),
     Releases(Releases),
+    Table(Table),
 }
 
 /// Whole files, each an edition.
@@ -93,12 +94,40 @@ pub struct Pages {
     pub max_pages: u64,
 }
 
+/// One table a form answers whole, or only its changes since a day.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Table {
+    /// The provider's own name of what is asked.
+    pub operation: String,
+    /// What its one file is called in Bronze.
+    pub file: String,
+    pub path: String,
+    /// The fields that ask for every row.
+    pub form: BTreeMap<String, String>,
+    pub changes: Changes,
+}
+
+/// The fields that narrow the form to what changed from a day on.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Changes {
+    pub from_field: String,
+    pub to_field: String,
+    pub to_day: String,
+    /// How many days before today the day is when it is chosen.
+    pub lookback_days: u16,
+    /// How many days it stays; the whole table is read when it moves.
+    pub kept_days: u16,
+}
+
 /// What a file is, by its bytes.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum FileFormat {
     Zip,
     Csv,
+    Html,
 }
 
 impl Spec {
@@ -164,12 +193,13 @@ impl Spec {
             dataset_name: dataset.slug.clone(),
             base_url: Some(self.base_url.clone()),
             auth_kind: match &dataset.mode {
-                Mode::Files(_) | Mode::Pages(_) => SourceAuthKind::NoAuth,
+                Mode::Files(_) | Mode::Pages(_) | Mode::Table(_) => SourceAuthKind::NoAuth,
                 Mode::Releases(_) => SourceAuthKind::Manual,
             },
             payload_format: match &dataset.mode {
                 Mode::Files(files) => files.format.into(),
                 Mode::Pages(_) => SourcePayloadFormat::Json,
+                Mode::Table(_) => SourcePayloadFormat::Html,
                 Mode::Releases(_) => self
                     .releases
                     .and_then(|releases| releases.format)
@@ -191,15 +221,21 @@ impl Spec {
 }
 
 impl Dataset {
-    /// The dataset in a Bronze key: `<slug>` in the key's alphabet.
+    /// The dataset in a Bronze key: `<slug>` in the key's alphabet, or the name of its one file.
     #[must_use]
     pub fn leaf(&self) -> String {
-        self.slug.replace('_', "-")
+        match &self.mode {
+            Mode::Table(table) => table.file.clone(),
+            _ => self.slug.replace('_', "-"),
+        }
     }
 
-    /// The provider's `id` of one edition in the ledger's alphabet, under the dataset's name.
+    /// The provider's `id` of one edition in the ledger's alphabet, under the dataset's name; a table has no editions.
     #[must_use]
     pub fn edition_id(&self, id: &str) -> String {
+        if matches!(self.mode, Mode::Table(_)) {
+            return self.leaf();
+        }
         format!(
             "{}-{}",
             self.leaf(),
@@ -214,6 +250,7 @@ impl Dataset {
             Mode::Files(files) => format!("fileData{}", files.pk),
             Mode::Pages(pages) => format!("stdData{}", pages.pk),
             Mode::Releases(_) => self.slug.clone(),
+            Mode::Table(table) => table.operation.clone(),
         }
     }
 
@@ -224,7 +261,7 @@ impl Dataset {
     pub fn releases(&self) -> anyhow::Result<&Releases> {
         match &self.mode {
             Mode::Releases(releases) => Ok(releases),
-            Mode::Files(_) | Mode::Pages(_) => {
+            Mode::Files(_) | Mode::Pages(_) | Mode::Table(_) => {
                 bail!("{} is not received by its releases", self.slug)
             }
         }
@@ -236,6 +273,7 @@ impl From<FileFormat> for SourcePayloadFormat {
         match format {
             FileFormat::Zip => Self::Zip,
             FileFormat::Csv => Self::Csv,
+            FileFormat::Html => Self::Html,
         }
     }
 }
@@ -275,6 +313,7 @@ impl FileFormat {
         match self {
             Self::Zip => "zip",
             Self::Csv => "csv",
+            Self::Html => "html",
         }
     }
 
@@ -283,6 +322,7 @@ impl FileFormat {
         match self {
             Self::Zip => "application/zip",
             Self::Csv => "text/csv",
+            Self::Html => "text/html;charset=UTF-8",
         }
     }
 }

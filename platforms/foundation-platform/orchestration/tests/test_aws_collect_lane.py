@@ -166,7 +166,7 @@ sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 
 class Run(unittest.TestCase):
     # A lane that keeps its state in an object of its own.
-    LANE = "legal_dong_code_changes"
+    LANE = "data_go_kr_rtms_collect"
 
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()

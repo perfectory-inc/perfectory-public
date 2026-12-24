@@ -702,19 +702,6 @@ fn industrial_complex_address_source_commands_are_explicit() -> anyhow::Result<(
     Ok(())
 }
 
-/// The 법정동 code change source collector: one subcommand, two stages by env.
-#[test]
-fn code_go_kr_legal_dong_collect_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "collect-code-go-kr-legal-dong"
-        ])?,
-        Command::CollectCodeGoKrLegalDong
-    );
-    Ok(())
-}
-
 /// The Onbid public-auction collector: one subcommand, every due API in one run.
 #[test]
 fn data_go_kr_onbid_collect_command_is_explicit() -> anyhow::Result<()> {
