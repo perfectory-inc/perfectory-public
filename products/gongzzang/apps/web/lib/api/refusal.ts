@@ -1,3 +1,4 @@
+import { PlatformError } from "@perfectory/platform";
 import { isHTTPError } from "ky";
 
 /**
@@ -5,7 +6,6 @@ import { isHTTPError } from "ky";
  * ky has already read the answer's body into `error.data`; `error.response` cannot be read again.
  */
 export function refusalOf(error: unknown): Readonly<Record<string, unknown>> {
-  if (!isHTTPError<unknown>(error)) return {};
-  const { data } = error;
+  const data = error instanceof PlatformError ? error.body : isHTTPError(error) ? error.data : null;
   return typeof data === "object" && data !== null ? (data as Record<string, unknown>) : {};
 }
