@@ -534,7 +534,7 @@
     "automation": {
       "minimum_interval_seconds": 300,
       "paused": true,
-      "paused_reason": "What collects or builds data waits (owner 2026-12-19: every code change lands first, then one paid run; that run has no date since 2026-12-23): each lane's sensor, and what follows a lane, starts STOPPED in code (instigators.default_status), so a sensor new in a release starts no run. The restart is the commit that sets this false; prod-check instigators reset first hands each state back to its code, so that commit alone starts them. The jobs that keep the platform itself (audit, the event log's cleanup, the members' erasure and standing: instigators.job_status) do not wait: a pause with no end date left the audit chain, the leavings and the standings unread. One of them is held by its own `paused` and `paused_reason`. Alarms, observers and sweeps start no run and stay RUNNING.",
+      "paused_reason": "What collects or builds data waits (owner 2026-12-19: every code change lands first, then one paid run; that run has no date since 2026-12-23): each lane's sensor, and what follows a lane, starts STOPPED in code (instigators.default_status), so a sensor new in a release starts no run. A collector whose source deletes what it showed (`source_forgets`) collects through the pause. The restart is the commit that sets this false; prod-check instigators reset first hands each state back to its code, so that commit alone starts them. The jobs that keep the platform itself (audit, the event log's cleanup, the members' erasure and standing: instigators.job_status) do not wait: a pause with no end date left the audit chain, the leavings and the standings unread. One of them is held by its own `paused` and `paused_reason`. Alarms, observers and sweeps start no run and stay RUNNING.",
       "reason": "How often each lane's automation sensor is evaluated (Dagster's AutomationConditionSensorDefinition minimum_interval_seconds, default 30). A lane has its own sensor because its runs carry its own role and size (run tags; Dagster's documented way to give a set of assets its own run tags, and one sensor over several lanes would put them in one run under one role), and each sensor's tick costs the same whatever it holds: 52 SQL statements and about 0.18 s of CPU in steady state (Dagster 1.13.27, the AWS definitions on a test instance, 2026-12-02), about 0.47 vCPU-s on the daemon's 0.25 vCPU (0.198 vCPU over 25.2 ticks a minute, CloudWatch and the daemon's log, 2026-12-02 00:40-01:13Z). At 30 s the 15 lanes ticked 25.2 times a minute: 1,310 statements a minute, the daemon at 79 % and the database's CPU from 6 % to 16 %. Every beat is daily (collect.lanes.<id>.beat) and a load follows its collectors, so 300 s delays a start by at most five minutes per step against a one-day promise, and holds the projected 63 lanes (W109g's 48 tables and about 15 collectors) at 12.6 ticks a minute, about 0.1 vCPU, under two thirds of the daemon's 0.25; 180 s would be the least that does."
     },
     "pipes": {
@@ -2968,6 +2968,10 @@
         "command": "collect",
         "beat": {"every": "day", "window": {"from": 0, "hours": 2, "timezone": "Asia/Seoul"}, "reason": "Within the first two hours of the KST day: the provider counts each API's daily traffic by KST day, so the one run spends that day's and ends before the next. A daily read never sees a round listed for less than a day: 12 of 2,227 (0.54 %) of the rounds that ended 11-10..11-26 were listed under 24 h, median 167.7 h (Silver, measured 2026-11-27). The owner accepts those. The results of the rounds it sees are not lost: a round is asked for after it leaves the list."},
         "size": "large",
+        "source_forgets": {
+          "after_days": 7,
+          "reason": "A round leaves the item list when its bidding ends (median 7 days listed, 2026-11-27), and a round the list never showed us cannot be asked for its result."
+        },
         "handover": "none",
         "state": "ledger",
         "secrets": ["DATA_GO_KR_SERVICE_KEY"],
@@ -3621,6 +3625,10 @@
         "command": "collect-courtauction-go-kr",
         "beat": {"every": "day"},
         "size": "medium",
+        "source_forgets": {
+          "after_days": 7,
+          "reason": "The sale result list shows the last seven days (measured on the passes of 2026-12-10 to 12-16), a sale specification opens only until its sale date, and a month's sale notices are not answered once the month ends."
+        },
         "handover": "none",
         "state": "table",
         "secrets": [],
