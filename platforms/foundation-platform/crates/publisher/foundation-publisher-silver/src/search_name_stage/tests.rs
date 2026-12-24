@@ -204,3 +204,37 @@ fn two_rows_of_one_name_are_refused() -> anyhow::Result<()> {
     assert!(refused.is_err_and(|error| error.to_string().contains("name_id another row holds")));
     Ok(())
 }
+
+/// An abolished 시군구 whose dongs went to two others left no code of its own to follow, so neither was found by its
+/// name (2026-12-24). A dong that left a 시군구 still in force gives that name to none.
+#[test]
+fn a_district_is_found_by_the_district_its_dongs_came_from() -> anyhow::Result<()> {
+    let connection = connection()?;
+    load_local(&connection)?;
+    connection.execute_batch(
+        "INSERT INTO search_dongs VALUES ('9999800000', '가상도 두리구', '존재', '두리구'), \
+           ('9999810100', '가상도 두리구 넷동', '존재', '넷동'), \
+           ('9999700000', '가상도 옛구', '폐지', '옛구'), \
+           ('9999710100', '가상도 옛구 넷동', '폐지', '넷동'), \
+           ('9999710200', '가상도 옛구 둘동', '폐지', '둘동'), \
+           ('9999810300', '가상도 두리구 다섯동', '폐지', '다섯동'); \
+         INSERT INTO search_dong_moves VALUES ('9999700000', NULL), ('9999710100', '9999810100'), \
+           ('9999710200', '9999910100'), ('9999810300', '9999910100');",
+    )?;
+    build(&connection, "1/2/3/4/5/6", "2099-01-02T03:04:05Z")?;
+    let former: Vec<(String, String)> = rows(&connection)?
+        .into_iter()
+        .filter(|row| row.0.starts_with("region:") && row.0.ends_with("00000"))
+        .map(|row| (row.0, row.2))
+        .collect();
+    assert_eq!(
+        former,
+        [
+            ("region:9900000000", "[]"),
+            ("region:9999800000", "[\"옛구\"]"),
+            ("region:9999900000", "[\"옛구\"]"),
+        ]
+        .map(|(id, names)| (id.to_owned(), names.to_owned()))
+    );
+    Ok(())
+}

@@ -26,7 +26,7 @@ use crate::whole_table_stage::{WholeBuilt, WholeTableStage};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "4";
+pub const CODE_VERSION: &str = "5";
 
 /// The table the build appends to.
 pub const TABLE: lakehouse_domain::TableName = lakehouse_domain::GOLD_SEARCH_NAME.table_name;

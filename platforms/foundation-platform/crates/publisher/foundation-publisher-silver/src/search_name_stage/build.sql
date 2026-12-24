@@ -40,14 +40,25 @@ WHERE status = '@exists@' AND regexp_full_match(coalesce(region_cd, ''), '[0-9]{
 
 -- A 법정동 is also found by its former names: the name of each code that moved into it, where the name
 -- differs (강원도 for 강원특별자치도, a dong merged into its neighbour), so an old address finds the one in force.
+-- A 시군구 abolished in parts moved into no one code: its dongs did, so each 시군구 they stand in had its name.
 CREATE OR REPLACE TEMP TABLE search_former_names AS
+WITH moved AS (
+  SELECT code, current_code FROM search_dong_moves WHERE current_code IS NOT NULL AND code <> current_code
+),
+former AS (
+  SELECT code, current_code FROM moved
+  UNION
+  SELECT left(m.code, 5) || '00000', left(m.current_code, 5) || '00000' FROM moved m
+  JOIN search_dongs o ON o.region_cd = left(m.code, 5) || '00000' AND o.status <> '@exists@'
+  WHERE substr(m.code, 3, 3) <> '000'
+)
 SELECT m.current_code AS code, to_json(list_sort(list_distinct(list(o.name))))::VARCHAR AS aliases_json
-FROM search_dong_moves m
+FROM former m
 JOIN (SELECT region_cd AS code,
              coalesce(nullif(trim(lowest_name), ''), list_last(string_split(trim(full_name), ' '))) AS name
       FROM search_dongs) o ON o.code = m.code
 JOIN search_dong_levels d ON d.code = m.current_code
-WHERE m.current_code IS NOT NULL AND m.code <> m.current_code AND coalesce(o.name, '') NOT IN ('', d.name)
+WHERE coalesce(o.name, '') NOT IN ('', d.name)
 GROUP BY m.current_code;
 
 -- A complex is also asked for by the words people say for it: its name with 산업단지 said as 공단 or
