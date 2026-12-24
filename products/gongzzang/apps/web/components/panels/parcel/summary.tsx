@@ -11,7 +11,6 @@ import type { ParcelDocument } from "@/lib/api/parcels";
 import type { PublicAuctionRound } from "@/lib/api/public-auction";
 import type { RealTransaction } from "@/lib/api/real-transaction";
 import type { RegulationZone, RegulationZones } from "@/lib/api/regulation-zones";
-import { jibunLabel, type SubParcelLink, type SubParcels } from "@/lib/api/sub-parcels";
 import ko from "@/lib/i18n/ko.json";
 import { formatArea, formatPriceKrw, UNITS } from "@/lib/listings/format";
 import type { ListingPage } from "@/lib/listings/platform";
@@ -34,7 +33,6 @@ import {
   parcelPublicAuctionQuery,
   parcelRealTransactionQuery,
   parcelRegulationZonesQuery,
-  parcelSubParcelsQuery,
 } from "./queries";
 import { ParcelComparablesCard, ParcelRealTransactionsCard } from "./real-transaction";
 
@@ -69,22 +67,6 @@ const buildings: ParcelFact<BuildingsResponse> = {
       <BuildingsSection pnu={parcel.pnu} buildings={listed} none={none} landRights={landRights} />
     );
     return [{ id: "buildings", label: words.sections.buildings, content }];
-  },
-};
-
-const subParcels: ParcelFact<SubParcels | null> = {
-  id: "subParcels",
-  text: { name: words.sections.subParcels },
-  query: parcelSubParcelsQuery,
-  sections(answer) {
-    if (!(answer && answer.on_other_total + answer.from_other_total > 0)) return [];
-    return [
-      {
-        id: "subParcels",
-        label: words.sections.subParcels,
-        content: <SubParcelsSection links={answer} />,
-      },
-    ];
   },
 };
 
@@ -174,7 +156,6 @@ const realTransaction: ParcelFact<RealTransaction | null> = {
 export const OLD_FACTS = {
   land,
   buildings,
-  subParcels,
   rules,
   listings,
   publicAuction,
@@ -401,66 +382,6 @@ function BuildingsSection({
           <p className="text-body-sm text-ink">
             {t("buildings.landRightCount", { count: landRights })}
           </p>
-        </Group>
-      )}
-    </div>
-  );
-}
-
-/**
- * 부속지번 from the 부속지번 lane, both ways: the other parcels a register on this 대지
- * also stands on, and the registers on another 대지 that also stand here. Each names the register's
- * 대장종류 and the other parcel's 지번, and opens that parcel when Foundation knows its PNU.
- */
-function SubParcelsSection({ links }: { links: SubParcels }) {
-  const t = useTranslations("panels.parcel.summary");
-  const { push } = usePanelStack();
-  const list = (entries: SubParcelLink[], total: number) => (
-    <ul className="flex flex-col gap-1.5">
-      {entries.map((link) => (
-        <li
-          key={[link.mgmt_key, link.other_pnu, link.other_jibun].join("|")}
-          className="flex items-center justify-between gap-2 text-body-sm"
-        >
-          <span className="text-ink">
-            {[jibunLabel(link.other_jibun), link.register_kind_name].filter(Boolean).join(" · ")}
-          </span>
-          {link.other_pnu && (
-            <button
-              type="button"
-              onClick={() =>
-                push({ kind: "parcel", id: link.other_pnu as string, view: "summary" })
-              }
-              className="rounded-md border border-hairline px-2 py-0.5 text-caption hover:bg-surface-cream-strong"
-            >
-              {t("subParcels.open")} ›
-            </button>
-          )}
-        </li>
-      ))}
-      {total > entries.length && (
-        <li className="text-caption text-muted">
-          {t("subParcels.more", { shown: entries.length, total })}
-        </li>
-      )}
-    </ul>
-  );
-  return (
-    <div>
-      {links.on_other_total > 0 && (
-        <Group
-          title={t("subParcels.onOther", { count: links.on_other_total })}
-          note={t("subParcels.source")}
-        >
-          {list(links.on_other_parcels, links.on_other_total)}
-        </Group>
-      )}
-      {links.from_other_total > 0 && (
-        <Group
-          title={t("subParcels.fromOther", { count: links.from_other_total })}
-          note={t("subParcels.source")}
-        >
-          {list(links.from_other_parcels, links.from_other_total)}
         </Group>
       )}
     </div>

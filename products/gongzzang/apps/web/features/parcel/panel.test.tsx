@@ -147,38 +147,6 @@ describe("parcel panel sections", () => {
     expect(screen.queryByText("임야소유")).toBeNull();
   });
 
-  it("shows 부속지번 both ways, each other parcel by its 지번 and 대장종류", async () => {
-    renderParcel(parcel(), {
-      subParcels: {
-        on_other_parcels: [
-          {
-            mgmt_key: "synthetic-1",
-            register_kind_name: "일반건축물",
-            other_pnu: "9999900000100020000",
-            other_jibun: "99999-00001-0-0002-0000",
-          },
-        ],
-        on_other_total: 1,
-        from_other_parcels: [
-          {
-            mgmt_key: "synthetic-2",
-            register_kind_name: "표제부",
-            other_pnu: null,
-            other_jibun: "99999-00001-1-0012-0003",
-          },
-        ],
-        from_other_total: 1,
-      },
-    });
-    expect(await screen.findByText("이 필지 건물이 함께 선 필지 1건")).toBeTruthy();
-    expect(anchors()).toContain("부속지번");
-    expect(screen.getByText("2 · 일반건축물")).toBeTruthy();
-    expect(screen.getByText("이 필지에 걸친 다른 필지의 건물 1건")).toBeTruthy();
-    expect(screen.getByText("산 12-3 · 표제부")).toBeTruthy();
-    // A parcel Foundation has no PNU for is named, not linked.
-    expect(screen.getAllByRole("button", { name: /필지 보기/ })).toHaveLength(1);
-  });
-
   it("adds a 건물 anchor once the parcel's buildings are read", async () => {
     renderParcel(parcel(), {
       buildings: {

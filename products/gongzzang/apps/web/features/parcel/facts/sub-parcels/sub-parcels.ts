@@ -1,15 +1,15 @@
 import type { z } from "zod";
-import { PnuSchema } from "./building-edge";
-import { parcelLaneDocument } from "./edge-document";
+import { PnuSchema } from "@/lib/api/building-edge";
+import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelSubParcelsByPnuSchema as Generated } from "./sub-parcels.generated";
 
 // The buildings a parcel shares with other parcels are their own by-PNU document on the parcel edge
 // (`parcel-sub-parcels` lane), from the 건축물대장 부속지번 read from both ends: the
 // other parcels a register on this 대지 also stands on, and the registers on another 대지 that also
 // stand here. The document's shape is the schema registry's.
-export const SubParcelsDocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
 
-export type SubParcels = z.infer<typeof SubParcelsDocumentSchema>["sub_parcels"];
+export type SubParcels = z.infer<typeof DocumentSchema>["sub_parcels"];
 export type SubParcelLink = SubParcels["on_other_parcels"][number];
 
 /** A parcel the lane has no document for (not published yet, or no link): null, not a failure. */
@@ -17,7 +17,7 @@ export async function fetchSubParcels(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<SubParcels | null> {
-  const document = await parcelLaneDocument("sub-parcels", SubParcelsDocumentSchema, pnu, signal);
+  const document = await parcelLaneDocument("sub-parcels", DocumentSchema, pnu, signal);
   if (document === null) return null;
   return document.sub_parcels;
 }

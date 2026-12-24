@@ -1,0 +1,8 @@
+{
+  "name": "부속지번",
+  "onOther": "이 필지 건물이 함께 선 필지 {count}건",
+  "fromOther": "이 필지에 걸친 다른 필지의 건물 {count}건",
+  "source": "건축물대장 부속지번",
+  "open": "필지 보기",
+  "more": "{shown}건만 보임 · 전체 {total}건"
+}
