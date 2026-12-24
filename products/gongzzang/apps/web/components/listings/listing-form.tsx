@@ -46,6 +46,7 @@ import {
   createListingSchema,
   DEAL_AMOUNTS,
   DEAL_TYPES,
+  keepsLand,
   listingFormValues,
   type Place,
   placesFor,
@@ -223,6 +224,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
       : {
           places: [],
           scope: null,
+          kept: [],
           sale_price_krw: null,
           deposit_krw: null,
           monthly_rent_krw: null,
@@ -334,6 +336,8 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
             value={field.value}
             onChange={field.onChange}
             land={land}
+            kept={watch("kept")}
+            onKept={keepsLand({ category, scope }) ? (to) => setValue("kept", to) : undefined}
             // A refusal of the whole list, which React Hook Form keeps at its root once it holds places.
             error={
               field.value.length === 0

@@ -65,17 +65,6 @@ export const isBuilding = ({ asset_type }: Asset) => asset_type === "building";
 export const isLand = ({ asset_type }: Asset) => asset_type === "land";
 export const isUnit = ({ asset_type }: Asset) => asset_type === "unit";
 
-/** `asset` with `said` of the part of the building it offers; the whole of it once nothing is said. */
-export function withPart(asset: Asset, said: NonNullable<Asset["part"]>): Asset {
-  const { part: before, ...whole } = asset;
-  const part = Object.fromEntries(
-    Object.entries({ ...before, ...said }).filter(
-      ([, value]) => value !== undefined && value !== "",
-    ),
-  );
-  return Object.keys(part).length > 0 ? { ...whole, part } : whole;
-}
-
 /**
  * What `scope` offers at `pnu` before anything is picked: its buildings by these register numbers (one unnamed where
  * the register has none), or of a part what is left to pick, `part: {}` being one nothing is said of yet.
@@ -135,6 +124,8 @@ export const createListingSchema = z
     deal_type: z.enum(DEAL_TYPES, { error: "listingForm.errors.required" }),
     /** What is offered of a factory or a warehouse: `null` until answered, "unsaid" of an imported listing never asked. */
     scope: z.enum([...SCOPES.sale, "unsaid"]).nullable(),
+    /** The parcels a building offered also stands on that the seller keeps, by place. */
+    kept: z.array(z.string()),
     visibility: z.enum(VISIBILITIES, { error: "listingForm.errors.required" }),
     sale_price_krw: amount,
     deposit_krw: amount,
@@ -184,6 +175,13 @@ function assetsOf({ places, scope }: CreateListingFormValues): Asset[] {
     .map((asset, order_number) => ({ ...asset, is_primary: order_number === 0, order_number }));
 }
 
+/** Whether a parcel can be kept: only of an answer the land goes with, and land itself is offered parcel by parcel. */
+export const keepsLand = ({
+  category,
+  scope,
+}: Pick<CreateListingFormValues, "category" | "scope">): boolean =>
+  category !== "land" && scope !== "building_only" && scope !== "part";
+
 /** The body of `POST /v1/listings`: the form's values as the contract's fields. */
 export function createListingBody(values: CreateListingFormValues): Record<string, unknown> {
   const named: readonly string[] = DEAL_AMOUNTS[values.deal_type];
@@ -208,6 +206,7 @@ export function createListingBody(values: CreateListingFormValues): Record<strin
       content: text ? [{ type: "paragraph", content: [{ type: "text", text }] }] : [],
     },
     ...(scope === "unsaid" ? {} : { scope }),
+    ...(keepsLand(values) && values.kept.length > 0 ? { excluded_place_ids: values.kept } : {}),
     assets,
   };
 }
@@ -241,6 +240,7 @@ export function listingFormValues(listing: Listing): CreateListingFormValues {
     category: listing.category as CreateListingFormValues["category"],
     deal_type: listing.deal_type,
     scope: listing.scope ?? "unsaid",
+    kept: listing.excluded_place_ids ?? [],
     visibility: listing.visibility,
     sale_price_krw: listing.sale_price_krw ?? null,
     deposit_krw: listing.deposit_krw ?? null,
@@ -267,7 +267,7 @@ export function editListingBody(
     listing_source: listing.listing_source,
     photos,
   };
-  for (const field of AMOUNTS) {
+  for (const field of [...AMOUNTS, "excluded_place_ids"]) {
     if (!(field in edited)) delete body[field];
   }
   const before = listingFormValues(listing);

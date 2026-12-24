@@ -33,7 +33,8 @@ export function offeredText({
   category,
   deal_type,
   assets,
-}: Pick<Listing, "scope" | "category" | "deal_type" | "assets">): string {
+  excluded_place_ids: kept = [],
+}: Pick<Listing, "scope" | "category" | "deal_type" | "assets" | "excluded_place_ids">): string {
   const lines = assets.map(({ asset_type, part }) => {
     const floors = part?.floors
       ?.map(({ floor_kind, floor_number }) =>
@@ -44,8 +45,14 @@ export function offeredText({
     const said = [ASSET_TYPE_LABEL[asset_type], part && "일부", floors, area, part?.unit_name];
     return said.filter(Boolean).join(" ");
   });
-  if (category === "land") return lines.join(", ");
-  return `${scope ? SCOPE_LABEL[deal_type][scope] : "답 없음"}: ${lines.join(", ")}`;
+  // A floor offered whole is a line for each of its units, all said alike.
+  const each = [...new Set(lines)].map((line) => {
+    const count = lines.filter((other) => other === line).length;
+    return count > 1 ? `${line} ${count}개` : line;
+  });
+  if (category === "land") return each.join(", ");
+  const offered = `${scope ? SCOPE_LABEL[deal_type][scope] : "답 없음"}: ${each.join(", ")}`;
+  return kept.length > 0 ? `${offered} (건물이 선 필지 가운데 ${kept.length}개는 뺌: ${kept.join(", ")})` : offered;
 }
 
 const won = (value: number | undefined) => (value === undefined ? "—" : `${value.toLocaleString("ko-KR")}원`);

@@ -10,6 +10,7 @@ export type SearchResponse = components["schemas"]["SearchResponse"];
 export type NameHit = components["schemas"]["NameHit"];
 export type LotHit = components["schemas"]["LotHit"];
 export type Place = components["schemas"]["Place"];
+export type BuildingSites = components["schemas"]["BuildingSites"];
 
 /** Whether the data API runs (the platform contract's task count): until it does, nothing asks it. */
 export const DATA_API_SERVING: boolean = platformHosts.serving.data_api;
@@ -33,6 +34,24 @@ export async function fetchPlace(placeId: string, signal?: AbortSignal): Promise
   });
   if (!response.ok) throw new Error(`place read failed: ${response.status}`);
   return (await response.json()) as Place;
+}
+
+/** The land of the buildings on the parcel `pnu`: their registers' 대지 and 부속지번, each with its area. */
+export async function fetchBuildingSites(
+  pnu: string,
+  signal?: AbortSignal,
+): Promise<BuildingSites> {
+  const read = async (path: string) => {
+    const response = await fetch(`${base()}${path}`, {
+      signal,
+      headers: { accept: "application/json" },
+    });
+    if (!response.ok) throw new Error(`building sites read failed: ${response.status}`);
+    return response.json();
+  };
+  // The lookup sends on to the parcel's place.
+  const { place_id }: Place = await read(`/v1/places:lookup?pnu=${encodeURIComponent(pnu)}`);
+  return read(`/v1/places/${encodeURIComponent(place_id)}/building-sites`);
 }
 
 /** What choosing a result does: open a panel, read its place first, or move the map. */

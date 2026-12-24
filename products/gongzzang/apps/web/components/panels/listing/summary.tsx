@@ -11,7 +11,9 @@ import { useBuildingWords } from "@/components/panels/parcel/building-words";
 import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { parcelMediaStore } from "@/lib/api/public-auction";
+import { optionsOf } from "@/lib/listings/asset-fields";
 import { formatAreaM2, formatAreaPyeong, formatPriceKrw } from "@/lib/listings/format";
+import { useListingLand } from "@/lib/listings/land";
 import { useLandWords, useOfferedBadges, useOfferedParts } from "@/lib/listings/offered";
 import { optionRows } from "@/lib/listings/options";
 import {
@@ -21,6 +23,7 @@ import {
   lacksBuilding,
 } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
+import { isBuilding, isLand, isUnit } from "@/lib/listings/schema";
 import { type StoredFile, storedPhoto } from "@/lib/media/photo-src";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -49,6 +52,7 @@ export function ListingSummaryCard({
   const landWords = useLandWords();
   const pnu = data?.primary_pnu ?? null;
   const parcel = useQuery({ ...parcelQuery(pnu ?? ""), enabled: pnu !== null });
+  const landRow = useLandRow(data);
   // The panel renders "empty" for a null listing before it reaches here.
   if (!data) return null;
   const kind = data.category
@@ -59,19 +63,16 @@ export function ListingSummaryCard({
   const address = pnu
     ? parcelAddress(pnu, parcel.data?.legal_dong?.name, tParcel("mountain"))
     : null;
-  const area = parcel.data?.characteristics?.area_m2;
-
   const terms = listingTerms(
     data,
     price,
     landWords(data),
-    area,
+    landRow.row,
     (key, values) => t(key, values),
     (key) => tListings(key),
   );
   const assets = [...(data.assets ?? [])].sort((a, b) => a.order_number - b.order_number);
-  // Of one building only a part, or all of it: its seller may have left out which.
-  const partly = data.scope === "part" && assets.length === 1;
+  const units = assets.filter(isUnit);
 
   return (
     <div className="flex flex-col gap-4 p-6">
@@ -81,7 +82,7 @@ export function ListingSummaryCard({
         <SignedListingPhotos id={data.listing_id} alt={kind} />
       )}
       <ListingHeader data={data} kind={kind} price={price} address={address} />
-      <ReadsFailed what={tPanels("parcel.errors.loadFailed")} reads={[parcel]} />
+      <ReadsFailed what={tPanels("parcel.errors.loadFailed")} reads={landRow.reads} />
       <Rows
         rows={
           lacksBuilding(data)
@@ -98,10 +99,13 @@ export function ListingSummaryCard({
             : terms
         }
       />
-      {assets.map((asset, index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: an asset has no id of its own; its order is its identity.
-        <AssetOptions key={index} asset={asset} partly={partly} />
-      ))}
+      {units.length > 1 && <OfferedUnits units={units} />}
+      {assets
+        .filter((asset) => units.length < 2 || !isUnit(asset))
+        .map((asset, index) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: an asset has no id of its own; its order is its identity.
+          <AssetOptions key={index} asset={asset} />
+        ))}
       <p className="whitespace-pre-wrap border-t border-hairline pt-4 text-body-sm text-muted">
         {descriptionText(data.description)}
       </p>
@@ -232,22 +236,60 @@ function ListingHeader({
 
 type Asset = NonNullable<Listing["assets"]>[number];
 
-/** What a seller left out of the part of a building they offer: its area, or with nothing said its floor too. */
-function unsaidOf({ asset_type, part }: Asset, partly: boolean): ("areaUnsaid" | "partUnsaid")[] {
-  if (part) return part.area_m2 === undefined ? ["areaUnsaid"] : [];
-  return partly && asset_type === "building" ? ["partUnsaid"] : [];
+/** Several units offered together: where they are, then what is said of those alike. */
+function OfferedUnits({ units }: { units: readonly Asset[] }) {
+  const t = useTranslations("listings");
+  const partsOf = useOfferedParts(units);
+  const rowsOf = useOptionRows();
+  const said = (unit: Asset) => JSON.stringify(optionsOf(unit));
+  const each = [...new Set(units.map(said))];
+  return (
+    <section className="flex flex-col gap-2 border-t border-hairline pt-4">
+      <h3 className="text-body-md font-semibold text-ink">
+        {t("offered.units", { count: units.length })}
+      </h3>
+      <ul className="text-body-sm text-muted">
+        {partsOf(units).map(({ assets, name, facts }) => (
+          <li key={assets[0]?.unit_id}>
+            <Facts of={[name, ...facts]} />
+          </li>
+        ))}
+      </ul>
+      {each.map((options) => {
+        const those = units.filter((unit) => said(unit) === options);
+        const rows = those[0] ? rowsOf(those[0]) : [];
+        if (rows.length === 0) return null;
+        return (
+          <div key={options} className="flex flex-col gap-2">
+            {each.length > 1 && (
+              <h4 className="text-body-sm font-medium text-ink">
+                {partsOf(those)
+                  .map(({ name }) => name)
+                  .join(", ")}
+              </h4>
+            )}
+            <Rows rows={rows} />
+          </div>
+        );
+      })}
+    </section>
+  );
+}
+
+/** The options written of an asset, each with its words. */
+function useOptionRows(): (asset: Asset) => Row[] {
+  const t = useTranslations("listings");
+  const label = (key: string) => (t.has(key) ? t(key) : null);
+  return (asset) =>
+    [asset.building_options, asset.land_options, asset.unit_options].flatMap((options) =>
+      optionRows(options as Record<string, unknown> | null, label, t("detail.yes")),
+    );
 }
 
 /** One asset's filled options, headed by its kind and facility; a building also by what the register says it is. */
-function AssetOptions({ asset, partly }: { asset: Asset; partly: boolean }) {
+function AssetOptions({ asset }: { asset: Asset }) {
   const t = useTranslations("listings");
-  const label = (key: string) => (t.has(key) ? t(key) : null);
-  const yes = t("detail.yes");
-  const rows = [
-    ...optionRows(asset.building_options as Record<string, unknown> | null, label, yes),
-    ...optionRows(asset.land_options as Record<string, unknown> | null, label, yes),
-    ...optionRows(asset.unit_options as Record<string, unknown> | null, label, yes),
-  ];
+  const rows = useOptionRows()(asset);
   const key = asset.asset_type === "building" ? asset.building_register_key : null;
   const words = useBuildingWords();
   const register = useQuery({
@@ -256,12 +298,12 @@ function AssetOptions({ asset, partly }: { asset: Asset; partly: boolean }) {
   });
   const building = register.data?.buildings.find(({ register_pk }) => register_pk === key);
   // A unit's own number, floor and area, or those of the part of the building.
-  const [part] = useOfferedParts([asset]);
+  const [part] = useOfferedParts([asset])([asset]);
   const facts = [
     // The register's floors and area are the whole building's: beside a part they would read as what is offered.
-    ...(building ? [words(building).name, ...(partly ? [] : words(building).facts)] : []),
+    ...(building ? [words(building).name, ...(asset.part ? [] : words(building).facts)] : []),
     ...(part && (asset.unit_id || asset.part) ? [part.name, ...part.facts] : []),
-    ...unsaidOf(asset, partly).map((unsaid) => t(`offered.${unsaid}`)),
+    ...(asset.part && asset.part.area_m2 === undefined ? [t("offered.areaUnsaid")] : []),
   ];
   if (rows.length === 0 && facts.length === 0) return null;
   const kind = t(`values.AssetType.${asset.asset_type}`);
@@ -282,14 +324,46 @@ function AssetOptions({ asset, partly }: { asset: Asset; partly: boolean }) {
   );
 }
 
+/**
+ * The land under the listing, its buildings' other parcels too. Of a listing that offers no land, or a part, it is the
+ * land the building stands on, not what is offered.
+ */
+function useLandRow(data: Listing | null) {
+  const t = useTranslations("listings.detail");
+  const { land, parcels, reads, unread } = useListingLand(data);
+  if (!data || land?.named_m2 == null) return { reads, row: null };
+  const offered =
+    data.scope === "all" ||
+    (!data.scope &&
+      data.assets.some((asset) => isLand(asset) || (isBuilding(asset) && !asset.part)));
+  const words = (m2: number) => `${formatAreaM2(m2)} · ${formatAreaPyeong(m2)}`;
+  const others = land.others.length;
+  const count = parcels + others;
+  const area =
+    unread || land.total_m2 === null
+      ? t("areaAlone", { area: words(land.named_m2) })
+      : count > 1
+        ? t("areaOf", { area: words(land.total_m2), count })
+        : words(land.total_m2);
+  const value = [
+    area,
+    others > 0 && land.total_m2 === null && t("areaOthers", { count: others }),
+    land.kept.length > 0 && t("areaKept", { count: land.kept.length }),
+  ];
+  return {
+    reads,
+    row: [t(offered ? "area" : "areaUnder"), value.filter(Boolean).join(" · ")] as const,
+  };
+}
+
 type Translate = (key: string, values?: Record<string, string>) => string;
 
-/** The listing's terms: price, whether the land goes too, fee, the parcel's area, how it is dealt, who uses it now, move-in, when it was posted. */
+/** The listing's terms: price, whether the land goes too, fee, the land's area, how it is dealt, who uses it now, move-in, when it was posted. */
 function listingTerms(
   data: Listing,
   price: string,
   offered: string | null,
-  area: number | null | undefined,
+  land: Row | null,
   t: Translate,
   tListings: Translate,
 ): Row[] {
@@ -298,7 +372,7 @@ function listingTerms(
   if (data.management_fee_krw) {
     rows.push([t("managementFee"), formatPriceKrw(data.management_fee_krw)]);
   }
-  if (area != null) rows.push([t("area"), `${formatAreaM2(area)} · ${formatAreaPyeong(area)}`]);
+  if (land) rows.push(land);
   if (data.transaction_method) {
     rows.push([
       t("transactionMethod"),

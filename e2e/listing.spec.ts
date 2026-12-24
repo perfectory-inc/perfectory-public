@@ -34,6 +34,10 @@ async function standInParcel(page: Page): Promise<void> {
       },
     }),
   );
+  await page.route("**/v1/places:lookup?*", (route) => route.fulfill({ headers, json: { place_id: "p_1" } }));
+  await page.route("**/v1/places/p_1/building-sites", (route) =>
+    route.fulfill({ headers, json: { pnu, place_id: "p_1", area_m2: 330.5, sites: [] } }),
+  );
   const building = (n: number, floor_area_m2: number) => ({
     id: `00000000-0000-8000-8000-00000000000${n}`,
     parcel_id: "00000000-0000-8000-8000-000000000009",
@@ -123,7 +127,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(offered.getByText("골라 주세요")).toBeVisible();
     await expect(offered.getByRole("radio", { name: "땅과 건물 전부" })).toBeFocused();
     await offered.getByText("호실·일부", { exact: true }).click();
-    await member.getByRole("checkbox", { name: /연면적 1,200㎡/ }).check();
+    await member.getByRole("button", { name: "공장의 층 고르기" }).first().click();
     await member.getByRole("checkbox", { name: "2층", exact: true }).check();
     await member.getByText("시설 정보 (선택)").click();
     await member.getByLabel("층고 (m)").first().fill("8.5");
@@ -153,7 +157,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await member.getByRole("button", { name: "매물 등록" }).click();
     await expect(member.getByRole("heading", { name: "매물 고치기" })).toBeVisible();
     await expect(offered.getByRole("radio", { name: "호실·일부" })).toBeChecked();
-    await expect(member.getByRole("checkbox", { name: /연면적 1,200㎡/ })).toBeChecked();
+    await expect(member.getByRole("checkbox", { name: /연면적 1,200㎡/ })).toBeChecked({ indeterminate: true });
     await expect(member.getByRole("checkbox", { name: /연면적 20㎡/ })).not.toBeChecked();
     await expect(member.getByRole("checkbox", { name: "2층", exact: true })).toBeChecked();
     await member.getByText("시설 정보 (선택)").click();

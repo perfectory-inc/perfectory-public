@@ -43,7 +43,11 @@ export function m2ToPyeong(m2: number): number {
 
 /** "100.0평" 형식. */
 export function formatAreaPyeong(m2: number): string {
-  return `${m2ToPyeong(m2).toFixed(1)}${AREA_PYEONG}`;
+  const pyeong = m2ToPyeong(m2).toLocaleString("ko-KR", {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  });
+  return `${pyeong}${AREA_PYEONG}`;
 }
 
 /** "84.97㎡" 형식: 소수 둘째 자리까지, 뒤의 0 은 뺀다. */

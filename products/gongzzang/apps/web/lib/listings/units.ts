@@ -4,6 +4,7 @@ import type { Building, BuildingsResponse } from "@/lib/api/buildings";
 import { compareHoName, unitFloorRank, unitFloorText } from "@/lib/api/unit-floor";
 import type { Asset } from "@/lib/listings/asset-fields";
 import { formatArea } from "@/lib/listings/format";
+import type { FloorText, UnitGroup } from "@/lib/listings/where";
 
 /** A floor of a building offered in part, in the building document's words. */
 export type OfferedFloor = NonNullable<NonNullable<Asset["part"]>["floors"]>[number];
@@ -42,9 +43,12 @@ export function unitsOf(profile: BuildingsResponse): BuildingUnit[] {
 export interface UnitWords {
   /** "711호", with its building's name before it when it has one. */
   name: string;
+  /** "711호" alone. */
+  ho: string;
   /** "7층", when the register or the seller says it. */
   floor: string | null;
-  area_m2: number | null;
+  /** Its area as it is said. */
+  area: string | null;
   /** Its floor and area, as they are said beside the name. */
   facts: string[];
 }
@@ -53,24 +57,41 @@ export interface UnitWords {
 export function useUnitWords(): {
   unit: (unit: BuildingUnit) => UnitWords;
   part: (part: NonNullable<Asset["part"]>) => UnitWords;
+  floorText: FloorText;
+  /** One unit, or all of a floor's: "2층 전부(12호)", its units' area together. */
+  group: (group: UnitGroup) => UnitWords;
 } {
   const t = useTranslations("listings.offered");
   const tFloor = useTranslations("panels.parcel.floors");
-  const words = (name: string, floor: string | null, area_m2: number | null): UnitWords => ({
-    name,
-    floor,
-    area_m2,
-    facts: [floor, area_m2 === null ? null : formatArea(area_m2)].filter((fact) => fact !== null),
-  });
+  const words = (
+    ho: string,
+    floor: string | null,
+    area_m2: number | null,
+    dong = "",
+  ): UnitWords => {
+    const area = area_m2 === null ? null : formatArea(area_m2);
+    const name = [dong, ho].filter(Boolean).join(" ");
+    return { name, ho, floor, area, facts: [floor, area].filter((fact) => fact !== null) };
+  };
   // A name is its number alone ("711") or already said in full ("711호", "상가").
   const named = (ho: string) => (/\d$/.test(ho) ? t("ho", { ho }) : ho);
+  const unit = (of: BuildingUnit) => {
+    const floor = unitFloorText(of, tFloor);
+    const ho = of.ho_name.trim();
+    return words(ho ? named(ho) : t("unnamed"), floor, of.exclusive_area_m2, of.dong_name.trim());
+  };
   return {
-    unit: (unit) => {
-      const floor = unitFloorText(unit, tFloor);
-      const ho = unit.ho_name.trim();
-      const name = [unit.dong_name.trim(), ho ? named(ho) : t("unnamed")].filter(Boolean).join(" ");
-      return words(name, floor, unit.exclusive_area_m2);
+    unit,
+    group: ({ whole, units }) => {
+      const [first] = units;
+      if (!whole || !first) return first ? unit(first) : words(t("unnamed"), null, null);
+      const areas = units.map(({ exclusive_area_m2 }) => exclusive_area_m2);
+      const sum = areas.reduce((all, one) => (all === null || one === null ? null : all + one), 0);
+      const name = t("wholeFloor", { floor: whole, count: units.length });
+      const said = words(name, null, sum, first.dong_name.trim());
+      return { ...said, facts: said.area ? [t("sum", { area: said.area })] : [] };
     },
+    floorText: (floor) => unitFloorText(floor, tFloor),
     part: ({ unit_name, floors, area_m2 }) => {
       const said = floors?.map((floor) => unitFloorText(floor, tFloor)).join(", ") || null;
       return words(unit_name ? named(unit_name) : t("part"), said, area_m2 ?? null);
