@@ -422,6 +422,63 @@ pub(crate) fn renumbered(
     }))
 }
 
+/// A document's newest reference period: the date a value is of, as each provider's field spells it, wherever the
+/// document holds it (`@document@` is the document). The ownership's `base_year_month` is not read: a new release of
+/// it moves few of the parcels, so its share stays under the limit without it.
+const REFERENCE_PERIODS: [&str; 2] = [
+    "list_max(json_extract_string(@document@, '$..base_date'))",
+    "list_max(list_transform(list_zip(json_extract_string(@document@, '$..base_year'), \
+       json_extract_string(@document@, '$..base_month')), lambda pair: pair[1] || lpad(pair[2], 2, '0')))",
+];
+
+/// Of the changed keys the range [`diff`] last left, those whose document's newest reference period is later than the
+/// document it replaces had ([`REFERENCE_PERIODS`]).
+///
+/// A price published once a year adds its date to every document of a 시도 in one commit: the source moved on, and the
+/// share of the keys that changed says nothing of a defect. A document that had no period, or keeps its own, is not one.
+///
+/// # Errors
+/// Returns an error when `DuckDB` refuses the statement.
+pub(crate) fn advanced(connection: &Connection, commit: &Commit<'_>) -> anyhow::Result<u64> {
+    let periods: Vec<String> = commit
+        .content_columns
+        .iter()
+        .filter(|column| column.ends_with("_json"))
+        .flat_map(|column| {
+            REFERENCE_PERIODS.map(|period| period.replace("@document@", &format!("{column}::JSON")))
+        })
+        .collect();
+    if periods.is_empty() {
+        return Ok(0);
+    }
+    let key = commit.key()?.join(", ");
+    let of = |side: &str| {
+        let named = periods.iter().enumerate();
+        named
+            .map(|(at, period)| format!("{period} AS {side}_{at}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let later = (0..periods.len())
+        .map(|at| format!("coalesce(new_{at} > old_{at}, FALSE)"))
+        .collect::<Vec<_>>()
+        .join(" OR ");
+    // Each side is cut to its periods before the join: the documents of a 시도 are not held side by side.
+    let count: i64 = connection.query_row(
+        &format!(
+            "SELECT count(*) FROM (SELECT {key}, {new} FROM appended WHERE change = 'changed') \
+             JOIN (SELECT {key}, {old} FROM current_rows \
+                   SEMI JOIN (SELECT {key} FROM appended WHERE change = 'changed') USING ({key})) \
+             USING ({key}) WHERE {later}",
+            new = of("new"),
+            old = of("old"),
+        ),
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(u64::try_from(count)?)
+}
+
 /// How a run's rows reach the table.
 pub(crate) struct Commit<'a> {
     pub table: lakehouse_domain::TableName,

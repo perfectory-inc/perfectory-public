@@ -1066,3 +1066,127 @@ fn a_column_of_the_appended_rows_is_worked_out_for_them_alone() -> anyhow::Resul
     );
     Ok(())
 }
+
+/// A 시도's commit is held to the share of keys it changes, but a document that moved on to a later reference period is
+/// not counted: a yearly price changes every document at once, in one commit or over several.
+#[test]
+fn a_later_reference_period_is_no_unexplained_change() -> anyhow::Result<()> {
+    use crate::gold_versions_support::{judge, Verdict};
+
+    let versions = lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(
+        "gold.building_profile",
+    )
+    .context("the building versions table")?;
+    let content = vec!["pnu", "buildings_json", "unlinked_units_json"];
+    let commit = Commit {
+        table: versions.table_name,
+        versions,
+        content_columns: content.clone(),
+        head: None,
+        base: None,
+        version_seq: 2,
+        source_snapshot_id: "s2".to_owned(),
+        published_at_utc: "t2".to_owned(),
+        appended_columns: None,
+    };
+    let columns = table_columns(versions, &content);
+    let dated = |date: &str, price: u32| {
+        format!(
+            r#"[{{"units":[{{"official_price_history":[{{"base_date":"{date}","price_won":{price}}},{{"base_date":"20970101","price_won":1}}]}}]}}]"#
+        )
+    };
+    let monthly = |year: u32, month: u32| {
+        format!(r#"{{"base_year":{year},"base_month":{month},"price_per_m2":1}}"#)
+    };
+    let undated = |price: u32| format!(r#"[{{"price_won":{price}}}]"#);
+    let (old, new) = (dated("20980101", 1), dated("20990101", 2));
+    let same = |before: String, after: String| vec![(before, after); 4];
+    let fourth = |others: (&String, &String), last: (&String, &String)| {
+        let mut rows = vec![(others.0.clone(), others.1.clone()); 3];
+        rows.push((last.0.clone(), last.1.clone()));
+        rows
+    };
+    // Four parcels: each one's document before and after, and whether the commit is let through.
+    let cases = [
+        (
+            "every one got the new date",
+            same(old.clone(), new.clone()),
+            true,
+        ),
+        (
+            "the price moved alone",
+            same(old.clone(), dated("20980101", 2)),
+            false,
+        ),
+        (
+            "the fourth is not out yet",
+            fourth((&old, &new), (&old, &old)),
+            true,
+        ),
+        (
+            "the fourth's turn",
+            fourth((&new, &new), (&old, &new)),
+            true,
+        ),
+        (
+            "no document has a period",
+            same(undated(1), undated(2)),
+            false,
+        ),
+        (
+            "a year and a month",
+            same(monthly(2098, 7), monthly(2099, 1)),
+            true,
+        ),
+        (
+            "a month went back",
+            same(monthly(2099, 10), monthly(2099, 9)),
+            false,
+        ),
+    ];
+    for (name, rows, admitted) in &cases {
+        // The second document counts as the first does: the units no building holds are there.
+        for second in [false, true] {
+            let connection = foundation_publisher_silver::duckdb::Connection::open_in_memory()?;
+            connection.execute_batch(&format!(
+                "CREATE TABLE current_rows ({columns}); CREATE TABLE appended ({columns}, change VARCHAR);"
+            ))?;
+            let mut changed = 0;
+            for (lot, (before, after)) in rows.iter().enumerate() {
+                let pnu = format!("999991010010{lot:03}0000");
+                let put = |table: &str, document: &str| {
+                    let (first, other) = if second {
+                        ("[]", document)
+                    } else {
+                        (document, "[]")
+                    };
+                    connection.execute(
+                        &format!("INSERT INTO {table} BY NAME SELECT ? AS pnu, ? AS buildings_json, ? AS unlinked_units_json"),
+                        foundation_publisher_silver::duckdb::params![pnu, first, other],
+                    )
+                };
+                put("current_rows", before)?;
+                if before != after {
+                    changed += 1;
+                    put("appended", after)?;
+                }
+            }
+            connection.execute_batch("UPDATE appended SET change = 'changed';")?;
+            let verdict = judge(
+                "gold.building_profile",
+                Some("99"),
+                (4, 4, changed),
+                0.01,
+                None,
+                || Ok(None),
+                || advanced(&connection, &commit),
+            )?;
+            assert_eq!(
+                verdict == Verdict::Admitted(None),
+                *admitted,
+                "{name}: {verdict:?}"
+            );
+        }
+    }
+    Ok(())
+}

@@ -98,7 +98,7 @@
       "engine": "foundation",
       "dimension": "consistency",
       "severity": "error",
-      "description": "Of a Gold versions table's current rows (the whole table, or one 시도 of a by-PNU kind), the share of keys one commit changes, when the code did not move and the kind declares no explanation.",
+      "description": "Of a Gold versions table's current rows (the whole table, or one 시도 of a by-PNU kind), the share of keys one commit changes, when the code did not move and the kind declares no explanation. A 시도's key whose document moved on to a later reference period (base_date, or base_year with base_month) is not counted: a price published once a year changes every document at once.",
       "businessImpact": "The build stops before anything is appended; a moved code version or a declared explanation is recorded instead and explains a change of any size.",
       "authoritativeDefinitions": [
         {
