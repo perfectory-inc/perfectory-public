@@ -898,7 +898,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
 
     def test_launch_run_refetches_only_a_lane_that_reads_the_switch(self):
         platform = json.loads(json.dumps(CONTRACT))
-        platform["collect"]["lanes"]["lineage_stewardship"]["command"] = prod_check.refetch.COMMANDS[0]
+        platform["collect"]["lanes"]["lineage_stewardship"] |= {"command": "collect", "environment": {"SOURCE": prod_check.refetch.SOURCE}}
         for given, contract, tagged in ((True, platform, [True]), (False, platform, [False]), (True, None, []), ("1", platform, [])):
             code, _, sent = self.launch({"lane": "lineage_stewardship", "sido": "36", "reason": "x", "refetch": given}, platform=contract)
             self.assertEqual(code, 0 if tagged else prod_check.REFUSED)

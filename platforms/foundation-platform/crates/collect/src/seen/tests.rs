@@ -4,7 +4,13 @@ use foundation_disposable_database::{shared_login, TestResult};
 use foundation_outbox::FileObjectStorage;
 
 use super::*;
-use crate::{bronze::Bronze, source::Whole, spec::Spec};
+use crate::{
+    bronze::Bronze,
+    content_spool::{SpoolDir, SPOOL_MIN_FREE_BYTES},
+    mode::releases::{Body, Listed, Spool},
+    source::Whole,
+    spec::Spec,
+};
 
 type Landing = (String, String, Uuid, DateTime<Utc>);
 
@@ -102,6 +108,70 @@ async fn a_ledger_filled_from_bronze_is_the_one_the_runs_wrote() -> TestResult {
     assert_eq!(landed(&pool, &sources[0]).await?[0].len(), 3);
     assert_eq!(again.items, seen.items);
     assert_eq!(again.last_landed(), seen.last_landed());
+    Ok(())
+}
+
+/// A provider uses a number again for its next upload: each upload is seen as its own, by its run and by Bronze alike.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create databases and roles, and psql"]
+async fn uploads_under_one_number_are_told_apart() -> TestResult {
+    let pool = shared_login("foundation_api").await?;
+    let slug = format!("releases_{}", Uuid::now_v7().simple());
+    let spec = Spec::of(&format!(
+        "provider: vworld.kr\nbase_url: https://example.invalid\nuser_agent: test\nrequest_timeout_seconds: 1\ndatasets:\n  {slug}:\n    name_ko: 합성\n    institution_ko: 합성기관\n    mode:\n      releases:\n        service: MK\n        pk: \"1\"\n"
+    ))?;
+    let source = format!("vworldkr__{slug}");
+    let root = tempfile::tempdir()?;
+    let storage = FileObjectStorage::new(root.path().join("store"))?;
+    let spool = Spool {
+        dir: SpoolDir::with_free_bytes(&root.path().join("spool"), |_| {
+            Ok(SPOOL_MIN_FREE_BYTES * 2)
+        })?,
+        storage: &storage,
+    };
+    let ledger = PgBronzeIngestUnitOfWork::new(pool.clone());
+    let at = DateTime::parse_from_rfc3339("2020-03-02T03:04:05Z")?.to_utc();
+    let seen = Seen::load(&pool, &source).await?;
+    let mut out = Bronze::new(&spec, &spec.datasets[&slug], seen, &ledger, &storage, at);
+    // The third upload is the second one's bytes again.
+    let uploads: [(&str, &'static [u8]); 3] = [
+        ("2020-01-10", b"PK\x03\x04first"),
+        ("2020-02-01", b"PK\x03\x04second"),
+        ("2020-03-01", b"PK\x03\x04second"),
+    ];
+    let mut releases = Vec::new();
+    for (day, bytes) in uploads {
+        let length = u64::try_from(bytes.len())?;
+        let file = Listed {
+            id: "30001-9001".to_owned(),
+            name: "SYNTHETIC_99.zip".to_owned(),
+            uploaded: Some(day.parse()?),
+            edition: "2020-01".to_owned(),
+            bytes: length,
+            by_agent: false,
+        };
+        assert!(file.held(&out.seen).is_none(), "{day}");
+        let body = Body {
+            name: file.name.clone(),
+            content_type: "application/zip".to_owned(),
+            bytes: length,
+            stream: Box::pin(futures_util::stream::iter([Ok(bytes::Bytes::from_static(
+                bytes,
+            ))])),
+        };
+        let landed = out.stream(&file, body, &spool).await?;
+        out.received(&file.item(), &landed).await?;
+        out.at += Duration::hours(1);
+        releases.push(file);
+    }
+    assert_eq!(out.landed(), 2);
+    let [ledger, bronze] = landed(&pool, &source).await?;
+    assert_eq!(ledger, bronze);
+    let items: Vec<_> = ledger.iter().map(|row| row.0.as_str()).collect();
+    assert_eq!(items, ["30001-9001-20200110", "30001-9001-20200201"]);
+    let again = Seen::load(&pool, &source).await?;
+    assert_eq!(again.items, out.seen.items);
+    assert!(releases.iter().all(|file| file.held(&again).is_some()));
     Ok(())
 }
 

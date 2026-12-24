@@ -716,9 +716,10 @@ def launch_run(args, context):
     again = args.get("refetch", False)
     if not isinstance(again, bool):
         raise Refused("refetch is true or false")
-    command = context.contract["collect"]["lanes"].get(lane, {}).get("command")
-    if again and command not in refetch.COMMANDS:
-        raise Refused(f"refetch is for a lane that runs one of {list(refetch.COMMANDS)}")
+    collector = context.contract["collect"]["lanes"].get(lane, {})
+    command = collector.get("command")
+    if again and not refetch.reads(collector):
+        raise Refused(f"refetch is for a lane that collects the source {refetch.SOURCE}")
     if command == collect_lane.BAKE_COMMAND and verify is None and back is None:
         raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a bake "
                       "starts by its inputs")

@@ -19,7 +19,7 @@ rules:
     paths:
       include:
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/building_hub_bulk_ingest.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/vworld_dataset_file_ingest.rs
+        - /platforms/foundation-platform/crates/collect/src/bronze.rs
     patterns:
       - pattern-either:
           - pattern: $STORAGE.put_object(...)
@@ -39,7 +39,7 @@ rules:
     paths:
       include:
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/building_hub_bulk_ingest.rs
-        - /platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/vworld_dataset_file_ingest.rs
+        - /platforms/foundation-platform/crates/collect/src/bronze.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_silver_stage.rs
         - /platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines.rs

@@ -1,0 +1,16 @@
+{
+  "jobs": [
+    {
+      "source_slug": "vworldkr__land_use_plan",
+      "operation": "land_use_plan",
+      "source_name": "VWorld 토지이용계획",
+      "dataset_name": "land_use_plan",
+      "download_ds_id": "20991231DS99999",
+      "file_no": "9001",
+      "provider_file_id": "20991231DS99999-9001",
+      "provider_file_name": "synthetic_9001.zip",
+      "base_ym": "2099-12",
+      "updated_at": "2099-12-31"
+    }
+  ]
+}

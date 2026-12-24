@@ -572,18 +572,6 @@ fn remaining_commands_are_explicit() -> anyhow::Result<()> {
             Command::PlanBuildingHubBulkCollection,
         ),
         (
-            "plan-vworld-dataset-collection",
-            Command::PlanVWorldDatasetCollection,
-        ),
-        (
-            "inventory-vworld-dataset-files",
-            Command::InventoryVWorldDatasetFiles,
-        ),
-        (
-            "ingest-vworld-dataset-files",
-            Command::IngestVWorldDatasetFiles,
-        ),
-        (
             "export-building-register-floor-silver-handoff",
             Command::ExportBuildingRegisterFloorSilverHandoff,
         ),

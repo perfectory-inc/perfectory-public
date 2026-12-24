@@ -1,0 +1,204 @@
+# V-World 데이터셋 파일: 무엇을 받는가. 어떻게 묻는지는 crates/collect/src/sources/vworld_dataset.rs 에 있다.
+# 얼마나 자주 나오는지는 contracts/public-source-endpoint-catalog.v1.json 의 expected_cadence 에 있다.
+provider: vworld.kr
+base_url: https://www.vworld.kr
+terms_url: https://www.vworld.kr/dtmk/dtmk_ntads_s001.do
+user_agent: "foundation-platform-vworld-dataset-file-ingest/1.0"
+request_timeout_seconds: 120
+releases:
+  # 한 번에 새로 받는 양. 데이터셋 하나가 지난 파일을 통째로 올리면(2026-11-21, 3,811개 384GB) 나머지는 다음 날로 넘긴다.
+  # 50GiB 는 잰 속도(한 시간에 29~40GB)로 한두 시간이다.
+  new_bytes_per_run: 53687091200
+  # 전용 프로그램으로만 주는 파일 하나의 한도. 지금까지 가장 큰 것은 1,598,299,302 바이트였다(2026-11-11).
+  agent_file_bytes: 2147483648
+datasets:
+  boundary_sido:
+    name_ko: VWorld 시도 경계
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30253"
+  boundary_sigungu:
+    name_ko: VWorld 시군구 경계
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30252"
+  boundary_emd:
+    name_ko: VWorld 읍면동 경계
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30603"
+  boundary_census_emd:
+    name_ko: VWorld 통계 읍면동 경계
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30017"
+  boundary_census_sido:
+    name_ko: VWorld 통계 시도 경계
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30016"
+  boundary_census_sigungu:
+    name_ko: VWorld 통계 시군구 경계
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30015"
+  parcel:
+    name_ko: VWorld 필지
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30563"
+  parcel_number_change_history:
+    name_ko: VWorld 필지고유번호변동연혁
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30527"
+  parcel_cadastral_change:
+    name_ko: VWorld 일별 연속지적도형정보
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: NA
+        pk: "23"
+        listed_from: "2000-01-01"
+  land_characteristic:
+    name_ko: VWorld 토지특성
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: NA
+        pk: "4"
+  land_individual_price:
+    name_ko: VWorld 개별공시지가
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: NA
+        pk: "6"
+  land_forest:
+    name_ko: VWorld 임야
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: NA
+        pk: "29"
+  land_ownership:
+    name_ko: VWorld 토지소유
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: NA
+        pk: "12"
+  land_use_plan:
+    name_ko: VWorld 토지이용계획
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: NA
+        pk: "14"
+  land_transfer_before_after:
+    name_ko: VWorld 토지이동정리전/후
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30588"
+  land_transfer_history:
+    name_ko: VWorld 토지이동연혁
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: NA
+        pk: "13"
+  land_right_registration:
+    name_ko: VWorld 토지권리등록
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: NA
+        pk: "20"
+  land_use_zone:
+    name_ko: VWorld 토지이용구역
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: NA
+        pk: "24"
+  land_use_zone_code:
+    name_ko: VWorld 토지이용구역 코드
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30508"
+  real_estate_broker:
+    name_ko: VWorld 공인중개사
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: NA
+        pk: "11"
+  industrial_complex_location:
+    name_ko: VWorld 산업단지 위치
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30146"
+  industrial_complex_boundary:
+    name_ko: VWorld 산업단지 경계
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30137"
+  industrial_complex_profile:
+    name_ko: VWorld 산업단지 개요
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30138"
+  industrial_complex_facility_land_use:
+    name_ko: VWorld 산업단지 시설용지
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30141"
+  industrial_complex_land_use_zone:
+    name_ko: VWorld 산업단지 용도지역
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30144"
+  industrial_complex_permitted_industry:
+    name_ko: VWorld 산업단지 유치업종
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30148"
+  industrial_complex_parcel:
+    name_ko: VWorld 산업단지 필지
+    institution_ko: 국토교통부
+    mode:
+      releases:
+        service: MK
+        pk: "30151"

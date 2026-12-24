@@ -9,12 +9,12 @@ use std::{
 
 use anyhow::Context as _;
 use async_trait::async_trait;
-use chrono::{DateTime, Utc};
-use foundation_publisher_collection::bronze_object_members::ObjectRanges;
+use chrono::{DateTime, NaiveDate, Utc};
+use collect::{bronze::Object, bronze_object_members::ObjectRanges, mode::releases::Listed};
 use serde_json::{json, Value};
 use zip::{write::SimpleFileOptions, ZipWriter};
 
-use super::{cycle, Ingested, Lake, Provider};
+use super::{cycle, Lake, Provider};
 
 const PREFIX: &str = "control/parcel-editions/accepted/";
 
@@ -58,22 +58,19 @@ fn contract() -> Value {
     })
 }
 
-fn catalog() -> Value {
-    json!({"endpoints": [{"endpoint_slug": "vworld-dataset-parcel",
-                          "provider_dataset_selector": {"svc_cde": "MK", "ds_id": "30563"}}]})
-}
-
-/// The provider's listing: one direct file per region of `edition`, updated on `updated`.
-fn listing(edition: &str, updated: &str) -> Value {
-    let month = format!("{}-{}", &edition[..4], &edition[4..]);
-    let files = std::iter::once("99".to_owned())
+/// The provider's listing: one direct file per region of `edition`, uploaded on `uploaded`.
+fn listing(edition: &str, uploaded: &str) -> Vec<Listed> {
+    std::iter::once("99".to_owned())
         .chain(districts())
-        .map(|region| {
-            json!({"provider_file_name": format!("{region}.zip"), "base_ym": month, "updated_at": updated,
-                   "download_kind": "single_resource_file", "region": region})
+        .map(|region| Listed {
+            id: format!("20991231DS99999-{region}"),
+            name: format!("{region}.zip"),
+            uploaded: NaiveDate::parse_from_str(uploaded, "%Y-%m-%d").ok(),
+            edition: format!("{}-{}", &edition[..4], &edition[4..]),
+            bytes: 1000,
+            by_agent: false,
         })
-        .collect::<Vec<_>>();
-    json!({"jobs": [{"endpoint_slug": "vworld-dataset-parcel", "files": files}]})
+        .collect()
 }
 
 fn zip_of(members: &[String]) -> anyhow::Result<Vec<u8>> {
@@ -90,51 +87,44 @@ fn zip_of(members: &[String]) -> anyhow::Result<Vec<u8>> {
     Ok(writer.finish()?.into_inner())
 }
 
-/// The provider: its listing, and an ingest that lands one ZIP per listed file (or refuses).
+/// The provider: its listing, and a collection that lands one ZIP per listed file (or refuses).
 struct FakeProvider {
-    listing: Value,
+    listing: Vec<Listed>,
     refuse: bool,
     lake: std::sync::Arc<FakeLake>,
-    ingests: Mutex<u32>,
+    collections: Mutex<u32>,
 }
 
 #[async_trait]
 impl Provider for FakeProvider {
-    async fn inventory(&self, catalog: &Value, summary_csv: &str) -> anyhow::Result<Value> {
-        assert_eq!(catalog["endpoints"].as_array().map(Vec::len), Some(1));
-        assert!(summary_csv.starts_with("module,svc_cde,ds_id,"));
+    async fn list(&self) -> anyhow::Result<Vec<Listed>> {
         Ok(self.listing.clone())
     }
 
-    async fn ingest(&self, inventory: &Value) -> anyhow::Result<Ingested> {
-        *self.ingests.lock().map_err(|_| anyhow::anyhow!("lock"))? += 1;
-        if self.refuse {
-            return Ok(Ingested::AccountRefused);
-        }
-        let mut items = Vec::new();
-        for file in inventory["jobs"][0]["files"].as_array().context("files")? {
-            let region = file["region"].as_str().context("region")?;
-            let edition = file["base_ym"].as_str().context("month")?.replace('-', "");
+    async fn collect(&self, files: &[&Listed]) -> anyhow::Result<Vec<Object>> {
+        *self
+            .collections
+            .lock()
+            .map_err(|_| anyhow::anyhow!("lock"))? += 1;
+        anyhow::ensure!(!self.refuse, "the account is refused");
+        let mut objects = Vec::new();
+        for file in files {
+            let region = file.name.strip_suffix(".zip").context("region")?;
+            let edition = file.edition.replace('-', "");
             let key = format!("bronze/source=vworldkr__parcel/new-{edition}-{region}.zip");
-            let members = [
+            let body = zip_of(&[
                 format!("LSMD_CONT_LDREG_{region}_{edition}.shp"),
                 format!("LSMD_CONT_LDREG_{region}_{edition}.dbf"),
-            ];
-            let bytes = zip_of(&members)?;
-            let size = bytes.len();
+            ])?;
+            let bytes = u64::try_from(body.len())?;
             self.lake
                 .objects
                 .lock()
                 .map_err(|_| anyhow::anyhow!("lock"))?
-                .insert(key.clone(), bytes);
-            // A file Bronze held already carries no size; the run asks the lakehouse.
-            let size = (region != "99").then_some(size);
-            items.push(
-                json!({"status": if size.is_some() { "succeeded" } else { "skipped_existing" },
-                              "object_key": key, "size_bytes": size}),
-            );
+                .insert(key.clone(), body);
+            objects.push(Object { key, bytes });
         }
-        Ok(Ingested::Evidence(json!({"files": items})))
+        Ok(objects)
     }
 }
 
@@ -166,13 +156,6 @@ impl Lake for FakeLake {
             .collect())
     }
 
-    async fn size(&self, key: &str) -> anyhow::Result<u64> {
-        let objects = self.objects.lock().map_err(|_| anyhow::anyhow!("lock"))?;
-        Ok(u64::try_from(
-            objects.get(key).with_context(|| format!("no {key}"))?.len(),
-        )?)
-    }
-
     async fn accept(&self, key: &str, body: &Value) -> anyhow::Result<bool> {
         let mut accepted = self.accepted.lock().map_err(|_| anyhow::anyhow!("lock"))?;
         if accepted.contains_key(key) {
@@ -187,12 +170,12 @@ impl Lake for FakeLake {
     }
 }
 
-fn provider(lake: &std::sync::Arc<FakeLake>, listing: Value, refuse: bool) -> FakeProvider {
+fn provider(lake: &std::sync::Arc<FakeLake>, listing: Vec<Listed>, refuse: bool) -> FakeProvider {
     FakeProvider {
         listing,
         refuse,
         lake: std::sync::Arc::clone(lake),
-        ingests: Mutex::new(0),
+        collections: Mutex::new(0),
     }
 }
 
@@ -202,7 +185,6 @@ async fn a_held_edition_asks_for_nothing_more() -> anyhow::Result<()> {
     let held = provider(&lake, listing("209902", "2099-01-07"), false);
     let outcome = cycle(
         &contract(),
-        &catalog(),
         &held,
         lake.as_ref(),
         true,
@@ -211,7 +193,10 @@ async fn a_held_edition_asks_for_nothing_more() -> anyhow::Result<()> {
     .await?;
     assert_eq!(outcome.word(), "unchanged");
     assert_eq!(
-        *held.ingests.lock().map_err(|_| anyhow::anyhow!("lock"))?,
+        *held
+            .collections
+            .lock()
+            .map_err(|_| anyhow::anyhow!("lock"))?,
         0
     );
     // A file of the contract's edition re-uploaded since is named, not collected: a reviewed change
@@ -219,7 +204,6 @@ async fn a_held_edition_asks_for_nothing_more() -> anyhow::Result<()> {
     let reuploaded = provider(&lake, listing("209902", "2099-01-20"), false);
     let outcome = cycle(
         &contract(),
-        &catalog(),
         &reuploaded,
         lake.as_ref(),
         true,
@@ -232,7 +216,7 @@ async fn a_held_edition_asks_for_nothing_more() -> anyhow::Result<()> {
         .contains("\"reuploads\":[\"99.zip 2099-01-20\""));
     assert_eq!(
         *reuploaded
-            .ingests
+            .collections
             .lock()
             .map_err(|_| anyhow::anyhow!("lock"))?,
         0
@@ -245,7 +229,7 @@ async fn a_new_edition_is_collected_measured_and_accepted_by_the_rule() -> anyho
     let lake = std::sync::Arc::new(FakeLake::default());
     let new = provider(&lake, listing("209903", "2099-03-04"), false);
     let now = at("2099-03-06T05:40:00Z")?;
-    let outcome = cycle(&contract(), &catalog(), &new, lake.as_ref(), true, now).await?;
+    let outcome = cycle(&contract(), &new, lake.as_ref(), true, now).await?;
     assert_eq!(outcome.word(), "changed");
     let accepted = lake
         .accepted
@@ -268,10 +252,13 @@ async fn a_new_edition_is_collected_measured_and_accepted_by_the_rule() -> anyho
 
     // The next run reads the acceptance: the edition is held, nothing is collected again.
     let again = provider(&lake, listing("209903", "2099-03-04"), false);
-    let outcome = cycle(&contract(), &catalog(), &again, lake.as_ref(), true, now).await?;
+    let outcome = cycle(&contract(), &again, lake.as_ref(), true, now).await?;
     assert_eq!(outcome.word(), "unchanged");
     assert_eq!(
-        *again.ingests.lock().map_err(|_| anyhow::anyhow!("lock"))?,
+        *again
+            .collections
+            .lock()
+            .map_err(|_| anyhow::anyhow!("lock"))?,
         0
     );
 
@@ -279,7 +266,6 @@ async fn a_new_edition_is_collected_measured_and_accepted_by_the_rule() -> anyho
     let reuploaded = provider(&lake, listing("209903", "2099-03-09"), false);
     let outcome = cycle(
         &contract(),
-        &catalog(),
         &reuploaded,
         lake.as_ref(),
         true,
@@ -288,7 +274,7 @@ async fn a_new_edition_is_collected_measured_and_accepted_by_the_rule() -> anyho
     .await?;
     assert_eq!(
         *reuploaded
-            .ingests
+            .collections
             .lock()
             .map_err(|_| anyhow::anyhow!("lock"))?,
         1
@@ -309,13 +295,16 @@ async fn a_new_edition_is_collected_measured_and_accepted_by_the_rule() -> anyho
 async fn a_partial_listing_is_collected_but_never_accepted() -> anyhow::Result<()> {
     let lake = std::sync::Arc::new(FakeLake::default());
     let mut half = listing("209903", "2099-03-04");
-    if let Some(files) = half["jobs"][0]["files"].as_array_mut() {
-        files.truncate(11);
-    }
+    half.truncate(11);
+    // A file only the provider's own agent gives is no part of the edition.
+    half.push(Listed {
+        id: "20991231DS99999-agent".to_owned(),
+        by_agent: true,
+        ..half[0].clone()
+    });
     let partial = provider(&lake, half, false);
     let error = cycle(
         &contract(),
-        &catalog(),
         &partial,
         lake.as_ref(),
         true,
@@ -337,23 +326,23 @@ async fn a_partial_listing_is_collected_but_never_accepted() -> anyhow::Result<(
 }
 
 #[tokio::test]
-async fn a_refused_account_waits_and_a_dry_run_collects_nothing() -> anyhow::Result<()> {
+async fn a_refused_account_accepts_nothing_and_a_dry_run_collects_nothing() -> anyhow::Result<()> {
     let lake = std::sync::Arc::new(FakeLake::default());
     let refused = provider(&lake, listing("209903", "2099-03-04"), true);
-    let outcome = cycle(
+    let error = cycle(
         &contract(),
-        &catalog(),
         &refused,
         lake.as_ref(),
         true,
         at("2099-03-06T05:40:00Z")?,
     )
-    .await?;
-    assert_eq!(outcome.word(), "waiting provider account action required");
+    .await
+    .err()
+    .context("a refused collection proposes nothing")?;
+    assert!(format!("{error:#}").contains("the account is refused"));
     let dry = provider(&lake, listing("209903", "2099-03-04"), false);
     let outcome = cycle(
         &contract(),
-        &catalog(),
         &dry,
         lake.as_ref(),
         false,
@@ -361,7 +350,12 @@ async fn a_refused_account_waits_and_a_dry_run_collects_nothing() -> anyhow::Res
     )
     .await?;
     assert_eq!(outcome.word(), "unchanged");
-    assert_eq!(*dry.ingests.lock().map_err(|_| anyhow::anyhow!("lock"))?, 0);
+    assert_eq!(
+        *dry.collections
+            .lock()
+            .map_err(|_| anyhow::anyhow!("lock"))?,
+        0
+    );
     assert!(lake
         .accepted
         .lock()

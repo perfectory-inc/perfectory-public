@@ -27,8 +27,6 @@ pub const CONTRACT_JSON: &str =
     include_str!("../../../../datasets/silver/parcel-boundary/vworld-parcel-source-objects.json");
 /// The contract version this module reads.
 pub const SCHEMA_VERSION: u64 = 2;
-/// The endpoint catalog's parcel dataset.
-pub const PROVIDER_ENDPOINT: &str = "vworld-dataset-parcel";
 /// The schema of an accepted-edition object.
 pub const ACCEPTED_SCHEMA: &str = "foundation-platform.vworld_parcel_accepted_edition.v1";
 const GRANULARITIES: [&str; 2] = ["sido", "sigungu"];
@@ -202,8 +200,9 @@ pub fn load_objects<'a>(contract: &'a Value, name: &str) -> anyhow::Result<Vec<&
         .collect())
 }
 
-/// `YYYY-MM` of edition `name`.
-fn base_month(name: &str) -> String {
+/// The base month of the edition `name`, as the provider writes it (`YYYY-MM`).
+#[must_use]
+pub fn base_month(name: &str) -> String {
     format!(
         "{}-{}",
         name.get(..4).unwrap_or_default(),
@@ -420,32 +419,6 @@ pub fn accepted_object(
     ))
 }
 
-fn parcel_files(inventory: &Value) -> anyhow::Result<&[Value]> {
-    let jobs = inventory
-        .get("jobs")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default()
-        .iter()
-        .filter(|job| text(job, "endpoint_slug") == PROVIDER_ENDPOINT)
-        .collect::<Vec<_>>();
-    ensure!(
-        jobs.len() == 1,
-        "the inventory holds {} {PROVIDER_ENDPOINT} jobs, expected one",
-        jobs.len()
-    );
-    let files = jobs[0]
-        .get("files")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    ensure!(
-        !files.is_empty(),
-        "the provider lists no parcel files: an empty page is not 'no new edition'"
-    );
-    Ok(files)
-}
-
 /// The newest edition the provider lists, and whether the contract holds it.
 ///
 /// The provider keeps files of an abolished 시군구 at their last edition beside the current ones,
@@ -453,15 +426,18 @@ fn parcel_files(inventory: &Value) -> anyhow::Result<&[Value]> {
 /// is refused: the provider went back, or the page is not what it was.
 ///
 /// # Errors
-/// The inventory lists no parcel file, none with a base month, or an edition older than the
-/// contract's newest.
-pub fn provider_edition(contract: &Value, inventory: &Value) -> anyhow::Result<(String, bool)> {
+/// No file lists a base month (an empty page is not "no new edition"), or the newest is older than
+/// the contract's.
+pub fn provider_edition<'a>(
+    contract: &Value,
+    listed_months: impl IntoIterator<Item = &'a str>,
+) -> anyhow::Result<(String, bool)> {
     let pattern = base_month_pattern()?;
-    let months: BTreeSet<String> = parcel_files(inventory)?
-        .iter()
-        .filter_map(|file| {
+    let months: BTreeSet<String> = listed_months
+        .into_iter()
+        .filter_map(|month| {
             pattern
-                .captures(text(file, "base_ym").trim())
+                .captures(month.trim())
                 .map(|found| format!("{}{}", &found[1], &found[2]))
         })
         .collect();
@@ -480,76 +456,29 @@ pub fn provider_edition(contract: &Value, inventory: &Value) -> anyhow::Result<(
     Ok((newest, holds))
 }
 
-/// Files of a held edition the provider updated after the edition was extracted, as
-/// `<file name> <갱신일>`.
+/// Files of the held edition `name` the provider uploaded after the edition was extracted, as
+/// `<file name> <day>`, from the name and the upload day of each file it lists of the edition.
 ///
 /// # Errors
-/// The contract does not hold `name`, or the inventory lists no parcel file.
-pub fn held_reuploads(
+/// The contract does not hold `name`.
+pub fn held_reuploads<'a>(
     contract: &Value,
-    inventory: &Value,
+    listed: impl IntoIterator<Item = (&'a str, NaiveDate)>,
     name: &str,
 ) -> anyhow::Result<Vec<String>> {
-    let month = base_month(name);
     let latest = editions(contract)?
         .get(name)
         .and_then(|edition| edition.pointer("/extracted_on/latest"))
         .and_then(Value::as_str)
         .with_context(|| format!("the source contract holds no edition {name}"))?;
-    let mut found = parcel_files(inventory)?
-        .iter()
-        .filter(|file| text(file, "base_ym").trim() == month)
-        .filter_map(|file| {
-            let updated = text(file, "updated_at").get(..10).unwrap_or_default();
-            (updated > latest).then(|| format!("{} {updated}", text(file, "provider_file_name")))
-        })
+    let mut found = listed
+        .into_iter()
+        .map(|(file, day)| (file, day.to_string()))
+        .filter(|(_, day)| day.as_str() > latest)
+        .map(|(file, day)| format!("{file} {day}"))
         .collect::<Vec<_>>();
     found.sort();
     Ok(found)
-}
-
-/// The inventory cut to the directly downloadable files of edition `name`, and their count.
-///
-/// The files the provider serves only through its download agent (`selection_archive`) are left
-/// out; every other file of the edition must then be collected, or nothing is proposed.
-///
-/// # Errors
-/// The inventory lists no file of the edition.
-pub fn select_inventory(inventory: &Value, name: &str) -> anyhow::Result<(Value, usize)> {
-    let month = base_month(name);
-    let mut cut = inventory.clone();
-    let mut count = 0;
-    if let Some(jobs) = cut.get_mut("jobs").and_then(Value::as_array_mut) {
-        for job in jobs.iter_mut() {
-            let ours = text(job, "endpoint_slug") == PROVIDER_ENDPOINT;
-            let kept = job
-                .get("files")
-                .and_then(Value::as_array)
-                .map(|files| {
-                    files
-                        .iter()
-                        .filter(|file| {
-                            ours && text(file, "base_ym").trim() == month
-                                && text(file, "download_kind") == "single_resource_file"
-                        })
-                        .cloned()
-                        .collect::<Vec<_>>()
-                })
-                .unwrap_or_default();
-            if ours {
-                count = kept.len();
-                job["discovered_file_count"] = json!(kept.len());
-            }
-            job["files"] = Value::Array(kept);
-        }
-        jobs.retain(|job| {
-            job["files"]
-                .as_array()
-                .is_some_and(|files| !files.is_empty())
-        });
-    }
-    ensure!(count > 0, "the inventory lists no file of edition {name}");
-    Ok((cut, count))
 }
 
 /// Refuses a proposal that covers less of the country than the edition before it.
@@ -725,63 +654,6 @@ pub fn propose(
             .unwrap_or_default(),
     )?;
     Ok(entry)
-}
-
-/// The endpoint catalog cut to the parcel dataset, so the plan and the inventory read one
-/// dataset's pages a day.
-///
-/// # Errors
-/// The catalog lists other than one parcel endpoint.
-pub fn endpoint_catalog(catalog: &Value) -> anyhow::Result<Value> {
-    let kept = catalog
-        .get("endpoints")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default()
-        .iter()
-        .filter(|endpoint| text(endpoint, "endpoint_slug") == PROVIDER_ENDPOINT)
-        .cloned()
-        .collect::<Vec<_>>();
-    ensure!(
-        kept.len() == 1,
-        "the endpoint catalog lists {} {PROVIDER_ENDPOINT} endpoints, expected one",
-        kept.len()
-    );
-    let mut cut = catalog.clone();
-    cut["endpoints"] = Value::Array(kept);
-    Ok(cut)
-}
-
-/// The one-dataset summary the plan reads beside the catalog: the newest held edition's counts
-/// are the expected ones (a difference is a warning there, not a refusal).
-///
-/// # Errors
-/// The catalog lists other than one parcel endpoint, or the contract names no editions.
-pub fn inventory_summary_csv(contract: &Value, catalog: &Value) -> anyhow::Result<String> {
-    let cut = endpoint_catalog(catalog)?;
-    let selector = &cut["endpoints"][0]["provider_dataset_selector"];
-    let held = names(contract)?;
-    let newest = held
-        .last()
-        .context("the source contract names no editions")?;
-    let objects = editions(contract)?[newest.as_str()]
-        .get("objects")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or_default();
-    let count = objects.len();
-    let bytes: u64 = objects
-        .iter()
-        .filter_map(|object| object.get("bytes").and_then(Value::as_u64))
-        .sum();
-    #[allow(clippy::cast_precision_loss)]
-    let gib = bytes as f64 / f64::from(1_u32 << 30);
-    Ok(format!(
-        "module,svc_cde,ds_id,file_pages,file_count,large_file_count,listed_gib\nvworld_dataset,{},{},{},{count},0,{gib:.2}\n",
-        text(selector, "svc_cde"),
-        text(selector, "ds_id"),
-        count.div_ceil(10),
-    ))
 }
 
 #[cfg(test)]
