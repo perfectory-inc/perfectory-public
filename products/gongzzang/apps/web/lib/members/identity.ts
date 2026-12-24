@@ -15,13 +15,15 @@ export const IDENTITY_RETURN_CHANNEL = "gongzzang:identity-return";
 /** 회원 서비스가 handle 을 받는 시간(10분)과 같아요. 그 뒤의 거래 번호는 어차피 거절돼요. */
 const FINISH_WITHIN_MS = 10 * 60 * 1000;
 
+const WATCH_EVERY_MS = 500;
+
 const StartedSchema = z.object({ auth_url: z.string().url(), handle: z.string().min(1) });
 
 /** 창이 막혔어요(팝업 차단). */
 export class IdentityWindowBlocked extends Error {}
 
 /**
- * 본인인증 창을 열고, 끝나면 결과 토큰을 줘요. 취소했거나 10분 안에 끝나지 않으면 null.
+ * 본인인증 창을 열고, 끝나면 결과 토큰을 줘요. 취소했거나 창을 닫았거나 10분 안에 끝나지 않으면 null.
  * 클릭 안에서 불러야 해요: 창은 브라우저가 막지 않도록 먼저 열고, 회원 서비스가 답하면 기관 주소로 보내요.
  */
 export async function verifyIdentity(): Promise<string | null> {
@@ -34,7 +36,7 @@ export async function verifyIdentity(): Promise<string | null> {
     });
     const started = StartedSchema.parse(json);
     popup.location.href = started.auth_url;
-    const id = await returned(channel);
+    const id = await returned(channel, popup);
     return id === null ? null : `${started.handle}.${id}`;
   } catch (error) {
     popup.close();
@@ -44,15 +46,30 @@ export async function verifyIdentity(): Promise<string | null> {
   }
 }
 
-// shortcut: a window closed by hand is not seen (its `closed` turns true as soon as the agency's page cuts the opener),
-// so the wait ends only by the return page or the 10 minutes; a cancel button is the upgrade if people get stuck.
-function returned(channel: BroadcastChannel): Promise<string | null> {
+/**
+ * 돌아온 화면이 알린 거래 번호. 손으로 닫은 창도 알아봐요. `closed` 는 기관 화면이 opener 를 끊어도(COOP) true 라서
+ * 초점으로 갈라요: 닫으면 초점이 이 화면으로 돌아오고, 끊기면 초점은 창에 남아요. 두 번 이어서 볼 때만 믿어요 —
+ * 끝난 창은 스스로 닫히기 직전에 번호를 알리므로, 그 소식이 먼저 와요.
+ */
+function returned(channel: BroadcastChannel, popup: Window): Promise<string | null> {
   return new Promise((resolve) => {
-    const timer = window.setTimeout(() => resolve(null), FINISH_WITHIN_MS);
-    channel.onmessage = (event: MessageEvent<unknown>) => {
+    let closedHere = 0;
+    let closedElsewhere = 0;
+    const finish = (id: string | null) => {
       window.clearTimeout(timer);
-      resolve(typeof event.data === "string" && event.data.length > 0 ? event.data : null);
+      window.clearInterval(watch);
+      resolve(id);
     };
+    const timer = window.setTimeout(() => finish(null), FINISH_WITHIN_MS);
+    const watch = window.setInterval(() => {
+      if (!popup.closed) return;
+      if (document.hasFocus()) closedHere += 1;
+      else closedElsewhere += 1;
+      if (closedElsewhere === 2) window.clearInterval(watch);
+      else if (closedHere === 2) finish(null);
+    }, WATCH_EVERY_MS);
+    channel.onmessage = (event: MessageEvent<unknown>) =>
+      finish(typeof event.data === "string" && event.data.length > 0 ? event.data : null);
   });
 }
 
