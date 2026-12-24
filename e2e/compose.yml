@@ -256,7 +256,16 @@ services:
     <<: *service
     profiles: [once]
     image: e2e-code-location:local
-    command: [sh, -c, 'mkdir "$$DAGSTER_HOME" && echo "telemetry: {enabled: false}" >"$$DAGSTER_HOME/dagster.yaml" && exec dagster asset materialize --module-name foundation_dagster.definitions --select "key:\"members/standing\""']
+    # Compute logs as deployed (orchestration/deploy/dagster.yaml): captured, a step's own lines never reach the output.
+    command:
+      - sh
+      - -c
+      - |
+        mkdir "$$DAGSTER_HOME" && cat >"$$DAGSTER_HOME/dagster.yaml" <<'YAML'
+        telemetry: {enabled: false}
+        compute_logs: {module: dagster._core.storage.noop_compute_log_manager, class: NoOpComputeLogManager}
+        YAML
+        exec dagster asset materialize --module-name foundation_dagster.definitions --select 'key:"members/standing"'
     environment:
       <<: [*trust, *aws]
       AWS_CA_BUNDLE: /e2e/ca.pem
