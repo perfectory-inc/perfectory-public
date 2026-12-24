@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { backToLogin, signInStep } from "@/lib/auth/sign-in";
+import { backToLogin, failureOf, signInStep } from "@/lib/auth/sign-in";
 import { API } from "@/lib/routes";
 import { siteOrigin } from "@/lib/site-origin";
 
@@ -24,6 +24,6 @@ export async function POST(req: NextRequest) {
   const location =
     answer.status === 200 && answer.body.auth_url
       ? answer.body.auth_url
-      : backToLogin(authRequest, answer.body.code ?? "unavailable");
+      : backToLogin(authRequest, failureOf(answer));
   return new Response(null, { status: 303, headers: { Location: location } });
 }

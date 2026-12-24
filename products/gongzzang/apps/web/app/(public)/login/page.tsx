@@ -1,6 +1,6 @@
-import { Button, Input, Label } from "@gongzzang/ui";
+import { Input, Label, PostForm } from "@gongzzang/ui";
 import { getTranslations } from "next-intl/server";
-import { signInStep } from "@/lib/auth/sign-in";
+import { failureOf, signInStep } from "@/lib/auth/sign-in";
 import { API, ROUTES } from "@/lib/routes";
 
 const FAILURES = [
@@ -12,11 +12,12 @@ const FAILURES = [
   "idp",
   "needs_email",
   "unavailable",
+  "internal",
 ] as const;
 type Failure = (typeof FAILURES)[number];
 
-function failure(value: string | undefined): Failure | null {
-  return FAILURES.find((known) => known === value) ?? null;
+function failure(value: string): Failure {
+  return FAILURES.find((known) => known === value) ?? "internal";
 }
 
 /**
@@ -34,24 +35,26 @@ export default async function LoginPage({
   const authRequest = params.authRequest;
 
   const start = (
-    <form action={API.auth.login} method="POST" className="w-full">
+    <PostForm
+      action={API.auth.login}
+      className="w-full"
+      submit={authRequest ? t("restart") : t("loginButton")}
+      pending={t("pending")}
+    >
       <input type="hidden" name="returnTo" value={returnTo} />
-      <Button type="submit" size="lg" className="w-full">
-        {authRequest ? t("restart") : t("loginButton")}
-      </Button>
-    </form>
+    </PostForm>
   );
 
-  let shown = failure(params.error);
+  let shown = params.error ? failure(params.error) : null;
   let idps: readonly { readonly id: string; readonly name: string }[] = [];
   if (authRequest) {
     const options = await signInStep("options", { auth_request: authRequest });
     if (options.status === 200) idps = options.body.idps ?? [];
-    else shown = failure(options.body.code) ?? "unavailable";
+    else shown = failure(failureOf(options));
   }
   // A request that is over or not ours has nothing to finish: only starting again helps.
   const finished =
-    shown === "gone" || shown === "refused" || (authRequest && shown === "unavailable");
+    shown === "gone" || shown === "refused" || shown === "unavailable" || shown === "internal";
 
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col items-center justify-center gap-6 p-8">
@@ -67,7 +70,12 @@ export default async function LoginPage({
         start
       ) : (
         <>
-          <form action={API.auth.signIn} method="POST" className="flex w-full flex-col gap-4">
+          <PostForm
+            action={API.auth.signIn}
+            className="flex w-full flex-col gap-4"
+            submit={t("submit")}
+            pending={t("pending")}
+          >
             <input type="hidden" name="authRequest" value={authRequest} />
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="login-name">{t("loginName")}</Label>
@@ -83,21 +91,22 @@ export default async function LoginPage({
                 required
               />
             </div>
-            <Button type="submit" size="lg" className="w-full">
-              {t("submit")}
-            </Button>
-          </form>
+          </PostForm>
           {idps.length > 0 && (
             <section className="flex w-full flex-col gap-3" aria-label={t("orWith")}>
               <p className="text-center text-sm text-muted">{t("orWith")}</p>
               {idps.map((idp) => (
-                <form key={idp.id} action={API.auth.signInIdp} method="POST" className="w-full">
+                <PostForm
+                  key={idp.id}
+                  action={API.auth.signInIdp}
+                  className="w-full"
+                  variant="secondary"
+                  submit={t("withProvider", { name: idp.name })}
+                  pending={t("pending")}
+                >
                   <input type="hidden" name="authRequest" value={authRequest} />
                   <input type="hidden" name="idpId" value={idp.id} />
-                  <Button type="submit" size="lg" variant="secondary" className="w-full">
-                    {t("withProvider", { name: idp.name })}
-                  </Button>
-                </form>
+                </PostForm>
               ))}
             </section>
           )}

@@ -89,8 +89,9 @@ pub trait Directory: Send + Sync {
         intent: &str,
         token: &str,
     ) -> anyhow::Result<Checked>;
-    /// Finishes the auth request `request` with `session`: the URL the browser goes to next.
-    async fn callback(&self, request: &str, session: &Session) -> anyhow::Result<String>;
+    /// Finishes the auth request `request` with `session`: the URL the browser goes to next; none when it is over
+    /// already (the form sent twice).
+    async fn callback(&self, request: &str, session: &Session) -> anyhow::Result<Option<String>>;
     /// The external providers `organization`'s login policy offers.
     async fn active_idps(&self, organization: &str) -> anyhow::Result<Vec<Idp>>;
     /// Starts an external login with `idp`: the provider's URL.
@@ -206,7 +207,11 @@ impl SignIn {
     ) -> anyhow::Result<Result<String, Turned>> {
         Ok(match checked {
             Checked::Session(_) if self.members.left(user).await? => Err(Turned::Left),
-            Checked::Session(session) => Ok(self.directory.callback(request, &session).await?),
+            Checked::Session(session) => self
+                .directory
+                .callback(request, &session)
+                .await?
+                .ok_or(Turned::Gone),
             Checked::Wrong => Err(Turned::Wrong),
             Checked::Locked => Err(Turned::Locked),
         })
@@ -339,6 +344,19 @@ impl SignIn {
     }
 }
 
+/// Zitadel could not be asked: no answer, or a failure of its own (5xx). Said of nothing else, so a refusal we do not
+/// know is not told as a server out of reach.
+#[derive(Debug)]
+struct Unreachable(String);
+
+impl std::fmt::Display for Unreachable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unreachable {}
+
 /// Zitadel's session, OIDC, settings and user services as the login client.
 pub struct ZitadelDirectory {
     api: crate::zitadel::Api,
@@ -360,7 +378,7 @@ impl ZitadelDirectory {
         let answer = request
             .send()
             .await
-            .with_context(|| format!("Zitadel did not answer {what}"))?;
+            .with_context(|| Unreachable(format!("Zitadel did not answer {what}")))?;
         let status = answer.status();
         let body: Value = answer.json().await.unwrap_or(Value::Null);
         if status.is_success() {
@@ -369,7 +387,7 @@ impl ZitadelDirectory {
         if status.is_client_error() {
             return Ok(Err(body));
         }
-        bail!("Zitadel refused {what}: HTTP {status}")
+        Err(Unreachable(format!("Zitadel failed at {what}: HTTP {status}")).into())
     }
 
     /// A session checked by `checks` for `user`.
@@ -425,8 +443,14 @@ impl Directory for ZitadelDirectory {
             reqwest::Method::GET,
             &format!("/v2/oidc/auth_requests/{id}"),
         );
-        let Ok(body) = self.send(request, "GetAuthRequest").await? else {
-            return Ok(None);
+        let body = match self.send(request, "GetAuthRequest").await? {
+            Ok(body) => body,
+            Err(body) => {
+                return match error_id(&body).as_str() {
+                    "QUERY-Thee9" => Ok(None),
+                    id => bail!("Zitadel refused GetAuthRequest: {id}"),
+                }
+            }
         };
         let found = &body["authRequest"];
         Ok(Some(AuthRequest {
@@ -498,7 +522,7 @@ impl Directory for ZitadelDirectory {
         .await
     }
 
-    async fn callback(&self, request: &str, session: &Session) -> anyhow::Result<String> {
+    async fn callback(&self, request: &str, session: &Session) -> anyhow::Result<Option<String>> {
         let body = json!({ "session": { "sessionId": session.id, "sessionToken": session.token } });
         let request = self
             .api
@@ -508,11 +532,17 @@ impl Directory for ZitadelDirectory {
             )
             .json(&body);
         match self.send(request, "CreateCallback").await? {
-            Ok(body) => Ok(body["callbackUrl"]
-                .as_str()
-                .context("CreateCallback gave no URL")?
-                .to_owned()),
-            Err(body) => bail!("Zitadel refused CreateCallback: {}", error_id(&body)),
+            Ok(body) => Ok(Some(
+                body["callbackUrl"]
+                    .as_str()
+                    .context("CreateCallback gave no URL")?
+                    .to_owned(),
+            )),
+            Err(body) => match error_id(&body).as_str() {
+                // Finished already, finished by another at this moment, or no such request.
+                "COMMAND-Sx208nt" | "COMMAND-SFwd2" | "COMMAND-jae5P" => Ok(None),
+                id => bail!("Zitadel refused CreateCallback: {id}"),
+            },
         }
     }
 
@@ -690,9 +720,16 @@ fn ready(state: &AppState) -> Result<&SignIn, Problem> {
         .ok_or_else(|| Problem::unavailable(anyhow!("no login client is set up")))
 }
 
-/// What Zitadel answered, or that it could not be asked: its errors name ids, never a name or a password.
+/// What Zitadel answered, or that it could not be asked, or that it refused for a reason we do not know: its errors
+/// name ids, never a name or a password.
 fn answered<T>(asked: anyhow::Result<Result<T, Turned>>) -> Result<T, Problem> {
-    Ok(asked.map_err(Problem::unavailable)??)
+    Ok(asked.map_err(|error| {
+        if error.is::<Unreachable>() {
+            Problem::unavailable(error)
+        } else {
+            Problem::from(error)
+        }
+    })??)
 }
 
 /// 로그인 요청 하나에 회원이 쓸 수 있는 외부 로그인 제공자. 공짱 웹 서버가 우리 로그인 화면을 그릴 때 부른다.
@@ -794,8 +831,8 @@ pub(crate) async fn finish(
 
 #[cfg(test)]
 mod tests {
-    use super::{Checked, Directory as _, ZitadelDirectory};
-    use axum::{http::StatusCode, routing::post, Json};
+    use super::{answered, Checked, Directory as _, Session, ZitadelDirectory};
+    use axum::{extract::Path, http::StatusCode, response::IntoResponse as _, routing::post, Json};
     use serde_json::{json, Value};
 
     /// What a real Zitadel 4.23.2 (and 4.21.0) answered: the sentence is English, the id is the same in any language.
@@ -822,6 +859,69 @@ mod tests {
         let locked = zitadel.password_session("member", "locked").await?;
         assert!(matches!(locked, Checked::Locked));
         assert!(zitadel.password_session("member", "other").await.is_err());
+        Ok(())
+    }
+
+    /// The ids are 4.23.2's (`internal/command/auth_request.go`, `internal/query/auth_request.go`).
+    #[tokio::test]
+    async fn a_request_over_already_an_unknown_refusal_and_no_answer_are_three_things(
+    ) -> anyhow::Result<()> {
+        let refuse = |Path(request): Path<String>| async move {
+            let id = match request.as_str() {
+                "handled" => "COMMAND-Sx208nt",
+                "raced" => "COMMAND-SFwd2",
+                "missing" => "COMMAND-jae5P",
+                "unread" => "QUERY-Thee9",
+                "failing" => return (StatusCode::BAD_GATEWAY, Json(Value::Null)),
+                _ => "COMMAND-0000",
+            };
+            let answer = json!({ "message": "x", "details": [{ "id": id, "message": "x" }] });
+            (StatusCode::BAD_REQUEST, Json(answer))
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+        let url = format!("http://{}", listener.local_addr()?);
+        let app =
+            axum::Router::new().route("/v2/oidc/auth_requests/{request}", post(refuse).get(refuse));
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let zitadel = |url: String| -> anyhow::Result<ZitadelDirectory> {
+            let api = crate::zitadel::Api::new(url, "id.example.com".into(), "token".into())?;
+            Ok(ZitadelDirectory::new(api))
+        };
+        let answers = zitadel(url)?;
+        let session = Session {
+            id: "session".to_owned(),
+            token: "synthetic".to_owned(),
+        };
+        for over in ["handled", "raced", "missing"] {
+            assert_eq!(answers.callback(over, &session).await?, None, "{over}");
+        }
+        assert_eq!(answers.auth_request("unread").await?, None);
+
+        let status = |asked: anyhow::Result<()>| {
+            answered(asked.map(Ok)).map_or_else(
+                |problem| problem.into_response().status(),
+                |()| StatusCode::OK,
+            )
+        };
+        let silent = zitadel("http://127.0.0.1:1".to_owned())?;
+        for (asked, says) in [
+            (
+                answers.callback("other", &session).await,
+                StatusCode::INTERNAL_SERVER_ERROR,
+            ),
+            (
+                answers.callback("failing", &session).await,
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+            (
+                silent.callback("handled", &session).await,
+                StatusCode::SERVICE_UNAVAILABLE,
+            ),
+        ] {
+            assert_eq!(status(asked.map(drop)), says);
+        }
+        let unknown = answers.auth_request("other").await.map(drop);
+        assert_eq!(status(unknown), StatusCode::INTERNAL_SERVER_ERROR);
         Ok(())
     }
 }
