@@ -150,7 +150,7 @@ impl KindVersionsStage for SubParcelKind {
                         (jibun(&parts), "other_jibun"),
                     ],
                     joins: vec![renumbering_join(&other_column, "o", "@suffix@")],
-                    prepared: false,
+                    prepared: None,
                     distinct: true,
                 }
             })

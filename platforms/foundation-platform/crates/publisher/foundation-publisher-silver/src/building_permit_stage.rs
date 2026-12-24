@@ -390,7 +390,7 @@ impl KindVersionsStage for PermitKind {
             joins: vec![format!(
                 "LEFT JOIN {PARKING_BY_KEY}@suffix@ k ON k.mgmt_key = m.mgmt_key"
             )],
-            prepared: false,
+            prepared: None,
             distinct: true,
         }];
         for detail in &DETAILS {
@@ -408,7 +408,8 @@ impl KindVersionsStage for PermitKind {
                 reads,
                 columns: provider_columns(detail.fields),
                 joins: Vec::new(),
-                prepared: inspections,
+                prepared: inspections
+                    .then(|| vec![INSPECTION_SOURCE.as_str(), TITLE_SOURCE.as_str()]),
                 distinct: true,
             });
         }

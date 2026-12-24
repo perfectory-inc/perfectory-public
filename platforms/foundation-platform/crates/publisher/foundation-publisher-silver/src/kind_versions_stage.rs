@@ -68,10 +68,19 @@ pub struct RowSet {
     /// `LEFT JOIN`s the expressions read beside `m` (a view the stage prepared, or the read's
     /// `renumbering@suffix@` for a second PNU of the row); `@suffix@` as in the columns.
     pub joins: Vec<String>,
-    /// Whether `source` is a table the stage prepared rather than a Silver at its pin.
-    pub prepared: bool,
+    /// The inputs `source` was made from, when it is a table the stage prepared rather than a Silver at its pin.
+    pub prepared: Option<Vec<&'static str>>,
     /// Whether the table keeps a row once (the kind's rows are distinct on their columns).
     pub distinct: bool,
+}
+
+impl RowSet {
+    /// The inputs its rows come from.
+    pub(crate) fn inputs(&self) -> &[&'static str] {
+        self.prepared
+            .as_deref()
+            .unwrap_or_else(|| std::slice::from_ref(&self.source))
+    }
 }
 
 /// The check of a kind whose documents are exactly its placed input's PNUs.
@@ -697,9 +706,7 @@ fn spool_in_any_order(
     for set in stage.row_sets() {
         let at = Instant::now();
         spool_row_set(connection, source, &set, suffix, &dir_text)?;
-        if !set.prepared {
-            read_millis.insert(set.source.to_owned(), elapsed(at));
-        }
+        read_millis.insert(set.source.to_owned(), elapsed(at));
     }
     read_millis.extend(stage.spool_more(connection, source, edition, suffix, &dir_text)?);
     // The place ids of the PNUs the kind's rows hold, once (`place_id_join`): the others have no
@@ -781,12 +788,10 @@ pub fn spool_base(
 ) -> anyhow::Result<BaseSpool> {
     let sets = stage.row_sets();
     let reads_itself_only = |set: &RowSet| {
-        !set.prepared
-            && set
-                .joins
-                .iter()
-                .chain(set.columns.iter().map(|(expression, _)| expression))
-                .all(|text| !text.replace(RENUMBERING_OF_READ, "").contains("@suffix@"))
+        set.joins
+            .iter()
+            .chain(set.columns.iter().map(|(expression, _)| expression))
+            .all(|text| !text.replace(RENUMBERING_OF_READ, "").contains("@suffix@"))
     };
     let narrow = !moved.is_empty()
         && stage.changed_keys_sql().is_none()
@@ -795,9 +800,10 @@ pub fn spool_base(
             .iter()
             .all(|name| sets.iter().any(|set| set.name == *name))
         && sets.iter().all(reads_itself_only)
-        && moved
-            .iter()
-            .all(|input| sets.iter().any(|set| set.source == input.as_str()));
+        && moved.iter().all(|input| {
+            sets.iter()
+                .any(|set| set.inputs().contains(&input.as_str()))
+        });
     if !narrow {
         let read = spool(stage, connection, source, edition, BASE_SUFFIX, dir)?;
         return Ok(BaseSpool {
@@ -813,7 +819,16 @@ pub fn spool_base(
     ))?;
     let mut base = BaseSpool::default();
     crate::duckdb_parquet_stage::in_any_order(connection, || {
-        for set in sets.iter().filter(|set| moved.contains(set.source)) {
+        let of_moved = |set: &&RowSet| set.inputs().iter().any(|input| moved.contains(*input));
+        if sets
+            .iter()
+            .filter(of_moved)
+            .any(|set| set.prepared.is_some())
+        {
+            base.read_millis
+                .extend(stage.prepare(connection, source, BASE_SUFFIX)?);
+        }
+        for set in sets.iter().filter(of_moved) {
             let at = Instant::now();
             spool_row_set(connection, source, set, BASE_SUFFIX, &dir_text)?;
             base.read_millis.insert(set.source.to_owned(), elapsed(at));
@@ -1111,7 +1126,7 @@ fn spool_row_set(
     let mut projected: Vec<&str> = vec![set.pnu];
     projected.extend(set.reads.iter().copied().filter(|name| *name != set.pnu));
     // A prepared table is already the rows: the stage read its inputs by their current-row rule.
-    let (rows, rule, pinned): (String, Option<CurrentRule>, String) = if set.prepared {
+    let (rows, rule, pinned): (String, Option<CurrentRule>, String) = if set.prepared.is_some() {
         ensure!(
             set.source
                 .bytes()

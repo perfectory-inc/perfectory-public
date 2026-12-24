@@ -1,0 +1,27 @@
+# 부속지번. 대장 한 줄이 두 필지에 걸린다: 대장의 대지와, 그 건물이 함께 선 다른 필지.
+table: gold.parcel_sub_parcel
+key: [pnu]
+split: sido
+steps:
+  links:
+    reads:
+      sub_parcels:
+        table: silver.building_register_sub_parcel
+        columns:
+          - mgmt_key
+          - register_kind_name
+          - pnu
+          - sigungu_cd
+          - bjdong_cd
+          - san_gubun
+          - bonbeon
+          - bubeon
+          - sub_pnu
+          - sub_sigungu_cd
+          - sub_bjdong_cd
+          - sub_san_gubun
+          - sub_bonbeon
+          - sub_bubeon
+    sql: links.sql
+    columns: [direction, mgmt_key, register_kind_name, other_pnu, other_jibun]
+sql: document.sql
