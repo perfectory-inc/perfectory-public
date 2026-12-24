@@ -24,7 +24,7 @@
       "name": "FOUNDATION_PLATFORM_VISITOR_RATE_LIMIT",
       "namespace_id": "1001",
       "simple": {
-        "limit": 315,
+        "limit": 3150,
         "period": 10
       }
     }
