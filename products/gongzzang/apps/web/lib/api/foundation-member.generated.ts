@@ -538,6 +538,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/broker-offices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원이 등록번호로 중개사무소를 찾는다. 같은 번호를 쓰는 시군구가 여럿이면 모두, 명부에 없으면 빈 목록. */
+        get: operations["staffBrokerOffices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/claims": {
         parameters: {
             query?: never;
@@ -1877,6 +1894,19 @@ export interface components {
         RoleChange: {
             /** @description 새 역할. 대표는 줄 수 없다. */
             role: components["schemas"]["MembershipRole"];
+        };
+        /** @description 명부에서 찾은 중개사무소. 소속에 넣을 때 이 시군구 코드와 등록번호를 보낸다. */
+        RosterBrokerOffice: {
+            /** @description 명부에 적힌 도로명 주소, 없으면 지번 주소. 둘 다 없으면 null. */
+            address: string | null;
+            /** @description 상호. 명부에 없으면 null. */
+            name: string | null;
+            /** @description 명부에 적힌 그대로의 등록번호. */
+            registration_number: string;
+            /** @description 시군구 코드(5자리). */
+            sigungu_code: string;
+            /** @description 명부에 적힌 영업 상태(영업중, 휴업 등). 명부에 없으면 null. */
+            status_name: string | null;
         };
         /** @description 같은 건물의 명부 사무소. */
         RosterOffice: {
@@ -3941,12 +3971,44 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code identity_refused: 증거가 이 브라우저의 것이 아니거나 10분이 지났다. code email_invalid: 이메일의 모양이 아니다. code password_weak: 비밀번호 규칙에 맞지 않는다(같은 증거로 다시 낼 수 있다). */
+            /** @description code identity_refused: 증거가 이 브라우저의 것이 아니거나 10분이 지났다. code email_invalid: 이메일의 모양이 아니다. code password_weak: 영문과 숫자를 섞은 8자 이상이 아니다. code password_common: 흔히 쓰이는 비밀번호다(둘 다 같은 증거로 다시 낼 수 있다). */
             422: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffBrokerOffices: {
+        parameters: {
+            query: {
+                /** @description 등록번호. 띄어쓰기와 - 는 따지지 않는다. */
+                registration_number: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 명부의 지금 줄에서 그 번호를 가진 사무소들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterBrokerOffice"][];
+                };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {

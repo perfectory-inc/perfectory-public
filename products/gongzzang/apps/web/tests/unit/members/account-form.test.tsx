@@ -102,6 +102,21 @@ describe("account form", () => {
     expect(screen.getByLabelText(words.email)).toBeTruthy();
   });
 
+  it("says the password's rule from the start, and under the field why one is refused", async () => {
+    findAccount.mockResolvedValue({ email: "me@example.com", proof: "a-proof" });
+    setSignIn.mockRejectedValue(refusal(422, "password_common"));
+    show(null);
+    press(words.find.submit);
+    expect(await screen.findByText(words.rule)).toBeTruthy();
+    type(words.password, "qwer1234");
+    press(words.submit);
+    const why = await screen.findByText(refused.password_common);
+    const field = screen.getByLabelText(words.password);
+    expect(field.getAttribute("aria-describedby")).toBe(why.id);
+    expect(document.activeElement).toBe(field);
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("verifies again once the proof is over", async () => {
     findAccount.mockResolvedValue({ email: "me@example.com", proof: "a-proof" });
     setSignIn.mockRejectedValue(refusal(422, "identity_refused"));

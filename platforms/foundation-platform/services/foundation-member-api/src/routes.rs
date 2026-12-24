@@ -173,6 +173,10 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
             staff_doors.office.clone(),
             routes!(membership::http::staff_end),
         )
+        .route(
+            staff_doors.office.clone(),
+            routes!(membership::http::staff_broker_offices),
+        )
         .route(staff_doors.office.clone(), routes!(claim::http::staff_list))
         .route(
             staff_doors.office.clone(),

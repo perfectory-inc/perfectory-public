@@ -17,6 +17,8 @@ use uuid::Uuid;
 
 const OFFICE: &str = "99999-2099-00001";
 const OTHER_OFFICE: &str = "99999-2099-09999";
+/// A number two 시군구 gave out.
+const TWICE: &str = "99999-2099-00077";
 const CLAIMS: &str = "/v1/me/claims";
 const HEAD: &str = "합성 대표";
 const BROKER: &str = "합성 소속";
@@ -285,6 +287,35 @@ async fn staff_put_a_member_in_an_organization_and_end_it_on_the_papers_they_che
             changed[field] = value;
             changed
         };
+        // The office is found by its number, however it is typed: every 시군구's of that number, and of the roster's now.
+        rows::roster_office(&rig.admin, rows::load(&rig.admin).await?, TWICE, "영업중").await?;
+        let load = rows::load(&rig.admin).await?;
+        sqlx::query("UPDATE member.real_estate_broker_office SET retired_by_load_id = $1")
+            .bind(load)
+            .execute(&rig.admin)
+            .await?;
+        rows::roster_office(&rig.admin, load, TWICE, "휴업").await?;
+        sqlx::query(
+            "INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key, office_name, \
+                 road_address, jibun_address, status_name, loaded_by_load_id) \
+             SELECT '99998', registration_no, registration_key, '합성 다른 사무소', '합성로 1', '합성동 1', '영업중', \
+                 loaded_by_load_id FROM member.real_estate_broker_office \
+             WHERE retired_by_load_id IS NULL AND registration_no = $1",
+        )
+        .bind(TWICE)
+        .execute(&rig.admin)
+        .await?;
+        let named = |number: &str| format!("/v1/staff/broker-offices?registration_number={number}");
+        let found = rig.get(&one, &named("99999209900077")).await?;
+        assert_eq!(found, (200, json!([
+            { "sigungu_code": "99998", "registration_number": TWICE, "name": "합성 다른 사무소", "address": "합성로 1",
+                "status_name": "영업중" },
+            { "sigungu_code": SIGUNGU, "registration_number": TWICE, "name": "합성 중개사무소", "address": null,
+                "status_name": "휴업" },
+        ])));
+        assert_eq!(rig.get(&one, &named(TWICE)).await?, found);
+        assert_eq!(rig.get(&one, &named(OTHER_OFFICE)).await?, (200, json!([])));
+
         assert_eq!(refused(&rig.post(&one, &places(gone), office.clone()).await?), (404, "no_such_member"));
         assert_eq!(refused(&rig.get(&one, &places(gone)).await?), (404, "no_such_member"));
         for (placement, code) in [

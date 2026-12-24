@@ -162,6 +162,10 @@ run "a_provider_is_made_once_its_client_is_put" {
     error_message = "Google makes a user on the first sign-in, tells nothing but the account's id and links no account by its address"
   }
   assert {
+    condition     = zitadel_password_complexity_policy.members.org_id == zitadel_org.members.id && zitadel_password_complexity_policy.members.min_length == 8 && zitadel_password_complexity_policy.members.has_number && !zitadel_password_complexity_policy.members.has_uppercase && !zitadel_password_complexity_policy.members.has_symbol
+    error_message = "a member's password is eight characters with a number, and no capital or symbol is asked"
+  }
+  assert {
     condition     = !zitadel_notification_policy.members.password_change
     error_message = "Zitadel mails no member: the address it holds receives nothing"
   }

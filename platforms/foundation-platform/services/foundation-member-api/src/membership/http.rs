@@ -6,9 +6,9 @@ use catalog_domain::real_estate_broker::BrokerVerifyQuery;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use service_shell::{Caller, Json, Member, Path, Problem, Refused, Staff};
-use sqlx::PgConnection;
-use utoipa::ToSchema;
+use service_shell::{Caller, Json, Member, Path, Problem, Query, Refused, Staff};
+use sqlx::{FromRow, PgConnection};
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
@@ -189,6 +189,33 @@ pub struct StaffPlacement {
     /// 확인한 서류와 방법. 개인정보는 적지 않는다.
     #[schema(min_length = 1, max_length = 2000)]
     pub note: String,
+}
+
+/// 명부에서 찾은 중개사무소. 소속에 넣을 때 이 시군구 코드와 등록번호를 보낸다.
+#[derive(Clone, Debug, Serialize, FromRow, ToSchema)]
+pub struct RosterBrokerOffice {
+    /// 시군구 코드(5자리).
+    pub sigungu_code: String,
+    /// 명부에 적힌 그대로의 등록번호.
+    pub registration_number: String,
+    /// 상호. 명부에 없으면 null.
+    #[schema(required = true)]
+    pub name: Option<String>,
+    /// 명부에 적힌 도로명 주소, 없으면 지번 주소. 둘 다 없으면 null.
+    #[schema(required = true)]
+    pub address: Option<String>,
+    /// 명부에 적힌 영업 상태(영업중, 휴업 등). 명부에 없으면 null.
+    #[schema(required = true)]
+    pub status_name: Option<String>,
+}
+
+/// `GET /v1/staff/broker-offices` query.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct BrokerOfficesQuery {
+    /// 등록번호. 띄어쓰기와 - 는 따지지 않는다.
+    #[param(min_length = 1, max_length = 64)]
+    registration_number: String,
 }
 
 /// 직원이 회원의 소속을 끝낸다.
@@ -637,6 +664,33 @@ pub(crate) async fn staff_list(
         suspension,
         memberships: places.into_iter().map(Into::into).collect(),
     }))
+}
+
+/// 직원이 등록번호로 중개사무소를 찾는다. 같은 번호를 쓰는 시군구가 여럿이면 모두, 명부에 없으면 빈 목록.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/broker-offices",
+    operation_id = "staffBrokerOffices",
+    params(BrokerOfficesQuery),
+    responses((status = 200, description = "명부의 지금 줄에서 그 번호를 가진 사무소들.", body = [RosterBrokerOffice]))
+)]
+pub(crate) async fn staff_broker_offices(
+    State(state): State<AppState>,
+    _caller: Caller<Staff>,
+    Query(query): Query<BrokerOfficesQuery>,
+) -> Answer<Json<Vec<RosterBrokerOffice>>> {
+    let offices = sqlx::query_as(
+        "SELECT sigungu_code, registration_no AS registration_number, office_name AS name, \
+             COALESCE(road_address, jibun_address) AS address, status_name \
+         FROM member.real_estate_broker_office \
+         WHERE retired_by_load_id IS NULL \
+           AND registration_key = regexp_replace($1, '[[:space:]-]', '', 'g') \
+         ORDER BY sigungu_code, registration_no",
+    )
+    .bind(&query.registration_number)
+    .fetch_all(&state.pool)
+    .await?;
+    Ok(Json(offices))
 }
 
 /// 직원이 회원을 조직에 넣는다. 조직이 없으면 만들고, 이미 그렇게 서 있으면 그대로 답한다. 끝난 소속도 이것으로 되돌린다.

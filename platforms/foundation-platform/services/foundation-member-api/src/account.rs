@@ -7,6 +7,8 @@
 //! No one is signed in, so a verification and its proof are the browser's: the product's server gives each browser a
 //! value only its cookie holds, and what one browser started no other finishes.
 
+use std::{collections::HashSet, sync::LazyLock};
+
 use anyhow::{anyhow, Context as _};
 use aws_lc_rs::constant_time::verify_slices_are_equal;
 use axum::{extract::State, http::StatusCode};
@@ -30,6 +32,17 @@ use crate::{
     vault::Vault,
     Answer, AppState, MemberKind, NewContact, NewMember, Proof,
 };
+
+/// The fewest characters of a password a member sets.
+const SHORTEST_PASSWORD: usize = 8;
+
+/// The 10,000 most used passwords that [`password_refused`] would else take, in lower case and the most used first: from
+/// the NCSC's list of the 100,000 most used (`SecLists`, MIT).
+static COMMON_PASSWORDS: LazyLock<HashSet<&str>> = LazyLock::new(|| {
+    include_str!("account/common-passwords.txt")
+        .lines()
+        .collect()
+});
 
 /// How long a proof sets an e-mail and a password, in seconds.
 const SETS_WITHIN_S: i64 = 10 * 60;
@@ -303,7 +316,7 @@ async fn email_of(state: &AppState, member_id: Uuid) -> anyhow::Result<Option<St
     responses(
         (status = 200, description = "이 이메일과 비밀번호로 로그인할 수 있다. 앞의 세션은 부른 앱이 모두 끝낸다.", body = SignInSet),
         (status = 409, description = "code email_taken: 다른 회원의 이메일이다(같은 증거로 다시 낼 수 있다)."),
-        (status = 422, description = "code identity_refused: 증거가 이 브라우저의 것이 아니거나 10분이 지났다. code email_invalid: 이메일의 모양이 아니다. code password_weak: 비밀번호 규칙에 맞지 않는다(같은 증거로 다시 낼 수 있다)."),
+        (status = 422, description = "code identity_refused: 증거가 이 브라우저의 것이 아니거나 10분이 지났다. code email_invalid: 이메일의 모양이 아니다. code password_weak: 영문과 숫자를 섞은 8자 이상이 아니다. code password_common: 흔히 쓰이는 비밀번호다(둘 다 같은 증거로 다시 낼 수 있다)."),
     )
 )]
 pub async fn set(
@@ -321,6 +334,9 @@ pub async fn set(
         .map_err(Problem::unavailable)?
         .ok_or(Reason::IdentityRefused)?;
     let email = address(&email).ok_or(Reason::EmailInvalid)?;
+    if let Some(refused) = password_refused(&password) {
+        return Err(refused.into());
+    }
     let (sub, contact_id): (String, Option<Uuid>) =
         sqlx::query_as("SELECT zitadel_sub, contact_id FROM member.member WHERE member_id = $1")
             .bind(member_id)
@@ -349,13 +365,29 @@ pub async fn set(
     if let Some(contact) = contact {
         kept(&state, member_id, "email", Some(contact)).await?;
     }
-    if password.len() > LONGEST_PASSWORD
-        || !answered(sign_in.set_password(&sub, &password).await.map(Ok))?
-    {
+    if !answered(sign_in.set_password(&sub, &password).await.map(Ok))? {
         return Err(Reason::PasswordWeak.into());
     }
     kept(&state, member_id, "password", None).await?;
     Ok(Json(SignInSet { sub }))
+}
+
+/// Why a member may not set `password`: only what they set is asked this, never one they sign in by.
+///
+/// Zitadel asks the length and the number again (`member-login-policy.v1.json`); it cannot ask for a letter of either
+/// case.
+fn password_refused(password: &str) -> Option<Reason> {
+    let has = |kind: fn(&char) -> bool| password.chars().any(|character| kind(&character));
+    if password.chars().count() < SHORTEST_PASSWORD
+        || password.len() > LONGEST_PASSWORD
+        || !has(char::is_ascii_alphabetic)
+        || !has(char::is_ascii_digit)
+    {
+        return Some(Reason::PasswordWeak);
+    }
+    COMMON_PASSWORDS
+        .contains(password.to_ascii_lowercase().as_str())
+        .then_some(Reason::PasswordCommon)
 }
 
 /// Audits that `member_id` set their `attribute`, with the `contact` it is in.
@@ -386,4 +418,31 @@ async fn kept(
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{password_refused, COMMON_PASSWORDS};
+    use crate::refusal::Reason;
+
+    #[test]
+    fn a_password_is_eight_with_a_letter_and_a_number_and_none_of_the_most_used() {
+        for taken in ["gongjang77", "GONGJANG77", "공장 a1공장공장", "gongjang77!"] {
+            assert!(password_refused(taken).is_none(), "{taken}");
+        }
+        let long = "a1".repeat(101);
+        for weak in ["gong 77", "gongjang", "13579086", "공장공장공장77", &long] {
+            assert!(
+                matches!(password_refused(weak), Some(Reason::PasswordWeak)),
+                "{weak}"
+            );
+        }
+        for common in ["qwer1234", "a1234567", "Password1"] {
+            assert!(
+                matches!(password_refused(common), Some(Reason::PasswordCommon)),
+                "{common}"
+            );
+        }
+        assert_eq!(COMMON_PASSWORDS.len(), 10_000);
+    }
 }
