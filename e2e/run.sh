@@ -230,7 +230,7 @@ standing() {
   { [[ "$status" == "$3" ]] && jq -e "$2" >/dev/null <<<"$counts"; } || { cat "$RUN/standing.log"; return 1; }
 }
 standing "" '.businesses_asked == 1 and .businesses_unknown == 1 and .listings_paused == 0 and .business_ended == 0' published
-standing 02 '.businesses_suspended == 1 and .listings_paused == 1 and .business_ended == 0' paused
+standing 02 '.businesses_paused == 1 and .listings_paused == 1 and .business_ended == 0' paused
 standing 01 '.businesses_changed == 1 and .listings_resumed == 1' published
 standing 03 '.business_ended == 1 and .listings_closed == 1' closed
 compose down --volumes --timeout 1
