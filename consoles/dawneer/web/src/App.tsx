@@ -2,8 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 
 import { DawneerClient, loadSession, type SessionInfo, signOut } from "./api/client";
-import { IdleSession, SignedOut } from "./components/IdleSession";
-import { nextLook } from "./lib/idle";
+import { SignedOut } from "./components/SignedOut";
 import { MENU, movedTo, resolveRoute } from "./lib/routes";
 import { AuditPage } from "./pages/AuditPage";
 import { ComplexesPage } from "./pages/ComplexesPage";
@@ -39,7 +38,8 @@ export function App() {
   const session = useQuery({
     queryKey: ["session"],
     queryFn: () => loadSession(),
-    refetchInterval: (query) => nextLook(query.state.data?.ends_in_seconds),
+    // Once, as the session ends.
+    refetchInterval: ({ state: { data } }) => (data ? (data.ends_in_seconds + 1) * 1000 : false),
     refetchIntervalInBackground: true,
     // Back from the window they signed in again in.
     refetchOnWindowFocus: "always",
@@ -87,7 +87,7 @@ export function App() {
 
   return (
     <>
-    {now ? <IdleSession session={now} /> : <SignedOut />}
+    {!now && <SignedOut />}
     <div className="min-h-screen" hidden={!now}>
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
