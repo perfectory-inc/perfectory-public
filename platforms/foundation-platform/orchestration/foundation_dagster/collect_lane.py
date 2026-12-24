@@ -992,11 +992,15 @@ def run_catalog_client(parameters, job_id):
 
 
 def database_url(client, platform, role="runtime"):
-    """The foundation database as one of its roles (`runtime`, or `publisher`: the runtime role's rights and the
-    publication revisions' INSERT), over TLS."""
-    secret = json.loads(client.get_secret_value(SecretId=platform["database"]["foundation"][f"{role}_secret"])["SecretString"])
+    """The foundation database as `role`, over TLS: the one way a run connects. The contract names each role's secret
+    (database.foundation.<role>_secret); the two erasure roles share one, each with its own keys. A role it does not name
+    is a KeyError."""
+    foundation = platform["database"]["foundation"]
+    shared = role in ("member_erase", "listing_eraser")
+    secret = json.loads(client.get_secret_value(SecretId=foundation["erasure_secret" if shared else f"{role}_secret"])["SecretString"])
+    username, password = (secret[f"{role}_{key}" if shared else key] for key in ("username", "password"))
     return "postgres://{}:{}@{}:{}/{}?sslmode=require".format(
-        urllib.parse.quote(secret["username"], safe=""), urllib.parse.quote(secret["password"], safe=""),
+        urllib.parse.quote(username, safe=""), urllib.parse.quote(password, safe=""),
         secret["host"], secret["port"], secret["dbname"])
 
 
