@@ -217,3 +217,99 @@ fn a_merge_takes_only_every_prefix_of_the_head_at_the_head_s_version() {
     assert!(behind(&gone, &[eleven, twelve])
         .is_some_and(|why| why.contains("12: the head holds no row")));
 }
+
+/// One handoff per unit and the archive name it is given.
+fn names() -> anyhow::Result<Vec<String>> {
+    let units: [(&str, &str, i32, (u8, u8), &[&str]); 4] = [
+        ("admin", "admin_code", 5186, (6, 16), &["level", "name"]),
+        (
+            "complex",
+            "complex_id",
+            5186,
+            (6, 16),
+            &["official_complex_code"],
+        ),
+        ("parcels", "pnu", 5186, (13, 16), &["jimok"]),
+        (
+            "zoning",
+            "zone_id",
+            4326,
+            (10, 17),
+            &["layer_code", "layer_name", "zone_code", "zone_name"],
+        ),
+    ];
+    let mut names = Vec::new();
+    for (unit, id, srid, (min, max), properties) in units {
+        let dir = std::env::temp_dir().join(format!("tile-names-{}", Uuid::now_v7()));
+        std::fs::create_dir_all(&dir)?;
+        let mut text = String::new();
+        for row in 0..3 {
+            let values: BTreeMap<&str, String> = properties
+                .iter()
+                .map(|name| (*name, format!("합성 \"{name}\", {row}")))
+                .collect();
+            let line = serde_json::json!({
+                "feature_id": format!("9999{row}"), "properties": values,
+                "geometry_wkb_hex": format!("010600000{row}"), "geometry_srid": srid,
+                "origin": "source"
+            });
+            text.push_str(&line.to_string());
+            text.push('\n');
+        }
+        std::fs::write(dir.join("part-00000.jsonl"), &text)?;
+        let summary: ServedSummary = serde_json::from_value(serde_json::json!({
+            "schema_version": SERVED_SUMMARY,
+            "handoff_parts": [{"path": "part-00000.jsonl", "rows": 3,
+                "sha256": format!("{:x}", Sha256::digest(text.as_bytes()))}],
+            "unit": unit, "feature_id_property": id, "geometry_srid": srid,
+            "canonical_iceberg_snapshot_id": "1", "edits_through_change_seq": 0,
+            "served_row_count": 3, "status": "ready",
+        }))?;
+        let prepared = prepare_handoff(&summary, &dir, Vec::new())?;
+        let (config, contract) = with_contract(config(unit)?)?;
+        let layer = ServedLayer {
+            source_layer: unit.to_owned(),
+            feature_id_property: id.to_owned(),
+            tile_min_zoom: min,
+            tile_max_zoom: config.tile_max_zoom.unwrap_or(max),
+            render_max_zoom: 22,
+            properties: prepared.columns.clone(),
+        };
+        let inputs = bake_inputs(&contract.images, srid, &layer, &prepared.columns, &config);
+        let csv = csv(&dir, std::str::from_utf8(&prepared.csv)?)?;
+        names.push(partition_key(unit, "99", &csv, &inputs)?);
+        std::fs::remove_dir_all(&dir)?;
+    }
+    Ok(names)
+}
+
+fn config(unit: &str) -> anyhow::Result<Config> {
+    Ok(Config {
+        unit_key: unit.to_owned(),
+        served_handoff: PathBuf::new(),
+        served_summary: PathBuf::new(),
+        work_root: PathBuf::new(),
+        public_tiles_base_url: String::new(),
+        operator_staff_id: StaffId::new(Uuid::now_v7()),
+        build_idempotency_key: String::new(),
+        promote_idempotency_key: String::new(),
+        tool_timeout: Duration::from_secs(1),
+        edit_store: None,
+        container_project: None,
+        tools: tool_place(None)?,
+        rehearsal: false,
+        maxzoom_detail: None,
+        partition_prefix: None,
+        feature_min_zoom: None,
+        low_zoom_generalization: None,
+        tile_bytes_budget: None,
+        tile_max_zoom: None,
+        partition_deadline: None,
+        join_deadline: None,
+    })
+}
+
+#[test]
+fn the_names_of_the_four_units() -> anyhow::Result<()> {
+    bail!("NAMES {:#?}", names()?)
+}
