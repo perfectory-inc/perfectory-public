@@ -848,7 +848,6 @@ fn the_unit_export_reads_exactly_the_release_the_ledger_picked() -> anyhow::Resu
     assert_eq!(env[&key("VALID_FROM_UTC")], "2099-07-01T00:00:00Z");
     assert_eq!(env[&key("OUTPUT_FORMAT")], "parquet");
     assert_eq!(env[&key("CHUNK_ROWS")], "250000");
-    assert_eq!(env[&key("APPLY_APPROVED_OVERRIDES")], "1");
     assert_eq!(Path::new(&env[&key("BRONZE_ROOT")]), work);
     Ok(())
 }

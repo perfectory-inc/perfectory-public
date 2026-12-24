@@ -384,7 +384,7 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
     .await?;
     let lakehouse = TableReader::for_table(table).await?;
     let store = ByPnuServingStore::open(lane, &config.output)?;
-    let renderer = Renderer::load(lane).await?;
+    let renderer = Renderer::of(lane);
     // The first patch of a version that expands the served one also reads a sample of the rows
     // it does not change, to hold them to what is served.
     let probe = match &config.patch {

@@ -19,7 +19,6 @@ use lakehouse_domain::LakehouseTableContract;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 use super::super::building_document::{self, BuildingByPnuDocument, BuildingByPnuPage, Served};
-use crate::building_link_evidence::ApprovedBuildingLinks;
 use crate::by_pnu_gateway_contract::{ByPnuLane, PackLane, PLACES_SECTION};
 use crate::pack_lane_document;
 use crate::parcel_by_pnu_serving_export::parcel_document;
@@ -112,29 +111,24 @@ pub struct PackProvenance {
     pub manifest_list_location: String,
 }
 
-/// Renders a lane's documents with the lane's object export builder, and whatever that builder
-/// reads beside the Gold row.
+/// Renders a lane's documents from its Gold rows with the lane's object export builder.
 pub enum Renderer {
-    /// The building document reads the approved building links from the runtime database.
-    Building(ApprovedBuildingLinks),
-    /// The parcel document is the Gold row alone.
+    /// The building document.
+    Building,
+    /// The parcel document.
     Parcel,
     /// A pack-only lane's document is its Gold row, rendered by rule.
     Pack(&'static PackLane),
 }
 
 impl Renderer {
-    /// The renderer for `lane`, with what it reads loaded.
-    ///
-    /// # Errors
-    /// Returns an error when the lane's inputs cannot be read, or the lane bakes no packs.
-    pub async fn load(lane: ByPnuLane) -> anyhow::Result<Self> {
+    /// The renderer for `lane`.
+    #[must_use]
+    pub const fn of(lane: ByPnuLane) -> Self {
         match lane {
-            ByPnuLane::Building => Ok(Self::Building(
-                ApprovedBuildingLinks::load_current_or_none().await?,
-            )),
-            ByPnuLane::Parcel => Ok(Self::Parcel),
-            ByPnuLane::Pack(lane) => Ok(Self::Pack(lane)),
+            ByPnuLane::Building => Self::Building,
+            ByPnuLane::Parcel => Self::Parcel,
+            ByPnuLane::Pack(lane) => Self::Pack(lane),
         }
     }
 
@@ -146,7 +140,7 @@ impl Renderer {
     pub(crate) fn key(&self, row: &JsonMap<String, JsonValue>) -> anyhow::Result<String> {
         match self {
             Self::Pack(lane) => pack_lane_document::key(lane, row),
-            Self::Building(_) | Self::Parcel => row
+            Self::Building | Self::Parcel => row
                 .get("pnu")
                 .and_then(JsonValue::as_str)
                 .map(str::to_owned)
@@ -219,15 +213,14 @@ impl Renderer {
         row: &JsonMap<String, JsonValue>,
     ) -> anyhow::Result<PackDocument> {
         match self {
-            Self::Building(approvals) => {
+            Self::Building => {
                 let provenance = building_document::GoldSnapshotProvenance {
                     table: provenance.table.clone(),
                     iceberg_snapshot_id: provenance.iceberg_snapshot_id.clone(),
                     metadata_location: provenance.metadata_location.clone(),
                     manifest_list_location: provenance.manifest_list_location.clone(),
                 };
-                let document =
-                    building_document::document_with_approvals(&provenance, row, approvals)?;
+                let document = building_document::document(&provenance, row)?;
                 // A document past one request is served as pages, or withheld.
                 Ok(match building_document::served(&document)? {
                     Served::Whole(bytes) => PackDocument::whole(document.pnu, bytes),

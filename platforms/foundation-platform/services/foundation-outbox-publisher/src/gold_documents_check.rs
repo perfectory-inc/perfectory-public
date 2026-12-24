@@ -87,7 +87,7 @@ impl DocumentRules {
         };
         Ok(Ok(Self {
             lane,
-            renderer: Renderer::load(lane).await?,
+            renderer: Renderer::of(lane),
         }))
     }
 

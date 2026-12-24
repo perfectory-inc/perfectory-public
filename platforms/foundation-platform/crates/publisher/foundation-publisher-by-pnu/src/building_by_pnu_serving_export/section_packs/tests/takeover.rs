@@ -61,7 +61,7 @@ impl Lane {
             &pack_provenance(NEXT_SNAPSHOT),
             rows,
             &std::collections::BTreeMap::new(),
-            &Renderer::Building(ApprovedBuildingLinks::default()),
+            &Renderer::Building,
             Some(takeover),
         )
         .await

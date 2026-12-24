@@ -106,7 +106,7 @@ pub async fn verify(
     let snapshot =
         crate::by_pnu_serving_pins::load_baked_snapshot(&catalog, table, Some(&gold)).await?;
     let lakehouse = TableReader::for_table(table).await?;
-    let renderer = Renderer::load(lane).await?;
+    let renderer = Renderer::of(lane);
     let contract = lane.section_packs()?;
     let lane_sample = if prefix.len() >= 5 {
         LANE_SAMPLE * SIGUNGU_DENSER

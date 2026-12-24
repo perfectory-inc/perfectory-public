@@ -18,7 +18,7 @@ use wiremock::{Mock, MockServer, Request as WiremockRequest, Respond, ResponseTe
 
 use crate::identity_authorization::{
     AuthorizedPrincipal, HttpIdentityAuthorization, IdentityAuthorization,
-    IdentityAuthorizationError, RequiredPrincipalKind,
+    IdentityAuthorizationError,
 };
 use crate::identity_http_client::HttpIdentityClient;
 use crate::identity_token_verifier::{IdentityTokenVerificationError, IdentityTokenVerifier};
@@ -32,7 +32,6 @@ const TEST_AUDIENCE: &str = "foundation-api";
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct AuthorizationCall {
-    required_principal_kind: RequiredPrincipalKind,
     resource: String,
     action: String,
     resource_id: Option<String>,
@@ -55,7 +54,6 @@ impl IdentityAuthorization for RecordingAuthorization {
     async fn authorize(
         &self,
         _bearer: &str,
-        required_principal_kind: RequiredPrincipalKind,
         resource: &str,
         action: &str,
         resource_id: Option<&str>,
@@ -65,7 +63,6 @@ impl IdentityAuthorization for RecordingAuthorization {
             .lock()
             .map_err(|_| IdentityAuthorizationError::Unavailable)?
             .push(AuthorizationCall {
-                required_principal_kind,
                 resource: resource.to_owned(),
                 action: action.to_owned(),
                 resource_id: resource_id.map(str::to_owned),
@@ -80,7 +77,6 @@ impl IdentityAuthorization for BlockingAuthorization {
     async fn authorize(
         &self,
         _bearer: &str,
-        _required_principal_kind: RequiredPrincipalKind,
         _resource: &str,
         _action: &str,
         _resource_id: Option<&str>,
@@ -91,95 +87,6 @@ impl IdentityAuthorization for BlockingAuthorization {
         self.release.notified().await;
         Err(IdentityAuthorizationError::Unavailable)
     }
-}
-
-#[derive(Clone)]
-struct ServiceRouteCase {
-    name: &'static str,
-    method: Method,
-    uri: &'static str,
-    resource: &'static str,
-    action: &'static str,
-    resource_id: Option<&'static str>,
-}
-
-#[tokio::test]
-async fn service_route_matrix_derives_policy_and_fails_closed() -> Result<(), Box<dyn Error>> {
-    for case in service_route_cases() {
-        for (error, expected_status) in [
-            (IdentityAuthorizationError::Forbidden, StatusCode::FORBIDDEN),
-            (
-                IdentityAuthorizationError::Unavailable,
-                StatusCode::SERVICE_UNAVAILABLE,
-            ),
-        ] {
-            let calls = Arc::new(Mutex::new(Vec::new()));
-            let state = Arc::new(AppState::bootstrap_for_test_with_identity_authorization(
-                Arc::new(RecordingAuthorization {
-                    calls: calls.clone(),
-                    error,
-                }),
-            )?);
-            let trace_id = format!("trace-{}-{}", case.name, expected_status.as_u16());
-
-            let response = router(state)
-                .oneshot(service_route_request(
-                    &case,
-                    Some("signed-service-token"),
-                    &trace_id,
-                )?)
-                .await?;
-
-            assert_eq!(response.status(), expected_status, "route: {}", case.name);
-            assert_eq!(
-                *calls.lock().map_err(|_| "authorization calls poisoned")?,
-                vec![AuthorizationCall {
-                    required_principal_kind: RequiredPrincipalKind::Service,
-                    resource: case.resource.to_owned(),
-                    action: case.action.to_owned(),
-                    resource_id: case.resource_id.map(str::to_owned),
-                    trace_id,
-                }],
-                "route: {}",
-                case.name
-            );
-        }
-    }
-    Ok(())
-}
-
-#[tokio::test]
-async fn service_route_matrix_rejects_missing_bearer_without_policy_call(
-) -> Result<(), Box<dyn Error>> {
-    for case in service_route_cases() {
-        let calls = Arc::new(Mutex::new(Vec::new()));
-        let state = Arc::new(AppState::bootstrap_for_test_with_identity_authorization(
-            Arc::new(RecordingAuthorization {
-                calls: calls.clone(),
-                error: IdentityAuthorizationError::Forbidden,
-            }),
-        )?);
-
-        let response = router(state)
-            .oneshot(service_route_request(&case, None, "trace-missing")?)
-            .await?;
-
-        assert_eq!(
-            response.status(),
-            StatusCode::UNAUTHORIZED,
-            "route: {}",
-            case.name
-        );
-        assert!(
-            calls
-                .lock()
-                .map_err(|_| "authorization calls poisoned")?
-                .is_empty(),
-            "route: {}",
-            case.name
-        );
-    }
-    Ok(())
 }
 
 #[tokio::test]
@@ -206,49 +113,6 @@ async fn protected_get_head_requests_cannot_bypass_authorization() -> Result<(),
         .lock()
         .map_err(|_| "authorization calls poisoned")?
         .is_empty());
-    Ok(())
-}
-
-#[tokio::test]
-async fn staff_path_routes_forward_exact_resource_id() -> Result<(), Box<dyn Error>> {
-    let cases = [
-        (Method::POST, STAFF_WRITE_ROUTE, STAFF_WRITE_ROUTE_ID),
-        (
-            Method::POST,
-            "/catalog/v1/normalization/applications/018f7c6a-0000-7000-8000-000000000014/rollback",
-            "018f7c6a-0000-7000-8000-000000000014",
-        ),
-    ];
-
-    for (method, uri, resource_id) in cases {
-        let calls = Arc::new(Mutex::new(Vec::new()));
-        let state = Arc::new(AppState::bootstrap_for_test_with_identity_authorization(
-            Arc::new(RecordingAuthorization {
-                calls: calls.clone(),
-                error: IdentityAuthorizationError::Forbidden,
-            }),
-        )?);
-        let response = router(state)
-            .oneshot(protected_request(
-                method,
-                uri,
-                "staff-token",
-                "trace-staff-id",
-            )?)
-            .await?;
-
-        assert_eq!(response.status(), StatusCode::FORBIDDEN, "route: {uri}");
-        assert_eq!(
-            *calls.lock().map_err(|_| "authorization calls poisoned")?,
-            vec![AuthorizationCall {
-                required_principal_kind: RequiredPrincipalKind::Staff,
-                resource: "foundation.catalog".to_owned(),
-                action: "write".to_owned(),
-                resource_id: Some(resource_id.to_owned()),
-                trace_id: "trace-staff-id".to_owned(),
-            }]
-        );
-    }
     Ok(())
 }
 
@@ -339,7 +203,7 @@ async fn forged_service_token_is_unauthorized_before_identity_policy_call(
         Duration::from_secs(1),
         Duration::from_secs(2),
     )?;
-    let valid_token = signed_token(&zitadel.uri(), "service")?;
+    let valid_token = signed_token(&zitadel.uri(), "staff")?;
     assert!(
         verifier.verify(&valid_token).await.is_ok(),
         "prime the verifier before testing local signature rejection"
@@ -357,17 +221,9 @@ async fn forged_service_token_is_unauthorized_before_identity_policy_call(
         )),
     )?);
     let token = corrupt_signature(&valid_token);
-    let normalization = service_route_cases()
-        .into_iter()
-        .find(|case| case.name == "normalization_proposal")
-        .ok_or("normalization route missing")?;
 
     let response = router(state)
-        .oneshot(service_route_request(
-            &normalization,
-            Some(&token),
-            "trace-forged-route",
-        )?)
+        .oneshot(map_edit_request(&token, "trace-forged-route")?)
         .await?;
 
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
@@ -403,15 +259,10 @@ async fn principal_kind_mismatch_is_forbidden_before_identity_policy_call(
             Duration::from_secs(1),
         )),
     )?);
-    let token = signed_token(&zitadel.uri(), "staff")?;
-    let route = service_route_cases()[0].clone();
+    let token = signed_token(&zitadel.uri(), "service")?;
 
     let response = router(state)
-        .oneshot(service_route_request(
-            &route,
-            Some(&token),
-            "trace-kind-mismatch",
-        )?)
+        .oneshot(map_edit_request(&token, "trace-kind-mismatch")?)
         .await?;
 
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
@@ -432,9 +283,9 @@ async fn identity_policy_timeout_returns_service_unavailable_through_router(
     Mock::given(method("POST"))
         .and(path("/identity/v1/policy/decisions"))
         .and(body_json(json!({
-            "resource": "foundation.normalization",
-            "action": "propose",
-            "resource_id": null,
+            "resource": "foundation.spatial",
+            "action": "map_edit",
+            "resource_id": "complex",
             "trace_id": "trace-policy-timeout"
         })))
         .respond_with(ResponseTemplate::new(200).set_delay(Duration::from_millis(100)))
@@ -460,18 +311,10 @@ async fn identity_policy_timeout_returns_service_unavailable_through_router(
             Duration::from_secs(1),
         )),
     )?);
-    let token = signed_token(&zitadel.uri(), "service")?;
-    let normalization = service_route_cases()
-        .into_iter()
-        .find(|case| case.name == "normalization_proposal")
-        .ok_or("normalization route missing")?;
+    let token = signed_token(&zitadel.uri(), "staff")?;
 
     let response = router(state)
-        .oneshot(service_route_request(
-            &normalization,
-            Some(&token),
-            "trace-policy-timeout",
-        )?)
+        .oneshot(map_edit_request(&token, "trace-policy-timeout")?)
         .await?;
 
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -479,7 +322,7 @@ async fn identity_policy_timeout_returns_service_unavailable_through_router(
 }
 
 #[tokio::test]
-async fn catalog_write_derives_identity_policy_and_maps_deny_to_forbidden(
+async fn a_staff_route_derives_identity_policy_and_maps_deny_to_forbidden(
 ) -> Result<(), Box<dyn Error>> {
     let calls = Arc::new(Mutex::new(Vec::new()));
     let authorization = Arc::new(RecordingAuthorization {
@@ -490,17 +333,16 @@ async fn catalog_write_derives_identity_policy_and_maps_deny_to_forbidden(
         authorization,
     )?);
     let response = router(state)
-        .oneshot(catalog_write_request("staff-token", "trace-route-deny")?)
+        .oneshot(map_edit_request("staff-token", "trace-route-deny")?)
         .await?;
 
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert_eq!(
         *calls.lock().map_err(|_| "authorization calls poisoned")?,
         vec![AuthorizationCall {
-            required_principal_kind: RequiredPrincipalKind::Staff,
-            resource: "foundation.catalog".to_owned(),
-            action: "write".to_owned(),
-            resource_id: Some(STAFF_WRITE_ROUTE_ID.to_owned()),
+            resource: "foundation.spatial".to_owned(),
+            action: "map_edit".to_owned(),
+            resource_id: Some("complex".to_owned()),
             trace_id: "trace-route-deny".to_owned(),
         }]
     );
@@ -508,7 +350,7 @@ async fn catalog_write_derives_identity_policy_and_maps_deny_to_forbidden(
 }
 
 #[tokio::test]
-async fn identity_infrastructure_failure_never_allows_catalog_write() -> Result<(), Box<dyn Error>>
+async fn identity_infrastructure_failure_never_allows_a_staff_route() -> Result<(), Box<dyn Error>>
 {
     let authorization = Arc::new(RecordingAuthorization {
         calls: Arc::new(Mutex::new(Vec::new())),
@@ -518,7 +360,7 @@ async fn identity_infrastructure_failure_never_allows_catalog_write() -> Result<
         authorization,
     )?);
     let response = router(state)
-        .oneshot(catalog_write_request("staff-token", "trace-route-timeout")?)
+        .oneshot(map_edit_request("staff-token", "trace-route-timeout")?)
         .await?;
 
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -563,7 +405,7 @@ async fn identity_dependency_timeout_returns_503_before_outer_timeout() -> Resul
     };
     let started = tokio::time::Instant::now();
     let response = router_with_traffic(state, traffic)
-        .oneshot(catalog_write_request(&token, "trace-route-timeout")?)
+        .oneshot(map_edit_request(&token, "trace-route-timeout")?)
         .await?;
 
     assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -590,21 +432,15 @@ async fn concurrency_budget_includes_identity_authorization() -> Result<(), Box<
         ..TrafficConfig::default()
     };
     let app = router_with_traffic(state, traffic);
-    let first_route = service_route_cases()[0].clone();
-    let first = tokio::spawn(app.clone().oneshot(service_route_request(
-        &first_route,
-        Some("service-token"),
-        "trace-concurrency-1",
-    )?));
+    let first = tokio::spawn(
+        app.clone()
+            .oneshot(map_edit_request("staff-token", "trace-concurrency-1")?),
+    );
     tokio::time::timeout(Duration::from_millis(100), entered.notified()).await?;
 
     let second = tokio::time::timeout(
         Duration::from_millis(100),
-        app.oneshot(service_route_request(
-            &first_route,
-            Some("service-token"),
-            "trace-concurrency-2",
-        )?),
+        app.oneshot(map_edit_request("staff-token", "trace-concurrency-2")?),
     )
     .await??;
 
@@ -773,7 +609,7 @@ async fn invalid_signature_is_unauthorized_before_identity_policy_call(
         Duration::from_secs(1),
         Duration::from_secs(2),
     )?;
-    let valid_token = signed_token(&zitadel.uri(), "service")?;
+    let valid_token = signed_token(&zitadel.uri(), "staff")?;
     assert!(
         verifier.verify(&valid_token).await.is_ok(),
         "prime the verifier before testing local signature rejection"
@@ -787,14 +623,7 @@ async fn invalid_signature_is_unauthorized_before_identity_policy_call(
     let token = corrupt_signature(&valid_token);
 
     let result = authorization
-        .authorize(
-            &token,
-            RequiredPrincipalKind::Service,
-            "foundation.catalog",
-            "read",
-            None,
-            "trace-forged",
-        )
+        .authorize(&token, "foundation.catalog", "read", None, "trace-forged")
         .await;
 
     assert_eq!(result, Err(IdentityAuthorizationError::Unauthorized));
@@ -876,7 +705,6 @@ async fn a_policy_decision_slower_than_a_budget_slice_is_answered_within_the_bud
     let principal = authorization
         .authorize(
             &token,
-            RequiredPrincipalKind::Staff,
             "foundation.lineage",
             "review",
             None,
@@ -888,13 +716,13 @@ async fn a_policy_decision_slower_than_a_budget_slice_is_answered_within_the_bud
     Ok(())
 }
 
-/// A staff route that asks for `foundation.catalog` `write`.
-const STAFF_WRITE_ROUTE: &str =
-    "/catalog/v1/normalization/proposals/018f7c6a-0000-7000-8000-000000000013/approve";
-const STAFF_WRITE_ROUTE_ID: &str = "018f7c6a-0000-7000-8000-000000000013";
-
-fn catalog_write_request(token: &str, trace_id: &str) -> Result<Request<Body>, axum::http::Error> {
-    protected_request(Method::POST, STAFF_WRITE_ROUTE, token, trace_id)
+fn map_edit_request(token: &str, trace_id: &str) -> Result<Request<Body>, axum::http::Error> {
+    protected_request(
+        Method::POST,
+        "/catalog/v1/map-edits/complex",
+        token,
+        trace_id,
+    )
 }
 
 fn protected_request(
@@ -910,34 +738,6 @@ fn protected_request(
         .header("x-request-id", trace_id)
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from("{}"))
-}
-
-/// Every route a service, not a staff member, may call.
-fn service_route_cases() -> [ServiceRouteCase; 1] {
-    [ServiceRouteCase {
-        name: "normalization_proposal",
-        method: Method::POST,
-        uri: "/internal/normalization/proposals",
-        resource: "foundation.normalization",
-        action: "propose",
-        resource_id: None,
-    }]
-}
-
-fn service_route_request(
-    case: &ServiceRouteCase,
-    token: Option<&str>,
-    trace_id: &str,
-) -> Result<Request<Body>, axum::http::Error> {
-    let mut request = Request::builder()
-        .method(case.method.clone())
-        .uri(case.uri)
-        .header("x-request-id", trace_id)
-        .header(header::CONTENT_TYPE, "application/json");
-    if let Some(token) = token {
-        request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
-    }
-    request.body(Body::from("{}"))
 }
 
 async fn mount_zitadel_metadata(server: &MockServer) {

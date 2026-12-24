@@ -15,29 +15,22 @@ mod parent_key_tests;
 
 use anyhow::{bail, Context};
 use chrono::{DateTime, Utc};
-use foundation_normalization_application::ActiveBuildingRegisterUnitOverrideReader;
-use foundation_normalization_infrastructure::PgActiveBuildingRegisterUnitOverrideReader;
 use foundation_publisher_silver::{
     json_lines_parquet::JsonLinesParquet, sigungu_crosswalk::hub_sigungu_crosswalk,
 };
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use lakehouse_application::{
-    building_register_unit_silver_override_from_application_snapshot,
     building_register_unit_silver_row_to_jsonl,
     normalize_building_register_unit_silver_rows_with_parent_keys,
     parse_building_register_unit_source_row_from_hub_bulk_text_line_via,
-    parse_building_title_building_link_from_hub_bulk_text_line, BuildingRegisterUnitSilverOverride,
-    BuildingRegisterUnitSilverOverrideIndex, BuildingRegisterUnitSilverRow,
+    parse_building_title_building_link_from_hub_bulk_text_line, BuildingRegisterUnitSilverRow,
     BuildingRegisterUnitSilverRowsInput, BuildingTitleKeyIndex,
 };
-use sqlx::PgPool;
 use zip::ZipArchive;
 
 const DEFAULT_SOURCE_SLUG: &str = "hubgokr__building_register_exclusive_unit";
 const DEFAULT_BASIS_SOURCE_SLUG: &str = "hubgokr__building_register_basis_outline";
 const DEFAULT_TITLE_SOURCE_SLUG: &str = "hubgokr__building_register_main";
-const APPLY_APPROVED_OVERRIDES_ENV: &str =
-    "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_APPLY_APPROVED_OVERRIDES";
 
 struct UnitExportConfig {
     bronze_local_object_root: PathBuf,
@@ -57,14 +50,12 @@ struct UnitExportConfig {
     max_rows: Option<usize>,
     output_format: OutputFormat,
     chunk_rows: Option<usize>,
-    active_overrides: Vec<BuildingRegisterUnitSilverOverride>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct UnitExportReport {
     row_count: usize,
     accepted_count: u64,
-    applied_override_count: u64,
 }
 
 #[derive(Default)]
@@ -82,56 +73,15 @@ enum OutputFormat {
 
 /// Runs the local building-register unit Bronze-to-Silver normalization export.
 pub async fn run() -> anyhow::Result<()> {
-    let mut config = UnitExportConfig::from_env()?;
-    config.active_overrides = load_active_unit_overrides_from_env().await?;
+    let config = UnitExportConfig::from_env()?;
     let report = export_handoff_via(&config, &hub_sigungu_crosswalk().await?)?;
     tracing::info!(
         row_count = report.row_count,
         accepted_count = report.accepted_count,
-        applied_override_count = report.applied_override_count,
         output_path = %config.output_path.display(),
         "building-register unit Silver normalization export succeeded"
     );
     Ok(())
-}
-
-async fn load_active_unit_overrides_from_env(
-) -> anyhow::Result<Vec<BuildingRegisterUnitSilverOverride>> {
-    if !settings::one_switch(APPLY_APPROVED_OVERRIDES_ENV)?.unwrap_or(true) {
-        return Ok(Vec::new());
-    }
-    let database_url = settings::required("DATABASE_URL").with_context(|| {
-        format!("DATABASE_URL is required unless {APPLY_APPROVED_OVERRIDES_ENV}=0")
-    })?;
-    let pool = PgPool::connect(database_url.as_str())
-        .await
-        .context("failed to connect to DATABASE_URL for building-register unit override load")?;
-    let reader = PgActiveBuildingRegisterUnitOverrideReader::new(pool);
-    load_active_unit_overrides(&reader).await
-}
-
-async fn load_active_unit_overrides(
-    reader: &dyn ActiveBuildingRegisterUnitOverrideReader,
-) -> anyhow::Result<Vec<BuildingRegisterUnitSilverOverride>> {
-    let applications = reader
-        .list_active_building_register_unit_overrides()
-        .await
-        .context("failed to load active building-register unit normalization applications")?;
-    applications
-        .iter()
-        .map(|application| {
-            let mut override_record =
-                building_register_unit_silver_override_from_application_snapshot(
-                    &application.snapshot,
-                )?;
-            override_record.application_id = Some(application.application_id.to_string());
-            Ok::<
-                BuildingRegisterUnitSilverOverride,
-                lakehouse_application::BuildingRegisterUnitSilverPlanError,
-            >(override_record)
-        })
-        .collect::<Result<Vec<_>, _>>()
-        .context("failed to parse active building-register unit normalization applications")
 }
 
 fn export_handoff_via(
@@ -145,9 +95,6 @@ fn export_handoff_via(
     let object_path = &inputs.unit_path;
     let bronze_object_key = &inputs.unit_key;
     let building_keys = &inputs.titles;
-    let active_overrides =
-        BuildingRegisterUnitSilverOverrideIndex::new(&config.active_overrides)
-            .context("failed to build active building-register unit override index")?;
     inputs.verify_unchanged()?;
 
     let mut output_writer =
@@ -155,7 +102,6 @@ fn export_handoff_via(
     let ingested_at_utc = Utc::now();
     let mut row_count = 0usize;
     let mut accepted_count = 0u64;
-    let mut applied_override_count = 0u64;
     let mut reason_counts = BTreeMap::<String, u64>::new();
     let mut link_counts = LinkExportCounts::default();
     let mut next_row = 0usize;
@@ -176,7 +122,7 @@ fn export_handoff_via(
                 .context("unit Bronze object changed between its two reads")?,
         );
         next_row += 1;
-        let mut rows = normalize_building_register_unit_silver_rows_with_parent_keys(
+        let rows = normalize_building_register_unit_silver_rows_with_parent_keys(
             &BuildingRegisterUnitSilverRowsInput {
                 records: std::slice::from_ref(&record),
                 source_snapshot_id: config.source_snapshot_id.as_str(),
@@ -188,14 +134,6 @@ fn export_handoff_via(
             &inputs.basis,
         )
         .context("failed to build building-register unit Silver row")?;
-        for row in &mut rows {
-            if active_overrides
-                .apply_to_row(row)
-                .context("failed to apply active building-register unit override")?
-            {
-                applied_override_count += 1;
-            }
-        }
         output_writer.write_rows(&rows)?;
         for row in &rows {
             row_count += 1;
@@ -229,7 +167,6 @@ fn export_handoff_via(
             bronze_object_key,
             row_count,
             accepted_count,
-            applied_override_count,
             &reason_counts,
             &link_counts,
             building_keys.len(),
@@ -241,7 +178,6 @@ fn export_handoff_via(
     Ok(UnitExportReport {
         row_count,
         accepted_count,
-        applied_override_count,
     })
 }
 
@@ -293,7 +229,6 @@ impl UnitExportConfig {
             chunk_rows: settings::one_parsed::<usize>(
                 "FOUNDATION_PLATFORM_BUILDING_REGISTER_UNIT_SILVER_HANDOFF_CHUNK_ROWS",
             )?,
-            active_overrides: Vec::new(),
         })
     }
 }
@@ -441,7 +376,6 @@ fn write_summary(
     bronze_object_key: &str,
     row_count: usize,
     accepted_count: u64,
-    applied_override_count: u64,
     reason_counts: &BTreeMap<String, u64>,
     link_counts: &LinkExportCounts,
     building_key_count: usize,
@@ -477,7 +411,6 @@ fn write_summary(
             "contract": "silver.building_register_unit",
             "row_count": row_count,
             "accepted_count": accepted_count,
-            "applied_override_count": applied_override_count,
             "proposal_required_count": proposal_count,
             "reason_counts": reason_counts,
             "building_linked_count": linked,
@@ -774,7 +707,6 @@ mod tests {
             max_rows: None,
             output_format: OutputFormat::Jsonl,
             chunk_rows: None,
-            active_overrides: Vec::new(),
         };
         let error = export_handoff(&config).expect_err("ambiguous unit source must fail");
         assert!(error.to_string().contains("source_object"), "{error}");
@@ -823,7 +755,6 @@ mod tests {
                 max_rows: None,
                 output_format: OutputFormat::Parquet,
                 chunk_rows: Some(1),
-                active_overrides: Vec::new(),
             },
             &SigunguCrosswalk::identity(),
         )?;
@@ -866,127 +797,6 @@ mod tests {
         );
 
         fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[test]
-    fn export_applies_active_unit_override_before_writing_handoff() -> anyhow::Result<()> {
-        let root = temp_root("foundation-platform-building-register-unit-override-export");
-        let object_key =
-            "bronze/source=hubgokr__building_register_exclusive_unit/OPN209912310000000003.zip";
-        let payload = unit_line("1002129933", "A", "unit", "20", "above", "1");
-        write_zip_file(
-            &root.join(object_key),
-            "mart_djy_09.txt",
-            payload.as_bytes(),
-        )?;
-        let output_file = root
-            .join("silver-handoff")
-            .join("building_register_units.jsonl");
-        let target_unit_row_id =
-            lakehouse_application::building_register_row_identity::natural_row_identity(
-                "building-register-unit",
-                &["1002129933"],
-                1,
-            );
-
-        parent_key_tests::stage_empty_references(&root)?;
-        let report = export_handoff(&UnitExportConfig {
-            bronze_local_object_root: root.clone(),
-            source_slug: DEFAULT_SOURCE_SLUG.to_owned(),
-            source_object: None,
-            title_source_slug: Some(DEFAULT_TITLE_SOURCE_SLUG.to_owned()),
-            title_source_object: None,
-            basis_source_slug: DEFAULT_BASIS_SOURCE_SLUG.to_owned(),
-            basis_source_object: None,
-            output_path: output_file.clone(),
-            summary_path: None,
-            source_snapshot_id: "hubgokr-building-register-unit-20260420".to_owned(),
-            valid_from_utc: DateTime::parse_from_rfc3339("2099-12-01T00:00:00Z")?.to_utc(),
-            max_rows: None,
-            output_format: OutputFormat::Jsonl,
-            chunk_rows: None,
-            active_overrides: vec![lakehouse_application::BuildingRegisterUnitSilverOverride {
-                target_unit_row_id,
-                target_mgm_bldrgst_pk: "1002129933".to_owned(),
-                application_id: Some("normalization-application-approved-1".to_owned()),
-                unit_number: Some(101),
-                unit_label_ko: None,
-                building_mgm_bldrgst_pk: Some("building-pk-approved".to_owned()),
-                building_link_method: "canonical_dong".to_owned(),
-                normalization_status: "accepted".to_owned(),
-                normalization_reason: "accepted_numeric_unit".to_owned(),
-            }],
-        })?;
-
-        assert_eq!(report.row_count, 1);
-        assert_eq!(report.accepted_count, 1);
-        assert_eq!(report.applied_override_count, 1);
-
-        let line = fs::read_to_string(&output_file)?;
-        let value = serde_json::from_str::<serde_json::Value>(line.trim())?;
-        assert_eq!(value["unit_number"], 101);
-        assert_eq!(value["building_mgm_bldrgst_pk"], "building-pk-approved");
-        assert_eq!(value["building_link_method"], "canonical_dong");
-        assert_eq!(value["normalization_status"], "accepted");
-        assert_eq!(value["normalization_reason"], "accepted_numeric_unit");
-        assert_eq!(
-            value["normalization_application_id"],
-            "normalization-application-approved-1"
-        );
-
-        fs::remove_dir_all(root)?;
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn active_unit_override_loader_consumes_opaque_normalization_records(
-    ) -> anyhow::Result<()> {
-        use async_trait::async_trait;
-        use foundation_normalization_application::{
-            ActiveBuildingRegisterUnitOverride, ActiveBuildingRegisterUnitOverrideReader,
-        };
-        use foundation_normalization_domain::NormalizationError;
-
-        struct StubReader {
-            records: Vec<ActiveBuildingRegisterUnitOverride>,
-        }
-
-        #[async_trait]
-        impl ActiveBuildingRegisterUnitOverrideReader for StubReader {
-            async fn list_active_building_register_unit_overrides(
-                &self,
-            ) -> Result<Vec<ActiveBuildingRegisterUnitOverride>, NormalizationError> {
-                Ok(self.records.clone())
-            }
-        }
-
-        let application_id = Uuid::now_v7();
-        let overrides = load_active_unit_overrides(&StubReader {
-            records: vec![ActiveBuildingRegisterUnitOverride {
-                application_id,
-                snapshot: serde_json::json!({
-                    "target_identity": {"raw_record_id":"unit-row-1"},
-                    "proposed_record": {
-                        "mgm_bldrgst_pk":"SYNTHETIC-UNIT-PK-0001",
-                        "building_mgm_bldrgst_pk":"SYNTHETIC-BUILDING-PK-0001",
-                        "building_link_method":"canonical_dong",
-                        "normalization_reason":"accepted_numeric_unit",
-                        "normalization_status":"accepted",
-                        "unit_number":101
-                    }
-                }),
-            }],
-        })
-        .await?;
-
-        assert_eq!(overrides.len(), 1);
-        let expected_application_id = application_id.to_string();
-        assert_eq!(
-            overrides[0].application_id.as_deref(),
-            Some(expected_application_id.as_str())
-        );
-        assert_eq!(overrides[0].unit_number, Some(101));
         Ok(())
     }
 
