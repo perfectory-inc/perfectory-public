@@ -6,6 +6,7 @@ import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
 import { ReportListingButton } from "@/components/listings/report-listing";
 import { PhotoGrid, PhotoTile } from "@/components/media/photo-grid";
 import { Facts } from "@/components/panels/facts";
+import { BuildingUnsaid } from "@/components/panels/listing/building-unsaid";
 import { useBuildingWords } from "@/components/panels/parcel/building-words";
 import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
@@ -25,7 +26,7 @@ import { usePanelStack } from "@/lib/panel/use-panel-stack";
 /** The cover fills the panel: the whole width of a phone, one 420px column beside a page. */
 const COVER_SIZES = `${WIDE_SCREEN} 420px, 100vw`;
 
-type Row = readonly [string, string];
+type Row = readonly [string, React.ReactNode];
 
 /**
  * The platform's listing: its photos from the shared media store, kind, deal, price,
@@ -83,7 +84,16 @@ export function ListingSummaryCard({
       <Rows
         rows={
           lacksBuilding(data)
-            ? [...terms, [tListings("filter.has_building"), t("buildingUnsaid")]]
+            ? [
+                ...terms,
+                [
+                  tListings("filter.has_building"),
+                  <BuildingUnsaid
+                    key="building"
+                    pnus={[...new Set(assets.flatMap(({ pnu }) => pnu ?? []))]}
+                  />,
+                ],
+              ]
             : terms
         }
       />

@@ -152,7 +152,7 @@
       "favoritePlaceholder": "즐겨찾기",
       "leasePrice": "보증금 {deposit} · 월 {rent}",
       "negotiable": "협의 가능",
-      "noBuilding": "건물 정보 없음",
+      "noBuilding": "건물은 적지 않음",
       "viewOriginal": "원본 사진 보기"
     },
     "detailNotFound": {
@@ -224,7 +224,10 @@
     },
     "detail": {
       "yes": "예",
-      "buildingUnsaid": "정보 없음",
+      "buildingUnsaid": "등록한 분이 적지 않았어요",
+      "buildingUnsaidNone": "등록한 분이 적지 않았어요. 대장에도 건물이 없어요",
+      "buildingUnsaidRegistered": "대장에 건물 {found}. 매물에 드는지는 등록한 분이 적지 않았어요",
+      "buildingCount": "{count}동",
       "price": "가격",
       "managementFee": "관리비 (월)",
       "transactionMethod": "거래 방식",

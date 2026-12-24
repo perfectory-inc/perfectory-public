@@ -1,8 +1,10 @@
 // apps/web/components/panels/parcel/queries.ts
 // The parcel views' reads, keyed as `PanelEntryView` keys a view (`["panel", kind, view, id]`), so
 // the panel's own sections and the pushed views share one cache entry per read.
+
+import { BuildingNotServedError } from "@/lib/api/building-edge";
 import { fetchBuildingPermits } from "@/lib/api/building-permits";
-import { fetchBuildings } from "@/lib/api/buildings";
+import { type Building, fetchBuildings } from "@/lib/api/buildings";
 import { fetchCourtAuction } from "@/lib/api/court-auction";
 import { fetchDemolitions } from "@/lib/api/demolitions";
 import { fetchEnergy } from "@/lib/api/energy";
@@ -21,6 +23,20 @@ export const parcelBuildingsQuery = (pnu: string) => ({
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildings(pnu, signal),
   staleTime: 5 * 60_000,
 });
+
+/** A parcel the register names no building on has no document: an answer, not a read to try again. */
+export const askedOnce = (failed: number, error: Error) =>
+  failed < 1 && !(error instanceof BuildingNotServedError);
+
+const NONE: Building[] = [];
+
+/** The buildings the register names on a parcel, none for one with no document; `undefined` while that is not known. */
+export function registeredBuildings(read: {
+  data: { buildings: Building[] } | undefined;
+  error: Error | null;
+}): Building[] | undefined {
+  return read.data?.buildings ?? (read.error instanceof BuildingNotServedError ? NONE : undefined);
+}
 
 export const parcelListingsQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "listings", pnu] as const,
