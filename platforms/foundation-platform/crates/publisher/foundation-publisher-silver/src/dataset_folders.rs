@@ -82,7 +82,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 16] = [
+static FOLDERS: [Folder; 20] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -360,6 +360,114 @@ static FOLDERS: [Folder; 16] = [
             (
                 "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
                 include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "silver/onbid-announcement",
+        include_str!("../../../../datasets/silver/onbid-announcement/dataset.yaml"),
+        &[
+            (
+                "rows.sql",
+                include_str!("../../../../datasets/silver/onbid-announcement/rows.sql"),
+            ),
+            (
+                "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
+                include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
+            ),
+            (
+                "datasets/functions/onbid_items.sql",
+                include_str!("../../../../datasets/functions/onbid_items.sql"),
+            ),
+            (
+                "datasets/functions/onbid_whole.sql",
+                include_str!("../../../../datasets/functions/onbid_whole.sql"),
+            ),
+            (
+                "datasets/functions/onbid_kst.sql",
+                include_str!("../../../../datasets/functions/onbid_kst.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "silver/onbid-announcement-bid-result",
+        include_str!("../../../../datasets/silver/onbid-announcement-bid-result/dataset.yaml"),
+        &[
+            (
+                "rows.sql",
+                include_str!("../../../../datasets/silver/onbid-announcement-bid-result/rows.sql"),
+            ),
+            (
+                "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
+                include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
+            ),
+            (
+                "datasets/functions/onbid_items.sql",
+                include_str!("../../../../datasets/functions/onbid_items.sql"),
+            ),
+            (
+                "datasets/functions/onbid_whole.sql",
+                include_str!("../../../../datasets/functions/onbid_whole.sql"),
+            ),
+            (
+                "datasets/functions/onbid_kst.sql",
+                include_str!("../../../../datasets/functions/onbid_kst.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "silver/onbid-announcement-detail",
+        include_str!("../../../../datasets/silver/onbid-announcement-detail/dataset.yaml"),
+        &[
+            (
+                "rows.sql",
+                include_str!("../../../../datasets/silver/onbid-announcement-detail/rows.sql"),
+            ),
+            (
+                "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
+                include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
+            ),
+            (
+                "datasets/functions/onbid_items.sql",
+                include_str!("../../../../datasets/functions/onbid_items.sql"),
+            ),
+            (
+                "datasets/functions/onbid_whole.sql",
+                include_str!("../../../../datasets/functions/onbid_whole.sql"),
+            ),
+            (
+                "datasets/functions/onbid_json_text.sql",
+                include_str!("../../../../datasets/functions/onbid_json_text.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "silver/onbid-item-bid-info",
+        include_str!("../../../../datasets/silver/onbid-item-bid-info/dataset.yaml"),
+        &[
+            (
+                "rows.sql",
+                include_str!("../../../../datasets/silver/onbid-item-bid-info/rows.sql"),
+            ),
+            (
+                "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
+                include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
+            ),
+            (
+                "datasets/functions/onbid_items.sql",
+                include_str!("../../../../datasets/functions/onbid_items.sql"),
+            ),
+            (
+                "datasets/functions/onbid_whole.sql",
+                include_str!("../../../../datasets/functions/onbid_whole.sql"),
+            ),
+            (
+                "datasets/functions/onbid_decimal.sql",
+                include_str!("../../../../datasets/functions/onbid_decimal.sql"),
+            ),
+            (
+                "datasets/functions/onbid_json_text.sql",
+                include_str!("../../../../datasets/functions/onbid_json_text.sql"),
             ),
         ],
     ),
