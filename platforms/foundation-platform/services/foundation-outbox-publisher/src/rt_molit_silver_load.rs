@@ -167,7 +167,7 @@ impl Run {
 /// As `run_passes`.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let (window_days, max_objects) = crate::silver_load_lane::silver_load_settings(
-        foundation_publisher_collection::rt_molit_real_transaction_collect::CONTRACT_JSON,
+        foundation_publisher_silver::rt_molit_silver_stage::SOURCE_CONTRACT,
         "rt-molit-real-transaction.contract.json",
     )?;
     let source = RtMolitSource::compiled()?;

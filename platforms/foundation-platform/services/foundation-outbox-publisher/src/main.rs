@@ -138,7 +138,6 @@ mod place_link_versions_build;
 use foundation_publisher_collection::provider_acquisition_import;
 use foundation_publisher_core::public_data_control_support;
 mod publisher_runtime;
-use foundation_publisher_collection::rt_molit_real_transaction_collect;
 use foundation_publisher_core::r2_layout;
 use foundation_publisher_silver::remote_lakehouse_job;
 #[cfg(test)]
@@ -217,8 +216,6 @@ enum Command {
     AppendLegalDongCodeChanges,
     #[command(name = "intelligence-documents")]
     IntelligenceDocuments,
-    #[command(name = "collect-rt-molit-real-transaction")]
-    CollectRtMolitRealTransaction,
     #[command(name = "collect-courtauction-go-kr")]
     CollectCourtauctionGoKr,
     #[command(name = "check-courtauction-go-kr-reach")]
@@ -634,9 +631,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::AppendLegalDongCodeChanges => Box::pin(legal_dong_pairing_load::append_changes()),
         Command::IntelligenceDocuments => Box::pin(intelligence_documents_load::run()),
         Command::LoadCourtauctionGoKrSilver => Box::pin(courtauction_silver_load::run()),
-        Command::CollectRtMolitRealTransaction => {
-            Box::pin(rt_molit_real_transaction_collect::run())
-        }
         #[cfg(unix)]
         Command::CollectCourtauctionGoKr => Box::pin(courtauction_go_kr_collect::run()),
         #[cfg(not(unix))]

@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "12종의 (데이터셋, 계약 달) 전국 내보내기마다 새 이름·바뀐 행과 빠진 이름의 삭제 표지를 쌓는다. 계약해제는 같은 행의 새 판이다. 법정동과 PNU 는 정본 해석기로 정하고, 가린 지번은 법정동까지만 잇는다. 적재 레인이 돌고, 실거래 by-PNU 종류(gold.parcel_real_transaction)가 매 빌드 원천 열에서 다시 이어 읽는다."
+  purpose: "12종의 (데이터셋, 계약 달) 전국 묶음마다 새 이름·바뀐 행과 빠진 이름의 삭제 표지를 쌓는다. 계약해제는 같은 행의 새 판이다. 법정동과 PNU 는 정본 해석기로 정하고, 가린 지번은 법정동까지만 잇는다. 적재 레인이 돌고, 실거래 by-PNU 종류(gold.parcel_real_transaction)가 매 빌드 원천 열에서 다시 이어 읽는다."
 team:
   name: "foundation-platform"
 servers:
@@ -285,6 +285,5 @@ customProperties:
       - "silver.legal_dong_code_current"
       - "silver.parcel_boundary"
       - "source-real-transaction-open-api"
-      - "source-rt-molit-bulk"
   - property: "currentRowsSql"
     value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY dataset_slug, deal_ym, row_key ORDER BY source_snapshot_id DESC NULLS LAST, ingested_at_utc DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"
