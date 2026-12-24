@@ -202,7 +202,12 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     const staff = await person(browser, refused);
     await staff.goto(consoleUrl);
     await staff.getByRole("link", { name: "로그인" }).or(staff.getByRole("button", { name: "로그인" })).click();
-    await staff.locator('input[name="loginName"]').fill(setting("STAFF_LOGIN"));
+    // Zitadel's own page: a name written before its script runs is not heard, and its button stays shut.
+    await expect(async () => {
+      await staff.locator('input[name="loginName"]').fill("");
+      await staff.locator('input[name="loginName"]').fill(setting("STAFF_LOGIN"));
+      await expect(staff.locator('button[type="submit"]')).toBeEnabled({ timeout: 1_000 });
+    }).toPass({ timeout: 20_000 });
     await staff.locator('button[type="submit"]').click();
     await staff.locator('input[type="password"]').fill(setting("PASSWORD"));
     await staff.locator('button[type="submit"]').click();
