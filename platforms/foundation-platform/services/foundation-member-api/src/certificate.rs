@@ -861,7 +861,7 @@ async fn keep(
     Ok((certificate_id, reason))
 }
 
-/// 직원이 회원이 올린 사업자등록증을 본다: 최신 20장, 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다)와 읽은 것. 볼 때마다 감사한다.
+/// 직원이 회원이 올린 사업자등록증을 본다: 최신 100장, 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다)와 읽은 것. 볼 때마다 감사한다.
 #[utoipa::path(
     get,
     path = "/v1/staff/members/{member_id}/business-certificates",
@@ -907,7 +907,7 @@ impl Queries {
              'start_date', c.start_date, 'address', c.address, 'sectors', to_jsonb(c.sectors), \
              'items', to_jsonb(c.items), 'evidence', c.evidence, 'recorded_at', c.recorded_at) \
              FROM member.business_certificate c {} WHERE c.member_id = $1 \
-             ORDER BY c.recorded_at DESC, c.certificate_id DESC LIMIT 20",
+             ORDER BY c.recorded_at DESC, c.certificate_id DESC LIMIT 100",
             papers::newest("certificate_id", "c.certificate_id")
         ))
         .bind(member_id)

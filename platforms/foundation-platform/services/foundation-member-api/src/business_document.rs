@@ -225,7 +225,7 @@ async fn kept_before(
     Ok(before)
 }
 
-/// 직원이 회원의 서류(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류)를 본다: 최신 20장, 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다). 볼 때마다 감사한다.
+/// 직원이 회원의 서류(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류)를 본다: 최신 100장, 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다). 볼 때마다 감사한다.
 #[utoipa::path(
     get,
     path = "/v1/staff/members/{member_id}/business-documents",
@@ -244,7 +244,7 @@ pub(crate) async fn staff_list(
     Ok(Json(documents.ok_or(Reason::NoSuchMember)?))
 }
 
-/// `member_id`'s newest 20 documents as `staff` see them; `None` when they are no member now.
+/// `member_id`'s newest 100 documents as `staff` see them; `None` when they are no member now.
 async fn staff_documents(
     state: &AppState,
     staff: &str,
@@ -257,7 +257,7 @@ async fn staff_documents(
     let rows: Vec<(String, Option<i16>, Option<bool>, Value)> = sqlx::query_as(&format!(
         "SELECT d.object_key, k.pages, k.waits_for IS NOT NULL, jsonb_build_object('document_id', d.document_id, \
          'document_type', d.document_type, 'recorded_at', d.recorded_at) FROM member.broker_document d {} \
-         WHERE d.member_id = $1 ORDER BY d.recorded_at DESC, d.document_id DESC LIMIT 20",
+         WHERE d.member_id = $1 ORDER BY d.recorded_at DESC, d.document_id DESC LIMIT 100",
         papers::newest("document_id", "d.document_id")
     ))
     .bind(member_id)

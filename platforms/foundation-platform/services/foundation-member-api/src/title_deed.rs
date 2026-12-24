@@ -298,7 +298,7 @@ pub async fn ownership(
          jsonb_build_object('document_id', d.document_id, 'kind', d.document_type, 'recorded_at', d.recorded_at) \
          FROM member.listing_document l JOIN member.broker_document d USING (document_id) {} \
          JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
-         WHERE l.listing_id = $1 ORDER BY d.recorded_at DESC, d.document_id DESC LIMIT 20",
+         WHERE l.listing_id = $1 ORDER BY d.recorded_at DESC, d.document_id DESC LIMIT 100",
         papers::newest("document_id", "d.document_id")
     ))
     .bind(listing_id)
