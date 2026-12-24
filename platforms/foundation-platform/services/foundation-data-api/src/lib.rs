@@ -5,6 +5,7 @@
 //! only: the tunnel is its one way in. What it reads the task's init container leaves on the shared
 //! volume (`config/search-index.contract.json`'s `serving_files`).
 
+mod building_sites;
 mod copy;
 pub mod lot;
 pub mod places;
@@ -35,6 +36,7 @@ use tokio::sync::Semaphore;
 use tower_http::timeout::TimeoutLayer;
 use utoipa::OpenApi;
 
+pub use building_sites::{BuildingSite, BuildingSites, SiteLot};
 pub use places::{Place, PlaceVersion, NO_PLACE_ID, SIDO_NOT_COVERED};
 pub use regions::{Level, Region, RegionsResponse};
 pub use search::{LotHit, NameHit, SearchGroup, SearchParams, SearchResponse};
@@ -161,6 +163,9 @@ pub struct DataApiSettings {
     /// The 시도 the copy holds (two digits, comma-separated); every one when unset.
     #[arg(long = "sido", env = "FOUNDATION_PLATFORM_DATA_API_SIDO", value_parser = non_blank, value_delimiter = ',')]
     pub sido: Vec<String>,
+    /// The host the served documents are read from (`https://…`, no path); the edge contract's when unset.
+    #[arg(long = "documents-url", env = "FOUNDATION_PLATFORM_DATA_API_DOCUMENTS_URL", value_parser = non_blank)]
+    pub documents_url: Option<String>,
 }
 
 /// What every request reads.
@@ -182,6 +187,7 @@ pub struct AppState {
     places: Arc<PlaceCopy>,
     regions: Arc<RegionCopy>,
     document_base: Arc<str>,
+    documents: building_sites::Documents,
     queryables: Arc<[u8]>,
     synonyms: Arc<std::collections::BTreeMap<String, Vec<String>>>,
 }
@@ -223,6 +229,11 @@ impl AppState {
         let connections: ConnectionsContract = serde_json::from_str(CONNECTIONS_CONTRACT)
             .context("config/r2-connections.contract.json has no parcel gateway")?;
         let gateway = connections.parcel_by_pnu_gateway;
+        let public_url = format!("https://{}", gateway.public_hostname);
+        let documents = building_sites::Documents::open(
+            settings.documents_url.as_deref().unwrap_or(&public_url),
+            &gateway.request_path.prefix,
+        )?;
         Ok(Self {
             search,
             index: contract.index.into(),
@@ -238,11 +249,8 @@ impl AppState {
             parcel_status: contract.parcels.status.into(),
             places: Arc::new(contract.places),
             regions: Arc::new(contract.regions),
-            document_base: format!(
-                "https://{}{}",
-                gateway.public_hostname, gateway.request_path.prefix
-            )
-            .into(),
+            document_base: format!("{public_url}{}", gateway.request_path.prefix).into(),
+            documents,
             queryables: queryables::document()?,
             synonyms: Arc::new(
                 serde_json::from_slice(&said).context("the said names are not words and names")?,
@@ -285,6 +293,10 @@ pub fn router(state: AppState) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route("/v1/search", get(search::search))
         .route("/v1/places/{place_id}", get(places::place))
+        .route(
+            "/v1/places/{place_id}/building-sites",
+            get(building_sites::building_sites),
+        )
         .route("/v1/places:lookup", get(places::lookup))
         .route("/v1/queryables", get(queryables::queryables))
         .route("/v1/regions", get(regions::regions))
@@ -313,6 +325,7 @@ pub fn router(state: AppState) -> Router {
         search::search,
         places::place,
         places::lookup,
+        building_sites::building_sites,
         queryables::queryables,
         regions::regions
     ),
@@ -323,6 +336,9 @@ pub fn router(state: AppState) -> Router {
         LotHit,
         Place,
         PlaceVersion,
+        BuildingSites,
+        BuildingSite,
+        SiteLot,
         RegionsResponse,
         Region
     ))
