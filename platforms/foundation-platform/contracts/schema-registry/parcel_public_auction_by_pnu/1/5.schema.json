@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "foundation-platform.parcel_public_auction_by_pnu major 1 revision 4",
-  "description": "A parcel's open onbid public auction rounds, served by PNU on the parcel edge (lane parcel-public-auction). A field that is not required may be absent or null. Revision 4 adds, to each round photo, its full-size `original` (content-addressed like the photo, null until it lands): the photo itself is the provider's thumbnail.",
+  "title": "foundation-platform.parcel_public_auction_by_pnu major 1 revision 5",
+  "description": "A parcel's onbid public auction rounds, open or just ended, served by PNU on the parcel edge (lane parcel-public-auction). A field that is not required may be absent or null.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -1510,7 +1510,7 @@
         },
         "rounds": {
           "type": "array",
-          "description": "Open rounds, soonest-closing first",
+          "description": "The rounds Onbid lists, soonest-closing first. A round whose bidding ended stays until it leaves the list, so a reader leaves out those whose bid_ends_at has passed",
           "items": {
             "type": "object",
             "properties": {

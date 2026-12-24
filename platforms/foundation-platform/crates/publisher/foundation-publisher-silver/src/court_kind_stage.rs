@@ -4,8 +4,10 @@
 //! bytes (coordinator, 2026-11-22: the takeover verdict compares the documents as values and the
 //! switch re-bakes the lane once).
 //!
-//! A PNU's document carries the items in progress as of the build (the site's in-progress flag, a
-//! sale date on or after the build's day, not removed), soonest sale first, each with its case's
+//! A PNU's document carries the items the site lists in progress (its in-progress flag, a sale date,
+//! not removed), soonest sale first: an item whose sale date passed stays until the site takes it
+//! off its list, and the reader leaves it out by its `sale_date`, so no document changes because a
+//! day passed. Each item has its case's
 //! photos and its `detail` (the 물건상세's documents and the case's own, each code
 //! with the site's name beside it); and the parcel's 매각결과, newest sale first, at most
 //! [`SALE_RESULT_BOUND`] within [`SALE_RESULT_BYTES`], with their total. The items take the rest of
@@ -17,8 +19,8 @@
 //! (`parcel_court_auction_by_pnu`): every field it names is read from the Silver column of that name
 //! (or the code name `with_names` gave it), so a document holds exactly the registry's fields.
 //!
-//! The kind is built whole on every run from one read of its inputs: time closes
-//! items with no input moving. The publisher appends only the PNUs whose digest changed.
+//! The kind is built whole when an input moved, from one read of its inputs. The publisher appends
+//! only the PNUs whose digest changed.
 
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -53,11 +55,9 @@ pub const LINEAGE_SOURCE: lakehouse_domain::TableName = crate::parcel_lineage_st
 /// The lineage's run markers, read with it (`current_lineage`).
 pub const LINEAGE_RUN_SOURCE: lakehouse_domain::TableName =
     crate::parcel_lineage_stage::LINEAGE_RUN_TABLE;
-/// What the rules are; part of the build's code version.
-pub const RULES_VERSION: &str = "parcel-court-auction-duckdb-v1";
 /// The registry's current revision of the document.
 pub const SCHEMA: &str = include_str!(
-    "../../../../contracts/schema-registry/parcel_court_auction_by_pnu/1/11.schema.json"
+    "../../../../contracts/schema-registry/parcel_court_auction_by_pnu/1/12.schema.json"
 );
 /// The 법원경매정보 source contract: which 공통코드 group names which column.
 const SOURCE_CONTRACT: &str = include_str!(
@@ -678,16 +678,12 @@ impl KindVersionsStage for CourtAuctionKind {
         true
     }
 
-    fn as_of_dependent(&self) -> bool {
-        true
-    }
-
     fn pnu_spools(&self) -> Vec<&'static str> {
         vec![ENTRIES]
     }
 
-    // The documents are the placed rounds and sale results as of the build: a PNU whose rounds
-    // closed with no sale result leaves by rule.
+    // The documents are the placed rounds and sale results: a PNU whose rounds the site took off its
+    // list with no sale result leaves by rule.
     fn result_checks(&self) -> Vec<ResultCheck> {
         vec![input_pnus_check(ENTRIES, self.section_column())]
     }
@@ -718,14 +714,13 @@ impl KindVersionsStage for CourtAuctionKind {
         for (table, _) in DOCUMENTS {
             connection.execute_batch(&named_view(table)?)?;
         }
-        // The items in progress as of the build's day, and every sale result, placed as one. The
+        // The items the site lists in progress, and every sale result, placed as one. The
         // item rows are the table's current rows (`load_current`): a removed item has none.
         connection.execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE auction_rows AS \
                SELECT *, 'round' AS _kind FROM item_rows \
                WHERE item_in_progress_yn = '{IN_PROGRESS}' \
                  AND sale_date IS NOT NULL \
-                 AND sale_date >= CAST(make_timestamp((SELECT instant_us FROM as_of)) AS DATE) \
              UNION ALL BY NAME \
                SELECT *, 'sale' AS _kind, CAST(NULL AS VARCHAR) AS source_code_pnu_raw FROM sale_rows;"
         ))?;

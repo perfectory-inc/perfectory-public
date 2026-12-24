@@ -180,7 +180,6 @@ fn only_changed_keys_are_appended_and_a_key_that_left_gets_a_marker() -> anyhow:
         served_edition: None,
         current_records: 3,
         fingerprint: (3, 1 + 2 + 3),
-        as_of: None,
     });
     connection.execute_batch(&appended_sql(&commit)?)?;
     let changes = connection
@@ -537,7 +536,6 @@ fn a_build_diffed_range_by_range_appends_and_counts_what_one_diff_does() -> anyh
             currents: BTreeMap::new(),
             code_version: "c".to_owned(),
             served_edition: None,
-            as_of: None,
             current_records: 3,
             fingerprint: (3, 1 + 2 + 3),
         }),
@@ -636,7 +634,7 @@ fn the_head_says_what_every_sido_was_built_from() -> anyhow::Result<()> {
 
     // Two 시도 built at one version name it once; a 시도 built again leaves the other where it was.
     let (old, new) = (built_from(11, "c"), built_from(12, "c"));
-    let (old_version, new_version) = (data_version(&old, None), data_version(&new, None));
+    let (old_version, new_version) = (data_version(&old), data_version(&new));
     let mut states = PartitionStates::default();
     states.record("11", &old_version, &old, 5, Some(50));
     states.record("41", &old_version, &old, 7, None);
@@ -685,7 +683,7 @@ fn the_head_says_what_every_sido_was_built_from() -> anyhow::Result<()> {
 #[test]
 fn a_table_is_finished_only_when_every_sido_owed_stands_at_the_version() -> anyhow::Result<()> {
     let from = built_from(11, "c");
-    let version = data_version(&from, None);
+    let version = data_version(&from);
     let mut states = PartitionStates {
         owed: ["11", "41", "50"].map(str::to_owned).into(),
         ..PartitionStates::default()
@@ -699,7 +697,7 @@ fn a_table_is_finished_only_when_every_sido_owed_stands_at_the_version() -> anyh
     states.record("41", &version, &from, 7, None);
     states.record("50", &version, &from, 3, None);
     assert!(states.finished_at(&version));
-    assert!(!states.finished_at(&data_version(&built_from(12, "c"), None)));
+    assert!(!states.finished_at(&data_version(&built_from(12, "c"))));
     // The owed 시도 are kept with the states.
     let text = states.property()?;
     let history = [snapshot(
@@ -720,17 +718,16 @@ fn a_table_is_finished_only_when_every_sido_owed_stands_at_the_version() -> anyh
 }
 
 #[test]
-fn a_version_moves_with_a_pin_the_code_the_edition_or_the_instant() {
+fn a_version_moves_with_a_pin_the_code_or_the_edition() {
     let from = built_from(11, "c");
-    let version = data_version(&from, None);
+    let version = data_version(&from);
     assert_eq!(version.len(), 32);
-    assert_eq!(version, data_version(&built_from(11, "c"), None));
-    assert_ne!(version, data_version(&built_from(12, "c"), None));
-    assert_ne!(version, data_version(&built_from(11, "d"), None));
+    assert_eq!(version, data_version(&built_from(11, "c")));
+    assert_ne!(version, data_version(&built_from(12, "c")));
+    assert_ne!(version, data_version(&built_from(11, "d")));
     let mut edition = built_from(11, "c");
     edition.served_edition = "synthetic__parcel-209907".to_owned();
-    assert_ne!(version, data_version(&edition, None));
-    assert_ne!(version, data_version(&from, Some("2099-03-01T00:00:00Z")));
+    assert_ne!(version, data_version(&edition));
 }
 
 #[test]
@@ -865,7 +862,6 @@ fn a_moved_input_whose_base_pin_was_expired_is_lost_and_only_that_one() {
         served_edition: None,
         current_records: 3,
         fingerprint: (3, 6),
-        as_of: None,
     };
     let pins = BTreeMap::from([
         ("silver.land".to_owned(), 3573),
@@ -898,7 +894,6 @@ fn a_moved_input_with_a_current_table_is_lost_without_the_one_its_base_read() {
         served_edition: None,
         current_records: 3,
         fingerprint: (3, 6),
-        as_of: None,
     };
     let moved = BTreeSet::from(["silver.land".to_owned()]);
     let currents = BTreeMap::from([("silver.land".to_owned(), "silver.land__current".to_owned())]);

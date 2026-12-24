@@ -183,7 +183,6 @@ pub(super) async fn run(
         (fingerprint, current_records),
         (&built_from, &currents),
         diff.keys(),
-        None,
     )?;
     let snapshot = versions::append(
         &committer, &catalog, &commit, &files, &run, properties, &diff,

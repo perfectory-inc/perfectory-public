@@ -25,8 +25,8 @@ export function todayKst(now: Date = new Date()): string {
 }
 
 /**
- * The items still ahead: the Gold is built once a day, so an item whose sale date passed since is
- * dropped here rather than shown for up to a day after its auction.
+ * The items still ahead: the document keeps an item until the court takes it off its list, so one
+ * whose sale date passed is dropped here.
  */
 export function upcoming(auction: CourtAuction, today: string = todayKst()): CourtAuction {
   return { ...auction, rounds: auction.rounds.filter((round) => round.sale_date >= today) };

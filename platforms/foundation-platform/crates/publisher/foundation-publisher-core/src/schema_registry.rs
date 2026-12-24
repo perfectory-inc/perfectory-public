@@ -229,11 +229,11 @@ mod tests {
         assert!(subject.reads(&format!("{name}.v1")));
         assert!(!subject.reads(&format!("{name}.v3")));
         // 2026-10-29: revision 3 is the first the registry made, so it is written
-        // as `<subject>.v1` and its documents carry schema_revision 3; 2026-11-06
-        // revision 4 adds each photo's original, written the same way.
-        assert_eq!(subject.current().revision, 4);
+        // as `<subject>.v1` and its documents carry schema_revision 3; the later ones are
+        // written the same way.
+        assert_eq!(subject.current().revision, 5);
         assert_eq!(subject.current().schema_version, format!("{name}.v1"));
-        assert_eq!(subject.written_revision(), Some(4));
+        assert_eq!(subject.written_revision(), Some(5));
         // A host lane keeps its own document schema until it moves.
         assert!(subject_of_lane("building")?.is_none());
         Ok(())
