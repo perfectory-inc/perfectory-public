@@ -28,7 +28,7 @@ use serde_json::{json, Map as JsonMap, Value as JsonValue};
 
 use crate::complex_catalog_current;
 use crate::intelligence_documents_load::{media_prefix, Lakehouse};
-use crate::onbid_silver_load::{contract, head};
+use crate::silver_load_lane::{contract, head};
 
 /// The version of the reader's rules (`document_text/area_table.py`, `area_run.py`): raised with them,
 /// it reads every complex again, once the intelligence contract's hand check names it

@@ -2,7 +2,39 @@
 
 use std::collections::BTreeSet;
 
-use super::{to_see, unrecorded, Held, HeldObject};
+use foundation_publisher_silver::silver_changes::ResultChecks;
+
+use super::{to_see, unrecorded, Held, HeldObject, TableChecks};
+
+const fn rows(rows: u64) -> ResultChecks {
+    ResultChecks {
+        rows,
+        duplicate_keys: 0,
+        missing_required: 0,
+    }
+}
+
+/// A unit the table records already is counted but owes no row: its rows are at the head.
+#[test]
+fn a_pass_commit_that_adds_its_units_rows_names_none() {
+    let mut checks = TableChecks::default();
+    checks.staged("object-a", rows(2), true);
+    checks.staged("object-b", rows(3), true);
+    checks.staged("object-recorded", rows(4), false);
+    checks.committed(5);
+    assert!(checks.uncommitted.is_empty());
+    assert_eq!((checks.objects, checks.rows), (3, 9));
+}
+
+/// One commit holds every unit of the pass, so a short commit names them all.
+#[test]
+fn a_pass_commit_short_of_its_units_rows_names_every_unit() {
+    let mut checks = TableChecks::default();
+    checks.staged("object-a", rows(2), true);
+    checks.staged("object-b", rows(3), true);
+    checks.committed(4);
+    assert_eq!(checks.uncommitted, ["object-a", "object-b"]);
+}
 
 /// 2026-11-22, the first run of the industrial-complex load: the batch named every input, the profile workbook among
 /// them, which the 2026-09-01 and 2026-10-01 loads had already recorded, and the commit refused the

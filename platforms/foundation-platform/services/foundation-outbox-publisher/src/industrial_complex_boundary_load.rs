@@ -29,8 +29,7 @@ use crate::bronze_ledger_objects::{ledger_from_env, objects_of};
 use crate::industrial_complex_boundary_silver_export::{
     boundary_handoff, default_source_snapshot_id,
 };
-use crate::onbid_silver_load::{locked, pinned, seconds};
-use crate::silver_load_lane::TablePass;
+use crate::silver_load_lane::{locked, pinned, seconds, TablePass};
 
 /// The lane's work directory on AWS (collect_lane.py gives `<env_prefix>_OUTPUT_DIR`).
 const WORK_ENV: &str = "FOUNDATION_PLATFORM_COMPLEX_BOUNDARY_RELEASE_OUTPUT_DIR";
