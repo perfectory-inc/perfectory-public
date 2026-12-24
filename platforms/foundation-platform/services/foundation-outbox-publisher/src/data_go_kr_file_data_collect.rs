@@ -1,3 +1,4 @@
+#![allow(unused_imports, dead_code)]
 //! data.go.kr file data (파일 데이터), Bronze collection.
 //!
 //! `data-go-kr-file-data.contract.json` lists the files; a run collects the ones its job names
