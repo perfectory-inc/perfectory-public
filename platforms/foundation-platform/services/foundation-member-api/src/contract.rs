@@ -32,8 +32,8 @@ macro_rules! resources {
 
 resources! {
     Consent, ConsentAction, ConsentTerms, IdentityRecord, IdentityVerification, IdentityVerificationStart, Interest,
-    Member, MemberRef, MemberSuspension, NewConsent, NewMember, Notification, NotificationsMarked, StaffInquiry,
-    StaffInquiryPage, StaffMemberLookup, StaffMemberSuspension, StaffSession, TermsDecision, TermsDraft,
+    Member, MemberRef, NewConsent, NewMember, Notification, NotificationsMarked, StaffInquiry,
+    StaffInquiryPage, StaffMemberLookup, StaffSession, TermsDecision, TermsDraft,
     UnreadNotifications,
 }
 

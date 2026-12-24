@@ -1,3 +1,5 @@
+"use client";
+
 import { useSyncExternalStore } from "react";
 
 const HEIC = "image/heic,image/heif,.heic,.heif";

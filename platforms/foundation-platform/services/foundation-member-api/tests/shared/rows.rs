@@ -1,12 +1,21 @@
 //! Rows of the member schema the tests write themselves.
 
 use foundation_disposable_database::TestResult;
-use foundation_member_api::{membership::Role, organization::Kind};
+use foundation_member_api::{me, membership::Role, organization::Kind};
+use service_shell::Standing;
 use sqlx::PgPool;
 use uuid::Uuid;
 
 /// The district of every synthetic office.
 pub const SIGUNGU: &str = "99999";
+
+/// The member who may act and signs in as `subject`, and whether they are verified.
+pub async fn acting(pool: &PgPool, subject: &str) -> sqlx::Result<Option<(Uuid, bool)>> {
+    let known = me::known(pool, subject).await?;
+    Ok(known
+        .filter(|known| known.standing == Standing::Acting)
+        .map(|known| (known.member_id, known.verified)))
+}
 
 /// The organization of `kind` numbered `number`, made when there is none.
 pub async fn organization(pool: &PgPool, kind: Kind, number: &str) -> TestResult<Uuid> {

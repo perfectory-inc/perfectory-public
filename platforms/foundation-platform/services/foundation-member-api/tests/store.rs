@@ -14,18 +14,18 @@ use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
     canary,
     erasure::{self, ErasureLedger, Step, Stores, Terms},
-    identity::name_hash,
+    identity::{self, name_hash},
     link::Logins,
     membership::Role,
     organization::Kind,
     schema,
-    sign_in::Members,
+    suspension::{self, Suspension},
     vault::Vault as _,
     Consented, MemberKind, NewConsent, NewContact, NewMember, PersonalReadError, Proof, Queries,
     SignUp,
 };
 use shared::{
-    rows,
+    rows::{self, acting},
     service::{sealed, TestVault},
     MemoryLedger, MemoryPapers, Shredded,
 };
@@ -69,10 +69,6 @@ impl Logins for Moved {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .push((from.to_owned(), to.to_owned()));
-        Ok(())
-    }
-
-    async fn set_active(&self, _user: &str, _active: bool) -> anyhow::Result<()> {
         Ok(())
     }
 }
@@ -222,13 +218,12 @@ async fn a_member_signs_up_once() -> TestResult {
         assert_eq!(phone, sealed(member_id, "phone", contact_id, "010-0000-0000"));
         assert_eq!(lookup, b"lookup:01000000000");
         assert_eq!(
-            queries
-                .member_id(&pool, "synthetic-sub-1")
+            acting(&pool, "synthetic-sub-1")
                 .await?
-                .map(|id| id.to_string()),
+                .map(|(id, _)| id.to_string()),
             me["member_id"].as_str().map(str::to_owned)
         );
-        assert!(queries.member_id(&pool, "no-such-sub").await?.is_none());
+        assert!(acting(&pool, "no-such-sub").await?.is_none());
         let created: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM member.audit_event WHERE source = 'member' AND action = 'member.create'",
         )
@@ -240,10 +235,10 @@ async fn a_member_signs_up_once() -> TestResult {
         let blank = NewMember { contact: blank, ..new };
         let load = Some(Proof::Synthetic("load"));
         let load = queries.sign_up(&pool, &TestVault, "synthetic-load-1", &blank, load).await?;
-        let marked = queries.member_ref(&pool, "synthetic-load-1").await?.ok_or("no member")?;
+        let marked = acting(&pool, "synthetic-load-1").await?.ok_or("no member")?;
         assert_eq!(Some(marked.0.to_string()), load.and_then(|m| m["member_id"].as_str().map(str::to_owned)));
         assert!(marked.1);
-        assert!(!queries.member_ref(&pool, "synthetic-sub-1").await?.ok_or("no member")?.1);
+        assert!(!acting(&pool, "synthetic-sub-1").await?.ok_or("no member")?.1);
 
         Ok(())
     })
@@ -259,8 +254,8 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         let owner = member(&pool, "synthetic-sub-owner", false).await?;
         let fan = member(&pool, "synthetic-sub-fan", false).await?;
         member(&pool, "synthetic-sub-left", true).await?;
-        assert_eq!(queries.member_id(&pool, "synthetic-sub-fan").await?, Some(fan));
-        assert_eq!(queries.member_id(&pool, "synthetic-sub-left").await?, None);
+        assert_eq!(acting(&pool, "synthetic-sub-fan").await?, Some((fan, false)));
+        assert_eq!(acting(&pool, "synthetic-sub-left").await?, None);
 
         // Taking twice keeps one version; dropping adds an inactive one, and taking again a third.
         let (new, interest) = queries.take_interest(&pool, fan, "listing", "lst_synthetic_1").await?;
@@ -642,26 +637,6 @@ async fn a_rejoin_check_ends_after_its_period() -> TestResult {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_sign_in_is_a_leavers_once_its_member_left() -> TestResult {
-    run_in_disposable_database("member_left_sign_in", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
-        let leaving = member(&pool, "sub-leaving", false).await?;
-        assert!(!Members::left(&pool, "sub-leaving").await?);
-        erasure::left(&pool, &MemoryLedger::default(), leaving).await?;
-        assert!(Members::left(&pool, "sub-leaving").await?);
-        assert!(!Members::left(&pool, "sub-unknown").await?);
-        Ok(())
-    })
-    .await
-}
-
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 #[allow(clippy::too_many_lines)]
 async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -> TestResult {
     run_in_disposable_database("member_erasure", |pool| async move {
@@ -839,9 +814,10 @@ async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> Tes
         .execute(&pool)
         .await?;
         let (queries, logins, new) = (Queries::from_contract(&schema()?)?, Moved::default(), new_person());
+        let ledger = MemoryLedger::default();
         let (one, other) = (TestVault.identity("ci-one").await?, TestVault.identity("ci-other").await?);
         let up = |sub: &'static str, ci: Vec<u8>| {
-            let (queries, logins, new, pool) = (&queries, &logins, &new, &pool);
+            let (queries, logins, new, pool) = (&queries, (&logins as _, &ledger as _), &new, &pool);
             async move { queries.sign_up_verified(pool, &TestVault, logins, sub, new, (&ci, b"name")).await }
         };
 
@@ -857,7 +833,7 @@ async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> Tes
         // The same person with another provider: its logins join the member, and no second member is made.
         assert!(matches!(up("synthetic-naver", one.clone()).await?, SignUp::Linked));
         assert_eq!(logins.taken(), [("synthetic-naver".to_owned(), "synthetic-kakao".to_owned())]);
-        assert!(queries.member_id(&pool, "synthetic-naver").await?.is_none());
+        assert!(acting(&pool, "synthetic-naver").await?.is_none());
         let linked: i64 =
             sqlx::query_scalar("SELECT count(*) FROM member.audit_event WHERE source = 'member' AND action = 'member.link'")
                 .fetch_one(&pool)
@@ -874,49 +850,89 @@ async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> Tes
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> TestResult {
+async fn a_person_who_left_comes_back_as_they_were_or_joins_anew_as_suspended_as_before(
+) -> TestResult {
     run_in_disposable_database("member_rejoin", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user), ('erasure', session_user)",
         )
         .execute(&pool)
         .await?;
         let (queries, logins, new) = (Queries::from_contract(&schema()?)?, Moved::default(), new_person());
-        // Erased: the rejoin check keeps the HMAC (left_identity), the verification is gone.
-        let erased = member(&pool, "synthetic-erased", true).await?;
-        sqlx::query(
-            "INSERT INTO member.left_identity (member_id, ci_hmac, left_at) VALUES ($1, $2, now() - interval '10 days')",
-        )
-        .bind(erased)
-        .bind(TestVault.identity("ci-erased").await?)
-        .execute(&pool)
-        .await?;
-        let rejoining = TestVault.identity("ci-erased").await?;
-        let SignUp::Joined(again) = queries
-            .sign_up_verified(&pool, &TestVault, &logins, "synthetic-again", &new, (&rejoining, b"name"))
-            .await?
-        else {
-            return Err("a person who left may sign up again".into());
+        let ledger = MemoryLedger::default();
+        let up = |sub: &'static str, ci: &'static str| {
+            let (queries, logins, new, pool) = (&queries, (&logins as _, &ledger as _), &new, &pool);
+            async move {
+                let ci = TestVault.identity(ci).await?;
+                anyhow::Ok(queries.sign_up_verified(pool, &TestVault, logins, sub, new, (&ci, b"name")).await?)
+            }
         };
-        let again = Uuid::parse_str(again["member_id"].as_str().ok_or("no member id")?)?;
-        assert_eq!(queries.rejoined(&pool, again).await?, Some(erased), "a leaving resets no benefit or sanction");
-        // Left, not erased yet: the verification and the sign-in are still theirs, so the sign-up waits for the erasure.
-        let leaving = member(&pool, "synthetic-leaving", true).await?;
+        let suspended = |member_id: Uuid| {
+            sqlx::query_as::<_, (bool, Option<String>)>(
+                "SELECT coalesce(suspended_until > now(), false), suspension_rule FROM member.member WHERE member_id = $1",
+            )
+            .bind(member_id)
+            .fetch_one(&pool)
+        };
+        let until = Some(chrono::Utc::now() + chrono::TimeDelta::days(90));
+        let rule = Some(suspension::Rule::FalseListing);
+        let ninety_days = Suspension { until, rule };
+
+        // Not erased yet, their own sign-in again: they come back with it. Another of the same person: they are back.
+        let leaving = member(&pool, "synthetic-leaving", false).await?;
         verified(&pool, leaving, "ci-leaving", None).await?;
-        let waiting = TestVault.identity("ci-leaving").await?;
-        assert!(matches!(
-            queries.sign_up_verified(&pool, &TestVault, &logins, "synthetic-soon", &new, (&waiting, b"name")).await?,
-            SignUp::Leaving
-        ));
-        assert!(matches!(
-            queries.sign_up_verified(&pool, &TestVault, &logins, "synthetic-leaving", &new, (&waiting, b"name")).await?,
-            SignUp::Leaving
-        ));
+        assert!(suspension::decide(&pool, "staff-sub", leaving, Some(&ninety_days), "합성 메모").await?);
+        erasure::left(&pool, &ledger, leaving).await?;
+        assert!(matches!(up("synthetic-leaving", "ci-leaving").await?, SignUp::Leaving));
+        assert!(matches!(up("synthetic-soon", "ci-leaving").await?, SignUp::Linked));
+        assert_eq!(logins.taken(), [("synthetic-soon".to_owned(), "synthetic-leaving".to_owned())]);
+        assert_eq!(ledger.steps(leaving), [Step::Left, Step::Returned]);
+        let is_suspended = (true, Some("false_listing".to_owned()));
+        assert_eq!(suspended(leaving).await?, is_suspended, "a return lifts no suspension");
+
+        // Erased: who joins anew is suspended to the same day, and one who left with none is not. Leaving first is no way
+        // around it.
+        let plain = member(&pool, "synthetic-plain", false).await?;
+        verified(&pool, plain, "ci-plain", None).await?;
+        let fled = member(&pool, "synthetic-fled", false).await?;
+        verified(&pool, fled, "ci-fled", None).await?;
+        erasure::left(&pool, &ledger, fled).await?;
+        assert!(suspension::decide(&pool, "staff-sub", fled, Some(&ninety_days), "합성 메모").await?);
+        let (keys, papers) = (Shredded::default(), MemoryPapers::default());
+        for gone in [leaving, plain, fled] {
+            erasure::left(&pool, &ledger, gone).await?;
+            ledger.age(gone, 30);
+        }
+        let stores = Stores { pool: &pool, ledger: &ledger, keys: &keys, papers: &papers };
+        let terms = Terms { after_leave_days: 30, at_once: &[], order: None };
+        erasure::settle(&stores, &[leaving, plain, fled], &terms).await?;
+        assert!(!suspension::decide(&pool, "staff-sub", fled, Some(&ninety_days), "합성 메모").await?);
+        for (sub, ci, expected) in [
+            ("synthetic-again", "ci-leaving", is_suspended.clone()),
+            ("synthetic-clean", "ci-plain", (false, None)),
+        ] {
+            let SignUp::Joined(again) = up(sub, ci).await? else {
+                return Err("a person who left may sign up again".into());
+            };
+            let again = Uuid::parse_str(again["member_id"].as_str().ok_or("no member id")?)?;
+            assert_eq!(suspended(again).await?, expected, "{sub}");
+        }
+        // An imported member, suspended once, who turns out to be that person.
+        let imported = member(&pool, "synthetic-imported", false).await?;
+        for decided in [Some(&ninety_days), None] {
+            assert!(suspension::decide(&pool, "staff-sub", imported, decided, "합성 메모").await?);
+        }
+        let ci = TestVault.identity("ci-fled").await?;
+        identity::record(&pool, &logins, &ledger, imported, "synthetic-imported", (&ci, b"name")).await?;
+        assert_eq!(suspended(imported).await?, is_suspended);
+        // Their erasing began and did not end: nobody comes back into it.
+        let halfway = member(&pool, "synthetic-halfway", false).await?;
+        verified(&pool, halfway, "ci-halfway", None).await?;
+        erasure::left(&pool, &ledger, halfway).await?;
+        ledger.append(halfway, 2, Step::Erasing).await?;
+        assert!(matches!(up("synthetic-late", "ci-halfway").await?, SignUp::Erasing));
         assert!(logins.taken().is_empty());
-        let stays = member(&pool, "synthetic-stays", false).await?;
-        verified(&pool, stays, "ci-stays", None).await?;
-        assert_eq!(queries.rejoined(&pool, stays).await?, None);
         Ok(())
     })
     .await

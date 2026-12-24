@@ -43,14 +43,52 @@ pub struct MemberNotification {
     pub created_at: String,
 }
 
-/// The member a sign-in is (`MemberRef` of the member contract): no personal value.
+/// Why a sign-in is of no member who may act.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoMember {
+    /// They have not signed up (404).
+    NotJoined,
+    /// They are suspended (403 `suspended`).
+    Suspended,
+    /// They left (403 `left`).
+    Left,
+}
+
+/// What a sign-in is (`SignInState` of the member contract).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInState {
+    /// Not signed up.
+    None,
+    /// A member who may act.
+    Member,
+    /// A suspended member.
+    Suspended,
+    /// One who left.
+    Left,
+}
+
+/// A member's suspension (`Suspension` of the member contract).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MemberRef {
-    /// The member's id.
-    pub member_id: String,
+pub struct Suspension {
+    /// When it ends by itself (RFC 3339), or no end.
+    pub until: Option<String>,
+    /// The rule they broke, or none was kept.
+    pub rule: Option<String>,
+}
+
+/// What a sign-in is now (`MyStanding` of the member contract): no personal value.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Standing {
+    /// What it is.
+    pub state: SignInState,
     /// Whether they hold an identity verification: an old Gongzzang member imported without a CI does not, and
     /// verifies once at their next sign-in.
     pub identity_verified: bool,
+    /// The suspension of a suspended member.
+    pub suspension: Option<Suspension>,
+    /// Until when one who left may come back (RFC 3339).
+    pub may_return_until: Option<String>,
 }
 
 /// What recording a member's identity verification came to (`recordIdentityVerification`'s answers).
@@ -61,8 +99,9 @@ pub enum IdentityRecorded {
     /// Another member holds it: this sign-in's logins are theirs now and this member left; sign in again (409
     /// `linked`).
     Linked,
-    /// The member who holds it left and is being erased; a day later (409 `leaving`).
-    Leaving,
+    /// The member who holds it left: they may come back with that sign-in, and after their erasing this one may record it
+    /// (409 `other_left`).
+    OtherLeft,
     /// Refused (422): `identity_refused` (the agency did not take the token) or `identity_mismatch` (the member holds
     /// another person's verification).
     Refused(String),
@@ -103,8 +142,10 @@ pub enum SignedUp {
     /// The verification's member exists: this sign-in is linked to them, and the next sign-in is that member (409
     /// `linked`).
     Linked,
-    /// That member left and is being erased; they may sign up the next day (409 `leaving`).
+    /// The member this sign-in was left: they come back with it (409 `leaving`).
     Leaving,
+    /// The member who holds the verification left and is being erased; they may sign up after it (409 `erasing`).
+    Erasing,
     /// The verification agency did not take the token: forged, reused or expired (422).
     IdentityRefused,
     /// The verification agency or the sign-in directory could not be reached, or is not set up yet (503).
@@ -278,11 +319,11 @@ impl MemberApiClient {
         Ok((code, violations.into_iter().map(|one| one.field).collect()))
     }
 
-    /// The id of the member `token` signs in as, or `None` when they have not signed up (or left).
+    /// The id of the member `token` signs in as, or why there is none who may act.
     ///
     /// # Errors
     /// The call failed or the token was refused.
-    pub async fn member_id(&self, token: &str) -> Result<Option<String>, MemberApiError> {
+    pub async fn member_id(&self, token: &str) -> Result<Result<String, NoMember>, MemberApiError> {
         #[derive(Deserialize)]
         struct MemberRef {
             member_id: String,
@@ -298,33 +339,34 @@ impl MemberApiClient {
                 retry: true,
             })
             .await?;
-        if response.status() == StatusCode::NOT_FOUND {
-            return Ok(None);
+        match response.status() {
+            StatusCode::NOT_FOUND => Ok(Err(NoMember::NotJoined)),
+            StatusCode::FORBIDDEN => match Self::code(response).await?.as_str() {
+                "suspended" => Ok(Err(NoMember::Suspended)),
+                "left" => Ok(Err(NoMember::Left)),
+                _ => Err(MemberApiError::Status(StatusCode::FORBIDDEN)),
+            },
+            _ => Ok(Ok(Self::json::<MemberRef>(response).await?.member_id)),
         }
-        Ok(Some(Self::json::<MemberRef>(response).await?.member_id))
     }
 
-    /// The member `token` signs in as and whether they hold an identity verification, or `None` when they have not
-    /// signed up (or left).
+    /// What the sign-in `token` is now: a member, a suspended one, one who left, or not signed up.
     ///
     /// # Errors
     /// The call failed or the token was refused.
-    pub async fn member_ref(&self, token: &str) -> Result<Option<MemberRef>, MemberApiError> {
+    pub async fn standing(&self, token: &str) -> Result<Standing, MemberApiError> {
         let response = self
             .send(Call {
-                operation: "member_ref",
+                operation: "standing",
                 method: Method::GET,
-                path: "v1/members/me/id",
+                path: "v1/me/standing",
                 query: &[],
                 token,
                 body: None,
                 retry: true,
             })
             .await?;
-        if response.status() == StatusCode::NOT_FOUND {
-            return Ok(None);
-        }
-        Ok(Some(Self::json(response).await?))
+        Self::json(response).await
     }
 
     /// Records the identity verification `identity_token` names for the member `token` signs in as, who has none (an
@@ -355,7 +397,7 @@ impl MemberApiClient {
             StatusCode::SERVICE_UNAVAILABLE => Ok(IdentityRecorded::Unavailable),
             StatusCode::CONFLICT => Ok(match Self::code(response).await?.as_str() {
                 "linked" => IdentityRecorded::Linked,
-                _ => IdentityRecorded::Leaving,
+                _ => IdentityRecorded::OtherLeft,
             }),
             StatusCode::UNPROCESSABLE_ENTITY => {
                 Ok(IdentityRecorded::Refused(Self::code(response).await?))
@@ -666,6 +708,7 @@ fn not_signed_up(status: StatusCode, code: &str) -> Result<SignedUp, MemberApiEr
         "already_member" => Ok(SignedUp::AlreadyMember),
         "linked" => Ok(SignedUp::Linked),
         "leaving" => Ok(SignedUp::Leaving),
+        "erasing" => Ok(SignedUp::Erasing),
         "identity_refused" => Ok(SignedUp::IdentityRefused),
         "consent_not_current" => Ok(SignedUp::ConsentNotCurrent),
         "consent_unpublished" => Ok(SignedUp::ConsentUnpublished),
@@ -703,6 +746,7 @@ mod tests {
             ),
             (StatusCode::CONFLICT, "linked", SignedUp::Linked),
             (StatusCode::CONFLICT, "leaving", SignedUp::Leaving),
+            (StatusCode::CONFLICT, "erasing", SignedUp::Erasing),
             (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "identity_refused",

@@ -256,12 +256,17 @@ async fn a_member_suspended_between_two_writes_is_refused_the_second() -> TestRe
         let issuer = issuer().await;
         let (broker, office) = (Uuid::now_v7(), Uuid::now_v7());
         let token = token(&issuer.uri(), "suspended-sub", &["Broker"])?;
-        // The member service names them once; from then on they are suspended, no member there.
+        // The member service names them once; from then on they are suspended.
         let members = members(&[], office, &[broker]).await;
         Mock::given(method("GET"))
             .and(path("/v1/members/me/id"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "member_id": broker })))
             .up_to_n_times(1)
+            .mount(&members)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/v1/members/me/id"))
+            .respond_with(ResponseTemplate::new(403).set_body_json(json!({ "code": "suspended" })))
             .mount(&members)
             .await;
         let app = app(pool, &issuer, &members)?;

@@ -8,10 +8,10 @@ use std::sync::{Mutex, PoisonError};
 
 use async_trait::async_trait;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
+use foundation_member_api::erasure::Step;
 use foundation_member_api::identity::{self, Recorded};
 use foundation_member_api::link::Logins;
-use foundation_member_api::{erasure::Step, schema, Queries};
-use shared::MemoryLedger;
+use shared::{rows::acting, MemoryLedger};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -67,10 +67,6 @@ impl Logins for Moved {
             .push((from.to_owned(), to.to_owned()));
         Ok(())
     }
-
-    async fn set_active(&self, _user: &str, _active: bool) -> anyhow::Result<()> {
-        Ok(())
-    }
 }
 
 #[tokio::test]
@@ -84,15 +80,15 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         )
         .execute(&pool)
         .await?;
-        let (queries, logins, ledger) = (Queries::from_contract(&schema()?)?, Moved::default(), MemoryLedger::default());
+        let (logins, ledger) = (Moved::default(), MemoryLedger::default());
         let imported = member(&pool, "synthetic-imported", false).await?;
-        assert_eq!(queries.member_ref(&pool, "synthetic-imported").await?, Some((imported, false)));
+        assert_eq!(acting(&pool, "synthetic-imported").await?, Some((imported, false)));
         let record = |member_id: Uuid, sub: &'static str, ci_hmac: &'static [u8]| {
             let (pool, logins, ledger) = (&pool, &logins, &ledger);
             async move { identity::record(pool, logins, ledger, member_id, sub, (ci_hmac, b"name")).await }
         };
         assert_eq!(record(imported, "synthetic-imported", &[1_u8; 32]).await?, Recorded::Verified);
-        assert_eq!(queries.member_ref(&pool, "synthetic-imported").await?, Some((imported, true)));
+        assert_eq!(acting(&pool, "synthetic-imported").await?, Some((imported, true)));
         // Again with the same person: as it is; with another person: refused.
         assert_eq!(record(imported, "synthetic-imported", &[1_u8; 32]).await?, Recorded::Verified);
         assert_eq!(record(imported, "synthetic-imported", &[2_u8; 32]).await?, Recorded::Mismatch);
@@ -119,7 +115,7 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
             [("synthetic-duplicate".to_owned(), "synthetic-imported".to_owned())]
         );
         assert_eq!(ledger.steps(duplicate), [Step::Left]);
-        assert!(queries.member_id(&pool, "synthetic-duplicate").await?.is_none());
+        assert!(acting(&pool, "synthetic-duplicate").await?.is_none());
         // The holder left today: the verification waits a day for the erasure run.
         let leaving = member(&pool, "synthetic-leaving", true).await?;
         sqlx::query(

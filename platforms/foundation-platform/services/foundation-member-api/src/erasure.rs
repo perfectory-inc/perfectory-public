@@ -22,7 +22,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use foundation_shared_kernel::settings::non_blank;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use service_shell::{Caller, Member, Problem};
+use service_shell::{Caller, MemberEvenSuspended, Problem};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -32,6 +32,19 @@ use crate::{
     vault::{MemberKeys, S3MemberKeys},
     Answer, AppState,
 };
+
+/// How long each kind of personal data is kept, and the days a member who left may come back in.
+const RETENTION: &str = include_str!("../../../config/privacy-retention.contract.json");
+
+/// How many days after a leaving its member is erased, and may come back until then.
+///
+/// # Errors
+/// The contract names none.
+pub(crate) fn after_leave_days() -> anyhow::Result<i64> {
+    serde_json::from_str::<Value>(RETENTION)?["after_leave_days"]
+        .as_i64()
+        .context("config/privacy-retention.contract.json has no after_leave_days")
+}
 
 /// What a record of the erasure ledger says of its member.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -197,7 +210,7 @@ pub(crate) fn s3_prefix(url: &str, what: &str) -> anyhow::Result<(String, String
 
 /// Holds `member_id` until `tx` ends: one leaving, return or erasing of a member at a time, from reading their newest
 /// record to the store's row. An advisory lock, for the erasure role may lock no row of a member.
-async fn lock(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result<()> {
+pub(crate) async fn lock(tx: &mut PgConnection, member_id: Uuid) -> sqlx::Result<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('member_ledger:' || $1::text, 0))")
         .bind(member_id)
         .execute(tx)
@@ -248,7 +261,7 @@ pub(crate) async fn leave_in(
 )]
 pub(crate) async fn leave(
     State(state): State<AppState>,
-    caller: Caller<Member>,
+    caller: Caller<MemberEvenSuspended>,
 ) -> Answer<StatusCode> {
     left(&state.pool, state.ledger.as_ref(), caller.member_id)
         .await
@@ -753,12 +766,13 @@ async fn erase_rows(
     tx: &mut PgConnection,
     member_id: Uuid,
 ) -> anyhow::Result<serde_json::Map<String, Value>> {
-    // The CI's HMAC stays apart for the rejoin check (rejoin_check) before its verification goes.
+    // The CI's HMAC stays apart for the rejoin check (rejoin_check) before its verification goes, with a suspension that
+    // has not ended (`suspension::carry`).
     sqlx::query(
-        "INSERT INTO member.left_identity (member_id, ci_hmac, left_at) \
-         SELECT v.member_id, v.ci_hmac, l.left_at FROM member.identity_verification v \
-         JOIN LATERAL (SELECT max(left_at) AS left_at FROM member.member_version WHERE member_id = $1) l ON true \
-         WHERE v.member_id = $1 AND l.left_at IS NOT NULL ON CONFLICT DO NOTHING",
+        "INSERT INTO member.left_identity (member_id, ci_hmac, left_at, suspended_until, suspension_rule) \
+         SELECT m.member_id, v.ci_hmac, m.left_at, m.suspended_until, m.suspension_rule \
+         FROM member.identity_verification v JOIN member.member m USING (member_id) \
+         WHERE m.member_id = $1 AND m.left_at IS NOT NULL ON CONFLICT DO NOTHING",
     )
     .bind(member_id)
     .execute(&mut *tx)

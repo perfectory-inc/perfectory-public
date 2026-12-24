@@ -7,7 +7,12 @@ import koMessages from "@/lib/i18n/ko.json";
 import { parseMembership } from "@/lib/members/membership";
 
 const terms = { action: "membership", published: true, required: [], offered: [] };
-const membership = { member: true, identity_verified: true };
+const membership = {
+  state: "member",
+  identity_verified: true,
+  suspension: null,
+  may_return_until: null,
+};
 
 it.each([
   ["cannot start", { ...terms, identity_ready: false }, false],

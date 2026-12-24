@@ -1,4 +1,4 @@
-//! Axum tower middleware — `Bearer` 추출 → verify → 회원 서비스의 `member_id` (회원이 아니면 403) → `Extension` 주입.
+//! Axum tower middleware — `Bearer` 추출 → verify → 회원 서비스의 `member_id` (활동하는 회원이 아니면 403) → `Extension` 주입.
 //! 가입 경로는 회원 id 없이 로그인만 확인하는 [`signed_in_layer`] 를 써요.
 
 use std::sync::Arc;
@@ -10,7 +10,7 @@ use axum::http::header::AUTHORIZATION;
 use axum::http::HeaderMap;
 use axum::middleware::Next;
 use axum::response::Response;
-use foundation_platform_client::MemberApiClient;
+use foundation_platform_client::{MemberApiClient, NoMember};
 use shared_kernel::member::MemberId;
 
 use crate::claims::Claims;
@@ -58,18 +58,20 @@ impl std::fmt::Debug for MemberToken {
 /// 로그인한 사람의 회원 id 를 아는 곳: 회원 서비스.
 #[async_trait]
 pub trait MemberDirectory: Send + Sync {
-    /// `token` 의 회원 id, 가입하지 않았으면 `None`.
-    async fn member_id(&self, token: &str) -> Result<Option<MemberId>, String>;
+    /// `token` 의 회원 id, 활동하는 회원이 아니면 그 까닭.
+    async fn member_id(&self, token: &str) -> Result<Result<MemberId, NoMember>, String>;
 }
 
 #[async_trait]
 impl MemberDirectory for MemberApiClient {
-    async fn member_id(&self, token: &str) -> Result<Option<MemberId>, String> {
-        Self::member_id(self, token)
+    async fn member_id(&self, token: &str) -> Result<Result<MemberId, NoMember>, String> {
+        match Self::member_id(self, token)
             .await
             .map_err(|e| e.to_string())?
-            .map(|id| id.parse().map_err(|e: uuid::Error| e.to_string()))
-            .transpose()
+        {
+            Ok(id) => id.parse().map(Ok).map_err(|e: uuid::Error| e.to_string()),
+            Err(none) => Ok(Err(none)),
+        }
     }
 }
 
@@ -78,14 +80,14 @@ pub struct DevMembers;
 
 #[async_trait]
 impl MemberDirectory for DevMembers {
-    async fn member_id(&self, token: &str) -> Result<Option<MemberId>, String> {
+    async fn member_id(&self, token: &str) -> Result<Result<MemberId, NoMember>, String> {
         use std::hash::{Hash, Hasher};
         let mut high = std::collections::hash_map::DefaultHasher::new();
         token.hash(&mut high);
         let mut low = std::collections::hash_map::DefaultHasher::new();
         (token, 1_u8).hash(&mut low);
         let bits = (u128::from(high.finish()) << 64) | u128::from(low.finish());
-        Ok(Some(MemberId::new(uuid::Uuid::from_u128(bits))))
+        Ok(Ok(MemberId::new(uuid::Uuid::from_u128(bits))))
     }
 }
 
@@ -107,7 +109,7 @@ pub struct AuthState {
 ///
 /// `Authorization` 헤더에서 `Bearer ` 접두 토큰을 꺼내 [`Verifier`] 로 검증한 뒤, 같은 토큰으로
 /// 회원 서비스에 회원 id 를 물어요. 아직 회원이 아니면 403 `AUTH_NOT_A_MEMBER` — 가입은 약관 동의와
-/// 본인인증을 거치는 `POST /me/sign-up` 이 해요. 인증된 컨텍스트는 [`AuthenticatedUser`] 로 요청 extension 에
+/// 본인인증을 거치는 `POST /me/sign-up` 이 해요. 정지된 회원은 `AUTH_SUSPENDED`, 탈퇴한 회원은 `AUTH_LEFT`. 인증된 컨텍스트는 [`AuthenticatedUser`] 로 요청 extension 에
 /// 주입돼 다운스트림 핸들러에서 추출돼요.
 ///
 /// # Errors
@@ -124,7 +126,11 @@ pub async fn auth_layer(
         .member_id(&token)
         .await
         .map_err(AuthError::UserProvisioningFailed)?
-        .ok_or(AuthError::NotAMember)?;
+        .map_err(|none| match none {
+            NoMember::NotJoined => AuthError::NotAMember,
+            NoMember::Suspended => AuthError::Suspended,
+            NoMember::Left => AuthError::Left,
+        })?;
     req.extensions_mut().insert(AuthenticatedUser {
         member_id,
         claims,
@@ -133,7 +139,7 @@ pub async fn auth_layer(
     Ok(next.run(req).await)
 }
 
-/// `Bearer <jwt>` 검증만 + `Extension<SignedIn>` 주입 — 회원인지는 묻지 않아요(가입 경로).
+/// `Bearer <jwt>` 검증만 + `Extension<SignedIn>` 주입 — 회원인지는 묻지 않아요(가입·돌아오기·동의 경로).
 ///
 /// # Errors
 ///

@@ -31,7 +31,7 @@ use foundation_member_api::{
     sign_in::{SignIn, ZitadelDirectory},
     vault::{phone_digits, Vault},
     zitadel::Api,
-    ActingMembers, AppState, Queries, GONGZZANG, LISTING,
+    AppState, Queries, StoredMembers, GONGZZANG, LISTING,
 };
 use serde_json::Value;
 use service_shell::Identities;
@@ -133,10 +133,7 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
     let identities = Identities {
         member_tokens: Some(Arc::new(verifier(MEMBERS)?)),
         staff_tokens: Some(Arc::new(verifier(STAFF)?)),
-        members: Some(Arc::new(ActingMembers {
-            pool: pool.clone(),
-            queries: queries.clone(),
-        })),
+        members: Some(Arc::new(StoredMembers(pool.clone()))),
         services: [
             (GONGZZANG, GONGZZANG_SECRET.to_owned()),
             (LISTING, LISTING_SECRET.to_owned()),
@@ -144,7 +141,7 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
         .into(),
     };
     let state = AppState {
-        pool: pool.clone(),
+        pool,
         queries,
         broker: VerifyRealEstateBroker::new(roster, None),
         identity: None,
@@ -160,7 +157,6 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
         synthetic: Arc::default(),
         sign_in: Some(Arc::new(SignIn::new(
             Arc::new(ZitadelDirectory::new(api()?)),
-            Arc::new(pool),
             ORGANIZATION.into(),
             Vec::new(),
             Vec::new(),

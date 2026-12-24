@@ -6,10 +6,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const signUpPost = vi.fn();
 const recordPost = vi.fn();
 const consentsPost = vi.fn();
+const comeBackPost = vi.fn();
 vi.mock("@/lib/api/api-proxy-client.generated", () => ({
   apiProxyClient: {
     signUp: { post: (...args: unknown[]) => signUpPost(...args) },
     identityRecord: { post: (...args: unknown[]) => recordPost(...args) },
+    comeBack: { post: (...args: unknown[]) => comeBackPost(...args) },
     consentsAnswer: { post: (...args: unknown[]) => consentsPost(...args) },
   },
 }));
@@ -18,6 +20,8 @@ import {
   answerConsents,
   type ConsentAction,
   type ConsentTerms,
+  comeBack,
+  firstToAnswer,
   givenKinds,
   recordIdentity,
   requiredAllChosen,
@@ -139,11 +143,41 @@ describe("가입과 약관 동의", () => {
     });
   });
 
-  it("이미 가입된 계정에 연결됐으면 다시 로그인, 탈퇴 처리 중이면 그 안내예요", async () => {
+  it.each([
+    ["none", false, 1, "/sign-up"],
+    ["left", true, 1, "/come-back"],
+    ["member", false, 1, "/identity"],
+    ["member", true, 1, "/consents"],
+    ["member", true, 0, null],
+    ["suspended", false, 1, null],
+  ] as const)(
+    "%s(본인인증 %s, 남은 필수 판 %i)은 먼저 %s 로 가요",
+    (state, verified, left, next) => {
+      const required = left ? [version("tos-2", "terms_of_service")] : [];
+      expect(
+        firstToAnswer({
+          state,
+          identity_verified: verified,
+          suspension: null,
+          may_return_until: null,
+          terms: action(required),
+        }),
+      ).toBe(next);
+    },
+  );
+
+  it("탈퇴한 회원은 본인인증 결과로 돌아오고, 거절은 그대로 던져요", async () => {
+    comeBackPost.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    expect(await comeBack("fake")).toEqual({ kind: "joined" });
+    expect(comeBackPost).toHaveBeenCalledWith({ json: { identity_token: "fake" } });
+    const refusal = await refusedWith(409, "erasing", "지우는 중");
+    comeBackPost.mockRejectedValueOnce(refusal);
+    await expect(comeBack("fake")).rejects.toBe(refusal);
+  });
+
+  it("이미 가입된 계정에 연결됐으면 다시 로그인이에요", async () => {
     signUpPost.mockRejectedValueOnce(await refusedWith(409, "member-linked", "연결"));
     expect(await signUp(["tos"], "fake")).toEqual({ kind: "linked" });
-    signUpPost.mockRejectedValueOnce(await refusedWith(409, "member-leaving", "탈퇴"));
-    expect(await signUp(["tos"], "fake")).toEqual({ kind: "leaving" });
   });
 
   it("그 밖의 거절은 공짱 API 의 사유를 보여요", async () => {

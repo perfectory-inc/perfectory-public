@@ -16,8 +16,14 @@ pub enum Reason {
     AlreadyMember,
     /// Another member holds the verification: the sign-in's logins are theirs now.
     Linked,
-    /// The member who holds the verification left, and what they kept is not erased yet.
+    /// The sign-in's member left: they come back, and join no second time.
     Leaving,
+    /// Another member holds the verification, and left: they come back as that one, or wait for its erasure.
+    OtherLeft,
+    /// The member's erasing began: they come back no more.
+    Erasing,
+    /// The suspension would be over already.
+    SuspensionOver,
     /// The verification agency refused the token.
     IdentityRefused,
     /// The member holds another person's verification.
@@ -143,10 +149,25 @@ impl Reason {
                 "linked",
                 "이미 가입한 회원이라 이 로그인을 그 회원에 이었습니다. 다시 로그인해 주세요.",
             ),
+            Self::OtherLeft => (
+                CONFLICT,
+                "other_left",
+                "같은 분의 다른 계정이 탈퇴해 있습니다. 그 계정으로 로그인하면 돌아올 수 있고, 30일이 지나 지워진 뒤에는 이 계정으로 할 수 있습니다.",
+            ),
+            Self::Erasing => (
+                CONFLICT,
+                "erasing",
+                "지난 정보를 지우기 시작해서 돌아올 수 없습니다. 다 지운 뒤에 새로 가입할 수 있습니다.",
+            ),
+            Self::SuspensionOver => (
+                INVALID,
+                "suspension_over",
+                "정지가 끝나는 때가 이미 지났습니다.",
+            ),
             Self::Leaving => (
                 CONFLICT,
                 "leaving",
-                "탈퇴한 회원입니다. 지난 정보를 모두 지운 뒤에 다시 가입할 수 있습니다.",
+                "탈퇴한 회원입니다. 본인확인을 하고 돌아올 수 있습니다.",
             ),
             Self::IdentityRefused => (
                 INVALID,
@@ -361,7 +382,7 @@ impl Refused for Turned {
     fn status(&self) -> StatusCode {
         match self {
             Self::Gone => StatusCode::NOT_FOUND,
-            Self::Refused | Self::Left => StatusCode::FORBIDDEN,
+            Self::Refused => StatusCode::FORBIDDEN,
             // Not 401: that is the caller's own secret.
             Self::Wrong | Self::NeedsEmail => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Locked => StatusCode::LOCKED,
@@ -376,7 +397,6 @@ impl Refused for Turned {
             Self::Wrong => "wrong",
             Self::Locked => "locked",
             Self::Resting => "resting",
-            Self::Left => "left",
             Self::NeedsEmail => "needs_email",
         }
     }
@@ -388,7 +408,6 @@ impl Refused for Turned {
             Self::Wrong => "로그인을 확인하지 못했습니다.",
             Self::Locked => "관리자가 잠근 계정입니다.",
             Self::Resting => "비밀번호를 여러 번 틀려 잠깐 쉽니다. 1분 뒤 다시 해 주세요.",
-            Self::Left => "탈퇴한 계정입니다. 지난 정보를 모두 지운 뒤에 다시 가입할 수 있습니다.",
             Self::NeedsEmail => "로그인한 곳이 이메일을 주지 않아 가입할 수 없습니다.",
         }
         .into()
@@ -406,6 +425,7 @@ impl From<PersonalReadError> for Problem {
             PersonalReadError::Directory(error) => {
                 Self::unavailable(error.context("the sign-in directory"))
             }
+            PersonalReadError::Ledger(error) => Self::unavailable(error),
         }
     }
 }

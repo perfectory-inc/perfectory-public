@@ -20,8 +20,8 @@ use foundation_identity_token::{IdentityTokenVerificationError, VerifiedMember};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{
-    routes, Api, Behind, Caller, Identities, Json, Limits, Member, Members, Problem, Public, Query,
-    RequestId, Service, SignedIn, Staff, Tokens,
+    routes, Api, Behind, Caller, Identities, Json, Limits, Member, MemberEvenSuspended, Members,
+    Problem, Public, Query, RequestId, Service, SignedIn, Staff, Standing, Tokens,
 };
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -35,7 +35,7 @@ struct TestTokens;
 impl Tokens for TestTokens {
     async fn verify(&self, token: &str) -> Result<VerifiedMember, IdentityTokenVerificationError> {
         let roles = match token {
-            "member" | "suspended" => BTreeSet::new(),
+            "member" | "suspended" | "left" | "stranger" => BTreeSet::new(),
             "reviewer" => BTreeSet::from(["reviewer".to_owned()]),
             "keys-gone" => return Err(IdentityTokenVerificationError::Infrastructure),
             _ => return Err(IdentityTokenVerificationError::Unauthorized),
@@ -51,8 +51,14 @@ struct TestMembers;
 
 #[async_trait]
 impl Members for TestMembers {
-    async fn acting(&self, subject: &str) -> anyhow::Result<Option<Uuid>> {
-        Ok((subject == "member").then_some(MEMBER))
+    async fn known(&self, subject: &str) -> anyhow::Result<Option<(Uuid, Standing)>> {
+        let standing = match subject {
+            "member" => Standing::Acting,
+            "suspended" => Standing::Suspended,
+            "left" => Standing::Left,
+            _ => return Ok(None),
+        };
+        Ok(Some((MEMBER, standing)))
     }
 }
 
@@ -105,6 +111,11 @@ async fn me(caller: Caller<Member>) -> String {
     caller.member_id.to_string()
 }
 
+#[utoipa::path(get, path = "/v1/me/own", responses((status = 200)))]
+async fn own(caller: Caller<MemberEvenSuspended>) -> String {
+    caller.member_id.to_string()
+}
+
 #[utoipa::path(get, path = "/v1/reviews", responses((status = 200)))]
 async fn reviews(caller: Caller<Staff>) -> String {
     caller.staff_id.clone()
@@ -141,6 +152,7 @@ fn api() -> Api<App> {
         .route(ANYONE, routes!(word, set_word))
         .route(SignedIn, routes!(login))
         .route(Member, routes!(me))
+        .route(MemberEvenSuspended, routes!(own))
         .route(Staff::any_of(["reviewer"]), routes!(reviews))
         .route(Service("gongzzang"), routes!(inside))
         .route(ANYONE, routes!(broken))
@@ -199,8 +211,11 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
     let member = MEMBER.to_string();
     for (path, token, answer) in [
         ("/v1/login", "member", "member"),
-        // A suspended member still signs in: they may leave.
+        // A suspended member still signs in and sees what is theirs; one who left may come back.
         ("/v1/login", "suspended", "suspended"),
+        ("/v1/login", "left", "left"),
+        ("/v1/me/own", "suspended", member.as_str()),
+        ("/v1/me/own", "member", member.as_str()),
         ("/v1/me", "member", member.as_str()),
         ("/v1/reviews", "reviewer", "reviewer"),
         ("/v1/inside", SECRET, "gongzzang"),
@@ -214,7 +229,12 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
         ("/v1/login", Some("forged"), 401, "signed_out"),
         ("/v1/login", Some("keys-gone"), 503, "sign_in_unavailable"),
         ("/v1/me", None, 401, "signed_out"),
-        ("/v1/me", Some("suspended"), 404, "not_a_member"),
+        ("/v1/me", Some("suspended"), 403, "suspended"),
+        ("/v1/me", Some("left"), 403, "left"),
+        ("/v1/me", Some("stranger"), 404, "not_a_member"),
+        ("/v1/me/own", None, 401, "signed_out"),
+        ("/v1/me/own", Some("left"), 403, "left"),
+        ("/v1/me/own", Some("stranger"), 404, "not_a_member"),
         ("/v1/reviews", None, 401, "signed_out"),
         ("/v1/reviews", Some("member"), 403, "role_missing"),
         ("/v1/inside", None, 401, "signed_out"),

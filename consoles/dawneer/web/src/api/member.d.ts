@@ -227,6 +227,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 탈퇴한 회원이 본인확인을 하고 돌아온다. 동의·소속 신청·관심·알림은 떠날 때 그대로이고, 닫힌 매물과 이미 지운 서류는 돌아오지 않는다. 정지는 그대로 이어진다. */
+        post: operations["comeBack"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/standing": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 이 로그인이 회원인지, 정지되었는지, 탈퇴했는지. 웹이 로그인한 사람을 어느 화면으로 보낼지 여기서 안다. */
+        get: operations["myStanding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/members/me": {
         parameters: {
             query?: never;
@@ -234,7 +268,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 로그인한 회원 자신. */
+        /** 로그인한 회원 자신. 정지된 회원도 본다. */
         get: operations["me"];
         put?: never;
         /** 가입: 로그인 토큰의 사람을 본인인증(필수)으로 회원으로 만든다. 한 사람은 한 회원. */
@@ -288,7 +322,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 로그인한 회원의 id 와 본인인증을 가졌는지. 개인 값이 없어 감사하지 않는다. 다른 서비스의 쓰기가 작성자를 적는 데, 웹이 본인인증 없는 회원(옛 공짱에서 CI 없이 가져온 회원)에게 본인인증을 받는 데 쓴다. */
+        /** 로그인한 회원의 id 와 본인인증을 가졌는지. 개인 값이 없어 감사하지 않는다. 정지된 회원과 탈퇴한 회원은 403 이다(code suspended, left). 다른 서비스의 쓰기가 작성자를 적는 데, 웹이 본인인증 없는 회원(옛 공짱에서 CI 없이 가져온 회원)에게 본인인증을 받는 데 쓴다. */
         get: operations["myMemberId"];
         put?: never;
         post?: never;
@@ -805,8 +839,25 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 직원이 회원을 정지하거나 정지를 푼다. 다음 요청부터 그 회원은 회원·매물 서비스에서 회원이 아니고, 새 로그인과 로그인 갱신도 거절된다. 까닭은 판에 남고 감사 기록에는 판 번호만 싣는다. 이미 그 상태면 판을 더하지 않는다. */
+        /** 직원이 회원을 정한 날까지, 또는 끝 없이 정지한다. 다음 요청부터 그 회원은 보기만 하고 새로 하는 일은 모두 거절된다. 로그인은 되어 까닭과 끝나는 날을 보고, 내 정보·동의·문의·탈퇴는 그대로 쓴다. 감사 기록에는 메모가 남지 않는다. */
         post: operations["staffSuspendMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/members/{member_id}/suspension/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원이 정지를 푼다. 정지되지 않은 회원이면 아무것도 바뀌지 않는다. */
+        post: operations["staffEndSuspension"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1121,6 +1172,11 @@ export interface components {
          * @enum {string}
          */
         EndReason: "not_on_certificate" | "confirmed" | "other";
+        /** @description 직원이 정지를 푼다. */
+        EndedSuspension: {
+            /** @description 직원의 메모. 회원에게 보이지 않는다. */
+            note: string;
+        };
         /** @description 읽은 칸 하나와, 다른 곳의 값과 견준 결과. */
         FieldRead: {
             /** @description 견준 것들. 견줄 것이 없으면 비어 있다. */
@@ -1311,16 +1367,6 @@ export interface components {
              */
             member_id: string;
         };
-        /** @description 회원 하나의 지금 정지 상태. */
-        MemberSuspension: {
-            /**
-             * Format: uuid
-             * @description 회원 id.
-             */
-            member_id: string;
-            /** @description 지금 정지되어 있으면 true. */
-            suspended: boolean;
-        };
         /** @description 나의 소속 하나. */
         Membership: {
             /**
@@ -1366,6 +1412,19 @@ export interface components {
             recorded_at: string;
             /** @description 읽은 상태. */
             state: components["schemas"]["DocumentState"];
+        };
+        /** @description 이 로그인의 지금. */
+        MyStanding: {
+            /** @description 본인인증을 가졌다. 옛 공짱에서 본인인증 없이 가져온 회원은 다음 로그인 때 한 번 받는다. 회원이 아니면 false. */
+            identity_verified: boolean;
+            /**
+             * Format: date-time
+             * @description 탈퇴한 회원이 이 때까지 본인확인을 하고 돌아올 수 있다. 탈퇴하지 않았으면 null.
+             */
+            may_return_until: string | null;
+            /** @description 무엇인가. */
+            state: components["schemas"]["SignInState"];
+            suspension: null | components["schemas"]["Suspension"];
         };
         /** @description 중개사무소의 대표가 내는 신청. */
         NewBrokerageClaim: {
@@ -1442,6 +1501,18 @@ export interface components {
              * @enum {unknown}
              */
             kind: "person" | "company";
+        };
+        /** @description 직원이 회원을 정지한다. 이미 정지된 회원이면 끝나는 때와 까닭이 이것으로 바뀐다. */
+        NewSuspension: {
+            /** @description 직원의 메모. 회원에게 보이지 않는다. 개인정보(실명·연락처)는 적지 않는다. */
+            note: string;
+            /** @description 어긴 항. 회원에게 보인다. */
+            rule: components["schemas"]["SuspensionRule"];
+            /**
+             * Format: date-time
+             * @description 끝나는 때. 그때가 지나면 저절로 풀린다. 끝을 두지 않으면 null.
+             */
+            until: string | null;
         };
         /** @description 회원에게 온 알림 하나. 무엇에 관한 것인지 id 와 종류, 무엇이 정해졌는지만 싣고, 이름·연락처는 싣지 않는다. */
         Notification: {
@@ -1726,6 +1797,11 @@ export interface components {
              */
             seal_certificate_id?: string | null;
         };
+        /** @description 돌아오는 회원의 본인확인. */
+        Return: {
+            /** @description 본인인증 결과 토큰, `<handle>.<web_transaction_id>`. */
+            identity_token: string;
+        };
         /** @description 역할 바꾸기. */
         RoleChange: {
             /** @description 새 역할. 대표는 줄 수 없다. */
@@ -1787,6 +1863,11 @@ export interface components {
             /** @description 제공자의 로그인 주소. */
             auth_url: string;
         };
+        /**
+         * @description 이 로그인이 지금 무엇인가.
+         * @enum {string}
+         */
+        SignInState: "none" | "member" | "suspended" | "left";
         /** @description 직원이 연 신청 하나: 결정에 필요한 것 전부. 볼 때마다 감사 기록 하나를 남긴다. */
         StaffClaim: components["schemas"]["StaffClaimRow"] & {
             confirmed: null | components["schemas"]["ConfirmedBusiness"];
@@ -1983,13 +2064,6 @@ export interface components {
             /** @description 서류에 적힌 휴대폰 번호. 숫자만 비교한다. */
             phone: string;
         };
-        /** @description 직원이 회원을 정지하거나 정지를 푼다. */
-        StaffMemberSuspension: {
-            /** @description 까닭. 개인정보(실명·연락처 등)는 적지 않는다. 정지 판에만 남고 탈퇴하면 함께 지운다. */
-            reason: string;
-            /** @description true 정지, false 풀기. */
-            suspended: boolean;
-        };
         /** @description 직원이 보는 회원의 소속 하나. 끝난 것도 나온다. */
         StaffMembership: {
             /** @description 지금 소속인지. */
@@ -2045,6 +2119,20 @@ export interface components {
          * @enum {string}
          */
         StillRepresents: "yes" | "no" | "no_answer" | "cannot_ask";
+        /** @description 회원의 지금 정지. */
+        Suspension: {
+            rule: null | components["schemas"]["SuspensionRule"];
+            /**
+             * Format: date-time
+             * @description 끝나는 때. 끝이 없으면 null.
+             */
+            until: string | null;
+        };
+        /**
+         * @description 회원이 어긴 약관의 항(제11조).
+         * @enum {string}
+         */
+        SuspensionRule: "false_listing" | "impersonation" | "scraping" | "disruption" | "personal_data";
         /** @description 초안의 마지막 개정에 대한 결정: 승인(게시, 그 개정을 쓴 직원도 한다)이나 철회. */
         TermsDecision: {
             /**
@@ -2794,6 +2882,87 @@ export interface operations {
             };
         };
     };
+    comeBack: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Return"];
+            };
+        };
+        responses: {
+            /** @description 다시 회원이다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code not_a_member: 이 로그인의 회원이 없다. 가입한다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code already_member: 탈퇴하지 않은 회원이다. code erasing: 지우기 시작해 돌아올 수 없다. 다 지운 뒤 새로 가입한다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code identity_refused: 본인인증 기관이 토큰을 받지 않았다. identity_mismatch: 떠난 회원과 다른 사람이거나, 떠난 회원에게 본인인증이 없었다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    myStanding: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyStanding"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     me: {
         parameters: {
             query?: never;
@@ -2852,7 +3021,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code already_member: 이 로그인의 회원이 이미 있다. 한 사람은 한 회원: code linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), code leaving 은 그 로그인이나 본인인증의 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 가입). */
+            /** @description code already_member: 이 로그인의 회원이 이미 있다. 한 사람은 한 회원: code linked 는 그 본인인증의 회원이 이미 있어 이 로그인 수단을 그 회원에 붙였다(다시 로그인하면 그 회원), 다시 로그인하면 그 회원이고, 탈퇴했던 회원이면 돌아왔다. code leaving 은 이 로그인의 회원이 탈퇴했다(가입이 아니라 POST /v1/me/return 으로 돌아온다), code erasing 은 그 본인인증의 회원이 탈퇴해 지우는 중이다(다 지운 뒤에 가입). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -3074,7 +3243,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description code linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). code leaving: 그 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 된다). */
+            /** @description code linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). code other_left: 그 회원이 탈퇴해 지우기를 기다리는 중(그 로그인으로 돌아오거나, 지운 뒤에 된다). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -4529,27 +4698,74 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StaffMemberSuspension"];
+                "application/json": components["schemas"]["NewSuspension"];
             };
         };
         responses: {
-            /** @description 지금 상태. */
+            /** @description 지금의 정지. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MemberSuspension"];
+                    "application/json": components["schemas"]["Suspension"];
                 };
             };
-            /** @description 그런 회원이 없거나 탈퇴했다. */
+            /** @description 그런 회원이 없다. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 까닭이 비었거나 2000자를 넘는다. */
+            /** @description code: evidence_invalid 메모가 비었거나 2000자를 넘는다, suspension_over 끝나는 때가 이미 지났다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffEndSuspension: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EndedSuspension"];
+            };
+        };
+        responses: {
+            /** @description 정지되어 있지 않다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 회원이 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 메모가 비었거나 2000자를 넘는다. */
             422: {
                 headers: {
                     [name: string]: unknown;
