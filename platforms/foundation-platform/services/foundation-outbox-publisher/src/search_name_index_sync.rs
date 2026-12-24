@@ -475,8 +475,9 @@ fn write_parcel_copy(
     let aside = path.with_extension("next");
     let _ = std::fs::remove_file(&aside);
     let aside_sql = aside.to_string_lossy().replace('\'', "''");
+    // Smaller row groups than DuckDB's 122,880: a search reads the few rows of one prefix, and the whole group they are in.
     connection.execute_batch(&format!(
-        "ATTACH '{aside_sql}' AS parcel_copy; \
+        "ATTACH '{aside_sql}' AS parcel_copy (ROW_GROUP_SIZE 16384); \
          CREATE TABLE parcel_copy.{table} AS SELECT * FROM copy_parcel_codes ORDER BY pnu; \
          CREATE TABLE parcel_copy.{place_current_table} AS \
            SELECT * FROM copy_place_current ORDER BY place_id; \
