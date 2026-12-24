@@ -9,7 +9,9 @@ selection). Its definition says which of two it is by the function it calls:
   lane's own sensor would run a load again on each input the plan rebuilt.
 - `job_status`, what keeps the platform itself (its audit chain, its event log, its members' erasure and standing): that
   pause has no end date, and none of these waits for a national run. One is held by its own `paused` alone.
-- `lane_status`, a lane of the contract: data, unless its entry says `management` (the backup of the customers' photos).
+- `lane_status`, a lane of the contract: data, unless its entry says `management` (the backup of the customers' photos)
+  or `source_forgets`: a collector whose source deletes what it showed (after about `after_days`), so what a pause
+  leaves unread is lost for good. It collects through the pause; what reads its Bronze waits with the rest.
 
 An alarm, an observer or a sweep starts no run and stays RUNNING."""
 
@@ -29,7 +31,7 @@ def job_status(job):
 
 def lane_status(platform, lane):
     """A lane of the contract's collect.lanes."""
-    return job_status(lane) if lane.get("management") else default_status(platform)
+    return job_status(lane) if lane.get("management") or lane.get("source_forgets") else default_status(platform)
 
 
 def rebuilds_status(platform):
