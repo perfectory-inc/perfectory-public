@@ -1,11 +1,11 @@
 # Each group with an IPv4 way out to the internet has the same one over IPv6: a client that finds an IPv6 address tries
 # it first, and a group that lets IPv4 alone out drops the attempt without an answer. SES's SMTP endpoint has no IPv6
-# address; the load test's instances stay on IPv4 (k6 prefers it) and the restore drill's sign-in opens and shuts its
-# own way out (restore-sign-in.tf).
+# address, and the restore drill's sign-in opens and shuts its own way out (restore-sign-in.tf).
 locals {
   ipv6_https = {
     tasks              = data.aws_security_group.tasks.id
     check              = aws_security_group.check.id
+    load               = aws_security_group.load.id
     restore_validation = aws_security_group.restore_validation.id
   }
   ipv6_tunnels = merge({

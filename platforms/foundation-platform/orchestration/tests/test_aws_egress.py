@@ -109,8 +109,8 @@ class TheWayOutOverIpv6(unittest.TestCase):
             return re.search(r"aws_security_group\.(\w+)", rule["security_group_id"]).group(1)
         rules = aws_stack.stack()["resource"]["aws_vpc_security_group_egress_rule"]
         internet = {(group(rule), str(rule["from_port"])) for rule in rules.values() if rule.get("cidr_ipv4") == "0.0.0.0/0"}
-        # Named in ipv6-rules.tf: the load test's instances and SES's SMTP endpoint stay on IPv4.
-        internet -= {("load", "443"), ("identity_mail", "${local.contract.identity.smtp.port}")}
+        # Named in ipv6-rules.tf: SES's SMTP endpoint has no IPv6 address.
+        internet -= {("identity_mail", "${local.contract.identity.smtp.port}")}
         text = (STACK / "ipv6-rules.tf").read_text(encoding="utf-8")
         https, tunnels = text.split("ipv6_https = {", 1)[1].split("ipv6_tunnels = ", 1)
         named = {(name, "443") for name in re.findall(r"aws_security_group\.(\w+)\.id", https)}
