@@ -53,6 +53,7 @@
   justify-content: flex-end;
   gap: 8px;
   margin: 6px 0;
+  text-align: end;
   color: var(--fg-danger);
   font-size: var(--text-caption-size);
   line-height: var(--text-caption-line);

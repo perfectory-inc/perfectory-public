@@ -952,6 +952,9 @@ test("ChatBubbles 는 누가 한 말인지 읽어 주고, 못 간 글은 남아�
   expect(line?.textContent).toBe("나: 정문에서 봬요.못 보냈어요다시 보내기");
   await userEvent.click(screen.getByRole("button", { name: "다시 보내기" }));
   expect(resend).toHaveBeenCalledExactlyOnceWith("c");
+  rerender(talk([...said, { ...mine, state: "failed", why: "상대가 대화를 나갔어요." }]));
+  expect(line?.textContent).toBe("나: 정문에서 봬요.상대가 대화를 나갔어요.");
+  expect(screen.queryByRole("button", { name: "다시 보내기" })).toBeNull();
   rerender(talk([...said, mine]));
   expect(log.lastElementChild).toBe(line);
   expect(line?.textContent).toBe("나: 정문에서 봬요.오전 10:21");
