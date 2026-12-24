@@ -43,7 +43,7 @@ cp .env.example .env          # 로컬 환경 변수 채우기
 bash scripts/sqlx-migrate.sh
 
 cargo run -p gongzzang-api    # API 서버 — API_LISTEN_ADDR, 기본 0.0.0.0:8080
-pnpm dev                      # 프론트엔드 — turbo run dev → apps/web `next dev`
+pnpm dev                      # 프론트엔드 — apps/web `next dev`
 ```
 
 CI 와 같은 Rust 검증(형식 + clippy + 2단계 시험) — 모노레포 루트에서:
@@ -61,13 +61,13 @@ Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[work
   (+ hakari `gongzzang-workspace-hack`)
 - `services/` — [`gongzzang-api`](./services/gongzzang-api/README.md)(HTTP API)
 
-pnpm 워크스페이스(정본 [`pnpm-workspace.yaml`](./pnpm-workspace.yaml)) — `apps/web`(Next.js 실제 구현;
+pnpm 워크스페이스는 저장소에 하나이고 잠금 파일도 하나다(정본 [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml)). 이 영역의 것은 — `apps/web`(Next.js 실제 구현;
 `apps/platform-web`은 README 뼈대), `packages/ui`.
 
 ## 기술 구성 (요약)
 
 Rust + Axum + SQLx · Next.js + React + TypeScript · PostgreSQL + PostGIS · Zitadel(OIDC) ·
-Biome · Turborepo. 버전·전체 목록과 정본 지도는 [TECH.md](./TECH.md)가 정본이다.
+Biome. 버전·전체 목록과 정본 지도는 [TECH.md](./TECH.md)가 정본이다.
 
 ## 진입점 (라우팅)
 

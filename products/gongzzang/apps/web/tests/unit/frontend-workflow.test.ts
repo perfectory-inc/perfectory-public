@@ -32,8 +32,8 @@ describe("frontend workflow ownership", () => {
   it("keeps the production frontend gate in one job", () => {
     const web = job("gongzzang-web");
 
-    expect(readFileSync(CI_WORKFLOW, "utf8").match(/run: pnpm turbo build/g)).toHaveLength(1);
-    expect(web).toContain("run: pnpm turbo build");
+    expect(readFileSync(CI_WORKFLOW, "utf8").match(/run: pnpm run build/g)).toHaveLength(1);
+    expect(web).toContain("run: pnpm run build");
     for (const variable of REQUIRED_BUILD_ENV) {
       expect(web).toContain(`${variable}:`);
     }

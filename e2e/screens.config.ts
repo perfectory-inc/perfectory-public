@@ -15,7 +15,7 @@ const config: PlaywrightTestConfig = {
     { name: "iphone", use: devices["iPhone 15"] },
   ],
   webServer: {
-    command: "node ../products/gongzzang/apps/web/.next/standalone/apps/web/server.js",
+    command: "node ../products/gongzzang/apps/web/.next/standalone/products/gongzzang/apps/web/server.js",
     url: `${web}/login`,
     env: { HOSTNAME: "127.0.0.1", PORT: "3000" },
     stdout: "pipe",

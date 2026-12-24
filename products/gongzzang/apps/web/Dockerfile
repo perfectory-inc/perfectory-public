@@ -1,17 +1,18 @@
 # The Gongzzang web as the platform account runs it: Next's standalone server. CI builds it into the signed release
 # with the other AWS images (scripts/deploy/aws-images-build.py), after scripts/ci/generate-declared.sh wrote the
 # web's generated files (lib/platform-hosts.json, lib/listings/listing-filters.json, lib/listings/listing-report.json). One image serves every
-# environment: what differs between them is read at run time (lib/env.ts), never inlined at build.
+# environment: what differs between them is read at run time (lib/env.ts), never inlined at build. The context is the
+# repository root, where the webs' one lock is; Dockerfile.dockerignore keeps the rest of the repository out.
 FROM node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f AS builder
-WORKDIR /app
+WORKDIR /repo
 # pnpm's version is package.json `packageManager`; corepack reads it. Only the web and the packages it uses install.
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml /app/
-COPY apps/web/package.json /app/apps/web/
-COPY packages/ui/package.json /app/packages/ui/
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml /repo/
+COPY products/gongzzang/apps/web/package.json /repo/products/gongzzang/apps/web/
+COPY products/gongzzang/packages/ui/package.json /repo/products/gongzzang/packages/ui/
 RUN corepack enable && pnpm install --frozen-lockfile --filter "@gongzzang/web..."
-COPY tsconfig.base.json /app/
-COPY packages /app/packages
-COPY apps/web /app/apps/web
+COPY products/gongzzang/tsconfig.base.json /repo/products/gongzzang/
+COPY products/gongzzang/packages /repo/products/gongzzang/packages
+COPY products/gongzzang/apps/web /repo/products/gongzzang/apps/web
 # lib/env.ts validates at import, which `next build` does: placeholders of the production shape, none of them inlined
 # (no NEXT_PUBLIC_ value is set here) and none read at run time, where the task's own settings replace them.
 RUN NEXT_TELEMETRY_DISABLED=1 \
@@ -26,16 +27,16 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
     DB_POOL_MAX=2 \
     SESSION_SECRET=image-build-session-secret-32-bytes-ok \
     INTERNAL_AUTH_SECRET=image-build-internal-auth-secret-32-ok \
-    pnpm --filter @gongzzang/web build
+    pnpm -C products/gongzzang/apps/web build
 
 FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
-COPY --from=builder /app/apps/web/.next/standalone /app
-COPY --from=builder /app/apps/web/.next/static /app/apps/web/.next/static
-COPY --from=builder /app/apps/web/public /app/apps/web/public
+COPY --from=builder /repo/products/gongzzang/apps/web/.next/standalone /app
+COPY --from=builder /repo/products/gongzzang/apps/web/.next/static /app/products/gongzzang/apps/web/.next/static
+COPY --from=builder /repo/products/gongzzang/apps/web/public /app/products/gongzzang/apps/web/public
 # One executable, which the release's start check runs with no settings (scripts/deploy/aws-images-build.py).
-RUN printf '#!/bin/sh\nexec node /app/apps/web/server.js "$@"\n' >/usr/local/bin/gongzzang-web \
+RUN printf '#!/bin/sh\nexec node /app/products/gongzzang/apps/web/server.js "$@"\n' >/usr/local/bin/gongzzang-web \
     && chmod 0755 /usr/local/bin/gongzzang-web
 USER 10001:10001
 EXPOSE 3000

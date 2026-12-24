@@ -26,14 +26,7 @@ pub(crate) struct LaneTarget {
 /// Where the checks look: every tree that holds an area, a crate, a script or a workflow input.
 const SCAN_ROOTS: &[&str] = &["platforms", "products", "consoles", "tools", "scripts"];
 /// Directories no source lives under.
-const PRUNED: &[&str] = &[
-    "target",
-    "node_modules",
-    ".git",
-    ".venv",
-    "__pycache__",
-    ".turbo",
-];
+const PRUNED: &[&str] = &["target", "node_modules", ".git", ".venv", "__pycache__"];
 const LIVE: &str = "live:";
 
 /// Every file under `dir`, pruned dirs skipped, sorted.
@@ -360,11 +353,9 @@ fn script_problems(
             continue;
         }
         let manifest = relative(root, Path::new(&file));
-        let invoked = workflows.iter().any(|workflow| {
-            ["run ", "turbo ", "turbo run "]
-                .iter()
-                .any(|verb| invokes(workflow, &format!("{verb}{script}")))
-        });
+        let invoked = workflows
+            .iter()
+            .any(|workflow| invokes(workflow, &format!("run {script}")));
         let owned = areas.iter().any(|area| {
             area.node_tests.iter().any(|suite| {
                 format!("{}/{}/package.json", area.dir, suite.dir) == manifest

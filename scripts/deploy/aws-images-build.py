@@ -149,11 +149,11 @@ SERVICE_IMAGES = {
     # The web's instrumentation hook validates its settings at start (apps/web/lib/env.ts).
     "gongzzang-web": ("/usr/local/bin/gongzzang-web", "Invalid environment variables"),
 }
-# The Gongzzang images (the platform account runs Gongzzang), relative to the platform tree: the API's context is the
-# repository root, because shared-kernel compiles in a platform contract.
+# The Gongzzang images (the platform account runs Gongzzang), relative to the platform tree. Their context is the
+# repository root: shared-kernel compiles in a platform contract, and the webs' one lock is there.
 GONGZZANG_BUILDS = {
     "gongzzang-api": ("gongzzang-api", "../../products/gongzzang/services/gongzzang-api/Dockerfile", "../..", {}),
-    "gongzzang-web": ("gongzzang-web", "../../products/gongzzang/apps/web/Dockerfile", "../../products/gongzzang", {}),
+    "gongzzang-web": ("gongzzang-web", "../../products/gongzzang/apps/web/Dockerfile", "../..", {}),
 }
 # The identity configuration's runner (infra/identity-zitadel/Dockerfile: OpenTofu with the module and its lock file),
 # which the identity config task applies with: <commit>-aws-identity-config. Before anything is pushed it holds both
