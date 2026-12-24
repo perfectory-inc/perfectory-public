@@ -300,6 +300,9 @@ pub async fn call_gateway(
     }
 }
 
+/// How often the pages of one list are asked from the first while its count moves.
+const PASSES: usize = 3;
+
 /// One API of the portal, asked with a service key at its own rate.
 pub struct OpenApi {
     path: String,
@@ -329,11 +332,11 @@ impl OpenApi {
         }
     }
 
-    /// Asks every page of `params`, `page_rows` rows each, and adds each answer's line to `lines`.
+    /// Asks every page of `params`, `page_rows` rows each, and adds each answer's line to `lines`. When the count moves
+    /// meanwhile a row that came or went moved another over a page's edge, so the pages are asked again from the first.
     ///
     /// # Errors
-    /// The pages hold other than the count, or the count moves meanwhile: a row that came or went moved another over a
-    /// page's edge. [`Stopped`] when the day's quota is spent, or the API's answers were lost too many times in a row.
+    /// The pages hold other than the count, or the count does not hold still. [`Stopped`] as [`Self::ask`].
     pub async fn pages(
         &self,
         params: &[(&'static str, String)],
@@ -342,45 +345,63 @@ impl OpenApi {
         http: &Http,
         lines: &mut Vec<String>,
     ) -> anyhow::Result<Whole> {
-        let asked = || format!("{} {params:?}", self.operation);
-        let (mut received, mut counted) = (0, None);
-        for page in 1_u64.. {
-            let mut params = params.to_vec();
-            params.push(("pageNo", page.to_string()));
-            params.push(("numOfRows", page_rows.to_string()));
-            let (rows, total) = match self.ask(&params, at, http, lines).await? {
-                Answer::Rows { items, total } => (u64::try_from(items.len())?, total),
-                Answer::NoData => (0, counted.unwrap_or(0)),
-                Answer::QuotaRefused => {
-                    return Err(Stopped(format!(
-                        "{}: the day's quota is spent until {}",
-                        self.operation,
-                        quota_reset(at).to_rfc3339()
-                    ))
-                    .into())
-                }
-            };
-            ensure!(
-                *counted.get_or_insert(total) == total,
-                "{}: the provider counted {} rows, then {total} at page {page}",
-                asked(),
-                counted.unwrap_or_default()
-            );
-            received += rows;
-            if rows == 0 || received >= total {
-                return Whole::counted(received, total).with_context(asked);
+        let before = lines.len();
+        for _ in 0..PASSES {
+            lines.truncate(before);
+            if let Some(whole) = self.pass(params, page_rows, at, http, lines).await? {
+                return Ok(whole);
             }
         }
-        bail!("{}: there is a last page", asked())
+        bail!(
+            "{} {params:?}: the provider's count moved in each of {PASSES} passes",
+            self.operation
+        )
     }
 
-    async fn ask(
+    /// One pass of [`Self::pages`]; none when the count moved.
+    async fn pass(
+        &self,
+        params: &[(&'static str, String)],
+        page_rows: u64,
+        at: DateTime<Utc>,
+        http: &Http,
+        lines: &mut Vec<String>,
+    ) -> anyhow::Result<Option<Whole>> {
+        let (mut received, mut counted) = (0, None);
+        for page in 1_u64.. {
+            let mut paged = params.to_vec();
+            paged.push(("pageNo", page.to_string()));
+            paged.push(("numOfRows", page_rows.to_string()));
+            let (answer, line) = self.ask(&paged, at, http).await?;
+            lines.push(line);
+            let (rows, total) = match answer {
+                Answer::Rows { items, total } => (u64::try_from(items.len())?, total),
+                Answer::NoData | Answer::QuotaRefused => (0, counted.unwrap_or(0)),
+            };
+            if *counted.get_or_insert(total) != total {
+                return Ok(None);
+            }
+            received += rows;
+            if rows == 0 || received >= total {
+                return Whole::counted(received, total)
+                    .with_context(|| format!("{} {params:?}", self.operation))
+                    .map(Some);
+            }
+        }
+        bail!("{} {params:?}: there is a last page", self.operation)
+    }
+
+    /// Asks once, and returns the answer with its line: the request without the key, and the body as received.
+    ///
+    /// # Errors
+    /// The provider refuses. [`Stopped`] when the day's quota is spent, or the API's answers were lost too many times in a
+    /// row.
+    pub async fn ask(
         &self,
         params: &[(&'static str, String)],
         at: DateTime<Utc>,
         http: &Http,
-        lines: &mut Vec<String>,
-    ) -> anyhow::Result<Answer> {
+    ) -> anyhow::Result<(Answer, String)> {
         let stopped = || {
             Stopped(format!(
                 "{}: its answers were lost too many times in a row",
@@ -394,18 +415,26 @@ impl OpenApi {
         let (status, body) = call.answer?;
         let answer = read_answer(&self.codes, status, &body)
             .with_context(|| format!("{} {params:?}", self.operation))?;
+        ensure!(
+            answer != Answer::QuotaRefused,
+            Stopped(format!(
+                "{}: the day's quota is spent until {}",
+                self.operation,
+                quota_reset(at).to_rfc3339()
+            ))
+        );
         let request: serde_json::Map<String, JsonValue> = params
             .iter()
             .map(|(name, value)| ((*name).to_owned(), value.as_str().into()))
             .collect();
-        lines.push(serde_json::to_string(&json!({
+        let line = serde_json::to_string(&json!({
             "operation": self.operation,
             "request": request,
             "requested_at_utc": at.to_rfc3339(),
             "http_status": status,
             "body": body,
-        }))?);
-        Ok(answer)
+        }))?;
+        Ok((answer, line))
     }
 }
 

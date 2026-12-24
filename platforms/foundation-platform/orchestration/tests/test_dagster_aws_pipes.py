@@ -113,7 +113,7 @@ pathlib.Path(os.environ["FAKE_SAID"]).write_text(json.dumps([sys.argv[1:], given
 class UnderPipes(unittest.TestCase):
     """W119c: the real collect_lane.collect, launched by definitions.pipes_launcher's PipesSubprocessClient."""
 
-    JOB = "onbid_public_auction_collect"
+    JOB = "juso_electronic_map"
 
     def run_lane(self, word, exit_code=0, instance=None, store=None, step_retry=None, catalog=None, snapshots=None):
         import test_aws_collect_lane as plain

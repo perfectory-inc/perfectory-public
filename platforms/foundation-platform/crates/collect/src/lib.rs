@@ -39,6 +39,7 @@ pub mod content_spool;
 pub mod data_go_kr;
 pub mod http;
 pub mod lane;
+pub mod media_store;
 pub mod mode;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod recording_ledger;

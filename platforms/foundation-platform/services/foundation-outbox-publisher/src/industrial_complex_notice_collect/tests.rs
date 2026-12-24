@@ -11,7 +11,7 @@ use super::{
     attachment_prefix, frontier, listed_notices, read_notice, settled_notices, source_contract,
     source_url, Asker, AttachmentReport, ReadOutcome,
 };
-use crate::media_store::MediaStore;
+use collect::media_store::MediaStore;
 
 // Synthetic only: made-up notice sequences, complex codes and file ids (public repository).
 

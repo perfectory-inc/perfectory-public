@@ -126,7 +126,7 @@ fn store() -> anyhow::Result<Store> {
         orphan_min_age_hours: i64,
         kept_orphans: usize,
     }
-    let contract: Contract = serde_json::from_str(crate::data_go_kr_onbid_collect::CONTRACT_JSON)
+    let contract: Contract = serde_json::from_str(collect::sources::onbid::CONTRACT)
         .context("data-go-kr-onbid.contract.json media does not parse")?;
     let media = contract.media;
     ensure!(

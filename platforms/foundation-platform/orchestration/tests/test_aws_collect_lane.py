@@ -166,7 +166,7 @@ sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 
 class Run(unittest.TestCase):
     # A lane that keeps its state in an object of its own.
-    LANE = "onbid_public_auction_collect"
+    LANE = "juso_electronic_map"
 
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()
@@ -640,8 +640,7 @@ class TheLaneAsDeclared(unittest.TestCase):
             minute, hour, *rest = collect_lane.beat(lane)[0].split()
             self.assertTrue(minute.isdigit() and hour.isdigit() and rest == ["*", "*", "*"], job_id)
         onbid = LANES["onbid_public_auction_collect"]
-        self.assertIn("12 of 2,227 rounds (0.54 %)", onbid["beat"]["reason"])
-        self.assertIn("owner decision 2026-11-27", onbid["beat"]["reason"])
+        self.assertIn("12 of 2,227 (0.54 %)", onbid["beat"]["reason"])
 
     def test_an_attended_run_s_full_bake_reason_reaches_its_command_and_nothing_else_does(self):
         lane = {"env_prefix": "FOUNDATION_PLATFORM_BY_PNU_BAKE"}

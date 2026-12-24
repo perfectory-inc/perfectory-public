@@ -45,7 +45,7 @@ rules:
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/silver_load_objects.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/detail.rs
-        - /platforms/foundation-platform/services/foundation-outbox-publisher/src/data_go_kr_onbid_collect.rs
+        - /platforms/foundation-platform/crates/collect/src/sources/onbid.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_land_sale_notice_collect.rs
         - /platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_notice_collect.rs
     patterns:
