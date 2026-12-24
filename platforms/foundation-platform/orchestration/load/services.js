@@ -14,6 +14,7 @@
 // site's Access service token) and LOAD_TOKENS.gongzzang_app (the site's load token). handleSummary
 // writes the metrics, whether the SLO held and each stage's window (UTC), which the runner prints beside the services'
 // and the database's CloudWatch metrics over the run (load-test watch).
+import crypto from "k6/crypto";
 import encoding from "k6/encoding";
 import exec from "k6/execution";
 import http from "k6/http";
@@ -45,6 +46,11 @@ const gongzzang = JSON.parse(__ENV.GONGZZANG_LOAD || "null");
 const siteHeaders = gongzzang === null ? {} : { "CF-Access-Client-Id": gongzzang.access.client_id, "CF-Access-Client-Secret": gongzzang.access.client_secret };
 const siteToken = JSON.parse(__ENV.LOAD_TOKENS || "{}").gongzzang_app;
 if (siteToken) siteHeaders[connections.visitor_rate_limit.load_token_header] = siteToken;
+
+// One grey pixel, the same file each run: the photo store keeps one under its bytes' key.
+const PHOTO = encoding.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==");
+// A business nobody represents.
+const NO_BUSINESS = "00000000-0000-7000-8000-000000000000";
 
 const stageEnds = endsOf(scenario);
 const stepOk = new Rate("step_ok");
@@ -170,6 +176,7 @@ export function setup() {
     const terms = read(api + "/v1/consents/terms", apiHeaders, "setup terms");
     const answers = terms.map((each) => ({ terms_id: each.terms_id, given: flow.required_terms.indexOf(each.kind) >= 0 }));
     data.sessions = gongzzang.members.map((member) => signInMember(member, answers));
+    listAsMember(data.sessions[0]);
   }
   data.started_ms = Date.now();
   return data;
@@ -273,6 +280,23 @@ export function login_page() {
     }
     stepOk.add(answer !== null && answer.status === 200, { step: flow.steps.page });
   });
+}
+
+// What a member does to list, up to the save: a photo put in the store through its signed address and confirmed, and a
+// new listing refused for the one reason a load member has, a business it does not represent. No listing is written.
+function listAsMember(cookies) {
+  const headers = Object.assign({ "Content-Type": "application/json", Cookie: cookies }, siteHeaders);
+  const jar = new http.CookieJar();
+  const photos = gongzzang.site + flow.member_photos;
+  const file = JSON.stringify({ sha256: crypto.sha256(PHOTO, "hex"), media_type: "image/png", size_bytes: PHOTO.byteLength });
+  const upload = JSON.parse(signInStep("POST", photos, file, headers, jar, "setup photo upload").body);
+  signInStep("PUT", upload.url, PHOTO, upload.headers, jar, "setup photo put");
+  const photo = JSON.parse(signInStep("POST", photos + "/" + upload.upload_id, null, headers, jar, "setup photo confirm").body);
+  if (!photo.key) throw new Error("the confirmed photo has no key");
+  const refused = http.post(gongzzang.site + flow.member_new_listing + NO_BUSINESS, "{}", {
+    headers, jar, redirects: 0, responseType: "text", tags: { kind: "setup", name: "setup new listing" }, responseCallback: http.expectedStatuses(403),
+  });
+  if (refused.status !== 403 || JSON.parse(refused.body).detail !== flow.new_listing_refusal) throw new Error("a new listing answered " + refused.status + ", not that its member does not represent the business");
 }
 
 export function member_read() {
