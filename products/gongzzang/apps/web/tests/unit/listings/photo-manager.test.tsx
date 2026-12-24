@@ -21,7 +21,11 @@ function refusal(status: number, data: unknown): HTTPError {
 
 describe("a photo that is not taken", () => {
   it.each([
-    [422, { reason: "photo_type", most: 52428800 }, "JPEG, PNG, WebP 사진만 올릴 수 있어요"],
+    [
+      422,
+      { reason: "photo_type", most: 52428800 },
+      "JPEG, PNG, WebP 사진만 올릴 수 있어요. 휴대폰에서 바로 올리거나 JPG로 저장해서 올려 주세요",
+    ],
     [422, { reason: "photo_size", most: 52428800 }, "사진 한 장은 50MB까지 올릴 수 있어요"],
     [
       429,
