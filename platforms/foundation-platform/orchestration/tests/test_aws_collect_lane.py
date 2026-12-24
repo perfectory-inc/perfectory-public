@@ -564,7 +564,7 @@ class TheLaneAsDeclared(unittest.TestCase):
                 tags = collect_lane.run_tags(CONTRACT, job_id, lane)
                 started = [(int(tags["ecs/cpu"]), int(tags["ecs/memory"])), *sizes(lane)]
                 usd = sum(cpu / 1024 * price["vcpu_hour_usd"] + memory / 1024 * price["gb_hour_usd"] for cpu, memory in started)
-                usd += lane.get("restored_database", {}).get("hourly_usd", 0)
+                usd += sum(each["hourly_usd"] for each in lane.get("restored_databases", {}).values())
                 self.assertAlmostEqual(collect_lane.hourly_usd(CONTRACT, job_id), usd)
 
     def test_every_tile_run_has_a_ceiling_at_its_own_cost(self):

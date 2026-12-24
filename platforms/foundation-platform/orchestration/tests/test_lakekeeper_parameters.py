@@ -138,8 +138,8 @@ class EachRunRoleDecryptsItsOwnAlone(unittest.TestCase):
         self.assertEqual(decrypt["for_each"], "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}")
         [snapshot] = [each for each in lane["dynamic"]["statement"] if each["content"][0]["sid"] == "UseTheSnapshotsKey"]
         self.assertEqual(snapshot["for_each"],
-                         "${try(each.value.restored_database, null) == null ? [] : [each.value.restored_database]}")
-        self.assertEqual(snapshot["content"][0]["resources"], ["${statement.value.snapshot_key}"])
+                         "${try(each.value.restored_databases, null) == null ? [] : [each.value.restored_databases]}")
+        self.assertEqual(snapshot["content"][0]["resources"], "${distinct([for each in statement.value : each.snapshot_key])}")
         task = body("data.aws_iam_policy_document.task_lane", STACK)
         [decrypt] = [each for each in task["dynamic"]["statement"] if each["content"][0]["sid"] == "DecryptItsClientSecret"]
         self.assertEqual(decrypt["for_each"], "${contains(keys(local.lakekeeper_lanes), each.key) ? [each.key] : []}")

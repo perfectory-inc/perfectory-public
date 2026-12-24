@@ -698,13 +698,13 @@ def run_seconds(platform, job_id, max_cost_usd):
 
 def hourly_usd(platform, job_id):
     """The on-demand price of an hour of a lane's run (contract checks.code_changed): of every task it holds, its own
-    (run_tags) and the one it starts and waits for (task_of), and of the database it restores (restored_database.py). A
+    (run_tags) and the one it starts and waits for (task_of), and of the databases it restores (restored_database.py). A
     job that is no lane (checks.launch.jobs) names its block there."""
     block, _, name = platform["checks"]["launch"]["jobs"].get(job_id, {}).get("block", "").partition(".")
     lane = platform["collect"]["lanes"].get(job_id) or platform[block][name]
     tasks = [platform["collect"]["size_classes"][lane["size"]], *filter(None, [task_of(lane)])]
     return (sum(run_usage.hourly_usd(task, platform["checks"]["code_changed"]) for task in tasks)
-            + (lane.get("restored_database") or {}).get("hourly_usd", 0))
+            + sum(each["hourly_usd"] for each in lane.get("restored_databases", {}).values()))
 
 
 def files_run_tags(platform, job_id, lane, job_list=None):
