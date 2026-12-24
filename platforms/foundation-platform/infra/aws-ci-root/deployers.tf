@@ -1,6 +1,6 @@
 # The deploy roles beside perfectory-ci-apply (contract ci.deployers): base applies what every stack stands on (the
 # network, the databases, the backups, the alarm channel), members the services that hold the members (Zitadel, the
-# member and staff APIs). Each is assumed by its own environment on main and only by the apply workflow's file, and each
+# member and staff APIs). Each is assumed by its own environment on main and only by the workflow files that apply, and each
 # carries a guard of this layer, as the CI roles carry the AI node's: the resources of another deployer, which its stack
 # marks with the tag, and the roles under another deployer's paths are read, never changed, used or handed on.
 # A stack that takes a resource over (import) marks it, so the guards close on a resource the moment its stack holds it.
@@ -104,11 +104,11 @@ data "aws_iam_policy_document" "deployer_trust" {
       variable = "${local.ci.oidc.issuer}:sub"
       values   = ["${local.subject}:environment:${each.value.environment}"]
     }
-    # The workflow file the job is defined in, on main.
+    # The workflow files the job may be defined in, on main.
     condition {
       test     = "StringEquals"
       variable = "${local.ci.oidc.issuer}:job_workflow_ref"
-      values   = ["${local.repository.full_name}/${local.ci.deployers.workflow}@refs/heads/main"]
+      values   = [for workflow in local.ci.deployers.workflows : "${local.repository.full_name}/${workflow}@refs/heads/main"]
     }
   }
 }
