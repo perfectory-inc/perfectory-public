@@ -24,13 +24,12 @@ use crate::oidc::{Identity, Tokens};
 ///
 /// Also the life of the browser's login cookie that binds the callback to it.
 pub const PENDING_TTL: Duration = Duration::from_mins(10);
-/// The longest a session lives, however active (a working day with margin).
-pub const SESSION_TTL: Duration = Duration::from_hours(12);
-/// How long a session lives after the person last did something (안전성 확보조치 기준 제6조 4항).
+/// How long a session lives, used or not: one sign-in a working day.
 ///
-/// The law leaves the time to us and its guide (2026-11, p.74) names none. Signing in again asks for the person's
+/// The law has an unused session end after "a certain time" and leaves the time to us (안전성 확보조치 기준 제6조 4항):
+/// this end is that one too, so there is no shorter limit for the unused. Signing in again asks for the person's
 /// credentials when they last gave them longer ago than this.
-pub const IDLE_TTL: Duration = Duration::from_mins(30);
+pub const SESSION_TTL: Duration = Duration::from_hours(12);
 /// The one key a record's data holds.
 const VALUE: &str = "v";
 
@@ -107,6 +106,14 @@ impl Session {
             .duration_since(SystemTime::now())
             .unwrap_or_default()
     }
+
+    /// How long the session still lives.
+    #[must_use]
+    pub fn remaining(&self) -> Duration {
+        (self.created + SESSION_TTL)
+            .duration_since(SystemTime::now())
+            .unwrap_or_default()
+    }
 }
 
 /// The store could not be read or written.
@@ -176,46 +183,18 @@ impl SessionStore {
         pending
     }
 
-    /// Stores a session under `id` (the cookie's value), used now, until it ends.
+    /// Stores a session under `id` (the cookie's value) until it ends.
     ///
     /// # Errors
     ///
     /// The store could not be written; the browser must not get a cookie for it.
     pub async fn insert(&self, id: &str, session: &Session) -> Result<(), StoreError> {
-        self.keep(id, session).await?;
-        self.touch(id).await
-    }
-
-    async fn keep(&self, id: &str, session: &Session) -> Result<(), StoreError> {
         self.put(id, session, session.created + SESSION_TTL).await
     }
 
-    /// Notes that the person behind `id` did something now. Its own record, so it and a token refresh of the same
-    /// moment never overwrite each other.
-    ///
-    /// # Errors
-    ///
-    /// The store could not be written; the session ends as if nothing was done.
-    pub async fn touch(&self, id: &str) -> Result<(), StoreError> {
-        let until = SystemTime::now() + IDLE_TTL;
-        self.put(&used_key(id), &until, until).await
-    }
-
-    /// The live session for `id` and how long it lives if the person does nothing more.
-    ///
-    /// # Errors
-    ///
-    /// There is none: with the session, when it was left unused and ends here.
-    pub async fn get(&self, id: &str) -> Result<(Session, Duration), Option<Box<Session>>> {
-        let session: Session = self.read(id).await.ok_or(None)?;
-        let Some(until) = self.read::<SystemTime>(&used_key(id)).await else {
-            tracing::info!(sub = %session.identity.sub, "a session left unused ended");
-            self.forget(id).await;
-            return Err(Some(Box::new(session)));
-        };
-        let until = until.min(session.created + SESSION_TTL);
-        let left = until.duration_since(SystemTime::now()).unwrap_or_default();
-        Ok((session, left))
+    /// The live session for `id`.
+    pub async fn get(&self, id: &str) -> Option<Session> {
+        self.read(id).await
     }
 
     /// Replaces the tokens of a live session after a refresh.
@@ -234,7 +213,7 @@ impl SessionStore {
             session.refresh_token = refresh_token;
         }
         session.access_expires = SystemTime::now() + expires_in;
-        if let Err(error) = self.keep(id, &session).await {
+        if let Err(error) = self.insert(id, &session).await {
             tracing::error!(%error, "refreshed tokens were not stored");
         }
     }
@@ -243,7 +222,6 @@ impl SessionStore {
     pub async fn remove(&self, id: &str) -> Option<Session> {
         let session = self.read(id).await;
         self.forget(id).await;
-        self.forget(&used_key(id)).await;
         session
     }
 
@@ -282,11 +260,6 @@ impl SessionStore {
             tracing::error!(%error, "session store could not delete a record");
         }
     }
-}
-
-/// The key of when the session `id` was last used.
-fn used_key(id: &str) -> String {
-    format!("used:{id}")
 }
 
 /// The record key for a browser-held value: the first 128 bits of its SHA-256.
@@ -369,34 +342,27 @@ mod tests {
         store
             .update_tokens("cookie-1", "at2".to_owned(), None, Duration::from_mins(5))
             .await;
-        let read = store.get("cookie-1").await.ok().map(|(session, _)| session);
+        let read = store.get("cookie-1").await;
         assert_eq!(read.as_ref().map(|s| s.access_token.as_str()), Some("at2"));
         assert_eq!(read.and_then(|s| s.refresh_token).as_deref(), Some("rt"));
         assert!(store.remove("cookie-1").await.is_some());
-        assert!(matches!(store.get("cookie-1").await, Err(None)));
+        assert!(store.get("cookie-1").await.is_none());
         Ok(())
     }
 
     #[tokio::test]
-    async fn a_session_left_unused_ends_and_a_token_refresh_is_no_use() -> Result<(), StoreError> {
+    async fn a_session_left_unused_lives_as_long_as_any_other() -> Result<(), StoreError> {
         let store = SessionStore::default();
-        store
-            .insert("cookie-1", &session(SystemTime::now()))
-            .await?;
-        // Last used just over the limit ago.
-        let past = SystemTime::now() - Duration::from_secs(1);
-        store.put(&used_key("cookie-1"), &past, past).await?;
-        store
-            .update_tokens("cookie-1", "at2".to_owned(), None, Duration::from_mins(5))
-            .await;
-        assert!(
-            matches!(store.get("cookie-1").await, Err(Some(ended)) if ended.identity.sub == "1"),
-            "who left it is told, once"
-        );
-        assert!(matches!(store.get("cookie-1").await, Err(None)));
-        // Nor does a use that comes too late bring it back.
-        store.touch("cookie-1").await?;
-        assert!(matches!(store.get("cookie-1").await, Err(None)));
+        // Nothing was asked with it since the sign-in, and its access token ran out long ago.
+        for (id, unused) in [("cookie-1", 31), ("cookie-2", 12 * 60 - 1)] {
+            let created = SystemTime::now() - Duration::from_mins(unused);
+            store.insert(id, &session(created)).await?;
+            let read = store.get(id).await;
+            assert!(
+                read.is_some_and(|s| s.remaining() > Duration::ZERO),
+                "{unused} minutes"
+            );
+        }
         Ok(())
     }
 
@@ -405,7 +371,7 @@ mod tests {
         let store = SessionStore::default();
         let old = SystemTime::now() - SESSION_TTL - Duration::from_secs(1);
         store.insert("cookie-old", &session(old)).await?;
-        assert!(store.get("cookie-old").await.is_err());
+        assert!(store.get("cookie-old").await.is_none());
         Ok(())
     }
 
