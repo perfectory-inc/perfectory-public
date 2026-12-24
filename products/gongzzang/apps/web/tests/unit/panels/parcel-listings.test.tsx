@@ -51,7 +51,11 @@ it("lists a building's listings by unit, in its order, and the others as cards",
       pnu: PNU,
       source: { table: "gold.building_panel", iceberg_snapshot_id: "1" },
       buildings: [],
-      unlinked_units: [unit(711, 7), unit(203, 2), unit(204, 2)],
+      unlinked_units: [
+        ...[203, 204, 205].map((ho) => unit(ho, 2)),
+        ...[301, 302].map((ho) => unit(ho, 3)),
+        unit(711, 7),
+      ],
     }),
   );
   const listings = [
@@ -60,6 +64,10 @@ it("lists a building's listings by unit, in its order, and the others as cards",
     listing(
       3,
       [203, 204].map((ho) => ({ asset_type: "unit", unit_id: unitId(ho) })),
+    ),
+    listing(
+      5,
+      [301, 302].map((ho) => ({ asset_type: "unit", unit_id: unitId(ho) })),
     ),
     listing(4, [
       {
@@ -84,6 +92,7 @@ it("lists a building's listings by unit, in its order, and the others as cards",
   const rows = within(screen.getByRole("list", { name: "호별 매물" })).getAllByRole("button");
   expect(rows.map((row) => row.textContent)).toEqual([
     "203호 외 1개매매 4억 8,000만원",
+    "3층 전부(2호)매매 4억 8,000만원합계 168㎡ (50.8평)",
     "711호매매 4억 8,000만원7층 · 84㎡ (25.4평)",
     "건물 일부매매 4억 8,000만원지하 1층 · 33㎡ (10.0평)",
   ]);

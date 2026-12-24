@@ -25,7 +25,10 @@ describe("listing review labels", () => {
     const building = { asset_type: "building" };
     expect(text({ scope: "part", assets: [part, unit] })).toBe("호실·일부: 건물 일부 지하 1층·1층 84㎡ B1, 호실");
     expect(text({ scope: "building_only", assets: [building] })).toBe("건물만 (땅 제외): 건물");
-    expect(text({ scope: "all", assets: [building, building] })).toBe("땅과 건물 전부: 건물, 건물");
+    expect(text({ scope: "all", assets: [building, building] })).toBe("땅과 건물 전부: 건물 2개");
+    expect(text({ scope: "all", assets: [building], excluded_place_ids: ["p_2"] })).toBe(
+      "땅과 건물 전부: 건물 (건물이 선 필지 가운데 1개는 뺌: p_2)",
+    );
     expect(text({ scope: "all", deal_type: "lease", assets: [building] })).toBe("건물 전부: 건물");
     expect(text({ assets: [building] })).toBe("답 없음: 건물");
     expect(text({ scope: "all", category: "land", assets: [{ asset_type: "land" }] })).toBe("토지");

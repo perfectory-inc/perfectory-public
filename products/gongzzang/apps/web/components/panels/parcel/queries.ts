@@ -16,6 +16,7 @@ import { fetchRegisterMasters } from "@/lib/api/register-masters";
 import { fetchRegulationZones } from "@/lib/api/regulation-zones";
 import { fetchSubParcels } from "@/lib/api/sub-parcels";
 import { fetchListingPage } from "@/lib/listings/platform";
+import { fetchBuildingSites } from "@/lib/search/data-api";
 
 export const parcelBuildingsQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "buildings", pnu] as const,
@@ -46,6 +47,12 @@ export const parcelSubParcelsQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "sub-parcels", pnu] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchSubParcels(pnu, signal),
   // The 부속지번 file is published monthly.
+  staleTime: 60 * 60_000,
+});
+
+export const parcelBuildingSitesQuery = (pnu: string) => ({
+  queryKey: ["panel", "parcel", "building-sites", pnu] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildingSites(pnu, signal),
   staleTime: 60 * 60_000,
 });
 

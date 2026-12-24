@@ -16,7 +16,6 @@ import {
   offeredAt,
   type Place,
   placesFor,
-  withPart,
 } from "@/lib/listings/schema";
 
 const PARCEL = "9999900101100010000";
@@ -33,6 +32,7 @@ const sale = {
   category: "factory",
   deal_type: "sale",
   scope: "all",
+  kept: [],
   sale_price_krw: 500_000_000,
   deposit_krw: null,
   monthly_rent_krw: null,
@@ -146,15 +146,10 @@ describe("createListingBody", () => {
 
   it("sends the units chosen by their ids, and a part of a building as it was written", () => {
     const unit = newAsset("unit", PARCEL, { unit_id: "00000000-0000-8000-8000-000000000711" });
-    const part = withPart(
-      withPart(newAsset("building", OTHER), {
-        floors: [{ floor_kind: "basement", floor_number: 1 }],
-        unit_name: "",
-      }),
-      {
-        area_m2: 33.5,
-      },
-    );
+    const part = {
+      ...newAsset("building", OTHER),
+      part: { floors: [{ floor_kind: "basement" as const, floor_number: 1 }], area_m2: 33.5 },
+    };
     expect(
       createListingBody({
         ...sale,
@@ -175,9 +170,19 @@ describe("createListingBody", () => {
         },
       ],
     });
-    expect(withPart(part, { floors: undefined, area_m2: undefined })).toEqual(
-      newAsset("building", OTHER),
-    );
+  });
+
+  it("sends the parcels kept only where the land goes with the buildings", () => {
+    const sent = (changes: Partial<CreateListingFormValues>) =>
+      createListingBody({ ...sale, kept: ["p_2"], ...changes }).excluded_place_ids;
+    expect(sent({})).toEqual(["p_2"]);
+    expect(sent({ kept: [] })).toBeUndefined();
+    expect(sent({ scope: "building_only" })).toBeUndefined();
+    expect(sent({ scope: "part" })).toBeUndefined();
+    const land = { places: [newPlace(PARCEL, true)], category: "land" as const, scope: null };
+    expect(sent(land)).toBeUndefined();
+    const held = { excluded_place_ids: ["p_2"], assets: [] } as unknown as Listing;
+    expect(editListingBody(held, sale, [])).not.toHaveProperty("excluded_place_ids");
   });
 
   it("sends an empty document for an empty description", () => {

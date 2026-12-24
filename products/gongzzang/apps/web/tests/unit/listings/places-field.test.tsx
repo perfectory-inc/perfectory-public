@@ -11,7 +11,18 @@ import listings from "@/lib/i18n/messages/listings.ko.json";
 import type { CreateListingFormValues, Place } from "@/lib/listings/schema";
 
 const PNU = "9999900101100120003";
+const LOT = "9999900101100130000";
+/** The land of a building on the address and on another parcel; none unless a test says so. */
+let sites: object[] = [];
+const lot = (pnu: string, role: string, area_m2: number | null, state = "live") => ({
+  pnu,
+  place_id: `p_${pnu.slice(11, 15)}`,
+  role,
+  state,
+  area_m2,
+});
 const answers: [string, unknown][] = [
+  ["/v1/places:lookup", { place_id: "p_0012" }],
   [
     "/v1/search",
     {
@@ -86,6 +97,7 @@ const register = (...buildings: unknown[]) => ({
 });
 
 let places: readonly Place[] = [];
+let kept: readonly string[] = [];
 
 type Scope = CreateListingFormValues["scope"];
 type Deal = CreateListingFormValues["deal_type"];
@@ -94,13 +106,17 @@ function Form({ deal, asked, held }: { deal: Deal; asked: Scope; held: Place[] }
   const [refused, setRefused] = useState(false);
   const [value, setValue] = useState(held);
   const [scope, setScope] = useState(asked);
+  const [out, setOut] = useState<string[]>([]);
   places = value;
+  kept = out;
   return (
     <>
       <PlacesField
         value={value}
         onChange={setValue}
         land={false}
+        kept={out}
+        onKept={scope === "building_only" ? undefined : setOut}
         error={undefined}
         inputRef={() => {}}
       />
@@ -131,6 +147,9 @@ async function choose(
   vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.includes("/v1/buildings/by-pnu/")) return buildings();
+    if (url.includes("/building-sites")) {
+      return Response.json({ pnu: PNU, place_id: "p_0012", area_m2: 330.5, sites });
+    }
     const found = answers.find(([path]) => url.includes(path));
     return found ? Response.json(found[1]) : new Response(null, { status: 404 });
   });
@@ -156,7 +175,10 @@ async function choose(
 const ABOVE = (floor_number: number) => ({ floor_kind: "above_ground", floor_number });
 const keys = () => places[0]?.assets?.map((asset) => asset.building_register_key);
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  sites = [];
+});
 
 /** A line of facts, each in its own element so that none is broken. */
 const line = (text: string) => (_: string, element: Element | null) =>
@@ -176,6 +198,48 @@ describe("PlacesField", () => {
     fireEvent.click(screen.getByRole("button", { name: "가상도 가상시 가상동 12-3 빼기" }));
     await waitFor(() => expect(screen.queryByRole("list", { name: "고른 주소" })).toBeNull());
     expect(document.activeElement).toBe(search);
+  });
+
+  it("counts the other parcels its building stands on, and leaves one out and puts it back", async () => {
+    sites = [
+      {
+        lots: [
+          lot(PNU, "site", 330.5),
+          lot(LOT, "attached", 1000),
+          lot("9999900101100140000", "attached", null, "gone"),
+        ],
+        land_area_m2: 1330.5,
+      },
+    ];
+    await choose(factory);
+    expect(await screen.findByText("가상도 가상시 가상동 12-3 외 1필지")).toBeDefined();
+    fireEvent.click(screen.getAllByText(line("합계 1,330.5㎡ (402.5평)"))[0] as HTMLElement);
+    const lots = within(screen.getByRole("list", { name: "건물이 함께 서 있는 필지" }));
+    expect(lots.getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.click(lots.getByRole("button", { name: /빼기$/ }));
+    expect(kept).toEqual(["p_0013"]);
+    expect(screen.queryByText(/외 1필지/)).toBeNull();
+    expect(
+      screen.getByText(line("330.5㎡ (100.0평) · 공장용지 · 1필지 뺌"), { selector: "span" }),
+    ).toBeDefined();
+    fireEvent.click(lots.getByRole("button", { name: /다시 넣기$/ }));
+    expect(kept).toEqual([]);
+    // Where no land is offered there is nothing to leave out.
+    answer("건물만");
+    expect(lots.queryByRole("button")).toBeNull();
+  });
+
+  it("says its own area alone when another parcel's is not known", async () => {
+    sites = [
+      {
+        lots: [lot(PNU, "site", 330.5), lot(LOT, "attached", null, "unknown")],
+        land_area_m2: null,
+        land_area_unknown_reason: "lot_unknown",
+      },
+    ];
+    await choose(factory);
+    expect(await screen.findByText("가상도 가상시 가상동 12-3 외 1필지")).toBeDefined();
+    expect(screen.getAllByText(line("이 주소만 330.5㎡ (100.0평)"))).not.toHaveLength(0);
   });
 });
 
@@ -209,61 +273,96 @@ describe("OfferedField", () => {
     await choose(() => Response.json(register(building("99999-1", 100), building("99999-2", 200))));
     answer("땅과 건물 전부");
     await waitFor(() => expect(keys()).toEqual(["99999-1", "99999-2"]));
-    expect(screen.queryByRole("group", { name: "어느 동을 내놓나요?" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "어디를 파나요?" })).toBeNull();
     cleanup();
     await choose(() => Response.json({ ...register(), unlinked_units: [unit(701, 7)] }));
     answer("건물만");
     await waitFor(() => expect(kinds()).toEqual(["building"]));
-    expect(screen.queryByRole("group", { name: "어느 호를 내놓나요?" })).toBeNull();
+    expect(screen.queryByRole("group", { name: "어디를 파나요?" })).toBeNull();
   });
 
-  it("opens the units where the register names them, found by number, several at once", async () => {
-    const units = Array.from({ length: 40 }, (_, at) => unit(701 + at, 7));
+  it("lists the floors, each opened to its units, and finds a unit by its number", async () => {
+    const units = [
+      ...Array.from({ length: 40 }, (_, at) => unit(701 + at, 7)),
+      ...[201, 202, 203].map((ho) => unit(ho, 2)),
+    ];
     await choose(() => Response.json({ ...register(), unlinked_units: units }));
     answer("호실·일부");
     const find = await screen.findByRole("searchbox", { name: "호 번호로 찾기" });
     expect(places[0]?.assets).toEqual([]);
     refuse();
-    expect(screen.getByText("어느 호인지 골라 주세요")).toBeDefined();
-    expect(screen.getByText(/^10개가 더 있어요/)).toBeDefined();
+    expect(screen.getByText("어디인지 골라 주세요")).toBeDefined();
+    const box = (name: string | RegExp) =>
+      screen.getByRole("checkbox", { name }) as HTMLInputElement;
+    expect(screen.getAllByRole("checkbox")).toHaveLength(2);
 
-    fireEvent.click(screen.getByRole("checkbox", { name: /^701호/ }));
+    fireEvent.click(screen.getByRole("button", { name: "2층의 호 3개 고르기" }));
+    for (const ho of [203, 201, 202]) fireEvent.click(box(new RegExp(`^${ho}호`)));
+    const oneByOne = places[0]?.assets;
+    expect(box("2층").checked).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "2층 전부(3호) 빼기" }));
+    expect(places[0]?.assets).toEqual([]);
+    fireEvent.click(box("2층"));
+    // The same units, however they were picked, are the same lines.
+    expect(places[0]?.assets).toEqual(oneByOne);
+    expect(places[0]?.assets?.map(({ unit_id }) => unit_id?.slice(-3))).toEqual([
+      "201",
+      "202",
+      "203",
+    ]);
+    fireEvent.click(box(/^202호/));
+    expect([box("2층").checked, box("2층").indeterminate]).toEqual([false, true]);
+
+    fireEvent.change(find, { target: { value: "7" } });
+    expect(screen.getByText(/^10개가 더 있어요/)).toBeDefined();
     fireEvent.change(find, { target: { value: "740" } });
-    fireEvent.click(screen.getByRole("checkbox", { name: /^740호.*7층 · 84㎡/ }));
-    const chosen = () => places[0]?.assets?.map(({ unit_id }) => unit_id?.slice(-3));
-    expect(chosen()).toEqual(["701", "740"]);
-    expect(screen.queryByText("어느 호인지 골라 주세요")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "701호 빼기" }));
-    expect(chosen()).toEqual(["740"]);
+    fireEvent.click(box(/^740호.*7층 · 84㎡/));
+    expect(places[0]?.assets?.map(({ unit_id }) => unit_id?.slice(-3))).toEqual([
+      "201",
+      "203",
+      "740",
+    ]);
+    expect(screen.queryByText("어디인지 골라 주세요")).toBeNull();
   });
 
-  it("asks which of several buildings, and of one alone which part, unasked for", async () => {
+  it("lists several buildings, whole or by floor, and asks an area of one alone", async () => {
     await choose(() => Response.json(register(building("99999-1", 100), building("99999-2", 200))));
     answer("호실·일부");
+    await screen.findByRole("group", { name: "어디를 파나요?" });
     const box = (area: number) =>
-      screen.getByRole("checkbox", { name: new RegExp(`연면적 ${area}㎡`) });
-    await screen.findByRole("group", { name: "어느 동을 내놓나요?" });
-    refuse();
-    expect(screen.getByText("어느 동인지 골라 주세요")).toBeDefined();
+      screen.getByRole("checkbox", { name: new RegExp(`연면적 ${area}㎡`) }) as HTMLInputElement;
     fireEvent.click(box(200));
     expect(keys()).toEqual(["99999-2"]);
-    // Which part of it is not asked for: nothing is missing, and nothing is said of it.
+    // All of it: nothing is missing, and no part is written.
+    refuse();
     expect(screen.queryByText("층·넓이·호 번호 가운데 하나는 알려 주세요")).toBeNull();
     expect(places[0]?.assets?.[0]).not.toHaveProperty("part");
+    const whole = places[0]?.assets;
+
+    fireEvent.click(screen.getAllByRole("button", { name: /층 고르기$/ })[1] as HTMLElement);
     fireEvent.click(screen.getByRole("checkbox", { name: "2층" }));
-    expect(places[0]?.assets?.[0]?.part).toEqual({ floors: [ABOVE(2)] });
+    expect(box(200).indeterminate).toBe(true);
+    expect(places[0]?.assets?.[0]?.part).toEqual({
+      floors: [{ floor_kind: "basement", floor_number: 1 }, ABOVE(1)],
+    });
+    fireEvent.click(screen.getByRole("checkbox", { name: "2층" }));
+    expect(places[0]?.assets).toEqual(whole);
+
+    fireEvent.change(screen.getByLabelText("넓이 (㎡)"), { target: { value: "50" } });
+    expect(places[0]?.assets?.[0]?.part).toMatchObject({ area_m2: 50 });
+    // An area is said of one building alone.
     fireEvent.click(box(100));
     expect(keys()).toEqual(["99999-1", "99999-2"]);
     expect(places[0]?.assets?.some(({ part }) => part)).toBe(false);
-    expect(screen.queryByRole("checkbox", { name: "2층" })).toBeNull();
+    expect(screen.queryByLabelText("넓이 (㎡)")).toBeNull();
   });
 
   it("asks which floors of the only building, each named once, or its area or number", async () => {
     await choose(factory);
     answer("호실·일부");
-    const floors = await screen.findByRole("group", { name: "층" });
-    expect(within(floors).getAllByRole("checkbox")).toHaveLength(3);
-    expect(floors.textContent).toBe("층지하 1층1층2층");
+    const floors = await screen.findByRole("group", { name: "어디를 파나요?" });
+    const listed = within(floors).getAllByRole("checkbox") as HTMLInputElement[];
+    expect(listed.map((box) => box.labels?.[0]?.textContent)).toEqual(["지하 1층", "1층", "2층"]);
     refuse();
     const unsaid = () => screen.queryByText("층·넓이·호 번호 가운데 하나는 알려 주세요");
     expect(unsaid()).not.toBeNull();

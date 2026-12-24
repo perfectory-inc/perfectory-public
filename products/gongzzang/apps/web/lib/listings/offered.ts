@@ -4,35 +4,60 @@ import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
 import type { Asset } from "@/lib/listings/asset-fields";
 import type { Listing } from "@/lib/listings/platform";
 import { isBuilding, isUnit } from "@/lib/listings/schema";
-import { type UnitWords, unitsOf, useUnitWords } from "@/lib/listings/units";
+import { type UnitWords, useUnitWords } from "@/lib/listings/units";
+import { linesOf, unitGroups } from "@/lib/listings/where";
 
-/** The units of a parcel a listing offers and the part of a building it does, each in words; none for whole buildings. */
-export function useOfferedParts(assets: readonly Asset[]): (UnitWords & { asset: Asset })[] {
-  const t = useTranslations("listings.offered");
+/** A unit, a whole floor of them, or a part of a building that a listing offers, in words. */
+export interface Offered extends UnitWords {
+  readonly assets: readonly Asset[];
+}
+
+/**
+ * Says what some of `assets` offer short of whole buildings: each part of a building, each unit, and as one a floor
+ * all of whose units are offered.
+ */
+export function useOfferedParts(
+  assets: readonly Asset[],
+): (of: readonly Asset[]) => readonly Offered[] {
   const words = useUnitWords();
   const named = assets.find(({ unit_id, pnu }) => unit_id && pnu);
   const register = useQuery({
     ...parcelBuildingsQuery(named?.pnu ?? ""),
     enabled: named !== undefined,
   }).data;
-  const units = register ? unitsOf(register) : [];
-  return assets.flatMap((asset) => {
-    if (asset.part) return [{ asset, ...words.part(asset.part) }];
-    if (!isUnit(asset)) return [];
-    const unit = units.find(({ id }) => id === asset.unit_id);
-    const unread: UnitWords = { name: t("unnamed"), floor: null, area_m2: null, facts: [] };
-    return [{ asset, ...(unit ? words.unit(unit) : unread) }];
-  });
+  const lines = register ? linesOf(register, words.floorText) : [];
+  return (of) => {
+    const units = of.filter(isUnit);
+    const groups = unitGroups(lines, new Set(units.flatMap(({ unit_id }) => unit_id ?? [])));
+    const known = groups.map((group) => ({
+      assets: units.filter(({ unit_id }) => group.units.some(({ id }) => id === unit_id)),
+      ...words.group(group),
+    }));
+    const unread = words.group({ whole: null, units: [] });
+    return [
+      ...known,
+      ...units
+        .filter((asset) => !known.some(({ assets }) => assets.includes(asset)))
+        .map((asset) => ({ assets: [asset], ...unread })),
+      ...of.flatMap((asset) =>
+        asset.part ? [{ assets: [asset], ...words.part(asset.part) }] : [],
+      ),
+    ];
+  };
 }
 
-/** What a listing offers short of all of it, as its badges: "호실 · 7층", "건물만 · 땅 제외". */
+/** What a listing offers short of all of it, as its badges: "호실 · 7층", "2층 전부(12호)", "건물만 · 땅 제외". */
 export function useOfferedBadges({ scope, assets }: Listing): string[] {
   const t = useTranslations("listings.offered");
-  const [part, ...others] = useOfferedParts(assets ?? []);
+  const offered = useOfferedParts(assets ?? [])(assets ?? []);
   if (scope === "building_only") return [t("buildingOnly")];
+  const [part, ...others] = offered;
   if (!part) return scope === "part" ? [t("part")] : [];
-  if (others.length > 0) return [t("units", { count: others.length + 1 })];
-  return [[t(isUnit(part.asset) ? "unnamed" : "part"), part.floor].filter(Boolean).join(" · ")];
+  const units = offered.flatMap((one) => one.assets).filter(isUnit).length;
+  if (units === 0)
+    return [[t("part"), others.length === 0 && part.floor].filter(Boolean).join(" · ")];
+  if (others.length > 0) return [t("units", { count: units })];
+  return [units > 1 ? part.name : [t("unnamed"), part.floor].filter(Boolean).join(" · ")];
 }
 
 /** Whether the land goes with the buildings, in the detail's words: also that its seller never said. */

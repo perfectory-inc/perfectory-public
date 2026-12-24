@@ -508,6 +508,8 @@ export interface components {
             deposit_krw?: number;
             /** @description 설명 (서식 있는 문서, ProseMirror JSON). */
             description?: Record<string, never>;
+            /** @description 건물이 함께 서 있는 필지(GET /v1/places/{place_id}/building-sites 의 lots) 가운데 내놓지 않는 것의 장소 id. 없으면 그 필지를 모두 함께 내놓는다. assets 가 적은 필지는 여기 있어도 내놓은 것이다. */
+            excluded_place_ids?: string[];
             /**
              * Format: uuid
              * @description 매물 id (UUID v7).
@@ -585,7 +587,7 @@ export interface components {
              * @enum {unknown}
              */
             visibility: "private" | "verified_business" | "public";
-        } & (unknown & unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown & unknown);
         /** @description 지도용: 매물마다 대표 장소 필지의 중심점에 놓인 지물 하나. */
         ListingFeatureCollection: {
             features: {
@@ -641,6 +643,8 @@ export interface components {
             deposit_krw?: number;
             /** @description 설명 (서식 있는 문서, ProseMirror JSON). */
             description?: Record<string, never>;
+            /** @description 건물이 함께 서 있는 필지(GET /v1/places/{place_id}/building-sites 의 lots) 가운데 내놓지 않는 것의 장소 id. 없으면 그 필지를 모두 함께 내놓는다. assets 가 적은 필지는 여기 있어도 내놓은 것이다. */
+            excluded_place_ids?: string[];
             /**
              * @description 누가 올렸나.
              * @enum {unknown}
@@ -682,7 +686,7 @@ export interface components {
              * @enum {unknown}
              */
             visibility: "private" | "verified_business" | "public";
-        } & (unknown & unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown & unknown);
         ListingPage: {
             listings: components["schemas"]["Listing"][];
             /**

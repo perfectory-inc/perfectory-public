@@ -54,15 +54,14 @@ function UnitListings({ listings }: { listings: readonly Listing[] }) {
   const tDeal = useTranslations("listings.values.DealType");
   const priceOf = useListingPrice();
   const { push } = usePanelStack();
-  const parts = useOfferedParts(listings.flatMap(({ assets }) => assets ?? []));
-  const rows = listings
-    .map((listing) => ({
-      listing,
-      of: parts.filter(({ asset }) => listing.assets.includes(asset)),
-    }))
-    .sort((a, b) =>
-      (a.of[0]?.name ?? "").localeCompare(b.of[0]?.name ?? "", "ko", { numeric: true }),
-    );
+  const assets = listings.flatMap((listing) => listing.assets);
+  const partsOf = useOfferedParts(assets);
+  const inOrder = partsOf(assets).flatMap((part) => part.assets);
+  const placeOf = (listing: Listing) =>
+    inOrder.findIndex((asset) => listing.assets.includes(asset));
+  const rows = [...listings]
+    .sort((a, b) => placeOf(a) - placeOf(b))
+    .map((listing) => ({ listing, of: partsOf(listing.assets) }));
   return (
     <ul aria-label={t("byUnit")} className="divide-y divide-hairline border-hairline border-y">
       {rows.map(({ listing, of }) => {

@@ -236,6 +236,11 @@
       "moveIn": "입주",
       "moveInNegotiable": "{moveIn} · 협의 가능",
       "area": "토지 면적",
+      "areaUnder": "건물이 선 땅",
+      "areaOf": "{area} ({count}필지 합계)",
+      "areaAlone": "적힌 주소만 {area}",
+      "areaOthers": "외 {count}필지",
+      "areaKept": "건물이 선 {count}필지는 빠져요",
       "publishedAt": "게시",
       "updatedAt": "수정",
       "openParcel": "필지 정보 보기",
@@ -264,11 +269,12 @@
       "unnamed": "호실",
       "part": "건물 일부",
       "units": "호실 {count}개",
+      "wholeFloor": "{floor} 전부({count, number}호)",
+      "sum": "합계 {area}",
       "buildingOnly": "건물만 · 땅 제외",
       "landToo": "땅 포함",
       "allOfBuilding": "건물 전부",
       "landUnsaid": "땅 포함 여부 적지 않음",
-      "partUnsaid": "층·넓이 적지 않음",
       "areaUnsaid": "넓이 적지 않음"
     }
   }

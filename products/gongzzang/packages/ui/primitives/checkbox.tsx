@@ -1,4 +1,4 @@
-import { Check } from "lucide-react";
+import { Check, Minus } from "lucide-react";
 import * as React from "react";
 import { cn } from "../lib/utils";
 
@@ -18,13 +18,18 @@ export const Checkbox = React.forwardRef<
       <input
         ref={ref}
         type="checkbox"
-        className="peer block size-5 appearance-none rounded-sm border border-input bg-canvas checked:border-primary-active checked:bg-primary-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
+        className="peer block size-5 appearance-none rounded-sm border border-input bg-canvas checked:border-primary-active checked:bg-primary-active indeterminate:border-primary-active indeterminate:bg-primary-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary disabled:opacity-50"
         {...props}
       />
       <Check
         aria-hidden="true"
         strokeWidth={3}
-        className="pointer-events-none absolute inset-0.5 hidden size-4 text-on-primary peer-checked:block"
+        className="pointer-events-none absolute inset-0.5 hidden size-4 text-on-primary peer-checked:block peer-indeterminate:hidden"
+      />
+      <Minus
+        aria-hidden="true"
+        strokeWidth={3}
+        className="pointer-events-none absolute inset-0.5 hidden size-4 text-on-primary peer-indeterminate:block"
       />
     </span>
     {children}

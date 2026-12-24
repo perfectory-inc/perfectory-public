@@ -164,6 +164,15 @@ fn what_is_offered_fits_the_deal_the_category_and_the_assets() -> Result<(), Box
     assert!(!taken(json!({ "category": "land", "scope": "part" })));
     assert!(taken(json!({ "assets": unit, "scope": "part" })));
     assert!(!taken(json!({ "assets": unit, "scope": "all" })));
+    // A parcel under the buildings is left out only where the land goes with them.
+    let kept = |scope: &str| json!({ "scope": scope, "excluded_place_ids": ["p_2"] });
+    assert!(taken(kept("all")));
+    assert!(!taken(kept("building_only")));
+    assert!(!taken(kept("part")));
+    assert!(!taken(
+        json!({ "category": "land", "excluded_place_ids": ["p_2"] })
+    ));
+    assert!(!taken(json!({ "excluded_place_ids": [] })));
     Ok(())
 }
 
@@ -210,6 +219,7 @@ fn an_edit_of_a_published_direct_listing_is_reviewed_again_only_for_what_review_
         json!("9999910100100030000")
     ));
     assert!(changed(&["scope"], json!("building_only")));
+    assert!(changed(&["excluded_place_ids"], json!(["p_2"])));
     assert!(changed(
         &["assets", "0", "unit_id"],
         json!("00000000-0000-8000-8000-000000000711")

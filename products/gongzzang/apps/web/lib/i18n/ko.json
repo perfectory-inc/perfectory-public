@@ -103,8 +103,7 @@
       "required": "골라 주세요",
       "amountMin": "금액은 0 보다 커야 해요",
       "amountRequired": "이 거래 종류는 이 금액이 필요해요",
-      "unitUnsaid": "어느 호인지 골라 주세요",
-      "buildingUnsaid": "어느 동인지 골라 주세요",
+      "whereUnsaid": "어디인지 골라 주세요",
       "partUnsaid": "층·넓이·호 번호 가운데 하나는 알려 주세요"
     },
     "labels": {
@@ -128,6 +127,16 @@
       "missingFacts": "면적 정보가 아직 없어요",
       "unreadFacts": "면적 정보를 불러오지 못했어요",
       "remove": "{address} 빼기",
+      "withOthers": "{address} 외 {others}필지",
+      "total": "합계 {area}",
+      "alone": "이 주소만 {area}",
+      "kept": "{count}필지 뺌",
+      "lots": "건물이 함께 서 있는 필지",
+      "keep": "{address} 빼기",
+      "putBack": "{address} 다시 넣기",
+      "back": "다시 넣기",
+      "within": "앞 주소의 땅에 이미 들어 있어요",
+      "othersUnread": "건물이 다른 필지에도 걸쳐 있는지 확인하지 못했어요",
       "main": "대표 주소",
       "makeMain": "대표 주소로"
     },
@@ -244,21 +253,24 @@
         "remove": "{n}번째 빼기"
       }
     },
-    "units": {
-      "which": "어느 호를 내놓나요?",
+    "where": {
+      "sale": "어디를 파나요?",
+      "lease": "어디를 빌려주나요?",
+      "either": "층·넓이·호 번호 가운데 하나는 알려 주세요.",
+      "some": "이 동의 일부만 내놓으면 층을 고르거나 넓이와 호 번호를 적어 주세요.",
+      "floors": "층",
+      "openFloors": "{name}의 층 고르기",
+      "units": "{count, number}호",
+      "openUnits": "{name}의 호 {count, number}개 고르기",
+      "noBuilding": "동을 모르는 호",
+      "noFloor": "층을 모르는 호",
       "find": "호 번호로 찾기",
-      "list": "이 주소의 호",
+      "found": "찾은 호",
       "chosen": "고른 호",
       "remove": "{name} 빼기",
       "none": "그 번호의 호를 찾지 못했어요",
-      "rest": "{count, number}개가 더 있어요. 번호를 적으면 찾아 드려요.",
-      "unnamed": "호실 {n}"
-    },
-    "part": {
-      "which": "어느 부분을 내놓나요?",
-      "either": "층·넓이·호 번호 가운데 하나는 알려 주세요.",
-      "whichOfOne": "이 동의 일부만 내놓나요?",
-      "optional": "한 층이나 일부만 내놓으면 알려 주세요.",
+      "rest": "{count, number}개가 더 있어요. 번호를 더 적으면 찾아 드려요.",
+      "unnamed": "호실 {n}",
       "floor": "층",
       "area": "넓이 (㎡)",
       "unitName": "호 번호 (있으면)",
@@ -271,8 +283,7 @@
     "buildings": {
       "loading": "건물을 불러오는 중…",
       "unread": "건축물대장을 불러오지 못했어요",
-      "without": "불러오지 않고 계속 적기",
-      "which": "어느 동을 내놓나요?"
+      "without": "불러오지 않고 계속 적기"
     },
     "scope": {
       "sale": {
