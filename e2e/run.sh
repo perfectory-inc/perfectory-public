@@ -227,6 +227,21 @@ INSERT INTO credential SELECT id, 'password', '{json.dumps(cost)}',
                               '{json.dumps({**encoded, "additionalParameters": {}})}' FROM user_entity;""")
 PY
 once member-import | jq -e 'if .imported == 2 and .passwords == 2 then . else error end'
+# How the login server keeps the two members' passwords now: a stored password's way alone is read, never the rest.
+kept_as() {
+  local ways
+  ways="$(compose exec -T db psql --no-psqlrc --set ON_ERROR_STOP=1 -At -U "$DB_ADMIN" -d zitadel --set login="$OLD_LOGIN" --set unconfirmed="$OLD_UNCONFIRMED" <<'SQL'
+SELECT string_agg(way, ' ') FROM (
+  SELECT DISTINCT ON (aggregate_id) split_part(payload ->> 'encodedHash', '$', 2) AS way FROM eventstore.events2
+  WHERE aggregate_type = 'user' AND payload ->> 'encodedHash' <> '' AND aggregate_id IN (
+    SELECT aggregate_id FROM eventstore.events2 WHERE aggregate_type = 'user' AND payload ->> 'userName' IN (:'login', :'unconfirmed'))
+  ORDER BY aggregate_id, sequence DESC) newest;
+SQL
+  )"
+  echo "the old members' passwords are kept as: $ways"
+  [[ "$ways" == "$1 $1" ]]
+}
+kept_as pbkdf2-sha512
 
 echo "== the flow"
 wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
@@ -234,4 +249,5 @@ wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
 EDGE_NAMES="$(compose config --format json | jq -er '.services.edge.networks.default.aliases | join(",")')"; export EDGE_NAMES
 sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 ${EDGE_NAMES//,/ }"
 (cd "$here" && pnpm test)
+kept_as argon2id  # each member signed in with the old password, which the login server then keeps its own way
 compose down --volumes --timeout 1
