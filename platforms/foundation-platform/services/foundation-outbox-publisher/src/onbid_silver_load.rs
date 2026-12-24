@@ -80,14 +80,15 @@ fn into_place_rows(stage: &DuckDbParquetStage, keep: bool) -> anyhow::Result<()>
     Ok(())
 }
 
-/// The rows the dataset folder reads from `object` beside `onbid_rows`, which are the ones loaded: how many only one of
+/// The rows the dataset folder `folder` reads from `object` beside `onbid_rows`, which are the ones loaded: how many only one of
 /// them holds. The folder takes the stage's place once no object differs.
 fn against_folder(
     stage: &DuckDbParquetStage,
+    folder: &str,
     object: &PlannedObject,
     ingested_at: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<Value> {
-    let rows = dataset_folders::object("silver/onbid-item-bid-result")?.read(
+    let rows = dataset_folders::object(folder)?.read(
         stage.connection(),
         &LandedObject {
             path: &object.path,
@@ -189,11 +190,12 @@ impl Run {
                     "onbid_changes"
                 }
                 _ => {
-                    if object.role == Role::ItemBidResult {
-                        line["folder"] = match against_folder(stage, object, self.ingested_at) {
-                            Ok(found) => found,
-                            Err(error) => json!({"refused": format!("{error:#}")}),
-                        };
+                    if let Some(folder) = object.role.folder() {
+                        line["folder"] =
+                            match against_folder(stage, folder, object, self.ingested_at) {
+                                Ok(found) => found,
+                                Err(error) => json!({"refused": format!("{error:#}")}),
+                            };
                     }
                     line["changes"] = json!(compared_changes(
                         stage,
