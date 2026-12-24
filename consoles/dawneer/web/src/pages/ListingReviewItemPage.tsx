@@ -179,6 +179,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                   label="게시"
                   title="이 매물을 게시할까요?"
                   now={[["매물", listingTitle(listing)]]}
+                  seen={listing.version}
                   effects={["손님에게 바로 보입니다.", "게시한 뒤에는 이 화면에서 되돌릴 수 없습니다."]}
                   onConfirm={() => decide(() => client.publishListing(listingId, listing.version), "게시했습니다.")}
                   refusal={listingRefusal}
@@ -188,6 +189,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                   label="반려"
                   title="이 매물을 반려할까요?"
                   now={[["매물", listingTitle(listing)]]}
+                  seen={listing.version}
                   effects={["손님에게 보이지 않습니다.", "매물을 올린 회원이 고쳐서 다시 낼 수 있습니다."]}
                   memo="반려하는 이유"
                   memoHelp="매물을 올린 회원이 이 글을 그대로 봅니다."
