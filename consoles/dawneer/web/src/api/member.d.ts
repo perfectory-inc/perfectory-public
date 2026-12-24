@@ -1192,6 +1192,8 @@ export interface components {
         ConsentAction: {
             /** @description 행동. */
             action: string;
+            /** @description 지금 본인인증을 받을 수 있나. false 면 본인인증 기관이 아직 이어지지 않아 본인인증 시작이 503 이다: 가입과 신청 화면이 처음부터 준비 중이라고 말한다. */
+            identity_ready: boolean;
             /** @description 같이 묻는 선택 판(기본 해제). */
             offered: components["schemas"]["ConsentTerms"][];
             /** @description 필수 종류마다 지금의 판이 있으면 true. */
