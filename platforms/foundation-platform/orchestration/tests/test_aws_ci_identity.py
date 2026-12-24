@@ -1280,7 +1280,7 @@ class TheLakekeeperCanary(unittest.TestCase):
 
 
 class TheImagesPusher(unittest.TestCase):
-    def test_only_the_release_workflow_on_main_assumes_it_in_an_environment_of_its_own(self) -> None:
+    def test_only_the_release_workflow_on_main_assumes_it_in_an_environment_no_deploy_role_trusts(self) -> None:
         images = ci()["images"]
         [statement] = body("data.aws_iam_policy_document.images_trust", ROOT_STACK)["statement"]
         self.assertEqual({resolve(each["variable"], ROOT_STACK).rpartition(":")[2]: (each["test"], [resolve(value, ROOT_STACK) for value in each["values"]])
@@ -1291,6 +1291,8 @@ class TheImagesPusher(unittest.TestCase):
         })
         self.assertEqual(body("aws_iam_role.images", ROOT_STACK)["assume_role_policy"], "${data.aws_iam_policy_document.images_trust.json}")
         self.assertEqual(ENVIRONMENTS[images["environment"]], ENVIRONMENTS[ci()["environment"]])
+        deploying = {ci()["environment"], ci()["iam"]["environment"], *(role["environment"] for role in ci()["deployers"]["roles"].values())}
+        self.assertNotIn(images["environment"], deploying)
 
     def test_every_image_an_apply_runs_has_a_repository_and_every_execution_role_may_pull(self) -> None:
         spec = importlib.util.spec_from_file_location("aws_release_images", ROOT / "scripts/deploy/aws-release-images.py")

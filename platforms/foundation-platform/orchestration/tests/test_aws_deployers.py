@@ -76,19 +76,17 @@ OF_MEMBERS, OF_BASE = {TAG: "members"}, {TAG: "base"}
 
 
 class TheDeployRoles(unittest.TestCase):
-    def test_each_is_assumed_by_its_own_environment_on_main_and_the_files_that_apply(self) -> None:
+    def test_each_is_assumed_by_its_own_environment_on_main_and_the_apply_workflow_s_file(self) -> None:
         [statement] = body("data.aws_iam_policy_document.deployer_trust", ROOT_STACK)["statement"]
         self.assertEqual({each["variable"].rpartition(":")[2]: (each["test"], each["values"]) for each in statement["condition"]}, {
             "aud": ("StringEquals", ["${local.ci.oidc.audience}"]),
             "sub": ("StringEquals", ["${local.subject}:environment:${each.value.environment}"]),
-            "job_workflow_ref": ("StringEquals", '${[for workflow in local.ci.deployers.workflows : "${local.repository.full_name}/${workflow}@refs/heads/main"]}'),
+            "job_workflow_ref": ("StringEquals", ["${local.repository.full_name}/${local.ci.deployers.workflow}@refs/heads/main"]),
         })
-        # The apply workflow, until release.yml, which the images' pusher trusts too, takes its place.
-        self.assertEqual(DEPLOYERS["workflows"][-1], ci()["images"]["workflow"])
-        self.assertTrue(any((ROOT / workflow).is_file() for workflow in DEPLOYERS["workflows"]))
+        self.assertTrue((ROOT / DEPLOYERS["workflow"]).is_file())
         self.assertEqual(resolve("${local.subject}", ROOT_STACK), subject())
         environments = [each["environment"] for each in ROLES.values()]
-        self.assertEqual(len({*environments, ci()["environment"], ci()["iam"]["environment"], ci()["images"]["environment"]}), len(ROLES) + 3, "one environment, one role")
+        self.assertEqual(len({*environments, ci()["environment"], ci()["iam"]["environment"]}), len(ROLES) + 2, "one environment, one role")
         for name in environments:
             self.assertEqual(ENVIRONMENTS[name], ENVIRONMENTS[ci()["environment"]], name)
 

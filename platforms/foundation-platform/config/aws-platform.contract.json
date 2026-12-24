@@ -300,21 +300,20 @@
     },
     "images": {
       "role": "perfectory-ci-images",
-      "environment": "release-images",
+      "environment": "ci-cache-write",
       "workflow": ".github/workflows/release.yml",
       "session_minutes": 60,
       "repository_prefix": "perfectory-platform/",
       "repositories": ["code-location", "console", "dagster", "documents", "gongzzang-api", "gongzzang-web", "identity", "identity-config", "maintenance", "matching", "raon", "runtime", "tiles"],
       "mirrors_repository": "mirrors",
       "keep": 20,
-      "cache_tag": "cache",
       "pull_policy": "perfectory-platform-image-pull",
-      "repositories_reason": "One private repository for each image an apply runs (scripts/deploy/aws-release-images.py), and one for the images we do not build (images.mirrors), which never expires. A tag is written once; cache_tag alone moves, to the image whose layers the next build reuses. Each holds its newest `keep` images: a rollback goes back that many builds of the image, not that many releases.",
-      "reason": "Pushes the images main's release builds into this account's private registry, and nothing else: no other role is granted a push. Its environment is its own because an image build runs the packages it installs: with a deploy role's environment, any of them could ask for that role's token. Repositories refuse a second push of a tag, so what a digest was deployed as stays what the release built."
+      "repositories_reason": "One private repository for each image an apply runs, and one for the images we do not build (images.mirrors), which never expires. A tag is written once. Each holds its newest `keep` images: a rollback goes back that many builds of the image, not that many releases.",
+      "reason": "Pushes the images main's release builds into this account's private registry, and nothing else: no other role is granted a push. Its environment is the one that writes CI's compiler and build caches, which no deploy role trusts: an image build runs the packages it installs, and with a deploy role's environment any of them could ask for that role's token. Repositories refuse a second push of a tag, so what a tag was deployed as stays what the release built."
     },
     "deployers": {
       "tag": "deployer",
-      "workflows": [".github/workflows/aws-apply.yml", ".github/workflows/release.yml"],
+      "workflow": ".github/workflows/aws-apply.yml",
       "roles": {
         "base": {
           "role": "perfectory-ci-base",
@@ -330,7 +329,7 @@
           "run_role_path": "/perfectory-platform/run/members/"
         }
       },
-      "reason": "One deploy role per owner of a stack (coordinator 2026-12-23): base applies what every stack stands on (the network, the databases and their bootstrap and migrations, the backups, the audit, the alarm channel, later the load balancer), members the services that hold the members (Zitadel, the member and staff APIs, the members' keys), and ci.apply the rest. Each stack makes its roles under role_paths, in the managed names, and marks what it makes with the tag; the fixed layer (infra/aws-ci-root deployers.tf) attaches a guard to each deploy role that keeps another deployer's resources and roles read-only to it, and the workload boundary keeps a deployer's secrets, keys and roles to the roles its own stack makes. workflows are the files whose jobs may assume them: the apply workflow, and release.yml, which takes its place (ci.images). A stack names its deployer (ci.stacks.*.deployer; none: ci.apply), whose role and environment its job takes. The members' role holds no permission until infra/aws-ci gives it its stack's."
+      "reason": "One deploy role per owner of a stack (coordinator 2026-12-23): base applies what every stack stands on (the network, the databases and their bootstrap and migrations, the backups, the audit, the alarm channel, later the load balancer), members the services that hold the members (Zitadel, the member and staff APIs, the members' keys), and ci.apply the rest. Each stack makes its roles under role_paths, in the managed names, and marks what it makes with the tag; the fixed layer (infra/aws-ci-root deployers.tf) attaches a guard to each deploy role that keeps another deployer's resources and roles read-only to it, and the workload boundary keeps a deployer's secrets, keys and roles to the roles its own stack makes. workflow is the one file whose jobs may assume them. A stack names its deployer (ci.stacks.*.deployer; none: ci.apply), whose role and environment its job takes. The members' role holds no permission until infra/aws-ci gives it its stack's."
     },
     "size_limits": {
       "margin": 0.8,
