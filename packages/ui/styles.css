@@ -10,6 +10,8 @@
 @import "./parts/field.css";
 @import "./parts/select.css";
 @import "./parts/text-field.css";
+@import "./parts/search-field.css";
+@import "./parts/checkbox.css";
 @import "./parts/info-list.css";
 @import "./parts/date-picker.css";
 @import "./parts/table.css";
