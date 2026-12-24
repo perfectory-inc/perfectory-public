@@ -28,6 +28,10 @@ const ORDER: readonly Listing["status"][] = [
 ];
 const SCOPES: readonly MyListingsScope[] = ["own", "office"];
 
+/** Whether its seller was never asked what it offers: a factory or a warehouse imported from before the question. */
+const scopeUnsaid = ({ scope, category, status }: Listing) =>
+  !scope && category !== "land" && status !== "closed";
+
 export function MyListings(): React.ReactElement {
   const t = useTranslations("listingForm.myListings");
   const [scope, setScope] = useState<MyListingsScope>("own");
@@ -107,6 +111,9 @@ function ScopeList({ scope }: { scope: MyListingsScope }): React.ReactElement {
                         </p>
                       ) : null}
                       <ListingStatus listing={listing} rejectionReason={rejection_reason} />
+                      {scopeUnsaid(listing) ? (
+                        <p className="text-sm text-ink">{t(`scopeUnsaid.${listing.deal_type}`)}</p>
+                      ) : null}
                       <div className="flex gap-2">
                         <Button asChild variant="ghost" size="sm">
                           <Link href={ROUTES.listings.edit(listing.listing_id) as Route}>

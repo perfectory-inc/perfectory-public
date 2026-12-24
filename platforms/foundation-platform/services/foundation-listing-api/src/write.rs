@@ -191,6 +191,9 @@ impl Lifecycle {
                 Some((key, rest)) => at(value.get(*key).unwrap_or(&Value::Null), rest, found),
             }
         }
+        if first_says_what_it_offers(before, after) {
+            return false;
+        }
         self.review_again_on.iter().any(|path| {
             let path: Vec<&str> = path.split('/').collect();
             let (mut was, mut is) = (Vec::new(), Vec::new());
@@ -239,6 +242,38 @@ impl Lifecycle {
             .iter()
             .any(|t| t.action == action && t.from.is_some() && t.routed())
     }
+}
+
+/// Whether `after` answers for the first time what is offered (`scope`) of a listing that never said (one imported
+/// from before the question), at the parcels it already named: an answer to a blank, no move. A unit or a part it
+/// had named stays as it was, so that a room is not turned into the building without review.
+fn first_says_what_it_offers(before: &Value, after: &Value) -> bool {
+    fn assets(listing: &Value) -> impl Iterator<Item = &Value> {
+        listing["assets"].as_array().into_iter().flatten()
+    }
+    let parcels = |listing: &Value| -> BTreeSet<String> {
+        assets(listing)
+            .map(|asset| &asset["pnu"])
+            .chain([&listing["primary_pnu"]])
+            .filter(|pnu| !pnu.is_null())
+            .map(Value::to_string)
+            .collect()
+    };
+    let parts = |listing: &Value| -> BTreeSet<String> {
+        assets(listing)
+            .flat_map(|asset| [&asset["unit_id"], &asset["part"]])
+            .filter(|part| !part.is_null())
+            .map(Value::to_string)
+            .collect()
+    };
+    let named = parts(before);
+    let short_of_whole =
+        !named.is_empty() || assets(before).any(|asset| asset["asset_type"] == "unit");
+    before["scope"].is_null()
+        && !after["scope"].is_null()
+        && parcels(before) == parcels(after)
+        && (!short_of_whole || after["scope"] == "part")
+        && (named.is_empty() || named == parts(after))
 }
 
 pub use crate::members::{MemberError, Members};
