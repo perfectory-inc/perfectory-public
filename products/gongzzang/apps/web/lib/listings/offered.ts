@@ -46,13 +46,21 @@ export function useOfferedParts(
   };
 }
 
-/** What a listing offers short of all of it, as its badges: "호실 · 7층", "2층 전부(12호)", "건물만 · 땅 제외". */
-export function useOfferedBadges({ scope, assets }: Listing): string[] {
+/**
+ * What a listing offers short of all of it, as its badges: "호실 · 7층", "2층 전부(12호)", "건물만 · 땅 제외". `named` says
+ * which unit it is, for its owner to tell one of theirs from another: "701호 · 7층", "701호 외 2곳".
+ */
+export function useOfferedBadges({ scope, assets }: Listing, named = false): string[] {
   const t = useTranslations("listings.offered");
   const offered = useOfferedParts(assets ?? [])(assets ?? []);
   if (scope === "building_only") return [t("buildingOnly")];
   const [part, ...others] = offered;
   if (!part) return scope === "part" ? [t("part")] : [];
+  if (named) {
+    return others.length > 0
+      ? [t("andOthers", { name: part.name, count: others.length })]
+      : [part.name, part.floor].filter((word) => word !== null);
+  }
   const units = offered.flatMap((one) => one.assets).filter(isUnit).length;
   if (units === 0)
     return [[t("part"), others.length === 0 && part.floor].filter(Boolean).join(" · ")];

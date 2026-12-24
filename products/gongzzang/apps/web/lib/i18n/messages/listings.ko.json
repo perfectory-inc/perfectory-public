@@ -269,6 +269,7 @@
       "unnamed": "호실",
       "part": "건물 일부",
       "units": "호실 {count}개",
+      "andOthers": "{name} 외 {count, number}곳",
       "wholeFloor": "{floor} 전부({count, number}호)",
       "sum": "합계 {area}",
       "buildingOnly": "건물만 · 땅 제외",
