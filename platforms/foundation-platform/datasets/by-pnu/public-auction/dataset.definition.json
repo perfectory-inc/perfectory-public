@@ -279,7 +279,7 @@
       "consumers": [
         {
           "name": "web",
-          "at": "products/gongzzang/apps/web/lib/api/public-auction.generated.ts",
+          "at": "products/gongzzang/apps/web/features/parcel/facts/public-auction/public-auction.generated.ts",
           "reason": "the 공매 panel: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
           "reads": [
             {

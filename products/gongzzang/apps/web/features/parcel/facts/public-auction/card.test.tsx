@@ -2,10 +2,11 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type React from "react";
 import { describe, expect, it } from "vitest";
-import { ParcelPublicAuctionCard } from "@/components/panels/parcel/public-auction";
-import type { PublicAuctionRound } from "@/lib/api/public-auction";
 import koMessages from "@/lib/i18n/ko.json";
 import platformHosts from "@/lib/platform-hosts.json";
+import { ParcelPublicAuctionCard } from "./card";
+import words from "./ko.json";
+import type { PublicAuctionRound } from "./public-auction";
 
 // The parcel edge's default host (lib/env.ts), the connection contract's (SSOT item 7).
 const CATALOG = `https://${platformHosts.public.parcel_by_pnu_gateway}`;
@@ -15,7 +16,11 @@ const sha = (c: string) => c.repeat(64);
 
 function renderCard(rounds: PublicAuctionRound[]): void {
   const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <NextIntlClientProvider locale="ko" messages={koMessages} onError={() => {}}>
+    <NextIntlClientProvider
+      locale="ko"
+      messages={{ ...koMessages, parcel: { publicAuction: words } }}
+      onError={() => {}}
+    >
       {children}
     </NextIntlClientProvider>
   );

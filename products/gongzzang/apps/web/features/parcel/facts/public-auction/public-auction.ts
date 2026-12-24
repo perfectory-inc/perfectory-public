@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { PnuSchema } from "./building-edge";
-import { parcelLaneDocument } from "./edge-document";
+import { PnuSchema } from "@/lib/api/building-edge";
+import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelPublicAuctionByPnuSchema as Generated } from "./public-auction.generated";
 
 // A parcel's on-bid public auctions are their own by-PNU document on the parcel edge
@@ -16,7 +16,7 @@ import { ParcelPublicAuctionByPnuSchema as Generated } from "./public-auction.ge
 // revision-1 round has no `photos` at all: both read as [].
 const GeneratedRound = Generated.shape.public_auction.shape.rounds.element;
 
-export const PublicAuctionDocumentSchema = Generated.extend({
+export const DocumentSchema = Generated.extend({
   pnu: PnuSchema,
   public_auction: Generated.shape.public_auction.extend({
     rounds: z.array(
@@ -27,7 +27,7 @@ export const PublicAuctionDocumentSchema = Generated.extend({
   }),
 });
 
-type PublicAuction = z.infer<typeof PublicAuctionDocumentSchema>["public_auction"];
+type PublicAuction = z.infer<typeof DocumentSchema>["public_auction"];
 export type PublicAuctionItem = NonNullable<PublicAuction["items"]>[number];
 export type PublicAuctionAnnouncement = NonNullable<PublicAuction["announcements"]>[number];
 
@@ -67,12 +67,7 @@ export async function fetchPublicAuction(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<PublicAuctionRound[]> {
-  const document = await parcelLaneDocument(
-    "public-auction",
-    PublicAuctionDocumentSchema,
-    pnu,
-    signal,
-  );
+  const document = await parcelLaneDocument("public-auction", DocumentSchema, pnu, signal);
   if (document === null) return [];
   return joinBlocks(biddable(document.public_auction));
 }

@@ -24,14 +24,6 @@ describe("parcel panel categories", () => {
     expect(screen.queryByRole("navigation", { name: "필지 정보 갈래" })).toBeNull();
   });
 
-  it("adds 공매 with its count when the parcel has public auctions", async () => {
-    renderParcel(parcel(), {
-      publicAuction: [{ item_name: "테스트 물건" }, { item_name: "테스트 물건" }],
-    });
-    await screen.findByRole("navigation", { name: "필지 정보 갈래" });
-    expect(categories()).toEqual(["필지정보", "공매 2"]);
-  });
-
   it("adds 경매 with its count when the parcel has court auctions", async () => {
     // Synthetic only (public-repo fixture-safety): made-up items, no real court data or place names.
     renderParcel(parcel(), {

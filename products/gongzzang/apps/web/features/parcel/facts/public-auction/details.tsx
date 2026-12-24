@@ -1,22 +1,21 @@
-// apps/web/components/panels/parcel/public-auction-details.tsx
 "use client";
 import type { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
+import { formatPriceKrw } from "@/lib/listings/format";
+import { onbidMediaSrc } from "@/lib/media/parcel-media";
 import type {
   PublicAuctionAnnouncement,
   PublicAuctionItem,
   PublicAuctionRound,
-} from "@/lib/api/public-auction";
-import { formatPriceKrw } from "@/lib/listings/format";
-import { onbidMediaSrc } from "@/lib/media/parcel-media";
+} from "./public-auction";
 
 // What a buyer reads about a round beyond its card: the item's detail, the
 // 공매재산명세서 and rights, the bid conditions and every round's schedule, earlier rounds' results,
 // appraisals, maps and the announcement. Every label is the provider's own item name (data.go.kr
-// 활용가이드 항목명, `panels.parcel.publicAuction.fields`), every coded value the name the provider
+// 활용가이드 항목명, `parcel.publicAuction.fields`), every coded value the name the provider
 // sent with it (`*_nm`); a field the provider left empty is not shown.
 
-type Translate = ReturnType<typeof useTranslations<"panels.parcel.publicAuction">>;
+type Translate = ReturnType<typeof useTranslations<"parcel.publicAuction">>;
 type Values = Record<string, unknown>;
 
 const DATE_KEY = /(_ymd|_dt|_dudt)$/;

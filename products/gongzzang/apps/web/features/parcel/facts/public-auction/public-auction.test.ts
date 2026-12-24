@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { onbidMediaSrc } from "@/lib/media/parcel-media";
-import { fetchPublicAuction, joinBlocks, PublicAuctionDocumentSchema } from "./public-auction";
+import { DocumentSchema, fetchPublicAuction, joinBlocks } from "./public-auction";
 
 vi.mock("@/lib/env", () => ({
   env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },
@@ -112,7 +112,7 @@ describe("public auction media", () => {
   };
   // The schema takes raw JSON: build rounds and let it validate and apply the photos default.
   const parse = (rounds: unknown[]) =>
-    PublicAuctionDocumentSchema.parse({ ...document(), public_auction: { rounds } });
+    DocumentSchema.parse({ ...document(), public_auction: { rounds } });
 
   it("parses a round's photos in source order and defaults a round with no photos field to []", () => {
     const bid_ends_at = "2026-01-05T08:00:00.000Z";
@@ -139,12 +139,12 @@ describe("public auction media", () => {
       "foundation-platform.parcel_public_auction_by_pnu.v1",
       "foundation-platform.parcel_public_auction_by_pnu.v2",
     ]) {
-      expect(PublicAuctionDocumentSchema.parse({ ...document(), schema_version })).toMatchObject({
+      expect(DocumentSchema.parse({ ...document(), schema_version })).toMatchObject({
         schema_version,
       });
     }
     expect(() =>
-      PublicAuctionDocumentSchema.parse({
+      DocumentSchema.parse({
         ...document(),
         schema_version: "foundation-platform.parcel_public_auction_by_pnu.v3",
       }),
@@ -207,8 +207,6 @@ describe("public auction blocks", () => {
       null,
     ]);
     expect(rounds.map((r) => r.announcement?.org_nm ?? null)).toEqual(["합성 기관", null, null]);
-    expect(
-      joinBlocks(PublicAuctionDocumentSchema.parse(base).public_auction)[0]?.item,
-    ).toBeUndefined();
+    expect(joinBlocks(DocumentSchema.parse(base).public_auction)[0]?.item).toBeUndefined();
   });
 });

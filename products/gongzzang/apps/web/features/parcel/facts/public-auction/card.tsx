@@ -1,17 +1,16 @@
-// apps/web/components/panels/parcel/public-auction.tsx
 "use client";
 import { partition } from "es-toolkit";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { PhotoGrid } from "@/components/media/photo-grid";
-import type { PublicAuctionRound } from "@/lib/api/public-auction";
 import { formatAreaM2, formatPriceKrw } from "@/lib/listings/format";
 import { onbidMediaSrc, parcelMediaStore } from "@/lib/media/parcel-media";
-import { RoundDetails, shown } from "./public-auction-details";
+import { RoundDetails, shown } from "./details";
+import type { PublicAuctionRound } from "./public-auction";
 
 /** The parcel's on-bid public auctions as a category page, one card per auction round. */
 export function ParcelPublicAuctionCard({ rounds }: { rounds: PublicAuctionRound[] }) {
-  const t = useTranslations("panels.parcel.publicAuction");
+  const t = useTranslations("parcel.publicAuction");
   if (rounds.length === 0) {
     return <div className="p-6 text-center text-muted">{t("none")}</div>;
   }
@@ -96,7 +95,7 @@ function RoundMedia({ t, photos }: { t: Translate; photos: PublicAuctionRound["p
   );
 }
 
-type Translate = ReturnType<typeof useTranslations<"panels.parcel.publicAuction">>;
+type Translate = ReturnType<typeof useTranslations<"parcel.publicAuction">>;
 
 function rowsOf(t: Translate, r: PublicAuctionRound): [string, string][] {
   const rows: [string, string][] = [];

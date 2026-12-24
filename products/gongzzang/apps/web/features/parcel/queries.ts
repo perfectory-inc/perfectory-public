@@ -3,7 +3,6 @@
 
 import { fetchBuildings } from "@/lib/api/buildings";
 import { fetchCourtAuction } from "@/lib/api/court-auction";
-import { fetchPublicAuction } from "@/lib/api/public-auction";
 import { fetchRealTransaction } from "@/lib/api/real-transaction";
 import { fetchBuildingSites, fetchParcelPlace } from "@/lib/search/data-api";
 
@@ -11,12 +10,6 @@ export const parcelBuildingsQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "buildings", pnu] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildings(pnu, signal),
   staleTime: 5 * 60_000,
-});
-
-export const parcelPublicAuctionQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "public-auction", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchPublicAuction(pnu, signal),
-  staleTime: 60_000,
 });
 
 export const parcelPlaceQuery = (pnu: string) => ({

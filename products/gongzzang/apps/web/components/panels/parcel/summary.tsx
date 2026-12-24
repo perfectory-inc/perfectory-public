@@ -1,37 +1,14 @@
 // apps/web/components/panels/parcel/summary.tsx
 "use client";
 import type { ParcelFact } from "@/features/parcel/fact";
-import {
-  parcelCourtAuctionQuery,
-  parcelPublicAuctionQuery,
-  parcelRealTransactionQuery,
-} from "@/features/parcel/queries";
+import { parcelCourtAuctionQuery, parcelRealTransactionQuery } from "@/features/parcel/queries";
 import { type CourtAuction, courtAuctionTotal } from "@/lib/api/court-auction";
-import type { PublicAuctionRound } from "@/lib/api/public-auction";
 import type { RealTransaction } from "@/lib/api/real-transaction";
 import ko from "@/lib/i18n/ko.json";
 import { ParcelCourtAuctionCard } from "./court-auction";
-import { ParcelPublicAuctionCard } from "./public-auction";
 import { ParcelComparablesCard, ParcelRealTransactionsCard } from "./real-transaction";
 
 const words = ko.panels.parcel.summary;
-
-const publicAuction: ParcelFact<PublicAuctionRound[]> = {
-  id: "publicAuction",
-  text: { name: words.categories.publicAuction },
-  query: parcelPublicAuctionQuery,
-  count: (answer) => answer.length || null,
-  sections: (answer) =>
-    answer
-      ? [
-          {
-            id: "publicAuction",
-            label: words.categories.publicAuction,
-            content: <ParcelPublicAuctionCard rounds={answer} />,
-          },
-        ]
-      : [],
-};
 
 const courtAuction: ParcelFact<CourtAuction | null> = {
   id: "courtAuction",
@@ -72,7 +49,6 @@ const realTransaction: ParcelFact<RealTransaction | null> = {
 
 /** The facts still here; each moves to a folder of its own under `features/parcel/facts`. */
 export const OLD_FACTS = {
-  publicAuction,
   courtAuction,
   realTransaction,
 };
