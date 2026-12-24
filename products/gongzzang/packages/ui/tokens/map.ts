@@ -2,6 +2,8 @@
 
 /** 매물 점: 이 지도의 주인공이라 강조색(theme.css 의 primary-active)을 쓴다. */
 export const LISTING_POINT_COLOR = "#a9583e";
+/** 지금 연 매물의 점: 다른 점과 갈리도록 글자색(theme.css 의 ink)을 쓴다. */
+export const LISTING_OPENED_COLOR = "#141413";
 
 /** 지도 layer fill/outline. */
 export const MAP_LAYER_COLORS = {

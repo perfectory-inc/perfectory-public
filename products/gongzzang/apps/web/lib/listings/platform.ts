@@ -83,6 +83,19 @@ export async function fetchListingFeatures(
   }
 }
 
+/** Where one listing is on the map, for one outside the box or the filters; `null` for one its reader may not see. */
+export async function fetchListingFeature(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ListingFeatureCollection["features"][number] | null> {
+  const listing = await fetchListing(id, signal);
+  if (!listing?.primary_pnu) return null;
+  const query = listQuery({ primary_pnu: listing.primary_pnu }, MAP_PAGE_SIZE, undefined);
+  query.set("f", "geojson");
+  const page = await listPage<ListingFeatureCollection>(query, "application/geo+json", signal);
+  return page.features.find(({ properties }) => properties.listing_id === id) ?? null;
+}
+
 /**
  * One published listing as its reader sees it (as the list); one that is not published (or never was), or that the
  * reader may not see, is `null`, the panel's "not found".

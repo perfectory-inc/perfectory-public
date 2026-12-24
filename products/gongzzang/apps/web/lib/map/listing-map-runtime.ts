@@ -12,6 +12,8 @@ import {
   startFoundationVectorManifestPolling,
 } from "@/lib/map/foundation-vector-source-refresh";
 import {
+  LISTING_OPENED_LAYER,
+  LISTING_OPENED_SOURCE_ID,
   LISTING_POINT_LAYER,
   LISTING_POINT_LAYER_ID,
   LISTING_POINT_SOURCE,
@@ -398,6 +400,10 @@ function setupListingPointLayer(
       mb.addSource(LISTING_POINT_SOURCE_ID, LISTING_POINT_SOURCE);
     if (!mb.getLayer?.(LISTING_POINT_TOUCH_LAYER_ID)) mb.addLayer(LISTING_POINT_TOUCH_LAYER);
     if (!mb.getLayer?.(LISTING_POINT_LAYER_ID)) mb.addLayer(LISTING_POINT_LAYER);
+    if (!mb.getSource?.(LISTING_OPENED_SOURCE_ID)) {
+      mb.addSource(LISTING_OPENED_SOURCE_ID, LISTING_POINT_SOURCE);
+      mb.addLayer(LISTING_OPENED_LAYER);
+    }
     mb.on?.("click", LISTING_POINT_TOUCH_LAYER_ID, (e: unknown) => {
       const { features, point } = e as {
         features?: Parameters<typeof nearestListing>[0];

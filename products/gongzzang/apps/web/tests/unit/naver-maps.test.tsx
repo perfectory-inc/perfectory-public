@@ -7,7 +7,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/lib/panel/use-panel-stack", () => ({ usePanelStack: () => ({ push: vi.fn() }) }));
+vi.mock("@/lib/panel/use-panel-stack", () => ({
+  usePanelStack: () => ({ stack: { entries: [] }, push: vi.fn() }),
+}));
 
 import { ListingMap } from "@/components/listings/listing-map";
 import koMessages from "@/lib/i18n/ko.json";
