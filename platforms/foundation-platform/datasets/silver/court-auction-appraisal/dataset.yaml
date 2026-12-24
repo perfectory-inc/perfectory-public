@@ -1,0 +1,12 @@
+# 법원경매 감정평가: 사건의 회차마다 한 줄.
+table: silver.court_auction_appraisal
+key: [court_office_code, case_no, round_seq]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__case_appraisal
+    columns: [request, read_outcome, body]
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_whole: datasets/functions/court_whole.sql
+sql: rows.sql

@@ -340,7 +340,16 @@
     }
   },
   "personal_names": {
-    "$comment": "The free text a Silver table keeps (매각물건명세서 인수되는 권리·지상권 개요·비고·최선순위 설정, 물건 비고, 제시외건물 비고, 감정요항표) sometimes names a person: measured 2026-10-21 on the prototype's 39,296 물건상세, 258 of 4,269 filled 인수되는 권리, 2,381 of 20,267 명세서 비고 and 154 of 29,275 최선순위 설정 matched a name pattern (\"갑구 제14번 ○○○지분\", \"소유자 ○○○\"), most of the 비고 hits being 공유 지분 words, not names. A name is a 2-4 syllable word right before one of `before`, or right after one of `after` where that word starts a word and is set off by a space, colon or bracket (with the names a comma joins to it), followed by a particle or the end; one of `not_names` (judged without a trailing particle) is not a name. A name is replaced by `mask`. A pattern-and-context recognizer as Microsoft Presidio's PatternRecognizer is; Bronze keeps the text as received. The Silver load (courtauction_silver_stage::names) and its tests read this; nothing else restates it.",
+    "$comment": "The free text a Silver table keeps (매각물건명세서 인수되는 권리·지상권 개요·비고·최선순위 설정, 물건 비고, 제시외건물 비고, 감정요항표) sometimes names a person: measured 2026-10-21 on the prototype's 39,296 물건상세, 258 of 4,269 filled 인수되는 권리, 2,381 of 20,267 명세서 비고 and 154 of 29,275 최선순위 설정 matched a name pattern (\"갑구 제14번 ○○○지분\", \"소유자 ○○○\"), most of the 비고 hits being 공유 지분 words, not names. A name is a 2-4 syllable word right before one of `before`, or right after one of `after` where that word starts a word and is set off by a space, colon or bracket (with the names a comma joins to it), followed by a particle or the end; one of `not_names` (judged without a trailing particle) is not a name. A name is replaced by `mask`. A pattern-and-context recognizer as Microsoft Presidio's PatternRecognizer is; Bronze keeps the text as received. `columns` names the columns of each Silver table that hold such text: every load of the table masks them (the publisher's personal_names), whichever SQL shapes its rows.",
+    "columns": {
+      "silver.court_auction_survey": ["possession_summary", "first_possession", "second_possession", "lease_text"],
+      "silver.court_auction_survey_property": ["possession_text", "remarks"],
+      "silver.court_auction_survey_tenant": ["leased_part_raw", "possession_text", "remarks"],
+      "silver.court_auction_appraisal": ["opinion"],
+      "silver.court_auction_appraisal_point": ["content"],
+      "silver.court_auction_item_spec": ["assumed_rights", "superficies", "spec_remarks", "first_rank_setting", "item_remarks"],
+      "silver.court_auction_item_annex": ["remarks"]
+    },
     "mask": "○○○",
     "name_syllables": [2, 4],
     "before": ["지분"],

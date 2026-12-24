@@ -219,6 +219,8 @@ pub mod courtauction_silver_stage;
 /// The served parcel boundaries and the fold of staff edits.
 pub mod parcel_boundary_served_stage;
 
+/// The masking of a person's name in the free text a table keeps.
+pub mod personal_names;
 /// The one place-identity resolver every parcel source calls at ingestion.
 pub mod place_identity_stage;
 /// Each shared read part against a recording catalog with its jobs' lists.

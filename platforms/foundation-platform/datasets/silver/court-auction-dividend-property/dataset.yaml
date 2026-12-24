@@ -1,0 +1,13 @@
+# 법원경매 배당요구종기 공고의 물건: 주소와 용도, 등기 고유번호.
+table: silver.court_auction_dividend_property
+key: [court_office_code, case_no, object_seq]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__dividend_notice
+    columns: [read_outcome, body]
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+  court_whole: datasets/functions/court_whole.sql
+sql: rows.sql
