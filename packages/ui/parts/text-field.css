@@ -35,6 +35,10 @@
   padding: 10px 12px;
 }
 
+.text-field__box--tall {
+  max-height: 70vh;
+}
+
 .text-field__box.is-hovered {
   background-color: var(--bg-hover);
 }

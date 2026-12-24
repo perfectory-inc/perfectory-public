@@ -91,3 +91,7 @@
 .text--nowrap {
   white-space: nowrap;
 }
+
+.text--lines {
+  white-space: pre-wrap;
+}

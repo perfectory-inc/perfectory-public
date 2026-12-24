@@ -14,7 +14,15 @@ export type TextButtonProps = {
   back?: boolean;
   title?: string;
   children: ReactNode;
-} & ({ href: string; newWindow?: boolean } | { onPress: () => void; disabled?: boolean });
+} & (
+  | { href: string; newWindow?: boolean }
+  | {
+      onPress: () => void;
+      disabled?: boolean;
+      /** 아래로 펼치는 버튼이면 지금 펼쳐졌는지. */
+      expanded?: boolean;
+    }
+);
 
 /** 바탕 없이 글만 있는 버튼. `href` 를 주면 가는 길이다. */
 export function TextButton({
@@ -45,9 +53,14 @@ export function TextButton({
       </Link>
     );
   }
-  const { disabled = false, onPress } = act;
+  const { disabled = false, expanded, onPress } = act;
   return (
-    <Button onPress={onPress} isDisabled={disabled} className={className}>
+    <Button
+      onPress={onPress}
+      isDisabled={disabled}
+      {...(expanded === undefined ? {} : { "aria-expanded": expanded })}
+      className={className}
+    >
       {body}
     </Button>
   );
