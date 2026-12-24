@@ -9,7 +9,6 @@ import { Facts } from "@/components/panels/facts";
 import { BuildingUnsaid } from "@/components/panels/listing/building-unsaid";
 import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
-import { parcelMediaStore } from "@/lib/api/public-auction";
 import { optionsOf } from "@/lib/listings/asset-fields";
 import { formatAreaM2, formatAreaPyeong, formatPriceKrw } from "@/lib/listings/format";
 import { type Lot, useListingLand } from "@/lib/listings/land";
@@ -23,6 +22,7 @@ import {
 } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
 import { isBuilding, isLand, isUnit, scopeOf } from "@/lib/listings/schema";
+import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { type StoredFile, storedPhoto } from "@/lib/media/photo-src";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";

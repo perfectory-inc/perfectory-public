@@ -2,10 +2,10 @@
 import { Badge, Card } from "@gongzzang/ui";
 import { useTranslations } from "next-intl";
 import { PhotoTile } from "@/components/media/photo-grid";
-import { parcelMediaStore } from "@/lib/api/public-auction";
 import { useOfferedBadges } from "@/lib/listings/offered";
 import { descriptionText, type Listing, lacksBuilding } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
+import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { storedPhoto } from "@/lib/media/photo-src";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 

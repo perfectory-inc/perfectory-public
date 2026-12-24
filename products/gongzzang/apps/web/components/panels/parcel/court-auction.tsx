@@ -8,8 +8,8 @@ import type {
   CourtAuctionRound,
   CourtAuctionSaleResult,
 } from "@/lib/api/court-auction";
-import { onbidMediaSrc, parcelMediaStore } from "@/lib/api/public-auction";
 import { formatPriceKrw } from "@/lib/listings/format";
+import { onbidMediaSrc, parcelMediaStore } from "@/lib/media/parcel-media";
 
 /** The parcel's 법원경매 (court auctions) as a category page: one card per item in progress, then
  * the parcel's 매각결과, newest first.

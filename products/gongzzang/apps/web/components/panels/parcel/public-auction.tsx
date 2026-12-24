@@ -4,8 +4,9 @@ import { partition } from "es-toolkit";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { PhotoGrid } from "@/components/media/photo-grid";
-import { onbidMediaSrc, type PublicAuctionRound, parcelMediaStore } from "@/lib/api/public-auction";
+import type { PublicAuctionRound } from "@/lib/api/public-auction";
 import { formatAreaM2, formatPriceKrw } from "@/lib/listings/format";
+import { onbidMediaSrc, parcelMediaStore } from "@/lib/media/parcel-media";
 import { RoundDetails, shown } from "./public-auction-details";
 
 /** The parcel's on-bid public auctions as a category page, one card per auction round. */

@@ -1,10 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  fetchPublicAuction,
-  joinBlocks,
-  onbidMediaSrc,
-  PublicAuctionDocumentSchema,
-} from "./public-auction";
+import { onbidMediaSrc } from "@/lib/media/parcel-media";
+import { fetchPublicAuction, joinBlocks, PublicAuctionDocumentSchema } from "./public-auction";
 
 vi.mock("@/lib/env", () => ({
   env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },

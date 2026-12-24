@@ -10,7 +10,7 @@ vi.stubEnv("NEXT_PUBLIC_TILES_MANIFEST_URL", "https://tiles.example.test/runtime
 
 const { proxy } = await import("@/proxy");
 const { preconnectDataOrigins } = await import("@/lib/browser-data-origins");
-const { parcelMediaStore } = await import("@/lib/api/public-auction");
+const { parcelMediaStore } = await import("@/lib/media/parcel-media");
 const { photoSrc } = await import("@/lib/media/photo-src");
 
 describe("preconnect hints", () => {

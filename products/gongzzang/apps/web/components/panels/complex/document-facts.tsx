@@ -3,7 +3,7 @@
 import { Badge } from "@gongzzang/ui";
 import { useTranslations } from "next-intl";
 import type { ComplexDocumentFacts } from "@/lib/api/complexes";
-import { parcelMediaStore } from "@/lib/api/public-auction";
+import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { mediaFileSrc } from "@/lib/media/photo-src";
 
 type Kind = NonNullable<ComplexDocumentFacts["kinds"]["land_use_area"]>;

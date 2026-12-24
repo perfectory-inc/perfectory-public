@@ -2,13 +2,13 @@
 "use client";
 import type { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import {
-  onbidMediaSrc,
-  type PublicAuctionAnnouncement,
-  type PublicAuctionItem,
-  type PublicAuctionRound,
+import type {
+  PublicAuctionAnnouncement,
+  PublicAuctionItem,
+  PublicAuctionRound,
 } from "@/lib/api/public-auction";
 import { formatPriceKrw } from "@/lib/listings/format";
+import { onbidMediaSrc } from "@/lib/media/parcel-media";
 
 // What a buyer reads about a round beyond its card: the item's detail, the
 // 공매재산명세서 and rights, the bid conditions and every round's schedule, earlier rounds' results,
