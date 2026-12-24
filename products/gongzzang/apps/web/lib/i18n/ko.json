@@ -465,7 +465,6 @@
         },
         "sections": {
           "land": "토지",
-          "factories": "등록공장",
           "buildings": "건물",
           "registerMasters": "총괄표제부",
           "buildingPermits": "인허가 이력",
@@ -479,12 +478,6 @@
           "source": "건축물대장 부속지번",
           "open": "필지 보기",
           "more": "{shown}건만 보임 · 전체 {total}건"
-        },
-        "factories": {
-          "title": "등록공장 {count}곳",
-          "complex": "단지명 {name}",
-          "products": "생산품 {products}",
-          "more": "{shown}곳만 보임 · 전체 {total}곳"
         },
         "registerMasters": {
           "title": "총괄표제부 {count}건",

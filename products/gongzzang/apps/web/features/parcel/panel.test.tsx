@@ -147,25 +147,6 @@ describe("parcel panel sections", () => {
     expect(screen.queryByText("임야소유")).toBeNull();
   });
 
-  it("shows the parcel's 등록공장 in the source's words, with no source note", async () => {
-    renderParcel(parcel(), {
-      factories: {
-        records: [
-          { company_name: "가정밀", complex_name: "가산업단지", products: "금형" },
-          { company_name: "나공업", complex_name: null, products: null },
-        ],
-        total: 3,
-      },
-    });
-    expect(await screen.findByText("등록공장 3곳")).toBeTruthy();
-    expect(anchors()).toContain("등록공장");
-    expect(screen.getByText("가정밀")).toBeTruthy();
-    expect(screen.getByText("단지명 가산업단지 · 생산품 금형")).toBeTruthy();
-    expect(screen.getByText("나공업")).toBeTruthy();
-    expect(screen.getByText("2곳만 보임 · 전체 3곳")).toBeTruthy();
-    expect(screen.queryByText(/전국등록공장현황/)).toBeNull();
-  });
-
   it("shows the parcel's 총괄표제부 in the register's words, without empty or zero figures", async () => {
     renderParcel(parcel(), {
       registerMasters: {

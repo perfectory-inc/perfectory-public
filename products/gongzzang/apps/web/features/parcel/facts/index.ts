@@ -3,6 +3,8 @@ import type { ParcelFact } from "../fact";
 import { demolitions } from "./demolitions";
 import { energy } from "./energy";
 
+import { factories } from "./factories";
+
 /**
  * What the panel says of a parcel, in its order. A fact is added here and nowhere else: the panel, its words and its
  * failures all read this list.
@@ -13,7 +15,7 @@ export const FACTS: readonly ParcelFact[] = [
   old.courtAuction,
   old.realTransaction,
   old.land,
-  old.factories,
+  factories,
   old.buildings,
   old.registerMasters,
   old.buildingPermits,

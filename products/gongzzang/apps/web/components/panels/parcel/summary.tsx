@@ -16,7 +16,6 @@ import {
 } from "@/lib/api/building-permits";
 import type { Building, BuildingsResponse } from "@/lib/api/buildings";
 import { type CourtAuction, courtAuctionTotal } from "@/lib/api/court-auction";
-import type { Factories } from "@/lib/api/factories";
 import { distanceLabel, NEAREST, type Nearby } from "@/lib/api/nearby";
 import { latestChange, type Ownership, ownerKinds } from "@/lib/api/ownership";
 import type { ParcelDocument } from "@/lib/api/parcels";
@@ -43,7 +42,6 @@ import {
   parcelBuildingPermitsQuery,
   parcelBuildingsQuery,
   parcelCourtAuctionQuery,
-  parcelFactoriesQuery,
   parcelListingsQuery,
   parcelNearbyQuery,
   parcelOwnershipQuery,
@@ -64,22 +62,6 @@ const land: ParcelFact<Ownership | null> = {
   sections(answer, { data }) {
     const content = <LandSection data={data} ownership={answer ?? null} />;
     return [{ id: "land", label: words.sections.land, content }];
-  },
-};
-
-const factories: ParcelFact<Factories | null> = {
-  id: "factories",
-  text: { name: words.sections.factories },
-  query: parcelFactoriesQuery,
-  sections(answer) {
-    if (!(answer && answer.records.length > 0)) return [];
-    return [
-      {
-        id: "factories",
-        label: words.sections.factories,
-        content: <FactoriesSection factories={answer} />,
-      },
-    ];
   },
 };
 
@@ -250,7 +232,6 @@ const realTransaction: ParcelFact<RealTransaction | null> = {
 /** The facts still here; each moves to a folder of its own under `features/parcel/facts`. */
 export const OLD_FACTS = {
   land,
-  factories,
   buildings,
   registerMasters,
   buildingPermits,
@@ -545,41 +526,6 @@ function SubParcelsSection({ links }: { links: SubParcels }) {
         </Group>
       )}
     </div>
-  );
-}
-
-/**
- * 등록공장 from the registered-factory lane: the factories whose 공장주소 is this parcel,
- * each in the provider's words (회사명, 단지명, 생산품). A value the source leaves out is not shown.
- */
-function FactoriesSection({ factories }: { factories: Factories }) {
-  const t = useTranslations("panels.parcel.summary");
-  return (
-    <Group title={t("factories.title", { count: factories.total })}>
-      <ul className="flex flex-col gap-2">
-        {factories.records.map((record) => (
-          <li
-            key={[record.company_name, record.complex_name, record.products].join("|")}
-            className="rounded-md border border-hairline px-3 py-2 text-body-sm"
-          >
-            <div className="font-semibold text-ink">{record.company_name ?? t("none")}</div>
-            <div className="text-muted">
-              {[
-                record.complex_name ? t("factories.complex", { name: record.complex_name }) : null,
-                record.products ? t("factories.products", { products: record.products }) : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </div>
-          </li>
-        ))}
-      </ul>
-      {factories.total > factories.records.length && (
-        <p className="text-caption text-muted">
-          {t("factories.more", { shown: factories.records.length, total: factories.total })}
-        </p>
-      )}
-    </Group>
   );
 }
 

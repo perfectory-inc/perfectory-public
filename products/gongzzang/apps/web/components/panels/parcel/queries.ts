@@ -5,7 +5,6 @@
 import { fetchBuildingPermits } from "@/lib/api/building-permits";
 import { fetchBuildings } from "@/lib/api/buildings";
 import { fetchCourtAuction } from "@/lib/api/court-auction";
-import { fetchFactories } from "@/lib/api/factories";
 import { fetchNearby } from "@/lib/api/nearby";
 import { fetchOwnership } from "@/lib/api/ownership";
 import { fetchPublicAuction } from "@/lib/api/public-auction";
@@ -57,13 +56,6 @@ export const parcelPlaceQuery = (pnu: string) => ({
 export const parcelBuildingSitesQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "building-sites", pnu] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildingSites(pnu, signal),
-  staleTime: 60 * 60_000,
-});
-
-export const parcelFactoriesQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "factories", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchFactories(pnu, signal),
-  // The 등록공장 file is a yearly edition.
   staleTime: 60 * 60_000,
 });
 
