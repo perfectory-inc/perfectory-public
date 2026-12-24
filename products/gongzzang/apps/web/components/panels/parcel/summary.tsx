@@ -6,7 +6,6 @@ import type { ReactNode } from "react";
 import { Group, type Parcel, type ParcelFact, Rows } from "@/features/parcel/fact";
 import type { Building, BuildingsResponse } from "@/lib/api/buildings";
 import { type CourtAuction, courtAuctionTotal } from "@/lib/api/court-auction";
-import { distanceLabel, NEAREST, type Nearby } from "@/lib/api/nearby";
 import { latestChange, type Ownership, ownerKinds } from "@/lib/api/ownership";
 import type { ParcelDocument } from "@/lib/api/parcels";
 import type { PublicAuctionRound } from "@/lib/api/public-auction";
@@ -31,7 +30,6 @@ import {
   parcelBuildingsQuery,
   parcelCourtAuctionQuery,
   parcelListingsQuery,
-  parcelNearbyQuery,
   parcelOwnershipQuery,
   parcelPublicAuctionQuery,
   parcelRealTransactionQuery,
@@ -71,18 +69,6 @@ const buildings: ParcelFact<BuildingsResponse> = {
       <BuildingsSection pnu={parcel.pnu} buildings={listed} none={none} landRights={landRights} />
     );
     return [{ id: "buildings", label: words.sections.buildings, content }];
-  },
-};
-
-const nearby: ParcelFact<Nearby | null> = {
-  id: "nearby",
-  text: { name: words.sections.nearby },
-  query: parcelNearbyQuery,
-  sections(answer) {
-    if (!answer) return [];
-    return [
-      { id: "nearby", label: words.sections.nearby, content: <NearbySection nearby={answer} /> },
-    ];
   },
 };
 
@@ -188,7 +174,6 @@ const realTransaction: ParcelFact<RealTransaction | null> = {
 export const OLD_FACTS = {
   land,
   buildings,
-  nearby,
   subParcels,
   rules,
   listings,
@@ -479,51 +464,6 @@ function SubParcelsSection({ links }: { links: SubParcels }) {
         </Group>
       )}
     </div>
-  );
-}
-
-/**
- * 주변 from the nearby lane: the nearest 공항·철도역·도시철도역·초중등학교·대학 in the
- * providers' words with the distance from the parcel's centroid, the 상가 around it and the 고속도로
- * 출입시설 of its 시군구. An entry the files have nothing for is not shown.
- */
-function NearbySection({ nearby }: { nearby: Nearby }) {
-  const t = useTranslations("panels.parcel.summary.nearby");
-  const rows: [string, ReactNode][] = NEAREST.flatMap((key) => {
-    const point = nearby[key];
-    if (!point) return [];
-    const detail =
-      "route_name" in point
-        ? point.route_name
-        : "school_level" in point
-          ? point.school_level
-          : "school_kind" in point
-            ? point.school_kind
-            : null;
-    const name = [point.name, detail].filter(Boolean).join(" · ") || t("unnamed");
-    return [
-      [t(key), t("point", { name, distance: distanceLabel(point.distance_m) })] as [
-        string,
-        ReactNode,
-      ],
-    ];
-  });
-  rows.push([t("stores"), t("storeCount", { count: nearby.commercial_store_count })]);
-  const access = nearby.highway_access_points;
-  return (
-    <Group title={t("title")}>
-      <Rows rows={rows} />
-      {access && access.records.length > 0 && (
-        <div className="flex flex-col gap-1 text-body-sm">
-          <div className="text-muted">{t("highway", { count: access.total })}</div>
-          <div className="text-ink">
-            {access.records
-              .map((r) => [r.route_name, r.facility_name].filter(Boolean).join(" "))
-              .join(" · ")}
-          </div>
-        </div>
-      )}
-    </Group>
   );
 }
 

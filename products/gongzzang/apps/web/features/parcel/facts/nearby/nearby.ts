@@ -1,15 +1,15 @@
 import type { z } from "zod";
-import { PnuSchema } from "./building-edge";
-import { parcelLaneDocument } from "./edge-document";
+import { PnuSchema } from "@/lib/api/building-edge";
+import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelNearbyByPnuSchema as Generated } from "./nearby.generated";
 
 // What is near a parcel is its own by-PNU document on the parcel edge (`parcel-nearby` lane): the
 // nearest 공항·철도역·도시철도역·초중등학교·대학 with the distance from the parcel's centroid, the 상가 count around
 // it and the 고속도로 출입시설 of its 시군구, computed in Gold. The document's shape is the schema
 // registry's.
-export const NearbyDocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
 
-export type Nearby = z.infer<typeof NearbyDocumentSchema>["nearby"];
+export type Nearby = z.infer<typeof DocumentSchema>["nearby"];
 
 /** The nearest-point entries, in the order the panel lists them. */
 export const NEAREST = [
@@ -27,7 +27,7 @@ export function distanceLabel(metres: number): string {
 
 /** A parcel the lane has no document for (not published yet): null, not a failure. */
 export async function fetchNearby(pnu: string, signal?: AbortSignal): Promise<Nearby | null> {
-  const document = await parcelLaneDocument("nearby", NearbyDocumentSchema, pnu, signal);
+  const document = await parcelLaneDocument("nearby", DocumentSchema, pnu, signal);
   if (document === null) return null;
   return document.nearby;
 }

@@ -4,7 +4,6 @@
 
 import { fetchBuildings } from "@/lib/api/buildings";
 import { fetchCourtAuction } from "@/lib/api/court-auction";
-import { fetchNearby } from "@/lib/api/nearby";
 import { fetchOwnership } from "@/lib/api/ownership";
 import { fetchPublicAuction } from "@/lib/api/public-auction";
 import { fetchRealTransaction } from "@/lib/api/real-transaction";
@@ -54,14 +53,6 @@ export const parcelPlaceQuery = (pnu: string) => ({
 export const parcelBuildingSitesQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "building-sites", pnu] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildingSites(pnu, signal),
-  staleTime: 60 * 60_000,
-});
-
-export const parcelNearbyQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "nearby", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchNearby(pnu, signal),
-  // Computed in Gold from the facility files (the school file monthly, the others yearly or irregularly)
-  // and the quarterly 상가 file.
   staleTime: 60 * 60_000,
 });
 

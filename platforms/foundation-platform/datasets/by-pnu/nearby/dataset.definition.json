@@ -282,7 +282,7 @@
         },
         {
           "name": "web",
-          "at": "products/gongzzang/apps/web/lib/api/nearby.generated.ts",
+          "at": "products/gongzzang/apps/web/features/parcel/facts/nearby/nearby.generated.ts",
           "reason": "the parcel panel's 주변 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
           "reads": [
             {
