@@ -60,7 +60,7 @@ function takeDown(status: Status | undefined): string {
   if (status === undefined) return "매물이 이미 지워져 내릴 것이 없습니다.";
   if (status === "published" || status === "paused") return "매물이 바로 내려가고, 직원이 다시 올릴 수 없습니다.";
   if (status === "closed") return "매물이 이미 내려가 있어 바뀌는 것이 없습니다.";
-  return "마지막 판이 게시 중이 아니라 매물이 내려가지 않습니다. 앞서 게시한 판이 있으면 손님에게 계속 보입니다.";
+  return "마지막 판이 공개 중이 아니라 매물이 내려가지 않습니다. 앞서 공개한 판이 있으면 손님에게 계속 보입니다.";
 }
 
 /** What pressing the decision does, as the listing and member services do it. */
@@ -80,7 +80,7 @@ export function decisionEffects(
   const told = {
     take_down: "매물이 내려갔다",
     warn: "경고를 받았다",
-    restrict: "게시가 제한됐다",
+    restrict: "새 매물 올리기가 제한됐다",
   }[decision];
   return [what, `신고한 회원에게 처리됐다는 알림이, 매물을 올린 회원에게 ${told}는 알림이 갑니다.`, once];
 }
@@ -91,7 +91,7 @@ export function decisionOutcome(
   before: Status | undefined,
   after: Status | undefined,
 ): string {
-  if (decision !== "take_down") return `${DECISION_LABEL[decision]}(으)로 기록했습니다.`;
+  if (decision !== "take_down") return `「${DECISION_LABEL[decision]}」 결정을 기록했습니다.`;
   if (after === "closed" && before !== "closed") return "매물을 내렸습니다.";
-  return `결정은 기록했지만 이번에 내려간 매물은 없습니다. ${after === "closed" || after === undefined ? "이미 내려가 있었습니다." : "마지막 판이 게시 중이 아니었습니다. 앞서 게시한 판이 아직 보이는지 매물에서 확인해 주세요."}`;
+  return `결정은 기록했지만 이번에 내려간 매물은 없습니다. ${after === "closed" || after === undefined ? "이미 내려가 있었습니다." : "마지막 판이 공개 중이 아니었습니다. 앞서 공개한 판이 아직 보이는지 매물에서 확인해 주세요."}`;
 }
