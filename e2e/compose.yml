@@ -47,7 +47,7 @@ services:
     environment: { POSTGRES_USER: "${DB_ADMIN}", POSTGRES_DB: postgres, POSTGRES_PASSWORD: "${SECRET:?run.sh sets it}" }
     healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -d, postgres], interval: 2s, retries: 30 }
 
-  # KMS, S3, SQS and Textract (moto; every reading finds no words, so staff paint each paper), behind AWS's own host names (Caddyfile).
+  # KMS, S3, Secrets Manager, SQS and Textract (moto; every reading finds no words, so staff paint each paper), behind AWS's own host names (Caddyfile).
   aws:
     <<: *service
     image: motoserver/moto:5.2.7@sha256:9d6a02f85c40484818cece7a5f54cb27ca4a5eabcfe395c8da1462dcd4997219
@@ -55,7 +55,7 @@ services:
   edge:
     <<: *service
     image: caddy:2.11.9@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7
-    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "${RUN}/edge.pem:/e2e/edge.pem:ro", "${RUN}/edge.key:/e2e/edge.key:ro"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro", "${RUN}/edge.pem:/e2e/edge.pem:ro", "${RUN}/edge.key:/e2e/edge.key:ro", "${RUN}/tax:/e2e/tax:ro"]
     environment: { ISSUER_HOST: "${ISSUER_HOST}", API_HOST: "${API_HOST}", WEB_HOST: "${WEB_HOST}", CONSOLE_HOST: "${CONSOLE_HOST}", R2_BUCKET: "${R2_BUCKET}", REGION: "${REGION}", MEMBER_KEYS_BUCKET: "${MEMBER_KEYS_BUCKET}", LEDGER_BUCKET: "${LEDGER_BUCKET}", MEMBER_PAPERS_BUCKET: "${MEMBER_PAPERS_BUCKET}" }
     ports: ["127.0.0.1:443:443"]
     networks:
@@ -72,6 +72,7 @@ services:
           - sqs.${REGION}.amazonaws.com
           - textract.${REGION}.amazonaws.com
           - s3.${REGION}.amazonaws.com
+          - secretsmanager.${REGION}.amazonaws.com
           - ${MEMBER_KEYS_BUCKET}.s3.${REGION}.amazonaws.com
           - ${LEDGER_BUCKET}.s3.${REGION}.amazonaws.com
           - ${MEMBER_PAPERS_BUCKET}.s3.${REGION}.amazonaws.com
@@ -247,6 +248,16 @@ services:
       FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL: https://${API_HOST}
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR: r2-vend
       FOUNDATION_PLATFORM_LISTING_API_PHOTO_VENDOR_ALIAS: listing_photos
+  # The daily standing run as Dagster runs it: its asset, from the code location's own definitions.
+  standing:
+    <<: *service
+    profiles: [once]
+    image: e2e-code-location:local
+    command: [sh, -c, 'mkdir "$$DAGSTER_HOME" && exec dagster asset materialize --module-name foundation_dagster.definitions --select "key:\"members/standing\""']
+    environment:
+      <<: [*trust, *aws]
+      AWS_CA_BUNDLE: /e2e/ca.pem
+      DAGSTER_HOME: /tmp/dagster
 
   gongzzang-api:
     <<: *service

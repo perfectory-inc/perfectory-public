@@ -13,7 +13,7 @@ images="$1"
 tries=0
 
 RUN="$(mktemp -d)"; export RUN
-mkdir -m 777 "$RUN/tokens" "$RUN/results"
+mkdir -m 777 "$RUN/tokens" "$RUN/results"; mkdir -m 755 "$RUN/tax"
 SECRET="$(openssl rand -hex 16)"; export SECRET
 PASSWORD="E2e-$(openssl rand -hex 12)!"; export PASSWORD STAFF_LOGIN=staff@example.test
 LONG_SECRET="$SECRET$SECRET"; export LONG_SECRET
@@ -64,6 +64,10 @@ openssl req -newkey rsa:2048 -nodes -subj /CN=edge -keyout "$RUN/edge.key" -out 
 openssl x509 -req -in "$RUN/edge.csr" -CA "$RUN/ca.pem" -CAkey "$RUN/ca.key" -CAcreateserial -days 2 \
   -extfile <(printf 'subjectAltName=%s' "$names") -out "$RUN/edge.pem" 2>/dev/null
 chmod 644 "$RUN"/*.pem "$RUN/edge.key"; chmod 755 "$RUN"
+
+# What the tax office says of the one business: its status code, none for a number it does not know.
+tax_office_says() { printf %s "$1" >"$RUN/tax/code"; }
+tax_office_says 01
 
 echo "== databases"
 # Every login's password, under the names the bootstraps read.
@@ -197,4 +201,30 @@ wait "$browsers" || { cat "$RUN/browsers.log"; exit 1; }
 EDGE_NAMES="$(compose config --format json | jq -er '.services.edge.networks.default.aliases | join(",")')"; export EDGE_NAMES
 sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 ${EDGE_NAMES//,/ }"
 (cd "$here" && pnpm test)
+
+echo "== the daily standing run"
+# The secrets the contract lets the run's role read (infra/aws/member-standing.tf), and no other: a run that asks for
+# another is refused, as AWS refuses it.
+contract '.database.foundation as $db | [.secrets.declared | to_entries[] | select(.value.readers | index("aws:member_standing")) | .key as $name
+  | ([$db | to_entries[] | select(.value == $name) | .key | rtrimstr("_secret")] | first) as $role
+  | {Name: $name, SecretString: (if $role then ({username: $db["\($role)_username"], password: env.SECRET, host: "db", port: 5432, dbname: $db.name} | tojson)
+                                 else env.SECRET end)}] | tojson' |
+  compose exec -T aws python -c "
+import boto3, json, sys
+at = {'endpoint_url': 'http://127.0.0.1:5000', 'region_name': '$REGION', 'aws_access_key_id': 'e2e', 'aws_secret_access_key': 'e2e'}
+for secret in json.load(sys.stdin): boto3.client('secretsmanager', **at).create_secret(**secret)"
+# standing <tax office's code> <what the run's counts must say> <the listing's status after it>
+standing() {
+  local counts status
+  tax_office_says "$1"
+  once standing >"$RUN/standing.log" 2>&1 || { cat "$RUN/standing.log"; return 1; }
+  counts="$(sed -n 's/.*member standing: //p' "$RUN/standing.log" | tail -1)"
+  status="$(compose exec -T db psql --no-psqlrc --set ON_ERROR_STOP=1 -At -U "$DB_ADMIN" -d foundation -c 'SELECT status FROM listing.listing_current')"
+  echo "the tax office says '$1': $counts, the listing is $status"
+  [[ "$status" == "$3" ]] && jq -e "$2" >/dev/null <<<"$counts"
+}
+standing "" '.businesses_asked == 1 and .businesses_unknown == 1 and .listings_paused == 0 and .business_ended == 0' published
+standing 02 '.businesses_suspended == 1 and .listings_paused == 1 and .business_ended == 0' paused
+standing 01 '.businesses_changed == 1 and .listings_resumed == 1' published
+standing 03 '.business_ended == 1 and .listings_closed == 1' closed
 compose down --volumes --timeout 1
