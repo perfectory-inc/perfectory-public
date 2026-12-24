@@ -1,0 +1,155 @@
+# 공공데이터포털 파일데이터: 무엇을 받는가. 어떻게 묻는지는 crates/collect/src/sources/data_go_kr_file_data.rs 에,
+# 받은 것을 표로 읽는 법은 옆의 data-go-kr-file-data.contract.json 에 있다.
+provider: data.go.kr
+base_url: https://www.data.go.kr
+user_agent: "foundation-platform-data-go-kr-file-collector/4 (one check per file per day)"
+request_timeout_seconds: 120
+datasets:
+  registered_factory:
+    name_ko: 한국산업단지공단 전국등록공장현황
+    institution_ko: 한국산업단지공단
+    published: yearly
+    mode:
+      files:
+        pk: "15105482"
+        format: zip
+  highway_access_point:
+    name_ko: 한국도로공사_출입시설 준공년도
+    institution_ko: 한국도로공사
+    published: irregularly
+    mode:
+      files:
+        pk: "15116370"
+        format: csv
+  household_count:
+    name_ko: 행정안전부_지역별(행정동) 세대원수별 주민등록 세대수
+    institution_ko: 행정안전부
+    published: monthly
+    mode:
+      files:
+        pk: "15097974"
+        format: csv
+  dong_population:
+    name_ko: 행정안전부_지역별(행정동) 성별 연령별 주민등록 인구수
+    institution_ko: 행정안전부
+    published: monthly
+    mode:
+      files:
+        pk: "15097972"
+        format: csv
+  railway_station:
+    name_ko: 국가철도공단_철도역 정보
+    institution_ko: 국가철도공단
+    published: irregularly
+    mode:
+      files:
+        pk: "15067652"
+        format: csv
+  port:
+    name_ko: 해양수산부_항만정보
+    institution_ko: 해양수산부
+    published: irregularly
+    mode:
+      files:
+        pk: "15088273"
+        format: csv
+  airport:
+    name_ko: 한국공항공사_공항 위치정보
+    institution_ko: 한국공항공사
+    published: irregularly
+    mode:
+      files:
+        pk: "15002851"
+        format: csv
+  commercial_district:
+    name_ko: 소상공인시장진흥공단_상가(상권)정보
+    institution_ko: 소상공인시장진흥공단
+    published: quarterly
+    mode:
+      files:
+        pk: "15083033"
+        format: zip
+        request_timeout_seconds: 900
+  adm_dong_code_linkage:
+    name_ko: 국가데이터처_법정동 연계정보
+    institution_ko: 국가데이터처
+    published: quarterly
+    mode:
+      files:
+        pk: "15136368"
+        format: csv
+  school_location:
+    name_ko: 전국초중등학교위치표준데이터
+    institution_ko: 한국교육시설안전원
+    published: monthly
+    mode:
+      pages:
+        pk: "15021148"
+        max_pages: 3
+  university:
+    name_ko: 전국대학및전문대학정보표준데이터
+    institution_ko: 한국대학교육협의회
+    published: yearly
+    mode:
+      pages:
+        pk: "15107736"
+        max_pages: 1
+  subway_station:
+    name_ko: 전국도시철도역사정보표준데이터
+    institution_ko: 국가철도공단
+    published: yearly
+    mode:
+      pages:
+        pk: "15013205"
+        max_pages: 1
+  standard_land_price:
+    name_ko: 국토교통부_표준지공시지가
+    institution_ko: 국토교통부
+    published: yearly
+    mode:
+      files:
+        pk: "15004246"
+        format: csv
+        request_timeout_seconds: 900
+  elevator_installation:
+    name_ko: 한국승강기안전공단_승강기 설치 현황
+    institution_ko: 한국승강기안전공단
+    published: irregularly
+    mode:
+      files:
+        pk: "15112638"
+        format: zip
+        request_timeout_seconds: 600
+  knowledge_industry_center:
+    name_ko: 한국산업단지공단_전국지식산업센터현황
+    institution_ko: 한국산업단지공단
+    published: irregularly
+    mode:
+      files:
+        pk: "15117154"
+        format: zip
+  pension_workplace:
+    # 지난 판 130개(2026-11-22, 한 판 81~121MB): 한 번에 20개면 일곱 번에 다 받는다.
+    # 지금 판은 CP949 CSV 하나, 589,413줄(2026-11-22). 사업자등록번호는 앞 여섯 자리뿐이고 주소에 지번·건물번호가 없다. Silver 표는 아직 없다.
+    name_ko: 국민연금공단 국민연금 가입 사업장 내역
+    institution_ko: 국민연금공단
+    published: monthly
+    mode:
+      files:
+        pk: "15083277"
+        format: csv
+        request_timeout_seconds: 900
+        past_per_run: 20
+  employment_insurance_workplace:
+    # 지난 판 16개(2026-11-22, zip 14·CSV 2, 한 판 14~526MB): 한 번에 4개면 네 번에 다 받는다.
+    # 지금 판은 CSV 셋(앞 둘 UTF-8, 셋째 CP949)이 든 zip, 2,607,699줄(2026-11-22). 사업자등록번호 열 자리와 건물번호까지의 주소가 있다.
+    # 지난 판 둘은 이름만 같은 다른 자료다(2018-06 보험료 고지정보, 2019-06-25 상세정보 조회). Silver 표는 아직 없다.
+    name_ko: 근로복지공단 고용·산재보험 가입 현황
+    institution_ko: 근로복지공단
+    published: yearly
+    mode:
+      files:
+        pk: "15002150"
+        format: zip
+        request_timeout_seconds: 900
+        past_per_run: 4

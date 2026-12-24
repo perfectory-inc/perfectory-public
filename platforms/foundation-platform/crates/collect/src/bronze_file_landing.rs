@@ -67,6 +67,8 @@ pub struct Landed {
     pub size_bytes: u64,
     /// Recorded by this run: false when Bronze already held the same bytes at the key.
     pub new: bool,
+    /// The ingestion run of this landing.
+    pub run_id: IngestionRunId,
 }
 
 /// Lands one file in an ingestion run of its own. The plan is made for the run's id. A refused
@@ -163,6 +165,7 @@ where
         checksum_sha256,
         size_bytes,
         new: row.ingestion_run_id == run.id,
+        run_id: run.id,
     })
 }
 
@@ -308,7 +311,7 @@ where
 }
 
 /// The error as a run row or an evidence file keeps it: the whole chain, cut to a bounded length.
-pub(crate) fn failure_message(error: &anyhow::Error) -> String {
+pub fn failure_message(error: &anyhow::Error) -> String {
     let message = format!("{error:#}");
     if message.len() <= MAX_FAILURE_MESSAGE_BYTES {
         return message;

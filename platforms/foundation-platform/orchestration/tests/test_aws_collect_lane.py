@@ -165,8 +165,8 @@ sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 
 
 class Run(unittest.TestCase):
-    # A lane whose host copy runs beside it (overlap): with no state at all it waits for the host's.
-    LANE = "registered_factory_collect"
+    # A lane that keeps its state in an object of its own.
+    LANE = "legal_dong_code_changes"
 
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()
@@ -205,7 +205,7 @@ class Run(unittest.TestCase):
         self.assertEqual(store.puts, [])
 
     def test_with_no_state_at_all_a_lane_with_no_host_copy_starts_empty(self):
-        # Owner 2026-12-02: the file-data collectors may start empty (keyless downloads, content-addressed Bronze).
+        # Owner 2026-12-02: a collector of keyless downloads into content-addressed Bronze may start empty.
         self.assertEqual(LANES[self.LANE]["handover"], collect_lane.NONE)
         store = Store()
         result, lines = self.collect(store)

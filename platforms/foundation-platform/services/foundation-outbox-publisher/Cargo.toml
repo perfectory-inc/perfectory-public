@@ -27,6 +27,7 @@ catalog-application = { workspace = true }
 catalog-domain = { workspace = true }
 clap = { workspace = true }
 catalog-infrastructure = { workspace = true }
+collect = { workspace = true }
 collection-domain = { workspace = true }
 collection-application = { workspace = true }
 collection-infrastructure = { workspace = true }

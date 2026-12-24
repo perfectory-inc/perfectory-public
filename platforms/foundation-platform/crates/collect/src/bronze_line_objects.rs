@@ -37,7 +37,7 @@ use crate::bronze_file_landing::{land_file, write_local_copy, Landing};
 
 /// The writer's contract: when it closes an object.
 pub const CONTRACT_JSON: &str =
-    include_str!("../../../../contracts/lakehouse/bronze-line-objects.contract.json");
+    include_str!("../../../contracts/lakehouse/bronze-line-objects.contract.json");
 
 const CONTENT_TYPE: &str = "application/gzip";
 
@@ -118,6 +118,8 @@ pub struct LineObject {
     /// Recorded by this run: false when Bronze already held it (a retry of the run, or a
     /// content-qualified key whose same bytes landed before).
     pub new: bool,
+    /// The ingestion run that committed it (a live run).
+    pub run_id: Option<IngestionRunId>,
 }
 
 /// The object being filled.
@@ -269,6 +271,7 @@ where
                     local_path: None,
                     written: true,
                     new: landed.new,
+                    run_id: Some(landed.run_id),
                 }
             }
             Target::DryRun { output_dir } => {
@@ -282,6 +285,7 @@ where
                     local_path: Some(local),
                     written: false,
                     new: false,
+                    run_id: None,
                 }
             }
         };

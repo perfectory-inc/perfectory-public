@@ -58,7 +58,6 @@ mod computed_current_lane;
 #[cfg(unix)]
 mod courtauction_go_kr_collect;
 mod courtauction_silver_load;
-mod data_go_kr_file_data_collect;
 mod data_go_kr_file_data_silver_load;
 mod data_go_kr_onbid_collect;
 mod data_go_kr_rtms_collect;
@@ -222,8 +221,8 @@ enum Command {
     CheckCourtauctionGoKrReach,
     #[command(name = "load-courtauction-go-kr-silver")]
     LoadCourtauctionGoKrSilver,
-    #[command(name = "collect-data-go-kr-file-data")]
-    CollectDataGoKrFileData,
+    #[command(name = "collect")]
+    Collect,
     #[command(name = "collect-juso-electronic-map")]
     CollectJusoElectronicMap,
     #[command(name = "plan-silver-load-objects")]
@@ -643,7 +642,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::CheckCourtauctionGoKrReach => Box::pin(async {
             bail!("check-courtauction-go-kr-reach runs on Linux only (BoringSSL)")
         }),
-        Command::CollectDataGoKrFileData => Box::pin(data_go_kr_file_data_collect::run()),
+        Command::Collect => Box::pin(collect::run::run()),
         Command::CollectJusoElectronicMap => Box::pin(juso_electronic_map_collect::run()),
         Command::PlanSilverLoadObjects => Box::pin(silver_load_objects::run()),
         Command::ReconcileMedia => Box::pin(media_reconcile::run()),
