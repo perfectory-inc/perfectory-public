@@ -1,0 +1,33 @@
+.alert {
+  display: flex;
+  gap: 10px;
+  padding: 14px 16px;
+  border-radius: var(--radius-card);
+}
+
+.alert--color-grey {
+  background-color: var(--bg-neutral);
+  color: var(--fg-secondary);
+}
+
+.alert--color-blue {
+  background-color: var(--bg-brand-weak);
+  color: var(--fg-brand);
+}
+
+.alert--color-yellow {
+  background-color: var(--bg-warning-weak);
+  color: var(--fg-warning);
+}
+
+.alert--color-red {
+  background-color: var(--bg-danger-weak);
+  color: var(--fg-danger);
+}
+
+.alert__words {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}

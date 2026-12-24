@@ -4,6 +4,7 @@ import {
   Badge,
   Button,
   Card,
+  Form,
   SegmentedControl,
   Skeleton,
   Stack,
@@ -54,19 +55,22 @@ export function MemberPage({
     <Stack as="section" gap="16">
       <MemberTabs current="members" />
       <Card>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            lookup.mutate();
-          }}
-        >
-          <Stack row wrap gap="8" align="end">
-            <TextField label="회원의 휴대전화 번호" inputMode="tel" value={phone} onChange={setPhone} />
-            <Button type="submit" disabled={!phone.trim()} loading={lookup.isPending}>
-              회원 찾기
-            </Button>
+        <Form onSubmit={lookup.mutate}>
+          <Stack row>
+            <TextField
+              label="회원의 휴대전화 번호"
+              inputMode="tel"
+              required
+              value={phone}
+              onChange={setPhone}
+              action={
+                <Button type="submit" loading={lookup.isPending}>
+                  회원 찾기
+                </Button>
+              }
+            />
           </Stack>
-        </form>
+        </Form>
         {lookup.isError && (
           <Text as="p" typography="body-small" color="danger" role="alert">
             {staffRefusal(lookup.error)}
@@ -252,7 +256,6 @@ function NewPlace({ onPlace }: { onPlace: (placement: StaffPlacement) => Promise
   const [role, setRole] = useState<StaffPlacement["role"]>("broker");
   const office = kind === "brokerage";
   const written = office ? number.trim() : number.replace(DIGITS, "");
-  const named = office ? /^[0-9]{5}$/.test(sigungu.trim()) && written !== "" : written.length === 10;
   return (
     <ConfirmAction
       {...MEMO}
@@ -263,7 +266,6 @@ function NewPlace({ onPlace }: { onPlace: (placement: StaffPlacement) => Promise
         "인증으로 확인되지 않는 회원을, 서류를 직접 확인하고 넣는 일입니다.",
         "회원이 바로 이곳의 매물과 문의를 다룰 수 있습니다.",
       ]}
-      incomplete={!named}
       refusal={staffRefusal}
       onConfirm={(note) =>
         onPlace({
@@ -290,6 +292,7 @@ function NewPlace({ onPlace }: { onPlace: (placement: StaffPlacement) => Promise
             required
             maxLength={5}
             value={sigungu}
+            check={/^[0-9]{5}$/.test(sigungu.trim()) ? undefined : "숫자 다섯 자리로 적어 주세요."}
             onChange={setSigungu}
           />
         </>
@@ -300,6 +303,7 @@ function NewPlace({ onPlace }: { onPlace: (placement: StaffPlacement) => Promise
         required
         maxLength={64}
         value={number}
+        check={office || written.length === 10 ? undefined : "숫자 열 자리로 적어 주세요."}
         onChange={setNumber}
       />
     </ConfirmAction>

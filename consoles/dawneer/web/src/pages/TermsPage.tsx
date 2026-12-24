@@ -6,6 +6,7 @@ import {
   Card,
   Checkbox,
   DatePicker,
+  Form,
   Grid,
   MultilineTextField,
   Result,
@@ -22,7 +23,7 @@ import { useState } from "react";
 import { ApiError, type ConsentTerms, type DawneerClient, type TermsDraft } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { shortId } from "../lib/documents";
-import { asSent, changedLines, TERMS_KIND_LABEL, TERMS_STATUS_LABEL, type TermsStatus, termsStatuses, whole } from "../lib/terms";
+import { asSent, changedLines, TERMS_KIND_LABEL, TERMS_STATUS_LABEL, type TermsStatus, termsStatuses } from "../lib/terms";
 import { Failed } from "../parts/Failed";
 
 type Kind = ConsentTerms["kind"];
@@ -301,6 +302,9 @@ function Changes({ before, after }: { before: ConsentTerms | undefined; after: C
   );
 }
 
+/** What the member service takes as a version's number (`consent_terms_draft`). */
+const TERMS_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+
 /** A version's fields. */
 function DraftForm({
   first,
@@ -320,59 +324,62 @@ function DraftForm({
   return (
     <Card gap="16">
       <CardTitle>{revising ? "초안 고치기" : "새 초안"}</CardTitle>
-      <Stack row wrap gap="8">
-        <Select
-          label="종류"
-          none="이용약관"
-          size="m"
-          disabled={revising}
-          value={version.kind === "terms_of_service" ? undefined : version.kind}
-          options={KINDS.filter(({ value }) => value !== "terms_of_service")}
-          onChange={(kind) => set({ kind: kind ?? "terms_of_service", recipients: kind === "third_party" ? [NOBODY] : [] })}
-        />
-        <DatePicker label="시행일" size="m" value={version.effective_from || undefined} onChange={(day) => set({ effective_from: day ?? "" })} />
-      </Stack>
-      <Grid min="480">
-        <TextField label="제목" required value={version.title} onChange={(title) => set({ title })} />
-        <TextField
-          label="판 번호"
-          help="영어 소문자와 숫자, 줄표로 적습니다. 다른 판과 같을 수 없습니다."
-          required
-          maxLength={63}
-          value={version.terms_id}
-          onChange={(terms_id) => set({ terms_id })}
-        />
-      </Grid>
-      {thirdParty ? (
-        <Text as="p" typography="body-small" color="tertiary">
-          제3자 제공 동의는 판이 바뀔 때마다 회원에게 다시 묻습니다.
-        </Text>
-      ) : (
-        <Checkbox label="중요한 내용이 바뀌어 회원에게 다시 묻기" checked={version.major} onChange={(major) => set({ major })} />
-      )}
-      <MultilineTextField label="전문" required tall maxLength={200_000} value={version.body} onChange={(body) => set({ body })} />
-      <Grid min="480">
-        <MultilineTextField label="동의를 거부할 권리" value={version.refusal_right} onChange={(refusal_right) => set({ refusal_right })} />
-        <MultilineTextField
-          label="거부할 때의 불이익"
-          value={version.refusal_consequence}
-          onChange={(refusal_consequence) => set({ refusal_consequence })}
-        />
-      </Grid>
-      {thirdParty && <Recipients list={version.recipients} onChange={(recipients) => set({ recipients })} />}
-      {save.error && (
-        <Text as="p" role="alert" typography="body-small" color="danger">
-          {refusal(save.error)}
-        </Text>
-      )}
-      <Stack row gap="8">
-        <Button loading={save.isPending} disabled={!whole(asSent(version))} onPress={() => save.mutate()}>
-          저장
-        </Button>
-        <Button color="neutral" variant="weak" disabled={save.isPending} onPress={onClose}>
-          닫기
-        </Button>
-      </Stack>
+      <Form onSubmit={save.mutate}>
+        <Stack row wrap gap="8" align="start">
+          <Select
+            label="종류"
+            none="이용약관"
+            size="m"
+            disabled={revising}
+            value={version.kind === "terms_of_service" ? undefined : version.kind}
+            options={KINDS.filter(({ value }) => value !== "terms_of_service")}
+            onChange={(kind) => set({ kind: kind ?? "terms_of_service", recipients: kind === "third_party" ? [NOBODY] : [] })}
+          />
+          <DatePicker label="시행일" size="m" value={version.effective_from || undefined} check={version.effective_from ? undefined : "시행일을 골라 주세요."} onChange={(day) => set({ effective_from: day ?? "" })} />
+        </Stack>
+        <Grid min="480">
+          <TextField label="제목" required value={version.title} onChange={(title) => set({ title })} />
+          <TextField
+            label="판 번호"
+            help="영어 소문자와 숫자, 줄표로 적습니다. 다른 판과 같을 수 없습니다."
+            required
+            maxLength={63}
+            value={version.terms_id}
+              check={TERMS_ID.test(version.terms_id) ? undefined : "영어 소문자와 숫자, 줄표로 적어 주세요."}
+            onChange={(terms_id) => set({ terms_id })}
+          />
+        </Grid>
+        {thirdParty ? (
+          <Text as="p" typography="body-small" color="tertiary">
+            제3자 제공 동의는 판이 바뀔 때마다 회원에게 다시 묻습니다.
+          </Text>
+        ) : (
+          <Checkbox label="중요한 내용이 바뀌어 회원에게 다시 묻기" checked={version.major} onChange={(major) => set({ major })} />
+        )}
+        <MultilineTextField label="전문" required tall maxLength={200_000} value={version.body} onChange={(body) => set({ body })} />
+        <Grid min="480">
+          <MultilineTextField label="동의를 거부할 권리" value={version.refusal_right} onChange={(refusal_right) => set({ refusal_right })} />
+          <MultilineTextField
+            label="거부할 때의 불이익"
+            value={version.refusal_consequence}
+            onChange={(refusal_consequence) => set({ refusal_consequence })}
+          />
+        </Grid>
+        {thirdParty && <Recipients list={version.recipients} onChange={(recipients) => set({ recipients })} />}
+        {save.error && (
+          <Text as="p" role="alert" typography="body-small" color="danger">
+            {refusal(save.error)}
+          </Text>
+        )}
+        <Stack row gap="8">
+          <Button type="submit" loading={save.isPending}>
+            저장
+          </Button>
+          <Button color="neutral" variant="weak" disabled={save.isPending} onPress={onClose}>
+            닫기
+          </Button>
+        </Stack>
+      </Form>
     </Card>
   );
 }
@@ -411,6 +418,7 @@ function Recipients({ list, onChange }: { list: Recipient[]; onChange: (list: Re
                 help="한 줄에 하나씩 적습니다."
                 required
                 value={one.items.join("\n")}
+                check={one.items.length > 0 && !one.items.every((item) => item.trim()) ? "빈 줄을 지워 주세요." : undefined}
                 onChange={(items) => set({ items: items === "" ? [] : items.split("\n") })}
               />
             </Grid>

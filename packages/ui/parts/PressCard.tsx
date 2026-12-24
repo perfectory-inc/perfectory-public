@@ -14,6 +14,8 @@ export type PressCardProps = {
   flat?: boolean;
   /** 오른쪽 위에 따로 눌리는 단추 하나: 관심. */
   side?: ReactNode;
+  /** 카드 맨 아래에 따로 눌리는 단추: 「고칠 곳 보기」. */
+  foot?: ReactNode;
   children: ReactNode;
 } & ({ href: string } | { onPress: () => void });
 
@@ -23,6 +25,7 @@ export function PressCard({
   current = false,
   flat,
   side,
+  foot,
   children,
   ...act
 }: PressCardProps) {
@@ -39,6 +42,7 @@ export function PressCard({
         <Button {...hit} onPress={act.onPress} />
       )}
       <div className="press-card__content">{children}</div>
+      {foot ? <div className="press-card__foot">{foot}</div> : null}
       {side ? <div className={cls("press-card__side", { flat })}>{side}</div> : null}
     </div>
   );

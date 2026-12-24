@@ -1,0 +1,86 @@
+/* 올렸을 때의 바탕만 양옆으로 나오고, 글은 위아래 글과 줄이 맞는다. */
+.list {
+  display: flex;
+  flex-direction: column;
+  margin: 0 -12px;
+  padding: 0;
+}
+
+.list-row {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--control-xl);
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius-m);
+  background-color: transparent;
+  color: var(--fg-secondary);
+  font-family: inherit;
+  text-align: start;
+}
+
+.list-row.is-hovered {
+  background-color: var(--bg-hover);
+}
+
+.list-row--current,
+.list-row--current.is-hovered {
+  background-color: var(--bg-brand-weak);
+}
+
+.list-row--danger {
+  color: var(--fg-danger);
+}
+
+.list-row__icon {
+  position: relative;
+  display: inline-flex;
+  width: var(--control-m);
+  height: var(--control-m);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-m);
+  background-color: var(--bg-neutral);
+}
+
+.list-row__fresh {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-danger);
+}
+
+.list-row__name {
+  width: 88px;
+  flex: none;
+}
+
+.list-row__words {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.list-row__title {
+  overflow: hidden;
+}
+
+.list-row__mark {
+  padding: 2px 0;
+}
+
+.list-row__arrow {
+  display: inline-flex;
+  flex: none;
+  color: var(--fg-tertiary);
+}

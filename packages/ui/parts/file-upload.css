@@ -1,0 +1,114 @@
+.file-upload {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.file-upload__box {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 72px;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 16px;
+  border: 1px dashed var(--line-field);
+  border-radius: var(--radius-card);
+  background-color: var(--bg-surface);
+  color: var(--fg-secondary);
+  font-family: inherit;
+  text-align: start;
+}
+
+.file-upload__box.is-hovered {
+  background-color: var(--bg-hover);
+}
+
+.file-upload__box--done {
+  border-style: solid;
+  border-color: var(--line-brand);
+  color: var(--fg-brand);
+}
+
+.file-upload__box--bad {
+  border-color: var(--line-danger);
+}
+
+.file-upload__box--over {
+  border-color: var(--line-brand);
+  background-color: var(--bg-brand-weak);
+}
+
+.file-upload__words {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.photo-upload {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+}
+
+.photo-upload__cell {
+  display: flex;
+  height: 104px;
+}
+
+.photo-upload__add,
+.photo-upload__photo {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  box-sizing: border-box;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-m);
+  background-color: var(--bg-neutral);
+  font-family: inherit;
+}
+
+.photo-upload__add {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border: 1px dashed var(--line-field);
+  background-color: var(--bg-surface);
+  color: var(--fg-secondary);
+}
+
+.photo-upload__add.is-hovered {
+  background-color: var(--bg-hover);
+}
+
+.photo-upload__add--bad {
+  border-color: var(--line-danger);
+}
+
+.photo-upload__add--over {
+  border-color: var(--line-brand);
+  background-color: var(--bg-brand-weak);
+}
+
+.photo-upload__photo--loading {
+  opacity: 0.5;
+}
+
+.photo-upload__image {
+  width: 100%;
+  height: 100%;
+}
+
+.photo-upload__first {
+  position: absolute;
+  top: 8px;
+  left: 6px;
+}

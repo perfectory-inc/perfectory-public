@@ -39,6 +39,7 @@ body {
 /* 초점은 아래 한 모양뿐이다. 마우스로 연 목록에 브라우저의 테두리가 뜨지 않는다. */
 .pressable,
 .text-field__box,
+.text-field__input,
 .search-field__input,
 .search-suggest__input,
 .search-suggest__list,
@@ -102,11 +103,16 @@ body {
 .select__list:focus-visible,
 .date-picker__body:focus-visible,
 .popover__in:focus-visible,
-.dialog__body:focus-visible {
+.dialog__in:focus-visible,
+.dialog__window:focus-visible,
+.panel-ask__sheet {
   outline: none;
 }
 
 .stack,
+.list,
+.stepper,
+.photo-upload,
 .side-nav__items,
 .panel__list {
   list-style: none;
@@ -115,6 +121,21 @@ body {
 .search-suggest__input::placeholder {
   color: var(--fg-tertiary);
   opacity: 1;
+}
+
+/* 긴 값은 두 줄까지. */
+.list-row__title {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.photo-upload__image {
+  object-fit: cover;
+}
+
+.list-row {
+  text-decoration: none;
 }
 
 /* 묶음으로 내려가면 위에 붙은 탭 바로 아래에 선다. */

@@ -1,5 +1,6 @@
 .text-field {
   display: flex;
+  min-width: 0;
   flex-direction: column;
   gap: 6px;
 }
@@ -11,11 +12,34 @@
   line-height: var(--text-body-small-line);
 }
 
+/* 이름은 왼쪽, 짧은 칸은 오른쪽 끝. 고칠 말은 그 아랫줄로 내려간다. */
+.text-field--row {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--control-l);
+}
+
+.text-field--row > .field-note {
+  width: 100%;
+  text-align: end;
+}
+
+.text-field__line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .text-field__box {
+  display: flex;
+  min-width: 0;
   box-sizing: border-box;
   width: 100%;
+  align-items: center;
   margin: 0;
-  padding: 0 12px;
+  padding: 0;
   border: 1px solid var(--line-field);
   border-radius: var(--radius-m);
   background-color: var(--bg-surface);
@@ -29,7 +53,20 @@
   height: var(--control-m);
 }
 
+.text-field__box--size-l {
+  height: var(--control-l);
+}
+
+.text-field__box--size-xl {
+  height: var(--control-xl);
+}
+
+.text-field__box--row {
+  width: 152px;
+}
+
 .text-field__box--multiline {
+  display: block;
   min-height: 96px;
   max-height: 234px;
   padding: 10px 12px;
@@ -43,7 +80,12 @@
   background-color: var(--bg-hover);
 }
 
-.text-field__box.is-focused {
+.text-field__box.is-invalid {
+  border-color: var(--line-danger);
+}
+
+.text-field__box.is-focused,
+.text-field__box.is-focus-within {
   border-color: var(--line-brand);
   background-color: var(--bg-surface);
 }
@@ -53,8 +95,55 @@
   color: var(--fg-disabled);
 }
 
-.text-field__help {
+.text-field__input {
+  height: 100%;
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+}
+
+.text-field__input--row {
+  text-align: end;
+}
+
+.text-field__input--amount {
+  font-size: var(--text-title-size);
+  font-weight: 700;
+}
+
+.text-field__unit {
+  flex: none;
+  padding-right: 12px;
   color: var(--fg-tertiary);
-  font-size: var(--text-caption-size);
-  line-height: var(--text-caption-line);
+  font-size: var(--text-body-small-size);
+}
+
+.text-field__say {
+  color: var(--fg-brand);
+  font-size: var(--text-body-size);
+  font-weight: 600;
+  line-height: var(--text-body-line);
+}
+
+.text-field__see {
+  flex: none;
+  margin: 0 6px 0 0;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: none;
+  color: var(--fg-secondary);
+  font-family: inherit;
+  font-size: var(--text-body-small-size);
+  font-weight: 600;
+}
+
+.text-field__see.is-hovered {
+  background-color: var(--bg-neutral);
 }

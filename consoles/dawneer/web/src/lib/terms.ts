@@ -69,15 +69,3 @@ export function changedLines(
 /** A third-party version always asks again and names who receives; no other kind has a recipient. */
 export const asSent = (version: ConsentTerms): ConsentTerms =>
   version.kind === "third_party" ? { ...version, major: true } : { ...version, recipients: [] };
-
-/** Whether the member service would take the version: its own rules (`consent_terms_draft`), and no recipient half-written. */
-export function whole({ terms_id, title, body, effective_from, kind, recipients }: ConsentTerms): boolean {
-  const written = (text: string) => text.trim() !== "";
-  return (
-    /^[a-z0-9][a-z0-9-]{0,62}$/.test(terms_id) &&
-    [title, body, effective_from].every(written) &&
-    (kind !== "third_party" ||
-      (recipients.length > 0 &&
-        recipients.every((one) => [one.recipient_id, one.name, one.purpose, one.retention, ...one.items].every(written) && one.items.length > 0)))
-  );
-}

@@ -34,6 +34,10 @@
   border-color: var(--line-brand);
 }
 
+.field.is-invalid {
+  border-color: var(--line-danger);
+}
+
 .field.is-disabled {
   background-color: var(--bg-neutral);
   color: var(--fg-disabled);

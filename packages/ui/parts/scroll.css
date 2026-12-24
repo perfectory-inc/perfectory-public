@@ -6,7 +6,9 @@
   flex-direction: column;
 }
 
+/* 숨긴 입력칸은 제자리를 잃으면 바깥 판을 민다. 구르는 것이 그 기준이 된다. */
 .scroll__box {
+  position: relative;
   display: flex;
   min-height: 0;
   flex: 1;

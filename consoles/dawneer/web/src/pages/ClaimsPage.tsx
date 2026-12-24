@@ -397,7 +397,6 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
         `앞에 있는 대표 ${earlier}명의 소속이 바로 끝나고, 끝났다는 알림을 받습니다.`,
         "끝난 대표의 소속은 그 회원의 화면에서 되돌릴 수 있습니다.",
       ]}
-      incomplete={may === "needs_reason" && !endReason}
       onConfirm={(note) => approve(note, true)}
     >
       {may === "needs_reason" && (
@@ -406,6 +405,7 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
           none="고르세요"
           size="m"
           value={endReason}
+          check={endReason ? undefined : "이유를 골라 주세요."}
           options={(Object.keys(END_REASON_LABEL) as EndReason[]).map((value) => ({ value, label: END_REASON_LABEL[value] }))}
           onChange={setEndReason}
         />
@@ -445,7 +445,6 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
             "고른 이유와 메모는 회원에게 나가지 않습니다. 다음에 할 일만 나갑니다.",
             "앞에 있는 대표는 그대로입니다.",
           ]}
-          incomplete={!refusal}
           onConfirm={async (note) =>
             refusal && (await decide({ decision: "refuse", reason: refusal.reason, note, fingerprint }))
           }
@@ -455,6 +454,7 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
             none="고르세요"
             size="m"
             value={refusal?.reason}
+            check={refusal ? undefined : "이유를 골라 주세요."}
             options={claim.refusal_choices.map(({ reason }) => ({ value: reason, label: REFUSAL_LABEL[reason] }))}
             onChange={(reason) => setRefusal(claim.refusal_choices.find((choice) => choice.reason === reason))}
           />
