@@ -225,6 +225,77 @@ async fn ipcheck_false_renews_the_session_and_the_run_still_completes() -> anyho
     Ok(())
 }
 
+/// A viewer that answers 429 is asked by the first `concurrency` versions only: it has no session to renew.
+#[tokio::test]
+async fn a_refusing_viewer_ends_the_specifications_of_the_run() -> anyhow::Result<()> {
+    let mut contract = source_contract()?;
+    let server = MockServer::start().await;
+    contract.sale_specifications.viewer.base_url = server.uri();
+    let specs = &contract.sale_specifications;
+    Mock::given(method("GET"))
+        .respond_with(
+            ResponseTemplate::new(200).insert_header("set-cookie", "JSESSIONID=s0; Path=/"),
+        )
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(specs.log.path.as_str()))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"status": 200, "data": {
+            "ipcheck": true,
+            "dma_dspslSpcfcInfo": {"url": format!("{}/viewer", server.uri()), "encParam": "opaque"}
+        }})))
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(specs.viewer.info_path.as_str()))
+        .respond_with(ResponseTemplate::new(429))
+        .mount(&server)
+        .await;
+    let pool = session_pool(&contract, &server.uri())?;
+    let asking = asking(&contract, &pool, Duration::from_secs(60))?;
+    let on = super::specs::SpecAsking {
+        specs,
+        session_headers: &contract.collection.session.headers,
+        gate: &asking.gates[&specs.pace_group],
+        http: super::specs::http_client(specs)?,
+        prefix: specs.prefix()?,
+        storage: None,
+        refused: std::sync::atomic::AtomicBool::new(false),
+    };
+    let wanted: Vec<_> = (0..20)
+        .map(|n| super::specs::WantedSpec {
+            court_office_code: "B999999".to_owned(),
+            case_no: "20990130099999".to_owned(),
+            item_seq: "1".to_owned(),
+            document_id: format!("DOC{n}"),
+            written: None,
+            orv_param: "opaque".to_owned(),
+            opens_on: night().date_naive(),
+        })
+        .collect();
+    let (result, stop) =
+        super::specs::collect_specs(&on, &asking, asking.deadline, &wanted, night).await?;
+    assert!(on.refused.load(Ordering::SeqCst) && stop.is_some());
+    assert!(result.failed >= 1 && result.failed <= specs.concurrency as u32);
+    Ok(())
+}
+
+#[tokio::test]
+async fn an_empty_country_is_no_list_and_none_of_it_lands() -> anyhow::Result<()> {
+    let contract = source_contract()?;
+    let server = site(&contract, 0, 0).await;
+    let pool = session_pool(&contract, &server.uri())?;
+    let asking = asking(&contract, &pool, Duration::from_secs(60))?;
+    let (results, stop) = collect(&contract, &asking, night).await?;
+    assert_eq!(stop, None);
+    let item = &results["item_search"];
+    assert!(!item.complete && item.lines.is_empty() && item.failed.len() == 1);
+    // The sale results of the last days are asked and kept all the same.
+    assert!(results["sale_result_search"].complete);
+    assert_eq!(super::unread_lists(&contract, &results), ["item_search"]);
+    Ok(())
+}
+
 #[tokio::test]
 async fn the_time_budget_ends_the_run_incomplete_not_refused() -> anyhow::Result<()> {
     let contract = source_contract()?;

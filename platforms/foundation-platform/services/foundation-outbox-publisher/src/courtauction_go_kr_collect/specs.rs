@@ -10,8 +10,8 @@
 //! One version is three requests, as the screen and its viewer make them: the log step on the site's
 //! session pool, then the viewer's info and download with our own name. The watermark asked for
 //! names no one. The PDF names people, so it is stored under the contract's own prefix, which the
-//! parcel edge does not serve. A CAPTCHA or login page ends the phase for the run; it is never
-//! solved or bypassed. Each version asked is one Bronze line: its key, outcome and stored hash.
+//! parcel edge does not serve. A CAPTCHA or login page ends the phase for the run, and so does a 403
+//! or 429 of the viewer, which has no session to renew; neither is solved or bypassed. Each version asked is one Bronze line: its key, outcome and stored hash.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -310,7 +310,17 @@ pub(crate) struct SpecAsking<'a> {
     pub(crate) http: reqwest::Client,
     pub(crate) prefix: ObjectKeyPrefix,
     pub(crate) storage: Option<MediaStore<'a>>,
-    pub(crate) captcha_seen: AtomicBool,
+    /// The viewer refused the run: nothing more is asked of it.
+    pub(crate) refused: AtomicBool,
+}
+
+impl SpecAsking<'_> {
+    fn refuse_if_blocked(&self, run: &Asking<'_>, status: reqwest::StatusCode) {
+        if run.rules.signals.http_statuses.contains(&status.as_u16()) {
+            self.refused.store(true, Ordering::SeqCst);
+            tracing::warn!(%status, "courtauction.go.kr sale specification: the viewer refused the run; the phase stops for the run");
+        }
+    }
 }
 
 enum Fetched {
@@ -480,6 +490,7 @@ async fn fetch_one(
         return Ok(Some((Outcome::Captcha, None, facts)));
     }
     if !status.is_success() {
+        on.refuse_if_blocked(run, status);
         return Ok(Some((Outcome::Failed, None, facts)));
     }
     let data = serde_json::from_str::<JsonValue>(&page)
@@ -504,6 +515,7 @@ async fn fetch_one(
         return Ok(Some((Outcome::Gone, None, facts)));
     }
     if !response.status().is_success() {
+        on.refuse_if_blocked(run, response.status());
         return Ok(Some((Outcome::Failed, None, facts)));
     }
     if response
@@ -555,7 +567,7 @@ async fn read_one(
     spec: &WantedSpec,
     now: &(dyn Fn() -> DateTime<Utc> + Sync),
 ) -> anyhow::Result<Fetched> {
-    if Instant::now() >= deadline || on.captcha_seen.load(Ordering::SeqCst) {
+    if Instant::now() >= deadline || on.refused.load(Ordering::SeqCst) {
         return Ok(Fetched::Stopped(Stop::TimeBudget));
     }
     let at = now();
@@ -563,7 +575,7 @@ async fn read_one(
         return Ok(Fetched::Stopped(Stop::TimeBudget));
     };
     if outcome == Outcome::Captcha {
-        on.captcha_seen.store(true, Ordering::SeqCst);
+        on.refused.store(true, Ordering::SeqCst);
         tracing::warn!(
             court = %spec.court_office_code, case = %spec.case_no,
             "courtauction.go.kr sale specification: the viewer asked for a CAPTCHA or a login; skipped, the phase stops for the run"
