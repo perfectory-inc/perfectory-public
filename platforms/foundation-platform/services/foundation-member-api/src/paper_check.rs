@@ -1,7 +1,8 @@
 //! At the service's start, three synthetic papers and a synthetic claim go the way a member's do.
 //!
 //! The papers are kept, opened, read by the real reader and painted, and the pages kept are read once more for the
-//! digits it hid. The claim is a certificate's: read, claimed with what it says, and refused by the tax office, which
+//! digits it hid. The certificate is read once more, nothing of it kept, since one sent again is answered from what was
+//! read before. The claim is a certificate's: read, claimed with what it says, and refused by the tax office, which
 //! holds no such business. A paper sent again is the one kept before, and a day takes `x-member.claims.failures_per_day`
 //! such claims, so starts add up to no more than that.
 
@@ -86,7 +87,7 @@ pub struct Report {
     pub original_left: bool,
 }
 
-/// Runs both checks and logs what came of each. A claim that comes to anything but the tax office's no match alarms;
+/// Runs the checks and logs what came of each. A claim that comes to anything but the tax office's no match alarms;
 /// one it was not asked of, or did not answer, only says so.
 pub async fn run(state: AppState) {
     match check(&state).await {
@@ -99,6 +100,18 @@ pub async fn run(state: AppState) {
                 "the synthetic papers were not checked"
             );
         }
+    }
+    match read_afresh(&state).await {
+        Ok((not_read, unsure)) if not_read.is_empty() => {
+            tracing::info!(?unsure, "the synthetic certificate was read now");
+        }
+        Ok((not_read, _)) => {
+            tracing::error!(?not_read, "the synthetic certificate was not read whole");
+        }
+        Err(error) => tracing::warn!(
+            error = format!("{error:#}"),
+            "the synthetic certificate was not read"
+        ),
     }
     match claim(&state).await {
         Ok("no_match") => tracing::info!(
@@ -113,6 +126,42 @@ pub async fn run(state: AppState) {
             "the synthetic claim could not be made"
         ),
     }
+}
+
+/// The fields a certificate gives.
+const FIELDS: [&str; 7] = [
+    "business_no",
+    "trade_name",
+    "corp_no",
+    "start_date",
+    "address",
+    "sectors",
+    "items",
+];
+
+/// Reads the synthetic certificate now, keeping nothing: the fields not read, and those read but not surely.
+///
+/// # Errors
+/// The certificate does not open, or the reader does not answer.
+pub async fn read_afresh(
+    state: &AppState,
+) -> anyhow::Result<(Vec<&'static str>, Vec<&'static str>)> {
+    let opened = state
+        .papers
+        .opener
+        .open(CERTIFICATE, 1, Duration::from_secs(60))
+        .await?
+        .context("the certificate does not open")?;
+    let paper = state.papers.mask(opened.pages, false).await?;
+    let reading = certificate::read(&paper.lines);
+    let evidence = certificate::evidence(&paper.lines, &reading);
+    let unsure = certificate::unsure(&evidence, state.queries.certificate_confidence_floor);
+    let not_read = |field: &&str| !reading.traced.iter().any(|value| value.field == *field);
+    let not_sure = |field: &&str| unsure.iter().any(|value| value.as_str() == Some(*field));
+    Ok((
+        FIELDS.into_iter().filter(not_read).collect(),
+        FIELDS.into_iter().filter(not_sure).collect(),
+    ))
 }
 
 /// The most memory this container has used, in bytes.

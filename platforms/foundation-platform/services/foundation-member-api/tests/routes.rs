@@ -679,6 +679,8 @@ async fn the_synthetic_claim_is_refused_by_the_tax_office_and_starts_do_not_add_
         state.vault = Arc::new(Plain);
         state.registry = Some(office.clone());
         state.synthetic = Arc::new([("load-sub".to_owned(), "load".to_owned())].into());
+        let none = Vec::<&str>::new();
+        assert_eq!(paper_check::read_afresh(&state).await?, (none.clone(), none));
         office.silent.store(true, Ordering::SeqCst);
         assert_eq!(paper_check::claim(&state).await?, "tax_office_no_answer");
         office.silent.store(false, Ordering::SeqCst);
