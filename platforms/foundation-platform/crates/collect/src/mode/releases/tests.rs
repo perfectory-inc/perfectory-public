@@ -8,6 +8,7 @@ fn listed(id: &str, day: Option<u32>, bytes: u64) -> Listed {
         edition: "2099-01".to_owned(),
         bytes,
         by_agent: false,
+        once: false,
     }
 }
 
@@ -40,6 +41,11 @@ async fn a_number_used_again_is_a_new_release() -> anyhow::Result<()> {
     assert_eq!(listed("A-1", None, 1).held(&seen), Some("sha-3"));
     assert_eq!(listed("A-2", None, 1).held(&seen), None);
     assert_eq!(listed("A-1", None, 1).release(), "A-1-undated");
+    let once = Listed {
+        once: true,
+        ..listed("A-1", None, 1)
+    };
+    assert_eq!((once.release(), once.item()), ("A-1".into(), "A-1".into()));
     let twice = [listed("A-1", Some(3), 1), listed("A-1", Some(3), 2)];
     assert!(distinct(&twice).is_err());
     assert!(distinct(&twice[..1]).is_ok());

@@ -1,5 +1,5 @@
-//! Files a provider lists with the day it uploaded each. It uses a file's number again for its next upload, so what is
-//! received is a release: the number and that day. A file may be larger than memory, so it goes through a spool on disk.
+//! Files a provider lists, each a release: a file's number, and the day it was uploaded when the provider uses a number
+//! again for its next upload. A file may be larger than memory, so none is held in it.
 
 use anyhow::{ensure, Context as _};
 use async_trait::async_trait;
@@ -14,7 +14,7 @@ use futures_util::{
 
 use crate::{
     body_retry::asking_again_for_a_broken_body, bronze::Bronze, bronze_file_landing::Landed,
-    content_spool::SpoolDir, seen::Seen,
+    content_spool::SpoolDir, seen::Seen, spec::Dataset,
 };
 
 /// How many files are received at once.
@@ -35,12 +35,17 @@ pub struct Listed {
     pub bytes: u64,
     /// Whether the provider gives it only through a download agent of its own.
     pub by_agent: bool,
+    /// Whether the provider never uses the number again: the number alone then names the release and its Bronze key.
+    pub once: bool,
 }
 
 impl Listed {
     /// The name of the release: a partition of its lane, and the item [`Seen`] keeps of a dated one.
     #[must_use]
     pub fn release(&self) -> String {
+        if self.once {
+            return self.id.clone();
+        }
         self.uploaded.map_or_else(
             || format!("{}-undated", self.id),
             |day| format!("{}-{}", self.id, day.format("%Y%m%d")),
@@ -77,20 +82,22 @@ pub struct Body {
     pub stream: BoxStream<'static, Result<Bytes, CollectionError>>,
 }
 
-/// Where one dataset's files are listed and given.
+/// Where a source's files are listed and given.
 #[async_trait]
 pub trait Catalogue: Send + Sync {
-    /// Every file the provider lists now.
-    async fn list(&self) -> anyhow::Result<Vec<Listed>>;
+    /// Every file the provider lists of `dataset` now.
+    async fn list(&self, dataset: &Dataset) -> anyhow::Result<Vec<Listed>>;
 
     /// Signs in, before any file is opened. A refused account is refused once, not once a file.
-    async fn sign_in(&self) -> anyhow::Result<()>;
+    async fn sign_in(&self) -> anyhow::Result<()> {
+        Ok(())
+    }
 
     /// Opens one file's body.
     async fn open(&self, file: &Listed) -> anyhow::Result<Body>;
 }
 
-/// The way a file larger than memory takes into Bronze: a disk it waits on until its SHA-256 names its key, and the store.
+/// The way a file larger than memory takes into Bronze: the store, and a disk it waits on when its SHA-256 names its key.
 pub struct Spool<'a> {
     pub dir: SpoolDir,
     pub storage: &'a dyn ObjectStorageStreamingService,

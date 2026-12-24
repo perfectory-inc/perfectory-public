@@ -35,12 +35,6 @@ LANE_COMMANDS = {
     "collect-vworld-parcel-edition": {f"{SERVICE}/vworld_parcel_edition_collect.rs": {"connect"}},
     # Its pages (HTTP) and photo stores (R2) run side by side; its ledger writes go one step at a time.
     "collect-courtauction-go-kr": {f"{SERVICE}/courtauction_go_kr_collect.rs": {"connect"}},
-    # The HUB lane's plan reads the provider's inventory, and the ledger once for the host import it waits for (W123g).
-    # The plan run opens no pool since its wait for the host's ledger import left with the host (W136).
-    "collect-building-hub-bulk": {f"{COLLECTION}/building_hub_bulk_collect.rs": set()},
-    # Its files' ingest (config.max_in_flight jobs at a time), then its member measurement (config.concurrency objects).
-    "collect-building-hub-files": {f"{COLLECTION}/building_hub_bulk_ingest.rs": {"connect", "connect_concurrent"},
-                                   f"{COLLECTION}/building_hub_bulk_collect.rs": {"connect_concurrent"}},
     # A lane by release: its plan and its landings one step at a time, then its member measurement (config.concurrency).
     "collect-plan": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"}},
     "collect-files": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"}},

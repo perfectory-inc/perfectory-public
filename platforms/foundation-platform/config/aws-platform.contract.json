@@ -1073,7 +1073,6 @@
       "collect-plan": "FOUNDATION_PLATFORM_COLLECT",
       "copy-customer-photos": "FOUNDATION_PLATFORM_CUSTOMER_PHOTO_COPY",
       "run-complex-document-facts": "FOUNDATION_PLATFORM_COMPLEX_DOCUMENT_FACTS",
-      "collect-building-hub-bulk": "FOUNDATION_PLATFORM_BUILDING_HUB_BULK",
       "collect-code-go-kr-legal-dong": "FOUNDATION_PLATFORM_CODE_GO_KR_LEGAL_DONG",
       "collect-courtauction-go-kr": "FOUNDATION_PLATFORM_COURT_AUCTION",
       "collect-data-go-kr-onbid": "FOUNDATION_PLATFORM_DATA_GO_KR_ONBID",
@@ -3390,17 +3389,16 @@
       },
       "building_register_titles_collect": {
         "role": "collect-building-register-titles",
-        "command": "collect-building-hub-bulk",
+        "command": "collect-plan",
         "beat": {"every": "day"},
         "site": "hub.go.kr",
         "size": "medium",
         "handover": "none",
         "state": "ledger",
         "secrets": [],
-        "environment": {"JOB": "building_register_titles_collect", "COLLECTION_CONFIRM_FULL_DOWNLOAD": "1"},
-        "platform_files": {"ENDPOINT_CATALOG_PATH": "contracts/public-source-endpoint-catalog.v1.json"},
+        "environment": {"SOURCE": "building-hub", "DATASETS": "building_register_main"},
         "files": {
-          "command": "collect-building-hub-files",
+          "command": "collect-files",
           "reason": "Replacing the JobBus: each provider file of the lane's plan is a partition of the dynamic partitions `<job>_files` of the asset `collect/<job>/files`. The lane's run at its beat runs `command` of the lane (the plan only) and adds the plan's files that are not partitions yet; AutomationCondition.on_missing() then starts one run of the new partitions (BackfillPolicy.single_run, one run per run of contiguous keys), which runs this `command` with the partitions' files in FILE_IDS and records each file as its partition with its Bronze object (key, size, checksum), at the digest of the run's files' checksums as data version (Dagster gives a run's partitions one version), so the same files start nothing downstream. A step with a failed file fails after it recorded the others, and the lanes' one step retry (collect.step_retry) runs it again after its wait; the retry skips the files Bronze holds. A file that failed twice stays failed in the UI and alerts.py reports the run; a person materializes that partition by the lane's files job."
         },
         "work_dirs": [],
@@ -3488,22 +3486,16 @@
       },
       "building_hub_bulk_sweep": {
         "role": "collect-building-hub-bulk-sweep",
-        "command": "collect-building-hub-bulk",
+        "command": "collect-plan",
         "beat": {"every": "day"},
         "site": "hub.go.kr",
         "size": "medium",
         "handover": "none",
         "state": "ledger",
         "secrets": [],
-        "environment": {
-          "JOB": "building_hub_bulk_sweep",
-          "COLLECTION_CONFIRM_FULL_DOWNLOAD": "1"
-        },
-        "platform_files": {
-          "ENDPOINT_CATALOG_PATH": "contracts/public-source-endpoint-catalog.v1.json"
-        },
+        "environment": {"SOURCE": "building-hub", "DATASETS": "building_energy_monthly_electricity,building_energy_monthly_gas,building_maintenance_inspection_agency,building_maintenance_regular_inspection_history,building_permit_annex_parking,building_permit_basis_outline,building_permit_building_outline,building_permit_demolition_loss,building_permit_district_zone,building_permit_exclusive_common_area,building_permit_floor_overview,building_permit_housing_type,building_permit_major_repair,building_permit_parking,building_permit_road_ledger,building_permit_sewage_facility,building_permit_site_location,building_permit_structure_ledger,building_permit_temporary_building,building_permit_unit_exclusive_common_area,building_permit_unit_outline,building_register_apartment_price,building_register_basis_outline,building_register_closed_apartment_price,building_register_closed_basis_outline,building_register_closed_district_zone,building_register_closed_exclusive_common_area,building_register_closed_exclusive_unit,building_register_closed_floor_overview,building_register_closed_main,building_register_closed_master,building_register_closed_sewage_facility,building_register_closed_sub_parcel,building_register_district_zone,building_register_exclusive_common_area,building_register_exclusive_unit,building_register_floor_overview,building_register_master,building_register_sewage_facility,building_register_sub_parcel,housing_permit_act_outline,housing_permit_act_unit_exclusive_common_area,housing_permit_ancillary_facility,housing_permit_annex_parking,housing_permit_basis_outline,housing_permit_building_outline,housing_permit_district_zone,housing_permit_exclusive_common_area,housing_permit_floor_overview,housing_permit_managed_communal_ancillary_welfare_facility,housing_permit_managed_communal_type_outline,housing_permit_parking,housing_permit_sewage_facility,housing_permit_site_location,housing_permit_unit_outline,housing_permit_welfare_sale_facility"},
         "files": {
-          "command": "collect-building-hub-files",
+          "command": "collect-files",
           "reason": "As building_register_titles_collect's files."
         },
         "work_dirs": [],
@@ -3567,7 +3559,7 @@
           "bronze/source=hubgokr__housing_permit_unit_outline/",
           "bronze/source=hubgokr__housing_permit_welfare_sale_facility/"
         ],
-        "reason": "The HUB half of the host's daily source sweep (W123g, coordinator 2026-12-03 D1: a handoff, the ledger rows first): the building_hub_bulk endpoints whose own_job it is (every one but the titles), an AWS-only job (aws_jobs) that runs while the host sweep is off from the same release. Its plan waits until the ledger holds the host's rows of the plan's sources, so none of the 168 listed files the host holds (2026-12-02, measured) is collected again. medium: as the titles lane, whose files are the largest of the provider's."
+        "reason": "The HUB half of the host's daily source sweep (W123g, coordinator 2026-12-03 D1: a handoff, the ledger rows first): the datasets DATASETS names of datasets/sources/building-hub/source.yaml (every one but the titles), an AWS-only job (aws_jobs) that runs while the host sweep is off from the same release. Its plan (collect-plan) reads the provider's whole list, stops on a file of a task source.yaml does not name, and plans the files Bronze lacks; a file's number is never used again, so it is the partition and the Bronze key. medium: as the titles lane, whose files are the largest of the provider's."
       },
       "industrial_complex_address_source_collect": {
         "role": "collect-industrial-complex-address",

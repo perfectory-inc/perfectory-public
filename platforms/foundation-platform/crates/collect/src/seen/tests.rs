@@ -149,6 +149,7 @@ async fn uploads_under_one_number_are_told_apart() -> TestResult {
             edition: "2020-01".to_owned(),
             bytes: length,
             by_agent: false,
+            once: false,
         };
         assert!(file.held(&out.seen).is_none(), "{day}");
         let body = Body {

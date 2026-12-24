@@ -51,17 +51,16 @@ async fn file(site: &MockServer, number: &str, bytes: &[u8]) {
         .await;
 }
 
-/// The page of `slug` at `site`, its session open.
-fn signed_in(spec: &Spec, slug: &str, site: &MockServer) -> anyhow::Result<Page> {
-    let mut page = Page {
-        base_url: site.uri(),
+/// The site at `server`, its session open.
+fn signed_in(spec: &Spec, server: &MockServer) -> anyhow::Result<Site> {
+    let mut site = Site {
+        base_url: server.uri(),
         user_agent: spec.user_agent.clone(),
-        listed: spec.datasets[slug].releases()?.clone(),
-        names: Vec::new(),
+        names: BTreeMap::new(),
         session: OnceCell::new(),
     };
-    page.session = OnceCell::new_with(Some(page.client(Some("JSESSIONID=synthetic".to_owned()))?));
-    Ok(page)
+    site.session = OnceCell::new_with(Some(site.client(Some("JSESSIONID=synthetic".to_owned()))?));
+    Ok(site)
 }
 
 fn room(_: &std::path::Path) -> anyhow::Result<u64> {
@@ -105,8 +104,8 @@ async fn a_file_uploaded_again_under_its_number_lands_beside_the_one_before() ->
         )
         .await;
         file(&site, "9001", bytes).await;
-        let from = signed_in(&spec, "boundary_sido", &site)?;
-        let files = from.list().await?;
+        let from = signed_in(&spec, &site)?;
+        let files = from.list(dataset).await?;
         assert_eq!(
             files[0].release(),
             format!("30001-9001-{}", day.replace('-', ""))
@@ -154,11 +153,17 @@ async fn a_name_the_contract_does_not_know_stops_the_list() -> anyhow::Result<()
         &[row("9001", "SOMETHING_NEW.txt", 1, "-", "2099-01-10")],
     )
     .await;
-    let mut from = signed_in(&spec, "boundary_sido", &site)?;
-    assert_eq!(from.list().await?.len(), 1);
-    from.names = known_names(PNU_CHANGE_CONTRACT)?;
-    assert_eq!(from.names.len(), 2);
-    let error = from.list().await.err().map(|error| error.to_string());
+    let dataset = &spec.datasets["boundary_sido"];
+    let mut from = signed_in(&spec, &site)?;
+    assert_eq!(from.list(dataset).await?.len(), 1);
+    let names = known_names(PNU_CHANGE_CONTRACT)?;
+    assert_eq!(names.len(), 2);
+    from.names = BTreeMap::from([("boundary_sido", names)]);
+    let error = from
+        .list(dataset)
+        .await
+        .err()
+        .map(|error| error.to_string());
     assert!(error.is_some_and(|error| error.contains("SOMETHING_NEW")));
     Ok(())
 }
@@ -166,9 +171,10 @@ async fn a_name_the_contract_does_not_know_stops_the_list() -> anyhow::Result<()
 #[test]
 fn every_dataset_is_received_by_its_releases() -> anyhow::Result<()> {
     let (spec, make) = sources::named("vworld-dataset")?;
+    make.catalogue(&spec)?;
     assert!(spec.releases.is_some());
     for dataset in spec.datasets.values() {
-        make.catalogue(&spec, dataset)?;
+        dataset.releases()?;
     }
     Ok(())
 }

@@ -981,7 +981,7 @@ class TheContractHoldsTheLoad(unittest.TestCase):
 
 
 # A fake files command under Dagster Pipes: the step names no check (no extras), and it reports one materialization
-# whose summary has each file of FILE_IDS, as building_hub_bulk_collect::run_files does through pipes::outcome.
+# whose summary has each file of FILE_IDS, as collect::lane::files does through pipes::outcome.
 FILES_PUBLISHER = r"""
 import base64, json, os, sys, zlib
 

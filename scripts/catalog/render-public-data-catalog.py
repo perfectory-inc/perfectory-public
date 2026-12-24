@@ -10,9 +10,13 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[2]
 ENDPOINT_CATALOG = ROOT / "platforms/foundation-platform/contracts/public-source-endpoint-catalog.v1.json"
+# The task group and task of each building HUB dataset that is received.
+HUB_SOURCE = ROOT / "platforms/foundation-platform/datasets/sources/building-hub/source.yaml"
 OUTPUT = ROOT / "platforms/foundation-platform/docs/catalog/public-data-collection-catalog.md"
 
 
@@ -171,9 +175,11 @@ def render(endpoint_doc: dict[str, Any]) -> str:
     }
     hub_endpoints = [e for e in endpoints if e["provider"] == "hub.go.kr"]
     task_groups: dict[str, list[dict[str, Any]]] = {}
+    received = yaml.safe_load(HUB_SOURCE.read_text(encoding="utf-8"))["datasets"]
     for endpoint in hub_endpoints:
-        selector = endpoint.get("provider_inventory_selector") or {}
-        code = selector.get("task_group_code", "-")
+        # What the provider does not list yet has its codes in the catalog alone.
+        code = received[endpoint["dataset_slug"]]["mode"]["releases"]["service"] \
+            if endpoint["dataset_slug"] in received else endpoint["provider_inventory_selector"]["task_group_code"]
         task_groups.setdefault(code, []).append(endpoint)
     for code in sorted(task_groups):
         lines.append(
