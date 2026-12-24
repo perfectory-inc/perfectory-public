@@ -1,10 +1,8 @@
 //! A stage reads the lakehouse and never writes it: the catalog is attached read-only, with reader
 //! credentials only, and the commit stays the publisher's.
 
-use lakehouse_infrastructure::LakehouseCatalogConfig;
-
 use super::super::{
-    attach_lakehouse, attach_lakehouse_vended, LakehouseRead, LAKEHOUSE_ACCESS, LAKEHOUSE_CATALOG,
+    attach_lakehouse, attach_lakehouse_vended, LAKEHOUSE_ACCESS, LAKEHOUSE_CATALOG,
 };
 
 #[test]

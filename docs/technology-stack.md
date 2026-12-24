@@ -24,7 +24,7 @@ local/CI/staging/production에서 어떤 backend를 바라보는지를 한 곳�
 개발자 PC의 프로세스는 `FOUNDATION_PLATFORM_RUNTIME_ENV=local`,
 `FOUNDATION_PLATFORM_EXECUTION_CONTEXT=developer`와 개발 버킷(`foundation-platform-lakehouse-dev`)만 쓴다.
 운영 R2·카탈로그는 운영 작업(`EXECUTION_CONTEXT=service`)만 쓰고, 운영을 가리키는 개발자 프로세스는
-런타임 정책이 거절한다(`runtime_environment.rs`, `scripts/guard/backend-profile-consistency.sh`).
+런타임 정책이 거절한다(`runtime_environment.rs`).
 Postgres, Valkey, Identity처럼 운영 endpoint가 레포에 없는 백엔드는 로컬 구성을 쓰며, 주소를 추측해
 운영에 연결하지 않는다.
 

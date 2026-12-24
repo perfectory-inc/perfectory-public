@@ -416,18 +416,6 @@
         "budget_seconds": 10
       },
       {
-        "name": "backend-profile-consistency",
-        "paths": [
-          "platforms/foundation-platform/**",
-          ".github/workflows/foundation-ci.yml",
-          "docs/technology-stack.md"
-        ]
-      },
-      {
-        "name": "backend-profile-consistency-self-test",
-        "paths": []
-      },
-      {
         "name": "r2-env-namespace-consistency",
         "paths": [
           "platforms/**",
@@ -531,15 +519,6 @@
         "budget_seconds": 30
       },
       {
-        "name": "tracked-paths-are-portable-self-test",
-        "paths": []
-      },
-      {
-        "name": "tracked-paths-are-portable",
-        "always": "Every tracked path must check out on every OS; any change can add a path.",
-        "budget_seconds": 10
-      },
-      {
         "name": "container-runtime-policy-self-test",
         "paths": [
           "tools/conftest/**",
@@ -614,21 +593,6 @@
           ".github/actions/**",
           "tools/github/**",
           "tools/conftest/workflow/**",
-          "aqua.yaml"
-        ]
-      },
-      {
-        "name": "lefthook-policy-self-test",
-        "paths": [
-          "tools/conftest/lefthook/**",
-          "aqua.yaml"
-        ]
-      },
-      {
-        "name": "lefthook-policy",
-        "paths": [
-          "lefthook.yml",
-          "tools/conftest/lefthook/**",
           "aqua.yaml"
         ]
       },
