@@ -8,7 +8,6 @@ use sha2::{Digest as _, Sha256};
 use crate::{
     bronze::Bronze,
     http::Http,
-    seen::Seen,
     source::{Source, Task, Whole},
 };
 
@@ -47,7 +46,7 @@ pub struct Pass<B> {
 
 #[async_trait]
 impl<B: Book> Source for Pass<B> {
-    async fn plan(&self, _seen: &Seen, _http: &Http) -> anyhow::Result<Vec<Task>> {
+    async fn plan(&self, _held: &Bronze<'_>, _http: &Http) -> anyhow::Result<Vec<Task>> {
         Ok(vec![Task("rows".to_owned())])
     }
 

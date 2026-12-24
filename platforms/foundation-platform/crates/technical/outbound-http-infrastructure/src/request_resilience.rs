@@ -81,7 +81,7 @@ impl ResiliencePolicy {
 /// before the API is unreachable for the run.
 ///
 /// Its timeouts bound no data.go.kr call: the collectors share one call (`call_gateway` in
-/// foundation-outbox-publisher) and each builds its client from its source contract's
+/// the `collect` crate) and each builds its client from its source contract's
 /// `request_timeout_seconds`, the one bound of that API, so only the attempts, backoff and
 /// breaker here apply. Do not build a data.go.kr client with [`shared_http_client`] from this.
 pub const DATA_GO_KR: ResiliencePolicy = ResiliencePolicy {

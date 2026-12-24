@@ -92,7 +92,7 @@ async fn a_ledger_filled_from_bronze_is_the_one_the_runs_wrote() -> TestResult {
         items.remove(&format!("{leaf}-file-2"));
         items
             .into_iter()
-            .map(|(item, sha)| (item.replace(&leaf, ""), sha))
+            .map(|(item, given)| (item.replace(&leaf, ""), given.fingerprint))
             .collect::<Vec<_>>()
     };
     assert_eq!(plain(&filled, &lost), plain(&seen, &written));
@@ -173,6 +173,41 @@ async fn uploads_under_one_number_are_told_apart() -> TestResult {
     let again = Seen::load(&pool, &source).await?;
     assert_eq!(again.items, out.seen.items);
     assert!(releases.iter().all(|file| file.held(&again).is_some()));
+    Ok(())
+}
+
+/// A month read again is the same item, last seen at its last reading, by its run and by Bronze alike.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create databases and roles, and psql"]
+async fn a_month_is_seen_by_the_name_in_its_key() -> TestResult {
+    let pool = shared_login("foundation_api").await?;
+    let slug = format!("months_{}", Uuid::now_v7().simple());
+    let spec = Spec::of(&format!(
+        "provider: data.go.kr\nbase_url: https://example.invalid\nuser_agent: test\nrequest_timeout_seconds: 1\ndatasets:\n  {slug}:\n    name_ko: 합성\n    institution_ko: 합성기관\n    mode:\n      months:\n        path: /SyntheticSvc/getSynthetic\n"
+    ))?;
+    let source = format!("datagokr__{slug}");
+    let root = tempfile::tempdir()?;
+    let storage = FileObjectStorage::new(root.path())?;
+    let ledger = PgBronzeIngestUnitOfWork::new(pool.clone());
+    let at = DateTime::parse_from_rfc3339("2020-04-02T03:04:05Z")?.to_utc();
+    let mut out = Bronze::new(
+        &spec,
+        &spec.datasets[&slug],
+        Seen::nothing(&source),
+        &ledger,
+        &storage,
+        at,
+    );
+    for line in ["{\"read\": 1}", "{\"read\": 2}"] {
+        out.month("202003", &[line.to_owned()], Whole::counted(1, 1)?)
+            .await?;
+        out.at += Duration::hours(1);
+    }
+    assert_eq!(out.landed(), 2);
+    let again = Seen::load(&pool, &source).await?;
+    assert_eq!(again.items, out.seen.items);
+    let item = format!("{}-202003", slug.replace('_', "-"));
+    assert_eq!(again.when(&item), Some(at + Duration::hours(1)));
     Ok(())
 }
 

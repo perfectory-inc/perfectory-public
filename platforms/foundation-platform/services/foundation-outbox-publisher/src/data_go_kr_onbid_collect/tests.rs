@@ -8,11 +8,10 @@ use wiremock::matchers::{method, path, query_param};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{
-    close_vanished, collect, item_key, item_pass_due, kst14, kst14_of, kst_date, listed_of,
-    owed_details, persist, prune_media_memo, read_answer, settle_details, source_contract, Answer,
-    Api, Fetcher, ItemKey, ItemMark, LineOutcome, Listed, MediaRef, State, MEDIA_FIELDS, PREFIX,
+    close_vanished, collect, item_key, item_pass_due, kst14, kst14_of, listed_of, owed_details,
+    persist, prune_media_memo, settle_details, source_contract, Answer, Api, Fetcher, ItemKey,
+    ItemMark, LineOutcome, Listed, MediaRef, State, MEDIA_FIELDS, PREFIX,
 };
-use outbound_http_infrastructure::SlowDown;
 
 // Synthetic only: no real item numbers, PNUs or addresses (public repository).
 const KEY: &str = "synthetic-service-key-never-stored";
@@ -62,110 +61,6 @@ fn the_contract_states_no_spacing_and_no_bound_of_our_own() -> anyhow::Result<()
 }
 
 #[test]
-fn the_gateway_s_volume_answers_slow_down_or_stop_for_the_day() -> anyhow::Result<()> {
-    let per_second = json!({"header": {"resultCode": "23", "resultMsg": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR"}}).to_string();
-    assert_eq!(
-        super::gateway_throttle(200, &per_second),
-        Some(SlowDown::ProviderCode("23".to_owned()))
-    );
-    let timeout = json!({"response": {"header": {"resultCode": "05"}}}).to_string();
-    assert_eq!(
-        super::gateway_throttle(200, &timeout),
-        Some(SlowDown::ProviderCode("05".to_owned()))
-    );
-    assert_eq!(
-        super::gateway_throttle(503, ""),
-        Some(SlowDown::ServiceUnavailable)
-    );
-    // HTTP 429 is the day's quota only when it says so; any other 429 slows down, whatever the
-    // rate-limit fields say (2026-12-02: `limit 35, remaining 0` was a window, not the day).
-    assert_eq!(
-        super::gateway_throttle(429, "API token quota exceeded"),
-        None
-    );
-    assert_eq!(
-        super::gateway_throttle(429, ""),
-        Some(SlowDown::TooManyRequests)
-    );
-    assert_eq!(
-        super::gateway_throttle(429, "API rate limit exceeded"),
-        Some(SlowDown::TooManyRequests)
-    );
-    // The gateway's own refusal in JSON (`_type=json`, measured 2026-12-04 with HTTP 429): code 23 slows down,
-    // code 22 is the day's quota, never waited out.
-    let gateway = |code: &str| {
-        json!({"OpenAPI_ServiceResponse": {"cmmMsgHeader": {"returnReasonCode": code}}}).to_string()
-    };
-    assert_eq!(
-        super::gateway_throttle(429, &gateway("23")),
-        Some(SlowDown::ProviderCode("23".to_owned()))
-    );
-    assert_eq!(super::gateway_throttle(429, &gateway("22")), None);
-    let quota_xml = "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR</returnAuthMsg><returnReasonCode>22</returnReasonCode></cmmMsgHeader></OpenAPI_ServiceResponse>";
-    assert_eq!(super::gateway_throttle(200, quota_xml), None);
-    let quota_named_only = "<OpenAPI_ServiceResponse><cmmMsgHeader><returnAuthMsg>LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR</returnAuthMsg></cmmMsgHeader></OpenAPI_ServiceResponse>";
-    assert_eq!(
-        super::gateway_throttle(200, quota_named_only),
-        Some(SlowDown::ProviderCode("23".to_owned()))
-    );
-    // Data is never read as the gateway's code: a 00 answer whose rows hold an error name is rows.
-    let rows_naming_codes = json!({"header": {"resultCode": "00"}, "body": {"items": {"item": [{"cltrNm": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR LIMITED_NUMBER_OF_SERVICE_REQUESTS_PER_SECOND_EXCEEDS_ERROR"}]}, "totalCount": 1}}).to_string();
-    assert_eq!(super::gateway_throttle(200, &rows_naming_codes), None);
-    assert!(matches!(
-        read_answer(&source_contract()?.result_codes, 200, &rows_naming_codes),
-        Ok(Answer::Rows { .. })
-    ));
-    // A blocked address (29) is neither: it fails the run, it never slows down to try again later.
-    let blocked = json!({"header": {"resultCode": "29", "resultMsg": "BLACKLIST_IP_ACCESS_ERROR"}})
-        .to_string();
-    assert_eq!(super::gateway_throttle(200, &blocked), None);
-    Ok(())
-}
-
-#[test]
-fn an_answer_is_rows_empty_quota_or_refused() -> anyhow::Result<()> {
-    let contract = source_contract()?;
-    let two = rows(&[item("A-1", 1), item("A-2", 2)]).to_string();
-    assert_eq!(
-        read_answer(&contract.result_codes, 200, &two)?,
-        Answer::Rows {
-            items: vec![item("A-1", 1), item("A-2", 2)],
-            total: 2
-        }
-    );
-    // One item arrives as an object, not an array.
-    let one = json!({"header": {"resultCode": "00"}, "body": {"items": {"item": item("A-1", 1)}, "totalCount": "1"}});
-    assert_eq!(
-        read_answer(&contract.result_codes, 200, &one.to_string())?,
-        Answer::Rows {
-            items: vec![item("A-1", 1)],
-            total: 1
-        }
-    );
-    assert_eq!(
-        read_answer(&contract.result_codes, 200, &no_data().to_string())?,
-        Answer::NoData
-    );
-    assert_eq!(
-        read_answer(&contract.result_codes, 429, "API token quota exceeded")?,
-        Answer::QuotaRefused
-    );
-    let quota = json!({"header": {"resultCode": "22", "resultMsg": "LIMITED_NUMBER_OF_SERVICE_REQUESTS_EXCEEDS_ERROR"}});
-    assert_eq!(
-        read_answer(&contract.result_codes, 200, &quota.to_string())?,
-        Answer::QuotaRefused
-    );
-    let blocked = json!({"header": {"resultCode": "29", "resultMsg": "BLACKLIST_IP_ACCESS_ERROR"}});
-    assert!(read_answer(&contract.result_codes, 200, &blocked.to_string()).is_err());
-    // A missing parameter, an unregistered key (XML) and a server error must never read as "no items".
-    let missing = json!({"result": {"resultCode": "11", "resultMsg": "NO_MANDATORY_REQUEST_PARAMETERS_ERROR"}});
-    assert!(read_answer(&contract.result_codes, 200, &missing.to_string()).is_err());
-    assert!(read_answer(&contract.result_codes, 200, "<OpenAPI_ServiceResponse><returnAuthMsg>SERVICE_KEY_IS_NOT_REGISTERED_ERROR</returnAuthMsg></OpenAPI_ServiceResponse>").is_err());
-    assert!(read_answer(&contract.result_codes, 500, "").is_err());
-    Ok(())
-}
-
-#[test]
 fn a_closed_item_is_owed_once_and_the_first_pass_closes_nothing() {
     let first = at("2099-01-01T00:00:00Z");
     let mut state = State::default();
@@ -188,10 +83,6 @@ fn a_closed_item_is_owed_once_and_the_first_pass_closes_nothing() {
 #[test]
 fn the_budget_day_is_the_korean_day() {
     // 15:00 UTC is midnight in Korea.
-    assert_ne!(
-        kst_date(at("2099-01-01T14:59:59Z")),
-        kst_date(at("2099-01-01T15:00:00Z"))
-    );
     let mut state = State::default();
     state.roll_budget(at("2099-01-01T14:00:00Z"));
     state.budget.calls.insert("item_list".to_owned(), 999);
@@ -999,7 +890,7 @@ async fn a_429_that_outlasts_the_old_backoff_is_still_waited_out_and_answered() 
     let contract = source_contract()?;
     let now = at("2099-01-01T00:00:00Z");
     let server = MockServer::start().await;
-    let refused = super::DATA_GO_KR.max_attempts * 7 + 1;
+    let refused = outbound_http_infrastructure::DATA_GO_KR.max_attempts * 7 + 1;
     Mock::given(method("GET"))
         .and(path(contract.item_detail.path.clone()))
         .respond_with(ResponseTemplate::new(429).set_body_json(json!({"OpenAPI_ServiceResponse": {
@@ -1049,7 +940,7 @@ async fn a_429_window_is_waited_out_and_holds_only_its_own_api() -> anyhow::Resu
     let contract = source_contract()?;
     let now = at("2099-01-01T00:00:00Z");
     let server = MockServer::start().await;
-    let window = super::DATA_GO_KR.max_attempts + 2;
+    let window = outbound_http_infrastructure::DATA_GO_KR.max_attempts + 2;
     Mock::given(method("GET"))
         .and(path(contract.item_detail.path.clone()))
         .respond_with(ResponseTemplate::new(429).set_body_string("TooManyRequests"))
@@ -1106,11 +997,6 @@ fn a_parked_api_waits_for_the_next_kst_midnight_and_only_a_run_of_parked_apis_al
     let parked = std::collections::BTreeSet::from(["item_detail".to_owned()]);
     // 02:04Z is 11:04 KST: the quotas reset at the next KST midnight, 15:00Z.
     let now = at("2026-12-03T02:04:00Z");
-    assert_eq!(super::quota_reset(now), at("2026-12-03T15:00:00Z"));
-    assert_eq!(
-        super::quota_reset(at("2026-12-03T15:00:00Z")),
-        at("2026-12-04T15:00:00Z")
-    );
     assert_eq!(
         super::parked_until(&parked, now),
         std::collections::BTreeMap::from([(

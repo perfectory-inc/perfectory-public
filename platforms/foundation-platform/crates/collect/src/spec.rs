@@ -20,6 +20,8 @@ pub struct Spec {
     pub terms_url: Option<String>,
     /// What holds of every dataset of [`Mode::Releases`].
     pub releases: Option<Limits>,
+    /// What holds of every dataset of [`Mode::Months`].
+    pub months: Option<MonthRules>,
     pub datasets: BTreeMap<String, Dataset>,
 }
 
@@ -33,6 +35,24 @@ pub struct Limits {
     pub agent_file_bytes: u64,
     /// What every file is, when all are the same.
     pub format: Option<FileFormat>,
+}
+
+/// How the months of a source are asked, and when one is asked again.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MonthRules {
+    /// The rows of a page, the most the provider gives.
+    pub page_rows: u64,
+    /// By age, the youngest first; a month older than the last is asked once.
+    pub asked_again: Vec<Again>,
+}
+
+/// How often a month is asked again while it is young enough.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Again {
+    pub up_to_months: i32,
+    pub every_days: i64,
 }
 
 /// One dataset of a source, a Bronze source of its own (`<provider id>__<slug>`).
@@ -54,6 +74,7 @@ pub struct Dataset {
 #[serde(rename_all = "snake_case")]
 pub enum Mode {
     Files(Files),
+    Months(Months),
     Pages(Pages),
     Releases(Releases),
     Table(Table),
@@ -82,6 +103,14 @@ pub struct Releases {
     pub pk: String,
     /// The first day to list from, for a dataset whose page shows only its latest files unless asked.
     pub listed_from: Option<String>,
+}
+
+/// Every page of one month, which is the edition.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Months {
+    /// The provider's address of the API, whose last name is its operation.
+    pub path: String,
 }
 
 /// Every page of one pass, which is the edition.
@@ -194,11 +223,12 @@ impl Spec {
             base_url: Some(self.base_url.clone()),
             auth_kind: match &dataset.mode {
                 Mode::Files(_) | Mode::Pages(_) | Mode::Table(_) => SourceAuthKind::NoAuth,
+                Mode::Months(_) => SourceAuthKind::ServiceKey,
                 Mode::Releases(_) => SourceAuthKind::Manual,
             },
             payload_format: match &dataset.mode {
                 Mode::Files(files) => files.format.into(),
-                Mode::Pages(_) => SourcePayloadFormat::Json,
+                Mode::Months(_) | Mode::Pages(_) => SourcePayloadFormat::Json,
                 Mode::Table(_) => SourcePayloadFormat::Html,
                 Mode::Releases(_) => self
                     .releases
@@ -248,6 +278,10 @@ impl Dataset {
     pub fn operation(&self) -> String {
         match &self.mode {
             Mode::Files(files) => format!("fileData{}", files.pk),
+            Mode::Months(months) => {
+                let operation = months.path.rsplit('/').next();
+                operation.unwrap_or_default().to_owned()
+            }
             Mode::Pages(pages) => format!("stdData{}", pages.pk),
             Mode::Releases(_) => self.slug.clone(),
             Mode::Table(table) => table.operation.clone(),
@@ -261,9 +295,7 @@ impl Dataset {
     pub fn releases(&self) -> anyhow::Result<&Releases> {
         match &self.mode {
             Mode::Releases(releases) => Ok(releases),
-            Mode::Files(_) | Mode::Pages(_) | Mode::Table(_) => {
-                bail!("{} is not received by its releases", self.slug)
-            }
+            _ => bail!("{} is not received by its releases", self.slug),
         }
     }
 }

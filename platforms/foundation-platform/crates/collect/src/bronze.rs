@@ -14,7 +14,7 @@ use collection_application::{
 use collection_domain::{build_bronze_content_object_key, IngestionTrigger};
 use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::ids::IngestionRunId;
-use serde_json::json;
+use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -112,6 +112,12 @@ impl<'a> Bronze<'a> {
     #[must_use]
     pub fn holds(&self, id: &str) -> bool {
         self.seen.get(&self.dataset.edition_id(id)).is_some()
+    }
+
+    /// When the edition the provider calls `id` was last received.
+    #[must_use]
+    pub fn received_at(&self, id: &str) -> Option<DateTime<Utc>> {
+        self.seen.when(&self.dataset.edition_id(id))
     }
 
     /// Whether the edition `id` is the one that landed last.
@@ -215,15 +221,41 @@ impl<'a> Bronze<'a> {
     /// A line holds a newline, or the ledger or the store refuses.
     pub async fn pass(&mut self, id: &str, lines: &[String], _whole: Whole) -> anyhow::Result<()> {
         let item = self.dataset.edition_id(id);
-        let (leaf, operation) = (self.dataset.leaf(), self.dataset.operation());
+        let params = json!({ "pass": item });
+        self.lines(&item, self.dataset.leaf(), params, lines).await
+    }
+
+    /// Lands every answer's line of one month (`YYYYMM`) in one gzip JSON Lines object, named by the dataset and the month.
+    ///
+    /// # Errors
+    /// As [`Self::pass`].
+    pub async fn month(
+        &mut self,
+        month: &str,
+        lines: &[String],
+        _whole: Whole,
+    ) -> anyhow::Result<()> {
+        let item = self.dataset.edition_id(month);
+        self.lines(&item, item.clone(), json!({ "deal_ymd": month }), lines)
+            .await
+    }
+
+    async fn lines(
+        &mut self,
+        item: &str,
+        file_id: String,
+        params: JsonValue,
+        lines: &[String],
+    ) -> anyhow::Result<()> {
+        let operation = self.dataset.operation();
         let mut objects = JsonLinesWriter::new(
             LineObjects {
                 source: self.spec.catalog_entry(self.dataset, self.at)?,
                 operation: &operation,
                 collected_at: self.at,
-                file_id: Box::new(|_| leaf.clone()),
+                file_id: Box::new(|_| file_id.clone()),
                 content_qualified: true,
-                params: Box::new(|| json!({ "pass": item })),
+                params: Box::new(|| params.clone()),
             },
             Target::Live {
                 uow: self.ledger,
@@ -233,10 +265,10 @@ impl<'a> Bronze<'a> {
         objects.push_group(lines).await?;
         let landed = objects.finish().await?;
         let [object] = landed.as_slice() else {
-            bail!("{item} landed as {} objects: a pass is one", landed.len());
+            bail!("{item} landed as {} objects: it is one", landed.len());
         };
         let run = object.run_id.context("a live object names its run")?;
-        self.saw(&item, &object.checksum_sha256, run, object.new)
+        self.saw(item, &object.checksum_sha256, run, object.new)
             .await
     }
 

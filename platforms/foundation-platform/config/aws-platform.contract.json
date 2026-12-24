@@ -1075,7 +1075,6 @@
       "run-complex-document-facts": "FOUNDATION_PLATFORM_COMPLEX_DOCUMENT_FACTS",
       "collect-courtauction-go-kr": "FOUNDATION_PLATFORM_COURT_AUCTION",
       "collect-data-go-kr-onbid": "FOUNDATION_PLATFORM_DATA_GO_KR_ONBID",
-      "collect-data-go-kr-rtms": "FOUNDATION_PLATFORM_DATA_GO_KR_RTMS",
       "collect-industrial-complex-address-source": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_ADDRESS_SOURCE",
       "collect-industrial-complex-notice-attachments": "FOUNDATION_PLATFORM_INDUSTRIAL_COMPLEX_NOTICE",
       "collect-industrial-land-sale-notices": "FOUNDATION_PLATFORM_INDUSTRIAL_LAND_SALE_NOTICE",
@@ -3129,12 +3128,16 @@
       },
       "data_go_kr_rtms_collect": {
         "role": "collect-data-go-kr-rtms",
-        "command": "collect-data-go-kr-rtms",
+        "command": "collect",
         "beat": {"every": "day", "window": {"from": 0, "hours": 2, "timezone": "Asia/Seoul"}, "reason": "Within the first two hours of the KST day: each API's daily traffic counts a KST day, so the one run spends that day's budget and ends before the next."},
         "size": "medium",
         "handover": "none",
+        "state": "ledger",
         "secrets": ["DATA_GO_KR_SERVICE_KEY"],
-        "environment": {},
+        "environment": {
+          "SOURCE": "real-transaction-open-api",
+          "DATASETS": "real_transaction_industrial_trade,real_transaction_land_trade,real_transaction_commercial_trade,real_transaction_apartment_trade,real_transaction_apartment_rent,real_transaction_apartment_presale,real_transaction_officetel_trade,real_transaction_officetel_rent,real_transaction_row_house_trade,real_transaction_row_house_rent,real_transaction_detached_house_trade,real_transaction_detached_house_rent"
+        },
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=datagokr__real_transaction_apartment_presale/",
