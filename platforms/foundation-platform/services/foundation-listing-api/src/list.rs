@@ -3,7 +3,10 @@
 pub mod filter;
 pub mod tile;
 
+use std::str::FromStr;
+
 use axum::extract::State as Shared;
+use chrono::{DateTime, Utc};
 use foundation_shared_kernel::pnu::is_pnu;
 use serde::Deserialize;
 use serde_json::json;
@@ -47,20 +50,50 @@ pub(crate) enum Sort {
 }
 
 impl Sort {
-    /// What of a listing `of` it goes by, never null, and which way.
-    fn by(self, of: &str) -> (String, &'static str) {
+    /// What of a listing `l` it goes by, never null, and which way.
+    fn by(self) -> (String, &'static str) {
         let (column, last, way) = match self {
-            Self::Newest => return (format!("{of}.published_at"), "DESC"),
+            Self::Newest => return ("l.published_at".to_owned(), "DESC"),
             Self::PriceAsc => ("price_krw", "Infinity", "ASC"),
             Self::PriceDesc => ("price_krw", "-Infinity", "DESC"),
             Self::AreaDesc => ("main_area_m2", "-Infinity", "DESC"),
             Self::UnitPriceAsc => ("unit_price_krw", "Infinity", "ASC"),
         };
         (
-            format!("coalesce({of}.{column}, '{last}'::double precision)"),
+            format!("coalesce(l.{column}, '{last}'::double precision)"),
             way,
         )
     }
+
+    /// Where `row` is in this order ([`At`]).
+    fn at(self, row: &PublicRow) -> String {
+        let value = match self {
+            Self::Newest => return at(row.published_at.unwrap_or_default(), row.listing_id),
+            Self::PriceAsc => row.price_krw.unwrap_or(f64::INFINITY),
+            Self::PriceDesc => row.price_krw.unwrap_or(f64::NEG_INFINITY),
+            Self::AreaDesc => row.main_area_m2.unwrap_or(f64::NEG_INFINITY),
+            Self::UnitPriceAsc => row.unit_price_krw().unwrap_or(f64::INFINITY),
+        };
+        format!("{value}.{}", row.listing_id)
+    }
+}
+
+/// Where a page ended: what the list goes by there and the listing, `<value>.<listing id>`. The token says the value, so
+/// that the next page goes on there though the listing has changed or gone, and nothing is read of a listing a caller names.
+type At<T> = (T, Uuid);
+
+fn at(time: DateTime<Utc>, listing_id: Uuid) -> String {
+    format!("{}.{listing_id}", time.timestamp_micros())
+}
+
+fn read_at<T: FromStr>(token: &str) -> Option<At<T>> {
+    let (value, listing_id) = token.rsplit_once('.')?;
+    Some((value.parse().ok()?, listing_id.parse().ok()?))
+}
+
+fn read_time(token: &str) -> Option<At<DateTime<Utc>>> {
+    let (micros, listing_id) = read_at(token)?;
+    Some((DateTime::from_timestamp_micros(micros)?, listing_id))
 }
 
 /// `text`, `서,남,동,북`, as its four numbers.
@@ -131,11 +164,11 @@ fn narrowed(
     }
 }
 
-/// Adds the listings of `whose` for `member`, the last changed first, after the listing `after`.
+/// Adds the listings of `whose` for `member`, the last changed first, after `after`.
 fn of_member(
     whose: Whose,
     member: Uuid,
-    after: Option<Uuid>,
+    after: Option<At<DateTime<Utc>>>,
     sql: &mut QueryBuilder<'_, Postgres>,
 ) {
     match whose {
@@ -151,9 +184,11 @@ fn of_member(
                 .push(")");
         }
     }
-    if let Some(after) = after {
-        sql.push(" AND (l.updated_at, l.listing_id) < (SELECT t.updated_at, t.listing_id FROM listing.listing t WHERE t.listing_id = ")
-            .push_bind(after)
+    if let Some((updated_at, listing_id)) = after {
+        sql.push(" AND (l.updated_at, l.listing_id) < (")
+            .push_bind(updated_at)
+            .push(", ")
+            .push_bind(listing_id)
             .push(")");
     }
 }
@@ -186,17 +221,16 @@ pub(crate) async fn list(
     if asked.view.is_some() && asked.sort.is_some() {
         return Err(Reason::BadFilter("sort 는 공개된 매물의 차례입니다.".to_owned()).into());
     }
-    let after = page.after()?;
     let mut sql = QueryBuilder::new("");
     if let Some(whose) = asked.view {
         let member = reader.ok_or(Reason::NotAMember)?;
         view::select_own(&mut sql);
-        of_member(whose, member, after, &mut sql);
+        of_member(whose, member, page.after_as(read_time)?, &mut sql);
         narrowed(pnu, within, filter.as_ref(), &mut sql);
         sql.push(" ORDER BY l.updated_at DESC, l.listing_id DESC LIMIT ")
             .push_bind(page.read());
         let rows: Vec<OwnRow> = sql.build_query_as().fetch_all(&state.pool).await?;
-        let page = page.page(rows, |row| row.listing_id);
+        let page = page.page(rows, |row| at(row.updated_at, row.listing_id));
         let mut items = Vec::with_capacity(page.items.len());
         for row in page.items {
             items.push(row.view(&state, 1).await?);
@@ -211,20 +245,24 @@ pub(crate) async fn list(
     visible::to(reader, visible::OUT_ONE_BY_ONE, &mut sql);
     narrowed(pnu, within, filter.as_ref(), &mut sql);
     let sort = asked.sort.unwrap_or_default();
-    let (by, way) = sort.by("l");
-    if let Some(after) = after {
-        let (its, _) = sort.by("t");
-        let past = if way == "ASC" { ">" } else { "<" };
-        sql.push(format!(
-            " AND ({by}, l.listing_id) {past} (SELECT {its}, t.listing_id FROM listing.listing t WHERE t.listing_id = "
-        ))
-        .push_bind(after)
-        .push(")");
+    let (by, way) = sort.by();
+    let past = format!(
+        " AND ({by}, l.listing_id) {} (",
+        if way == "ASC" { ">" } else { "<" }
+    );
+    if sort == Sort::Newest {
+        if let Some((published_at, listing_id)) = page.after_as(read_time)? {
+            sql.push(past).push_bind(published_at).push(", ");
+            sql.push_bind(listing_id).push(")");
+        }
+    } else if let Some((value, listing_id)) = page.after_as(read_at::<f64>)? {
+        sql.push(past).push_bind(value).push(", ");
+        sql.push_bind(listing_id).push(")");
     }
     sql.push(format!(" ORDER BY {by} {way}, l.listing_id {way} LIMIT "))
         .push_bind(page.read());
     let rows: Vec<PublicRow> = sql.build_query_as().fetch_all(&state.pool).await?;
-    let page = page.page(rows, |row| row.listing_id);
+    let page = page.page(rows, |row| sort.at(row));
     let mut items = Vec::with_capacity(page.items.len());
     for row in page.items {
         items.push(row.view(&state, 1).await?);
@@ -237,7 +275,26 @@ pub(crate) async fn list(
 
 #[cfg(test)]
 mod tests {
-    use super::corners;
+    use chrono::DateTime;
+    use uuid::Uuid;
+
+    use super::{at, corners, read_at, read_time};
+
+    #[test]
+    fn a_page_goes_on_exactly_where_its_token_says() {
+        let listing = Uuid::from_u128(1);
+        let time = DateTime::from_timestamp_micros(1_700_000_000_123_456).unwrap_or_default();
+        assert_eq!(read_time(&at(time, listing)), Some((time, listing)));
+        for value in [0.1 + 0.2, 1e9, -0.5, f64::INFINITY, f64::NEG_INFINITY] {
+            assert_eq!(
+                read_at(&format!("{value}.{listing}")),
+                Some((value, listing))
+            );
+        }
+        for wrong in ["", "1", &listing.to_string(), "x.y"] {
+            assert_eq!(read_at::<f64>(wrong), None, "{wrong}");
+        }
+    }
 
     #[test]
     fn a_box_is_four_numbers_from_the_south_west_to_the_north_east() {

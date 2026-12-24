@@ -277,7 +277,25 @@ async fn a_member_lists_what_they_answer_for_and_what_their_organizations_have()
         stage.step(broker, first, "publish", None).await?.ok()?;
         assert_eq!(listed(broker, "").await?, [first, second]);
         assert_eq!(
-            listed(broker, &format!("page_token={first}")).await?,
+            stage
+                .get(As::Guest, &format!("/v1/listings?page_token={first}"))
+                .await?
+                .refused(),
+            (400, "bad_page_token"),
+            "a listing's id says nothing of where it is"
+        );
+        // A page goes on where the one before ended, though the listing there has gone.
+        let page = stage.get(As::Guest, "/v1/listings?page_size=1").await?;
+        assert_eq!(page.listed(), [first]);
+        let token = page.body["next_page_token"]
+            .as_str()
+            .ok_or("no next page")?;
+        stage
+            .step(broker, first, "close", Some(&json!({ "reason": "sold" })))
+            .await?
+            .ok()?;
+        assert_eq!(
+            listed(broker, &format!("page_token={token}")).await?,
             [second]
         );
 
