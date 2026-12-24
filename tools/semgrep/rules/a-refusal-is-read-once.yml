@@ -1,0 +1,21 @@
+# What a service said when it refused is read through products/gongzzang/apps/web/lib/api/refusal.ts.
+#
+# ky reads a refused answer's body into `error.data` before it throws, so `error.response.json()` throws "body already
+# read" in a browser and the screen falls back to its general words. happy-dom gives a read body again: a unit test
+# passes either way.
+rules:
+  - id: a-refusal-is-read-once
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      ky has already read this answer's body. Read what the service said with refusalOf(error) (lib/api/refusal.ts).
+    paths:
+      include:
+        - /products/gongzzang/**/*.ts
+        - /products/gongzzang/**/*.tsx
+        - /tools/semgrep/rules/a-refusal-is-read-once.ts
+    patterns:
+      - pattern: $ERROR.response.$READ(...)
+      - metavariable-regex:
+          metavariable: $READ
+          regex: ^(json|text|clone|blob|bytes|arrayBuffer|formData)$

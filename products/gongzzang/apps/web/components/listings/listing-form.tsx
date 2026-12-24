@@ -11,7 +11,6 @@
 import { Button, Checkbox, Field, NativeSelect, ReadsFailed, Textarea } from "@gongzzang/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { isHTTPError } from "ky";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
@@ -21,6 +20,7 @@ import { toast } from "sonner";
 import { AmountInput } from "@/components/listings/amount-input";
 import { ParcelsField } from "@/components/listings/parcels-field";
 import { type ListingPhoto, PhotoManager } from "@/components/listings/photo-manager";
+import { refusalOf } from "@/lib/api/refusal";
 import { formatPriceKrw } from "@/lib/listings/format";
 import {
   createListing,
@@ -46,15 +46,6 @@ import {
 } from "@/lib/members/businesses";
 import { ROUTES } from "@/lib/routes";
 
-function stringProperty(
-  body: unknown,
-  key: "title" | "detail" | "reason" | "until",
-): string | null {
-  if (typeof body !== "object" || body === null || !(key in body)) return null;
-  const value = (body as Record<string, unknown>)[key];
-  return typeof value === "string" ? value : null;
-}
-
 /** The platform's reasons a listing may not be put up, each said in our words (`listingForm.refused`). */
 const REFUSED = [
   "taken_down",
@@ -66,25 +57,18 @@ const REFUSED = [
 const UNTIL_DAY = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
 
 /** Why the platform refused a listing's write, in our words; `fallback` for any reason we have none for. */
-export async function listingRefusal(
+export function listingRefusal(
   error: unknown,
   fallback: string,
   refused: ReturnType<typeof useTranslations<"listingForm.refused">>,
-): Promise<string> {
-  if (!isHTTPError(error)) return fallback;
-  try {
-    const body: unknown = await error.response.json();
-    const said = stringProperty(body, "reason");
-    const reason = REFUSED.find((known) => known === said);
-    if (reason) {
-      const until = stringProperty(body, "until");
-      return refused(reason, { until: until ? UNTIL_DAY.format(new Date(until)) : "" });
-    }
-  } catch {
-    // Not an answer of ours: the fallback says it.
-  }
+): string {
+  const said = refusalOf(error);
+  const reason = REFUSED.find((known) => known === said.reason);
   // Any other reason is written for us, in English.
-  return fallback;
+  if (!reason) return fallback;
+  return refused(reason, {
+    until: typeof said.until === "string" ? UNTIL_DAY.format(new Date(said.until)) : "",
+  });
 }
 
 interface SelectFieldProps {
@@ -264,8 +248,8 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
       router.push(ROUTES.listings.edit(data.listing_id) as Route);
     },
     onMutate: () => setRefusal(null),
-    async onError(error) {
-      setRefusal(await listingRefusal(error, t("submitErrorFallback"), refused));
+    onError(error) {
+      setRefusal(listingRefusal(error, t("submitErrorFallback"), refused));
     },
   });
 

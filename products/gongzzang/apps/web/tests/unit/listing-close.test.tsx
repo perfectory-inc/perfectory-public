@@ -5,7 +5,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { HTTPError } from "ky";
+import ky from "ky";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,8 +46,9 @@ function show(
 }
 
 it("a listing a report took down says why it does not come back", async () => {
-  const response = Response.json({ detail: "in English", reason: "taken_down" }, { status: 403 });
-  act.mockRejectedValue(new HTTPError(response, new Request("https://example.test"), {} as never));
+  const refused = async () =>
+    Response.json({ detail: "in English", reason: "taken_down" }, { status: 403 });
+  act.mockImplementation(() => ky.post("https://gongzzang.invalid", { fetch: refused }));
   show("draft", null, "brokerage");
   fireEvent.click(screen.getByRole("button", { name: "바로 올리기" }));
   await waitFor(() =>

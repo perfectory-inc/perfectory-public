@@ -69,9 +69,9 @@ export function BrokerageClaim(): React.ReactElement {
       claimBrokerage(registrationNo, await identityToken(verification)),
     onMutate: () => setRefusal(null),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: BROKERAGES_QUERY_KEY }),
-    onError: async (error) => {
+    onError: (error) => {
       const stopped = identityRefusal(error);
-      setRefusal(stopped ? tIdentity(stopped) : ((await claimRefusal(error)) ?? t("claim.error")));
+      setRefusal(stopped ? tIdentity(stopped) : (claimRefusal(error) ?? t("claim.error")));
     },
   });
 
