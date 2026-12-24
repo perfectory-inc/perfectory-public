@@ -52,7 +52,9 @@ export function Accordion({ items }: AccordionProps) {
                   </span>
                 </Button>
               </Heading>
-              <DisclosurePanel className="accordion__panel">{children}</DisclosurePanel>
+              <DisclosurePanel className="accordion__panel">
+                <div className="accordion__body">{children}</div>
+              </DisclosurePanel>
             </>
           )}
         </Disclosure>
