@@ -60,9 +60,8 @@ use crate::public_data_control_support::write_json_file;
 use collect::media_store::MediaStore;
 use foundation_shared_kernel::settings;
 
-// The contract lives with the load, outside this module's unix-only browser gate, so a non-unix check of the
-// crate still resolves every path and reaches type checking.
-pub(crate) use crate::courtauction_silver_load::CONTRACT_JSON;
+pub(crate) const CONTRACT_JSON: &str =
+    include_str!("../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json");
 const PROVIDER: &str = "courtauction.go.kr";
 const PREFIX: &str = "FOUNDATION_PLATFORM_COURT_AUCTION";
 const MANIFEST_SCHEMA: &str = "foundation-platform.courtauction_go_kr_collect.v2";
