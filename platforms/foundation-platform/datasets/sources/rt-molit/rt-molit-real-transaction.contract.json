@@ -1,55 +1,25 @@
 {
-  "$comment": "(사장 결정 2026-10-30: the rt.molit.go.kr bulk path, its automation clause known; 2026-10-31: any hour, normal speed). How 국토교통부 실거래가 is asked from the 조건별 자료제공 export, how fast, and what stops a run. Read by collect-rt-molit-real-transaction (crates/publisher/foundation-publisher-collection/src/rt_molit_real_transaction_collect.rs, compiled in) and by the Silver load (scripts/lakehouse/jobs/rt_molit_real_transaction.py). Checked 2026-10-30: no CAPTCHA and no login; a form page sets a session cookie, then a count check (JSON) and the CSV (POST); a nationwide export spans at most one month; no row cap (95,786 rows, 18 MB, 8 s).",
+  "$comment": "국토교통부 실거래가, twelve datasets: what a row is, how its lot is placed and what one Silver load takes. The rows come from the data.go.kr RTMS OpenAPI (data-go-kr-rtms.contract.json, which also says when a month is asked again); its items take the header names of the rt.molit.go.kr 조건별 자료제공 export they replaced, whose files up to 2026-12-03 stay in Bronze and are no input. Read by the collector (first_month, recent_history_months), the Silver load and the parcel document builds.",
   "version": 1,
-  "base_url": "https://rt.molit.go.kr",
-  "user_agent": "perfectory-foundation-rt-molit/1",
-  "manners": {
-    "$comment": "(사장 결정 2026-10-31: any hour, normal speed, practical safeguards). One session; up to `concurrency` exports in flight, each request at the site's adaptive rate (no fixed spacing); a busy answer (HTTP 429 or a 5xx) is asked again after the shared retry backoff (exponential with full jitter between `retry.initial_backoff_seconds` and `retry.max_backoff_seconds`), `retry.attempts` times at most. The provider's own answer caps downloads at 100 a day (its count-check message, quoted in rt_molit_real_transaction_export_ingest.rs); 90 leaves room for people, and it is that daily cap, not the speed, that sets how fast the history fills.",
-    "concurrency": 3,
-    "max_downloads_per_run": 30,
-    "daily_download_limit": 90,
-    "run_time_budget_seconds": 1500,
-    "retry": {"attempts": 3, "initial_backoff_seconds": 30, "max_backoff_seconds": 300},
-    "refusal_waits_seconds": [3600, 21600, 86400]
-  },
-  "refusal": {
-    "$comment": "In rt_molit_real_transaction_export_ingest.rs (RtMolitRefusal and RtMolitBusy): an outright refusal (HTTP 403, or a page where JSON or CSV belongs: a block, notice, login or CAPTCHA page), or a busy answer that outlasts the retries, ends the run and fails it (the unit failure alert), and the collector waits (superseding the refused.json stop): after the n-th refusal in a row it waits manners.refusal_waits_seconds[n] (the last repeats), so a refusing provider is asked about once an hour, then every six hours, then once a day; a run inside the wait sends no request and ends with stopped_by refusal_wait; the first run after it asks again, and an export answered resets the count. Every refusal is appended to refusals.jsonl in the state directory. No file stops a run and no person clears anything; a refused.json left by the old collector is copied into that ledger once as legacy and never read.",
-    "http_statuses": [403],
-    "busy_statuses": "429 and 5xx, retried"
-  },
-  "daily_limit_messages": ["다운로드 횟수"],
-  "refresh_tiers": [
-    {"max_age_months": 2, "every_days": 1, "reason": "this month and the two before: reports arrive within 30 days of the contract, and 31% of cancellations within 30 days (810 measured)"},
-    {"max_age_months": 12, "every_days": 7, "reason": "cancellations: p99 354 days after the contract"},
-    {"max_age_months": 24, "every_days": 30, "reason": "the latest cancellation measured came 442 days after the contract"}
-  ],
-  "refresh_budget_reason": "Downloads a day (computed): the first tier 3 months x 12 datasets = 36, the second 10 x 12 / 7 = about 17, the third 12 x 12 / 30 = about 5: about 58 of the 90, leaving about 32 a day for the history once every month is in its tiers (2,760 months in all; the order is recent_history_months'). The provider's 100 a day bounds this, not our speed.",
   "recent_history_months": 36,
   "recent_history_months_reason": "the history never asked is asked in two parts. First the newest 36 whole months of every dataset, newest month first across all twelve (the priority breaks a tie within a month), so each category a parcel shows fills its recent years before any category's older ones; then the older rest by priority, each newest month first. 36 is the deepest window the served document computes from (the 공장창고 comparables, COMPARABLE_MONTHS in real_transaction_gold_stage.rs; the region statistics read 12). Measured 2026-11-11 (read-only Trino, silver.real_transaction): 공장창고 and 토지 whole (251 months each), 상업업무 2024-03 to 2026-11 (33), the other nine 2026-08 to 2026-11 (4); the collector owed 2,138 history months. Computed at 90 a day: every dataset's 36 months in about 6 days, 상업업무 whole in about 12, everything about 2027-01-16 (the order moves no month's total, only which comes first).",
-  "priority": [
-    "real_transaction_industrial_trade",
-    "real_transaction_land_trade",
-    "real_transaction_commercial_trade"
-  ],
   "datasets_served_reason": "A dataset is served (its deals in the parcel's 실거래 document, its history in the coverage the screen states) unless it says \"served\": false; one that does is collected and loaded all the same. Owner 2026-12-18: 분양권·입주권 (real_transaction_apartment_presale) is out of the launch.",
   "datasets": {
-    "real_transaction_industrial_trade": {"thing_code": "H", "deal_type_code": "1", "first_month": "2006-01"},
-    "real_transaction_land_trade": {"thing_code": "G", "deal_type_code": "1", "first_month": "2006-01"},
-    "real_transaction_commercial_trade": {"thing_code": "F", "deal_type_code": "1", "first_month": "2006-01"},
-    "real_transaction_apartment_trade": {"thing_code": "A", "deal_type_code": "1", "first_month": "2006-01"},
-    "real_transaction_apartment_rent": {"thing_code": "A", "deal_type_code": "2", "first_month": "2011-01"},
-    "real_transaction_apartment_presale": {"thing_code": "E", "deal_type_code": "1", "first_month": "2007-06", "served": false},
-    "real_transaction_officetel_trade": {"thing_code": "D", "deal_type_code": "1", "first_month": "2006-01"},
-    "real_transaction_officetel_rent": {"thing_code": "D", "deal_type_code": "2", "first_month": "2011-01"},
-    "real_transaction_row_house_trade": {"thing_code": "B", "deal_type_code": "1", "first_month": "2006-01"},
-    "real_transaction_row_house_rent": {"thing_code": "B", "deal_type_code": "2", "first_month": "2011-01"},
-    "real_transaction_detached_house_trade": {"thing_code": "C", "deal_type_code": "1", "first_month": "2006-01"},
-    "real_transaction_detached_house_rent": {"thing_code": "C", "deal_type_code": "2", "first_month": "2011-01"}
+    "real_transaction_industrial_trade": {"first_month": "2006-01"},
+    "real_transaction_land_trade": {"first_month": "2006-01"},
+    "real_transaction_commercial_trade": {"first_month": "2006-01"},
+    "real_transaction_apartment_trade": {"first_month": "2006-01"},
+    "real_transaction_apartment_rent": {"first_month": "2011-01"},
+    "real_transaction_apartment_presale": {"first_month": "2007-06", "served": false},
+    "real_transaction_officetel_trade": {"first_month": "2006-01"},
+    "real_transaction_officetel_rent": {"first_month": "2011-01"},
+    "real_transaction_row_house_trade": {"first_month": "2006-01"},
+    "real_transaction_row_house_rent": {"first_month": "2011-01"},
+    "real_transaction_detached_house_trade": {"first_month": "2006-01"},
+    "real_transaction_detached_house_rent": {"first_month": "2011-01"}
   },
   "csv": {
-    "$comment": "The export is CP949 text: a notice preamble, then a header line that starts with \"NO\", then one line per transaction. NO is a row number of this export, never identity. The mutable columns are filled in after the contract: a change in them is a new version of the same row.",
-    "encoding": "cp949",
-    "header_first_column": "NO",
+    "$comment": "NO is a row number, never identity. The mutable columns are filled in after the contract: a change in them is a new version of the same row.",
     "row_number_column": "NO",
     "mutable_columns": ["해제사유발생일", "등기일자"]
   },

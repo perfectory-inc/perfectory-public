@@ -1,11 +1,10 @@
 //! 국토교통부 실거래가, 12 kinds, from the data.go.kr RTMS `OpenAPI`: the one channel (owner 2026-11-28),
 //! run as an AWS lane.
 //!
-//! The unit is one (kind, 계약 달) nationwide, as the export it replaces: every 시군구 (`LAWD_CD`) and page of
+//! The unit is one (kind, 계약 달) nationwide: every 시군구 (`LAWD_CD`) and page of
 //! that month is asked, and the month lands as one Bronze object only when every call answered and every
 //! 시군구 answered all the rows it counted. Silver keeps its whole-month rule: a month is
-//! never half there. The months owed and their order are the export's plan (`MonthPlan`, one for both
-//! channels): the recent months daily, the older refresh tiers weekly and monthly, then the history from
+//! never half there. The months owed and their order are `months`: the recent months daily, the older refresh tiers weekly and monthly, then the history from
 //! `history_from_month` (the owner's history decision is that one value).
 //!
 //! Each kind's API asks at its own adaptive rate and uses the provider's whole quota (the
@@ -35,13 +34,11 @@ use foundation_outbox::object_storage::{
     R2InventoryRequest, R2ObjectStorage, R2ObjectStorageConfig,
 };
 use foundation_outbox::ObjectStorageService;
-use foundation_publisher_collection::rt_molit_real_transaction_collect::{
-    month_index, month_key, plan_months, yyyymm, Month, MonthMark, MonthPlan,
-};
 use foundation_publisher_core::ledger_pool;
 use foundation_publisher_silver::legal_dong_code_snapshot_stage::{
     CodeRow, FullTableContract, EXISTS,
 };
+use foundation_publisher_silver::rt_molit_silver_stage;
 use foundation_shared_kernel::ids::SourceCatalogId;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
@@ -59,6 +56,9 @@ use crate::public_data_control_support::write_json_file;
 use foundation_shared_kernel::settings;
 use outbound_http_infrastructure::{ApiRates, LearnedRate, RateEvidence};
 
+mod months;
+use months::{month_index, month_key, plan_months, yyyymm, Month, MonthMark, MonthPlan};
+
 /// `datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json`, as compiled in.
 const CONTRACT_JSON: &str = include_str!(
     "../../../datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json"
@@ -73,8 +73,8 @@ const STATE_SCHEMA: &str = "foundation-platform.data_go_kr_rtms_state.v1";
 pub(crate) struct Kind {
     pub(crate) service: String,
     pub(crate) operation: String,
-    /// The first 계약 달 the provider holds (`YYYY-MM`): the export contract's
-    /// dataset's, filled by [`source_contract`].
+    /// The first 계약 달 the provider holds (`YYYY-MM`): its dataset's in
+    /// `rt-molit-real-transaction.contract.json`, filled by [`source_contract`].
     #[serde(skip)]
     pub(crate) first_month: String,
 }
@@ -94,11 +94,22 @@ pub(crate) struct SourceContract {
     pub(crate) request_timeout_seconds: u64,
     pub(crate) history_from_month: String,
     pub(crate) districts: Districts,
-    /// The export contract's plan, filled by [`source_contract`]: the months a real transaction is
-    /// owed are the data's own, one plan for both channels.
-    #[serde(skip)]
+    /// The months owed; its `recent_history_months` is filled by [`source_contract`].
+    #[serde(flatten)]
     pub(crate) plan: MonthPlan,
     pub(crate) kinds: BTreeMap<String, Kind>,
+}
+
+/// `rt-molit-real-transaction.contract.json`, as far as the collector reads it.
+#[derive(Debug, Deserialize)]
+struct RealTransactions {
+    recent_history_months: u32,
+    datasets: BTreeMap<String, Dataset>,
+}
+
+#[derive(Debug, Deserialize)]
+struct Dataset {
+    first_month: String,
 }
 
 impl SourceContract {
@@ -123,10 +134,11 @@ impl SourceContract {
 pub(crate) fn source_contract() -> anyhow::Result<SourceContract> {
     let mut contract: SourceContract = serde_json::from_str(CONTRACT_JSON)
         .context("data-go-kr-rtms.contract.json is not valid")?;
-    let export =
-        foundation_publisher_collection::rt_molit_real_transaction_collect::source_contract()?;
+    let real_transactions: RealTransactions =
+        serde_json::from_str(rt_molit_silver_stage::SOURCE_CONTRACT)
+            .context("rt-molit-real-transaction.contract.json is not valid")?;
     for (name, kind) in &mut contract.kinds {
-        kind.first_month = export
+        kind.first_month = real_transactions
             .datasets
             .get(name)
             .with_context(|| {
@@ -135,7 +147,7 @@ pub(crate) fn source_contract() -> anyhow::Result<SourceContract> {
             .first_month
             .clone();
     }
-    contract.plan = export.plan;
+    contract.plan.recent_history_months = real_transactions.recent_history_months;
     contract.plan.check()?;
     month_index(&contract.history_from_month)
         .with_context(|| format!("history_from_month {:?}", contract.history_from_month))?;
@@ -608,7 +620,7 @@ pub async fn run() -> anyhow::Result<()> {
             .iter()
             .map(|(name, first)| (name.as_str(), first.as_str())),
         &state.months,
-        Some(&asked_for),
+        &asked_for,
         now,
     )?;
     let mut fetcher = Fetcher {
