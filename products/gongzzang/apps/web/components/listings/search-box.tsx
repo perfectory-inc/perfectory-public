@@ -15,7 +15,7 @@ import {
 } from "@/lib/search/data-api";
 
 /** How long typing must pause before the search is asked. */
-const DEBOUNCE_MS = 300;
+const DEBOUNCE_MS = 150;
 /** A letter still being typed after whole syllables ("가상ㄷ"). Initials alone ("ㄱㅅㄷ") are a search. */
 const UNFINISHED = /[가-힣].*[ㄱ-ㅎㅏ-ㅣ]$/;
 const GROUP_KINDS = ["complex", "region", "factory"] as const;
