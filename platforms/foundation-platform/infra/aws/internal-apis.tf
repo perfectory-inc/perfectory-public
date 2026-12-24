@@ -49,19 +49,3 @@ resource "aws_vpc_security_group_egress_rule" "internal" {
   to_port                      = local.internal_apis[each.value.api].port
   referenced_security_group_id = local.internal_groups[each.value.api]
 }
-
-# The member API's name and rules, made before the other two had theirs. Once applied, these three go.
-moved {
-  from = aws_service_discovery_service.member_api
-  to   = aws_service_discovery_service.internal["member_api"]
-}
-
-moved {
-  from = aws_vpc_security_group_ingress_rule.member_internal["listing_api"]
-  to   = aws_vpc_security_group_ingress_rule.internal["member_api-listing_api"]
-}
-
-moved {
-  from = aws_vpc_security_group_egress_rule.member_internal["listing_api"]
-  to   = aws_vpc_security_group_egress_rule.internal["member_api-listing_api"]
-}
