@@ -1,0 +1,45 @@
+.map-buttons {
+  display: inline-flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line-hairline);
+  border-radius: var(--radius-m);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-popover);
+}
+
+.map-buttons__button {
+  display: flex;
+  width: var(--control-l);
+  height: var(--control-m);
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background-color: transparent;
+  color: var(--fg-secondary);
+  font-family: inherit;
+  font-size: var(--text-caption-small-size);
+  font-weight: 600;
+  line-height: var(--text-caption-small-line);
+}
+
+.map-buttons__button--words {
+  height: var(--control-l);
+}
+
+.map-buttons__button + .map-buttons__button {
+  border-top: 1px solid var(--line-hairline);
+}
+
+.map-buttons__button.is-hovered {
+  background-color: var(--bg-hover);
+}
+
+.map-buttons__button.is-selected {
+  background-color: var(--bg-brand-weak);
+  color: var(--fg-brand);
+}

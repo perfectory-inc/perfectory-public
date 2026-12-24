@@ -1,9 +1,10 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import type { ReactElement } from "react";
+import { type ReactElement, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import {
+  Accordion,
   Badge,
   Button,
   Card,
@@ -16,19 +17,25 @@ import {
   I18nProvider,
   IconButton,
   InfoList,
+  MapButton,
+  MapButtons,
   MultilineTextField,
   Panel,
   PanelSection,
   Popover,
   PressCard,
+  RangeSlider,
   Result,
   SearchField,
+  SearchSuggest,
+  SectionTabs,
   SegmentedControl,
   Select,
   SideNav,
   Skeleton,
   Stack,
   Table,
+  Tabs,
   Text,
   TextButton,
   TextField,
@@ -45,7 +52,65 @@ const KINDS = [
   { value: "b", label: "나" },
 ];
 
+const FOUND = [
+  {
+    title: "지역",
+    items: [{ id: "a", icon: "locate" as const, label: "가람시", note: "매물 2개" }],
+  },
+  { title: "산업단지", items: [{ id: "b", icon: "factory" as const, label: "가람 산업단지" }] },
+];
+const STOPS = [0, 10, 20, 30];
+const Search = ({
+  onPick,
+  groups = FOUND,
+}: {
+  onPick: (id: string) => void;
+  groups?: typeof FOUND;
+}) => {
+  const [value, onChange] = useState("");
+  return (
+    <SearchSuggest label="지역" none="찾은 곳이 없어요" {...{ value, onChange, groups, onPick }} />
+  );
+};
+
 const PARTS: Record<string, ReactElement> = {
+  Accordion: (
+    <Accordion
+      items={[
+        { id: "a", title: "등기부", summary: "소유자가 같습니다", open: true, children: "글" },
+        { id: "b", title: "대장", summary: "위반이 없습니다", children: "글" },
+      ]}
+    />
+  ),
+  "InfoList 줄": <InfoList look="lines" rows={[["보증금", "2억"]]} />,
+  MapButtons: (
+    <MapButtons label="지도에 볼 것">
+      <MapButton icon="layers" text="지적" label="지적도" on />
+      <Popover title="실거래" trigger={<MapButton icon="list" label="실거래" />}>
+        기간
+      </Popover>
+    </MapButtons>
+  ),
+  RangeSlider: (
+    <RangeSlider label="값" stops={STOPS} value={{ min: 10 }} say={String} onChange={noop} />
+  ),
+  SearchSuggest: <Search onPick={noop} />,
+  SectionTabs: (
+    <Panel open title="공장">
+      <SectionTabs label="묶음" items={[{ id: "deal", label: "거래" }]} />
+      <PanelSection id="deal" title="거래 조건">
+        글
+      </PanelSection>
+    </Panel>
+  ),
+  Tabs: (
+    <Tabs
+      label="실거래"
+      value="a"
+      onChange={noop}
+      items={KINDS.map((kind) => ({ ...kind, children: kind.label }))}
+    />
+  ),
   Badge: <Badge color="green">읽음</Badge>,
   Button: <Button>저장</Button>,
   "Button 기다림": <Button loading>저장</Button>,
@@ -411,4 +476,60 @@ test("ChipGroup 은 고른 것을 options 의 차례로 알린다", async () => 
   show(<ChipGroup label="종류" options={KINDS} value={["b"]} onChange={change} />);
   await userEvent.click(screen.getByRole("button", { name: "가" }));
   expect(change).toHaveBeenCalledExactlyOnceWith(["a", "b"]);
+});
+
+test("SearchSuggest 는 Enter 만 치면 맨 위의 것을, 화살표로 옮기면 그것을, 누르면 누른 것을 고르고 목록을 닫는다", async () => {
+  const pick = vi.fn();
+  show(<Search onPick={pick} />);
+  const closed = () => waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+  await userEvent.keyboard("/");
+  await userEvent.keyboard("가{Enter}");
+  expect(pick).toHaveBeenLastCalledWith("a");
+  await closed();
+  await userEvent.click(screen.getByRole("combobox"));
+  await userEvent.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+  expect(pick).toHaveBeenLastCalledWith("b");
+  await closed();
+  await userEvent.click(screen.getByRole("combobox"));
+  await userEvent.click(screen.getByRole("option", { name: /가람시/ }));
+  expect(pick).toHaveBeenLastCalledWith("a");
+  await closed();
+  expect(pick).toHaveBeenCalledTimes(3);
+});
+
+test("SearchSuggest 는 한글을 짓는 중의 Enter 로 고르지 않고, 없으면 없다고 말한다", async () => {
+  const pick = vi.fn();
+  const { unmount } = show(<Search onPick={pick} />);
+  await userEvent.type(screen.getByRole("combobox"), "가");
+  fireEvent.keyDown(screen.getByRole("combobox"), { key: "Enter", isComposing: true });
+  expect(pick).not.toHaveBeenCalled();
+  unmount();
+  show(<Search onPick={pick} groups={[]} />);
+  await userEvent.type(screen.getByRole("combobox"), "가{Enter}");
+  expect(screen.getByText("찾은 곳이 없어요")).toBeTruthy();
+  expect(pick).not.toHaveBeenCalled();
+});
+
+test("RangeSlider 는 끝까지 연 쪽을 빼고 알리고, 두 손잡이는 겹치지 않는다", async () => {
+  const change = vi.fn();
+  show(
+    <RangeSlider
+      label="값"
+      stops={STOPS}
+      value={{ min: 10, max: 20 }}
+      say={(value) => `${value}억`}
+      onChange={change}
+    />,
+  );
+  const [least, most] = screen.getAllByRole("slider");
+  expect(screen.getByRole("status").textContent).toBe("10억 ~ 20억");
+  expect(least?.getAttribute("aria-valuetext")).toBe("10억");
+  most?.focus();
+  await userEvent.keyboard("{End}");
+  expect(change).toHaveBeenLastCalledWith({ min: 10 });
+  least?.focus();
+  await userEvent.keyboard("{Home}");
+  expect(change).toHaveBeenLastCalledWith({ max: 20 });
+  await userEvent.keyboard("{ArrowRight}");
+  expect(change).toHaveBeenLastCalledWith({ min: 10, max: 20 });
 });
