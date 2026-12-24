@@ -1,9 +1,8 @@
 //! HUB 부속지번: every other parcel a register's building stands on.
 
-use crate::lakehouse::{
-    LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
-    LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
-    LakehouseWriteDistribution,
+use crate::{
+    hub_lane_family::hub_release_table,
+    lakehouse::{LakehouseColumn, LakehouseTableContract},
 };
 
 const fn text(name: &'static str) -> LakehouseColumn {
@@ -71,34 +70,13 @@ const COLUMNS: &[LakehouseColumn] = &[
 ];
 
 /// Append-only sub-parcel observations, many rows per register. Values stay the provider's text.
-pub const SILVER_BUILDING_REGISTER_SUB_PARCEL: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.building_register_sub_parcel"),
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: None,
-    // A register's version is the set of its sub-parcel rows of its newest vintage
-    // (keep_ties); a monthly release appends only the registers whose set changed and a
-    // removal marker per vanished register.
-    row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-        key: &["mgmt_key"],
-        newest_first: &["vintage", "ingested_at_utc"],
-        removal_column: Some("row_state"),
-        keep_ties: true,
-    }),
-    columns: COLUMNS,
-    partition_spec: &["vintage"],
-    sort_order: &["sub_pnu", "mgmt_key"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "append_only",
-        "raw_columns_not_null",
-        "vintage_not_null",
-        "source_part_id_not_null",
-    ],
-    load: LakehouseLoadUnit::Object {
-        column: "source_part_id",
-        object_prefix: None,
-        object_suffix_separator: None,
-    },
-};
+///
+/// A register's version is the set of its sub-parcel rows of its newest vintage
+/// (`keep_ties`); a monthly release appends only the registers whose set changed and a
+/// removal marker per vanished register.
+pub const SILVER_BUILDING_REGISTER_SUB_PARCEL: LakehouseTableContract = hub_release_table(
+    crate::TableName::new("silver.building_register_sub_parcel"),
+    &["mgmt_key"],
+    &["sub_pnu", "mgmt_key"],
+    COLUMNS,
+);

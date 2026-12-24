@@ -1,100 +1,32 @@
 //! HUB 건축인허가 주차장: one row per permit, its parking spaces by kind.
 
-use crate::lakehouse::{
-    LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
-    LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
-    LakehouseWriteDistribution,
+use crate::{
+    hub_lane_family::{hub_release_columns, hub_release_table},
+    lakehouse::{LakehouseColumn, LakehouseTableContract},
 };
 
-const fn text(name: &'static str) -> LakehouseColumn {
-    LakehouseColumn {
-        name,
-        logical_type: "string",
-        required: false,
-    }
-}
-
-const COLUMNS: &[LakehouseColumn] = &[
-    text("mgmt_key"),
-    text("sigungu_cd"),
-    text("bjdong_cd"),
-    text("san_gubun"),
-    text("bonbeon"),
-    text("bubeon"),
-    text("indoor_self_parking_count"),
-    text("indoor_self_parking_area_m2"),
-    text("outdoor_self_parking_count"),
-    text("outdoor_self_parking_area_m2"),
-    text("indoor_mechanical_parking_count"),
-    text("indoor_mechanical_parking_area_m2"),
-    text("pnu"),
-    LakehouseColumn {
-        name: "raw_columns",
-        logical_type: "array<string>",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "vintage",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_record_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_part_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_line_number",
-        logical_type: "long",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_snapshot_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "ingested_at_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-    // `removed` on a removal marker; null on every row the source holds.
-    text("row_state"),
-];
+const COLUMNS: [LakehouseColumn; 21] = hub_release_columns([
+    "mgmt_key",
+    "sigungu_cd",
+    "bjdong_cd",
+    "san_gubun",
+    "bonbeon",
+    "bubeon",
+    "indoor_self_parking_count",
+    "indoor_self_parking_area_m2",
+    "outdoor_self_parking_count",
+    "outdoor_self_parking_area_m2",
+    "indoor_mechanical_parking_count",
+    "indoor_mechanical_parking_area_m2",
+]);
 
 /// Append-only permit parking observations, keyed by 관리허가대장PK. Values stay the provider's text.
-pub const SILVER_BUILDING_PERMIT_PARKING: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.building_permit_parking"),
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: None,
-    // A monthly release appends only the permits whose row changed and a removal marker per permit
-    // it no longer holds.
-    row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-        key: &["mgmt_key"],
-        newest_first: &["vintage", "ingested_at_utc"],
-        removal_column: Some("row_state"),
-        keep_ties: true,
-    }),
-    columns: COLUMNS,
-    partition_spec: &["vintage"],
-    sort_order: &["pnu", "mgmt_key"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "append_only",
-        "raw_columns_not_null",
-        "vintage_not_null",
-        "source_part_id_not_null",
-    ],
-    load: LakehouseLoadUnit::Object {
-        column: "source_part_id",
-        object_prefix: None,
-        object_suffix_separator: None,
-    },
-};
+///
+/// A monthly release appends only the permits whose row changed and a removal marker per permit
+/// it no longer holds.
+pub const SILVER_BUILDING_PERMIT_PARKING: LakehouseTableContract = hub_release_table(
+    crate::TableName::new("silver.building_permit_parking"),
+    &["mgmt_key"],
+    &["pnu", "mgmt_key"],
+    &COLUMNS,
+);
