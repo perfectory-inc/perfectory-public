@@ -131,14 +131,18 @@ pub(crate) enum Split {
     Sido,
     /// Not cut: a table no PNU keys, built in one pass ([`crate::dataset_whole`]).
     Whole,
+    /// By the Bronze object its rows are read from ([`crate::dataset_object`]).
+    Object,
 }
 
 /// One input: a table's current rows, and the columns the SQL reads of them beside `pnu`. The parcels
-/// are the served ones, by their `pnu` alone.
+/// are the served ones, by their `pnu` alone. Or the lines of a Bronze object, and the fields of a line it reads.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Read {
-    table: String,
+    pub(crate) table: Option<String>,
+    /// The Bronze source the lines are of, by its ledger's slug: only a table cut by object reads one.
+    pub(crate) bronze: Option<String>,
     #[serde(default)]
     pub(crate) columns: Vec<String>,
     /// How a table of no parcel (a code list) becomes the one the SQL reads.
@@ -214,7 +218,7 @@ pub struct DatasetStage {
 const PURE_TABLE_FUNCTIONS: [&str; 3] = ["generate_series", "range", "unnest"];
 
 /// Each contract file as a JSON literal, under the name the SQL reads it by. `taken` says whether an input has the name.
-fn contract_literals(
+pub(crate) fn contract_literals(
     contracts: BTreeMap<String, String>,
     taken: impl Fn(&str) -> bool,
     file: &impl Fn(&str) -> anyhow::Result<&'static str>,
@@ -233,7 +237,7 @@ fn contract_literals(
 }
 
 /// The `WITH` entry of each contract file of [`contract_literals`]: one row, its `document`.
-fn contract_rows(literals: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+pub(crate) fn contract_rows(literals: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     literals
         .iter()
         .map(|(name, literal)| {
@@ -244,18 +248,20 @@ fn contract_rows(literals: &BTreeMap<String, String>) -> BTreeMap<String, String
 }
 
 /// The statement that makes each function of `functions`, the contract files `held` filled in. `given` are the names the
-/// folder's SQL reads its inputs by, and `every_sql` is that SQL.
-fn functions_of(
+/// folder's SQL reads its inputs by, and `every_sql` is that SQL. `held_already` makes the functions its session has.
+pub(crate) fn functions_of(
     functions: &BTreeMap<String, String>,
     held: &BTreeMap<String, String>,
     given: &BTreeSet<&str>,
     every_sql: impl Iterator<Item = &'static str>,
     file: &impl Fn(&str) -> anyhow::Result<&'static str>,
+    held_already: &str,
 ) -> anyhow::Result<Vec<String>> {
     if functions.is_empty() {
         return Ok(Vec::new());
     }
     let engine = open_engine(None, None)?;
+    engine.execute_batch(held_already)?;
     let mut called = BTreeSet::new();
     for sql in every_sql {
         called.extend(calls(&engine, sql)?);
@@ -507,7 +513,7 @@ impl DatasetStage {
             .collect();
         reads_only(sql, &given).with_context(|| format!("the SQL of {table}"))?;
         let every_sql = made.iter().map(|step| step.sql).chain([sql]);
-        let functions = functions_of(&functions, &literals, &given, every_sql, &file)?;
+        let functions = functions_of(&functions, &literals, &given, every_sql, &file, "")?;
         let sql = beside(sql, &held.into_values().collect::<Vec<_>>());
         Ok(Self {
             contract,
@@ -556,7 +562,12 @@ fn keys_are_held(lookups: &[Lookup], rows: &[RowSet], parcels: bool) -> anyhow::
 
 /// The table `read` names and the columns it reads, each held by its contract.
 pub(crate) fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'static str>)> {
-    let source = contract(&read.table)?;
+    let table = read
+        .table
+        .as_deref()
+        .filter(|_| read.bronze.is_none())
+        .context("an input here is a table, not a Bronze source")?;
+    let source = contract(table)?;
     let columns = read
         .columns
         .iter()
@@ -566,7 +577,7 @@ pub(crate) fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'sta
                 .iter()
                 .map(|column| column.name)
                 .find(|column| column == wanted)
-                .with_context(|| format!("{} has no column {wanted}", read.table))
+                .with_context(|| format!("{table} has no column {wanted}"))
         })
         .collect::<anyhow::Result<_>>()?;
     Ok((source.table_name.as_str(), columns))

@@ -25,6 +25,8 @@ use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
 };
 use foundation_publisher_silver::{
+    dataset_folders,
+    dataset_object::{LandedObject, ROWS},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     onbid_silver_stage::{
         compared_changes, item_changes, plan_dirs, planned_objects, read_object, OnbidSource,
@@ -76,6 +78,36 @@ fn into_place_rows(stage: &DuckDbParquetStage, keep: bool) -> anyhow::Result<()>
     };
     stage.connection().execute_batch(insert)?;
     Ok(())
+}
+
+/// The rows the dataset folder reads from `object` beside `onbid_rows`, which are the ones loaded: how many only one of
+/// them holds. The folder takes the stage's place once no object differs.
+fn against_folder(
+    stage: &DuckDbParquetStage,
+    object: &PlannedObject,
+    ingested_at: chrono::DateTime<chrono::Utc>,
+) -> anyhow::Result<Value> {
+    let rows = dataset_folders::object("silver/onbid-item-bid-result")?.read(
+        stage.connection(),
+        &LandedObject {
+            path: &object.path,
+            object_key: &object.object_key,
+            source_snapshot_id: &object.source_snapshot_id,
+            ingested_at,
+        },
+    )?;
+    let only = |of: &str, not_of: &str| -> anyhow::Result<i64> {
+        Ok(stage.connection().query_row(
+            &format!("SELECT count(*) FROM (FROM {of} EXCEPT ALL FROM {not_of})"),
+            [],
+            |row| row.get(0),
+        )?)
+    };
+    Ok(json!({
+        "rows": rows,
+        "only_folder": only(ROWS, "onbid_rows")?,
+        "only_stage": only("onbid_rows", ROWS)?,
+    }))
 }
 
 /// The run's pass of each role's table, opened by the first object of the role.
@@ -157,6 +189,12 @@ impl Run {
                     "onbid_changes"
                 }
                 _ => {
+                    if object.role == Role::ItemBidResult {
+                        line["folder"] = match against_folder(stage, object, self.ingested_at) {
+                            Ok(found) => found,
+                            Err(error) => json!({"refused": format!("{error:#}")}),
+                        };
+                    }
                     line["changes"] = json!(compared_changes(
                         stage,
                         table_contract,

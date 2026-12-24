@@ -10,6 +10,7 @@ use std::sync::OnceLock;
 use anyhow::{bail, Context};
 
 use crate::{
+    dataset_object::ObjectDataset,
     dataset_stage::{DatasetStage, Definition, Split},
     dataset_whole::WholeDataset,
     kind_versions_stage::{KindVersionsStage, ResultCheck},
@@ -23,6 +24,8 @@ pub enum Dataset {
     Sido(DatasetStage),
     /// `split: whole`.
     Whole(WholeDataset),
+    /// `split: object`.
+    Object(ObjectDataset),
 }
 
 impl Dataset {
@@ -30,6 +33,7 @@ impl Dataset {
         Ok(match Definition::read(definition)?.split {
             Split::Sido => Self::Sido(DatasetStage::of(definition, files)?),
             Split::Whole => Self::Whole(WholeDataset::of(definition, files)?),
+            Split::Object => Self::Object(ObjectDataset::of(definition, files)?),
         })
     }
 
@@ -39,6 +43,7 @@ impl Dataset {
         match self {
             Self::Sido(stage) => stage.inputs(),
             Self::Whole(stage) => stage.inputs(),
+            Self::Object(_) => Vec::new(),
         }
     }
 
@@ -48,6 +53,7 @@ impl Dataset {
         match self {
             Self::Sido(stage) => stage.result_checks(),
             Self::Whole(stage) => stage.result_checks(),
+            Self::Object(_) => Vec::new(),
         }
     }
 }
@@ -76,7 +82,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 15] = [
+static FOLDERS: [Folder; 16] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -327,12 +333,43 @@ static FOLDERS: [Folder; 15] = [
             ),
         ],
     ),
+    Folder::new(
+        "silver/onbid-item-bid-result",
+        include_str!("../../../../datasets/silver/onbid-item-bid-result/dataset.yaml"),
+        &[
+            (
+                "rows.sql",
+                include_str!("../../../../datasets/silver/onbid-item-bid-result/rows.sql"),
+            ),
+            (
+                "datasets/functions/onbid_items.sql",
+                include_str!("../../../../datasets/functions/onbid_items.sql"),
+            ),
+            (
+                "datasets/functions/onbid_whole.sql",
+                include_str!("../../../../datasets/functions/onbid_whole.sql"),
+            ),
+            (
+                "datasets/functions/onbid_decimal.sql",
+                include_str!("../../../../datasets/functions/onbid_decimal.sql"),
+            ),
+            (
+                "datasets/functions/onbid_kst.sql",
+                include_str!("../../../../datasets/functions/onbid_kst.sql"),
+            ),
+            (
+                "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
+                include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
+            ),
+        ],
+    ),
 ];
 
 /// The dataset folder `path`, its definition read once a process.
 ///
 /// # Errors
-/// No folder is built in under `path`, or its definition is refused ([`DatasetStage::of`], [`WholeDataset::of`]).
+/// No folder is built in under `path`, or its definition is refused ([`DatasetStage::of`], [`WholeDataset::of`],
+/// [`ObjectDataset::of`]).
 pub fn dataset(path: &str) -> anyhow::Result<&'static Dataset> {
     let folder = FOLDERS
         .iter()
@@ -353,6 +390,17 @@ pub fn dataset(path: &str) -> anyhow::Result<&'static Dataset> {
 pub fn stage(path: &str) -> anyhow::Result<&'static DatasetStage> {
     match dataset(path)? {
         Dataset::Sido(stage) => Ok(stage),
-        Dataset::Whole(_) => bail!("datasets/{path} is built whole, not by 시도"),
+        _ => bail!("datasets/{path} is not cut by 시도"),
+    }
+}
+
+/// The dataset folder `path`, whose rows are read from Bronze objects.
+///
+/// # Errors
+/// As [`dataset`], or the folder reads tables.
+pub fn object(path: &str) -> anyhow::Result<&'static ObjectDataset> {
+    match dataset(path)? {
+        Dataset::Object(stage) => Ok(stage),
+        _ => bail!("datasets/{path} is not read from Bronze objects"),
     }
 }

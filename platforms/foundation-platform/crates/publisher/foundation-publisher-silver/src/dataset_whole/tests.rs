@@ -20,7 +20,7 @@ const STAMP: &str = "2099-01-02T03:04:05Z";
 fn folder(path: &str) -> anyhow::Result<&'static WholeDataset> {
     match dataset(path)? {
         Dataset::Whole(stage) => Ok(stage),
-        Dataset::Sido(_) => anyhow::bail!("{path} is cut by 시도"),
+        _ => anyhow::bail!("{path} is not built whole"),
     }
 }
 
