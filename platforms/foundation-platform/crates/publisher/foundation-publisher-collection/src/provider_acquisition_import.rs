@@ -11,7 +11,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::{
     plan_public_data_bulk_file_storage_location, ports::BronzeIngestUnitOfWork,
     public_data_bulk_file_request_params, PublicDataBulkFileIdentity,
-    PublicDataBulkFileStorageLocationInput, StreamingBronzeCommitOutcome,
+    PublicDataBulkFileStorageLocationInput,
 };
 use collection_domain::{
     IngestionTrigger, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat,
@@ -34,7 +34,7 @@ use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 use uuid::Uuid;
 
 use crate::bronze_file_landing::{
-    content_named_payload, land_stream, ProviderFile, StreamLanding, StreamPayload,
+    content_named_payload, land_stream, Landed, ProviderFile, StreamLanding, StreamPayload,
 };
 use crate::bronze_object_storage::{
     live_write_bronze_streaming_object_storage_from_env, live_write_target_preflight,
@@ -787,7 +787,7 @@ pub async fn commit_staged_replay_to_bronze<Storage, Uow>(
     staged: &StagedReplayObject,
     content_type: &str,
     started_at: DateTime<Utc>,
-) -> Result<StreamingBronzeCommitOutcome>
+) -> Result<Landed>
 where
     Storage: ObjectStorageStreamingService + ?Sized,
     Uow: BronzeIngestUnitOfWork + ?Sized,

@@ -1,24 +1,70 @@
 //! The one way into Bronze: a source hands over what it received whole, and the object, its ledger row and its
 //! [`Seen`] row follow.
 
+use std::{collections::BTreeMap, sync::Arc};
+
 use anyhow::{bail, Context as _};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::{
-    plan_public_data_bulk_file, ports::BronzeIngestUnitOfWork, PublicDataBulkFileIdentity,
-    PublicDataBulkFilePlanInput,
+    plan_public_data_bulk_file, plan_public_data_bulk_file_storage_location,
+    ports::BronzeIngestUnitOfWork, public_data_bulk_file_request_params,
+    PublicDataBulkFileIdentity, PublicDataBulkFilePlanInput,
+    PublicDataBulkFileStorageLocationInput,
 };
 use collection_domain::{build_bronze_content_object_key, IngestionTrigger};
 use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::ids::IngestionRunId;
 use serde_json::json;
+use sqlx::PgPool;
+use uuid::Uuid;
 
 use crate::{
-    bronze_file_landing::{land_file, Landing, ProviderFile},
+    bronze_file_landing::{
+        content_named_payload, land_file, land_stream, Landed, Landing, ProviderFile, StreamLanding,
+    },
     bronze_line_objects::{JsonLinesWriter, LineObjects, Target},
+    content_spool::spool_payload,
+    mode::releases::{Body, Listed, Spool},
     seen::Seen,
     source::Whole,
     spec::{Dataset, FileFormat, Spec},
 };
+
+/// An object Bronze holds.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Object {
+    pub key: String,
+    pub bytes: u64,
+}
+
+/// The objects `source` holds of `checksums`, by SHA-256; the newest when a checksum has more than one.
+///
+/// # Errors
+/// The ledger refuses.
+pub async fn objects_of<'a>(
+    ledger: &PgPool,
+    source: &str,
+    checksums: impl Iterator<Item = &'a str>,
+) -> anyhow::Result<BTreeMap<String, Object>> {
+    let rows: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT object.checksum_sha256, object.object_key, object.size_bytes
+           FROM catalog.bronze_object AS object
+           JOIN catalog.source_catalog AS source ON source.id = object.source_catalog_id
+          WHERE source.slug = $1 AND object.checksum_sha256 = ANY($2)
+          ORDER BY object.collected_at, object.object_key",
+    )
+    .bind(source)
+    .bind(checksums.map(str::to_owned).collect::<Vec<_>>())
+    .fetch_all(ledger)
+    .await
+    .with_context(|| format!("failed to read the objects of {source}"))?;
+    rows.into_iter()
+        .map(|(checksum, key, bytes)| {
+            let bytes = u64::try_from(bytes)?;
+            Ok((checksum, Object { key, bytes }))
+        })
+        .collect()
+}
 
 /// The Bronze source of one dataset in one run.
 pub struct Bronze<'a> {
@@ -151,6 +197,85 @@ impl<'a> Bronze<'a> {
         };
         let run = object.run_id.context("a live object names its run")?;
         self.saw(&item, &object.checksum_sha256, run, object.new)
+            .await
+    }
+
+    /// Lands one listed file through the disk, under the key its bytes name. It is [`Self::received`] when this returns.
+    ///
+    /// # Errors
+    /// The body is not whole or is a page, the disk has no room for it, or the ledger or the store refuses.
+    pub async fn stream(
+        &self,
+        file: &Listed,
+        body: Body,
+        spool: &Spool<'_>,
+    ) -> anyhow::Result<Landed> {
+        let (operation, at) = (self.dataset.operation(), self.at);
+        let source = self.spec.catalog_entry(self.dataset, at)?;
+        let run_id = IngestionRunId::new(Uuid::new_v4());
+        let edition = file.edition.trim();
+        let day = NaiveDate::parse_from_str(edition, "%Y-%m-%d").ok();
+        let identity = PublicDataBulkFileIdentity {
+            operation: operation.clone(),
+            provider_file_period: (day.is_none() && !matches!(edition, "" | "-"))
+                .then(|| edition.to_owned()),
+            provider_snapshot_date: day,
+            provider_file_id: file.id.clone(),
+            provider_file_name: body.name,
+            provider_updated_at: file.uploaded,
+        };
+        let location =
+            plan_public_data_bulk_file_storage_location(&PublicDataBulkFileStorageLocationInput {
+                source_slug: &source.slug,
+                ingest_date: at.date_naive(),
+                ingestion_run_id: run_id,
+                identity: identity.clone(),
+            })
+            .with_context(|| format!("failed to plan the Bronze object of {}", file.id))?;
+        let spooled = Arc::new(
+            spool_payload(
+                &spool.dir,
+                body.stream,
+                &body.content_type,
+                body.bytes,
+                &file.id,
+            )
+            .await?,
+        );
+        let payload = content_named_payload(
+            spool.storage,
+            &location,
+            &body.content_type,
+            spooled.hashed_file(),
+        )
+        .await?;
+        land_stream(
+            self.ledger,
+            StreamLanding {
+                source: &source,
+                trigger: IngestionTrigger::Scheduled,
+                run_id,
+                run_params: json!({"operation": operation, "objects": 1}),
+                location,
+                payload,
+                request_params: public_data_bulk_file_request_params(&identity),
+                provider_file: ProviderFile {
+                    id: identity.provider_file_id,
+                    name: identity.provider_file_name,
+                },
+                provider_updated_at: identity.provider_updated_at,
+                at,
+            },
+        )
+        .await
+    }
+
+    /// Records what [`Self::stream`] landed as `item`.
+    ///
+    /// # Errors
+    /// The ledger refuses.
+    pub async fn received(&mut self, item: &str, landed: &Landed) -> anyhow::Result<()> {
+        self.saw(item, &landed.checksum_sha256, landed.run_id, landed.new)
             .await
     }
 

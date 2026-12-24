@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use anyhow::{ensure, Context};
+use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
 use collection_domain::{source_slug, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat};
 use foundation_shared_kernel::ids::SourceCatalogId;
@@ -17,7 +17,20 @@ pub struct Spec {
     pub base_url: String,
     pub user_agent: String,
     pub request_timeout_seconds: u64,
+    pub terms_url: Option<String>,
+    /// What one run of a source of [`Mode::Releases`] takes.
+    pub releases: Option<Limits>,
     pub datasets: BTreeMap<String, Dataset>,
+}
+
+/// How much of what Bronze lacks one run takes; the rest waits for the next.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    /// The listed bytes of the files it downloads.
+    pub new_bytes_per_run: u64,
+    /// The largest file the provider's own download agent may be given.
+    pub agent_file_bytes: u64,
 }
 
 /// One dataset of a source, a Bronze source of its own (`<provider id>__<slug>`).
@@ -29,8 +42,8 @@ pub struct Dataset {
     pub slug: String,
     pub name_ko: String,
     pub institution_ko: String,
-    /// How often the provider publishes it.
-    pub published: String,
+    /// How often the provider publishes it, when nothing else says so.
+    pub published: Option<String>,
     pub mode: Mode,
 }
 
@@ -40,6 +53,7 @@ pub struct Dataset {
 pub enum Mode {
     Files(Files),
     Pages(Pages),
+    Releases(Releases),
 }
 
 /// Whole files, each an edition.
@@ -53,6 +67,18 @@ pub struct Files {
     pub request_timeout_seconds: Option<u64>,
     /// How many of the earlier editions one run may ask for; without it they are not asked.
     pub past_per_run: Option<usize>,
+}
+
+/// Files listed with the day each was uploaded.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Releases {
+    /// The part of the provider's site that holds the dataset.
+    pub service: String,
+    /// The provider's own number of the dataset.
+    pub pk: String,
+    /// The first day to list from, for a dataset whose page shows only its latest files unless asked.
+    pub listed_from: Option<String>,
 }
 
 /// Every page of one pass, which is the edition.
@@ -135,18 +161,25 @@ impl Spec {
             provider: self.provider.clone(),
             dataset_name: dataset.slug.clone(),
             base_url: Some(self.base_url.clone()),
-            auth_kind: SourceAuthKind::NoAuth,
+            auth_kind: match &dataset.mode {
+                Mode::Files(_) | Mode::Pages(_) => SourceAuthKind::NoAuth,
+                Mode::Releases(_) => SourceAuthKind::Manual,
+            },
             payload_format: match &dataset.mode {
                 Mode::Files(files) => match files.format {
                     FileFormat::Zip => SourcePayloadFormat::Zip,
                     FileFormat::Csv => SourcePayloadFormat::Csv,
                 },
                 Mode::Pages(_) => SourcePayloadFormat::Json,
+                Mode::Releases(_) => SourcePayloadFormat::Unknown,
             },
             license_name: None,
             license_url: None,
-            terms_url: None,
-            collection_frequency: Some(format!("checked daily, published {}", dataset.published)),
+            terms_url: self.terms_url.clone(),
+            collection_frequency: dataset
+                .published
+                .as_ref()
+                .map(|published| format!("checked daily, published {published}")),
             is_active: true,
             created_at: at,
             updated_at: at,
@@ -178,6 +211,20 @@ impl Dataset {
         match &self.mode {
             Mode::Files(files) => format!("fileData{}", files.pk),
             Mode::Pages(pages) => format!("stdData{}", pages.pk),
+            Mode::Releases(_) => self.slug.clone(),
+        }
+    }
+
+    /// Its listing.
+    ///
+    /// # Errors
+    /// It is received in another shape.
+    pub fn releases(&self) -> anyhow::Result<&Releases> {
+        match &self.mode {
+            Mode::Releases(releases) => Ok(releases),
+            Mode::Files(_) | Mode::Pages(_) => {
+                bail!("{} is not received by its releases", self.slug)
+            }
         }
     }
 }

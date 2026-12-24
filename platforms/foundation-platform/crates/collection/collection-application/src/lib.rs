@@ -15,14 +15,10 @@ pub mod court_auction_asking;
 pub mod ilis_industrial_complex_bronze_plan;
 /// Outbound ports implemented by Collection infrastructure.
 pub mod ports;
-/// Planning helpers for provider acquisition jobs.
-pub mod provider_acquisition_plan;
 /// Generic planning helpers for JSON public-data Bronze ingestion pages.
 pub mod public_data_bronze_plan;
 /// Generic planning helpers for immutable public-data bulk files.
 pub mod public_data_bulk_plan;
-/// Planning helpers for `VWorld` provider dataset-file collection.
-pub mod vworld_dataset_collection_plan;
 
 pub use bronze_committer::{
     BronzeCommitError, BronzeCommitOutcome, BronzeCommitter, BronzePayload, BronzeRawObjectWriter,
@@ -45,9 +41,6 @@ pub use ilis_industrial_complex_bronze_plan::{
     plan_ilis_industrial_complex_bronze_page, IlisIndustrialComplexBronzePagePlan,
     IlisIndustrialComplexBronzePagePlanInput, IlisIndustrialComplexPageRequest,
 };
-pub use provider_acquisition_plan::{
-    plan_vworld_raon_acquisition, ProviderAcquisitionPlan, ProviderBlockedVWorldFile,
-};
 pub use public_data_bronze_plan::{
     build_public_data_bronze_object_key, plan_public_data_bronze_page, PublicDataBronzePagePlan,
     PublicDataBronzePagePlanInput, PublicDataBronzePageRequest, PublicDataBronzePlanError,
@@ -63,9 +56,4 @@ pub use public_data_bulk_plan::{
     PublicDataBulkFilePlanError, PublicDataBulkFilePlanInput,
     PublicDataBulkFileSourcePartitionKeyInput, PublicDataBulkFileStorageLocationInput,
     PublicDataBulkFileStorageLocationPlan,
-};
-pub use vworld_dataset_collection_plan::{
-    plan_vworld_dataset_collection, VWorldDatasetCollectionEndpoint, VWorldDatasetCollectionJob,
-    VWorldDatasetCollectionPlan, VWorldDatasetCollectionPlanError, VWorldDatasetInventoryDataset,
-    VWorldDatasetInventorySelector,
 };

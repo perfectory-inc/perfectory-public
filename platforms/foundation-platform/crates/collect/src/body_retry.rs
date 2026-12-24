@@ -21,7 +21,7 @@ const ATTEMPTS: u32 = 3;
 /// Whether the file's body broke after its response started.
 ///
 /// True wherever in the chain the reader wrapped the client's error.
-pub(super) fn body_broke_mid_download(error: &anyhow::Error) -> bool {
+pub(crate) fn body_broke_mid_download(error: &anyhow::Error) -> bool {
     error.chain().any(|cause| {
         matches!(
             cause.downcast_ref::<CollectionError>(),
@@ -36,7 +36,7 @@ pub(super) fn body_broke_mid_download(error: &anyhow::Error) -> bool {
 /// `fetch` opens the file and persists its body; it runs up to [`ATTEMPTS`] times in all. Any other
 /// failure, and a body that broke every time, is returned as it is: the file is still `failed` and
 /// the run still ends as failed.
-pub(super) async fn asking_again_for_a_broken_body<T, Fetch, Fetching>(
+pub(crate) async fn asking_again_for_a_broken_body<T, Fetch, Fetching>(
     provider_file_id: &str,
     fetch: Fetch,
 ) -> anyhow::Result<T>

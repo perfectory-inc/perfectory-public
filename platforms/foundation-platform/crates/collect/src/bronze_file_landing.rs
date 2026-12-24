@@ -16,8 +16,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::ports::{BronzeIngestUnitOfWork, CompleteIngestionRunCommand};
 use collection_application::{
     BronzeCommitter, BronzePayload, PlannedBronzeObject, PlannedStreamingBronzeObject,
-    PublicDataBulkFilePlan, PublicDataBulkFileStorageLocationPlan, StreamingBronzeCommitOutcome,
-    StreamingBronzeRecord,
+    PublicDataBulkFilePlan, PublicDataBulkFileStorageLocationPlan, StreamingBronzeRecord,
 };
 use collection_domain::{
     build_bronze_content_object_key, BronzeObject, IngestionRun, IngestionRunStatus,
@@ -62,6 +61,8 @@ pub struct ProviderFile {
 /// One landed file.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Landed {
+    /// The ledger's row of the object, this run's or the one Bronze held.
+    pub bronze_object_id: BronzeObjectId,
     pub object_key: String,
     pub checksum_sha256: String,
     pub size_bytes: u64,
@@ -155,12 +156,9 @@ where
     .await;
     let (key, checksum_sha256, size_bytes) =
         end_run(uow, &source.slug, run.id, records.unwrap_or(1), committed).await?;
-    let row = uow
-        .find_bronze_object_by_object_key(source.id, &key)
-        .await
-        .with_context(|| format!("failed to read the ledger row of {key}"))?
-        .with_context(|| format!("the ledger holds no row for the committed {key}"))?;
+    let row = row_at(uow, &source, &key).await?;
     Ok(Landed {
+        bronze_object_id: row.id,
         object_key: key,
         checksum_sha256,
         size_bytes,
@@ -256,7 +254,7 @@ where
 pub async fn land_stream<Uow, Storage>(
     uow: &Uow,
     landing: StreamLanding<'_, Storage>,
-) -> anyhow::Result<StreamingBronzeCommitOutcome>
+) -> anyhow::Result<Landed>
 where
     Uow: BronzeIngestUnitOfWork + ?Sized,
     Storage: ObjectStorageStreamingService + ?Sized,
@@ -307,7 +305,31 @@ where
             )),
             _ => Ok(outcome),
         });
-    end_run(uow, &source.slug, run.id, 0, committed).await
+    let landed = end_run(uow, &source.slug, run.id, 0, committed).await?;
+    let row = row_at(uow, &source, &landed.object_key).await?;
+    Ok(Landed {
+        bronze_object_id: row.id,
+        object_key: landed.object_key,
+        checksum_sha256: landed.checksum_sha256,
+        size_bytes: landed.size_bytes,
+        new: row.ingestion_run_id == run.id,
+        run_id: run.id,
+    })
+}
+
+/// The ledger row of the object at `key`: another run's when Bronze held it before.
+async fn row_at<Uow>(
+    uow: &Uow,
+    source: &SourceCatalogEntry,
+    key: &str,
+) -> anyhow::Result<BronzeObject>
+where
+    Uow: BronzeIngestUnitOfWork + ?Sized,
+{
+    uow.find_bronze_object_by_object_key(source.id, key)
+        .await
+        .with_context(|| format!("failed to read the ledger row of {key}"))?
+        .with_context(|| format!("the ledger holds no row for the committed {key}"))
 }
 
 /// The error as a run row or an evidence file keeps it: the whole chain, cut to a bounded length.

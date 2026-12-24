@@ -1787,6 +1787,7 @@ dependencies = [
  "collection-application",
  "collection-domain",
  "collection-infrastructure",
+ "encoding_rs",
  "flate2",
  "foundation-disposable-database",
  "foundation-outbox",
@@ -1796,6 +1797,7 @@ dependencies = [
  "futures-util",
  "http-body",
  "outbound-http-infrastructure",
+ "regex",
  "reqwest 0.12.28",
  "scraper",
  "serde",
@@ -1808,6 +1810,7 @@ dependencies = [
  "tracing",
  "uuid",
  "wiremock",
+ "zip",
 ]
 
 [[package]]
@@ -3237,10 +3240,6 @@ dependencies = [
  "collection-application",
  "collection-domain",
  "collection-infrastructure",
- "csv",
- "encoding_rs",
- "flate2",
- "foundation-disposable-database",
  "foundation-outbox",
  "foundation-publisher-core",
  "foundation-shared-kernel",
@@ -3252,8 +3251,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "sqlx",
- "tempfile",
  "tokio",
  "tracing",
  "uuid",

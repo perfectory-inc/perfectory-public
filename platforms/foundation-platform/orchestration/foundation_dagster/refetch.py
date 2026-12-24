@@ -5,10 +5,15 @@ new object beside the held one, the same bytes write nothing. No tag, no switch:
 from foundation_dagster import collect_lane
 
 TAG = "perfectory-platform/refetch"
-# The commands whose own run (not a files run) reads the switch.
-COMMANDS = ("collect-vworld-parcel-number-change",)
+# The source whose own run (`collect`, not a files run) reads the switch.
+SOURCE = "vworld-dataset"
+
+
+def reads(lane):
+    """Whether a run of `lane` reads the switch."""
+    return lane.get("command") == "collect" and lane["environment"]["SOURCE"] == SOURCE
 
 
 def environment(lane, tags):
     """The publisher's switch for a run of `lane` that carries the tag, else nothing."""
-    return {collect_lane.env_name("BRONZE_FORCE_REFETCH"): "1"} if tags.get(TAG) and lane["command"] in COMMANDS else {}
+    return {collect_lane.env_name("BRONZE_FORCE_REFETCH"): "1"} if tags.get(TAG) and reads(lane) else {}
