@@ -115,6 +115,7 @@ const ReadingSchema = z.object({
   business_no: z.string().nullable(),
   unread_reason: z.string().nullable(),
   trade_name: z.string().nullable(),
+  corp_no: z.string().nullable(),
   start_date: z.string().nullable(),
   address: z.string().nullable(),
   sectors: z.array(z.string()),

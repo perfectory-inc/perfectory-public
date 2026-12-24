@@ -986,6 +986,8 @@ export interface components {
              * @description 등록증 id (UUID v7).
              */
             certificate_id: string;
+            /** @description 법인등록번호 13자리(하이픈 없이). 개인사업자이거나 못 읽었으면 null. */
+            corp_no: string | null;
             /** @description 종목, 적힌 그대로. */
             items: string[];
             /** @description 업태, 적힌 그대로. */
@@ -1003,7 +1005,7 @@ export interface components {
              */
             unread_reason: "no_text" | "no_number" | null;
             /** @description 신뢰도가 x-member.certificates.confidence_floor 보다 낮은 줄에서 읽은 칸(업태·종목은 첫 줄): 회원이 사진과 맞춰 확인한다. */
-            unsure: ("business_no" | "trade_name" | "start_date" | "address" | "sectors" | "items")[];
+            unsure: ("business_no" | "trade_name" | "corp_no" | "start_date" | "address" | "sectors" | "items")[];
         };
         /** @description 사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 모두 맞아야(valid 01) 하고, 계속사업자여야 한다. 대표자명은 본인인증 결과의 실명이고(폼의 이름이 아니다) 비교에만 쓰고 남기지 않는다. 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 공백만 무시하고 글자를 그대로 맞춘다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState). */
         BusinessClaim: {
@@ -1152,10 +1154,10 @@ export interface components {
             /** @description Textract 가 그 줄을 읽은 신뢰도, 0~100. */
             confidence: number;
             /**
-             * @description 칸: business_no 등록번호, trade_name 상호, start_date 개업연월일, address 소재지, sectors 업태 하나, items 종목 하나.
+             * @description 칸: business_no 등록번호, trade_name 상호, corp_no 법인등록번호, start_date 개업연월일, address 소재지, sectors 업태 하나, items 종목 하나.
              * @enum {unknown}
              */
-            field: "business_no" | "trade_name" | "start_date" | "address" | "sectors" | "items";
+            field: "business_no" | "trade_name" | "corp_no" | "start_date" | "address" | "sectors" | "items";
             /** @description 상자의 높이, 쪽 높이에 대한 비율. */
             height: number;
             /** @description 상자의 왼쪽, 쪽 너비에 대한 비율. */

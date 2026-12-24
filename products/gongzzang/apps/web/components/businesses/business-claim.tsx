@@ -141,6 +141,7 @@ export function BusinessClaim(): React.ReactElement {
       // The first 업태·종목 is the main one the tax office keeps.
       setMainSector(reading.sectors[0] ?? "");
       setMainItem(reading.items[0] ?? "");
+      setCorpNo(reading.corp_no?.replace(/^(\d{6})(\d{7})$/, "$1-$2") ?? "");
       setUnsure(reading.unsure);
       setFilling(true);
       setCertificateNote(t(reading.business_no ? "certificate.read" : "certificate.unread"));
@@ -280,8 +281,10 @@ export function BusinessClaim(): React.ReactElement {
               maxLength={14}
               autoComplete="off"
               value={corpNo}
+              aria-describedby={unsureNoteId(unsure, "corp_no", "business-corp-no-unsure")}
               onChange={(event) => setCorpNo(event.target.value)}
             />
+            <UnsureNote unsure={unsure} field="corp_no" id="business-corp-no-unsure" />
           </div>
           <AgentFields draft={agent} onChange={setAgent} />
           {refusal && (

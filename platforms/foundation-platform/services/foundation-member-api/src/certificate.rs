@@ -33,6 +33,7 @@ use uuid::Uuid;
 use crate::business::{Asked, BusinessRegistry, Registered};
 use crate::papers::{self, Masked, PaperId, Papers};
 use crate::staff::is_member;
+use crate::title_deed::starts_as_corporations;
 use crate::vault::Vault;
 use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
@@ -195,6 +196,8 @@ pub struct Reading {
     pub business_no: Option<String>,
     /// 상호 or 법인명(단체명).
     pub trade_name: Option<String>,
+    /// 법인등록번호, thirteen digits; none on a sole proprietor's.
+    pub corp_no: Option<String>,
     /// 개업연월일.
     pub start_date: Option<NaiveDate>,
     /// 사업장 소재지.
@@ -211,7 +214,7 @@ pub struct Reading {
 /// A value read and the line it was read from.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Traced {
-    /// Its field: `business_no`, `trade_name`, `start_date`, `address`, `sectors` or `items`.
+    /// Its field: `business_no`, `trade_name`, `corp_no`, `start_date`, `address`, `sectors` or `items`.
     pub field: &'static str,
     /// The line's place among the lines read.
     pub line: usize,
@@ -265,8 +268,9 @@ fn field(lines: &[impl AsRef<str>], labels: &[&str], longest: usize) -> Option<(
 #[must_use]
 pub fn read(lines: &[impl AsRef<str>]) -> Reading {
     // Literal patterns, which the tests below compile.
-    let (Ok(number), Ok(date), Ok(sector), Ok(item)) = (
+    let (Ok(number), Ok(corporate), Ok(date), Ok(sector), Ok(item)) = (
         Regex::new(r"(\d{3})\s*-\s*(\d{2})\s*-\s*(\d{5})"),
+        Regex::new(r"^(\d{6})\s*-\s*(\d{7})$"),
         Regex::new(r"(\d{4})\s*년\s*(\d{1,2})\s*월\s*(\d{1,2})\s*일"),
         Regex::new(r"업\s*태\s*:?\s*(.*?)\s*(?:종\s*목\s*:?\s*(.*))?$"),
         Regex::new(r"^\s*종\s*목\s*:?\s*(.+)$"),
@@ -286,6 +290,12 @@ pub fn read(lines: &[impl AsRef<str>]) -> Reading {
         Some((format!("{}{}{}", &found[1], &found[2], &found[3]), at))
     });
     let trade_name = field(lines, &["상호", "법인명(단체명)", "법인명"], 200);
+    // A person's number never passes: `papers` has masked one, and it does not start as a corporation's.
+    let corp_no = field(lines, &["법인등록번호"], 40).and_then(|(value, at)| {
+        let found = corporate.captures(&value)?;
+        let number = format!("{}{}", &found[1], &found[2]);
+        starts_as_corporations(&number).then_some((number, at))
+    });
     let start_date = field(lines, &["개업연월일"], 40).and_then(|(value, at)| {
         let date = date.captures(&value)?;
         let date = NaiveDate::from_ymd_opt(
@@ -299,6 +309,7 @@ pub fn read(lines: &[impl AsRef<str>]) -> Reading {
     for (name, value) in [
         ("business_no", &business_no),
         ("trade_name", &trade_name),
+        ("corp_no", &corp_no),
         ("address", &address),
     ] {
         if let Some((text, at)) = value {
@@ -331,6 +342,7 @@ pub fn read(lines: &[impl AsRef<str>]) -> Reading {
     Reading {
         business_no: business_no.map(|(value, _)| value),
         trade_name: trade_name.map(|(value, _)| value),
+        corp_no: corp_no.map(|(value, _)| value),
         start_date: start_date.map(|(date, _)| date),
         address: address.map(|(value, _)| value),
         sectors,
@@ -933,6 +945,7 @@ mod tests {
             Reading {
                 business_no: Some("0000000000".to_owned()),
                 trade_name: Some("예시 금속".to_owned()),
+                corp_no: None,
                 start_date: NaiveDate::from_ymd_opt(2015, 3, 2),
                 address: Some("예시도 예시시 예시로 1, 2동 3층 401호".to_owned()),
                 sectors: vec!["제조업".to_owned()],
@@ -1005,15 +1018,30 @@ mod tests {
     fn a_corporations_certificate_reads_its_name_and_split_kinds() {
         let text = lines(
             "사업자등록증\n(법인사업자)\n등록번호: 000 - 00 - 00001\n법인명(단체명) :\n주식회사 예시\n\
-             법인등록번호 : 000000-0000000\n개업연월일: 2020년 1월 9일\n사업장소재지: 예시시 예시구 예시길 2\n\
+             법인등록번호 : 110111 - 0123456\n개업연월일: 2020년 1월 9일\n사업장소재지: 예시시 예시구 예시길 2\n\
              업태 도매 및 소매업\n종목 기계부품",
         );
         let reading = read(&text);
         assert_eq!(reading.business_no.as_deref(), Some("0000000001"));
         assert_eq!(reading.trade_name.as_deref(), Some("주식회사 예시"));
+        assert_eq!(reading.corp_no.as_deref(), Some("1101110123456"));
         assert_eq!(reading.start_date, NaiveDate::from_ymd_opt(2020, 1, 9));
         assert_eq!(reading.sectors, ["도매 및 소매업"]);
         assert_eq!(reading.items, ["기계부품"]);
+    }
+
+    #[test]
+    fn a_corporations_number_is_read_on_its_own_label_and_a_persons_never() {
+        for (text, read_as) in [
+            ("법 인 등 록 번 호 :\n110111-0123456", Some("1101110123456")),
+            // A person's, masked or whole; a sole proprietor's empty field; a number with no label of its own.
+            ("법인등록번호 : 990101-1******", None),
+            ("법인등록번호 : 990101-1234567", None),
+            ("법인등록번호 :\n개업연월일 : 2020년 1월 9일", None),
+            ("110111-0123456", None),
+        ] {
+            assert_eq!(read(&lines(text)).corp_no.as_deref(), read_as, "{text}");
+        }
     }
 
     #[test]
