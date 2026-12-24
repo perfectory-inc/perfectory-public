@@ -708,8 +708,12 @@ jobs:
           shared-key: xtask
           save: never
       # Every repository-wide tool and its rules (lefthook.yml `checks`), the same list a laptop runs.
+      # opengrep unpacks itself into ~/.cache on its first start. Two of the checks start it at once, and one then runs a
+      # file the other still writes ("Text file busy").
       - name: Repository checks
-        run: python3 scripts/ci/aqua.py exec -- lefthook run checks
+        run: |
+          python3 scripts/ci/aqua.py exec -- opengrep --version
+          python3 scripts/ci/aqua.py exec -- lefthook run checks
       - name: Secrets in every commit
         if: ${{ !cancelled() }}
         run: bash scripts/ci/gitleaks-scan.sh
