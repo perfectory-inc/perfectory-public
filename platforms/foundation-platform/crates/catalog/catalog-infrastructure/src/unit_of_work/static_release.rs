@@ -294,7 +294,6 @@ pub(super) fn plan_static_activation(
                     serving_generation: advance_serving_generation(unit)?,
                     data_revision: build.release_data_revision,
                     canonical_iceberg_snapshot_id: build.frozen_source_snapshot_id.clone(),
-                    patch_publication_generation: None,
                 });
             }
             let selection = carried.get(&unit.id).ok_or_else(|| {
@@ -309,7 +308,6 @@ pub(super) fn plan_static_activation(
                 serving_generation: unit.serving_generation,
                 data_revision: selection.data_revision,
                 canonical_iceberg_snapshot_id: selection.canonical_iceberg_snapshot_id.clone(),
-                patch_publication_generation: selection.patch_publication_generation,
             })
         })
         .collect()

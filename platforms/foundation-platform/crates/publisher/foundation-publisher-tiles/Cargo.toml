@@ -1,7 +1,7 @@
 [package]
 name = "foundation-publisher-tiles"
 version = "0.1.0"
-description = "The outbox-publisher tile and static-release lane: lakehouse tile bake, boundary static-release publication, vector tile runtime promotion, static-release readdress and toolchain."
+description = "The outbox-publisher tile and static-release lane: lakehouse tile bake and static-release readdress."
 edition.workspace = true
 rust-version.workspace = true
 license-file.workspace = true
@@ -13,7 +13,6 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-async-trait = { workspace = true }
 bytes = { workspace = true }
 catalog-application = { workspace = true }
 catalog-domain = { workspace = true }
@@ -36,6 +35,7 @@ uuid = { workspace = true, features = ["v4", "v5", "v7"] }
 foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
+async-trait = { workspace = true }
 foundation-disposable-database = { workspace = true }
 tempfile = { workspace = true }
 wiremock = { workspace = true }

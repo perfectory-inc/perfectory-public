@@ -116,7 +116,7 @@ pub(super) fn bake_inputs(
 }
 
 /// The recipe a release records (`vector_tile_release.bake_inputs_sha256`): the SHA-256 of
-/// `bake_inputs`, the digest the feature indexes are already named by.
+/// `bake_inputs`, the digest a partition archive is already named by.
 pub(super) fn recipe_digest(inputs: &str) -> String {
     format!("{:x}", Sha256::digest(inputs.as_bytes()))
 }

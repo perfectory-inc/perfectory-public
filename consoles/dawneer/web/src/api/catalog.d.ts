@@ -782,8 +782,7 @@ export interface components {
             martin_source_id: string;
             /**
              * Format: int64
-             * @description The cumulative patch archive over this base the tile URL names as `p<N>`;
-             *     `null` serves the base alone.
+             * @description Never set: no publication writes it. Readers still accept the `null` older manifests carry.
              */
             patch_generation?: number | null;
             /**

@@ -346,10 +346,8 @@ async fn verify_revision(
 
 /// Provisions the `admin` vector-tile publication unit if this deployment has not published one yet.
 ///
-/// Shared with `administrative_boundary_runtime_promote`, which is where it used to live alone. A
-/// projection load now names its unit by foreign key, so the unit has to exist by the time the load
-/// is opened — and the load is opened by *this* command, one operator step before the promote.
-pub(crate) async fn ensure_administrative_unit(
+/// A projection load names its unit by foreign key, so the unit exists before the load is opened.
+async fn ensure_administrative_unit(
     transaction: &mut Transaction<'_, Postgres>,
 ) -> anyhow::Result<Uuid> {
     sqlx::query(

@@ -15,8 +15,4 @@ pub use industrial_complex_transaction::{
 };
 pub use operator_action_ledger::PgOperatorActionLedger;
 pub use sqlx_repository::PgCatalogRepository;
-pub use unit_of_work::tile_patch::{
-    next_tile_patch_generation, publish_tile_patch, served_tile_patch, TilePatchArchive,
-    TilePatchPublication,
-};
 pub use unit_of_work::{PgCatalogUnitOfWork, RELEASE_IS_LAKEHOUSE_MADE_SQL};

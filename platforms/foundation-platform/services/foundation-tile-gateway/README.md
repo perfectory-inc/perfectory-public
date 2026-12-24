@@ -8,7 +8,7 @@ last_reviewed: 2026-11-11
 # Foundation Tile Gateway
 
 비공개 R2의 불변 PMTiles v3 release 객체에서 MVT 타일을 읽는 Cloudflare module Worker다.
-전국 base release를 서빙한다. changed-tile patch 합성은 후속 범위다.
+전국 release를 서빙한다.
 
 ## 계약과 응답
 
@@ -32,10 +32,7 @@ last_reviewed: 2026-11-11
   `Content-Type`은 계약의 `application/x-protobuf`다. Cloudflare는 압축 목록에 있는 유형만 방문자에게
   다시 인코딩하므로, 목록에 없는 `application/vnd.mapbox-vector-tile`이던 때에는 캐시 히트마다 gzip을 풀어
   1.8~2.4배 크기로 보냈다(2026-11-09 측정, `content_type_reason`).
-- 주소: 기본판은 `/v1/tiles/<unit>-<release>/{z}/{x}/{y}`, 패치 대상 unit(계약 `patches.units`)의 패치 N 위는
-  `/v1/tiles/<unit>-<release>/p<N>/{z}/{x}/{y}`다. runtime manifest 가 고른 N 을 웹이 URL 에 담는다. 패치 N 에
-  없는 타일은 기본판에서, 툼스톤은 204로 답하고, 기본판 타일은 기본판 URL 의 캐시 키를 쓴다. 없는 패치 archive 는 404다.
-- 캐시: 두 주소 모두 바뀌지 않는 바이트(release, create-only 누적 패치)라 모든 답에 계약의 1년 immutable 정책을 적용한다. 성공한 GET만 canonical URL에
+- 캐시: release 는 바뀌지 않는 바이트라 모든 답에 계약의 1년 immutable 정책을 적용한다. 성공한 GET만 canonical URL에
   계약의 `cache_key_revision`(`?v=`)을 붙인 키로 `caches.default`에 저장한다. 저장되는 응답 헤더가 바뀌면
   revision을 올려 옛 항목을 다시 쓰지 않는다. 204 저장을 지원하지 않는 캐시 구현에서도 빈 타일을 재사용하도록
   내부에는 표식이 있는 빈 200을 저장하며, 클라이언트에는 표식을 제거하고 204로 복원한다.

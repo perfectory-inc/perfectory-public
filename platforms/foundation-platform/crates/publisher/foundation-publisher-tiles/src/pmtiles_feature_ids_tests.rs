@@ -250,3 +250,11 @@ fn a_tile_that_is_not_gzip_or_runs_past_the_file_is_refused() -> anyhow::Result<
     assert!(ids_at(cut.path(), 1, "parcel").is_err());
     Ok(())
 }
+
+/// The stored bytes of the tile with this id, still in the archive's tile compression, or `None`.
+pub fn stored<B: SyncBackend + Send + Sync>(
+    archive: &Archive<B>,
+    id: u64,
+) -> anyhow::Result<Option<Bytes>> {
+    Ok(archive.get_tile(TileId::new(id)?)?)
+}

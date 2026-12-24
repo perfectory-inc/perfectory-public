@@ -63,7 +63,7 @@ pub use serving_publication::{
     RuntimeTilesUrlTemplate, ServingGeneration, ServingSourceKind, StaticPmtilesSource,
     ValidatedPmtilesArtifact, VectorTileBuildKind, VectorTileBuildOutcome,
     VectorTileBuildPromotionInput, VectorTileBuildPromotionVerdict, VectorTileBuildStatus,
-    VectorTileRuntimeManifest, STATIC_RELEASE_OBJECT_ROOT, TILE_PATCH_PATH_SEGMENT_PREFIX,
+    VectorTileRuntimeManifest, STATIC_RELEASE_OBJECT_ROOT,
 };
 pub use unit_official_price::UnitOfficialPrice;
 pub use vector_tile::{

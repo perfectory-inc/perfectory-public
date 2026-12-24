@@ -1,5 +1,4 @@
-//! Bake, gate and upload one archive: what a lakehouse bake and a unit's birth
-//! share once the handoff is prepared.
+//! The gates of a merged archive, and its publication as the unit's release.
 
 use super::*;
 use foundation_outbox::object_storage::{
@@ -16,48 +15,7 @@ pub(super) struct Gated {
     pub(super) equivalence: Option<(tile_equivalence::Equivalence, PathBuf)>,
 }
 
-/// Bakes and runs every gate, writing nothing but the work directory and the equivalence evidence
-/// (named after `label`) beside it.
-#[allow(clippy::too_many_arguments)]
-pub(super) async fn bake_and_gate(
-    config: &Config,
-    images: &ImageSet,
-    label: &str,
-    work: &Path,
-    (columns, ids, partitions): Prepared,
-    (layer, compare_with): (&ServedLayer, Option<&str>),
-    samples: &SampleContract,
-    summary: Arc<ServedSummary>,
-) -> anyhow::Result<Gated> {
-    let archive = build_archive(
-        config,
-        images,
-        work,
-        &columns,
-        summary.geometry_srid,
-        layer,
-        partitions,
-    )
-    .await?;
-    let handoff = config.served_handoff.clone();
-    let render_max_zoom = layer.render_max_zoom;
-    let classify = Box::new(move |missing: &[u128]| {
-        classify_missing(&summary, &handoff, missing, render_max_zoom)
-    });
-    gate_built(
-        config,
-        label,
-        archive,
-        (columns, ids),
-        (layer, compare_with),
-        samples,
-        classify,
-    )
-    .await
-}
-
-/// How the gate names the served ids the maxzoom tiles miss: from the handoff's rows, or
-/// from what each prefix's own gate found.
+/// How the gate names the served ids the maxzoom tiles miss: from what each prefix's own gate found.
 pub(super) type Classify = Box<dyn FnOnce(&[u128]) -> anyhow::Result<Missing> + Send>;
 
 /// Every gate over an archive already built: the tile byte budget, the maxzoom id gate and — when
@@ -137,49 +95,6 @@ pub(super) async fn gate_built(
     })
 }
 
-/// Bakes and gates the snapshot like a bake, then stops — no build row, no upload, no
-/// promotion, no fold — and prints what a person needs before the contract serves the edition.
-pub(super) async fn rehearse(
-    config: &Config,
-    images: &ImageSet,
-    work: &Path,
-    prepared: Prepared,
-    target: (&ServedLayer, Option<&str>),
-    samples: &SampleContract,
-    summary: Arc<ServedSummary>,
-) -> anyhow::Result<()> {
-    let label = format!("rehearsal-{}", Uuid::now_v7());
-    let gated = bake_and_gate(
-        config,
-        images,
-        &label,
-        work,
-        prepared,
-        target,
-        samples,
-        summary.clone(),
-    )
-    .await?;
-    let pmtiles_bytes = std::fs::metadata(&gated.archive)?.len();
-    let equivalence = gated.equivalence.as_ref().map(|(outcome, file)| {
-        serde_json::json!({
-            "passed": outcome.passed(),
-            "evidence": file.display().to_string(),
-            "counts": outcome.refusal(),
-        })
-    });
-    println!(
-        "lakehouse-tile-bake-rehearsal unit={} gold_snapshot={} served_row_count={} pmtiles_bytes={pmtiles_bytes} maxzoom_feature_id_hashes_sha256={} maxzoom_subpixel_ids={} first_release_equivalence={}",
-        config.unit_key,
-        summary.canonical_iceberg_snapshot_id,
-        summary.served_row_count,
-        gated.ids.digest,
-        serde_json::to_string(&gated.ids.subpixel)?,
-        serde_json::to_string(&equivalence)?
-    );
-    Ok(())
-}
-
 /// The active release a bake compares against, unless it is itself a lakehouse bake.
 pub(super) fn compared_with(active: &ActiveStatic) -> Option<&str> {
     tile_equivalence::skipped(active.origin)
@@ -187,122 +102,21 @@ pub(super) fn compared_with(active: &ActiveStatic) -> Option<&str> {
         .then_some(active.pmtiles_object_key.as_str())
 }
 
-/// Refuses, before anything is baked, a bake whose first-release equivalence gate could not read
-/// its own archive: the gate matches features by id at the zooms both archives carry, and a unit
-/// with a `low_zoom_generalization` keeps its id only at its maxzoom. 2026-11-12 00:08Z..01:15Z the
-/// zoning bake held the whole spark pool for 67 minutes, baked all 15 partitions and then stopped at
-/// "a sampled feature has no zone_id".
-pub(super) fn ensure_comparable(
-    unit: &str,
-    compare_with: Option<&str>,
-    generalization: Option<&LowZoomGeneralization>,
-) -> anyhow::Result<()> {
-    ensure!(
-        compare_with.is_none() || generalization.is_none(),
-        "the active {unit} release was not baked from the lakehouse, so the first-release          equivalence gate would compare it, but {unit}'s low_zoom_generalization keeps no feature          id below its maxzoom for the gate to match; nothing was baked"
-    );
-    Ok(())
-}
-
-/// What one upload is: its preallocated identities, the evidence kind and the build it belongs to
-/// (none for a unit's birth), and what its archive is gated against.
-pub(super) struct Upload<'a> {
-    pub(super) label: String,
-    pub(super) release_id: VectorTileReleaseId,
-    pub(super) file_asset_id: FileAssetId,
-    pub(super) kind: &'static str,
-    pub(super) build_job_id: Option<VectorTileBuildJobId>,
-    pub(super) layer: &'a ServedLayer,
-    pub(super) compare_with: Option<&'a str>,
-    /// The equivalence evidence when nothing is compared.
-    pub(super) skipped: Value,
-}
-
-pub(super) async fn bake_and_upload(
-    config: &Config,
-    images: &ImageSet,
-    upload: Upload<'_>,
-    work: &Path,
-    prepared: Prepared,
-    samples: &SampleContract,
-    summary: Arc<ServedSummary>,
-) -> anyhow::Result<(BuildEvidenceDigest, ValidatedPmtilesArtifact)> {
-    let Gated {
-        archive,
-        ids: id_gate,
-        equivalence,
-    } = bake_and_gate(
-        config,
-        images,
-        &upload.label,
-        work,
-        prepared,
-        (upload.layer, upload.compare_with),
-        samples,
-        summary.clone(),
-    )
-    .await?;
-    let equivalence = match &equivalence {
-        Some((outcome, file)) => tile_equivalence::verdict(outcome, &file.display().to_string())?,
-        None => upload.skipped.clone(),
-    };
-    upload_gated(
-        config,
-        &upload,
-        (Archive::File(&archive), &id_gate),
-        equivalence,
-        &Facts::of(&summary),
-    )
-    .await
-}
-
-/// What a release's evidence says about the rows it was baked from.
-pub(super) struct Facts {
-    pub(super) gold_snapshot: String,
-    pub(super) source_snapshot_id: Option<String>,
-    pub(super) served_summary_schema: String,
-    pub(super) edits_through_change_seq: u64,
-    pub(super) served_row_count: usize,
-}
-
-impl Facts {
-    pub(super) fn of(summary: &ServedSummary) -> Self {
-        Self {
-            gold_snapshot: summary.canonical_iceberg_snapshot_id.clone(),
-            source_snapshot_id: summary.source_snapshot_id.clone(),
-            served_summary_schema: summary.schema_version.clone(),
-            edits_through_change_seq: summary.edits_through_change_seq,
-            served_row_count: summary.served_row_count,
-        }
-    }
-}
-
-/// Where a gated archive's bytes are when it is published.
-pub(super) enum Archive<'a> {
-    /// The task's own file: uploaded.
-    File(&'a Path),
-    /// An object already in the tile derivatives bucket (the merge's archive), with its bytes'
-    /// rehash: copied server-side, so publishing it sends no byte out of the task (W140: the
-    /// release re-uploaded the merged archive it had just downloaded, 8.8 GB of internet egress a
-    /// national parcel bake on 2026-12-10).
-    Stored {
-        key: &'a str,
-        rehash: &'a StreamingObjectRehash,
-    },
-}
-
-/// Uploads (or copies) a gated archive create-only to its release key and rehashes it, and digests the
-/// evidence the build result records: the maxzoom id gate and the first-release equivalence verdict
-/// (`upload.skipped` when the active release came from this oven).
+/// Copies the merged archive `stored` (its key in the tile derivatives bucket and its bytes' rehash)
+/// create-only to the build's release key and rehashes it, and digests the evidence the build result
+/// records: the maxzoom id gate and the first-release equivalence verdict. The copy is server-side, so
+/// publishing sends no byte out of the task (2026-12-10: re-uploading the archive it had just
+/// downloaded was 8.8 GB of internet egress a national parcel bake).
 pub(super) async fn upload_gated(
     config: &Config,
-    upload: &Upload<'_>,
-    (archive, id_gate): (Archive<'_>, &IdGate),
+    build_job_id: VectorTileBuildJobId,
+    (key, rehash): (&str, &StreamingObjectRehash),
+    id_gate: &IdGate,
     equivalence: Value,
-    facts: &Facts,
+    served: &ServedSummary,
 ) -> anyhow::Result<(BuildEvidenceDigest, ValidatedPmtilesArtifact)> {
     let storage = TileDerivativeR2Config::from_env()?;
-    let release_id = upload.release_id;
+    let release_id = static_release_id_for_build(build_job_id);
     let object_key = storage.release_key(&config.unit_key, &release_id.to_string())?;
     ensure!(
         object_key == static_release_pmtiles_object_key(&config.unit_key, release_id),
@@ -310,35 +124,30 @@ pub(super) async fn upload_gated(
     );
     let reader = R2ObjectStorage::from_config(storage.reader_config());
     let writer = R2ObjectStorage::from_config(storage.writer);
-    let verified = match archive {
-        Archive::File(path) => {
-            create_only_upload_and_rehash(&writer, &reader, path, &object_key).await?
-        }
-        Archive::Stored { key, rehash } => create_only_copy_and_rehash(
-            &writer,
-            &reader,
-            CreateOnlyCopyObjectRequest {
-                source_key: key.to_owned(),
-                destination_key: object_key.clone(),
-                size_bytes: rehash.size_bytes,
-                single_copy_max_bytes: SINGLE_COPY_MAX_BYTES,
-            },
-            rehash,
-        )
-        .await
-        .with_context(|| format!("create-only PMTiles copy of {key} to {object_key} failed"))?,
-    };
+    let verified = create_only_copy_and_rehash(
+        &writer,
+        &reader,
+        CreateOnlyCopyObjectRequest {
+            source_key: key.to_owned(),
+            destination_key: object_key.clone(),
+            size_bytes: rehash.size_bytes,
+            single_copy_max_bytes: SINGLE_COPY_MAX_BYTES,
+        },
+        rehash,
+    )
+    .await
+    .with_context(|| format!("create-only PMTiles copy of {key} to {object_key} failed"))?;
     let source_id = static_release_martin_source_id(&config.unit_key, release_id);
     let evidence = serde_json::to_vec(&serde_json::json!({
         "schema_version": 2,
-        "kind": upload.kind,
-        "build_job_id": upload.build_job_id.map(|id| id.to_string()),
+        "kind": "lakehouse_bake",
+        "build_job_id": build_job_id.to_string(),
         "release_id": release_id.to_string(),
-        "gold_snapshot": facts.gold_snapshot,
-        "source_snapshot_id": facts.source_snapshot_id,
-        "served_summary_schema": facts.served_summary_schema,
-        "edits_through_change_seq": facts.edits_through_change_seq,
-        "served_row_count": facts.served_row_count,
+        "gold_snapshot": served.canonical_iceberg_snapshot_id,
+        "source_snapshot_id": served.source_snapshot_id,
+        "served_summary_schema": served.schema_version,
+        "edits_through_change_seq": served.edits_through_change_seq,
+        "served_row_count": served.served_row_count,
         "maxzoom_feature_id_hashes_sha256": id_gate.digest,
         "maxzoom_subpixel_ids": id_gate.subpixel,
         "first_release_equivalence": equivalence,
@@ -350,7 +159,7 @@ pub(super) async fn upload_gated(
             .map_err(anyhow::Error::msg)?,
         ValidatedPmtilesArtifact {
             release_id,
-            file_asset_id: upload.file_asset_id,
+            file_asset_id: static_file_asset_id_for_build(build_job_id),
             object_key,
             tiles_url_template: RuntimeTilesUrlTemplate::new(format!(
                 "{}/{source_id}/{{z}}/{{x}}/{{y}}",
@@ -365,7 +174,7 @@ pub(super) async fn upload_gated(
 
 /// Starts a build of `summary`'s snapshot over the active release, records what `build` gives (a
 /// failure too), promotes it, and only then lets the edit store forget the edits the snapshot folds:
-/// what every bake that publishes shares, the host's one-pass bake and the release.
+/// what the release runs.
 pub(super) async fn publish<F, Fut>(
     config: &Config,
     pool: &PgPool,
@@ -415,7 +224,9 @@ where
             lifecycle
                 .record_result(RecordVectorTileBuildResultCommand {
                     build_job_id,
-                    outcome: VectorTileBuildOutcome::Failed(bounded_failure_reason(&error)),
+                    outcome: VectorTileBuildOutcome::Failed(
+                        error.to_string().chars().take(2_000).collect(),
+                    ),
                     operator_staff_id: config.operator_staff_id,
                 })
                 .await

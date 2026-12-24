@@ -86,7 +86,6 @@ fn prefix(prefix: &str, rows: usize, snapshot: &str, through: u64) -> (Partition
         "served_row_count": rows,
         "status": "ready",
         "source_snapshot_id": "edition-1",
-        "handoff_scope": "full",
         "handoff_parts": [{"path": "part-00000.jsonl", "rows": rows, "sha256": "a".repeat(64)}],
     }))
     .expect("a served summary");
