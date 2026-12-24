@@ -17,3 +17,7 @@ functions:
   onbid_pnu: datasets/functions/onbid_pnu.sql
 sql: rows.sql
 removed_when: removed_when.sql
+parcel:
+  code: source_pnu
+  # 원천은 물건 이름의 맨 앞에 주소를 적는다.
+  addresses: [item_name]

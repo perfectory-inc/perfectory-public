@@ -375,7 +375,27 @@ pub fn place_addresses(
     pins: &PlacePins,
     title_contract: &LakehouseTableContract,
 ) -> anyhow::Result<()> {
+    offer_addresses(stage, input, None, cells)?;
+    read_served(stage, pins, title_contract)?;
+    place_offered(stage)
+}
+
+/// What each row of `input` (a relation with `_row`) offers by its code and its addresses.
+///
+/// `cells` are read as [`place_addresses`] reads them; `code` is an SQL expression of `input`, the PNU its source gives.
+/// Leaves `place_offers`, and `place_rows` with the code: [`place_offered`] places them on the served parcels, once
+/// those the run asks about are read.
+///
+/// # Errors
+/// Returns a `DuckDB` failure.
+pub fn offer_addresses(
+    stage: &DuckDbParquetStage,
+    input: &str,
+    code: Option<&str>,
+    cells: &[String],
+) -> anyhow::Result<()> {
     anyhow::ensure!(!cells.is_empty(), "no address column to place by");
+    let code = code.unwrap_or("NULL");
     let width = cells.len();
     // One place row per address column, the columns of a row side by side.
     let offered = cells
@@ -383,7 +403,7 @@ pub fn place_addresses(
         .enumerate()
         .map(|(index, cell)| {
             format!(
-                "SELECT _row * {width} + {index} AS _row, NULL::VARCHAR AS pnu, coalesce({cell}, '') AS address FROM {input}"
+                "SELECT _row * {width} + {index} AS _row, CAST({code} AS VARCHAR) AS pnu, coalesce({cell}, '') AS address FROM {input}"
             )
         })
         .collect::<Vec<_>>()
@@ -408,10 +428,9 @@ pub fn place_addresses(
                 CASE WHEN f.jibun_pnu IS NULL AND f.road_at IS NULL THEN f.reason END AS reason,
                 r.road_sido, r.road_sigungu, r.road_name, r.road_main_no, r.road_sub_no
          FROM place_address_offers f LEFT JOIN place_column_offers r ON r._row = f.road_at;
-         CREATE OR REPLACE TEMP TABLE place_rows AS SELECT _row, NULL::VARCHAR AS pnu, NULL::VARCHAR AS address FROM {input};"
+         CREATE OR REPLACE TEMP TABLE place_rows AS SELECT _row, CAST({code} AS VARCHAR) AS pnu, NULL::VARCHAR AS address FROM {input};"
     ))?;
-    read_served(stage, pins, title_contract)?;
-    place_offered(stage)
+    Ok(())
 }
 
 #[cfg(test)]

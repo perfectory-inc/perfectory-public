@@ -11,6 +11,7 @@ use crate::{
     dataset_folders::object,
     duckdb_parquet_stage::DuckDbParquetStage,
     onbid_silver_stage::{read_object, OnbidSource, PlannedObject, Role},
+    place_identity_stage,
 };
 
 const DEFINITION: &str =
@@ -69,6 +70,11 @@ fn a_folder_read_from_bronze_names_one_source_its_fields_and_its_sql() {
             "  others:\n    bronze: another\n    columns: [body]\ncontracts:",
         ),
         ("  answers:", "  lines:"),
+        // The table names no parcel.
+        (
+            "sql: rows.sql",
+            "sql: rows.sql\nparcel: {addresses: [cltr_mng_no]}",
+        ),
     ] {
         assert!(DEFINITION.contains(from), "{from}");
         let changed = DEFINITION.replacen(from, to, 1);
@@ -104,7 +110,7 @@ fn read(
     path: &Path,
 ) -> anyhow::Result<ObjectRows> {
     folder.read(
-        stage.connection(),
+        stage,
         &LandedObject {
             path,
             object_key: OBJECT_KEY,
@@ -196,16 +202,207 @@ fn same_rows(role: Role, lines: &str) -> anyhow::Result<()> {
         DateTime::UNIX_EPOCH,
     )?;
     assert!(before.rows > 0, "{} reads no row", role.name());
-    let whole = before.complete;
-    let rows = before.rows;
-    assert_eq!(read(&stage, folder, &path)?, ObjectRows { rows, whole });
-    for (of, not_of) in [("onbid_rows", ROWS), (ROWS, "onbid_rows")] {
+    let own = if role == Role::ItemList {
+        load_places(&stage)?;
+        "onbid_staged"
+    } else {
+        "onbid_rows"
+    };
+    let lines_with_rows: i64 = stage.connection().query_row(
+        "SELECT count(DISTINCT source_line_number) FROM onbid_rows",
+        [],
+        |row| row.get(0),
+    )?;
+    let expected = ObjectRows {
+        lines: u64::try_from(lines.lines().filter(|line| !line.trim().is_empty()).count())?,
+        lines_with_rows: u64::try_from(lines_with_rows)?,
+        rows: before.rows,
+        whole: before.complete,
+    };
+    assert_eq!(read(&stage, folder, &path)?, expected);
+    for (of, not_of) in [(own, ROWS), (ROWS, own)] {
         let found: i64 = stage.connection().query_row(
             &format!("SELECT count(*) FROM (FROM {of} EXCEPT ALL FROM {not_of})"),
             [],
             |row| row.get(0),
         )?;
         assert_eq!(found, 0, "{}: rows only in {of}", role.name());
+    }
+    Ok(())
+}
+
+/// The parcels the rows of `onbid_rows` go on, as the load puts them (`onbid_staged`): every parcel they ask about is
+/// served but one, and one road has a building.
+fn load_places(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
+    let reference = place_identity_stage::reference_sql()?;
+    let connection = stage.connection();
+    connection.execute_batch(&format!(
+        "CREATE TABLE place_code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
+         effective_date VARCHAR, source VARCHAR);
+         CREATE TABLE place_dong_names AS SELECT * FROM (VALUES
+           ('9900000000', '합성도', '존재'), ('9999910100', '합성도 가상시 가나동', '존재')) t(region_cd, full_name, status);
+         {reference}
+         CREATE TEMP TABLE place_rows AS SELECT row_number() OVER () AS _row, pnu, item_name AS address, \
+           cltr_mng_no, pbct_cdtn_no FROM onbid_rows;"
+    ))?;
+    place_identity_stage::offers(stage)?;
+    connection.execute_batch(
+        "CREATE TEMP TABLE place_parcels AS SELECT pnu FROM place_asked WHERE pnu <> '9999910100100090000';
+         CREATE TEMP TABLE place_titles AS SELECT * FROM (VALUES ('9999910100100070000', '합성도 가상시 가나대로 3')) \
+           t(pnu, road_address_raw);",
+    )?;
+    place_identity_stage::place(stage)?;
+    connection.execute_batch(
+        "CREATE TEMP TABLE onbid_staged AS \
+         SELECT r.* REPLACE (p.pnu AS pnu, p.pnu_basis AS pnu_basis, p.pnu_unresolved_reason AS pnu_unresolved_reason) \
+         FROM onbid_rows r JOIN place_rows x USING (cltr_mng_no, pbct_cdtn_no) JOIN place_result p ON p._row = x._row;",
+    )?;
+    Ok(())
+}
+
+/// The parcel of each of [`ROWS`], by its item, as text: the PNU, how it was found and why it was not.
+fn parcels(stage: &DuckDbParquetStage) -> anyhow::Result<Vec<String>> {
+    Ok(stage
+        .connection()
+        .prepare(&format!(
+            "SELECT concat_ws(' ', cltr_mng_no, coalesce(pnu, '-'), coalesce(pnu_basis, pnu_unresolved_reason)) \
+             FROM {ROWS} ORDER BY cltr_mng_no"
+        ))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// The code the provider gives, then the address its item name begins with.
+#[test]
+fn the_items_stand_on_the_parcels_the_load_puts_them_on() -> anyhow::Result<()> {
+    let of = |number: &str, code: Option<&str>, name: &str| {
+        item(number, &json!({"ltnoPnu": code, "onbidCltrNm": name}))
+    };
+    // The provider spells a lot on plain land with a 0 where a PNU has a 1.
+    let listed = json!([
+        of("a", Some("9999910100000070000"), "합성도 가상시 가나동 8"),
+        of(
+            "b",
+            Some("9999910100000090000"),
+            "합성도 가상시 가나동 8, 101호"
+        ),
+        of("c", None, "합성도 가상시 가나대로 3 상가"),
+        of("d", None, "합성도 가상시 다라동 1"),
+        of("e", None, "콘도 회원권"),
+        of("f", Some("9999910100000090000"), "콘도 회원권"),
+    ]);
+    let lines = answer(&json!(200), &items("00", &listed)).to_string();
+    same_rows(Role::ItemList, &lines)?;
+
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let path = landed(stage.directory(), &lines)?;
+    let source = OnbidSource::compiled()?;
+    stage.connection().execute_batch(&source.values_sql())?;
+    let folder = object("silver/onbid-item-list")?;
+    read_object(
+        &stage,
+        &source,
+        folder.contract(),
+        &PlannedObject {
+            object_key: OBJECT_KEY.to_owned(),
+            role: Role::ItemList,
+            source_snapshot_id: RUN.to_owned(),
+            path: path.clone(),
+        },
+        DateTime::UNIX_EPOCH,
+    )?;
+    load_places(&stage)?;
+    read(&stage, folder, &path)?;
+    assert_eq!(
+        parcels(&stage)?,
+        [
+            "a 9999910100100070000 legal_dong_code",
+            "b 9999910100100080000 jibun_address",
+            "c 9999910100100070000 road_address",
+            "d - no_legal_dong",
+            "e - no_source_code",
+            "f - parcel_absent",
+        ]
+    );
+    Ok(())
+}
+
+/// A definition of the item list over lines that hold the columns themselves, with `parcel` and the SQL's columns
+/// beside those the table must have.
+fn placed_folder(parcel: &str, more: &str) -> anyhow::Result<ObjectDataset> {
+    let table = &lakehouse_domain::SILVER_ONBID_REAL_ESTATE_ITEM;
+    let columns: Vec<_> = table
+        .columns
+        .iter()
+        .filter_map(|column| match column.name {
+            "source_line_number" => Some("line_number AS source_line_number".to_owned()),
+            "cltr_mng_no" => Some("py_text(name) AS cltr_mng_no".to_owned()),
+            "pbct_cdtn_no" => Some("1 AS pbct_cdtn_no".to_owned()),
+            "pnu" | "pnu_basis" | "pnu_unresolved_reason" => None,
+            name if crate::silver_changes::is_load_column(table, name) => None,
+            name => Some(format!("NULL AS {name}")),
+        })
+        .collect();
+    let sql = format!("SELECT {}{more} FROM lines", columns.join(", "));
+    ObjectDataset::of(
+        &format!(
+            "table: silver.onbid_real_estate_item\nkey: [cltr_mng_no, pbct_cdtn_no]\nsplit: object\nreads:\n  lines:\n    \
+             bronze: synthetic\n    columns: [name, road, lot]\nsql: rows.sql\nparcel: {parcel}\n"
+        ),
+        &[("rows.sql", String::leak(sql))],
+    )
+}
+
+/// A source that gives no code: its addresses in the order the folder names them, and the address's own reason.
+#[test]
+fn a_folder_names_the_columns_that_tell_of_a_parcel_and_the_engine_finds_it() -> anyhow::Result<()>
+{
+    let told = ", py_text(road) AS road, py_text(lot) AS lot";
+    let folder = placed_folder("{addresses: [road, lot]}", told)?;
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let lines = [
+        json!({"name": "a", "road": "합성도 가상시 가나대로 3", "lot": ""}),
+        json!({"name": "b", "road": "회원권", "lot": "합성도 가상시 가나동 8"}),
+        json!({"name": "c", "road": "회원권", "lot": null}),
+        json!({"name": "d", "road": null, "lot": null}),
+    ]
+    .map(|line| line.to_string())
+    .join("\n");
+    let path = landed(stage.directory(), &lines)?;
+    stage.connection().execute_batch(
+        "CREATE TEMP TABLE onbid_rows AS SELECT '9999910100100080000' AS pnu, NULL::VARCHAR AS pnu_basis, \
+           NULL::VARCHAR AS pnu_unresolved_reason, '' AS item_name, 'a' AS cltr_mng_no, 1 AS pbct_cdtn_no;",
+    )?;
+    stage
+        .connection()
+        .execute_batch(crate::duckdb_parquet_stage::PYTHON_VALUES_SQL)?;
+    load_places(&stage)?;
+    read(&stage, &folder, &path)?;
+    assert_eq!(
+        parcels(&stage)?,
+        [
+            "a 9999910100100070000 road_address",
+            "b 9999910100100080000 jibun_address",
+            "c - unparsed",
+            "d - no_address",
+        ]
+    );
+    // The SQL returns the parcel for the engine, or a column nobody named.
+    for more in [", NULL AS pnu", ", NULL AS pnu_basis", ", 1 AS other"] {
+        let folder = placed_folder("{addresses: [road, lot]}", &format!("{told}{more}"))?;
+        assert!(read(&stage, &folder, &path).is_err(), "{more}");
+    }
+    for parcel in [
+        "{addresses: []}",
+        "{code: pnu, addresses: [road]}",
+        "{addresses: [pnu_basis]}",
+        "{addresses: [ingested_at_utc]}",
+        "{addresses: [road], place: road}",
+        "{code: road}",
+    ] {
+        assert!(placed_folder(parcel, told).is_err(), "{parcel}");
     }
     Ok(())
 }
