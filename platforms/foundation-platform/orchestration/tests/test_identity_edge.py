@@ -199,7 +199,7 @@ class TheIdentityProvidersMailDomain(unittest.TestCase):
         contract = json.loads(CONTRACT.read_text(encoding="utf-8"))
         mail = contract["gongzzang_app"]["mail"]
         self.assertNotIn(mail["zone"], contract["ci"]["cloudflare"]["zones"])
-        self.assertTrue(mail["domain"].endswith("." + mail["zone"]) and mail["reply_to"].endswith("@" + mail["zone"]))
+        self.assertTrue(mail["domain"].endswith("." + mail["zone"]))
         self.assertTrue(mail["dmarc"].startswith("v=DMARC1; p="))
         names = ["aws_sesv2_email_identity.gongzzang_mail", "aws_sesv2_email_identity_mail_from_attributes.gongzzang_mail",
                  "cloudflare_dns_record.gongzzang_mail_from_mx", "cloudflare_dns_record.gongzzang_mail_from_spf",

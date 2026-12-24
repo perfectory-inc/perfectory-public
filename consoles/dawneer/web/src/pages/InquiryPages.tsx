@@ -43,6 +43,7 @@ export function InquiryListPage({ client }: { client: DawneerClient }) {
       <h1 className="text-xl font-semibold">문의함</h1>
       <p className="mt-1 text-sm text-slate-500">
         고객이 문의 주소로 보낸 메일을 새것부터 봅니다. 받은 날부터 3년 뒤 지워지며, 누가 보았는지 감사 기록에 남습니다.
+        답장은 아직 못 보냅니다.
       </p>
       {page.isPending && <p className="mt-6 text-slate-500">불러오는 중…</p>}
       {page.isError && <p className="mt-6 text-red-700">{refusal(page.error)}</p>}
