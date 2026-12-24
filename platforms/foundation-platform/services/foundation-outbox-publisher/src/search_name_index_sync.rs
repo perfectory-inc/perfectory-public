@@ -671,7 +671,7 @@ fn write_place_of_code(
 }
 
 /// Leaves `serving_road_addresses`, the road addresses' current rows at `head` on the served parcels' codes (`parts`,
-/// one at a time: the rule is a window), and the macro that reads them (`search_road_addresses`).
+/// one at a time: the rule is a window).
 fn road_addresses(
     connection: &Connection,
     roads: &RoadCopy,
@@ -692,9 +692,7 @@ fn road_addresses(
         )
         .replace(CURRENT_ROWS_SOURCE, &source);
     connection.execute_batch(&format!(
-        "{roads_sql}\n\
-         CREATE OR REPLACE TEMP TABLE serving_road_addresses AS {none};",
-        roads_sql = foundation_publisher_silver::search_name_stage::ROADS_SQL,
+        "CREATE OR REPLACE TEMP TABLE serving_road_addresses AS {none};",
         none = template.replace(CURRENT_ROWS_FILTER, "FALSE"),
     ))?;
     for part in parts {
@@ -717,9 +715,10 @@ fn write_roads(
 ) -> anyhow::Result<()> {
     let rows = |filter: &str| {
         format!(
-            "SELECT r.sigungu, r.road_name, r.main_no, r.sub_no, r.underground, r.pnu, c.place_id \
-             FROM search_road_addresses('serving_road_addresses') r JOIN {parcels} c ON c.pnu = r.pnu \
-             WHERE {filter}"
+            "SELECT DISTINCT r.sigungu_code AS sigungu, r.road_name, r.building_main_no AS main_no, \
+               r.building_sub_no AS sub_no, r.underground, r.pnu, c.place_id \
+             FROM serving_road_addresses r JOIN {parcels} c ON c.pnu = r.pnu \
+             WHERE r.road_name <> '' AND {filter}"
         )
     };
     connection.execute_batch(&format!(

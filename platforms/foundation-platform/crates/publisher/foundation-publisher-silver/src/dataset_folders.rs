@@ -1,14 +1,56 @@
 //! The dataset folders built into the publisher, by their path under `datasets/`.
 //!
 //! A lane names its folder in the build registry, so a new dataset is its folder and one entry here.
-//! A lane's version counts its own folder and [`crate::dataset_stage`]'s declared one
-//! (`code_versions.py`), so a change to one folder builds no other again.
+//! A lane's version counts its own folder and the declared one of the engine that builds it
+//! ([`crate::dataset_stage`], [`crate::dataset_whole`]; `code_versions.py`), so a change to one
+//! folder builds no other again.
 
 use std::sync::OnceLock;
 
-use anyhow::Context;
+use anyhow::{bail, Context};
 
-use crate::dataset_stage::DatasetStage;
+use crate::{
+    dataset_stage::{DatasetStage, Definition, Split},
+    dataset_whole::WholeDataset,
+    kind_versions_stage::{KindVersionsStage, ResultCheck},
+    whole_table_stage::WholeTableStage,
+};
+
+/// A folder's stage, by how its `dataset.yaml` cuts the table.
+#[derive(Debug)]
+pub enum Dataset {
+    /// `split: sido`.
+    Sido(DatasetStage),
+    /// `split: whole`.
+    Whole(WholeDataset),
+}
+
+impl Dataset {
+    fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
+        Ok(match Definition::read(definition)?.split {
+            Split::Sido => Self::Sido(DatasetStage::of(definition, files)?),
+            Split::Whole => Self::Whole(WholeDataset::of(definition, files)?),
+        })
+    }
+
+    /// The tables its build reads.
+    #[must_use]
+    pub fn inputs(&self) -> Vec<&'static str> {
+        match self {
+            Self::Sido(stage) => stage.inputs(),
+            Self::Whole(stage) => stage.inputs(),
+        }
+    }
+
+    /// Its own checks of the result.
+    #[must_use]
+    pub fn result_checks(&self) -> Vec<ResultCheck> {
+        match self {
+            Self::Sido(stage) => stage.result_checks(),
+            Self::Whole(stage) => stage.result_checks(),
+        }
+    }
+}
 
 struct Folder {
     path: &'static str,
@@ -16,7 +58,7 @@ struct Folder {
     definition: &'static str,
     /// Its SQL files, each by its name.
     sql: &'static [(&'static str, &'static str)],
-    stage: OnceLock<DatasetStage>,
+    read: OnceLock<Dataset>,
 }
 
 impl Folder {
@@ -29,12 +71,12 @@ impl Folder {
             path,
             definition,
             sql,
-            stage: OnceLock::new(),
+            read: OnceLock::new(),
         }
     }
 }
 
-static FOLDERS: [Folder; 8] = [
+static FOLDERS: [Folder; 10] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -127,21 +169,48 @@ static FOLDERS: [Folder; 8] = [
             ),
         ],
     ),
+    Folder::new(
+        "national/industrial-complexes",
+        include_str!("../../../../datasets/national/industrial-complexes/dataset.yaml"),
+        &[(
+            "document.sql",
+            include_str!("../../../../datasets/national/industrial-complexes/document.sql"),
+        )],
+    ),
+    Folder::new(
+        "national/search-names",
+        include_str!("../../../../datasets/national/search-names/dataset.yaml"),
+        &[(
+            "document.sql",
+            include_str!("../../../../datasets/national/search-names/document.sql"),
+        )],
+    ),
 ];
 
-/// The stage of the dataset folder `path`, its definition read once a process.
+/// The dataset folder `path`, its definition read once a process.
 ///
 /// # Errors
-/// No folder is built in under `path`, or its definition is refused ([`DatasetStage::of`]).
-pub fn stage(path: &str) -> anyhow::Result<&'static DatasetStage> {
+/// No folder is built in under `path`, or its definition is refused ([`DatasetStage::of`], [`WholeDataset::of`]).
+pub fn dataset(path: &str) -> anyhow::Result<&'static Dataset> {
     let folder = FOLDERS
         .iter()
         .find(|folder| folder.path == path)
         .with_context(|| format!("no dataset folder {path} is built into the publisher"))?;
-    if let Some(read) = folder.stage.get() {
+    if let Some(read) = folder.read.get() {
         return Ok(read);
     }
-    let read = DatasetStage::of(folder.definition, folder.sql)
-        .with_context(|| format!("datasets/{path}"))?;
-    Ok(folder.stage.get_or_init(|| read))
+    let read =
+        Dataset::of(folder.definition, folder.sql).with_context(|| format!("datasets/{path}"))?;
+    Ok(folder.read.get_or_init(|| read))
+}
+
+/// The stage of the dataset folder `path`, which cuts its table by 시도.
+///
+/// # Errors
+/// As [`dataset`], or the folder builds its table whole.
+pub fn stage(path: &str) -> anyhow::Result<&'static DatasetStage> {
+    match dataset(path)? {
+        Dataset::Sido(stage) => Ok(stage),
+        Dataset::Whole(_) => bail!("datasets/{path} is built whole, not by 시도"),
+    }
 }

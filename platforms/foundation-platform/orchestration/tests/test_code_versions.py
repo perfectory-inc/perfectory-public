@@ -175,7 +175,8 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                     self.assertEqual({str(pathlib.PurePosixPath(path).parent) for path in found["entry"]
                                       if path.startswith("datasets/")}, {f"datasets/{folders[build]}"})
                     self.assertIn(f"datasets/{folders[build]}/document.sql", found["entry"])
-                    self.assertIn("crates/publisher/foundation-publisher-silver/src/dataset_stage.rs", found["declared"])
+                    engine = "dataset_whole" if folders[build].startswith("national/") else "dataset_stage"
+                    self.assertIn(f"crates/publisher/foundation-publisher-silver/src/{engine}.rs", found["declared"])
                 elif build in stages:
                     self.assertTrue(any(path.endswith("_stage.rs") for path in found["entry"]), found["entry"])
 

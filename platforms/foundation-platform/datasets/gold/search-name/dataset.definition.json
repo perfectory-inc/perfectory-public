@@ -50,7 +50,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs",
+        "platforms/foundation-platform/datasets/national/search-names/document.sql",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
@@ -77,7 +77,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
+        "platforms/foundation-platform/datasets/national/search-names/document.sql"
       ],
       "description": "산단마다 현재 행의 이름·시도·시군구(현재 코드)를 이름 한 줄로 읽는다. 이름이 산업단지로 끝나면 공단·산단으로 부르는 말을 별칭으로 더한다."
     },
@@ -87,7 +87,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
+        "platforms/foundation-platform/datasets/national/search-names/document.sql"
       ],
       "description": "산단 경계의 현재 행 중심점을 그 산단 이름의 좌표로 쓴다."
     },
@@ -97,7 +97,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
+        "platforms/foundation-platform/datasets/national/search-names/document.sql"
       ],
       "description": "시도·시군구·읍면동 경계의 현재 행 중심점을 그 법정동 이름의 좌표로 쓴다(리는 그 읍면동의 중심)."
     },
@@ -107,7 +107,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
+        "platforms/foundation-platform/datasets/national/search-names/document.sql"
       ],
       "description": "가장 새 법정동 판의 존재 코드마다 이름 한 줄을 만든다(시도·시군구·읍면동·리)."
     },
@@ -117,7 +117,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
+        "platforms/foundation-platform/datasets/national/search-names/document.sql"
       ],
       "description": "필지마다 현재 행의 공장 기록에서 회사 하나를 이름 한 줄로 만들고 그 필지의 place_id 를 싣는다."
     },
@@ -127,7 +127,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
+        "platforms/foundation-platform/datasets/national/search-names/document.sql"
       ],
       "description": "주소정보 전자지도의 도로명주소(도로명주소의 공식 원천)에서 시군구마다 도로 이름 한 줄을 만든다. 건물번호와 지하 여부는 검색 서비스 사본(road_addresses)이 같은 표에서 갖는다."
     },
@@ -137,7 +137,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/search_name_stage.rs"
+        "platforms/foundation-platform/datasets/national/search-names/document.sql"
       ],
       "description": "옛 법정동 코드가 지금 어느 코드로 옮겨졌는지(SSOT 항목 1)를 핀으로 읽어, 옮겨 온 옛 코드의 이름을 지금 법정동 이름 줄의 별칭으로 싣는다 — 옛 주소로 찾아도 지금 법정동이 나온다."
     },

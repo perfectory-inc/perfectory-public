@@ -1,0 +1,176 @@
+//! Each source's names: a complex and the words said for it, every 법정동 level with its centre (a 리 takes its
+//! 읍면동's) and its former names, one row a company on a parcel, a road once in its 시군구, the 초성, and a digest
+//! that ignores the build's stamps.
+
+use duckdb::Connection;
+
+use super::{digests, empty_inputs, fill, folder, STAMP};
+use crate::parcel_nearby_stage::Source;
+
+const FOLDER: &str = "national/search-names";
+
+/// Made-up rows of every input, on a connection with the spatial extension, as the release loads it by path. `dongs`
+/// and `moves` are more rows of the two code tables.
+fn loaded(dongs: &str, moves: &str) -> anyhow::Result<Connection> {
+    let connection = Connection::open_in_memory()?;
+    connection.execute_batch("INSTALL spatial; LOAD spatial;")?;
+    empty_inputs(&connection, folder(FOLDER)?)?;
+    // Squares in EPSG:4326 around points in the reserved synthetic coordinates
+    // (tools/semgrep/rules/public-repository-safety.yml), so a centre is the square's middle.
+    let square = |lon: f64, lat: f64| {
+        format!(
+            "ST_AsWKB(ST_GeomFromText('POLYGON(({a} {b}, {c} {b}, {c} {d}, {a} {d}, {a} {b}))')) AS geometry_wkb, \
+             4326 AS geometry_srid, 1 AS version_seq",
+            a = lon - 0.0001,
+            b = lat - 0.0001,
+            c = lon + 0.0001,
+            d = lat + 0.0001
+        )
+    };
+    let rows = [
+        (
+            "gold.industrial_complex_profile",
+            "SELECT *, '99' AS sido_code, '99999' AS sigungu_code, 1 AS version_seq \
+             FROM (VALUES ('c1', '가상국가산업단지'), ('c2', '나상농공단지'), ('c3', '')) t(complex_id, name)"
+                .to_owned(),
+        ),
+        (
+            "gold.industrial_complex_boundary",
+            format!("SELECT 'c1' AS complex_id, {}", square(127.1232, 36.1232)),
+        ),
+        (
+            "gold.administrative_boundary",
+            format!(
+                "SELECT 'u1' AS administrative_unit_id, 'legal_dong' AS scope_kind, \
+                 '9999910100' AS canonical_code, {}",
+                square(127.1238, 36.1238)
+            ),
+        ),
+        (
+            "silver.legal_dong_code",
+            format!(
+                "SELECT *, DATE '2099-01-01' AS snapshot_date, 'r' AS source_record_id, \
+                   TIMESTAMP '2099-01-01' AS ingested_at_utc \
+                 FROM (VALUES ('9900000000', '가상도', '존재', '가상도'), \
+                   ('9999900000', '가상도 하나시', '존재', '하나시'), \
+                   ('9999910100', '가상도 하나시 둘동', '존재', '둘동'), \
+                   ('9999910121', '가상도 하나시 둘동 셋리', '존재', NULL), \
+                   ('9999910200', '가상도 하나시 옛동', '폐지', '옛동'){dongs}) \
+                 t(region_cd, full_name, status, lowest_name)"
+            ),
+        ),
+        (
+            "silver.legal_dong_code_current",
+            format!(
+                "SELECT *, 'current' AS status, 0 AS hops FROM (VALUES ('9999910200', '9999910100'), \
+                   ('9999910100', '9999910100'), ('9999900000', '9999900000'){moves}) t(code, current_code)"
+            ),
+        ),
+        (
+            "gold.parcel_factory",
+            "SELECT '9999910100100010000' AS pnu, 'P-1' AS place_id, 1 AS version_seq, \
+               '{\"records\": [{\"company_name\": \"가상공업\", \"complex_name\": \"가상국가산업단지\"}, \
+                 {\"company_name\": \"가상공업 \", \"complex_name\": null}, \
+                 {\"company_name\": \"LG\", \"complex_name\": null}, \
+                 {\"company_name\": \" \", \"complex_name\": null}]}' AS factories_json"
+                .to_owned(),
+        ),
+        (
+            "silver.juso_road_address",
+            "SELECT pnu, road_name, '99999' AS sigungu_code, 'b' || number AS building_management_no, \
+               number AS building_main_no, 0 AS building_sub_no, false AS underground, \
+               's' AS source_snapshot_id, TIMESTAMP '2099-01-01' AS ingested_at_utc \
+             FROM (VALUES ('9999910100100010000', '가나대로', 12), ('9999910100100020000', '가나대로', 13), \
+               ('9999910100100020000', '', 14)) t(pnu, road_name, number)"
+                .to_owned(),
+        ),
+    ];
+    for (table, rows) in rows {
+        fill(&connection, table, &rows)?;
+    }
+    Ok(connection)
+}
+
+fn build(connection: &Connection, snapshots: &str, stamp: &str) -> anyhow::Result<u64> {
+    folder(FOLDER)?.build_from(connection, &Source::Local, snapshots, stamp)
+}
+
+/// `columns` of the rows `filter` keeps, as one text a row in the order of their ids.
+fn rows(connection: &Connection, columns: &str, filter: &str) -> anyhow::Result<Vec<String>> {
+    Ok(connection
+        .prepare(&format!(
+            "SELECT concat_ws(' | ', {columns}) FROM built WHERE {filter} ORDER BY name_id"
+        ))?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+#[test]
+fn every_source_gives_its_names() -> anyhow::Result<()> {
+    let connection = loaded("", "")?;
+    assert_eq!(build(&connection, "1/2/3/4/5/6/7", STAMP)?, 9);
+    assert_eq!(
+        rows(
+            &connection,
+            "name_id, display_name, aliases_json, chosung, coalesce(place_id, complex_id, legal_dong_code, '-'), \
+             lon, lat",
+            "TRUE"
+        )?,
+        [
+            "complex:c1 | 가상국가산업단지 | [\"가상공단\",\"가상산단\"] | ㄱㅅㄱㄱㅅㅇㄷㅈ | c1 | 127.1232 | 36.1232",
+            // A 농공단지 is said by its own name.
+            "complex:c2 | 나상농공단지 | [] | ㄴㅅㄴㄱㄷㅈ | c2",
+            "factory:9999910100100010000:LG | LG | [] |  | P-1",
+            "factory:9999910100100010000:가상공업 | 가상공업 · 가상국가산업단지 | [] | ㄱㅅㄱㅇ | P-1",
+            "region:9900000000 | 가상도 | [] | ㄱㅅㄷ | 9900000000",
+            "region:9999900000 | 가상도 하나시 | [] | ㅎㄴㅅ | 9999900000",
+            // Found by the name of a code that moved into it, not by its own.
+            "region:9999910100 | 가상도 하나시 둘동 | [\"옛동\"] | ㄷㄷ | 9999910100 | 127.1238 | 36.1238",
+            // Named by the last word of its full name, at its 읍면동's centre.
+            "region:9999910121 | 가상도 하나시 둘동 셋리 | [] | ㅅㄹ | 9999910121 | 127.1238 | 36.1238",
+            // One name however many buildings stand on it.
+            "road:99999:가나대로 | 가상도 하나시 가나대로 | [] | ㄱㄴㄷㄹ | -",
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn the_digest_ignores_the_stamps() -> anyhow::Result<()> {
+    let connection = loaded("", "")?;
+    build(&connection, "1/2/3/4/5/6/7", STAMP)?;
+    let first = digests(&connection, "name_id")?;
+    build(&connection, "8/9/10/11/12/13/14", "2099-02-03T04:05:06Z")?;
+    assert_eq!(digests(&connection, "name_id")?, first);
+    Ok(())
+}
+
+/// An abolished 시군구 whose dongs went to two others left no code of its own to follow, so neither was found by its
+/// name (2026-12-24). A dong that left a 시군구 still in force gives that name to none.
+#[test]
+fn a_district_is_found_by_the_district_its_dongs_came_from() -> anyhow::Result<()> {
+    let connection = loaded(
+        ", ('9999800000', '가상도 두리구', '존재', '두리구'), \
+           ('9999810100', '가상도 두리구 넷동', '존재', '넷동'), \
+           ('9999700000', '가상도 옛구', '폐지', '옛구'), \
+           ('9999710100', '가상도 옛구 넷동', '폐지', '넷동'), \
+           ('9999710200', '가상도 옛구 둘동', '폐지', '둘동'), \
+           ('9999810300', '가상도 두리구 다섯동', '폐지', '다섯동')",
+        ", ('9999700000', NULL), ('9999710100', '9999810100'), ('9999710200', '9999910100'), \
+           ('9999810300', '9999910100')",
+    )?;
+    build(&connection, "1/2/3/4/5/6/7", STAMP)?;
+    assert_eq!(
+        rows(
+            &connection,
+            "legal_dong_code, aliases_json",
+            "kind = 'region' AND legal_dong_code LIKE '%00000'"
+        )?,
+        [
+            "9900000000 | []",
+            "9999800000 | [\"옛구\"]",
+            "9999900000 | [\"옛구\"]",
+        ]
+    );
+    Ok(())
+}
