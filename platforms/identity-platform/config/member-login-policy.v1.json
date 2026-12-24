@@ -11,6 +11,8 @@
   "ignore_unknown_usernames_reason": "The login screen does not reveal whether an account exists.",
   "force_mfa": false,
   "force_mfa_reason": "Members are not asked for a second factor; they may add one.",
+  "password": { "min_length": 8, "has_number": true, "has_lowercase": false, "has_uppercase": false, "has_symbol": false },
+  "password_reason": "Eight characters with a letter and a number (KISA's guide asks for two kinds of characters in eight). A letter of either case is the member service's to ask, and it refuses the most used passwords (foundation-member-api src/account.rs). The staff's organization keeps Zitadel's default.",
   "providers": [
     {
       "key": "google",

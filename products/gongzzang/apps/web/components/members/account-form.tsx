@@ -6,7 +6,7 @@ import type { Route } from "next";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useRef, useState } from "react";
 import { useRefusal } from "@/components/members/refused";
 import { refusalOf } from "@/lib/api/refusal";
 import { type Account, findAccount, setSignIn, startAccountIdentity } from "@/lib/auth/account";
@@ -95,12 +95,16 @@ function SignInFields({
   const t = useTranslations("account");
   const [email, setEmail] = useState(account.email ?? "");
   const [password, setPassword] = useState("");
+  const passwordInput = useRef<HTMLInputElement>(null);
+  const refusal = useRefusal();
   const set = useMutation({
     mutationFn: () => setSignIn(account.proof, email.trim(), password),
     onError: (error) => {
       if (refusalOf(error).code === "identity_refused") onExpired(error);
+      if (isOfPassword(error)) passwordInput.current?.focus();
     },
   });
+  const passwordError = isOfPassword(set.error) ? refusal(set.error, t("rule")) : undefined;
 
   if (set.isSuccess) {
     return (
@@ -143,10 +147,16 @@ function SignInFields({
           />
         )}
       </Field>
-      <Field id="account-password" label={t("password")} hint={t("rule")}>
+      <Field
+        id="account-password"
+        label={t("password")}
+        hint={passwordError ? undefined : t("rule")}
+        error={passwordError}
+      >
         {(control) => (
           <Input
             {...control}
+            ref={passwordInput}
             type="password"
             autoComplete="new-password"
             value={password}
@@ -154,12 +164,17 @@ function SignInFields({
           />
         )}
       </Field>
-      <Failure of={set.error} />
+      {!passwordError && <Failure of={set.error} />}
       <Button type="submit" disabled={set.isPending || !email.trim() || !password}>
         {t("submit")}
       </Button>
     </form>
   );
+}
+
+/** 비밀번호 칸 아래에서 말할 거절인지. */
+function isOfPassword(error: unknown): boolean {
+  return /^password_/.test(String(refusalOf(error).code));
 }
 
 function Failure({ of: error }: { readonly of: unknown }): React.ReactNode {

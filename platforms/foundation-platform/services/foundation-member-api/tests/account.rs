@@ -58,7 +58,12 @@ fn told(answer: &(u16, Value)) -> (u16, &str) {
     (answer.0, answer.1["code"].as_str().unwrap_or_default())
 }
 
-/// Zitadel as a sign-in, a new user and a new password reach it: the new user is `sub-new`, with the password `right`.
+/// A password the members' rule takes.
+const RIGHT: &str = "hapseong 99";
+/// One the rule takes and Zitadel does not.
+const REFUSED: &str = "hapseong 98";
+
+/// Zitadel as a sign-in, a new user and a new password reach it: the new user is `sub-new`, with the password [`RIGHT`].
 async fn zitadel() -> MockServer {
     let server = MockServer::start().await;
     let refused =
@@ -86,7 +91,7 @@ async fn zitadel() -> MockServer {
         Mock::given(method("POST"))
             .and(path("/v2/users/sub-new/password"))
             .and(body_partial_json(
-                json!({ "newPassword": { "password": "weak" } }),
+                json!({ "newPassword": { "password": REFUSED } }),
             ))
             .respond_with(refused("DOMAIN-HuJf6")),
         Mock::given(method("POST"))
@@ -95,7 +100,7 @@ async fn zitadel() -> MockServer {
         Mock::given(method("POST"))
             .and(path("/v2/sessions"))
             .and(body_partial_json(json!({
-                "checks": { "user": { "userId": "sub-new" }, "password": { "password": "right" } },
+                "checks": { "user": { "userId": "sub-new" }, "password": { "password": RIGHT } },
             })))
             .respond_with(said(
                 json!({ "sessionId": "session", "sessionToken": "synthetic" }),
@@ -188,15 +193,17 @@ async fn a_person_joins_by_a_verification_and_signs_in_by_the_email_they_set() -
         };
         // What is refused leaves the proof; another browser has none.
         for (sent, wanted) in [
-            (set(ANOTHER, "new@example.com", "right"), (422, "identity_refused")),
-            (set(MINE, "no address", "right"), (422, "email_invalid")),
-            (set(MINE, "Taken@example.com", "right"), (409, "email_taken")),
+            (set(ANOTHER, "new@example.com", RIGHT), (422, "identity_refused")),
+            (set(MINE, "no address", RIGHT), (422, "email_invalid")),
+            (set(MINE, "Taken@example.com", RIGHT), (409, "email_taken")),
+            (set(MINE, "New@example.com", "hapseong"), (422, "password_weak")),
+            (set(MINE, "New@example.com", "QWER1234"), (422, "password_common")),
             // Their e-mail stands already: only the password is left to put right.
-            (set(MINE, "New@example.com", "weak"), (422, "password_weak")),
+            (set(MINE, "New@example.com", REFUSED), (422, "password_weak")),
         ] {
             assert_eq!(told(&rig.post(web, SET, sent).await?), wanted);
         }
-        let done = rig.post(web, SET, set(MINE, "new@example.com", "right")).await?;
+        let done = rig.post(web, SET, set(MINE, "new@example.com", RIGHT)).await?;
         assert_eq!(done, (200, json!({ "sub": "sub-new" })));
 
         let (_, me) = rig.get(&rig.member("sub-new")?, "/v1/me").await?;
@@ -206,14 +213,14 @@ async fn a_person_joins_by_a_verification_and_signs_in_by_the_email_they_set() -
         );
         let enter = |email: &str, password: &str| json!({ "auth_request": "ours", "login_name": email, "password": password });
         let password = "/v1/sign-in/password";
-        let (status, answer) = rig.post(web, password, enter("new@example.com", "right")).await?;
+        let (status, answer) = rig.post(web, password, enter("new@example.com", RIGHT)).await?;
         assert_eq!((status, answer["callback_url"].is_string()), (200, true));
         // An e-mail no member has is told in the answer of a wrong password, and no sooner.
         let too_long = "x".repeat(201);
         for (email, typed) in [
             ("new@example.com", "wrong"),
             ("new@example.com", too_long.as_str()),
-            ("no-one@example.com", "right"),
+            ("no-one@example.com", RIGHT),
         ] {
             let asked = Instant::now();
             assert_eq!(told(&rig.post(web, password, enter(email, typed)).await?), (422, "wrong"));
@@ -261,10 +268,10 @@ async fn a_member_who_forgot_is_found_and_a_proof_is_good_for_ten_minutes_as_it_
             format!("{of}.{until}"),
             String::new(),
         ] {
-            let sent = json!({ "browser": MINE, "proof": forged, "email": "member@example.com", "password": "right" });
+            let sent = json!({ "browser": MINE, "proof": forged, "email": "member@example.com", "password": RIGHT });
             assert_eq!(told(&rig.post(web, SET, sent).await?), (422, "identity_refused"));
         }
-        let sent = json!({ "browser": MINE, "proof": proof, "email": "member@example.com", "password": "right" });
+        let sent = json!({ "browser": MINE, "proof": proof, "email": "member@example.com", "password": RIGHT });
         assert_eq!(rig.post(web, SET, sent).await?.0, 200);
 
         // Who left is found too, and stays so: coming back is theirs to choose once signed in.

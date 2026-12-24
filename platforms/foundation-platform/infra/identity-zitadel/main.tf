@@ -912,6 +912,15 @@ resource "zitadel_login_policy" "members" {
   )
 }
 
+resource "zitadel_password_complexity_policy" "members" {
+  org_id        = zitadel_org.members.id
+  min_length    = local.member_login.password.min_length
+  has_number    = local.member_login.password.has_number
+  has_lowercase = local.member_login.password.has_lowercase
+  has_uppercase = local.member_login.password.has_uppercase
+  has_symbol    = local.member_login.password.has_symbol
+}
+
 # A member's address in Zitadel is one that receives nothing, and Zitadel mails a changed password even to an address
 # it has not verified: a mail there would only bounce.
 resource "zitadel_notification_policy" "members" {

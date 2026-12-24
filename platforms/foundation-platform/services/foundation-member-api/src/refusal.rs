@@ -94,6 +94,8 @@ pub enum Reason {
     EmailInvalid,
     /// The new password is not one the members' policy takes.
     PasswordWeak,
+    /// The new password is one of the most used.
+    PasswordCommon,
     /// Another member holds the e-mail.
     EmailTaken,
     /// The body holds nothing.
@@ -288,7 +290,12 @@ impl Reason {
             Self::PasswordWeak => (
                 INVALID,
                 "password_weak",
-                "비밀번호는 8자 이상이고 영문 대문자와 소문자, 숫자, 기호가 모두 있어야 합니다.",
+                "비밀번호는 영문과 숫자를 섞어 8자 이상으로 정해 주세요.",
+            ),
+            Self::PasswordCommon => (
+                INVALID,
+                "password_common",
+                "너무 흔한 비밀번호예요. 다른 비밀번호로 정해 주세요.",
             ),
             Self::EmailTaken => (
                 CONFLICT,
