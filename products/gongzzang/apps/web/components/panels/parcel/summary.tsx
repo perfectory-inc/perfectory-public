@@ -1,16 +1,12 @@
 // apps/web/components/panels/parcel/summary.tsx
 "use client";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
-import { Group, type Parcel, type ParcelFact, Rows } from "@/features/parcel/fact";
+import { Group, type Parcel, type ParcelFact } from "@/features/parcel/fact";
 import type { Building, BuildingsResponse } from "@/lib/api/buildings";
 import { type CourtAuction, courtAuctionTotal } from "@/lib/api/court-auction";
-import { latestChange, type Ownership, ownerKinds } from "@/lib/api/ownership";
-import type { ParcelDocument } from "@/lib/api/parcels";
 import type { PublicAuctionRound } from "@/lib/api/public-auction";
 import type { RealTransaction } from "@/lib/api/real-transaction";
 import ko from "@/lib/i18n/ko.json";
-import { formatArea, formatPriceKrw, UNITS } from "@/lib/listings/format";
 import type { ListingPage } from "@/lib/listings/platform";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { Facts } from "../facts";
@@ -22,23 +18,12 @@ import {
   parcelBuildingsQuery,
   parcelCourtAuctionQuery,
   parcelListingsQuery,
-  parcelOwnershipQuery,
   parcelPublicAuctionQuery,
   parcelRealTransactionQuery,
 } from "./queries";
 import { ParcelComparablesCard, ParcelRealTransactionsCard } from "./real-transaction";
 
 const words = ko.panels.parcel.summary;
-
-const land: ParcelFact<Ownership | null> = {
-  id: "land",
-  text: { name: words.land.ownership },
-  query: parcelOwnershipQuery,
-  sections(answer, { data }) {
-    const content = <LandSection data={data} ownership={answer ?? null} />;
-    return [{ id: "land", label: words.sections.land, content }];
-  },
-};
 
 /** Answered with none, not still asked for or failed, under the number the parcel has now: a retired one has none. */
 function hasNoBuilding({ pnu, place }: Parcel, answer: BuildingsResponse | undefined): boolean {
@@ -135,168 +120,12 @@ const realTransaction: ParcelFact<RealTransaction | null> = {
 
 /** The facts still here; each moves to a folder of its own under `features/parcel/facts`. */
 export const OLD_FACTS = {
-  land,
   buildings,
   listings,
   publicAuction,
   courtAuction,
   realTransaction,
 };
-
-type Translate = ReturnType<typeof useTranslations<"panels.parcel.summary">>;
-
-/** 토지특성's six fields in the source's order, "-" where it says nothing. */
-function characteristicRows(
-  t: Translate,
-  data: ParcelDocument,
-  dash: string,
-): [string, ReactNode][] {
-  const c = data.characteristics;
-  const area = c?.area_m2;
-  return [
-    [t("land.category"), c?.land_category ?? dash],
-    [t("land.area"), area != null ? formatArea(area) : dash],
-    [t("land.useSituation"), c?.land_use_situation ?? dash],
-    [t("land.terrainHeight"), c?.terrain_height ?? dash],
-    [t("land.terrainShape"), c?.terrain_shape ?? dash],
-    [t("land.roadContact"), c?.road_contact ?? dash],
-  ];
-}
-
-/**
- * 소유 from the 토지소유 lane: the parcel's own owners counted by 소유구분, how many
- * co-owners, the newest change, where the owners live relative to the land, and for a collective
- * building on it how many unit owners of each 소유구분. Every value is the provider's word; a field
- * the source leaves out is "-" or not shown.
- */
-function OwnershipGroup({ ownership }: { ownership: Ownership }) {
-  const t = useTranslations("panels.parcel.summary");
-  const dash = t("none");
-  const kinds = ownerKinds(ownership)
-    .map(([kind, count]) => (count > 1 ? `${kind ?? dash} ${count}` : (kind ?? dash)))
-    .join(" · ");
-  const latest = latestChange(ownership);
-  const residences = [
-    ...new Set(ownership.owners.map((o) => o.residence_kind_name).filter((r): r is string => !!r)),
-  ];
-  const units = ownership.unit_owner_kinds
-    .map((k) => `${k.ownership_kind_name ?? dash} ${k.count.toLocaleString("ko-KR")}`)
-    .join(" · ");
-  const rows: [string, ReactNode][] = [];
-  if (ownership.owners.length > 0) {
-    rows.push([t("land.ownerKinds"), kinds]);
-    rows.push([t("land.ownerCount"), t("land.coOwnerCount", { count: ownership.ownerTotal })]);
-    rows.push([
-      t("land.latestChange"),
-      latest
-        ? `${latest.ownership_changed_on} ${latest.ownership_change_reason ?? ""}`.trim()
-        : dash,
-    ]);
-    rows.push([t("land.residence"), residences.length > 0 ? residences.join(" · ") : dash]);
-  }
-  if (ownership.unit_owner_total > 0) {
-    rows.push([
-      t("land.unitOwners"),
-      `${units} (${t("land.unitOwnerCount", { count: ownership.unit_owner_total.toLocaleString("ko-KR") })})`,
-    ]);
-  }
-  if (rows.length === 0) return null;
-  return (
-    <Group
-      title={t("land.ownership")}
-      note={
-        ownership.base_year_month
-          ? t("land.ownershipLaneSource", { month: ownership.base_year_month })
-          : t("land.ownershipLaneSourceUndated")
-      }
-    >
-      <Rows rows={rows} />
-    </Group>
-  );
-}
-
-function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Ownership | null }) {
-  const t = useTranslations("panels.parcel.summary");
-  // 원천이 말하지 않은 값은 "-" — 지어내지 않는다.
-  const dash = t("none");
-  const area = data.characteristics?.area_m2;
-  const price = data.price;
-  const moves = [...(data.transfer_history ?? [])].sort((a, b) =>
-    (b.moved_at ?? "").localeCompare(a.moved_at ?? ""),
-  );
-  return (
-    <div>
-      <Group title={t("land.characteristics")} note={t("land.characteristicsSource")}>
-        <Rows rows={characteristicRows(t, data, dash)} />
-      </Group>
-      <Group
-        title={t("land.price")}
-        note={
-          price
-            ? t("land.priceBase", {
-                year: price.base_year,
-                month: price.base_month,
-                announced: price.announced_date ?? dash,
-              })
-            : undefined
-        }
-      >
-        {price ? (
-          <Rows
-            rows={[
-              [t("land.pricePerM2"), `${price.price_per_m2.toLocaleString("ko-KR")}${UNITS.krw}`],
-              ...(area != null
-                ? ([[t("land.priceTotal"), formatPriceKrw(price.price_per_m2 * area)]] as [
-                    string,
-                    ReactNode,
-                  ][])
-                : []),
-            ]}
-          />
-        ) : (
-          <p className="text-body-sm text-muted">{t("land.noPrice")}</p>
-        )}
-      </Group>
-      {ownership ? (
-        <OwnershipGroup ownership={ownership} />
-      ) : (
-        data.forest_ledger && (
-          <Group title={t("land.ownership")} note={t("land.ownershipSource")}>
-            <Rows
-              rows={[
-                [t("land.ownershipKind"), data.forest_ledger.ownership_kind_name ?? dash],
-                [
-                  t("land.coOwners"),
-                  data.forest_ledger.co_owner_count != null
-                    ? t("land.coOwnerCount", { count: data.forest_ledger.co_owner_count })
-                    : dash,
-                ],
-              ]}
-            />
-          </Group>
-        )
-      )}
-      <Group title={t("land.moves")} note={moves.length > 0 ? t("land.movesNote") : undefined}>
-        {moves.length > 0 ? (
-          <ol className="flex flex-col gap-1.5 text-body-sm">
-            {moves.map((move, i) => (
-              <li
-                // biome-ignore lint/suspicious/noArrayIndexKey: two moves may share a date and a reason; their order is the identity.
-                key={i}
-                className="grid grid-cols-[6.5em_1fr] gap-3"
-              >
-                <time className="text-muted tabular-nums">{move.moved_at ?? dash}</time>
-                <span className="text-ink">{move.reason ?? dash}</span>
-              </li>
-            ))}
-          </ol>
-        ) : (
-          <p className="text-body-sm text-muted">{t("land.noMoves")}</p>
-        )}
-      </Group>
-    </div>
-  );
-}
 
 function BuildingsSection({
   pnu,

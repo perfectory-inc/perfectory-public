@@ -4,7 +4,6 @@
 
 import { fetchBuildings } from "@/lib/api/buildings";
 import { fetchCourtAuction } from "@/lib/api/court-auction";
-import { fetchOwnership } from "@/lib/api/ownership";
 import { fetchPublicAuction } from "@/lib/api/public-auction";
 import { fetchRealTransaction } from "@/lib/api/real-transaction";
 import { fetchListingPage } from "@/lib/listings/platform";
@@ -26,13 +25,6 @@ export const parcelPublicAuctionQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "public-auction", pnu] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchPublicAuction(pnu, signal),
   staleTime: 60_000,
-});
-
-export const parcelOwnershipQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "ownership", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchOwnership(pnu, signal),
-  // The lane changes when the 토지소유 file does, twice a year.
-  staleTime: 60 * 60_000,
 });
 
 export const parcelPlaceQuery = (pnu: string) => ({

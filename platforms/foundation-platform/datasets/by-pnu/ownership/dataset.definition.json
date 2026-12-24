@@ -168,7 +168,7 @@
       "consumers": [
         {
           "name": "web",
-          "at": "products/gongzzang/apps/web/lib/api/ownership.generated.ts",
+          "at": "products/gongzzang/apps/web/features/parcel/facts/land/ownership.generated.ts",
           "reason": "the parcel panel's 소유 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
           "reads": [
             {
