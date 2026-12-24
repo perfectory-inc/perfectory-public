@@ -31,6 +31,7 @@
       "platforms/foundation-platform/generated/openapi/listing.v1.json",
       "platforms/foundation-platform/generated/openapi/member.v1.json",
       "platforms/foundation-platform/config/audit-events.contract.json",
+      "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
       "tools/biome/**"
     ],
     "gongzzang": [
