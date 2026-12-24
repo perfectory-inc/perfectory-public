@@ -1,21 +1,22 @@
 /** @jsxImportSource @perfectory/ui */
-import { formatPnu, formatTime } from "@perfectory/korean";
+import { formatTime } from "@perfectory/korean";
 import { Badge, Button, Card, Grid, InfoList, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ApiError, type DawneerClient, type Listing, type OwnerAgreed, type ReviewedListing } from "../api/client";
+import type { DawneerClient, ListingCase, ListingDecision, OwnerAgreed } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { documentRefusal } from "../lib/documents";
 import {
   descriptionText,
   leftOutText,
-  LISTING_STATUS,
   listingRefusal,
+  listingStatus,
   listingTitle,
   offeredText,
   PLACE_UNRESOLVED_LABEL,
   VISIBILITY,
+  whereText,
 } from "../lib/listingReview";
 import { needsReason, ownersRead } from "../lib/ownership";
 import { Failed } from "../parts/Failed";
@@ -47,20 +48,21 @@ function LeftOut({ client, places }: { client: DawneerClient; places: readonly s
   );
 }
 
-/** One listing's newest version: what the seller wrote, and publish or reject at exactly that version. */
+/** One listing's newest version: what the seller wrote, and approve it or send it back exactly as it was seen. */
 export function ListingReviewItemPage({ client, listingId }: { client: DawneerClient; listingId: string }) {
   const queries = useQueryClient();
-  const view = useQuery({
-    queryKey: ["review-listing", listingId],
-    queryFn: () => client.reviewListing(listingId),
-  });
+  const view = useQuery({ queryKey: ["listing-case", listingId], queryFn: () => client.staffListingCase(listingId) });
   const [agreed, setAgreed] = useState<(OwnerAgreed | undefined)[]>();
   // Asked for only when staff open them: each look is audited, and opening the title deed here is what lets the
   // listing be published.
   const deeds = useMutation({
     mutationFn: () => client.staffListingOwnership(listingId),
-    // A look at the papers again keeps what was picked.
-    onSuccess: (papers) => setAgreed((now) => now ?? Array(Math.max(1, ownersRead(papers).length)).fill(undefined)),
+    onSuccess: (papers) => {
+      // A look at the papers again keeps what was picked.
+      setAgreed((now) => now ?? Array(Math.max(1, ownersRead(papers).length)).fill(undefined));
+      // What was opened decides what may be done now.
+      void view.refetch();
+    },
   });
   const [outcome, setOutcome] = useState<string | null>(null);
 
@@ -88,20 +90,32 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
       </Stack>
     );
 
-  const { listing } = view.data;
+  const { listing: seen, fingerprint, actions } = view.data;
+  if (!seen)
+    return (
+      <Stack as="section" gap="16">
+        {back}
+        <Text as="p" color="tertiary">
+          보관 기간이 끝나 지워진 매물입니다.
+        </Text>
+      </Stack>
+    );
+  const { listing, state } = seen;
   const direct = listing.transaction_method === "direct";
   const asksWhy = direct && agreed !== undefined && needsReason(deeds.data ?? [], agreed.length);
-  const [color, status] = LISTING_STATUS[listing.status];
-  const decide = async (decision: () => Promise<Listing>, said: string) => {
+  const approve = actions.find(({ action }) => action === "approve");
+  const reject = actions.find(({ action }) => action === "reject");
+  const refused = [...new Set([approve?.refused?.detail, reject?.refused?.detail])].filter(Boolean).join(" ");
+  const unplaced = listing.parcels.find((parcel) => parcel.place_unresolved_reason)?.place_unresolved_reason;
+  const decide = async (decision: ListingDecision["decision"], said: string) => {
     try {
-      const next = await decision();
+      const next = await client.decideListingCase(listingId, { fingerprint, decision });
       setOutcome(said);
-      queries.setQueryData<ReviewedListing>(["review-listing", listingId], (read) => read && { ...read, listing: next });
+      queries.setQueryData<ListingCase>(["listing-case", listingId], next);
       void queries.invalidateQueries({ queryKey: ["review-listings"] });
     } catch (error) {
-      // What was seen is no longer how it stands: it is read again under the refusal.
-      if (error instanceof ApiError && (error.status === 409 || error.status === 412))
-        void queries.invalidateQueries({ queryKey: ["review-listing", listingId] });
+      // What was seen may be no longer how it stands: it is read again under the refusal.
+      void view.refetch();
       throw error;
     }
   };
@@ -113,7 +127,11 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
         <Text as="h1" typography="title">
           {listingTitle(listing)}
         </Text>
-        <Badge color={color}>{status}</Badge>
+        {(state ? listingStatus(state) : []).map(([color, word]) => (
+          <Badge key={word} color={color}>
+            {word}
+          </Badge>
+        ))}
         <Text typography="body-small" color="tertiary">
           {formatTime(listing.updated_at)}
         </Text>
@@ -130,11 +148,11 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                 "빼고 파는 땅",
                 <LeftOut key="left-out" client={client} places={listing.excluded_place_ids} />,
               ],
-              ["필지", listing.primary_pnu && formatPnu(listing.primary_pnu)],
-              listing.place_unresolved_reason && [
+              ["주소", whereText(seen)],
+              unplaced && [
                 "지도의 자리",
                 <Text key="place" color="warning">
-                  {PLACE_UNRESOLVED_LABEL[listing.place_unresolved_reason]}
+                  {PLACE_UNRESOLVED_LABEL[unplaced]}
                 </Text>,
               ],
               ["공개 범위", VISIBILITY[listing.visibility][0]],
@@ -180,7 +198,12 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                 {outcome}
               </Text>
             )}
-            {listing.status === "in_review" ? (
+            {refused && (
+              <Text as="p" typography="body-small" color="warning">
+                {refused}
+              </Text>
+            )}
+            {approve && reject ? (
               <Stack row wrap gap="8">
                 <ConfirmAction
                   main
@@ -190,8 +213,8 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                     ["매물", listingTitle(listing)],
                     ["공개 범위", VISIBILITY[listing.visibility][0]],
                   ]}
-                  seen={listing.version}
-                  disabled={direct && !agreed}
+                  seen={fingerprint}
+                  disabled={approve.refused !== null || (direct && !agreed)}
                   effects={[VISIBILITY[listing.visibility][1], "공개한 뒤에는 이 화면에서 되돌릴 수 없습니다."]}
                   {...(asksWhy && {
                     memo: "읽은 소유자와 다르게 고른 이유",
@@ -200,11 +223,11 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                   })}
                   onConfirm={(reason) =>
                     decide(
-                      () =>
-                        client.publishListing(listingId, listing.version, {
-                          ...(direct && agreed && { owners: agreed.filter((owner) => owner !== undefined) }),
-                          ...(asksWhy && { reason }),
-                        }),
+                      {
+                        action: "approve",
+                        owners: (direct && agreed?.filter((owner) => owner !== undefined)) || [],
+                        correction: asksWhy ? reason : null,
+                      },
                       "공개했습니다.",
                     )
                   }
@@ -213,15 +236,16 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                   {direct && agreed && <OwnersAgreed documents={deeds.data ?? []} agreed={agreed} onAgreed={setAgreed} />}
                 </ConfirmAction>
                 <ConfirmAction
+                  disabled={reject.refused !== null}
                   danger
                   label="돌려보내기"
                   title="이 매물을 돌려보낼까요?"
                   now={[["매물", listingTitle(listing)]]}
-                  seen={listing.version}
+                  seen={fingerprint}
                   effects={["이번에 낸 내용은 손님에게 보이지 않습니다. 앞서 공개한 내용이 있으면 그것이 계속 보입니다.", "매물을 올린 회원이 고쳐서 다시 낼 수 있습니다."]}
                   memo="돌려보내는 이유"
                   memoHelp="매물을 올린 회원이 이 글을 그대로 봅니다."
-                  onConfirm={(reason) => decide(() => client.rejectListing(listingId, listing.version, reason), "돌려보냈습니다.")}
+                  onConfirm={(reason) => decide({ action: "reject", reason }, "돌려보냈습니다.")}
                   refusal={listingRefusal}
                 />
               </Stack>

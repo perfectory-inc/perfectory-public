@@ -75,9 +75,10 @@ describe("routes", () => {
 
   it("opens the report queue and one report", () => {
     expect(resolveRoute("/reports")).toEqual({ page: "report-list" });
-    expect(resolveRoute("/reports/00000000-0000-7000-8000-000000000001")).toEqual({
+    expect(resolveRoute("/reports/00000000-0000-7000-8000-000000000001/00000000-0000-7000-8000-000000000002")).toEqual({
       page: "report-item",
-      reportId: "00000000-0000-7000-8000-000000000001",
+      listingId: "00000000-0000-7000-8000-000000000001",
+      reportId: "00000000-0000-7000-8000-000000000002",
     });
     expect(resolveRoute("/reports/not-an-id")).toEqual({ page: "review-list" });
   });

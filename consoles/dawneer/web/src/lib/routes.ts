@@ -23,7 +23,7 @@ export type Route =
   | { page: "listing-review-list" }
   | { page: "listing-review-item"; listingId: string }
   | { page: "report-list" }
-  | { page: "report-item"; reportId: string }
+  | { page: "report-item"; listingId: string; reportId: string }
   | { page: "terms" }
   | { page: "claims"; claimId: string | null }
   | { page: "members"; memberId: string | null }
@@ -59,8 +59,8 @@ export function resolveRoute(path: string): Route {
   const listingId = target.match(/^\/listings\/([0-9a-f-]{36})$/)?.[1];
   if (listingId) return { page: "listing-review-item", listingId };
   if (target === "/reports") return { page: "report-list" };
-  const reportId = target.match(/^\/reports\/([0-9a-f-]{36})$/)?.[1];
-  if (reportId) return { page: "report-item", reportId };
+  const report = target.match(/^\/reports\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/);
+  if (report?.[1] && report[2]) return { page: "report-item", listingId: report[1], reportId: report[2] };
   if (target === "/terms") return { page: "terms" };
   const claim = target.match(/^\/claims(?:\/([0-9a-f-]{36}))?$/);
   if (claim) return { page: "claims", claimId: claim[1] ?? null };

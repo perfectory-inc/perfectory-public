@@ -15,11 +15,9 @@ enum Segment {
     LaneId,
     /// The id Amazon SES gives a mail it receives: letters, digits and hyphens.
     MailId,
-    /// A UUID and one of these custom methods after a colon (`<id>:publish`, AIP-136).
-    UuidAction(&'static [&'static str]),
 }
 
-use Segment::{LaneId, Literal, MailId, OneOf, Uuid, UuidAction};
+use Segment::{LaneId, Literal, MailId, OneOf, Uuid};
 
 /// The relayed Foundation routes: the steward API and read-only status views.
 const ROUTES: &[(Method, &[Segment])] = &[
@@ -86,25 +84,20 @@ const DATA_CATALOG_ROUTES: &[(Method, &[Segment])] = &[
 ];
 
 /// The listing review routes: the browser asks `/api/listing/<path>` and only these are
-/// relayed to `<listing>/v1/<path>`: the queue, one listing, and the two transitions a reviewer makes. The listing
-/// API checks the reviewer's role; this list only narrows what a signed-in browser can ask for.
+/// relayed to `<listing>/v1/<path>`: the listings and the reports that wait, and one listing's case, read and decided. The
+/// listing API checks the reviewer's role; this list only narrows what a signed-in browser can ask for.
 const LISTING_ROUTES: &[(Method, &[Segment])] = &[
-    (Method::GET, &[Literal("review"), Literal("listings")]),
-    (Method::GET, &[Literal("review"), Literal("listings"), Uuid]),
     (
-        Method::POST,
-        &[Literal("listings"), UuidAction(&["publish", "reject"])],
+        Method::GET,
+        &[Literal("staff"), OneOf(&["listings", "reports"])],
     ),
-    // Members' reports of listings: the waiting queue, one report with its listing, and its one decision.
-    (Method::GET, &[Literal("review"), Literal("reports")]),
-    (Method::GET, &[Literal("review"), Literal("reports"), Uuid]),
+    (
+        Method::GET,
+        &[Literal("staff"), Literal("cases"), Literal("listing"), Uuid],
+    ),
     (
         Method::POST,
-        &[
-            Literal("review"),
-            Literal("reports"),
-            UuidAction(&["decide"]),
-        ],
+        &[Literal("staff"), Literal("cases"), Literal("listing"), Uuid],
     ),
     // The public record of a parcel a listing leaves out: its number and area.
     (
@@ -280,9 +273,6 @@ fn matches(routes: &[(Method, &[Segment])], method: &Method, path: &str) -> bool
                     Uuid => is_uuid(part),
                     LaneId => is_lane_id(part),
                     MailId => is_mail_id(part),
-                    UuidAction(actions) => part
-                        .split_once(':')
-                        .is_some_and(|(id, action)| is_uuid(id) && actions.contains(&action)),
                     OneOf(options) => options.contains(part),
                 })
     })
@@ -372,56 +362,29 @@ mod tests {
     }
 
     #[test]
-    fn a_reviewer_reads_the_queue_and_publishes_or_rejects_nothing_else() {
-        assert!(listing_allowed(&Method::GET, "review/listings"));
-        assert!(listing_allowed(
-            &Method::GET,
-            &format!("review/listings/{ID}")
-        ));
-        assert!(listing_allowed(
-            &Method::POST,
-            &format!("listings/{ID}:publish")
-        ));
-        assert!(listing_allowed(
-            &Method::POST,
-            &format!("listings/{ID}:reject")
-        ));
-        assert!(listing_allowed(&Method::GET, "review/reports"));
-        assert!(listing_allowed(
-            &Method::GET,
-            &format!("review/reports/{ID}")
-        ));
-        assert!(listing_allowed(
-            &Method::POST,
-            &format!("review/reports/{ID}:decide")
-        ));
-        assert!(listing_allowed(
-            &Method::GET,
-            &format!("places/{ID}/building-sites")
-        ));
-        assert!(!listing_allowed(&Method::GET, &format!("places/{ID}")));
+    fn a_reviewer_reads_what_waits_and_decides_a_case_and_nothing_else() {
+        let case = format!("staff/cases/listing/{ID}");
+        for (method, path) in [
+            (Method::GET, "staff/listings"),
+            (Method::GET, "staff/reports"),
+            (Method::GET, &case),
+            (Method::POST, &case),
+            (Method::GET, &format!("places/{ID}/building-sites")),
+        ] {
+            assert!(listing_allowed(&method, path), "{method} {path}");
+        }
+        for (method, path) in [
+            (Method::GET, format!("places/{ID}")),
+            (Method::POST, "staff/cases/listing/x".to_owned()),
+            (Method::POST, format!("listings/{ID}/reports")),
+            (Method::POST, format!("listings/{ID}/submit")),
+            (Method::PUT, format!("listings/{ID}")),
+            (Method::GET, "listings".to_owned()),
+        ] {
+            assert!(!listing_allowed(&method, &path), "{method} {path}");
+        }
         assert!(
-            !listing_allowed(&Method::POST, &format!("listings/{ID}/reports")),
-            "reporting is a member's"
-        );
-        assert!(
-            !listing_allowed(&Method::POST, &format!("listings/{ID}:submit")),
-            "submitting is the owner's"
-        );
-        assert!(
-            !listing_allowed(&Method::POST, "listings/x:publish"),
-            "an id is a UUID"
-        );
-        assert!(
-            !listing_allowed(&Method::PUT, &format!("listings/{ID}")),
-            "staff do not edit a listing"
-        );
-        assert!(
-            !listing_allowed(&Method::GET, "listings"),
-            "the public list is not the console's"
-        );
-        assert!(
-            !allowed(&Method::GET, "review/listings"),
+            !allowed(&Method::GET, "staff/listings"),
             "the catalog list does not open listing paths"
         );
     }

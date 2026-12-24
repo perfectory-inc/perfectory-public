@@ -1,79 +1,59 @@
 // What the report screens say: the listing contract's reasons and decisions (x-listing.report) in its words, as
 // scripts/catalog/declared_definitions.py writes them into listing-report.json.
-import { ApiError, type ListingReport, type ReportDecision, type ReviewReport } from "../api/client";
+import type { ListingDecision, ListingState } from "../api/client";
 import vocabulary from "./listing-report.json";
 
+/** A decision's name, as the contract lists them. */
+export type ReportDecision = "dismiss" | "take_down" | "warn" | "restrict";
 type Restrict = (typeof vocabulary.decisions)[number] & { days?: number[] };
 
-export const REPORT_REASON_LABEL = Object.fromEntries(
-  vocabulary.reasons.map((reason) => [reason.code, reason.label]),
-) as Record<ListingReport["reason"], string>;
+/** A report's reason, in the contract's words. */
+export const reasonText = (code: string): string =>
+  vocabulary.reasons.find((reason) => reason.code === code)?.label ?? code;
 
 export const DECISION_LABEL = Object.fromEntries(
   vocabulary.decisions.map((decision) => [decision.decision, decision.label]),
-) as Record<ReportDecision["decision"], string>;
+) as Record<ReportDecision, string>;
 
-/** How many days a restriction lasts: one of the contract's. */
-export type RestrictDays = NonNullable<ReportDecision["days"]>;
+/** A decision that was made, in the contract's words. */
+export const decisionText = (name: string): string => DECISION_LABEL[name as ReportDecision] ?? name;
 
 /** How long a restriction may last, the contract's days. */
 export const RESTRICT_DAYS = ((vocabulary.decisions as Restrict[]).find((decision) => decision.decision === "restrict")
-  ?.days ?? []) as readonly RestrictDays[];
+  ?.days ?? []) as readonly number[];
 
-/** A decision's request: a note unless it dismisses, and days only when it restricts. */
+/** A decision's request on the case seen as `fingerprint`: a note unless it dismisses, and days only when it restricts. */
 export function decisionRequest(
-  decision: ReportDecision["decision"],
+  fingerprint: string,
+  reportId: string,
+  decision: ReportDecision,
   note: string,
-  days: RestrictDays,
-): ReportDecision {
-  const trimmed = note.trim();
+  days: number,
+): ListingDecision {
   return {
-    decision,
-    note: trimmed === "" ? null : trimmed,
-    days: decision === "restrict" ? days : null,
+    fingerprint,
+    note: note.trim() || null,
+    decision: { action: "decide_report", report_id: reportId, decision, days: decision === "restrict" ? days : null },
   };
 }
 
-/** What a refused report call means to the reviewer, by the listing API's status. */
-export function reportRefusal(error: Error): string {
-  switch (error instanceof ApiError ? error.status : 0) {
-    case 403:
-      return "신고를 처리할 권한이 없습니다. 관리자에게 권한을 받아 주세요.";
-    case 404:
-      return "신고가 없습니다.";
-    case 409:
-      return "이미 결정된 신고입니다.";
-    case 422:
-      return "결정에 필요한 메모나 기간이 빠졌습니다.";
-    case 503:
-      return "매물 서비스가 답하지 않았습니다. 잠시 뒤 다시 해 주세요.";
-    default:
-      return error.message;
-  }
-}
-
-type Status = NonNullable<ReviewReport["listing"]>["status"];
-
-/** What a take-down does to the listing's newest version, which is the only one the service closes: closing it, or
- * nothing when it is not up (an earlier version may still be, while the newest is a draft or in review). */
-function takeDown(status: Status | undefined): string {
-  if (status === undefined) return "매물이 이미 지워져 내릴 것이 없습니다.";
-  if (status === "published" || status === "paused") return "매물이 바로 내려가고, 직원이 다시 올릴 수 없습니다.";
-  if (status === "closed") return "매물이 이미 내려가 있어 바뀌는 것이 없습니다.";
-  return "마지막 판이 공개 중이 아니라 매물이 내려가지 않습니다. 앞서 공개한 판이 있으면 손님에게 계속 보입니다.";
+/** What a take-down does to the listing: once out, it ends for good. */
+function takeDown(state: ListingState | undefined): string {
+  if (!state) return "매물이 이미 지워져 내릴 것이 없습니다.";
+  if (state.publication === "published") return "매물이 바로 내려가고, 올린 쪽도 직원도 다시 올릴 수 없습니다.";
+  if (state.closed_reason === "reported") return "이미 신고로 내려간 매물이라 바뀌는 것이 없습니다.";
+  if (state.publication === "closed") return "매물은 이미 내려가 있습니다. 이제 올린 쪽도 다시 올릴 수 없습니다.";
+  return "공개된 적이 없는 매물이라 내릴 것이 없습니다.";
 }
 
 /** What pressing the decision does, as the listing and member services do it. */
-export function decisionEffects(
-  decision: ReportDecision["decision"],
-  days: RestrictDays,
-  status: Status | undefined,
-): string[] {
+export function decisionEffects(decision: ReportDecision, days: number, state: ListingState | undefined): string[] {
   const once = "결정은 한 번만 하고 바꿀 수 없습니다.";
-  if (decision === "dismiss")
-    return ["매물과 매물을 올린 회원에게 바뀌는 것이 없습니다.", "신고한 회원에게만 처리됐다는 알림이 갑니다.", once];
+  const reporter = "신고한 회원에게만 처리됐다는 알림이 갑니다.";
+  if (decision === "dismiss") return ["매물과 매물을 올린 회원에게 바뀌는 것이 없습니다.", reporter, once];
+  if (decision === "take_down" && state?.publication !== "published") return [takeDown(state), reporter, once];
   const what = {
-    take_down: takeDown(status),
+    take_down: takeDown(state),
     warn: "매물은 그대로 보입니다.",
     restrict: `매물을 올린 회원과, 그 사무소나 사업자가 ${days}일 동안 새 매물을 올리지 못합니다. 이미 올린 매물은 그대로 보입니다.`,
   }[decision];
@@ -87,11 +67,11 @@ export function decisionEffects(
 
 /** What a decision came to, read from the service's answer: a take-down that closed nothing says so. */
 export function decisionOutcome(
-  decision: ReportDecision["decision"],
-  before: Status | undefined,
-  after: Status | undefined,
+  decision: ReportDecision,
+  before: ListingState | undefined,
+  after: ListingState | undefined,
 ): string {
   if (decision !== "take_down") return `「${DECISION_LABEL[decision]}」 결정을 기록했습니다.`;
-  if (after === "closed" && before !== "closed") return "매물을 내렸습니다.";
-  return `결정은 기록했지만 이번에 내려간 매물은 없습니다. ${after === "closed" || after === undefined ? "이미 내려가 있었습니다." : "마지막 판이 공개 중이 아니었습니다. 앞서 공개한 판이 아직 보이는지 매물에서 확인해 주세요."}`;
+  if (before?.publication === "published" && after?.publication === "closed") return "매물을 내렸습니다.";
+  return "결정은 기록했지만 이번에 내려간 매물은 없습니다. 공개 중인 매물이 아니었습니다.";
 }
