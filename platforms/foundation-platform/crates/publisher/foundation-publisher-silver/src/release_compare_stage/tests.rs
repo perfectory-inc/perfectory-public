@@ -9,7 +9,8 @@ use lakehouse_domain::{
 
 use super::{
     buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text,
-    release_relation, tolerate, Bucket, BucketChanges, CompareRule, GeometryTolerance, Stamp,
+    release_relation, tolerate, Bucket, BucketChanges, CompareRule, GeometryTolerance,
+    HistoryChange, Stamp,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -566,6 +567,121 @@ fn a_release_that_lost_ordinary_land_parcels_is_refused_before_it_is_staged() ->
         None
     );
     Ok(())
+}
+
+/// `name` holding `rows` of the unit prices (the unit, the reference date, the price, the vintage).
+fn prices(stage: &DuckDbParquetStage, name: &str, rows: &str) -> anyhow::Result<()> {
+    let columns = unit_prices()?
+        .columns
+        .iter()
+        .map(|column| match column.name {
+            "mgm_bldrgst_pk" | "base_date" | "price_won" | "vintage" => {
+                format!("v.{}", column.name)
+            }
+            "ingested_at_utc" => "to_timestamp(4070908800) AS ingested_at_utc".to_owned(),
+            "row_state" => "CAST(NULL AS VARCHAR) AS row_state".to_owned(),
+            other => format!("'x' AS {other}"),
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    stage.connection().execute_batch(&format!(
+        "CREATE OR REPLACE TABLE {name} AS SELECT {columns} FROM ({rows}) \
+         v(mgm_bldrgst_pk, base_date, price_won, vintage)"
+    ))?;
+    Ok(())
+}
+
+fn unit_prices() -> anyhow::Result<&'static LakehouseTableContract> {
+    industrial_complex_lakehouse_contract_by_table_name(
+        lakehouse_domain::SILVER_UNIT_OFFICIAL_PRICE
+            .table_name
+            .as_str(),
+    )
+    .context("the unit prices table")
+}
+
+#[test]
+fn a_release_that_shortens_too_many_histories_is_refused_and_rewritten_records_are_counted(
+) -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let contract = unit_prices()?;
+    let rule = CompareRule::of(
+        contract,
+        &crate::unit_official_price_stage::CONTENT.map(str::to_owned),
+    )?;
+    assert_eq!(rule.key, ["mgm_bldrgst_pk", "base_date"]);
+    // Two compare buckets of 1,000 units with two records each.
+    let held = "SELECT p || '-' || i, d, 100, '209901' FROM (VALUES ('98'), ('99')) a(p), \
+                range(1000) t(i), (VALUES ('20970101'), ('20980101')) b(d)";
+    prices(&stage, "main_rows", held)?;
+    let change = |release: &str| -> anyhow::Result<HistoryChange> {
+        prices(&stage, "release_rows", release)?;
+        let mut change = HistoryChange::default();
+        for prefix in ["98", "99"] {
+            let in_bucket = Bucket::Prefix(prefix.to_owned()).predicate(rule.key[0], 2);
+            compare_bucket(
+                &stage,
+                contract,
+                &rule,
+                &format!("(SELECT * FROM release_rows WHERE {in_bucket})"),
+                "main_rows",
+                &in_bucket,
+                Stamp {
+                    source_snapshot_id: "209902",
+                    edition: Some("209902"),
+                    run_at: DateTime::from_timestamp(4_071_000_000, 0).context("an instant")?,
+                },
+            )?;
+            change.add_bucket(&stage, &rule)?;
+        }
+        Ok(change)
+    };
+    let table = contract.table_name.as_str();
+    let units = 2000;
+    let records = 4000;
+
+    // A new year for every unit, a new unit, and one record given another price.
+    let grown = change(&format!(
+        "SELECT u, d, CASE WHEN u = '98-7' AND d = '20970101' THEN 101 ELSE w END, '209902' \
+         FROM ({held}) h(u, d, w, v) \
+         UNION ALL SELECT DISTINCT u, '20990101', 120, '209902' FROM ({held}) h(u, d, w, v) \
+         UNION ALL SELECT '98-new', '20990101', 120, '209902'"
+    ))?;
+    assert_eq!(
+        grown,
+        HistoryChange {
+            units,
+            shrunk_units: 0,
+            records,
+            rewritten_records: 1,
+        }
+    );
+    grown.check(table)?;
+
+    // One unit of each bucket is retired: 2 of 2,000 is the bound itself.
+    let retired = change(&format!(
+        "SELECT * FROM ({held}) h(u, d, w, v) WHERE u NOT IN ('98-1', '99-1')"
+    ))?;
+    assert_eq!((retired.units, retired.shrunk_units), (units, 2));
+    retired.check(table)?;
+
+    // Planted: a vintage loaded in part, three units short of one record each.
+    let short = change(&format!(
+        "SELECT * FROM ({held}) h(u, d, w, v) \
+         WHERE NOT (u IN ('98-1', '98-2', '99-1') AND d = '20970101')"
+    ))?;
+    assert_eq!((short.shrunk_units, short.rewritten_records), (3, 0));
+    let Err(error) = short.check(table) else {
+        anyhow::bail!("a release that shortened histories passed");
+    };
+    assert!(format!("{error:#}").contains("fewer records"), "{error:#}");
+
+    // A table with no current row has no history to lose.
+    stage.connection().execute_batch("DELETE FROM main_rows")?;
+    let first = change(held)?;
+    assert_eq!(first, HistoryChange::default());
+    first.check(table)
 }
 
 // ---- the geometry tolerance (the zone areas) ----------------------------------------------------
