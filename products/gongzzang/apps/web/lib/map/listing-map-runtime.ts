@@ -92,7 +92,7 @@ export async function setupMapboxRuntime(
     let activeRuntimeManifest = runtimeManifest;
     const stopRuntimeManifestPolling = startFoundationVectorManifestPolling({
       initialManifest: runtimeManifest,
-      intervalMs: (latest) => latest.refresh_after_seconds * 1_000,
+      intervalMs: TILE_MANIFEST_POLL_INTERVAL_MS,
       startImmediately: false,
       fetchManifest: async (signal, previous, etag) => {
         const result = await fetchVectorTileRuntimeManifest(fetch, undefined, {
@@ -122,7 +122,6 @@ export async function setupMapboxRuntime(
           kind: "core",
           source: "foundation-platform",
         }),
-      visible: () => typeof document === "undefined" || document.visibilityState === "visible",
     });
     cleanups.push(stopRuntimeManifestPolling);
   }
@@ -325,6 +324,9 @@ export function registerComplexClick(
   }
 }
 
+/** How often an open map looks for new tiles, which are published a few times a day. */
+const TILE_MANIFEST_POLL_INTERVAL_MS = 60_000;
+
 /** How often customers' maps look for new admin edits (initial value). */
 export const MAP_EDIT_OVERLAY_POLL_INTERVAL_MS = 30_000;
 
@@ -359,7 +361,6 @@ export function startMapEditOverlay(
     },
     onError: (error) =>
       logMapLayerFailure("map-edit-overlay-poll", error, { kind: "optional", source: unit }),
-    visible: () => typeof document === "undefined" || document.visibilityState === "visible",
   });
 }
 
