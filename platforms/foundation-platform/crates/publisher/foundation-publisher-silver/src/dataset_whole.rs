@@ -218,7 +218,7 @@ impl WholeDataset {
 }
 
 /// The columns the dataset's SQL returned.
-fn returned(connection: &Connection) -> anyhow::Result<Vec<String>> {
+pub(crate) fn returned(connection: &Connection) -> anyhow::Result<Vec<String>> {
     Ok(connection
         .prepare("SELECT column_name FROM duckdb_columns() WHERE table_name = 'document'")?
         .query_map([], |row| row.get(0))?

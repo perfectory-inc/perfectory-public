@@ -145,7 +145,7 @@ impl KindBuild {
         Ok(match self.partitioning {
             Partitioning::Folder(path) => match dataset_folders::dataset(path)? {
                 Dataset::Sido(stage) => Some(stage),
-                Dataset::Whole(_) => None,
+                Dataset::Whole(_) | Dataset::Object(_) => None,
             },
             Partitioning::Sido { stage, .. } => Some(stage),
             Partitioning::Whole { .. } => None,
@@ -210,6 +210,7 @@ pub(crate) async fn run(kind: &KindBuild) -> anyhow::Result<()> {
         Partitioning::Folder(path) => match dataset_folders::dataset(path)? {
             Dataset::Sido(stage) => run_by_sido(kind, stage, true).await,
             Dataset::Whole(stage) => whole::run(kind, stage).await,
+            Dataset::Object(_) => anyhow::bail!("{path} is loaded from Bronze, not built"),
         },
         Partitioning::Sido {
             stage,
