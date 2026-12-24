@@ -101,13 +101,6 @@ def run_tags(platform):
     }
 
 
-def database_url(platform):
-    """The foundation database as its runtime role, read by the run's own role (collect_lane.database_url)."""
-    import boto3
-
-    return collect_lane.database_url(boto3.client("secretsmanager", region_name=platform["region"]), platform)
-
-
 def environment(url):
     """The publisher's environment: the database role and no object storage."""
     return {
@@ -135,10 +128,13 @@ def definitions(collectors, condition, platform=None):
                                        "within its published release; a warning.")],
            description="The catalog outbox delivered: publish-outbox-once after a collector wrote.")
     def catalog_outbox(context):
+        import boto3
+
         before = pending_before(context.instance, key)
         program = os.environ.get("FOUNDATION_PLATFORM_PUBLISHER_BIN", collect_lane.PUBLISHER)
+        url = collect_lane.database_url(boto3.client("secretsmanager", region_name=platform["region"]), platform)
         result = PipesSubprocessClient().run(context=context, command=[program, COMMAND],
-                                             env=environment(database_url(platform))).get_materialize_result()
+                                             env=environment(url)).get_materialize_result()
         summary = reported_summary(result.metadata)
         passed, why = drains(summary, before)
         silent = silent_sources((summary or {}).get("days_since_delivery") or {})

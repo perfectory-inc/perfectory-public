@@ -43,7 +43,6 @@ import subprocess
 import sys
 import time
 import urllib.error
-import urllib.parse
 import urllib.request
 import uuid
 
@@ -284,16 +283,6 @@ def delete_stale_markers(session, platform, shown, run_id, sqs):
     return len(stale)
 
 
-def database_url(client, platform, role="member_erase"):
-    """The foundation database as one of the erasure roles (its `<role>_username` and `<role>_password` in the contract's
-    erasure_secret), over TLS."""
-    secret = json.loads(client.get_secret_value(
-        SecretId=platform["database"]["foundation"]["erasure_secret"])["SecretString"])
-    return "postgres://{}:{}@{}:{}/{}?sslmode=require&application_name=privacy-erasure".format(
-        urllib.parse.quote(secret[f"{role}_username"], safe=""), urllib.parse.quote(secret[f"{role}_password"], safe=""),
-        secret["host"], secret["port"], secret["dbname"])
-
-
 def batches(subjects, size):
     return [subjects[start:start + size] for start in range(0, len(subjects), size)]
 
@@ -424,10 +413,11 @@ def definitions(platform=None, terms=None):
         if strangers:
             raise RuntimeError(f"{len(strangers)} of erase_now never asked to leave (the ledger holds no record): nothing "
                                "is erased; the member leaves first")
-        listing_url = database_url(session.client("secretsmanager"), platform, "listing_eraser")
+        listing_url = collect_lane.database_url(session.client("secretsmanager"), platform, "listing_eraser")
         listing_days = kept(terms, "listing")
         sqs = session.client("sqs")
-        lines = erase_members(sorted(members), database_url(session.client("secretsmanager"), platform), platform, terms,
+        member_url = collect_lane.database_url(session.client("secretsmanager"), platform, "member_erase")
+        lines = erase_members(sorted(members), member_url, platform, terms,
                               order)
 
         def those(what):
