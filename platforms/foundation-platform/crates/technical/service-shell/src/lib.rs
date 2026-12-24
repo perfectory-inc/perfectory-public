@@ -31,6 +31,7 @@
 
 pub mod access;
 pub mod api;
+pub mod page;
 pub mod problem;
 pub mod request;
 pub mod run;
@@ -39,6 +40,7 @@ pub use access::{
     Caller, Door, Identities, Member, Members, Public, Service, SignedIn, Staff, Tokens,
 };
 pub use api::{Api, Behind};
+pub use page::{Page, PageQuery};
 pub use problem::{Bytes, Json, Path, Problem, Query, Refused, Violation};
 pub use request::RequestId;
 pub use run::{healthy, log, serve, Limits};

@@ -28,6 +28,7 @@ pub mod certificate;
 mod claim_decision;
 mod consent;
 mod contract;
+pub mod document;
 pub mod erasure;
 pub mod identity;
 pub mod import;

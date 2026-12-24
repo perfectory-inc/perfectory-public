@@ -14,9 +14,9 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    business, business_document, business_review, certificate, consent, contract, enumerated,
-    erasure, identity, inbox, inquiry, office, paper_review, schema, sign_in, staff, standing,
-    suspension, title_deed, AppState, Queries,
+    business, business_document, business_review, certificate, consent, contract, document,
+    enumerated, erasure, identity, inbox, inquiry, office, paper_review, schema, sign_in, staff,
+    standing, suspension, title_deed, AppState, Queries,
 };
 
 /// The product's API, which signs members in on its own screens.
@@ -194,6 +194,16 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(
             staff_doors.office.clone(),
             routes!(paper_review::staff_waiting),
+        )
+        .route_within(
+            ASKS_OTHERS,
+            staff_doors.office.clone(),
+            routes!(document::http::staff_list),
+        )
+        .route_within(
+            ASKS_OTHERS,
+            staff_doors.office.clone(),
+            routes!(document::http::staff_one),
         )
         .route_within(
             TAKES_A_PHOTO,

@@ -380,6 +380,27 @@ impl Papers {
         masking: Option<(i16, bool)>,
         card: &mut Value,
     ) -> anyhow::Result<()> {
+        let (pages, url_expires_at) = self.links(member_id, name, masking).await?;
+        card["pages"] = json!(pages);
+        card["url_expires_at"] = json!(url_expires_at);
+        card["masking"] = json!(match masking {
+            None => "running",
+            Some((_, true)) => "waiting",
+            Some((_, false)) => "done",
+        });
+        Ok(())
+    }
+
+    /// A link to each page of `member_id`'s paper `name` whose masking is `masking`, and until when they open.
+    ///
+    /// # Errors
+    /// A link cannot be signed.
+    pub async fn links(
+        &self,
+        member_id: Uuid,
+        name: &str,
+        masking: Option<(i16, bool)>,
+    ) -> anyhow::Result<(Vec<String>, chrono::DateTime<chrono::Utc>)> {
         let mut pages = Vec::new();
         if let Some((count, waiting)) = masking {
             for at in 1..=usize::try_from(count)? {
@@ -391,14 +412,7 @@ impl Papers {
                 );
             }
         }
-        card["pages"] = json!(pages);
-        card["url_expires_at"] = json!(chrono::Utc::now() + VIEW_FOR);
-        card["masking"] = json!(match masking {
-            None => "running",
-            Some((_, true)) => "waiting",
-            Some((_, false)) => "done",
-        });
-        Ok(())
+        Ok((pages, chrono::Utc::now() + VIEW_FOR))
     }
 }
 

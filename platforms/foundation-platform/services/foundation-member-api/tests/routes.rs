@@ -698,6 +698,146 @@ async fn staff_paint_the_paper_left_to_them_and_until_then_nothing_is_decided_on
     .await
 }
 
+/// A vault whose sealed name is the name itself; one that is no text does not open.
+struct Plain;
+
+#[async_trait]
+impl Vault for Plain {
+    async fn seal(&self, _: Uuid, _: &str, _: Uuid, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("unused")
+    }
+    async fn open(&self, _: Uuid, _: &str, _: Uuid, sealed: &[u8]) -> anyhow::Result<String> {
+        Ok(std::str::from_utf8(sealed)?.to_owned())
+    }
+    async fn lookup(&self, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("unused")
+    }
+    async fn identity(&self, _: &str) -> anyhow::Result<Vec<u8>> {
+        anyhow::bail!("unused")
+    }
+}
+
+/// A contact of `member_id` whose sealed name is `name`.
+async fn named(pool: &PgPool, member_id: Uuid, name: &[u8]) -> TestResult {
+    sqlx::query(
+        "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, phone_lookup) \
+         VALUES ($1, 1, $1, $2, 'x', 'x', 'lookup:01000000000')",
+    )
+    .bind(member_id)
+    .bind(name)
+    .execute(pool)
+    .await?;
+    sqlx::query("INSERT INTO member.member_version (member_id, version, kind, contact_id) VALUES ($1, 2, 'person', $1)")
+        .bind(member_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn staff_find_every_paper_one_no_request_uses_and_one_that_was_never_read() -> TestResult {
+    run_in_production_database("member_staff_documents", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
+        let issuer = issuer().await;
+        let (mut state, identities) = parts(pool.clone(), &issuer.uri(), &issuer.uri())?;
+        let store = Arc::new(MemoryPapers::default());
+        state.papers = Arc::new(shared::papers(store.clone(), Arc::new(NoReader)));
+        state.vault = Arc::new(Plain);
+        let app = router(&state, identities)?;
+        let staff = token(&issuer.uri(), STAFF, "staff-sub", &["BrokerVerifier"])?;
+        let member_id = member(&admin, "member-sub", false).await?;
+        named(&admin, member_id, "합성 회원".as_bytes()).await?;
+        let unopened = member(&admin, "unopened-sub", false).await?;
+        named(&admin, unopened, &[0xff]).await?;
+        let left = member(&admin, "left-sub", true).await?;
+        let page = Sheet::new(300, &["700101-1234567"]).photo()?;
+        waiting_paper(&admin, &store, left, "title_deed", page.clone()).await?;
+        let seal = waiting_paper(&admin, &store, unopened, "seal_certificate", page).await?;
+        // A certificate no request names, read whole; a deed no reading came to in its hour, and one just sent.
+        let certificate = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, bytes, \
+                 business_no, trade_name, start_date, address, evidence) \
+             VALUES ($1, $2, 'certificates/x', repeat('a', 64), 'image/png', 1, '9999900001', '합성 상호', '2020-01-01', '합성 주소', $3)",
+        )
+        .bind(certificate)
+        .bind(member_id)
+        .bind(json!([{ "field": "trade_name", "text": "합성 상호", "confidence": 91.5, "page": 1, "left": 0.1, "top": 0.2, "width": 0.3, "height": 0.1 }]))
+        .execute(&admin)
+        .await?;
+        let mut deeds = Vec::new();
+        for hours in [2, 0] {
+            let deed = Uuid::now_v7();
+            deeds.push(deed);
+            sqlx::query(
+                "INSERT INTO member.broker_document (document_id, member_id, document_type, object_key, sha256, media_type, bytes, recorded_at) \
+                 VALUES ($1, $2, 'title_deed', $3, encode(sha256(convert_to($3, 'UTF8')), 'hex'), 'image/png', 1, now() - $4 * interval '1 hour')",
+            )
+            .bind(deed)
+            .bind(member_id)
+            .bind(format!("business-documents/{deed}"))
+            .bind(hours)
+            .execute(&admin)
+            .await?;
+        }
+
+        let list = "/v1/staff/documents";
+        let (status, seen) = ask(&app, Method::GET, &format!("{list}?show=all"), &staff, None).await?;
+        let rows = seen["items"].as_array().ok_or("no papers")?;
+        let told: Vec<Value> = rows
+            .iter()
+            .map(|row| json!([row["document_id"], row["member_name"], row["state"], row["reason"], row["masking"]]))
+            .collect();
+        let name = "합성 회원";
+        assert_eq!(
+            (status, told),
+            (
+                StatusCode::OK,
+                vec![
+                    json!([deeds[1], name, "waiting", null, "running"]),
+                    json!([deeds[0], name, "failed", "no_answer", "running"]),
+                    json!([certificate, name, "read", null, "running"]),
+                    json!([seal, null, "failed", "refused", "waiting"]),
+                ]
+            ),
+            "{seen}"
+        );
+        assert!(!seen.to_string().contains("합성 상호"), "no value read of a paper is in the list");
+        assert_eq!((&seen["attention"], &seen["next_page_token"]), (&json!(2), &json!(null)));
+
+        // The count is of the very rows staff are to look at, a page at a time.
+        let (_, first) = ask(&app, Method::GET, &format!("{list}?page_size=1"), &staff, None).await?;
+        assert_eq!((&first["attention"], &first["items"][0]["document_id"]), (&json!(2), &json!(deeds[0])));
+        let next = first["next_page_token"].as_str().ok_or("no next page")?;
+        let (_, second) = ask(&app, Method::GET, &format!("{list}?page_size=1&page_token={next}"), &staff, None).await?;
+        assert_eq!((&second["items"][0]["document_id"], &second["next_page_token"]), (&json!(seal), &json!(null)));
+        assert_eq!((&second["attention"], &second["last_30_days"]), (&json!(null), &json!(null)));
+
+        let (status, one) = ask(&app, Method::GET, &format!("{list}/{certificate}"), &staff, None).await?;
+        assert_eq!((status, &one["member_name"], &one["pages"]), (StatusCode::OK, &json!(name), &json!([])), "{one}");
+        let fields = one["fields"].as_array().ok_or("no fields")?;
+        assert_eq!(fields[1]["text"], "합성 상호");
+        assert_eq!(fields[1]["region"]["page"], 1);
+        assert_eq!((&fields[0]["field"], &fields[0]["read"]), (&json!("registration_number"), &json!(false)));
+        let (status, _) = ask(&app, Method::GET, &format!("{list}/{}", Uuid::now_v7()), &staff, None).await?;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let nobody = token(&issuer.uri(), STAFF, "other-sub", &[])?;
+        assert_eq!(ask(&app, Method::GET, list, &nobody, None).await?.0, StatusCode::FORBIDDEN);
+
+        let looks: Vec<(String, String)> = sqlx::query_as(
+            "SELECT action, object_id FROM member.audit_event WHERE action LIKE 'staff.document%' ORDER BY event_id",
+        )
+        .fetch_all(&admin)
+        .await?;
+        let list = ("staff.documents_read".to_owned(), "documents".to_owned());
+        let view = ("staff.document_view".to_owned(), member_id.to_string());
+        assert_eq!(looks, [list.clone(), list.clone(), list, view]);
+        Ok(())
+    })
+    .await
+}
+
 // One member's papers over one connection, in order.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
