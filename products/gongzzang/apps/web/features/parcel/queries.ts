@@ -2,7 +2,6 @@
 // the panel's own sections and the pushed views share one cache entry per read.
 
 import { fetchBuildings } from "@/lib/api/buildings";
-import { fetchCourtAuction } from "@/lib/api/court-auction";
 import { fetchRealTransaction } from "@/lib/api/real-transaction";
 import { fetchBuildingSites, fetchParcelPlace } from "@/lib/search/data-api";
 
@@ -22,12 +21,6 @@ export const parcelBuildingSitesQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "building-sites", pnu] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildingSites(pnu, signal),
   staleTime: 60 * 60_000,
-});
-
-export const parcelCourtAuctionQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "court-auction", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchCourtAuction(pnu, signal),
-  staleTime: 60_000,
 });
 
 export const parcelRealTransactionQuery = (pnu: string) => ({

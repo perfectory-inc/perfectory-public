@@ -1,21 +1,16 @@
-// apps/web/components/panels/parcel/court-auction.tsx
 "use client";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useState } from "react";
 import { PhotoGrid } from "@/components/media/photo-grid";
-import type {
-  CourtAuction,
-  CourtAuctionRound,
-  CourtAuctionSaleResult,
-} from "@/lib/api/court-auction";
 import { formatPriceKrw } from "@/lib/listings/format";
 import { onbidMediaSrc, parcelMediaStore } from "@/lib/media/parcel-media";
+import type { CourtAuction, CourtAuctionRound, CourtAuctionSaleResult } from "./court-auction";
 
 /** The parcel's 법원경매 (court auctions) as a category page: one card per item in progress, then
  * the parcel's 매각결과, newest first.
  * No source line on screen; `source_attribution` stays in the document. */
 export function ParcelCourtAuctionCard({ data }: { data: CourtAuction }) {
-  const t = useTranslations("panels.parcel.courtAuction");
+  const t = useTranslations("parcel.courtAuction");
   const results = data.sale_results ?? [];
   if (data.rounds.length === 0 && results.length === 0) {
     return <div className="p-6 text-center text-muted">{t("none")}</div>;
@@ -50,7 +45,7 @@ export function ParcelCourtAuctionCard({ data }: { data: CourtAuction }) {
   );
 }
 
-type Translate = ReturnType<typeof useTranslations<"panels.parcel.courtAuction">>;
+type Translate = ReturnType<typeof useTranslations<"parcel.courtAuction">>;
 type Named = Pick<CourtAuctionRound, "building_name" | "court_name" | "user_case_no" | "case_no">;
 
 type Photos = NonNullable<CourtAuctionRound["photos"]>;

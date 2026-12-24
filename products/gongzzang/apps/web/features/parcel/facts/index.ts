@@ -2,6 +2,7 @@ import { OLD_FACTS as old } from "@/components/panels/parcel/summary";
 import type { ParcelFact } from "../fact";
 import { buildingPermits } from "./building-permits";
 import { buildings } from "./buildings";
+import { courtAuction } from "./court-auction";
 import { demolitions } from "./demolitions";
 import { energy } from "./energy";
 import { factories } from "./factories";
@@ -20,7 +21,7 @@ import { subParcels } from "./sub-parcels";
 export const FACTS: readonly ParcelFact[] = [
   listings,
   publicAuction,
-  old.courtAuction,
+  courtAuction,
   old.realTransaction,
   land,
   factories,

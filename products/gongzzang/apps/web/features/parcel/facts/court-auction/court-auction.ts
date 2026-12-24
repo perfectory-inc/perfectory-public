@@ -1,16 +1,16 @@
 import type { z } from "zod";
-import { PnuSchema } from "./building-edge";
+import { PnuSchema } from "@/lib/api/building-edge";
+import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelCourtAuctionByPnuSchema as Generated } from "./court-auction.generated";
-import { parcelLaneDocument } from "./edge-document";
 
 // A parcel's 법원경매 (court auctions) are their own by-PNU document on the parcel edge (`parcel-court-auction` lane), apart from
 // the parcel document, mirroring the 공매 lane, with the parcel's 매각결과 beside its items in progress. The panel shows the
 // source's own words. The document's shape is the foundation's schema registry's: the generated schema is its current
 // revision narrowed to what this panel reads, accepting every revision of the major, so this file only extends it.
 // `source_attribution` stays in the document but is not shown.
-export const CourtAuctionDocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
 
-export type CourtAuction = z.infer<typeof CourtAuctionDocumentSchema>["court_auction"];
+export type CourtAuction = z.infer<typeof DocumentSchema>["court_auction"];
 export type CourtAuctionRound = CourtAuction["rounds"][number];
 export type CourtAuctionSaleResult = NonNullable<CourtAuction["sale_results"]>[number];
 
@@ -37,12 +37,7 @@ export async function fetchCourtAuction(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<CourtAuction | null> {
-  const document = await parcelLaneDocument(
-    "court-auction",
-    CourtAuctionDocumentSchema,
-    pnu,
-    signal,
-  );
+  const document = await parcelLaneDocument("court-auction", DocumentSchema, pnu, signal);
   if (document === null) return null;
   return upcoming(document.court_auction);
 }

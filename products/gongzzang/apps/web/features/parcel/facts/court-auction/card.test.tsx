@@ -1,9 +1,10 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
-import { ParcelCourtAuctionCard } from "@/components/panels/parcel/court-auction";
-import type { CourtAuction } from "@/lib/api/court-auction";
 import ko from "@/lib/i18n/ko.json";
+import { ParcelCourtAuctionCard } from "./card";
+import type { CourtAuction } from "./court-auction";
+import words from "./ko.json";
 
 // Made-up case and values: an item in progress with its 물건상세.
 const round = {
@@ -101,7 +102,7 @@ const round = {
 
 function renderCard(data: CourtAuction) {
   return render(
-    <NextIntlClientProvider locale="ko" messages={ko}>
+    <NextIntlClientProvider locale="ko" messages={{ ...ko, parcel: { courtAuction: words } }}>
       <ParcelCourtAuctionCard data={data} />
     </NextIntlClientProvider>,
   );

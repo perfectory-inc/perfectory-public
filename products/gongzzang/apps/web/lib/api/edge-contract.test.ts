@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DocumentSchema as UnitPriceDocumentSchema } from "@/features/parcel/facts/buildings/unit-price";
+import { DocumentSchema as CourtAuctionDocumentSchema } from "@/features/parcel/facts/court-auction/court-auction";
 import { DocumentSchema as PublicAuctionDocumentSchema } from "@/features/parcel/facts/public-auction/public-auction";
 import { env } from "@/lib/env";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
@@ -17,7 +18,6 @@ import {
 } from "@/lib/media/photo-src";
 import { EdgeBuildingProfileSchema } from "./building-edge";
 import { COMPLEX_INDEX_PATH, COMPLEX_KEY_ROOT, COMPLEX_REQUEST_PREFIX } from "./complexes";
-import { CourtAuctionDocumentSchema } from "./court-auction";
 
 // The web's copies of what the foundation publishes are checked against their sources: the
 // schema registry for the pack lanes, the Rust constant for the building document.

@@ -440,7 +440,7 @@
       "consumers": [
         {
           "name": "web",
-          "at": "products/gongzzang/apps/web/lib/api/court-auction.generated.ts",
+          "at": "products/gongzzang/apps/web/features/parcel/facts/court-auction/court-auction.generated.ts",
           "reason": "the 경매 panel, its items in progress and its 매각결과: generated from this list and the subject's current revision (pnpm gen:schemas); each item's 물건상세: 사건·매각물건명세서·기일내역·목록내역·제시외건물·감정평가요항표; the names the site gives their codes (기일결과 매각·유찰, 기일종류, 목록구분, 물건종류, 입찰구분, 감정요항표 항목); the case's 관련사건·당사자·목록별 종국결과·현황조사서·감정평가; the 감정평가서 PDF; the case's 문건·송달, never a name; the newest 현황조사 round's 임대차관계, never a name; the 매각공고's 정정·취소·변경 of the item; the case's 배당요구종기공고",
           "reads": [
             {
