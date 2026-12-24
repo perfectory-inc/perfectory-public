@@ -4,7 +4,9 @@ import type { ReactElement, ReactNode } from "react";
 import { Dialog, DialogTrigger } from "react-aria-components/Dialog";
 import { Popover as Base, type PopoverProps as BaseProps } from "react-aria-components/Popover";
 import { cls } from "../cls";
+import { SheetWindow } from "./BottomSheet";
 import { useEscape } from "./escape";
+import { useNarrow } from "./useNarrow";
 import { Window } from "./Window";
 
 export type PopoverProps = {
@@ -19,7 +21,7 @@ export type PopoverProps = {
   placement?: NonNullable<BaseProps["placement"]>;
 };
 
-/** 누른 것 곁에 뜨는 창. 뒤의 지도를 막지 않아서, 지도를 움직여도 열려 있다. */
+/** 누른 것 곁에 뜨는 창. 뒤의 지도를 막지 않아서, 지도를 움직여도 열려 있다. 휴대폰에서는 아래에서 올라온다. */
 export function Popover({
   trigger,
   title,
@@ -28,6 +30,15 @@ export function Popover({
   wide,
   placement = "bottom start",
 }: PopoverProps) {
+  if (useNarrow())
+    return (
+      <DialogTrigger>
+        {trigger}
+        <SheetWindow title={title} footer={footer}>
+          {children}
+        </SheetWindow>
+      </DialogTrigger>
+    );
   return (
     <DialogTrigger>
       {trigger}

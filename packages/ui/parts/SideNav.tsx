@@ -3,6 +3,7 @@
 import { useId } from "react";
 import { Link } from "react-aria-components/Link";
 import { cls } from "../cls";
+import { Count } from "./Count";
 import { Icon, type IconName } from "./Icon";
 import { Scroll } from "./Scroll";
 
@@ -78,12 +79,7 @@ function Item({ href, label, current = false, ...rest }: SideNavItem) {
             <Icon name={rest.icon} />
           </span>
           <span className="side-nav__label">{label}</span>
-          {rest.count ? (
-            <span className="side-nav__count">
-              {rest.count > 99 ? "99+" : rest.count}
-              <span className="visually-hidden">개</span>
-            </span>
-          ) : null}
+          {rest.count ? <Count value={rest.count} /> : null}
         </>
       )}
     </Link>

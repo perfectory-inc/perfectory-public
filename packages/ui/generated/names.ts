@@ -63,11 +63,13 @@ export type WidthName =
   | "side-nav"
   | "panel"
   | "popover-wide"
-  | "search";
+  | "search"
+  | "page";
 
 export type HeightName =
   | "top-bar"
-  | "panel-head";
+  | "panel-head"
+  | "tab-bar";
 
 export type SpaceName =
   | "panel-gap"
@@ -125,6 +127,13 @@ export type ClassName =
   | "badge--color-grey"
   | "badge--color-red"
   | "badge--color-yellow"
+  | "bottom-sheet"
+  | "bottom-sheet--closed"
+  | "bottom-sheet--low"
+  | "bottom-sheet--tab-bar"
+  | "bottom-sheet__grip"
+  | "bottom-sheet__head"
+  | "bottom-sheet__in"
   | "button"
   | "button--block"
   | "button--look-brand-fill"
@@ -152,6 +161,7 @@ export type ClassName =
   | "chip--shape-pill"
   | "chip--shape-square"
   | "chip-group"
+  | "count"
   | "date-picker__body"
   | "date-picker__day"
   | "date-picker__head"
@@ -170,6 +180,7 @@ export type ClassName =
   | "dialog__in"
   | "dialog__title"
   | "dialog__window"
+  | "drop-hint"
   | "field"
   | "field--size-m"
   | "field--size-s"
@@ -333,8 +344,10 @@ export type ClassName =
   | "select__item--danger"
   | "select__item--icon"
   | "select__list"
+  | "sheet-window"
+  | "sheet-window-scrim"
+  | "sheet-window__in"
   | "side-nav"
-  | "side-nav__count"
   | "side-nav__group"
   | "side-nav__groups"
   | "side-nav__item"
@@ -377,6 +390,10 @@ export type ClassName =
   | "switch-field"
   | "switch__thumb"
   | "switch__track"
+  | "tab-bar"
+  | "tab-bar__count"
+  | "tab-bar__item"
+  | "tab-bar__item--current"
   | "table"
   | "table--fit"
   | "table-scroll"

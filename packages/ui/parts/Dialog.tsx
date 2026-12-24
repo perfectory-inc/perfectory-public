@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Dialog as Base } from "react-aria-components/Dialog";
 import { Modal, ModalOverlay } from "react-aria-components/Modal";
 import { cls } from "../cls";
+import { useBack } from "./escape";
 import { Window } from "./Window";
 
 export type DialogProps = {
@@ -43,6 +44,7 @@ export function Overlay({
   look?: "wide" | "window" | undefined;
   children: ReactNode;
 }) {
+  useBack(open && !locked, onClose);
   return (
     <ModalOverlay
       isOpen={open}

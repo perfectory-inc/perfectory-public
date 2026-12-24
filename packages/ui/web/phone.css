@@ -1,0 +1,160 @@
+/* 휴대폰의 모습. 폭은 `parts/useNarrow.ts` 와 같다. */
+.tab-bar {
+  padding: 0 max(0px, (100% - var(--width-page)) / 2) env(safe-area-inset-bottom);
+}
+
+.sheet-window-layer {
+  z-index: 100;
+}
+
+.sheet-window__in {
+  outline: none;
+  /* 자판이 덮은 만큼 단추가 올라온다. */
+  padding-bottom: max(env(safe-area-inset-bottom), var(--sheet-scroll-padding-y));
+}
+
+@keyframes sheet-window-dim {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 뒤의 지도는 그대로 만져진다. 만져지는 것은 판뿐이다. */
+.bottom-sheet {
+  --below: max(var(--foot, 0px), var(--keyboard, 0px));
+  --sheet-max-height: calc(100dvh - var(--room) - var(--below));
+  --sheet-background: var(--bg-surface);
+  --sheet-border-radius: var(--radius-panel);
+  bottom: var(--below);
+}
+
+.bottom-sheet:not(:defined) {
+  visibility: hidden;
+}
+
+.bottom-sheet::part(sheet) {
+  cursor: auto;
+  box-shadow: var(--shadow-popover);
+  translate: 0 0;
+  transition: translate var(--motion-small);
+}
+
+@starting-style {
+  .bottom-sheet::part(sheet) {
+    translate: 0 100%;
+  }
+}
+
+.bottom-sheet--closed::part(sheet) {
+  translate: 0 100%;
+}
+
+.bottom-sheet::part(handle) {
+  display: none;
+}
+
+.bottom-sheet::part(header) {
+  z-index: 1;
+}
+
+.bottom-sheet::part(content) {
+  display: flex;
+  overflow: hidden;
+  min-height: 0;
+  flex-direction: column;
+  padding: 0;
+}
+
+.bottom-sheet__in > * {
+  min-height: 0;
+  flex: 1;
+}
+
+.bottom-sheet__grip {
+  outline: none;
+}
+
+.bottom-sheet__grip::before {
+  width: 40px;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background-color: var(--line-field);
+  content: "";
+}
+
+.bottom-sheet__grip.is-focus-visible::before {
+  outline: 2px solid var(--line-brand);
+  outline-offset: 2px;
+}
+
+/* 안의 것을 끝까지 굴리면 이어서 판이 움직인다. */
+:is(.bottom-sheet, .sheet-window) .scroll__box {
+  overscroll-behavior: auto;
+}
+
+/* 태블릿에서는 화면 폭 끝까지 늘어나지 않는다. */
+.bottom-sheet,
+.sheet-window {
+  max-width: var(--width-page);
+  margin-inline: auto;
+}
+
+@media (max-width: 1023px) {
+  /* 막대는 기기가 스스로 보여 준다. */
+  .scroll__box {
+    scrollbar-width: auto;
+  }
+
+  .scroll__thumb {
+    display: none;
+  }
+
+  /* 판이 한 화면이 된다. */
+  .panel,
+  .panel--wide {
+    width: 100%;
+    max-width: var(--width-page);
+    margin-inline: auto;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .panel__cards {
+    padding-inline: 8px;
+  }
+
+  /* 지도 위에 떠 있는 찾기 칸. */
+  .search-suggest,
+  .search-suggest--open {
+    width: 100%;
+  }
+
+  .search-suggest__box {
+    height: var(--control-l);
+    background-color: var(--bg-surface);
+    box-shadow: var(--shadow-popover);
+  }
+
+  .search-suggest__key {
+    display: none;
+  }
+
+  .popover.popover__in--wide {
+    width: var(--trigger-width);
+  }
+}
+
+/* 손가락으로 누르는 기기. */
+@media (pointer: coarse) {
+  /* 글자가 16 보다 작은 칸을 누르면 아이폰이 화면을 키운다. */
+  .search-field__input,
+  .search-suggest__input,
+  .date-picker__segment {
+    font-size: var(--text-body-size);
+  }
+
+  .drop-hint {
+    display: none;
+  }
+}

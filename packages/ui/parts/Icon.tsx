@@ -32,6 +32,7 @@ const LINES = {
   right: "M9.5 7l5 5-5 5",
   search: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.5 4.5",
   sell: "M4 20V10l8-6 8 6v10zM12 10v6M9 13h6",
+  send: "M20 4 10.5 13.5M20 4l-6 16-3.5-6.5L4 10z",
   share: "M12 15V4M8 7.5 12 4l4 3.5M5 12v7h14v-7",
   trash: "M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13",
   truck:

@@ -1,0 +1,34 @@
+.tab-bar {
+  display: flex;
+  border-top: 1px solid var(--line-hairline);
+  background-color: var(--bg-surface);
+}
+
+.tab-bar__item {
+  position: relative;
+  display: flex;
+  height: var(--height-tab-bar);
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  color: var(--fg-tertiary);
+  font-size: var(--text-caption-small-size);
+  font-weight: 600;
+  line-height: var(--text-caption-small-line);
+  text-decoration: none;
+}
+
+.tab-bar__item--current {
+  color: var(--fg-brand);
+}
+
+/* 그림의 오른쪽 어깨. */
+.tab-bar__count {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  margin-left: 4px;
+}

@@ -69,12 +69,14 @@
     "side-nav": { "$value": "140px" },
     "panel": { "$value": "430px" },
     "popover-wide": { "$value": "400px" },
-    "search": { "$value": "260px" }
+    "search": { "$value": "260px" },
+    "page": { "$value": "600px" }
   },
   "height": {
     "$type": "dimension",
     "top-bar": { "$value": "64px" },
-    "panel-head": { "$value": "56px" }
+    "panel-head": { "$value": "56px" },
+    "tab-bar": { "$value": "56px" }
   },
   "space": {
     "$type": "dimension",
