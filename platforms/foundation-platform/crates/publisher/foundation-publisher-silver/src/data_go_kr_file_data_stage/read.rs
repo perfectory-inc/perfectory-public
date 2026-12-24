@@ -17,7 +17,7 @@ use crate::{
 };
 
 /// Python's `str.isspace`: Unicode white space and the four information separators.
-pub const fn py_space(character: char) -> bool {
+const fn py_space(character: char) -> bool {
     character.is_whitespace() || matches!(character, '\u{1c}'..='\u{1f}')
 }
 

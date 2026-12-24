@@ -1073,7 +1073,6 @@
       "collect-plan": "FOUNDATION_PLATFORM_COLLECT",
       "copy-customer-photos": "FOUNDATION_PLATFORM_CUSTOMER_PHOTO_COPY",
       "run-complex-document-facts": "FOUNDATION_PLATFORM_COMPLEX_DOCUMENT_FACTS",
-      "collect-code-go-kr-legal-dong": "FOUNDATION_PLATFORM_CODE_GO_KR_LEGAL_DONG",
       "collect-courtauction-go-kr": "FOUNDATION_PLATFORM_COURT_AUCTION",
       "collect-data-go-kr-onbid": "FOUNDATION_PLATFORM_DATA_GO_KR_ONBID",
       "collect-data-go-kr-rtms": "FOUNDATION_PLATFORM_DATA_GO_KR_RTMS",
@@ -3086,13 +3085,14 @@
       },
       "legal_dong_code_changes": {
         "role": "collect-code-go-kr-legal-dong",
-        "command": "collect-code-go-kr-legal-dong",
+        "command": "collect",
         "beat": {"every": "day"},
         "freshness": "@datasets/sources/code-go-kr/code-go-kr-legal-dong.contract.json#/projection/max_age_days",
         "size": "small",
         "handover": "none",
+        "state": "ledger",
         "secrets": [],
-        "environment": {},
+        "environment": {"SOURCE": "code-go-kr", "DATASETS": "legal_dong_code"},
         "work_dirs": [],
         "write_prefixes": [
           "bronze/source=codegokr__legal_dong_code/"

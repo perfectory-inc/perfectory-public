@@ -48,7 +48,6 @@ mod bronze_ledger_objects;
 mod building_register_title_silver_export;
 mod building_register_unit_area_silver_export;
 mod building_register_unit_silver_export;
-mod code_go_kr_legal_dong_collect;
 mod command_line;
 mod complex_catalog_current;
 mod computed_current_lane;
@@ -177,8 +176,6 @@ type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 enum Command {
     #[command(name = "build-industrial-complex-address-resolution")]
     BuildIndustrialComplexAddressResolution,
-    #[command(name = "collect-code-go-kr-legal-dong")]
-    CollectCodeGoKrLegalDong,
     #[command(name = "collect-data-go-kr-onbid")]
     CollectDataGoKrOnbid,
     #[command(name = "collect-data-go-kr-rtms")]
@@ -584,7 +581,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::BuildIndustrialComplexAddressResolution => {
             Box::pin(async { industrial_complex_address_resolution_build::run() })
         }
-        Command::CollectCodeGoKrLegalDong => Box::pin(code_go_kr_legal_dong_collect::run()),
         Command::CollectDataGoKrOnbid => Box::pin(data_go_kr_onbid_collect::run()),
         Command::CollectDataGoKrRtms => Box::pin(data_go_kr_rtms_collect::run()),
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),

@@ -60,7 +60,7 @@ pub fn of_dataset(dataset: &Dataset) -> anyhow::Result<Vec<Box<dyn Source>>> {
             },
             max_pages: pages.max_pages,
         })],
-        Mode::Releases(_) => bail!("{} is no file data", dataset.slug),
+        Mode::Releases(_) | Mode::Table(_) => bail!("{} is no file data", dataset.slug),
     })
 }
 
@@ -237,7 +237,7 @@ impl StandardData {
         http: &Http,
         lines: &mut Vec<String>,
     ) -> anyhow::Result<String> {
-        let Answer { status, body } = http
+        let Answer { status, body, .. } = http
             .text(
                 &format!("the 표준데이터 {kind}"),
                 http.get(path).query(&query),

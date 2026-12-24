@@ -24,7 +24,6 @@ LANE_COMMANDS = {
     "collect-data-go-kr-onbid": {f"{SERVICE}/data_go_kr_onbid_collect.rs": {"connect"}},
     "collect": {"crates/collect/src/run.rs": {"connect"}},
     "collect-juso-electronic-map": {f"{SERVICE}/juso_electronic_map_collect.rs": {"connect"}},
-    "collect-code-go-kr-legal-dong": {f"{SERVICE}/code_go_kr_legal_dong_collect.rs": {"connect"}},
     "collect-data-go-kr-rtms": {f"{SERVICE}/data_go_kr_rtms_collect.rs": {"connect"}},
     "collect-industrial-land-sale-notices": {f"{SERVICE}/industrial_land_sale_notice_collect.rs": {"connect"}},
     "collect-industrial-complex-notice-attachments": {f"{SERVICE}/industrial_complex_notice_collect.rs": {"connect"}},

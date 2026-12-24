@@ -7,7 +7,7 @@
       "id": "legal_dong_code_changes",
       "dagster_group": "collect",
       "started_by": "schedule",
-      "description": "Legal-dong code changes from code.go.kr, the collection half: first ask the site's own change-period filter which codes were created or abolished inside the window the last full run anchored (about 70 KB); when it lists the same rows and no full reconcile is owed (code-go-kr-legal-dong.contract.json full_table.changed_since_probe), record the confirmation and stop. Otherwise land the full table (codes, parents, created and abolished dates) in Bronze (requests at least 15 seconds apart; the change-notice board is not a source), refuse a response whose shape changed or a table outside the acceptance gate legal_dong_full_table_size, record when the table was last confirmed, and, only when the table's rows changed, write a pending-load handoff. No Spark: lineage_stewardship loads and pairs the handoff under its spark slots before its own steps.",
+      "description": "The 법정동 전체 표 of code.go.kr to Bronze. It first asks the site which codes were made or abolished since a day (about 70 KB); the answer it gave when the whole table was last read says nothing changed. Any other answer, and once a week in any case, reads the whole table, refuses one of another shape or outside the acceptance gate legal_dong_full_table_size, and lands it when its rows are not the landed table's.",
       "pipeline_graph_edges": [
         "source-code-go-kr-to-silver-legal-dong-code"
       ],

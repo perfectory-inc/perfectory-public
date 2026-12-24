@@ -29,7 +29,7 @@ use crate::{
     mode::releases::{Body, Listed, Spool},
     seen::Seen,
     source::Whole,
-    spec::{Dataset, FileFormat, Spec},
+    spec::{Dataset, FileFormat, Mode, Spec},
 };
 
 /// An object Bronze holds.
@@ -127,9 +127,10 @@ impl<'a> Bronze<'a> {
     /// # Errors
     /// The ledger or the store refuses.
     pub async fn file(&mut self, id: &str, bytes: Vec<u8>, _whole: Whole) -> anyhow::Result<()> {
-        let format = FileFormat::of(&bytes);
+        let format = self.format_of(&bytes);
         let item = self.dataset.edition_id(id);
-        let (leaf, operation, at) = (self.dataset.leaf(), self.dataset.operation(), self.at);
+        let (operation, at) = (self.dataset.operation(), self.at);
+        let identity = self.file_identity(format);
         let source = self.spec.catalog_entry(self.dataset, at)?;
         let landing = Landing {
             source: &source,
@@ -147,14 +148,7 @@ impl<'a> Bronze<'a> {
                 source_slug: &source.slug,
                 ingest_date: at.date_naive(),
                 ingestion_run_id: run,
-                identity: PublicDataBulkFileIdentity {
-                    operation,
-                    provider_file_period: None,
-                    provider_snapshot_date: Some(at.date_naive()),
-                    provider_file_name: format!("{leaf}.{}", format.extension()),
-                    provider_file_id: leaf,
-                    provider_updated_at: None,
-                },
+                identity,
                 raw_payload: bytes,
                 content_type: format.content_type().to_owned(),
             })
@@ -169,6 +163,50 @@ impl<'a> Bronze<'a> {
         let landed = land_file(self.ledger, self.storage, landing, plan).await?;
         self.saw(&item, &landed.checksum_sha256, landed.run_id, landed.new)
             .await
+    }
+
+    /// The bytes [`Self::file`] landed last as `id`; none when it never did.
+    ///
+    /// # Errors
+    /// The store does not give them.
+    pub async fn landed_bytes(
+        &self,
+        id: &str,
+        format: FileFormat,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
+        let Some(sha256) = self.seen.get(&self.dataset.edition_id(id)) else {
+            return Ok(None);
+        };
+        let location =
+            plan_public_data_bulk_file_storage_location(&PublicDataBulkFileStorageLocationInput {
+                source_slug: &self.spec.bronze_source(self.dataset)?,
+                ingest_date: self.at.date_naive(),
+                ingestion_run_id: IngestionRunId::new(Uuid::new_v4()),
+                identity: self.file_identity(format),
+            })?;
+        let key = build_bronze_content_object_key(&location.object_key, sha256)?;
+        let bytes = self.storage.read_object_bytes(key.as_str()).await?;
+        Ok(Some(bytes))
+    }
+
+    /// The names every file of the dataset has in its key.
+    fn file_identity(&self, format: FileFormat) -> PublicDataBulkFileIdentity {
+        let leaf = self.dataset.leaf();
+        PublicDataBulkFileIdentity {
+            operation: self.dataset.operation(),
+            provider_file_period: None,
+            provider_snapshot_date: Some(self.at.date_naive()),
+            provider_file_name: format!("{leaf}.{}", format.extension()),
+            provider_file_id: leaf,
+            provider_updated_at: None,
+        }
+    }
+
+    fn format_of(&self, bytes: &[u8]) -> FileFormat {
+        match self.dataset.mode {
+            Mode::Table(_) => FileFormat::Html,
+            _ => FileFormat::of(bytes),
+        }
     }
 
     /// Lands one pass, which its rows call `id`: every answer's line in one gzip JSON Lines object.

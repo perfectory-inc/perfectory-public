@@ -9,6 +9,7 @@ use crate::{
 };
 
 pub mod building_hub;
+pub mod code_go_kr;
 pub mod data_go_kr_file_data;
 pub mod vworld_dataset;
 
@@ -44,6 +45,7 @@ pub fn named(name: &str) -> anyhow::Result<(Spec, Make)> {
             building_hub::SOURCE,
             Make::Catalogue(building_hub::of_source),
         ),
+        "code-go-kr" => (code_go_kr::SOURCE, Make::Sources(code_go_kr::of_dataset)),
         "data-go-kr-file-data" => (
             data_go_kr_file_data::SOURCE,
             Make::Sources(data_go_kr_file_data::of_dataset),

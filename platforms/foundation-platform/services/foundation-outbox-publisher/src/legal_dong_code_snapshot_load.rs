@@ -4,7 +4,7 @@
 //! pass (the contract's `silver_load`), and each planned object is the table file, its ledger row's
 //! `collected_at` in UTC the day the collector names it by, and its key the source record. The publisher
 //! reads the table and checks its shape and size
-//! (`foundation_publisher_silver::legal_dong_code_snapshot_stage`), `DuckDB` inside the publisher
+//! (`foundation_publisher_core::legal_dong_table`), `DuckDB` inside the publisher
 //! stages the rows, and the table's one commit of the pass (`silver_load_lane::TablePass`) records the
 //! file, so the same file is never loaded twice. A table out of its shape or its bounds loads nothing and
 //! the command fails.
@@ -13,12 +13,15 @@ use std::{path::Path, sync::Mutex};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
+use foundation_publisher_core::{
+    lakehouse_data_commit::LakehouseDataCommitter,
+    legal_dong_table::{FullTableContract, CONTRACT_JSON},
+};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     legal_dong_code_snapshot_stage::{
         code_go_kr_table_prefixes, previous_code_go_kr_row_count, same_day_table_held,
-        stage_snapshot, FullTableContract, CODE_GO_KR_TABLE_PREFIX, CODE_GO_KR_TABLE_SOURCE, TABLE,
+        stage_snapshot, CODE_GO_KR_TABLE_PREFIX, CODE_GO_KR_TABLE_SOURCE, TABLE,
     },
     process_memory,
 };
@@ -40,10 +43,8 @@ const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_LEGAL_DONG_CODE_SNAPSHOT_SILV
 /// # Errors
 /// As `run_passes`.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
-    let (window_days, max_objects) = silver_load_settings(
-        foundation_publisher_silver::code_go_kr_legal_dong_contract::CONTRACT_JSON,
-        "code-go-kr-legal-dong.contract.json",
-    )?;
+    let (window_days, max_objects) =
+        silver_load_settings(CONTRACT_JSON, "code-go-kr-legal-dong.contract.json")?;
     let lane = LanePlan {
         name: "legal-dong-code-snapshot-silver",
         sources: vec![PlanSource {
