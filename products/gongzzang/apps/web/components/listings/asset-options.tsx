@@ -173,6 +173,9 @@ function NumberInput({
   );
 }
 
+/** Its kind, what it lifts, and the button that takes it off; the head has the first two. */
+const CRANE_ROW = "grid grid-cols-[1fr_1fr_2.75rem] items-center gap-2";
+
 /** Each hoist or crane: which it is and, when known, what it lifts. */
 function Cranes({
   legend,
@@ -190,11 +193,17 @@ function Cranes({
   return (
     <fieldset className="flex flex-col gap-2 sm:col-span-2">
       <legend className="mb-2 text-sm font-medium text-ink">{legend}</legend>
+      {cranes.length > 0 && (
+        <div aria-hidden="true" className={`${CRANE_ROW} text-caption text-muted`}>
+          <span>{t("kind")}</span>
+          <span>{t("capacity")}</span>
+        </div>
+      )}
       {cranes.map((crane, at) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: a crane has no id of its own.
-        <div key={at} className="flex items-center gap-2">
+        <div key={at} className={CRANE_ROW}>
           <NativeSelect
-            aria-label={t("kind", { n: at + 1 })}
+            aria-label={t("nth", { n: at + 1, what: t("kind") })}
             value={crane.lifting_type ?? ""}
             onChange={(event) => change(at, { ...crane, lifting_type: event.target.value })}
           >
@@ -202,7 +211,7 @@ function Cranes({
             <option value="crane">{tKind("crane")}</option>
           </NativeSelect>
           <NumberInput
-            control={{ "aria-label": t("capacity", { n: at + 1 }), placeholder: t("tons") }}
+            control={{ "aria-label": t("nth", { n: at + 1, what: t("capacity") }) }}
             whole={false}
             value={crane.capacity_ton}
             onChange={(tons) => {
