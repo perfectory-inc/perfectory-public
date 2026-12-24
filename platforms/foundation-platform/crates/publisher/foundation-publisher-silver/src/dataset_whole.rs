@@ -62,6 +62,7 @@ impl WholeDataset {
             steps,
             sql,
             removed_when,
+            parcel,
             renumbering_reissues,
             pins,
         } = Definition::read(definition)?;
@@ -73,6 +74,7 @@ impl WholeDataset {
                 && functions.is_empty()
                 && steps.is_empty()
                 && removed_when.is_none()
+                && parcel.is_none()
                 && renumbering_reissues.is_empty()
                 && pins.is_empty(),
             "{table} is built whole: it names its reads and its sql"
