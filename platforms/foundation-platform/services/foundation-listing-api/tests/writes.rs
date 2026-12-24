@@ -315,6 +315,10 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             assert_eq!(ask(&app, Method::POST, uri, owner_t, None, Some(&fields())).await?.0, StatusCode::UNPROCESSABLE_ENTITY);
         }
         assert_eq!(ask(&app, Method::POST, &direct, stranger_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
+        // A new listing says what it offers; only the imported ones were never asked.
+        let mut unsaid = fields();
+        unsaid.as_object_mut().ok_or("no fields")?.remove("scope");
+        assert_eq!(ask(&app, Method::POST, &direct, owner_t, None, Some(&unsaid)).await?.0, StatusCode::UNPROCESSABLE_ENTITY);
         // A business the tax office holds suspended (휴업) lists nothing new.
         let resting = Uuid::now_v7();
         Mock::given(method("GET"))

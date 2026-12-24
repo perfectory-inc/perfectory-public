@@ -1,6 +1,6 @@
 // apps/web/lib/api/buildings.ts
 import { z } from "zod";
-import { fetchBuildingProfile, type ParcelBuildings } from "./building-edge";
+import { EdgeFloorSchema, fetchBuildingProfile, type ParcelBuildings } from "./building-edge";
 import { BuildingUnitSchema } from "./building-units";
 
 export const BuildingSchema = z.object({
@@ -17,6 +17,8 @@ export const BuildingSchema = z.object({
   below_ground_floors: z.number().int().nullish(),
   built_year: z.number().int().nullish(),
   approved_at: z.string().nullish(),
+  /** One line for each use of a floor, so a floor may come several times. */
+  floors: z.array(EdgeFloorSchema),
   units: z.array(BuildingUnitSchema),
 });
 
@@ -44,6 +46,7 @@ export function toBuildingsResponse(profile: ParcelBuildings): BuildingsResponse
       built_year: building.built_year,
       // A source year is not an approval date. Neither a name nor date is invented.
       approved_at: null,
+      floors: building.floors,
       units: building.units,
     })),
     unlinked_units: profile.unlinked_units,

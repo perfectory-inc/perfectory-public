@@ -58,7 +58,7 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
         "responses": refused(json!({
             "201": { "description": "첫 판. ETag 가 그 판이다.", "content": listing },
             "403": { "description": "회원이 아니거나 그 사무소의 소속·그 사업자의 대표가 아니다." },
-            "422": { "description": "본문이 계약에 맞지 않거나, 사무소와 사업자 중 하나만 이름 대지 않았다." }
+            "422": { "description": "본문이 계약에 맞지 않거나, 무엇을 내놓는지(scope) 없거나, 사무소와 사업자 중 하나만 이름 대지 않았다." }
         }))
     });
     let transition = |summary: &str, body: Value| {

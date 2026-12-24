@@ -8,20 +8,30 @@
  * judge, and what it refused stays written by the button.
  */
 
-import { Button, Checkbox, Field, NativeSelect, ReadsFailed, Textarea } from "@gongzzang/ui";
+import {
+  Button,
+  Checkbox,
+  Field,
+  NativeSelect,
+  RadioChip,
+  RadioChips,
+  ReadsFailed,
+  Textarea,
+} from "@gongzzang/ui";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Controller, type UseFormRegister, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { AmountInput } from "@/components/listings/amount-input";
+import { FacilitiesFold } from "@/components/listings/facilities-fold";
+import { OfferedField } from "@/components/listings/offered-field";
 import { type ListingPhoto, PhotoManager } from "@/components/listings/photo-manager";
 import { PlacesField } from "@/components/listings/places-field";
 import { refusalOf } from "@/lib/api/refusal";
-import type { AssetType } from "@/lib/listings/asset-fields";
 import { formatPriceKrw } from "@/lib/listings/format";
 import {
   createListing,
@@ -37,7 +47,7 @@ import {
   DEAL_AMOUNTS,
   DEAL_TYPES,
   listingFormValues,
-  OFFERS,
+  type Place,
   placesFor,
   VISIBILITIES,
 } from "@/lib/listings/schema";
@@ -48,6 +58,9 @@ import {
   formatBusinessNo,
 } from "@/lib/members/businesses";
 import { ROUTES } from "@/lib/routes";
+
+/** The first control of a field that says why it was refused. */
+const REFUSED_FIELD = "[aria-invalid=true], [data-invalid] :is(input, button)";
 
 /** The platform's reasons a listing may not be put up, each said in our words (`listingForm.refused`). */
 const REFUSED = [
@@ -74,43 +87,33 @@ export function listingRefusal(
   });
 }
 
-interface SelectFieldProps {
-  name: "category" | "deal_type" | "visibility";
-  label: string;
-  options: readonly string[];
-  optionLabel: (value: string) => string;
-  placeholder: string;
-  register: UseFormRegister<CreateListingFormValues>;
-  onChoose?: (value: string) => void;
-  error: string | undefined;
-}
-
-function SelectField({
+/** One of a few, all in sight. */
+function ChoiceField({
   name,
   label,
   options,
   optionLabel,
-  placeholder,
   register,
   onChoose,
   error,
-}: SelectFieldProps) {
+}: {
+  name: "category" | "deal_type" | "visibility";
+  label: string;
+  options: readonly string[];
+  optionLabel: (value: string) => string;
+  register: UseFormRegister<CreateListingFormValues>;
+  onChoose?: (value: string) => void;
+  error: string | undefined;
+}): React.ReactElement {
+  const field = register(name, { onChange: (event) => onChoose?.(event.target.value) });
   return (
-    <Field id={name} label={label} error={error}>
-      {(control) => (
-        <NativeSelect
-          {...control}
-          {...register(name, { onChange: (event) => onChoose?.(event.target.value) })}
-        >
-          <option value="">{placeholder}</option>
-          {options.map((value) => (
-            <option key={value} value={value}>
-              {optionLabel(value)}
-            </option>
-          ))}
-        </NativeSelect>
-      )}
-    </Field>
+    <RadioChips legend={label} error={error}>
+      {options.map((value) => (
+        <RadioChip key={value} value={value} {...field}>
+          {optionLabel(value)}
+        </RadioChip>
+      ))}
+    </RadioChips>
   );
 }
 
@@ -212,13 +215,14 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
     getValues,
     setValue,
     watch,
-    formState: { errors, isSubmitting, isSubmitted },
+    formState: { errors, isSubmitting, isSubmitted, submitCount },
   } = useForm<CreateListingFormValues>({
     resolver: zodResolver(createListingSchema),
     defaultValues: held
       ? listingFormValues(held.listing)
       : {
           places: [],
+          scope: null,
           sale_price_krw: null,
           deposit_krw: null,
           monthly_rent_krw: null,
@@ -227,6 +231,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
           description: "",
         },
     mode: "onBlur",
+    shouldFocusError: false,
   });
   const [photos, setPhotos] = useState<ListingPhoto[]>(
     () => held?.photos.map(({ key, url }) => ({ key, src: url })) ?? [],
@@ -242,14 +247,21 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
     ? DEAL_AMOUNTS[dealType]
     : [];
 
-  const assets = watch("places").flatMap((place) => place.assets ?? []);
-  const offered = OFFERS.map((type): [AssetType, number] => [
-    type,
-    assets.filter(({ asset_type }) => asset_type === type).length,
-  ])
-    .filter(([, count]) => count > 0)
-    .map(([type, count]) => t(`counted.${type}`, { count }))
-    .join(" · ");
+  const places = watch("places");
+  const land = category === "land";
+  const setPlaces = (to: Place[]) => setValue("places", to, { shouldValidate: isSubmitted });
+  const scope = watch("scope");
+  const setScope = (to: typeof scope) => setValue("scope", to, { shouldValidate: isSubmitted });
+
+  // To what is refused first on the page; the form's own order is the one its fields first appeared in.
+  const page = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    if (submitCount === 0) return;
+    const refused = page.current?.querySelector<HTMLElement>(REFUSED_FIELD);
+    refused?.focus();
+    // At the page's edge its label would be cut off: Safari leaves it no margin.
+    refused?.scrollIntoView({ block: "center" });
+  }, [submitCount]);
 
   const refused = useTranslations("listingForm.refused");
   const mutation = useMutation({
@@ -273,12 +285,8 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
 
   return (
     <form
-      onSubmit={handleSubmit(
-        (values) => mutation.mutate(values),
-        // The field moved to is at the page's edge, its label cut off: Safari leaves it no margin.
-        () =>
-          requestAnimationFrame(() => document.activeElement?.scrollIntoView({ block: "center" })),
-      )}
+      ref={page}
+      onSubmit={handleSubmit((values) => mutation.mutate(values))}
       className="space-y-6"
       noValidate
     >
@@ -292,56 +300,31 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
         />
       )}
 
-      <div className="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2">
-        <SelectField
-          name="category"
-          label={tField("category")}
-          options={CATEGORIES}
-          optionLabel={(value) => tValue(`Category.${value}`)}
-          placeholder={t("labels.selectPlaceholder")}
-          register={register}
-          onChoose={(to) =>
-            setValue("places", placesFor(category ?? "", to, getValues("places")), {
-              shouldValidate: isSubmitted,
-            })
-          }
-          error={tErr(errors.category?.message)}
-        />
-        <SelectField
-          name="deal_type"
-          label={tField("deal_type")}
-          options={DEAL_TYPES}
-          optionLabel={(value) => tValue(`DealType.${value}`)}
-          placeholder={t("labels.selectPlaceholder")}
-          register={register}
-          error={tErr(errors.deal_type?.message)}
-        />
-        {amounts.map((name) => (
-          <Controller
-            key={name}
-            control={form}
-            name={name}
-            render={({ field }) => (
-              <Field
-                id={name}
-                label={t("labels.amount", { field: tField(name) })}
-                hint={field.value ? formatPriceKrw(field.value) : undefined}
-                error={tErr(errors[name]?.message)}
-              >
-                {(control) => (
-                  <AmountInput
-                    control={control}
-                    value={field.value}
-                    onChange={field.onChange}
-                    onBlur={field.onBlur}
-                    inputRef={field.ref}
-                  />
-                )}
-              </Field>
-            )}
-          />
-        ))}
-      </div>
+      <ChoiceField
+        name="category"
+        label={tField("category")}
+        options={CATEGORIES}
+        optionLabel={(value) => tValue(`Category.${value}`)}
+        register={register}
+        onChoose={(to) => {
+          const places = getValues("places");
+          const now = placesFor(category ?? "", to, places);
+          setPlaces(now);
+          // Between land and buildings the question is another: it is asked anew.
+          if ((category === "land") !== (to === "land") && scope !== "unsaid") setScope(null);
+        }}
+        error={tErr(errors.category?.message)}
+      />
+      <ChoiceField
+        name="deal_type"
+        label={tField("deal_type")}
+        options={DEAL_TYPES}
+        optionLabel={(value) => tValue(`DealType.${value}`)}
+        register={register}
+        // "All of it" is another thing of a sale and of a lease.
+        onChoose={() => scope !== "part" && scope !== "unsaid" && setScope(null)}
+        error={tErr(errors.deal_type?.message)}
+      />
 
       <Controller
         control={form}
@@ -350,37 +333,80 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
           <PlacesField
             value={field.value}
             onChange={field.onChange}
-            offers={category === "land" ? "land" : "building"}
-            // The refusals above are of the whole list, which React Hook Form keeps at its root once it holds places.
-            error={tErr(errors.places?.message ?? errors.places?.root?.message)}
+            land={land}
+            // A refusal of the whole list, which React Hook Form keeps at its root once it holds places.
+            error={
+              field.value.length === 0
+                ? tErr(errors.places?.message ?? errors.places?.root?.message)
+                : undefined
+            }
             inputRef={field.ref}
           />
         )}
       />
 
+      {category && !land && dealType && (
+        <OfferedField
+          scope={scope}
+          deal={dealType}
+          places={places}
+          error={tErr(errors.scope?.message)}
+          missing={errors.places !== undefined && places.length > 0}
+          onChange={(to, said) => {
+            setPlaces(to);
+            if (said !== scope) setScope(said);
+          }}
+        />
+      )}
+
+      {amounts.length > 0 && (
+        <div className="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2">
+          {amounts.map((name) => (
+            <Controller
+              key={name}
+              control={form}
+              name={name}
+              render={({ field }) => (
+                <Field
+                  id={name}
+                  label={t("labels.amount", { field: tField(name) })}
+                  hint={field.value ? formatPriceKrw(field.value) : undefined}
+                  error={tErr(errors[name]?.message)}
+                >
+                  {(control) => (
+                    <AmountInput
+                      control={control}
+                      value={field.value}
+                      onChange={field.onChange}
+                      onBlur={field.onBlur}
+                      inputRef={field.ref}
+                    />
+                  )}
+                </Field>
+              )}
+            />
+          ))}
+        </div>
+      )}
       <Checkbox {...register("price_negotiable")}>{t("labels.negotiable")}</Checkbox>
 
-      <SelectField
-        name="visibility"
-        label={t("labels.visibility")}
-        options={VISIBILITIES}
-        optionLabel={(value) => tValue(`Visibility.${value}`)}
-        placeholder={t("labels.selectPlaceholder")}
-        register={register}
-        error={tErr(errors.visibility?.message)}
-      />
+      <PhotoManager photos={photos} onChange={setPhotos} onBusyChange={setUploading} />
 
       <Field id="description" label={t("labels.description")}>
         {(control) => <Textarea {...control} rows={6} {...register("description")} />}
       </Field>
 
-      <PhotoManager photos={photos} onChange={setPhotos} onBusyChange={setUploading} />
+      <ChoiceField
+        name="visibility"
+        label={t("labels.visibility")}
+        options={VISIBILITIES}
+        optionLabel={(value) => tValue(`Visibility.${value}`)}
+        register={register}
+        error={tErr(errors.visibility?.message)}
+      />
 
-      {offered ? (
-        <p role="status" className="text-title-md font-semibold text-ink">
-          {t("offering", { what: offered })}
-        </p>
-      ) : null}
+      <FacilitiesFold places={places} onChange={setPlaces} />
+
       {refusal ? (
         <p role="alert" className="text-body-sm text-error">
           {refusal}

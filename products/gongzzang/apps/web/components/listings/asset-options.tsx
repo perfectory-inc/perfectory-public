@@ -16,8 +16,8 @@ import {
 
 type Crane = { lifting_type?: string; capacity_ton?: number };
 
-/** What an asset has (its floor height, power, cranes…): none of it asked for, folded until opened. */
-export function AssetOptions({
+/** What an asset has (its floor height, power, cranes…): none of it asked for. */
+export function AssetFields({
   asset,
   onChange,
 }: {
@@ -42,12 +42,8 @@ export function AssetOptions({
       ))}
     </div>
   );
-  const written = Object.keys(options).length;
   return (
-    <details>
-      <summary className="flex cursor-pointer items-center text-body-sm text-ink underline underline-offset-2 pointer-coarse:min-h-11">
-        {written > 0 ? t("written", { count: written }) : t("open")}
-      </summary>
+    <>
       {fields(asked.slice(0, FIRST_FIELDS))}
       {asked.length > FIRST_FIELDS && (
         <details className="mt-3">
@@ -57,7 +53,7 @@ export function AssetOptions({
           {fields(asked.slice(FIRST_FIELDS))}
         </details>
       )}
-    </details>
+    </>
   );
 }
 
@@ -146,7 +142,7 @@ function OptionField({
   );
 }
 
-function NumberInput({
+export function NumberInput({
   control,
   whole,
   value,

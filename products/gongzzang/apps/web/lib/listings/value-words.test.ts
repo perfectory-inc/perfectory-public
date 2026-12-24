@@ -20,6 +20,8 @@ const UNSAID = new Set([
   "listing_source",
   "operation_type",
   "place_unresolved_reason",
+  // "All of it" is another thing of a sale and of a lease: the form and the detail word it by the deal.
+  "scope",
   "status",
   "structure_type",
 ]);

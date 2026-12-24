@@ -353,6 +353,7 @@ export interface components {
             land_options?: components["schemas"]["LandOptions"];
             /** @description 보이는 순서. */
             order_number: number;
+            part?: components["schemas"]["BuildingPart"];
             /** @description 자산이 놓인 장소의 id: 위치의 유일한 연결. 면적·지목·용도지역·주소·법정동 이름 같은 공식 사실은 매물에 없고 이것으로 조인한다. 해석되기 전에는 null. */
             place_id?: string | null;
             /**
@@ -362,8 +363,13 @@ export interface components {
             place_unresolved_reason?: "pending" | "no_place_id" | null;
             /** @description 자산이 놓인 필지의 PNU, 입력된 그대로. 장소 해석기의 입력일 뿐 조인에는 쓰지 않는다. */
             pnu?: string | null;
+            /**
+             * Format: uuid
+             * @description 호실의 id: 필지의 공개 건물 문서(GET /v1/buildings/by-pnu/{pnu})가 그 호에 단 id. 호 이름·층·전용면적은 거기서 읽는다.
+             */
+            unit_id?: string;
             unit_options?: components["schemas"]["UnitOptions"];
-        };
+        } & (unknown & unknown);
         /** @enum {unknown} */
         AssetType: "building" | "land" | "unit";
         /** @description 건물 자산의 설비. 모르면 비운다. */
@@ -418,6 +424,23 @@ export interface components {
             wastewater_treatment_self?: boolean;
             wastewater_treatment_self_capacity_ton?: number;
             water_supply_usage_ton?: number;
+        };
+        /** @description 건물의 일부만 내놓을 때 올린 사람이 적은 것: 대장이 호로 나누지 않은 건물이라 공개 문서에 없다. 층·넓이·호 번호 가운데 하나는 있다. */
+        BuildingPart: {
+            /** @description 넓이 (㎡). */
+            area_m2?: number;
+            /** @description 내놓은 층들, 공개 건물 문서의 층(floors)과 같은 말로. */
+            floors?: {
+                /**
+                 * @description 지상·지하·옥탑.
+                 * @enum {unknown}
+                 */
+                floor_kind: "above_ground" | "basement" | "rooftop";
+                /** @description 그 종류 안의 층수: 지하 1층은 basement 1. */
+                floor_number: number;
+            }[];
+            /** @description 호 번호, 적은 그대로. */
+            unit_name?: string;
         };
         /** @enum {unknown} */
         Direction: "north" | "northeast" | "east" | "southeast" | "south" | "southwest" | "west" | "northwest";
@@ -534,6 +557,11 @@ export interface components {
             /** @description 매매가 (원). */
             sale_price_krw?: number;
             /**
+             * @description 무엇을 내놓나, 올린 사람의 답: all 은 전부(매매면 땅과 건물, 임대면 건물), building_only 는 땅을 뺀 건물, part 는 호실이나 건물 일부. 토지 매물은 all. 새 매물에는 꼭 있고, 답을 받은 적 없는 옮겨 온 매물에는 없다.
+             * @enum {unknown}
+             */
+            scope?: "all" | "building_only" | "part";
+            /**
              * @description 이 판의 생애 단계. 공개 읽기는 published·paused·closed 인 가장 새 판이 published 일 때 그 판을 낸다. paused 는 사무소·사업자가 멈춘 동안(폐업·휴업·업무정지·사람 0명) 매일 확인이 내린 것이다.
              * @enum {unknown}
              */
@@ -557,7 +585,7 @@ export interface components {
              * @enum {unknown}
              */
             visibility: "private" | "verified_business" | "public";
-        } & (unknown & unknown);
+        } & (unknown & unknown & unknown & unknown);
         /** @description 지도용: 매물마다 대표 장소 필지의 중심점에 놓인 지물 하나. */
         ListingFeatureCollection: {
             features: {
@@ -642,6 +670,11 @@ export interface components {
             primary_pnu?: string | null;
             /** @description 매매가 (원). */
             sale_price_krw?: number;
+            /**
+             * @description 무엇을 내놓나, 올린 사람의 답: all 은 전부(매매면 땅과 건물, 임대면 건물), building_only 는 땅을 뺀 건물, part 는 호실이나 건물 일부. 토지 매물은 all. 새 매물에는 꼭 있고, 답을 받은 적 없는 옮겨 온 매물에는 없다.
+             * @enum {unknown}
+             */
+            scope?: "all" | "building_only" | "part";
             /** @description 태그. */
             tags?: string[];
             /**
@@ -649,7 +682,7 @@ export interface components {
              * @enum {unknown}
              */
             visibility: "private" | "verified_business" | "public";
-        } & (unknown & unknown);
+        } & (unknown & unknown & unknown & unknown);
         ListingPage: {
             listings: components["schemas"]["Listing"][];
             /**
@@ -822,7 +855,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 본문이 계약에 맞지 않거나, 사무소와 사업자 중 하나만 이름 대지 않았다. */
+            /** @description 본문이 계약에 맞지 않거나, 무엇을 내놓는지(scope) 없거나, 사무소와 사업자 중 하나만 이름 대지 않았다. */
             422: {
                 headers: {
                     [name: string]: unknown;

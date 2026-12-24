@@ -3,8 +3,9 @@ import { Badge, Card } from "@gongzzang/ui";
 import { useTranslations } from "next-intl";
 import { PhotoTile } from "@/components/media/photo-grid";
 import { parcelMediaStore } from "@/lib/api/public-auction";
-import { formatPriceKrw } from "@/lib/listings/format";
+import { useOfferedBadges } from "@/lib/listings/offered";
 import { descriptionText, type Listing, lacksBuilding } from "@/lib/listings/platform";
+import { useListingPrice } from "@/lib/listings/price";
 import { storedPhoto } from "@/lib/media/photo-src";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 
@@ -26,13 +27,8 @@ export function ListingCard({ data }: ListingCardProps) {
   const kind = data.category
     ? t(`values.Category.${data.category}`)
     : t(`values.AssetType.${data.asset_type}`);
-  const price =
-    data.deal_type === "sale"
-      ? formatPriceKrw(data.sale_price_krw ?? 0)
-      : t("card.leasePrice", {
-          deposit: formatPriceKrw(data.deposit_krw ?? 0),
-          rent: formatPriceKrw(data.monthly_rent_krw ?? 0),
-        });
+  const price = useListingPrice()(data);
+  const offered = useOfferedBadges(data);
   const text = descriptionText(data.description);
   // The contract leaves an unset price or tag list out: 0 and none (its serde defaults).
   const tags = data.tags ?? [];
@@ -58,9 +54,14 @@ export function ListingCard({ data }: ListingCardProps) {
           </div>
         )}
         <div className="flex flex-col gap-2 p-5">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge variant="default">{kind}</Badge>
             <Badge variant="outline">{t(`values.DealType.${data.deal_type}`)}</Badge>
+            {offered.map((badge) => (
+              <Badge key={badge} variant="outline">
+                {badge}
+              </Badge>
+            ))}
             {data.price_negotiable && <Badge variant="outline">{t("card.negotiable")}</Badge>}
           </div>
           <div className="text-title-lg font-semibold text-ink">{price}</div>

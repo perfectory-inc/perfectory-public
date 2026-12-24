@@ -55,6 +55,7 @@ pub fn fields() -> Value {
         "transaction_method": "direct",
         "deal_type": "sale",
         "visibility": "public",
+        "scope": "all",
         "sale_price_krw": 1_000_000_000,
         "assets": [{ "asset_type": "land", "is_primary": true, "order_number": 1, "pnu": "9999910100100010000" }]
     })
