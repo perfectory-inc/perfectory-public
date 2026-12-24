@@ -25,6 +25,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/places/{place_id}/building-sites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The land of every building that stands on a parcel.
+         * @description # Errors
+         *     No such parcel standing today (404), or a document or the registry copy did not answer (503).
+         */
+        get: operations["building_sites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/places:lookup": {
         parameters: {
             query?: never;
@@ -111,6 +132,43 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description The land of one building register. */
+        BuildingSite: {
+            /**
+             * Format: double
+             * @description The area of the `live` lots together (m²); null with a reason when it is not whole.
+             */
+            land_area_m2?: number | null;
+            /** @description Why `land_area_m2` is null: `lot_unknown`, `lot_without_area`, `lot_without_pnu` or `truncated`. */
+            land_area_unknown_reason?: string | null;
+            /** @description The 대지 and the 부속지번, each parcel once, by today's PNUs. */
+            lots: components["schemas"]["SiteLot"][];
+            /** @description The register (관리건축물대장PK). */
+            mgmt_key?: string | null;
+            /** @description The kind of register (`총괄표제부`, `일반건축물`, …). */
+            register_kind_name?: string | null;
+            /**
+             * Format: double
+             * @description The 대지면적 the 총괄표제부 writes (m²), to compare: neither is corrected by the other.
+             */
+            register_plot_area_m2?: number | null;
+            /** @description The parcel the register is kept under (대지). */
+            site_pnu?: string | null;
+        };
+        /** @description The buildings on a parcel with the land each stands on. */
+        BuildingSites: {
+            /**
+             * Format: double
+             * @description The parcel's own area by the land ledger (m²).
+             */
+            area_m2?: number | null;
+            /** @description The parcel's place. */
+            place_id: string;
+            /** @description The parcel's PNU today. */
+            pnu: string;
+            /** @description One a building register that stands on this parcel and others; empty when none does. */
+            sites: components["schemas"]["BuildingSite"][];
+        };
         /** @description A parcel a lot number or a road address names. */
         LotHit: {
             /**
@@ -249,6 +307,24 @@ export interface components {
             /** @description The query as read. */
             query: string;
         };
+        /** @description One parcel of a building's land. */
+        SiteLot: {
+            /**
+             * Format: double
+             * @description Its area by the land ledger (m²).
+             */
+            area_m2?: number | null;
+            /** @description What says it is gone: `registry` (the place registry) or `merger` (a 합병 of a parcel of the same building). */
+            gone_by?: string | null;
+            /** @description Its place, when the registry knows one. */
+            place_id?: string | null;
+            /** @description The parcel's PNU today. */
+            pnu: string;
+            /** @description `site` (대지) or `attached` (부속지번). */
+            role: string;
+            /** @description `live`; `gone` when an official record says it ended, so it counts for nothing; `unknown` with no record. */
+            state: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -287,6 +363,43 @@ export interface operations {
                 content?: never;
             };
             /** @description The registry copy is missing or did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    building_sites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A parcel's place id */
+                place_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The buildings that stand on this parcel and others, with their land; none is an empty list */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BuildingSites"];
+                };
+            };
+            /** @description No such place, or not a parcel standing today */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description A document or the registry copy did not answer */
             503: {
                 headers: {
                     [name: string]: unknown;

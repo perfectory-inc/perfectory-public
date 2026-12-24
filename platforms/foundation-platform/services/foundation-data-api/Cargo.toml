@@ -20,7 +20,9 @@ anyhow = { workspace = true }
 axum = { workspace = true }
 clap = { workspace = true }
 duckdb = { workspace = true }
+futures-util = { workspace = true }
 meilisearch-sdk = { workspace = true }
+reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal", "sync", "time"] }

@@ -33,6 +33,14 @@ fn service_with(more: &str) -> Result<(Router, tempfile::TempDir), Box<dyn Error
 }
 
 fn state_with(more: &str) -> Result<(AppState, tempfile::TempDir), Box<dyn Error>> {
+    state_over(more, None)
+}
+
+/// [`state_with`], the parcels' documents read from `documents_url`.
+fn state_over(
+    more: &str,
+    documents_url: Option<String>,
+) -> Result<(AppState, tempfile::TempDir), Box<dyn Error>> {
     let dir = tempfile::tempdir()?;
     std::fs::write(dir.path().join("search.key"), "synthetic")?;
     std::fs::write(dir.path().join("said-names.json"), "{}")?;
@@ -45,6 +53,7 @@ fn state_with(more: &str) -> Result<(AppState, tempfile::TempDir), Box<dyn Error
         copy_region: None,
         copy_prefix: None,
         sido: Vec::new(),
+        documents_url,
     };
     Ok((AppState::open(&settings)?, dir))
 }
@@ -328,5 +337,198 @@ async fn the_queryables_are_a_json_schema() -> Outcome {
             .map(axum::http::HeaderValue::as_bytes),
         Some(b"application/schema+json".as_slice())
     );
+    Ok(())
+}
+
+/// A host of served documents: each path's body, `404` for any other, and `502` for one with no body.
+async fn documents(served: Vec<(String, serde_json::Value)>) -> Result<String, Box<dyn Error>> {
+    let served: std::collections::BTreeMap<_, _> = served.into_iter().collect();
+    let app = Router::new().fallback(move |request: Request<Body>| {
+        let found = served.get(request.uri().path()).cloned();
+        async move {
+            match found {
+                Some(serde_json::Value::Null) => (StatusCode::BAD_GATEWAY, String::new()),
+                Some(body) => (StatusCode::OK, body.to_string()),
+                None => (StatusCode::NOT_FOUND, String::new()),
+            }
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let url = format!("http://{}", listener.local_addr()?);
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    Ok(url)
+}
+
+/// The document of a parcel's 부속지번: each side's entries as (register, kind, other parcel).
+fn sub_parcels(
+    pnu: &str,
+    on_other: &[(&str, &str, &str)],
+    from_other: &[(&str, &str, &str)],
+) -> (String, serde_json::Value) {
+    let entries = |side: &[(&str, &str, &str)]| -> Vec<serde_json::Value> {
+        side.iter()
+            .map(|(key, kind, other)| {
+                serde_json::json!({ "mgmt_key": key, "register_kind_name": kind, "other_pnu": other, "other_jibun": null })
+            })
+            .collect()
+    };
+    (
+        format!("/v1/parcels/sub-parcels/by-pnu/{pnu}"),
+        serde_json::json!({ "pnu": pnu, "sub_parcels": {
+            "on_other_parcels": entries(on_other), "on_other_total": on_other.len(),
+            "from_other_parcels": entries(from_other), "from_other_total": from_other.len(),
+        }}),
+    )
+}
+
+/// A parcel's own document: its area by the land ledger and the reasons of its 토지이동 history with code 30.
+fn parcel(pnu: &str, area_m2: f64, merged: &[&str]) -> (String, serde_json::Value) {
+    let history: Vec<_> = merged
+        .iter()
+        .map(|reason| serde_json::json!({ "reason_code": "30", "reason": reason }))
+        .collect();
+    (
+        format!("/v1/parcels/by-pnu/{pnu}"),
+        serde_json::json!({ "pnu": pnu, "characteristics": { "area_m2": area_m2 }, "transfer_history": history }),
+    )
+}
+
+/// Parcel p1 (0001) is the 대지 of the 총괄표제부 K1, whose register names 0002 by its earlier number 0009, 0004
+/// which p1 took in, and 0005 the registry says ended; another register, K2, of p1 stands on p2 as well.
+fn site_documents() -> Vec<(String, serde_json::Value)> {
+    let (p1, p2) = ("9999910101100010000", "9999910101100020000");
+    let k1 = |other| ("K1", "총괄표제부", other);
+    vec![
+        sub_parcels(
+            p1,
+            &[
+                k1("9999910101100090000"),
+                k1("9999910101100040000"),
+                k1("9999910101100050000"),
+                ("K2", "일반건축물", p2),
+            ],
+            &[],
+        ),
+        sub_parcels(p2, &[], &[k1(p1)]),
+        parcel(p1, 100.5, &["4번과 합병"]),
+        parcel(p2, 50.25, &[]),
+        (
+            format!("/v1/parcels/register-masters/by-pnu/{p1}"),
+            serde_json::json!({ "register_masters": { "records": [{ "plot_area_m2": "160.00" }] } }),
+        ),
+    ]
+}
+
+const ENDED: &str =
+    "INSERT INTO place_current VALUES ('parcel', '99', 'p4', 'historic', NULL, NULL, 5);";
+
+#[tokio::test]
+async fn a_buildings_land_is_its_site_and_attached_parcels_from_either_end() -> Outcome {
+    let (state, _dir) = state_over(ENDED, Some(documents(site_documents()).await?))?;
+    let app = router(state);
+    let (status, _, whole) = get(&app, "/v1/places/p1/building-sites").await?;
+    assert_eq!(status, StatusCode::OK, "{whole}");
+    assert_eq!(whole["area_m2"], 100.5);
+    let site = &whole["sites"][0];
+    assert_eq!(site["mgmt_key"], "K1");
+    assert_eq!(site["land_area_m2"], 150.75);
+    assert_eq!(site["register_plot_area_m2"], 160.0);
+    let lots: Vec<_> = site["lots"]
+        .as_array()
+        .ok_or("no lots")?
+        .iter()
+        .map(|lot| {
+            let told = |name: &str| lot[name].as_str().unwrap_or("-").to_owned();
+            (
+                told("pnu"),
+                told("place_id"),
+                told("role"),
+                told("state"),
+                told("gone_by"),
+            )
+        })
+        .collect();
+    let lot = |pnu: &str, place: &str, role: &str, state: &str, by: &str| {
+        (
+            pnu.to_owned(),
+            place.to_owned(),
+            role.to_owned(),
+            state.to_owned(),
+            by.to_owned(),
+        )
+    };
+    assert_eq!(
+        lots,
+        [
+            lot("9999910101100010000", "p1", "site", "live", "-"),
+            lot("9999910101100020000", "p2", "attached", "live", "-"),
+            lot("9999910101100040000", "-", "attached", "gone", "merger"),
+            lot("9999910101100050000", "p4", "attached", "gone", "registry"),
+        ]
+    );
+    assert_eq!(whole["sites"][1]["mgmt_key"], "K2");
+    assert!(whole["sites"][1]["register_plot_area_m2"].is_null());
+
+    // Asked from the attached parcel: the same register whole, and no other of its site's.
+    let (_, _, attached) = get(&app, "/v1/places/p2/building-sites").await?;
+    assert_eq!(attached["area_m2"], 50.25);
+    assert_eq!(attached["sites"].as_array().map(Vec::len), Some(1));
+    assert_eq!(attached["sites"][0], *site);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_buildings_land_is_never_told_short() -> Outcome {
+    let p1 = "9999910101100010000";
+    // The merger's sentence is gone from the history: nothing says what became of the parcel.
+    let mut unknown = site_documents();
+    unknown.retain(|(path, _)| *path != format!("/v1/parcels/by-pnu/{p1}"));
+    unknown.push(parcel(p1, 100.5, &[]));
+    let (state, _dir) = state_over(ENDED, Some(documents(unknown).await?))?;
+    let (status, _, body) = get(&router(state), "/v1/places/p1/building-sites").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body["sites"][0]["land_area_m2"].is_null());
+    assert_eq!(body["sites"][0]["land_area_unknown_reason"], "lot_unknown");
+
+    // A list that was cut, asked from either end.
+    let mut cut = site_documents();
+    cut[0].1["sub_parcels"]["on_other_total"] = 101.into();
+    let (state, _dir) = state_over(ENDED, Some(documents(cut).await?))?;
+    let app = router(state);
+    for place in ["p1", "p2"] {
+        let (_, _, body) = get(&app, &format!("/v1/places/{place}/building-sites")).await?;
+        assert_eq!(
+            body["sites"][0]["land_area_unknown_reason"], "truncated",
+            "{place}"
+        );
+    }
+
+    // A document that does not answer is no answer, not an unknown parcel.
+    let mut failing = site_documents();
+    failing.push((
+        "/v1/parcels/by-pnu/9999910101100040000".to_owned(),
+        serde_json::Value::Null,
+    ));
+    let (state, _dir) = state_over(ENDED, Some(documents(failing).await?))?;
+    let app = router(state);
+    let asked = get(&app, "/v1/places/p1/building-sites").await?;
+    assert_eq!(asked.0, StatusCode::SERVICE_UNAVAILABLE);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_parcel_with_no_attached_parcel_has_no_site_and_a_place_that_is_none_is_not_found(
+) -> Outcome {
+    let alone = vec![parcel("9999910101100020000", 7.0, &[])];
+    let (state, _dir) = state_over("", Some(documents(alone).await?))?;
+    let app = router(state);
+    let (status, _, body) = get(&app, "/v1/places/p2/building-sites").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["area_m2"], 7.0);
+    assert_eq!(body["sites"], serde_json::json!([]));
+    for place in ["none", "p3"] {
+        let (status, _, _) = get(&app, &format!("/v1/places/{place}/building-sites")).await?;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{place}");
+    }
     Ok(())
 }
