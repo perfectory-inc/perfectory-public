@@ -413,7 +413,7 @@ pub struct MemberApiClient {
 }
 
 impl MemberApiClient {
-    /// A client of the member API at `base_url` (the API edge).
+    /// A client of the member API at `base_url`.
     ///
     /// # Errors
     /// The URL is not a Foundation endpoint, or the HTTP client cannot be built.
