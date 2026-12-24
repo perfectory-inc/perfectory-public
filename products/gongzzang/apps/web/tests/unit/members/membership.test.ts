@@ -1,3 +1,5 @@
+// @vitest-environment node
+// Node's Response, like a browser's, gives its body once; happy-dom's gives it again.
 import ky from "ky";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 

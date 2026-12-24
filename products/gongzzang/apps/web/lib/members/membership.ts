@@ -8,6 +8,7 @@
 import { isHTTPError } from "ky";
 import { z } from "zod";
 import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
+import { refusalOf } from "@/lib/api/refusal";
 
 export const TERMS_KINDS = [
   "terms_of_service",
@@ -113,7 +114,7 @@ async function answered(call: () => Promise<unknown>): Promise<SignUpResult> {
     return { kind: "joined" };
   } catch (error) {
     if (!isHTTPError(error)) throw error;
-    const problem = await problemOf(error.response);
+    const problem = problemOf(error);
     if (problem.type?.endsWith("/member-linked")) return { kind: "linked" };
     if (problem.type?.endsWith("/member-leaving")) return { kind: "leaving" };
     if (problem.terms) return { kind: "consentRequired", terms: problem.terms };
@@ -171,31 +172,20 @@ export async function withConsent<T>(
     return await request();
   } catch (error) {
     if (!isHTTPError(error) || error.response.status !== 403) throw error;
-    const { terms } = await problemOf(error.response.clone());
+    const { terms } = problemOf(error);
     if (!terms || !(await ask(terms))) throw error;
     return request();
   }
 }
 
-async function problemOf(
-  response: Response,
-): Promise<{ type?: string; title?: string; terms?: ConsentAction }> {
-  try {
-    const body: unknown = await response.json();
-    const { type, title, terms } = (body ?? {}) as {
-      type?: unknown;
-      title?: unknown;
-      terms?: unknown;
-    };
-    const action = ConsentActionSchema.safeParse(terms);
-    return {
-      ...(typeof type === "string" ? { type } : {}),
-      ...(typeof title === "string" && title.length > 0 ? { title } : {}),
-      ...(typeof type === "string" && type.endsWith("/consent-required") && action.success
-        ? { terms: action.data }
-        : {}),
-    };
-  } catch {
-    return {};
-  }
+function problemOf(error: unknown): { type?: string; title?: string; terms?: ConsentAction } {
+  const { type, title, terms } = refusalOf(error);
+  const action = ConsentActionSchema.safeParse(terms);
+  return {
+    ...(typeof type === "string" ? { type } : {}),
+    ...(typeof title === "string" && title.length > 0 ? { title } : {}),
+    ...(typeof type === "string" && type.endsWith("/consent-required") && action.success
+      ? { terms: action.data }
+      : {}),
+  };
 }

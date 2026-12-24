@@ -33,9 +33,9 @@ export function BrokerageJoin({ code }: { readonly code: string }): React.ReactE
       joinBrokerage(code, await identityToken(verification)),
     onMutate: () => setRefusal(null),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: BROKERAGES_QUERY_KEY }),
-    onError: async (error) => {
+    onError: (error) => {
       const stopped = identityRefusal(error);
-      setRefusal(stopped ? tIdentity(stopped) : ((await claimRefusal(error)) ?? t("join.error")));
+      setRefusal(stopped ? tIdentity(stopped) : (claimRefusal(error) ?? t("join.error")));
     },
   });
 

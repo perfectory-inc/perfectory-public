@@ -34,9 +34,9 @@ export function SignUpForm({
       signUp([...chosen], await identityToken(verification)),
     onMutate: () => setFailure(null),
     // The window was blocked or not finished, or the API refused to start one (`본인인증 준비 중` before NICE's values).
-    onError: async (error) => {
+    onError: (error) => {
       const stopped = identityRefusal(error);
-      setFailure(stopped ? tIdentity(stopped) : await claimRefusal(error));
+      setFailure(stopped ? tIdentity(stopped) : claimRefusal(error));
     },
     onSuccess: (result) => {
       if (result.kind === "joined") {

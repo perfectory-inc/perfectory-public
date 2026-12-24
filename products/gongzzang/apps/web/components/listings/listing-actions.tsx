@@ -58,9 +58,9 @@ export function ListingActions({ listing }: { listing: Listing }): React.ReactEl
     onSuccess(_, to) {
       toast.success(t(to === "close" ? `${close ?? "close"}Done` : `${to}Done`));
     },
-    async onError(error) {
+    onError(error) {
       if (isHTTPError(error) && error.response.status === 412) toast.error(t("moved"));
-      else toast.error(await listingRefusal(error, t("error"), refused));
+      else toast.error(listingRefusal(error, t("error"), refused));
     },
     onSettled() {
       void queryClient.invalidateQueries({ queryKey: MY_LISTINGS_KEY });

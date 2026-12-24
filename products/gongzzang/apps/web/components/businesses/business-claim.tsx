@@ -145,8 +145,7 @@ export function BusinessClaim(): React.ReactElement {
       setFilling(true);
       setCertificateNote(t(reading.business_no ? "certificate.read" : "certificate.unread"));
     },
-    onError: async (error) =>
-      setCertificateNote((await claimRefusal(error)) ?? t("certificate.error")),
+    onError: (error) => setCertificateNote(claimRefusal(error) ?? t("certificate.error")),
   });
 
   const claim = useMutation({
@@ -158,9 +157,9 @@ export function BusinessClaim(): React.ReactElement {
       ),
     onMutate: () => setRefusal(null),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: BUSINESSES_QUERY_KEY }),
-    onError: async (error) => {
+    onError: (error) => {
       const stopped = identityRefusal(error);
-      setRefusal(stopped ? tIdentity(stopped) : ((await claimRefusal(error)) ?? t("claim.error")));
+      setRefusal(stopped ? tIdentity(stopped) : (claimRefusal(error) ?? t("claim.error")));
     },
   });
 

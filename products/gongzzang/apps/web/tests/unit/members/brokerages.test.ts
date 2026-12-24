@@ -1,3 +1,5 @@
+// @vitest-environment node
+// Node's Response, like a browser's, gives its body once; happy-dom's gives it again.
 import ky from "ky";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -91,11 +93,11 @@ describe("중개사 인증", () => {
       422,
       JSON.stringify({ title: "중개사 명부에서 찾지 못했어요" }),
     );
-    expect(await claimRefusal(error)).toBe("중개사 명부에서 찾지 못했어요");
+    expect(claimRefusal(error)).toBe("중개사 명부에서 찾지 못했어요");
   });
 
   it("제목이 없거나 HTTP 거절이 아니면 사유가 없어요", async () => {
-    expect(await claimRefusal(await refusedWith(502, "not json"))).toBeNull();
-    expect(await claimRefusal(new Error("network"))).toBeNull();
+    expect(claimRefusal(await refusedWith(502, "not json"))).toBeNull();
+    expect(claimRefusal(new Error("network"))).toBeNull();
   });
 });
