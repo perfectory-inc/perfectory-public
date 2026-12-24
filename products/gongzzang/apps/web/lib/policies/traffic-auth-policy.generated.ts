@@ -64,7 +64,7 @@ export const GENERATED_AUTH_RATE_ROUTE_POLICIES: readonly GeneratedAuthRateRoute
     rate: {
       keyPrefix: "auth:sign-in",
       keyStrategy: "client_ip",
-      limit: 30,
+      limit: 300,
       windowSec: 60,
       problemType: "auth/too-many-requests",
     },
