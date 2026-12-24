@@ -8,6 +8,8 @@ export type TextProps = {
   color?: Exclude<FgName, "disabled" | "inverse">;
   strong?: boolean;
   nowrap?: boolean;
+  /** 사람이 적은 긴 글: 줄바꿈을 그대로 둔다. */
+  lines?: boolean;
   as?: "span" | "p" | "h1" | "h2" | "h3" | "strong" | "time";
   id?: string;
   title?: string;
@@ -21,12 +23,13 @@ export function Text({
   color,
   strong,
   nowrap,
+  lines,
   as: Tag = "span",
   children,
   ...rest
 }: TextProps) {
   return (
-    <Tag {...rest} className={cls("text", { typography, color, strong, nowrap })}>
+    <Tag {...rest} className={cls("text", { typography, color, strong, nowrap, lines })}>
       {children}
     </Tag>
   );

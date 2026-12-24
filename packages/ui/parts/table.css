@@ -44,3 +44,12 @@
 .table__cell--nowrap {
   white-space: nowrap;
 }
+
+/* 펼친 줄과 그 아래는 한 묶음이다. */
+.table__cell--opened {
+  border-bottom: 0;
+}
+
+.table__cell--below {
+  padding-bottom: 16px;
+}
