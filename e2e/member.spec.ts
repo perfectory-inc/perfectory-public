@@ -26,7 +26,12 @@ test("회원: 로그인 단추를 두 번 눌러도 한 번 로그인된다", as
   await expect(page.getByRole("heading", { name: "내 정보" })).toBeVisible();
 });
 
-test("옛 회원: 옛 비밀번호로 바로 로그인되고, 회원이라 약관만 다시 묻는다", async ({ page }) => {
-  await signIn(page, "/consents", setting("OLD_LOGIN"), setting("OLD_PASSWORD"));
-  await expect(page.getByRole("heading", { name: /^(바뀐 약관에 동의해 주세요|동의 관리)$/ })).toBeVisible();
-});
+for (const [who, login] of [
+  ["메일을 확인한", "OLD_LOGIN"],
+  ["메일을 확인하지 않은", "OLD_UNCONFIRMED"],
+] as const) {
+  test(`${who} 옛 회원: 옛 비밀번호로 바로 로그인되고, 회원이라 약관만 다시 묻는다`, async ({ page }) => {
+    await signIn(page, "/consents", setting(login), setting("OLD_PASSWORD"));
+    await expect(page.getByRole("heading", { name: /^(바뀐 약관에 동의해 주세요|동의 관리)$/ })).toBeVisible();
+  });
+}
