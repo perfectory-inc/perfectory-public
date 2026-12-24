@@ -189,7 +189,9 @@ export const ACTION_LABELS: Record<string, string> = {
 const OBJECT_LABELS: Record<string, string> = {
   audit: "감사 기록",
   audit_source: "가져오는 기록",
+  aws_resource: "AWS 자원",
   commit: "배포한 코드",
+  gold_unit: "내보내는 자료",
   job: "작업",
   lane: "작업",
   listing: "매물",
@@ -197,6 +199,25 @@ const OBJECT_LABELS: Record<string, string> = {
   map_feature: "지도의 도형",
   member: "회원",
   pull_request: "코드 변경",
+  release: "배포",
+  silver_lane: "작업",
+};
+
+/** The member service names every object `member`; the action says what its id is. */
+const MEMBER_OBJECT_LABELS: [RegExp, string][] = [
+  [/^terms\./, "약관 초안"],
+  [/^organization\./, "회사나 사무소"],
+  [/^customer\./, "받는 회사"],
+  [/^inquiry\./, "문의"],
+  [/^staff\.sign_/, "직원"],
+];
+
+/** Where a look had no one object, what the writers put in place of its id. */
+const NO_ONE_OBJECT: Record<string, string> = {
+  documents: "서류 여러 건",
+  inquiries: "문의 여러 건",
+  phone: "전화번호로 찾은 회원",
+  review: "여러 건",
 };
 
 const APPLIED_VIA_LABELS: Record<string, string> = {
@@ -221,7 +242,12 @@ export const sourceText = (source: string) => named(SOURCE_LABELS, source);
 export const resultText = (result: string) => named(RESULT_LABELS, result);
 
 /** What was changed: its kind, and its id short enough for a row. */
-export const objectText = (type: string, id: string) => `${named(OBJECT_LABELS, type)} ${isUuid(id) ? shortId(id) : id}`;
+export function objectText(type: string, id: string, action = ""): string {
+  const none = NO_ONE_OBJECT[id];
+  const kind = (type === "member" && MEMBER_OBJECT_LABELS.find(([of]) => of.test(action))?.[1]) || named(OBJECT_LABELS, type);
+  if (none) return type === "member" ? none : `${kind} ${none}`;
+  return `${kind} ${isUuid(id) ? shortId(id) : id}`;
+}
 
 export const appliedViaText = (kind: string, ref: string | null | undefined) =>
   [named(APPLIED_VIA_LABELS, kind), ref].filter(Boolean).join(" ");
