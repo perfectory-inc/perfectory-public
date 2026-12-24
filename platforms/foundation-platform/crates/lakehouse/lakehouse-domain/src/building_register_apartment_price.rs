@@ -1,98 +1,21 @@
 //! Headerless HUB apartment-price observations.
 
-use crate::lakehouse::{
-    LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
-    LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
-    LakehouseWriteDistribution,
+use crate::{
+    hub_lane_family::{hub_release_columns, hub_release_table},
+    lakehouse::{LakehouseColumn, LakehouseTableContract},
 };
 
-const COLUMNS: &[LakehouseColumn] = &[
-    LakehouseColumn {
-        name: "mgmt_key",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "sigungu_cd",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "bjdong_cd",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "san_gubun",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "bonbeon",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "bubeon",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "base_date",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "price_won",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "notice_date",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "pnu",
-        logical_type: "string",
-        required: false,
-    },
-    LakehouseColumn {
-        name: "raw_columns",
-        logical_type: "array<string>",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "vintage",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_record_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_part_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_line_number",
-        logical_type: "long",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_snapshot_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "ingested_at_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-];
+const COLUMNS: [LakehouseColumn; 18] = hub_release_columns([
+    "mgmt_key",
+    "sigungu_cd",
+    "bjdong_cd",
+    "san_gubun",
+    "bonbeon",
+    "bubeon",
+    "base_date",
+    "price_won",
+    "notice_date",
+]);
 
 /// The apartment-price vintages stored as versions under the entity's name.
 ///
@@ -115,51 +38,14 @@ pub const SILVER_BUILDING_REGISTER_APARTMENT_PRICE: LakehouseTableContract =
 /// The host's one-time migration writes it, equal per vintage to that
 /// vintage's full copy on every source column. Lakekeeper holds this shape under the entity's
 /// name, [`SILVER_BUILDING_REGISTER_APARTMENT_PRICE`].
+///
+/// A correction notice repeats a key within a vintage, so a key's version is all of its
+/// rows of one commit: ordered by the vintage, then the commit's instant (a vintage loaded
+/// again after a partial load), every tie current.
 pub const SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS: LakehouseTableContract =
-    LakehouseTableContract {
-        table_name: crate::TableName::new("silver.building_register_apartment_price_versions"),
-        layer: LakehouseLayer::Silver,
-        physical_format: LakehousePhysicalFormat::Parquet,
-        serving_role: LakehouseServingRole::Canonical,
-        current_row_predicate: None,
-        // A correction notice repeats a key within a vintage, so a key's version is all of its
-        // rows of one commit: ordered by the vintage, then the commit's instant (a vintage loaded
-        // again after a partial load), every tie current.
-        row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-            key: &["mgmt_key", "base_date"],
-            newest_first: &["vintage", "ingested_at_utc"],
-            removal_column: Some("row_state"),
-            keep_ties: true,
-        }),
-        columns: VERSION_COLUMNS,
-        partition_spec: &["vintage"],
-        sort_order: &["pnu", "mgmt_key", "base_date"],
-        write_distribution: LakehouseWriteDistribution::Hash,
-        quality_gates: &[
-            "append_only",
-            "raw_columns_not_null",
-            "vintage_not_null",
-            "source_part_id_not_null",
-        ],
-        load: LakehouseLoadUnit::Object {
-            column: "source_part_id",
-            object_prefix: None,
-            object_suffix_separator: None,
-        },
-    };
-
-/// The observation's columns and the removal marker's: `removed` on a marker,
-/// null on every row the source holds.
-const VERSION_COLUMNS: &[LakehouseColumn] = &{
-    let mut columns = [LakehouseColumn {
-        name: "row_state",
-        logical_type: "string",
-        required: false,
-    }; COLUMNS.len() + 1];
-    let mut index = 0;
-    while index < COLUMNS.len() {
-        columns[index] = COLUMNS[index];
-        index += 1;
-    }
-    columns
-};
+    hub_release_table(
+        crate::TableName::new("silver.building_register_apartment_price_versions"),
+        &["mgmt_key", "base_date"],
+        &["pnu", "mgmt_key", "base_date"],
+        &COLUMNS,
+    );

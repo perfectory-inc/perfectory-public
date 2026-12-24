@@ -1,108 +1,39 @@
 //! HUB 건축인허가 가설건축물: one row per temporary building report on a site.
 
-use crate::lakehouse::{
-    LakehouseColumn, LakehouseCurrentRowLatest, LakehouseLayer, LakehouseLoadUnit,
-    LakehousePhysicalFormat, LakehouseRowVersions, LakehouseServingRole, LakehouseTableContract,
-    LakehouseWriteDistribution,
+use crate::{
+    hub_lane_family::{hub_release_columns, hub_release_table},
+    lakehouse::{LakehouseColumn, LakehouseTableContract},
 };
 
-const fn text(name: &'static str) -> LakehouseColumn {
-    LakehouseColumn {
-        name,
-        logical_type: "string",
-        required: false,
-    }
-}
-
-const COLUMNS: &[LakehouseColumn] = &[
+const COLUMNS: [LakehouseColumn; 27] = hub_release_columns([
     // The SHA-256 of the row: the provider's 관리허가대장PK repeats across a permit's rows.
-    text("mgmt_key"),
-    text("permit_mgmt_key"),
-    text("sigungu_cd"),
-    text("bjdong_cd"),
-    text("san_gubun"),
-    text("bonbeon"),
-    text("bubeon"),
-    text("whole_building_area_m2"),
-    text("whole_floor_area_m2"),
-    text("plot_area_m2"),
-    text("existence_expiry_date"),
-    text("structure_code"),
-    text("structure_name"),
-    text("main_purpose_code"),
-    text("main_purpose_name"),
-    text("building_area_m2"),
-    text("total_floor_area_m2"),
-    text("ground_floor_count"),
-    text("pnu"),
-    LakehouseColumn {
-        name: "raw_columns",
-        logical_type: "array<string>",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "vintage",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_record_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_part_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_line_number",
-        logical_type: "long",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "source_snapshot_id",
-        logical_type: "string",
-        required: true,
-    },
-    LakehouseColumn {
-        name: "ingested_at_utc",
-        logical_type: "timestamp",
-        required: true,
-    },
-    // `removed` on a removal marker; null on every row the source holds.
-    text("row_state"),
-];
+    "mgmt_key",
+    "permit_mgmt_key",
+    "sigungu_cd",
+    "bjdong_cd",
+    "san_gubun",
+    "bonbeon",
+    "bubeon",
+    "whole_building_area_m2",
+    "whole_floor_area_m2",
+    "plot_area_m2",
+    "existence_expiry_date",
+    "structure_code",
+    "structure_name",
+    "main_purpose_code",
+    "main_purpose_name",
+    "building_area_m2",
+    "total_floor_area_m2",
+    "ground_floor_count",
+]);
 
 /// Append-only temporary-building observations, keyed by their own content. Values stay the provider's text.
-pub const SILVER_BUILDING_PERMIT_TEMPORARY_BUILDING: LakehouseTableContract =
-    LakehouseTableContract {
-        table_name: crate::TableName::new("silver.building_permit_temporary_building"),
-        layer: LakehouseLayer::Silver,
-        physical_format: LakehousePhysicalFormat::Parquet,
-        serving_role: LakehouseServingRole::Canonical,
-        current_row_predicate: None,
-        // A row is its own key: a monthly release appends only rows it has not held and a removal
-        // marker per row it no longer holds. Repeated rows stay one key's set.
-        row_versions: LakehouseRowVersions::LatestPerKey(LakehouseCurrentRowLatest {
-            key: &["mgmt_key"],
-            newest_first: &["vintage", "ingested_at_utc"],
-            removal_column: Some("row_state"),
-            keep_ties: true,
-        }),
-        columns: COLUMNS,
-        partition_spec: &["vintage"],
-        sort_order: &["pnu", "mgmt_key"],
-        write_distribution: LakehouseWriteDistribution::Hash,
-        quality_gates: &[
-            "append_only",
-            "raw_columns_not_null",
-            "vintage_not_null",
-            "source_part_id_not_null",
-        ],
-        load: LakehouseLoadUnit::Object {
-            column: "source_part_id",
-            object_prefix: None,
-            object_suffix_separator: None,
-        },
-    };
+///
+/// A row is its own key: a monthly release appends only rows it has not held and a removal
+/// marker per row it no longer holds. Repeated rows stay one key's set.
+pub const SILVER_BUILDING_PERMIT_TEMPORARY_BUILDING: LakehouseTableContract = hub_release_table(
+    crate::TableName::new("silver.building_permit_temporary_building"),
+    &["mgmt_key"],
+    &["pnu", "mgmt_key"],
+    &COLUMNS,
+);
