@@ -176,6 +176,58 @@ fn a_parcel_is_copied_with_its_newest_point_or_none() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Little-endian WKB of one polygon of `rings`.
+fn polygon(rings: &[&[(f64, f64)]]) -> anyhow::Result<Vec<u8>> {
+    let mut wkb = vec![1, 3, 0, 0, 0];
+    wkb.extend(u32::try_from(rings.len())?.to_le_bytes());
+    for ring in rings {
+        wkb.extend(u32::try_from(ring.len())?.to_le_bytes());
+        for (lon, lat) in *ring {
+            wkb.extend(lon.to_le_bytes());
+            wkb.extend(lat.to_le_bytes());
+        }
+    }
+    Ok(wkb)
+}
+
+#[test]
+fn a_boundary_is_copied_as_its_rising_edges_from_south_to_north() -> anyhow::Result<()> {
+    let outer = [
+        (127.1230, 36.1230),
+        (127.1239, 36.1230),
+        (127.1239, 36.1239),
+        (127.1230, 36.1239),
+        (127.1230, 36.1230),
+    ];
+    let hole = [
+        (127.1234, 36.1234),
+        (127.1236, 36.1234),
+        (127.123_512_345_678, 36.1236),
+        (127.1234, 36.1234),
+    ];
+    let connection = Connection::open_in_memory()?;
+    complexes::write_edges(
+        &connection,
+        "edges",
+        &[("c1".to_owned(), polygon(&[&outer, &hole])?)],
+    )?;
+    let copied = connection
+        .prepare("SELECT concat_ws(' ', complex_id, x1, y1, x2, y2) FROM edges ORDER BY ALL")?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        copied,
+        [
+            "c1 127.123 36.123 127.123 36.1239",
+            "c1 127.1234 36.1234 127.1235123 36.1236",
+            "c1 127.1236 36.1234 127.1235123 36.1236",
+            "c1 127.1239 36.123 127.1239 36.1239",
+        ],
+        "a level edge is never crossed, and a hole's edges count as the outside's do"
+    );
+    Ok(())
+}
+
 /// The copy's record from before it held the points names no snapshot of them, so the lane writes the copy again.
 #[test]
 fn a_copy_from_before_the_points_is_written_again() -> anyhow::Result<()> {
@@ -184,6 +236,7 @@ fn a_copy_from_before_the_points_is_written_again() -> anyhow::Result<()> {
     )?;
     let now = CopyHeads {
         markers: 5,
+        complexes: 6,
         ..held.heads
     };
     assert_ne!(held.heads, now);

@@ -22,9 +22,9 @@ use catalog_domain::{
     static_file_asset_id_for_build, static_release_id_for_build, static_release_martin_source_id,
     static_release_pmtiles_object_key, ActiveTileSource, BuildEvidenceDigest,
     CanonicalIcebergSnapshotId, CatalogError, CatalogMutationKind, FeatureIdProperty,
-    MembershipAssertedBy, PmtilesChecksum, RuntimeTileLayer, RuntimeTileLineage,
-    RuntimeTilesUrlTemplate, ServingGeneration, ServingSourceKind, ValidatedPmtilesArtifact,
-    VectorTileBuildKind, VectorTileBuildOutcome, VectorTileBuildStatus, VectorTileRuntimeManifest,
+    PmtilesChecksum, RuntimeTileLayer, RuntimeTileLineage, RuntimeTilesUrlTemplate,
+    ServingGeneration, ServingSourceKind, ValidatedPmtilesArtifact, VectorTileBuildKind,
+    VectorTileBuildOutcome, VectorTileBuildStatus, VectorTileRuntimeManifest,
     CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
 };
 use catalog_infrastructure::PgCatalogUnitOfWork;

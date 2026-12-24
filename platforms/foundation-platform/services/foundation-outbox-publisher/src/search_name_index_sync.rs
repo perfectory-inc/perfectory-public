@@ -83,6 +83,7 @@ pub struct IndexContract {
     places: PlaceCopy,
     regions: RegionCopy,
     roads: RoadCopy,
+    complexes: ComplexCopy,
     pub settings: Settings,
 }
 
@@ -134,8 +135,16 @@ struct RoadCopy {
     table: String,
 }
 
+/// The complexes' boundary table, and the copy's table of its edges.
+#[derive(Debug, Deserialize)]
+struct ComplexCopy {
+    shapes: String,
+    table: String,
+}
+
 /// The snapshots the copy is written from: the registry's, the bridge's, the code-current table's,
-/// the road addresses' and the parcels' marker points' (0 in a record from before the copy held them).
+/// the road addresses', the parcels' marker points' and the complexes' boundaries' (the last two 0 in a
+/// record from before the copy held them).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CopyHeads {
     registry: i64,
@@ -144,6 +153,8 @@ pub struct CopyHeads {
     addresses: i64,
     #[serde(default)]
     markers: i64,
+    #[serde(default)]
+    complexes: i64,
 }
 
 /// What the copy's record says about it: the parcel codes it holds and the snapshots it was written from.
@@ -425,7 +436,8 @@ fn rank_registry(connection: &Connection, copy: &ParcelCopy) -> anyhow::Result<(
 /// current parcel codes sorted by code, every place's current row and every version; of the
 /// index table's names already read (`search_versions`), the regions in force nationwide less the
 /// codes the code-current table at `codes_head` says moved, and those moves; of the road addresses
-/// at their head and `scope`, every building number of a road with the served parcel it stands on.
+/// at their head and `scope`, every building number of a road with the served parcel it stands on; and
+/// nationwide the edges of the complexes' boundaries.
 /// Every current row is the table contract's rule.
 fn write_parcel_copy(
     connection: &Connection,
@@ -524,6 +536,12 @@ fn write_parcel_copy(
         &format!("parcel_copy.{}", contract.roads.table),
         &format!("parcel_copy.{}", copy.table),
         &parts,
+    )?;
+    complexes::write(
+        connection,
+        &contract.complexes,
+        heads.complexes,
+        &format!("parcel_copy.{}", contract.complexes.table),
     )?;
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE serving_region_moves AS \
@@ -1140,6 +1158,7 @@ pub async fn run() -> anyhow::Result<()> {
         codes: copy_pin(&catalog, &contract.regions.codes, "region moves").await?,
         addresses: copy_pin(&catalog, &contract.roads.addresses, "road addresses").await?,
         markers: copy_pin(&catalog, &contract.parcels.markers, "marker points").await?,
+        complexes: copy_pin(&catalog, &contract.complexes.shapes, "complex boundaries").await?,
     };
     // A new copy when the store's is of other snapshots or a code change asks it whole.
     let copy_path = (whole || record.as_ref().is_none_or(|held| held.about.heads != heads))
@@ -1201,5 +1220,6 @@ pub async fn run() -> anyhow::Result<()> {
     Ok(())
 }
 
+mod complexes;
 #[cfg(test)]
 mod tests;
