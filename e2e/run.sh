@@ -274,18 +274,19 @@ contract '.database.foundation as $db | [.secrets.declared | to_entries[] | sele
 import boto3, json, sys
 at = {'endpoint_url': 'http://127.0.0.1:5000', 'region_name': '$REGION', 'aws_access_key_id': 'e2e', 'aws_secret_access_key': 'e2e'}
 for secret in json.load(sys.stdin): boto3.client('secretsmanager', **at).create_secret(**secret)"
-# standing <tax office's code> <what the run's counts must say> <the listing's status after it>
+# standing <tax office's code> <what the run's counts must say> <whether the listing is out after it, and how many the public sees>
 standing() {
   local counts status
   tax_office_says "$1"
   once standing >"$RUN/standing.log" 2>&1 || { cat "$RUN/standing.log"; return 1; }
   counts="$(sed -n 's/.*member standing: //p' "$RUN/standing.log" | tail -1)"
-  status="$(compose exec -T db psql --no-psqlrc --set ON_ERROR_STOP=1 -At -U "$DB_ADMIN" -d foundation -c 'SELECT status FROM listing.listing_current')"
-  echo "the tax office says '$1': $counts, the listing is $status"
+  status="$(compose exec -T db psql --no-psqlrc --set ON_ERROR_STOP=1 -At -U "$DB_ADMIN" -d foundation -c 'SELECT publication FROM listing.listing')"
+  status+=" $(at "$API_HOST" /v1/listings | jq '.items | length')"
+  echo "the tax office says '$1': $counts, the listing is $status seen"
   { [[ "$status" == "$3" ]] && jq -e "$2" >/dev/null <<<"$counts"; } || { cat "$RUN/standing.log"; return 1; }
 }
-standing "" '.businesses_asked == 1 and .businesses_unknown == 1 and .listings_paused == 0 and .business_ended == 0' published
-standing 02 '.businesses_paused == 1 and .listings_paused == 1 and .business_ended == 0' paused
-standing 01 '.businesses_changed == 1 and .listings_resumed == 1' published
-standing 03 '.business_ended == 1 and .listings_closed == 1' closed
+standing "" '.businesses_asked == 1 and .businesses_unknown == 1 and .business_ended == 0' "published 1"
+standing 02 '.businesses_paused == 1 and .business_ended == 0' "published 0"
+standing 01 '.businesses_changed == 1 and .listings_closed == 0' "published 1"
+standing 03 '.business_ended == 1 and .listings_closed == 1' "closed 0"
 compose down --volumes --timeout 1
