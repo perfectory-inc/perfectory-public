@@ -96,6 +96,10 @@ pub(crate) struct Definition {
     /// file. A fact a contract holds (a code list, a rule's number) is read there and spelled in no SQL.
     #[serde(default)]
     pub(crate) contracts: BTreeMap<String, String>,
+    /// Each function the folder's SQL calls, by its name: the file that makes it. A rule more than one SQL needs is
+    /// written there once. `@name@` in the file is the contract file `name`, a JSON literal.
+    #[serde(default)]
+    pub(crate) functions: BTreeMap<String, String>,
     /// Each table made once, before the parts are cut, by the name the SQL reads it under.
     #[serde(default)]
     pub(crate) steps: BTreeMap<String, StepDefinition>,
@@ -198,6 +202,8 @@ pub struct DatasetStage {
     parcels: Option<String>,
     reads: Vec<RowSet>,
     lookups: Vec<Lookup>,
+    /// The statements that make the functions the SQL calls.
+    functions: Vec<String>,
     steps: Vec<Step>,
     sql: String,
     renumbering_reissues: Vec<&'static str>,
@@ -207,9 +213,8 @@ pub struct DatasetStage {
 /// The table functions a folder's SQL may call: those that read nothing from outside the statement.
 const PURE_TABLE_FUNCTIONS: [&str; 3] = ["generate_series", "range", "unnest"];
 
-/// The `WITH` entry of each contract file under the name the SQL reads it by: one row, its `document`. `taken` says
-/// whether an input has the name.
-fn contract_rows(
+/// Each contract file as a JSON literal, under the name the SQL reads it by. `taken` says whether an input has the name.
+fn contract_literals(
     contracts: BTreeMap<String, String>,
     taken: impl Fn(&str) -> bool,
     file: &impl Fn(&str) -> anyhow::Result<&'static str>,
@@ -221,13 +226,89 @@ fn contract_rows(
             ensure!(!taken(&name), "{name} is both a contract and an input");
             // Read and written again: a file that is no JSON is refused here, not by the build that reads it.
             let held: Value = serde_json::from_str(file(&path)?).with_context(|| path)?;
-            let row = format!(
-                "{name} AS (SELECT CAST('{}' AS JSON) AS document)",
-                held.to_string().replace('\'', "''")
-            );
-            Ok((name, row))
+            let literal = format!("CAST('{}' AS JSON)", held.to_string().replace('\'', "''"));
+            Ok((name, literal))
         })
         .collect()
+}
+
+/// The `WITH` entry of each contract file of [`contract_literals`]: one row, its `document`.
+fn contract_rows(literals: &BTreeMap<String, String>) -> BTreeMap<String, String> {
+    literals
+        .iter()
+        .map(|(name, literal)| {
+            let row = format!("{name} AS (SELECT {literal} AS document)");
+            (name.clone(), row)
+        })
+        .collect()
+}
+
+/// The statement that makes each function of `functions`, the contract files `held` filled in. `given` are the names the
+/// folder's SQL reads its inputs by, and `every_sql` is that SQL.
+fn functions_of(
+    functions: &BTreeMap<String, String>,
+    held: &BTreeMap<String, String>,
+    given: &BTreeSet<&str>,
+    every_sql: impl Iterator<Item = &'static str>,
+    file: &impl Fn(&str) -> anyhow::Result<&'static str>,
+) -> anyhow::Result<Vec<String>> {
+    if functions.is_empty() {
+        return Ok(Vec::new());
+    }
+    let engine = open_engine(None, None)?;
+    let mut called = BTreeSet::new();
+    for sql in every_sql {
+        called.extend(calls(&engine, sql)?);
+    }
+    let known = |name: &str| -> anyhow::Result<(i64, i64)> {
+        Ok(engine.query_row(
+            "SELECT count(*) FILTER (WHERE function_name = ?), count(*) FILTER (WHERE NOT internal) \
+             FROM duckdb_functions()",
+            [name],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?)
+    };
+    let contracts: Vec<_> = held
+        .iter()
+        .map(|(name, literal)| (name.as_str(), literal.as_str()))
+        .collect();
+    functions
+        .iter()
+        .map(|(name, path)| {
+            is_free(name)?;
+            let (own, all) = known(name)?;
+            ensure!(
+                own == 0 && !given.contains(name.as_str()),
+                "{name} is a function already, an input or a contract"
+            );
+            ensure!(called.contains(name), "no SQL of the folder calls {name}");
+            let text = file(path)?;
+            ensure!(
+                !held
+                    .keys()
+                    .fold(text.to_owned(), |text, name| text
+                        .replace(&format!("@{name}@"), ""))
+                    .contains('@'),
+                "{path} names a contract file the folder does not"
+            );
+            let sql = fill(text, &contracts);
+            engine.execute_batch(&sql).with_context(|| path.clone())?;
+            ensure!(
+                known(name)? == (1, all + 1),
+                "{path} makes the function {name} and nothing else"
+            );
+            Ok(sql)
+        })
+        .collect()
+}
+
+/// The functions `sql` calls.
+fn calls(engine: &Connection, sql: &str) -> anyhow::Result<BTreeSet<String>> {
+    let mut called = engine.prepare(
+        "SELECT DISTINCT unnest(json_extract_string(json_serialize_sql(CAST(? AS VARCHAR)), '$..function_name'))",
+    )?;
+    let called = called.query_map([sql], |row| row.get(0))?;
+    Ok(called.collect::<Result<_, _>>()?)
 }
 
 /// `sql` with the `WITH` entries `given` beside it.
@@ -357,6 +438,7 @@ impl DatasetStage {
             split,
             reads,
             contracts,
+            functions,
             steps,
             sql,
             renumbering_reissues,
@@ -371,7 +453,8 @@ impl DatasetStage {
         let section = section_of(contract)?;
         let file = |wanted: &str| folder_file(&table, files, wanted);
         let taken = |name: &str| reads.contains_key(name) || steps.contains_key(name);
-        let held = contract_rows(contracts, taken, &file)?;
+        let literals = contract_literals(contracts, taken, &file)?;
+        let held = contract_rows(&literals);
         let (mut parcels, mut rows, mut lookups) = (None, Vec::new(), Vec::new());
         for (name, read) in reads {
             is_free(&name)?;
@@ -431,6 +514,8 @@ impl DatasetStage {
             .chain(held.keys().map(String::as_str))
             .collect();
         reads_only(sql, &given).with_context(|| format!("the SQL of {table}"))?;
+        let every_sql = made.iter().map(|step| step.sql).chain([sql]);
+        let functions = functions_of(&functions, &literals, &given, every_sql, &file)?;
         let sql = beside(sql, &held.into_values().collect::<Vec<_>>());
         Ok(Self {
             contract,
@@ -438,6 +523,7 @@ impl DatasetStage {
             parcels,
             reads: rows,
             lookups,
+            functions,
             steps: made,
             sql,
             renumbering_reissues: renumbering_reissues.into_iter().map(kept).collect(),
@@ -561,6 +647,11 @@ fn newest_rows(
     current_rows_query(connection, source, table, columns, "TRUE")
 }
 
+/// The view of `table`'s current rows the steps read ([`DatasetStage::read_shared`]).
+fn step_table(table: &str) -> String {
+    format!("{}_of_steps", table.replace('.', "_"))
+}
+
 /// `name` for as long as the process lives: the driver names tables and fields by `&'static str`, and a
 /// folder's definition is read once a process (`dataset_folders`).
 fn kept(name: String) -> &'static str {
@@ -614,6 +705,49 @@ impl KindVersionsStage for DatasetStage {
         true
     }
 
+    // A view per table the steps read, over the columns any of them names. The registers are tens of millions of rows:
+    // one that several of the steps read this time is read from the lakehouse once, into a file and not a table, which
+    // the engine would hold in memory.
+    fn read_shared(
+        &self,
+        connection: &Connection,
+        source: &Source<'_>,
+        sets: &[&RowSet],
+        suffix: &str,
+        dir: &str,
+    ) -> anyhow::Result<BTreeMap<String, u64>> {
+        let mut tables: BTreeMap<&'static str, (BTreeSet<&'static str>, usize)> = BTreeMap::new();
+        for step in &self.steps {
+            let read_now = sets.iter().any(|set| set.source == step.view);
+            for (_, table, columns) in &step.inputs {
+                let (named, readers) = tables.entry(*table).or_default();
+                named.extend(columns);
+                *readers += usize::from(read_now);
+            }
+        }
+        let mut read_millis = BTreeMap::new();
+        for (table, (columns, readers)) in tables {
+            let columns: Vec<_> = columns.into_iter().collect();
+            let mut rows = newest_rows(connection, source, table, &columns)?;
+            if readers > 1 {
+                let at = Instant::now();
+                let file = format!("{dir}/{table}.parquet");
+                connection
+                    .execute_batch(&format!(
+                        "COPY ({rows}) TO '{file}' (FORMAT parquet, COMPRESSION zstd);"
+                    ))
+                    .with_context(|| format!("reading {table} once"))?;
+                read_millis.insert(table.to_owned(), elapsed(at));
+                rows = format!("SELECT * FROM read_parquet('{file}')");
+            }
+            connection.execute_batch(&format!(
+                "CREATE OR REPLACE TEMP VIEW {}{suffix} AS {rows};",
+                step_table(table)
+            ))?;
+        }
+        Ok(read_millis)
+    }
+
     fn prepare(
         &self,
         connection: &Connection,
@@ -656,6 +790,9 @@ impl KindVersionsStage for DatasetStage {
             ))?;
             read_millis.insert(BRIDGE_SOURCE.to_string(), elapsed(at));
         }
+        for sql in &self.functions {
+            connection.execute_batch(sql)?;
+        }
         for Step {
             view,
             inputs,
@@ -667,10 +804,10 @@ impl KindVersionsStage for DatasetStage {
             let mut given = inputs
                 .iter()
                 .map(|(name, table, columns)| {
-                    let rows = newest_rows(connection, source, table, columns)?;
-                    Ok(format!("{name} AS ({rows})"))
+                    let (columns, rows) = (columns.join(", "), step_table(table));
+                    format!("{name} AS (SELECT {columns} FROM {rows}{suffix})")
                 })
-                .collect::<anyhow::Result<Vec<_>>>()?;
+                .collect::<Vec<_>>();
             given.extend(contracts.iter().cloned());
             if *follows {
                 given.push(format!(

@@ -25,7 +25,12 @@ pub fn read_for_test(
             .and_then(std::ffi::OsStr::to_str)
             .is_some_and(|name| name.ends_with(BASE_SUFFIX));
         if of_base == (suffix == BASE_SUFFIX) {
-            std::fs::remove_dir_all(&path)?;
+            // A read that was refused leaves the file its copy was writing.
+            if path.is_dir() {
+                std::fs::remove_dir_all(&path)?;
+            } else {
+                std::fs::remove_file(&path)?;
+            }
         }
     }
     let spooled = spool(stage, connection, &Source::Local, edition, suffix, &dir)?;
