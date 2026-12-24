@@ -317,3 +317,8 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         # verdicts the command takes as its own.
         self.assertRegex(lane, r"fn publisher\([^)]*\)[^{]*\{[^}]*child\(command,")
         self.assertRegex(lane, r"fn child\([^)]*\)[^{]*\{[^}]*pipes::child_of_the_run\(")
+
+    def test_a_price_vintage_s_history_gate_is_relayed_to_the_command_that_starts_it(self):
+        lane = command_source("build-unit-official-price-versions").read_text(encoding="utf-8")
+        self.assertIn("pipes::child_of_the_run(&mut child)", lane)
+        self.assertIn("gates.take()", lane)
