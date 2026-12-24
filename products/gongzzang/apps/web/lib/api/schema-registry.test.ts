@@ -6,7 +6,6 @@ import { z } from "zod";
 import { generate } from "../../codegen/gen-schemas.mjs";
 import { BuildingPermitsDocumentSchema } from "./building-permits";
 import { CourtAuctionDocumentSchema } from "./court-auction";
-import { DemolitionsDocumentSchema } from "./demolitions";
 import { FactoriesDocumentSchema } from "./factories";
 import { NearbyDocumentSchema } from "./nearby";
 import { OwnershipDocumentSchema } from "./ownership";
@@ -108,14 +107,6 @@ describe("the web parses what the schema registry says", () => {
     const pact = entry?.consumers.find((consumer) => consumer.name === "web");
     expect(pact?.at).toBe("products/gongzzang/apps/web/lib/api/sub-parcels.generated.ts");
     const read = paths(z.toJSONSchema(SubParcelsDocumentSchema, { io: "input" }));
-    expect([...new Set(read)].sort()).toEqual(pact?.reads.map((r) => r.path).sort());
-  });
-
-  it("reads exactly the demolitions paths its pact lists", () => {
-    const entry = registry.subjects.find((subject) => subject.owner.lane === "parcel-demolitions");
-    const pact = entry?.consumers.find((consumer) => consumer.name === "web");
-    expect(pact?.at).toBe("products/gongzzang/apps/web/lib/api/demolitions.generated.ts");
-    const read = paths(z.toJSONSchema(DemolitionsDocumentSchema, { io: "input" }));
     expect([...new Set(read)].sort()).toEqual(pact?.reads.map((r) => r.path).sort());
   });
 

@@ -470,7 +470,6 @@
           "registerMasters": "총괄표제부",
           "buildingPermits": "인허가 이력",
           "subParcels": "부속지번",
-          "demolitions": "멸실 건물",
           "rules": "규제",
           "nearby": "주변"
         },
@@ -576,13 +575,6 @@
             "inspection_start_date": "점검시작일 {value}",
             "processed_date": "처리일자 {value}"
           }
-        },
-        "demolitions": {
-          "title": "멸실된 건물 {count}건",
-          "source": "건축인허가 철거멸실관리대장",
-          "floorArea": "연면적 {area}㎡",
-          "buildingCount": "건축물수 {count}",
-          "more": "최근 {shown}건만 보임 · 전체 {total}건"
         },
         "mountain": "산",
         "priceLine": "개별공시지가 {value}원/㎡ · {year}년 {month}월 기준",

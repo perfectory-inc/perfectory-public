@@ -1,14 +1,15 @@
 import type { z } from "zod";
-import { PnuSchema } from "./building-edge";
+import { PnuSchema } from "@/lib/api/building-edge";
+import { parcelLaneDocument } from "@/lib/api/edge-document";
+import { dayLabel } from "../../provider-values";
 import { ParcelDemolitionsByPnuSchema as Generated } from "./demolitions.generated";
-import { parcelLaneDocument } from "./edge-document";
 
 // A parcel's demolished and lost buildings are their own by-PNU document on the parcel edge
 // (`parcel-demolitions` lane), from the 건축인허가 철거멸실관리대장: each report in the
 // provider's words (data.go.kr 15044683). The document's shape is the schema registry's.
-export const DemolitionsDocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
 
-export type Demolitions = z.infer<typeof DemolitionsDocumentSchema>["demolitions"] & {
+export type Demolitions = z.infer<typeof DocumentSchema>["demolitions"] & {
   total: number;
 };
 export type DemolitionRecord = Demolitions["records"][number];
@@ -18,17 +19,12 @@ export async function fetchDemolitions(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<Demolitions | null> {
-  const document = await parcelLaneDocument("demolitions", DemolitionsDocumentSchema, pnu, signal);
+  const document = await parcelLaneDocument("demolitions", DocumentSchema, pnu, signal);
   if (document === null) return null;
   return {
     ...document.demolitions,
     total: document.demolition_total ?? document.demolitions.records.length,
   };
-}
-
-/** `YYYYMMDD` as `YYYY.MM.DD`; anything else as it came (the provider's text). */
-export function dayLabel(day: string): string {
-  return /^\d{8}$/.test(day) ? `${day.slice(0, 4)}.${day.slice(4, 6)}.${day.slice(6)}` : day;
 }
 
 /** The report's date line: 철거멸실일, or else 철거시작일~철거종료일, or null when it has none. */

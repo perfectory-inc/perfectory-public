@@ -5,7 +5,6 @@
 import { fetchBuildingPermits } from "@/lib/api/building-permits";
 import { fetchBuildings } from "@/lib/api/buildings";
 import { fetchCourtAuction } from "@/lib/api/court-auction";
-import { fetchDemolitions } from "@/lib/api/demolitions";
 import { fetchFactories } from "@/lib/api/factories";
 import { fetchNearby } from "@/lib/api/nearby";
 import { fetchOwnership } from "@/lib/api/ownership";
@@ -58,13 +57,6 @@ export const parcelPlaceQuery = (pnu: string) => ({
 export const parcelBuildingSitesQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "building-sites", pnu] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildingSites(pnu, signal),
-  staleTime: 60 * 60_000,
-});
-
-export const parcelDemolitionsQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "demolitions", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchDemolitions(pnu, signal),
-  // The 철거멸실관리대장 is published monthly and rarely changes.
   staleTime: 60 * 60_000,
 });
 

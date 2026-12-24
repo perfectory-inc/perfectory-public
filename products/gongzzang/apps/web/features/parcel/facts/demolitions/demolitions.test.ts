@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { dayLabel, fetchDemolitions, reportDates } from "./demolitions";
+import { dayLabel } from "../../provider-values";
+import { fetchDemolitions, reportDates } from "./demolitions";
 
 vi.mock("@/lib/env", () => ({
   env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },

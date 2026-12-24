@@ -1,5 +1,6 @@
 import { OLD_FACTS as old } from "@/components/panels/parcel/summary";
 import type { ParcelFact } from "../fact";
+import { demolitions } from "./demolitions";
 import { energy } from "./energy";
 
 /**
@@ -19,6 +20,6 @@ export const FACTS: readonly ParcelFact[] = [
   old.nearby,
   old.subParcels,
   energy,
-  old.demolitions,
+  demolitions,
   old.rules,
 ];

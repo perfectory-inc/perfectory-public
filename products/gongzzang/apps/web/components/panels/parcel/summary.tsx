@@ -4,6 +4,7 @@ import { groupBy } from "es-toolkit";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Group, type Parcel, type ParcelFact, Rows } from "@/features/parcel/fact";
+import { dayLabel } from "@/features/parcel/provider-values";
 import {
   type BuildingPermits,
   hasPermitContent,
@@ -15,7 +16,6 @@ import {
 } from "@/lib/api/building-permits";
 import type { Building, BuildingsResponse } from "@/lib/api/buildings";
 import { type CourtAuction, courtAuctionTotal } from "@/lib/api/court-auction";
-import { type Demolitions, dayLabel, reportDates } from "@/lib/api/demolitions";
 import type { Factories } from "@/lib/api/factories";
 import { distanceLabel, NEAREST, type Nearby } from "@/lib/api/nearby";
 import { latestChange, type Ownership, ownerKinds } from "@/lib/api/ownership";
@@ -43,7 +43,6 @@ import {
   parcelBuildingPermitsQuery,
   parcelBuildingsQuery,
   parcelCourtAuctionQuery,
-  parcelDemolitionsQuery,
   parcelFactoriesQuery,
   parcelListingsQuery,
   parcelNearbyQuery,
@@ -166,22 +165,6 @@ const subParcels: ParcelFact<SubParcels | null> = {
   },
 };
 
-const demolitions: ParcelFact<Demolitions | null> = {
-  id: "demolitions",
-  text: { name: words.sections.demolitions },
-  query: parcelDemolitionsQuery,
-  sections(answer) {
-    if (!(answer && answer.records.length > 0)) return [];
-    return [
-      {
-        id: "demolitions",
-        label: words.sections.demolitions,
-        content: <DemolitionsSection demolitions={answer} />,
-      },
-    ];
-  },
-};
-
 const rules: ParcelFact<RegulationZones | null> = {
   id: "rules",
   text: { name: words.sections.rules },
@@ -273,7 +256,6 @@ export const OLD_FACTS = {
   buildingPermits,
   nearby,
   subParcels,
-  demolitions,
   rules,
   listings,
   publicAuction,
@@ -863,60 +845,6 @@ function PermitsGroup({ permits }: { permits: BuildingPermits }) {
       {permits.total > permits.records.length && (
         <p className="text-caption text-muted">
           {t("buildingPermits.more", { shown: permits.records.length, total: permits.total })}
-        </p>
-      )}
-    </Group>
-  );
-}
-
-/**
- * 멸실된 건물 from the 철거멸실 lane: the parcel's 철거·멸실 reports newest first, each
- * in the provider's words: 철거멸실구분, the date, the building's 주용도·구조·연면적(㎡)·건축물수.
- * A value the source leaves out is not shown.
- */
-function DemolitionsSection({ demolitions }: { demolitions: Demolitions }) {
-  const t = useTranslations("panels.parcel.summary");
-  return (
-    <Group
-      title={t("demolitions.title", { count: demolitions.total })}
-      note={t("demolitions.source")}
-    >
-      <ul className="flex flex-col gap-2">
-        {demolitions.records.map((record) => (
-          <li
-            key={[
-              record.demolition_kind_name,
-              record.demolition_start_date,
-              record.demolition_end_date,
-              record.demolition_loss_date,
-              record.main_purpose_name,
-              record.total_floor_area_m2,
-            ].join("|")}
-            className="rounded-md border border-hairline px-3 py-2 text-body-sm"
-          >
-            <div className="font-semibold text-ink">
-              {[record.demolition_kind_name, reportDates(record)].filter(Boolean).join(" · ")}
-            </div>
-            <div className="text-muted">
-              {[
-                record.main_purpose_name,
-                record.structure_name,
-                record.total_floor_area_m2
-                  ? t("demolitions.floorArea", { area: record.total_floor_area_m2 })
-                  : null,
-                record.building_count
-                  ? t("demolitions.buildingCount", { count: record.building_count })
-                  : null,
-              ]
-                .filter(Boolean)
-                .join(" · ")}
-            </div>
-          </li>
-        ))}
-      </ul>
-      {demolitions.total > demolitions.records.length && (
-        <p className="text-caption text-muted">
-          {t("demolitions.more", { shown: demolitions.records.length, total: demolitions.total })}
         </p>
       )}
     </Group>

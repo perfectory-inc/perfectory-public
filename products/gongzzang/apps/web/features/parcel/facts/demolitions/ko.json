@@ -1,0 +1,8 @@
+{
+  "name": "멸실 건물",
+  "title": "멸실된 건물 {count}건",
+  "source": "건축인허가 철거멸실관리대장",
+  "floorArea": "연면적 {area}㎡",
+  "buildingCount": "건축물수 {count}",
+  "more": "최근 {shown}건만 보임 · 전체 {total}건"
+}
