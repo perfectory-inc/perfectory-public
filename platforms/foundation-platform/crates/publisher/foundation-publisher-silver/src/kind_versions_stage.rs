@@ -565,6 +565,24 @@ pub fn spool_by_sido(
         .with_context(|| format!("spooling {name} by the 시도 of its PNU"))
 }
 
+/// The 시도 of the parcels spooled as `served<suffix>` under `dir_text`.
+///
+/// # Errors
+/// Returns an error when `DuckDB` cannot read the spool.
+pub fn served_sidos(
+    connection: &Connection,
+    suffix: &str,
+    dir_text: &str,
+) -> anyhow::Result<BTreeSet<String>> {
+    Ok(connection
+        .prepare(&format!(
+            "SELECT DISTINCT substr(pnu, 1, 2) FROM read_parquet('{dir_text}/served{suffix}/*/*.parquet') \
+             ORDER BY 1"
+        ))?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<_, _>>()?)
+}
+
 /// Reads every input of `stage` at `source` once, for the served `edition`, into `dir`.
 ///
 /// It writes the served
@@ -647,12 +665,7 @@ fn spool_in_any_order(
         served > 0,
         "{PLACES_SOURCE} holds no parcel that stands today"
     );
-    let sidos = connection
-        .prepare(&format!(
-            "SELECT DISTINCT substr(pnu, 1, 2) FROM read_parquet({served_glob}) ORDER BY 1"
-        ))?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<BTreeSet<_>, _>>()?;
+    let sidos = served_sidos(connection, suffix, &dir_text)?;
 
     // The code change table's pairs in force, and the codes of them a parcel stands under.
     let at = Instant::now();

@@ -6,12 +6,14 @@
 //! the shape is of. A place under a new code finds its shape under any code it held. One no edition
 //! ever held has none.
 
+use std::collections::BTreeSet;
+
 use anyhow::{ensure, Context};
 use duckdb::Connection;
 use foundation_shared_kernel::pnu::sido_range;
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
 
-use crate::kind_versions_stage::is_plain;
+use crate::kind_versions_stage::{is_plain, served_sidos};
 use crate::parcel_nearby_stage::{Source, PARCEL_SOURCE};
 use crate::place_id_join::{leave_codes_of_places, BRIDGE_SOURCE, PLACES_SOURCE};
 
@@ -60,19 +62,13 @@ pub fn leave_elsewhere(
     edition: &str,
     suffix: &str,
     dir_text: &str,
-) -> anyhow::Result<Vec<String>> {
+) -> anyhow::Result<BTreeSet<String>> {
     ensure!(
         is_plain(edition),
         "the edition {edition:?} is not a plain snapshot id"
     );
     let (parcels, held) = (source.of(PARCEL_SOURCE.as_str())?, held()?);
-    let sidos = connection
-        .prepare(&format!(
-            "SELECT DISTINCT substr(pnu, 1, 2) FROM read_parquet('{dir_text}/served{suffix}/*/*.parquet') \
-             ORDER BY 1"
-        ))?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
+    let sidos = served_sidos(connection, suffix, dir_text)?;
     connection.execute_batch("CREATE OR REPLACE TEMP TABLE shape_missing (pnu VARCHAR);")?;
     for sido in &sidos {
         connection
@@ -226,7 +222,7 @@ mod tests {
             &dir_text,
         )?;
         let sidos = leave_elsewhere(&connection, &Source::Local, "parcel-03", "", &dir_text)?;
-        assert_eq!(sidos, ["99"]);
+        assert_eq!(sidos, BTreeSet::from(["99".to_owned()]));
         let shapes = connection
             .prepare(&format!(
                 "SELECT pnu, geometry_checksum_sha256, source_snapshot_id FROM ({}) ORDER BY pnu",
