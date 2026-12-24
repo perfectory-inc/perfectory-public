@@ -7,6 +7,7 @@ import {
   Badge,
   Button,
   Card,
+  Checkbox,
   ConfirmDialog,
   DatePicker,
   Grid,
@@ -14,6 +15,7 @@ import {
   InfoList,
   MultilineTextField,
   Result,
+  SearchField,
   SegmentedControl,
   Select,
   Skeleton,
@@ -74,6 +76,8 @@ const PARTS: Record<string, ReactElement> = {
   Result: <Result title="없습니다" action={<Button>새로 만들기</Button>} />,
   SegmentedControl: <SegmentedControl label="볼 것" value="a" items={KINDS} onChange={noop} />,
   Select: <Select label="종류" none="모두" value={undefined} options={KINDS} onChange={noop} />,
+  Checkbox: <Checkbox label="내 것만" checked onChange={noop} />,
+  SearchField: <SearchField label="이름" value="가" onSearch={noop} />,
   Skeleton: <Skeleton />,
   Table: (
     <Table
@@ -81,6 +85,15 @@ const PARTS: Record<string, ReactElement> = {
       columns={[{ title: "이름", rowHeader: true, cell: (row: string) => row }]}
       rows={["가"]}
       rowKey={(row) => row}
+    />
+  ),
+  "Table 펼침": (
+    <Table
+      label="서류"
+      columns={[{ title: "이름", rowHeader: true, cell: (row: string) => row }]}
+      rows={["가"]}
+      rowKey={(row) => row}
+      opened={(row) => `${row}의 내용`}
     />
   ),
   "Table 기다림": (
@@ -210,4 +223,71 @@ test("ConfirmDialog 는 하는 중에는 Escape 로 닫히지 않는다", async 
   rerender(dialog(false));
   await userEvent.keyboard("{Escape}");
   expect(close).toHaveBeenCalledOnce();
+});
+
+test("Checkbox 는 글을 눌러도 켜지고, 키보드로도 켜진다", async () => {
+  const change = vi.fn();
+  show(<Checkbox label="내 것만" checked={false} onChange={change} />);
+  await userEvent.click(screen.getByText("내 것만"));
+  expect(change).toHaveBeenLastCalledWith(true);
+  await userEvent.keyboard(" ");
+  expect(change).toHaveBeenCalledTimes(2);
+});
+
+test("SearchField 는 치는 동안에는 찾지 않고, Enter·칸 떠나기·지우기에 바뀐 말을 한 번 알린다", async () => {
+  const search = vi.fn();
+  const field = (value: string) => (
+    <>
+      <SearchField label="이름" value={value} onSearch={search} />
+      <Button>밖</Button>
+    </>
+  );
+  const { rerender } = show(field(""));
+  await userEvent.type(screen.getByRole("searchbox", { name: "이름" }), " 가 ");
+  expect(search).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Enter}");
+  expect(search).toHaveBeenCalledExactlyOnceWith("가");
+  rerender(field("가"));
+  await userEvent.click(screen.getByRole("button", { name: "밖" }));
+  expect(search).toHaveBeenCalledOnce();
+  await userEvent.click(screen.getByRole("button", { name: "지우기" }));
+  expect(search).toHaveBeenLastCalledWith("");
+  expect(search).toHaveBeenCalledTimes(2);
+});
+
+test("SearchField 는 칸을 떠나면 적은 말로 찾는다", async () => {
+  const search = vi.fn();
+  show(
+    <>
+      <SearchField label="이름" value="" onSearch={search} />
+      <Button>밖</Button>
+    </>,
+  );
+  await userEvent.type(screen.getByRole("searchbox"), "나");
+  await userEvent.click(screen.getByRole("button", { name: "밖" }));
+  expect(search).toHaveBeenCalledExactlyOnceWith("나");
+});
+
+test("Table 은 펼친 줄 아래에만 내용을 두고, 여는 버튼은 펼쳤는지 말한다", () => {
+  show(
+    <Table
+      label="서류"
+      columns={[
+        {
+          title: "이름",
+          cell: (row: string) => (
+            <TextButton expanded={row === "나"} onPress={noop}>
+              {row}
+            </TextButton>
+          ),
+        },
+      ]}
+      rows={["가", "나"]}
+      rowKey={(row) => row}
+      opened={(row) => row === "나" && "나의 내용"}
+    />,
+  );
+  expect(screen.getAllByRole("row")).toHaveLength(4);
+  expect(screen.getByRole("button", { name: "나" }).getAttribute("aria-expanded")).toBe("true");
+  expect(screen.getByRole("button", { name: "가" }).getAttribute("aria-expanded")).toBe("false");
 });

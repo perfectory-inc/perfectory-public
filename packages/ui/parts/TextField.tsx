@@ -36,10 +36,16 @@ export type MultilineTextFieldProps = {
 };
 
 /** 여러 줄로 적는 칸. 적는 만큼 길어지다가 안에서 밀린다. */
-export function MultilineTextField(field: MultilineTextFieldProps) {
+export function MultilineTextField({
+  tall,
+  ...field
+}: MultilineTextFieldProps & {
+  /** 글 한 편을 적는다: 화면만큼 길어진 뒤에 밀린다. */
+  tall?: boolean;
+}) {
   return (
     <Field {...field}>
-      <TextArea className={(state) => cls("text-field__box", { multiline: true }, state)} />
+      <TextArea className={(state) => cls("text-field__box", { multiline: true, tall }, state)} />
     </Field>
   );
 }
