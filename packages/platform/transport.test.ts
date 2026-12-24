@@ -64,8 +64,8 @@ it("gives a read the same key whichever client reads it", () => {
   expect(myStandingOptions({ client }).queryKey).toEqual(myStandingOptions().queryKey);
 });
 
-it("relays what a member's token opens and nothing of the staff's or the services'", () => {
+it("relays what a member or anyone may ask and nothing of the staff's or the services'", () => {
   const relayed = RELAYED.map(({ operationId }) => operationId);
-  expect(relayed).toEqual(expect.arrayContaining(["myStanding", "takeInterest", "uploadDocument"]));
+  expect(relayed).toEqual(expect.arrayContaining(["myStanding", "takeInterest", "consentTerms"]));
   expect(RELAYED.filter(({ path }) => /staff|sign-in|sign-out/.test(path))).toEqual([]);
 });

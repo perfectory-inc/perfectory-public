@@ -25,13 +25,14 @@ for (const service of SERVICES) {
   });
 }
 
-// An operation is relayed when its service's door takes a member's token; one that also answers without a token says
-// `signedIn: false`. A staff, a service or a public operation is not in the table, so no relay can reach it.
+// An operation is relayed when its service answers a member's token, or anyone (`{}`); the latter says `signedIn: false`.
+// A staff's, a service's or an undeclared operation is not in the table, so no relay can reach it.
+const forWeb = (door) => "memberToken" in door || Object.keys(door).length === 0;
 const operations = SERVICES.flatMap((service) =>
   Object.entries(JSON.parse(readFileSync(document(service), "utf8")).paths).flatMap(
     ([path, methods]) =>
       Object.entries(methods)
-        .filter(([, operation]) => operation.security?.some((door) => "memberToken" in door))
+        .filter(([, operation]) => operation.security?.some(forWeb))
         .map(([method, { operationId, security }]) => ({
           service,
           operationId,

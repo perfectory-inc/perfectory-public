@@ -49,6 +49,7 @@
       "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
       "platforms/foundation-platform/generated/openapi/catalog.v1.json",
       "platforms/foundation-platform/generated/openapi/listing.v1.json",
+      "platforms/foundation-platform/generated/openapi/member.v1.json",
       "platforms/foundation-platform/config/land-categories.contract.json"
     ],
     "gongzzang-web": [
