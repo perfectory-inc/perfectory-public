@@ -27,8 +27,6 @@ export type Complex = CatalogSchemas["IndustrialComplexResponse"];
 export type ComplexPage = CatalogSchemas["IndustrialComplexListResponse"];
 
 type DataCatalogSchemas = DataCatalogComponents["schemas"];
-export type CatalogEntity = DataCatalogSchemas["DataCatalogEntity"];
-export type CatalogSearchPage = DataCatalogSchemas["DataCatalogSearchPage"];
 export type CatalogNeighbourhood =
 	DataCatalogSchemas["DataCatalogNeighbourhood"];
 export type AwsLane = DataCatalogSchemas["AwsLane"];
@@ -321,20 +319,6 @@ export class DawneerClient {
 		query.set("page", String(filter.page ?? 0));
 		query.set("size", String(filter.size ?? 50));
 		return this.call(`complexes?${query.toString()}`);
-	}
-
-	/** Datasets whose name or description matches, best first (read-only). */
-	searchCatalog(
-		text: string,
-		start = 0,
-		count = 20,
-	): Promise<CatalogSearchPage> {
-		const query = new URLSearchParams({
-			q: text,
-			start: String(start),
-			count: String(count),
-		});
-		return this.call(`search?${query.toString()}`, {}, "data-catalog");
 	}
 
 	/** One dataset or job with its columns and one step of lineage either way. */
