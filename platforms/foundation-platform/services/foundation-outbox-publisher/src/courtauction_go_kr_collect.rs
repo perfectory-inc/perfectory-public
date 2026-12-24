@@ -23,8 +23,8 @@
 //!
 //! After a list pass that was not cut short, the same run asks the site's 공통코드 once ([`codes`]),
 //! then the 물건상세 of the properties due, on the same pool and tally, and stores their photos once
-//! in the shared media store ([`detail`]), then the 사건상세, 현황조사 and 감정평가 of the cases due
-//! ([`cases`]), then the 감정평가서 PDFs not yet stored ([`reports`]).
+//! in the shared media store ([`detail`]), then the 매각물건명세서 not yet stored ([`specs`]) and the 사건상세,
+//! 현황조사 and 감정평가 of the cases due ([`cases`]). What is due is told from the lines Bronze holds ([`read_before`]).
 
 use std::{
     collections::BTreeMap,
@@ -61,6 +61,7 @@ use crate::bronze_object_storage::{
 use crate::media_store::MediaStore;
 use crate::public_data_control_support::write_json_file;
 use foundation_shared_kernel::settings;
+use read_before::ReadBefore;
 
 // The contract lives with the load, outside this module's unix-only browser gate, so a non-unix check of the
 // crate still resolves every path and reaches type checking.
@@ -165,7 +166,6 @@ pub(crate) struct SourceContract {
     pub(crate) item_detail: detail::ItemDetail,
     pub(crate) common_codes: codes::CommonCodes,
     pub(crate) case_documents: cases::CaseDocuments,
-    pub(crate) appraisal_reports: reports::AppraisalReports,
     pub(crate) sale_specifications: specs::SaleSpecifications,
     pub(crate) sale_notices: notices::SaleNotices,
     pub(crate) dividend_notices: dividends::DividendNotices,
@@ -609,18 +609,6 @@ struct Config {
     base_uri: String,
     live_write: bool,
     output_dir: PathBuf,
-    /// Whether the run asks ca.kapanet.or.kr for the 감정평가서: off on the AWS lane, whose
-    /// addresses kapanet blocks (owner decision (d); #1801/#1802).
-    appraisal_reports: bool,
-}
-
-/// The lane's `APPRAISAL_REPORTS`: `on` (or unset) asks, `off` does not.
-fn appraisal_reports_on(raw: Option<&str>) -> anyhow::Result<bool> {
-    match raw.map(str::trim) {
-        None | Some("on") => Ok(true),
-        Some("off") => Ok(false),
-        Some(other) => bail!("{PREFIX}_APPRAISAL_REPORTS must be on or off, not {other:?}"),
-    }
 }
 
 impl Config {
@@ -628,28 +616,20 @@ impl Config {
         Ok(Self {
             base_uri: settings::one(&format!("{PREFIX}_BASE_URI"))?
                 .unwrap_or_else(|| contract.base_url.clone()),
-            live_write: matches!(
-                settings::one(&format!("{PREFIX}_LIVE_WRITE"))?
-                    .map(|value| value.trim().to_ascii_lowercase())
-                    .as_deref(),
-                Some("1" | "true" | "yes")
-            ),
+            live_write: settings::one_switch(&format!("{PREFIX}_LIVE_WRITE"))?.unwrap_or(false),
             output_dir: PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?),
-            appraisal_reports: appraisal_reports_on(
-                settings::one(&format!("{PREFIX}_APPRAISAL_REPORTS"))?.as_deref(),
-            )?,
         })
     }
 }
 
 /// The detail phase of a run whose list pass was not cut short: the frontier from this run's item
-/// search and the lakehouse's last reads, then the reads, on the same pool and tally, until
+/// search and the last reads Bronze holds, then the reads, on the same pool and tally, until
 /// `deadline`. A failure to read the last reads skips the phase (the lists still land); it never
 /// asks blind.
 async fn detail_frontier(
     contract: &SourceContract,
     results: &BTreeMap<&'static str, SearchResult>,
-    storage: Option<&dyn ObjectStorageService>,
+    before: Option<ReadBefore<'_>>,
 ) -> anyhow::Result<(Vec<detail::Wanted>, JsonValue)> {
     let item = &contract.item_detail;
     let lines = results
@@ -657,8 +637,8 @@ async fn detail_frontier(
         .map(|r| r.lines.as_slice())
         .unwrap_or_default();
     let wanted = detail::wanted_from_lines(lines, item, &contract.collection);
-    let last = if storage.is_some() {
-        match detail::last_reads_from_lakehouse(item).await {
+    let last = if let Some(before) = before {
+        match before.properties(item).await {
             Ok(last) => last,
             Err(error) => {
                 tracing::warn!(error = %format!("{error:#}"), "courtauction.go.kr: the detail frontier could not be read; no detail asked");
@@ -686,7 +666,7 @@ async fn detail_frontier(
     Ok((asked, report))
 }
 
-/// The case-document phase: the cases of this run's item search against the lakehouse's last reads,
+/// The case-document phase: the cases of this run's item search against the last reads Bronze holds,
 /// then their documents until `deadline`. A failure to read the last reads skips the phase; it
 /// never asks blind.
 async fn run_cases(
@@ -694,11 +674,11 @@ async fn run_cases(
     asking: &Asking<'_>,
     deadline: Instant,
     wanted: Vec<cases::WantedCase>,
-    live: bool,
+    before: Option<ReadBefore<'_>>,
 ) -> anyhow::Result<(cases::CasesResult, Option<Stop>, JsonValue)> {
     let documents = &contract.case_documents;
-    let last = if live {
-        match cases::last_reads_from_lakehouse(documents).await {
+    let last = if let Some(before) = before {
+        match before.cases(documents).await {
             Ok(last) => last,
             Err(error) => {
                 tracing::warn!(error = %format!("{error:#}"), "courtauction.go.kr: the case frontier could not be read; no case document asked");
@@ -732,46 +712,7 @@ async fn run_cases(
     Ok((result, stop, report))
 }
 
-/// The appraisal-report phase: the reports the lakehouse's 감정평가 rounds want, then their PDFs
-/// until `deadline`, into the shared store. A dry run (no store) or a frontier that cannot be read
-/// asks nothing.
-async fn run_reports(
-    contract: &SourceContract,
-    deadline: Instant,
-    storage: Option<MediaStore<'_>>,
-) -> anyhow::Result<(reports::ReportsResult, Option<Stop>, JsonValue)> {
-    let item = &contract.appraisal_reports;
-    if storage.is_none() {
-        let report = json!({"asked": 0, "skipped": "a dry run stores no report"});
-        return Ok((reports::ReportsResult::default(), None, report));
-    }
-    let today = (Utc::now() + chrono::Duration::hours(KST_HOURS)).date_naive();
-    let gone_since = today - chrono::Duration::days(contract.collection.recrawl.max_age_days);
-    let wanted = match reports::frontier_from_lakehouse(item, gone_since).await {
-        Ok(wanted) => wanted,
-        Err(error) => {
-            tracing::warn!(error = %format!("{error:#}"), "courtauction.go.kr: the appraisal report frontier could not be read; none asked");
-            let report = json!({"asked": 0, "skipped": format!("{error:#}")});
-            return Ok((reports::ReportsResult::default(), None, report));
-        }
-    };
-    let on = reports::ReportAsking {
-        reports: item,
-        http: reports::http_client(item)?,
-        prefix: detail::photo_prefix_of(&item.object_prefix_from)?,
-        storage,
-        captchas_in_a_row: std::sync::atomic::AtomicU32::new(0),
-        rate: outbound_http_infrastructure::ProviderRate::new("ca.kapanet.or.kr"),
-        deadline,
-    };
-    let (result, stop) = reports::collect_reports(&on, deadline, &wanted, Utc::now).await?;
-    let mut report = json!(result);
-    report["frontier"] = json!(wanted.len());
-    println!("courtauction.go.kr appraisal reports: {report}");
-    Ok((result, stop, report))
-}
-
-/// The 매각물건명세서 phase: the versions this run's 물건상세 offered against the lakehouse's record,
+/// The 매각물건명세서 phase: the versions this run's 물건상세 offered against the ones stored or gone,
 /// then their PDFs until `deadline`, under the contract's own prefix. A dry run (no
 /// store) or a record that cannot be read asks nothing: the log step writes the court's view log,
 /// so nothing is asked blind.
@@ -780,15 +721,15 @@ async fn run_specs(
     asking: &Asking<'_>,
     deadline: Instant,
     offered: Vec<specs::WantedSpec>,
-    storage: Option<MediaStore<'_>>,
+    live: Option<(MediaStore<'_>, ReadBefore<'_>)>,
 ) -> anyhow::Result<(specs::SpecsResult, Option<Stop>, JsonValue)> {
     let item = &contract.sale_specifications;
-    if storage.is_none() {
+    let Some((storage, before)) = live else {
         let report = json!({"asked": 0, "skipped": "a dry run stores no specification"});
         return Ok((specs::SpecsResult::default(), None, report));
-    }
-    let reads = match specs::reads_from_lakehouse(item).await {
-        Ok(reads) => reads,
+    };
+    let done = match before.specifications(item).await {
+        Ok(done) => done,
         Err(error) => {
             tracing::warn!(error = %format!("{error:#}"), "courtauction.go.kr: the sale specification record could not be read; none asked");
             let report = json!({"asked": 0, "skipped": format!("{error:#}")});
@@ -797,7 +738,7 @@ async fn run_specs(
     };
     let today = (Utc::now() + chrono::Duration::hours(KST_HOURS)).date_naive();
     let candidates = offered.len();
-    let wanted = specs::frontier(offered, reads.iter(), today, item.per_run_limit);
+    let wanted = specs::frontier(offered, &done, today, item.per_run_limit);
     let gate = asking
         .gates
         .get(&item.pace_group)
@@ -808,7 +749,7 @@ async fn run_specs(
         gate,
         http: specs::http_client(item)?,
         prefix: item.prefix()?,
-        storage,
+        storage: Some(storage),
         refused: std::sync::atomic::AtomicBool::new(false),
     };
     let (result, stop) = specs::collect_specs(&on, asking, deadline, &wanted, Utc::now).await?;
@@ -820,77 +761,6 @@ async fn run_specs(
     Ok((result, stop, report))
 }
 
-/// The rows of `named` (one of the collector's frontier tables, `contract`'s) at its head
-/// (the frontier is the lakehouse's last reads), read by the publisher's `DuckDB` and
-/// rendered as the collector's readers take them (`scan_shaped_select`). The head is resolved from the
-/// catalog in the same run, so the head keeps the snapshot it reads. On the current catalog `DuckDB` reads
-/// with the read-only token and key pair, and a table with no snapshot yet holds no row (a first run); on
-/// the Lakekeeper catalog (the AWS lane) it reads with the lane's client, and the run has
-/// already waited for every table to hold one ([`waiting_on_lakekeeper`]), so an empty one is refused.
-pub(crate) async fn head_rows(
-    named: &str,
-    contract: &lakehouse_domain::LakehouseTableContract,
-    section: &str,
-) -> anyhow::Result<Vec<serde_json::Map<String, serde_json::Value>>> {
-    anyhow::ensure!(
-        named == contract.table_name,
-        "{section} names {named}, the collector reads {}",
-        contract.table_name
-    );
-    let settings =
-        foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?;
-    let Some(head) = settings
-        .rest_catalog()
-        .await?
-        .load_current_snapshot_manifest_list(contract.table_name)
-        .await
-        .with_context(|| format!("failed to resolve {named}"))?
-    else {
-        anyhow::ensure!(
-            settings.client.is_none(),
-            "{named} holds no snapshot, though the run waited for it"
-        );
-        return Ok(Vec::new());
-    };
-    foundation_publisher_silver::duckdb_parquet_stage::rows_at(
-        contract,
-        lakehouse_infrastructure::SnapshotPin::head(head.snapshot_id),
-    )
-}
-
-/// On the Lakekeeper catalog (the AWS lane), the first frontier table that holds no snapshot yet: its
-/// load's rebuild from Bronze comes first, so the collector never starts from empty state and asks the site
-/// nothing. `None` elsewhere, where a table with no snapshot is a first run.
-async fn waiting_on_lakekeeper(contract: &SourceContract) -> anyhow::Result<Option<String>> {
-    let settings =
-        foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()?;
-    if settings.client.is_none() {
-        return Ok(None);
-    }
-    let catalog = settings.rest_catalog().await?;
-    let reports = &contract.appraisal_reports;
-    for table in [
-        &contract.item_detail.read_from,
-        &contract.case_documents.read_from,
-        &contract.dividend_notices.objects_from,
-        &contract.sale_specifications.reads_from,
-        &reports.read_from,
-        &reports.reports_from,
-        &reports.reads_from,
-    ] {
-        let head = catalog
-            .load_current_snapshot_manifest_list(
-                foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
-            )
-            .await
-            .with_context(|| format!("failed to resolve {table}"))?;
-        if head.is_none() {
-            return Ok(Some(table.clone()));
-        }
-    }
-    Ok(None)
-}
-
 /// Collects one run into Bronze.
 ///
 /// # Errors
@@ -899,13 +769,6 @@ async fn waiting_on_lakekeeper(contract: &SourceContract) -> anyhow::Result<Opti
 pub async fn run() -> anyhow::Result<()> {
     let contract = source_contract()?;
     let config = Config::from_env(&contract)?;
-    if let Some(table) = waiting_on_lakekeeper(&contract).await? {
-        foundation_publisher_core::pipes::not_ready(&format!(
-            "{table} holds no snapshot yet: its load's rebuild from Bronze comes first, before courtauction.go.kr is asked anything"
-        ));
-        foundation_publisher_core::pipes::outcome("waiting", None);
-        return Ok(());
-    }
     std::fs::create_dir_all(&config.output_dir)?;
     let started = Utc::now();
     let pool = session_pool(&contract, &config.base_uri)?;
@@ -914,12 +777,13 @@ pub async fn run() -> anyhow::Result<()> {
     let asking = Asking::new(&contract, &pool, deadline)?;
     let uow;
     let storage;
-    // Fetched files (appraisal reports, sale specifications) are sent from disk through this port.
+    // A fetched sale specification is sent from disk through this port.
     let streaming;
-    let (live, files) = if config.live_write {
+    let ledger;
+    let (live, files, before) = if config.live_write {
         live_write_target_preflight().context("court auction live-write preflight failed")?;
-        let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
-        uow = PgBronzeIngestUnitOfWork::new(pool);
+        ledger = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
+        uow = PgBronzeIngestUnitOfWork::new(ledger.clone());
         storage = live_write_bronze_object_storage_from_env().await?;
         streaming = live_write_bronze_streaming_object_storage_from_env().await?;
         (
@@ -928,9 +792,13 @@ pub async fn run() -> anyhow::Result<()> {
                 head: storage.as_ref(),
                 stream: streaming.as_ref(),
             }),
+            Some(ReadBefore {
+                ledger: &ledger,
+                storage: storage.as_ref(),
+            }),
         )
     } else {
-        (None, None)
+        (None, None, None)
     };
     let (results, mut stop) = collect(&contract, &asking, Utc::now).await?;
     // The lists commit as soon as they are read: a run killed later keeps them.
@@ -1037,11 +905,11 @@ pub async fn run() -> anyhow::Result<()> {
     if stop.is_none() && !court_codes.is_empty() {
         let budget = Duration::from_secs(contract.dividend_notices.run_time_budget_seconds);
         let dividends_deadline = (Instant::now() + budget).min(deadline);
-        let known = if live.is_some() {
-            match dividends::known_from_lakehouse(&contract.dividend_notices).await {
+        let known = if let Some(before) = before {
+            match before.dividend_cases(&contract.dividend_notices).await {
                 Ok(known) => Some(known),
                 Err(error) => {
-                    tracing::warn!(error = %format!("{error:#}"), "courtauction.go.kr: the dividend object table could not be read; no 물건 list asked");
+                    tracing::warn!(error = %format!("{error:#}"), "courtauction.go.kr: the cases already listed could not be read; no 물건 list asked");
                     None
                 }
             }
@@ -1078,28 +946,19 @@ pub async fn run() -> anyhow::Result<()> {
     }
     let mut details: Option<(detail::DetailResult, JsonValue)> = None;
     let mut case_wanted: Vec<cases::WantedCase> = Vec::new();
-    // The 감정평가서 end the run, the case documents before them, the 매각물건명세서 before those and
-    // the 물건상세 first. The photos' display ladders are the hourly
-    // backlog's, not the run's.
-    let reports_deadline = deadline;
-    let cases_deadline = reports_deadline
-        .checked_sub(Duration::from_secs(
-            contract.appraisal_reports.run_time_budget_seconds,
-        ))
-        .unwrap_or(reports_deadline);
-    let specs_deadline = cases_deadline
+    // The case documents end the run, the 매각물건명세서 before them and the 물건상세 first.
+    let specs_deadline = deadline
         .checked_sub(Duration::from_secs(
             contract.case_documents.run_time_budget_seconds,
         ))
-        .unwrap_or(cases_deadline);
+        .unwrap_or(deadline);
     if stop.is_none() {
         let detail_deadline = specs_deadline
             .checked_sub(Duration::from_secs(
                 contract.sale_specifications.run_time_budget_seconds,
             ))
             .unwrap_or(specs_deadline);
-        let (asked, mut report) =
-            detail_frontier(&contract, &results, live.map(|(_, s)| s)).await?;
+        let (asked, mut report) = detail_frontier(&contract, &results, before).await?;
         // The cases of this run's in-progress list rows, taken before the lines go.
         case_wanted = cases::cases_of(&detail::wanted_from_lines(
             results
@@ -1121,7 +980,7 @@ pub async fn run() -> anyhow::Result<()> {
         // The 물건상세 go to Bronze as each property is read, one property one group: the writer
         // closes an object every close_after_seconds (bronze-line-objects.contract.json), so a run
         // killed at its memory cap or its unit's limit keeps every object it closed, and the next
-        // run's frontier (the Silver read record) asks only what is left. Each
+        // run's frontier (`read_before`) asks only what is left. Each
         // object records the night as it closes; the last one, the phase's stop.
         let detail_search = contract.item_detail.as_search();
         let detail_stop = std::sync::OnceLock::new();
@@ -1180,30 +1039,23 @@ pub async fn run() -> anyhow::Result<()> {
     let mut sale_specifications = None;
     if let Some((total, _)) = details.as_mut() {
         let offered = std::mem::take(&mut total.specs);
-        let (result, specs_stop, report) =
-            run_specs(&contract, &asking, specs_deadline, offered, files).await?;
+        let (result, specs_stop, report) = run_specs(
+            &contract,
+            &asking,
+            specs_deadline,
+            offered,
+            files.zip(before),
+        )
+        .await?;
         stop = specs_stop.or(stop);
         sale_specifications = Some((result, report));
     }
     let mut case_documents = None;
     if details.is_some() {
-        let (result, cases_stop, report) = run_cases(
-            &contract,
-            &asking,
-            cases_deadline,
-            case_wanted,
-            live.is_some(),
-        )
-        .await?;
+        let (result, cases_stop, report) =
+            run_cases(&contract, &asking, deadline, case_wanted, before).await?;
         stop = cases_stop.or(stop);
         case_documents = Some((result, report));
-    }
-    let mut appraisal_reports = None;
-    if config.appraisal_reports && details.is_some() {
-        let (result, reports_stop, report) =
-            run_reports(&contract, reports_deadline, files).await?;
-        stop = reports_stop.or(stop);
-        appraisal_reports = Some((result, report));
     }
     let counts = asking.tally.counts();
     let sessions = pool.sessions();
@@ -1244,30 +1096,6 @@ pub async fn run() -> anyhow::Result<()> {
         }
         specs_report = report;
     }
-    let mut reports_report = if config.appraisal_reports {
-        json!({"asked": 0, "skipped": "the 물건상세 phase did not end cleanly"})
-    } else {
-        json!({"asked": 0, "skipped": "off on this lane: ca.kapanet.or.kr blocks its addresses"})
-    };
-    if let Some((result, report)) = appraisal_reports {
-        if !result.lines.is_empty() {
-            let search = contract.appraisal_reports.as_search();
-            let mut entry = persist(
-                &search,
-                &config.output_dir,
-                &result.lines,
-                started,
-                &night,
-                live,
-            )
-            .await?;
-            entry["role"] = json!("appraisal_reports");
-            entry["complete"] = json!(stop.is_none());
-            entry["rows"] = json!(result.lines.len());
-            objects.push(entry);
-        }
-        reports_report = report;
-    }
     let detail_report = match details {
         Some((_, report)) => report,
         None => json!({"asked": 0, "skipped": "the list pass did not end cleanly"}),
@@ -1285,7 +1113,6 @@ pub async fn run() -> anyhow::Result<()> {
             "dividend_notices": dividends_report,
             "sale_specifications": specs_report,
             "case_documents": cases_report,
-            "appraisal_reports": reports_report,
         }),
     )?;
     tracing::info!(
@@ -1344,7 +1171,7 @@ pub(crate) mod detail;
 pub(crate) mod dividends;
 pub(crate) mod notices;
 pub(crate) mod reach;
-pub(crate) mod reports;
+pub(crate) mod read_before;
 pub(crate) mod specs;
 
 #[cfg(test)]

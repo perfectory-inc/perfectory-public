@@ -324,6 +324,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
     # lane's `_versions` table took over (a Gold that says `unscheduled: replaced`) is the other:
     # its producer was deleted, nothing reads it but its lane's takeover (TAKEOVER_VIA), and it stays until the
     # runbook drops it.
+    # A `load_record` is what its own load reads to know which Bronze it has taken: no other reader is owed.
     produced = {e["to"] for e in edges}
     consumed = {e["from"] for e in edges}
     for node in nodes:
@@ -332,7 +333,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
         if node["type"] in TABLE_TYPES:
             if node["id"] not in produced:
                 problems.append(f"dataset has no producer edge: {node['id']}")
-            if node["id"] not in consumed:
+            if node["id"] not in consumed and not node.get("load_record"):
                 problems.append(f"dataset has no consumer edge: {node['id']}")
         elif node["type"] == "source_group" and node.get("status") not in {"disabled", "planned", "collection_available"} and node["id"] not in consumed:
             problems.append(f"source group has no consumer edge: {node['id']}")

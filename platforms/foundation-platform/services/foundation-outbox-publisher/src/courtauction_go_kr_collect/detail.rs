@@ -31,7 +31,7 @@ use serde_json::{json, Value as JsonValue};
 use sha2::{Digest as _, Sha256};
 use tokio::time::Instant;
 
-use super::{Asking, Collection, Search, SourceContract, Stop, KST_HOURS};
+use super::{Asking, Collection, Search, SourceContract, Stop};
 use crate::bronze_line_objects::JsonLinesWriter;
 use crate::media_store::{store_bytes, Stored};
 
@@ -65,7 +65,6 @@ pub(crate) struct ItemDetail {
     pub(crate) status_field: String,
     pub(crate) result_pointer: String,
     pub(crate) per_run_limit: u32,
-    pub(crate) read_from: String,
     pub(crate) photos: PhotoFields,
 }
 
@@ -102,14 +101,14 @@ pub(crate) struct Wanted {
     pub(crate) fingerprint: String,
 }
 
-/// What the lakehouse records of a property's last read.
+/// What Bronze holds of a property's last read.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct LastRead {
     pub(crate) day: NaiveDate,
-    pub(crate) fingerprint: Option<String>,
+    pub(crate) fingerprint: String,
 }
 
-fn text(value: &JsonValue) -> Option<String> {
+pub(super) fn text(value: &JsonValue) -> Option<String> {
     match value {
         JsonValue::String(text) if !text.trim().is_empty() => Some(text.trim().to_owned()),
         JsonValue::Number(number) => Some(number.to_string()),
@@ -200,8 +199,7 @@ pub(crate) fn frontier(
                 status_code: &wanted.status_code,
                 sale_date: wanted.sale_date,
                 last_read: read.map(|read| read.day),
-                row_changed: read
-                    .is_some_and(|read| read.fingerprint.as_deref() != Some(&wanted.fingerprint)),
+                row_changed: read.is_some_and(|read| read.fingerprint != wanted.fingerprint),
             };
             due(rule, &case, today).then_some((read.is_some(), wanted))
         })
@@ -221,64 +219,12 @@ pub(crate) fn frontier(
         .collect()
 }
 
-/// The KST day a run id (`20261104T160500Z`) started on.
-pub(crate) fn run_day(run_id: &str) -> Option<NaiveDate> {
-    let at = DateTime::parse_from_str(&format!("{run_id} +0000"), "%Y%m%dT%H%M%SZ %z").ok()?;
-    Some((at.with_timezone(&Utc) + chrono::Duration::hours(KST_HOURS)).date_naive())
-}
-
-/// The last read of each property from rows of `silver.court_auction_item_detail`.
-pub(crate) fn last_reads_of<'a>(
-    rows: impl IntoIterator<Item = &'a serde_json::Map<String, JsonValue>>,
-) -> HashMap<Key, LastRead> {
-    let mut out: HashMap<Key, (String, LastRead)> = HashMap::new();
-    for row in rows {
-        let key: Option<Key> = ["court_office_code", "case_no", "property_seq"]
-            .iter()
-            .map(|column| text(&row[*column]))
-            .collect();
-        let (Some(key), Some(snapshot)) = (key, text(&row["source_snapshot_id"])) else {
-            continue;
-        };
-        let Some(day) = run_day(&snapshot) else {
-            continue;
-        };
-        let read = LastRead {
-            day,
-            fingerprint: text(&row["list_fingerprint"]),
-        };
-        match out.get(&key) {
-            Some((seen, _)) if *seen >= snapshot => {}
-            _ => {
-                out.insert(key, (snapshot, read));
-            }
-        }
-    }
-    out.into_iter()
-        .map(|(key, (_, read))| (key, read))
-        .collect()
-}
-
-/// Reads the last reads from the lakehouse (`read_from`'s current snapshot); none when the table
-/// holds no snapshot yet.
-pub(crate) async fn last_reads_from_lakehouse(
-    detail: &ItemDetail,
-) -> anyhow::Result<HashMap<Key, LastRead>> {
-    use lakehouse_domain::SILVER_COURT_AUCTION_ITEM_DETAIL as DETAIL;
-
-    let rows = super::head_rows(&detail.read_from, &DETAIL, "item_detail.read_from").await?;
-    Ok(last_reads_of(rows.iter()))
-}
-
 /// The prefix the photos are stored under: the value the contract points at (one store, its
 /// writer's contract is its one record).
 pub(crate) fn photo_prefix(detail: &ItemDetail) -> anyhow::Result<ObjectKeyPrefix> {
-    photo_prefix_of(&detail.photos.object_prefix_from)
-}
-
-/// The shared store's prefix a contract's `object_prefix_from` (`<file>#<pointer>`) points at.
-pub(crate) fn photo_prefix_of(object_prefix_from: &str) -> anyhow::Result<ObjectKeyPrefix> {
-    let (file, pointer) = object_prefix_from
+    let (file, pointer) = detail
+        .photos
+        .object_prefix_from
         .split_once('#')
         .context("object_prefix_from is <file>#<pointer>")?;
     anyhow::ensure!(
@@ -773,7 +719,6 @@ mod tests {
     fn the_contract_names_the_detail_and_its_photo_store() {
         let contract = contract();
         let detail = &contract.item_detail;
-        assert_eq!(detail.read_from, "silver.court_auction_item_detail");
         assert_eq!(
             photo_prefix(detail).expect("prefix").as_str(),
             "media",
@@ -826,7 +771,7 @@ mod tests {
         };
         let read_today = |fp: &str| LastRead {
             day: today,
-            fingerprint: Some(fp.into()),
+            fingerprint: fp.into(),
         };
         let mut last = HashMap::new();
         last.insert(wanted("READ-SAME", (1, 20)).key, read_today("f"));
@@ -855,35 +800,6 @@ mod tests {
             frontier(all.clone(), &last, rule, today, 10),
             frontier(all, &last, rule, today, 10)
         );
-    }
-
-    #[test]
-    fn the_last_read_is_the_newest_run_and_its_day_is_kst() {
-        let rows: Vec<serde_json::Map<String, JsonValue>> = [
-            ("20990101T160500Z", "a"),
-            ("20990103T160500Z", "b"),
-        ]
-        .iter()
-        .map(|(snapshot, fp)| {
-            json!({"court_office_code": "B999999", "case_no": "20990130000001", "property_seq": 1,
-                   "source_snapshot_id": snapshot, "list_fingerprint": fp})
-            .as_object()
-            .cloned()
-            .unwrap()
-        })
-        .collect();
-        let last = last_reads_of(rows.iter());
-        let read = &last[&vec![
-            "B999999".to_owned(),
-            "20990130000001".to_owned(),
-            "1".to_owned(),
-        ]];
-        assert_eq!(
-            read.day,
-            NaiveDate::from_ymd_opt(2099, 1, 4).unwrap(),
-            "16:05 UTC is the next KST day"
-        );
-        assert_eq!(read.fingerprint.as_deref(), Some("b"));
     }
 
     #[tokio::test]

@@ -3,8 +3,8 @@
 //! Each run reads each court's departments (`depts_path`), then each department's notice list (a
 //! case per row, from the 개시결정 to the 배당요구종기; measured 2026-11-19: 32 rows in one
 //! department), whole as the lists are. A listed case's 물건 list (`objects_path`: each property's
-//! address and its 등기 고유번호) is asked once: only for the cases the lakehouse's object table does
-//! not hold yet, computed each run. The list names its creditors, debtors and owners
+//! address and its 등기 고유번호) is asked once: only for the cases no
+//! earlier run read one of. The list names its creditors, debtors and owners
 //! unmasked: those fields stay in Bronze; the Silver load never reads them.
 
 use std::collections::{BTreeMap, HashSet};
@@ -45,7 +45,8 @@ pub(crate) struct DividendNotices {
     pub(crate) objects_fields: Vec<String>,
     /// The list row's court and case fields (the case a row names).
     pub(crate) case_fields: Vec<String>,
-    pub(crate) objects_from: String,
+    /// Where a 물건 list answer lists its properties.
+    pub(crate) objects_pointer: String,
     pub(crate) concurrency: usize,
     pub(crate) run_time_budget_seconds: u64,
 }
@@ -115,27 +116,9 @@ pub(crate) struct DividendsResult {
     pub(crate) failed: u32,
 }
 
-/// The cases the lakehouse's object table holds (its current snapshot; none yet holds none).
-pub(crate) async fn known_from_lakehouse(
-    notices: &DividendNotices,
-) -> anyhow::Result<HashSet<(String, String)>> {
-    use lakehouse_domain::SILVER_COURT_AUCTION_DIVIDEND_OBJECT as OBJECTS;
-
-    let rows = super::head_rows(&notices.objects_from, &OBJECTS, "dividend_notices").await?;
-    Ok(rows
-        .iter()
-        .filter_map(|row| {
-            Some((
-                row.get("court_office_code")?.as_str()?.to_owned(),
-                row.get("case_no")?.as_str()?.to_owned(),
-            ))
-        })
-        .collect())
-}
-
 /// Reads every court's departments, each department's notice list, then the 물건 list of each listed
-/// case `known` does not hold, `concurrency` at a time, until `deadline`. `known` is `None` when the
-/// lakehouse could not be read: the lists are still read, no 물건 list is asked blind.
+/// case `known` does not hold, `concurrency` at a time, until `deadline`. `known` is `None` when what was
+/// read before could not be read: the lists are still read, no 물건 list is asked blind.
 pub(crate) async fn collect_dividends(
     contract: &SourceContract,
     asking: &Asking<'_>,
@@ -306,10 +289,6 @@ mod tests {
         assert_eq!(
             notices.case_of(&row),
             Some(("B999999".to_owned(), "20990130000001".to_owned()))
-        );
-        assert_eq!(
-            notices.objects_from,
-            "silver.court_auction_dividend_property"
         );
     }
 }

@@ -465,7 +465,7 @@ def behind_loads(instance, asset_graph):
     one they took over a tick's 60 s, so no hour's judgement was ever saved (66 failed ticks a day, 2026-12-23)."""
     platform = collect_lane.contract()
     declared = platform["collect"]["lanes"]
-    lanes = {name for name, lane in declared.items() if judged(platform, name)}
+    lanes = {name for name, lane in declared.items() if judged(platform, lane)}
     resolver = CachingStaleStatusResolver(instance, asset_graph, TickReads(instance))
     ops = {key: asset_graph.get(key).assets_def.node_def.name for key in asset_graph.materializable_asset_keys}
     pairs = [(key, partition) for key in sorted(ops, key=lambda key: key.to_user_string())
@@ -503,12 +503,11 @@ def partitions_judged(node):
     return node.partitions_def.get_partition_keys() if isinstance(node.partitions_def, StaticPartitionsDefinition) else []
 
 
-def judged(platform, job_id):
-    """Whether contract lane `job_id` is a load whose falling behind is news: one stopped on purpose, by its own `paused` or
+def judged(platform, lane):
+    """Whether contract lane `lane` is a load whose falling behind is news: one stopped on purpose, by its own `paused` or
     with every data lane (instigators.lane_status), falls behind because it was stopped."""
-    lane = platform["collect"]["lanes"][job_id]
     return (collect_lane.started_by_inputs(lane) and lane.get("paused") is not True
-            and instigators.lane_status(platform, job_id) == DefaultSensorStatus.RUNNING)
+            and instigators.lane_status(platform, lane) == DefaultSensorStatus.RUNNING)
 
 
 def never_made(reads, asset_graph, key):

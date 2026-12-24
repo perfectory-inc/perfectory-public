@@ -18,8 +18,8 @@ use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
 
 use super::{
-    appraisal_reports_on, asked_condition, collect, night_summary, objects_of, reach::reach,
-    session_pool, source_contract, Asking, FailedPage, Search, SourceContract, Stop,
+    asked_condition, collect, night_summary, objects_of, reach::reach, session_pool,
+    source_contract, Asking, FailedPage, Search, SourceContract, Stop,
 };
 use crate::bronze_line_objects::{JsonLinesWriter, LineObject};
 
@@ -571,7 +571,7 @@ async fn every_search_keeps_its_key_form_and_the_key_names_its_bytes_not_the_run
 }
 
 /// The writer closes a 물건상세 object every close_after_seconds, and the detail phase ends before
-/// the three phases after it start: a night's objects must fit one Silver load's max_objects, or
+/// the two phases after it start: a night's objects must fit one Silver load's max_objects, or
 /// the load falls a night behind every night.
 #[test]
 fn a_nights_detail_objects_fit_one_silver_load() -> anyhow::Result<()> {
@@ -582,8 +582,7 @@ fn a_nights_detail_objects_fit_one_silver_load() -> anyhow::Result<()> {
         .session
         .run_time_budget_seconds
         .saturating_sub(contract.sale_specifications.run_time_budget_seconds)
-        .saturating_sub(contract.case_documents.run_time_budget_seconds)
-        .saturating_sub(contract.appraisal_reports.run_time_budget_seconds);
+        .saturating_sub(contract.case_documents.run_time_budget_seconds);
     let most = phase / close_after + 1;
     let raw: Value = serde_json::from_str(super::CONTRACT_JSON)?;
     let max_objects = raw["silver_load"]["max_objects"]
@@ -626,15 +625,5 @@ async fn a_blocked_address_is_reported_and_never_asked_again() -> anyhow::Result
     let asked = server.received_requests().await.unwrap_or_default();
     assert_eq!(asked.iter().filter(|r| r.method == "POST").count(), 1);
     assert_eq!(asked.iter().filter(|r| r.method == "GET").count(), 1);
-    Ok(())
-}
-
-#[test]
-fn the_appraisal_reports_are_on_unless_the_lane_says_off() -> anyhow::Result<()> {
-    // The AWS lane says off: ca.kapanet.or.kr blocks AWS addresses.
-    assert!(appraisal_reports_on(None)?);
-    assert!(appraisal_reports_on(Some("on"))?);
-    assert!(!appraisal_reports_on(Some("off"))?);
-    assert!(appraisal_reports_on(Some("no")).is_err());
     Ok(())
 }

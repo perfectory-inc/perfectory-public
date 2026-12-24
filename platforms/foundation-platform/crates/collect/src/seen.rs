@@ -3,13 +3,17 @@
 //! `landed` rows are the Bronze ledger's own facts, so a ledger that lost them is filled from it again when it is
 //! [`Seen::load`]ed: a run killed between the Bronze commit and its row here, or a table made after the objects. `noted`
 //! rows are what the provider said of an item (the file an earlier edition names, the day the current one stands for),
-//! and asking again tells it again.
+//! and asking again tells it again. A source whose objects each hold many answers is [`Seen::load_lines`]ed: there the
+//! `noted` rows are what the lines of its landed objects answered.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, io::BufRead as _};
 
 use anyhow::Context as _;
 use chrono::{DateTime, Utc};
+use flate2::read::MultiGzDecoder;
+use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::ids::IngestionRunId;
+use serde_json::Value as JsonValue;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -17,7 +21,7 @@ use uuid::Uuid;
 pub struct Seen {
     ledger: Option<PgPool>,
     source: String,
-    items: BTreeMap<String, String>,
+    items: BTreeMap<String, (String, DateTime<Utc>)>,
     last_landed: Option<String>,
 }
 
@@ -54,8 +58,8 @@ impl Seen {
         .execute(ledger)
         .await
         .with_context(|| format!("failed to fill collect.seen of {source} from Bronze"))?;
-        let items = sqlx::query_as::<_, (String, String)>(
-            "SELECT DISTINCT ON (item) item, fingerprint
+        let items = sqlx::query_as::<_, (String, String, DateTime<Utc>)>(
+            "SELECT DISTINCT ON (item) item, fingerprint, seen_at
                FROM collect.seen
               WHERE source = $1
               ORDER BY item, seen_at DESC, id DESC",
@@ -76,15 +80,84 @@ impl Seen {
         Ok(Self {
             ledger: Some(ledger.clone()),
             source: source.to_owned(),
-            items: items.into_iter().collect(),
+            items: items
+                .into_iter()
+                .map(|(item, fingerprint, at)| (item, (fingerprint, at)))
+                .collect(),
             last_landed,
         })
+    }
+
+    /// As [`Self::load`], for a source whose gzip JSON Lines objects each hold many answers. `answer` names what one line
+    /// answered, an item and its fingerprint. The answers of each object not counted yet are noted with its landing, as of
+    /// when it was collected, so a run writes nothing here: the next one counts what it landed.
+    ///
+    /// # Errors
+    /// The database refuses, or an object cannot be read back.
+    pub async fn load_lines(
+        ledger: &PgPool,
+        source: &str,
+        storage: &dyn ObjectStorageService,
+        answer: impl Fn(&JsonValue) -> Option<(String, String)> + Send + Sync,
+    ) -> anyhow::Result<Self> {
+        let uncounted: Vec<(String, String, Uuid, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT held.item, held.fingerprint, held.run_id, held.seen_at
+               FROM collect.seen_in_bronze AS held
+              WHERE held.source = $1
+                AND NOT EXISTS (
+                    SELECT FROM collect.seen
+                     WHERE seen.source = held.source AND seen.item = held.item
+                       AND seen.run_id = held.run_id AND seen.fingerprint = held.fingerprint)
+              ORDER BY held.seen_at, held.item",
+        )
+        .bind(source)
+        .fetch_all(ledger)
+        .await
+        .with_context(|| format!("failed to read what Bronze holds of {source}"))?;
+        for (key, sha256, run, at) in uncounted {
+            let object = storage
+                .read_object_bytes(&key)
+                .await
+                .with_context(|| format!("failed to read {key} back"))?;
+            let (items, fingerprints): (Vec<_>, Vec<_>) = answers(&object, &answer)
+                .with_context(|| format!("failed to read the lines of {key}"))?
+                .into_iter()
+                .unzip();
+            sqlx::query(
+                "WITH landed AS (
+                    INSERT INTO collect.seen (source, item, fingerprint, state, run_id, seen_at)
+                    VALUES ($1, $2, $3, 'landed', $4, $5))
+                 INSERT INTO collect.seen (source, item, fingerprint, state, seen_at)
+                 SELECT $1, item, fingerprint, 'noted', $5
+                   FROM unnest($6::text[], $7::text[]) AS answered(item, fingerprint)",
+            )
+            .bind(source)
+            .bind(&key)
+            .bind(sha256)
+            .bind(run)
+            .bind(at)
+            .bind(items)
+            .bind(fingerprints)
+            .execute(ledger)
+            .await
+            .with_context(|| format!("failed to record what {key} answered"))?;
+        }
+        Self::load(ledger, source).await
     }
 
     /// The last fingerprint of `item`; none when it was never seen.
     #[must_use]
     pub fn get(&self, item: &str) -> Option<&str> {
-        self.items.get(item).map(String::as_str)
+        self.items
+            .get(item)
+            .map(|(fingerprint, _)| fingerprint.as_str())
+    }
+
+    /// Every item with its last fingerprint and when that was seen.
+    pub fn items(&self) -> impl Iterator<Item = (&str, &str, DateTime<Utc>)> {
+        self.items
+            .iter()
+            .map(|(item, (fingerprint, at))| (item.as_str(), fingerprint.as_str(), *at))
     }
 
     /// The item that landed last.
@@ -144,9 +217,22 @@ impl Seen {
             .await
             .with_context(|| format!("failed to record {item} of {} as seen", self.source))?;
         }
-        self.items.insert(item.to_owned(), fingerprint.to_owned());
+        self.items
+            .insert(item.to_owned(), (fingerprint.to_owned(), at));
         Ok(())
     }
+}
+
+/// What the lines of a gzip JSON Lines object answered; the last line of an item counts.
+fn answers(
+    object: &[u8],
+    answer: impl Fn(&JsonValue) -> Option<(String, String)>,
+) -> anyhow::Result<BTreeMap<String, String>> {
+    let mut answered = BTreeMap::new();
+    for line in std::io::BufReader::new(MultiGzDecoder::new(object)).lines() {
+        answered.extend(answer(&serde_json::from_str(&line?)?));
+    }
+    Ok(answered)
 }
 
 #[cfg(test)]

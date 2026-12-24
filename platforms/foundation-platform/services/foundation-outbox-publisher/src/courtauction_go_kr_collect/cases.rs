@@ -20,7 +20,7 @@ use serde_json::{json, Value as JsonValue};
 use sha2::{Digest as _, Sha256};
 use tokio::time::Instant;
 
-use super::detail::{run_day, LastRead, Wanted};
+use super::detail::{LastRead, Wanted};
 use super::{Asking, Search, SourceContract, Stop};
 
 /// One of a case's documents (`case_documents.documents[]`).
@@ -71,7 +71,6 @@ pub(crate) struct CaseDocuments {
     pub(crate) per_run_limit: u32,
     /// What the 물건상세 phase leaves these before the ladder step's budget.
     pub(crate) run_time_budget_seconds: u64,
-    pub(crate) read_from: String,
     pub(crate) documents: Vec<CaseDocument>,
 }
 
@@ -166,8 +165,7 @@ pub(crate) fn frontier(
                 status_code: &case.status_code,
                 sale_date: case.sale_date,
                 last_read: read.map(|read| read.day),
-                row_changed: read
-                    .is_some_and(|read| read.fingerprint.as_deref() != Some(&case.fingerprint)),
+                row_changed: read.is_some_and(|read| read.fingerprint != case.fingerprint),
             };
             due(rule, &view, today).then_some((read.is_some(), case))
         })
@@ -185,51 +183,6 @@ pub(crate) fn frontier(
         .take(limit as usize)
         .map(|(_, case)| case)
         .collect()
-}
-
-/// The last read of each case from rows of `silver.court_auction_case_document_fetch_attempt`: its newest
-/// run, any document.
-pub(crate) fn last_reads_of<'a>(
-    rows: impl IntoIterator<Item = &'a serde_json::Map<String, JsonValue>>,
-) -> HashMap<CaseKey, LastRead> {
-    let mut out: HashMap<CaseKey, (String, LastRead)> = HashMap::new();
-    for row in rows {
-        let key: Option<CaseKey> = ["court_office_code", "case_no"]
-            .iter()
-            .map(|column| row.get(*column).and_then(text))
-            .collect();
-        let (Some(key), Some(snapshot)) = (key, row.get("source_snapshot_id").and_then(text))
-        else {
-            continue;
-        };
-        let Some(day) = run_day(&snapshot) else {
-            continue;
-        };
-        let read = LastRead {
-            day,
-            fingerprint: row.get("list_fingerprint").and_then(text),
-        };
-        match out.get(&key) {
-            Some((seen, _)) if *seen >= snapshot => {}
-            _ => {
-                out.insert(key, (snapshot, read));
-            }
-        }
-    }
-    out.into_iter()
-        .map(|(key, (_, read))| (key, read))
-        .collect()
-}
-
-/// Reads the last reads from the lakehouse (`read_from`'s current snapshot); none when the table
-/// holds no snapshot yet.
-pub(crate) async fn last_reads_from_lakehouse(
-    documents: &CaseDocuments,
-) -> anyhow::Result<HashMap<CaseKey, LastRead>> {
-    use lakehouse_domain::SILVER_COURT_AUCTION_CASE_DOCUMENT_READ as READ;
-
-    let rows = super::head_rows(&documents.read_from, &READ, "case_documents.read_from").await?;
-    Ok(last_reads_of(rows.iter()))
 }
 
 /// The request body of one case's document, for `round` (empty: the newest).
@@ -472,10 +425,6 @@ mod tests {
     fn the_contract_names_three_documents_read_by_case() {
         let contract = contract();
         let documents = &contract.case_documents;
-        assert_eq!(
-            documents.read_from,
-            "silver.court_auction_case_document_fetch_attempt"
-        );
         let roles: Vec<&str> = documents
             .documents
             .iter()
@@ -566,7 +515,7 @@ mod tests {
                     case.key.clone(),
                     LastRead {
                         day: today,
-                        fingerprint: Some(fingerprint),
+                        fingerprint,
                     },
                 );
             }
@@ -592,26 +541,5 @@ mod tests {
             other_rounds(&contract.case_documents.documents[0], &answer).is_empty(),
             "a document without rounds"
         );
-    }
-
-    #[test]
-    fn the_last_read_of_a_case_is_its_newest_run() {
-        let rows: Vec<serde_json::Map<String, JsonValue>> = [
-            ("20990101T160500Z", "a", "case_detail"),
-            ("20990103T160500Z", "b", "case_survey"),
-        ]
-        .iter()
-        .map(|(snapshot, fp, document)| {
-            json!({"court_office_code": "B999999", "case_no": "20990130000001", "document": document,
-                   "source_snapshot_id": snapshot, "list_fingerprint": fp})
-            .as_object()
-            .cloned()
-            .unwrap()
-        })
-        .collect();
-        let last = last_reads_of(rows.iter());
-        let read = &last[&vec!["B999999".to_owned(), "20990130000001".to_owned()]];
-        assert_eq!(read.day, NaiveDate::from_ymd_opt(2099, 1, 4).unwrap());
-        assert_eq!(read.fingerprint.as_deref(), Some("b"));
     }
 }

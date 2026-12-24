@@ -83,7 +83,6 @@ pub(crate) struct SaleSpecifications {
     pub(crate) viewer: Viewer,
     pub(crate) user_agent: String,
     pub(crate) captcha_marker: String,
-    pub(crate) reads_from: String,
     pub(crate) object_prefix: String,
     pub(crate) max_file_bytes: u64,
     pub(crate) request_timeout_seconds: u64,
@@ -127,6 +126,9 @@ impl SaleSpecifications {
     }
 }
 
+/// A specification version: (court office, case, item, document id).
+pub(crate) type Version = [String; 4];
+
 /// One specification version this run may ask: its key, its document id and what the log step
 /// sends.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -142,13 +144,14 @@ pub(crate) struct WantedSpec {
 }
 
 impl WantedSpec {
-    fn version(&self) -> (&str, &str, &str, &str) {
-        (
+    pub(crate) fn version(&self) -> Version {
+        [
             &self.court_office_code,
             &self.case_no,
             &self.item_seq,
             &self.document_id,
-        )
+        ]
+        .map(Clone::clone)
     }
 }
 
@@ -198,68 +201,23 @@ pub(crate) fn spec_of(specs: &SaleSpecifications, result: &JsonValue) -> Option<
     })
 }
 
-/// The versions this run asks: those of `offered` open on `today` that `reads` does not record as
-/// stored or gone, each version once, soonest opening first, then by key; at most `limit`. The same
-/// inputs always give the same list.
-pub(crate) fn frontier<'a>(
+/// The versions this run asks: those of `offered` open on `today` that are not `done` (stored or gone), each version once,
+/// soonest opening first, then by key; at most `limit`. The same inputs always give the same list.
+pub(crate) fn frontier(
     offered: impl IntoIterator<Item = WantedSpec>,
-    reads: impl IntoIterator<Item = &'a serde_json::Map<String, JsonValue>>,
+    done: &HashSet<Version>,
     today: NaiveDate,
     limit: u32,
 ) -> Vec<WantedSpec> {
-    let done: HashSet<(String, String, String, String)> = reads
-        .into_iter()
-        .filter(|row| {
-            matches!(
-                row.get("outcome").and_then(JsonValue::as_str),
-                Some("stored" | "gone")
-            )
-        })
-        .filter_map(|row| {
-            Some((
-                text(row.get("court_office_code"))?,
-                text(row.get("case_no"))?,
-                text(row.get("item_seq"))?,
-                text(row.get("document_id"))?,
-            ))
-        })
-        .collect();
     let mut seen = HashSet::new();
     let mut wanted: Vec<WantedSpec> = offered
         .into_iter()
         .filter(|spec| spec.opens_on <= today)
-        .filter(|spec| {
-            let (court, case, item, document) = spec.version();
-            !done.contains(&(
-                court.to_owned(),
-                case.to_owned(),
-                item.to_owned(),
-                document.to_owned(),
-            ))
-        })
-        .filter(|spec| {
-            let (court, case, item, document) = spec.version();
-            seen.insert((
-                court.to_owned(),
-                case.to_owned(),
-                item.to_owned(),
-                document.to_owned(),
-            ))
-        })
+        .filter(|spec| !done.contains(&spec.version()) && seen.insert(spec.version()))
         .collect();
-    wanted.sort_by(|a, b| (a.opens_on, a.version()).cmp(&(b.opens_on, b.version())));
+    wanted.sort_by_key(|spec| (spec.opens_on, spec.version()));
     wanted.truncate(limit as usize);
     wanted
-}
-
-/// Reads the version record the frontier needs from the lakehouse (its current snapshot; a table
-/// with none yet holds no row).
-pub(crate) async fn reads_from_lakehouse(
-    specs: &SaleSpecifications,
-) -> anyhow::Result<Vec<serde_json::Map<String, JsonValue>>> {
-    use lakehouse_domain::SILVER_COURT_AUCTION_SALE_SPECIFICATION_READ as READ;
-
-    super::head_rows(&specs.reads_from, &READ, "sale_specifications").await
 }
 
 /// What one version came to.
@@ -695,10 +653,6 @@ mod tests {
     fn the_contract_names_the_viewer_and_the_public_document_store() {
         let contract = contract();
         let specs = &contract.sale_specifications;
-        assert_eq!(
-            specs.reads_from,
-            "silver.court_auction_sale_specification_fetch_attempt"
-        );
         // Public, as the court lets anyone download them.
         let prefix = specs.prefix().expect("prefix");
         assert_eq!(prefix.as_str(), "media");
@@ -732,13 +686,9 @@ mod tests {
             spec_of(specs, &result("000331", "20991119", "DOC2")).unwrap(),
             spec_of(specs, &result("000331", "20991230", "DOC3")).unwrap(),
         ];
-        let stored = json!({"court_office_code": "B999999", "case_no": "20990130099999",
-                            "item_seq": "1", "document_id": "DOC1", "outcome": "stored"});
-        let failed = json!({"court_office_code": "B999999", "case_no": "20990130099999",
-                            "item_seq": "1", "document_id": "DOC2", "outcome": "failed"});
-        let reads = [stored.as_object().unwrap(), failed.as_object().unwrap()];
-        let asked = frontier(offered, reads, day("2099-11-13"), 10);
-        // DOC1 is stored; DOC2 failed and is asked again; DOC3 is not open yet.
+        let done = HashSet::from([offered[0].version()]);
+        let asked = frontier(offered, &done, day("2099-11-13"), 10);
+        // DOC1 is stored; DOC2 is not; DOC3 is not open yet.
         assert_eq!(
             asked
                 .iter()

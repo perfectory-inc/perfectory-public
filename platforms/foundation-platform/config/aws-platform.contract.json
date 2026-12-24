@@ -474,7 +474,7 @@
       },
       "exceptions_reason": "A lane or a check that must keep a public IP of its own is named here with its reason (coordinator 2026-12-04, not ad hoc). No lane does: no AWS lane asks the known address-filtering provider (filtering_providers). The one check that does is the load test.",
       "filtering_providers": {
-        "ca.kapanet.or.kr": "Drops 43.200-43.202 (W101c probe 2026-11-28: 43.202.14.36 timed out). No AWS lane asks it: the court lane's appraisal phase is off on AWS (owner 2026-12-02)."
+        "ca.kapanet.or.kr": "Drops 43.200-43.202 (W101c probe 2026-11-28: 43.202.14.36 timed out). Nothing asks it: the court lane left its 감정평가서 out when it came here (owner 2026-12-02)."
       },
       "reason": "W128 L3 (owner-approved cost lever, coordinator decisions 2026-12-04): the public IPv4 addresses the tasks held (about 9.75 at a time, 35.6 USD a month) give way to one NAT instance, fck-nat's official module (RaJiska/fck-nat/aws 1.6.1): an Auto Scaling group of one instance (nat.instance_type) in nat.zone's public subnet with one Elastic IP. A NAT gateway would cost more than the addresses it replaced (its hourly charge and 0.059 USD a GB through it, R2 and GHCR being on the internet). Sizes before the IPv6 way out (ipv6), when every byte of R2 and of the images passed here: t4g.micro sat at its 0.064 Gbps baseline for 2.7 hours of 2026-12-04..08 once its credits ran out, and a load's upload failed (run 3dc588dd); then c6gn.medium, and c6g.medium from 2026-12-16 (W147), whose hourly mean reached 367 Mbps. Measured after it (AWS/EC2 NetworkOut, 2026-12-23): about 560 GB in the 24 hours before 11:20Z, most of it the images each task pulls; 11:20-12:40Z, two deployments and four lanes' runs in it, at most 580 MB in 5 minutes (0.016 Gbps) and 2 to 7 MB in 12 of the 16 periods. So the size is t4g.nano (coordinator 2026-12-23): a 0.032 Gbps baseline and a 5 Gbps burst on credits (EC2 user guide, instance types), arm64 as fck-nat's AMI wants. What still passes is what has no IPv6 address, the Korean public providers above all: no collect lane ran in the measured time, so alarms.nat_saturated is what tells when their downloads outgrow it. In the databases' zone (runs_zone_reason)."
     },
@@ -3623,13 +3623,11 @@
           "reason": "The sale result list shows the last seven days (measured on the passes of 2026-12-10 to 12-16), a sale specification opens only until its sale date, and a month's sale notices are not answered once the month ends."
         },
         "handover": "none",
-        "state": "table",
+        "state": "ledger",
         "secrets": [],
-        "environment": {"APPRAISAL_REPORTS": "off"},
-        "environment_reason": "The 감정평가서 phase does not run on AWS: ca.kapanet.or.kr blocks AWS addresses (#1801/#1802), and the owner stopped that fetch when the court collector moves (decision (d)). The host copy, while it runs, still asks (unset is on).",
+        "environment": {},
         "work_dirs": [],
         "write_prefixes": [
-          "bronze/source=courtauctiongokr__appraisal_report/",
           "bronze/source=courtauctiongokr__case_appraisal/",
           "bronze/source=courtauctiongokr__case_detail/",
           "bronze/source=courtauctiongokr__case_filing/",

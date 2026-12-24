@@ -1,10 +1,18 @@
 use chrono::Duration;
+use collection_domain::{SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat};
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_disposable_database::{shared_login, TestResult};
 use foundation_outbox::FileObjectStorage;
+use foundation_shared_kernel::ids::SourceCatalogId;
+use serde_json::json;
 
 use super::*;
-use crate::{bronze::Bronze, source::Whole, spec::Spec};
+use crate::{
+    bronze::Bronze,
+    bronze_line_objects::{JsonLinesWriter, LineObjects, Target},
+    source::Whole,
+    spec::Spec,
+};
 
 type Landing = (String, String, Uuid, DateTime<Utc>);
 
@@ -102,6 +110,90 @@ async fn a_ledger_filled_from_bronze_is_the_one_the_runs_wrote() -> TestResult {
     assert_eq!(landed(&pool, &sources[0]).await?[0].len(), 3);
     assert_eq!(again.items, seen.items);
     assert_eq!(again.last_landed(), seen.last_landed());
+    Ok(())
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create databases and roles, and psql"]
+async fn the_lines_of_landed_objects_say_what_was_answered() -> TestResult {
+    let pool = shared_login("foundation_api").await?;
+    let slug = format!("courtauctiongokr__lines_{}", Uuid::now_v7().simple());
+    let root = tempfile::tempdir()?;
+    let storage = FileObjectStorage::new(root.path())?;
+    let ledger = PgBronzeIngestUnitOfWork::new(pool.clone());
+    let first = DateTime::parse_from_rfc3339("2020-01-02T03:04:05Z")?.to_utc();
+    let next = first + Duration::days(1);
+    let read = || {
+        Seen::load_lines(&pool, &slug, &storage, |line| {
+            Some((line["key"].as_str()?.to_owned(), line["said"].to_string()))
+        })
+    };
+    let rows = || {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM collect.seen WHERE source = $1")
+            .bind(&slug)
+            .fetch_one(&pool)
+    };
+    assert_eq!(read().await?.items().count(), 0);
+    for (at, lines) in [
+        (
+            first,
+            [
+                json!({"key": "a", "said": 1}),
+                json!({"key": "b", "said": 1}),
+            ],
+        ),
+        (next, [json!({"key": "a", "said": 2}), json!({"said": 9})]),
+    ] {
+        let source = SourceCatalogEntry {
+            id: SourceCatalogId::new(Uuid::new_v4()),
+            slug: slug.clone(),
+            name: slug.clone(),
+            provider: "courtauction.go.kr".to_owned(),
+            dataset_name: slug.clone(),
+            base_url: None,
+            auth_kind: SourceAuthKind::NoAuth,
+            payload_format: SourcePayloadFormat::Json,
+            license_name: None,
+            license_url: None,
+            terms_url: None,
+            collection_frequency: None,
+            is_active: true,
+            created_at: at,
+            updated_at: at,
+            version: 1,
+        };
+        let lane = LineObjects {
+            source,
+            operation: "syntheticOperation",
+            collected_at: at,
+            file_id: Box::new(|_| "synthetic-lines".to_owned()),
+            content_qualified: true,
+            params: Box::new(|| JsonValue::Null),
+        };
+        let mut writer = JsonLinesWriter::new(
+            lane,
+            Target::Live {
+                uow: &ledger,
+                storage: &storage,
+            },
+        )?;
+        writer
+            .push_group(&lines.map(|line| line.to_string()))
+            .await?;
+        assert_eq!(writer.finish().await?.len(), 1);
+    }
+    let seen = read().await?;
+    let answered: Vec<_> = seen
+        .items()
+        .filter(|(item, ..)| !item.starts_with("bronze/"))
+        .collect();
+    assert_eq!(answered, [("a", "2", next), ("b", "1", first)]);
+    // Two objects and their three answers; read again, nothing more.
+    assert_eq!(rows().await?, 5);
+    read().await?;
+    assert_eq!(rows().await?, 5);
+    let [ledger, bronze] = landed(&pool, &slug).await?;
+    assert_eq!(ledger, bronze);
     Ok(())
 }
 

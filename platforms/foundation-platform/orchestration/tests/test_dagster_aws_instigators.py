@@ -1,6 +1,6 @@
 """The pause is one contract flag (dagster.automation.paused, instigators.py) of what collects or builds data: each
 schedule and each sensor with a target starts STOPPED while it holds and RUNNING once it is lowered. A collector whose
-source deletes what it showed (`source_forgets`) runs either way, with the load of what it reads, and nothing else. A job that keeps the
+source deletes what it showed (`source_forgets`) runs either way, and what reads its Bronze does not. A job that keeps the
 platform itself (JOB_SENSORS) starts either way unless its own `paused` holds it; an alarm, an observer or a sweep starts
 no run and runs either way. What failing this prevents: the audit chain and the members' erasure stopped with the lanes
 for as long as the national run has no date (2026-12-23). foundation_dagster/lanes.py loaded as test_dagster_aws_collectors loads it; skips without Dagster."""
@@ -36,18 +36,17 @@ class ThePauseIsOneFlag(unittest.TestCase):
             self.assertEqual(jobs, {name: status if name == "member_standing_automation" else "RUNNING"
                                     for name in collectors.JOB_SENSORS})
             starts = [each for each in starts if each.name not in jobs]
-            kept = collectors.FORGOTTEN | collectors.READ_BY_FORGOTTEN
-            keeping = [each for each in starts if each.name in kept]
-            self.assertEqual({each.name: each.default_status.value for each in keeping}, dict.fromkeys(kept, "RUNNING"))
+            keeping = [each for each in starts if each.name in collectors.FORGOTTEN]
+            self.assertEqual({each.name: each.default_status.value for each in keeping}, dict.fromkeys(collectors.FORGOTTEN, "RUNNING"))
             starts = [each for each in starts if each not in keeping]
-            # What reads what they make, and so would start on it, is no other the pause leaves running.
+            # What reads their Bronze first, and so would start on it, is none of the jobs the pause leaves running.
             graph = repository.asset_graph
             made = AssetSelection.assets(*(key for each in keeping for key in each.asset_selection.resolve(graph)))
             reads = made.downstream(depth=1, include_self=False).resolve(graph)
             readers = {each.name for each in repository.sensor_defs
                        if each.asset_selection is not None and reads & each.asset_selection.resolve(graph)}
-            self.assertIn("onbid_public_auction_silver_automation", readers)
-            self.assertFalse(readers & {*jobs, *kept})
+            self.assertLessEqual({"court_auction_silver_automation", "onbid_public_auction_silver_automation"}, readers)
+            self.assertFalse(readers & {*jobs, *collectors.FORGOTTEN})
             self.assertTrue(starts and others)
             self.assertEqual({each.default_status.value for each in starts}, {status}, paused)
             self.assertEqual({each.default_status.value for each in others}, {"RUNNING"}, paused)

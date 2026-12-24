@@ -438,20 +438,9 @@ fn a_plan_of_the_case_read_record_loads_each_object_as_its_sources_document() ->
 }
 
 #[test]
-fn the_contract_names_the_tables_the_roles_write() -> anyhow::Result<()> {
+fn the_media_reconcile_reads_the_report_index_and_no_specification() -> anyhow::Result<()> {
     let contract: serde_json::Value =
         serde_json::from_str(super::SOURCE_CONTRACT).context("the source contract")?;
-    let reports = Role::AppraisalReports.tables();
-    assert_eq!(contract["appraisal_reports"]["reports_from"], reports[0].0);
-    assert_eq!(contract["appraisal_reports"]["reads_from"], reports[1].0);
-    assert_eq!(
-        contract["sale_specifications"]["reads_from"],
-        Role::SaleSpecifications.tables()[0].0
-    );
-    assert_eq!(
-        contract["dividend_notices"]["objects_from"],
-        Role::DividendNotices.tables()[1].0
-    );
     // The 감정평가서 index is one the media reconcile reads; the 매각물건명세서 PDFs, which name people,
     // are public in the one media store under document/ (the owner, 2026-11-28), which the
     // reconcile does not list.
@@ -461,7 +450,7 @@ fn the_contract_names_the_tables_the_roles_write() -> anyhow::Result<()> {
     let index = onbid["media"]["reconcile"]["index_tables"]
         .as_array()
         .context("the media index tables")?;
-    assert!(index.contains(&serde_json::json!(reports[0].0)));
+    assert!(index.contains(&serde_json::json!(Role::AppraisalReports.tables()[0].0)));
     assert!(!index.contains(&serde_json::json!(Role::SaleSpecifications.tables()[0].0)));
     let store = onbid["media"]["object_prefix"]
         .as_str()
