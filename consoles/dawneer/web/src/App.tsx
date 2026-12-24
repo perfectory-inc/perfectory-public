@@ -1,8 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Result } from "@perfectory/ui";
 import { useEffect, useMemo, useState } from "react";
 
 import { DawneerClient, loadSession, type SessionInfo, signOut } from "./api/client";
-import { SignedOut } from "./components/SignedOut";
 import { MENU, movedTo, resolveRoute } from "./lib/routes";
 import { AuditPage } from "./pages/AuditPage";
 import { ClaimsPage } from "./pages/ClaimsPage";
@@ -18,7 +18,9 @@ import { ReportListPage } from "./pages/ReportListPage";
 import { ReviewItemPage } from "./pages/ReviewItemPage";
 import { ReviewListPage } from "./pages/ReviewListPage";
 import { TermsPage } from "./pages/TermsPage";
+import { Failed } from "./parts/Failed";
 import { Frame } from "./parts/Frame";
+import { SignedOut, SignIn } from "./parts/Gate";
 
 function useHashRoute(): string {
   const [hash, setHash] = useState(window.location.hash);
@@ -64,22 +66,11 @@ export function App() {
     if (csrf) void queries.refetchQueries({ type: "active", predicate: (query) => query.state.status === "error" });
   }, [csrf, queries]);
 
-  if (session.isPending || another) return <p className="p-8 text-slate-500">불러오는 중…</p>;
-  if (session.isError && !held) return <p className="p-8 text-red-700">서버에 연결할 수 없습니다: {session.error.message}</p>;
-  if (!held || !client) {
-    return (
-      <main className="mx-auto mt-32 max-w-sm rounded-xl border border-slate-200 bg-white p-8 text-center shadow-sm">
-        <h1 className="text-2xl font-semibold">더니어</h1>
-        <p className="mt-2 text-sm text-slate-500">직원 통합 콘솔</p>
-        <a
-          href="/auth/login"
-          className="mt-6 inline-block w-full rounded-lg bg-slate-900 px-4 py-2 text-white hover:bg-slate-700"
-        >
-          로그인
-        </a>
-      </main>
-    );
+  if (session.isPending || another) return <Result title="불러오는 중이에요" />;
+  if (session.isError && !held) {
+    return <Failed title="서버에 연결하지 못했어요" why="인터넷 연결을 확인하고 다시 시도해 주세요." query={session} />;
   }
+  if (!held || !client) return <SignIn />;
 
   const page = resolveRoute(route);
   const current = held;
