@@ -511,28 +511,6 @@ pub(crate) async fn close(
     .await
 }
 
-#[cfg(test)]
-mod tests {
-    use axum::http::{header::IF_MATCH, HeaderMap, HeaderValue};
-
-    use super::{named, Reason};
-
-    #[test]
-    fn a_write_names_a_version_by_its_strong_tag_alone() {
-        let mut headers = HeaderMap::new();
-        assert_eq!(named(&headers), Err(Reason::VersionUnnamed));
-        for (value, version) in [
-            ("\"3\"", Ok(3)),
-            ("W/\"3\"", Err(Reason::VersionChanged)),
-            ("3", Err(Reason::VersionChanged)),
-            ("*", Err(Reason::VersionChanged)),
-        ] {
-            headers.insert(IF_MATCH, HeaderValue::from_static(value));
-            assert_eq!(named(&headers), version, "{value}");
-        }
-    }
-}
-
 /// Ends `listing_id` by `step`, which the audit log calls `action`, for one of our own programs; `false` when it has
 /// ended already.
 ///
@@ -565,4 +543,26 @@ pub async fn ended_by_program(
     commit_in(&mut tx, contract, Some(&listing), &next, None, &write).await?;
     tx.commit().await?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{header::IF_MATCH, HeaderMap, HeaderValue};
+
+    use super::{named, Reason};
+
+    #[test]
+    fn a_write_names_a_version_by_its_strong_tag_alone() {
+        let mut headers = HeaderMap::new();
+        assert_eq!(named(&headers), Err(Reason::VersionUnnamed));
+        for (value, version) in [
+            ("\"3\"", Ok(3)),
+            ("W/\"3\"", Err(Reason::VersionChanged)),
+            ("3", Err(Reason::VersionChanged)),
+            ("*", Err(Reason::VersionChanged)),
+        ] {
+            headers.insert(IF_MATCH, HeaderValue::from_static(value));
+            assert_eq!(named(&headers), version, "{value}");
+        }
+    }
 }
