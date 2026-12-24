@@ -297,9 +297,17 @@
       "session_minutes": 60,
       "reason": "The GitHub events' writer (.github/workflows/audit-events.yml, GitHub environment audit-events, main only) lists the audit bucket's github/ prefix and adds what it lacks, create-only, and nothing else. Its own role, not the apply role: the role the audit watches neither writes its own audit inputs nor assumes or changes this one (the role and its trust are the fixed layer's, its policy the IAM pipeline's)."
     },
+    "images": {
+      "role": "perfectory-ci-images",
+      "environment": "release-images",
+      "workflow": ".github/workflows/release.yml",
+      "session_minutes": 60,
+      "repository_prefix": "perfectory-platform/",
+      "reason": "Pushes the images main's release builds into this account's private registry, and nothing else: no other role is granted a push. Its environment is its own because an image build runs the packages it installs: with a deploy role's environment, any of them could ask for that role's token. Repositories refuse a second push of a tag, so what a digest was deployed as stays what the release built."
+    },
     "deployers": {
       "tag": "deployer",
-      "workflow": ".github/workflows/aws-apply.yml",
+      "workflows": [".github/workflows/aws-apply.yml", ".github/workflows/release.yml"],
       "roles": {
         "base": {
           "role": "perfectory-ci-base",
@@ -315,7 +323,7 @@
           "run_role_path": "/perfectory-platform/run/members/"
         }
       },
-      "reason": "One deploy role per owner of a stack (coordinator 2026-12-23): base applies what every stack stands on (the network, the databases and their bootstrap and migrations, the backups, the audit, the alarm channel, later the load balancer), members the services that hold the members (Zitadel, the member and staff APIs, the members' keys), and ci.apply the rest. Each stack makes its roles under role_paths, in the managed names, and marks what it makes with the tag; the fixed layer (infra/aws-ci-root deployers.tf) attaches a guard to each deploy role that keeps another deployer's resources and roles read-only to it, and the workload boundary keeps a deployer's secrets, keys and roles to the roles its own stack makes. workflow is the one file whose jobs may assume them. A stack names its deployer (ci.stacks.*.deployer; none: ci.apply), whose role and environment its job takes. The members' role holds no permission until infra/aws-ci gives it its stack's."
+      "reason": "One deploy role per owner of a stack (coordinator 2026-12-23): base applies what every stack stands on (the network, the databases and their bootstrap and migrations, the backups, the audit, the alarm channel, later the load balancer), members the services that hold the members (Zitadel, the member and staff APIs, the members' keys), and ci.apply the rest. Each stack makes its roles under role_paths, in the managed names, and marks what it makes with the tag; the fixed layer (infra/aws-ci-root deployers.tf) attaches a guard to each deploy role that keeps another deployer's resources and roles read-only to it, and the workload boundary keeps a deployer's secrets, keys and roles to the roles its own stack makes. workflows are the files whose jobs may assume them: the apply workflow, and release.yml, which takes its place (ci.images). A stack names its deployer (ci.stacks.*.deployer; none: ci.apply), whose role and environment its job takes. The members' role holds no permission until infra/aws-ci gives it its stack's."
     },
     "size_limits": {
       "margin": 0.8,

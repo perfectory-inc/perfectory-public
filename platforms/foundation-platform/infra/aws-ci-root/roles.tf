@@ -154,6 +154,41 @@ resource "aws_iam_role" "audit" {
   permissions_boundary = aws_iam_policy.ceiling.arn
 }
 
+# The images' pusher (contract ci.images): one environment on main, and only the release workflow's own file.
+data "aws_iam_policy_document" "images_trust" {
+  statement {
+    actions = ["sts:AssumeRoleWithWebIdentity"]
+    principals {
+      type        = "Federated"
+      identifiers = [aws_iam_openid_connect_provider.github.arn]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci.oidc.issuer}:aud"
+      values   = [local.ci.oidc.audience]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci.oidc.issuer}:sub"
+      values   = ["${local.subject}:environment:${local.ci.images.environment}"]
+    }
+    condition {
+      test     = "StringEquals"
+      variable = "${local.ci.oidc.issuer}:job_workflow_ref"
+      values   = ["${local.repository.full_name}/${local.ci.images.workflow}@refs/heads/main"]
+    }
+  }
+}
+
+resource "aws_iam_role" "images" {
+  name                 = local.ci.images.role
+  path                 = local.ci.path
+  description          = "Assumed by main's environment ${local.ci.images.environment} of ${local.repository.full_name}: pushes the release's images."
+  assume_role_policy   = data.aws_iam_policy_document.images_trust.json
+  max_session_duration = local.ci.images.session_minutes * 60
+  permissions_boundary = aws_iam_policy.ceiling.arn
+}
+
 output "plan_role_arn" {
   value = aws_iam_role.plan.arn
 }
@@ -176,4 +211,8 @@ output "alarm_role_arn" {
 
 output "audit_role_arn" {
   value = aws_iam_role.audit.arn
+}
+
+output "images_role_arn" {
+  value = aws_iam_role.images.arn
 }
