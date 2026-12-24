@@ -365,6 +365,22 @@ pub trait KindVersionsStage: Sync {
     fn carries_place_id(&self) -> bool {
         false
     }
+    /// Leaves, before [`Self::prepare`], what several of `sets` (the row sets this read spools) read of one input, read
+    /// once into the directory `dir`, which goes when the row sets are spooled. Returns each input's read time.
+    /// Nothing by default.
+    ///
+    /// # Errors
+    /// Returns an error when an input cannot be read or `DuckDB` refuses a statement.
+    fn read_shared(
+        &self,
+        _connection: &Connection,
+        _source: &Source<'_>,
+        _sets: &[&RowSet],
+        _suffix: &str,
+        _dir: &str,
+    ) -> anyhow::Result<BTreeMap<String, u64>> {
+        Ok(BTreeMap::new())
+    }
     /// Leaves what a row set reads beside its Silver, from the inputs at `source`: the tables a
     /// `prepared` row set names and the views a row set's joins read (each `<name><suffix>`).
     /// [`spool`] calls it after the read's renumbering and before the row sets. A prepared table
@@ -692,12 +708,16 @@ fn spool_in_any_order(
 
     // What the row sets read beside their Silver, then each row set, once, re-keyed to the served
     // code.
-    read_millis.extend(stage.prepare(connection, source, suffix)?);
-    for set in stage.row_sets() {
-        let at = Instant::now();
-        spool_row_set(connection, source, &set, suffix, &dir_text)?;
-        read_millis.insert(set.source.to_owned(), elapsed(at));
-    }
+    let sets = stage.row_sets();
+    read_millis.extend(spool_row_sets(
+        stage,
+        connection,
+        source,
+        &sets.iter().collect::<Vec<_>>(),
+        true,
+        suffix,
+        dir,
+    )?);
     read_millis.extend(stage.spool_more(connection, source, edition, suffix, &dir_text)?);
     // The place ids of the PNUs the kind's rows hold, once (`place_id_join`): the others have no
     // document to carry one.
@@ -733,6 +753,39 @@ fn spool_in_any_order(
         sidos,
         read_millis,
     })
+}
+
+/// Spools `sets`, after what they read beside their Silver when it `prepares` that; returns each input's read time.
+fn spool_row_sets(
+    stage: &dyn KindVersionsStage,
+    connection: &Connection,
+    source: &Source<'_>,
+    sets: &[&RowSet],
+    prepares: bool,
+    suffix: &str,
+    dir: &Path,
+) -> anyhow::Result<BTreeMap<String, u64>> {
+    let dir_text = sql_dir(dir)?;
+    let shared = dir.join(format!("shared{suffix}"));
+    std::fs::create_dir_all(&shared)?;
+    let mut read_millis = BTreeMap::new();
+    if prepares {
+        read_millis.extend(stage.read_shared(
+            connection,
+            source,
+            sets,
+            suffix,
+            &sql_dir(&shared)?,
+        )?);
+        read_millis.extend(stage.prepare(connection, source, suffix)?);
+    }
+    for set in sets {
+        let at = Instant::now();
+        spool_row_set(connection, source, set, suffix, &dir_text)?;
+        read_millis.insert(set.source.to_owned(), elapsed(at));
+    }
+    std::fs::remove_dir_all(&shared)?;
+    Ok(read_millis)
 }
 
 /// What [`spool_base`] read of the base commit's pins: the spools a partial run compares.
@@ -810,20 +863,11 @@ pub fn spool_base(
     let mut base = BaseSpool::default();
     crate::duckdb_parquet_stage::in_any_order(connection, || {
         let of_moved = |set: &&RowSet| set.inputs().iter().any(|input| moved.contains(*input));
-        if sets
-            .iter()
-            .filter(of_moved)
-            .any(|set| set.prepared.is_some())
-        {
-            base.read_millis
-                .extend(stage.prepare(connection, source, BASE_SUFFIX)?);
-        }
-        for set in sets.iter().filter(of_moved) {
-            let at = Instant::now();
-            spool_row_set(connection, source, set, BASE_SUFFIX, &dir_text)?;
-            base.read_millis.insert(set.source.to_owned(), elapsed(at));
-            base.compared.push(set.name.to_owned());
-        }
+        let read: Vec<_> = sets.iter().filter(of_moved).collect();
+        let prepares = read.iter().any(|set| set.prepared.is_some());
+        base.read_millis =
+            spool_row_sets(stage, connection, source, &read, prepares, BASE_SUFFIX, dir)?;
+        base.compared = read.iter().map(|set| set.name.to_owned()).collect();
         Ok(())
     })?;
     Ok(base)

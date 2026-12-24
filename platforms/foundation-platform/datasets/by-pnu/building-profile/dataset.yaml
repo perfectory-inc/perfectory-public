@@ -1,0 +1,135 @@
+# 필지마다 그 위의 건물과 호. 근거가 있는 호는 건물이 선 필지의 문서에, 없는 호는 자기 필지의 문서에 담긴다.
+table: gold.building_profile
+key: [pnu]
+split: sido
+contracts:
+  building_unit_handoff: contracts/lakehouse/building-unit-handoff.json
+functions:
+  catalog_id: datasets/functions/catalog_id.sql
+  evidenced_building: datasets/functions/evidenced_building.sql
+steps:
+  buildings:
+    reads:
+      titles:
+        table: silver.building_register_title
+        columns:
+          - pnu
+          - mgm_bldrgst_pk
+          - purpose_code_raw
+          - purpose_name_raw
+          - structure_code_raw
+          - structure_name_raw
+          - floor_area_m2
+          - ground_floor_count
+          - basement_floor_count
+          - approval_year
+      units:
+        table: silver.building_register_unit
+        columns:
+          - pnu
+          - mgm_bldrgst_pk
+          - building_mgm_bldrgst_pk
+          - unit_row_id
+          - building_link_method
+          - building_link_source_record_id
+          - building_link_input_sha256
+          - building_link_reason
+          - normalization_application_id
+      areas:
+        table: silver.building_register_unit_area
+        columns: [mgm_bldrgst_pk, area_row_id, area_kind, floor_kind, area_m2, usage_name_raw]
+    sql: buildings.sql
+    columns:
+      - register_pk
+      - purpose_code
+      - purpose_name
+      - structure_code
+      - structure_name
+      - floor_area_m2
+      - stories
+      - below_ground_floors
+      - rooftop_area_m2
+      - rooftop_usage
+      - built_year
+  floors:
+    reads:
+      titles:
+        table: silver.building_register_title
+        columns: [pnu, mgm_bldrgst_pk]
+      register_floors:
+        table: silver.building_register_floor
+        columns: [mgm_bldrgst_pk, floor_row_id, floor_kind, floor_number, floor_index, floor_display_ko]
+    sql: floors.sql
+    columns: [register_pk, floor_row_id, floor_kind, floor_number, floor_index, floor_display_ko]
+  units:
+    reads:
+      titles:
+        table: silver.building_register_title
+        columns: [pnu, mgm_bldrgst_pk]
+      register_units:
+        table: silver.building_register_unit
+        columns:
+          - pnu
+          - mgm_bldrgst_pk
+          - building_mgm_bldrgst_pk
+          - dong_join_name
+          - dong_name_raw
+          - unit_label_ko
+          - unit_name_raw
+          - floor_number
+          - floor_kind
+          - unit_row_id
+          - building_link_method
+          - building_link_source_record_id
+          - building_link_input_sha256
+          - building_link_reason
+          - normalization_application_id
+      areas:
+        table: silver.building_register_unit_area
+        columns: [mgm_bldrgst_pk, area_row_id, area_kind, area_m2, usage_name_raw, structure_name_raw]
+    sql: units.sql
+    columns:
+      - register_pk
+      - title_pk
+      - building_register_pk
+      - unit_pnu
+      - dong_name
+      - ho_name
+      - building_name
+      - floor_label
+      - exclusive_area_m2
+      - usage_name
+      - structure_name
+      - building_link_evidence
+  # 호가 모두 다른 필지의 건물에 붙은 필지에도 문서가 있다.
+  unit_parcels:
+    reads:
+      units:
+        table: silver.building_register_unit
+        columns: [pnu]
+    sql: unit_parcels.sql
+    columns: []
+  # 1억 8천만 줄이라 이력으로 묶는 일은 시군구로 나눠 짓는 document.sql 이 한다. 나라 전체를 한 번에 묶으면 메모리가 모자란다.
+  prices:
+    reads:
+      titles:
+        table: silver.building_register_title
+        columns: [pnu, mgm_bldrgst_pk]
+      units:
+        table: silver.building_register_unit
+        columns:
+          - pnu
+          - mgm_bldrgst_pk
+          - building_mgm_bldrgst_pk
+          - unit_row_id
+          - building_link_method
+          - building_link_source_record_id
+          - building_link_input_sha256
+          - building_link_reason
+          - normalization_application_id
+      unit_prices:
+        table: silver.unit_official_price
+        columns: [mgm_bldrgst_pk, base_date, price_won]
+    sql: prices.sql
+    columns: [register_pk, base_date, price_won]
+sql: document.sql

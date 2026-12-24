@@ -58,6 +58,7 @@ impl WholeDataset {
             split,
             reads,
             contracts,
+            functions,
             steps,
             sql,
             renumbering_reissues,
@@ -68,6 +69,7 @@ impl WholeDataset {
         ensure!(
             split == Split::Whole
                 && contracts.is_empty()
+                && functions.is_empty()
                 && steps.is_empty()
                 && renumbering_reissues.is_empty()
                 && pins.is_empty(),
