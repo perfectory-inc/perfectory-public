@@ -157,4 +157,95 @@
   .drop-hint {
     display: none;
   }
+
+  /* 모양은 그대로 두고 눌리는 자리만 44 로 넓힌다. */
+  :is(
+    .button,
+    .chip,
+    .icon-button,
+    :not(p) > .text-button,
+    .segmented__item,
+    .checkbox,
+    .switch,
+    button.field,
+    .date-picker__open,
+    .search-field__clear,
+    .search-suggest__clear,
+    .text-field__see
+  ) {
+    position: relative;
+  }
+
+  :is(
+    .button,
+    .chip,
+    .icon-button,
+    :not(p) > .text-button,
+    .segmented__item,
+    .checkbox,
+    .switch,
+    button.field,
+    .date-picker__open,
+    .search-field__clear,
+    .search-suggest__clear,
+    .text-field__see
+  )::after {
+    position: absolute;
+    inset: min(0px, (100% - 44px) / 2);
+    content: "";
+  }
+
+  /* 줄이 촘촘한 표에서는 옆줄과 맞닿는 데까지만. */
+  .info-list .text-button::after {
+    inset: -4px 0;
+  }
+
+  .date-picker__segment {
+    position: relative;
+  }
+
+  .date-picker__segment::after {
+    position: absolute;
+    inset: min(0px, (100% - 44px) / 2) 0;
+    content: "";
+  }
+
+  .checkbox {
+    min-height: 32px;
+  }
+
+  .segmented__item {
+    min-width: 44px;
+  }
+
+  /* 칸에는 ::after 가 없다. 테두리 밖으로 조금 넘쳐도 보이지 않는다. */
+  .text-field__input,
+  .search-field__input,
+  .search-suggest__input,
+  .date-picker__input {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  /* 서로 맞닿은 것은 넓히면 겹친다. 줄 자체가 커진다. */
+  .select__item {
+    min-height: 44px;
+  }
+
+  .date-picker__day {
+    width: 44px;
+    height: 44px;
+  }
+
+  .map-buttons__button {
+    height: var(--control-l);
+  }
+
+  .range-slider__track {
+    height: 44px;
+  }
+
+  .panel__head {
+    gap: 6px;
+  }
 }

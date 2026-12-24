@@ -82,6 +82,15 @@ body {
   overflow-wrap: anywhere;
 }
 
+.chat__log {
+  outline: none;
+}
+
+/* 위에 글이 붙을 때 읽던 자리는 `ChatBubbles` 가 지킨다. 둘이 하면 두 번 밀린다. */
+.scroll__box:has(.chat) {
+  overflow-anchor: none;
+}
+
 .visually-hidden {
   position: absolute;
   overflow: hidden;

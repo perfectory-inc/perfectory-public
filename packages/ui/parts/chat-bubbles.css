@@ -36,6 +36,46 @@
   padding: 12px 0;
 }
 
+.chat__earlier {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 20px 0;
+  color: var(--fg-tertiary);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}
+
+.chat__failed {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 6px 0;
+  color: var(--fg-danger);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}
+
+/* 글의 자리를 차지하지 않고 보이는 곳의 아래 가운데에 뜬다. */
+.chat__fresh {
+  position: sticky;
+  z-index: 1;
+  bottom: 12px;
+  display: flex;
+  height: 0;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+/* 뒤의 말풍선에서 떠 보인다. */
+.chat__fresh-button {
+  display: flex;
+  border-radius: var(--radius-s);
+  box-shadow: var(--shadow-popover);
+}
+
 .chat__line {
   display: flex;
   align-items: flex-end;
