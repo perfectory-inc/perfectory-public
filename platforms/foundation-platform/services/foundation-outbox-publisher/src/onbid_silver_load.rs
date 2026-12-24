@@ -29,11 +29,12 @@ use foundation_publisher_silver::{
     dataset_object::{LandedObject, ROWS},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     onbid_silver_stage::{
-        compared_changes, item_changes, plan_dirs, planned_objects, read_object, OnbidSource,
-        PlannedObject, Role, ROLES,
+        compared_changes, plan_dirs, planned_objects, read_object, OnbidSource, PlannedObject,
+        Role, ROLES,
     },
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
+    silver_changes::removal_changes_of,
 };
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
@@ -88,7 +89,7 @@ fn against_folder(
     object: &PlannedObject,
     ingested_at: chrono::DateTime<chrono::Utc>,
 ) -> anyhow::Result<Value> {
-    let rows = dataset_folders::object(folder)?.read(
+    let read = dataset_folders::object(folder)?.read(
         stage.connection(),
         &LandedObject {
             path: &object.path,
@@ -105,7 +106,8 @@ fn against_folder(
         )?)
     };
     Ok(json!({
-        "rows": rows,
+        "rows": read.rows,
+        "whole": read.whole,
         "only_folder": only(ROWS, "onbid_rows")?,
         "only_stage": only("onbid_rows", ROWS)?,
     }))
@@ -161,6 +163,12 @@ impl Run {
                 "unrepresented_fields": read.unrepresented_fields,
                 "unreadable_answers": read.unreadable_answers,
             });
+            if let Some(folder) = object.role.folder() {
+                line["folder"] = match against_folder(stage, folder, object, self.ingested_at) {
+                    Ok(found) => found,
+                    Err(error) => json!({"refused": format!("{error:#}")}),
+                };
+            }
             let staged = match object.role {
                 Role::ItemList => {
                     into_place_rows(stage, false)?;
@@ -170,13 +178,17 @@ impl Run {
                          SELECT r.* REPLACE (p.pnu AS pnu, p.pnu_basis AS pnu_basis, p.pnu_unresolved_reason AS pnu_unresolved_reason) \
                          FROM onbid_rows r JOIN place_rows x USING (cltr_mng_no, pbct_cdtn_no) JOIN place_result p ON p._row = x._row",
                     )?;
-                    let changes = item_changes(
+                    let (changes, removed) = removal_changes_of(
                         stage,
                         table_contract,
-                        pass.current(),
-                        object,
+                        Some(pass.current()),
+                        ("onbid_staged", "onbid_changes"),
                         read.complete,
-                        self.ingested_at,
+                        (
+                            &object.object_key,
+                            &object.source_snapshot_id,
+                            self.ingested_at.timestamp(),
+                        ),
                     )?;
                     line["complete"] = json!(read.complete);
                     line["source_coded"] = json!(stage.connection().query_row(
@@ -185,18 +197,11 @@ impl Run {
                         |row| row.get::<_, i64>(0)
                     )?);
                     line["resolved_by_grade"] = json!(grades);
-                    line["changes"] = json!(changes.changes);
-                    line["removed"] = json!(changes.removed);
+                    line["changes"] = json!(changes);
+                    line["removed"] = json!(removed);
                     "onbid_changes"
                 }
                 _ => {
-                    if let Some(folder) = object.role.folder() {
-                        line["folder"] =
-                            match against_folder(stage, folder, object, self.ingested_at) {
-                                Ok(found) => found,
-                                Err(error) => json!({"refused": format!("{error:#}")}),
-                            };
-                    }
                     line["changes"] = json!(compared_changes(
                         stage,
                         table_contract,
@@ -277,7 +282,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     )?);
     locked(&stage)?
         .connection()
-        .execute_batch(&source.values_sql()?)
+        .execute_batch(&source.values_sql())
         .context("DuckDB refused the Onbid value readers")?;
     // One instant for the run, as the Spark job took one.
     let ingested_at = chrono::Utc::now();

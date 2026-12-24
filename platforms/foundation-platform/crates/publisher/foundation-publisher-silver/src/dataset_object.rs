@@ -3,7 +3,8 @@
 //! `DuckDB` reads the object itself, a JSON line at a time, and the SQL reads its lines by the name the definition gives
 //! them: `line_number` and the envelope fields it names, each as JSON. The SQL returns one row per key. What a load
 //! writes beside them (the object, the run and the instant) is written here once; which of the rows are appended is the
-//! table contract's to say ([`crate::silver_changes`]).
+//! table contract's to say ([`crate::silver_changes`]). Whether an object is the whole of its list, so that a key it does
+//! not hold has left the source, is the folder's to say (`removed_when`).
 
 use std::path::Path;
 
@@ -20,7 +21,7 @@ use crate::{
     dataset_whole::returned,
     duckdb_parquet_stage::{duckdb_type, sql_path, PYTHON_VALUES_SQL},
     kind_versions_stage::is_plain,
-    silver_changes::{is_load_column, table_key},
+    silver_changes::{is_load_column, removal_column, table_key},
 };
 
 /// The version of the rows this module shapes: raise it in the change that changes a row here.
@@ -46,6 +47,15 @@ pub struct LandedObject<'a> {
     pub ingested_at: DateTime<Utc>,
 }
 
+/// What one object holds.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ObjectRows {
+    /// Its rows, one per key.
+    pub rows: u64,
+    /// Whether it is the whole list: a current key of the table it does not hold has left the source.
+    pub whole: bool,
+}
+
 /// A dataset folder whose rows are read from the objects of one Bronze source.
 #[derive(Debug)]
 pub struct ObjectDataset {
@@ -61,6 +71,8 @@ pub struct ObjectDataset {
     /// The statements that make the functions the SQL calls.
     functions: Vec<String>,
     sql: &'static str,
+    /// The statement that says the object is the whole list; `None`: no object of the source is.
+    removed_when: Option<&'static str>,
 }
 
 impl ObjectDataset {
@@ -79,6 +91,7 @@ impl ObjectDataset {
             functions,
             steps,
             sql,
+            removed_when,
             renumbering_reissues,
             pins,
         } = Definition::read(definition)?;
@@ -94,6 +107,10 @@ impl ObjectDataset {
         ensure!(
             key == own_key,
             "{table}: the key {key:?} is not the contract's {own_key:?}"
+        );
+        ensure!(
+            removed_when.is_none() || removal_column(contract).is_some(),
+            "{table} keeps no removal markers: its contract names no removal_column"
         );
         let mut reads = reads.into_iter();
         let (Some((lines, read)), None) = (reads.next(), reads.next()) else {
@@ -115,10 +132,13 @@ impl ObjectDataset {
         let file = |wanted: &str| folder_file(&table, files, wanted);
         let literals = contract_literals(contracts, |name| name == lines, &file)?;
         let sql = file(&sql)?;
+        let removed_when = removed_when.map(|name| file(&name)).transpose()?;
         let given = std::iter::once(lines.as_str())
             .chain(literals.keys().map(String::as_str))
             .collect();
-        reads_only(sql, &given).with_context(|| format!("the SQL of {table}"))?;
+        for sql in std::iter::once(sql).chain(removed_when) {
+            reads_only(sql, &given).with_context(|| format!("the SQL of {table}"))?;
+        }
         Ok(Self {
             contract,
             source,
@@ -126,7 +146,7 @@ impl ObjectDataset {
                 &functions,
                 &literals,
                 &given,
-                std::iter::once(sql),
+                std::iter::once(sql).chain(removed_when),
                 &file,
                 PYTHON_VALUES_SQL,
             )?,
@@ -134,6 +154,7 @@ impl ObjectDataset {
             lines,
             fields: read.columns,
             sql,
+            removed_when,
         })
     }
 
@@ -154,7 +175,11 @@ impl ObjectDataset {
     /// # Errors
     /// A line is no JSON object, the SQL fails or returns other columns than the table's, or a row lacks its key or
     /// repeats another's.
-    pub fn read(&self, connection: &Connection, object: &LandedObject<'_>) -> anyhow::Result<u64> {
+    pub fn read(
+        &self,
+        connection: &Connection,
+        object: &LandedObject<'_>,
+    ) -> anyhow::Result<ObjectRows> {
         let LandedObject {
             path,
             object_key,
@@ -210,7 +235,27 @@ impl ObjectDataset {
                 "CREATE OR REPLACE TEMP TABLE {ROWS} AS SELECT {columns} FROM document; DROP TABLE document;"
             ))
             .with_context(|| format!("the columns of {}", self.contract.table_name))?;
-        self.checked(connection, object_key)
+        let whole = match self.removed_when {
+            None => false,
+            Some(sql) => connection
+                .query_row(
+                    &format!(
+                        "WITH {given} SELECT coalesce(bool_and(whole), false) FROM (\n{sql}\n)"
+                    ),
+                    [],
+                    |row| row.get(0),
+                )
+                .with_context(|| {
+                    format!(
+                        "the removed_when of {} over {object_key}",
+                        self.contract.table_name
+                    )
+                })?,
+        };
+        Ok(ObjectRows {
+            rows: self.checked(connection, object_key)?,
+            whole,
+        })
     }
 
     /// The table's columns over those the SQL `returned`, each of its contract's type.

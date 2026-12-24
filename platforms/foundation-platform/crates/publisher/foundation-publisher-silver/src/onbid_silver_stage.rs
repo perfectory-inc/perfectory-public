@@ -8,9 +8,9 @@
 //!   object read every (prptDivCd, pvctTrgtYn) combination to its end;
 //! - the role's row SQL ([`OnbidSource::rows_sql`]) builds one row per key from its last line,
 //!   every column from the field the inventory (`data-go-kr-onbid.fields.json`) maps to it, read as
-//!   the job read it (`values.sql`);
+//!   the job read it (`datasets/functions/onbid_*.sql`);
 //! - an item list's rows are placed on the served parcels (`place_identity_stage`) and compared with
-//!   the table's current rows (`item_changes.sql`: changed keys, and removal markers when the pass
+//!   the table's current rows (`removal_changes_of`: changed keys, and removal markers when the pass
 //!   was complete); every other table's rows are compared by key and content (`changed.sql`), so an
 //!   object loaded again appends nothing (2026-12-16: one object loaded again under three code
 //!   versions appended its 993 photos three times, against the table's unique gate; a closed round's
@@ -29,7 +29,7 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL};
-use crate::silver_changes::{self, is_load_column, same, table_key, REMOVED};
+use crate::silver_changes::{self, is_load_column, table_key};
 
 pub use crate::silver_load_plan::PLAN_SCHEMA;
 /// The item condition every item-level answer carries.
@@ -46,10 +46,9 @@ const VALUES_SQL: &str = concat!(
     include_str!("../../../../datasets/functions/onbid_decimal.sql"),
     include_str!("../../../../datasets/functions/onbid_kst.sql"),
     include_str!("../../../../datasets/functions/onbid_json_text.sql"),
-    include_str!("onbid_silver_stage/values.sql"),
+    include_str!("../../../../datasets/functions/onbid_pnu.sql"),
 );
 const ANSWERS_SQL: &str = include_str!("onbid_silver_stage/answers.sql");
-const ITEM_CHANGES_SQL: &str = include_str!("onbid_silver_stage/item_changes.sql");
 
 /// What one object loads into: the table, and how its rows are kept.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -137,12 +136,13 @@ impl Role {
     #[must_use]
     pub const fn folder(self) -> Option<&'static str> {
         Some(match self {
+            Self::ItemList => "silver/onbid-item-list",
             Self::ItemBidResult => "silver/onbid-item-bid-result",
             Self::ItemBidInfo => "silver/onbid-item-bid-info",
             Self::Announcement => "silver/onbid-announcement",
             Self::AnnouncementBidResult => "silver/onbid-announcement-bid-result",
             Self::AnnouncementDetail => "silver/onbid-announcement-detail",
-            Self::ItemList | Self::ItemPhoto | Self::ItemDetail => return None,
+            Self::ItemPhoto | Self::ItemDetail => return None,
         })
     }
 
@@ -433,36 +433,14 @@ impl OnbidSource {
             .collect())
     }
 
-    /// The macros the rows are read with: the shared Python readers, then the Onbid ones with the
-    /// contract's PNU dialect.
-    ///
-    /// # Errors
-    /// Returns an error when the contract lacks the PNU rule.
-    pub fn values_sql(&self) -> anyhow::Result<String> {
-        let rule = self
-            .contract
-            .get("pnu")
-            .context("data-go-kr-onbid.contract.json has no pnu rule")?;
-        let dialect = rule
-            .get("provider_ledger_kind_digits")
-            .and_then(Value::as_object)
-            .context("pnu.provider_ledger_kind_digits")?
-            .iter()
-            .filter(|(digit, _)| !digit.starts_with('$'))
-            .map(|(digit, standard)| {
-                let standard = standard.as_str().context("a standard digit")?;
-                Ok(format!(
-                    "WHEN '{}' THEN '{}'",
-                    literal(digit)?,
-                    literal(standard)?
-                ))
-            })
-            .collect::<anyhow::Result<Vec<_>>>()?
-            .join(" ");
-        Ok(format!(
+    /// The macros the rows are read with: the shared Python readers, then the Onbid ones with the source contract.
+    #[must_use]
+    pub fn values_sql(&self) -> String {
+        let contract = self.contract.to_string().replace('\'', "''");
+        format!(
             "{PYTHON_VALUES_SQL}\n{}",
-            VALUES_SQL.replace("{pnu_dialect}", &dialect)
-        ))
+            VALUES_SQL.replace("@onbid@", &format!("CAST('{contract}' AS JSON)"))
+        )
     }
 
     /// `answers.sql` with the contract's result codes and every combination an item list pass asks.
@@ -858,101 +836,6 @@ pub fn read_object(
         complete,
         unrepresented_fields,
         unreadable_answers: u64::try_from(unreadable)?,
-    })
-}
-
-fn current(
-    stage: &DuckDbParquetStage,
-    contract: &LakehouseTableContract,
-    compared_with: &str,
-    columns: &[&str],
-) -> anyhow::Result<String> {
-    silver_changes::current_rows_of(
-        stage,
-        contract,
-        Some(compared_with),
-        columns,
-        "onbid_rows",
-        "TRUE",
-    )
-}
-
-/// What an item list object appends.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct ItemChanges {
-    /// Rows appended: changed conditions and removal markers.
-    pub changes: u64,
-    /// Of them, removal markers.
-    pub removed: u64,
-}
-
-/// Builds `onbid_changes` from the placed item rows (`onbid_staged`).
-///
-/// It holds the rows that are new or changed against the current rows of `compared_with` (the table's
-/// rows the pass shows this object, `silver_load_pass::PassRows::current`), and, when `complete`, a
-/// removal marker per current condition the object no longer holds.
-///
-/// # Errors
-/// Returns a `DuckDB` failure.
-// `{name}` is a placeholder of the SQL text, not a format argument.
-#[allow(clippy::literal_string_with_formatting_args)]
-pub fn item_changes(
-    stage: &DuckDbParquetStage,
-    contract: &LakehouseTableContract,
-    compared_with: &str,
-    object: &PlannedObject,
-    complete: bool,
-    ingested_at: DateTime<Utc>,
-) -> anyhow::Result<ItemChanges> {
-    let columns = contract
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .collect::<Vec<_>>();
-    let key = literal(&object.object_key)?;
-    let run = literal(&object.source_snapshot_id)?;
-    let removal = silver_changes::removal_column(contract);
-    let markers = columns
-        .iter()
-        .map(|column| match *column {
-            name if removal == Some(name) => format!("'{REMOVED}' AS {name}"),
-            "source_snapshot_id" => format!("'{run}' AS source_snapshot_id"),
-            "ingested_at_utc" => format!(
-                "to_timestamp({}) AS ingested_at_utc",
-                ingested_at.timestamp()
-            ),
-            "source_record_id" => format!("'{key}' AS source_record_id"),
-            other => format!("c.{other}"),
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    let sql = ITEM_CHANGES_SQL
-        .replace(
-            "{current}",
-            &current(stage, contract, compared_with, &columns)?,
-        )
-        .replace("{key_matches}", &same(&KEY))
-        .replace("{content_matches}", &same(&content_columns(contract)))
-        .replace("{complete}", if complete { "true" } else { "false" })
-        .replace("{columns}", &columns.join(", "))
-        .replace("{marker_columns}", &markers);
-    stage.connection().execute_batch(&sql).with_context(|| {
-        format!(
-            "DuckDB failed to compare the items of {}",
-            object.object_key
-        )
-    })?;
-    let removed: i64 = stage.connection().query_row(
-        &format!(
-            "SELECT count(*) FROM onbid_changes WHERE {}",
-            silver_changes::removed(contract)
-        ),
-        [],
-        |row| row.get(0),
-    )?;
-    Ok(ItemChanges {
-        changes: count(stage, "onbid_changes")?,
-        removed: u64::try_from(removed)?,
     })
 }
 

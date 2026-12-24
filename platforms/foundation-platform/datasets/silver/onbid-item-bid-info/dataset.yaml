@@ -9,6 +9,7 @@ reads:
 contracts:
   onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
 functions:
+  onbid_answer: datasets/functions/onbid_answer.sql
   onbid_items: datasets/functions/onbid_items.sql
   onbid_whole: datasets/functions/onbid_whole.sql
   onbid_decimal: datasets/functions/onbid_decimal.sql
