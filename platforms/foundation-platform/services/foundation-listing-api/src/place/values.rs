@@ -3,7 +3,7 @@
 //!
 //! The land is the parcels the listing names and, when it names a building, every parcel that building stands on, as the
 //! data API gathers them (`GET /v1/places/{place_id}/building-sites`). Each parcel's values are its served documents'.
-//! They are read when the listing is written and once a day after. A value one parcel does not tell is left out, never
+//! They are read when the listing is written, and of a published one once a day after. A value one parcel does not tell is left out, never
 //! guessed from the others; a document that did not answer leaves the listing's values as they were, to be read again.
 
 use std::{
@@ -29,6 +29,8 @@ use crate::{
 const AT_ONCE: usize = 4;
 /// The most listings one round reads.
 const MOST_A_ROUND: i64 = 100;
+/// A listing that is not over: out, or being made or changed.
+const NOT_OVER: &str = "NOT (publication = 'closed' AND revision = 'none')";
 /// The one table of 지목: a category's legal name and its code.
 const LAND_CATEGORIES: &str = include_str!("../../../../config/land-categories.contract.json");
 /// The grade a deal of a masked lot has, which counts only when the scoring linked it (`place_tier`).
@@ -446,14 +448,14 @@ impl Places {
     }
 }
 
-/// Reads the values of the published listing `listing_id` and writes them on its row, unless it changed meanwhile.
+/// Reads the values of the listing `listing_id` and writes them on its row, unless it changed meanwhile or is over.
 ///
 /// # Errors
 /// The data API or a document did not answer, or the store refuses the read or the write.
 pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::Result<()> {
-    let row: Option<(i32, sqlx::types::Json<Fields>)> = sqlx::query_as(
-        "SELECT version, body FROM listing.listing WHERE listing_id = $1 AND publication = 'published'",
-    )
+    let row: Option<(i32, sqlx::types::Json<Fields>)> = sqlx::query_as(&format!(
+        "SELECT version, body FROM listing.listing WHERE listing_id = $1 AND {NOT_OVER}"
+    ))
     .bind(listing_id)
     .fetch_optional(pool)
     .await?;
@@ -534,29 +536,48 @@ async fn read_or_say(places: &Places, pool: &PgPool, listing_id: Uuid) {
     }
 }
 
-/// Every minute, [`read`]s the published listings whose values were never read or are a day old; one whose place has no
-/// point yet is asked for again every hour.
+/// [`read`]s the listings `which` names, the published first and the longest unread first of them.
+async fn round(places: &Places, pool: &PgPool, which: &str, most: Option<i64>) {
+    let ids: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(&format!(
+        "SELECT listing_id FROM listing.listing WHERE body->'parcels' @? '$[*] ? (exists(@.place_id))' AND ({which}) \
+         ORDER BY publication <> 'published', place_read_at NULLS FIRST, listing_id LIMIT $1"
+    ))
+    .bind(most)
+    .fetch_all(pool)
+    .await;
+    match ids {
+        Ok(ids) => {
+            stream::iter(ids)
+                .for_each_concurrent(AT_ONCE, |listing_id| read_or_say(places, pool, listing_id))
+                .await;
+        }
+        Err(error) => tracing::error!(%error, "the listings to place were not read"),
+    }
+}
+
+/// Reads the published listings never read, so that the map and the box find them from the first answer: before the
+/// service opens, and no longer than `within`. What is left is [`keep`]'s.
+pub(crate) async fn first_round(places: &Places, pool: &PgPool, within: Duration) {
+    let which = "publication = 'published' AND place_read_at IS NULL";
+    if tokio::time::timeout(within, round(places, pool, which, None))
+        .await
+        .is_err()
+    {
+        tracing::warn!("opened before every published listing's land was read");
+    }
+}
+
+/// Every minute, [`read`]s the listings whose values were never read and the published ones whose are a day old; one
+/// whose place has no point yet is asked for again every hour.
 pub(crate) async fn keep(places: Arc<Places>, pool: PgPool) {
+    let which = format!(
+        "(place_read_at IS NULL AND {NOT_OVER}) OR (publication = 'published' \
+             AND place_read_at < now() - CASE WHEN point IS NULL THEN interval '1 hour' ELSE interval '1 day' END)"
+    );
     let mut every = tokio::time::interval(Duration::from_secs(60));
     loop {
         every.tick().await;
-        let old: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(
-            "SELECT listing_id FROM listing.listing WHERE publication = 'published' \
-               AND body->'parcels' @? '$[*] ? (exists(@.place_id))' AND (place_read_at IS NULL \
-                 OR place_read_at < now() - CASE WHEN point IS NULL THEN interval '1 hour' ELSE interval '1 day' END) \
-             ORDER BY place_read_at NULLS FIRST, listing_id LIMIT $1",
-        )
-        .bind(MOST_A_ROUND)
-        .fetch_all(&pool)
-        .await;
-        match old {
-            Ok(old) => {
-                for listing_id in old {
-                    read_or_say(&places, &pool, listing_id).await;
-                }
-            }
-            Err(error) => tracing::error!(%error, "the listings to place were not read"),
-        }
+        round(&places, &pool, &which, Some(MOST_A_ROUND)).await;
     }
 }
 

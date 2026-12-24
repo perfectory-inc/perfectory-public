@@ -269,8 +269,8 @@ resource "aws_secretsmanager_secret_version" "foundation_member_import" {
   secret_string_wo_version = 1
 }
 
-# The daily standing run's listing side (contract database.foundation.listing_holder_*): pauses a stopped office's or
-# business's published listings and publishes them again, nothing else (foundation-runtime-grants-aws.sql).
+# The daily standing run's listing side (contract database.foundation.listing_holder_*): ends the listings of an
+# office or business that is over, nothing else (foundation-runtime-grants-aws.sql).
 resource "aws_secretsmanager_secret" "foundation_listing_holder" {
   provider    = aws.shared
   name        = local.foundation.listing_holder_secret

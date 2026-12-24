@@ -357,3 +357,21 @@ async fn a_review_numbered_first_and_committed_last_is_not_passed_over() -> Test
     })
     .await
 }
+
+/// A store moved to another server counts its transactions anew: news it would pass over in silence is an error instead.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_cursor_past_every_transaction_of_the_server_is_refused() -> TestResult {
+    run_in_disposable_database("member_moved_news", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        tell_listing_news(&pool).await?;
+        sqlx::query(
+            "UPDATE member.listing_news SET read_to = (pg_snapshot_xmax(pg_current_snapshot())::text::bigint + 1000000)::text::xid8",
+        )
+        .execute(&pool)
+        .await?;
+        assert!(tell_listing_news(&pool).await.is_err());
+        Ok(())
+    })
+    .await
+}

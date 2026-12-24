@@ -373,8 +373,8 @@ class DefinedWithTheMemberService(unittest.TestCase):
         self.assertEqual(asked, {})
         done, asked, written = run(answers, order)
         self.assertEqual(asked, {"erase": (["asked", "back", "old", "young"], order),
-                                 "listings": ["asked", "old", "young"], "zitadel": ["1", "2"]},
-                         "a waiting member's listings come down; one who came back keeps theirs and their sign-in")
+                                 "listings": ["asked", "old"], "zitadel": ["1", "2"]},
+                         "one who may come back, and one who did, keep their listings and their sign-in")
         self.assertEqual(written, [f"{LEDGER['results_prefix']}{member}.json" for member in ("asked", "old")])
         self.assertEqual({key: done[key] for key in ("erased", "members_waiting", "members_returned", "restored",
                                                      "papers_at_once")},
@@ -383,7 +383,7 @@ class DefinedWithTheMemberService(unittest.TestCase):
         dark = {**answers, "dark": {"member_id": "dark", "unreadable": True}}
         done, asked, written = run(dark, order)
         self.assertIn("1 member(s) whose ledger did not answer", done)
-        self.assertEqual((asked["listings"], len(written)), (["asked", "old", "young"], 2))
+        self.assertEqual((asked["listings"], len(written)), (["asked", "old"], 2))
         done, _asked, _written = run(answers, {**order, "erase_now": ["back"]})
         self.assertIn("1 of erase_now who came back", done)
 

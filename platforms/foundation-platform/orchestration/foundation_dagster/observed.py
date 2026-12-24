@@ -11,7 +11,7 @@ not; a sensor that reports the event is Dagster's documented way for an external
 The map-edit gateway's head is `GET <path>/<unit>` of each unit, with the observation token in the entry's
 `token_secret` slot: its newest change_seq, no edit (services/foundation-map-edit-gateway). A store in the platform's
 database names `database_head`, a function that gives its head, which the code server's database role executes (the
-operator requests role, operator_requests.connect): the listing store's is its version events' count and newest time.
+operator requests role, operator_requests.connect): the listing store's is its versions' count and newest time.
 """
 
 import json

@@ -11,6 +11,9 @@ use uuid::Uuid;
 
 use crate::stage::{land, land_but, As, Stage, ERASER, HOLDER, LISTING, OTHER_PNU};
 
+/// The days one who left may come back.
+const DAYS: u16 = 30;
+
 /// The erasure run's `--keep`: the retention contract's days.
 fn keep() -> Vec<(String, u16)> {
     vec![(EXPIRES.to_owned(), 183), (REPORTS_EXPIRE.to_owned(), 1095)]
@@ -90,14 +93,14 @@ async fn the_listings_of_a_closed_organization_end_with_it() -> TestResult {
         let sold = stage.shown(broker, office, &land()).await?;
         stage.step(broker, sold, "close", Some(&json!({ "reason": "sold" }))).await?.ok()?;
         let rests = stage.shown(broker, resting, &land()).await?;
-        assert_eq!(wind_up(&pool, &contract).await?, WoundUp::default());
+        assert_eq!(wind_up(&pool, &contract, DAYS).await?, WoundUp::default());
 
         stage.stands(resting, "paused").await?;
         for closed in [firm, office] {
             stage.stands(closed, "closed").await?;
         }
-        assert_eq!(wind_up(&pool, &contract).await?, WoundUp { closed: 3 });
-        assert_eq!(wind_up(&pool, &contract).await?, WoundUp::default());
+        assert_eq!(wind_up(&pool, &contract, DAYS).await?, WoundUp { closed: 3 });
+        assert_eq!(wind_up(&pool, &contract, DAYS).await?, WoundUp::default());
         for ended in [shown, moving, draft] {
             let (publication, revision, reason) = stage.state(ended).await?;
             assert_eq!((publication.as_str(), revision.as_str()), ("closed", "none"));
@@ -118,9 +121,58 @@ async fn the_listings_of_a_closed_organization_end_with_it() -> TestResult {
     .await
 }
 
+/// A listing is its organization's: seen while someone is in it, whoever wrote it, and over once no one has been for as
+/// long as one who left may come back.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn erasure_ends_a_leaving_members_listings_and_lets_their_office_have_its_own() -> TestResult
+async fn a_business_no_one_is_left_in_keeps_its_listings_until_they_can_not_come_back() -> TestResult
+{
+    run_in_production_database("listing_empty_business", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let pool = login(&stage.admin, HOLDER).await?;
+        let contract = Contract::load()?;
+        let (leaving, staying, alone, resigning) =
+            (stage.member().await?, stage.member().await?, stage.member().await?, stage.member().await?);
+        let firm = stage.business(&[leaving, staying]).await?;
+        let own = stage.business(&[alone]).await?;
+        let left = stage.business(&[resigning]).await?;
+        let shared = stage.shown(leaving, firm, &land()).await?;
+        let only = stage.shown(alone, own, &land()).await?;
+        let resigned = stage.shown(resigning, left, &land()).await?;
+        // An organization is no younger than those who were in it.
+        sqlx::query("UPDATE member.organization SET recorded_at = now() - interval '1 year'").execute(&stage.admin).await?;
+
+        for member in [leaving, alone] {
+            stage.leaves(member, Some(29)).await?;
+        }
+        stage.resigns(resigning, left).await?;
+        assert_eq!(wind_up(&pool, &contract, DAYS).await?, WoundUp::default());
+        for (listing, seen) in [(shared, true), (only, false), (resigned, false)] {
+            assert_eq!(stage.sees(As::Guest, listing).await?, seen);
+            assert_eq!(stage.state(listing).await?.0, "published");
+        }
+        assert!(stage.sees(As::Member(staying), shared).await?);
+
+        stage.leaves(alone, None).await?;
+        assert!(stage.sees(As::Guest, only).await?, "it is as it was");
+
+        stage.leaves(alone, Some(31)).await?;
+        sqlx::query("UPDATE member.membership_version SET recorded_at = now() - interval '31 days' WHERE NOT active")
+            .execute(&stage.admin)
+            .await?;
+        assert_eq!(wind_up(&pool, &contract, DAYS).await?, WoundUp { closed: 2 });
+        for listing in [only, resigned] {
+            assert_eq!(stage.state(listing).await?.2.as_deref(), Some("organization_closed"));
+        }
+        assert!(stage.sees(As::Guest, shared).await?);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn erasure_lets_an_organization_have_a_members_listings_and_ends_those_of_none() -> TestResult
 {
     run_in_production_database("listing_erase_owner", |admin| async move {
         let stage = Stage::new(admin).await?;
@@ -135,37 +187,52 @@ async fn erasure_ends_a_leaving_members_listings_and_lets_their_office_have_its_
         stage.step(leaving, sold, "close", Some(&json!({ "reason": "sold" }))).await?.ok()?;
         let others = stage.draft(staying, firm, &land()).await?;
         let offices = stage.shown(leaving, office, &land()).await?;
+        // One from before anyone said whose it is.
+        let old = stage.shown(leaving, firm, &land()).await?;
+        for table in ["listing", "listing_version"] {
+            sqlx::query(&format!("UPDATE listing.{table} SET organization_id = NULL, organization_kind = NULL WHERE listing_id = $1"))
+                .bind(old)
+                .execute(&stage.admin)
+                .await?;
+        }
         // Written under an older contract: the program's version keeps it.
         let older = format!("{}#older", contract.id);
         sqlx::query("UPDATE listing.listing_version SET contract = $1").bind(&older).execute(&stage.admin).await?;
 
-        let first = Erased { owners: 1, listings_closed: 2, listings_handed_over: 1, already_closed: 1, ..Erased::default() };
+        let first = Erased { owners: 1, listings_closed: 1, listings_handed_over: 4, ..Erased::default() };
         assert_eq!(erase_owners(&pool, &contract, &[leaving, leaving], &keep()).await?, first);
-        let again = Erased { owners: 1, already_closed: 3, ..Erased::default() };
+        let again = Erased { owners: 1, already_closed: 1, ..Erased::default() };
         assert_eq!(erase_owners(&pool, &contract, &[leaving], &keep()).await?, again);
         for (listing, publication, reason) in [
-            (draft, "closed", Some("member_left")),
-            (shown, "closed", Some("member_left")),
+            (draft, "unpublished", None),
+            (shown, "published", None),
             (sold, "closed", Some("sold")),
             (others, "unpublished", None),
             (offices, "published", None),
+            (old, "closed", Some("member_left")),
         ] {
             let now = stage.state(listing).await?;
             assert_eq!((now.0.as_str(), now.2.as_deref()), (publication, reason));
         }
-        let owner: Option<Uuid> = sqlx::query_scalar("SELECT owner_member_id FROM listing.listing WHERE listing_id = $1")
-            .bind(offices)
-            .fetch_one(&stage.admin)
-            .await?;
-        assert_eq!(owner, None);
-        assert!(stage.sees(As::Guest, offices).await?);
+        // What is written of them names no one, and what was seen is seen.
+        let named: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM listing.listing_version v JOIN listing.listing l USING (listing_id, version) \
+              WHERE listing_id = ANY ($1) AND (l.owner_member_id, v.owner_member_id, v.written_by) IS DISTINCT FROM (NULL, NULL, NULL)",
+        )
+        .bind(vec![draft, shown, sold, offices])
+        .fetch_one(&stage.admin)
+        .await?;
+        assert_eq!(named, 0);
+        for listing in [shown, offices] {
+            assert!(stage.sees(As::Guest, listing).await?);
+        }
         let kept: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM listing.listing_version WHERE action IN ('erase', 'hand_over') AND contract = $1",
         )
         .bind(&older)
         .fetch_one(&stage.admin)
         .await?;
-        assert_eq!(kept, 3);
+        assert_eq!(kept, 5);
 
         // On record by ids and words of ours alone, and by no member.
         let events: Vec<(String, String, Value)> = sqlx::query_as(
@@ -173,7 +240,7 @@ async fn erasure_ends_a_leaving_members_listings_and_lets_their_office_have_its_
         )
         .fetch_all(&stage.admin)
         .await?;
-        assert_eq!(events.len(), 3);
+        assert_eq!(events.len(), 5);
         for (action, kind, after) in events {
             assert!(["listing.erase", "listing.hand_over"].contains(&action.as_str()), "{action}");
             assert_eq!(kind, "system");
@@ -189,7 +256,8 @@ async fn erasure_ends_a_leaving_members_listings_and_lets_their_office_have_its_
     .await
 }
 
-/// A program's login writes a listing's end for its own reason, or an office's listing let go, and nothing else.
+/// A program's login writes the end of the listings that are its to end, or an organization's listing let go, and nothing
+/// else.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_programs_login_writes_nothing_but_its_own_end() -> TestResult {
@@ -218,7 +286,9 @@ async fn a_programs_login_writes_nothing_but_its_own_end() -> TestResult {
                 assert_eq!(code(&refused.execute(&pool).await.map(drop)).as_deref(), Some("42501"), "{role}");
             }
             let mut tx = pool.begin().await?;
-            next("closed", Some(own), None).execute(&mut *tx).await?;
+            let ends = next("closed", Some(own), None).execute(&mut *tx).await.map(drop);
+            let expected = (role == ERASER).then_some("42501");
+            assert_eq!(code(&ends).as_deref(), expected, "an organization's is the standing run's to end");
             tx.rollback().await?;
         }
         Ok(())
