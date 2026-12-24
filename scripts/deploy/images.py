@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""The images AWS runs: how each is named, built and checked.
+
+docker-bake.json at the repository root defines every build. An image's tag is the hash of what it is made of, so a tag
+the registry holds is an image already built and checked, and an apply knows every image's name from its checkout alone.
+
+    images.py missing             GITHUB_OUTPUT jobs=<the release's builds whose image the registry lacks>
+    images.py build <job>         builds what the registry lacks of one job, checks it with no network, pushes it
+    images.py check <file.json>   builds and checks every image this machine can, pushes nothing; the file names them
+    images.py mirrors             copies the images we do not build into the registry, by their pinned digest
+"""
+
+from __future__ import annotations
+
+import argparse
+import functools
+import hashlib
+import json
+import os
+import pathlib
+import platform
+import posixpath
+import shlex
+import subprocess
+import sys
+import tarfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import image_checks  # noqa: E402
+import inputs  # noqa: E402
+from redact import redact  # noqa: E402
+
+ROOT = inputs.ROOT
+CONTRACT = json.loads((ROOT / "platforms/foundation-platform/config/aws-platform.contract.json").read_text(encoding="utf-8"))
+BAKE = json.loads((ROOT / "docker-bake.json").read_text(encoding="utf-8"))
+REGISTRY = f"{CONTRACT['account']['id']}.dkr-ecr.{CONTRACT['region']}.on.aws"
+PREFIX = CONTRACT["ci"]["images"]["repository_prefix"]
+IMAGES = CONTRACT["ci"]["images"]["repositories"]
+BUILDKIT = "moby/buildkit:v0.33.0@sha256:6c2fa84a6b61ccd72899dde4239f8d5717f05f9a8ca6f3cad185fb1a95a94de3"
+
+# AWS runs on Graviton, but the RAON agent's vendor ships it for x86 alone. Nothing is emulated.
+ON_X86 = {"raon"}
+# The tasks' OpenTofu variable -> its image.
+VARIABLES = {"dagster_service_image": "dagster", "dagster_image": "code-location", **{
+    f"{name.replace('-', '_')}_image": name for name in IMAGES if name not in ("dagster", "code-location")}}
+
+EXTENSIONS = "platforms/foundation-platform/contracts/lakehouse/duckdb-extensions.contract.json"
+AGENT = "platforms/foundation-platform/config/provider-agent-packages.contract.json"
+# What a build takes besides its context: the directories fetched below, by the pins that say what is in them. The compiler
+# cache changes no image.
+FETCHED = {".build/extensions": {EXTENSIONS}, ".build/cosign": {"tools/cosign.env", "tools/pinned-artifacts.json"}, ".build/sccache": set()}
+
+# --- names ----------------------------------------------------------------------------------------------
+
+
+def jobs() -> dict[str, list[str]]:
+    """The release's build jobs: a group of the Bake file shares what it is built on, any other image has its own."""
+    grouped = {name: group["targets"] for name, group in BAKE["group"].items()}
+    return grouped | {name: [name] for name in IMAGES if name not in {each for names in grouped.values() for each in names}}
+
+
+def under(target: str) -> list[str]:
+    """`target` and every target it is built on."""
+    contexts = BAKE["target"][target].get("contexts", {}).values()
+    return [target, *(each for context in contexts if context.startswith("target:") for each in under(context.removeprefix("target:")))]
+
+
+def sources(target: str) -> set[str]:
+    """The repository paths and globs one target reads: what its Dockerfile copies from the context, never another
+    stage's or image's files, the Dockerfile, what says which files the context leaves out, and the pins it fetches by."""
+    build = BAKE["target"][target]
+    context, dockerfile = build["context"], posixpath.join(build["context"], build.get("dockerfile", "Dockerfile"))
+    found = {dockerfile, f"{dockerfile}.dockerignore", posixpath.normpath(f"{context}/.dockerignore")}
+    for line in (ROOT / dockerfile).read_text(encoding="utf-8").replace("\\\n", " ").splitlines():
+        words = line.split()
+        if words and words[0].upper() in ("COPY", "ADD") and not any(word.startswith("--from=") for word in words):
+            found |= {posixpath.normpath(f"{context}/{word}") for word in words[1:-1] if not word.startswith("--") and "://" not in word}
+    for each in build.get("contexts", {}).values():
+        found |= FETCHED.get(each, set())
+    return found | ({AGENT} if target == "raon-batch" else set())
+
+
+@functools.cache
+def made_of(target: str) -> list:
+    return [BAKE["target"][target], inputs.files_digest(sources(target))]
+
+
+def tag(image: str) -> str:
+    made = {target: made_of(target) for target in under(image)}
+    return hashlib.sha256(json.dumps(made, sort_keys=True).encode()).hexdigest()[:20]
+
+
+def reference(image: str) -> str:
+    return f"{REGISTRY}/{PREFIX}{image}:{tag(image)}"
+
+
+def variables() -> dict[str, str]:
+    return {variable: reference(image) for variable, image in VARIABLES.items()}
+
+
+# --- the registry ---------------------------------------------------------------------------------------
+
+
+def run(*command: str, **options) -> subprocess.CompletedProcess:
+    return subprocess.run(command, cwd=ROOT, check=True, **options)
+
+
+def held(repository: str, image_id: str) -> bool:
+    """Whether the registry holds imageTag=<tag> or imageDigest=<digest>."""
+    asked = subprocess.run(["aws", "ecr", "describe-images", "--region", CONTRACT["region"], "--repository-name", PREFIX + repository,
+                            "--image-ids", image_id], capture_output=True, text=True, check=False)
+    if asked.returncode and "ImageNotFoundException" not in asked.stderr:
+        raise SystemExit(f"FAIL images: ECR did not answer for {repository} {image_id}: {redact(asked.stderr).strip()[-400:]}")
+    return asked.returncode == 0
+
+
+def lacking(names: list[str]) -> list[str]:
+    return [name for name in names if not held(name, f"imageTag={tag(name)}")]
+
+
+def sign_in() -> None:
+    password = run("aws", "ecr", "get-login-password", "--region", CONTRACT["region"], capture_output=True).stdout
+    run("docker", "login", "--username", "AWS", "--password-stdin", REGISTRY, input=password)
+
+
+def mirrors() -> None:
+    pins = json.loads((ROOT / "tools/technology-versions.contract.json").read_text(encoding="utf-8"))["container_images"]
+    repository = CONTRACT["ci"]["images"]["mirrors_repository"]
+    for name in CONTRACT["images"]["mirrors"]:
+        if held(repository, f"imageDigest={pins[name]}"):
+            continue
+        image, _, version = name.rpartition(":")
+        # One source and nothing added: the index goes over byte for byte, so its digest is still the pin.
+        run("docker", "buildx", "imagetools", "create", "--tag", f"{REGISTRY}/{PREFIX}{repository}:{image.replace('/', '-')}-{version}",
+            f"{image}@{pins[name]}")
+        if not held(repository, f"imageDigest={pins[name]}"):
+            raise SystemExit(f"FAIL images: the copy of {name} is not {pins[name]}")
+        print(f"images: copied {name}", flush=True)
+
+
+# --- builds ---------------------------------------------------------------------------------------------
+
+
+def fetch(targets: list[str]) -> None:
+    """The directories the targets take as contexts, filled by the one pinned fetcher."""
+    pinned = [sys.executable, "-I", "-B", "scripts/ci/fetch_pinned.py"]
+    for context in sorted({each for target in targets for each in BAKE["target"][target].get("contexts", {}).values() if each in FETCHED}):
+        out = ROOT / context
+        out.mkdir(parents=True, exist_ok=True)
+        if context == ".build/extensions":
+            contract = json.loads((ROOT / EXTENSIONS).read_text(encoding="utf-8"))
+            for name in contract["load_order"]:
+                file = contract["distributions"][name]["platforms"][f"linux-{platform.machine()}"]["file"]["name"]
+                run(*pinned, "distribution", EXTENSIONS, name, "--output", str(out / file))
+        elif context == ".build/cosign":
+            run(*pinned, "tool", "cosign", "--output", str(out / "cosign"))
+        else:
+            archive = out.parent / "sccache.tar.gz"
+            run(*pinned, "tool", "sccache", "--output", str(archive))
+            with tarfile.open(archive) as tar:
+                [member] = [each for each in tar.getmembers() if each.isfile() and each.name.endswith("/sccache")]
+                member.name = "sccache"
+                tar.extract(member, out, filter="data")
+
+
+def store() -> dict[str, str] | None:
+    """CI's cache bucket on R2 (tools/sccache.env), when this job holds a key pair of it. Main's environment alone holds
+    the pair that writes, so what a build takes from it only main made."""
+    names = ("SCCACHE_R2_ENDPOINT", "CI_SCCACHE_ACCESS_KEY_ID", "CI_SCCACHE_SECRET_ACCESS_KEY")
+    if not all(os.environ.get(name) for name in names):
+        return None
+    pins = dict(line.split("=", 1) for line in (ROOT / "tools/sccache.env").read_text(encoding="utf-8").splitlines() if line and not line.startswith("#"))
+    return dict(zip(("endpoint", "id", "secret"), (os.environ[name] for name in names), strict=True)) | {"bucket": pins["SCCACHE_BUCKET"], "prefix": pins["SCCACHE_KEY_PREFIX"]}
+
+
+def build_environment(cache: dict[str, str] | None, push: bool) -> dict[str, str]:
+    """What Bake reads: the agent package's pin, the compiler cache's settings as the secret the Dockerfiles source, and
+    the key pair, which BuildKit's S3 cache takes by these names."""
+    agent = json.loads((ROOT / AGENT).read_text(encoding="utf-8"))["packages"]["raonk-2018"]
+    environment = os.environ | {"RAON_DEB_URL": agent["url"], "RAON_DEB_SHA256": agent["sha256"], "PERFECTORY_SCCACHE_SETTINGS": ""}
+    if cache:
+        settings = {"SCCACHE_BUCKET": cache["bucket"], "SCCACHE_REGION": "auto", "SCCACHE_S3_KEY_PREFIX": f"{cache['prefix']}/release",
+                    "SCCACHE_ENDPOINT": cache["endpoint"], "SCCACHE_S3_RW_MODE": "READ_WRITE" if push else "READ_ONLY",
+                    "AWS_ACCESS_KEY_ID": cache["id"], "AWS_SECRET_ACCESS_KEY": cache["secret"], "RUSTC_WRAPPER": "/opt/sccache/sccache"}
+        environment |= {"AWS_ACCESS_KEY_ID": cache["id"], "AWS_SECRET_ACCESS_KEY": cache["secret"],
+                        "PERFECTORY_SCCACHE_SETTINGS": "".join(f"export {name}={shlex.quote(value)}\n" for name, value in settings.items())}
+        environment.pop("AWS_SESSION_TOKEN", None)
+    return environment
+
+
+def layers(cache: dict[str, str] | None, targets: list[str], write: bool) -> list[str]:
+    """Every stage's layers, kept in the cache bucket under the target's name. A cache that cannot be read or written costs
+    a longer build, nothing else."""
+    if not cache:
+        return []
+    place = f"type=s3,region=auto,use_path_style=true,bucket={cache['bucket']},endpoint_url={cache['endpoint']},prefix={cache['prefix']}/layers/"
+    named = {target: f"{place},name={target}-{platform.machine()}" for target in targets}
+    return [option for target, at in named.items() for option in (
+        "--set", f"{target}.cache-from={at}", *(("--set", f"{target}.cache-to={at},mode=max,ignore-error=true") if write else ()))]
+
+
+def build(names: list[str], push: bool) -> dict[str, str]:
+    """Builds `names` together, loads and checks each, and pushes it under its tag. Returns name -> the loaded image."""
+    targets = sorted({each for name in names for each in under(name)})
+    fetch(targets)
+    cache = store()
+    environment = build_environment(cache, push)
+    loaded = {name: f"perfectory/{name}:built" for name in names}
+
+    def bake(tags: dict[str, str], *options: str) -> None:
+        run("docker", "buildx", "bake", "--builder", "images", "--file", "docker-bake.json", "--provenance=false", "--sbom=false",
+            *(option for name, each in tags.items() for option in ("--set", f"{name}.tags={each}")), *options, *names, env=environment)
+
+    bake(loaded, "--load", *layers(cache, targets, write=False))
+    for name in names:
+        image_checks.CHECKS[name](loaded[name])
+        print(f"images: {name} passes its check", flush=True)
+    if push:
+        bake({name: reference(name) for name in names}, "--push", *layers(cache, targets, write=True))
+    return loaded
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("missing")
+    sub.add_parser("mirrors")
+    sub.add_parser("build").add_argument("job", choices=sorted(jobs()))
+    sub.add_parser("check").add_argument("out", type=pathlib.Path)
+    arguments = parser.parse_args()
+    if arguments.command == "missing":
+        found = {job: lacking(names) for job, names in jobs().items()}
+        for name in IMAGES:
+            print(f"images: {name} {tag(name)} {'to build' if any(name in names for names in found.values()) else 'is there'}")
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            output.write("jobs=" + json.dumps([{"job": job, "x86": job in ON_X86}
+                                               for job, names in found.items() if names]) + "\n")
+        return 0
+    if arguments.command == "mirrors":
+        sign_in()
+        mirrors()
+        return 0
+    run("docker", "buildx", "create", "--name", "images", "--driver", "docker-container", "--driver-opt", f"image={BUILDKIT}")
+    if arguments.command == "build":
+        sign_in()
+        names = lacking(jobs()[arguments.job])
+        if names:
+            build(names, push=True)
+        return 0
+    # One job after another: the release's machines each build one, and two Rust links at once do not fit this one.
+    images = {}
+    for job, names in jobs().items():
+        if job not in ON_X86:
+            images |= build(names, push=False)
+    arguments.out.write_text(json.dumps(images, indent=2) + "\n", encoding="utf-8")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

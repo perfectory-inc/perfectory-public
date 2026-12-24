@@ -1,7 +1,7 @@
 # The documents task image: the lane that reads what the industrial complexes' notices state
 # (config/aws-platform.contract.json collect.lanes.complex_document_facts.task) runs its whole command in it, as the tile
 # bakes run theirs in Dockerfile.aws-tiles, so no other lane's image carries the PDF and HWP readers. linux/arm64 only,
-# built on the arm64 runner by scripts/deploy/aws-images-build.py on three named build contexts of the same run:
+# built on the arm64 runner on three named build contexts (docker-bake.json):
 #   intelligence-document-text:local    ../intelligence-platform/jobs/document_text/Dockerfile for that platform: the
 #                                       reader's Python, its hashed wheels, LibreOffice with the HWP filter, and the reader
 #   foundation-outbox-publisher:local   the publisher image of this commit for the target platform

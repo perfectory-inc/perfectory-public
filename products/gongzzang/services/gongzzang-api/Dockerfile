@@ -1,5 +1,5 @@
-# The Gongzzang API as the platform account runs it. CI builds it into the signed release with the other AWS images
-# (scripts/deploy/aws-images-build.py GONGZZANG_BUILDS); its build context is the repository root, because
+# The Gongzzang API as the platform account runs it. CI builds it with the other AWS images
+# (docker-bake.json); its build context is the repository root, because
 # shared-kernel compiles in the platform's land-category contract. Files keep their repository paths under /repo.
 FROM rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e AS builder
 WORKDIR /repo

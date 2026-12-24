@@ -300,7 +300,7 @@ def unpack_pinned_file(archive: pathlib.Path, file: Mapping[str, Any], output: p
 def used_by_ci(spec: Mapping[str, Any], system: str) -> bool:
     """Whether a CI runner of `system` prefetches the tool into its cache.
 
-    `ci` is false for a tool only the server fetches (cosign), or the list of
+    `ci` is false for a tool only the image build fetches (cosign), or the list of
     runner systems whose jobs run it. Absent, every system the tool is pinned for.
     """
     ci = spec.get("ci", True)

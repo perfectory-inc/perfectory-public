@@ -4,7 +4,7 @@ What it may show is the point: this repository is public and so are its workflow
 terminal as addresses, actions and attribute NAMES only, never a value; each value read back from AWS is
 masked in GitHub Actions before anything else prints; a variable already given in the environment is left to
 OpenTofu; a variable nothing produces stops the run; the stack only SSO applies is refused in CI; the
-newest release is the newest first-parent commit whose AWS image record exists; a pull request keeps one
+newest release is the newest commit whose release run succeeded; a pull request keeps one
 comment, edited in place; the merge queue validates without credentials; a fork's pull request is refused; and
 the alarm names the stack, the commit and the run, nothing else. A stack with snapshot_before_apply snapshots its own database instance before a plan that changes it or runs work on
 it is applied, and holds the snapshots this step made, and only those, to the newest few, deleting first.
@@ -22,7 +22,6 @@ import shutil
 import subprocess
 import tempfile
 import unittest
-import urllib.error
 from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
@@ -402,13 +401,13 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
                    "identity_image": None, "tiles_image": "i@sha256:" + "0" * 64, "documents_image": None, "matching_image": None,
                    "gongzzang_api_image": None, "gongzzang_web_image": "i@sha256:" + "1" * 64, "identity_config_image": None}
         out = io.StringIO()
-        with mock.patch.object(self.module, "aws", side_effect=self.answers), mock.patch.object(self.module, "images", return_value=release), \
+        with mock.patch.object(self.module, "aws", side_effect=self.answers), mock.patch.object(self.module.images, "variables", return_value=release), \
                 mock.patch.object(self.module, "node_commit", return_value="2" * 40), \
                 mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}, clear=False), redirect_stdout(out):
             stacks = [self.contract["ci"]["stacks"][name] for name in ("base", "platform")]
             for name in (*stacks[0]["variables"], *stacks[1]["variables"]):
                 os.environ.pop(f"TF_VAR_{name}", None)
-            base, values = (self.module.variables(self.contract, stack, "1" * 40, None, pathlib.Path(".")) for stack in stacks)
+            base, values = (self.module.variables(self.contract, stack, "1" * 40) for stack in stacks)
         self.assertEqual(base["budget_alert_emails"], ["owner@example.invalid"])
         self.assertEqual((base["vpc_cidr"], base["slack_team_id"], base["slack_channel_id"]), ("198.51.100.0/24", "T0SECRET00", "C0SECRET00"))
         self.assertEqual(base["runtime_image"], release["runtime_image"])
@@ -419,22 +418,22 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
 
     def test_a_lakekeeper_stack_gets_its_environment_and_the_release_s_code_location(self) -> None:
         release = {"dagster_image": "i@sha256:" + "a" * 64, "dagster_service_image": "s", "runtime_image": "r"}
-        with mock.patch.object(self.module, "images", return_value=release):
-            values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["lakekeeper-prod"], "1" * 40, None, pathlib.Path("."))
+        with mock.patch.object(self.module.images, "variables", return_value=release):
+            values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["lakekeeper-prod"], "1" * 40)
         self.assertEqual(values, {"environment": "prod", "code_location_image": release["dagster_image"]})
 
     def test_a_variable_given_in_the_environment_is_left_to_opentofu(self) -> None:
         with mock.patch.object(self.module, "aws", side_effect=AssertionError("read back")), \
                 mock.patch.dict(os.environ, {"TF_VAR_vpc_cidr": "x", "TF_VAR_budget_alert_emails": "[]", "TF_VAR_slack_team_id": "x",
                                              "TF_VAR_slack_channel_id": "x"}), \
-                mock.patch.object(self.module, "images", return_value={"dagster_image": "a", "dagster_service_image": "b",
+                mock.patch.object(self.module.images, "variables", return_value={"dagster_image": "a", "dagster_service_image": "b",
                                                                        "maintenance_image": "m", "runtime_image": "c",
                                                                        "raon_image": "x", "console_image": "y",
                                                                        "identity_image": "z", "tiles_image": "t", "documents_image": "d",
                                                                        "matching_image": "n", "gongzzang_api_image": "g",
                                                                        "gongzzang_web_image": "w", "identity_config_image": "k"}), \
                 mock.patch.object(self.module, "node_commit", return_value="2" * 40):
-            values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40, None, pathlib.Path("."))
+            values = self.module.variables(self.contract, self.contract["ci"]["stacks"]["platform"], "1" * 40)
         self.assertEqual(sorted(values), ["ai_node_commit", "console_image", "dagster_image", "dagster_service_image", "documents_image",
                                           "gongzzang_api_image", "gongzzang_web_image", "identity_config_image", "identity_image", "maintenance_image",
                                           "matching_image", "raon_image", "runtime_image", "source_commit", "tiles_image"])
@@ -446,14 +445,14 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         # release with the same files would still carry older images.
         stack = self.contract["ci"]["stacks"]["platform"]
         self.assertIn("source_commit", stack["variables"])
-        with mock.patch.object(self.module, "images", return_value={}), \
+        with mock.patch.object(self.module.images, "variables", return_value={}), \
                 mock.patch.object(self.module, "node_commit", return_value="2" * 40), \
                 mock.patch.object(self.module, "last_change", side_effect=AssertionError("the files' newest change")), \
                 mock.patch.dict(os.environ, {f"TF_VAR_{name}": "x" for name in stack["variables"] if name != "source_commit"}):
             os.environ.pop("TF_VAR_source_commit", None)
-            self.assertEqual(self.module.variables(self.contract, stack, "3" * 40, None, pathlib.Path(".")), {"source_commit": "3" * 40})
+            self.assertEqual(self.module.variables(self.contract, stack, "3" * 40), {"source_commit": "3" * 40})
             with self.assertRaisesRegex(SystemExit, "--commit"):
-                self.module.variables(self.contract, stack, None, None, pathlib.Path("."))
+                self.module.variables(self.contract, stack, None)
         main = (self.module.PLATFORM / "infra" / "aws" / "main.tf").read_text(encoding="utf-8")
         self.assertIn('output "source_commit" {\n  value = var.source_commit\n}', main)
         # The apply compares the record with this release in main's history, so its checkout holds that history.
@@ -470,11 +469,6 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
         self.assertRegex(expected, r"^[0-9a-f]{40}$")
         self.assertEqual(self.module.node_commit(self.contract, head), expected)
 
-    def test_a_stack_that_runs_release_images_needs_a_commit(self) -> None:
-        with self.assertRaises(SystemExit) as raised:
-            self.module.variables(self.contract, self.contract["ci"]["stacks"]["lakekeeper-prod"], None, None, pathlib.Path("."))
-        self.assertIn("--commit", str(raised.exception))
-
     def test_every_variable_the_contract_lists_has_a_producer(self) -> None:
         for name, stack in self.module.stacks(self.contract).items():
             for variable in stack["variables"]:
@@ -489,7 +483,7 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
             path.read_text(encoding="utf-8") for path in (self.module.PLATFORM / "infra" / "aws").glob("*.tf")), re.M))
         listed = set(self.contract["ci"]["stacks"]["platform"]["variables"])
         self.assertEqual(sorted(declared & self.module.RELEASE_VARIABLES - listed), [])
-        self.assertEqual(self.module.RELEASE_VARIABLES, set(self.module.release_images().VARIABLES))
+        self.assertEqual(self.module.RELEASE_VARIABLES, set(self.module.images.VARIABLES))
 
     def test_an_sso_apply_of_layer_zero_names_layer_one_next(self) -> None:
         # 2026-12-09 (W133): ci-root applied, the ci job's run was queued, and every plan of ci-root was refused.
@@ -500,7 +494,7 @@ class TheVariablesAreProducedNotTyped(unittest.TestCase):
     def test_a_variable_nothing_produces_stops_the_run(self) -> None:
         stack = {"variables": ["something_new"]}
         with self.assertRaises(SystemExit) as raised:
-            self.module.variables(self.contract, stack, None, None, pathlib.Path("."))
+            self.module.variables(self.contract, stack, None)
         self.assertIn("something_new", str(raised.exception))
 
 
@@ -527,7 +521,7 @@ class TheCiAppliesItsOwnPermissions(unittest.TestCase):
         work = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work, True)
         with mock.patch.object(self.module, "main", side_effect=plan), mock.patch.object(self.module, "work_root", return_value=work):
-            body, ok = self.module.plan_every_stack("1" * 40)
+            body, ok = self.module.plan_every_stack()
         contract = self.module.contract()
         self.assertTrue(ok)
         self.assertEqual(planned, [*contract["ci"]["stacks"], "ci-root"])
@@ -542,7 +536,7 @@ class TheCiAppliesItsOwnPermissions(unittest.TestCase):
         work = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work, True)
         with mock.patch.object(self.module, "main", side_effect=plan) as planned, mock.patch.object(self.module, "work_root", return_value=work):
-            body, ok = self.module.plan_every_stack("1" * 40, sso_empty=True)
+            body, ok = self.module.plan_every_stack(sso_empty=True)
         self.assertFalse(ok)
         self.assertIn("only an SSO apply", body)
         required = [call.args[0][1] for call in planned.call_args_list if "--require-no-changes" in call.args[0]]
@@ -551,7 +545,7 @@ class TheCiAppliesItsOwnPermissions(unittest.TestCase):
     def test_the_self_check_fails_when_a_stack_does_not_plan(self) -> None:
         for ok, code in ((True, 0), (False, 1)):
             with mock.patch.object(self.module, "plan_every_stack", return_value=("names", ok)), redirect_stdout(io.StringIO()):
-                self.assertEqual(self.module.main(["check-plans", "--commit", "1" * 40]), code)
+                self.assertEqual(self.module.main(["check-plans"]), code)
 
     def test_only_a_stack_the_iam_pipeline_applies_is_rolled_back(self) -> None:
         for name in ("platform", "ci-root"):
@@ -665,15 +659,6 @@ class TheCiAppliesItsOwnPermissions(unittest.TestCase):
         self.assertNotIn("nothing is applied", said.getvalue())
         self.assertEqual(output.read_text(encoding="utf-8"), f"previous={commits[1]}\n")
 
-    def test_the_self_check_plans_the_newest_release_of_head_when_told_newest(self) -> None:
-        work = pathlib.Path(tempfile.mkdtemp())
-        self.addCleanup(shutil.rmtree, work, True)
-        with mock.patch.object(self.module, "newest", return_value="9" * 40) as found, \
-                mock.patch.object(self.module, "plan_every_stack", return_value=("", True)) as planned, redirect_stdout(io.StringIO()):
-            self.assertEqual(self.module.main(["check-plans", "--commit", "newest"]), 0)
-        found.assert_called_once_with("HEAD")
-        planned.assert_called_once_with("9" * 40)
-
     def test_the_guard_skips_the_apply_and_says_nothing_changed(self) -> None:
         work = pathlib.Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, work, True)
@@ -746,19 +731,17 @@ class RefusalsAndTheNewestRelease(unittest.TestCase):
             module.main(["plan", "platform", "--commit", "1" * 40])
         self.assertIn("286958704196", str(raised.exception))
 
-    def test_newest_skips_commits_without_a_record(self) -> None:
+    def test_newest_is_the_newest_release_that_is_head_or_older(self) -> None:
         module = load()
-        release = module.release_images()
-        commits = ["3" * 40, "2" * 40, "1" * 40]
+        released = ["3" * 40, "2" * 40, "1" * 40]
 
-        def registry_get(_, path, __):
-            if "2" * 40 in path:
-                return b"{}"
-            raise urllib.error.HTTPError(path, 404, "not found", {}, None)
+        def answer(command, **_):
+            if command[0] == "gh":
+                return mock.Mock(returncode=0, stdout="\n".join(released))
+            return mock.Mock(returncode=1 if released[0] in command else 0)
 
-        with mock.patch.object(module, "release_images", return_value=release), mock.patch.object(release, "registry_get", side_effect=registry_get), \
-                mock.patch.object(module.subprocess, "run", return_value=mock.Mock(stdout="\n".join(commits))):
-            self.assertEqual(module.newest("origin/main"), "2" * 40)
+        with mock.patch.object(module.subprocess, "run", side_effect=answer):
+            self.assertEqual(module.newest("HEAD"), released[1])
 
 
 class TheReleaseAnApplyRunApplies(unittest.TestCase):
@@ -803,34 +786,23 @@ class TheReleaseAnApplyRunApplies(unittest.TestCase):
     def test_no_run_can_strand_a_release(self) -> None:
         # Whichever succeeded release build started the run, it applies the newest release: a run that replaced the
         # waiting run of the newest release applies that release in its place. A build that did not succeed published no
-        # release (aws-record needs every job) and starts a run that waits in a group of its own and runs nothing, so it
+        # release and starts a run that waits in a group of its own and runs nothing, so it
         # never replaces a waiting apply (2026-12-21: cancelled builds re-applied an older failing release each time).
         self.assertNotIn("released", inspect.signature(self.module.target).parameters)
         workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "aws-apply.yml")
         self.assertEqual(workflow["jobs"]["target"]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}")
         self.assertIn("-unbuilt", workflow["concurrency"]["group"])
-        release = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "foundation-release-build.yml")["jobs"]
-        self.assertEqual(set(release["aws-record"]["needs"]), set(release) - {"aws-record"})
 
-    def test_release_builds_of_main_coalesce_and_the_running_one_finishes(self) -> None:
-        # One group for main's pushes, so a waiting older build is replaced by
-        # the newer one; the running build is never cancelled.
-        workflow = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "foundation-release-build.yml")
-        concurrency = workflow["concurrency"]
-        self.assertEqual(concurrency["group"], "${{ github.workflow }}-${{ github.event_name == 'push' && github.ref || github.sha }}")
+    def test_releases_of_main_coalesce_and_the_running_one_finishes(self) -> None:
+        concurrency = aws_stack.yaml_file(ROOT / ".github" / "workflows" / "release.yml")["concurrency"]
+        self.assertEqual(concurrency["group"], "${{ github.workflow }}-${{ github.ref }}")
         self.assertEqual(concurrency["cancel-in-progress"], "${{ github.event_name == 'pull_request' }}")
-        # A replaced build's commit is skipped, so the scope counts changes since the newest whole release, never
-        # since the push before (which would drop a skipped commit's change behind a commit outside the scope).
-        steps = {step.get("id"): step for step in workflow["jobs"]["plan"]["steps"] if step.get("id")}
-        self.assertEqual(steps["select"]["env"]["CHANGE_SCOPE_BASE"], "${{ steps.released.outputs.base }}")
-        self.assertIn('aws-stack.py newest --ref "$HEAD_COMMIT^"', steps["released"]["run"])
-        self.assertIn('|| base=""', steps["released"]["run"])
 
     def test_the_workflow_asks_the_script_and_the_workflow_is_in_the_release_scope(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "aws-apply.yml").read_text(encoding="utf-8")
         self.assertIn("aws-stack.py target --ref HEAD --workflow .github/workflows/aws-apply.yml", workflow)
         scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
-        self.assertIn(".github/workflows/aws-apply.yml", scope["path_sets"]["release"])
+        self.assertIn(".github/workflows/aws-apply.yml", scope["path_sets"]["foundation"])
 
 
 class ThePresubmitAndTheAlarm(unittest.TestCase):
@@ -848,22 +820,20 @@ class ThePresubmitAndTheAlarm(unittest.TestCase):
         summary = scratch(self) / "summary.md"
         with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/w/t2", "AWS_ACCESS_KEY_ID": "plan",
                                           "GITHUB_STEP_SUMMARY": str(summary)}), \
-                mock.patch.object(module, "newest", return_value="a" * 40), \
                 mock.patch.object(module, "plan_every_stack", return_value=("plans", False)) as plan, \
                 mock.patch.object(module, "validate_every_stack", return_value=True), redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(["presubmit"]), 1, "a plan that fails keeps the change out of main")
-        plan.assert_called_once_with("a" * 40, sso_empty=True, scoped=True)
+        plan.assert_called_once_with(sso_empty=True, scoped=True)
         self.assertIn("plans", summary.read_text(encoding="utf-8"))
 
     def test_the_launch_gate_s_merge_queue_group_plans_like_a_worker_branch(self) -> None:
         module = load()
         ref = "refs/heads/gh-readonly-queue/main/pr-1-" + "b" * 40
         with mock.patch.dict(os.environ, {"GITHUB_EVENT_NAME": "merge_group", "GITHUB_REF": ref, "AWS_ACCESS_KEY_ID": "plan"}), \
-                mock.patch.object(module, "newest", return_value="a" * 40), \
                 mock.patch.object(module, "plan_every_stack", return_value=("plans", True)) as plan, \
                 mock.patch.object(module, "validate_every_stack", return_value=True), redirect_stdout(io.StringIO()):
             self.assertEqual(module.main(["presubmit"]), 0)
-        plan.assert_called_once_with("a" * 40, sso_empty=True, scoped=True)
+        plan.assert_called_once_with(sso_empty=True, scoped=True)
 
     def test_the_roots_no_stack_names_are_validated_and_their_tests_run(self) -> None:
         module = load()
@@ -1123,14 +1093,14 @@ class TheEdgeStacks(unittest.TestCase):
     def test_an_edge_stack_s_variables_come_from_the_secrets_and_the_contract_and_are_masked(self) -> None:
         out = io.StringIO()
         with mock.patch.dict(os.environ, {**EDGE_SECRETS, "GITHUB_ACTIONS": "true"}), redirect_stdout(out):
-            values = self.module.variables(self.contract, self.module.stacks(self.contract)["shape-ledger"], None, None, self.work)
+            values = self.module.variables(self.contract, self.module.stacks(self.contract)["shape-ledger"], None)
         self.assertEqual(values, {"account_id": "0123456789abcdef", "state_kms_key_id": "alias/perfectory-edge-state",
                                   "state_kms_region": self.contract["region"]})
         self.assertIn("::add-mask::0123456789abcdef", out.getvalue())
 
     def test_a_missing_secret_fails_the_run_and_names_it(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=True), self.assertRaises(SystemExit) as raised:
-            self.module.variables(self.contract, self.module.stacks(self.contract)["shape-ledger"], None, None, self.work)
+            self.module.variables(self.contract, self.module.stacks(self.contract)["shape-ledger"], None)
         self.assertIn("CLOUDFLARE_ACCOUNT_ID", str(raised.exception))
         self.assertIn("cloudflare-prod", str(raised.exception))
 
@@ -1251,7 +1221,7 @@ class TheEdgeStacks(unittest.TestCase):
         self.assertEqual(workflow.count(webhook), 1)
         self.assertIn(webhook, workflow.split("\n  identity-edge:\n")[1].split("\n  shape-ledger:\n")[0])
         scope = json.loads((ROOT / "tools" / "ci" / "change-scope.json").read_text(encoding="utf-8"))
-        self.assertIn(".github/workflows/cloudflare-apply.yml", scope["path_sets"]["release"])
+        self.assertIn(".github/workflows/cloudflare-apply.yml", scope["path_sets"]["foundation"])
 
 
 class OnlyTheStacksAReleaseChanges(unittest.TestCase):
@@ -1296,10 +1266,10 @@ class OnlyTheStacksAReleaseChanges(unittest.TestCase):
                           "a stack the contract plans always has no digest")
 
     def test_globs_are_opentofu_s(self) -> None:
-        pattern = self.module.glob_pattern("a/**/*.{tf,sh}")
+        pattern = self.module.images.inputs.glob_pattern("a/**/*.{tf,sh}")
         self.assertTrue(pattern.match("a/main.tf") and pattern.match("a/b/c/x.sh"))
         self.assertFalse(pattern.match("a/b/x.py") or pattern.match("b/main.tf"))
-        self.assertTrue(self.module.glob_pattern("p?.json").match("p1.json"))
+        self.assertTrue(self.module.images.inputs.glob_pattern("p?.json").match("p1.json"))
 
     def test_the_record_is_kept_only_by_main_s_workflows(self) -> None:
         with mock.patch.dict(os.environ, {}, clear=False), mock.patch.object(self.module.subprocess, "run") as called:

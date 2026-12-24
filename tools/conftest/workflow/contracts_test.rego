@@ -44,6 +44,11 @@ test_valid_workflow_is_accepted if accepted(one(valid))
 
 test_untrusted_runner_is_refused if refused(one(with_job("test", "runs-on", "macos-15")))
 
+test_a_matrix_may_choose_between_the_two_hosted_runners_alone if {
+	accepted(one(with_job("test", "runs-on", "${{ matrix.x86 && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}")))
+	refused(one(with_job("test", "runs-on", "${{ matrix.runner }}")))
+}
+
 test_self_hosted_list_runner_is_refused if refused(one(with_job("test", "runs-on", ["self-hosted"])))
 
 test_write_all_is_refused if refused(one(object.union(valid, {"permissions": "write-all"})))
@@ -173,7 +178,7 @@ test_the_retired_compiler_cache_pair_is_refused if {
 test_the_compiler_cache_store_s_pair_is_admitted_in_ci_and_the_release_build_only if {
 	step := [{"env": {"KEY": "${{ secrets.CI_SCCACHE_ACCESS_KEY_ID }}", "SECRET": "${{ secrets.CI_SCCACHE_SECRET_ACCESS_KEY }}"}, "run": "echo"}]
 	accepted(named("ci.yml", with_job("test", "steps", step)))
-	accepted(named("foundation-release-build.yml", with_job("test", "steps", step)))
+	accepted(named("release.yml", with_job("test", "steps", step)))
 	refused(named("other.yml", with_job("test", "steps", step)))
 }
 
@@ -228,7 +233,7 @@ advisory := {
 
 # W123o: a CI-health report also runs after each release build of main (GitHub runs this repository's schedules about
 # once a day).
-after_release(document) := json.patch(document, [{"op": "add", "path": "/true/workflow_run", "value": {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}}])
+after_release(document) := json.patch(document, [{"op": "add", "path": "/true/workflow_run", "value": {"workflows": ["release"], "types": ["completed"], "branches": ["main"]}}])
 
 # Issues are off in this repository (since 2026-11-21); no workflow writes one.
 test_no_workflow_writes_issues if {
@@ -254,26 +259,18 @@ test_the_audit_events_writer_takes_the_token_in_its_one_job_on_its_schedule if {
 release := {
 	"true": {"push": {"branches": ["main"]}, "workflow_dispatch": null},
 	"permissions": {"contents": "read"},
-	"jobs": {"sign": {"name": "Sign", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "permissions": {"contents": "read", "id-token": "write", "attestations": "write", "packages": "write"}, "steps": [{"run": "echo"}]}},
+	"jobs": {"images": {"name": "Build", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "permissions": {"contents": "read", "id-token": "write"}, "steps": [{"run": "echo"}]}},
 }
 
-test_one_signing_job_only_in_the_release_build if {
-	accepted(array.concat(one(valid), named("foundation-release-build.yml", release)))
+test_only_the_release_s_named_jobs_take_the_images_role_s_token_on_main if {
+	accepted(array.concat(one(valid), named("release.yml", release)))
 	refused(array.concat(one(valid), named("other.yml", release)))
-	refused(array.concat(one(valid), named("foundation-release-build.yml", object.union(release, {"true": {"push": {"branches": ["dev"]}}}))))
-	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "remove", "path": "/jobs/sign/permissions/attestations"}]))))
-	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "add", "path": "/jobs/second", "value": release.jobs.sign}]))))
-}
-
-test_the_release_s_named_jobs_sign_together if {
-	three := json.patch(release, [{"op": "replace", "path": "/jobs", "value": {"aws-images": release.jobs.sign, "aws-raon": release.jobs.sign, "aws-record": release.jobs.sign}}])
-	accepted(array.concat(one(valid), named("foundation-release-build.yml", three)))
-	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(three, [{"op": "add", "path": "/jobs/build", "value": release.jobs.sign}]))))
-}
-
-test_packages_write_without_signing_is_refused if {
-	alone := json.patch(release, [{"op": "replace", "path": "/jobs/sign/permissions", "value": {"contents": "read", "packages": "write"}}])
-	refused(array.concat(one(valid), named("foundation-release-build.yml", alone)))
+	refused(array.concat(one(valid), named("release.yml", object.union(release, {"true": {"push": {"branches": ["dev"]}}}))))
+	refused(array.concat(one(valid), named("release.yml", json.patch(release, [{"op": "add", "path": "/true/pull_request", "value": {"branches": ["main"]}}]))))
+	refused(array.concat(one(valid), named("release.yml", json.patch(release, [{"op": "add", "path": "/jobs/flow", "value": release.jobs.images}]))))
+	refused(array.concat(one(valid), named("release.yml", json.patch(release, [{"op": "add", "path": "/permissions/id-token", "value": "write"}]))))
+	refused(array.concat(one(valid), named("release.yml", json.patch(release, [{"op": "replace", "path": "/jobs/images/permissions/contents", "value": "write"}]))))
+	refused(array.concat(one(valid), named("release.yml", json.patch(release, [{"op": "add", "path": "/jobs/images/permissions/packages", "value": "write"}]))))
 }
 
 test_actions_write_only_in_the_re_run_file if {
@@ -311,7 +308,7 @@ test_only_main_health_s_revert_job_writes_contents if {
 	refused(array.concat(one(valid), named("main-health.yml", after_release(json.patch(revert, [{"op": "add", "path": "/jobs/revert/permissions/pull-requests", "value": "write"}])))))
 	# It also runs after the gating workflows' runs on main; the release build stays in the list, and the other files
 	# keep exactly the release build.
-	after_gating := json.patch(revert, [{"op": "add", "path": "/true/workflow_run", "value": {"workflows": ["foundation-release-build", "Foundation Platform CI"], "types": ["completed"], "branches": ["main"]}}])
+	after_gating := json.patch(revert, [{"op": "add", "path": "/true/workflow_run", "value": {"workflows": ["release", "Foundation Platform CI"], "types": ["completed"], "branches": ["main"]}}])
 	accepted(array.concat(one(valid), named("main-health.yml", after_gating)))
 	refused(array.concat(one(valid), named("main-health.yml", json.patch(after_gating, [{"op": "replace", "path": "/true/workflow_run/workflows", "value": ["Foundation Platform CI"]}]))))
 	refused(array.concat(one(valid), named("main-health.yml", json.patch(after_gating, [{"op": "add", "path": "/true/workflow_run/types", "value": ["requested"]}]))))
@@ -453,7 +450,7 @@ test_the_aws_plan_takes_a_token_only_in_its_plan_job if {
 }
 
 aws_apply := {
-	"true": {"workflow_run": {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}, "schedule": [{"cron": "29 19 * * *"}], "workflow_dispatch": null},
+	"true": {"workflow_run": {"workflows": ["release"], "types": ["completed"], "branches": ["main"]}, "schedule": [{"cron": "29 19 * * *"}], "workflow_dispatch": null},
 	"permissions": {"contents": "read"},
 	"jobs": {
 		"target": {"name": "Target", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "steps": [{"run": "echo"}]},
@@ -507,13 +504,6 @@ test_scheduled_report_with_a_push_trigger_is_refused if {
 		"jobs": {"report": {"name": "Report", "runs-on": "ubuntu-24.04", "timeout-minutes": 5, "steps": [{"run": "echo"}]}},
 	}
 	refused(array.concat(one(valid), named("report.yml", report)))
-}
-
-# The release build's signing job.
-test_the_release_build_signing_job_refuses_each_widening if {
-	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "add", "path": "/true/pull_request", "value": {"branches": ["main"]}}]))))
-	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "add", "path": "/permissions/id-token", "value": "write"}]))))
-	refused(array.concat(one(valid), named("foundation-release-build.yml", json.patch(release, [{"op": "replace", "path": "/jobs/sign/permissions/contents", "value": "write"}]))))
 }
 
 # actions: write stays job-level, beside contents: read, in schedule-only files.

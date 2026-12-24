@@ -18,12 +18,6 @@ target/cutover/approvals/*
 target/supply-chain-tools/*
 !target/supply-chain-tools/cyclonedx-bom.json
 !target/supply-chain-tools/supply-chain-tool-run.json
-!target/release-artifacts/
-target/release-artifacts/*
-!target/release-artifacts/foundation-platform-release.sha256
-!target/release-artifacts/foundation-platform-release.sha256.sigstore.json
-!target/release-artifacts/foundation-platform-release.provenance.json
-!target/release-artifacts/foundation-platform-release.provenance.sigstore.json
 **/*.rs.bk
 .env
 .env.local

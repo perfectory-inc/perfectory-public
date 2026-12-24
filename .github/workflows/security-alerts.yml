@@ -11,7 +11,7 @@ on:
   # (main-health.yml, W123o). No Actions event says a Dependabot or code scanning alert opened (docs, events that
   # trigger workflows), so a new one waits for the next run; GitHub also emails Dependabot alerts to admins.
   workflow_run:
-    workflows: [foundation-release-build]
+    workflows: [release]
     types: [completed]
     branches: [main]
   schedule:

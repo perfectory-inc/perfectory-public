@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One member's way through the images a release ships: sign in, list with a photo, staff approve, the public sees it.
 #   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, identity, identity-config, console,
-#                                gongzzang-api and gongzzang-web (scripts/deploy/aws-images-build.py writes it)
+#                                gongzzang-api and gongzzang-web (scripts/deploy/images.py writes it)
 # Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"

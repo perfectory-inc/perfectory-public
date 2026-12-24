@@ -1,7 +1,7 @@
 name: aws-apply
-# Main applies the AWS stacks of the platform account once the release build of a commit has
-# finished, with no person and no stored key. The commit is the newest first-parent commit of main whose release
-# published its AWS image record, whichever release build started the run and however it ended: one run waits and
+# Main applies the AWS stacks of the platform account once a commit's release (release.yml) has
+# finished, with no person and no stored key. The commit is the newest commit of main whose release succeeded,
+# whichever release started the run: one run waits and
 # a newer one replaces it, so every run applies the newest (an older release that finished late, a failed build or
 # a commit with no release included) and none can strand the release that should apply; a release already applied
 # plans empty. A release that predates this file applies nothing (its jobs would run that release's older scripts
@@ -11,7 +11,7 @@ name: aws-apply
 # aws-ci-iam, from main's HEAD rather than the release and on every run whether or not a release applies (they run no
 # image; W133: an older release undid a newer fix, and runs that chose no release left a rollback applied), never older
 # than the commit its state recorded: when they changed, a job of aws-platform-prod plans every stack at main's HEAD
-# with the newest release's images as the plan role and, if one fails, a fresh aws-ci-iam job applies infra/aws-ci as
+# as the plan role and, if one fails, a fresh aws-ci-iam job applies infra/aws-ci as
 # it was last applied, so a merged change cannot leave every pull request unable to plan. Then, as the apply role (it
 # trusts only environment aws-platform-prod; every environment lets only main in), whatever the CI's apply gave: the
 # Lakekeeper canary (a job, not a stack; it runs only when prod's plan changes its inputs,
@@ -27,7 +27,7 @@ name: aws-apply
 # daily run plans and applies every stack whole, so a judgement that missed a change lasts at most a day.
 on:
   workflow_run:
-    workflows: [foundation-release-build]
+    workflows: [release]
     types: [completed]
     branches: [main]
   schedule:
@@ -36,7 +36,7 @@ on:
 permissions:
   contents: read
 
-# gh (attestation verify, run lookups) in any step reads the job's token from here, once: a step that calls gh
+# gh (run lookups) in any step reads the job's token from here, once: a step that calls gh
 # without it failed the apply and rolled the CI layer back (run 48170334175, 2026-12-08).
 env:
   # aws-stack.py keeps each stack's inputs record (contract ci.stack_inputs) only here.
@@ -47,7 +47,7 @@ env:
 # the newest release). Never cancelled while it runs. Each
 # stack's job also keeps its own group below.
 # Only a release build that succeeded starts an apply (its jobs' `if`, GitHub's workflow_run pattern): a whole release
-# is published only by a build whose every job succeeded (aws-record needs them all), so a cancelled or failed one
+# is one whose every job succeeded, so a cancelled or failed one
 # brings nothing new. 2026-12-21: each waiting release build a newer push replaced ended cancelled, and each started a
 # run that applied the newest whole release again, an older one that failed at identity config every time. Such a run
 # waits in a group of its own and runs no job, so it never replaces the waiting run of a release that succeeded.
@@ -241,7 +241,6 @@ jobs:
       - name: Run the canary
         if: ${{ contains(fromJSON(steps.prod.outputs.changed), 'terraform_data.canary_inputs') }}
         env:
-          COMMIT: ${{ needs.target.outputs.commit }}
           RUN: ${{ github.run_id }}-${{ github.run_attempt }}
           LAKEKEEPER_CANARY_WORK: ${{ runner.temp }}/lakekeeper-canary
         run: |
@@ -253,7 +252,7 @@ jobs:
           for part in "${parts[@]}"; do if [ -n "$part" ]; then echo "::add-mask::$part"; fi; done
           export LAKEKEEPER_CANARY_R2_CREDENTIAL="$credential"
           trap 'python3 scripts/ci/lakekeeper-canary.py down' EXIT
-          python3 scripts/ci/lakekeeper-canary.py up --commit "$COMMIT" --run "$RUN"
+          python3 scripts/ci/lakekeeper-canary.py up --run "$RUN"
           bash platforms/foundation-platform/infra/aws-lakekeeper/canary.sh
       - name: Assume the apply role again (the canary role only reads its secret)
         if: ${{ failure() }}
@@ -422,7 +421,7 @@ jobs:
           role-session-name: aws-apply-ci-check-${{ github.run_id }}
           role-duration-seconds: 3600
       - name: Plan every stack
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py check-plans --commit newest --summary "$GITHUB_STEP_SUMMARY"
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py check-plans --summary "$GITHUB_STEP_SUMMARY"
 
   ci-rollback:
     # The plan role could not plan every stack after the CI's permissions changed. A fresh job of the

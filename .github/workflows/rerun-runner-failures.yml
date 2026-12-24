@@ -2,14 +2,11 @@ name: rerun-runner-failures
 # Re-runs, once, a workflow run whose failed jobs reached no failed step: the runner died, lost its
 # log blob or ran out of disk before any step could report. A run with a failed
 # step and a run already re-run are left alone. It gates no pull request.
-# It also runs after each release build of main
-# (W136, 2026-12-11): GitHub runs this repository's schedules about once every eight hours (measured 2026-11-15..19), and a
-# release build that Sigstore's transparency log failed should be re-run in minutes, not hours, so the deploy
-# follows; it is re-run each time it fails so while its commit is main's newest (rerun_runner_failures.py).
+# It also runs after each release of main: GitHub runs this repository's schedules about once every eight hours.
 # It reads no artifact and no field of the triggering run, only GitHub's API.
 on:
   workflow_run:
-    workflows: [foundation-release-build]
+    workflows: [release]
     types: [completed]
     branches: [main]
   schedule:
@@ -39,7 +36,7 @@ jobs:
       - name: Generate the declared artifacts
         shell: bash
         run: bash "$GITHUB_WORKSPACE/scripts/ci/generate-declared.sh"
-      - name: Re-run runner-only and transparency log failures
+      - name: Re-run runner-only failures
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/rerun_runner_failures.py --since-minutes 120

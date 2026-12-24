@@ -90,20 +90,7 @@
     ],
     "why": "The scripts the release ships to the host: every container they start with `docker run` states its --memory at the run site, with the measurement it comes from beside it."
   },
-  "not_on_host": [
-    {
-      "files": [
-        "platforms/foundation-platform/docker-compose.yml"
-      ],
-      "why": "Only builds its image, in CI; nothing starts it."
-    },
-    {
-      "files": [
-        "platforms/identity-platform/docker-compose.yml"
-      ],
-      "why": "Only builds its image, in CI; nothing starts it."
-    }
-  ],
+  "not_on_host": [],
   "outside_scope": [
     {
       "path_prefix": "products/gongzzang/",

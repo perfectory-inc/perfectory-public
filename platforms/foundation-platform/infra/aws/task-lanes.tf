@@ -5,36 +5,36 @@
 # of the lane, not a lane); the contract names that exception with its reason, and orchestration/tests/test_task_lane.py
 # allows no other architecture but ARM64 in these stacks. The lane's files run (its role, collect.tf) starts the task
 # through Dagster Pipes and waits for it. The task carries the lane's role too, so the lane's keys are vended in the
-# task and never pass through RunTask's overrides. A task definition only once the applied release's record names the
-# task's image (a release before it gives null).
+# task and never pass through RunTask's overrides. A task definition only once the apply names the
+# task's image.
 
 variable "raon_image" {
-  description = "The release's RAON archives task image by digest (orchestration/deploy/Dockerfile.aws-raon, linux/amd64: the vendor's agent, the browser, the worker and the release's amd64 publisher), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and there is no task definition yet."
+  description = "The release's RAON archives task image (orchestration/deploy/Dockerfile.aws-raon, linux/amd64: the vendor's agent, the browser, the worker and the release's amd64 publisher); null: nothing runs it, and there is no task definition yet."
   type        = string
   default     = null
   validation {
-    condition     = var.raon_image == null || (startswith(coalesce(var.raon_image, "-"), "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.raon_image, "-"), "${local.contract.images.repository}@"))))
-    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+    condition     = var.raon_image == null || can(regex("^${local.image_registry}raon:[0-9a-f]{20}$", var.raon_image))
+    error_message = "The image is this account's private registry's own, by the tag that hashes what it is made of (scripts/deploy/images.py)."
   }
 }
 
 variable "tiles_image" {
-  description = "The release's tiles task image by digest (orchestration/deploy/Dockerfile.aws-tiles, linux/arm64: GDAL, tippecanoe, the publisher and the lane runner), from the commit's verified record; null: the record is of a release before that image, and there is no task definition yet."
+  description = "The release's tiles task image (orchestration/deploy/Dockerfile.aws-tiles, linux/arm64: GDAL, tippecanoe, the publisher and the lane runner); null: nothing runs it, and there is no task definition yet."
   type        = string
   default     = null
   validation {
-    condition     = var.tiles_image == null || (startswith(coalesce(var.tiles_image, "-"), "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.tiles_image, "-"), "${local.contract.images.repository}@"))))
-    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+    condition     = var.tiles_image == null || can(regex("^${local.image_registry}tiles:[0-9a-f]{20}$", var.tiles_image))
+    error_message = "The image is this account's private registry's own, by the tag that hashes what it is made of (scripts/deploy/images.py)."
   }
 }
 
 variable "documents_image" {
-  description = "The release's documents task image by digest (orchestration/deploy/Dockerfile.aws-documents, linux/arm64: the notices' reader, the publisher and the lane runner), from the commit's verified record; null: the record is of a release before that image, and there is no task definition yet."
+  description = "The release's documents task image (orchestration/deploy/Dockerfile.aws-documents, linux/arm64: the notices' reader, the publisher and the lane runner); null: nothing runs it, and there is no task definition yet."
   type        = string
   default     = null
   validation {
-    condition     = var.documents_image == null || (startswith(coalesce(var.documents_image, "-"), "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.documents_image, "-"), "${local.contract.images.repository}@"))))
-    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+    condition     = var.documents_image == null || can(regex("^${local.image_registry}documents:[0-9a-f]{20}$", var.documents_image))
+    error_message = "The image is this account's private registry's own, by the tag that hashes what it is made of (scripts/deploy/images.py)."
   }
 }
 
@@ -53,7 +53,7 @@ locals {
     ephemeral_storage_gib = try(task.ephemeral_storage_gib, null)
     agent                 = try(task.agent, null)
   } }
-  # Each task's image, by the name the release's record gives it (the task's image).
+  # Each task's image, by the name the contract gives it.
   task_lane_images = { raon = var.raon_image, tiles = var.tiles_image, documents = var.documents_image }
   # Each task's containers log to the platform's group, under the lane's prefix (the execution role's one grant).
   task_lane_logs = { for id, task in local.task_lanes : id => {

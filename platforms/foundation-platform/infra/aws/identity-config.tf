@@ -372,8 +372,7 @@ resource "aws_ecs_task_definition" "identity_config" {
     },
   ])
 
-  # A record of a release before the identity-config image names none (a worker branch plans with main's last record):
-  # nothing runs the configuration then, as with every later image (scripts/deploy/aws-release-images.py LATER_IMAGES).
+  # Without the image nothing runs the configuration.
   lifecycle {
     enabled = local.identity_runs && var.identity_config_image != null
   }

@@ -175,4 +175,4 @@ es-toolkit의 `recommend`는 이 표가 노리는 행동 그 자체다 — 필�
 ## 근거 파일
 
 - [`products/gongzzang/package.json`](../products/gongzzang/package.json), [`products/gongzzang/pnpm-lock.yaml`](../products/gongzzang/pnpm-lock.yaml)
-- [`platforms/foundation-platform/docker-compose.yml`](../platforms/foundation-platform/docker-compose.yml)
+- [`docker-bake.json`](../docker-bake.json)

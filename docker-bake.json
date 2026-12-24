@@ -1,0 +1,127 @@
+{
+  "variable": {
+    "RAON_DEB_URL": {
+      "default": ""
+    },
+    "RAON_DEB_SHA256": {
+      "default": ""
+    }
+  },
+  "group": {
+    "lanes": {
+      "targets": [
+        "code-location",
+        "tiles",
+        "documents"
+      ]
+    }
+  },
+  "target": {
+    "publisher": {
+      "context": "platforms/foundation-platform",
+      "dockerfile": "services/foundation-outbox-publisher/Dockerfile.lakehouse-control",
+      "args": {
+        "CARGO_BUILD_JOBS": "2"
+      },
+      "contexts": {
+        "sccache": ".build/sccache"
+      },
+      "secret": [
+        "id=sccache,env=PERFECTORY_SCCACHE_SETTINGS"
+      ]
+    },
+    "tippecanoe": {
+      "context": "platforms/foundation-platform/infra/tiles/tippecanoe",
+      "args": {
+        "MAKE_JOBS": "2"
+      }
+    },
+    "reader": {
+      "context": "platforms",
+      "dockerfile": "intelligence-platform/jobs/document_text/Dockerfile"
+    },
+    "raon-batch": {
+      "context": "platforms/foundation-platform",
+      "dockerfile": "services/foundation-provider-acquisition-worker/Dockerfile.raon-batch",
+      "args": {
+        "RAON_DEB_URL": "${RAON_DEB_URL}",
+        "RAON_DEB_SHA256": "${RAON_DEB_SHA256}"
+      }
+    },
+    "code-location": {
+      "context": "platforms/foundation-platform",
+      "dockerfile": "orchestration/deploy/Dockerfile.aws",
+      "contexts": {
+        "foundation-outbox-publisher:local": "target:publisher",
+        "foundation-engine-extensions:local": ".build/extensions",
+        "foundation-cosign:local": ".build/cosign"
+      }
+    },
+    "tiles": {
+      "context": "platforms/foundation-platform",
+      "dockerfile": "orchestration/deploy/Dockerfile.aws-tiles",
+      "contexts": {
+        "foundation-outbox-publisher:local": "target:publisher",
+        "foundation-engine-extensions:local": ".build/extensions",
+        "foundation-tippecanoe:local": "target:tippecanoe"
+      }
+    },
+    "documents": {
+      "context": "platforms/foundation-platform",
+      "dockerfile": "orchestration/deploy/Dockerfile.aws-documents",
+      "contexts": {
+        "foundation-outbox-publisher:local": "target:publisher",
+        "foundation-engine-extensions:local": ".build/extensions",
+        "intelligence-document-text:local": "target:reader"
+      }
+    },
+    "raon": {
+      "context": "platforms/foundation-platform",
+      "dockerfile": "orchestration/deploy/Dockerfile.aws-raon",
+      "contexts": {
+        "foundation-outbox-publisher:local": "target:publisher",
+        "foundation-raon-batch:local": "target:raon-batch"
+      }
+    },
+    "runtime": {
+      "context": "platforms/foundation-platform",
+      "dockerfile": "services/foundation-api/Dockerfile",
+      "contexts": {
+        "sccache": ".build/sccache"
+      },
+      "secret": [
+        "id=sccache,env=PERFECTORY_SCCACHE_SETTINGS"
+      ]
+    },
+    "dagster": {
+      "context": "platforms/foundation-platform",
+      "dockerfile": "orchestration/deploy/Dockerfile.aws-dagster"
+    },
+    "maintenance": {
+      "context": "platforms/foundation-platform",
+      "dockerfile": "orchestration/deploy/Dockerfile.maintenance"
+    },
+    "matching": {
+      "context": "platforms/foundation-platform",
+      "dockerfile": "orchestration/deploy/Dockerfile.matching"
+    },
+    "console": {
+      "context": "consoles/dawneer"
+    },
+    "identity": {
+      "context": "platforms/identity-platform",
+      "dockerfile": "services/identity-api/Dockerfile"
+    },
+    "identity-config": {
+      "context": "platforms/foundation-platform/infra/identity-zitadel"
+    },
+    "gongzzang-api": {
+      "context": ".",
+      "dockerfile": "products/gongzzang/services/gongzzang-api/Dockerfile"
+    },
+    "gongzzang-web": {
+      "context": "products/gongzzang",
+      "dockerfile": "apps/web/Dockerfile"
+    }
+  }
+}

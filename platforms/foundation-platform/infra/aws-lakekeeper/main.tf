@@ -25,12 +25,12 @@ variable "environment" {
 }
 
 variable "code_location_image" {
-  description = "The release's AWS code-location image by digest (aws-release-images.py's dagster_image), whose publisher the reconciler runs; null: no reconciler or acceptance task."
+  description = "The release's AWS code-location image, whose publisher the reconciler runs; null: no reconciler or acceptance task."
   type        = string
   default     = null
   validation {
-    condition     = var.code_location_image == null || (startswith(coalesce(var.code_location_image, "-"), "${local.platform.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.code_location_image, "-"), "${local.platform.images.repository}@"))))
-    error_message = "The image is the platform contract's release repository (images.repository) by digest: never a tag, never another repository."
+    condition     = var.code_location_image == null || can(regex("^${local.image_registry}code-location:[0-9a-f]{20}$", var.code_location_image))
+    error_message = "The image is this account's private registry's own, by the tag that hashes what it is made of (scripts/deploy/images.py)."
   }
 }
 

@@ -5,7 +5,7 @@
 # image name and the expected version banner live in config/tile-bake-containers.contract.json.
 FROM ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391 AS build
 ARG TIPPECANOE_COMMIT=68ab8dcc229f95b8b25877697d5e8d66783af503
-# The release build passes builders.tippecanoe.make_jobs (tools/release-build.contract.json): nproc
+# docker-bake.json passes the job count: nproc
 # inside a CPU-quota builder still reports every host core.
 ARG MAKE_JOBS=2
 RUN apt-get update \

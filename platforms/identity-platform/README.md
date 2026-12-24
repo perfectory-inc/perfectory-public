@@ -32,7 +32,7 @@ identity-platform/
 ## 띄우기
 
 운영과 같은 이미지·역할·권한으로 Zitadel, 이 API, 그 옆의 서비스를 함께 띄우는 것은 저장소 루트의
-[`e2e/run.sh`](../../e2e/run.sh) 하나다. `docker-compose.yml` 은 이미지를 굽는 정의만 가진다.
+[`e2e/run.sh`](../../e2e/run.sh) 하나다. 이미지를 굽는 정의는 저장소 루트의 `docker-bake.json` 이다.
 
 ## API
 

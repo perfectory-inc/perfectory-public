@@ -1,0 +1,103 @@
+"""scripts/deploy/images.py: an image's tag is what it is made of, and nothing is pushed before its check."""
+
+import os
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+import aws_stack
+
+sys.path.insert(0, str(aws_stack.ROOT / "scripts" / "deploy"))
+import image_checks  # noqa: E402
+import images  # noqa: E402
+import inputs  # noqa: E402
+
+
+class ATagIsWhatTheImageIsMadeOf(unittest.TestCase):
+    def setUp(self) -> None:
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = pathlib.Path(folder.name)
+        for name, text in {"base/Dockerfile": "FROM scratch\nCOPY --from=other /x /x\nCOPY --chmod=0755 src \\\n  more.txt /app/\n",
+                           "base/src/a.py": "a", "base/more.txt": "m", "base/README.md": "r",
+                           "top/Dockerfile": "FROM base:local\nCOPY own.txt /\n", "top/own.txt": "o"}.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text, encoding="utf-8")
+        bake = {"group": {}, "target": {"base": {"context": "base"}, "top": {"context": "top", "contexts": {"base:local": "target:base"}}}}
+        for module, name, value in ((images, "ROOT", self.root), (inputs, "ROOT", self.root), (images, "BAKE", bake)):
+            patch = mock.patch.object(module, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        images.made_of.cache_clear()
+        self.addCleanup(images.made_of.cache_clear)
+        self.before = images.tag("top")
+
+    def after(self) -> str:
+        images.made_of.cache_clear()
+        return images.tag("top")
+
+    def test_a_file_either_dockerfile_copies_moves_it(self) -> None:
+        for name in ("top/own.txt", "base/src/a.py", "base/more.txt", "base/Dockerfile"):
+            with self.subTest(name=name):
+                kept = (self.root / name).read_text(encoding="utf-8")
+                (self.root / name).write_text(kept + "\n# changed\n", encoding="utf-8")
+                self.assertNotEqual(self.after(), self.before)
+                (self.root / name).write_text(kept, encoding="utf-8")
+                self.assertEqual(self.after(), self.before)
+
+    def test_a_new_file_and_a_file_that_now_runs_move_it(self) -> None:
+        with mock.patch.object(inputs.os, "access", side_effect=lambda path, _: pathlib.Path(path).name == "a.py"):
+            runs = self.after()
+        with mock.patch.object(inputs.os, "access", return_value=False):
+            self.assertNotEqual(self.after(), runs)
+            still = self.after()
+            (self.root / "base/src/b.py").write_text("b", encoding="utf-8")
+            self.assertNotEqual(self.after(), still)
+
+    def test_a_file_no_dockerfile_copies_and_what_a_tool_left_do_not(self) -> None:
+        (self.root / "base/README.md").write_text("changed", encoding="utf-8")
+        (self.root / "base/src/__pycache__").mkdir()
+        (self.root / "base/src/__pycache__/a.pyc").write_text("left", encoding="utf-8")
+        self.assertEqual(self.after(), self.before)
+
+
+class EveryImageIsBuiltAndChecked(unittest.TestCase):
+    def test_each_image_has_a_build_a_job_and_a_check(self) -> None:
+        self.assertEqual(sorted(image_checks.CHECKS), sorted(images.IMAGES))
+        self.assertLessEqual(set(images.IMAGES), set(images.BAKE["target"]))
+        self.assertEqual(sorted(name for names in images.jobs().values() for name in names), sorted(images.IMAGES))
+
+    def test_every_check_runs_with_no_network(self) -> None:
+        self.assertEqual("none", image_checks.OFFLINE[image_checks.OFFLINE.index("--network") + 1])
+
+    def test_an_image_whose_check_fails_is_not_pushed(self) -> None:
+        def refuse(_image: str) -> None:
+            raise SystemExit("FAIL")
+
+        with mock.patch.object(images, "fetch"), mock.patch.object(images, "run") as ran, mock.patch.dict(os.environ, clear=False), \
+                mock.patch.dict(image_checks.CHECKS, {"dagster": refuse}), self.assertRaises(SystemExit):
+            images.build(["dagster"], push=True)
+        [only] = ran.call_args_list
+        self.assertIn("--load", only.args)
+        self.assertNotIn("--push", only.args)
+
+    def test_a_service_that_starts_or_names_no_setting_is_refused(self) -> None:
+        ended = lambda code, said: mock.Mock(returncode=code, stdout="", stderr=said)  # noqa: E731
+        for answer in (ended(0, "DATABASE_URL"), ended(1, "exec format error")):
+            with mock.patch.object(image_checks.subprocess, "run", return_value=answer), self.assertRaises(SystemExit):
+                image_checks.refuses("image", "/bin/x", "DATABASE_URL")
+        with mock.patch.object(image_checks.subprocess, "run", return_value=ended(2, "missing DATABASE_URL")):
+            image_checks.refuses("image", "/bin/x", "DATABASE_URL")
+
+    def test_a_registry_that_does_not_answer_is_not_an_image_to_build(self) -> None:
+        with mock.patch.object(images.subprocess, "run", return_value=mock.Mock(returncode=254, stderr="AccessDeniedException")), \
+                self.assertRaises(SystemExit):
+            images.held("dagster", "imageTag=x")
+        with mock.patch.object(images.subprocess, "run", return_value=mock.Mock(returncode=254, stderr="ImageNotFoundException")):
+            self.assertFalse(images.held("dagster", "imageTag=x"))
+
+
+if __name__ == "__main__":
+    unittest.main()

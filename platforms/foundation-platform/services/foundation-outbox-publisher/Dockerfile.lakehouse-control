@@ -1,4 +1,4 @@
-# CI's compiler cache: the release build (scripts/deploy/foundation-release-build.py)
+# CI's compiler cache: the release build (scripts/deploy/images.py)
 # puts the pinned sccache in this empty stage's place, and when its job holds the store's key it hands the settings in
 # as the secret `sccache`, which the cargo RUNs below source. Without them (a build by hand, a fork's pull request),
 # or with a key the store refuses (sccache v0.18.0 then fails to start its server: src/server.rs storage check),
@@ -51,7 +51,7 @@ COPY datasets /src/datasets
 RUN cargo chef prepare --recipe-path /src/recipe.json
 
 FROM chef AS rust-builder
-# The release admission passes the job count from tools/release-build.contract.json.
+# docker-bake.json passes the job count.
 ARG CARGO_BUILD_JOBS=2
 ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
 COPY --from=planner /src/recipe.json /src/recipe.json

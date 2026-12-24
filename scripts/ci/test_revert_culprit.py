@@ -56,7 +56,7 @@ class Fake:
         return answer()
 
 
-RED = '{"ci.yml": ["foundation-db", "repo", "required"], "foundation-release-build.yml": ["Build the AWS images"]}'
+RED = '{"ci.yml": ["foundation-db", "repo", "required"], "release.yml": ["Build console"]}'
 
 
 def main(fake: Fake, jobs: str = RED, shas: str = SHA) -> tuple[str, str]:
@@ -81,7 +81,7 @@ class RevertTest(unittest.TestCase):
         self.assertIn("git push origin HEAD:main", fake.ran)
         self.assertEqual([args[3:] for args in fake.full if args[:3] == ["gh", "workflow", "run"]],
                          [["ci.yml", "--ref", "main", "-f", "jobs=foundation-db repo"],
-                          ["foundation-release-build.yml", "--ref", "main"]])
+                          ["release.yml", "--ref", "main"]])
 
     def test_when_only_the_plan_or_the_result_was_red_every_job_runs(self) -> None:
         fake = Fake()

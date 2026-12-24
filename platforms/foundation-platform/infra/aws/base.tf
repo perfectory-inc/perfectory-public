@@ -112,7 +112,7 @@ locals {
   egress_subnets = [data.aws_subnet.private[local.contract.network.egress.nat.zone].id]
   # What a one-off task on the database is given: psql's image, the text its bootstrap SQL starts with, the instance's
   # address, the master's password, its log, and how pre-deploy.sh runs it.
-  postgres_image    = "${local.contract.images.repository}@${local.versions.container_images["postgres:17-alpine"]}"
+  postgres_image    = "${local.image_mirrors}@${local.versions.container_images["postgres:17-alpine"]}"
   role_password_sql = file("${path.module}/../aws-base/role-password.sql")
   master_password   = "${data.aws_db_instance.platform.master_user_secret[0].secret_arn}:password::"
   database_address = [

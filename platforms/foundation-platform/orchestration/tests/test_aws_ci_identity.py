@@ -42,10 +42,14 @@ import importlib.util
 import json
 import pathlib
 import re
+import sys
 import unittest
 
 import aws_stack
 from aws_stack import body, statements
+
+sys.path.insert(0, str(aws_stack.ROOT / "scripts" / "deploy"))
+import images  # noqa: E402
 
 PLATFORM = aws_stack.PLATFORM
 ROOT = aws_stack.ROOT
@@ -1185,8 +1189,8 @@ class TheCiPipelineJobs(unittest.TestCase):
             self.assertNotIn("ref", checkout["with"], f"{job_id} checks out main's HEAD")
         for job_id in ("ci", "ci-root"):
             self.assertEqual(jobs[job_id]["if"], "${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}", job_id)
-        # The self-check plans HEAD with the newest release's images, as a pull request's plan does.
-        self.assertIn("aws-stack.py check-plans --commit newest", self.runs(jobs["ci-check"]))
+        # The self-check plans HEAD, as a worker branch's plan does.
+        self.assertIn("aws-stack.py check-plans", self.runs(jobs["ci-check"]))
         self.assertEqual(jobs["ci-check"]["steps"][0]["with"]["fetch-depth"], 0)
 
     def test_the_self_check_plans_every_stack_as_the_plan_role_in_main_s_apply_environment(self) -> None:
@@ -1195,7 +1199,7 @@ class TheCiPipelineJobs(unittest.TestCase):
         self.assertEqual(job["needs"], ["ci"])
         self.assertEqual(job["if"], "${{ needs.ci.outputs.changes == 'true' }}")
         self.assertEqual([step["role-to-assume"] for step in assumed(job)], [role_arn("plan")])
-        self.assertIn("aws-stack.py check-plans --commit", self.runs(job))
+        self.assertIn("aws-stack.py check-plans", self.runs(job))
 
     def test_a_failed_self_check_rolls_the_ci_s_permissions_back_and_fails(self) -> None:
         job = self.jobs()["ci-rollback"]
@@ -1256,9 +1260,13 @@ class TheLakekeeperCanary(unittest.TestCase):
         role = body("aws_iam_role.canary", ROOT_STACK)
         self.assertEqual((role["name"], role["path"]), ("${local.ci.canary.role}", "${local.ci.path}"))
         self.assertEqual(role["assume_role_policy"], "${data.aws_iam_policy_document.apply_trust.json}")
-        [statement] = body("data.aws_iam_policy_document.canary", CI_STACK)["statement"]
-        self.assertEqual((statement["actions"], statement["resources"]),
-                         (["secretsmanager:GetSecretValue"], ["${local.canary.secret_arn}"]))
+        reads, signs_in, pulls = body("data.aws_iam_policy_document.canary", CI_STACK)["statement"]
+        self.assertEqual((reads["actions"], reads["resources"]), (["secretsmanager:GetSecretValue"], ["${local.canary.secret_arn}"]))
+        # And it takes the code location's image, whose reconciler it runs, and no other.
+        self.assertEqual((signs_in["actions"], signs_in["resources"]), (["ecr:GetAuthorizationToken"], ["*"]))
+        self.assertEqual(pulls["actions"], ["ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"])
+        self.assertEqual([resolve(value, CI_STACK) for value in pulls["resources"]],
+                         [f"arn:aws:ecr:{contract()['region']}:{contract()['account']['id']}:repository/{ci()['images']['repository_prefix']}code-location"])
         # The slot is the fixed layer's.
         self.assertEqual(body("aws_secretsmanager_secret.canary_r2", ROOT_STACK)["name"], "${local.ci.canary.secret}")
         self.assertNotIn("aws_secretsmanager_secret", aws_stack.stack(CI_STACK)["resource"])
@@ -1295,10 +1303,7 @@ class TheImagesPusher(unittest.TestCase):
         self.assertNotIn(images["environment"], deploying)
 
     def test_every_image_an_apply_runs_has_a_repository_and_every_execution_role_may_pull(self) -> None:
-        spec = importlib.util.spec_from_file_location("aws_release_images", ROOT / "scripts/deploy/aws-release-images.py")
-        release = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(release)
-        self.assertEqual(ci()["images"]["repositories"], sorted(release.VARIABLES.values()))
+        self.assertEqual(ci()["images"]["repositories"], sorted(images.VARIABLES.values()))
         for name in ("aws-base", "aws", "aws-lakekeeper"):
             blocks = dict(aws_stack.blocks(PLATFORM / "infra" / name))
             attached = [block for address, block in blocks.items() if address.startswith("aws_iam_role_policy_attachment.")]

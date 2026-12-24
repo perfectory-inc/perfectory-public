@@ -1,6 +1,6 @@
 name: cloudflare-apply
 # Main applies the edge stacks (config/aws-platform.contract.json ci.cloudflare.stacks: the shape
-# ledger's bucket, the lakehouse bucket and the Seoul front door) once the release build of a commit has finished, the way aws-apply.yml
+# ledger's bucket, the lakehouse bucket and the Seoul front door) once a commit's release (release.yml) has succeeded, the way aws-apply.yml
 # applies the AWS stacks: the newest release of main (scripts/deploy/aws-stack.py target), whichever
 # build started the run; nothing when that release predates this file (its jobs would run the release's older
 # scripts under this workflow; the commit that changed this file has its own release, tools/ci/change-scope.json).
@@ -14,7 +14,7 @@ name: cloudflare-apply
 # ci.stack_inputs); the daily plan reads every stack whole.
 on:
   workflow_run:
-    workflows: [foundation-release-build]
+    workflows: [release]
     types: [completed]
     branches: [main]
   schedule:
@@ -49,6 +49,8 @@ jobs:
           filter: blob:none
       - name: Choose the newest release
         id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           commit="$(python3 scripts/deploy/aws-stack.py target --ref HEAD --workflow .github/workflows/cloudflare-apply.yml)"
           if [ -n "$commit" ]; then echo "commit=$commit" >>"$GITHUB_OUTPUT"; fi

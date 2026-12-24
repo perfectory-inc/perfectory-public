@@ -1,0 +1,191 @@
+"""What each image must do before it is pushed: it runs, with no network, as its task will start it."""
+
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+import time
+
+import inputs
+
+sys.path.insert(0, str(inputs.ROOT / "platforms/foundation-platform/orchestration/redaction"))
+from redact import redact  # noqa: E402
+
+CONTRACT = json.loads((inputs.ROOT / "platforms/foundation-platform/config/aws-platform.contract.json").read_text(encoding="utf-8"))
+# With no network a container's own name has no address, and the JVM asks for it at start: localhost is in every
+# container's /etc/hosts.
+OFFLINE = ("docker", "run", "--rm", "--network", "none", "--hostname", "localhost")
+# A service that starts instead of refusing must not hold the job until its timeout.
+START_TIMEOUT_SECONDS = 120
+# How long the agent's container may take to say it listens; the batch waits as long (raon-batch-entrypoint.sh).
+AGENT_BOOT_SECONDS = 60
+
+
+def runs(image: str, entrypoint: str, *arguments: str, options: tuple[str, ...] = ()) -> None:
+    subprocess.run([*OFFLINE, *options, "--entrypoint", entrypoint, image, *arguments], check=True)
+
+
+def refuses(image: str, entrypoint: str, setting: str) -> None:
+    """With no setting the program stops, by the name of the setting it lacks: it runs on this machine's processor."""
+    ended = subprocess.run([*OFFLINE, "--entrypoint", entrypoint, image], capture_output=True, text=True, check=False, timeout=START_TIMEOUT_SECONDS)
+    said = ended.stderr + ended.stdout
+    if ended.returncode == 0 or setting not in said:
+        raise SystemExit(f"FAIL images: {image} {entrypoint} ended {ended.returncode} without naming {setting}: {redact(said).strip()[-400:]}")
+
+
+# The names infra/aws/dagster.tf gives the service, with stand-in values: the check reads the instance's own file and
+# builds its run launcher, which reaches no network.
+INSTANCE_ENVIRONMENT = {
+    "AWS_DEFAULT_REGION": "ap-northeast-2",
+    "DAGSTER_PG_HOST": "database.invalid", "DAGSTER_PG_PORT": "5432", "DAGSTER_PG_DB": "dagster",
+    "DAGSTER_PG_USERNAME": "dagster", "DAGSTER_PG_PASSWORD": "stand-in",
+    "DAGSTER_PG_PASSWORD_SECRET": "arn:aws:secretsmanager:ap-northeast-2:000000000000:secret:stand-in:password::",
+    "DAGSTER_RUN_TASK_ROLE_ARN": "arn:aws:iam::000000000000:role/stand-in/run/default",
+    "DAGSTER_RUN_EXECUTION_ROLE_ARN": "arn:aws:iam::000000000000:role/stand-in/run/execution",
+    "DAGSTER_LOG_GROUP": "/stand-in/dagster",
+}
+INSTANCE_CHECK = """
+import os
+import yaml
+from dagster._core.instance.config import dagster_instance_config
+from dagster._core.launcher import RunLauncher
+from dagster._serdes.config_class import ConfigurableClassData
+config, _ = dagster_instance_config(os.environ["DAGSTER_HOME"])
+launcher = config["run_launcher"]
+built = ConfigurableClassData(launcher["module"], launcher["class"], yaml.dump(launcher.get("config") or {})).rehydrate(as_type=RunLauncher)
+assert built.secrets_tags == [], "the launcher would list the account's secrets"
+assert built.task_role_arn == os.environ["DAGSTER_RUN_TASK_ROLE_ARN"], "a run would carry the service's role"
+print("images: the instance loads and its run launcher builds:", type(built).__name__)
+"""
+
+
+def instance_loads(image: str) -> None:
+    environment = INSTANCE_ENVIRONMENT | {"DAGSTER_RUN_TASK_DEFINITION_PREFIX": CONTRACT["dagster"]["run_task_definition_prefix"]}
+    runs(image, "python", "-c", INSTANCE_CHECK, options=tuple(f"--env={name}={value}" for name, value in environment.items()))
+
+
+def code_location(image: str) -> None:
+    runs(image, "foundation-outbox-publisher", "verify-lakehouse-engine-extensions")
+    # The index lane's search engine, by the image's own user on a root it cannot write, as its task runs.
+    runs(image, "foundation-outbox-publisher", "verify-search-engine", options=(
+        "--read-only", "--tmpfs", "/tmp", f"--env=FOUNDATION_PLATFORM_SEARCH_INDEX_ENGINE_IMAGE={CONTRACT['data_api']['engine_image']}"))
+    runs(image, "python", "-c", "import dagster, dagster_aws, dagster_postgres; print('images: dagster', dagster.__version__)")
+    instance_loads(image)
+
+
+MAINTENANCE_CHECK = """
+import pathlib, subprocess
+import dagster_pipes
+jars = sorted(path.name for path in pathlib.Path("/opt/spark/jars").glob("iceberg-*.jar"))
+assert jars == ["iceberg-aws-bundle-1.12.0.jar", "iceberg-spark-runtime-3.5_2.12-1.12.0.jar"], jars
+assert pathlib.Path("/opt/maintenance/spark_maintenance.py").is_file(), "the program"
+subprocess.run(["/opt/spark/bin/spark-submit", "--version"], check=True)
+print("images: the maintenance task holds Iceberg, Pipes", dagster_pipes.__version__ if hasattr(dagster_pipes, "__version__") else "", "and Spark")
+"""
+
+MATCHING_CHECK = """
+import importlib.util
+import dagster_pipes, duckdb, splink
+spec = importlib.util.spec_from_file_location("train_masked_lots", "/opt/matching/train_masked_lots.py")
+spec.loader.exec_module(importlib.util.module_from_spec(spec))
+assert duckdb.connect().execute("SELECT 42").fetchall() == [(42,)]
+print("images: the matching task holds Splink", splink.__version__, "and DuckDB", duckdb.__version__)
+"""
+
+# Both tools answer with the banners the tile-bake contract pins; the bake checks them again before each run.
+TILES_CHECK = """
+import json, subprocess, sys
+sys.path.insert(0, "/opt/foundation-platform/current/orchestration")
+import boto3, dagster_pipes
+from foundation_dagster import collect_lane, task_lane
+for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
+    if lane.get("task", {}).get("image") == "tiles":
+        assert lane["task"]["python"] == sys.executable, (job_id, sys.executable)
+images = json.load(open("/opt/foundation-platform/current/config/tile-bake-containers.contract.json"))["images"]
+for program, image in (("ogr2ogr", "gdal"), ("tippecanoe", "tippecanoe")):
+    said = subprocess.run([program, "--version"], capture_output=True, text=True, check=True)
+    assert images[image]["version_banner"] in said.stdout + said.stderr, (program, said.stdout + said.stderr)
+subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
+print("images: the tiles task holds GDAL, tippecanoe, the publisher and the lane runner", boto3.__version__)
+"""
+
+DOCUMENTS_CHECK = """
+import json, subprocess, sys
+sys.path.insert(0, "/opt/foundation-platform/current/orchestration")
+import boto3, dagster_pipes
+from foundation_dagster import collect_lane, task_lane
+lane = collect_lane.contract()["collect"]["lanes"]["complex_document_facts"]
+assert lane["task"]["python"] == lane["environment"]["PYTHON"] == sys.executable, sys.executable
+json.load(open(lane["environment"]["EXTRACTION"]))
+subprocess.run([sys.executable, "-m", "document_text.area_run", "--help"], capture_output=True, check=True,
+               env={"PATH": "/usr/bin", "PYTHONPATH": lane["environment"]["READER_DIR"]})
+assert "H2Orestart" in subprocess.run(["unopkg", "list", "--shared"], capture_output=True, text=True, check=True).stdout
+subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
+print("images: the documents task holds the reader, the publisher and the lane runner", boto3.__version__)
+"""
+
+# A lane whose whole run is a task runs in the image it names (TILES_CHECK, DOCUMENTS_CHECK); this one's files are a task.
+RAON_CHECK = """
+import os, subprocess, sys
+sys.path.insert(0, "/opt/foundation-platform/current/orchestration")
+import boto3, dagster_pipes
+from foundation_dagster import collect_lane, task_lane
+
+for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
+    if "task" not in lane.get("files", {}):
+        continue
+    assert lane["files"]["task"]["python"] == sys.executable, (job_id, sys.executable)
+    entry = lane["files"]["task"]["environment"]["BATCH_ENTRYPOINT"]
+    assert os.access(entry, os.X_OK), entry
+assert os.access("/opt/raonk-2018/raonk-2018", os.X_OK), "the agent"
+assert os.access("/usr/local/bin/foundation-outbox-publisher", os.X_OK), "the publisher"
+subprocess.run(["/usr/local/bin/python", "-c", "import foundation_provider_acquisition.raon_batch"], check=True)
+print("images: the RAON task holds the agent, the worker, the publisher and the lane runner", boto3.__version__)
+"""
+
+
+def raon(image: str) -> None:
+    """The batch's half, then the agent's container as the task definition starts it (the contract's files.task.agent):
+    as its own user with an empty environment it says that it listens, and a stop ends it with status 0, for Dagster
+    Pipes fails a run whose task has any container ending otherwise."""
+    runs(image, "/opt/lane/bin/python", "-c", RAON_CHECK)
+    agent = CONTRACT["collect"]["lanes"]["vworld_dataset_sweep"]["files"]["task"]["agent"]
+    name = f"images-raon-agent-{os.getpid()}"
+    subprocess.run(["docker", "run", "--detach", "--name", name, *OFFLINE[3:], "--user", agent["user"],
+                    "--entrypoint", agent["entry_point"][0], image, *agent["entry_point"][1:]], check=True)
+
+    def quiet(*command: str) -> subprocess.CompletedProcess:
+        return subprocess.run(["docker", *command], capture_output=True, text=True, check=False)
+
+    ready, deadline = False, time.monotonic() + AGENT_BOOT_SECONDS
+    while not ready and time.monotonic() < deadline:
+        time.sleep(1)
+        ready = quiet("exec", name, "grep", "-q", "Opened http port", agent["ready_file"]).returncode == 0
+    quiet("stop", "--time", "10", name)
+    status = quiet("inspect", "--format", "{{.State.ExitCode}}", name).stdout.strip()
+    said = quiet("logs", "--tail", "20", name)
+    quiet("rm", "--volumes", name)
+    if not ready or status != "0":
+        raise SystemExit(f"FAIL images: the RAON agent {'ended ' + status if ready else 'never said that it listens'}: {redact(said.stdout + said.stderr).strip()[-600:]}")
+
+
+CHECKS = {
+    "code-location": code_location,
+    "dagster": instance_loads,
+    "maintenance": lambda image: runs(image, "python3", "-c", MAINTENANCE_CHECK),
+    "matching": lambda image: runs(image, "python", "-c", MATCHING_CHECK),
+    "tiles": lambda image: runs(image, "/usr/bin/python3", "-c", TILES_CHECK),
+    "documents": lambda image: runs(image, "/usr/local/bin/python", "-c", DOCUMENTS_CHECK),
+    "raon": raon,
+    "runtime": lambda image: refuses(image, "/usr/local/bin/foundation-migrate", "<FOUNDATION_MIGRATOR_DATABASE_URL>"),
+    "console": lambda image: refuses(image, "/usr/local/bin/dawneer-server", "--zitadel-issuer-url"),
+    "identity": lambda image: refuses(image, "/usr/local/bin/identity-database-migrator", "<IDENTITY_MIGRATOR_DATABASE_URL>"),
+    "gongzzang-api": lambda image: refuses(image, "/usr/local/bin/gongzzang-api", "DATABASE_URL"),
+    # Its instrumentation hook validates the settings at start (apps/web/lib/env.ts).
+    "gongzzang-web": lambda image: refuses(image, "/usr/local/bin/gongzzang-web", "Invalid environment variables"),
+    # The task applies the module with these: it carries no source of its own.
+    "identity-config": lambda image: runs(image, "/bin/sh", "-c",
+                                          "test -s /work/main.tf && test -s /work/.terraform.lock.hcl && command -v sha256sum && tofu version"),
+}

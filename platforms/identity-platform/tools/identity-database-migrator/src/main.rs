@@ -26,7 +26,7 @@ struct Settings {
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn Error>> {
     // A refusal names the setting it lacks (`<IDENTITY_MIGRATOR_DATABASE_URL>`) and exits 2; the AWS image
-    // check reads that name (scripts/deploy/aws-images-build.py).
+    // check reads that name (scripts/deploy/image_checks.py).
     let Settings { database_url } = Settings::try_parse_from(["identity-database-migrator"])
         .unwrap_or_else(|error| error.exit());
     let pool = PgPoolOptions::new()

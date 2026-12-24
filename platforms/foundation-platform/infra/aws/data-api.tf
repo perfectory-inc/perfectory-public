@@ -16,7 +16,7 @@ locals {
   data_api              = local.contract.data_api
   data_api_service      = local.data_api.service
   data_api_running      = local.data_api_service.scaling.min_tasks > 0
-  data_api_engine_image = "${local.contract.images.repository}@${local.versions.container_images[local.data_api.engine_image]}"
+  data_api_engine_image = "${local.image_mirrors}@${local.versions.container_images[local.data_api.engine_image]}"
   # The shared volume: the code-location image makes the directory its user owns and declares it a VOLUME
   # (orchestration/deploy/Dockerfile.aws), so ECS copies that owner into the task's volume.
   data_api_serving = "/srv/data-api"

@@ -9,8 +9,8 @@
 #   `contents: read`; four reviewed jobs add one named write,
 #   each only in its own file and on its own triggers. One job writes contents: main-health.yml's
 #   `revert` (main_revert_job below). The AWS workflows
-#   take an OIDC token without signing, in their named jobs only: ci.yml's `infra-plan` on a worker
-#   branch's push, aws-apply.yml's stack jobs after the release build.
+#   take an OIDC token in their named jobs only: ci.yml's `infra-plan` on a worker branch's push, release.yml's builds,
+#   aws-apply.yml's stack jobs after the release.
 # - secrets/vars/OIDC: a public workflow reading a secret a fork pull request could exfiltrate. The
 #   exceptions are the R2 compiler cache's names in its two workflows and the edge environment's.
 # - triggers: a gate that never starts on a pull request.
@@ -31,14 +31,15 @@ package workflow
 
 import rego.v1
 
-# GitHub-hosted only. ubuntu-24.04-arm builds what AWS runs on Graviton natively.
-trusted_runners := {"ubuntu-24.04", "ubuntu-24.04-arm"}
+# GitHub-hosted only. ubuntu-24.04-arm builds what AWS runs on Graviton natively. The one expression chooses between
+# those two alone, for a matrix whose one image has no arm build.
+trusted_runners := {"ubuntu-24.04", "ubuntu-24.04-arm", "${{ matrix.x86 && 'ubuntu-24.04' || 'ubuntu-24.04-arm' }}"}
 
 # CI's compiler cache: the endpoint and the store's pair (the repository's pair reads,
 # environment ci-cache-write's writes, which only main enters).
 sccache_secrets := {"SCCACHE_R2_ENDPOINT", "CI_SCCACHE_ACCESS_KEY_ID", "CI_SCCACHE_SECRET_ACCESS_KEY"}
 
-compiler_cache_workflows := {"ci.yml", "foundation-release-build.yml"}
+compiler_cache_workflows := {"ci.yml", "release.yml"}
 
 # The secrets of GitHub environment cloudflare-prod (main only, no admin bypass), which only the
 # edge workflow's jobs that enter that environment read.
@@ -97,7 +98,7 @@ release_trigger(document) if {
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
-# aws-apply.yml runs once the release build on main has finished, daily (every stack whole, the release runs plan only
+# aws-apply.yml runs once the release on main has finished, daily (every stack whole, the release runs plan only
 # the stacks they change) and by hand, like cloudflare-apply.yml (after_release_trigger). The release build runs on no
 # pull request, and the apply takes none of its artifacts.
 # W126f item 7, W126g: codeql.yml analyzes main by schedule or by hand, never on a push (a superseded analysis left
@@ -106,12 +107,12 @@ codeql_trigger(document) if {
 	trigger_names(document) == {"schedule", "workflow_dispatch"}
 }
 
-# After each release build of main, by hand, and on a schedule: cloudflare-apply.yml applies the edge
+# After each release of main, by hand, and on a schedule: cloudflare-apply.yml applies the edge
 # stacks after the same release build and plans them daily to tell drift; W123o's CI-health reports (main-health.yml,
 # security-alerts.yml) run after it because GitHub runs this repository's schedules about once a day.
 after_release_trigger(document) if {
 	trigger_names(document) == {"workflow_run", "schedule", "workflow_dispatch"}
-	triggers(document).workflow_run == {"workflows": ["foundation-release-build"], "types": ["completed"], "branches": ["main"]}
+	triggers(document).workflow_run == {"workflows": ["release"], "types": ["completed"], "branches": ["main"]}
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
 
@@ -120,7 +121,7 @@ after_release_trigger(document) if {
 main_health_trigger(document) if {
 	trigger_names(document) == {"workflow_run", "schedule", "workflow_dispatch"}
 	run := triggers(document).workflow_run
-	"foundation-release-build" in run.workflows
+	"release" in run.workflows
 	object.remove(run, ["workflows"]) == {"types": ["completed"], "branches": ["main"]}
 	object.get(triggers(document), "workflow_dispatch", null) == null
 }
@@ -137,6 +138,9 @@ after_deploy_trigger(document) if {
 # only publish to the platform's alarm topic.
 aws_oidc_jobs(path) := {"infra-plan"} if {
 	file_name(path) == "ci.yml"
+} else := {"plan", "images"} if {
+	# The images' pusher (perfectory-ci-images, environment ci-cache-write, main only).
+	file_name(path) == "release.yml"
 } else := {"base", "platform", "lakekeeper-canary", "lakekeeper-prod", "ci", "ci-check", "ci-rollback", "ci-root"} if {
 	file_name(path) == "aws-apply.yml"
 } else := {"identity-edge", "shape-ledger", "lakehouse-bucket", "cdn", "workers"} if {
@@ -159,8 +163,6 @@ aws_oidc_jobs(path) := {"infra-plan"} if {
 	# publishes, as perfectory-ci-alarm (environment ci-alarm, main only).
 	file_name(path) == "read-only-access.yml"
 } else := set()
-
-aws_oidc_file(path) if count(aws_oidc_jobs(path)) > 0
 
 # W123n: a CI-health alert job (main-health.yml, dependency-advisories.yml, security-alerts.yml, read-only-access.yml) runs on its decide job's verdict, never on its
 # ancestors' success. Without a status function GitHub adds success(), false once any earlier job failed: the red
@@ -185,14 +187,15 @@ status_function(condition) if {
 	contains(condition, "always()")
 }
 
-extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
-	file_name(path) == "foundation-release-build.yml"
+extra_writes(path, document) := {"id-token", "checks"} if {
+	# `checks` only to read: whether the commit's branch run went through its images.
+	file_name(path) == "release.yml"
 	release_trigger(document)
 } else := {"actions"} if {
 	file_name(path) == "rerun-runner-failures.yml"
 	schedule_only(document)
 } else := {"actions"} if {
-	# W136 2026-12-11: the re-run also runs after each release build of main, so a build Sigstore's log failed is
+	# W136 2026-12-11: the re-run also runs after each release of main, so one a runner failed is
 	# re-run in minutes (GitHub runs the cron about every eight hours).
 	file_name(path) == "rerun-runner-failures.yml"
 	after_release_trigger(document)
@@ -238,16 +241,14 @@ extra_writes(path, document) := {"id-token", "attestations", "packages"} if {
 	after_deploy_trigger(document)
 } else := set()
 
-release_signer(path, document) if {
-	file_name(path) == "foundation-release-build.yml"
-	"id-token" in extra_writes(path, document)
-}
-
 # A report workflow (schedule and workflow_dispatch only), the release build and the
 # AWS apply after it gate no pull request, so they carry no PR trigger.
 scheduled(path, document) if schedule_only(document)
 
-scheduled(path, document) if release_signer(path, document)
+scheduled(path, document) if {
+	file_name(path) == "release.yml"
+	release_trigger(document)
+}
 
 scheduled(path, document) if {
 	file_name(path) == "aws-apply.yml"
@@ -313,57 +314,15 @@ job_permissions_allowed(permissions, extra) if {
 	}
 }
 
+# An OIDC token is taken only in an AWS workflow's named jobs.
 deny contains msg if {
 	some [path, document] in workflows
-	not aws_oidc_file(path)
-	some id, job in jobs(document)
-	permissions := object.get(job, "permissions", {})
-	is_object(permissions)
-	("id-token" in object.keys(permissions)) != ("attestations" in object.keys(permissions))
-	msg := sprintf("%s: job %s: a signing job takes id-token: write and attestations: write together", [path, id])
-}
-
-# An AWS workflow takes the OIDC token in its named jobs only, and none of them signs.
-deny contains msg if {
-	some [path, document] in workflows
-	aws_oidc_file(path)
 	some id, job in jobs(document)
 	permissions := object.get(job, "permissions", {})
 	is_object(permissions)
 	"id-token" in object.keys(permissions)
 	not id in aws_oidc_jobs(path)
 	msg := sprintf("%s: job %s: only the jobs %v take the AWS role's token", [path, id, aws_oidc_jobs(path)])
-}
-
-deny contains msg if {
-	some [path, document] in workflows
-	some id, job in jobs(document)
-	permissions := object.get(job, "permissions", {})
-	is_object(permissions)
-	"packages" in object.keys(permissions)
-	not "id-token" in object.keys(permissions)
-	msg := sprintf("%s: job %s: only the signing job may write the release package", [path, id])
-}
-
-# The release build signs in its named jobs only, in the one workflow whose identity the release is
-# verified by: aws-images (the build cache of the AWS images of the commit), aws-raon (the one
-# x86 task image, the V-World sweep's RAON step, W123h) and aws-record (those images and their record, once
-# the builds are done). The data host's release job (build) went with the host. Any other
-# signing job, or a second job under another name, is refused.
-release_signing_jobs := {"aws-images", "aws-raon", "aws-record"}
-
-deny contains msg if {
-	some [path, document] in workflows
-	not aws_oidc_file(path)
-	signers := {id |
-		some id, job in jobs(document)
-		permissions := object.get(job, "permissions", {})
-		is_object(permissions)
-		"id-token" in object.keys(permissions)
-	}
-	count(signers) > 1
-	count(signers - release_signing_jobs) > 0
-	msg := sprintf("%s: only the release's named jobs may sign (%v)", [path, signers - release_signing_jobs])
 }
 
 # --- continue-on-error, fake-pass fallbacks, defaults ---------------------------------------------

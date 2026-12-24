@@ -155,9 +155,10 @@ def render(found: dict[tuple[str, str], list[dict]], blamed: dict[tuple[str, str
 
 
 def gating_workflows(root: Path = ROOT) -> frozenset[str]:
-    """The workflow files whose jobs a change runs (tools/ci/change-scope.json names every one)."""
+    """The workflow files whose jobs a change runs: what tools/ci/change-scope.json names, and the release, which works out
+    its own builds from what each image is made of."""
     contract = json.loads((root / "tools/ci/change-scope.json").read_text(encoding="utf-8"))
-    return frozenset(job["workflow"] for job in contract["jobs"].values())
+    return frozenset(job["workflow"] for job in contract["jobs"].values()) | {"release.yml"}
 
 
 def scheduled_workflows(root: Path = ROOT) -> frozenset[str]:

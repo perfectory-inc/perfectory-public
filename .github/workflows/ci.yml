@@ -67,7 +67,7 @@ jobs:
     timeout-minutes: 30
     # The compiler cache's one writer besides the release build: the pair that writes the store is this environment's,
     # and GitHub lets only main enter it. Everywhere else the repository's pair reads the store and never writes it,
-    # so a branch's compile never puts an object in what main's release build signs. A fork gets no pair and builds
+    # so a branch's compile never puts an object in what main's release builds. A fork gets no pair and builds
     # without the cache. The endpoint is a secret because it names the bucket's account.
     environment: ${{ github.ref == 'refs/heads/main' && 'ci-cache-write' || '' }}
     env:
@@ -254,9 +254,9 @@ jobs:
           FOUNDATION_PLATFORM_EXECUTION_CONTEXT: ci
         run: cargo xtask integration foundation --affected
 
-  # The arm64 AWS images, by hand on a branch that changes one (tools/ci/change-scope.json `by_hand`): built from main's
-  # BuildKit cache, read-only, with the checks of main's release build, and one member's way through them (e2e/run.sh);
-  # nothing is pushed, joined or signed. Main bakes them once, in the release build.
+  # The images main's release would build, by hand on a branch that changes one (tools/ci/change-scope.json `by_hand`): built
+  # from main's caches, read-only, with the release's own checks, and one member's way through them (e2e/run.sh). Nothing is
+  # pushed. The release of a commit that passed here does not go through them again.
   aws-images-check:
     needs: [plan]
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'aws-images-check') }}
@@ -272,15 +272,11 @@ jobs:
       - name: Room for the build
         run: bash scripts/ci/release-build-runner-room.sh
       - *pinned
-      # Only what the change reaches is built; the rest is main's newest release's (aws-images-build.py --base).
       - name: Build and check the AWS images, push nothing
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-          GH_TOKEN: ${{ github.token }} # gh: the build cache is imported only at a digest main signed
-        run: python3 scripts/deploy/aws-images-build.py --check-only --base "$BASE" --out "$RUNNER_TEMP/aws" --repository "ghcr.io/$GITHUB_REPOSITORY_OWNER/foundation-release"
+        run: python3 scripts/deploy/images.py check "$RUNNER_TEMP/images.json"
       - uses: ./.github/actions/release-flow
         with:
-          images: ${{ runner.temp }}/aws/images.json
+          images: ${{ runner.temp }}/images.json
 
   # orchestration/tests/test_dagster_*.py skip where there is no Dagster. Here they run with the AWS code location's
   # lock, and a test that still skips for want of it fails the job.
@@ -655,7 +651,7 @@ jobs:
       - name: Plan every stack on a worker branch, or validate on any other event
         env:
           GH_TOKEN: ${{ github.token }}
-        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py presubmit --ref origin/main
+        run: TOFU="$RUNNER_TEMP/bin/tofu" python3 scripts/deploy/aws-stack.py presubmit
 
   # What reads every area, so every change runs it. Each check runs whether or not the one before it passed.
   repo:

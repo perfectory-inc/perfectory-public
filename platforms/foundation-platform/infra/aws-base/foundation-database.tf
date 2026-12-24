@@ -5,11 +5,11 @@
 # migrate it, and the rollout steps that run them before the service moves, are below.
 
 variable "runtime_image" {
-  description = "The release's AWS runtime image by digest, from a verified record (scripts/deploy/aws-release-images.py writes it): foundation-migrate runs from it. A rollout takes it from the same commit as dagster_image; a rollback keeps the newer one (--runtime-commit), since migrations only go forward."
+  description = "The release's AWS runtime image: foundation-migrate runs from it. A rollout takes it from the same commit as dagster_image."
   type        = string
   validation {
-    condition     = startswith(var.runtime_image, "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(var.runtime_image, "${local.contract.images.repository}@")))
-    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+    condition     = can(regex("^${local.image_registry}runtime:[0-9a-f]{20}$", var.runtime_image))
+    error_message = "The image is this account's private registry's own, by the tag that hashes what it is made of (scripts/deploy/images.py)."
   }
 }
 
@@ -333,11 +333,11 @@ resource "aws_secretsmanager_secret_version" "foundation_operator_requests" {
 #   release's runtime image), grants (as the migrator), finalize (the master takes CREATE back and checks the
 #   roles). It runs when its definition changes, which a new runtime image does. Every step is idempotent.
 #
-# psql comes from the version contract's postgres image, mirrored by digest into the release package on GHCR
-# (scripts/deploy/aws-images-build.py), never from Docker Hub. Passwords reach psql as
+# psql comes from the version contract's postgres image, mirrored by digest into the private registry
+# (scripts/deploy/images.py mirrors), never from Docker Hub. Passwords reach psql as
 # environment variables it reads with \getenv, never on its command line.
 locals {
-  postgres_image = "${local.contract.images.repository}@${local.versions.container_images["postgres:17-alpine"]}"
+  postgres_image = "${local.image_mirrors}@${local.versions.container_images["postgres:17-alpine"]}"
   one_off_logs = {
     logDriver = "awslogs"
     options = {

@@ -3,7 +3,7 @@
 mock OIDC issuer as containers of one run, our reconciler from the release's code-location image, and the dev probes
 (platforms/foundation-platform/infra/aws-lakekeeper/probes) as its steps. Nothing outlives the run.
 
-    lakekeeper-canary.py up --commit <sha> --run <id>      start everything, reconcile, write the run's state
+    lakekeeper-canary.py up --run <id>                      start everything, reconcile, write the run's state
     lakekeeper-canary.py step <principal> <step> [args...]  one canary step (canary.sh calls this, PROBE_RUNNER)
     lakekeeper-canary.py down                               remove the containers and the run's R2 prefix
 
@@ -38,13 +38,16 @@ from redact import redact  # noqa: E402
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/infra/aws/r2-vend"))
 import r2_credentials  # noqa: E402
 
+# How the release names and signs in to the images.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "deploy"))
+import images as release_images  # noqa: E402
+
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
 CONTRACT = PLATFORM / "config" / "lakekeeper-canary.contract.json"
 PROD_CONTRACT = PLATFORM / "config" / "lakekeeper-prod.contract.json"
 PLATFORM_CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
 STACK = PLATFORM / "infra" / "aws-lakekeeper"
-RELEASE_IMAGES = ROOT / "scripts" / "deploy" / "aws-release-images.py"
 PUBLISHER = "/opt/foundation-platform/release/foundation-outbox-publisher"
 R2_ENV = "LAKEKEEPER_CANARY_R2_CREDENTIAL"
 WORK_ENV = "LAKEKEEPER_CANARY_WORK"
@@ -291,14 +294,6 @@ def save_state(state: dict) -> None:
 # --- up --------------------------------------------------------------------------------------------------
 
 
-def code_location_image(commit: str) -> str:
-    """The release's code-location image by digest, after aws-release-images.py has verified the record."""
-    out = work() / "release.tfvars.json"
-    if subprocess.run([sys.executable, str(RELEASE_IMAGES), commit, "--out", str(out)], check=False).returncode != 0:
-        raise fail(f"the images of {commit} are not verified")
-    return json.loads(out.read_text(encoding="utf-8"))["dagster_image"]
-
-
 def wait_until(what: str, ready, seconds: int = 120) -> None:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
@@ -321,13 +316,14 @@ def published(container: str, port: int) -> str:
     return docker("port", container, str(port)).splitlines()[0].replace("0.0.0.0", "127.0.0.1").strip()
 
 
-def up(commit: str, run: str) -> int:
+def up(run: str) -> int:
     c = contract()
     n = names(run)
     s = run_secrets(c)
     mask(list(secret_values(s).values()))
     images = c["images"]
-    state = {"run": run, "names": n, "secrets": s, "image": code_location_image(commit)}
+    release_images.sign_in()
+    state = {"run": run, "names": n, "secrets": s, "image": release_images.reference("code-location")}
     save_state(state)
     docker("network", "create", n["network"])
 
@@ -480,7 +476,6 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     sub = parser.add_subparsers(dest="command", required=True)
     start = sub.add_parser("up")
-    start.add_argument("--commit", required=True)
     start.add_argument("--run", required=True, help="the run's id: the GitHub run id and attempt")
     one = sub.add_parser("step")
     one.add_argument("principal")
@@ -488,7 +483,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("down")
     arguments = parser.parse_args(argv)
     if arguments.command == "up":
-        return up(arguments.commit, arguments.run)
+        return up(arguments.run)
     if arguments.command == "step":
         return step(arguments.principal, arguments.arguments)
     return down()

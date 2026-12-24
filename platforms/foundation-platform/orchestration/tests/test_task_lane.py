@@ -78,13 +78,12 @@ class OnlyTheNamedLaneLeavesGraviton(unittest.TestCase):
                     self.assertNotIn("task", lane.get("files", {}), "one task a lane")
 
     def test_each_task_lane_s_image_is_a_release_variable_of_the_stack(self):
-        release = (ROOT / "scripts" / "deploy" / "aws-release-images.py").read_text(encoding="utf-8")
         stack = (PLATFORM / "infra" / "aws" / "task-lanes.tf").read_text(encoding="utf-8")
         variables = CONTRACT["ci"]["stacks"]["platform"]["variables"]
         for job_id, lane in task_lane.task_lanes(CONTRACT).items():
             image = collect_lane.task_of(lane)["image"]
             with self.subTest(lane=job_id):
-                self.assertIn(f'"{image}_image": "{image}"', release)
+                self.assertIn(image, CONTRACT["ci"]["images"]["repositories"])
                 self.assertIn(f"{image} = var.{image}_image", stack)
                 self.assertIn(f"{image}_image", variables)
 

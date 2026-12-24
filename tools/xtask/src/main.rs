@@ -343,20 +343,6 @@ const AREAS: &[Area] = &[
                 ],
                 covers: &["orchestration/tests"],
             },
-            PythonTests {
-                dir: ".",
-                python_path: None,
-                args: &[
-                    "-m",
-                    "unittest",
-                    "discover",
-                    "-s",
-                    "tests/release_admission",
-                    "-p",
-                    "test_*.py",
-                ],
-                covers: &["tests/release_admission"],
-            },
         ],
         node_tests: &[
             NodeTests {

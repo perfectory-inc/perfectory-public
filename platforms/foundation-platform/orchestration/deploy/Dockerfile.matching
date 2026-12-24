@@ -1,9 +1,8 @@
 # The masked-lot training task: the matching asset (orchestration/foundation_dagster/matching.py) starts one
 # ECS task per run whose first container exports one 시도's scoring pairs (the publisher's export-scoring-pairs) and whose
 # second, this image, fits each dataset's Splink model over them and reports the models and their measured bands to the
-# run through Dagster Pipes. No Dagster and no code location. Built for linux/arm64 by the release workflow's aws-images
-# job (scripts/deploy/aws-images-build.py) only when this file, its lock or the program changed; otherwise the release
-# reuses the image the base release built.
+# run through Dagster Pipes. No Dagster and no code location. Built for linux/arm64 (docker-bake.json)
+# only when this file, its lock or the program changed.
 FROM python:3.14.11-slim-trixie@sha256:f184ac0582d6fbb935f7398493e0e2dc0a378afb0ee0ce9fe9cf42529e419f76
 
 ENV PYTHONDONTWRITEBYTECODE=1 \

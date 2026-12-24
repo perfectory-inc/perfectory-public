@@ -42,7 +42,7 @@ ONE_OFF = ("aws_ecs_task_definition.database_bootstrap", "aws_ecs_task_definitio
            "aws_ecs_task_definition.identity_migrate", "data.aws_iam_policy_document.identity_execution",
            "aws_iam_role_policy.identity_execution", "local.identity_execution_secrets")
 # dagster-aws 0.29.27 EcsRunLauncher.__init__: "Task definition prefix must be no more than 16 characters".
-# The release's image check builds the launcher from dagster.yaml with the library itself (aws-images-build.py).
+# The release's image check builds the launcher from dagster.yaml with the library itself (scripts/deploy/image_checks.py).
 LAUNCHER_PREFIX_LIMIT = 16
 
 
@@ -175,7 +175,7 @@ class TheRolloutMovesTheServiceLast(unittest.TestCase):
         self.assertEqual(sorted(address for address in reaching("var.dagster_image") if address.startswith(("terraform_data.", "aws_ecs_task_definition.database"))), ["terraform_data.code_server_read"])
 
     def test_no_task_pulls_from_docker_hub(self) -> None:
-        self.assertEqual(references(body("local.postgres_image")), ["local.contract.images.repository", "local.versions.container_images"])
+        self.assertEqual(references(body("local.postgres_image")), ["local.image_mirrors", "local.versions.container_images"])
         [key] = [text.split('container_images["', 1)[1].split('"', 1)[0] for text in aws_stack.expressions(body("local.postgres_image"))]
         self.assertIn(key, aws_stack.contract()["images"]["mirrors"], "the image is mirrored by the release workflow")
         for name, task in aws_stack.stack()["resource"]["aws_ecs_task_definition"].items():

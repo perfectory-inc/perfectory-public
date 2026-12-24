@@ -804,17 +804,6 @@ class RepositoryTest(unittest.TestCase):
     def test_the_repository_contract_holds(self) -> None:
         self.assertEqual(cs.check(), [])
 
-    def test_a_stack_input_that_is_no_release_input_is_refused(self) -> None:
-        # aws-apply applies only a commit with a release: such a change alone waited for the next one (2026-12-18).
-        contract = cs.load_contract()
-        path = "platforms/identity-platform/config/staff-login-policy.v1.json"
-        contract["jobs"][cs.RELEASED_JOB]["paths"].remove("platforms/identity-platform/config/**")
-        with mock.patch.object(cs, "load_contract", return_value=contract):
-            errors = cs.check()
-        self.assertEqual([e for e in errors if path in e],
-                         [f"`{path}` is an input of {cs.PLANNED_JOB}, so it is applied, but no input of {cs.RELEASED_JOB}: "
-                          "it would wait for the next release"])
-
     def test_the_heavy_jobs_take_what_they_are_built_from(self) -> None:
         area = "platforms/foundation-platform"
         witnesses = {
@@ -835,9 +824,9 @@ class RepositoryTest(unittest.TestCase):
     def test_the_aws_images_check_run_holds_no_write_and_publishes_nothing(self) -> None:
         text = (cs.ROOT / cs.WORKFLOWS / "ci.yml").read_text(encoding="utf-8")
         block = cs._jobs(text)["aws-images-check"]
-        self.assertIn("scripts/deploy/aws-images-build.py --check-only", block)
+        self.assertIn("scripts/deploy/images.py check", block)
         work = "\n".join(line for line in block.splitlines() if "name:" not in line)
-        for forbidden in ("permissions:", "attest", "--publish-record", "docker login", "upload-artifact", "ci-cache-write", "CI_SCCACHE_WRITES"):
+        for forbidden in ("permissions:", "docker login", "upload-artifact", "ci-cache-write", "CI_SCCACHE_WRITES"):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, work)
 
