@@ -78,10 +78,10 @@ describe("the allowance follows the load test's visitor", () => {
     explore: { zoom_out: 1, pan: 1, zoom_in: 1 }, parcel_lanes: ["x", "y"], building: true,
   };
 
-  it("allows a tile Worker the heaviest look and a by-PNU Worker the clicks a period fits", () => {
+  it("allows an address its visitors, each the heaviest look and the clicks a period fits", () => {
     // 9 + 3 + 9 + 2*9 + 9 + 3 + 9 = 60 tiles a unit; (1 + 2 + 1) requests a click, ceil(10 / 2) clicks.
-    expect(visitorLimits({ flows: { journey } }, { period_seconds: 10 })).toEqual({ tiles: 120, by_pnu: 20 });
-    expect(visitorLimits({ flows: { journey: { ...journey, building: false, think_seconds: [3] } } }, { period_seconds: 10 }))
-      .toEqual({ tiles: 120, by_pnu: 12 });
+    expect(visitorLimits({ flows: { journey } }, { period_seconds: 10, visitors_per_address: 1 })).toEqual({ tiles: 120, by_pnu: 20 });
+    expect(visitorLimits({ flows: { journey: { ...journey, building: false, think_seconds: [3] } } }, { period_seconds: 10, visitors_per_address: 10 }))
+      .toEqual({ tiles: 1200, by_pnu: 120 });
   });
 });
