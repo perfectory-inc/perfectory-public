@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient } from "../api/client";
-import { ASSET_TYPE_LABEL, listingRefusal, listingTitle } from "../lib/listingReview";
+import { listingRefusal, listingTitle, scopeText } from "../lib/listingReview";
 import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
 
@@ -48,7 +48,7 @@ export function ListingReviewListPage({ client }: { client: DawneerClient }) {
                   <TextButton href={`#/listings/${listing.listing_id}`}>{listingTitle(listing)}</TextButton>
                 ),
               },
-              { title: "대표 자산", nowrap: true, cell: (listing) => ASSET_TYPE_LABEL[listing.asset_type] },
+              { title: "내놓는 것", nowrap: true, cell: scopeText },
               { title: "필지", nowrap: true, cell: (listing) => listing.primary_pnu && formatPnu(listing.primary_pnu) },
               { title: "낸 때", nowrap: true, cell: (listing) => formatTime(listing.updated_at) },
             ]}

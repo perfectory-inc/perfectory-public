@@ -68,7 +68,7 @@ describe("listing review labels", () => {
     expect(listingRefusal(new ApiError(412, "x"))).toContain("바뀐 내용");
     expect(listingRefusal(new ApiError(403, "x"))).toContain("권한");
     const restricted = listingRefusal(new ApiError(403, "x", "posting_restricted", "2026-12-30T00:00:00Z"));
-    expect(restricted).toContain("게시 제한");
+    expect(restricted).toContain("올리기 제한");
     expect(restricted).toContain("2026");
     expect(listingRefusal(new ApiError(403, "x", "business_suspended"))).toContain("휴업");
     expect(listingRefusal(new ApiError(500, "the server said so"))).toBe("the server said so");

@@ -112,7 +112,7 @@ export function DocumentListPage({ client, query }: { client: DawneerClient; que
           <DatePicker label="이 날까지" value={filter.to} onChange={(to) => go({ to })} />
           {narrowed && (
             <Text typography="body-small">
-              {filter.claim_id ? "신청" : "매물"} 하나의 서류만 보는 중 <TextButton href="#/documents">풀기</TextButton>
+              {filter.claim_id ? "인증" : "매물"} 하나의 서류만 보는 중 <TextButton href="#/documents">풀기</TextButton>
             </Text>
           )}
         </Stack>

@@ -102,7 +102,7 @@ export const MENU = [
   { href: "#/listings", label: "매물 검토", page: ["listing-review-list", "listing-review-item"] },
   { href: "#/reports", label: "매물 신고", page: ["report-list", "report-item"] },
   { href: "#/terms", label: "약관", page: ["terms"] },
-  { href: "#/claims", label: "회원·신청", page: ["claims", "members"] },
+  { href: "#/claims", label: "회원·인증", page: ["claims", "members"] },
   { href: "#/documents", label: "서류", page: ["document-list", "document"] },
   { href: "#/inquiries", label: "문의함", page: ["inquiry-list", "inquiry"] },
   { href: "#/audit", label: "감사 기록", page: ["audit"] },

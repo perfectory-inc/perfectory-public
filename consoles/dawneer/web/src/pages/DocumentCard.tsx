@@ -40,7 +40,7 @@ export function UsedIn({ row }: { row: Pick<StaffDocumentRow, "claim_ids" | "lis
       {row.claim_ids.map((id) => (
         <li key={id}>
           <TextButton href={`#/claims/${id}`} title={id}>
-            신청 {shortId(id)}
+            인증 {shortId(id)}
           </TextButton>
         </li>
       ))}
@@ -220,7 +220,7 @@ function Readings({
               ? "읽기를 기다리는 중입니다."
               : left === 0
                 ? "오늘은 더 다시 읽을 수 없습니다."
-                : `오늘 ${left}번 더 할 수 있습니다. 이미 결정한 신청이나 매물은 바뀌지 않습니다.`}
+                : `오늘 ${left}번 더 할 수 있습니다. 이미 결정한 인증이나 매물은 바뀌지 않습니다.`}
           </Text>
         </Stack>
       )}
@@ -287,7 +287,7 @@ export function DocumentCard({
             </Text>
             {document.kind === "title_deed" && (
               <Text as="p" typography="caption" color="tertiary">
-                이 매물은 매물 검토 화면에서 등기부를 열어 확인한 뒤 게시하세요.
+                이 매물은 매물 검토 화면에서 등기부를 열어 확인한 뒤 공개하세요.
               </Text>
             )}
           </Card>
