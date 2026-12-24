@@ -200,8 +200,8 @@ fn contract_of(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
 async fn listed_numbers() -> anyhow::Result<Vec<(String, String)>> {
     let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
     sqlx::query_as(
-        "SELECT listing_id::text, primary_pnu FROM listing.listing_current \
-         WHERE status IN ('in_review', 'published') AND primary_pnu IS NOT NULL",
+        "SELECT listing_id::text, body #>> '{parcels,0,pnu}' FROM listing.listing \
+         WHERE (publication = 'published' OR revision = 'in_review') AND body #>> '{parcels,0,pnu}' IS NOT NULL",
     )
     .fetch_all(&pool)
     .await

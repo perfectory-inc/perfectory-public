@@ -1,0 +1,261 @@
+//! The listings a caller sees: the public's by the filter or at a parcel, and a member's own and their office's.
+
+pub mod filter;
+pub mod tile;
+
+use axum::extract::State as Shared;
+use foundation_shared_kernel::pnu::is_pnu;
+use serde::Deserialize;
+use serde_json::json;
+use service_shell::{Caller, GuestOrMember, Json, Page, PageQuery, Query};
+use sqlx::{Postgres, QueryBuilder};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::{
+    listing::view::{self, ListingView, OwnRow, PublicRow},
+    refusal::Reason,
+    visible, Answer, AppState,
+};
+use filter::{Filter, Properties};
+
+/// 누구의 매물을 볼까.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Whose {
+    /// 내가 담당하는 매물.
+    Mine,
+    /// 내가 속한 사무소와 사업자의 매물 모두.
+    Organization,
+}
+
+/// 공개된 매물의 차례. 값을 모르는 매물은 맨 뒤다.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Sort {
+    /// 새로 공개한 것부터.
+    #[default]
+    Newest,
+    /// 값이 낮은 것부터: 매매가, 임대는 월세.
+    PriceAsc,
+    /// 값이 높은 것부터.
+    PriceDesc,
+    /// 넓은 것부터: 건물을 내놓았으면 건물 면적, 아니면 토지 면적.
+    AreaDesc,
+    /// ㎡당 값이 낮은 것부터(`unit_price`).
+    UnitPriceAsc,
+}
+
+impl Sort {
+    /// What of a listing `of` it goes by, never null, and which way.
+    fn by(self, of: &str) -> (String, &'static str) {
+        let (column, last, way) = match self {
+            Self::Newest => return (format!("{of}.published_at"), "DESC"),
+            Self::PriceAsc => ("price_krw", "Infinity", "ASC"),
+            Self::PriceDesc => ("price_krw", "-Infinity", "DESC"),
+            Self::AreaDesc => ("main_area_m2", "-Infinity", "DESC"),
+            Self::UnitPriceAsc => ("unit_price_krw", "Infinity", "ASC"),
+        };
+        (
+            format!("coalesce({of}.{column}, '{last}'::double precision)"),
+            way,
+        )
+    }
+}
+
+/// `text`, `서,남,동,북`, as its four numbers.
+fn corners(text: &str) -> Option<[f64; 4]> {
+    let read: Result<Vec<f64>, _> = text.split(',').map(|part| part.trim().parse()).collect();
+    let corners: [f64; 4] = read.ok()?.try_into().ok()?;
+    let [west, south, east, north] = corners;
+    (-180.0 <= west
+        && west <= east
+        && east <= 180.0
+        && -90.0 <= south
+        && south <= north
+        && north <= 90.0)
+        .then_some(corners)
+}
+
+/// 어느 매물을 볼까.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct Asked {
+    /// 없으면 공개된 매물. 있으면 상태와 상관없이 그 매물들의 가장 새 판이고, 마지막에 고친 것부터다.
+    #[param(inline)]
+    view: Option<Whose>,
+    /// 이 네모 안의 매물, `서,남,동,북` 의 경도와 위도.
+    #[param(example = "126.8,37.4,127.2,37.7")]
+    bbox: Option<String>,
+    /// 공개된 매물의 차례. 없으면 `newest`. `view` 와 같이 쓰지 않는다.
+    #[param(inline)]
+    sort: Option<Sort>,
+    /// 이 필지에 있는 매물.
+    #[param(pattern = "^[0-9]{19}$")]
+    pnu: Option<String>,
+    /// CQL2-JSON. 매물의 칸(계약의 `x-listing.filter`)과 땅의 칸(필터 목록의 `places`)을 쓴다.
+    filter: Option<String>,
+}
+
+/// `text` as a filter, if there is one.
+pub(crate) fn read(text: Option<&str>, properties: &Properties) -> Result<Option<Filter>, Reason> {
+    text.map(|text| Filter::parse(text, properties).map_err(Reason::BadFilter))
+        .transpose()
+}
+
+/// Narrows the listings `l` to those at the parcel `pnu`, by the number the listing says or today's, in the box `within`,
+/// that `filter` keeps.
+fn narrowed(
+    pnu: Option<&str>,
+    within: Option<[f64; 4]>,
+    filter: Option<&Filter>,
+    sql: &mut QueryBuilder<'_, Postgres>,
+) {
+    if let Some(corners) = within {
+        sql.push(" AND l.point OPERATOR(public.&&) public.ST_MakeEnvelope(");
+        for corner in corners {
+            sql.push_bind(corner).push(", ");
+        }
+        sql.push("4326)");
+    }
+    if let Some(pnu) = pnu {
+        sql.push(" AND (l.body->'parcels' @> ")
+            .push_bind(json!([{ "pnu": pnu }]))
+            .push(" OR l.pnu = ")
+            .push_bind(pnu.to_owned())
+            .push(")");
+    }
+    if let Some(filter) = filter {
+        sql.push(" AND ");
+        filter.condition(sql);
+    }
+}
+
+/// Adds the listings of `whose` for `member`, the last changed first, after the listing `after`.
+fn of_member(
+    whose: Whose,
+    member: Uuid,
+    after: Option<Uuid>,
+    sql: &mut QueryBuilder<'_, Postgres>,
+) {
+    match whose {
+        Whose::Mine => {
+            sql.push("WHERE l.owner_member_id = ")
+                .push_bind(member)
+                .push(" AND ");
+            visible::held_by(member, sql);
+        }
+        Whose::Organization => {
+            sql.push("WHERE l.organization_id IN (SELECT organization_id FROM member.membership_current WHERE member_id = ")
+                .push_bind(member)
+                .push(")");
+        }
+    }
+    if let Some(after) = after {
+        sql.push(" AND (l.updated_at, l.listing_id) < (SELECT t.updated_at, t.listing_id FROM listing.listing t WHERE t.listing_id = ")
+            .push_bind(after)
+            .push(")");
+    }
+}
+
+/// 매물의 목록: 공개된 것은 `sort` 의 차례로, 내 것은 마지막에 고친 것부터.
+#[utoipa::path(
+    get,
+    path = "/v1/listings",
+    operation_id = "listings",
+    params(Asked, PageQuery),
+    responses((status = 200, description = "한 쪽. 부른 사람만 쓰는 사진 주소는 첫 사진만 있다.", body = Page<ListingView>))
+)]
+pub(crate) async fn list(
+    Shared(state): Shared<AppState>,
+    caller: Caller<GuestOrMember>,
+    Query(asked): Query<Asked>,
+    Query(page): Query<PageQuery>,
+) -> Answer<Json<Page<ListingView>>> {
+    let reader = caller.member.as_ref().map(|member| member.member_id);
+    let filter = read(asked.filter.as_deref(), &state.properties)?;
+    let pnu = asked.pnu.as_deref();
+    if pnu.is_some_and(|pnu| !is_pnu(pnu)) {
+        return Err(Reason::BadFilter("pnu 는 숫자 19자리입니다.".to_owned()).into());
+    }
+    let within = asked.bbox.as_deref().map(|text| {
+        corners(text)
+            .ok_or_else(|| Reason::BadFilter("bbox 는 서,남,동,북 네 숫자입니다.".to_owned()))
+    });
+    let within = within.transpose()?;
+    if asked.view.is_some() && asked.sort.is_some() {
+        return Err(Reason::BadFilter("sort 는 공개된 매물의 차례입니다.".to_owned()).into());
+    }
+    let after = page.after()?;
+    let mut sql = QueryBuilder::new("");
+    if let Some(whose) = asked.view {
+        let member = reader.ok_or(Reason::NotAMember)?;
+        view::select_own(&mut sql);
+        of_member(whose, member, after, &mut sql);
+        narrowed(pnu, within, filter.as_ref(), &mut sql);
+        sql.push(" ORDER BY l.updated_at DESC, l.listing_id DESC LIMIT ")
+            .push_bind(page.read());
+        let rows: Vec<OwnRow> = sql.build_query_as().fetch_all(&state.pool).await?;
+        let page = page.page(rows, |row| row.listing_id);
+        let mut items = Vec::with_capacity(page.items.len());
+        for row in page.items {
+            items.push(row.view(&state, 1).await?);
+        }
+        return Ok(Json(Page {
+            items,
+            next_page_token: page.next_page_token,
+        }));
+    }
+    view::select_public(&mut sql);
+    sql.push("WHERE ");
+    visible::to(reader, visible::OUT_ONE_BY_ONE, &mut sql);
+    narrowed(pnu, within, filter.as_ref(), &mut sql);
+    let sort = asked.sort.unwrap_or_default();
+    let (by, way) = sort.by("l");
+    if let Some(after) = after {
+        let (its, _) = sort.by("t");
+        let past = if way == "ASC" { ">" } else { "<" };
+        sql.push(format!(
+            " AND ({by}, l.listing_id) {past} (SELECT {its}, t.listing_id FROM listing.listing t WHERE t.listing_id = "
+        ))
+        .push_bind(after)
+        .push(")");
+    }
+    sql.push(format!(" ORDER BY {by} {way}, l.listing_id {way} LIMIT "))
+        .push_bind(page.read());
+    let rows: Vec<PublicRow> = sql.build_query_as().fetch_all(&state.pool).await?;
+    let page = page.page(rows, |row| row.listing_id);
+    let mut items = Vec::with_capacity(page.items.len());
+    for row in page.items {
+        items.push(row.view(&state, 1).await?);
+    }
+    Ok(Json(Page {
+        items,
+        next_page_token: page.next_page_token,
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::corners;
+
+    #[test]
+    fn a_box_is_four_numbers_from_the_south_west_to_the_north_east() {
+        assert_eq!(
+            corners("126.8,37.4, 127.2,37.7"),
+            Some([126.8, 37.4, 127.2, 37.7])
+        );
+        for text in [
+            "",
+            "1,2,3",
+            "1,2,3,4,5",
+            "3,2,1,4",
+            "1,4,3,2",
+            "1,2,3,x",
+            "NaN,2,3,4",
+            "1,2,181,4",
+        ] {
+            assert_eq!(corners(text), None, "{text}");
+        }
+    }
+}

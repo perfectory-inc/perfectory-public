@@ -27,22 +27,26 @@ GRANT EXECUTE ON FUNCTION listing.listing_version_head() TO foundation_operator_
 GRANT USAGE ON SCHEMA member TO foundation_operator_requests;
 GRANT EXECUTE ON FUNCTION member.address_head() TO foundation_operator_requests;
 
--- The listing service connects as its own role: it reads the listing store, and appends a
--- version with its outbox event and never rewrites one. Each write is one audit event of
--- source listing in the write's own transaction (§7), written to the listing service's own listing.audit_event through
--- its door listing.audit (listing.audit_writer names this role that source's writer); the audit importer chains it.
+-- The listing service connects as its own role: it appends a version and never rewrites one, and keeps the one row that
+-- says what the listing is now. Each write is one audit event of source listing in the write's own transaction (§7),
+-- written to the listing service's own listing.audit_event through its door listing.audit (listing.audit_writer names
+-- this role that source's writer); the audit importer chains it.
 GRANT USAGE ON SCHEMA listing TO foundation_listing;
-GRANT SELECT ON TABLE listing.listing_version, listing.listing_current TO foundation_listing;
+GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing;
+GRANT SELECT, INSERT, UPDATE ON TABLE listing.listing TO foundation_listing;
 -- Why review rejected a listing, for its owner: the reviewer's reason, read from its own audit events through this view.
 GRANT SELECT ON TABLE listing.rejection_reason TO foundation_listing;
-GRANT INSERT ON TABLE listing.listing_version, listing.outbox_event TO foundation_listing;
 -- A member's report of a listing and a reviewer's one decision on it, appended and never rewritten (x-listing.report).
 GRANT SELECT, INSERT ON TABLE listing.listing_report, listing.listing_report_decision TO foundation_listing;
 GRANT SELECT ON TABLE listing.posting_restriction TO foundation_listing;
--- Which members and offices may act now, their ids alone: a listing of any other is shown to no one.
+-- Who a caller is and whether they may act, whose place an office or a business is, and which of those are open: asked
+-- at each request, by id. No name, contact or registration number.
 GRANT USAGE ON SCHEMA member TO foundation_listing;
+GRANT SELECT (member_id, zitadel_sub, version, left_at, suspended_until) ON TABLE member.member TO foundation_listing;
 GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing;
-GRANT SELECT (brokerage_id) ON TABLE member.acting_brokerage TO foundation_listing;
+GRANT SELECT (organization_id, member_id, kind, role, joined_at) ON TABLE member.membership_current TO foundation_listing;
+GRANT SELECT (organization_id) ON TABLE member.organization_open TO foundation_listing;
+GRANT SELECT (organization_id, standing) ON TABLE member.organization_standing TO foundation_listing;
 -- The photo uploads a member asked for, counted over a day (x-listing.photo_upload).
 GRANT SELECT, INSERT ON TABLE listing.photo_upload TO foundation_listing;
 -- Its events were the catalog's outbox's until the listing service had its own: what it held there goes.
@@ -93,10 +97,12 @@ GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
 GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
--- A listing's owner and what review made of it come from the listing service's version events, and a report's
--- decision from its decision events, which the outbox relay delivers to the member service's own member.listing_event
--- and member.listing_report_event (its inbox).
-REVOKE USAGE ON SCHEMA listing FROM foundation_member;
+-- Whose a listing is, what a review said of it and what a decision on a report did: three views the listing schema makes
+-- for it, and no listing itself.
+GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase;
+GRANT SELECT ON TABLE listing.listing_of, listing.review_news, listing.report_news TO foundation_member;
+GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member;
+GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase;
 -- Its read audit: one event per answer that returns a person's values, written to its own
 -- member.audit_event through member.audit as source member (member.audit_writer names this role its writer), in the
 -- read's own transaction; the audit importer chains it.
@@ -146,7 +152,7 @@ GRANT SELECT ON TABLE member.real_estate_broker_member, member.real_estate_broke
 GRANT SELECT, INSERT ON TABLE member.organization, member.membership_version TO foundation_member_import;
 -- With them, their old document photos (owner 2026-12-21), kept beside their key; the same trigger holds it to them.
 GRANT SELECT, INSERT ON TABLE member.document, member.document_reading TO foundation_member_import;
--- With them, the old listings' owners: whether an office or business stopped is read as the daily hold reads it, and
+-- With them, the old listings' owners: whether an office or business stopped is asked of the member schema's own views, and
 -- the one function writes the owner of a listing no one holds. It reads and writes no listing table.
 GRANT SELECT ON TABLE member.organization_standing, member.organization_open TO foundation_member_import;
 GRANT USAGE ON SCHEMA listing TO foundation_member_import;
@@ -157,20 +163,19 @@ GRANT EXECUTE ON FUNCTION
     TO foundation_member_import;
 
 -- The listing side of erasure (config/privacy-retention.contract.json listing_advertisement): the listing API's
--- erase-owner closes a leaving owner's listings with a version, its outbox event and one audit event of source erasure
--- (listing.erase). Deleting a closed listing once its period ends comes with its own narrow function, not a DELETE:
--- listing.photos_past_retention names its photos for the erasure run to delete first, then
--- listing.listings_past_retention deletes its versions and their outbox events. A report leaves once its own
--- period (dispute_record) ends through listing.listing_reports_past_retention. The count of a leaving member's photo
--- uploads, and of anyone's past its day, leaves through listing.photo_uploads_ended.
+-- erase-owner ends a leaving owner's listings, or lets their office have its own, with a version and one audit event of
+-- source erasure (listing.erase, listing.hand_over); the version's trigger holds it to those. Deleting a closed listing
+-- once its period ends comes with its own narrow function, not a DELETE: listing.photos_past_retention names its photos
+-- for the erasure run to delete first, then listing.listings_past_retention deletes it with its versions. A report
+-- leaves once its own period (dispute_record) ends through listing.listing_reports_past_retention. The count of a
+-- leaving member's photo uploads, and of anyone's past its day, leaves through listing.photo_uploads_ended.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_eraser;
-GRANT SELECT ON TABLE listing.listing_current TO foundation_listing_eraser;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_eraser;
-GRANT INSERT ON TABLE listing.outbox_event TO foundation_listing_eraser;
+GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_eraser;
 -- It names the photos the public sees (erase-owner --shown-photos), by the listing service's own rule.
 GRANT USAGE ON SCHEMA member TO foundation_listing_eraser;
 GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing_eraser;
-GRANT SELECT (brokerage_id) ON TABLE member.acting_brokerage TO foundation_listing_eraser;
+GRANT SELECT (organization_id) ON TABLE member.organization_open TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer),
     listing.listing_reports_past_retention(integer), listing.photo_uploads_ended(uuid[]) TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION
@@ -178,13 +183,13 @@ GRANT EXECUTE ON FUNCTION
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_listing_eraser;
 
--- The daily standing run's listing side: listers reads which offices and businesses list, hold appends a pause, a
--- resume or a closed lister's close with its outbox event and one audit event of source standing (listing.pause,
--- listing.resume, listing.wind_up); the version's triggers hold it to those.
+-- The daily standing run's listing side: wind-up ends the listings of an office or business that closed for good, with a
+-- version and one audit event of source standing (listing.wind_up); the version's trigger holds it to that.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_holder;
-GRANT SELECT ON TABLE listing.listing_current TO foundation_listing_holder;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_holder;
-GRANT INSERT ON TABLE listing.outbox_event TO foundation_listing_holder;
+GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_holder;
+GRANT USAGE ON SCHEMA member TO foundation_listing_holder;
+GRANT SELECT (organization_id, standing) ON TABLE member.organization_standing TO foundation_listing_holder;
 GRANT EXECUTE ON FUNCTION
     listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)

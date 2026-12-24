@@ -7,12 +7,12 @@
       "id": "listing-store",
       "type": "serving_surface",
       "title": "매물 저장소",
-      "description": "매물의 쓰기 정본(foundation 데이터베이스 listing 스키마). 판을 덧붙이기만 하고, 판마다 그 판 전체를 실은 outbox 사건 listing.version.appended.v1 을 같은 문장에서 쓴다.",
+      "description": "매물의 쓰기 정본(foundation 데이터베이스 listing 스키마). 쓰기마다 이력(listing.listing_version)에 한 줄을 덧붙이고, 같은 쓰기에서 지금의 한 줄(listing.listing)을 고친다. 공개된 판과 고치는 중인 판은 서로 다른 칸이다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/migrations/20261217090000_a_listing_is_its_published_versions_with_its_fields_in_one_contract.sql",
-        "platforms/foundation-platform/services/foundation-listing-api/src/lib.rs"
+        "platforms/foundation-platform/services/foundation-listing-api/src/listing/store.rs"
       ],
       "surface_kind": "api"
     },
@@ -22,11 +22,13 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "title": "매물 목록·개수 API",
-      "description": "GET /v1/listings 가 게시된 매물을 id 가 새것부터 쪽마다, 개수와 함께 낸다. 매물 저장소에서 공개 규칙(foundation-listing-api shown, 하나 읽기와 같은 문장)으로 바로 읽어 쓰기 직후 보인다. filter(CQL2-JSON)는 계약의 x-listing.filter 속성만 말하고(GET /v1/listings/queryables), 서비스가 판정한다. bbox·f=geojson·장소 필터는 매물의 place_id 로 대표 장소의 현재 번호(장소 등록부)와 그 필지의 마커 점(gold.parcel_marker), 장소 속성 행을 레이크하우스에서 붙인다(배경이 30초마다 읽어 기억). 레이크하우스가 늦거나 없으면 점만 비고 목록은 그대로다.",
+      "description": "GET /v1/listings 와 지도 타일(GET /v1/listings/tiles/{z}/{x}/{y})이 보이는 매물을 낸다. 보임은 읽을 때 한 규칙(visible.rs)으로 셈하므로 쓰기 직후 보인다. filter(CQL2-JSON)는 매물 계약의 x-listing.filter 와 필터 목록의 places 속성을 말한다. 땅의 값과 점은 매물이 장소를 처음 놓을 때와 배경의 다시 읽기 때 필지 문서에서 읽어 매물 줄에 두고, 요청은 레이크하우스를 읽지 않는다.",
       "evidence_refs": [
-        "platforms/foundation-platform/services/foundation-listing-api/src/lib.rs",
-        "platforms/foundation-platform/services/foundation-listing-api/src/places.rs",
-        "platforms/foundation-platform/services/foundation-listing-api/src/filter.rs"
+        "platforms/foundation-platform/services/foundation-listing-api/src/list.rs",
+        "platforms/foundation-platform/services/foundation-listing-api/src/list/filter.rs",
+        "platforms/foundation-platform/services/foundation-listing-api/src/list/tile.rs",
+        "platforms/foundation-platform/services/foundation-listing-api/src/visible.rs",
+        "platforms/foundation-platform/services/foundation-listing-api/src/place/values.rs"
       ],
       "surface_kind": "api"
     }
@@ -38,9 +40,9 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/services/foundation-listing-api/src/lib.rs"
+        "platforms/foundation-platform/services/foundation-listing-api/src/visible.rs"
       ],
-      "description": "매물마다 가장 새 판이 게시 상태일 때 그 판을 목록이 저장소에서 바로 읽는다."
+      "description": "공개된 판이 있고 올린 쪽이 막히지 않은 매물의 그 판을 목록이 저장소에서 바로 읽는다."
     }
   ],
   "aws_jobs": [
@@ -48,7 +50,7 @@
       "id": "gongzzang_listing_import",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "One-off (one-off: 옛 공짱 매물 이전 완료): read the old Gongzzang's published listings through its public API alone (config/gongzzang-listing-import.contract.json: the markers name the parcels, one request a parcel returns its listings), drop their personal fields where they are read, map them to config/listing.contract.json and append each changed one to the listing store (listing.listing_version) as its next version; then read each back through the listing API's own read (foundation-listing-api::published) and compare it field by field, failing on any difference (`changed` when it wrote, else `unchanged`). It has no inputs: it runs on its first evaluation and when its code changes.",
+      "description": "One-off (one-off: 옛 공짱 매물 이전 완료): read the old Gongzzang's published listings through its public API alone (config/gongzzang-listing-import.contract.json: the markers name the parcels, one request a parcel returns its listings), drop their personal fields where they are read, map them to config/listing.contract.json and append each changed one to the listing store (listing.listing_version) as its next version; then read each back through the listing service's own read and compare it field by field, failing on any difference (`changed` when it wrote, else `unchanged`). It has no inputs: it runs on its first evaluation and when its code changes.",
       "pipeline_graph_edges": []
     }
   ]

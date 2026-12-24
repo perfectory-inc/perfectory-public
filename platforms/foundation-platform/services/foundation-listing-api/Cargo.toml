@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+async-trait = { workspace = true }
 aws-config = { workspace = true }
 aws-credential-types = { workspace = true }
 aws-sdk-lambda = { workspace = true }
@@ -21,24 +22,22 @@ axum = { workspace = true }
 base64 = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
+futures-util = { workspace = true }
 jsonschema = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+service-shell = { workspace = true }
 sqlx = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "signal"] }
 tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
+utoipa = { workspace = true }
 uuid = { workspace = true }
 
-foundation-publisher-core = { workspace = true }
-foundation-publisher-silver = { workspace = true }
 foundation-http-validators = { workspace = true }
 foundation-identity-token = { workspace = true }
 foundation-outbox = { workspace = true }
 foundation-shared-kernel = { workspace = true }
-lakehouse-domain = { workspace = true }
-lakehouse-infrastructure = { workspace = true }
 outbound-http-infrastructure = { workspace = true }
 foundation-workspace-hack.workspace = true
 

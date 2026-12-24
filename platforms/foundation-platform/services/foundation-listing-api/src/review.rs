@@ -1,0 +1,741 @@
+//! What a reviewer has before them: a listing's case, which is its newest version, what is known of its lister, the
+//! reports of it and what may be decided, all read by [`read`]. The screen shows it and a decision is checked with it,
+//! by the same functions; a decision names the case it was made on by its fingerprint, so none is made on facts that
+//! changed meanwhile.
+
+use axum::{
+    extract::State as Shared,
+    http::header::CACHE_CONTROL,
+    response::{IntoResponse, Response},
+};
+use chrono::{DateTime, TimeDelta, Utc};
+use foundation_shared_kernel::Sha256Hex;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Map, Value};
+use service_shell::{Caller, Json, Page, PageQuery, Path, Problem, Query, Refused as _, Staff};
+use sqlx::{PgConnection, QueryBuilder};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::{
+    audit::{audit_object, looked, Actor},
+    listing::{
+        rules::{self, By, Facts},
+        state::{Ending, Publication, Revision, Step, Way},
+        store::{self, commit_in, Listing, Write},
+        view::{self, ListingView, OwnRow},
+        write::OWNER_CHECKED,
+    },
+    members::{self, OwnershipPapers},
+    ownership::{self, Owner},
+    photo, place,
+    refusal::Reason,
+    report::rules::Effect,
+    visible, Answer, AppState,
+};
+
+/// The longest reason or note: what the review screens let one type.
+const MOST_CHARS: usize = 2000;
+
+/// 심사를 기다리는 매물. 오래 기다린 것부터.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/listings",
+    operation_id = "staffListings",
+    params(PageQuery),
+    responses((status = 200, description = "한 쪽.", body = Page<ListingView>))
+)]
+pub async fn waiting_listings(
+    Shared(state): Shared<AppState>,
+    caller: Caller<Staff>,
+    Query(page): Query<PageQuery>,
+) -> Answer<Json<Page<ListingView>>> {
+    let mut sql = QueryBuilder::new("");
+    view::select_own(&mut sql);
+    sql.push("WHERE l.revision = 'in_review' AND ")
+        .push(visible::LISTED_BY_SOMEONE);
+    if let Some(after) = page.after()? {
+        sql.push(" AND (l.updated_at, l.listing_id) > (SELECT a.updated_at, a.listing_id FROM listing.listing a WHERE a.listing_id = ")
+            .push_bind(after)
+            .push(")");
+    }
+    sql.push(" ORDER BY l.updated_at, l.listing_id LIMIT ")
+        .push_bind(page.read());
+    let rows: Vec<OwnRow> = sql.build_query_as().fetch_all(&state.pool).await?;
+    let Page {
+        items,
+        next_page_token,
+    } = page.page(rows, |row| row.listing_id);
+    let ids: Vec<Uuid> = items.iter().map(|row| row.listing_id).collect();
+    let mut views = Vec::with_capacity(items.len());
+    for row in items {
+        views.push(row.view(&state, 1).await?);
+    }
+    looked(&state.pool, &caller.staff_id, "listing.review_read", &ids).await?;
+    Ok(Json(Page {
+        items: views,
+        next_page_token,
+    }))
+}
+
+/// 매물의 신고 하나.
+#[allow(clippy::struct_field_names)] // The answer's names, as the screens read them.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct Report {
+    /// 신고.
+    pub report_id: Uuid,
+    /// 신고받은 매물.
+    pub listing_id: Uuid,
+    /// 신고한 사람이 본 판.
+    pub listing_version: i32,
+    /// 신고한 회원.
+    pub reporter_member_id: Uuid,
+    /// 그때 매물을 담당하던 회원.
+    #[schema(required = true)]
+    pub owner_member_id: Option<Uuid>,
+    /// 그때 매물을 올린 사무소나 사업자.
+    #[schema(required = true)]
+    pub organization_id: Option<Uuid>,
+    /// 까닭의 코드(매물 계약의 `x-listing.report.reasons`).
+    pub reason: String,
+    /// 덧붙인 말.
+    #[schema(required = true)]
+    pub memo: Option<String>,
+    /// 신고한 때.
+    pub reported_at: DateTime<Utc>,
+    /// 이 매물이 받은 신고의 수. 이것도 센다.
+    pub reports_of_listing: i64,
+    /// 결정. 기다리는 중이면 null.
+    #[schema(required = true)]
+    pub decision: Option<Decided>,
+}
+
+/// 신고에 내린 결정.
+#[allow(clippy::struct_field_names)] // The answer's names, as the screens read them.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct Decided {
+    /// 결정(매물 계약의 `x-listing.report.decisions`).
+    pub decision: String,
+    /// 직원끼리의 메모.
+    #[schema(required = true)]
+    pub note: Option<String>,
+    /// 올리기를 막은 끝 날. 막았을 때만.
+    #[schema(required = true)]
+    pub restrict_until: Option<DateTime<Utc>>,
+    /// 결정한 직원의 로그인 번호.
+    pub decided_by: String,
+    /// 결정한 때.
+    pub decided_at: DateTime<Utc>,
+}
+
+#[derive(sqlx::FromRow)]
+struct ReportRow {
+    report_id: Uuid,
+    listing_id: Uuid,
+    listing_version: i32,
+    reporter_member_id: Uuid,
+    owner_member_id: Option<Uuid>,
+    organization_id: Option<Uuid>,
+    reason: String,
+    memo: Option<String>,
+    reported_at: DateTime<Utc>,
+    reports_of_listing: i64,
+    decision: Option<String>,
+    note: Option<String>,
+    restrict_until: Option<DateTime<Utc>>,
+    decided_by: Option<String>,
+    decided_at: Option<DateTime<Utc>>,
+}
+
+impl From<ReportRow> for Report {
+    fn from(row: ReportRow) -> Self {
+        Self {
+            report_id: row.report_id,
+            listing_id: row.listing_id,
+            listing_version: row.listing_version,
+            reporter_member_id: row.reporter_member_id,
+            owner_member_id: row.owner_member_id,
+            organization_id: row.organization_id,
+            reason: row.reason,
+            memo: row.memo,
+            reported_at: row.reported_at,
+            reports_of_listing: row.reports_of_listing,
+            decision: row.decision.zip(row.decided_by).zip(row.decided_at).map(
+                |((decision, decided_by), decided_at)| Decided {
+                    decision,
+                    note: row.note,
+                    restrict_until: row.restrict_until,
+                    decided_by,
+                    decided_at,
+                },
+            ),
+        }
+    }
+}
+
+/// The columns of a [`ReportRow`].
+const REPORT: &str = "SELECT r.report_id, r.listing_id, r.listing_version, r.reporter_member_id, r.owner_member_id, \
+     coalesce(r.organization_id, r.brokerage_id, r.business_id) AS organization_id, r.reason, r.memo, r.reported_at, \
+     (SELECT count(*) FROM listing.listing_report o WHERE o.listing_id = r.listing_id) AS reports_of_listing, \
+     d.decision, d.note, d.restrict_until, d.decided_by, d.decided_at \
+     FROM listing.listing_report r LEFT JOIN listing.listing_report_decision d USING (report_id) ";
+
+/// 결정을 기다리는 신고. 오래된 것부터.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/reports",
+    operation_id = "staffReports",
+    params(PageQuery),
+    responses((status = 200, description = "한 쪽.", body = Page<Report>))
+)]
+pub async fn waiting_reports(
+    Shared(state): Shared<AppState>,
+    caller: Caller<Staff>,
+    Query(page): Query<PageQuery>,
+) -> Answer<Json<Page<Report>>> {
+    let mut sql = QueryBuilder::new(REPORT);
+    sql.push("WHERE d.report_id IS NULL");
+    if let Some(after) = page.after()? {
+        sql.push(" AND (r.reported_at, r.report_id) > (SELECT a.reported_at, a.report_id FROM listing.listing_report a WHERE a.report_id = ")
+            .push_bind(after)
+            .push(")");
+    }
+    sql.push(" ORDER BY r.reported_at, r.report_id LIMIT ")
+        .push_bind(page.read());
+    let rows: Vec<ReportRow> = sql.build_query_as().fetch_all(&state.pool).await?;
+    let page = page.page(
+        rows.into_iter().map(Report::from).collect(),
+        |row: &Report| row.report_id,
+    );
+    let ids: Vec<Uuid> = page.items.iter().map(|row| row.report_id).collect();
+    looked(
+        &state.pool,
+        &caller.staff_id,
+        "listing_report.review_read",
+        &ids,
+    )
+    .await?;
+    Ok(Json(page))
+}
+
+/// 매물 하나를 두고 직원이 보는 것과 할 수 있는 일.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ListingCase {
+    /// 매물의 가장 새 판. 보관이 끝나 지워졌고 신고만 남았으면 null.
+    #[schema(required = true)]
+    pub listing: Option<ListingView>,
+    /// 올린 쪽에 대해 아는 것.
+    pub facts: CaseFacts,
+    /// 이 매물의 신고. 오래된 것부터.
+    pub reports: Vec<Report>,
+    /// 결정할 수 있는 일과, 지금 못 하면 그 까닭.
+    pub actions: Vec<CaseAction>,
+    /// 지금 보고 있는 것의 지문. 결정할 때 그대로 돌려보낸다. 그 사이 바뀌었으면 결정이 거절된다.
+    pub fingerprint: String,
+}
+
+/// 올린 쪽에 대해 아는 것.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct CaseFacts {
+    /// 사무소나 사업자가 영업 중이고, 거기 일할 수 있는 회원이 있다.
+    pub organization_open: bool,
+    /// 담당 회원의 이용이 정지되어 있다.
+    pub lister_suspended: bool,
+    /// 신고 결정으로 올리기가 막힌 끝 날.
+    #[schema(required = true)]
+    pub restricted_until: Option<DateTime<Utc>>,
+    /// 이 올린 쪽이 지금까지 받은 올리기 제한.
+    pub restrictions: Vec<Restriction>,
+    /// 이번 심사에서 열어 본 서류. 심사 중인 직거래 매물에만 있다.
+    #[schema(required = true)]
+    pub papers: Option<OwnershipPapers>,
+}
+
+/// 신고 결정으로 올리기를 막은 일.
+#[derive(Clone, Debug, Serialize, ToSchema, sqlx::FromRow)]
+pub struct Restriction {
+    /// 그 신고.
+    pub report_id: Uuid,
+    /// 막은 끝 날.
+    pub until: DateTime<Utc>,
+}
+
+/// 결정할 수 있는 일 하나.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct CaseAction {
+    /// 일.
+    pub action: ActionName,
+    /// 지금 못 하는 까닭. 할 수 있으면 null.
+    #[schema(required = true)]
+    pub refused: Option<ActionRefusal>,
+}
+
+/// 일의 이름. 결정의 `action` 과 같다.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ActionName {
+    /// 심사를 통과시켜 공개한다.
+    Approve,
+    /// 까닭을 적어 돌려보낸다.
+    Reject,
+    /// 공개된 매물을 내린다.
+    Close,
+    /// 기다리는 신고에 결정한다.
+    DecideReport,
+}
+
+/// 일을 지금 못 하는 까닭.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ActionRefusal {
+    /// 가르는 말.
+    #[schema(value_type = String)]
+    pub code: &'static str,
+    /// 사람에게 보이는 말.
+    pub detail: String,
+}
+
+impl From<Reason> for ActionRefusal {
+    fn from(reason: Reason) -> Self {
+        Self {
+            code: reason.code(),
+            detail: reason.detail().into_owned(),
+        }
+    }
+}
+
+/// What a case holds beside the papers, which the reviewer changes by opening them.
+struct Case {
+    listing: Option<Listing>,
+    facts: Facts,
+    restrictions: Vec<Restriction>,
+    reports: Vec<Report>,
+}
+
+/// The case of `listing_id`, or none when neither the listing nor a report of it is left.
+async fn read(
+    reads: &mut PgConnection,
+    listing_id: Uuid,
+    listing: Option<Listing>,
+) -> Answer<Option<Case>> {
+    let mut sql = QueryBuilder::new(REPORT);
+    sql.push("WHERE r.listing_id = ")
+        .push_bind(listing_id)
+        .push(" ORDER BY r.reported_at, r.report_id");
+    let rows: Vec<ReportRow> = sql.build_query_as().fetch_all(&mut *reads).await?;
+    let reports: Vec<Report> = rows.into_iter().map(Report::from).collect();
+    let (organization, owner) = match (&listing, reports.last()) {
+        (Some(listing), _) => (listing.organization_id(), listing.owner),
+        (None, Some(report)) => (report.organization_id, report.owner_member_id),
+        (None, None) => return Ok(None),
+    };
+    Ok(Some(Case {
+        facts: members::facts(reads, organization, owner, None).await?,
+        restrictions: sqlx::query_as(
+            "SELECT report_id, until FROM listing.posting_restriction \
+             WHERE owner_member_id = $1 OR organization_id = $2 ORDER BY until, report_id",
+        )
+        .bind(owner)
+        .bind(organization)
+        .fetch_all(reads)
+        .await?,
+        listing,
+        reports,
+    }))
+}
+
+impl Case {
+    /// What names this case: another write of the listing, a report or a decision, or a change of its lister's standing
+    /// makes another.
+    fn fingerprint(&self) -> String {
+        let said = json!([
+            self.listing.as_ref().map(|listing| listing.version),
+            self.facts.organization_open,
+            self.facts.lister_suspended,
+            self.facts.restricted_until,
+            self.reports
+                .iter()
+                .map(|report| (report.report_id, report.decision.is_some()))
+                .collect::<Vec<_>>(),
+        ]);
+        Sha256Hex::of(said.to_string().as_bytes())
+            .as_str()
+            .to_owned()
+    }
+
+    /// Where `step` by a reviewer takes the listing.
+    fn step(&self, step: Step) -> Result<(Publication, Revision), Reason> {
+        let listing = self.listing.as_ref().ok_or(Reason::NoSuchListing)?;
+        let from = (listing.state.publication, listing.state.revision);
+        Ok(rules::step(
+            from,
+            listing.way(),
+            By::Reviewer,
+            step,
+            &self.facts,
+        )?)
+    }
+
+    /// What may be decided, and why not when it may not. `papers` are the listing's, while it is in review.
+    fn actions(&self, papers: Option<&OwnershipPapers>) -> Vec<CaseAction> {
+        let painted = || match papers {
+            Some(papers) if papers.unpainted => Err(Reason::PaperUnpainted),
+            _ => Ok(()),
+        };
+        let opened = || match papers {
+            Some(papers) if !papers.title_deed => Err(Reason::TitleDeedUnopened),
+            _ => Ok(()),
+        };
+        let mut actions = Vec::new();
+        let mut may = |action, refused: Result<(), Reason>| {
+            // One the listing has no such step for is no button at all.
+            if !matches!(
+                refused,
+                Err(Reason::NoSuchListing
+                    | Reason::Rule(rules::Refusal::NoSuchStep(..) | rules::Refusal::TakenDown))
+            ) {
+                actions.push(CaseAction {
+                    action,
+                    refused: refused.err().map(ActionRefusal::from),
+                });
+            }
+        };
+        may(
+            ActionName::Approve,
+            self.step(Step::Approve)
+                .and_then(|_| painted())
+                .and_then(|()| opened()),
+        );
+        may(
+            ActionName::Reject,
+            self.step(Step::Reject).and_then(|_| painted()),
+        );
+        may(
+            ActionName::Close,
+            self.step(Step::Close(Ending::Withdrawn)).map(|_| ()),
+        );
+        if self.reports.iter().any(|report| report.decision.is_none()) {
+            may(ActionName::DecideReport, Ok(()));
+        }
+        actions
+    }
+}
+
+/// The papers staff opened of `listing` in this review, while a direct one is in one.
+async fn papers(state: &AppState, listing: Option<&Listing>) -> Answer<Option<OwnershipPapers>> {
+    let Some(listing) = listing.filter(|listing| {
+        listing.state.revision == Revision::InReview && listing.way() == Way::Direct
+    }) else {
+        return Ok(None);
+    };
+    let papers = state
+        .members
+        .ownership_papers(listing.listing_id, listing.updated_at)
+        .await
+        .map_err(Problem::unavailable)?;
+    Ok(Some(papers))
+}
+
+/// The case as it is answered; that `staff` looked at it is on record first.
+async fn answer(state: &AppState, staff: &str, listing_id: Uuid) -> Answer<Response> {
+    let mut reads = state.pool.acquire().await?;
+    let listing = store::load(&mut reads, listing_id).await?;
+    let case = read(&mut reads, listing_id, listing)
+        .await?
+        .ok_or(Reason::NoSuchListing)?;
+    drop(reads);
+    let papers = papers(state, case.listing.as_ref()).await?;
+    let listing = match &case.listing {
+        Some(_) => {
+            let row = view::own(&state.pool, listing_id, None).await?;
+            Some(row.view(state, usize::MAX).await?)
+        }
+        None => None,
+    };
+    looked(&state.pool, staff, "listing.review_read", &[listing_id]).await?;
+    let said = ListingCase {
+        listing,
+        actions: case.actions(papers.as_ref()),
+        fingerprint: case.fingerprint(),
+        facts: CaseFacts {
+            organization_open: case.facts.organization_open,
+            lister_suspended: case.facts.lister_suspended,
+            restricted_until: case.facts.restricted_until,
+            restrictions: case.restrictions,
+            papers,
+        },
+        reports: case.reports,
+    };
+    Ok(([(CACHE_CONTROL, "private, no-store")], Json(said)).into_response())
+}
+
+/// 매물 하나를 두고 결정할 때 보는 모든 것.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/cases/listing/{listing_id}",
+    operation_id = "staffListingCase",
+    params(("listing_id" = Uuid, Path, description = "매물.")),
+    responses((status = 200, description = "지금.", body = ListingCase))
+)]
+pub async fn case(
+    Shared(state): Shared<AppState>,
+    caller: Caller<Staff>,
+    Path(listing_id): Path<Uuid>,
+) -> Answer<Response> {
+    answer(&state, &caller.staff_id, listing_id).await
+}
+
+/// 매물에 내리는 결정 하나.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewDecision {
+    /// 보고 결정한 것의 지문(`ListingCase.fingerprint`).
+    fingerprint: String,
+    /// 결정.
+    decision: Decision,
+    /// 직원끼리의 메모. 회원에게 가지 않는다. 기각 말고 신고의 결정에는 꼭 있어야 한다.
+    #[schema(max_length = 2000)]
+    note: Option<String>,
+}
+
+/// 결정.
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Decision {
+    /// 심사를 통과시켜 공개한다.
+    Approve {
+        /// 직거래 매물이면 등기부의 소유자마다 하나.
+        #[serde(default)]
+        #[schema(max_items = 100)]
+        owners: Vec<Owner>,
+        /// 등기부에서 읽은 소유자 수보다 적게 적었거나 읽지 못했을 때, 그래도 맞는 까닭.
+        #[schema(max_length = 2000)]
+        correction: Option<String>,
+    },
+    /// 돌려보낸다.
+    Reject {
+        /// 회원에게 보이는 까닭.
+        #[schema(min_length = 1, max_length = 2000)]
+        reason: String,
+    },
+    /// 공개된 매물을 내린다.
+    Close {
+        /// 까닭. 감사 기록에 남는다.
+        #[schema(min_length = 1, max_length = 2000)]
+        reason: String,
+    },
+    /// 신고에 결정한다.
+    DecideReport {
+        /// 신고.
+        report_id: Uuid,
+        /// 결정(매물 계약의 `x-listing.report.decisions`).
+        decision: String,
+        /// 올리기를 막는 날수. 막는 결정에만.
+        days: Option<i64>,
+    },
+}
+
+/// `text` without its edges, none when nothing is left.
+fn trimmed(text: Option<&str>) -> Result<Option<&str>, Reason> {
+    let text = text.map(str::trim).filter(|text| !text.is_empty());
+    if text.is_some_and(|text| text.chars().count() > MOST_CHARS) {
+        return Err(Reason::BadDecision(
+            "까닭과 메모는 2,000자까지 적을 수 있습니다.",
+        ));
+    }
+    Ok(text)
+}
+
+/// 보고 있는 것에 결정한다. 그 사이 매물이나 신고, 올린 쪽의 상태가 바뀌었으면 409 `case_changed` 다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/cases/listing/{listing_id}",
+    operation_id = "decideListingCase",
+    params(("listing_id" = Uuid, Path, description = "매물.")),
+    request_body = NewDecision,
+    responses((status = 200, description = "결정한 뒤.", body = ListingCase))
+)]
+pub async fn decide(
+    Shared(state): Shared<AppState>,
+    caller: Caller<Staff>,
+    Path(listing_id): Path<Uuid>,
+    Json(new): Json<NewDecision>,
+) -> Answer<Response> {
+    let note = trimmed(new.note.as_deref())?;
+    let papers = match &new.decision {
+        Decision::Approve { .. } | Decision::Reject { .. } => {
+            let mut reads = state.pool.acquire().await?;
+            let listing = store::load(&mut reads, listing_id).await?;
+            drop(reads);
+            papers(&state, listing.as_ref()).await?
+        }
+        Decision::Close { .. } | Decision::DecideReport { .. } => None,
+    };
+    let mut tx = state.pool.begin().await?;
+    let listing = store::load_to_write(&mut tx, listing_id).await?;
+    let case = read(&mut tx, listing_id, listing)
+        .await?
+        .ok_or(Reason::NoSuchListing)?;
+    if case.fingerprint() != new.fingerprint {
+        return Err(Reason::CaseChanged.into());
+    }
+    if papers.as_ref().is_some_and(|papers| papers.unpainted) {
+        return Err(Reason::PaperUnpainted.into());
+    }
+    let mut deciding = Deciding {
+        state: &state,
+        tx: &mut tx,
+        staff: &caller.staff_id,
+        case: &case,
+        note,
+    };
+    match &new.decision {
+        Decision::Approve { owners, correction } => {
+            let correction = trimmed(correction.as_deref())?;
+            deciding
+                .approve(owners, correction, papers.as_ref())
+                .await?;
+        }
+        Decision::Reject { reason } => {
+            let reason = trimmed(Some(reason))?
+                .ok_or(Reason::BadDecision("돌려보내는 까닭을 적어 주세요."))?;
+            deciding.take(Step::Reject, "reject", Some(reason)).await?;
+        }
+        Decision::Close { reason } => {
+            let reason =
+                trimmed(Some(reason))?.ok_or(Reason::BadDecision("내리는 까닭을 적어 주세요."))?;
+            deciding
+                .take(Step::Close(Ending::Withdrawn), "close", Some(reason))
+                .await?;
+        }
+        Decision::DecideReport {
+            report_id,
+            decision,
+            days,
+        } => deciding.report(*report_id, decision, *days).await?,
+    }
+    tx.commit().await?;
+    photo::mark_one(&state, listing_id).await;
+    place::values::read_soon(&state, listing_id);
+    answer(&state, &caller.staff_id, listing_id).await
+}
+
+/// One decision being written.
+struct Deciding<'a> {
+    state: &'a AppState,
+    tx: &'a mut PgConnection,
+    staff: &'a str,
+    case: &'a Case,
+    note: Option<&'a str>,
+}
+
+impl Deciding<'_> {
+    async fn approve(
+        &mut self,
+        owners: &[Owner],
+        correction: Option<&str>,
+        papers: Option<&OwnershipPapers>,
+    ) -> Answer<()> {
+        let to = self.case.step(Step::Approve)?;
+        let listing = self.case.listing.as_ref().ok_or(Reason::NoSuchListing)?;
+        let mut next = listing.stepped(Step::Approve, to);
+        let mut beside = Map::new();
+        if let Some(papers) = papers {
+            if let Some(refused) = ownership::refused(owners, papers, correction.is_some()) {
+                return Err(refused.into());
+            }
+            beside.insert("owners".to_owned(), json!(owners));
+            beside.insert("correction".to_owned(), json!(correction));
+            for body in [&mut next.body, &mut next.standing] {
+                body.insert(OWNER_CHECKED.to_owned(), json!(true));
+            }
+        }
+        self.write(listing, &next, "approve", None, beside).await
+    }
+
+    /// Takes a step that needs no more than the case.
+    async fn take(&mut self, step: Step, action: &str, reason: Option<&str>) -> Answer<()> {
+        let to = self.case.step(step)?;
+        let listing = self.case.listing.as_ref().ok_or(Reason::NoSuchListing)?;
+        let next = listing.stepped(step, to);
+        self.write(listing, &next, action, reason, Map::new()).await
+    }
+
+    async fn write(
+        &mut self,
+        listing: &Listing,
+        next: &Listing,
+        action: &str,
+        reason: Option<&str>,
+        mut beside: Map<String, Value>,
+    ) -> Answer<()> {
+        if let Some(note) = self.note {
+            beside.insert("note".to_owned(), json!(note));
+        }
+        let write = Write {
+            action,
+            actor: Some(Actor::Staff(self.staff)),
+            member: None,
+            written_as: "staff",
+            reason,
+            beside: Some(&Value::Object(beside)),
+        };
+        let contract = &self.state.contract;
+        Ok(commit_in(self.tx, contract, Some(listing), next, None, &write).await?)
+    }
+
+    /// The one decision of `report_id`: with one that takes the listing down, what is out of it ends for good.
+    async fn report(&mut self, report_id: Uuid, name: &str, days: Option<i64>) -> Answer<()> {
+        let decision = self
+            .state
+            .contract
+            .report
+            .decision(name, days)
+            .ok_or(Reason::BadReport("결정이나 막는 날수가 맞지 않습니다."))?;
+        if decision.effect != Effect::None && self.note.is_none() {
+            return Err(Reason::BadDecision("이 결정에는 메모가 있어야 합니다.").into());
+        }
+        if !self
+            .case
+            .reports
+            .iter()
+            .any(|report| report.report_id == report_id && report.decision.is_none())
+        {
+            return Err(Reason::NoSuchReport.into());
+        }
+        let until = days.map(|days| Utc::now() + TimeDelta::days(days));
+        let mut closed = false;
+        if decision.effect == Effect::Close {
+            if let (Some(listing), Ok(_)) = (&self.case.listing, self.case.step(Step::TakeDown)) {
+                closed = listing.state.publication == Publication::Published;
+                let reason = format!("report {report_id}");
+                self.take(Step::TakeDown, "take_down", Some(&reason))
+                    .await?;
+            }
+        }
+        // The key lets no report have two.
+        sqlx::query(
+            "INSERT INTO listing.listing_report_decision (report_id, decision, note, restrict_until, decided_by, \
+                 listing_closed) VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(report_id)
+        .bind(&decision.decision)
+        .bind(self.note)
+        .bind(until)
+        .bind(self.staff)
+        .bind(closed)
+        .execute(&mut *self.tx)
+        .await?;
+        audit_object(
+            self.tx,
+            "listing_report",
+            "listing_report.decide",
+            Actor::Staff(self.staff),
+            &report_id.to_string(),
+            Some(&json!({ "decision": null })),
+            &json!({ "decision": decision.decision, "restrict_until": until, "listing_closed": closed }),
+            self.note,
+        )
+        .await?;
+        Ok(())
+    }
+}

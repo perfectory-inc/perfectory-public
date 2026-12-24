@@ -247,9 +247,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
 /// # Errors
 /// The contract names no roles for a staff route, or `identities` lack what a door asks.
 pub fn router(state: &AppState, identities: Identities) -> anyhow::Result<Router> {
-    Ok(api(&schema()?)?
-        .router(state, identities, Limits::default())?
-        .layer(axum::middleware::from_fn(staff::from_address)))
+    api(&schema()?)?.router(state, identities, Limits::default())
 }
 
 /// The member API's `OpenAPI` 3.1 document (`generated/openapi/member.v1.json`).

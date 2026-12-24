@@ -3,6 +3,9 @@
 //! The two are apart, so a change that waits for its review leaves what is published published. [`next`] is every step
 //! there is; who may take one, and what must hold before a listing goes out, is [`super::rules`].
 
+use serde::Serialize;
+use utoipa::ToSchema;
+
 /// What the public is shown of a listing.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Publication {
@@ -14,8 +17,56 @@ pub enum Publication {
     Closed(ClosedReason),
 }
 
-/// Why a listing is over.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+/// 매물이 밖에 나와 있나.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[schema(as = Publication)]
+pub enum PublicationWord {
+    /// 나온 적이 없다.
+    Unpublished,
+    /// 공개되었다.
+    Published,
+    /// 끝났다.
+    Closed,
+}
+
+impl Publication {
+    /// Its word, the reason left out.
+    #[must_use]
+    pub const fn word(self) -> PublicationWord {
+        match self {
+            Self::Unpublished => PublicationWord::Unpublished,
+            Self::Published => PublicationWord::Published,
+            Self::Closed(_) => PublicationWord::Closed,
+        }
+    }
+
+    /// Why it is over, when it is.
+    #[must_use]
+    pub const fn closed_reason(self) -> Option<ClosedReason> {
+        match self {
+            Self::Closed(reason) => Some(reason),
+            Self::Unpublished | Self::Published => None,
+        }
+    }
+
+    /// What `word` and `closed_reason` say together, none when they say no such thing.
+    #[must_use]
+    pub const fn of(word: PublicationWord, closed_reason: Option<ClosedReason>) -> Option<Self> {
+        match (word, closed_reason) {
+            (PublicationWord::Unpublished, None) => Some(Self::Unpublished),
+            (PublicationWord::Published, None) => Some(Self::Published),
+            (PublicationWord::Closed, Some(reason)) => Some(Self::Closed(reason)),
+            _ => None,
+        }
+    }
+}
+
+/// 매물이 끝난 까닭.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum ClosedReason {
     /// Its lister sold or let it.
     Sold,
@@ -31,8 +82,10 @@ pub enum ClosedReason {
     Discarded,
 }
 
-/// What is being changed of a listing, beside what is published.
-#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+/// 공개된 것 옆에서 고치는 중인 것.
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum Revision {
     /// Nothing.
     None,

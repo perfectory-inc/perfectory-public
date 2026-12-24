@@ -77,15 +77,11 @@ GRANT SELECT ON TABLE collect.seen_in_bronze TO foundation_api;
 -- append only. The listing service gets a role of its own on this schema alone when it is deployed.
 GRANT USAGE ON SCHEMA listing TO foundation_api;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_api;
-GRANT SELECT ON TABLE listing.listing_current TO foundation_api;
--- The listing service's own outbox: the relay leases and marks its rows, and the listing version load reads them.
-GRANT SELECT, UPDATE ON TABLE listing.outbox_event TO foundation_api;
+-- What each listing is now is one row, written beside its version: the old listings' import writes both.
+GRANT SELECT, INSERT, UPDATE ON TABLE listing.listing TO foundation_api;
 -- The broker roster is the member service's copy, loaded by the roster
 -- lane, which runs as the runtime role: it reads the current rows, retires a changed office's and appends the new.
 GRANT USAGE ON SCHEMA member TO foundation_api;
--- The old listings' import reads what the public sees of one, which asks who may act.
-GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_api;
-GRANT SELECT (brokerage_id) ON TABLE member.acting_brokerage TO foundation_api;
 GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member,
     member.real_estate_broker_lookup_load TO foundation_api;
 GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api;
@@ -97,10 +93,6 @@ GRANT SELECT (claim_id, address, recorded_at, placed_at), UPDATE (pnu, place_id,
     ON TABLE member.claim TO foundation_api;
 GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)
     ON TABLE member.document_reading TO foundation_api;
--- The listing outbox's relay, foundation-api's background task (listing_relay.rs; on AWS the staff role, a member of
--- this role), delivers the listing service's version events to the member service's inbox, once by event id: it adds
--- rows and reads none. Its report decision events go to member.listing_report_event the same way.
-GRANT INSERT ON TABLE member.listing_event, member.listing_report_event TO foundation_api;
 -- What it held on them as catalog tables, beyond that, goes.
 REVOKE DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE member.real_estate_broker_office,
     member.real_estate_broker_member, member.real_estate_broker_lookup_load FROM foundation_api;

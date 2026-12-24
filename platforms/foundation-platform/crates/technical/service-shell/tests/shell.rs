@@ -20,8 +20,9 @@ use foundation_identity_token::{IdentityTokenVerificationError, VerifiedMember};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{
-    routes, Api, Behind, Caller, Identities, Json, Limits, Member, MemberEvenSuspended, Members,
-    Problem, Public, Query, RequestId, Service, SignedIn, Staff, Standing, Tokens,
+    routes, Api, Behind, Caller, GuestOrMember, Identities, Json, Limits, Member,
+    MemberEvenSuspended, Members, Problem, Public, Query, RequestId, Service, SignedIn, Staff,
+    Standing, Tokens,
 };
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -116,6 +117,14 @@ async fn own(caller: Caller<MemberEvenSuspended>) -> String {
     caller.member_id.to_string()
 }
 
+#[utoipa::path(get, path = "/v1/goods", responses((status = 200)))]
+async fn goods(caller: Caller<GuestOrMember>) -> String {
+    caller
+        .member
+        .as_ref()
+        .map_or_else(|| "guest".to_owned(), |member| member.member_id.to_string())
+}
+
 #[utoipa::path(get, path = "/v1/reviews", responses((status = 200)))]
 async fn reviews(caller: Caller<Staff>) -> String {
     caller.staff_id.clone()
@@ -153,6 +162,7 @@ fn api() -> Api<App> {
         .route(SignedIn, routes!(login))
         .route(Member, routes!(me))
         .route(MemberEvenSuspended, routes!(own))
+        .route(GuestOrMember, routes!(goods))
         .route(Staff::any_of(["reviewer"]), routes!(reviews))
         .route(Service("gongzzang"), routes!(inside))
         .route(ANYONE, routes!(broken))
@@ -217,6 +227,11 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
         ("/v1/me/own", "suspended", member.as_str()),
         ("/v1/me/own", "member", member.as_str()),
         ("/v1/me", "member", member.as_str()),
+        ("/v1/goods", "member", member.as_str()),
+        // Whoever signed in and may not act as a member sees what anyone does.
+        ("/v1/goods", "suspended", "guest"),
+        ("/v1/goods", "left", "guest"),
+        ("/v1/goods", "stranger", "guest"),
         ("/v1/reviews", "reviewer", "reviewer"),
         ("/v1/inside", SECRET, "gongzzang"),
     ] {
@@ -224,7 +239,12 @@ async fn each_door_lets_in_its_own_callers_alone() -> anyhow::Result<()> {
         assert_eq!(response.status(), StatusCode::OK, "{path} {token}");
         assert_eq!(text(response).await?, answer);
     }
+    assert_eq!(
+        text(get(&service, "/v1/goods", None).await?).await?,
+        "guest"
+    );
     for (path, token, status, code) in [
+        ("/v1/goods", Some("forged"), 401, "signed_out"),
         ("/v1/login", None, 401, "signed_out"),
         ("/v1/login", Some("forged"), 401, "signed_out"),
         ("/v1/login", Some("keys-gone"), 503, "sign_in_unavailable"),
@@ -396,6 +416,10 @@ fn the_document_says_who_may_call_and_what_a_refusal_is() -> anyhow::Result<()> 
     assert_eq!(
         operation("/v1/me")["security"],
         json!([{"memberToken": []}])
+    );
+    assert_eq!(
+        operation("/v1/goods")["security"],
+        json!([{}, {"memberToken": []}])
     );
     assert_eq!(
         operation("/v1/reviews")["security"],
