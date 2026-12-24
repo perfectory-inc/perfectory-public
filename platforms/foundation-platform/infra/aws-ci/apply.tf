@@ -303,12 +303,6 @@ data "aws_iam_policy_document" "apply_serving" {
     actions   = ["s3:CreateBucket", "s3:PutBucketOwnershipControls", "s3:PutBucketPublicAccessBlock", "s3:PutBucketTagging", "s3:PutEncryptionConfiguration", "s3:PutLifecycleConfiguration"]
     resources = [local.inquiry_bucket, local.member_papers_bucket]
   }
-  # The static files of the web an apply is about to run (scripts/deploy/keep-web-static.py): put, never read or deleted.
-  statement {
-    sid       = "KeepTheWebsStaticFiles"
-    actions   = ["s3:PutObject"]
-    resources = [local.kept_static]
-  }
   statement {
     sid       = "KeepTheInquiryReceipt"
     actions   = ["ses:CreateReceiptRule", "ses:CreateReceiptRuleSet", "ses:DeleteReceiptRule", "ses:DeleteReceiptRuleSet", "ses:DescribeActiveReceiptRuleSet", "ses:DescribeReceiptRule", "ses:DescribeReceiptRuleSet", "ses:SetActiveReceiptRuleSet", "ses:UpdateReceiptRule"]

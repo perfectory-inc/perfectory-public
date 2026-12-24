@@ -4,7 +4,7 @@ name: codeql
 # option A). No push runs it (coordinator 12-03 W126g, option A): Rust's analysis outlasts the gap between main's
 # pushes, so each push cancelled the one before, no analysis finished, and every main commit carried a cancelled
 # check the host's deploy refused (nothing deployed after e4854c880). A scheduled run is a report on main that never
-# decides a deploy (release_checks.py treats this workflow's runs as reports, whatever their event).
+# decides a deploy.
 # Test code is not analyzed: its fixture passwords and fixed ivs opened critical alerts that buried the real ones.
 # CodeQL turns a query off everywhere or a file off for every query, never one query for some paths, so the test files
 # are left out (`paths-ignore`) and Rust's `#[cfg(test)]` items with them (the extractor sets `test` by default). Every

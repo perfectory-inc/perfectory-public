@@ -167,7 +167,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         # Who asks: the Seoul front names each visitor's address in it (infra/cdn).
         { name = "VIEWER_ADDRESS_HEADER", value = jsondecode(file("${path.module}/../../config/r2-connections.contract.json")).visitor_rate_limit.viewer_address_header },
         # Which image it is, so a screen's fault in the log names its release (apps/web lib/fault-line.ts).
-        { name = "WEB_RELEASE", value = substr(split("@sha256:", var.gongzzang_web_image)[1], 0, 12) },
+        { name = "WEB_RELEASE", value = substr(split(":", var.gongzzang_web_image)[1], 0, 12) },
         # Shown to customers only while their mail is received (inquiries.tf).
         { name = "INQUIRY_ADDRESS", value = local.inquiry_receiving ? local.inquiry.address : "" },
       ]

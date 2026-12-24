@@ -1,19 +1,18 @@
 #!/usr/bin/env python3
 """Plan or apply one AWS stack of the platform account, the one way CI and the laptop both do.
 
-    aws-stack.py plan  <stack> [--commit <sha>|newest] [--no-lock] [--summary <file.md>] [--require-no-changes]
+    aws-stack.py plan  <stack> [--commit <sha>] [--no-lock] [--summary <file.md>] [--require-no-changes]
                        [--github-output]
-    aws-stack.py apply <stack> [--commit <sha>|newest] [--runtime-commit <sha>] [--summary <file.md>]
-    aws-stack.py newest [--ref <ref>]
+    aws-stack.py apply <stack> [--commit <sha>] [--summary <file.md>]
     aws-stack.py target [--ref <ref>] --workflow <path>
-    aws-stack.py presubmit [--ref <ref>]
+    aws-stack.py presubmit
     aws-stack.py notify <stack> --commit <sha> --run <url>
 
 <stack> is a name of config/aws-platform.contract.json `ci.stacks`, or of `ci.cloudflare.stacks` (the edge
 stacks). The stack's variables (its `variables`) are
 produced here, never typed: the budget's addresses, the VPC's block and the alarm channel's ids are read back
-from AWS, the images are the release commit's, verified by scripts/deploy/aws-release-images.py, and a
-Lakekeeper stack's environment is the contract's. A variable already in the environment (TF_VAR_<name>) is
+from AWS, the images are the ones this checkout names (scripts/deploy/images.py: a tag is the hash of what the image
+is made of), and a Lakekeeper stack's environment is the contract's. A variable already in the environment (TF_VAR_<name>) is
 left to OpenTofu: the first apply of an account, before there is anything to read back.
 
 What reaches the terminal (in CI, a public log): the plan as resource addresses, actions and the NAMES of the
@@ -43,9 +42,8 @@ A stack with `snapshot_before_apply` (Lakekeeper prod): a plan that changes the 
 runs work on it (`database_work`) is applied only after a manual RDS snapshot of that instance has become available, so
 a bad migration rolls back from it; before anything else the snapshots this step made are held to the newest `keep`,
 none older than `retention_days`.
-`newest`: the newest first-parent commit of <ref> whose release published its AWS image record.
 `target` (the aws-apply workflow's first job): print the release this run applies, or nothing. Every run applies the
-newest release, whichever release build started it and however that build ended: the workflow keeps one waiting run
+newest release of main that succeeded (release.yml), whichever one started it: the workflow keeps one waiting run
 and a newer one replaces it, so a run that applied only its own release could replace the run of the release that
 should apply and strand it (2026-12-02 02:42Z: a failed build's run replaced the waiting run of 342ebf86). A release
 already applied plans empty, so a repeat costs only its plans. Nothing when that release's <path> (the workflow
@@ -55,13 +53,13 @@ and a contract key they did not have yet). The workflow is in the release's chan
 it has a release of its own, and that one applies.
 `presubmit` (ci.yml's infra-plan job): on a push to a worker branch (refs/heads/w/*) or the launch gate's merge-queue
 group (refs/heads/gh-readonly-queue/main/*), plan every stack
-of `ci.stacks` without the lock, with the newest release's images, and validate the edge stacks; the plans' names go
+of `ci.stacks` without the lock, with the images the branch names, and validate the edge stacks; the plans' names go
 to the job's summary. On any other event (the nightly run), where no plan role is given, validate every stack
 without credentials.
 `notify` (the aws-apply workflow, when a job fails): one custom notification to the platform's alarm topic, which
 AWS Chatbot carries to Slack. It names the stack, the commit and the run, nothing else (the topic's rule).
 Credentials are the caller's: in CI the role the workflow assumed, on the laptop AWS_PROFILE. `tofu` is the
-version contract's (on PATH, or TOFU). `gh` must be able to read attestations (GH_TOKEN, or its login).
+version contract's (on PATH, or TOFU). `target` asks `gh` for main's release runs (GH_TOKEN, or its login).
 
 An edge stack (the cloudflare-apply workflow) is the same with three differences. Its state is in the
 R2 bucket `ci.cloudflare.state_bucket` under the stack's `state_key`: the bucket's S3 key pair (the R2 token's id, and
@@ -79,7 +77,6 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import datetime
-import importlib.util
 import io
 import json
 import os
@@ -91,18 +88,19 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import urllib.error
 from typing import Callable
 
 # The shared redaction of what a subprocess printed (orchestration/redaction/redact.py, W130).
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "platforms/foundation-platform/orchestration/redaction"))
 from redact import redact  # noqa: E402
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+import images  # noqa: E402
+from inputs import NOT_INPUTS, files_digest  # noqa: E402
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 PLATFORM = ROOT / "platforms" / "foundation-platform"
 CONTRACT = PLATFORM / "config" / "aws-platform.contract.json"
-RELEASE_IMAGES = ROOT / "scripts" / "deploy" / "aws-release-images.py"
-SEARCH_DEPTH = 100
+RELEASE_WORKFLOW = "release.yml"
 # A manual snapshot this script made before an apply: <instance>-pre-apply-<commit 12>-<UTC yyyymmddhhmm>.
 SNAPSHOT_MARK = "-pre-apply-"
 # An edge stack's credentials: the environment secrets of GitHub environment cloudflare-prod.
@@ -163,16 +161,8 @@ def aws(*args: str) -> str:
     return result.stdout
 
 
-def release_images() -> object:
-    spec = importlib.util.spec_from_file_location("aws_release_images", RELEASE_IMAGES)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
-# The release variables aws-release-images.py writes (its VARIABLES, the one list); code_location_image is a
-# Lakekeeper stack's name for one.
-RELEASE_VARIABLES = frozenset(release_images().VARIABLES)
+# code_location_image is a Lakekeeper stack's name for one of them.
+RELEASE_VARIABLES = frozenset(images.VARIABLES)
 # The newest commit of the release that changed the AI node's files (infra/aws ai-node.tf's association).
 COMMIT_VARIABLE = "ai_node_commit"
 
@@ -302,7 +292,6 @@ MODULE_PATH = re.compile(r'"\$\{path\.module\}/([^"]*)"')
 # A local holding the platform contract, whose top-level keys the stack reads (`local.<it>.<key>`).
 CONTRACT_LOCAL = re.compile(r'^\s*(\w+)\s*=\s*jsondecode\(file\("\$\{path\.module\}/[^"]*/aws-platform\.contract\.json"\)\)',
                             re.MULTILINE)
-NOT_INPUTS = {".terraform", ".build", "__pycache__"}
 INPUTS_RECORD, INPUTS_RECORD_ENV = "inputs.sha256", "INPUTS_RECORD"
 
 
@@ -362,45 +351,6 @@ def declared_paths(entry: str) -> list[str]:
     for key in pointer.split("."):
         value = value[key]
     return [value] if isinstance(value, str) else list(value)
-
-
-def glob_pattern(glob: str) -> re.Pattern:
-    """OpenTofu fileset's glob (`*`, `**`, `?`, `{a,b}`) as a whole-path pattern."""
-    out, at = "", 0
-    while at < len(glob):
-        if glob.startswith("**/", at):
-            out, at = out + "(?:.*/)?", at + 3
-        elif glob.startswith("**", at):
-            out, at = out + ".*", at + 2
-        elif glob[at] == "*":
-            out, at = out + "[^/]*", at + 1
-        elif glob[at] == "?":
-            out, at = out + "[^/]", at + 1
-        elif glob[at] == "{":
-            end = glob.index("}", at)
-            out, at = out + "(?:" + "|".join(re.escape(part) for part in glob[at + 1:end].split(",")) + ")", end + 1
-        else:
-            out, at = out + re.escape(glob[at]), at + 1
-    return re.compile(out + r"\Z")
-
-
-def files_digest(paths: set[str]) -> str:
-    """The SHA-256 of every file the paths name, as this checkout holds them (generated files included: several the
-    stacks read are generated, never committed), by name; a path that names nothing counts as missing."""
-    found: dict[str, str] = {}
-    for path in sorted(paths):
-        wild = re.search(r"[*?{]", path)
-        start = ROOT / (path[:path.rfind("/", 0, wild.start()) + 1] if wild else path)
-        names = [start] if start.is_file() else sorted(p for p in start.rglob("*") if p.is_file()) if start.is_dir() else []
-        if wild:
-            pattern = glob_pattern(path)
-            names = [p for p in names if pattern.match(p.relative_to(ROOT).as_posix())]
-        names = [p for p in names if not NOT_INPUTS & set(p.relative_to(ROOT).parts)]
-        for each in names:
-            found[each.relative_to(ROOT).as_posix()] = hashlib.sha256(each.read_bytes()).hexdigest()
-        if not names:
-            found[path] = "missing"
-    return hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()
 
 
 def inputs_digest(c: dict, name: str, stack: dict, values: dict | None) -> dict[str, str] | None:
@@ -546,17 +496,6 @@ PRODUCERS: dict[str, Callable[[dict, dict], object]] = {
 }
 
 
-def images(commit: str, runtime_commit: str | None, work: pathlib.Path) -> dict[str, str]:
-    """The release's verified images by digest (aws-release-images.py writes them only after every check)."""
-    out = work / "release.tfvars.json"
-    command = [sys.executable, str(RELEASE_IMAGES), commit, "--out", str(out)]
-    if runtime_commit:
-        command += ["--runtime-commit", runtime_commit]
-    if subprocess.run(command, check=False).returncode != 0:
-        raise fail(f"the images of {commit} are not verified")
-    return json.loads(out.read_text(encoding="utf-8"))
-
-
 def node_commit(c: dict, commit: str) -> str:
     """The newest commit up to `commit` that changed what the AI node's document checks out (ci.ai_node.sparse): the
     association changes, and runs at once, only when the node's files do."""
@@ -568,13 +507,11 @@ def node_commit(c: dict, commit: str) -> str:
     return found
 
 
-def variables(c: dict, stack: dict, commit: str | None, runtime_commit: str | None, work: pathlib.Path) -> dict[str, object]:
+def variables(c: dict, stack: dict, commit: str | None) -> dict[str, object]:
     wanted = [name for name in stack["variables"] if f"TF_VAR_{name}" not in os.environ]
     values: dict[str, object] = {}
     if RELEASE_VARIABLES & set(wanted) or "code_location_image" in wanted:
-        if not commit:
-            raise fail("this stack runs the release's images: give --commit")
-        release = images(commit, runtime_commit, work)
+        release = images.variables()
         values |= {name: release[name] for name in wanted if name in RELEASE_VARIABLES}
         if "code_location_image" in wanted:
             values["code_location_image"] = release["dagster_image"]
@@ -867,7 +804,7 @@ def run(arguments: argparse.Namespace) -> int:
     if arguments.command == "apply" and stack["applied_by"] not in APPLIED_IN_CI and in_actions():
         raise fail(f"{arguments.stack} is applied only with the SSO profile; CI plans it")
     account_is_the_contract_s(c)
-    commit = newest(arguments.ref) if arguments.commit == "newest" else arguments.commit
+    commit = arguments.commit
 
     work = work_root() / arguments.stack
     work.mkdir(parents=True, exist_ok=True)
@@ -879,7 +816,7 @@ def run(arguments: argparse.Namespace) -> int:
     inputs, plan_file, backend = work / "inputs.tfvars.json", work / "plan", work / "backend.hcl"
     override = stack_dir / "state_copy_override.tf.json"
     try:
-        values = variables(c, stack, commit, arguments.runtime_commit, work)
+        values = variables(c, stack, commit)
         inputs.write_text(json.dumps(values), encoding="utf-8")
         inputs.chmod(0o600)
         digest = None if arguments.rollback or arguments.tree else inputs_digest(c, arguments.stack, stack, values)
@@ -1178,15 +1115,16 @@ def read_where_the_branch_left(ref: str) -> dict[str, str]:
         subprocess.run([*git, "worktree", "remove", "--force", str(tree)], capture_output=True, check=False)
 
 
-def plan_every_stack(commit: str, sso_empty: bool = False, scoped: bool = False) -> tuple[str, bool]:
-    """Every AWS stack (`ci.stacks` and the CI identity's fixed layer) planned without the lock with the images of
-    release `commit`: (the Markdown of their names, whether every plan succeeded). With `sso_empty` (a worker branch's
+def plan_every_stack(sso_empty: bool = False, scoped: bool = False) -> tuple[str, bool]:
+    """Every AWS stack (`ci.stacks` and the CI identity's fixed layer) planned without the lock with the images
+    this checkout names: (the Markdown of their names, whether every plan succeeded). With `sso_empty` (a worker branch's
     presubmit), a stack only SSO applies must also plan empty, as main's aws-apply requires of it: a change to it lands
     only after its SSO apply (2026-12-20: descriptions edited in infra/aws-ci-root passed the branch's plan and stopped
     every aws-apply of main). check-plans leaves it out: its failure rolls infra/aws-ci back, which an SSO change is not.
     With `scoped` (the same presubmit), a stack whose files are those main last applied (its inputs record), or those of
     the commit the branch left main at, is not planned: the branch changes nothing it reads."""
-    parts = [f"Images of `{commit[:12]}`, the newest release on main. Names only: the full plan is the laptop's.", ""]
+    commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "HEAD"], capture_output=True, text=True, check=True).stdout.strip()
+    parts = ["Names only: the full plan is the laptop's.", ""]
     ok = True
     c = contract()
     left = read_where_the_branch_left("origin/main") if scoped else {}
@@ -1264,9 +1202,9 @@ WORKER_BRANCH = "refs/heads/w/"
 QUEUE_GROUP = "refs/heads/gh-readonly-queue/main/"
 
 
-def presubmit(ref: str) -> int:
+def presubmit() -> int:
     """A worker branch's plan, before it goes to main (main takes direct pushes, so the branch's push is
-    where a change is planned). The plan is made with main's newest release, so rebase onto main first: a plan made on
+    where a change is planned). Rebase onto main first: a plan made on
     an older main misses what main changed since (W136, 2026-12-15: #2368 and #2381 each fit the CI apply role's policy
     in their own plan and broke main's apply together)."""
     event, run_ref = os.environ.get("GITHUB_EVENT_NAME", ""), os.environ.get("GITHUB_REF", "")
@@ -1276,7 +1214,7 @@ def presubmit(ref: str) -> int:
     if not os.environ.get("AWS_ACCESS_KEY_ID"):
         raise fail("no plan role: the plan role trusts this repository's worker branches (refs/heads/w/*) and main's "
                    "merge-queue groups only")
-    body, ok = plan_every_stack(newest(ref), sso_empty=True, scoped=True)
+    body, ok = plan_every_stack(sso_empty=True, scoped=True)
     # The edge stacks are not planned on a worker branch: their plan needs the edge tokens, which only main's
     # environment holds; they are validated, and the daily plan tells their drift.
     ok = validate_every_stack(edge_only=True) and ok
@@ -1303,21 +1241,15 @@ def notify(stack: str, commit: str, run_url: str) -> int:
 
 
 def newest(ref: str) -> str:
-    """The newest first-parent commit of `ref` whose release published its AWS image record."""
-    module = release_images()
-    images_contract = module.images_contract()
-    commits = subprocess.run(["git", "-C", str(ROOT), "rev-list", "--first-parent", f"--max-count={SEARCH_DEPTH}", ref],
-                             capture_output=True, text=True, check=True).stdout.split()
-    for commit in commits:
-        tag = images_contract["record_tag"].replace("<commit>", commit)
-        try:
-            module.registry_get(images_contract, f"manifests/{tag}", "application/vnd.oci.image.manifest.v1+json")
-        except urllib.error.HTTPError as error:
-            if error.code == 404:
-                continue
-            raise
-        return commit
-    raise fail(f"none of the last {SEARCH_DEPTH} commits of {ref} has a release with AWS images")
+    """The commit of the newest release of main that succeeded and is `ref` or older."""
+    listed = subprocess.run(["gh", "run", "list", "--workflow", RELEASE_WORKFLOW, "--branch", "main", "--status", "success", "--limit", "20",
+                             "--json", "headSha", "--jq", ".[].headSha"], cwd=ROOT, capture_output=True, text=True, check=False)
+    if listed.returncode != 0:
+        raise fail(f"gh could not list main's releases: {redact(listed.stderr).strip()[-300:]}")
+    for commit in listed.stdout.split():
+        if subprocess.run(["git", "-C", str(ROOT), "merge-base", "--is-ancestor", commit, ref], capture_output=True, check=False).returncode == 0:
+            return commit
+    raise fail(f"none of main's newest releases is {ref} or older")
 
 
 def carries(commit: str, ref: str, path: str) -> bool:
@@ -1400,9 +1332,7 @@ def main(argv: list[str] | None = None) -> int:
     for command in ("plan", "apply"):
         each = sub.add_parser(command)
         each.add_argument("stack")
-        each.add_argument("--commit", help="the release commit whose images the stack runs (40 hex), or `newest`")
-        each.add_argument("--runtime-commit", help="the release commit of the runtime image, for a rollback (aws-release-images.py)")
-        each.add_argument("--ref", default="origin/main", help="for --commit newest: the branch to search")
+        each.add_argument("--commit", help="the release the stack records (40 hex); its checkout names the images")
         each.add_argument("--summary", help="append the plan's names to this Markdown file")
         each.add_argument("--no-lock", action="store_true", help="plan without taking the state's lock (read-only)")
         each.add_argument("--from-copy", action="store_true",
@@ -1413,17 +1343,12 @@ def main(argv: list[str] | None = None) -> int:
         each.add_argument("--rollback", action="store_true", help=argparse.SUPPRESS)
         each.add_argument("--skip-unchanged", action="store_true",
                           help="plan nothing when the stack's inputs are those its record kept at its last apply (a release's run)")
-    latest = sub.add_parser("newest")
-    latest.add_argument("--ref", default="origin/main")
     chosen = sub.add_parser("target")
     chosen.add_argument("--ref", default="HEAD", help="the commit whose workflow is running")
     chosen.add_argument("--workflow", required=True, help="the running workflow's path")
-    branch = sub.add_parser("presubmit")
-    branch.add_argument("--ref", default="origin/main")
+    sub.add_parser("presubmit")
     sub.add_parser("reads", help="the digest of the files each planned stack reads in this checkout, as JSON (presubmit's comparison)")
     check = sub.add_parser("check-plans", help="plan every AWS stack without the lock (the self-check after an apply of infra/aws-ci)")
-    check.add_argument("--commit", required=True, help="the release whose images the stacks run (40 hex), or `newest`: "
-                       "the newest release of HEAD, as a worker branch's plan has")
     check.add_argument("--summary", help="append the plans' names to this Markdown file")
     back = sub.add_parser("rollback", help="apply a stack as it was before its last change")
     back.add_argument("stack")
@@ -1434,23 +1359,20 @@ def main(argv: list[str] | None = None) -> int:
     alarm.add_argument("--commit", required=True)
     alarm.add_argument("--run", required=True, help="the run's address")
     arguments = parser.parse_args(argv)
-    if arguments.command == "newest":
-        print(newest(arguments.ref))
-        return 0
     if arguments.command == "target":
         commit = target(arguments.ref, arguments.workflow)
         if commit:
             print(commit)
         return 0
     if arguments.command == "presubmit":
-        return presubmit(arguments.ref)
+        return presubmit()
     if arguments.command == "reads":
         c = contract()
         read = {name: inputs_digest(c, name, stack, None) for name, stack in planned_stacks(c).items()}
         print(json.dumps({name: digest["files"] for name, digest in read.items() if digest}))
         return 0
     if arguments.command == "check-plans":
-        body, ok = plan_every_stack(newest("HEAD") if arguments.commit == "newest" else arguments.commit)
+        body, ok = plan_every_stack()
         if arguments.summary:
             with open(arguments.summary, "a", encoding="utf-8") as handle:
                 handle.write(f"### The plan role plans every stack\n\n{body}\n")

@@ -1,5 +1,5 @@
-# The staff console as the platform account runs it: Next's standalone server. CI builds it into the signed release with
-# the other AWS images (scripts/deploy/aws-images-build.py), after scripts/ci/generate-declared.sh wrote the web's
+# The staff console as the platform account runs it: Next's standalone server. The release builds it with
+# the other AWS images (docker-bake.json), after scripts/ci/generate-declared.sh wrote the web's
 # generated files (src/lib/listing-report.json, src/lib/sido-lanes.json). Its settings are read at run time
 # (web/src/server/settings.ts), never at build. The context is the repository root, where the webs' one lock is.
 FROM node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f AS builder
@@ -22,7 +22,7 @@ WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3120 HOSTNAME=0.0.0.0
 COPY --from=builder /repo/consoles/dawneer/web/.next/standalone /app
 COPY --from=builder /repo/consoles/dawneer/web/.next/static /app/consoles/dawneer/web/.next/static
-# One executable, which the release's start check runs with no settings (scripts/deploy/aws-images-build.py).
+# One executable, which the release's start check runs with no settings (scripts/deploy/image_checks.py).
 RUN printf '#!/bin/sh\nexec node /app/consoles/dawneer/web/server.js "$@"\n' >/usr/local/bin/dawneer-console \
     && chmod 0755 /usr/local/bin/dawneer-console
 USER 10001:10001

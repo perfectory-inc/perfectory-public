@@ -191,9 +191,8 @@ class TheWindowAndTheWitness(unittest.TestCase):
         root = PLATFORM.parents[1]
         dockerfile = (PLATFORM / "orchestration" / "deploy" / "Dockerfile.aws").read_text(encoding="utf-8")
         self.assertIn(f"COPY --from=foundation-cosign:local --chmod=0755 /cosign {audit.COSIGN}", dockerfile)
-        build = (root / "scripts" / "deploy" / "aws-images-build.py").read_text(encoding="utf-8")
-        self.assertIn('"foundation-cosign:local": str(cosign)', build)
-        self.assertIn('COSIGN_PINS = ("tools/cosign.env", "tools/pinned-artifacts.json")', build)
+        bake = json.loads((root / "docker-bake.json").read_text(encoding="utf-8"))
+        self.assertEqual(bake["target"]["code-location"]["contexts"]["foundation-cosign:local"], ".build/cosign")
 
     def test_the_two_assets_are_defined_only_while_the_contract_turns_them_on(self):
         try:

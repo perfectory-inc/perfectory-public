@@ -12,7 +12,7 @@ locals {
   databases = local.env.databases
   own       = local.databases.instance
   # psql comes from the platform's mirror of the version contract's postgres image.
-  postgres_image = "${local.platform.images.repository}@${local.versions.container_images["postgres:17-alpine"]}"
+  postgres_image = "${local.image_mirrors}@${local.versions.container_images["postgres:17-alpine"]}"
   database = {
     address         = aws_db_instance.catalog.address
     port            = aws_db_instance.catalog.port

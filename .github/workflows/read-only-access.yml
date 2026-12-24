@@ -5,8 +5,7 @@ name: read-only-access
 # fails, naming each entry, only when a new version adds a data read the floor does not refuse
 # (scripts/ci/read_only_drift.py). `alert` tells Slack #alerts once per change of that verdict through the platform's
 # alarm topic (scripts/ci/ci_alert.py, W123). A run that cannot read the policy or AWS's service reference is no
-# verdict. It gates no pull request and decides no deploy (scripts/deploy/release_checks.py: a schedule's run is a
-# report).
+# verdict. It gates no pull request and decides no deploy.
 on:
   schedule:
     - cron: "41 18 * * *"

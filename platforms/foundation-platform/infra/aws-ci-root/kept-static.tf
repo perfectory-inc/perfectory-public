@@ -1,7 +1,7 @@
 # The web's static files of the releases a window may still have open (contract gongzzang_app.kept_static): made here,
 # as the members' papers' bucket (tls-only.tf), because the front reads it by a bucket policy, which no CI role may set.
 # CloudFront signs its question as the distribution that asks, so only this account's distributions read it, and only
-# below the prefix. aws-apply's own role puts the files (infra/aws-ci apply.tf KeepTheWebsStaticFiles).
+# below the prefix. The images' role puts the files (infra/aws-ci images.tf KeepTheWebsStaticFiles).
 
 locals {
   kept_static = local.contract.gongzzang_app.kept_static

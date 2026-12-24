@@ -2,16 +2,18 @@
 # The repository's one advisory check (RustSec is in OSV), under the one allow list osv-scanner.toml.
 #
 #   osv-scan.sh               what a change brings: OSV-Scanner's own PR mode scans the tracked lockfiles at the
-#                             change's base and at its head and fails only on what the head adds. A push decides
-#                             a deploy (scripts/deploy/release_checks.py), so an advisory published today on
-#                             code main already had must not fail it (2026-12-01: every deploy was refused).
+#                             change's base and at its head and fails only on what the head adds: an advisory
+#                             published today on code main already had must not fail it (2026-12-01: every deploy
+#                             was refused).
 #   osv-scan.sh sarif <path>  what main has: the full scan as SARIF, which dependency-advisories.yml files as
 #                             code scanning alerts every day. Findings are not a failure, a scan that did not
 #                             complete is.
-#   osv-scan.sh images <path> how many known vulnerabilities each image AWS runs holds (its operating system's
-#                             packages too, which no lockfile names) and how many have a fix, as Markdown, and
-#                             each critical or high one with a fix in the log; counted, never judged. A scan that
-#                             did not complete fails.
+#   osv-scan.sh images <path> how many known vulnerabilities each public image AWS's are built from holds, and each
+#                             one AWS runs as it is (operating systems' packages too, which no lockfile names), and
+#                             how many have a fix, as Markdown, and each critical or high one with a fix in the log;
+#                             counted, never judged. A scan that did not complete fails. Our own images are in a
+#                             private registry, whose every download is paid for: their packages are the lockfiles'
+#                             and what a Dockerfile installs afresh each time its base is raised.
 #
 # Upstream's reusable PR workflow checks out $GITHUB_BASE_REF, which GitHub sets only for pull
 # requests. This runs the same two binaries with the base commit the event names.
@@ -82,7 +84,7 @@ fi
 
 if [[ "${1:-}" == images ]]; then
   mkdir -p "${2%/*}"
-  python3 scripts/deploy/aws-release-images.py --newest >"$work/images"
+  python3 scripts/deploy/images.py bases >"$work/images"
   bash scripts/ci/docker-pull.sh "$OSV_IMAGE"
   printf '| image | platform | found | critical | high | fixable | fixable critical | fixable high |\n|---|---|---|---|---|---|---|---|\n' >"$2"
   while read -r name platform image; do

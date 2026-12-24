@@ -23,6 +23,13 @@ data "aws_iam_policy_document" "images" {
     ]
     resources = ["arn:aws:ecr:${local.region}:${local.account}:repository/${local.ci.images.repository_prefix}*"]
   }
+  # The static files of a release's web, for the windows of older releases (infra/aws-ci-root kept-static.tf): put, never
+  # read or deleted. Not a deploy role: the fixed layer lets none of them read an image (reads.tf NoWorkloadData).
+  statement {
+    sid       = "KeepTheWebsStaticFiles"
+    actions   = ["s3:PutObject"]
+    resources = [local.kept_static]
+  }
 }
 
 resource "aws_iam_role_policy" "images" {

@@ -6,13 +6,13 @@ name: security-alerts
 # (scripts/ci/ci_alert.py; AWS Chatbot, the route the AWS apply alarms take). Until 2026-12-04 the data host's
 # service checks read the same sources and relayed them. A count
 # says that an alert is open, not which: run annotations are public, and the alert itself stays on the security
-# tab. It gates no pull request and decides no deploy (scripts/deploy/release_checks.py: a schedule's run is a report).
+# tab. It gates no pull request and decides no deploy.
 on:
   # After each release build of main as well as hourly: GitHub runs this repository's schedules about once a day
   # (main-health.yml, W123o). No Actions event says a Dependabot or code scanning alert opened (docs, events that
   # trigger workflows), so a new one waits for the next run; GitHub also emails Dependabot alerts to admins.
   workflow_run:
-    workflows: [foundation-release-build]
+    workflows: [release]
     types: [completed]
     branches: [main]
   schedule:

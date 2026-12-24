@@ -40,7 +40,6 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from main_health import GitHubUnreadable, annotate, api, failed_jobs, redact  # noqa: E402  (redact: the shared orchestration/redaction/redact.py)
-from rerun_runner_failures import job_log  # noqa: E402
 
 
 MIGRATION = re.compile(r"(^|/)migrations/[^/]+\.sql$")  # every area's and service's sqlx migrations
@@ -53,6 +52,9 @@ FAILED_TEST = re.compile(r"^\S+Z\s+(?:(?:FAIL|TIMEOUT) \[[^]]*\]|FAILED|(?:FAIL|
 COLOUR = re.compile(r"\x1b\[[0-9;]*m")
 NAMED_TESTS = 5
 POLL_SECONDS = 60
+# A job's log is not served for a while after its run completes.
+LOG_TRIES = 5
+LOG_WAIT_SECONDS = 20
 
 
 class Refused(Exception):
@@ -77,6 +79,19 @@ def subject(sha: str) -> str:
 def failed_tests(log: str) -> list[str]:
     """The tests a job's log names as failed, each once, the first NAMED_TESTS."""
     return list(dict.fromkeys(name.strip()[:160] for name in FAILED_TEST.findall(COLOUR.sub("", log))))[:NAMED_TESTS]
+
+
+def job_log(repo: str, job: dict, wait=time.sleep) -> str:
+    """The job's log, or "" when GitHub does not serve it after LOG_TRIES tries."""
+    for attempt in range(LOG_TRIES):
+        out = subprocess.run(["gh", "api", f"repos/{repo}/actions/jobs/{job['id']}/logs"], capture_output=True,
+                             text=True, encoding="utf-8", errors="replace", check=False)
+        if out.returncode == 0:
+            return out.stdout
+        warn(f"job {job['id']}'s log not served (gh exit {out.returncode})")
+        if attempt + 1 < LOG_TRIES:
+            wait(LOG_WAIT_SECONDS)
+    return ""
 
 
 def passed_on_a_second_try(repo: str, runs: list[str], wait=time.sleep) -> list[str] | None:

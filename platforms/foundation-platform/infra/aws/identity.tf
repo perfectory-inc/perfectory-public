@@ -25,9 +25,9 @@
 # identity-api (the staff's sessions and policy decisions over the identity ledger) runs in the staff plane's task
 # (staff.tf), on its loopback beside its one caller, as on the data host. The issuer's DNS is infra/identity-edge (contract identity.serving).
 #
-# Everything that runs waits for the release's identity image (var.identity_image): the record of that release also
-# mirrored Zitadel's, Login V2's, cloudflared's and the AWS CLI's images (images.mirrors), so a plan before it makes
-# the databases and secrets only.
+# Everything that runs waits for the identity image (var.identity_image): the release also mirrors Zitadel's,
+# Login V2's, cloudflared's and the AWS CLI's images (images.mirrors). Without it a plan makes the databases and
+# secrets only.
 
 locals {
   identity          = local.contract.identity
@@ -37,14 +37,14 @@ locals {
   identity_issuer   = jsondecode(file("${path.module}/../../../identity-platform/config/identity-runtime-endpoints.contract.json")).public_issuer
   identity_platform = "${path.module}/../../../identity-platform"
   # Zitadel and Login V2, one version (Zitadel's releases: the login is released with the core). Pinned here by digest
-  # (tools/technology-versions.contract.json keeps it equal); run from their mirror in the release package (images.mirrors).
+  # (tools/technology-versions.contract.json keeps it equal); run from their mirror in the private registry (images.mirrors).
   zitadel_pins = {
     zitadel = "ghcr.io/zitadel/zitadel:v4.23.2@sha256:4faf6b9c782592d2292f608baa730b9f93d24bba0104d0eb77475e7f6be95323"
     login   = "ghcr.io/zitadel/zitadel-login:v4.23.2@sha256:a1fb209813750e6ca03b04d204c90c854d9b41ad3faa9951895ad9dc493873bf"
   }
   identity_images = merge(
-    { for name, pin in local.zitadel_pins : name => "${local.contract.images.repository}@${split("@", pin)[1]}" },
-    { for name, reference in local.identity.sidecar_images : name => "${local.contract.images.repository}@${local.versions.container_images[reference]}" },
+    { for name, pin in local.zitadel_pins : name => "${local.image_mirrors}@${split("@", pin)[1]}" },
+    { for name, reference in local.identity.sidecar_images : name => "${local.image_mirrors}@${local.versions.container_images[reference]}" },
   )
   identity_logs = {
     logDriver = "awslogs"

@@ -1,5 +1,5 @@
-# The Gongzzang web as the platform account runs it: Next's standalone server. CI builds it into the signed release
-# with the other AWS images (scripts/deploy/aws-images-build.py), after scripts/ci/generate-declared.sh wrote the
+# The Gongzzang web as the platform account runs it: Next's standalone server. The release builds it
+# with the other AWS images (docker-bake.json), after scripts/ci/generate-declared.sh wrote the
 # web's generated files (lib/platform-hosts.json, lib/deals/deal-filters.json, lib/listings/listing-filters.json, lib/listings/listing-report.json). One image serves every
 # environment: what differs between them is read at run time (lib/env.ts), never inlined at build. The context is the
 # repository root, where the webs' one lock is; Dockerfile.dockerignore keeps the rest of the repository out.
@@ -38,7 +38,7 @@ ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3000 HOSTNAME=0.0.0.0
 COPY --from=builder /repo/products/gongzzang/apps/web/.next/standalone /app
 COPY --from=builder /repo/products/gongzzang/apps/web/.next/static /app/products/gongzzang/apps/web/.next/static
 COPY --from=builder /repo/products/gongzzang/apps/web/public /app/products/gongzzang/apps/web/public
-# One executable, which the release's start check runs with no settings (scripts/deploy/aws-images-build.py).
+# One executable, which the release's start check runs with no settings (scripts/deploy/image_checks.py).
 RUN printf '#!/bin/sh\nexec node /app/products/gongzzang/apps/web/server.js "$@"\n' >/usr/local/bin/gongzzang-web \
     && chmod 0755 /usr/local/bin/gongzzang-web
 USER 10001:10001

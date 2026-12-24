@@ -36,18 +36,16 @@ jobs:
         with:
           sarif_file: target/supply-chain/osv.sarif
           category: osv-scanner
-  # The images AWS runs, their operating systems' packages too, which no lockfile names: how many known
-  # vulnerabilities each holds, in the run's summary. It counts and gates nothing.
+  # The public images AWS's are built from and the ones it runs as they are, their operating systems' packages too, which
+  # no lockfile names: how many known vulnerabilities each holds, in the run's summary. It counts and gates nothing.
   images:
-    name: Vulnerabilities in the deployed images (count)
+    name: Vulnerabilities in the images under ours (count)
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           persist-credentials: false
-          # Back to the newest commit with a release.
-          fetch-depth: 200
       # BuildKit's own rules, without building: a warning is listed, never judged.
       - name: Check every Dockerfile
         run: |
