@@ -10,7 +10,7 @@
     "roster_reason": "A broker office is a reference to the roster office of its key (sigungu_code, registration_no): a read joins the roster's current row (retired_by_load_id IS NULL) for the office's name and standing, so a closed office reads as closed the day the roster says so.",
     "claims": {
       "failures_per_day": 5,
-      "reason": "An office, or a business, is claimed by a member's identity verification (본인인증): its name, which is compared with the roster or the National Tax Service's record and never kept, and the office's registration number or the business's number and opening date. One limit counts both kinds of refused claims. A member whose claims were refused this many times in the last 24 hours is refused before the verification is asked, so no one guesses a name and number pair by retrying."
+      "reason": "An office, or a business, is claimed by the member's own name, the one their identity verification (본인인증) gave as they joined and whose keyed hash alone is kept, compared with the roster or the National Tax Service's record, and the office's registration number or the business's number and opening date. One limit counts both kinds of refused claims. A member whose claims were refused this many times in the last 24 hours is refused before anything is asked, so no one guesses a name and number pair by retrying."
     },
     "invites": {
       "days": 30,
@@ -101,10 +101,10 @@
       }
     },
     "BusinessClaim": {
-      "description": "사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 모두 맞아야(valid 01) 하고, 계속사업자여야 한다. 대표자명은 본인인증 결과의 실명이고(폼의 이름이 아니다) 비교에만 쓰고 남기지 않는다. 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 공백만 무시하고 글자를 그대로 맞춘다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState).",
+      "description": "사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 모두 맞아야(valid 01) 하고, 계속사업자여야 한다. 대표 본인의 신청이면 대표자명이 가입 때 본인인증한 이름과 같아야 하고, 신청 때 본인인증을 다시 하지 않는다(이름을 바꿨거나 이름이 남아 있지 않으면 본인인증을 다시 한다). 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 공백만 무시하고 글자를 그대로 맞춘다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["business_no", "start_date", "trade_name", "address", "identity_token"],
+      "required": ["business_no", "start_date", "trade_name", "address", "representative_name"],
       "x-member": { "request": true },
       "properties": {
         "business_no": { "description": "사업자등록번호 10자리(하이픈 없이).", "type": "string", "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
@@ -113,19 +113,18 @@
         "address": { "description": "사업자등록증의 사업장 소재지, 적힌 그대로(동·층·호까지). 맞으면 사업자 정보로 신청에 남는다.", "type": "string", "minLength": 1, "maxLength": 300, "x-member": { "pii": "sensitive" } },
         "main_sector": { "description": "사업자등록증의 주업태(첫 업태), 적힌 그대로. 있으면 국세청 진위확인에 같이 보내고(b_sector), 맞지 않아도 거절하지 않고 빼고 다시 묻는다. 국세청이 맞다 한 것만 신청에 남는다. 부동산 중개면 중개사무소로 판정한다.", "type": "string", "maxLength": 100, "x-member": { "pii": "none" } },
         "main_item": { "description": "사업자등록증의 주종목(첫 종목), 적힌 그대로. main_sector 와 같이 다룬다(b_type).", "type": "string", "maxLength": 100, "x-member": { "pii": "none" } },
-        "identity_token": { "description": "본인인증 결과 토큰 \"<handle>.<web_transaction_id>\": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } },
-        "agent": { "description": "회사 담당자(대표가 아닌 사람)의 신청: 대표자명과 위임장·인감증명서. 있으면 국세청에 이 대표자명으로 묻고, 맞으면 직원이 서류를 확인한다(delegated). 대표 본인이면 뺀다.", "$ref": "#/$defs/BusinessAgent", "x-member": { "pii": "identity" } },
+        "representative_name": { "description": "사업자등록증의 대표자명, 적힌 그대로. 대표 본인이면 가입 때 본인인증한 이름과 같아야 한다(띄어쓰기는 따지지 않는다). 국세청에 이 이름으로 묻고, 잠근 값(해시)만 남긴다.", "type": "string", "minLength": 1, "maxLength": 50, "x-member": { "pii": "identity" } },
+        "agent": { "description": "회사 담당자(대표가 아닌 사람)의 신청: 위임장·인감증명서. 있으면 대표자명을 본인인증한 이름과 견주지 않고, 국세청이 맞다 하면 직원이 서류를 확인한다(delegated). 대표 본인이면 뺀다.", "$ref": "#/$defs/BusinessAgent", "x-member": { "pii": "identity" } },
         "corp_no": { "description": "법인이면 사업자등록증의 법인등록번호 13자리(하이픈 있어도 됨). 있으면 국세청 진위확인에 같이 보내(corp_no) 맞아야 하고, 신청에 남아 직거래 매물 등기부의 법인 소유자와 맞춘다. 개인사업자면 뺀다.", "type": "string", "pattern": "^[0-9]{6}-?[0-9]{7}$", "x-member": { "pii": "none" } }
       }
     },
     "BusinessAgent": {
-      "description": "회사 담당자의 사업자 인증 신청 쪽(인증 브리프 12.0z, 사장 12-02): 국세청은 이 대표자명으로 묻고(본인인증 실명이 아니다, 비교에만 쓰고 남기지 않는다), 맞으면 직원이 위임장과 인감증명서를 보고 받거나 거절한다. 서류는 POST /v1/members/me/business-documents 로 먼저 올린 이 회원의 것이어야 한다.",
+      "description": "회사 담당자의 사업자 인증 신청 쪽(인증 브리프 12.0z, 사장 12-02): 국세청이 신청의 대표자명을 맞다 하면 직원이 위임장과 인감증명서를 보고 받거나 거절한다. 서류는 POST /v1/members/me/business-documents 로 먼저 올린 이 회원의 것이어야 한다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["representative_name", "power_of_attorney", "seal_certificate"],
+      "required": ["power_of_attorney", "seal_certificate"],
       "x-member": { "request": true },
       "properties": {
-        "representative_name": { "description": "사업자등록증의 대표자명, 적힌 그대로.", "type": "string", "minLength": 1, "maxLength": 50, "x-member": { "pii": "identity" } },
         "power_of_attorney": { "description": "올린 위임장(kind power_of_attorney)의 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "seal_certificate": { "description": "올린 대표의 인감증명서(kind seal_certificate)의 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } }
       }
@@ -269,13 +268,13 @@
       }
     },
     "IdentityRecord": {
-      "description": "본인인증이 없는 회원이 한 번 본인인증한다(옛 공짱에서 CI 없이 가져온 회원).",
+      "description": "본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름을 바꿨거나 이름이 남아 있지 않은 회원이 다시 한다.",
       "type": "object",
       "additionalProperties": false,
       "required": ["identity_token"],
       "x-member": { "request": true },
       "properties": {
-        "identity_token": { "description": "본인인증 결과 토큰 \"<handle>.<web_transaction_id>\". 회원 서비스가 CI 를 받고 그 HMAC 만 남긴다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
+        "identity_token": { "description": "본인인증 결과 토큰 \"<handle>.<web_transaction_id>\". 회원 서비스가 CI 와 이름을 받고 그 HMAC 만 남긴다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
       }
     },
     "IdentityVerification": {
@@ -289,7 +288,7 @@
       }
     },
     "BusinessClaimState": {
-      "description": "국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 예전 규칙으로 다른 대표가 있어 직원 확인을 기다린 신청(지금은 국세청이 맞다고 한 대표가 사업자를 이어받고 옛 대표는 빠지며 알림을 받는다, 사장 12-02), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다, delegated 회사 담당자의 신청이라 직원이 위임장·인감증명서를 확인한다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다.",
+      "description": "국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 시험 회원이 신청했는데 다른 대표가 있어 직원 확인을 기다린다(회원의 신청은 국세청이 맞다고 한 대표가 사업자를 이어받고 옛 대표는 빠지며 알림을 받는다, 사장 12-02), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다, delegated 회사 담당자의 신청이라 직원이 위임장·인감증명서를 확인한다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다.",
       "type": "object",
       "additionalProperties": false,
       "required": ["claim_id", "business_no", "trade_name", "state", "claimed_at", "decided_at"],
@@ -297,7 +296,7 @@
         "claim_id": { "description": "신청 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "business_no": { "description": "사업자등록번호 10자리.", "type": "string", "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
         "trade_name": { "description": "국세청이 맞다고 한 상호.", "type": "string", "x-member": { "pii": "none" } },
-        "state": { "description": "checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 예전 규칙으로 다른 대표가 있어 직원 확인(지금은 이어받음), address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, delegated 담당자 신청이라 위임장·인감증명서 직원 확인, refused 직원이 서류를 보고 거절.", "enum": ["checking", "joined", "broker_office", "represented", "address_unchecked", "named_in_building", "delegated", "refused"], "x-member": { "pii": "none" } },
+        "state": { "description": "checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 시험 회원의 신청이고 다른 대표가 있어 직원 확인(회원의 신청은 이어받음), address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, delegated 담당자 신청이라 위임장·인감증명서 직원 확인, refused 직원이 서류를 보고 거절.", "enum": ["checking", "joined", "broker_office", "represented", "address_unchecked", "named_in_building", "delegated", "refused"], "x-member": { "pii": "none" } },
         "claimed_at": { "description": "신청한 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
         "decided_at": { "description": "정해진 때(직원이 정했으면 그때). checking 이면 null.", "type": ["string", "null"], "format": "date-time", "x-member": { "pii": "none" } }
       }
@@ -477,24 +476,24 @@
       }
     },
     "BrokerageClaim": {
-      "description": "대표의 사무소 인증: 본인인증 결과의 실명과 중개사무소 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 소속 공인중개사·중개보조원은 사무소 초대 코드로 든다(BrokerageJoin). 실명은 비교에만 쓰고 남기지 않는다.",
+      "description": "대표의 사무소 인증: 가입 때 본인인증한 이름과 중개사무소 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 소속 공인중개사·중개보조원은 사무소 초대 코드로 든다(BrokerageJoin).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["registration_no", "identity_token"],
+      "required": ["registration_no", "representative_name"],
       "x-member": { "request": true },
       "properties": {
         "registration_no": { "description": "중개사무소 등록번호 (법정 게시 정보).", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
-        "identity_token": { "description": "본인인증 결과 토큰 \"<handle>.<web_transaction_id>\": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
+        "representative_name": { "description": "사무소 대표자명, 곧 신청하는 회원의 이름. 가입 때 본인인증한 이름과 같아야 하고(띄어쓰기는 따지지 않는다), 이 이름을 명부에서 찾는다. 남기지 않는다.", "type": "string", "minLength": 1, "maxLength": 50, "x-member": { "pii": "identity" } }
       }
     },
     "BrokerageJoin": {
-      "description": "사무소 초대 코드로 합류: 코드가 대표의 동의라서 대표가 받는 단계는 없다. 본인인증 결과의 실명이 중개사 명부의 그 사무소에 있으면 명부의 직위(소속 공인중개사·중개보조원)로, 없으면 중개보조원으로 시작하고, 직위는 대표가 정한다. 실명은 명부와 비교에만 쓰고 남기지 않는다.",
+      "description": "사무소 초대 코드로 합류: 코드가 대표의 동의라서 대표가 받는 단계는 없다. 가입 때 본인인증한 이름이 중개사 명부의 그 사무소에 있으면 명부의 직위(소속 공인중개사·중개보조원)로, 없으면 중개보조원으로 시작하고, 직위는 대표가 정한다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["identity_token"],
+      "required": ["name"],
       "x-member": { "request": true },
       "properties": {
-        "identity_token": { "description": "본인인증 결과 토큰 \"<handle>.<web_transaction_id>\": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 와 실명을 받는다. 시작한 로그인만, 10분 안에, 한 번.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
+        "name": { "description": "합류하는 회원의 이름. 가입 때 본인인증한 이름과 같아야 하고(띄어쓰기는 따지지 않는다), 이 이름을 명부에서 찾는다. 남기지 않는다.", "type": "string", "minLength": 1, "maxLength": 50, "x-member": { "pii": "identity" } }
       }
     },
     "BrokerageInvite": {
@@ -701,13 +700,13 @@
       "description": "직원 확인을 기다리는 사업자 인증 신청 하나. 주소는 개인 값이라 싣지 않는다(직원은 서류에서 본다).",
       "type": "object",
       "additionalProperties": false,
-      "required": ["claim_id", "member_id", "business_no", "trade_name", "outcome", "roster_office", "documents", "papers_unpainted", "claimed_at", "representatives"],
+      "required": ["claim_id", "member_id", "business_no", "trade_name", "outcome", "roster_office", "documents", "papers_unpainted", "claimed_at", "test_member", "representatives"],
       "properties": {
         "claim_id": { "description": "신청 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "member_id": { "description": "신청한 회원 id.", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "business_no": { "description": "사업자등록번호 10자리.", "type": "string", "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
         "trade_name": { "description": "국세청이 맞다고 한 상호.", "type": "string", "x-member": { "pii": "none" } },
-        "outcome": { "description": "represented 예전 규칙으로 다른 회원이 이미 대표(지금은 새 신청이 이어받아 이 대기열에 안 옴), address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음), delegated 회사 담당자가 위임장·인감증명서를 냈다(documents).", "enum": ["represented", "address_unchecked", "named_in_building", "delegated"], "x-member": { "pii": "none" } },
+        "outcome": { "description": "represented 시험 회원의 신청이고 다른 회원이 이미 대표(회원의 신청은 이어받아 이 대기열에 안 옴), address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음), delegated 회사 담당자가 위임장·인감증명서를 냈다(documents).", "enum": ["represented", "address_unchecked", "named_in_building", "delegated"], "x-member": { "pii": "none" } },
         "roster_office": {
           "description": "named_in_building 의 근거: 같은 건물(장소)과 대표 이름이 맞은 명부 사무소. 그 밖에는 null.",
           "type": ["object", "null"],
@@ -732,6 +731,7 @@
         },
         "papers_unpainted": { "description": "참이면 이 신청의 서류나 그 회원의 등록증에 주민등록번호를 아직 다 가리지 않은 것이 있어 결정할 수 없다. 먼저 가린다.", "type": "boolean", "x-member": { "pii": "none" } },
         "claimed_at": { "description": "신청한 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } },
+        "test_member": { "description": "참이면 시험 회원의 신청이다(aws-platform.contract.json identity.synthetic_members): 본인인증 없이 신청했고, 출시일에 회원과 함께 지워진다.", "type": "boolean", "x-member": { "pii": "none" } },
         "representatives": { "description": "지금 그 사업자의 대표인 회원 id.", "type": "array", "items": { "type": "string", "format": "uuid" }, "x-member": { "pii": "none" } }
       }
     },
@@ -815,7 +815,7 @@
         "published": { "description": "필수 종류마다 지금의 판이 있으면 true.", "type": "boolean", "x-member": { "pii": "none" } },
         "required": { "description": "동의해야 그 행동을 하는 판.", "type": "array", "items": { "$ref": "#/$defs/ConsentTerms" }, "x-member": { "pii": "none" } },
         "offered": { "description": "같이 묻는 선택 판(기본 해제).", "type": "array", "items": { "$ref": "#/$defs/ConsentTerms" }, "x-member": { "pii": "none" } },
-        "identity_ready": { "description": "지금 본인인증을 받을 수 있나. false 면 본인인증 기관이 아직 이어지지 않아 본인인증 시작이 503 이다: 가입과 신청 화면이 처음부터 준비 중이라고 말한다.", "type": "boolean", "x-member": { "pii": "none" } }
+        "identity_ready": { "description": "지금 본인인증을 받을 수 있나. false 면 본인인증 기관이 아직 이어지지 않아 본인인증 시작이 503 이다: 본인인증을 하는 가입과 본인인증 다시 하기 화면이 처음부터 준비 중이라고 말한다. 사업자·중개사 신청과 합류에는 본인인증이 필요 없다.", "type": "boolean", "x-member": { "pii": "none" } }
       }
     },
     "NewConsent": {

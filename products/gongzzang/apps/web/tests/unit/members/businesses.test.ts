@@ -36,11 +36,12 @@ describe("사업자 인증", () => {
       startDate: "2020-01-01",
       tradeName: " 합성 상회 ",
       address: " 예시도 예시시 예시로 99, 3층 301호 ",
+      representativeName: " 합성 대표 ",
       mainSector: " 도매 및 소매업 ",
       mainItem: "",
       corpNo: " 110111-1234567 ",
     };
-    expect(await claimBusiness(certificate, "token")).toEqual(claim);
+    expect(await claimBusiness(certificate)).toEqual(claim);
     expect(post).toHaveBeenCalledWith({
       json: {
         business_no: "9999900001",
@@ -49,13 +50,13 @@ describe("사업자 인증", () => {
         address: "예시도 예시시 예시로 99, 3층 301호",
         main_sector: "도매 및 소매업",
         main_item: "",
-        identity_token: "token",
+        representative_name: "합성 대표",
         corp_no: "110111-1234567",
       },
     });
   });
 
-  it("회사 담당자는 대표자명과 서류 id 를 함께 보내요", async () => {
+  it("회사 담당자는 서류 id 를 함께 보내요", async () => {
     const claim = {
       claim_id: "c",
       business_no: "9999900001",
@@ -70,13 +71,13 @@ describe("사업자 인증", () => {
       startDate: "2020-01-01",
       tradeName: "합성 상회",
       address: "예시도 예시시 예시로 99",
+      representativeName: "합성 대표",
       mainSector: "",
       mainItem: "",
     };
-    const agent = { representativeName: " 합성 대표 ", powerOfAttorney: "p", sealCertificate: "s" };
-    expect(await claimBusiness(certificate, "token", agent)).toEqual(claim);
+    const agent = { powerOfAttorney: "p", sealCertificate: "s" };
+    expect(await claimBusiness(certificate, agent)).toEqual(claim);
     expect(post.mock.calls[0]?.[0].json.agent).toEqual({
-      representative_name: "합성 대표",
       power_of_attorney: "p",
       seal_certificate: "s",
     });
@@ -95,10 +96,11 @@ describe("사업자 인증", () => {
       startDate: "2020-01-01",
       tradeName: "가",
       address: "나",
+      representativeName: "다",
       mainSector: "",
       mainItem: "",
     };
-    expect(await claimBusiness(certificate, "token")).toEqual(membership);
+    expect(await claimBusiness(certificate)).toEqual(membership);
   });
 
   it("사업자번호를 000-00-00000 으로 보여 줘요", () => {

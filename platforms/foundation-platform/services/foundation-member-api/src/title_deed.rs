@@ -87,7 +87,8 @@ fn whole(name: &str, front: &str, back: &str) -> Option<String> {
     .then_some(number)
 }
 
-fn compact(text: &str) -> String {
+/// `text` without its spaces, as names are compared.
+pub(crate) fn compact(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
@@ -319,9 +320,10 @@ pub async fn ownership(
             .await?;
         if kind == KIND {
             // The name the agency returned, never one the member typed.
-            let lister: Option<Option<Vec<u8>>> = sqlx::query_scalar(
-                "SELECT name_hash FROM member.identity_verification WHERE member_id = $1",
-            )
+            let lister: Option<Option<Vec<u8>>> = sqlx::query_scalar(&format!(
+                "SELECT {} FROM member.identity_verification v WHERE v.member_id = $1",
+                crate::identity::NAME_HASH
+            ))
             .bind(member_id)
             .fetch_optional(pool)
             .await?;

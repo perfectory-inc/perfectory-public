@@ -196,7 +196,7 @@ function claimNow(r: BusinessRequest): [string, string][] {
 	return [
 		["사업자", `${businessNo(r.business_no)} ${r.trade_name}`],
 		["기다리는 까닭", OUTCOME_LABEL[r.outcome]],
-		["신청한 회원", r.member_id],
+		["신청한 회원", r.test_member ? `${r.member_id} (시험 회원)` : r.member_id],
 		["지금 대표", r.representatives.join(", ") || "없음"],
 	];
 }
@@ -307,8 +307,8 @@ export function BusinessRequests({
 										className="font-mono underline"
 									>
 										{r.member_id}
-									</button>{" "}
-									·{" "}
+									</button>
+									{r.test_member && <strong> 시험 회원</strong>} ·{" "}
 									<Certificates
 										client={client}
 										memberId={r.member_id}

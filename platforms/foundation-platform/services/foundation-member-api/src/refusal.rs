@@ -25,7 +25,7 @@ pub enum Reason {
     IdentityMismatch,
     /// The verification would send the person back to a page that is not ours.
     ReturnUrlRefused,
-    /// The member has no identity verification to compare with.
+    /// The member has no identity verification, or none that kept a name to compare with.
     NotVerified,
     /// A version the action asks for is not consented to.
     ConsentRequired,
@@ -272,9 +272,10 @@ impl Refused for Refusal {
 
     fn detail(&self) -> Cow<'static, str> {
         match self {
-            Self::Invalid => "등록번호를 다시 확인해 주세요.",
-            Self::IdentityRefused => "본인인증을 확인하지 못했습니다. 다시 인증해 주세요.",
-            Self::IdentityMismatch => "이 회원의 본인인증이 아닙니다.",
+            Self::Invalid => "등록번호와 이름을 다시 확인해 주세요.",
+            Self::NameMismatch => {
+                "적은 이름이 본인인증한 이름과 다릅니다. 이름을 바꿨으면 본인인증을 다시 해 주세요."
+            }
             Self::NoMatch(_) => "명부의 그 사무소에 본인인증한 이름이 없습니다.",
             Self::OfficeNotOpen => "명부에 영업중인 사무소가 아닙니다.",
             Self::NotRepresentative => {
@@ -298,9 +299,10 @@ impl Refused for BusinessRefusal {
 
     fn detail(&self) -> Cow<'static, str> {
         match self {
-            Self::Invalid => "사업자번호·개업일·상호·주소를 다시 확인해 주세요.",
-            Self::IdentityRefused => "본인인증을 확인하지 못했습니다. 다시 인증해 주세요.",
-            Self::IdentityMismatch => "이 회원의 본인인증이 아닙니다.",
+            Self::Invalid => "사업자번호·개업일·상호·주소·대표자명을 다시 확인해 주세요.",
+            Self::NameMismatch => {
+                "적은 대표자명이 본인인증한 이름과 다릅니다. 대표가 아니면 담당자로 신청하고, 이름을 바꿨으면 본인인증을 다시 해 주세요."
+            }
             Self::NoMatch => "국세청 기록과 맞지 않습니다. 등록증에 적힌 그대로 적어 주세요.",
             Self::Suspended => "휴업 중인 사업자입니다.",
             Self::Closed => "폐업한 사업자입니다.",

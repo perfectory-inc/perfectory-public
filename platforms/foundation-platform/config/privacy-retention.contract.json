@@ -41,8 +41,8 @@
       "kind": "identity_verification",
       "on_leave": "erase",
       "days": null,
-      "basis": "개인정보 보호법 제21조. The HMAC of the CI a verification returned, never the CI; what a leaving keeps of it is rejoin_check's.",
-      "stores": ["member.identity_verification"]
+      "basis": "개인정보 보호법 제21조. The HMAC of the CI a verification returned, never the CI, and the keyed hash of the name it gave, with each name a later verification gave (gone with the verification's row); what a leaving keeps of it is rejoin_check's.",
+      "stores": ["member.identity_verification", "member.verified_name"]
     },
     {
       "kind": "member_anchor",

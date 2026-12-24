@@ -1,6 +1,6 @@
 "use client";
 
-import { Checkbox, Field, FileUpload, Input } from "@gongzzang/ui";
+import { Checkbox, FileUpload } from "@gongzzang/ui";
 import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type Dispatch, type SetStateAction, useState } from "react";
@@ -15,17 +15,14 @@ import {
 
 /** 회사 담당자의 신청 쪽, 채우는 중: 서류는 올린 뒤에야 id 가 있어요. */
 export interface AgentDraft {
-  representativeName: string;
   powerOfAttorney: string | null;
   sealCertificate: string | null;
 }
 
 /** 다 채운 담당자 신청 쪽, 아니면 null. */
 export function readyAgent(draft: AgentDraft): BusinessAgent | null {
-  const { representativeName, powerOfAttorney, sealCertificate } = draft;
-  return representativeName.trim() && powerOfAttorney && sealCertificate
-    ? { representativeName, powerOfAttorney, sealCertificate }
-    : null;
+  const { powerOfAttorney, sealCertificate } = draft;
+  return powerOfAttorney && sealCertificate ? { powerOfAttorney, sealCertificate } : null;
 }
 
 /** 서류 하나를 올리는 칸: 올리면 그 id 를 넘겨요. `listingId` 를 주면 그 매물에 붙여요. */
@@ -69,7 +66,7 @@ export function DocumentUpload({
   );
 }
 
-/** 대표가 아닌 회사 담당자의 칸: 켜면 대표자명과 위임장·인감증명서를 받아요. `draft` 가 null 이면 대표 본인이에요. */
+/** 대표가 아닌 회사 담당자의 칸: 켜면 위임장·인감증명서를 받아요. `draft` 가 null 이면 대표 본인이에요. */
 export function AgentFields({
   draft,
   onChange,
@@ -83,11 +80,7 @@ export function AgentFields({
       <Checkbox
         checked={draft !== null}
         onChange={(event) =>
-          onChange(
-            event.target.checked
-              ? { representativeName: "", powerOfAttorney: null, sealCertificate: null }
-              : null,
-          )
+          onChange(event.target.checked ? { powerOfAttorney: null, sealCertificate: null } : null)
         }
       >
         {t("toggle")}
@@ -95,18 +88,6 @@ export function AgentFields({
       {draft && (
         <>
           <p className="text-sm text-muted">{t("help")}</p>
-          <Field id="business-representative" label={t("representativeName")}>
-            {(control) => (
-              <Input
-                {...control}
-                required
-                maxLength={50}
-                autoComplete="off"
-                value={draft.representativeName}
-                onChange={(event) => onChange({ ...draft, representativeName: event.target.value })}
-              />
-            )}
-          </Field>
           <DocumentUpload
             kind="power_of_attorney"
             label={t("powerOfAttorney")}

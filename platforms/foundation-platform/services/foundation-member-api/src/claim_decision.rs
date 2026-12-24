@@ -19,7 +19,11 @@ impl Queries {
     pub async fn decide_placed_claims(&self, pool: &PgPool) -> anyhow::Result<usize> {
         let placed: Vec<PlacedClaim> = sqlx::query_as(
             "SELECT c.claim_id, c.member_id, c.business_no, c.trade_name, c.address_unit, c.named_offices, \
-                    c.main_sector, c.main_item, p.place_id, c.power_of_attorney IS NOT NULL AS delegated \
+                    c.main_sector, c.main_item, p.place_id, c.power_of_attorney IS NOT NULL AS delegated, \
+                    EXISTS (SELECT FROM member.synthetic_member t WHERE t.member_id = c.member_id) \
+                      AND EXISTS (SELECT FROM member.business b JOIN member.business_membership_current s USING (business_id) \
+                                  WHERE b.business_no = c.business_no AND s.member_id <> c.member_id AND s.active) \
+                      AS contested \
              FROM member.business_claim c JOIN member.business_claim_place p USING (claim_id) \
              WHERE NOT EXISTS (SELECT FROM member.business_claim_decision d WHERE d.claim_id = c.claim_id) \
              ORDER BY c.recorded_at LIMIT 100",
@@ -65,6 +69,8 @@ impl Queries {
                 Decided::AddressUnchecked
             } else if claim.delegated {
                 Decided::Delegated
+            } else if claim.contested {
+                Decided::Represented
             } else {
                 Decided::Joined(claim.business_no.clone())
             };
@@ -144,6 +150,7 @@ struct PlacedClaim {
     main_item: Option<String>,
     place_id: Option<String>,
     delegated: bool,
+    contested: bool,
 }
 
 /// Whether two 동·층·호 (`catalog_domain::unit_key`'s form, `101동 2층 201호`) may be one office's: they differ only when
@@ -177,6 +184,9 @@ enum Decided {
     /// A company agent's, the tax office confirming the 대표 they named: staff check the power of attorney and the
     /// seal certificate (verification brief 12.0z).
     Delegated,
+    /// A test member's, of a business another member represents: they verified no name, so they take it over only when
+    /// staff say so.
+    Represented,
 }
 
 /// Records what the claim `claim_id` of `member_id` came to, once, with its audit event, and puts the member in the
@@ -195,6 +205,7 @@ async fn decide(
         Decided::AddressUnchecked => ("address_unchecked", None, None),
         Decided::NamedInBuilding(office) => ("named_in_building", Some(office), None),
         Decided::Delegated => ("delegated", None, None),
+        Decided::Represented => ("represented", None, None),
     };
     let recorded = sqlx::query(
         "INSERT INTO member.business_claim_decision \

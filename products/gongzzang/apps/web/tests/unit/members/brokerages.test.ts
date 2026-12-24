@@ -51,17 +51,17 @@ describe("중개사 인증", () => {
 
   it("대표는 등록번호로 바로 소속이 돼요", async () => {
     claim.mockResolvedValue({ ...membership, role: "representative" });
-    const result = await claimBrokerage(" 11-2026-0001 ", "token");
+    const result = await claimBrokerage(" 11-2026-0001 ", " 합성 대표 ");
     expect(claim).toHaveBeenCalledWith({
-      json: { registration_no: "11-2026-0001", identity_token: "token" },
+      json: { registration_no: "11-2026-0001", representative_name: "합성 대표" },
     });
     expect(result.role).toBe("representative");
   });
 
   it("초대 코드로 합류하면 대표가 받는 단계 없이 소속이에요", async () => {
     join.mockResolvedValue(membership);
-    expect(await joinBrokerage("K7QM2XRD", "token")).toEqual(membership);
-    expect(join).toHaveBeenCalledWith({ code: "K7QM2XRD" }, { json: { identity_token: "token" } });
+    expect(await joinBrokerage("K7QM2XRD", " 합성 직원 ")).toEqual(membership);
+    expect(join).toHaveBeenCalledWith({ code: "K7QM2XRD" }, { json: { name: "합성 직원" } });
   });
 
   it("대표는 초대 코드를 보거나 다시 만들어요", async () => {

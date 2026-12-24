@@ -13,10 +13,11 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 - 계약 문서: [`generated/openapi/member.v1.json`](../../generated/openapi/member.v1.json) — `cargo run -p foundation-member-api --bin export-member-openapi -- generated/openapi/member.v1.json`
 - 저장소: 플랫폼 RDS `foundation` 의 `member` 스키마. 이 서비스 밖의 스키마는 읽지 않습니다. 중개사무소의 상호·영업 상태는 명부 레인이 이 스키마에 채우는 중개사 명부 사본(`member.real_estate_broker_office`)의 현재 행에서 읽습니다. 감사 사건은 같은 트랜잭션에서 `member.audit_event` 에 쓰고, 감사 가져오기가 사슬에 넣습니다.
 - 로그인 토큰: 플랫폼의 검증기 하나(`crates/technical/foundation-identity-token`).
-- 중개사 인증 `POST /v1/members/me/brokerages`: 대표만 이 길로 듭니다. 본인인증 결과의 실명이 명부의 그 등록번호 사무소 대표자명과 같고 그 사람의 CI 가 가입 때 본인인증한 CI 와 같으면 대표로 들어갑니다. 명부가 대표가 아닌 소속으로 두면 `not_representative` 로 거절합니다.
-- 사무소 초대 `…/brokerages/{brokerage_id}/invite`(대표만): 사무소마다 지금 유효한 초대 코드 하나(8자, `x-member.invites.days` 동안)를 보거나 다시 만듭니다. 다시 만들면 옛 코드는 바로 받지 않습니다. 소속 공인중개사·중개보조원은 `POST /v1/brokerage-invites/{code}/join` 로 바로 들어갑니다(대표가 받는 단계 없음). 본인인증 실명이 명부의 그 사무소에 있으면 명부의 직위로, 없으면 중개보조원으로 시작합니다. 틀린 코드도 실패에 셉니다.
+- 중개사 인증 `POST /v1/members/me/brokerages`: 대표만 이 길로 듭니다. 적은 대표자명이 가입 때 본인인증한 이름과 같고(아래), 명부의 그 등록번호 사무소 대표자명과 같으면 대표로 들어갑니다. 명부가 대표가 아닌 소속으로 두면 `not_representative` 로 거절합니다.
+- 사무소 초대 `…/brokerages/{brokerage_id}/invite`(대표만): 사무소마다 지금 유효한 초대 코드 하나(8자, `x-member.invites.days` 동안)를 보거나 다시 만듭니다. 다시 만들면 옛 코드는 바로 받지 않습니다. 소속 공인중개사·중개보조원은 `POST /v1/brokerage-invites/{code}/join` 로 바로 들어갑니다(대표가 받는 단계 없음). 적은 이름이 본인인증한 이름과 같아야 하고, 그 이름이 명부의 그 사무소에 있으면 명부의 직위로, 없으면 중개보조원으로 시작합니다. 틀린 코드도 실패에 셉니다.
 - 사무소 인원 `…/brokerages/{brokerage_id}/members`(대표만): 지금 소속 인원과 가린 이메일을 봅니다. `…/members/{member_id}` 로 직위(소속 공인중개사·중개보조원)를 정하고 `…/members/{member_id}/remove` 로 내보냅니다. 명부와 달라도 막지 않고, 누가 언제 했는지 새 판(`decided_by`)과 감사 기록에 남습니다. 명부에서 빠져도 대표 아닌 사람을 저절로 내보내지 않습니다.
-- 실명은 비교에만 쓰고 남기지 않으며, 거절은 회원마다 하루 상한(계약 `x-member.claims`)에 세고 감사 기록에 남습니다. 본인인증 어댑터가 없으면 503 입니다.
+- **본인인증은 한 사람에 한 번입니다.** 가입 때 받은 이름을 잠근 값(키 해시)으로 두고, 사업자·중개사 신청과 합류는 적은 이름을 그 값과 견줍니다(`identity::name_is`). 이름을 바꿨거나(`name_mismatch`) 이름이 남아 있지 않은 회원(`not_verified`, 옛 공짱 회원 등)만 `POST /v1/members/me/identity` 로 다시 하고, 새 이름은 `member.verified_name` 에 쌓입니다. 사장의 시험 회원(`synthetic_member.kind = temporary`)은 표시가 본인인증을 대신합니다(`load` 는 아닙니다). 국세청·명부·직원 확인은 똑같이 합니다.
+- 거절은 회원마다 하루 상한(계약 `x-member.claims`)에 세고 감사 기록에 남습니다. 본인인증 어댑터가 없으면 가입과 본인인증 다시 하기만 503 입니다.
 - 헬스: `/healthz`
 
 ## 약관과 동의

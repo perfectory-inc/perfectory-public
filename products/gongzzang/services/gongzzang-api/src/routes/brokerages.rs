@@ -1,4 +1,4 @@
-//! `/me/brokerages` — 중개사 인증: 회원 서비스가 본인인증 결과의 실명과 등록번호로 중개사 명부에서 사무소
+//! `/me/brokerages` — 중개사 인증: 회원 서비스가 적은 이름을 가입 때 본인인증한 이름과 견주고, 등록번호로 중개사 명부에서 사무소
 //! 대표를 찾아 소속으로 올려요. 대표가 아닌 소속(소속 공인중개사·중개보조원)은 대표가 건넨 사무소 초대 코드로
 //! 들어와요(`/me/brokerage-invites/{code}`): 대표가 받는 단계 없이 바로 소속이고, 명부의 그 사무소에 실명이 있으면
 //! 명부의 직위로, 없으면 중개보조원으로 시작해요. 직위는 대표가 정하고(`/me/brokerages/{id}/members`), 대표가
@@ -46,14 +46,14 @@ pub async fn list_my_brokerages(
     Ok(Json(MyBrokeragesResponse { brokerages }))
 }
 
-/// `POST /me/brokerages` 요청 — 사무소 등록번호와 본인인증 결과 토큰. 토큰이 개인 값이라 `Debug` 가 없어요.
+/// `POST /me/brokerages` 요청 — 사무소 등록번호와 대표자 이름. 이름이 개인 값이라 `Debug` 가 없어요.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClaimBrokerageRequest {
     /// 중개사무소 등록번호.
     pub registration_no: String,
-    /// 본인인증 결과 토큰 — 한 번만 쓸 수 있어요.
-    pub identity_token: String,
+    /// 대표자 이름 — 본인인증한 이름 그대로예요.
+    pub representative_name: String,
 }
 
 /// `POST /me/brokerages` — 대표의 중개사 인증. 대표면 소속(200)으로 답해요. 대표가 아닌 소속은
@@ -70,19 +70,19 @@ pub async fn claim_brokerage(
         .claim_brokerage(
             auth.token.as_str(),
             &body.registration_no,
-            &body.identity_token,
+            &body.representative_name,
         )
         .await
         .map_err(|error| refused(&error))?;
     joined(claimed)
 }
 
-/// `POST /me/brokerage-invites/{code}/join` 요청 — 본인인증 결과 토큰. 개인 값이라 `Debug` 가 없어요.
+/// `POST /me/brokerage-invites/{code}/join` 요청 — 합류하는 회원의 이름. 개인 값이라 `Debug` 가 없어요.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct JoinBrokerageRequest {
-    /// 본인인증 결과 토큰 — 한 번만 쓸 수 있어요.
-    pub identity_token: String,
+    /// 본인인증한 이름 그대로예요.
+    pub name: String,
 }
 
 /// `POST /me/brokerage-invites/{code}/join` — 초대 코드로 사무소에 합류해요. 명부가 그 사무소 소속으로 두면
@@ -95,7 +95,7 @@ pub async fn join_brokerage(
     Json(body): Json<JoinBrokerageRequest>,
 ) -> Result<Response, ProblemResponse> {
     let claimed = client(&state.members)?
-        .join_brokerage(auth.token.as_str(), &code, &body.identity_token)
+        .join_brokerage(auth.token.as_str(), &code, &body.name)
         .await
         .map_err(|error| refused(&error))?;
     joined(claimed)
@@ -118,8 +118,8 @@ fn joined(claimed: BrokerageClaimed) -> Result<Response, ProblemResponse> {
             StatusCode::CONFLICT,
         ),
         BrokerageClaimed::Unavailable => (
-            "identity-unavailable",
-            "지금은 본인인증을 확인할 수 없어요. 잠시 후 다시 해 주세요",
+            "brokerage-registry-unavailable",
+            "지금은 중개사 명부를 확인할 수 없어요. 잠시 후 다시 해 주세요",
             StatusCode::SERVICE_UNAVAILABLE,
         ),
         BrokerageClaimed::NotAMember => not_a_member(),
@@ -148,17 +148,13 @@ const UNKNOWN_INVITE: (&str, &str) = (
     "지금 쓸 수 있는 초대 코드가 아니에요. 대표에게 새 코드를 받아 주세요",
 );
 
-/// 회원 서비스가 거절한 사유(`invalid`·`identity_refused`·`identity_mismatch`·`no_match`·`office_not_open`·
+/// 회원 서비스가 거절한 사유(`invalid`·`name_mismatch`·`no_match`·`office_not_open`·
 /// `not_representative`·`unknown_invite`·`in_business`)의 문제 종류.
 fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
     let (type_id, title) = match outcome {
-        "identity_refused" => (
-            "identity-refused",
-            "본인인증이 끝나지 않았거나 이미 쓴 인증이에요. 다시 인증해 주세요",
-        ),
-        "identity_mismatch" => (
-            "identity-mismatch",
-            "가입할 때 본인인증한 분과 다른 분이에요",
+        "name_mismatch" => (
+            "identity-name-mismatch",
+            "적은 이름이 본인인증한 이름과 달라요. 이름을 바꾸셨으면 본인인증을 다시 해 주세요",
         ),
         "no_match" => (
             "brokerage-not-found",

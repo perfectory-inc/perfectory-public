@@ -5,11 +5,11 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
 
+import { ClaimRefused } from "@/components/members/claim-refused";
 import {
   BROKERAGES_QUERY_KEY,
   type BrokerageMembership,
   claimBrokerage,
-  claimRefusal,
   fetchBrokerageInvite,
   fetchMyBrokerages,
   fetchOfficeMembers,
@@ -18,7 +18,6 @@ import {
   STAFF_ROLES,
   setOfficeMemberRole,
 } from "@/lib/members/brokerages";
-import { identityRefusal, identityToken, verifyIdentity } from "@/lib/members/identity";
 
 /** 내 중개사무소 소속. 대표에게는 사무소 초대 링크·코드와 소속 인원(직위 정하기·내보내기)이 보여요. */
 export function MyBrokerages(): React.ReactElement {
@@ -59,54 +58,60 @@ export function MyBrokerages(): React.ReactElement {
 /** 대표 인증 폼. 인증되면 소속 목록이 다시 읽혀 바로 중개사로 보여요. */
 export function BrokerageClaim(): React.ReactElement {
   const t = useTranslations("brokerage");
-  const tIdentity = useTranslations("identity");
   const queryClient = useQueryClient();
   const [registrationNo, setRegistrationNo] = useState("");
-  const [refusal, setRefusal] = useState<string | null>(null);
+  const [representativeName, setRepresentativeName] = useState("");
 
   const claim = useMutation({
-    mutationFn: async (verification: Promise<string | null>) =>
-      claimBrokerage(registrationNo, await identityToken(verification)),
-    onMutate: () => setRefusal(null),
+    mutationFn: () => claimBrokerage(registrationNo, representativeName),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: BROKERAGES_QUERY_KEY }),
-    onError: (error) => {
-      const stopped = identityRefusal(error);
-      setRefusal(stopped ? tIdentity(stopped) : (claimRefusal(error) ?? t("claim.error")));
-    },
   });
 
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
-    // The verification window opens in the click itself, or the browser blocks it.
-    claim.mutate(verifyIdentity());
+    claim.mutate();
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
-      <p className="text-sm text-muted">{t("claim.identity")}</p>
-      <div className="flex flex-col gap-1.5">
-        <Label htmlFor="brokerage-registration">{t("claim.registration")}</Label>
-        <Input
-          id="brokerage-registration"
-          required
-          value={registrationNo}
-          onChange={(event) => setRegistrationNo(event.target.value)}
-        />
-      </div>
-      {refusal && (
-        <p role="alert" className="text-sm text-error">
-          {refusal}
-        </p>
-      )}
-      {claim.data && (
-        <p role="status" className="text-sm text-ink">
-          {t("claim.done")}
-        </p>
-      )}
-      <Button type="submit" disabled={claim.isPending || registrationNo.trim() === ""}>
-        {t("claim.submit")}
-      </Button>
-    </form>
+    <div className="flex flex-col gap-4">
+      <form onSubmit={submit} className="flex flex-col gap-4" noValidate>
+        <p className="text-sm text-muted">{t("claim.identity")}</p>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="brokerage-registration">{t("claim.registration")}</Label>
+          <Input
+            id="brokerage-registration"
+            required
+            value={registrationNo}
+            onChange={(event) => setRegistrationNo(event.target.value)}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="brokerage-representative">{t("claim.representativeName")}</Label>
+          <Input
+            id="brokerage-representative"
+            required
+            maxLength={50}
+            autoComplete="off"
+            value={representativeName}
+            onChange={(event) => setRepresentativeName(event.target.value)}
+          />
+        </div>
+        {claim.data && (
+          <p role="status" className="text-sm text-ink">
+            {t("claim.done")}
+          </p>
+        )}
+        <Button
+          type="submit"
+          disabled={
+            claim.isPending || registrationNo.trim() === "" || representativeName.trim() === ""
+          }
+        >
+          {t("claim.submit")}
+        </Button>
+      </form>
+      {claim.isError && <ClaimRefused error={claim.error} fallback={t("claim.error")} />}
+    </div>
   );
 }
 
