@@ -326,8 +326,9 @@ fn checked(fields: &Fields, name: &str, of_each: &[String]) -> Vec<String> {
 }
 
 /// The fields that `after` answers for the first time of a listing that never said what it offers (`scope`): an answer to a
-/// blank, no change. Its spaces go with it while they are the same property told closer: all of it names every building
-/// named before, and a part is of one of them. One that named a unit or a part says nothing new of it.
+/// blank, no change. Its spaces go with it while they are the same property told closer: each is a building named before,
+/// or one where a building was left unnamed, and all of it leaves none out. One that named a unit or a part says nothing
+/// new of it.
 fn first_answer(before: &Fields, after: &Fields) -> &'static [&'static str] {
     let Some(scope) = after.get("scope").filter(|_| !before.contains_key("scope")) else {
         return &[];
@@ -336,19 +337,16 @@ fn first_answer(before: &Fields, after: &Fields) -> &'static [&'static str] {
     if names_a_part(before) {
         return if a_part { &["scope"] } else { &[] };
     }
-    let named = |fields: &Fields| -> BTreeSet<Option<String>> {
-        lines(fields, "spaces")
-            .map(|space| Some(space.get("building_register_key")?.as_str()?.to_owned()))
-            .collect()
+    let is_of = |now: &Fields, was: &Fields| {
+        now.get("pnu") == was.get("pnu")
+            && was
+                .get("building_register_key")
+                .is_none_or(|key| now.get("building_register_key") == Some(key))
     };
-    let (mut was, is) = (named(before), named(after));
-    was.remove(&None);
-    let same = if a_part {
-        is.is_subset(&was)
-    } else {
-        was.is_subset(&is)
-    };
-    if was.is_empty() || same {
+    let (was, is) = (|| lines(before, "spaces"), || lines(after, "spaces"));
+    let none_new = was().next().is_none() || is().all(|now| was().any(|was| is_of(now, was)));
+    let none_left_out = a_part || was().all(|was| is().any(|now| is_of(now, was)));
+    if none_new && none_left_out {
         &["scope", "spaces"]
     } else {
         &["scope"]
@@ -505,6 +503,7 @@ mod tests {
         let part = |key: &str, area: f64| json!({ "pnu": PNU, "building_register_key": key, "area_m2": area });
         let (small, large) = (part("9", 10.0), part("9", 90.0));
         let (small_b, large_b) = (part("8", 10.0), part("8", 90.0));
+        let two = json!([{ "pnu": PNU }, { "pnu": OTHER }]);
         let unsaid = json!({ "scope": null });
         for (was, is, again) in [
             (
@@ -534,7 +533,7 @@ mod tests {
             ),
             // The first answer may tell the same property closer, not name another.
             (unsaid.clone(), json!({ "spaces": [b] }), true),
-            (unsaid.clone(), json!({ "spaces": [a, b] }), false),
+            (unsaid.clone(), json!({ "spaces": [a, b] }), true),
             (
                 unsaid.clone(),
                 json!({ "scope": "part", "spaces": [small] }),
@@ -550,6 +549,16 @@ mod tests {
                 json!({ "scope": null, "spaces": [{ "pnu": PNU }] }),
                 json!({ "scope": "part", "spaces": [unit] }),
                 false,
+            ),
+            (
+                json!({ "scope": null, "spaces": [{ "pnu": PNU }] }),
+                json!({ "spaces": [a, b] }),
+                false,
+            ),
+            (
+                json!({ "scope": null, "parcels": two, "spaces": [{ "pnu": PNU }] }),
+                json!({ "parcels": two, "spaces": [a, { "pnu": OTHER, "building_register_key": "9" }] }),
+                true,
             ),
             // Two lines that take each other's area are other lines.
             (
