@@ -8,18 +8,20 @@ export type ButtonProps = Pick<
   BaseProps,
   "onPress" | "type" | "form" | "autoFocus" | "aria-label" | "slot"
 > & {
-  size?: "s" | "m" | "l" | "xl";
   color?: "brand" | "danger" | "neutral";
   variant?: "fill" | "weak";
   /** 폭을 다 쓴다. */
   block?: boolean;
   /** 점 셋으로 기다림을 보인다. 누름을 받지 않고 초점은 그대로다. */
   loading?: boolean;
-  disabled?: boolean;
   /** 글 왼쪽의 아이콘. */
   icon?: ReactNode;
   children: ReactNode;
-};
+} & (
+    | { size?: "s" | "m"; disabled?: boolean }
+    /** 화면의 큰 단추는 회색으로 죽여 두지 않는다. `Form` 안에서 `type="submit"` 으로 두면 빠진 것을 말해 준다. */
+    | { size: "l" | "xl"; disabled?: never }
+  );
 
 /** 할 일을 하는 버튼. 한 화면에 채운 것은 하나다. */
 export function Button({

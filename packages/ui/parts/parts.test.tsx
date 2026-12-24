@@ -1,10 +1,12 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { type ReactElement, useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   Accordion,
+  Alert,
+  AmountField,
   Badge,
   Button,
   Card,
@@ -13,17 +15,25 @@ import {
   ChipGroup,
   ConfirmDialog,
   DatePicker,
+  Dialog,
+  FileUpload,
+  Form,
   Grid,
   I18nProvider,
   IconButton,
   InfoList,
+  List,
+  ListRow,
   MapButton,
   MapButtons,
+  Menu,
   MultilineTextField,
   Panel,
   PanelSection,
+  PhotoUpload,
   Popover,
   PressCard,
+  RadioCards,
   RangeSlider,
   Result,
   SearchField,
@@ -34,11 +44,16 @@ import {
   SideNav,
   Skeleton,
   Stack,
+  Stepper,
+  Switch,
   Table,
   Tabs,
   Text,
   TextButton,
   TextField,
+  Toasts,
+  Tooltip,
+  toast,
 } from "../index";
 
 afterEach(cleanup);
@@ -81,6 +96,92 @@ const PARTS: Record<string, ReactElement> = {
         { id: "b", title: "대장", summary: "위반이 없습니다", children: "글" },
       ]}
     />
+  ),
+  Alert: (
+    <Alert color="red" icon="warning" title="고칠 곳이 있어요">
+      가격을 맞춰 주세요.
+    </Alert>
+  ),
+  AmountField: (
+    <AmountField label="매매가" value={3850000000} say={() => "38억 5,000만원"} onChange={noop} />
+  ),
+  Dialog: (
+    <Dialog open title="약관" onClose={noop} footer={<Button>동의하기</Button>}>
+      글
+    </Dialog>
+  ),
+  FileUpload·PhotoUpload: (
+    <>
+      <FileUpload label="등기부등본" help="PDF 나 사진" done="등기부.pdf" onPick={noop} />
+      <PhotoUpload
+        photos={[
+          { id: "a", src: "data:," },
+          { id: "b", src: "data:,", loading: true },
+        ]}
+        onAdd={noop}
+        onMove={noop}
+        onRemove={noop}
+      />
+    </>
+  ),
+  List: (
+    <List>
+      <ListRow
+        name="가격"
+        title="38억"
+        mark={{ label: "고쳐 주세요", color: "red" }}
+        onPress={noop}
+      />
+      <ListRow icon="bell" title="매물이 공개됐어요" note="한울리" side="어제" fresh href="#/a" />
+      <ListRow name="사진" title="없음" empty current />
+    </List>
+  ),
+  Menu: (
+    <Menu label="사진" trigger={<Button>열기</Button>} items={[{ label: "빼기", onPress: noop }]} />
+  ),
+  "Panel 넓은 판과 물음": (
+    <Panel
+      open
+      title="매물 올리기"
+      progress={{ at: 3, of: 8 }}
+      aside={{ title: "지금까지 적은 것", items: [{ id: "a", children: "공장" }] }}
+      ask={{
+        title: "내릴까요?",
+        description: "바로 안 보여요.",
+        onClose: noop,
+        children: <Button block>내리기</Button>,
+      }}
+    >
+      <PanelSection>글</PanelSection>
+    </Panel>
+  ),
+  "Panel 글자 탭": (
+    <Panel
+      open
+      title="내 매물"
+      cards={{
+        tabs: { label: "상태", value: "a", items: KINDS, onChange: noop },
+        items: [
+          {
+            id: "1",
+            label: "창고",
+            onPress: noop,
+            foot: <Button>고칠 곳 보기</Button>,
+            children: "창고",
+          },
+        ],
+      }}
+    />
+  ),
+  RadioCards: (
+    <RadioCards label="종류" items={KINDS} value="a" check="골라 주세요." onChange={noop} />
+  ),
+  Stepper: <Stepper steps={[{ title: "검토" }, { title: "공개", note: "하루 안" }]} current={1} />,
+  Switch: <Switch label="새 매물 알림" help="하루에 한 번" on onChange={noop} />,
+  Tooltip: (
+    <Tooltip text="공유">
+      <IconButton icon="share" label="공유" />
+    </Tooltip>
   ),
   "InfoList 줄": <InfoList look="lines" rows={[["보증금", "2억"]]} />,
   MapButtons: (
@@ -134,14 +235,7 @@ const PARTS: Record<string, ReactElement> = {
   ),
   DatePicker: <DatePicker label="이 날부터" value="2026-12-25" onChange={noop} />,
   "ConfirmDialog 적을 것": (
-    <ConfirmDialog
-      open
-      title="거절할까요?"
-      confirm="거절"
-      incomplete
-      onClose={noop}
-      onConfirm={noop}
-    >
+    <ConfirmDialog open title="거절할까요?" confirm="거절" onClose={noop} onConfirm={noop}>
       <MultilineTextField label="이유" help="직원만 봅니다." required value="" onChange={noop} />
     </ConfirmDialog>
   ),
@@ -307,24 +401,26 @@ test("DatePicker 는 달력에서 고르면 바로 알리고, 지우면 undefine
   expect(change).toHaveBeenLastCalledWith(undefined);
 });
 
-test("ConfirmDialog 는 적을 것이 남았으면 할 일을 누르지 못하고, 취소는 된다", async () => {
-  const [confirm, close] = [vi.fn(), vi.fn()];
-  show(
-    <ConfirmDialog
-      open
-      title="거절할까요?"
-      confirm="거절"
-      incomplete
-      onClose={close}
-      onConfirm={confirm}
-    >
-      <MultilineTextField label="이유" value="" onChange={noop} />
-    </ConfirmDialog>,
-  );
+test("ConfirmDialog 는 빠진 것이 있으면 그 칸으로 가서 말하고, 적으면 부른다", async () => {
+  const confirm = vi.fn();
+  function Ask() {
+    const [why, setWhy] = useState("");
+    return (
+      <ConfirmDialog open title="거절할까요?" confirm="거절" onClose={noop} onConfirm={confirm}>
+        <TextField label="이유" required value={why} onChange={setWhy} />
+      </ConfirmDialog>
+    );
+  }
+  show(<Ask />);
   await userEvent.click(screen.getByRole("button", { name: "거절" }));
   expect(confirm).not.toHaveBeenCalled();
-  await userEvent.click(screen.getByRole("button", { name: "취소" }));
-  expect(close).toHaveBeenCalledOnce();
+  const why = screen.getByRole("textbox", { name: "이유" });
+  expect(document.activeElement).toBe(why);
+  expect(screen.getByText("적어 주세요.")).toBeTruthy();
+  await userEvent.type(why, "다른 서류{Enter}");
+  expect(confirm).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "거절" }));
+  expect(confirm).toHaveBeenCalledOnce();
 });
 
 test("InfoList 는 빈 값을 「없음」으로 적고, 줄 자리가 비면 그 줄을 빼놓는다", () => {
@@ -532,4 +628,173 @@ test("RangeSlider 는 끝까지 연 쪽을 빼고 알리고, 두 손잡이는 �
   expect(change).toHaveBeenLastCalledWith({ max: 20 });
   await userEvent.keyboard("{ArrowRight}");
   expect(change).toHaveBeenLastCalledWith({ min: 10, max: 20 });
+});
+
+test("Form 은 빠진 칸마다 말하고 첫 칸으로 가며, 파일과 체크도 같고, 다 차면 부른다", async () => {
+  const send = vi.fn();
+  function Filled() {
+    const [kind, setKind] = useState<string>();
+    const [file, setFile] = useState<string>();
+    const [agreed, setAgreed] = useState(false);
+    const [reason, setReason] = useState<string>();
+    const [day, setDay] = useState<string>();
+    return (
+      <Form onSubmit={send}>
+        <FileUpload
+          label="등기부"
+          help="PDF"
+          done={file}
+          check={file ? undefined : "등기부를 올려 주세요."}
+          onPick={({ name }) => setFile(name)}
+        />
+        <RadioCards
+          label="종류"
+          items={KINDS}
+          value={kind}
+          check={kind ? undefined : "종류를 골라 주세요."}
+          onChange={setKind}
+        />
+        <Select
+          label="이유"
+          none="고르세요"
+          options={KINDS}
+          value={reason}
+          check={reason ? undefined : "이유를 골라 주세요."}
+          onChange={setReason}
+        />
+        <DatePicker
+          label="시행일"
+          value={day}
+          check={day ? undefined : "시행일을 골라 주세요."}
+          onChange={setDay}
+        />
+        <Checkbox
+          label="동의"
+          checked={agreed}
+          check={agreed ? undefined : "동의해야 올릴 수 있어요."}
+          onChange={setAgreed}
+        />
+        <Button type="submit" size="l">
+          다음
+        </Button>
+      </Form>
+    );
+  }
+  const { container } = show(<Filled />);
+  const next = () => userEvent.click(screen.getByRole("button", { name: "다음" }));
+  expect(screen.queryByText("등기부를 올려 주세요.")).toBeNull();
+  await next();
+  for (const words of [
+    "등기부를 올려 주세요.",
+    "종류를 골라 주세요.",
+    "이유를 골라 주세요.",
+    "시행일을 골라 주세요.",
+    "동의해야 올릴 수 있어요.",
+  ])
+    expect(screen.getByText(words)).toBeTruthy();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /등기부/ }));
+  const input = container.querySelector<HTMLInputElement>("input[type=file]");
+  await userEvent.upload(input as HTMLInputElement, new File(["a"], "등기부.pdf"));
+  expect(screen.queryByText("등기부를 올려 주세요.")).toBeNull();
+  await next();
+  expect(document.activeElement).toBe(screen.getByRole("radio", { name: "가" }));
+  await userEvent.click(screen.getByRole("radio", { name: "나" }));
+  await next();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: /이유/ }));
+  await userEvent.keyboard("{Enter}");
+  await userEvent.click(screen.getByRole("option", { name: "가" }));
+  await userEvent.click(screen.getByRole("checkbox", { name: "동의" }));
+  await next();
+  await userEvent.keyboard("20270105");
+  expect(send).not.toHaveBeenCalled();
+  await next();
+  expect(send).toHaveBeenCalledOnce();
+});
+
+test("Form 이 받은 서버의 거절은 그 칸에 보이고, 고치면 사라진다", async () => {
+  function Login() {
+    const [secret, setSecret] = useState("aaaa");
+    return (
+      <Form onSubmit={noop} errors={REFUSED}>
+        <TextField label="비밀번호" name="password" secret value={secret} onChange={setSecret} />
+      </Form>
+    );
+  }
+  show(<Login />);
+  expect(screen.getByText("비밀번호가 달라요.")).toBeTruthy();
+  await userEvent.type(screen.getByLabelText("비밀번호"), "b");
+  await userEvent.tab();
+  expect(screen.queryByText("비밀번호가 달라요.")).toBeNull();
+});
+const REFUSED = { password: "비밀번호가 달라요." };
+
+test("AmountField 는 쉼표를 넣고, 가운데를 고쳐도 커서가 그 숫자 곁에 있다", async () => {
+  const seen = vi.fn();
+  function Price() {
+    const [value, setValue] = useState<number>();
+    seen(value);
+    return (
+      <AmountField label="매매가" value={value} say={(won) => `${won}원`} onChange={setValue} />
+    );
+  }
+  show(<Price />);
+  const field = screen.getByRole<HTMLInputElement>("textbox", { name: "매매가" });
+  await userEvent.type(field, "1234a567");
+  expect(field.value).toBe("1,234,567");
+  field.setSelectionRange(5, 5);
+  await userEvent.keyboard("9");
+  expect(field.value).toBe("12,349,567");
+  expect(field.selectionStart).toBe(6);
+  // 쉼표 바로 뒤에서 지우면 쉼표 앞의 숫자가 지워진다.
+  field.setSelectionRange(3, 3);
+  await userEvent.keyboard("{Backspace}");
+  expect(field.value).toBe("1,349,567");
+  expect(field.selectionStart).toBe(1);
+  expect(seen).toHaveBeenLastCalledWith(1349567);
+});
+
+test("Panel 의 물음은 Esc 로 물음만 닫고, 그동안 판의 나머지는 눌리지 않는다", async () => {
+  const [ask, panel] = [vi.fn(), vi.fn()];
+  show(
+    <Panel
+      open
+      title="매물"
+      onClose={panel}
+      ask={{ title: "내릴까요?", onClose: ask, children: <Button>내리기</Button> }}
+    >
+      <Button>고치기</Button>
+    </Panel>,
+  );
+  expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "내릴까요?" }));
+  expect(screen.getByText("고치기").closest("[inert]")).toBeTruthy();
+  await userEvent.keyboard("{Escape}");
+  expect(ask).toHaveBeenCalledOnce();
+  expect(panel).not.toHaveBeenCalled();
+});
+
+test("PhotoUpload 는 첫 장을 빼면 초점이 고르는 단추로 가고, 뒤의 것을 대표로 옮긴다", async () => {
+  const [move, remove] = [vi.fn(), vi.fn()];
+  show(
+    <PhotoUpload
+      photos={[
+        { id: "a", src: "data:," },
+        { id: "b", src: "data:," },
+      ]}
+      onAdd={noop}
+      onMove={move}
+      onRemove={remove}
+    />,
+  );
+  await userEvent.click(screen.getByRole("button", { name: /사진 2/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "대표 사진으로" }));
+  expect(move).toHaveBeenCalledExactlyOnceWith(1, 0);
+  await userEvent.click(screen.getByRole("button", { name: /대표 사진/ }));
+  await userEvent.click(screen.getByRole("menuitem", { name: "빼기" }));
+  expect(remove).toHaveBeenCalledExactlyOnceWith("a");
+});
+
+test("toast 는 한 줄을 알린다", async () => {
+  show(<Toasts />);
+  act(() => toast("관심에 담았어요"));
+  expect(await screen.findByText("관심에 담았어요")).toBeTruthy();
 });

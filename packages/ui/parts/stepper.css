@@ -1,0 +1,58 @@
+.stepper {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+}
+
+.stepper__step {
+  position: relative;
+  display: flex;
+  gap: 12px;
+  padding-bottom: 20px;
+}
+
+/* 다음 단계로 이어지는 선. */
+.stepper__line {
+  position: absolute;
+  top: 24px;
+  bottom: 0;
+  left: 11px;
+  width: 2px;
+  background-color: var(--line-field);
+}
+
+.stepper__step--last {
+  padding-bottom: 0;
+}
+
+.stepper__mark {
+  display: inline-flex;
+  box-sizing: border-box;
+  width: var(--control-xs);
+  height: var(--control-xs);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid var(--line-field);
+  border-radius: var(--radius-full);
+  background-color: var(--bg-surface);
+  color: var(--fg-inverse);
+}
+
+.stepper__mark--done {
+  border-color: var(--line-brand);
+  background-color: var(--line-brand);
+}
+
+.stepper__mark--now {
+  border: 7px solid var(--line-brand);
+}
+
+.stepper__words {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+}

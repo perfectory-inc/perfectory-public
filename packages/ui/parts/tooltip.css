@@ -1,0 +1,15 @@
+.tooltip {
+  max-width: 260px;
+  padding: 6px 10px;
+  border-radius: var(--radius-s);
+  background-color: var(--bg-solid-strong);
+  color: var(--fg-inverse);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+  transition: opacity var(--motion-quick);
+}
+
+.tooltip.is-entering,
+.tooltip.is-exiting {
+  opacity: 0;
+}

@@ -17,9 +17,10 @@ import { Dialog } from "react-aria-components/Dialog";
 import { Group } from "react-aria-components/Group";
 import { Popover } from "react-aria-components/Popover";
 import { cls } from "../cls";
+import { checked, type FieldCheck, FieldNote } from "./FieldNote";
 import { Icon } from "./Icon";
 
-export type DatePickerProps = {
+export type DatePickerProps = FieldCheck & {
   /** 칸 안에 흐리게 보이는 이름. */
   label: string;
   /** `2026-12-25` */
@@ -38,7 +39,7 @@ function dateOf(value: string | undefined): CalendarDate | null {
 }
 
 /** 날짜 하나. 쳐 넣거나 달력에서 고른다. */
-export function DatePicker({ label, value, onChange, size = "s" }: DatePickerProps) {
+export function DatePicker({ label, value, onChange, size = "s", ...check }: DatePickerProps) {
   const [draft, setDraft] = useState(() => dateOf(value));
   const [seen, setSeen] = useState(value);
   const [open, setOpen] = useState(false);
@@ -54,7 +55,10 @@ export function DatePicker({ label, value, onChange, size = "s" }: DatePickerPro
     `${cls("pressable", { size: "small" })} ${cls("date-picker__open", {}, state)}`;
   return (
     <Base<CalendarDate>
+      {...checked(check)}
+      isRequired={!draft && check.check !== undefined}
       aria-label={label}
+      className="select"
       value={draft}
       isOpen={open}
       onOpenChange={setOpen}
@@ -66,8 +70,8 @@ export function DatePicker({ label, value, onChange, size = "s" }: DatePickerPro
       onBlur={() => take(draft)}
     >
       <Group
-        className={({ isHovered, isFocusWithin, isDisabled }) =>
-          cls("field", { size }, { isHovered, isFocusWithin, isDisabled })
+        className={({ isHovered, isFocusWithin, isDisabled, isInvalid }) =>
+          cls("field", { size }, { isHovered, isFocusWithin, isDisabled, isInvalid })
         }
       >
         <span className="field__label" aria-hidden="true">
@@ -134,6 +138,7 @@ export function DatePicker({ label, value, onChange, size = "s" }: DatePickerPro
           ) : null}
         </Dialog>
       </Popover>
+      <FieldNote bad missing={check.check} />
     </Base>
   );
 }

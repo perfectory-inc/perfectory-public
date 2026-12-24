@@ -2,12 +2,10 @@
 
 import type { ReactElement, ReactNode } from "react";
 import { Dialog, DialogTrigger } from "react-aria-components/Dialog";
-import { Heading } from "react-aria-components/Heading";
 import { Popover as Base, type PopoverProps as BaseProps } from "react-aria-components/Popover";
 import { cls } from "../cls";
 import { useEscape } from "./escape";
-import { IconButton } from "./IconButton";
-import { Scroll } from "./Scroll";
+import { Window } from "./Window";
 
 export type PopoverProps = {
   /** 누르면 여는 것: `Chip`, `IconButton`, `Button`. */
@@ -46,16 +44,9 @@ export function Popover({
             {({ close }) => (
               <>
                 <Escape open={!isExiting} close={close} />
-                <div className="popover__head">
-                  <Heading slot="title" level={2} className="popover__title">
-                    {title}
-                  </Heading>
-                  <IconButton icon="close" label="닫기" onPress={close} />
-                </div>
-                <Scroll>
-                  <div className="popover__body">{children}</div>
-                </Scroll>
-                {footer ? <div className="popover__foot">{footer(close)}</div> : null}
+                <Window title={title} onClose={close} footer={footer?.(close)}>
+                  {children}
+                </Window>
               </>
             )}
           </Dialog>

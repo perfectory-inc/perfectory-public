@@ -1,3 +1,10 @@
+.select {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
 .select__list {
   max-height: 320px;
   overflow-y: auto;
@@ -14,6 +21,15 @@
   border-radius: var(--radius-s);
   color: var(--fg-primary);
   font-size: var(--text-body-small-size);
+}
+
+.select__item--icon {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.select__item--danger {
+  color: var(--fg-danger);
 }
 
 .select__item.is-focused {

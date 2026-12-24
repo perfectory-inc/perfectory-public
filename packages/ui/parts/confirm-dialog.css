@@ -23,6 +23,7 @@
 }
 
 .dialog {
+  position: relative;
   overflow-y: auto;
   box-sizing: border-box;
   width: 320px;
@@ -35,12 +36,31 @@
   transition: transform var(--motion-small);
 }
 
-.dialog--wide {
+.dialog--look-wide {
   width: 480px;
+}
+
+/* 제목과 단추는 제자리에 있고 몸통만 움직인다. */
+.dialog--look-window {
+  display: flex;
+  width: 480px;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 0;
+}
+
+.dialog__window {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
 }
 
 .dialog.is-entering {
   transform: scale(0.96);
+}
+
+.dialog__in {
+  position: relative;
 }
 
 .dialog__body {

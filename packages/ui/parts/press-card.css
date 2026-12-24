@@ -39,6 +39,11 @@
   pointer-events: none;
 }
 
+.press-card__foot {
+  position: relative;
+  margin-top: 12px;
+}
+
 .press-card__side {
   position: absolute;
   top: 20px;

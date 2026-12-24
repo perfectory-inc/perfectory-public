@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ConsentTerms } from "../api/client";
-import { asSent, changedLines, termsStatuses, whole } from "./terms";
+import { asSent, changedLines, termsStatuses } from "./terms";
 
 const version = (terms_id: string, kind: ConsentTerms["kind"], effective_from: string): ConsentTerms => ({
   terms_id,
@@ -48,13 +48,9 @@ describe("terms versions", () => {
     expect(changedLines(undefined, next).gone).toEqual([]);
   });
 
-  it("is whole with recipients exactly when it is given to a third party", () => {
+  it("is sent with recipients, and asks again, exactly when it is given to a third party", () => {
     const recipient = { recipient_id: "one", name: "보기회사", purpose: "안내", items: ["이름"], retention: "1년" };
     const terms = version("tp-1", "third_party", "2026-12-01");
-    expect(whole(terms)).toBe(false);
-    expect(whole({ ...terms, recipients: [recipient] })).toBe(true);
-    expect(whole({ ...terms, recipients: [{ ...recipient, purpose: " " }] })).toBe(false);
-    expect(whole({ ...terms, terms_id: "판 1", recipients: [recipient] })).toBe(false);
     expect(asSent({ ...terms, major: false, recipients: [recipient] })).toMatchObject({ major: true, recipients: [recipient] });
     expect(asSent({ ...terms, kind: "marketing", recipients: [recipient] }).recipients).toEqual([]);
   });

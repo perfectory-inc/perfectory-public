@@ -20,7 +20,6 @@ export function ConfirmAction({
   danger = false,
   size = "m",
   disabled = false,
-  incomplete = false,
   seen,
   onConfirm,
   refusal,
@@ -39,14 +38,12 @@ export function ConfirmAction({
   danger?: boolean;
   size?: "s" | "m";
   disabled?: boolean;
-  /** Something the act needs besides the memo is not chosen yet. */
-  incomplete?: boolean;
   /** Names the state staff decide on, such as its version. */
   seen?: string | number | undefined;
   onConfirm: (memo: string) => Promise<unknown>;
   /** What a failure means to staff. */
   refusal: (error: Error) => string;
-  /** What else the act asks, above the memo. */
+  /** What else the act asks, above the memo. Each field says what it lacks in its own `check`. */
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -91,8 +88,7 @@ export function ConfirmAction({
               ? refusal(act.error)
               : undefined
         }
-        incomplete={moved || incomplete || (memo !== undefined && !memoOptional && !written.trim())}
-        onConfirm={() => act.mutate()}
+        onConfirm={() => moved || act.mutate()}
       >
         <Stack gap="16">
           {now && <InfoList rows={now} />}

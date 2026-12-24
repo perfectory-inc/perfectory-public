@@ -5,11 +5,12 @@ import { ListBox, ListBoxItem } from "react-aria-components/ListBox";
 import { Popover } from "react-aria-components/Popover";
 import { Select as Base, SelectValue } from "react-aria-components/Select";
 import { cls } from "../cls";
+import { checked, type FieldCheck, FieldNote } from "./FieldNote";
 import { Icon } from "./Icon";
 
 const NONE = "-none";
 
-export type SelectProps<Value extends string> = {
+export type SelectProps<Value extends string> = FieldCheck & {
   /** 칸 안에 흐리게 보이는 이름. */
   label: string;
   value: Value | undefined;
@@ -30,48 +31,56 @@ export function Select<Value extends string>({
   onChange,
   size = "s",
   disabled = false,
+  ...check
 }: SelectProps<Value>) {
   const items: { value: string; label: string }[] = [{ value: NONE, label: none }, ...options];
   return (
     <Base
+      {...checked(check)}
       aria-label={label}
       isDisabled={disabled}
       value={value ?? NONE}
       onChange={(key) => onChange(options.find((option) => option.value === key)?.value)}
+      className="select"
     >
-      <Button
-        className={(state) =>
-          `${cls("pressable", { size: "wide" })} ${cls("field", { size }, state)}`
-        }
-      >
-        <span className="field__label" aria-hidden="true">
-          {label}
-        </span>
-        <SelectValue>{({ selectedText }) => selectedText}</SelectValue>
-        <span className="field__mark">
-          <Icon name="down" size={16} />
-        </span>
-      </Button>
-      <Popover offset={6} className={(state) => cls("popover", { menu: true }, state)}>
-        <ListBox items={items} className="select__list">
-          {(item) => (
-            <ListBoxItem
-              id={item.value}
-              textValue={item.label}
-              className={(state) =>
-                `${cls("pressable", { size: "wide" })} ${cls("select__item", {}, state)}`
-              }
-            >
-              {({ isSelected }) => (
-                <>
-                  {item.label}
-                  {isSelected ? <Icon name="check" size={16} /> : null}
-                </>
+      {({ isInvalid }) => (
+        <>
+          <Button
+            className={(state) =>
+              `${cls("pressable", { size: "wide" })} ${cls("field", { size }, { ...state, isInvalid })}`
+            }
+          >
+            <span className="field__label" aria-hidden="true">
+              {label}
+            </span>
+            <SelectValue>{({ selectedText }) => selectedText}</SelectValue>
+            <span className="field__mark">
+              <Icon name="down" size={16} />
+            </span>
+          </Button>
+          <Popover offset={6} className={(state) => cls("popover", { menu: true }, state)}>
+            <ListBox items={items} className="select__list">
+              {(item) => (
+                <ListBoxItem
+                  id={item.value}
+                  textValue={item.label}
+                  className={(state) =>
+                    `${cls("pressable", { size: "wide" })} ${cls("select__item", {}, state)}`
+                  }
+                >
+                  {({ isSelected }) => (
+                    <>
+                      {item.label}
+                      {isSelected ? <Icon name="check" size={16} /> : null}
+                    </>
+                  )}
+                </ListBoxItem>
               )}
-            </ListBoxItem>
-          )}
-        </ListBox>
-      </Popover>
+            </ListBox>
+          </Popover>
+          <FieldNote bad />
+        </>
+      )}
     </Base>
   );
 }
