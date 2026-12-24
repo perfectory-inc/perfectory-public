@@ -2,6 +2,8 @@
 // What `ToSchema` writes for a generic type.
 #![allow(clippy::option_if_let_else)]
 
+use std::fmt::Display;
+
 use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -39,10 +41,18 @@ impl PageQuery {
     /// # Errors
     /// The token is not one a page gave.
     pub fn after(&self) -> Result<Option<Uuid>, Problem> {
+        self.after_as(|token| Uuid::try_parse(token).ok())
+    }
+
+    /// Where the page before ended, as `read` has it of the token, none for the first page.
+    ///
+    /// # Errors
+    /// The token is not one a page gave.
+    pub fn after_as<T>(&self, read: impl Fn(&str) -> Option<T>) -> Result<Option<T>, Problem> {
         self.page_token
             .as_deref()
             .map(|token| {
-                Uuid::try_parse(token).map_err(|_| {
+                read(token).ok_or_else(|| {
                     Problem::new(
                         StatusCode::BAD_REQUEST,
                         "bad_page_token",
@@ -59,9 +69,9 @@ impl PageQuery {
         i64::from(self.size()) + 1
     }
 
-    /// The page of `rows`, the [`Self::read`] rows after [`Self::after`]; `id` is what the list goes by.
+    /// The page of `rows`, the [`Self::read`] rows after [`Self::after`]; `at` says where a row is in the list.
     #[must_use]
-    pub fn page<T>(&self, mut rows: Vec<T>, id: impl Fn(&T) -> Uuid) -> Page<T> {
+    pub fn page<T, At: Display>(&self, mut rows: Vec<T>, at: impl Fn(&T) -> At) -> Page<T> {
         let size = usize::from(self.size());
         let more = rows.len() > size;
         rows.truncate(size);
@@ -69,7 +79,7 @@ impl PageQuery {
             next_page_token: rows
                 .last()
                 .filter(|_| more)
-                .map(|last| id(last).to_string()),
+                .map(|last| at(last).to_string()),
             items: rows,
         }
     }

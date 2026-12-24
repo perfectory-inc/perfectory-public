@@ -234,6 +234,21 @@ async fn a_new_listing_names_its_organization_says_what_it_must_and_is_made_once
             .await?;
         assert_eq!(listings, 1);
 
+        // The same key at another organization of theirs is another ask.
+        let other = stage.business(&[broker]).await?;
+        let there = format!("/v1/listings?organization_id={other}");
+        let elsewhere = stage
+            .send(
+                As::Member(broker),
+                Method::POST,
+                &there,
+                &key,
+                Some(&fields),
+            )
+            .await?
+            .ok()?;
+        assert_ne!(id(&elsewhere), id(&third));
+
         // An office publishes its own, and an edit of it is out at once wherever it moves.
         let listing: Uuid = id(&third).as_str().ok_or("no id")?.parse()?;
         assert_eq!(

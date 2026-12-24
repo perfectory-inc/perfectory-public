@@ -133,7 +133,7 @@ pub(crate) async fn create(
         })
         .map(|key| key.ok_or(Reason::BadIdempotencyKey))
         .transpose()?;
-    let earlier = made(&mut reads, owner, key).await?;
+    let earlier = made(&mut reads, organization_id, owner, key).await?;
     drop(reads);
     if let Some(listing_id) = earlier {
         return created(&state, listing_id).await;
@@ -171,7 +171,7 @@ pub(crate) async fn create(
         tx.rollback().await?;
         // The same ask, sent twice at once: the other one made it.
         let mut reads = state.pool.acquire().await?;
-        let twin = made(&mut reads, owner, key).await?;
+        let twin = made(&mut reads, organization_id, owner, key).await?;
         drop(reads);
         return created(&state, twin.ok_or(error)?).await;
     }
@@ -179,15 +179,18 @@ pub(crate) async fn create(
     created(&state, listing.listing_id).await
 }
 
-/// The listing `owner` made with `key` before.
+/// The listing made with `key` before for `owner` at `organization`, where the caller has a seat.
 async fn made(
     reads: &mut PgConnection,
+    organization: Uuid,
     owner: Option<Uuid>,
     key: Option<&str>,
 ) -> sqlx::Result<Option<Uuid>> {
     sqlx::query_scalar(
-        "SELECT listing_id FROM listing.listing WHERE owner_member_id = $1 AND idempotency_key = $2",
+        "SELECT listing_id FROM listing.listing \
+         WHERE organization_id = $1 AND owner_member_id = $2 AND idempotency_key = $3",
     )
+    .bind(organization)
     .bind(owner)
     .bind(key)
     .fetch_optional(reads)

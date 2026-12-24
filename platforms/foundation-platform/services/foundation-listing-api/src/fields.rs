@@ -44,8 +44,8 @@ pub struct Contract {
     set_by_service: BTreeSet<String>,
     /// The fields a filter reads.
     filterable: BTreeSet<String>,
-    /// The fields a review checks: `a/*/b`, `*` every one of a list.
-    review_again_on: Vec<Vec<String>>,
+    /// The fields a review checks, and of a list what of each of its lines: nothing named is the whole line.
+    review_again_on: BTreeMap<String, Vec<String>>,
 }
 
 impl Contract {
@@ -77,9 +77,16 @@ impl Contract {
             .context("config/listing.contract.json has no required")?
             .retain(|name| !OF_THE_ROW.iter().any(|row| name == row));
         let read = |name: &str| format!("config/listing.contract.json x-listing.{name}");
-        let review_again_on: Vec<String> =
-            serde_json::from_value(declared["review_again_on"].clone())
-                .with_context(|| read("review_again_on"))?;
+        let paths: Vec<String> = serde_json::from_value(declared["review_again_on"].clone())
+            .with_context(|| read("review_again_on"))?;
+        let mut review_again_on = BTreeMap::<String, Vec<String>>::new();
+        for path in &paths {
+            let mut parts = path.split('/');
+            let name = parts.next().unwrap_or_default().to_owned();
+            // `a`, `a/*` or `a/*/b`.
+            let of_each = review_again_on.entry(name).or_default();
+            of_each.extend(parts.nth(1).map(str::to_owned));
+        }
         Ok(Self {
             id,
             report: serde_json::from_value(declared["report"].clone())
@@ -94,10 +101,7 @@ impl Contract {
                 })?,
             set_by_service,
             filterable,
-            review_again_on: review_again_on
-                .iter()
-                .map(|path| path.split('/').map(str::to_owned).collect())
-                .collect(),
+            review_again_on,
         })
     }
 
@@ -168,15 +172,15 @@ impl Contract {
     }
 
     /// Whether `after` changes what a review checked of `before`: where the property is, or how much of it is offered.
-    /// The lines of a list are compared as a set: put in another order they are the same.
+    /// The lines of a list are compared whole and in no order: put in another order they are the same, and one that takes
+    /// another's area is not.
     #[must_use]
     pub fn reviews_again(&self, before: &Fields, after: &Fields) -> bool {
-        if first_says_what_it_offers(before, after) {
-            return false;
-        }
+        let answers = first_says_what_it_offers(before, after);
         self.review_again_on
             .iter()
-            .any(|path| at(before, path) != at(after, path))
+            .filter(|(name, _)| !(answers && *name == "scope"))
+            .any(|(name, of_each)| checked(before, name, of_each) != checked(after, name, of_each))
     }
 }
 
@@ -287,73 +291,47 @@ pub fn unsaid(before: Option<&Fields>, fields: &Fields) -> Vec<Violation> {
         .collect()
 }
 
-/// Whether a building is offered whole or a unit or a part of it, none when the listing names no building.
-fn form(fields: &Fields) -> Option<&'static str> {
-    let a_part = |space: &Fields| {
+/// Whether one of the spaces is a unit or a part of a building.
+fn names_a_part(fields: &Fields) -> bool {
+    lines(fields, "spaces").any(|space| {
         ["unit_id", "floors", "area_m2", "name"]
             .iter()
             .any(|name| space.contains_key(*name))
-    };
-    if fields.get("scope").is_some_and(|scope| scope == "part")
-        || lines(fields, "spaces").any(a_part)
-    {
+    })
+}
+
+/// Whether a building is offered whole or a unit or a part of it, none when the listing names no building.
+fn form(fields: &Fields) -> Option<&'static str> {
+    if fields.get("scope").is_some_and(|scope| scope == "part") || names_a_part(fields) {
         Some("unit_or_part")
     } else {
         lines(fields, "spaces").next().map(|_| "whole_building")
     }
 }
 
-/// The values at `path`, sorted.
-fn at(fields: &Fields, path: &[String]) -> Vec<String> {
-    fn read(value: &Value, path: &[String], found: &mut Vec<String>) {
-        match path.split_first() {
-            None => found.push(value.to_string()),
-            Some((every, rest)) if every == "*" => {
-                for each in value.as_array().into_iter().flatten() {
-                    read(each, rest, found);
-                }
-            }
-            Some((name, rest)) => {
-                if let Some(value) = value.get(name) {
-                    read(value, rest, found);
-                }
-            }
-        }
-    }
-    let mut found = Vec::new();
-    if let Some((name, rest)) = path.split_first() {
-        if let Some(value) = fields.get(name) {
-            read(value, rest, &mut found);
-        }
-    }
-    found.sort_unstable();
-    found
+/// What a review checks of the field `name`: its value, or of a list `of_each` of its lines (the whole line when that is
+/// empty), sorted.
+fn checked(fields: &Fields, name: &str, of_each: &[String]) -> Vec<String> {
+    let line = |line: &Value| match of_each {
+        [] => line.to_string(),
+        named => json!(named.iter().map(|name| line.get(name)).collect::<Vec<_>>()).to_string(),
+    };
+    let mut said = match fields.get(name) {
+        Some(Value::Array(lines)) => lines.iter().map(line).collect(),
+        Some(value) => vec![value.to_string()],
+        None => Vec::new(),
+    };
+    said.sort_unstable();
+    said
 }
 
-/// Whether `after` answers for the first time what is offered (`scope`) of a listing that never said, at the parcels it
-/// already named: an answer to a blank, no move. A unit or a part it named stays as it was, so that a room is not turned
-/// into the building without a review.
+/// Whether `after` answers for the first time what is offered (`scope`) of a listing that never said: an answer to a
+/// blank, no change. One that names a unit or a part stays one, so that a room is not turned into the building unseen.
 fn first_says_what_it_offers(before: &Fields, after: &Fields) -> bool {
-    let parcels = |fields: &Fields| -> BTreeSet<String> {
-        lines(fields, "parcels")
-            .filter_map(|parcel| Some(parcel.get("pnu")?.to_string()))
-            .collect()
-    };
-    let parts = |fields: &Fields| -> BTreeMap<String, usize> {
-        let mut said = BTreeMap::new();
-        for space in lines(fields, "spaces") {
-            let part = ["unit_id", "name", "floors", "area_m2"].map(|name| space.get(name));
-            if part.iter().any(Option::is_some) {
-                *said.entry(json!(part).to_string()).or_default() += 1;
-            }
-        }
-        said
-    };
-    let named = parts(before);
     !before.contains_key("scope")
-        && after.contains_key("scope")
-        && parcels(before) == parcels(after)
-        && (named.is_empty() || (after["scope"] == "part" && named == parts(after)))
+        && after
+            .get("scope")
+            .is_some_and(|scope| scope == "part" || !names_a_part(before))
 }
 
 #[cfg(test)]
@@ -503,6 +481,9 @@ mod tests {
             json!({ "pnu": PNU, "building_register_key": "8" }),
         );
         let unit = json!({ "pnu": PNU, "unit_id": "00000000-0000-4000-8000-000000000001" });
+        let part = |key: &str, area: f64| json!({ "pnu": PNU, "building_register_key": key, "area_m2": area });
+        let (small, large) = (part("9", 10.0), part("9", 90.0));
+        let (small_b, large_b) = (part("8", 10.0), part("8", 90.0));
         let unsaid = json!({ "scope": null });
         for (was, is, again) in [
             (
@@ -525,7 +506,20 @@ mod tests {
             (json!({}), json!({ "excluded_place_ids": ["x"] }), true),
             (json!({}), json!({ "scope": "building_only" }), true),
             (unsaid.clone(), json!({ "scope": "building_only" }), false),
-            (unsaid, json!({ "parcels": [{ "pnu": OTHER }] }), true),
+            (
+                unsaid.clone(),
+                json!({ "parcels": [{ "pnu": OTHER }] }),
+                true,
+            ),
+            // The first answer lets nothing else by.
+            (unsaid.clone(), json!({ "spaces": [b] }), true),
+            (unsaid, json!({ "scope": "part", "spaces": [small] }), true),
+            // Two lines that take each other's area are other lines.
+            (
+                json!({ "scope": "part", "spaces": [small, large_b] }),
+                json!({ "scope": "part", "spaces": [small_b, large] }),
+                true,
+            ),
             (
                 json!({ "scope": null, "spaces": [unit] }),
                 json!({ "scope": "part", "spaces": [unit] }),
