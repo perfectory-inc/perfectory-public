@@ -927,13 +927,11 @@ async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> T
 async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> TestResult {
     run_in_disposable_database("member_erasure_covers", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        // What moved into the new tables refuses every write, a deletion too, until it is dropped.
         let naming: Vec<String> = sqlx::query_scalar(
             "SELECT DISTINCT c.relname::text FROM pg_class c \
              JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'member' \
              JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \
-             WHERE c.relkind IN ('r', 'p') AND a.attname LIKE '%member\\_id' AND a.atttypid = 'uuid'::regtype \
-               AND NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'its_rows_have_moved')",
+             WHERE c.relkind IN ('r', 'p') AND a.attname LIKE '%member\\_id' AND a.atttypid = 'uuid'::regtype",
         )
         .fetch_all(&pool)
         .await?;

@@ -99,7 +99,13 @@ def at(document, dotted):
 
 def created_tables():
     pattern = re.compile(r"CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?((?:member|listing)\.[a-z_]+)", re.IGNORECASE)
-    return {match.lower() for path in MIGRATIONS for match in pattern.findall(path.read_text(encoding="utf-8"))}
+    dropped = re.compile(r"^DROP\s+TABLE\s+([^;]+);", re.IGNORECASE | re.MULTILINE)
+    tables = set()
+    for path in sorted(MIGRATIONS):
+        text = path.read_text(encoding="utf-8")
+        tables |= {match.lower() for match in pattern.findall(text)}
+        tables -= {name for names in dropped.findall(text) for name in re.findall(r"(?:member|listing)\.[a-z_]+", names)}
+    return tables
 
 
 class RetentionContract(unittest.TestCase):
