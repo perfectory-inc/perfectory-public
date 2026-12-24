@@ -25,10 +25,18 @@
   color: var(--fg-brand);
 }
 
-/* 그림의 오른쪽 어깨. */
+/* 그림의 오른쪽 어깨. 칸이 좁아 넘치면 안쪽으로 자란다. */
 .tab-bar__count {
   position: absolute;
   top: 4px;
+  right: 6px;
   left: 50%;
+  display: flex;
+  justify-content: flex-end;
   margin-left: 4px;
+}
+
+.tab-bar__count > .count {
+  flex: none;
+  margin-right: auto;
 }

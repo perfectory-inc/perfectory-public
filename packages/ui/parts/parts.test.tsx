@@ -12,7 +12,9 @@ import {
   BottomSheet,
   Button,
   Card,
+  type ChatBubble,
   ChatBubbles,
+  type ChatBubblesProps,
   Checkbox,
   Chip,
   ChipGroup,
@@ -113,7 +115,12 @@ const PARTS: Record<string, ReactElement> = {
     <ChatBubbles
       who="느티나무"
       about="공장 매매"
-      items={[{ id: "a", text: "네", when: "오전 10:20", day: "오늘" }]}
+      earlier={{ onLoad: noop, failed: true }}
+      onResend={noop}
+      items={[
+        { id: "a", text: "네", when: "오전 10:20", day: "오늘" },
+        { id: "b", text: "정문에서 봬요", when: "오전 10:21", mine: true, state: "failed" },
+      ]}
     />
   ),
   "MultilineTextField 보내는 칸": (
@@ -910,7 +917,7 @@ test("휴대폰의 폭은 CSS 와 부품이 같고, 그 폭에서 Popover 는 �
   }
 });
 
-const said = [
+const said: ChatBubble[] = [
   {
     id: "a",
     text: "토요일에 볼 수 있을까요?",
@@ -922,31 +929,85 @@ const said = [
   { id: "b", text: "네, 오전이면 좋아요.", when: "오전 10:20" },
 ];
 
-test("ChatBubbles 는 누가 한 말인지 읽어 주고, 지난 글을 읽는 중이면 받은 글에 내려가지 않는다", () => {
-  const talk = (items: typeof said) => (
+function talk(items: ChatBubble[], more: Partial<ChatBubblesProps> = {}) {
+  return (
     <main>
       <Panel open title="느티나무">
-        <ChatBubbles who="느티나무" items={items} />
+        <ChatBubbles who="느티나무" items={items} onResend={noop} {...more} />
       </Panel>
     </main>
   );
-  const { rerender } = render(talk(said));
+}
+
+test("ChatBubbles 는 누가 한 말인지 읽어 주고, 못 간 글은 남아서 다시 보낼 수 있다", async () => {
+  const resend = vi.fn();
+  const mine = { id: "c", text: "정문에서 봬요.", when: "오전 10:21", mine: true };
+  const { rerender } = render(talk([...said, { ...mine, state: "sending" }]));
   const log = screen.getByRole("log", { name: "느티나무 대화" });
   expect(log.textContent).toBe(
-    "12월 24일나: 토요일에 볼 수 있을까요?읽음 · 오전 10:02느티나무: 네, 오전이면 좋아요.오전 10:20",
+    "12월 24일나: 토요일에 볼 수 있을까요?읽음 · 오전 10:02느티나무: 네, 오전이면 좋아요.오전 10:20나: 정문에서 봬요.보내는 중",
   );
+  const line = log.lastElementChild;
+  rerender(talk([...said, { ...mine, state: "failed" }], { onResend: resend }));
+  expect(line?.textContent).toBe("나: 정문에서 봬요.못 보냈어요다시 보내기");
+  await userEvent.click(screen.getByRole("button", { name: "다시 보내기" }));
+  expect(resend).toHaveBeenCalledExactlyOnceWith("c");
+  rerender(talk([...said, mine]));
+  expect(log.lastElementChild).toBe(line);
+  expect(line?.textContent).toBe("나: 정문에서 봬요.오전 10:21");
+});
+
+test("지난 글을 읽는 중에 받은 글은 자리를 옮기지 않고 단추로 알리고, 내가 보낸 글은 바로 보인다", async () => {
+  const heard = { id: "c", text: "정문에서 뵐게요.", when: "오전 10:21" };
+  const { rerender } = render(talk(said));
+  const log = screen.getByRole("log", { name: "느티나무 대화" });
   const box = log.closest(".scroll__box") as HTMLElement;
   Object.defineProperties(box, { scrollHeight: { value: 900 }, clientHeight: { value: 300 } });
-  for (const top of [600, 100]) {
-    box.scrollTop = top;
-    fireEvent.scroll(box);
-  }
-  rerender(talk([...said, { id: "c", text: "정문에서 뵐게요.", when: "오전 10:21" }]));
+  const readOld = () => {
+    for (const top of [600, 100]) {
+      box.scrollTop = top;
+      fireEvent.scroll(box);
+    }
+  };
+  rerender(talk([...said, heard]));
+  expect(screen.queryByRole("button", { name: "새 글 보기" })).toBeNull();
+  readOld();
+  rerender(talk([...said, heard, { ...heard, id: "d" }]));
   expect(box.scrollTop).toBe(100);
-  rerender(
-    talk([...said, { id: "d", text: "네.", when: "오전 10:22", mine: true, read: false, day: "" }]),
-  );
+  await userEvent.click(screen.getByRole("button", { name: "새 글 보기" }));
+  expect(screen.queryByRole("button", { name: "새 글 보기" })).toBeNull();
+  expect(document.activeElement).toBe(log);
+  readOld();
+  rerender(talk([...said, { id: "e", text: "네.", when: "오전 10:22", mine: true }]));
   expect(box.scrollTop).toBe(900);
+});
+
+test("ChatBubbles 는 위 끝에서 지난 글을 한 번만 부르고, 글이 붙으면 다시 부르고, 못 부르면 단추를 준다", async () => {
+  let reach: () => void = noop;
+  const real = window.IntersectionObserver;
+  window.IntersectionObserver = class {
+    constructor(seen: (entries: { isIntersecting: boolean }[]) => void) {
+      reach = () => seen([{ isIntersecting: true }]);
+    }
+    observe() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+  try {
+    const load = vi.fn();
+    const { rerender } = render(talk(said, { earlier: { onLoad: load } }));
+    act(() => reach());
+    act(() => reach());
+    expect(load).toHaveBeenCalledTimes(1);
+    const old = [{ id: "z", text: "안녕하세요", when: "오전 9:00" }, ...said];
+    rerender(talk(old, { earlier: { onLoad: load } }));
+    act(() => reach());
+    expect(load).toHaveBeenCalledTimes(2);
+    rerender(talk(old, { earlier: { onLoad: load, failed: true } }));
+    await userEvent.click(screen.getByRole("button", { name: "다시 불러오기" }));
+    expect(load).toHaveBeenCalledTimes(3);
+  } finally {
+    window.IntersectionObserver = real;
+  }
 });
 
 test("글 보내는 칸은 Enter 로 보내고, 한글을 맺는 Enter 와 빈 글과 Shift+Enter 는 보내지 않는다", async () => {
