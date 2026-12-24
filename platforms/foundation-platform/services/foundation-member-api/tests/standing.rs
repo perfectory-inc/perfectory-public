@@ -1,5 +1,5 @@
 //! The daily standing run on the migrated schema, as the member service's role with its grants, over a synthetic
-//! roster and a fake tax office: an office the roster dropped or holds as 폐업 ends its memberships, one it holds as 휴업 or 업무정지 keeps them, a person the
+//! roster and a fake tax office: an office the roster left out of two loads in a row or holds as 폐업 ends its memberships, one it holds as 휴업 or 업무정지 keeps them, a person the
 //! roster no longer holds at their office ends theirs, an office the roster never held and a reloaded row stay; a
 //! closed business's memberships end, a suspended office or business stays and its membership answer says so, an
 //! unknown number is only counted; a business joined under a broker office's trade name at an open roster office's
@@ -12,7 +12,9 @@ use std::collections::BTreeMap;
 use async_trait::async_trait;
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::business::{BusinessStatus, Registered};
-use foundation_member_api::standing::{ask_now, check, lister_standing, StandingReport};
+use foundation_member_api::standing::{
+    ask_now, check, count_for_move, lister_standing, StandingReport,
+};
 use foundation_member_api::{schema, Queries};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -304,6 +306,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
                 businesses_unknown: 1,
                 business_ended: 2,
                 business_ended_broker_office: 1,
+                to_move: None,
             }
         );
         let held: Vec<Uuid> = sqlx::query_scalar(
@@ -347,6 +350,12 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
                 ..StandingReport::default()
             }
         );
+
+        // The rows to move are counted as the service's own role reads them; no one is in both kinds here.
+        let to_move = count_for_move(&runner).await?;
+        assert_eq!(to_move["held"], serde_json::json!({"brokerage:registry": 5, "brokerage:staff": 2, "business:nts": 3}));
+        assert_eq!(to_move["in_both_kinds"], 0);
+        assert_eq!(to_move["claims"], serde_json::json!({"joined": 2}));
 
         // A roster load gone wrong (no office at all) ends nothing.
         let empty = load(&admin).await?;
