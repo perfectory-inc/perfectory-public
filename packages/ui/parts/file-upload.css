@@ -112,3 +112,8 @@
   top: 8px;
   left: 6px;
 }
+
+/* 손가락으로 누르는 기기에서는 `web/phone.css` 가 감춘다. */
+.drop-hint {
+  display: inline;
+}

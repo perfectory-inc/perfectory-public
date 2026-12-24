@@ -1,11 +1,12 @@
 "use client";
 
-import { type ReactNode, useRef, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { ProgressBar } from "react-aria-components/ProgressBar";
 import { cls } from "../cls";
 import { useEscape } from "./escape";
 import { useReturnFocus } from "./focus";
 import { IconButton } from "./IconButton";
+import { watchKeyboard } from "./keyboard";
 import { PanelAsk, type PanelQuestion } from "./PanelAsk";
 import { PressCard, type PressCardProps } from "./PressCard";
 import { Scroll } from "./Scroll";
@@ -87,6 +88,7 @@ export function Panel<Sort extends string>(props: PanelProps<Sort>) {
   useEscape(open, props.ask?.onClose ?? props.onBack ?? props.onClose);
 
   useReturnFocus(open, box);
+  useEffect(watchKeyboard, []);
 
   if (!open && !shown) return null;
   const { title, label, onBack, onClose, actions, footer, progress, ask, cards, aside, children } =

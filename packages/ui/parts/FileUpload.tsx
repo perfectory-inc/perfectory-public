@@ -12,7 +12,7 @@ import { useFilePick } from "./useFilePick";
 export type FileUploadProps = Pick<FieldCheck, "check"> & {
   /** 무슨 서류인지: 「등기부등본」. */
   label: string;
-  /** 어떤 파일이면 되는지. */
+  /** 어떤 파일이면 되는지. 끌어다 놓아도 된다는 말은 부품이 뒤에 붙인다. */
   help: string;
   icon?: IconName;
   /** 올린 파일의 이름. */
@@ -59,6 +59,7 @@ export function FileUpload({
             </Text>
             <Text typography="caption" color="tertiary">
               {loading ? "올리고 있어요" : (done ?? help)}
+              {loading || done ? null : <span className="drop-hint">. 끌어다 놓아도 돼요</span>}
             </Text>
           </span>
           <Text typography="body-small" color="brand" strong>

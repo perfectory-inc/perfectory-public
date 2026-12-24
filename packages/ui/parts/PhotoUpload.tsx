@@ -45,9 +45,11 @@ export function PhotoUpload({ photos, onAdd, onMove, onRemove, check }: PhotoUpl
               <Text typography="body-small" strong>
                 사진 고르기
               </Text>
-              <Text typography="caption" color="tertiary">
-                끌어다 놓아도 돼요
-              </Text>
+              <span className="drop-hint">
+                <Text typography="caption" color="tertiary">
+                  끌어다 놓아도 돼요
+                </Text>
+              </span>
             </Button>
           </FileTrigger>
         </li>

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
@@ -8,6 +9,7 @@ import {
   Alert,
   AmountField,
   Badge,
+  BottomSheet,
   Button,
   Card,
   Checkbox,
@@ -46,6 +48,7 @@ import {
   Stack,
   Stepper,
   Switch,
+  TabBar,
   Table,
   Tabs,
   Text,
@@ -55,6 +58,7 @@ import {
   Tooltip,
   toast,
 } from "../index";
+import { NARROW } from "./useNarrow";
 
 afterEach(cleanup);
 const show = (part: ReactElement) =>
@@ -88,7 +92,32 @@ const Search = ({
   );
 };
 
+const Sheet = (props: { onStop?: (at: number) => void; onClose?: () => void }) => {
+  const [at, setAt] = useState(0);
+  const stop = (next: number) => {
+    props.onStop?.(next);
+    setAt(next);
+  };
+  return (
+    <BottomSheet open stops={[236, "52%"]} at={at} {...props} onStop={stop}>
+      <Panel open title="목록">
+        <TextField label="이름" value="" onChange={noop} />
+      </Panel>
+    </BottomSheet>
+  );
+};
+
 const PARTS: Record<string, ReactElement> = {
+  BottomSheet: <Sheet />,
+  TabBar: (
+    <TabBar
+      label="메뉴"
+      items={[
+        { href: "#/", icon: "search", label: "찾기", current: true },
+        { href: "#/chat", icon: "chat", label: "연락", count: 2 },
+      ]}
+    />
+  ),
   Accordion: (
     <Accordion
       items={[
@@ -816,4 +845,56 @@ test("toast 는 한 줄을 알린다", async () => {
   show(<Toasts />);
   act(() => toast("관심에 담았어요"));
   expect(await screen.findByText("관심에 담았어요")).toBeTruthy();
+});
+
+const stand = (snapIndex: number) =>
+  act(() => {
+    document
+      .querySelector("bottom-sheet")
+      ?.dispatchEvent(new CustomEvent("snap-position-change", { detail: { snapIndex } }));
+  });
+
+test("BottomSheet 는 서기 전의 바닥을 내린 것으로 치지 않고, 선 자리를 알리고, 끝까지 내리면 닫는다", () => {
+  const stop = vi.fn();
+  const close = vi.fn();
+  show(<Sheet onStop={stop} onClose={close} />);
+  stand(0);
+  expect(close).not.toHaveBeenCalled();
+  stand(1);
+  expect(stop).not.toHaveBeenCalled();
+  stand(2);
+  expect(stop).toHaveBeenLastCalledWith(1);
+  stand(0);
+  expect(close).toHaveBeenCalledOnce();
+});
+
+test("BottomSheet 의 높이는 단추로도 바뀌고, 글칸을 누르면 다 올라온다", async () => {
+  // 시험의 브라우저는 끼운 칸이 판에서 물려받는 것을 모른다.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  const stop = vi.fn();
+  show(<Sheet onStop={stop} />);
+  await user.click(screen.getByRole("button", { name: "판 올리기" }));
+  await user.click(screen.getByRole("button", { name: "판 올리기" }));
+  await user.click(screen.getByRole("button", { name: "판 내리기" }));
+  expect(stop.mock.calls).toEqual([[1], [2], [0]]);
+  await user.click(screen.getByRole("textbox", { name: "이름" }));
+  expect(stop).toHaveBeenLastCalledWith(2);
+});
+
+test("휴대폰의 폭은 CSS 와 부품이 같고, 그 폭에서 Popover 는 화면을 막는 창이 된다", async () => {
+  expect(readFileSync("web/phone.css", "utf8")).toContain(`@media ${NARROW}`);
+  const wide = window.matchMedia;
+  window.matchMedia = (query) =>
+    Object.assign(new EventTarget(), { matches: query === NARROW }) as MediaQueryList;
+  try {
+    show(
+      <Popover title="가격" trigger={<Chip>가격</Chip>}>
+        10억까지
+      </Popover>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "가격" }));
+    expect(screen.getByRole("dialog", { name: "가격" }).closest(".sheet-window")).toBeTruthy();
+  } finally {
+    window.matchMedia = wide;
+  }
 });

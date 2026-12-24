@@ -82,8 +82,10 @@
   --width-panel: 430px;
   --width-popover-wide: 400px;
   --width-search: 260px;
+  --width-page: 600px;
   --height-top-bar: 64px;
   --height-panel-head: 56px;
+  --height-tab-bar: 56px;
   --space-panel-gap: 8px;
   --space-panel-inset: 16px;
   --text-display-size: 32px;

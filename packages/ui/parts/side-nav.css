@@ -97,15 +97,3 @@
   color: var(--fg-primary);
   font-weight: 600;
 }
-
-.side-nav__count {
-  box-sizing: border-box;
-  min-width: 18px;
-  padding: 0 5px;
-  border-radius: var(--radius-full);
-  background-color: var(--bg-danger);
-  color: var(--fg-inverse);
-  font-size: var(--text-caption-small-size);
-  line-height: 18px;
-  text-align: center;
-}
