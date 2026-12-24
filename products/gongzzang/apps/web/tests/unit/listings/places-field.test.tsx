@@ -288,21 +288,33 @@ describe("OfferedField", () => {
     ];
     await choose(() => Response.json({ ...register(), unlinked_units: units }));
     answer("호실·일부");
-    const find = await screen.findByRole("searchbox", { name: "호 번호로 찾기" });
+    let find = await screen.findByRole("searchbox", { name: "호 번호로 찾기" });
     expect(places[0]?.assets).toEqual([]);
     refuse();
     expect(screen.getByText("어디인지 골라 주세요")).toBeDefined();
     const box = (name: string | RegExp) =>
       screen.getByRole("checkbox", { name }) as HTMLInputElement;
     expect(screen.getAllByRole("checkbox")).toHaveLength(2);
+    const more = () => screen.getByRole("button", { name: "더 고르기" });
+    const chosen = () => screen.getByRole("list", { name: "고른 호" });
 
     fireEvent.click(screen.getByRole("button", { name: "2층의 호 3개 고르기" }));
-    for (const ho of [203, 201, 202]) fireEvent.click(box(new RegExp(`^${ho}호`)));
+    fireEvent.click(box(/^203호/));
+    // The first one picked folds the list behind it.
+    expect(chosen().textContent).toBe("203호 · 2층 · 84㎡ (25.4평)");
+    const where = within(screen.getByRole("group", { name: "어디를 파나요?" }));
+    expect(where.queryByRole("checkbox")).toBeNull();
+    expect(where.queryByRole("searchbox")).toBeNull();
+    expect(document.activeElement).toBe(more());
+    fireEvent.click(more());
+    for (const ho of [201, 202]) fireEvent.click(box(new RegExp(`^${ho}호`)));
     const oneByOne = places[0]?.assets;
     expect(box("2층").checked).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "2층 전부(3호) 빼기" }));
     expect(places[0]?.assets).toEqual([]);
     fireEvent.click(box("2층"));
+    fireEvent.click(more());
+    fireEvent.click(screen.getByRole("button", { name: "2층의 호 3개 고르기" }));
     // The same units, however they were picked, are the same lines.
     expect(places[0]?.assets).toEqual(oneByOne);
     expect(places[0]?.assets?.map(({ unit_id }) => unit_id?.slice(-3))).toEqual([
@@ -313,6 +325,7 @@ describe("OfferedField", () => {
     fireEvent.click(box(/^202호/));
     expect([box("2층").checked, box("2층").indeterminate]).toEqual([false, true]);
 
+    find = screen.getByRole("searchbox", { name: "호 번호로 찾기" });
     fireEvent.change(find, { target: { value: "7" } });
     expect(screen.getByText(/^10개가 더 있어요/)).toBeDefined();
     fireEvent.change(find, { target: { value: "740" } });
@@ -323,6 +336,9 @@ describe("OfferedField", () => {
       "740",
     ]);
     expect(screen.queryByText("어디인지 골라 주세요")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "목록 접기" }));
+    expect(where.queryByRole("checkbox")).toBeNull();
+    expect(within(chosen()).getAllByRole("listitem")).toHaveLength(3);
   });
 
   it("lists several buildings, whole or by floor, and asks an area of one alone", async () => {

@@ -268,7 +268,10 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
       toast.success(t(held ? "editSuccess" : "submitSuccess"));
       // The edit page reads the newest version again, its photos' signed addresses fresh.
       void queryClient.invalidateQueries({ queryKey: newestListingKey(data.listing_id) });
-      router.push(ROUTES.listings.edit(data.listing_id) as Route);
+      // A direct listing goes up on its deed: its review is asked for next.
+      const next =
+        !held && lister?.kind === "business" ? ROUTES.listings.submit : ROUTES.listings.edit;
+      router.push(next(data.listing_id) as Route);
     },
     onMutate: () => setRefusal(null),
     onError(error) {
@@ -383,7 +386,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
           ))}
         </div>
       )}
-      <Checkbox {...register("price_negotiable")}>{t("labels.negotiable")}</Checkbox>
+      {dealType && <Checkbox {...register("price_negotiable")}>{t("labels.negotiable")}</Checkbox>}
 
       <PhotoManager photos={photos} onChange={setPhotos} onBusyChange={setUploading} />
 

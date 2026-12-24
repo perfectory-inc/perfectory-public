@@ -14,7 +14,7 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 
 import { PlaceName } from "@/components/listings/facilities-fold";
-import { ListingActions, ListingStatus } from "@/components/listings/listing-actions";
+import { ListingActions, RejectionReason } from "@/components/listings/listing-actions";
 import {
   fetchMyListings,
   type MyListings as MyListingsPage,
@@ -88,7 +88,7 @@ function Mine({
       </p>
       {listing.primary_pnu ? <PlaceName pnu={listing.primary_pnu} /> : null}
       {text ? <p className="line-clamp-1 text-sm text-muted">{text}</p> : null}
-      <ListingStatus listing={listing} rejectionReason={rejection_reason} />
+      <RejectionReason listing={listing} reason={rejection_reason} />
       {scopeUnsaid(listing) ? (
         <p className="text-sm text-ink">{t(`scopeUnsaid.${listing.deal_type}`)}</p>
       ) : null}

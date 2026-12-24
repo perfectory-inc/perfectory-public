@@ -7,10 +7,15 @@ import { EditListing } from "@/components/listings/edit-listing";
 
 interface PageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<{ submit?: string }>;
 }
 
-export default async function EditListingPage({ params }: PageProps): Promise<React.ReactElement> {
+export default async function EditListingPage({
+  params,
+  searchParams,
+}: PageProps): Promise<React.ReactElement> {
   const { id } = await params;
+  const { submit } = await searchParams;
   const t = await getTranslations("listingForm.editPage");
 
   return (
@@ -19,7 +24,7 @@ export default async function EditListingPage({ params }: PageProps): Promise<Re
         <h1 className="text-2xl font-bold text-ink">{t("title")}</h1>
         <p className="mt-2 text-sm text-muted">{t("description")}</p>
       </header>
-      <EditListing id={id} />
+      <EditListing id={id} submitting={submit !== undefined} />
     </main>
   );
 }

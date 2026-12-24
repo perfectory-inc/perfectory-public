@@ -48,7 +48,14 @@ function closeOf(listing: Listing): "close" | "withdraw" | "discard" | null {
   return listing.status === "in_review" ? "withdraw" : "discard";
 }
 
-export function ListingActions({ listing }: { listing: Listing }): React.ReactElement | null {
+export function ListingActions({
+  listing,
+  submitting = false,
+}: {
+  listing: Listing;
+  /** Its review request starts open. */
+  submitting?: boolean;
+}): React.ReactElement | null {
   const t = useTranslations("listingForm.actions");
   const refused = useTranslations("listingForm.refused");
   const queryClient = useQueryClient();
@@ -74,6 +81,7 @@ export function ListingActions({ listing }: { listing: Listing }): React.ReactEl
       {next === "submit" ? (
         <SubmitWithDeed
           listingId={listing.listing_id}
+          asked={submitting}
           busy={act.isPending}
           onSubmit={() => act.mutate("submit")}
         />
@@ -152,15 +160,17 @@ function CloseListing({
  * listing. */
 function SubmitWithDeed({
   listingId,
+  asked,
   busy,
   onSubmit,
 }: {
   listingId: string;
+  asked: boolean;
   busy: boolean;
   onSubmit: () => void;
 }): React.ReactElement {
   const t = useTranslations("listingForm.actions");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(asked);
   const [deed, setDeed] = useState(false);
   // What is up of each other owner's two papers.
   const [others, setOthers] = useState<readonly (readonly AgentPaper[])[]>([]);
@@ -254,7 +264,24 @@ function SubmitWithDeed({
   );
 }
 
-/** A listing's status in the platform's words, with the reviewer's reason when review rejected it. */
+/** Why review sent a listing back, this time or the last. */
+export function RejectionReason({
+  listing,
+  reason,
+}: {
+  listing: Listing;
+  reason: string | null;
+}): React.ReactElement | null {
+  const t = useTranslations("listingForm.editPage");
+  if (!reason) return null;
+  return (
+    <p className="text-sm text-error">
+      {t(listing.status === "rejected" ? "rejectionReason" : "previousRejectionReason", { reason })}
+    </p>
+  );
+}
+
+/** Where a listing stands, with the reviewer's reason when review sent it back. */
 export function ListingStatus({
   listing,
   rejectionReason,
@@ -262,19 +289,11 @@ export function ListingStatus({
   listing: Listing;
   rejectionReason: string | null;
 }): React.ReactElement {
-  const t = useTranslations("listingForm.editPage");
+  const t = useTranslations("listingForm.editPage.statusValues");
   return (
     <div className="space-y-1">
-      <p className="text-sm text-muted">
-        {t("status", { status: t(`statusValues.${listing.status}`) })}
-      </p>
-      {rejectionReason ? (
-        <p className="text-sm text-error">
-          {t(listing.status === "rejected" ? "rejectionReason" : "previousRejectionReason", {
-            reason: rejectionReason,
-          })}
-        </p>
-      ) : null}
+      <p className="font-medium text-ink text-sm">{t(listing.status)}</p>
+      <RejectionReason listing={listing} reason={rejectionReason} />
     </div>
   );
 }

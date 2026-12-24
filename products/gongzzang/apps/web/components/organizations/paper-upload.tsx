@@ -31,6 +31,9 @@ export function PaperUpload({
   const refusal = useRefusal();
   const upload = useMutation({
     mutationFn: (file: File) => uploadDocument(kind, file, { listingId, stated }),
+    // 방금 저장한 매물은 몇 초 뒤에야 회원 서비스가 안다. 새 매물 서비스가 사건 상자를 없앨 때 지운다.
+    retry: (tried, error) => tried < 5 && refusalOf(error).code === "listing",
+    retryDelay: 2_000,
     onSuccess: (document) => onUploaded(document.document_id),
   });
   return (

@@ -55,6 +55,8 @@ it("tells one listing from another by the part it offers, its price and its addr
   shown();
   expect(await screen.findByText("공장 · 매매 · 건물 일부 · 7층 · 4억 8,000만원")).toBeTruthy();
   expect(await screen.findByText("가상도 가상시 가상동 1-2")).toBeTruthy();
+  // Where it stands is said once, over the listings that stand there.
+  expect(screen.getAllByText(/아직 안 올렸어요/)).toHaveLength(1);
 });
 
 it("asks the seller of an imported listing what is offered, and nobody who answered or sells land", async () => {
