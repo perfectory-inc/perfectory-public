@@ -12,9 +12,6 @@ pub mod errors;
 /// Provider operation to canonical dataset-slug mappings.
 pub mod operation_dataset_slug;
 
-/// Provider-side acquisition jobs for non-plain-HTTP sources.
-pub mod provider_acquisition;
-
 /// The run stamp a Bronze leaf may not carry.
 pub mod run_stamp;
 
@@ -38,10 +35,6 @@ pub use operation_dataset_slug::{
     building_register_dataset_slug, canonical_page_size, file_data_dataset_slug,
     lh_land_notice_dataset_slug, onbid_dataset_slug, operation_collapses_into_slug,
     real_transaction_dataset_slug, standard_code_dataset_slug, vworld_ned_dataset_slug,
-};
-pub use provider_acquisition::{
-    ProviderAcquisitionError, ProviderAcquisitionJob, ProviderAcquisitionMethod,
-    ProviderAcquisitionResource,
 };
 pub use run_stamp::run_stamp_range;
 pub use source_slug::{

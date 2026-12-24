@@ -3,14 +3,35 @@
 use anyhow::bail;
 
 use crate::{
+    mode::releases::Catalogue,
     source::Source,
     spec::{Dataset, Spec},
 };
 
 pub mod data_go_kr_file_data;
+pub mod vworld_dataset;
 
-/// What makes the [`Source`]s of a dataset, in the order they run.
-pub type Make = fn(&Dataset) -> Vec<Box<dyn Source>>;
+/// What makes a dataset's side of the engine.
+#[derive(Clone, Copy)]
+pub enum Make {
+    /// The [`Source`]s of a dataset, in the order they run.
+    Sources(fn(&Dataset) -> anyhow::Result<Vec<Box<dyn Source>>>),
+    /// The list of its releases.
+    Catalogue(fn(&Spec, &Dataset) -> anyhow::Result<Box<dyn Catalogue>>),
+}
+
+impl Make {
+    /// The list of `dataset`'s releases.
+    ///
+    /// # Errors
+    /// The source lists none.
+    pub fn catalogue(self, spec: &Spec, dataset: &Dataset) -> anyhow::Result<Box<dyn Catalogue>> {
+        match self {
+            Self::Catalogue(make) => make(spec, dataset),
+            Self::Sources(_) => bail!("{} lists no releases", dataset.slug),
+        }
+    }
+}
 
 /// The source a lane names.
 ///
@@ -20,7 +41,11 @@ pub fn named(name: &str) -> anyhow::Result<(Spec, Make)> {
     let (text, make): (&str, Make) = match name {
         "data-go-kr-file-data" => (
             data_go_kr_file_data::SOURCE,
-            data_go_kr_file_data::of_dataset,
+            Make::Sources(data_go_kr_file_data::of_dataset),
+        ),
+        "vworld-dataset" => (
+            vworld_dataset::SOURCE,
+            Make::Catalogue(vworld_dataset::of_dataset),
         ),
         _ => bail!("there is no source {name:?}"),
     };

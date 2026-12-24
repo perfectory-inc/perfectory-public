@@ -28,12 +28,16 @@
 
 use foundation_publisher_core::runtime_environment;
 
+mod body_retry;
 pub mod bronze;
 pub mod bronze_file_landing;
 pub mod bronze_line_objects;
+pub mod bronze_object_members;
 pub mod bronze_object_storage;
 pub mod bulk_streaming_bronze;
+pub mod content_spool;
 pub mod http;
+pub mod lane;
 pub mod mode;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod recording_ledger;
@@ -42,3 +46,4 @@ pub mod seen;
 pub mod source;
 pub mod sources;
 pub mod spec;
+pub mod vworld_credentials;

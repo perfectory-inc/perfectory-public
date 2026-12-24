@@ -5,7 +5,7 @@ use serde::Deserialize;
 use foundation_shared_kernel::settings::non_blank;
 
 const ENVIRONMENT_VARIABLE_NAMING_CONTRACT: &str =
-    include_str!("../../../../config/environment-variable-naming.contract.json");
+    include_str!("../../../config/environment-variable-naming.contract.json");
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum VWorldCredential {

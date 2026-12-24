@@ -87,6 +87,16 @@ impl Seen {
         self.items.get(item).map(String::as_str)
     }
 
+    /// The last fingerprint of the greatest item whose name starts with `prefix`.
+    #[must_use]
+    pub fn last_under(&self, prefix: &str) -> Option<&str> {
+        self.items
+            .range(prefix.to_owned()..)
+            .take_while(|(item, _)| item.starts_with(prefix))
+            .last()
+            .map(|(_, fingerprint)| fingerprint.as_str())
+    }
+
     /// The item that landed last.
     #[must_use]
     pub fn last_landed(&self) -> Option<&str> {

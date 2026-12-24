@@ -7,7 +7,7 @@
 
 use std::time::Duration;
 
-use anyhow::{ensure, Context as _};
+use anyhow::{bail, ensure, Context as _};
 use async_trait::async_trait;
 use chrono::{NaiveDate, Utc};
 use scraper::{Html, Selector};
@@ -34,9 +34,11 @@ const COLUMNS: &str = "/download/columList.json";
 const ROWS: &str = "/download/standard.json";
 
 /// The sources of `dataset`: its current edition and then its earlier ones, or its pass.
-#[must_use]
-pub fn of_dataset(dataset: &Dataset) -> Vec<Box<dyn Source>> {
-    match &dataset.mode {
+///
+/// # Errors
+/// The dataset has a mode this source does not serve.
+pub fn of_dataset(dataset: &Dataset) -> anyhow::Result<Vec<Box<dyn Source>>> {
+    Ok(match &dataset.mode {
         Mode::Files(files) => {
             let shelf = Portal {
                 pk: files.pk.clone(),
@@ -58,7 +60,8 @@ pub fn of_dataset(dataset: &Dataset) -> Vec<Box<dyn Source>> {
             },
             max_pages: pages.max_pages,
         })],
-    }
+        Mode::Releases(_) => bail!("{} is no file data", dataset.slug),
+    })
 }
 
 /// The editions of one 파일데이터.

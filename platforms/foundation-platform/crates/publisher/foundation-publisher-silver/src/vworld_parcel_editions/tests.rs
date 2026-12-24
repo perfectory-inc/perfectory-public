@@ -7,9 +7,8 @@ use serde_json::{json, Value};
 
 use super::{
     accepted_object, accepted_prefix, bracketing, cadastral_sido, check_not_partial,
-    endpoint_catalog, held_reuploads, inventory_summary_csv, load_objects, names, propose,
-    provider_edition, select_inventory, snapshot_id, valid_from_utc, validate, with_accepted,
-    Measured, ACCEPTED_SCHEMA, CONTRACT_JSON,
+    held_reuploads, load_objects, names, propose, provider_edition, snapshot_id, valid_from_utc,
+    validate, with_accepted, Measured, ACCEPTED_SCHEMA, CONTRACT_JSON,
 };
 
 fn object(edition: &str, region: &str) -> Value {
@@ -63,20 +62,6 @@ fn contract() -> Value {
 
 fn accepted(edition: &str, at: &str, body: &Value) -> Value {
     json!({"schema_version": ACCEPTED_SCHEMA, "edition": edition, "accepted_at_utc": at, "entry": body})
-}
-
-fn inventory(files: &[(&str, &str, &str)]) -> Value {
-    let files = files
-        .iter()
-        .map(|(base_ym, updated_at, kind)| {
-            json!({"provider_file_name": format!("file-{base_ym}-{updated_at}.zip"), "base_ym": base_ym,
-                   "updated_at": updated_at, "download_kind": kind})
-        })
-        .collect::<Vec<_>>();
-    json!({"jobs": [
-        {"endpoint_slug": "vworld-dataset-parcel", "files": files},
-        {"endpoint_slug": "vworld-dataset-other", "files": [{"base_ym": "2099-03"}]},
-    ]})
 }
 
 #[test]
@@ -154,56 +139,30 @@ fn the_accepted_key_names_the_upload_not_the_day() -> anyhow::Result<()> {
 #[test]
 fn the_provider_s_edition_is_its_newest_month_and_never_an_older_one() -> anyhow::Result<()> {
     let base = contract();
-    let listed = inventory(&[
-        ("2099-02", "2099-02-07", "single_resource_file"),
-        ("2099-03", "2099-03-04", "single_resource_file"),
-        ("", "2099-01-01", "single_resource_file"),
-    ]);
     assert_eq!(
-        provider_edition(&base, &listed)?,
+        provider_edition(&base, ["2099-02", "2099-03", ""])?,
         ("209903".to_owned(), false)
     );
-    let held = inventory(&[("2099-02", "2099-02-07", "single_resource_file")]);
-    assert_eq!(provider_edition(&base, &held)?, ("209902".to_owned(), true));
-    assert!(provider_edition(
-        &base,
-        &inventory(&[("2099-01", "x", "single_resource_file")])
-    )
-    .is_err());
-    assert!(provider_edition(
-        &base,
-        &json!({"jobs": [{"endpoint_slug": "vworld-dataset-parcel", "files": []}]})
-    )
-    .is_err());
+    assert_eq!(
+        provider_edition(&base, ["2099-02"])?,
+        ("209902".to_owned(), true)
+    );
+    assert!(provider_edition(&base, ["2099-01"]).is_err());
+    assert!(provider_edition(&base, []).is_err());
     Ok(())
 }
 
 #[test]
 fn a_held_edition_s_files_updated_after_its_extraction_are_named() -> anyhow::Result<()> {
-    let listed = inventory(&[
-        ("2099-02", "2099-01-07", "single_resource_file"),
-        ("2099-02", "2099-01-09T10:00:00", "single_resource_file"),
-    ]);
+    let day = |day| chrono::NaiveDate::from_ymd_opt(2099, 1, day).context("a day");
     assert_eq!(
-        held_reuploads(&contract(), &listed, "209902")?,
-        ["file-2099-02-2099-01-09T10:00:00.zip 2099-01-09"]
+        held_reuploads(
+            &contract(),
+            [("held.zip", day(7)?), ("later.zip", day(9)?)],
+            "209902"
+        )?,
+        ["later.zip 2099-01-09"]
     );
-    Ok(())
-}
-
-#[test]
-fn the_cut_holds_the_edition_s_direct_files_only() -> anyhow::Result<()> {
-    let listed = inventory(&[
-        ("2099-03", "2099-03-04", "single_resource_file"),
-        ("2099-03", "2099-03-04", "selection_archive"),
-        ("2099-02", "2099-02-04", "single_resource_file"),
-    ]);
-    let (cut, count) = select_inventory(&listed, "209903")?;
-    assert_eq!(count, 1);
-    let jobs = cut["jobs"].as_array().context("jobs")?;
-    assert_eq!(jobs.len(), 1);
-    assert_eq!(jobs[0]["discovered_file_count"], 1);
-    assert!(select_inventory(&listed, "209904").is_err());
     Ok(())
 }
 
@@ -291,27 +250,6 @@ fn a_proposal_is_the_measured_shapefiles_checked_by_the_rule() -> anyhow::Result
     assert!(propose(&base, "209903", &other, on).is_err());
     // Half the districts is a partial collection.
     assert!(propose(&base, "209903", &rows[..11], on).is_err());
-    Ok(())
-}
-
-#[test]
-fn the_plan_reads_one_dataset_with_the_newest_edition_s_counts() -> anyhow::Result<()> {
-    let catalog = json!({"schema_version": 1, "endpoints": [
-        {"endpoint_slug": "vworld-dataset-parcel", "provider_dataset_selector": {"svc_cde": "MK", "ds_id": "30563"}},
-        {"endpoint_slug": "vworld-dataset-other"},
-    ]});
-    assert_eq!(
-        endpoint_catalog(&catalog)?["endpoints"]
-            .as_array()
-            .map(Vec::len),
-        Some(1)
-    );
-    // 21 objects of 1000 bytes: vworld_parcel_editions.inventory_summary_csv writes the same line.
-    assert_eq!(
-        inventory_summary_csv(&contract(), &catalog)?,
-        "module,svc_cde,ds_id,file_pages,file_count,large_file_count,listed_gib\nvworld_dataset,MK,30563,3,21,0,0.00\n"
-    );
-    assert!(endpoint_catalog(&json!({"endpoints": []})).is_err());
     Ok(())
 }
 
