@@ -287,8 +287,10 @@ class OnlyTheRunMarksALeavingDone(unittest.TestCase):
                 assert SecretId == platform["database"]["foundation"]["erasure_secret"]
                 return {"SecretString": json.dumps(secret)}
 
-        self.assertTrue(privacy.database_url(Client(), platform).startswith("postgres://eraser_a:p%40a@db.example.invalid:5432/foundation?"))
-        self.assertTrue(privacy.database_url(Client(), platform, "listing_eraser").startswith("postgres://eraser_b:p%2Fb@"))
+        self.assertTrue(privacy.collect_lane.database_url(Client(), platform, "member_erase").startswith("postgres://eraser_a:p%40a@db.example.invalid:5432/foundation?"))
+        self.assertTrue(privacy.collect_lane.database_url(Client(), platform, "listing_eraser").startswith("postgres://eraser_b:p%2Fb@"))
+        with self.assertRaises(KeyError, msg="a role the contract does not name"):
+            privacy.collect_lane.database_url(Client(), platform, "eraser")
 
     def test_the_launcher_overrides_the_subjects_alone(self):
         machine = aws_stack.body("aws_sfn_state_machine.privacy_erase")
@@ -355,8 +357,8 @@ class DefinedWithTheMemberService(unittest.TestCase):
             def delete_users(_client, _platform, subjects):
                 asked["zitadel"] = subjects
 
-            with fake_boto3(), mock.patch.multiple(
-                    privacy, database_url=lambda *_: "postgres://x", listing_photos=lambda *_: [],
+            with fake_boto3(), mock.patch.object(privacy.collect_lane, "database_url", lambda *_: "postgres://x"), mock.patch.multiple(
+                    privacy, listing_photos=lambda *_: [],
                     erase_members=erase_members, erase_owners=erase_owners, delete_users=delete_users,
                     delete_stale_markers=lambda *_: 0):
                 sys.modules["boto3"].Session.return_value = session

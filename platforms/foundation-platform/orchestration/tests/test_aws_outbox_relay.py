@@ -24,6 +24,7 @@ except ImportError:  # pragma: no cover - CI installs it
 PLATFORM = pathlib.Path(__file__).resolve().parents[1].parent
 AWS = PLATFORM / "orchestration" / "foundation_dagster"
 import aws_stack  # noqa: E402
+from fake_aws import fake_boto3  # noqa: E402
 from foundation_dagster import collect_lane  # noqa: E402
 from foundation_dagster import outbox  # noqa: E402
 
@@ -74,9 +75,10 @@ class TheRelayIsAnAssetAfterTheCollectors(unittest.TestCase):
             program.write_text(STAND_IN, encoding="utf-8")
             program.chmod(program.stat().st_mode | stat.S_IEXEC)
             record = pathlib.Path(directory) / "record.json"
-            with mock.patch.dict(os.environ, {"FOUNDATION_PLATFORM_PUBLISHER_BIN": str(program),
-                                              "RELAY_RECORD": str(record)}), \
-                    mock.patch.object(outbox, "database_url", lambda platform: "postgres://synthetic"):
+            with fake_boto3(), \
+                    mock.patch.dict(os.environ, {"FOUNDATION_PLATFORM_PUBLISHER_BIN": str(program),
+                                                 "RELAY_RECORD": str(record)}), \
+                    mock.patch.object(outbox.collect_lane, "database_url", lambda *_: "postgres://synthetic"):
                 result = dagster.materialize(defs.assets, selection=[spec.key])
             self.assertTrue(result.success)
             seen = json.loads(record.read_text(encoding="utf-8"))
@@ -125,9 +127,10 @@ class TheRunSaysWhatItLeft(unittest.TestCase):
             program.chmod(program.stat().st_mode | stat.S_IEXEC)
 
             def tick(**summary):
-                with mock.patch.dict(os.environ, {"FOUNDATION_PLATFORM_PUBLISHER_BIN": str(program),
-                                                  "RELAY_SUMMARY": json.dumps(summary)}), \
-                        mock.patch.object(outbox, "database_url", lambda platform: "postgres://synthetic"):
+                with fake_boto3(), \
+                        mock.patch.dict(os.environ, {"FOUNDATION_PLATFORM_PUBLISHER_BIN": str(program),
+                                                     "RELAY_SUMMARY": json.dumps(summary)}), \
+                        mock.patch.object(outbox.collect_lane, "database_url", lambda *_: "postgres://synthetic"):
                     result = dagster.materialize(defs.assets, selection=[key], instance=instance)
                 self.assertTrue(result.success)
                 [evaluation] = [each for each in result.get_asset_check_evaluations() if each.check_name == outbox.CHECK]
