@@ -43,9 +43,8 @@ use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::json;
 
 use crate::{
-    onbid_silver_load::{contract, head, locked, pinned, seconds},
     public_data_control_support::required_env_value,
-    silver_load_lane::TablePass,
+    silver_load_lane::{contract, head, locked, pinned, seconds, TablePass},
 };
 
 const DIR_ENV: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_DIR;

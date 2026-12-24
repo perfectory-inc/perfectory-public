@@ -48,7 +48,7 @@ use crate::{
     gold_versions_support::contract,
     kind_versions_build::{KindBuild, ADMINISTRATIVE_BOUNDARY_BUILD, COMPLEX_BOUNDARY_BUILD},
     map_edit_handoff_export::{self, EditHandoffRow},
-    onbid_silver_load::{head, seconds},
+    silver_load_lane::{head, seconds},
 };
 
 /// The lane's settings (its contract `env_prefix`).

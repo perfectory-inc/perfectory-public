@@ -12,7 +12,7 @@ use lakehouse_domain::LakehouseTableContract;
 
 use super::append_units;
 use crate::{
-    onbid_silver_load::contract,
+    silver_load_lane::contract,
     test_table_pass::{recorded, LocalTables},
 };
 
