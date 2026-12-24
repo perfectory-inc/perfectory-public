@@ -4,11 +4,7 @@
 resource "aws_ecr_repository" "image" {
   for_each             = toset(concat(local.contract.ci.images.repositories, [local.contract.ci.images.mirrors_repository]))
   name                 = "${local.contract.ci.images.repository_prefix}${each.key}"
-  image_tag_mutability = "IMMUTABLE_WITH_EXCLUSION"
-  image_tag_mutability_exclusion_filter {
-    filter      = local.contract.ci.images.cache_tag
-    filter_type = "WILDCARD"
-  }
+  image_tag_mutability = "IMMUTABLE"
 }
 
 resource "aws_ecr_lifecycle_policy" "image" {
