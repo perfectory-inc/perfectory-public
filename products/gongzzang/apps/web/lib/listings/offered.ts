@@ -3,7 +3,7 @@ import { useTranslations } from "next-intl";
 import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
 import type { Asset } from "@/lib/listings/asset-fields";
 import type { Listing } from "@/lib/listings/platform";
-import { isBuilding, isUnit } from "@/lib/listings/schema";
+import { isBuilding, isUnit, scopeOf } from "@/lib/listings/schema";
 import { type UnitWords, useUnitWords } from "@/lib/listings/units";
 import { linesOf, unitGroups } from "@/lib/listings/where";
 
@@ -63,7 +63,9 @@ export function useOfferedBadges({ scope, assets }: Listing): string[] {
 /** Whether the land goes with the buildings, in the detail's words: also that its seller never said. */
 export function useLandWords(): (listing: Listing) => string | null {
   const t = useTranslations("listings.offered");
-  return ({ scope, category, deal_type, assets }) => {
+  return (listing) => {
+    const { category, deal_type, assets } = listing;
+    const scope = scopeOf(listing);
     if (category === "land" || scope === "part") return null;
     if (scope === "building_only") return t("buildingOnly");
     if (deal_type === "lease") return scope ? t("allOfBuilding") : null;

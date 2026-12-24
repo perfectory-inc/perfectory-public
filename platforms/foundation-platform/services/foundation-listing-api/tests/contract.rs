@@ -263,6 +263,7 @@ fn the_first_answer_to_what_is_offered_is_not_reviewed_again() -> Result<(), Box
     let reviewed = |before: &Value, after: &Value| lifecycle.reviews_again(before, after);
 
     for (scope, assets) in [
+        ("all", blank["assets"].clone()),
         ("all", json!([building("k"), building("k2")])),
         ("building_only", json!([building("k")])),
         ("part", json!([unit(json!("u"))])),

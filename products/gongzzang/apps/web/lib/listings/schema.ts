@@ -66,6 +66,23 @@ export const isLand = ({ asset_type }: Asset) => asset_type === "land";
 export const isUnit = ({ asset_type }: Asset) => asset_type === "unit";
 
 /**
+ * What a listing offers, as its seller answered. One imported from before the question has no answer; a sale that
+ * lists the land at every parcel its buildings stand on says the land goes too. Undefined: it does not say.
+ * shortcut: read from the `assets` lines, delete once listings are moved to `parcels` and `spaces` with this written.
+ */
+export function scopeOf(listing: Listing): Scope | undefined {
+  const { scope, category, deal_type, primary_pnu } = listing;
+  if (scope || category === "land" || deal_type !== "sale") return scope ?? undefined;
+  const assets = listing.assets ?? [];
+  const land = new Set(assets.filter(isLand).map(({ pnu }) => pnu ?? primary_pnu));
+  const others = assets.filter((asset) => !isLand(asset));
+  const whole = others.every((asset) => isBuilding(asset) && !asset.part);
+  return others.length > 0 && whole && others.every(({ pnu }) => land.has(pnu ?? primary_pnu))
+    ? "all"
+    : undefined;
+}
+
+/**
  * What `scope` offers at `pnu` before anything is picked: its buildings by these register numbers (one unnamed where
  * the register has none), or of a part what is left to pick, `part: {}` being one nothing is said of yet.
  * What `was` written of the same buildings and land stays.
@@ -248,7 +265,7 @@ export function listingFormValues(listing: Listing): CreateListingFormValues {
     places: placesOf(listing),
     category: listing.category as CreateListingFormValues["category"],
     deal_type: listing.deal_type,
-    scope: listing.scope ?? "unsaid",
+    scope: scopeOf(listing) ?? "unsaid",
     kept: listing.excluded_place_ids ?? [],
     visibility: listing.visibility,
     sale_price_krw: listing.sale_price_krw ?? null,

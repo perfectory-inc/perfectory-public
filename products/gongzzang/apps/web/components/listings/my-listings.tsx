@@ -16,6 +16,7 @@ import { useState } from "react";
 import { ListingActions, ListingStatus } from "@/components/listings/listing-actions";
 import { fetchMyListings, type MyListingsScope, myListingsKey } from "@/lib/listings/mutations";
 import { descriptionText, type Listing } from "@/lib/listings/platform";
+import { scopeOf } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
 
 const ORDER: readonly Listing["status"][] = [
@@ -28,9 +29,9 @@ const ORDER: readonly Listing["status"][] = [
 ];
 const SCOPES: readonly MyListingsScope[] = ["own", "office"];
 
-/** Whether its seller was never asked what it offers: a factory or a warehouse imported from before the question. */
-const scopeUnsaid = ({ scope, category, status }: Listing) =>
-  !scope && category !== "land" && status !== "closed";
+/** Whether its seller is still to say what it offers: a factory or a warehouse imported from before the question. */
+const scopeUnsaid = (listing: Listing) =>
+  !scopeOf(listing) && listing.category !== "land" && listing.status !== "closed";
 
 export function MyListings(): React.ReactElement {
   const t = useTranslations("listingForm.myListings");

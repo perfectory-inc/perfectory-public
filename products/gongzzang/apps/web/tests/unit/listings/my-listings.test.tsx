@@ -30,6 +30,7 @@ it("asks the seller of an imported listing what is offered, and nobody who answe
       row("unsaid", {}),
       row("unsaid-lease", { deal_type: "lease" }),
       row("said", { scope: "all" }),
+      row("land-listed", { assets: [{ asset_type: "land" }, { asset_type: "building" }] }),
       row("land", { category: "land" }),
       row("closed", { status: "closed" }),
     ],

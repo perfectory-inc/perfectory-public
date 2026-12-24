@@ -65,9 +65,10 @@ async function landOfListing(changes: object, site: object = whole) {
   );
   const name = await screen.findByText(/^(토지 면적|건물이 선 땅)$/);
   const said = [name.textContent, name.nextElementSibling?.textContent];
+  const offered = screen.queryByText("내놓는 것")?.nextElementSibling?.textContent;
   const out = screen.queryByText("빠지는 땅")?.nextElementSibling?.textContent;
   cleanup();
-  return { said, out, asked: asked.some((url) => url.includes("/building-sites")) };
+  return { said, offered, out, asked: asked.some((url) => url.includes("/building-sites")) };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -88,6 +89,16 @@ it("says the land its building stands on, each parcel once, and what of it is no
   // Which land it is, not only how many.
   expect(out).toContain("13");
   expect(out).toContain("1,000㎡ · 302.5평");
+});
+
+it("says the land goes too when an unanswered listing lists it under every building", async () => {
+  const at = (asset_type: string, pnu: string) => ({ asset_type, pnu });
+  const offered = async (...assets: object[]) =>
+    (await landOfListing({ scope: undefined, assets })).offered;
+  const unsaid = "땅 포함 여부 확인 필요";
+  expect(await offered(at("land", PNU), at("building", PNU))).toBe("땅 포함");
+  expect(await offered(at("building", PNU))).toBe(unsaid);
+  expect(await offered(at("land", PNU), at("building", PNU), at("building", LOT))).toBe(unsaid);
 });
 
 it("says the named parcel alone when another is not known, and asks nothing more of land", async () => {

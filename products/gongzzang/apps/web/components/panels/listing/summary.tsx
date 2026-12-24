@@ -23,7 +23,7 @@ import {
   lacksBuilding,
 } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
-import { isBuilding, isLand, isUnit } from "@/lib/listings/schema";
+import { isBuilding, isLand, isUnit, scopeOf } from "@/lib/listings/schema";
 import { type StoredFile, storedPhoto } from "@/lib/media/photo-src";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -334,10 +334,10 @@ function useLandRows(
   const t = useTranslations("listings.detail");
   const { land, parcels, reads, unread } = useListingLand(data);
   if (!data || land?.named_m2 == null) return { reads, rows: [] };
+  const scope = scopeOf(data);
   const offered =
-    data.scope === "all" ||
-    (!data.scope &&
-      data.assets.some((asset) => isLand(asset) || (isBuilding(asset) && !asset.part)));
+    scope === "all" ||
+    (!scope && data.assets.some((asset) => isLand(asset) || (isBuilding(asset) && !asset.part)));
   const words = (m2: number) => `${formatAreaM2(m2)} · ${formatAreaPyeong(m2)}`;
   const others = land.others.length;
   const count = parcels + others;

@@ -16,6 +16,7 @@ import {
   offeredAt,
   type Place,
   placesFor,
+  scopeOf,
 } from "@/lib/listings/schema";
 
 const PARCEL = "9999900101100010000";
@@ -281,6 +282,31 @@ describe("editListingBody", () => {
       { ...land, order_number: 0 },
       { ...first, order_number: 1 },
     ]);
+  });
+});
+
+describe("scopeOf", () => {
+  const at = (asset_type: string, pnu: string, more = {}) => ({ asset_type, pnu, ...more });
+  const of = (assets: object[], more = {}) =>
+    ({ category: "factory", deal_type: "sale", primary_pnu: PARCEL, assets, ...more }) as Listing;
+  const both = [at("land", PARCEL), at("building", PARCEL)];
+
+  it("reads an unanswered sale as all of it only when it lists land under every building", () => {
+    expect(scopeOf(of(both))).toBe("all");
+    expect(scopeOf(of([at("building", PARCEL)]))).toBeUndefined();
+    expect(scopeOf(of([...both, at("building", OTHER)]))).toBeUndefined();
+    expect(scopeOf(of([...both, at("unit", PARCEL)]))).toBeUndefined();
+    expect(scopeOf(of([at("land", PARCEL)]))).toBeUndefined();
+    expect(scopeOf(of(both, { deal_type: "lease" }))).toBeUndefined();
+    expect(scopeOf(of(both, { scope: "building_only" }))).toBe("building_only");
+  });
+
+  it("starts the edit with that answer, and saving it changes nothing else offered", () => {
+    const listing = of(both);
+    const values = listingFormValues(listing);
+    expect(values.scope).toBe("all");
+    expect(editListingBody(listing, values, [])).toMatchObject({ scope: "all", assets: both });
+    expect(listingFormValues(of([at("building", PARCEL)])).scope).toBe("unsaid");
   });
 });
 
