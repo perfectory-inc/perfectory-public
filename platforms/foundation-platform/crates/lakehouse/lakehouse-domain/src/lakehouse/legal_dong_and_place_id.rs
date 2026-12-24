@@ -758,6 +758,61 @@ pub const GOLD_PLACE_ID_BRIDGE: LakehouseTableContract = LakehouseTableContract 
     load: LakehouseLoadUnit::Derived,
 };
 
+pub(super) const GOLD_PLACE_NUMBER_COLUMNS: &[LakehouseColumn] = &[
+    LakehouseColumn {
+        name: "pnu",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "place_id",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "place_unit",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "release_id",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "published_at_utc",
+        logical_type: "timestamp",
+        required: true,
+    },
+];
+
+/// Every PNU a parcel place standing today has held, and the place it now asks for: the by-PNU
+/// lanes' `places` index, one row an entry.
+///
+/// The bridge says it too, but by (region, place) and with the periods of retired places: the index
+/// is baked and patched by PNU, so it is a table of its own of the same release.
+pub const GOLD_PLACE_NUMBER: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("gold.place_number"),
+    layer: LakehouseLayer::Gold,
+    physical_format: LakehousePhysicalFormat::Parquet,
+    serving_role: LakehouseServingRole::Projection,
+    current_row_predicate: None,
+    row_versions: LakehouseRowVersions::Replaced {
+        key: LakehouseRowKey::Columns(&["pnu"]),
+        twin: Some("gold.place_number"),
+    },
+    columns: GOLD_PLACE_NUMBER_COLUMNS,
+    partition_spec: &["truncate(2, pnu)"],
+    sort_order: &["pnu"],
+    write_distribution: LakehouseWriteDistribution::Hash,
+    quality_gates: &[
+        "one row per pnu",
+        "place_id is a place whose registry status is current",
+    ],
+    // gold.place_id_registry · gold.place_id_bridge 와 같은 발행에서 만든다.
+    load: LakehouseLoadUnit::Derived,
+};
+
 pub(super) const GOLD_PLACE_ID_CHANGELOG_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "unit",

@@ -202,6 +202,9 @@ impl KindVersionsStage for ParcelPanel {
             CODE_CHANGE_SOURCE.as_str(),
             LEGAL_DONG_SOURCE.as_str(),
             BRIDGE_SOURCE.as_str(),
+            // Read by the lane's bake alone, at the snapshot this Gold's commit pins: the numbers
+            // and the documents are then of one place release.
+            lakehouse_domain::GOLD_PLACE_NUMBER.table_name.as_str(),
         ]
     }
 

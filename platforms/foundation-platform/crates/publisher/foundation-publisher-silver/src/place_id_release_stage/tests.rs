@@ -259,8 +259,10 @@ fn release_of(connection: &Connection) -> anyhow::Result<(Registry, Bridge)> {
     create_built(connection)?;
     let dir = tempfile::tempdir()?;
     let regions = load_parcel_rows(connection, &Source::Local, &[SERVED.to_owned()], dir.path())?;
+    create_number_lines(connection)?;
     for scope in regions.keys() {
         build_parcel_scope(connection, scope)?;
+        add_number_lines(connection)?;
     }
     let registry = connection
         .prepare("SELECT place_id, scope, status, current_code, redirect_to FROM built_registry WHERE unit = 'parcel'")?
@@ -366,6 +368,56 @@ fn the_bridge_closes_a_period_and_carries_an_open_pnu_under_its_current_code() -
         bridge[&pair("e", "9999910500100010000")],
         (Some("2099-06-01".to_owned()), Some("2099-09-01".to_owned()))
     );
+    Ok(())
+}
+
+/// Every number a standing place has held finds it under the dong it was born in; a number whose
+/// last holder is gone finds none, also when a standing place held it before.
+#[test]
+fn a_number_finds_the_last_place_that_held_it_while_that_place_stands() -> anyhow::Result<()> {
+    let of = |id, pnu, status, from, to, recorded| {
+        (id, pnu, status, Some(from), to, None, recorded, SERVED)
+    };
+    let mut rows = ROWS.to_vec();
+    rows.extend([
+        // `b`'s old number, taken by `x`, which is gone since.
+        of(
+            "x",
+            "9999910200100080000",
+            "current",
+            "2099-09-02",
+            None,
+            T2,
+        ),
+        of(
+            "x",
+            "9999910200100080000",
+            "historic",
+            "2099-09-02",
+            Some("2099-09-03"),
+            "2099-10-01 00:00:00+00",
+        ),
+    ]);
+    let connection = connection(&rows, PAIRS)?;
+    release_of(&connection)?;
+    assert_eq!(number_sidos(&connection)?, ["99"]);
+    build_numbers(&connection, "99")?;
+    let numbers = connection
+        .prepare("SELECT pnu, place_id, place_unit FROM built_number")?
+        .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?
+        .collect::<Result<BTreeMap<String, (String, String)>, _>>()?;
+    let found = |id: &str, unit: &str| Some((id.to_owned(), unit.to_owned()));
+    for (pnu, place) in [
+        ("9999910200100070000", found("a", "9999910200")),
+        ("9999920200100070000", found("a", "9999910200")),
+        ("9999910200100090000", found("b", "9999910200")),
+        ("9999920200100090000", found("b", "9999910200")),
+        ("9999910200100080000", None),
+        // `e` is merged into `a`.
+        ("9999910500100010000", None),
+    ] {
+        assert_eq!(numbers.get(pnu).cloned(), place, "{pnu}");
+    }
     Ok(())
 }
 

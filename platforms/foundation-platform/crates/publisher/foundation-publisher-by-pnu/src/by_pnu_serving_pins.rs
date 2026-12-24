@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
-use lakehouse_infrastructure::IcebergRestCatalog;
+use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use uuid::Uuid;
 
 use crate::by_pnu_gateway_contract::ByPnuLane;
@@ -341,6 +341,26 @@ pub async fn load_baked_snapshot(
     loaded
         .with_context(|| format!("failed to resolve the {table} snapshot to bake"))?
         .with_context(|| format!("{table} has no Iceberg snapshot to bake"))
+}
+
+/// The pins the commit `snapshot` records, from `history` (`main`'s lineage, newest first): its own,
+/// or for a commit that records none (a compaction) the newest one before it that does.
+///
+/// # Errors
+/// A snapshot `main` does not hold, or no commit at or before it that records pins.
+pub fn pins_at(
+    history: &[IcebergSnapshotSummary],
+    snapshot: i64,
+) -> anyhow::Result<BTreeMap<String, i64>> {
+    let at = history
+        .iter()
+        .position(|commit| commit.snapshot_id == snapshot)
+        .with_context(|| format!("main does not hold snapshot {snapshot}"))?;
+    history[at..]
+        .iter()
+        .map(IcebergSnapshotSummary::source_snapshots)
+        .find(|pins| !pins.is_empty())
+        .with_context(|| format!("no commit at or before snapshot {snapshot} records its pins"))
 }
 
 /// An Iceberg snapshot id as the manifest stores it (a decimal string).

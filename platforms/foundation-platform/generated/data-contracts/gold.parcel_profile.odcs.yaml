@@ -159,6 +159,7 @@ customProperties:
     value:
       - "gold.place_id_bridge"
       - "gold.place_id_registry"
+      - "gold.place_number"
       - "silver.land_characteristic"
       - "silver.land_forest_ledger"
       - "silver.land_individual_price"

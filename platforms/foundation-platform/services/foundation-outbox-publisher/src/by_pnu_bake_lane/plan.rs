@@ -333,9 +333,8 @@ pub(super) enum ChangeSet {
 pub(super) fn change_set(
     summary: &Value,
     served: &Served,
-    gold: &str,
+    (reflected, gold): (&str, &str),
 ) -> anyhow::Result<ChangeSet> {
-    let reflected = served.reflected.as_deref().unwrap_or("-");
     match summary["verdict"].as_str().unwrap_or_default() {
         "delta" => {
             let metrics = &summary["quality_metrics"];
@@ -386,9 +385,16 @@ fn evidence(summary: &Value) -> String {
 }
 
 /// The mode a delta asks for and why.
-pub(super) fn after_change_set(served: &Served, change: Change, gold: &str) -> (Mode, String) {
+pub(super) fn after_change_set(
+    served: &Served,
+    change: Change,
+    numbers: Option<Change>,
+    gold: &str,
+) -> (Mode, String) {
     let reflected = served.reflected.as_deref().unwrap_or("-");
-    let changes = change.upserts + change.deletes;
+    let changes = change.upserts
+        + change.deletes
+        + numbers.map_or(0, |numbers| numbers.upserts + numbers.deletes);
     if changes == 0 {
         return (
             Mode::Reflect,
@@ -410,7 +416,15 @@ pub(super) fn after_change_set(served: &Served, change: Change, gold: &str) -> (
     }
     (
         Mode::Patch,
-        format!("{} upserts and {} deletes", change.upserts, change.deletes),
+        format!(
+            "{} upserts and {} deletes{}",
+            change.upserts,
+            change.deletes,
+            numbers.map_or_else(String::new, |numbers| format!(
+                ", {} numbers added or moved and {} gone",
+                numbers.upserts, numbers.deletes
+            ))
+        ),
     )
 }
 

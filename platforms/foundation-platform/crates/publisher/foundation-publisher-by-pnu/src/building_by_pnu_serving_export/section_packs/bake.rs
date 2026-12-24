@@ -33,24 +33,23 @@ use std::time::Instant;
 
 use anyhow::{ensure, Context};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
-use lakehouse_infrastructure::IcebergSnapshotManifestList;
+use lakehouse_domain::LakehouseTableContract;
+use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotManifestList};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use sha2::{Digest, Sha256};
 
-use super::super::{
-    parse_max_concurrency, read_pnu_allowlist, select_rows_by, write_summary, MAX_ROWS_PER_RUN,
-};
+use super::super::{select_rows_by, write_summary, MAX_ROWS_PER_RUN};
 use super::expansion::{self, ExpansionProbe, Probe};
 use super::sections::{self, PackDocument, PackProvenance, Renderer};
 use super::takeover::{BasinReader, BasinServed, Explained, Takeover, TakeoverCheck};
-use super::{gate, read};
+use super::{gate, numbers, read};
 use crate::by_pnu_gateway_contract::ByPnuLane;
 use crate::by_pnu_pack;
 use crate::by_pnu_section_pack_manifest::SectionPacksState;
 use crate::by_pnu_serving_manifest::ServedManifest;
 use crate::by_pnu_serving_patch_export::{self as patch_export, PatchTarget};
-use crate::by_pnu_serving_store::{local_root, ByPnuServingStore};
+use crate::by_pnu_serving_store::ByPnuServingStore;
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
 use crate::lakehouse_snapshot_scan::{scan_snapshot_rows_kept, KeptPrefix};
 // The bake's Gold reader, also the verification's: it reads the rows the bake renders, the same way.
@@ -105,6 +104,15 @@ impl Pass {
         })
     }
 
+    /// The table the pass bakes `lane`'s sections from.
+    fn table(self, lane: ByPnuLane) -> anyhow::Result<&'static LakehouseTableContract> {
+        match self {
+            Self::Documents => Ok(sections::gold_table(lane)),
+            Self::Index => numbers::table(lane)?
+                .with_context(|| format!("the {} lane has no index section", lane.unit())),
+        }
+    }
+
     /// The column a shard's prefix holds.
     pub(super) const fn shard_column(self) -> &'static str {
         match self {
@@ -143,116 +151,10 @@ pub struct BakeConfig {
 pub use super::dong_records::DongProgress;
 use super::dong_records::{read_dong_record, write_dong_record, DongIdentity, DongRecord};
 
+mod config;
 mod round_trip;
 use round_trip::entries;
 pub(super) use round_trip::{check_round_trip, lay_out_pack, Cut, LaidOut, UnitCheck};
-
-impl BakeConfig {
-    fn from_env(lane: ByPnuLane) -> anyhow::Result<Self> {
-        let env =
-            |name: &str| -> anyhow::Result<Option<String>> { Ok(settings::one(&lane.env(name))?) };
-        ensure!(
-            env("CONFIRM_PACK_EXPORT")?.is_some_and(|value| value.eq_ignore_ascii_case("true")),
-            "{} must be true",
-            lane.env("CONFIRM_PACK_EXPORT")
-        );
-        let generation = env("PACK_GENERATION")?
-            .map(|raw| {
-                raw.parse::<u64>()
-                    .ok()
-                    .filter(|generation| *generation >= 1)
-                    .with_context(|| {
-                        format!("{} must be a positive integer", lane.env("PACK_GENERATION"))
-                    })
-            })
-            .transpose()?;
-        let contract = &lane.section_packs()?.sections;
-        let sections = match env("PACK_SECTIONS")? {
-            None => contract.clone(),
-            Some(raw) => raw
-                .split(',')
-                .map(str::trim)
-                .filter(|name| !name.is_empty())
-                .map(ToOwned::to_owned)
-                .collect(),
-        };
-        ensure!(
-            !sections.is_empty() && sections.iter().all(|name| contract.contains(name)),
-            "{} names sections outside the contract's {contract:?}",
-            lane.env("PACK_SECTIONS")
-        );
-        let patch = patch_export::from_env(lane, |name| Ok(settings::one(name)?))?;
-        ensure!(
-            patch.is_some() != generation.is_some(),
-            "a base names its generation as {}; a patch names none, each section's patch goes \
-             under the generation the lane serves it from",
-            lane.env("PACK_GENERATION")
-        );
-        let upserts = env("PNU_ALLOWLIST_PATH")?
-            .map(|raw| {
-                let path = std::path::Path::new(raw.as_str());
-                if patch.is_some() {
-                    patch_export::read_pnu_list(lane, path)
-                } else {
-                    read_pnu_allowlist(path)
-                }
-            })
-            .transpose()?;
-        ensure!(
-            patch.is_none() || (upserts.is_some() && sections == *contract),
-            "a patch names its upserts as {} and writes every section",
-            lane.env("PNU_ALLOWLIST_PATH")
-        );
-        let unit_length = crate::by_pnu_gateway_contract::section_pack_policy()?.unit_prefix_length;
-        let progress = match (env("PACK_PROGRESS_DIR")?, env("PACK_PROGRESS_BUILD")?) {
-            (Some(dir), Some(build)) if !build.trim().is_empty() => Some(DongProgress {
-                dir: PathBuf::from(dir),
-                build,
-            }),
-            (None, None) => None,
-            _ => anyhow::bail!(
-                "{} and {} are set together",
-                lane.env("PACK_PROGRESS_DIR"),
-                lane.env("PACK_PROGRESS_BUILD")
-            ),
-        };
-        let pnu_prefix = env("PNU_PREFIX")?;
-        if let Some(prefix) = &pnu_prefix {
-            ensure!(
-                (1..=unit_length).contains(&prefix.len())
-                    && prefix.bytes().all(|byte| byte.is_ascii_digit()),
-                "{} must be 1 to {unit_length} digits: a pack is one whole legal dong",
-                lane.env("PNU_PREFIX")
-            );
-        }
-        Ok(Self {
-            lane,
-            output: ProfileStoreConfig::parse(
-                env("OUTPUT_STORAGE_DRIVER")?
-                    .unwrap_or_else(|| "local".to_owned())
-                    .as_str(),
-                local_root(env("OUTPUT_ROOT")?),
-            )?,
-            generation,
-            sections,
-            patch,
-            upserts,
-            pnu_prefix,
-            expected_gold_snapshot: env("EXPECTED_GOLD_ICEBERG_SNAPSHOT_ID")?,
-            max_concurrency: env("MAX_CONCURRENCY")?
-                .map(|raw| parse_max_concurrency(&raw))
-                .transpose()?
-                .unwrap_or(DEFAULT_MAX_CONCURRENCY),
-            summary_path: PathBuf::from(
-                env("PACK_SUMMARY_PATH")?
-                    .with_context(|| format!("{} is required", lane.env("PACK_SUMMARY_PATH")))?,
-            ),
-            // Set from the Gold's record count once the scan has read it (`run`).
-            sample_candidates_per_million: None,
-            progress,
-        })
-    }
-}
 
 /// What one export run wrote; the publish reads a directory of these.
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -315,8 +217,8 @@ impl PackExportSummary {
     /// Adds the `places` index pass of the same shard.
     ///
     /// Its sections, packs, totals and parts, and what it read. The row counts, equality and switch
-    /// stay the document pass's: the index holds the same parcel rows as its documents, keyed by
-    /// PNU.
+    /// stay the document pass's: the index holds the numbers of another table (`numbers`), counted
+    /// by its own packs.
     pub(super) fn add_index(&mut self, index: Self) {
         self.sections.extend(index.sections);
         self.section_generations.extend(index.section_generations);
@@ -520,15 +422,8 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
         .partition(|section| contract.is_index(section));
     let provenance = snapshot_provenance(&snapshot);
     if document_sections.is_empty() {
-        let mut summary = bake_index(
-            &config,
-            &store,
-            &provenance,
-            &renderer,
-            &lakehouse,
-            &snapshot,
-        )
-        .await?;
+        let mut summary =
+            bake_index(&config, &store, &provenance, &renderer, &catalog, &snapshot).await?;
         summary.gold_record_count =
             Some(gate::gold_record_count(lane, &snapshot.snapshot_id.to_string(), None).await?);
         write_summary(&config.summary_path, &summary)?;
@@ -580,12 +475,22 @@ pub async fn run(lane: ByPnuLane, basin: Arc<dyn BasinReader>) -> anyhow::Result
     if !index_sections.is_empty() {
         let mut index_config = config.clone();
         index_config.sections = index_sections;
+        if let Some(patch) = index_config.patch.as_mut() {
+            // A patch's numbers change apart from its documents: its lists of them are its own.
+            let list = |name: &str| -> anyhow::Result<BTreeSet<String>> {
+                let path = settings::one(&lane.env(name))?
+                    .with_context(|| format!("a patch names {}", lane.env(name)))?;
+                patch_export::read_pnu_list(lane, std::path::Path::new(&path))
+            };
+            patch.deleted = list("INDEX_DELETE_LIST_PATH")?;
+            index_config.upserts = Some(list("INDEX_UPSERT_LIST_PATH")?);
+        }
         let index = bake_index(
             &index_config,
             &store,
             &provenance,
             &renderer,
-            &lakehouse,
+            &catalog,
             &snapshot,
         )
         .await?;
@@ -625,8 +530,20 @@ pub(super) async fn scan(
     snapshot: &IcebergSnapshotManifestList,
     probe: Option<&Probe>,
 ) -> anyhow::Result<(Vec<JsonMap<String, JsonValue>>, u64, ShardRead, Removed)> {
+    let gold = pass.table(config.lane)?;
+    // A patch whose change is all in the other pass keeps no row of this one.
+    if probe.is_none()
+        && config
+            .patch
+            .as_ref()
+            .is_some_and(|patch| patch.deleted.is_empty())
+        && config.upserts.as_ref().is_some_and(BTreeSet::is_empty)
+    {
+        let live = gate::record_count(gold.table_name, &snapshot.snapshot_id.to_string()).await?;
+        return Ok((Vec::new(), live, ShardRead::default(), Removed::new()));
+    }
     let rows = scan_snapshot_rows_kept(
-        sections::gold_table(config.lane),
+        gold,
         lakehouse,
         snapshot,
         |row| scan_keeps(config, renderer, probe, row),
@@ -656,7 +573,6 @@ pub(super) async fn scan(
         skipped_data_files: rows.skipped_data_file_count,
         bytes_read: rows.read_file_bytes,
     };
-    let gold = sections::gold_table(config.lane);
     let removed = match (pass, &config.patch) {
         (Pass::Documents, Some(patch)) => removed_addresses(renderer, &rows.rows, patch)?,
         _ => Removed::new(),
@@ -671,8 +587,7 @@ pub(super) async fn scan(
             .into_iter()
             .cloned()
             .collect::<Vec<_>>();
-        let live =
-            gate::gold_record_count(config.lane, &snapshot.snapshot_id.to_string(), None).await?;
+        let live = gate::record_count(gold.table_name, &snapshot.snapshot_id.to_string()).await?;
         (current, live)
     } else {
         let live = rows.live_record_count();
@@ -724,22 +639,39 @@ fn removed_addresses(
 
 /// The `places` index pass of the parcel lane.
 ///
-/// The shard's PNUs, scanned by PNU, each keyed by itself under its dong.
+/// The shard's numbers (`numbers`), as the Gold snapshot `gold` pins them, each keyed by itself
+/// under its dong. The packs are of that Gold snapshot, as the documents beside them.
 async fn bake_index(
     config: &BakeConfig,
     store: &ByPnuServingStore,
     provenance: &PackProvenance,
     renderer: &Renderer,
-    lakehouse: &TableReader,
-    snapshot: &IcebergSnapshotManifestList,
+    catalog: &IcebergRestCatalog,
+    gold: &IcebergSnapshotManifestList,
 ) -> anyhow::Result<PackExportSummary> {
+    let lane = config.lane;
+    let table = Pass::Index.table(lane)?.table_name;
+    let pinned = numbers::pinned_by(catalog, lane, &gold.snapshot_id.to_string())
+        .await?
+        .with_context(|| {
+            format!(
+                "Gold snapshot {} was built before it read {table}",
+                gold.snapshot_id
+            )
+        })?
+        .to_string();
+    let pins = crate::by_pnu_serving_pins::SnapshotPins::for_output(&config.output).await?;
+    crate::by_pnu_serving_pins::pin_bake(&pins, lane, table, &pinned).await?;
+    let snapshot =
+        crate::by_pnu_serving_pins::load_baked_snapshot(catalog, table, Some(&pinned)).await?;
+    let lakehouse = &TableReader::for_table(table).await?;
     let (rows, _, read, removed) = scan(
         config,
         Pass::Index,
         Pass::Index.shard_column(),
         renderer,
         lakehouse,
-        snapshot,
+        &snapshot,
         None,
     )
     .await?;

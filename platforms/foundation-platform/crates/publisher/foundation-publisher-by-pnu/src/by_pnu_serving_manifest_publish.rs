@@ -26,6 +26,7 @@ use sha2::{Digest, Sha256};
 use crate::building_by_pnu_serving_export::building_document::{
     BUILDING_DOCUMENT_SCHEMA_EXPANDS, BUILDING_DOCUMENT_SCHEMA_VERSION,
 };
+use crate::building_by_pnu_serving_export::section_packs::numbers;
 use crate::by_pnu_gateway_contract::{by_pnu_serving_patch_policy, ByPnuLane};
 use crate::by_pnu_serving_manifest::{ServedManifest, ServingManifest, StoredManifest};
 use crate::by_pnu_serving_pins::{self as pins, SnapshotPins};
@@ -212,6 +213,16 @@ pub async fn roll_back(
             None
         }
     };
+    if let Err(error) = numbers::pin(
+        &snapshot_pins,
+        lane,
+        &manifest.reflected_gold_iceberg_snapshot_id,
+        &manifest.published_at_utc,
+    )
+    .await
+    {
+        tracing::warn!(error = %format!("{error:#}"), "rolling back without pinning its numbers");
+    }
     let body = manifest.restored_bytes()?;
     if let Err(error) = commit(store, Some(&existing), &body).await {
         if !settle_failed_write(store, &snapshot_pins, &manifest, &body, &error).await {
@@ -289,10 +300,19 @@ pub async fn release_behind_live(store: &ByPnuServingStore, snapshot_pins: &Snap
         tracing::warn!("the live manifest names no pin; older pins stay until the next publish");
         return;
     };
-    let released = pins::release_older(snapshot_pins, lane, gold_table(lane), &live_tag).await;
-    tracing::info!(tag = %live_tag, released = ?released, "the live manifest's Gold snapshot is pinned");
-    let bakes = pins::release_bake_pins(snapshot_pins, lane, gold_table(lane)).await;
-    tracing::info!(released = ?bakes, "the lane's bake pins are released");
+    let numbers = numbers::table(lane).ok().flatten();
+    for table in [
+        Some(gold_table(lane)),
+        numbers.map(|table| table.table_name),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        let released = pins::release_older(snapshot_pins, lane, table, &live_tag).await;
+        tracing::info!(tag = %live_tag, table = table.as_str(), released = ?released, "the live manifest's snapshot is pinned");
+        let bakes = pins::release_bake_pins(snapshot_pins, lane, table).await;
+        tracing::info!(table = table.as_str(), released = ?bakes, "the lane's bake pins are released");
+    }
 }
 
 /// The oldest pin the live manifest names: the object lane's and the pack lane's reflected

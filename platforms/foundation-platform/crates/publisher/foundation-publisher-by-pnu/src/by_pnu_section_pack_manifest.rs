@@ -89,7 +89,7 @@ pub struct PackPatch {
     /// An index section's units, where they are not the documents'.
     ///
     /// The parcel lane's `places` is packed by PNU, its documents by place. Absent for a section
-    /// whose units are `units`.
+    /// whose units are `units`; empty for one the patch changes nothing of.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub index_units: BTreeMap<String, Vec<String>>,
     /// The document schema the patch's documents were baked under, when it is not the base's
@@ -304,8 +304,7 @@ impl SectionPacksState {
             );
         }
         let well_formed = |units: &[String]| {
-            !units.is_empty()
-                && units.windows(2).all(|pair| pair[0] < pair[1])
+            units.windows(2).all(|pair| pair[0] < pair[1])
                 && units.iter().all(|unit| {
                     crate::r2_layout::by_pnu_packs::dong_of(unit).len() == self.unit_prefix_length
                         && crate::r2_layout::by_pnu_packs::check_unit(unit).is_ok()
@@ -314,7 +313,9 @@ impl SectionPacksState {
         for patch in &self.patches {
             ensure!(
                 patch.patch >= 1
-                    && patch.upserted + patch.deleted > 0
+                    // Its documents, or its numbers alone: a patch of nothing is none.
+                    && (patch.upserted + patch.deleted > 0) != patch.units.is_empty()
+                    && !(patch.units.is_empty() && patch.index_units.values().all(Vec::is_empty))
                     && well_formed(&patch.units)
                     && patch.index_units.values().all(|units| well_formed(units))
                     && patch

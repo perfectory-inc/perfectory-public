@@ -39,7 +39,8 @@
         "silver-land-right-registration-to-gold-parcel-profile",
         "silver-legal-dong-code-change-to-gold-parcel-profile",
         "silver-legal-dong-code-to-gold-parcel-profile",
-        "gold-place-id-bridge-to-gold-parcel-profile"
+        "gold-place-id-bridge-to-gold-parcel-profile",
+        "gold-place-number-to-gold-parcel-profile"
       ],
       "commits": "as_it_goes",
       "expected_outcome": {
@@ -102,6 +103,16 @@
     }
   ],
   "dependencies": [
+    {
+      "from": "gold-place-number",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+      ],
+      "description": "같은 발행의 번호 표를 커밋에 적어 둔다. 필지 묶음의 번호 목록은 여기 적힌 스냅숏에서 굽는다."
+    },
     {
       "from": "gold-place-id-registry",
       "to": "gold-building-profile",

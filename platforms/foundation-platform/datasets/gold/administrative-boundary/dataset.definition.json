@@ -24,7 +24,7 @@
       "id": "gold_place_id_versions_build",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The place-id release as two tables of appended row versions (scripts/ops/gold-versions-build.sh place-id → publisher build-place-id-versions): gold.place_id_registry and gold.place_id_bridge, the parcel unit from silver.parcel_registry as of the served edition (read once, each region in turn: an id's region is the 시도 of its first row) and the admin unit from the snapshots of silver.administrative_boundary, both with the legal-dong code crosswalk read from silver.legal_dong_code_current (SSOT item 1), computed by DuckDB inside the publisher and appended as the keys whose digest changed, one commit a table. A unit is rebuilt when one of its inputs, the served edition (parcel) or the code moved; nothing to do otherwise. The tables took the replaced Golds' names, gold.place_id_registry and gold.place_id_bridge, in the Lakekeeper catalog: the build is no shadow and reads its inputs at their heads; an input with no snapshot yet makes the run wait. The changelog stays with the Spark release: only the Spark Golds' place_id_join.py reads it, and they retire with their versions tables' moves.",
+      "description": "The place-id release as three tables of appended row versions (scripts/ops/gold-versions-build.sh place-id → publisher build-place-id-versions): gold.place_id_registry, gold.place_id_bridge and gold.place_number (every PNU a parcel standing today has held), the parcel unit from silver.parcel_registry as of the served edition (read once, each region in turn: an id's region is the 시도 of its first row) and the admin unit from the snapshots of silver.administrative_boundary, both with the legal-dong code crosswalk read from silver.legal_dong_code_current (SSOT item 1), computed by DuckDB inside the publisher and appended as the keys whose digest changed, one commit a table. A unit is rebuilt when one of its inputs, the served edition (parcel) or the code moved; nothing to do otherwise. The tables took the replaced Golds' names, gold.place_id_registry and gold.place_id_bridge, in the Lakekeeper catalog: the build is no shadow and reads its inputs at their heads; an input with no snapshot yet makes the run wait. The changelog stays with the Spark release: only the Spark Golds' place_id_join.py reads it, and they retire with their versions tables' moves.",
       "pipeline_graph_edges": [
         "silver-parcel-registry-to-gold-place-id-registry",
         "silver-parcel-boundary-to-gold-place-id-registry",
@@ -33,7 +33,10 @@
         "silver-legal-dong-code-current-to-gold-place-id-registry",
         "silver-parcel-registry-to-gold-place-id-bridge",
         "silver-administrative-boundary-to-gold-place-id-bridge",
-        "silver-legal-dong-code-current-to-gold-place-id-bridge"
+        "silver-legal-dong-code-current-to-gold-place-id-bridge",
+        "silver-parcel-registry-to-gold-place-number",
+        "silver-parcel-boundary-to-gold-place-number",
+        "silver-legal-dong-code-current-to-gold-place-number"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -91,9 +94,52 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_id_versions_build.rs"
       ],
       "catalog": "lakekeeper"
+    },
+    {
+      "id": "gold-place-number",
+      "type": "gold_table",
+      "title": "필지 번호 표(판을 쌓는 표)",
+      "description": "지금 있는 필지가 지금까지 가졌던 번호마다 한 줄이다. 옛 번호로 물어도 그 필지의 문서를 찾게 하는 번호 목록(places 구간)이 이 표에서 구워진다. 발행 ID 목록·연결표와 같은 발행에서 만들고 바뀐 번호의 줄만 덧붙인다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_id_versions_build.rs"
+      ],
+      "catalog": "lakekeeper"
     }
   ],
   "dependencies": [
+    {
+      "from": "silver-parcel-registry",
+      "to": "gold-place-number",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
+      ],
+      "description": "지금 있는 필지가 가졌던 번호를 원장의 기간에서 모은다. 한 번호를 여러 필지가 차례로 가졌으면 가장 새 기간의 필지가 갖는다."
+    },
+    {
+      "from": "silver-parcel-boundary",
+      "to": "gold-place-number",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs"
+      ],
+      "description": "발행이 고른 판까지의 번호만 싣는다."
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "gold-place-number",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
+      ],
+      "description": "법정동 코드가 바뀐 필지는 옛 번호와 지금 번호를 함께 갖는다."
+    },
     {
       "from": "source-vworld-dataset",
       "to": "silver-administrative-boundary",

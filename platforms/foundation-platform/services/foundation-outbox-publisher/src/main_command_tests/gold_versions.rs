@@ -69,6 +69,10 @@ fn build_parcel_nearby_versions_command_is_explicit() -> anyhow::Result<()> {
         ])?,
         Command::ExportGoldVersionsChangeSet
     );
+    assert_eq!(
+        parse_command(["foundation-outbox-publisher", "check-parcel-numbers"])?,
+        Command::CheckParcelNumbers
+    );
     Ok(())
 }
 

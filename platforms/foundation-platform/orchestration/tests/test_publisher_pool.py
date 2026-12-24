@@ -90,7 +90,8 @@ LANE_COMMANDS = {
     "run-gold-versions": {},
     # A computed current table from its inputs at their heads: the catalog only, no database.
     "run-computed-current-table": {},
-    # A by-PNU bake reads its Gold through the catalog and writes serving objects (B5): no database work.
+    # A by-PNU bake reads its Gold through the catalog and writes serving objects (B5): no database work but
+    # the parcel lane's own (LANE_POOLS).
     "run-by-pnu-bake": {},
     # The search name index sync reads gold.search_name through the catalog and writes Meilisearch: no
     # database work.
@@ -106,6 +107,10 @@ LANE_COMMANDS = {
     # its build, result and promotion, each one step at a time.
     "run-tile-step": {"crates/publisher/foundation-publisher-tiles/src/lakehouse_tile_bake_assets.rs": {"connect"}},
 }
+
+# What one lane alone opens beyond its command: the parcel bake asks which numbers the listings stand on
+# before it publishes (check-parcel-numbers); no other by-PNU bake reads the ledger.
+LANE_POOLS = {"by_pnu_parcel_bake": {f"{SERVICE}/parcel_number_gate.rs": {"connect"}}}
 
 
 class EveryLanesPoolIsTheContracts(unittest.TestCase):
@@ -126,7 +131,8 @@ class EveryLanesPoolIsTheContracts(unittest.TestCase):
         queue = platform["dagster"]["run_queue"]
         for job_id, lane in platform["collect"]["lanes"].items():
             commands = [lane["command"]] + ([lane["files"]["command"]] if "files" in lane else [])
-            pools = set().union(*(pools for command in commands for pools in LANE_COMMANDS[command].values()))
+            opened = [LANE_COMMANDS[command] for command in commands] + [LANE_POOLS.get(job_id, {})]
+            pools = set().union(*(pools for modules in opened for pools in modules.values()))
             opens = "concurrent" if "connect_concurrent" in pools else "sequential" if pools else "none"
             declared = ("concurrent" if job_id in queue["concurrent_lanes"]
                         else "none" if job_id in queue["ledgerless_lanes"] else "sequential")
@@ -134,7 +140,7 @@ class EveryLanesPoolIsTheContracts(unittest.TestCase):
                 self.assertEqual(declared, opens)
 
     def test_no_lane_module_makes_a_pool_of_its_own(self) -> None:
-        for command, modules in LANE_COMMANDS.items():
+        for command, modules in {**LANE_COMMANDS, **LANE_POOLS}.items():
             for module, pools in modules.items():
                 with self.subTest(command=command, module=module):
                     text = (PLATFORM / module).read_text(encoding="utf-8")

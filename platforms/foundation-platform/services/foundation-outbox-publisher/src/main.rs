@@ -150,6 +150,7 @@ use foundation_publisher_collection::page_collector;
 mod parcel_boundary_postgis_publish;
 mod parcel_boundary_runtime_promote;
 mod parcel_boundary_static_release_publish;
+mod parcel_number_gate;
 mod parcel_projection_digest;
 mod parcel_publication_contract;
 mod place_id_versions_build;
@@ -474,6 +475,8 @@ enum Command {
     BuildUnitOfficialPriceVersions,
     #[command(name = "export-gold-versions-change-set")]
     ExportGoldVersionsChangeSet,
+    #[command(name = "check-parcel-numbers")]
+    CheckParcelNumbers,
     #[command(name = "export-gold-takeover-sides")]
     ExportGoldTakeoverSides,
     #[command(name = "show-gold-takeover-switch")]
@@ -1058,6 +1061,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(unit_official_price_versions_build::run())
         }
         Command::ExportGoldVersionsChangeSet => Box::pin(gold_versions_change_set::run()),
+        Command::CheckParcelNumbers => Box::pin(parcel_number_gate::run()),
         Command::ExportGoldTakeoverSides => Box::pin(gold_takeover_sides::export()),
         Command::ShowGoldTakeoverSwitch => Box::pin(gold_takeover_sides::switch()),
         Command::QueryTakeoverSides => Box::pin(async { gold_takeover_sides::query() }),

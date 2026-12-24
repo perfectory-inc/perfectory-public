@@ -543,20 +543,25 @@ pub async fn gold_record_count(
     snapshot: &str,
     stated: Option<u64>,
 ) -> anyhow::Result<u64> {
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
-        .await
-        .context("failed to configure the Iceberg catalog")?;
     let table = crate::by_pnu_serving_manifest_publish::gold_table(lane);
-    let recorded = catalog
-        .load_snapshot_record_count(
-            table,
-            snapshot
-                .parse::<i64>()
-                .with_context(|| format!("{snapshot} is not an Iceberg snapshot id"))?,
-        )
-        .await?
-        .with_context(|| format!("{table} does not exist in the catalog"))?;
+    let recorded = record_count(table, snapshot).await?;
     cross_check(lane, recorded, stated, snapshot)
+}
+
+/// The rows of `snapshot` of `table` as the catalog's table metadata records them.
+///
+/// # Errors
+/// Refuses an unreadable catalog, an expired snapshot or one whose summary records no row count.
+pub async fn record_count(
+    table: lakehouse_domain::TableName,
+    snapshot: &str,
+) -> anyhow::Result<u64> {
+    foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+        .await
+        .context("failed to configure the Iceberg catalog")?
+        .load_snapshot_record_count(table, crate::by_pnu_serving_pins::parse_snapshot(snapshot)?)
+        .await?
+        .with_context(|| format!("{table} does not exist in the catalog"))
 }
 
 /// The catalog's count, refused when a stated one differs.

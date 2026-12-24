@@ -337,6 +337,7 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
         equality_evidence: Some(equality_config.evidence_path.clone()),
         latency_evidence: Some(latency),
         change_set: None,
+        numbers: None,
     };
     assert!(!store.exists(by_pnu::manifest_key(lane)?).await?);
 

@@ -107,26 +107,6 @@ pub(super) fn follows(lane: ByPnuLane) -> anyhow::Result<Option<Follows>> {
     Ok(Some(Follows { lane, inputs }))
 }
 
-/// The pins the commit `snapshot` records, from `history` (`main`'s lineage, newest first): its own,
-/// or for a commit that records none (a compaction) the newest one before it that does.
-///
-/// # Errors
-/// A snapshot `main` does not hold, or no commit at or before it that records pins.
-pub(super) fn pins_at(
-    history: &[IcebergSnapshotSummary],
-    snapshot: i64,
-) -> anyhow::Result<BTreeMap<String, i64>> {
-    let at = history
-        .iter()
-        .position(|commit| commit.snapshot_id == snapshot)
-        .with_context(|| format!("main does not hold snapshot {snapshot}"))?;
-    history[at..]
-        .iter()
-        .map(IcebergSnapshotSummary::source_snapshots)
-        .find(|pins| !pins.is_empty())
-        .with_context(|| format!("no commit at or before snapshot {snapshot} records its pins"))
-}
-
 /// The inputs `mine` and `theirs` read at different snapshots: none when the lane may bake.
 ///
 /// # Errors
@@ -179,6 +159,8 @@ pub(super) fn older_places(
 
 #[cfg(test)]
 mod tests {
+    use foundation_publisher_by_pnu::by_pnu_serving_pins::pins_at;
+
     use super::*;
     use crate::gold_versions_commit::{
         CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY, FINGERPRINT_PROPERTY, VERSION_SEQ_PROPERTY,

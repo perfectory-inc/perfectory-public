@@ -456,6 +456,7 @@ impl Lane {
             equality_evidence: evidence.as_ref().map(|(equality, _)| equality.clone()),
             latency_evidence: evidence.map(|(_, latency)| latency),
             change_set,
+            numbers: None,
         };
         publish::publish(&config, &self.store, &self.gateway.uri()).await
     }

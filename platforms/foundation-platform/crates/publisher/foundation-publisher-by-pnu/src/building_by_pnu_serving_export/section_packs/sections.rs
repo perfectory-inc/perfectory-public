@@ -52,7 +52,7 @@ pub fn check_contract_sections(lane: ByPnuLane) -> anyhow::Result<()> {
         lane.unit(),
         packs.sections
     );
-    // The alias door is the parcel lane's, baked from its rows.
+    // The alias door is the parcel lane's, baked from the numbers its Gold pins.
     ensure!(
         packs.index_sections.is_empty()
             || (matches!(lane, ByPnuLane::Parcel) && packs.index_sections == [PLACES_SECTION]),
@@ -294,7 +294,7 @@ fn place_unit(row: &JsonMap<String, JsonValue>, key: &str) -> anyhow::Result<Str
     Ok(unit.to_owned())
 }
 
-/// A parcel row's entry of the `places` index section, with the dong it is packed under.
+/// A number's entry of the `places` index section, with the dong it is packed under.
 ///
 /// The row's PNU, keyed by itself, answering its place id and birth unit. A Worker that is asked
 /// for a PNU reads it first, then the place's documents under that unit.
@@ -306,7 +306,7 @@ pub fn places_entry(row: &JsonMap<String, JsonValue>) -> anyhow::Result<(String,
         .get("pnu")
         .and_then(JsonValue::as_str)
         .filter(|pnu| foundation_shared_kernel::pnu::is_pnu(pnu))
-        .context("a parcel row has no PNU")?;
+        .context("a row of numbers has no PNU")?;
     let place = row
         .get(PLACE_ID)
         .and_then(JsonValue::as_str)

@@ -13,7 +13,8 @@
 //!   that generation (gate 가, 나), both passing.
 //! - **patch** — the summaries hold patch `m` of every section, each under the generation the lane
 //!   serves that section from: exactly the change set's upserts as documents and its deletes as
-//!   tombstones.
+//!   tombstones. The index section is held to the numbers' own change set (`numbers`), the document
+//!   sections to the Gold's; a section with nothing changed holds no pack.
 //! - **reflect** — no summaries and an empty change set: the packs already hold the new snapshot,
 //!   only the reflected snapshot moves.
 //!
@@ -28,7 +29,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use super::bake::{summary_schema_version, PackEntry, PackExportSummary};
-use super::{equality, gate};
+use super::{equality, gate, numbers};
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
 use crate::by_pnu_pack::Pack;
 use crate::by_pnu_section_pack_manifest::{
@@ -63,6 +64,23 @@ pub struct PublishConfig {
     pub equality_evidence: Option<PathBuf>,
     pub latency_evidence: Option<PathBuf>,
     pub change_set: Option<ChangeSetPaths>,
+    /// What the lane's index section is held to; none for a lane of documents alone.
+    pub numbers: Option<Numbers>,
+}
+
+/// The numbers the published Gold pins (`super::numbers`).
+#[derive(Clone, Debug)]
+pub struct Numbers {
+    pub snapshot: String,
+    pub record_count: u64,
+    /// Their change since the numbers the reflected Gold pins; none for a whole generation.
+    pub change: Option<NumbersChange>,
+}
+
+#[derive(Clone, Debug)]
+pub struct NumbersChange {
+    pub reflected_snapshot: String,
+    pub paths: ChangeSetPaths,
 }
 
 #[derive(Clone, Debug)]
@@ -109,7 +127,59 @@ impl PublishConfig {
             equality_evidence: env("PACK_EQUALITY_EVIDENCE_PATH")?.map(PathBuf::from),
             latency_evidence: env("PACK_LATENCY_EVIDENCE_PATH")?.map(PathBuf::from),
             change_set,
+            numbers: None,
         })
+    }
+
+    /// The numbers the published Gold pins, and their change set when the publish names one.
+    async fn read_numbers(&self, store: &ByPnuServingStore) -> anyhow::Result<Option<Numbers>> {
+        let lane = self.lane;
+        let Some(table) = numbers::table(lane)? else {
+            return Ok(None);
+        };
+        let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+        let pinned = |gold: String| {
+            let catalog = &catalog;
+            async move {
+                numbers::pinned_by(catalog, lane, &gold)
+                    .await?
+                    .map(|snapshot| snapshot.to_string())
+                    .with_context(|| {
+                        format!(
+                            "Gold snapshot {gold} was built before it read {}",
+                            table.table_name
+                        )
+                    })
+            }
+        };
+        let snapshot = pinned(self.expected_gold_snapshot.clone()).await?;
+        let change = match settings::one(&lane.env("INDEX_CHANGE_SET_SUMMARY_PATH"))? {
+            None => None,
+            Some(summary) => {
+                let list = |name: &str| -> anyhow::Result<PathBuf> {
+                    Ok(PathBuf::from(
+                        settings::one(&lane.env(name))?
+                            .with_context(|| format!("{} is required", lane.env(name)))?,
+                    ))
+                };
+                let served = super::bake::served_state(lane, store)
+                    .await?
+                    .context("a change set of the numbers goes over published section packs")?;
+                Some(NumbersChange {
+                    reflected_snapshot: pinned(served.reflected_gold_iceberg_snapshot_id).await?,
+                    paths: ChangeSetPaths {
+                        summary: PathBuf::from(summary),
+                        upserts: list("INDEX_UPSERT_LIST_PATH")?,
+                        deletes: list("INDEX_DELETE_LIST_PATH")?,
+                    },
+                })
+            }
+        };
+        Ok(Some(Numbers {
+            record_count: gate::record_count(table.table_name, &snapshot).await?,
+            snapshot,
+            change,
+        }))
     }
 }
 
@@ -127,6 +197,7 @@ pub async fn run(lane: ByPnuLane) -> anyhow::Result<()> {
     config.gold_record_count =
         Some(gate::gold_record_count(lane, &config.expected_gold_snapshot, stated).await?);
     let store = ByPnuServingStore::open(lane, &config.output)?;
+    config.numbers = config.read_numbers(&store).await?;
     let gateway = format!("https://{}", lane.worker_hostname()?);
     let state = publish(&config, &store, &gateway).await?;
     let warmed = super::warm::after_publish(lane, &store, &state).await;
@@ -219,6 +290,13 @@ pub async fn publish(
         )
         .await?,
     );
+    numbers::pin(
+        &snapshot_pins,
+        config.lane,
+        &state.reflected_gold_iceberg_snapshot_id,
+        &published_at_utc,
+    )
+    .await?;
     // Before the manifest: a sample that cannot be written stops the publish with nothing moved.
     if !sample.is_empty() {
         let body = serde_json::to_vec(&serde_json::json!({ "sample": sample }))?;
@@ -457,12 +535,21 @@ async fn base(
     let by_section = packs_by_section(config.lane, summaries)?;
     let lane_packs = config.lane.section_packs()?;
     let contract = &lane_packs.sections;
+    // The documents are the Gold's rows, the index's entries the numbers'.
+    let owed = |section: &str| -> anyhow::Result<u64> {
+        if lane_packs.is_index(section) {
+            Ok(index_numbers(config)?.record_count)
+        } else {
+            Ok(expected)
+        }
+    };
     let mut units: Option<BTreeSet<String>> = None;
     for (section, (generation, packs)) in &by_section {
         let documents: u64 = packs.iter().map(|pack| pack.documents).sum();
+        let rows = owed(section)?;
         ensure!(
-            documents == expected && packs.iter().all(|pack| pack.tombstones == 0),
-            "section {section} holds {documents} documents but Gold holds {expected} rows"
+            documents == rows && packs.iter().all(|pack| pack.tombstones == 0),
+            "section {section} holds {documents} documents but its table holds {rows} rows"
         );
         // The `places` index is packed by PNU, the documents by place.
         if !lane_packs.is_index(section) {
@@ -498,7 +585,7 @@ async fn base(
             name: name.to_owned(),
             generation: *generation,
             gold_iceberg_snapshot_id: snapshot.to_owned(),
-            document_count: expected,
+            document_count: owed(name)?,
             pack_count: pack_count(name)?,
             patch_floor,
             parts: parts.get(name).cloned(),
@@ -834,31 +921,84 @@ struct ChangeSetInput {
     current_snapshot_id: String,
 }
 
-/// The change set as the publish checks it: its counts and lists agree, and it goes from the
-/// snapshot the packs reflect to the one being published.
-fn change_set(
+/// A change set the publish checked.
+struct Changes {
+    new: u64,
+    upserts: BTreeSet<String>,
+    deletes: BTreeSet<String>,
+}
+
+impl Changes {
+    fn is_empty(&self) -> bool {
+        self.upserts.is_empty() && self.deletes.is_empty()
+    }
+}
+
+/// The numbers a lane with an index section is held to.
+fn index_numbers(config: &PublishConfig) -> anyhow::Result<&Numbers> {
+    config.numbers.as_ref().with_context(|| {
+        format!(
+            "the {} lane's index section is held to the numbers its Gold pins, and none are given",
+            config.lane.unit()
+        )
+    })
+}
+
+/// The change set of the documents, and of the numbers for a lane with an index section.
+fn change_sets(
     config: &PublishConfig,
     current: &SectionPacksState,
-) -> anyhow::Result<(ChangeSetSummary, BTreeSet<String>, BTreeSet<String>)> {
+) -> anyhow::Result<(Changes, Option<Changes>)> {
     let paths = config.change_set.as_ref().with_context(|| {
         format!(
             "a pack patch or reflect names its change set ({})",
             config.lane.env("CHANGE_SET_SUMMARY_PATH")
         )
     })?;
+    let documents = change_set(
+        config.lane,
+        paths,
+        &current.reflected_gold_iceberg_snapshot_id,
+        &config.expected_gold_snapshot,
+    )?;
+    if numbers::table(config.lane)?.is_none() {
+        return Ok((documents, None));
+    }
+    let numbers = index_numbers(config)?;
+    let change = numbers.change.as_ref().with_context(|| {
+        format!(
+            "a pack patch or reflect names the change set of its numbers ({})",
+            config.lane.env("INDEX_CHANGE_SET_SUMMARY_PATH")
+        )
+    })?;
+    let changes = change_set(
+        config.lane,
+        &change.paths,
+        &change.reflected_snapshot,
+        &numbers.snapshot,
+    )?;
+    Ok((documents, Some(changes)))
+}
+
+/// The change set as the publish checks it: its counts and lists agree, and it goes from the
+/// snapshot the packs reflect to the one being published.
+fn change_set(
+    lane: ByPnuLane,
+    paths: &ChangeSetPaths,
+    reflected: &str,
+    snapshot: &str,
+) -> anyhow::Result<Changes> {
     let change: ChangeSetSummary = serde_json::from_slice(&std::fs::read(&paths.summary)?)
         .context("the change set summary does not parse")?;
-    let upserts = read_pnu_list(config.lane, &paths.upserts)?;
-    let deletes = read_pnu_list(config.lane, &paths.deletes)?;
-    let snapshot = config.expected_gold_snapshot.as_str();
+    let upserts = read_pnu_list(lane, &paths.upserts)?;
+    let deletes = read_pnu_list(lane, &paths.deletes)?;
     ensure!(
-        change.input.baseline_snapshot_id == current.reflected_gold_iceberg_snapshot_id
+        change.input.baseline_snapshot_id == reflected
             && change.input.current_snapshot_id == snapshot,
-        "the change set goes from {} to {}, but the packs reflect {} and the publish is of \
-         {snapshot}",
+        "the change set goes from {} to {}, but the packs reflect {reflected} and the publish is \
+         of {snapshot}",
         change.input.baseline_snapshot_id,
-        change.input.current_snapshot_id,
-        current.reflected_gold_iceberg_snapshot_id
+        change.input.current_snapshot_id
     );
     ensure!(
         change.quality_metrics.upsert_count == u64::try_from(upserts.len())?
@@ -867,7 +1007,11 @@ fn change_set(
             && upserts.is_disjoint(&deletes),
         "the change set summary disagrees with its lists"
     );
-    Ok((change, upserts, deletes))
+    Ok(Changes {
+        new: change.quality_metrics.new_count,
+        upserts,
+        deletes,
+    })
 }
 
 /// Refuses to patch, reflect or re-bake one section of packs baked from another table than the
@@ -891,15 +1035,17 @@ fn reflected(config: &PublishConfig, live: &ServedManifest) -> anyhow::Result<Se
         .section_packs
         .as_ref()
         .context("a pack reflect needs published section packs")?;
-    let (_, upserts, deletes) = change_set(config, current)?;
-    ensure!(
-        upserts.is_empty() && deletes.is_empty(),
-        "the change set holds {} upserts and {} deletes; without {} a publish only reflects an \
-         empty change set",
-        upserts.len(),
-        deletes.len(),
-        config.lane.env("PACK_SUMMARY_DIR")
-    );
+    let (documents, numbers) = change_sets(config, current)?;
+    for changes in [Some(&documents), numbers.as_ref()].into_iter().flatten() {
+        ensure!(
+            changes.is_empty(),
+            "the change set holds {} upserts and {} deletes; without {} a publish only reflects an \
+             empty change set",
+            changes.upserts.len(),
+            changes.deletes.len(),
+            config.lane.env("PACK_SUMMARY_DIR")
+        );
+    }
     same_table(config.lane, current)?;
     let mut next = current.clone();
     next.reflected_gold_iceberg_snapshot_id = config.expected_gold_snapshot.clone();
@@ -919,7 +1065,7 @@ async fn patched(
         .section_packs
         .as_ref()
         .context("a pack patch needs published section packs")?;
-    let (change, upserts, deletes) = change_set(config, current)?;
+    let (documents, numbers) = change_sets(config, current)?;
     let snapshot = config.expected_gold_snapshot.as_str();
     // A patch is baked under this release's document schema; it may go over documents of another
     // only when this one expands it, since those stay served beside it.
@@ -937,7 +1083,7 @@ async fn patched(
          bake), not a patch"
     );
     ensure!(
-        !(upserts.is_empty() && deletes.is_empty()),
+        !(documents.is_empty() && numbers.as_ref().is_none_or(Changes::is_empty)),
         "an empty change set writes no patch"
     );
     let mut used = BTreeSet::new();
@@ -954,31 +1100,44 @@ async fn patched(
     let mut units: Option<BTreeSet<String>> = None;
     let mut index_units = BTreeMap::new();
     for section in &current.sections {
-        let (generation, packs) = by_section.get(&section.name).with_context(|| {
-            format!("no summary holds patch {patch} of section {}", section.name)
-        })?;
+        let is_index = lane_packs.is_index(&section.name);
+        let changes = if is_index {
+            numbers
+                .as_ref()
+                .context("an index section has a change set of numbers")?
+        } else {
+            &documents
+        };
+        // A section nothing changed in wrote no pack, so no summary names it.
+        let nothing = (section.generation, Vec::new());
+        let (generation, packs) = by_section.get(&section.name).unwrap_or(&nothing);
         ensure!(
             *generation == section.generation,
             "patch {patch} of {} was baked under generation {generation}, the section serves {}",
             section.name,
             section.generation
         );
-        let mut documents = BTreeSet::new();
+        let mut held = BTreeSet::new();
         let mut tombstones = 0_u64;
         for pack in packs {
             // A panel key names its Gold row's key after its unit and place.
-            documents.extend(
+            held.extend(
                 pack.pnus
                     .iter()
                     .map(|key| by_pnu_packs::gold_key_of(key).to_owned()),
             );
             tombstones += pack.tombstones;
         }
-        let changed = upserts.union(&deletes).cloned().collect::<BTreeSet<_>>();
+        let changed = changes
+            .upserts
+            .union(&changes.deletes)
+            .cloned()
+            .collect::<BTreeSet<_>>();
         ensure!(
-            documents == changed
-                && tombstones == u64::try_from(deletes.len())?
-                && packs.iter().map(|p| p.documents).sum::<u64>() == u64::try_from(upserts.len())?,
+            held == changed
+                && tombstones == u64::try_from(changes.deletes.len())?
+                && packs.iter().map(|p| p.documents).sum::<u64>()
+                    == u64::try_from(changes.upserts.len())?,
             "patch {patch} of {} does not hold exactly the change set: a document for every \
              upsert, a tombstone for every delete, nothing else",
             section.name
@@ -987,7 +1146,7 @@ async fn patched(
             .iter()
             .map(|pack| pack.unit.clone())
             .collect::<BTreeSet<_>>();
-        if lane_packs.is_index(&section.name) {
+        if is_index {
             index_units.insert(section.name.clone(), these.into_iter().collect());
         } else {
             ensure!(
@@ -1014,8 +1173,8 @@ async fn patched(
         PackPatch {
             patch,
             gold_iceberg_snapshot_id: snapshot.to_owned(),
-            upserted: u64::try_from(upserts.len())?,
-            deleted: u64::try_from(deletes.len())?,
+            upserted: u64::try_from(documents.upserts.len())?,
+            deleted: u64::try_from(documents.deletes.len())?,
             units: units.unwrap_or_default().into_iter().collect(),
             index_units,
             document_schema_version: (baked != current.document_schema_version)
@@ -1024,8 +1183,8 @@ async fn patched(
         },
     );
     next.reflected_gold_iceberg_snapshot_id = snapshot.to_owned();
-    next.document_count = (current.document_count + change.quality_metrics.new_count)
-        .checked_sub(u64::try_from(deletes.len())?)
+    next.document_count = (current.document_count + documents.new)
+        .checked_sub(u64::try_from(documents.deletes.len())?)
         .context("the change set deletes more PNUs than the packs answer for")?;
     next.reflected_gold_snapshot_tag = None;
     answers_for_every_gold_row(config, &next)?;

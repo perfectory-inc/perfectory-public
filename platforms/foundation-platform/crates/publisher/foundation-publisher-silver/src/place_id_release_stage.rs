@@ -20,6 +20,8 @@
 //!   link did (an id issued for the PNU). A change with no day
 //!   opens the line with the superseded period and closes nothing. The id's current code in the
 //!   registry is its dated line's code.
+//! - **Numbers**: every code a parcel place standing today has held, with that place
+//!   ([`build_numbers`]): what a document asked by an old number is found by.
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -141,6 +143,32 @@ WHERE built_registry.unit = '@unit@' AND built_registry.scope = '@scope@' \
   AND built_registry.place_id = c.place_id AND built_registry.status = '@current@'; \
 DROP TABLE scope_periods; DROP TABLE scope_carried;";
 
+/// `number_lines`: every period of the bridge, with its place's birth unit and whether the place
+/// stands today. A region's places hold numbers of other 시도 (a code change moved them), so the lines
+/// of every region are kept and a number's place is chosen over all of them.
+const NUMBER_LINES_SQL: &str = "\
+CREATE OR REPLACE TABLE number_lines (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR, \
+  valid_to VARCHAR, stands BOOLEAN);";
+
+/// Adds the built region's lines to `number_lines`. The birth unit is the bridge's one rule
+/// (`place_id_join::place_ids_sql`): the first `@digits@` digits of the place's earliest code.
+const ADD_NUMBER_LINES_SQL: &str = "\
+INSERT INTO number_lines \
+SELECT b.code, b.place_id, substr(born.code, 1, @digits@), b.valid_to, r.status = '@current@' \
+FROM built_bridge b JOIN built_registry r USING (place_id) JOIN ( \
+    SELECT place_id, arg_min(code, {'from': coalesce(valid_from, ''), 'code': code}) AS code \
+    FROM built_bridge GROUP BY place_id) born USING (place_id);";
+
+/// `built_number(pnu, place_id, place_unit)` of the numbers of one 시도: a number's place is that of
+/// its open period, else of its latest closed one, and it is a number only while that place stands.
+const BUILT_NUMBER_SQL: &str = "\
+CREATE OR REPLACE TABLE built_number AS \
+SELECT pnu, place_id, place_unit FROM ( \
+  SELECT pnu, place_id, place_unit, stands, row_number() OVER (PARTITION BY pnu \
+    ORDER BY valid_to IS NOT NULL, valid_to DESC, place_id) AS newest \
+  FROM number_lines WHERE @range@) \
+WHERE newest = 1 AND stands;";
+
 /// `template` with each `@name@` in it replaced by its value.
 fn fill(template: &str, values: &[(&str, &str)]) -> String {
     values
@@ -261,6 +289,50 @@ pub fn build_parcel_scope(connection: &Connection, scope: &str) -> anyhow::Resul
         ],
     ))?;
     Ok(())
+}
+
+/// Creates `number_lines` empty, for the regions [`add_number_lines`] adds one after another.
+///
+/// # Errors
+/// Returns a `DuckDB` failure.
+pub fn create_number_lines(connection: &Connection) -> anyhow::Result<()> {
+    Ok(connection.execute_batch(NUMBER_LINES_SQL)?)
+}
+
+/// Adds the region the built tables hold ([`build_parcel_scope`]) to `number_lines`.
+///
+/// # Errors
+/// Returns an error when the pack policy cannot be read or `DuckDB` refuses the statement.
+pub fn add_number_lines(connection: &Connection) -> anyhow::Result<()> {
+    let digits = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
+        .unit_prefix_length
+        .to_string();
+    Ok(connection.execute_batch(&fill(
+        ADD_NUMBER_LINES_SQL,
+        &[("digits", &digits), ("current", CURRENT)],
+    ))?)
+}
+
+/// The 시도 `number_lines` holds a number of.
+///
+/// # Errors
+/// Returns an error when `DuckDB` cannot read them.
+pub fn number_sidos(connection: &Connection) -> anyhow::Result<Vec<String>> {
+    Ok(connection
+        .prepare("SELECT substr(pnu, 1, 2) AS sido FROM number_lines GROUP BY sido ORDER BY sido")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?)
+}
+
+/// Builds `built_number`, the numbers of `sido`, from `number_lines` once every region is in it.
+///
+/// # Errors
+/// Returns an error when `sido` is not two digits or `DuckDB` refuses the statement.
+pub fn build_numbers(connection: &Connection, sido: &str) -> anyhow::Result<String> {
+    let range = foundation_shared_kernel::pnu::sido_range("pnu", sido)
+        .with_context(|| format!("{sido:?} is no 시도"))?;
+    connection.execute_batch(&fill(BUILT_NUMBER_SQL, &[("range", &range)]))?;
+    Ok(range)
 }
 
 /// One snapshot of the administrative units: its label and `{unit id: canonical code}`.

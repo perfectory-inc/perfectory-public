@@ -271,14 +271,16 @@ fn a_lost_baseline_or_an_unexplained_large_change_publishes_nothing() {
     let gone = json!({"verdict": "comparison_gone"});
     assert!(format!(
         "{:#}",
-        change_set(&gone, &served, "900").err().expect("refused")
+        change_set(&gone, &served, ("800", "900"))
+            .err()
+            .expect("refused")
     )
     .contains("no_comparison_snapshot"));
     let large = json!({"verdict": "not_a_delta", "counts": {"changed": 900}});
-    assert!(change_set(&large, &served, "900").is_err());
+    assert!(change_set(&large, &served, ("800", "900")).is_err());
     let explained = json!({"verdict": "explained_full", "explained_by": {"edition": "promoted"}});
     assert!(matches!(
-        change_set(&explained, &served, "900"),
+        change_set(&explained, &served, ("800", "900")),
         Ok(ChangeSet::ExplainedFull(_))
     ));
 }
@@ -292,21 +294,30 @@ fn a_delta_reflects_patches_or_goes_full_past_the_cumulative_ratio() {
         new: 0,
     };
     assert_eq!(
-        after_change_set(&served, change(0, 0), "900").0,
+        after_change_set(&served, change(0, 0), None, "900").0,
         Mode::Reflect
     );
     assert_eq!(
-        after_change_set(&served, change(100, 10), "900").0,
+        after_change_set(&served, change(100, 10), None, "900").0,
         Mode::Patch
     );
     // 40 carried + 211 changes over 1000 documents is past 0.25.
     assert_eq!(
-        after_change_set(&served, change(200, 11), "900").0,
+        after_change_set(&served, change(200, 11), None, "900").0,
+        Mode::Full
+    );
+    // A number may change on a day no document does, and counts toward the ratio as one.
+    assert_eq!(
+        after_change_set(&served, change(0, 0), Some(change(0, 1)), "900").0,
+        Mode::Patch
+    );
+    assert_eq!(
+        after_change_set(&served, change(100, 10), Some(change(101, 0)), "900").0,
         Mode::Full
     );
     let summary = json!({"verdict": "delta", "quality_metrics": {"upsert_count": 7, "delete_count": 2, "new_count": 1}});
     assert!(matches!(
-        change_set(&summary, &served, "900"),
+        change_set(&summary, &served, ("800", "900")),
         Ok(ChangeSet::Delta(Change {
             upserts: 7,
             deletes: 2,

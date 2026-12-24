@@ -7,6 +7,8 @@
 //! admin unit from the snapshots of `silver.administrative_boundary`; both with the legal-dong
 //! code crosswalk read from `silver.legal_dong_code_current` (SSOT item 1). The publisher appends the keys that changed to each versions table, one commit a
 //! table (`gold_versions_commit`, keyed as the replaced tables and partitioned by (unit, scope)).
+//! A third table holds every number a parcel standing today has had (`gold.place_number`, by PNU):
+//! the parcel lane bakes its index of numbers from it.
 //! No Spark session.
 //!
 //! A unit is rebuilt when one of its inputs, the served edition or the code moved. The parcel unit
@@ -33,7 +35,9 @@ use std::{
 
 use anyhow::{ensure, Context};
 use foundation_publisher_core::{
-    code_change, lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+    code_change,
+    lakehouse_catalog::CatalogSettings,
+    lakehouse_data_commit::{LakehouseDataCommitter, TableShape},
 };
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
@@ -63,10 +67,11 @@ use foundation_shared_kernel::settings;
 
 const REGISTRY: lakehouse_domain::TableName = lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name;
 const BRIDGE: lakehouse_domain::TableName = lakehouse_domain::GOLD_PLACE_ID_BRIDGE.table_name;
+const NUMBER: lakehouse_domain::TableName = lakehouse_domain::GOLD_PLACE_NUMBER.table_name;
 const JOB: &str = "build-place-id-versions";
 const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::GOLD_VERSIONS_SUMMARY;
 // The summary's `table` is the registry (the takeover check reads one table a run,
-// `gold_takeover_check.declared`); `tables` names both.
+// `gold_takeover_check.declared`); `tables` names the three.
 
 /// `built` from the registry rows of one region or unit. `release_id` is the run's (`<unit>-` and
 /// the version), a stamp neither the digest nor the verdict reads; `row_digest` (the column the
@@ -90,6 +95,13 @@ const BRIDGE_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
       ELSE sha256(to_json({'unit': unit, 'scope': scope, 'place_id': place_id, 'code': code, \
           'valid_from': valid_from, 'valid_to': valid_to, 'method': method})::VARCHAR) END AS row_digest \
     FROM built_bridge;";
+
+/// `built` from the numbers of one 시도, as [`REGISTRY_BUILT_SQL`].
+const NUMBER_BUILT_SQL: &str = "CREATE OR REPLACE TABLE built AS \
+    SELECT pnu, place_id, place_unit, \
+      'parcel-@release@' AS release_id, CAST('@published_at_utc@' AS TIMESTAMPTZ) AS published_at_utc, \
+      sha256(to_json({'pnu': pnu, 'place_id': place_id, 'place_unit': place_unit})::VARCHAR) AS row_digest \
+    FROM built_number;";
 
 /// The registry rows that break the replaced table's gates: a status it has not, or a redirect on an
 /// id that is not redirected.
@@ -126,6 +138,33 @@ impl Table {
 
     fn version_seq(&self) -> i64 {
         self.base.as_ref().map_or(1, |base| base.version_seq + 1)
+    }
+
+    /// Compares this table's rows of the keys `range` names, built in the tables `built_sql` reads,
+    /// with its base and stages the ones that changed.
+    fn stage(
+        &mut self,
+        duck: &DuckDbParquetStage,
+        (run, shape): (&str, &TableShape),
+        published_at_utc: &str,
+        range: &str,
+    ) -> anyhow::Result<()> {
+        let connection = duck.connection();
+        connection.execute_batch(
+            &self
+                .built_sql
+                .replace("@release@", &format!("versions-{}", self.version_seq()))
+                .replace("@published_at_utc@", published_at_utc),
+        )?;
+        ensure_no_commit_tables(connection)?;
+        let commit = self.commit(published_at_utc);
+        let diff = versions::diff(connection, &commit, range)?;
+        let digests = versions::digests(connection, &commit)?;
+        let files = versions::stage(duck, shape, run, self.versions)?;
+        self.diff += diff;
+        self.digests += digests;
+        self.files.extend(files);
+        Ok(())
     }
 }
 
@@ -230,7 +269,7 @@ async fn build() -> anyhow::Result<()> {
     let currents = match versions::current_pins(&catalog, &pins).await? {
         Ok(currents) => currents,
         Err(why) => {
-            let written = [REGISTRY, BRIDGE];
+            let written = [REGISTRY, BRIDGE, NUMBER];
             return held(
                 Some(&committer),
                 &written,
@@ -247,7 +286,11 @@ async fn build() -> anyhow::Result<()> {
     let mut created = Vec::new();
     let mut units = BTreeSet::new();
     let mut shapes = Vec::new();
-    for (name, built_sql) in [(REGISTRY, REGISTRY_BUILT_SQL), (BRIDGE, BRIDGE_BUILT_SQL)] {
+    for (name, built_sql) in [
+        (REGISTRY, REGISTRY_BUILT_SQL),
+        (BRIDGE, BRIDGE_BUILT_SQL),
+        (NUMBER, NUMBER_BUILT_SQL),
+    ] {
         let versions_contract = contract(name.as_str())?;
         if committer.create_table_if_absent(versions_contract).await? {
             created.push(name);
@@ -289,7 +332,7 @@ async fn build() -> anyhow::Result<()> {
         write_summary(
             &summary_path,
             &json!({
-                "job": JOB, "engine": "duckdb", "table": REGISTRY, "tables": [REGISTRY, BRIDGE],
+                "job": JOB, "engine": "duckdb", "table": REGISTRY, "tables": [REGISTRY, BRIDGE, NUMBER],
                 "outcome": "unchanged",
                 "pins": pins, "served_edition": base_served,
                 "seconds": started.elapsed().as_secs_f64(),
@@ -363,6 +406,7 @@ async fn build() -> anyhow::Result<()> {
     if units.contains(ADMIN_UNIT) {
         steps.push((ADMIN_UNIT.to_owned(), format!("unit = '{ADMIN_UNIT}'")));
     }
+    release::create_number_lines(connection)?;
     let mut built_rows = BTreeMap::new();
     let mut snapshots_read = Vec::new();
     for (step, range) in &steps {
@@ -387,25 +431,29 @@ async fn build() -> anyhow::Result<()> {
              not: nothing was appended"
         );
         built_rows.insert(step.clone(), release::built_counts(connection)?);
-        for (table, (run, shape)) in tables.iter_mut().zip(runs.iter().zip(&shapes)) {
-            let version_seq = table.version_seq().to_string();
-            connection.execute_batch(
-                &table
-                    .built_sql
-                    .replace("@release@", &format!("versions-{version_seq}"))
-                    .replace("@published_at_utc@", &published_at_utc),
-            )?;
-            ensure_no_commit_tables(connection)?;
-            let commit = table.commit(&published_at_utc);
-            let diff = versions::diff(connection, &commit, range)?;
-            let digests = versions::digests(connection, &commit)?;
-            let files = versions::stage(&duck, shape, run, table.versions)?;
-            table.diff += diff;
-            table.digests += digests;
-            table.files.extend(files);
+        if step != ADMIN_UNIT {
+            release::add_number_lines(connection)?;
+        }
+        for (table, (run, shape)) in tables
+            .iter_mut()
+            .zip(runs.iter().zip(&shapes))
+            .filter(|(table, _)| table.versions.table_name != NUMBER)
+        {
+            table.stage(&duck, (run.as_str(), shape), &published_at_utc, range)?;
         }
     }
     drop(spool);
+    // The numbers, once every region is in: the last place to hold a number may be of any region.
+    for sido in release::number_sidos(connection)? {
+        let range = release::build_numbers(connection, &sido)?;
+        for (table, (run, shape)) in tables
+            .iter_mut()
+            .zip(runs.iter().zip(&shapes))
+            .filter(|(table, _)| table.versions.table_name == NUMBER)
+        {
+            table.stage(&duck, (run.as_str(), shape), &published_at_utc, &range)?;
+        }
+    }
     println!(
         "gold-versions {REGISTRY} {BRIDGE} built {} regions and {} in {:.1}s (memory peak {:?} bytes)",
         regions.len(),
@@ -481,7 +529,7 @@ async fn build() -> anyhow::Result<()> {
     write_summary(
         &summary_path,
         &json!({
-            "job": JOB, "engine": "duckdb", "table": REGISTRY, "tables": [REGISTRY, BRIDGE],
+            "job": JOB, "engine": "duckdb", "table": REGISTRY, "tables": [REGISTRY, BRIDGE, NUMBER],
             "outcome": "committed", "created_tables": created,
             "units": units, "pins": pins, "served_edition": served,
             "editions_passed_over": chosen.passed_over,

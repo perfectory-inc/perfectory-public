@@ -22,6 +22,9 @@
 //! - it bakes only a Gold built from the place release served now or a later one ([`follow::older_places`]):
 //!   every lane's documents and the number table then name one set of places, drawn from one parcel
 //!   edition. Until its Gold is rebuilt it waits, and what is served stays;
+//! - a lane whose documents are found by an index of numbers (`gold.place_number`) bakes a change set of
+//!   both tables, between the numbers the reflected Gold pins and those its Gold pins, and publishes
+//!   only a bundle whose every number finds a document (`check-parcel-numbers`);
 //! - a lane whose rows another lane's documents place (the unit prices, under the building lane's
 //!   PNUs) waits until that lane serves a Gold built from the same inputs ([`follow`]), the host's
 //!   `lane_follow_gate.py`;
@@ -45,8 +48,10 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::takeover_report;
-use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
+use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::{
+    numbers, takeover_report,
+};
+use foundation_publisher_by_pnu::{by_pnu_serving_manifest_publish, by_pnu_serving_pins::pins_at};
 use foundation_publisher_core::{
     by_pnu_gateway_contract::{ByPnuLane, BASIN_SETTINGS},
     code_change,
@@ -67,7 +72,7 @@ use foundation_shared_kernel::settings;
 mod follow;
 mod plan;
 
-use plan::{Bake, ChangeSet, LaneState, Mode, Progress, Served, Shard};
+use plan::{Bake, Change, ChangeSet, LaneState, Mode, Progress, Served, Shard};
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_BY_PNU_BAKE";
 const ATTEMPTS: u32 = 6;
@@ -76,6 +81,8 @@ const MAX_CONCURRENCY: &str = "128";
 /// The export's exit code for inputs it refuses: a retry refuses again.
 const EXPORT_REFUSED: i32 = 65;
 const PROGRESS: &str = "in-progress-packs.json";
+/// What the change set of an index's numbers puts before its files' names.
+const NUMBERS: &str = "numbers-";
 const SHARD_PLAN: &str = "shard-plan.txt";
 /// The store of the lane's packs: the lakehouse bucket. Decided once for the run, given to every step
 /// by [`Lane::child`], and opened before anything is baked, so a run that cannot reach its bucket stops
@@ -295,45 +302,13 @@ impl Lane {
         );
         let (mode, reason, change, delta) = match full {
             Some(reason) => (Mode::Full, reason, None, None),
-            None => {
-                let delta = self.work.join(format!("{gold}-delta"));
-                std::fs::create_dir_all(&delta)?;
-                self.change_set(&served, &gold, &delta)?;
-                match plan::change_set(&read_json(&delta.join("change-set.json"))?, &served, &gold)? {
-                    ChangeSet::ExplainedFull(evidence) => (
-                        Mode::Full,
-                        format!("the change set is more than max_delta_fraction {} of the table, explained: {evidence}; a full bake is cheaper past the break-even", served.max_delta_fraction),
-                        None,
-                        None,
-                    ),
-                    ChangeSet::Delta(change) => {
-                        let (mode, reason) = plan::after_change_set(&served, change, &gold);
-                        (mode, reason, Some(change), Some(delta))
-                    }
-                }
-            }
+            None => self.by_change_sets(&served, &gold)?,
         };
         let reflected = served.reflected.as_deref().unwrap_or("-");
         self.log(&format!(
             "Gold snapshot {gold} (reflected: {reflected}): {} — {reason}",
             mode.word()
         ));
-        let change_paths = |delta: &Path| -> Vec<(String, OsString)> {
-            vec![
-                (
-                    self.env("CHANGE_SET_SUMMARY_PATH"),
-                    delta.join("change-set.json").into(),
-                ),
-                (
-                    self.env("UPSERT_LIST_PATH"),
-                    delta.join("upserts.txt").into(),
-                ),
-                (
-                    self.env("DELETE_LIST_PATH"),
-                    delta.join("deletes.txt").into(),
-                ),
-            ]
-        };
         ensure!(
             prefixes.is_empty() || mode == Mode::Full,
             "refused: the run names PREFIXES {:?}, which limit a full bake, and this run would {}; nothing was baked or published",
@@ -349,7 +324,7 @@ impl Lane {
                     gold.clone().into(),
                 ),
             ];
-            env.extend(change_paths(&delta));
+            env.extend(self.change_paths(&delta)?);
             self.publish(&env, findings)?;
             findings.served_snapshot = Some(gold.clone());
             self.log(&format!(
@@ -415,8 +390,8 @@ impl Lane {
             }
             _ => {
                 let delta = delta.as_ref().context("a patch has a change set")?;
-                for name in ["change-set.json", "upserts.txt", "deletes.txt"] {
-                    std::fs::copy(delta.join(name), run.join(name))?;
+                for (_, name) in self.change_files()? {
+                    std::fs::copy(delta.join(&name), run.join(&name))?;
                 }
                 export_env.push((self.env("TARGET_PATCH"), target.to_string().into()));
                 export_env.push((
@@ -424,6 +399,7 @@ impl Lane {
                     run.join("upserts.txt").into(),
                 ));
                 export_env.push((self.env("DELETE_LIST_PATH"), run.join("deletes.txt").into()));
+                export_env.extend(self.change_paths(&run)?);
                 // The scan keeps only the change set's rows.
                 (None, vec!["all".to_owned()])
             }
@@ -515,7 +491,7 @@ impl Lane {
             ),
         ];
         if mode != Mode::Full {
-            publish_env.extend(change_paths(&run));
+            publish_env.extend(self.change_paths(&run)?);
         }
         // Before the publish, whose verdict may refuse the switch: what it compared is read either way.
         *takeover = takeover_report(shards.iter().map(|(_, summary)| summary))?;
@@ -532,6 +508,7 @@ impl Lane {
                 self.log(&format!("  {}", line.as_str().unwrap_or_default()));
             }
         }
+        self.every_number_answers(&served, &gold)?;
         self.log(&format!(
             "complete: {documents} documents and {tombstones} tombstones; publishing"
         ));
@@ -628,10 +605,17 @@ impl Lane {
             let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
             let releases = history(&catalog, GOLD_PLACE_ID_REGISTRY.table_name).await?;
             let own = history(&catalog, own_table).await?;
-            Ok(
-                follow::older_places(&releases, &follow::pins_at(&own, gold.parse()?)?)?
-                    .map(|why| format!("{own_table} {gold} {why}")),
-            )
+            let pins = pins_at(&own, gold.parse()?)?;
+            let why = match (
+                numbers::table(self.lane)?,
+                follow::older_places(&releases, &pins)?,
+            ) {
+                (Some(numbers), None) if !pins.contains_key(numbers.table_name.as_str()) => {
+                    Some(format!("was built before it read {}", numbers.table_name))
+                }
+                (_, older) => older,
+            };
+            Ok(why.map(|why| format!("{own_table} {gold} {why}")))
         })
     }
 
@@ -680,8 +664,8 @@ impl Lane {
         let own_table = self.lane.gold().table_name;
         let differ = block_on(async {
             let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
-            let mine = follow::pins_at(&history(&catalog, own_table).await?, gold.parse()?)?;
-            let theirs_pins = follow::pins_at(&history(&catalog, table).await?, theirs.parse()?)?;
+            let mine = pins_at(&history(&catalog, own_table).await?, gold.parse()?)?;
+            let theirs_pins = pins_at(&history(&catalog, table).await?, theirs.parse()?)?;
             follow::differing(&follows.inputs, &mine, &theirs_pins)
         })?;
         Ok((!differ.is_empty()).then(|| {
@@ -717,27 +701,164 @@ impl Lane {
         Ok(schemas)
     }
 
-    fn change_set(&self, served: &Served, gold: &str, delta: &Path) -> anyhow::Result<()> {
-        let set = |name: &str| format!("FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_{name}");
+    /// How a bake of `gold` over what is served goes, by what changed since: the lane's own rows, and
+    /// for a lane of an index the numbers it answers. With it the rows changed and the folder of the
+    /// lists, when it is not whole.
+    fn by_change_sets(
+        &self,
+        served: &Served,
+        gold: &str,
+    ) -> anyhow::Result<(Mode, String, Option<Change>, Option<PathBuf>)> {
+        let reflected = served.reflected.clone().unwrap_or_default();
+        let mut tables = vec![(
+            "",
+            served.lane_gold_table.as_str(),
+            reflected,
+            gold.to_owned(),
+        )];
+        if let Some(table) = numbers::table(self.lane)? {
+            let Some(before) = self.numbers_of(served.reflected.as_deref())? else {
+                return Ok((
+                    Mode::Full,
+                    format!("the served packs were baked before {}", table.table_name),
+                    None,
+                    None,
+                ));
+            };
+            let now = self
+                .numbers_of(Some(gold))?
+                .with_context(|| format!("Gold snapshot {gold} pins no {}", table.table_name))?;
+            tables.push((
+                NUMBERS,
+                table.table_name.as_str(),
+                before.to_string(),
+                now.to_string(),
+            ));
+        }
+        let delta = self.work.join(format!("{gold}-delta"));
+        std::fs::create_dir_all(&delta)?;
+        let mut changes = Vec::new();
+        for (files, table, before, now) in tables {
+            self.change_set(served, (table, &before, &now), &delta, files)?;
+            let summary = read_json(&delta.join(format!("{files}change-set.json")))?;
+            match plan::change_set(&summary, served, (&before, &now))
+                .with_context(|| format!("the change set of {table}"))?
+            {
+                ChangeSet::ExplainedFull(evidence) => {
+                    return Ok((
+                        Mode::Full,
+                        format!("the change set of {table} is more than max_delta_fraction {} of the table, explained: {evidence}; a full bake is cheaper past the break-even", served.max_delta_fraction),
+                        None,
+                        None,
+                    ))
+                }
+                ChangeSet::Delta(change) => changes.push(change),
+            }
+        }
+        let (mode, reason) =
+            plan::after_change_set(served, changes[0], changes.get(1).copied(), gold);
+        Ok((mode, reason, Some(changes[0]), Some(delta)))
+    }
+
+    /// The numbers the Gold snapshot `gold` of this lane pins; `None` for one built before them.
+    fn numbers_of(&self, gold: Option<&str>) -> anyhow::Result<Option<i64>> {
+        let Some(gold) = gold else { return Ok(None) };
+        block_on(async {
+            let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+            numbers::pinned_by(&catalog, self.lane, gold).await
+        })
+    }
+
+    /// The files of a change set, each under the setting the export and the publish read it by.
+    fn change_files(&self) -> anyhow::Result<Vec<(String, String)>> {
+        let mut files = Vec::new();
+        let index = numbers::table(self.lane)?.map(|_| ("INDEX_", NUMBERS));
+        for (setting, prefix) in [("", "")].into_iter().chain(index) {
+            for (name, file) in [
+                ("CHANGE_SET_SUMMARY_PATH", "change-set.json"),
+                ("UPSERT_LIST_PATH", "upserts.txt"),
+                ("DELETE_LIST_PATH", "deletes.txt"),
+            ] {
+                files.push((
+                    self.env(&format!("{setting}{name}")),
+                    format!("{prefix}{file}"),
+                ));
+            }
+        }
+        Ok(files)
+    }
+
+    /// [`Lane::change_files`] in the folder `at`, as a step's settings.
+    fn change_paths(&self, at: &Path) -> anyhow::Result<Vec<(String, OsString)>> {
+        Ok(self
+            .change_files()?
+            .into_iter()
+            .map(|(setting, file)| (setting, at.join(file).into()))
+            .collect())
+    }
+
+    /// `check-parcel-numbers` over a bundle of `gold` about to be published, for a lane of an index:
+    /// an error when it would leave a number unanswered. Held against the bundle served now, but for a
+    /// takeover, which serves another table's.
+    fn every_number_answers(&self, served: &Served, gold: &str) -> anyhow::Result<()> {
+        let Some(table) = numbers::table(self.lane)? else {
+            return Ok(());
+        };
+        let numbers = self
+            .numbers_of(Some(gold))?
+            .with_context(|| format!("Gold snapshot {gold} pins no {}", table.table_name))?;
+        let set = |name: &str| format!("{}{name}", crate::parcel_number_gate::PREFIX);
         let mut env = vec![
-            (set("TABLE"), served.lane_gold_table.clone().into()),
-            (
-                set("BASELINE_SNAPSHOT_ID"),
-                served.reflected.clone().unwrap_or_default().into(),
-            ),
-            (set("CURRENT_SNAPSHOT_ID"), gold.into()),
+            (set("GOLD_TABLE"), served.lane_gold_table.clone().into()),
+            (set("GOLD_SNAPSHOT_ID"), gold.into()),
+            (set("NUMBERS_SNAPSHOT_ID"), numbers.to_string().into()),
+            (set("SUMMARY"), self.work.join("numbers.json").into()),
+        ];
+        if let Some(reflected) = served.reflected.as_ref().filter(|_| !served.takeover()) {
+            let (before, at) = match self.numbers_of(Some(reflected))? {
+                Some(at) => (table.table_name.as_str(), at.to_string()),
+                None => (served.lane_gold_table.as_str(), reflected.clone()),
+            };
+            env.push((set("SERVED_TABLE"), before.into()));
+            env.push((set("SERVED_SNAPSHOT_ID"), at.into()));
+        }
+        self.step("check-parcel-numbers", &env, "numbers")
+    }
+
+    /// The change set of `table` from the snapshot `before` to `now`, its files named `files...`.
+    fn change_set(
+        &self,
+        served: &Served,
+        (table, before, now): (&str, &str, &str),
+        delta: &Path,
+        files: &str,
+    ) -> anyhow::Result<()> {
+        let set = |name: &str| format!("FOUNDATION_PLATFORM_GOLD_VERSIONS_CHANGE_SET_{name}");
+        let file = |name: &str| OsString::from(delta.join(format!("{files}{name}")));
+        let mut env = vec![
+            (set("TABLE"), table.into()),
+            (set("BASELINE_SNAPSHOT_ID"), before.into()),
+            (set("CURRENT_SNAPSHOT_ID"), now.into()),
             (
                 set("MAX_DELTA_FRACTION"),
                 served.max_delta_fraction.to_string().into(),
             ),
-            (set("SUMMARY"), delta.join("change-set.json").into()),
-            (set("UPSERTS"), delta.join("upserts.txt").into()),
-            (set("DELETES"), delta.join("deletes.txt").into()),
+            (set("SUMMARY"), file("change-set.json")),
+            (set("UPSERTS"), file("upserts.txt")),
+            (set("DELETES"), file("deletes.txt")),
         ];
-        if let Some(revision) = served.document_schema_revision() {
+        // The documents' schema explains a change of the lane's own rows alone.
+        if let Some(revision) = served
+            .document_schema_revision()
+            .filter(|_| table == served.lane_gold_table)
+        {
             env.push((set("DOCUMENT_SCHEMA_REVISION"), revision.into()));
         }
-        self.step("export-gold-versions-change-set", &env, "change-set")
+        self.step(
+            "export-gold-versions-change-set",
+            &env,
+            &format!("{files}change-set"),
+        )
     }
 
     /// One shard to its summary, with the host's retries: a shard over the row cap splits, an

@@ -1,27 +1,39 @@
 //! The rollback lever of a pack lane is its previous pack state: the previous
 //! generation, or the live generation without its newest pack patch.
 
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+
 use anyhow::Context as _;
-use serde_json::json;
+use serde_json::{json, Map as JsonMap, Value as JsonValue};
 use wiremock::matchers::{method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
 use super::{
     changed_row, empty_row, joined, key_of, live_answering, object, pack_provenance, spark_row,
-    write_change_set, Lane, NEXT_SNAPSHOT, PNU_A, PNU_B, SNAPSHOT,
+    write_change_set, Lane, LATER_SNAPSHOT, NEXT_SNAPSHOT, PNU_A, PNU_B, SNAPSHOT, UNIT,
 };
 use crate::building_by_pnu_serving_export::section_packs::bake::{self, BakeConfig};
 use crate::building_by_pnu_serving_export::section_packs::equality::{self, EqualityConfig};
 use crate::building_by_pnu_serving_export::section_packs::pack_lane_tests::{latency, Work};
-use crate::building_by_pnu_serving_export::section_packs::publish::{self, PublishConfig};
+use crate::building_by_pnu_serving_export::section_packs::publish::{
+    self, ChangeSetPaths, Numbers, NumbersChange, PublishConfig,
+};
 use crate::building_by_pnu_serving_export::section_packs::sections::{PackProvenance, Renderer};
 use crate::building_by_pnu_serving_export::section_packs::{inspect, monitor, sections};
 use crate::by_pnu_gateway_contract::ByPnuLane;
+use crate::by_pnu_serving_manifest::{ServedManifest, ServingManifest};
 use crate::by_pnu_serving_manifest_publish::previous_generation::PREVIOUS_PACK_STATE;
 use crate::by_pnu_serving_manifest_publish::{
     check_rollback, document_schema_version, roll_back, RollbackConfig,
 };
+use crate::by_pnu_serving_patch_export::PatchTarget;
+use crate::by_pnu_serving_store::ByPnuServingStore;
 use crate::industrial_complex_gold_profile_store::ProfileStoreConfig;
+use crate::r2_layout::by_pnu;
+
+/// A number a parcel of the dong has left behind: no document of its own.
+const OLD_NUMBER: &str = "9999900000100990000";
 
 fn generations(
     lane_state: Option<&crate::by_pnu_section_pack_manifest::SectionPacksState>,
@@ -139,8 +151,6 @@ async fn a_rollback_serves_the_previous_pack_generation_while_it_is_kept() -> an
 /// gateway that says it reads the earlier format.
 #[tokio::test]
 async fn a_rollback_over_a_pack_format_change_asks_the_gateway_first() -> anyhow::Result<()> {
-    use crate::r2_layout::by_pnu;
-
     let rows = vec![spark_row()?, empty_row(PNU_B)];
     let lane = Lane::serving_objects("rollback-format", &rows).await?;
     lane.cut_over(&rows).await?;
@@ -390,97 +400,127 @@ async fn the_preview_read_is_held_to_the_recorded_state_with_its_pack_patch() ->
     Ok(())
 }
 
-/// The parcel lane's whole bake is two passes, its documents and the `places` index, of one generation.
-/// Generation 2 of a newer snapshot goes over generation 1, and the rollback serves both sections of 1.
-#[tokio::test]
-async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> anyhow::Result<()> {
-    use crate::by_pnu_serving_manifest::{ServedManifest, ServingManifest};
-    use crate::by_pnu_serving_store::ByPnuServingStore;
-    use crate::r2_layout::by_pnu;
+/// The parcel lane over a local store, serving objects alone until its first generation.
+struct Parcel {
+    dirs: Work,
+    output: ProfileStoreConfig,
+    store: ByPnuServingStore,
+    gateway: MockServer,
+}
 
-    let lane = ByPnuLane::Parcel;
-    let id = uuid::Uuid::now_v7();
-    let dirs = Work {
-        root: std::env::temp_dir().join(format!("foundation-platform-parcel-packs-{id}")),
-        work: std::env::temp_dir().join(format!("foundation-platform-parcel-packs-work-{id}")),
-    };
-    std::fs::create_dir_all(&dirs.root)?;
-    std::fs::create_dir_all(&dirs.work)?;
-    let output = ProfileStoreConfig::Local {
-        root: dirs.root.clone(),
-    };
-    let store = ByPnuServingStore::open(lane, &output)?;
-    let row = |pnu: &str, area: u64| {
+type Row = JsonMap<String, JsonValue>;
+
+impl Parcel {
+    const LANE: ByPnuLane = ByPnuLane::Parcel;
+
+    async fn open() -> anyhow::Result<Self> {
+        let lane = Self::LANE;
+        let id = uuid::Uuid::now_v7();
+        let dirs = Work {
+            root: std::env::temp_dir().join(format!("foundation-platform-parcel-packs-{id}")),
+            work: std::env::temp_dir().join(format!("foundation-platform-parcel-packs-work-{id}")),
+        };
+        std::fs::create_dir_all(&dirs.root)?;
+        std::fs::create_dir_all(&dirs.work)?;
+        let output = ProfileStoreConfig::Local {
+            root: dirs.root.clone(),
+        };
+        let store = ByPnuServingStore::open(lane, &output)?;
+        // The manifest the packs took over from: objects alone.
+        let objects = ServingManifest {
+            schema_version: 2,
+            unit: lane.unit().to_owned(),
+            base_generation: 1,
+            base_object_count: 2,
+            document_schema_version: document_schema_version(lane).to_owned(),
+            gold_table: sections::gold_table(lane).table_name.to_string(),
+            gold_iceberg_snapshot_id: SNAPSHOT.to_owned(),
+            reflected_gold_iceberg_snapshot_id: SNAPSHOT.to_owned(),
+            pnu_prefix_length: crate::by_pnu_gateway_contract::by_pnu_serving_patch_policy()?
+                .pnu_prefix_length,
+            patches: Vec::new(),
+            object_count: 2,
+            published_at_utc: "2026-01-01T00:00:00Z".to_owned(),
+            verified_rebase: None,
+            reflected_gold_snapshot_tag: None,
+            section_packs: None,
+        }
+        .to_bytes()?;
+        store
+            .write_manifest(by_pnu::manifest_key(lane)?, &objects, &"a".repeat(64), None)
+            .await?;
+        let gateway = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path(lane.policy()?.request_path.capabilities.clone()))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "unit": lane.unit(),
+                "manifest_schema_versions": [1, 2, 3, 4],
+            })))
+            .mount(&gateway)
+            .await;
+        super::write_installed_release(&dirs.work.join("release"), lane, false)?;
+        Ok(Self {
+            dirs,
+            output,
+            store,
+            gateway,
+        })
+    }
+
+    fn row(pnu: &str, area: u64) -> Row {
         let mut row = super::sections::tests::parcel_row();
         row.insert("pnu".to_owned(), json!(pnu));
         row.insert("area_m2".to_owned(), json!(area));
         super::placed(row)
-    };
-    let table = sections::gold_table(lane).table_name.to_string();
-
-    // The manifest the packs took over from: objects alone.
-    let objects = ServingManifest {
-        schema_version: 2,
-        unit: lane.unit().to_owned(),
-        base_generation: 1,
-        base_object_count: 2,
-        document_schema_version: document_schema_version(lane).to_owned(),
-        gold_table: table.clone(),
-        gold_iceberg_snapshot_id: SNAPSHOT.to_owned(),
-        reflected_gold_iceberg_snapshot_id: SNAPSHOT.to_owned(),
-        pnu_prefix_length: crate::by_pnu_gateway_contract::by_pnu_serving_patch_policy()?
-            .pnu_prefix_length,
-        patches: Vec::new(),
-        object_count: 2,
-        published_at_utc: "2026-01-01T00:00:00Z".to_owned(),
-        verified_rebase: None,
-        reflected_gold_snapshot_tag: None,
-        section_packs: None,
     }
-    .to_bytes()?;
-    store
-        .write_manifest(by_pnu::manifest_key(lane)?, &objects, &"a".repeat(64), None)
-        .await?;
-    let gateway = MockServer::start().await;
-    Mock::given(method("GET"))
-        .and(path(lane.policy()?.request_path.capabilities.clone()))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "unit": lane.unit(),
-            "manifest_schema_versions": [1, 2, 3, 4],
-        })))
-        .mount(&gateway)
-        .await;
-    let release = dirs.work.join("release");
-    super::write_installed_release(&release, lane, false)?;
 
-    for (generation, snapshot, area) in [(1, SNAPSHOT, 512), (2, NEXT_SNAPSHOT, 640)] {
-        let rows = vec![row(PNU_A, area), row(PNU_B, 300)];
+    /// Bakes the documents and the numbers as the two passes a run makes of them, each with the
+    /// keys a patch deletes. A patch's rows are its upserts.
+    async fn bake(
+        &self,
+        snapshot: &str,
+        (generation, patch): (Option<u64>, Option<u64>),
+        (documents, numbers): (&[Row], &[Row]),
+    ) -> anyhow::Result<PathBuf> {
+        let lane = Self::LANE;
         let mut passes = Vec::new();
-        for section in &lane.section_packs()?.sections {
+        for (section, rows) in lane
+            .section_packs()?
+            .sections
+            .iter()
+            .zip([documents, numbers])
+        {
             let config = BakeConfig {
                 lane,
-                output: output.clone(),
-                generation: Some(generation),
+                output: self.output.clone(),
+                generation,
                 sections: vec![section.clone()],
-                patch: None,
-                upserts: None,
+                patch: patch.map(|patch| PatchTarget {
+                    patch,
+                    deleted: BTreeSet::new(),
+                }),
+                upserts: patch.map(|_| {
+                    rows.iter()
+                        .filter_map(|row| row["pnu"].as_str().map(str::to_owned))
+                        .collect()
+                }),
                 pnu_prefix: None,
                 expected_gold_snapshot: None,
                 max_concurrency: 4,
-                summary_path: dirs.work.join("unused.json"),
+                summary_path: self.dirs.work.join("unused.json"),
                 sample_candidates_per_million: None,
                 progress: None,
             };
             let provenance = PackProvenance {
-                table: table.clone(),
+                table: sections::gold_table(lane).table_name.to_string(),
                 ..pack_provenance(snapshot)
             };
             passes.push(
                 bake::bake(
                     &config,
-                    &store,
+                    &self.store,
                     &provenance,
-                    &rows,
+                    rows,
                     &std::collections::BTreeMap::new(),
                     &Renderer::Parcel,
                     None,
@@ -491,46 +531,129 @@ async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> 
         let index = passes.pop().context("the index pass")?;
         let mut summary = passes.pop().context("the document pass")?;
         summary.add_index(index);
-        let summaries = dirs.work.join(format!("g{generation}"));
+        let summaries = self.dirs.work.join(format!("g{generation:?}-p{patch:?}"));
         std::fs::create_dir_all(&summaries)?;
         std::fs::write(summaries.join("0.json"), serde_json::to_vec(&summary)?)?;
-        // Only the first publish is the cut-over, so only it shows the gates' evidence.
+        Ok(summaries)
+    }
+
+    async fn publish(
+        &self,
+        summaries: PathBuf,
+        snapshot: &str,
+        documents: u64,
+        evidence: Option<(PathBuf, PathBuf)>,
+        change_set: Option<ChangeSetPaths>,
+        numbers: Numbers,
+    ) -> anyhow::Result<crate::by_pnu_section_pack_manifest::SectionPacksState> {
+        publish::publish(
+            &PublishConfig {
+                lane: Self::LANE,
+                output: self.output.clone(),
+                summary_dir: Some(summaries),
+                expected_gold_snapshot: snapshot.to_owned(),
+                gold_record_count: Some(documents),
+                installed_release: self.dirs.work.join("release"),
+                equality_evidence: evidence.as_ref().map(|(equality, _)| equality.clone()),
+                latency_evidence: evidence.map(|(_, latency)| latency),
+                change_set,
+                numbers: Some(numbers),
+            },
+            &self.store,
+            &self.gateway.uri(),
+        )
+        .await
+    }
+
+    /// A whole generation of `documents` and `numbers`; the first one shows the cut-over's evidence.
+    async fn generation(
+        &self,
+        generation: u64,
+        snapshot: &str,
+        documents: &[Row],
+        numbers: &[Row],
+    ) -> anyhow::Result<()> {
+        let lane = Self::LANE;
+        let summaries = self
+            .bake(snapshot, (Some(generation), None), (documents, numbers))
+            .await?;
+        let count = u64::try_from(documents.len())?;
         let evidence = if generation == 1 {
-            let equality = dirs.work.join("equality.json");
+            let evidence_path = self.dirs.work.join("equality.json");
             equality::write_evidence(
-                &equality,
+                &evidence_path,
                 &equality::verify(&EqualityConfig {
                     lane,
                     summary_dir: summaries.clone(),
                     generation,
-                    expected_documents: 2,
-                    evidence_path: equality.clone(),
+                    expected_documents: count,
+                    evidence_path: evidence_path.clone(),
                 })?,
             )?;
-            let latency = latency(lane, &equality, None, &dirs.work.join("latency.json"))?;
-            Some((equality, latency))
+            let latency = latency(
+                lane,
+                &evidence_path,
+                None,
+                &self.dirs.work.join("latency.json"),
+            )?;
+            Some((evidence_path, latency))
         } else {
             None
         };
-        publish::publish(
-            &PublishConfig {
-                lane,
-                output: output.clone(),
-                summary_dir: Some(summaries),
-                expected_gold_snapshot: snapshot.to_owned(),
-                gold_record_count: Some(2),
-                installed_release: release.clone(),
-                equality_evidence: evidence.as_ref().map(|(equality, _)| equality.clone()),
-                latency_evidence: evidence.map(|(_, latency)| latency),
-                change_set: None,
+        self.publish(
+            summaries,
+            snapshot,
+            count,
+            evidence,
+            None,
+            Numbers {
+                snapshot: snapshot.to_owned(),
+                record_count: u64::try_from(numbers.len())?,
+                change: None,
             },
-            &store,
-            &gateway.uri(),
         )
         .await?;
+        Ok(())
     }
+
+    /// The change set of `upserts`, `new` of them new, between two snapshots, in a folder of its own.
+    fn change_set(
+        &self,
+        name: &str,
+        (from, to): (&str, &str),
+        new: u64,
+        upserts: &[&str],
+    ) -> anyhow::Result<ChangeSetPaths> {
+        let folder = self.dirs.work.join(name);
+        std::fs::create_dir_all(&folder)?;
+        write_change_set(
+            &folder,
+            (from, to),
+            (new, u64::try_from(upserts.len())?, 0),
+            upserts,
+            &[],
+        )
+    }
+}
+
+/// The parcel lane's whole bake is two passes, its documents and the `places` index, of one generation.
+/// Generation 2 of a newer snapshot goes over generation 1, and the rollback serves both sections of 1.
+/// The index holds more numbers than there are documents: a number a parcel has left behind.
+#[tokio::test]
+async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> anyhow::Result<()> {
+    let lane = Parcel::LANE;
+    let parcel = Parcel::open().await?;
+    for (generation, snapshot, area) in [(1, SNAPSHOT, 512), (2, NEXT_SNAPSHOT, 640)] {
+        let documents = [Parcel::row(PNU_A, area), Parcel::row(PNU_B, 300)];
+        let mut numbers = documents.to_vec();
+        numbers.push(Parcel::row(OLD_NUMBER, 0));
+        parcel
+            .generation(generation, snapshot, &documents, &numbers)
+            .await?;
+    }
+    let store = &parcel.store;
     let area = || async {
-        let answer = inspect::inspect(&store, &key_of(PNU_A), None).await?;
+        let answer = inspect::inspect(store, &key_of(PNU_A), None).await?;
         anyhow::Ok(answer["document"]["area_m2"].clone())
     };
     let served = || async {
@@ -540,16 +663,97 @@ async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> 
     assert_eq!((served().await?, area().await?), (vec![2, 2], json!(640)));
 
     let config = |dry_run| RollbackConfig {
-        output: output.clone(),
+        output: parcel.output.clone(),
         target: PREVIOUS_PACK_STATE.to_owned(),
         dry_run,
-        gateway_base_url: gateway.uri(),
+        gateway_base_url: parcel.gateway.uri(),
     };
-    let (_, named) = check_rollback(&config(true), &store).await?;
+    let (_, named) = check_rollback(&config(true), store).await?;
     assert_eq!(generations(named.section_packs.as_ref()), vec![1, 1]);
     assert_eq!(served().await?, vec![2, 2], "a dry run moved the manifest");
-    roll_back(&config(false), &store).await?;
+    roll_back(&config(false), store).await?;
     assert_eq!((served().await?, area().await?), (vec![1, 1], json!(512)));
+    Ok(())
+}
+
+/// A patch carries what changed of each: a number alone writes no document pack, a document alone
+/// no index pack, and the manifest says so of both, so a reader looks for neither.
+#[tokio::test]
+async fn a_patch_holds_the_documents_and_the_numbers_that_changed_each_on_its_own(
+) -> anyhow::Result<()> {
+    let parcel = Parcel::open().await?;
+    let documents = [Parcel::row(PNU_A, 512), Parcel::row(PNU_B, 300)];
+    parcel
+        .generation(1, SNAPSHOT, &documents, &documents)
+        .await?;
+
+    let number = [Parcel::row(OLD_NUMBER, 0)];
+    let summaries = parcel
+        .bake(NEXT_SNAPSHOT, (None, Some(1)), (&[], &number))
+        .await?;
+    let step = (SNAPSHOT, NEXT_SNAPSHOT);
+    let numbers = |record_count, paths| Numbers {
+        snapshot: NEXT_SNAPSHOT.to_owned(),
+        record_count,
+        change: Some(NumbersChange {
+            reflected_snapshot: SNAPSHOT.to_owned(),
+            paths,
+        }),
+    };
+    // Held to its own change set: one that names no number refuses the pack that holds one.
+    let empty = || parcel.change_set("documents-1", step, 0, &[]);
+    assert!(parcel
+        .publish(
+            summaries.clone(),
+            NEXT_SNAPSHOT,
+            2,
+            None,
+            Some(empty()?),
+            numbers(3, parcel.change_set("numbers-0", step, 0, &[])?),
+        )
+        .await
+        .is_err());
+    let state = parcel
+        .publish(
+            summaries,
+            NEXT_SNAPSHOT,
+            2,
+            None,
+            Some(empty()?),
+            numbers(3, parcel.change_set("numbers-1", step, 1, &[OLD_NUMBER])?),
+        )
+        .await?;
+    let index = &Parcel::LANE.section_packs()?.index_sections[0];
+    assert!(state.patches[0].units.is_empty());
+    assert_eq!(state.patches[0].units_of(index), [UNIT]);
+    assert_eq!(state.document_count, 2);
+
+    let changed = [Parcel::row(PNU_A, 640)];
+    let summaries = parcel
+        .bake(LATER_SNAPSHOT, (None, Some(2)), (&changed, &[]))
+        .await?;
+    let step = (NEXT_SNAPSHOT, LATER_SNAPSHOT);
+    let state = parcel
+        .publish(
+            summaries,
+            LATER_SNAPSHOT,
+            2,
+            None,
+            Some(parcel.change_set("documents-2", step, 0, &[PNU_A])?),
+            Numbers {
+                snapshot: LATER_SNAPSHOT.to_owned(),
+                record_count: 3,
+                change: Some(NumbersChange {
+                    reflected_snapshot: NEXT_SNAPSHOT.to_owned(),
+                    paths: parcel.change_set("numbers-2", step, 0, &[])?,
+                }),
+            },
+        )
+        .await?;
+    assert_eq!(state.patches[0].units, [UNIT]);
+    assert!(state.patches[0].units_of(index).is_empty());
+    let answer = inspect::inspect(&parcel.store, &key_of(PNU_A), None).await?;
+    assert_eq!(answer["document"]["area_m2"], json!(640));
     Ok(())
 }
 
@@ -557,8 +761,6 @@ async fn the_parcel_lane_rolls_back_to_the_generation_its_publish_replaced() -> 
 /// objects only, is still in the history, and a rollback to it is refused, dry run or not.
 #[tokio::test]
 async fn a_pack_only_lane_never_rolls_back_to_its_objects() -> anyhow::Result<()> {
-    use crate::r2_layout::by_pnu;
-
     let rows = vec![spark_row()?, empty_row(PNU_B)];
     let lane = Lane::serving_objects("rollback-to-objects", &rows).await?;
     lane.cut_over(&rows).await?;
