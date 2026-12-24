@@ -59,6 +59,57 @@ it("tells one listing from another by the part it offers, its price and its addr
   expect(screen.getAllByText(/아직 안 올렸어요/)).toHaveLength(1);
 });
 
+it("names the units its owner offers, so two on one floor are told apart", async () => {
+  const pnu = "9999900101100010002";
+  const unit = (ho_number: number) => ({
+    id: `00000000-0000-8000-8000-000000000${ho_number}`,
+    parcel_id: "00000000-0000-8000-8000-000000000009",
+    building_id: null,
+    building_name: "",
+    dong_name: "",
+    ho_name: String(ho_number),
+    ho_number,
+    floor_kind: "above_ground",
+    floor_number: 7,
+    exclusive_area_m2: 84,
+    usage_name: "공장",
+    structure_name: "",
+  });
+  const units = [701, 702, 703].map(unit);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async () =>
+      Response.json({
+        schema_version: "foundation-platform.building_by_pnu_profile.v4",
+        pnu,
+        source: { table: "gold.building_panel", iceberg_snapshot_id: "1" },
+        buildings: [],
+        unlinked_units: units,
+      }),
+    ),
+  );
+  const row = (listing_id: string, offered: typeof units) => ({
+    listing: {
+      listing_id,
+      status: "draft",
+      category: "factory",
+      asset_type: "unit",
+      deal_type: "sale",
+      sale_price_krw: 480_000_000,
+      scope: "part",
+      assets: offered.map(({ id }) => ({ asset_type: "unit", pnu, unit_id: id })),
+    },
+    rejection_reason: null,
+  });
+  vi.mocked(fetchMyListings).mockResolvedValue({
+    listings: [row("one", units.slice(0, 1)), row("two", units.slice(1, 3))],
+    next_cursor: null,
+  } as never);
+  shown();
+  expect(await screen.findByText("공장 · 매매 · 701호 · 7층 · 4억 8,000만원")).toBeTruthy();
+  expect(await screen.findByText("공장 · 매매 · 702호 외 1곳 · 4억 8,000만원")).toBeTruthy();
+});
+
 it("asks the seller of an imported listing what is offered, and nobody who answered or sells land", async () => {
   const row = (listing_id: string, fields: Record<string, unknown>) => ({
     listing: {

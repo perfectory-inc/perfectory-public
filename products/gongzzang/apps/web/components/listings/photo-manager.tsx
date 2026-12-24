@@ -89,7 +89,6 @@ export function PhotoManager({
                 alt={t("alt", { index: index + 1 })}
                 className="aspect-[4/3] w-full rounded object-cover"
               />
-              {index === 0 ? <p className="text-xs font-semibold">{t("cover")}</p> : null}
               <div className="flex flex-wrap gap-1">
                 <Button
                   type="button"
@@ -111,7 +110,11 @@ export function PhotoManager({
                 >
                   →
                 </Button>
-                {index > 0 ? (
+                {index === 0 ? (
+                  <span className="inline-flex h-9 items-center px-3 font-semibold text-body-sm pointer-coarse:min-h-11">
+                    {t("cover")}
+                  </span>
+                ) : (
                   <Button
                     type="button"
                     variant="ghost"
@@ -120,7 +123,7 @@ export function PhotoManager({
                   >
                     {t("makeCover")}
                   </Button>
-                ) : null}
+                )}
                 <Button
                   type="button"
                   variant="ghost"

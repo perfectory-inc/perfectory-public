@@ -76,7 +76,7 @@ function Mine({
   const t = useTranslations("listingForm.myListings");
   const tValue = useTranslations("listings.values");
   const price = useListingPrice();
-  const offered = useOfferedBadges(listing);
+  const offered = useOfferedBadges(listing, true);
   const kind = listing.category
     ? tValue(`Category.${listing.category}`)
     : tValue(`AssetType.${listing.asset_type}`);
