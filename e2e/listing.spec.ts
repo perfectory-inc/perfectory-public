@@ -131,6 +131,14 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     const aDay = setting("PHOTOS_A_DAY");
     await refusedPhoto(member, await picture(member), 429, `a member uploads at most ${aDay} photos a day`);
     await expect(member.getByAltText("매물 사진 2")).toHaveCount(0);
+    // Nothing here is refused for its business, so one refusal stands in: its reason is what the screen says.
+    await member.route(
+      "**/api/proxy/listings",
+      (route) => route.fulfill({ status: 409, json: { reason: "business_closed" } }),
+      { times: 1 },
+    );
+    await member.getByRole("button", { name: "매물 등록" }).click();
+    await expect(member.getByText("국세청에 폐업으로 나와 매물을 올릴 수 없어요")).toBeVisible();
     await member.getByRole("button", { name: "매물 등록" }).click();
     await expect(member.getByRole("heading", { name: "매물 고치기" })).toBeVisible();
     await expect(member.getByText("내놓는 것: 건물 2동")).toBeVisible();

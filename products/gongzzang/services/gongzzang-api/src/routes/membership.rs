@@ -53,6 +53,7 @@ pub async fn membership(
                 published: true,
                 required: Vec::new(),
                 offered: Vec::new(),
+                identity_ready: true,
             },
         }));
     };

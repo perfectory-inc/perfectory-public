@@ -6,6 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 
 const verify = vi.fn();
 const record = vi.fn();
+const membership = vi.fn();
 vi.mock("next/navigation", () => ({ useRouter: () => ({}) }));
 vi.mock("@/lib/members/identity", async (original) => ({
   ...(await original<object>()),
@@ -13,6 +14,7 @@ vi.mock("@/lib/members/identity", async (original) => ({
 }));
 vi.mock("@/lib/members/membership", () => ({
   recordIdentity: (token: string) => record(token),
+  fetchMembership: () => membership(),
 }));
 
 import { ClaimRefused } from "@/components/members/claim-refused";
@@ -39,6 +41,7 @@ afterEach(() => vi.clearAllMocks());
 it("이름과 상관없는 거절에는 본인인증을 다시 묻지 않아요", async () => {
   await refused("business-not-found");
   expect(screen.queryByRole("button", AGAIN)).toBeNull();
+  expect(membership).not.toHaveBeenCalled();
 });
 
 it.each(["identity-name-mismatch", "identity-not-verified"])(
@@ -46,9 +49,17 @@ it.each(["identity-name-mismatch", "identity-not-verified"])(
   async (type) => {
     verify.mockResolvedValue("handle.1");
     record.mockResolvedValue({ kind: "joined" });
+    membership.mockRejectedValue(new Error("읽지 못함"));
     await refused(type);
-    fireEvent.click(screen.getByRole("button", AGAIN));
+    fireEvent.click(await screen.findByRole("button", AGAIN));
     expect((await screen.findByRole("status")).textContent).toContain("다시 신청해 주세요");
     expect(record).toHaveBeenCalledWith("handle.1");
   },
 );
+
+it("본인인증을 받을 수 없는 동안에는 다시 하기 대신 준비 중이라고 알려요", async () => {
+  membership.mockResolvedValue({ terms: { identity_ready: false } });
+  await refused("identity-not-verified");
+  expect((await screen.findByRole("status")).textContent).toBe(koMessages.identity.notReady);
+  expect(screen.queryByRole("button", AGAIN)).toBeNull();
+});

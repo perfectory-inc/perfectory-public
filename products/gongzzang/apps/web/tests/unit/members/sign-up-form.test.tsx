@@ -44,6 +44,7 @@ const membership = (published: boolean): ConsentAction => ({
       ]
     : [],
   offered: published ? [version("marketing-1", "marketing", "마케팅 정보 받기")] : [],
+  identity_ready: true,
 });
 
 function renderForm(terms: ConsentAction): void {

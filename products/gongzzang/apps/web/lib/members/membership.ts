@@ -48,6 +48,8 @@ const ConsentActionSchema = z.object({
   published: z.boolean(),
   required: z.array(TermsSchema),
   offered: z.array(TermsSchema),
+  /** 지금 본인인증을 받을 수 있나. 답에 없으면 받을 수 있다고 봐요(못 받으면 시작할 때 서버가 거절해요). */
+  identity_ready: z.boolean().default(true),
 });
 
 export type ConsentAction = z.infer<typeof ConsentActionSchema>;

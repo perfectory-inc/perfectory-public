@@ -1,6 +1,8 @@
 import type { Route } from "next";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
+import { IdentityGate } from "@/components/members/identity-gate";
+import { LogOut } from "@/components/members/log-out";
 import { SignUpForm } from "@/components/members/sign-up-form";
 import { fetchServerMembership } from "@/lib/members/membership-server";
 import { ROUTES } from "@/lib/routes";
@@ -18,6 +20,7 @@ export default async function SignUpPage(): Promise<React.ReactElement> {
           : ROUTES.listings.index) as Route,
     );
   }
+  const ready = membership.terms.identity_ready;
   const t = await getTranslations("membership.signUp");
   return (
     <>
@@ -25,7 +28,10 @@ export default async function SignUpPage(): Promise<React.ReactElement> {
         <h1 className="text-2xl font-bold text-ink">{t("title")}</h1>
         <p className="mt-2 text-sm text-muted">{t("description")}</p>
       </header>
-      <SignUpForm terms={membership.terms} />
+      <IdentityGate ready={ready}>
+        <SignUpForm terms={membership.terms} />
+      </IdentityGate>
+      <LogOut note={!ready} />
     </>
   );
 }

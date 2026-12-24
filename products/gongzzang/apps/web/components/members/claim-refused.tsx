@@ -1,11 +1,14 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
+import { IdentityGate } from "@/components/members/identity-gate";
 import { IdentityRecordForm } from "@/components/members/identity-record-form";
 import { claimRefusal } from "@/lib/members/brokerages";
 import { needsIdentity } from "@/lib/members/identity";
+import { fetchMembership } from "@/lib/members/membership";
 
 /**
  * 사업자·중개사 신청이 거절된 사유. 본인인증은 한 사람에 한 번이라, 남긴 이름이 없거나 바뀐 때만 이 자리에서 다시 하고
@@ -20,6 +23,13 @@ export function ClaimRefused({
 }): React.ReactElement {
   const t = useTranslations("identity.record");
   const [verified, setVerified] = useState(false);
+  const again = needsIdentity(error);
+  const membership = useQuery({
+    queryKey: ["membership"],
+    queryFn: fetchMembership,
+    enabled: again,
+    retry: false,
+  });
   if (verified) {
     return (
       <p role="status" className="text-sm text-ink">
@@ -32,7 +42,11 @@ export function ClaimRefused({
       <p role="alert" className="text-sm text-error">
         {claimRefusal(error) ?? fallback}
       </p>
-      {needsIdentity(error) && <IdentityRecordForm onVerified={() => setVerified(true)} />}
+      {again && !membership.isPending && (
+        <IdentityGate ready={membership.data?.terms.identity_ready ?? true}>
+          <IdentityRecordForm onVerified={() => setVerified(true)} />
+        </IdentityGate>
+      )}
     </div>
   );
 }
