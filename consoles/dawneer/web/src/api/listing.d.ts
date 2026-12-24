@@ -534,7 +534,7 @@ export interface components {
             /** @description 매매가 (원). */
             sale_price_krw?: number;
             /**
-             * @description 이 판의 생애 단계. 공개 읽기는 published·paused·closed 인 가장 새 판이 published 일 때 그 판을 낸다. paused 는 사무소·사업자가 멈춘 동안(폐업·휴업·사람 0명) 매일 확인이 내린 것이다.
+             * @description 이 판의 생애 단계. 공개 읽기는 published·paused·closed 인 가장 새 판이 published 일 때 그 판을 낸다. paused 는 사무소·사업자가 멈춘 동안(폐업·휴업·업무정지·사람 0명) 매일 확인이 내린 것이다.
              * @enum {unknown}
              */
             status: "draft" | "in_review" | "rejected" | "published" | "paused" | "closed";

@@ -3,9 +3,9 @@ member service runs (member_api.service.desired_count > 0).
 
 `members/standing` runs the member API's `check-standing` as the member service's role (database.foundation
 member_secret) with the tax office's key (member_api.business_registry_key): it ends the office memberships the
-roster no longer bears out (the office dropped or 업무정지, the person gone from it) and the memberships of a
+roster no longer bears out (the office dropped or 폐업) and the memberships of a
 business the National Tax Service says closed, and keeps each business's standing when it changed, so a suspended
-(휴업) office or business lists nothing new (the listing service asks the membership answer). The old Gongzzang's
+(휴업, an office's 업무정지 too) office or business keeps its members and lists nothing new (the listing service asks the membership answer). The old Gongzzang's
 imported memberships are checked with the rest. Then it holds the listings to the same standing (12-02 notifications
 brief 11.4, 11.8): the listing API's `listers` (as the listing hold role, database.foundation listing_holder_secret) names
 the offices and businesses with a listing not closed, the member API's `lister-standing` says which stopped

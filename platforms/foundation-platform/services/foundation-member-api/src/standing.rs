@@ -1,15 +1,15 @@
 //! The daily standing run (`check-standing`): what the roster and the tax office say today ends the memberships they
 //! no longer bear out, the old Gongzzang's imported ones with the rest.
 //!
-//! - An office the roster dropped (a row loaded before, none now: closed) or holds as 폐업 or 업무정지 ends every
-//!   membership in it. A representative the roster proved (`verified_roster_member_id`) and no longer holds at that office is only
+//! - An office the roster dropped (a row loaded before, none now: closed) or holds as 폐업 ends every membership
+//!   in it; one it holds as 휴업 or 업무정지 keeps its members, and only its listings stop (`ROSTER_SUSPENDED`). A representative the roster proved (`verified_roster_member_id`) and no longer holds at that office is only
 //!   counted, as is everyone else the roster drops: no one's membership ends and no one is told; the representative
 //!   takes people out (owner 2026-12-02: the roster is not the last word on an office's people). An office the roster
 //!   never held (staff placed it on documents) is not the roster's to end.
 //! - Every business a member represents is asked of the tax office (상태조회) in batches; a change of its standing is
 //!   kept (`member.business_standing`), and a closed one's memberships end. A suspended one stays: its membership
 //!   answer says `suspended` and the listing service takes no new listing for it, as for an office the roster holds
-//!   as 휴업. A number the tax office does not know, or leaves out, is only counted: the standing last kept stands, so
+//!   as 휴업 or 업무정지. A number the tax office does not know, or leaves out, is only counted: the standing last kept stands, so
 //!   a suspended business does not open again on it.
 //! - A business a member joined on the tax office's word is decided again by its trade name: when its claim's place and
 //!   동·층·호 are an open roster office's today and its trade name holds a broker office's word, the membership ends (a
@@ -75,8 +75,8 @@ pub async fn run_lister_standing(settings: &ListerStandingSettings) -> anyhow::R
 /// `{"brokerages": {id: "open"|"stopped"|"closed"}, "businesses": {…}}` from what is kept, nothing asked of the tax
 /// office.
 ///
-/// An office is open while the roster holds it neither 휴업 (as the membership answer's `suspended`), 폐업 nor 업무정지
-/// and it has an active member; a business is open while its kept standing is neither suspended nor closed and it has
+/// An office is open while the roster holds it neither suspended (as the membership answer's `suspended`) nor 폐업 and
+/// it has an active member; a business is open while its kept standing is neither suspended nor closed and it has
 /// an active representative. Closed is for good, as its listings close: a business whose kept standing is closed, an
 /// office the roster holds 폐업 or has left out of two loads in a row (one load gone wrong closes none), and not one the
 /// roster holds under another district now. Every other, an id there is no such office or business of too, is stopped.
@@ -92,7 +92,7 @@ pub async fn lister_standing(
         "SELECT b.brokerage_id FROM member.brokerage b \
          JOIN member.real_estate_broker_office o ON o.sigungu_code = b.sigungu_code \
          AND o.registration_no = b.registration_no AND o.retired_by_load_id IS NULL \
-         WHERE b.brokerage_id = ANY($1) AND NOT {} AND o.status_name NOT IN ('폐업', '업무정지') \
+         WHERE b.brokerage_id = ANY($1) AND NOT {} AND o.status_name <> '폐업' \
          AND EXISTS (SELECT FROM member.brokerage_membership_current s WHERE s.brokerage_id = b.brokerage_id AND s.active)",
         crate::ROSTER_SUSPENDED
     ))
@@ -155,7 +155,7 @@ pub async fn lister_standing(
 /// What a run did, as its one JSON line says it.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct StandingReport {
-    /// Office memberships ended, by why: `office_gone`, `office_closed`, `office_stopped`.
+    /// Office memberships ended, by why: `office_gone`, `office_closed`.
     pub brokerage_ended: BTreeMap<String, u64>,
     /// Representatives the roster no longer holds at their office: counted, their membership kept.
     pub representatives_off_roster: u64,
@@ -269,7 +269,6 @@ SELECT s.brokerage_id, s.member_id, s.version, s.role,
                           WHERE h.sigungu_code = b.sigungu_code AND h.registration_no = b.registration_no
                             AND h.retired_by_load_id IS NULL AND h.status_name IS DISTINCT FROM '폐업')
               THEN 'office_closed'
-            WHEN o.status_name = '업무정지' THEN 'office_stopped'
             WHEN s.role = 'representative' AND EXISTS (SELECT FROM member.real_estate_broker_member v
                           WHERE v.id = s.verified_roster_member_id
                             AND NOT EXISTS (SELECT FROM member.real_estate_broker_member m

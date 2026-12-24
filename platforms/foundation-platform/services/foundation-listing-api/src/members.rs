@@ -137,7 +137,7 @@ impl Members {
     }
 
     /// Whether `member` holds a place in the office `brokerage` now (`GET /v1/brokerages/{b}/members/{m}`): `Some`
-    /// whether the office is suspended (휴업), or `None`.
+    /// whether the office is suspended (휴업, 업무정지), or `None`.
     ///
     /// # Errors
     /// The member service did not answer.

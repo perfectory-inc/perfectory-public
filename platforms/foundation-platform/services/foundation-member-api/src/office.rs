@@ -1082,7 +1082,7 @@ pub async fn brokerage(State(state): State<AppState>, Path(brokerage_id): Path<U
     Ok(Json(office.ok_or(Reason::NoSuchBrokerage)?))
 }
 
-/// 회원이 지금 그 사무소에 속해 있는지, 사무소가 휴업인지와 대표가 누구인지.
+/// 회원이 지금 그 사무소에 속해 있는지, 사무소가 휴업·업무정지인지와 대표가 누구인지.
 #[utoipa::path(
     get,
     path = "/v1/brokerages/{brokerage_id}/members/{member_id}",
