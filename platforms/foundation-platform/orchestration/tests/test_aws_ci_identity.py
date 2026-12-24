@@ -272,7 +272,7 @@ class TheFixedLayer(unittest.TestCase):
     """what CI can grant itself is the ceiling, which only the SSO profile changes; who may assume a CI
     role is the fixed layer's too, and infra/aws-ci holds only what the roles may do."""
 
-    CI_ROLES = {"plan", "apply", "cloudflare", "alarm", "canary", "audit", "check"}
+    CI_ROLES = {"plan", "apply", "cloudflare", "alarm", "canary", "audit", "check", "images"}
 
     def test_every_ci_role_and_the_iam_pipeline_role_carry_the_ceiling(self) -> None:
         made = body("aws_iam_policy.ceiling", ROOT_STACK)
@@ -295,7 +295,7 @@ class TheFixedLayer(unittest.TestCase):
         # So the IAM pipeline role, which writes those policies alone, applies all of it; a role (who may assume it),
         # a key, a secret or anything with a resource policy is the fixed layer's (the 2026-12-05 review).
         self.assertLessEqual(set(aws_stack.stack(CI_STACK)["resource"]), {"aws_iam_policy", "aws_iam_role_policy", "aws_iam_role_policy_attachment"})
-        names = {f"${{local.ci.{role}.role}}" for role in ("plan", "apply", "audit", "check")} | {f"${{local.{role}.role}}" for role in ("cloudflare", "alarm", "canary")}
+        names = {f"${{local.ci.{role}.role}}" for role in ("plan", "apply", "audit", "check", "images")} | {f"${{local.{role}.role}}" for role in ("cloudflare", "alarm", "canary")}
         names |= {f"${{local.ci.deployers.roles.{role}.role}}" for role in ci()["deployers"]["roles"]}
         for address, block in aws_stack.blocks(CI_STACK):
             if address.startswith("aws_iam_role_policy."):
@@ -1276,6 +1276,34 @@ class TheLakekeeperCanary(unittest.TestCase):
         self.assertTrue(canary["secret_arn"].startswith(
             f"arn:aws:secretsmanager:{contract()['region']}:{contract()['account']['id']}:secret:{canary['secret']}-"))
 
+
+
+class TheImagesPusher(unittest.TestCase):
+    def test_only_the_release_workflow_on_main_assumes_it_in_an_environment_of_its_own(self) -> None:
+        images = ci()["images"]
+        [statement] = body("data.aws_iam_policy_document.images_trust", ROOT_STACK)["statement"]
+        self.assertEqual({resolve(each["variable"], ROOT_STACK).rpartition(":")[2]: (each["test"], [resolve(value, ROOT_STACK) for value in each["values"]])
+                          for each in statement["condition"]}, {
+            "aud": ("StringEquals", ["sts.amazonaws.com"]),
+            "sub": ("StringEquals", [f"{subject()}:environment:{images['environment']}"]),
+            "job_workflow_ref": ("StringEquals", ["perfectory-inc/perfectory-public/.github/workflows/release.yml@refs/heads/main"]),
+        })
+        self.assertEqual(body("aws_iam_role.images", ROOT_STACK)["assume_role_policy"], "${data.aws_iam_policy_document.images_trust.json}")
+        self.assertEqual(ENVIRONMENTS[images["environment"]], ENVIRONMENTS[ci()["environment"]])
+
+    def test_it_pushes_to_the_platform_s_repositories_and_no_other_role_does(self) -> None:
+        found = statements("data.aws_iam_policy_document.images", CI_STACK)
+        self.assertEqual(found.pop("SignInToTheRegistry")["actions"], ["ecr:GetAuthorizationToken"])
+        [push] = found.values()
+        self.assertEqual([resolve(each, CI_STACK) for each in push["resources"]],
+                         [f"arn:aws:ecr:{contract()['region']}:{contract()['account']['id']}:repository/perfectory-platform/*"])
+        self.assertFalse([action for action in push["actions"] if "Delete" in action or "Policy" in action or "Tag" in action])
+        pushing = {address for stack in (ROOT_STACK, CI_STACK) for address, _ in aws_stack.blocks(stack)
+                   if address.startswith("data.aws_iam_policy_document.")
+                   for statement in statements(address, stack).values() if statement.get("effect", "Allow") == "Allow"
+                   for action in statement.get("actions", []) if fnmatch.fnmatchcase("ecr:PutImage", action)}
+        # The two boundaries allow everything they do not deny, and grant nothing.
+        self.assertEqual(pushing, {f"data.aws_iam_policy_document.{name}" for name in ("ceiling", "workload_boundary", "images")})
 
 
 class TheEdgeRoles(unittest.TestCase):
