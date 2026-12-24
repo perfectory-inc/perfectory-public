@@ -308,7 +308,6 @@ services:
       CLIENT_IP_SOURCE: CfConnectingIp
       FOUNDATION_PLATFORM_LISTING_API_URL: http://listing-api.e2e.internal:8080
       FOUNDATION_PLATFORM_MEMBER_API_URL: http://member-api.e2e.internal:8080
-      FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: ${SECRET}
       ZITADEL_ISSUER: https://${ISSUER_HOST}
       ZITADEL_AUDIENCE: ${GONGZZANG_AUDIENCE:-}
       INTERNAL_AUTH_SECRET: ${LONG_SECRET:?run.sh sets it}
@@ -321,6 +320,7 @@ services:
       HOSTNAME: 0.0.0.0
       PORT: "3000"
       GONGZZANG_API_URL: http://gongzzang-api:8080
+      FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: ${SECRET}
       DATABASE_URL: postgres://gongzzang_web@db:5432/${GONGZZANG_DB}?sslmode=require&uselibpqcompat=true
       DB_POOL_MAX: "2"
       ZITADEL_CLIENT_ID: ${GONGZZANG_CLIENT_ID:-}

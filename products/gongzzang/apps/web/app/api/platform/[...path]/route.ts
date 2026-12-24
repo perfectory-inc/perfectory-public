@@ -13,12 +13,15 @@ import { siteOrigin } from "@/lib/site-origin";
 // The browser's one way to the platform services. `proxy.ts` does not run on this path: Next.js would hold every body a
 // second time for it. What that file does for a page is done here, or is no matter for data.
 
-const OPERATIONS = RELAYED.map((operation) => ({
-  ...operation,
-  pattern: new URLPattern({
-    pathname: `${RELAY_BASE}${operation.path.replace(/\{(\w+)\}/g, ":$1")}`,
+// Leaving goes through /api/auth/withdraw alone, which also ends the person's sessions on every device.
+const OPERATIONS = RELAYED.filter(({ operationId }) => operationId !== "leave").map(
+  (operation) => ({
+    ...operation,
+    pattern: new URLPattern({
+      pathname: `${RELAY_BASE}${operation.path.replace(/\{(\w+)\}/g, ":$1")}`,
+    }),
   }),
-}));
+);
 
 const MB = 1024 * 1024;
 const JSON_LIMIT = MB;
@@ -95,13 +98,17 @@ async function admit(req: NextRequest, pathname: string) {
   const subject = who?.session.sub ?? clientAddress(req.headers);
   const { allowed } = await checkRate(`${key}:${subject}`, limit, 60, req.headers);
   if (!allowed) throw new Refused("too-many-requests");
-  return { operation, who };
+  return { operation, who, subject };
 }
 
 type Body = Uint8Array<ArrayBuffer> | null;
 
 /** Hands `pass` the request's body. A large one is not read before it has a place, which it keeps until answered. */
-async function withBody(req: NextRequest, pass: (body: Body) => Promise<Response>) {
+async function withBody(
+  req: NextRequest,
+  subject: string,
+  pass: (body: Body) => Promise<Response>,
+) {
   if (req.headers.has("transfer-encoding")) throw new Refused("length-required");
   const size = Number(req.headers.get("content-length") ?? 0);
   const stream = req.body;
@@ -109,7 +116,7 @@ async function withBody(req: NextRequest, pass: (body: Body) => Promise<Response
   const json = req.headers.get("content-type")?.startsWith("application/json") ?? true;
   if (!(size <= (json ? JSON_LIMIT : FILE_LIMIT))) throw new Refused("body-too-large");
   const receive = async () => pass(await readWhole(stream, size));
-  return size > MB ? inPlace(receive) : receive();
+  return size > MB ? inPlace(subject, req.signal, receive) : receive();
 }
 
 function copied(from: Headers, names: readonly string[], to: Record<string, string>): Headers {
@@ -125,11 +132,11 @@ async function relay(req: NextRequest): Promise<Response> {
   const requestId = req.headers.get("x-request-id") ?? `req_${crypto.randomUUID()}`;
   const { pathname, search } = new URL(req.url);
   try {
-    const { operation, who } = await admit(req, pathname);
+    const { operation, who, subject } = await admit(req, pathname);
     // The pattern matched this very text, already resolved as a URL, so no other operation is reached.
     const address = SERVICE_ORIGIN[operation.service] + pathname.slice(RELAY_BASE.length) + search;
     const headers = copied(req.headers, PASSED_IN, { "x-request-id": requestId });
-    return await withBody(req, async (body) => {
+    return await withBody(req, subject, async (body) => {
       const call = { method: req.method, headers, body };
       const answer = who
         ? await sendAs(who.sid, who.session, address, call)

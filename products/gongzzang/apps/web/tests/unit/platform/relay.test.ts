@@ -20,6 +20,7 @@ vi.mock("@/lib/session/refresh", () => ({
 }));
 
 const relay = await import("@/app/api/platform/[...path]/route");
+const { inPlace } = await import("@/lib/platform/body");
 const { siteOrigin } = await import("@/lib/site-origin");
 const { RefreshUnavailableError } = await import("@/lib/session/refresh");
 const { config } = await import("@/proxy");
@@ -58,7 +59,7 @@ beforeEach(() => {
 });
 
 describe("which operations are relayed", () => {
-  type Operation = { security?: Record<string, unknown>[] };
+  type Operation = { operationId: string; security?: Record<string, unknown>[] };
   const document = JSON.parse(
     readFileSync(
       "../../../../platforms/foundation-platform/generated/openapi/member.v1.json",
@@ -66,10 +67,12 @@ describe("which operations are relayed", () => {
     ),
   ) as { paths: Record<string, Record<string, Operation>> };
   const all = Object.entries(document.paths).flatMap(([path, methods]) =>
-    Object.entries(methods).map(([method, { security }]) => ({
+    Object.entries(methods).map(([method, { operationId, security }]) => ({
       method: method.toUpperCase() as Method,
       path: path.replace(/\{\w+\}/g, "x"),
-      forMembers: security?.some((door) => "memberToken" in door) ?? false,
+      // Leaving also ends the web's own sessions, so it has its own route (/api/auth/withdraw).
+      forMembers:
+        (security?.some((door) => "memberToken" in door) ?? false) && operationId !== "leave",
     })),
   );
 
@@ -130,7 +133,7 @@ describe("a call that is let by", () => {
 
   it("gives back an answer without a body and a refusal as the service said it", async () => {
     upstream.mockResolvedValueOnce(new Response(null, { status: 204 }));
-    expect((await ask("DELETE", "/v1/me")).status).toBe(204);
+    expect((await ask("DELETE", "/v1/me/interests/listing/x")).status).toBe(204);
     upstream.mockResolvedValueOnce(Response.json({ code: "no-such-invite" }, { status: 404 }));
     const refused = await ask("GET", "/v1/invites/x");
     expect([refused.status, await refused.json()]).toEqual([404, { code: "no-such-invite" }]);
@@ -176,7 +179,7 @@ describe("a call that is refused", () => {
   it("counts reads and writes a member at a time", async () => {
     store.checkRate.mockResolvedValue({ allowed: false, remaining: 0 });
     expect(await codeOf(await ask("GET", "/v1/me"))).toEqual([429, "too-many-requests"]);
-    expect(await codeOf(await ask("DELETE", "/v1/me"))).toEqual([429, "too-many-requests"]);
+    expect(await codeOf(await ask("POST", "/v1/me/claims"))).toEqual([429, "too-many-requests"]);
     expect(
       store.checkRate.mock.calls.map(([key, limit, seconds]) => [key, limit, seconds]),
     ).toEqual([
@@ -217,14 +220,20 @@ describe("a call that is refused", () => {
 describe("large files", () => {
   const FILE = { headers: { "content-type": "image/png" } };
 
+  const by = (sub: string) => store.getSession.mockResolvedValueOnce({ ...SESSION, sub });
+
   it("holds eight at once and lets the rest wait their turn", async () => {
     const answers: (() => void)[] = [];
     upstream.mockImplementation(
       () => new Promise((answer) => answers.push(() => answer(Response.json({})))),
     );
-    const files = Array.from({ length: 20 }, () =>
-      ask("POST", "/v1/me/documents?kind=other", { body: new Uint8Array(1_100_000), ...FILE }),
-    );
+    const files = Array.from({ length: 20 }, (_, n) => {
+      by(`user_${n % 5}`);
+      return ask("POST", "/v1/me/documents?kind=other", {
+        body: new Uint8Array(1_100_000),
+        ...FILE,
+      });
+    });
     let most = 0;
     for (let answered = 0; answered < 20; answered += 1) {
       await vi.waitFor(() => expect(answers.length).toBeGreaterThan(answered));
@@ -236,15 +245,37 @@ describe("large files", () => {
     expect(most).toBe(8);
   });
 
+  it("lets one person hold four, so another's file goes at once, and drops who has gone", async () => {
+    const answers: (() => void)[] = [];
+    upstream.mockImplementation(
+      () => new Promise((answer) => answers.push(() => answer(Response.json({})))),
+    );
+    const file = (sub: string, gone = new AbortController().signal) =>
+      inPlace(sub, gone, async () => (await fetch(`https://service.test/${sub}`)).status);
+    const left = new AbortController();
+    const mine = [file("a"), file("a"), file("a"), file("a"), file("a", left.signal), file("a")];
+    const theirs = file("b");
+    const sent = () => upstream.mock.calls.map(([address]) => String(address).at(-1)).join("");
+    expect(sent()).toBe("aaaab");
+    left.abort();
+    await expect(mine[4]).rejects.toMatchObject({ status: 400 });
+    answers[0]?.();
+    await vi.waitFor(() => expect(sent()).toBe("aaaaba"));
+    for (const answer of answers) answer();
+    expect(await Promise.all([mine[5], theirs])).toEqual([200, 200]);
+  });
+
   it("gives up a body that does not arrive, and its place with it", async () => {
     vi.useFakeTimers();
     try {
-      const stuck = Array.from({ length: 8 }, () =>
-        ask("POST", "/v1/me/documents?kind=other", {
+      const stuck = Array.from({ length: 8 }, (_, n) => {
+        by(`user_${n % 2}`);
+        return ask("POST", "/v1/me/documents?kind=other", {
           body: new ReadableStream({ start: (out) => out.enqueue(new Uint8Array(10)) }),
           headers: { ...FILE.headers, "content-length": "2000000" },
-        }),
-      );
+        });
+      });
+      by("user_9");
       const waits = ask("POST", "/v1/me/documents?kind=other", {
         body: new Uint8Array(1_100_000),
         ...FILE,

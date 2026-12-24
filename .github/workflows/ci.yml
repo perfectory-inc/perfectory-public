@@ -396,6 +396,7 @@ jobs:
       ZITADEL_REDIRECT_URI: https://gongzzang.invalid/api/auth/callback
       SESSION_SECRET: ci-production-session-secret-32-valid-x
       INTERNAL_AUTH_SECRET: ci-internal-auth-secret-32-valid-pad
+      FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: ci-sign-in-caller
       NEXT_TELEMETRY_DISABLED: "1"
       PNPM_AREA: gongzzang
       PNPM_LOCK: pnpm-lock.yaml

@@ -1,21 +1,48 @@
 /** How many large bodies this server holds at once: eight of 10 MB fit its memory beside the rest of the task. */
 const PLACES = 8;
+/** How many of them one person holds, so nobody's files keep everyone else's waiting. */
+const EACH = 4;
 /** The longest a body takes to arrive: 10 MB at 0.35 Mbit/s, under the 0.4 a used-up phone plan is held to. */
 const RECEIVE_MS = 240_000;
 
-let free = PLACES;
-const waiting: (() => void)[] = [];
+/** Who holds each place taken. */
+const holding: string[] = [];
+let line: { readonly who: string; readonly go: () => void }[] = [];
 
-/** Runs `work` once it has a place; the next in line waits, none is refused. */
-export async function inPlace<T>(work: () => Promise<T>): Promise<T> {
-  if (free > 0) free -= 1;
-  else await new Promise<void>((go) => waiting.push(go));
+const mayHold = (who: string) =>
+  holding.length < PLACES && holding.filter((each) => each === who).length < EACH;
+
+function giveBack(who: string): void {
+  holding.splice(holding.indexOf(who), 1);
+  const next = line.find((each) => mayHold(each.who));
+  if (!next) return;
+  line = line.filter((each) => each !== next);
+  holding.push(next.who);
+  next.go();
+}
+
+/** Runs `work` once `who` has a place. The rest wait in line, none is refused; one who has gone (`gone`) leaves it. */
+export async function inPlace<T>(
+  who: string,
+  gone: AbortSignal,
+  work: () => Promise<T>,
+): Promise<T> {
+  if (mayHold(who)) holding.push(who);
+  else
+    await new Promise<void>((go, stop) => {
+      const waits = { who, go };
+      line.push(waits);
+      const leave = () => {
+        line = line.filter((each) => each !== waits);
+        stop(new BodyRefused(400));
+      };
+      if (gone.aborted) leave();
+      else gone.addEventListener("abort", leave, { once: true });
+    });
   try {
     return await work();
   } finally {
-    const next = waiting.shift();
-    if (next) next();
-    else free += 1;
+    giveBack(who);
   }
 }
 

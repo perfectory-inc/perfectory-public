@@ -332,7 +332,7 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("identity_member_link.arn}:sign_in_token::", api)
         self.assertIn("identity_member_link.arn}:sign_in_clients::", api)
 
-    def test_the_sign_in_routes_answer_gongzzang_s_api_alone(self) -> None:
+    def test_the_sign_in_routes_answer_gongzzang_s_web_alone(self) -> None:
         # The API edge is public: the member API's sign-in routes answer only the bearer the two tasks share, a secret
         # no other role reads, so no one checks a member's password past the web's per-address limits.
         only = statements("data.aws_iam_policy_document.member_sign_in_caller")["OnlyTheTwoTasksRead"]

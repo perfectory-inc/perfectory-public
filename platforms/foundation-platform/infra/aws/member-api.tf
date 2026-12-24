@@ -78,12 +78,12 @@ resource "aws_secretsmanager_secret_policy" "member_api_identity_agency" {
   block_public_policy = true
 }
 
-# The member sign-in routes' caller (contract member_api.sign_in_caller_secret): Gongzzang's API sends it as its
+# The member sign-in routes' caller (contract member_api.sign_in_caller_secret): Gongzzang's web sends it as its
 # bearer, the member API answers no one else on those routes. Minted here; a new version only needs both tasks to start
 # again. Only the two tasks' execution roles read it.
 resource "aws_secretsmanager_secret" "member_sign_in_caller" {
   name        = local.member_api.sign_in_caller_secret
-  description = "The secret Gongzzang's API sends on the member API's sign-in routes; minted by the stack."
+  description = "The secret Gongzzang's web sends on the member API's sign-in routes; minted by the stack."
 }
 
 ephemeral "aws_secretsmanager_random_password" "member_sign_in_caller" {
