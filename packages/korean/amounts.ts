@@ -44,10 +44,13 @@ export function m2ToPyeong(m2: number): number {
   return m2 * PYEONG_PER_M2;
 }
 
-/** "100.0평" */
+/** "25.7평", 100평부터는 "121평" */
 export function formatAreaPyeong(m2: number): string {
-  const digits = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
-  return `${formatNumber(m2ToPyeong(m2), digits)}${UNITS.pyeong}`;
+  const pyeong = m2ToPyeong(m2);
+  // 99.96평은 한 자리로 맞추면 100평이다.
+  const places = pyeong < 99.95 ? 1 : 0;
+  const digits = { minimumFractionDigits: places, maximumFractionDigits: places };
+  return `${formatNumber(pyeong, digits)}${UNITS.pyeong}`;
 }
 
 /** "84.97㎡": 소수 둘째 자리까지, 뒤의 0 은 뺀다. */
@@ -55,7 +58,7 @@ export function formatAreaM2(m2: number): string {
   return `${formatNumber(m2, { maximumFractionDigits: 2 })}${UNITS.m2}`;
 }
 
-/** "3,305.5㎡ (999.9평)" */
+/** "3,305.5㎡ (1,000평)" */
 export function formatArea(m2: number): string {
   return `${formatAreaM2(m2)} (${formatAreaPyeong(m2)})`;
 }
