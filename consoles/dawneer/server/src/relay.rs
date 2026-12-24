@@ -67,7 +67,6 @@ fn is_uuid(value: &str) -> bool {
 /// these are relayed to `<foundation>/data-catalog/v1/<path>`: reads, and the one write an operator
 /// makes, running one AWS lane once now, which Foundation authorizes per lane.
 const DATA_CATALOG_ROUTES: &[(Method, &[Segment])] = &[
-    (Method::GET, &[Literal("search")]),
     (Method::GET, &[Literal("entity")]),
     // The AWS lanes the job list declares; their runs are Dagster's own screen.
     (Method::GET, &[Literal("lanes")]),
@@ -429,10 +428,9 @@ mod tests {
 
     #[test]
     fn the_data_catalog_reads_are_read_only() {
-        assert!(data_catalog_allowed(&Method::GET, "search"));
         assert!(data_catalog_allowed(&Method::GET, "entity"));
         assert!(data_catalog_allowed(&Method::GET, "lanes"));
-        assert!(!data_catalog_allowed(&Method::POST, "search"), "read-only");
+        assert!(!data_catalog_allowed(&Method::POST, "entity"), "read-only");
         assert!(
             !data_catalog_allowed(&Method::POST, "lanes"),
             "reading the lanes never starts one"
@@ -446,7 +444,7 @@ mod tests {
             "no pass-through"
         );
         assert!(
-            !allowed(&Method::GET, "search"),
+            !allowed(&Method::GET, "entity"),
             "the catalog list does not open data catalog paths"
         );
     }

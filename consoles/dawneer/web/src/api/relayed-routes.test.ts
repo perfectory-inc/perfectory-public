@@ -25,7 +25,6 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	dryRun: (c) => c.dryRun(ID, {} as never),
 	decide: (c) => c.decide(ID, {} as never, "key"),
 	listComplexes: (c) => c.listComplexes({}),
-	searchCatalog: (c) => c.searchCatalog("x"),
 	catalogEntity: (c) => c.catalogEntity("urn:li:dataset:synthetic"),
 	lanes: (c) => c.lanes(),
 	runLaneNow: (c) => c.runLaneNow(LANE, {} as never),

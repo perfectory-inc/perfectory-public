@@ -1,6 +1,6 @@
 // The console's menus and where each address goes.
 
-/** The tabs under the 데이터 흐름 graph. A lane's runs and checks are Dagster's own screen. */
+/** The tabs of the 데이터 흐름 screen. A lane's runs and checks are Dagster's own screen. */
 export const FLOW_TABS = [
   { id: "freshness", label: "수집·적재 기록" },
   { id: "catalog", label: "데이터 찾기" },
@@ -9,6 +9,11 @@ export type FlowTab = (typeof FLOW_TABS)[number]["id"];
 
 /** What a link into the flow screen opens: a dataset's panel (`?node=`) or a lane's (`?lane=`). */
 export type FlowFocus = { kind: "dataset" | "lane"; id: string };
+
+/** The address of a tab of the flow screen, with what is open beside it. */
+export function flowHref(tab: FlowTab, focus?: FlowFocus): string {
+  return `#/flow/${tab}${focus ? `?${focus.kind === "lane" ? "lane" : "node"}=${encodeURIComponent(focus.id)}` : ""}`;
+}
 
 export type Route =
   | { page: "review-list" }
