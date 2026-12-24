@@ -1,0 +1,265 @@
+# 온비드 공매. 필지마다 온비드가 목록에 올려 둔 회차와, 그 회차가 부르는 물건·공고를 싣는다. 읽는 쪽이 입찰 마감으로 거른다.
+table: gold.parcel_public_auction
+key: [pnu]
+split: sido
+contracts:
+  onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
+steps:
+  entries:
+    reads:
+      items:
+        table: silver.onbid_real_estate_item
+        columns:
+          - cltr_mng_no
+          - pbct_cdtn_no
+          - pnu
+          - ltno_pnu_raw
+          - onbid_cltr_no
+          - onbid_pbanc_no
+          - pbct_no
+          - pbct_nsq
+          - prpt_div_cd
+          - pvct_trgt_yn
+          - dsps_mthod_cd
+          - bid_div_cd
+          - bid_mthod_cd
+          - cptn_mthod_cd
+          - totalamt_unpc_div_cd
+          - pbct_stat_cd
+          - usg_lcls_ctgr_id
+          - usg_mcls_ctgr_id
+          - usg_scls_ctgr_id
+          - item_name
+          - usbd_nft
+          - bid_prgn_nft
+          - bid_begins_at
+          - bid_ends_at
+          - appraisal_amount_krw
+          - lowest_bid_price_raw
+          - lowest_bid_price_krw
+          - first_bid_price_krw
+          - land_area_m2
+          - building_area_m2
+          - share_item_yn
+          - location_sido_name
+          - location_sigungu_name
+          - location_emd_name
+          - org_name
+          - provider_modified_at
+          - prpt_div_nm
+          - dsps_mthod_nm
+          - bid_mthod_nm
+          - cptn_mthod_nm
+          - totalamt_unpc_div_nm
+          - pbct_stat_nm
+          - bid_div_nm
+          - dtbt_rqr_edtm_cont
+          - rent_mthod_nm
+          - rent_perd_cont
+          - crtn_yn
+          - cltr_usg_lcls_ctgr_nm
+          - cltr_usg_mcls_ctgr_nm
+          - cltr_usg_scls_ctgr_nm
+          - batc_bid_yn
+          - apsl_prc_ctrs_lowst_bid_rto
+          - frst_ctrs_lowst_bid_prc_rto
+          - rqst_org_nm
+          - eltr_grpr_use_yn
+          - collb_bid_psbl_yn
+          - twtm_gthr_bid_psbl_yn
+          - subt_bid_psbl_yn
+          - evc_rsby_trgt_cont
+          - fee_rate
+      photos:
+        table: silver.onbid_real_estate_item_photo
+        columns:
+          - cltr_mng_no
+          - sha256
+          - media_kind
+          - sequence
+          - title
+          - media_format
+          - size_bytes
+          - ingested_at_utc
+      details:
+        table: silver.onbid_real_estate_item_detail
+        columns:
+          - cltr_mng_no
+          - sqms_list_json
+          - apsl_evl_clg_list_json
+          - leas_inf_list_json
+          - rgst_prmr_inf_list_json
+          - dtbt_rqr_mtrs_list_json
+          - ocpy_rel_list_json
+          - paps_inf_json
+          - zadr_nm
+          - cltr_radr
+          - loc_vnty_pscd_cont
+          - icdl_cdtn_cont
+          - utlz_pscd_cont
+          - cltr_etc_cont
+          - dspl_vld_cont
+          - purr_qlfc_cont
+          - pytn_mtrs_cont
+          - frst_pbanc_ymd
+          - batc_bid_cltr_clg_list_json
+          - crtn_lst_clg_list_json
+      bid_infos:
+        table: silver.onbid_item_bid_info
+        columns:
+          - cltr_mng_no
+          - pbanc_mng_no
+          - onbid_pbanc_nm
+          - tdps_sbtn_dcmt_yn
+          - nrnk_aply_psbl_yn
+          - pbct_tdps_cont
+          - pcmt_pay_mtd_cont
+          - pcmt_pay_term_cont
+          - bid_ptct_aply_yn
+          - bid_vld_crtr_cont
+          - smns_ip_dpcn_bid_blckt_yn
+          - tdps_sbtn_dcmt_cont
+          - tdps_sbtn_dcmt_sbmsn_term_nm
+          - tdps_sbtn_dcmt_sbmsn_mthod_nm
+          - bid_ptct_aply_dcmt_cont
+          - bid_ptct_aply_term_nm
+          - bid_ptct_dcmt_sbmsn_mthod_nm
+          - bid_rltn_dcmt_cont
+          - bid_rltn_dcmt_sbmsn_term_nm
+          - bid_rltn_dcmt_sbmsn_mthod_nm
+          - collb_mthod_dcmt_cont
+          - collb_dcmt_sbmsn_mthod_nm
+          - collb_dcmt_sbmsn_term_nm
+          - subt_bid_dcmt_cont
+          - subt_bid_dcmt_sbmsn_mthod_nm
+          - subt_bid_dcmt_sbmsn_term_nm
+          - qlfc_lmt_cdtn_cont
+          - rgn_lmt_cdtn_cont
+          - etc_lmt_cdtn_cont
+          - evl_ptdb_clg_cont
+          - evl_perd_cont
+          - pytn_mtrs_cont
+          - bid_prc_asmc_calcw_cont
+          - min_esure_amt
+          - min_esure_rate
+          - crtr_amt
+          - crtr_rate
+          - rsv_prc_rng_cont
+          - rsv_prc_chc_num
+          - rsv_prc_etmt_num
+          - tplm_crrt
+          - rsnb_hghprc_cfct
+          - crtr_amt_bid_nm
+          - opsn_cltr_bid_psbl_yn
+          - bid_psbl_cltr_qnty
+          - ptct_cmsn
+          - prpsl_evl_item_clg_list_json
+          - prcn_nsq_bid_rslt_nm
+          - prcn_nsq_lowst_bid_prc
+          - prcn_bid_clg_list_json
+          - cseq_bid_inf_clg_list_json
+      results:
+        table: silver.onbid_item_bid_result
+        columns:
+          - cltr_mng_no
+          - pbct_cdtn_no
+          - pbct_nsq
+          - pbct_stat_cd
+          - lowest_bid_price_krw
+          - winning_bid_amount_krw
+          - valid_bidder_count
+          - invalid_bidder_count
+          - opened_at
+          - pbct_stat_nm
+          - apsl_prc_ctrs_scfb_prc_rto
+          - lowst_bid_ctrs_scfb_prc_rto
+          - afsb_rtrcn_rsn_cont
+          - rtrcn_rsn_cont
+      announcements:
+        table: silver.onbid_announcement
+        columns:
+          - onbid_pbanc_no
+          - pbct_no
+          - pbanc_mng_no
+          - pbanc_kind_cd
+          - pbanc_kind_nm
+          - prpt_div_cd
+          - prpt_div_nm
+          - dsps_mthod_cd
+          - dsps_mthod_nm
+          - onbid_pbanc_nm
+          - org_nm
+          - rspb_sbr_nm
+          - pbanc_ymd
+          - pbct_nsq
+          - pbctsn
+          - cltr_bid_bgng_dt
+          - cltr_bid_end_dt
+          - cltr_opbd_dt
+          - bid_div_cd
+          - bid_div_nm
+      openings:
+        table: silver.onbid_announcement_bid_result
+        columns:
+          - onbid_pbanc_no
+          - pbct_no
+          - pbanc_mng_no
+          - pbct_nsq
+          - pbctsn
+          - pbanc_kind_cd
+          - pbanc_kind_nm
+          - prpt_div_cd
+          - prpt_div_nm
+          - dsps_mthod_cd
+          - dsps_mthod_nm
+          - onbid_pbanc_nm
+          - org_nm
+          - rspb_sbr_nm
+          - pbanc_ymd
+          - cltr_opbd_dt
+          - exct_stat_cd
+          - exct_stat_nm
+      announcement_details:
+        table: silver.onbid_announcement_detail
+        columns:
+          - pbanc_mng_no
+          - pbct_no
+          - onbid_pbanc_no
+          - pbanc_kind_cd
+          - pbanc_kind_nm
+          - prpt_div_cd
+          - prpt_div_nm
+          - dsps_mthod_cd
+          - dsps_mthod_nm
+          - onbid_pbanc_nm
+          - pbanc_org_nm
+          - pbanc_ymd
+          - bid_mthod_cd
+          - bid_mthod_nm
+          - cptn_mthod_cd
+          - cptn_mthod_nm
+          - totalamt_unpc_div_cd
+          - totalamt_unpc_div_nm
+          - bid_div_cd
+          - bid_div_nm
+          - bid_amt_rls_yn
+          - pbanc_nsq_nm
+          - pbanc_rtrcn_rsn_cont
+          - rltn_pbanc_mng_no
+          - rltn_pbanc_nm
+          - ptct_cmsn
+          - pbanc_ptct_qlfc_cont
+          - anncm_al_cont
+          - atch_file_list_json
+          - source_snapshot_id
+    sql: entries.sql
+    columns:
+      - ends_us
+      - cltr_mng_no
+      - pbct_cdtn_no
+      - onbid_pbanc_no
+      - pbct_no
+      - entry_json
+      - item_json
+      - announcement_json
+sql: document.sql

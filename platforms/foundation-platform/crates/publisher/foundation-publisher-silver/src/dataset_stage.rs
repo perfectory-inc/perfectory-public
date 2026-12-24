@@ -58,7 +58,8 @@ const RENUMBERING: &str = "renumbering";
 /// number, the one a document shows (`place_id_join::official_pnus_sql`).
 const LEGAL_DONG_KEY: &str = "legal_dong_code";
 
-/// The parcels whose latest official number is another one, each with that number's 법정동.
+/// The parcels whose latest official number is another one, each with that number and its 법정동. A step may read it as
+/// `(pnu, official_pnu)`: a row that names a parcel by a number it no longer stands under is served where it stands now.
 const RELABELLED: &str = "relabelled";
 
 /// The acceptance gate of the served parcels a build leaves without a current 법정동 name: a code change the bridge
@@ -174,6 +175,8 @@ struct Step {
     /// The rows of the contract files its SQL may read.
     contracts: Vec<String>,
     sql: &'static str,
+    /// Whether the SQL reads [`RELABELLED`].
+    follows: bool,
 }
 
 /// A small table of no parcel, shaped once a read.
@@ -250,8 +253,9 @@ fn section_of(contract: &'static LakehouseTableContract) -> anyhow::Result<&'sta
 }
 
 /// Refuses `sql` when it reads anything but `inputs` and its own `WITH` names: a table by its catalog's
-/// name, a file, or a function that opens one. The session it runs in has the lakehouse attached.
-pub(crate) fn reads_only(sql: &str, inputs: &BTreeSet<&str>) -> anyhow::Result<()> {
+/// name, a file, or a function that opens one. The session it runs in has the lakehouse attached. Returns the names it
+/// reads.
+pub(crate) fn reads_only(sql: &str, inputs: &BTreeSet<&str>) -> anyhow::Result<BTreeSet<String>> {
     let parsed: String = open_engine(None, None)?.query_row(
         "SELECT CAST(json_serialize_sql(CAST(? AS VARCHAR)) AS VARCHAR)",
         [sql],
@@ -273,7 +277,7 @@ pub(crate) fn reads_only(sql: &str, inputs: &BTreeSet<&str>) -> anyhow::Result<(
         others.is_empty(),
         "reads {others:?}, which dataset.yaml does not give it: it gives {inputs:?}"
     );
-    Ok(())
+    Ok(read)
 }
 
 /// Every table and table function `node` of a parsed statement reads, and the names its `WITH`s give.
@@ -509,9 +513,9 @@ fn step_of(
         .iter()
         .map(|(name, ..)| name.as_str())
         .chain(contracts.keys().map(String::as_str))
-        .chain([RENUMBERING])
+        .chain([RENUMBERING, RELABELLED])
         .collect();
-    reads_only(sql, &given)?;
+    let follows = reads_only(sql, &given)?.contains(RELABELLED);
     for column in &definition.columns {
         ensure!(
             is_plain(column),
@@ -532,13 +536,14 @@ fn step_of(
             inputs,
             contracts,
             sql,
+            follows,
         },
         set,
     ))
 }
 
-/// The current rows of a lookup's table: its newest edition, or its newest row per key.
-fn lookup_rows(
+/// The current rows of `table`: its newest edition, or its newest row per key.
+fn newest_rows(
     connection: &Connection,
     source: &Source<'_>,
     table: &str,
@@ -625,7 +630,7 @@ impl KindVersionsStage for DatasetStage {
         } in &self.lookups
         {
             let at = Instant::now();
-            let rows = lookup_rows(connection, source, table, columns)?;
+            let rows = newest_rows(connection, source, table, columns)?;
             connection
                 .execute_batch(&format!(
                     "CREATE OR REPLACE TABLE {name}{suffix} AS WITH source AS ({rows}) FROM (\n{sql}\n);"
@@ -642,21 +647,36 @@ impl KindVersionsStage for DatasetStage {
             );
             read_millis.insert((*table).to_owned(), elapsed(at));
         }
+        if self.reads_legal_dong() || self.steps.iter().any(|step| step.follows) {
+            let at = Instant::now();
+            connection.execute_batch(&format!(
+                "CREATE OR REPLACE TABLE {RELABELLED}{suffix} AS \
+                 SELECT pnu, official_pnu, substr(official_pnu, 1, 10) AS {LEGAL_DONG_KEY} FROM ({});",
+                official_pnus_sql(connection, source, "TRUE")?
+            ))?;
+            read_millis.insert(BRIDGE_SOURCE.to_string(), elapsed(at));
+        }
         for Step {
             view,
             inputs,
             contracts,
             sql,
+            follows,
         } in &self.steps
         {
             let mut given = inputs
                 .iter()
                 .map(|(name, table, columns)| {
-                    let rows = current_rows_query(connection, source, table, columns, "TRUE")?;
+                    let rows = newest_rows(connection, source, table, columns)?;
                     Ok(format!("{name} AS ({rows})"))
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?;
             given.extend(contracts.iter().cloned());
+            if *follows {
+                given.push(format!(
+                    "{RELABELLED} AS (SELECT pnu, official_pnu FROM {RELABELLED}{suffix})"
+                ));
+            }
             // A view: its row set's spool reads it, once.
             connection
                 .execute_batch(&format!(
@@ -664,15 +684,6 @@ impl KindVersionsStage for DatasetStage {
                     beside(sql, &given)
                 ))
                 .with_context(|| format!("the SQL of {view}"))?;
-        }
-        if self.reads_legal_dong() {
-            let at = Instant::now();
-            connection.execute_batch(&format!(
-                "CREATE OR REPLACE TABLE {RELABELLED}{suffix} AS \
-                 SELECT pnu, substr(official_pnu, 1, 10) AS {LEGAL_DONG_KEY} FROM ({});",
-                official_pnus_sql(connection, source, "TRUE")?
-            ))?;
-            read_millis.insert(BRIDGE_SOURCE.to_string(), elapsed(at));
         }
         Ok(read_millis)
     }
@@ -712,11 +723,9 @@ impl KindVersionsStage for DatasetStage {
             }
         }
         if self.reads_legal_dong() {
-            named.push(changed_keys_sql(
-                &["pnu"],
-                RELABELLED,
-                &format!("{RELABELLED}{BASE_SUFFIX}"),
-            ));
+            let shown =
+                |side: &str| format!("(SELECT pnu, {LEGAL_DONG_KEY} FROM {RELABELLED}{side})");
+            named.push(changed_keys_sql(&["pnu"], &shown(""), &shown(BASE_SUFFIX)));
         }
         (!named.is_empty()).then(|| named.join(" UNION ALL "))
     }

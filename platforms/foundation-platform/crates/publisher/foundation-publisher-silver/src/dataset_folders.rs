@@ -76,7 +76,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 11] = [
+static FOLDERS: [Folder; 13] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -94,6 +94,28 @@ static FOLDERS: [Folder; 11] = [
                 include_str!(
                     "../../../../datasets/by-pnu/building-permits/regular_inspections.sql"
                 ),
+            ),
+        ],
+    ),
+    Folder::new(
+        "by-pnu/court-auction",
+        include_str!("../../../../datasets/by-pnu/court-auction/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/by-pnu/court-auction/document.sql"),
+            ),
+            (
+                "rounds.sql",
+                include_str!("../../../../datasets/by-pnu/court-auction/rounds.sql"),
+            ),
+            (
+                "sale_results.sql",
+                include_str!("../../../../datasets/by-pnu/court-auction/sale_results.sql"),
+            ),
+            (
+                "datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json",
+                include_str!("../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"),
             ),
         ],
     ),
@@ -144,6 +166,24 @@ static FOLDERS: [Folder; 11] = [
             (
                 "zone_anchors.sql",
                 include_str!("../../../../datasets/by-pnu/parcel-land/zone_anchors.sql"),
+            ),
+        ],
+    ),
+    Folder::new(
+        "by-pnu/public-auction",
+        include_str!("../../../../datasets/by-pnu/public-auction/dataset.yaml"),
+        &[
+            (
+                "document.sql",
+                include_str!("../../../../datasets/by-pnu/public-auction/document.sql"),
+            ),
+            (
+                "entries.sql",
+                include_str!("../../../../datasets/by-pnu/public-auction/entries.sql"),
+            ),
+            (
+                "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
+                include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
             ),
         ],
     ),
