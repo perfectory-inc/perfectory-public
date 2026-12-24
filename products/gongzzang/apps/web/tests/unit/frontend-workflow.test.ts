@@ -18,6 +18,7 @@ const REQUIRED_BUILD_ENV = [
   "DATABASE_URL",
   "SESSION_SECRET",
   "INTERNAL_AUTH_SECRET",
+  "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER",
 ] as const;
 
 /** One job's block of the workflow. */

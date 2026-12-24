@@ -150,8 +150,8 @@ describe("withdraw route", () => {
     async (status, body, wanted, ended) => {
       const passed: Record<string, unknown>[] = [];
       const answers = (answer: unknown, status: number) =>
-        fetchMock.mockImplementationOnce(async (request: Request) => {
-          passed.push(await request.json());
+        fetchMock.mockImplementationOnce(async (_address: string, init: { body: string }) => {
+          passed.push(JSON.parse(init.body));
           return Response.json(answer, { status });
         });
       answers({ auth_url: "https://window.test/", handle: "sealed" }, 201);

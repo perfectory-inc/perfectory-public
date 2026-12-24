@@ -52,6 +52,10 @@ export async function sendAs(
 
 export const sendAsNobody = (address: string, call: Call) => send(address, call);
 
+/** Calls a step of signing in: the person has no token yet, so the service answers this web by its secret. */
+export const sendAsWeb = (address: string, call: Call) =>
+  send(address, call, env.FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER);
+
 /** The session of this browser with a token that still has time, or null when it has none. */
 export async function sessionOf(
   sid: string | undefined,
@@ -60,6 +64,10 @@ export async function sessionOf(
   const session = sid && held ? await freshSession(sid, held) : null;
   return sid && session ? { sid, session } : null;
 }
+
+/** A page's client for what the member service answers anyone. */
+export const openClient = () =>
+  clientFor(SERVICE_ORIGIN.member, (address, init) => sendAsNobody(String(address), init as Call));
 
 /** A page's client for the member service as the person who asked for the page, or null when nobody is signed in. */
 export async function memberClient() {

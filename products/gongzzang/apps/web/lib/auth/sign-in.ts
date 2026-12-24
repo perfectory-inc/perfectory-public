@@ -1,17 +1,15 @@
 /**
- * 우리 로그인 화면(`/login?authRequest=`)의 단계: 웹 서버가 공짱 API 의 `/internal/sign-in/<step>` 을 shared secret
- * 으로 부르고, 공짱 API 가 회원 서비스(Zitadel 의 로그인 클라이언트를 쥔 곳)에 옮겨요. server-only (BFF).
+ * 우리 로그인 화면(`/login?authRequest=`)의 단계: 웹 서버가 회원 서비스(Zitadel 의 로그인 클라이언트를 쥔 곳)의
+ * `/v1/sign-in/<step>` 을 웹의 비밀로 불러요. server-only (BFF).
  */
 
-import { createServerApi } from "@/lib/api";
-import { env } from "@/lib/env";
+import { SERVICE_ORIGIN, sendAsWeb } from "@/lib/platform/server";
 import { ROUTES } from "@/lib/routes";
 
 export type SignInStep =
   | "options"
   | "password"
   | "password/new"
-  | "terms"
   | "identity"
   | "identity/finish"
   | "idp"
@@ -34,17 +32,20 @@ export async function signInStep(
   step: SignInStep,
   body: Readonly<Record<string, unknown>>,
 ): Promise<SignInAnswer> {
-  const res = await createServerApi().post(`internal/sign-in/${step}`, {
-    headers: { "x-internal-auth": env.INTERNAL_AUTH_SECRET },
-    json: body,
-    cache: "no-store",
-    throwHttpErrors: false,
+  // 한 번만 보내요: 비밀번호나 기관의 토큰은 두 번 시도하지 않아요.
+  const res = await sendAsWeb(`${SERVICE_ORIGIN.member}/v1/sign-in/${step}`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(body),
+  }).catch((err: unknown) => {
+    console.error("[auth/sign-in] the member service did not answer:", err);
+    return new Response(null, { status: 502 });
   });
   const json = (await res.json().catch(() => ({}))) as SignInAnswer["body"];
   return { status: res.status, body: json };
 }
 
-/** 200 이 아닌 답이 화면에 할 말. 코드가 없는 답은 우리 API 의 것: 회원 서비스에 닿지 못하면 502·503 이에요. */
+/** 200 이 아닌 답이 화면에 할 말. 회원 서비스에 닿지 못하면 코드 없이 502·503 이에요. */
 export function failureOf(answer: SignInAnswer): string {
   const unreachable = answer.status === 502 || answer.status === 503;
   return answer.body.code ?? (unreachable ? "unavailable" : "internal");
