@@ -6,7 +6,9 @@ use anyhow::Context as _;
 use chrono::Utc;
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_publisher_core::{
-    ledger_pool, pipes, provider_outcome, public_data_control_support::bronze_force_refetch_enabled,
+    ledger_pool, pipes,
+    provider_outcome::{self, Stopped},
+    public_data_control_support::bronze_force_refetch_enabled,
 };
 use foundation_shared_kernel::settings;
 
@@ -21,7 +23,7 @@ use crate::{
     mode::releases::{distinct, newest_first, receive, Catalogue, Spool},
     seen::Seen,
     source::Source,
-    sources::{self, Make},
+    sources::{self, code_go_kr, Make},
     spec::Dataset,
 };
 
@@ -39,12 +41,20 @@ pub async fn run() -> anyhow::Result<()> {
     let storage = live_write_bronze_object_storage_from_env().await?;
     let http = Http::new(&spec, &spec.base_url)?;
     let at = Utc::now();
+    let regions = match make {
+        Make::Regions(_) => Some(code_go_kr::regions(&pool, &ledger, at).await?),
+        _ => None,
+    };
     let (mut landed, mut failed) = (0, Vec::new());
     for dataset in datasets {
         let seen = Seen::load(&pool, &spec.bronze_source(dataset)?).await?;
         let mut out = Bronze::new(&spec, dataset, seen, &ledger, storage.as_ref(), at);
         let failures = match make {
             Make::Sources(make) => collect(&make(dataset)?, &http, &mut out).await,
+            Make::Regions(make) => {
+                let regions = regions.as_ref().context("the regions were read")?;
+                collect(&make(&spec, dataset, regions)?, &http, &mut out).await
+            }
             Make::Catalogue(make) => {
                 match every_release(make(&spec)?.as_ref(), dataset, &mut out).await {
                     Err(error) if waits_for_the_owner(&error) => return Ok(()),
@@ -60,18 +70,30 @@ pub async fn run() -> anyhow::Result<()> {
         );
         landed += out.landed();
     }
-    if let Some(error) = as_one(failed) {
-        return Err(error);
-    }
-    pipes::outcome(if landed == 0 { "unchanged" } else { "changed" }, None);
+    let left = ended(failed)?;
+    let word = if landed == 0 { "unchanged" } else { "changed" };
+    pipes::outcome_warned(word, None, left.as_deref());
     Ok(())
+}
+
+/// What a run that ends well left for the next one: a provider whose day is spent, or that went quiet, answers it, and
+/// nobody has to act.
+fn ended(failed: Failed) -> anyhow::Result<Option<String>> {
+    let left = failed
+        .iter()
+        .all(|(_, error)| error.chain().any(|cause| cause.is::<Stopped>()));
+    match as_one(failed) {
+        Some(error) if left => Ok(Some(format!("{error:#}"))),
+        Some(error) => Err(error),
+        None => Ok(None),
+    }
 }
 
 /// What failed of a run, by name.
 type Failed = Vec<(String, anyhow::Error)>;
 
 /// What failed as one error, of the provider's own class when the provider is behind every failure: the run then ends as
-/// one whose provider did not serve. Each failure is in the log.
+/// one whose provider did not serve, or as one that is not worth asking again soon. Each failure is in the log.
 #[must_use]
 pub fn as_one(mut failed: Failed) -> Option<anyhow::Error> {
     if failed.is_empty() {
@@ -81,7 +103,9 @@ pub fn as_one(mut failed: Failed) -> Option<anyhow::Error> {
     let names = format!("{} did not land: {}", failed.len(), names.join(", "));
     let ours = failed
         .iter()
-        .position(|(_, error)| provider_outcome::provider_side(error).is_none())
+        .position(|(_, error)| {
+            provider_outcome::provider_side(error).is_none() && !provider_outcome::is_stop(error)
+        })
         .unwrap_or(0);
     Some(failed.swap_remove(ours).1.context(names))
 }
@@ -127,7 +151,7 @@ pub fn waits_for_the_owner(error: &anyhow::Error) -> bool {
 }
 
 /// Runs `sources` one after another into `out` and returns what failed. A failure stops neither the tasks nor the
-/// sources after it, and the next run asks it again.
+/// sources after it, unless the provider will answer none of the source's; the next run asks it again.
 pub async fn collect(sources: &[Box<dyn Source>], http: &Http, out: &mut Bronze<'_>) -> Failed {
     let mut failed = Vec::new();
     let mut fail = |what: &str, error: anyhow::Error| {
@@ -135,7 +159,7 @@ pub async fn collect(sources: &[Box<dyn Source>], http: &Http, out: &mut Bronze<
         failed.push((what.to_owned(), error));
     };
     for source in sources {
-        let tasks = match source.plan(&out.seen, http).await {
+        let tasks = match source.plan(out, http).await {
             Ok(tasks) => tasks,
             Err(error) => {
                 fail("plan", error);
@@ -144,9 +168,31 @@ pub async fn collect(sources: &[Box<dyn Source>], http: &Http, out: &mut Bronze<
         };
         for task in &tasks {
             if let Err(error) = source.fetch(task, http, out).await {
+                let stop = provider_outcome::is_stop(&error);
                 fail(&task.0, error);
+                if stop {
+                    break;
+                }
             }
         }
     }
     failed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_whose_provider_s_day_is_spent_ends_well_and_any_other_failure_fails_it() {
+        let spent = || {
+            let error = anyhow::Error::new(Stopped("the day's quota is spent".to_owned()));
+            ("a 209901".to_owned(), error.context("asked"))
+        };
+        assert!(ended(Vec::new()).is_ok_and(|left| left.is_none()));
+        let left = ended(vec![spent(), spent()]).ok().flatten();
+        assert!(left.is_some_and(|left| left.contains("2 did not land: a 209901")));
+        let other = ("b 209901".to_owned(), anyhow::anyhow!("refused"));
+        assert!(ended(vec![spent(), other]).is_err());
+    }
 }

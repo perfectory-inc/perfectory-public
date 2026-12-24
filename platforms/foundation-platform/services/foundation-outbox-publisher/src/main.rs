@@ -56,7 +56,6 @@ mod courtauction_go_kr_collect;
 mod courtauction_silver_load;
 mod data_go_kr_file_data_silver_load;
 mod data_go_kr_onbid_collect;
-mod data_go_kr_rtms_collect;
 mod dbase_table;
 mod describe_checks;
 mod industrial_complex_address_resolution_build;
@@ -178,8 +177,6 @@ enum Command {
     BuildIndustrialComplexAddressResolution,
     #[command(name = "collect-data-go-kr-onbid")]
     CollectDataGoKrOnbid,
-    #[command(name = "collect-data-go-kr-rtms")]
-    CollectDataGoKrRtms,
     #[command(name = "collect-vworld-parcel-edition")]
     CollectVWorldParcelEdition,
     #[command(name = "collect-vworld-raon-archives")]
@@ -582,7 +579,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(async { industrial_complex_address_resolution_build::run() })
         }
         Command::CollectDataGoKrOnbid => Box::pin(data_go_kr_onbid_collect::run()),
-        Command::CollectDataGoKrRtms => Box::pin(data_go_kr_rtms_collect::run()),
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::CollectVWorldRaonArchives => Box::pin(vworld_raon_archives_collect::run()),
         Command::LoadDataGoKrOnbidSilver => Box::pin(onbid_silver_load::run()),
