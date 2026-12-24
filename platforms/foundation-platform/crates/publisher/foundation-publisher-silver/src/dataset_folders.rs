@@ -82,7 +82,7 @@ impl Folder {
     }
 }
 
-static FOLDERS: [Folder; 20] = [
+static FOLDERS: [Folder; 21] = [
     Folder::new(
         "by-pnu/building-permits",
         include_str!("../../../../datasets/by-pnu/building-permits/dataset.yaml"),
@@ -334,12 +334,58 @@ static FOLDERS: [Folder; 20] = [
         ],
     ),
     Folder::new(
+        "silver/onbid-item-list",
+        include_str!("../../../../datasets/silver/onbid-item-list/dataset.yaml"),
+        &[
+            (
+                "rows.sql",
+                include_str!("../../../../datasets/silver/onbid-item-list/rows.sql"),
+            ),
+            (
+                "removed_when.sql",
+                include_str!("../../../../datasets/silver/onbid-item-list/removed_when.sql"),
+            ),
+            (
+                "datasets/functions/onbid_answer.sql",
+                include_str!("../../../../datasets/functions/onbid_answer.sql"),
+            ),
+            (
+                "datasets/functions/onbid_items.sql",
+                include_str!("../../../../datasets/functions/onbid_items.sql"),
+            ),
+            (
+                "datasets/functions/onbid_whole.sql",
+                include_str!("../../../../datasets/functions/onbid_whole.sql"),
+            ),
+            (
+                "datasets/functions/onbid_decimal.sql",
+                include_str!("../../../../datasets/functions/onbid_decimal.sql"),
+            ),
+            (
+                "datasets/functions/onbid_kst.sql",
+                include_str!("../../../../datasets/functions/onbid_kst.sql"),
+            ),
+            (
+                "datasets/functions/onbid_pnu.sql",
+                include_str!("../../../../datasets/functions/onbid_pnu.sql"),
+            ),
+            (
+                "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
+                include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
+            ),
+        ],
+    ),
+    Folder::new(
         "silver/onbid-item-bid-result",
         include_str!("../../../../datasets/silver/onbid-item-bid-result/dataset.yaml"),
         &[
             (
                 "rows.sql",
                 include_str!("../../../../datasets/silver/onbid-item-bid-result/rows.sql"),
+            ),
+            (
+                "datasets/functions/onbid_answer.sql",
+                include_str!("../../../../datasets/functions/onbid_answer.sql"),
             ),
             (
                 "datasets/functions/onbid_items.sql",
@@ -376,6 +422,10 @@ static FOLDERS: [Folder; 20] = [
                 include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
             ),
             (
+                "datasets/functions/onbid_answer.sql",
+                include_str!("../../../../datasets/functions/onbid_answer.sql"),
+            ),
+            (
                 "datasets/functions/onbid_items.sql",
                 include_str!("../../../../datasets/functions/onbid_items.sql"),
             ),
@@ -400,6 +450,10 @@ static FOLDERS: [Folder; 20] = [
             (
                 "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
                 include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
+            ),
+            (
+                "datasets/functions/onbid_answer.sql",
+                include_str!("../../../../datasets/functions/onbid_answer.sql"),
             ),
             (
                 "datasets/functions/onbid_items.sql",
@@ -428,6 +482,10 @@ static FOLDERS: [Folder; 20] = [
                 include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
             ),
             (
+                "datasets/functions/onbid_answer.sql",
+                include_str!("../../../../datasets/functions/onbid_answer.sql"),
+            ),
+            (
                 "datasets/functions/onbid_items.sql",
                 include_str!("../../../../datasets/functions/onbid_items.sql"),
             ),
@@ -452,6 +510,10 @@ static FOLDERS: [Folder; 20] = [
             (
                 "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json",
                 include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"),
+            ),
+            (
+                "datasets/functions/onbid_answer.sql",
+                include_str!("../../../../datasets/functions/onbid_answer.sql"),
             ),
             (
                 "datasets/functions/onbid_items.sql",
