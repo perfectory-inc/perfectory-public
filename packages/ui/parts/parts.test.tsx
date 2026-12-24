@@ -96,6 +96,15 @@ const PARTS: Record<string, ReactElement> = {
       opened={(row) => `${row}의 내용`}
     />
   ),
+  "Table 옆에 열린 줄": (
+    <Table
+      label="서류"
+      columns={[{ title: "이름", rowHeader: true, cell: (row: string) => row }]}
+      rows={["가", "나"]}
+      rowKey={(row) => row}
+      current={(row) => row === "나"}
+    />
+  ),
   "Table 기다림": (
     <Table
       label="서류"

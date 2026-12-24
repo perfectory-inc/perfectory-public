@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { ApiError, type DawneerClient, type StaffInquiry, type StaffInquiryPage } from "../api/client";
 import { Failed } from "../parts/Failed";
+import { ListAndOne } from "../parts/ListAndOne";
 import { PageButtons } from "../parts/PageButtons";
 
 type Head = StaffInquiryPage["inquiries"][number];
@@ -36,8 +37,20 @@ function Marks({ of: mail }: { of: Head }) {
   );
 }
 
-/** Customers' mails to the inquiry address, newest first, page by page. */
-export function InquiryListPage({ client }: { client: DawneerClient }) {
+/** Customers' mails to the inquiry address, with the one opened beside them. */
+export function InquiriesPage({ client, inquiryId }: { client: DawneerClient; inquiryId: string | null }) {
+  return (
+    <ListAndOne
+      name="문의함"
+      href="#/inquiries"
+      list={<InquiryList client={client} openedId={inquiryId} />}
+      one={inquiryId && <Inquiry key={inquiryId} client={client} inquiryId={inquiryId} />}
+    />
+  );
+}
+
+/** The mails newest first, page by page. */
+function InquiryList({ client, openedId }: { client: DawneerClient; openedId: string | null }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const cursor = cursors.at(-1);
   const page = useQuery({
@@ -66,6 +79,7 @@ export function InquiryListPage({ client }: { client: DawneerClient }) {
             label="문의"
             rows={page.data?.inquiries}
             rowKey={(mail) => mail.inquiry_id}
+            current={(mail) => mail.inquiry_id === openedId}
             columns={[
               {
                 title: "제목",
@@ -96,7 +110,7 @@ export function InquiryListPage({ client }: { client: DawneerClient }) {
 }
 
 /** One customer's mail, as text alone. */
-export function InquiryPage({ client, inquiryId }: { client: DawneerClient; inquiryId: string }) {
+function Inquiry({ client, inquiryId }: { client: DawneerClient; inquiryId: string }) {
   const mail = useQuery({
     queryKey: ["staff-inquiry", inquiryId],
     queryFn: () => client.staffInquiry(inquiryId),
@@ -106,11 +120,6 @@ export function InquiryPage({ client, inquiryId }: { client: DawneerClient; inqu
 
   return (
     <Stack as="section" gap="16">
-      <Text typography="body-small">
-        <TextButton href="#/inquiries" back color="neutral">
-          문의함
-        </TextButton>
-      </Text>
       {mail.isError ? (
         <Failed title="문의를 불러오지 못했습니다" why={refusal(mail.error)} query={mail} />
       ) : !mail.data ? (

@@ -258,7 +258,7 @@ function EventDetail({ client, event }: { client: DawneerClient; event: AuditEve
       <InfoList
         rows={[
           ["이유", event.reason],
-          event.error && ["안 된 까닭", event.error],
+          event.error && ["실패한 이유", event.error],
           applied && [
             "바뀐 길",
             via ? (

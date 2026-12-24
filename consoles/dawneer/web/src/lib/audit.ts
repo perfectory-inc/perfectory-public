@@ -69,7 +69,7 @@ export const SOURCE_LABELS: Record<string, string> = {
 
 export const RESULT_LABELS: Record<string, string> = {
   requested: "요청함",
-  succeeded: "됨",
+  succeeded: "성공",
   failed: "실패",
   refused: "거절됨",
   expired: "기한 지남",
@@ -123,7 +123,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "terms.draft": "약관 초안 씀",
   "terms.revise": "약관 초안 고침",
   "terms.approve": "약관 승인",
-  "terms.withdraw": "약관 초안 거둠",
+  "terms.withdraw": "약관 초안 철회함",
   "member.link": "로그인 방법 이음",
   "member.verify": "본인 확인",
   "member.staff_suspend": "회원 정지",

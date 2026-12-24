@@ -76,8 +76,8 @@ describe("routes", () => {
   });
 
   it("opens the inquiry list and one mail", () => {
-    expect(resolveRoute("/inquiries")).toEqual({ page: "inquiry-list" });
-    expect(resolveRoute("/inquiries/abc123")).toEqual({ page: "inquiry", inquiryId: "abc123" });
+    expect(resolveRoute("/inquiries")).toEqual({ page: "inquiries", inquiryId: null });
+    expect(resolveRoute("/inquiries/abc123")).toEqual({ page: "inquiries", inquiryId: "abc123" });
     expect(resolveRoute("/inquiries/a/b")).toEqual({ page: "review-list" });
   });
 
