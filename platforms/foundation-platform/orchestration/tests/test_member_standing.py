@@ -12,6 +12,7 @@ import pathlib
 import subprocess
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
@@ -143,6 +144,27 @@ class DefinedWithTheMemberService(unittest.TestCase):
         [sensor] = defs.sensors
         self.assertIn("member-standing", json.loads(sensor.run_tags["ecs/task_overrides"])["taskRoleArn"])
         self.assertIn(platform["member_api"]["standing"]["after"], member_standing.collect_lane.lanes_here(platform))
+
+    def test_a_run_connects_as_the_two_roles_whose_secrets_its_role_may_read(self):
+        platform = member_standing.collect_lane.contract()
+        foundation = platform["database"]["foundation"]
+        # What infra/aws/member-standing.tf lets the run read; every other secret is refused, as AWS refuses it.
+        kept = {foundation[f"{role}_secret"]: json.dumps({"username": role, "password": "p", "host": "db.example.invalid",
+                                                          "port": 5432, "dbname": "foundation"})
+                for role in ("member", "listing_holder")}
+        client = mock.Mock(**{"get_secret_value.side_effect": lambda SecretId: {"SecretString": kept[SecretId]}})
+        [standing] = member_standing.definitions(platform).assets
+        with (mock.patch("boto3.Session", return_value=mock.Mock(**{"client.return_value": client})),
+              mock.patch.object(member_standing, "service_key", return_value="key"),
+              mock.patch.object(member_standing, "check_standing", return_value=json.loads(json.dumps(COUNTS))) as check,
+              mock.patch.object(member_standing, "hold_listings",
+                                return_value={"paused": 0, "resumed": 0, "closed": 0}) as hold,
+              mock.patch.object(member_standing, "count_for_move", return_value="counted")):
+            self.assertTrue(dagster.materialize([standing]).success)
+        self.assertTrue(check.call_args.args[0].startswith("postgres://member:p@db.example.invalid:5432/foundation?"))
+        listing, member = hold.call_args.args
+        self.assertTrue(listing.startswith("postgres://listing_holder:p@"))
+        self.assertEqual(member, check.call_args.args[0])
 
     def test_it_starts_when_the_roster_s_load_changed_it_and_at_its_beat_not_on_a_same_version_load(self):
         import datetime
