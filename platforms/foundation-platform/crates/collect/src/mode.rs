@@ -1,0 +1,4 @@
+//! The shapes a source is received in, each written once.
+
+pub mod files;
+pub mod pages;

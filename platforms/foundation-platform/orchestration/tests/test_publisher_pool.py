@@ -22,7 +22,7 @@ CONTRACT = PLATFORM / "config" / "ledger-database.contract.json"
 # command -> (the modules that make its pool, the pool each makes: "connect" or "connect_concurrent")
 LANE_COMMANDS = {
     "collect-data-go-kr-onbid": {f"{SERVICE}/data_go_kr_onbid_collect.rs": {"connect"}},
-    "collect-data-go-kr-file-data": {f"{SERVICE}/data_go_kr_file_data_collect.rs": {"connect"}},
+    "collect": {"crates/collect/src/run.rs": {"connect"}},
     "collect-juso-electronic-map": {f"{SERVICE}/juso_electronic_map_collect.rs": {"connect"}},
     "collect-code-go-kr-legal-dong": {f"{SERVICE}/code_go_kr_legal_dong_collect.rs": {"connect"}},
     "collect-data-go-kr-rtms": {f"{SERVICE}/data_go_kr_rtms_collect.rs": {"connect"}},

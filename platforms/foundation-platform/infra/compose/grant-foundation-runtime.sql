@@ -68,6 +68,11 @@ GRANT EXECUTE ON FUNCTION
 -- The hourly digest is made and witnessed by the importer role only.
 GRANT EXECUTE ON FUNCTION audit.make_digest(), audit.witness_digest(bigint, jsonb) TO foundation_audit_importer;
 
+-- The collectors append what a source gave and read it back; the table's own trigger refuses the rest.
+GRANT USAGE ON SCHEMA collect TO foundation_api;
+GRANT SELECT, INSERT ON TABLE collect.seen TO foundation_api;
+GRANT SELECT ON TABLE collect.seen_in_bronze TO foundation_api;
+
 -- The listings: a version is never rewritten or removed, so the runtime role may read and
 -- append only. The listing service gets a role of its own on this schema alone when it is deployed.
 GRANT USAGE ON SCHEMA listing TO foundation_api;

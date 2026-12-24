@@ -7,7 +7,7 @@
       "id": "registered_factory_collect",
       "dagster_group": "collect",
       "started_by": "schedule",
-      "description": "The collection of the registered factory file (data.go.kr 15105482) (the publisher's collect-data-go-kr-file-data): the portal's metadata once per file, and a file only when its atchFileId is new (accepted.json), then past editions not yet landed (past.json), each into its Bronze source as received. Split out of registered_factory's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only; the load follows as registered_factory, started by this job's Bronze.",
+      "description": "The collection of the registered factory file (data.go.kr 15105482) (the publisher's collect): the portal's metadata once per file, and a file only when collect.seen does not hold its atchFileId, then the past editions it does not hold, each into its Bronze source as received. Split out of registered_factory's cycle (W109g, root switch PR-A) so that its AWS lane (config/aws-platform.contract.json collect.lanes, same id) runs beside it in overlap, Bronze only; the load follows as registered_factory, started by this job's Bronze.",
       "pipeline_graph_edges": [
         "data-go-kr-file-collection-to-source-data-go-kr-file-data"
       ],
@@ -58,7 +58,7 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "collect-data-go-kr-file-data",
+        "collect",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/data_go_kr_file_data_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"

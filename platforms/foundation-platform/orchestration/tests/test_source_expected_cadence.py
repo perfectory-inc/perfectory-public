@@ -10,9 +10,11 @@ import json
 import pathlib
 import unittest
 
+import yaml
+
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 CATALOG = json.loads((PLATFORM / "contracts/public-source-endpoint-catalog.v1.json").read_text(encoding="utf-8"))
-FILE_DATA = json.loads((PLATFORM / "datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json").read_text(encoding="utf-8"))
+FILE_DATA = yaml.safe_load((PLATFORM / "datasets/sources/data-go-kr-file-data/source.yaml").read_text(encoding="utf-8"))
 RELEASES = {"continuous", "daily", "monthly", "bimonthly", "quarterly", "yearly", "irregular"}
 
 
@@ -34,12 +36,12 @@ class ExpectedCadenceTest(unittest.TestCase):
                 self.assertIn(cadence["release"], RELEASES)
                 self.assertTrue(cadence["basis_ko"].strip(), "a cadence names the evidence it came from")
 
-    def test_the_file_data_cadence_is_the_contracts_published_word(self):
+    def test_the_file_data_cadence_is_the_sources_published_word(self):
         for endpoint in collected():
             if endpoint["group"] != "data_go_kr_file_data":
                 continue
             with self.subTest(endpoint=endpoint["endpoint_slug"]):
-                word = FILE_DATA["files"][endpoint["dataset_slug"]]["published"]
+                word = FILE_DATA["datasets"][endpoint["dataset_slug"]]["published"]
                 self.assertEqual(endpoint["expected_cadence"]["release"], "irregular" if word == "irregularly" else word)
 
 
