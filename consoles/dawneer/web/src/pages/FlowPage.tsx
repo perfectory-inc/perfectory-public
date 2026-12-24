@@ -13,8 +13,8 @@ import { FLOW_TABS, type FlowFocus, flowHref, type FlowTab } from "../lib/routes
 import { Failed } from "../parts/Failed";
 import { ListAndOne } from "../parts/ListAndOne";
 import { PageButtons } from "../parts/PageButtons";
-import { Freshness } from "../components/OperationsTables";
 import { FlowOne } from "./FlowOne";
+import { Freshness } from "./Freshness";
 
 const PAGE = 50;
 const options = <Word extends string>(words: readonly Word[]) => words.map((word) => ({ value: word, label: word }));
@@ -62,7 +62,7 @@ export function FlowPage({ client, tab, focus }: { client: DawneerClient; tab: F
             />
           </Stack>
           {tab === "freshness" ? (
-            <Freshness client={client} />
+            <Freshness client={client} openedId={focus?.id} />
           ) : (
             <Card gap="16">{failed || <DatasetTable datasets={flow?.datasets} openedId={focus?.id} />}</Card>
           )}

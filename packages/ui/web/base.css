@@ -8,6 +8,12 @@ body {
   overflow-wrap: break-word;
   font-family:
     "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  line-height: 1.5;
+}
+
+/* 브라우저는 단추와 칸에 제 글꼴과 크기를 준다. 둘러싼 글과 같게 한다. */
+:where(button, input, textarea) {
+  font: inherit;
 }
 
 /* 사람이 적은 글에는 띄어쓰기 없는 긴 주소가 있다. */

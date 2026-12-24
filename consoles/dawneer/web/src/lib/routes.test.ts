@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FLOW_TABS, MENU, movedTo, resolveRoute } from "./routes";
+import { FLOW_TABS, flowHref, MENU, movedTo, resolveRoute } from "./routes";
 
 describe("routes", () => {
   it("sends the old 운영 현황 and 데이터 카탈로그 addresses to the 데이터 흐름 screen", () => {
@@ -31,6 +31,13 @@ describe("routes", () => {
     });
     expect(resolveRoute("/flow?node=a%20b")).toMatchObject({ focus: { kind: "dataset", id: "a b" } });
     expect(resolveRoute("/operations?node=x")).toMatchObject({ page: "flow", focus: { kind: "dataset", id: "x" } });
+  });
+
+  it("writes the addresses it reads", () => {
+    for (const focus of [{ kind: "dataset", id: "a b&c" }, { kind: "lane", id: "load" }] as const) {
+      expect(resolveRoute(flowHref("catalog", focus).slice(1))).toEqual({ page: "flow", tab: "catalog", focus });
+    }
+    expect(resolveRoute(flowHref("freshness").slice(1))).toEqual({ page: "flow", tab: "freshness", focus: null });
   });
 
   it("has one menu for the flow and none for the moved pages", () => {

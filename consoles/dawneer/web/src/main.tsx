@@ -5,7 +5,6 @@ import { createRoot } from "react-dom/client";
 
 import { App } from "./App";
 import "@perfectory/ui/styles.css";
-import "./styles.css";
 
 const queries = new QueryClient({
   defaultOptions: { queries: { retry: false, refetchOnWindowFocus: false } },

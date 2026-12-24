@@ -27,7 +27,6 @@ export interface FreshnessRow {
   status: string;
   /** When the observed run finished, ISO-8601; null when not stated. */
   observedAt: string | null;
-  reason: string;
 }
 
 function isoFromUnixSeconds(value: unknown): string | null {
@@ -54,7 +53,6 @@ export function freshnessRows(graph: PipelineGraph): FreshnessRow[] {
         kinds: [...new Set((node.runtime_bindings ?? []).map((binding) => binding.kind))],
         status: observed?.status ?? "unknown",
         observedAt: isoFromUnixSeconds(facts.finished_at_unix_seconds),
-        reason: observed?.reason ?? "실시간 확인이 이 항목의 기록을 찾지 못했습니다",
       };
     });
   return rows.sort(
