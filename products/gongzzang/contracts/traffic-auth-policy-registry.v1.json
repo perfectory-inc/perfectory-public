@@ -167,7 +167,7 @@
       "rate_policy": {
         "key_prefix": "auth:sign-in",
         "key_strategy": "client_ip",
-        "limit": 30,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "auth/too-many-requests"
       }
