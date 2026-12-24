@@ -45,6 +45,7 @@ const VALUES_SQL: &str = concat!(
     include_str!("../../../../datasets/functions/onbid_whole.sql"),
     include_str!("../../../../datasets/functions/onbid_decimal.sql"),
     include_str!("../../../../datasets/functions/onbid_kst.sql"),
+    include_str!("../../../../datasets/functions/onbid_json_text.sql"),
     include_str!("onbid_silver_stage/values.sql"),
 );
 const ANSWERS_SQL: &str = include_str!("onbid_silver_stage/answers.sql");
@@ -130,6 +131,19 @@ impl Role {
             Self::AnnouncementBidResult => "silver.onbid_announcement_bid_result",
             Self::AnnouncementDetail => "silver.onbid_announcement_detail",
         }
+    }
+
+    /// The dataset folder that reads the same rows, compared with this load's before it takes the role's place.
+    #[must_use]
+    pub const fn folder(self) -> Option<&'static str> {
+        Some(match self {
+            Self::ItemBidResult => "silver/onbid-item-bid-result",
+            Self::ItemBidInfo => "silver/onbid-item-bid-info",
+            Self::Announcement => "silver/onbid-announcement",
+            Self::AnnouncementBidResult => "silver/onbid-announcement-bid-result",
+            Self::AnnouncementDetail => "silver/onbid-announcement-detail",
+            Self::ItemList | Self::ItemPhoto | Self::ItemDetail => return None,
+        })
     }
 
     /// Whether a key-less item refuses the object (the item tables, whose key every answer carries).
