@@ -189,6 +189,7 @@ export type ClassName =
   | "table__cell--nowrap"
   | "table__cell--opened"
   | "table__cell--wide"
+  | "table__row--current"
   | "text"
   | "text--color-brand"
   | "text--color-danger"

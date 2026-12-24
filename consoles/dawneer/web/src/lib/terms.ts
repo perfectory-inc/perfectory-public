@@ -53,7 +53,7 @@ export function changedLines(
           ...terms.body.split("\n"),
           terms.refusal_right,
           terms.refusal_consequence,
-          ...terms.recipients.map((recipient) => `받는 자: ${[recipient.name, recipient.purpose, recipient.items.join(", "), recipient.retention].join(" / ")}`),
+          ...terms.recipients.map((recipient) => `제공받는 자: ${[recipient.name, recipient.purpose, recipient.items.join(", "), recipient.retention].join(" / ")}`),
         ]
           .map((line) => line.trim())
           .filter(Boolean)

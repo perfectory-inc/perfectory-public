@@ -15,6 +15,7 @@ import {
   listingTitle,
   offeredText,
   PLACE_UNRESOLVED_LABEL,
+  VISIBILITY,
 } from "../lib/listingReview";
 import { Failed } from "../parts/Failed";
 import { DocumentCard } from "./DocumentCard";
@@ -128,6 +129,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                   {PLACE_UNRESOLVED_LABEL[listing.place_unresolved_reason]}
                 </Text>,
               ],
+              ["공개 범위", VISIBILITY[listing.visibility][0]],
               ["거래 방식", direct ? "직거래" : "중개"],
               ["사진", listing.photos?.length ? `${listing.photos.length}장` : ""],
               ["태그", listing.tags?.join(", ")],
@@ -176,9 +178,12 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                   main
                   label="공개"
                   title="이 매물을 공개할까요?"
-                  now={[["매물", listingTitle(listing)]]}
+                  now={[
+                    ["매물", listingTitle(listing)],
+                    ["공개 범위", VISIBILITY[listing.visibility][0]],
+                  ]}
                   seen={listing.version}
-                  effects={["손님에게 바로 보입니다.", "공개한 뒤에는 이 화면에서 되돌릴 수 없습니다."]}
+                  effects={[VISIBILITY[listing.visibility][1], "공개한 뒤에는 이 화면에서 되돌릴 수 없습니다."]}
                   onConfirm={() => decide(() => client.publishListing(listingId, listing.version), "공개했습니다.")}
                   refusal={listingRefusal}
                 />
@@ -188,7 +193,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                   title="이 매물을 돌려보낼까요?"
                   now={[["매물", listingTitle(listing)]]}
                   seen={listing.version}
-                  effects={["손님에게 보이지 않습니다.", "매물을 올린 회원이 고쳐서 다시 낼 수 있습니다."]}
+                  effects={["이번에 낸 내용은 손님에게 보이지 않습니다. 앞서 공개한 내용이 있으면 그것이 계속 보입니다.", "매물을 올린 회원이 고쳐서 다시 낼 수 있습니다."]}
                   memo="돌려보내는 이유"
                   memoHelp="매물을 올린 회원이 이 글을 그대로 봅니다."
                   onConfirm={(reason) => decide(() => client.rejectListing(listingId, listing.version, reason), "돌려보냈습니다.")}

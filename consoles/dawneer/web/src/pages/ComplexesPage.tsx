@@ -7,6 +7,7 @@ import { useRef, useState } from "react";
 import { ApiError, type ComplexFilter, type DawneerClient } from "../api/client";
 import { COMPLEX_KIND_LABEL, DEVELOPMENT_STAGE_LABEL, LOT_SALES_LABEL, sourceWord } from "../lib/catalogLabels";
 import { Failed } from "../parts/Failed";
+import { ListAndOne } from "../parts/ListAndOne";
 import { PageButtons } from "../parts/PageButtons";
 
 const PAGE_SIZE = 50;
@@ -16,28 +17,25 @@ const refusal = (error: Error) =>
   error instanceof ApiError && error.status === 404 ? "없는 산업단지입니다." : "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
 const day = (date: string | null | undefined) => date && formatDay(date);
 
-/** The industrial complexes, searchable, or the one opened. */
+/** The industrial complexes, searchable, with the one opened beside them. */
 export function ComplexesPage({ client, complexId }: { client: DawneerClient; complexId: string | null }) {
-  // Kept while a complex is open, so its way back leads to the same page of the list.
-  const [filter, setFilter] = useState<ComplexFilter>({ sort: "name_asc", page: 0, size: PAGE_SIZE });
-  if (complexId) return <ComplexView key={complexId} client={client} complexId={complexId} />;
-  return <ComplexList client={client} filter={filter} onFilter={setFilter} />;
+  return (
+    <ListAndOne
+      name="산업단지"
+      href="#/complexes"
+      list={<ComplexList client={client} openedId={complexId} />}
+      one={complexId && <ComplexView key={complexId} client={client} complexId={complexId} />}
+    />
+  );
 }
 
-function ComplexList({
-  client,
-  filter,
-  onFilter,
-}: {
-  client: DawneerClient;
-  filter: ComplexFilter;
-  onFilter: (filter: ComplexFilter) => void;
-}) {
+function ComplexList({ client, openedId }: { client: DawneerClient; openedId: string | null }) {
+  const [filter, setFilter] = useState<ComplexFilter>({ sort: "name_asc", page: 0, size: PAGE_SIZE });
   const list = useQuery({ queryKey: ["complexes", filter], queryFn: () => client.listComplexes(filter) });
   // The 시도 names come with the list and do not depend on the filter: the last ones stay while the next page loads.
   const sidos = useRef<{ value: string; label: string }[]>([]);
   if (list.data) sidos.current = list.data.sido_facet.map((one) => ({ value: one.sido_code, label: one.sido_name ?? one.sido_code }));
-  const show = (change: ComplexFilter) => onFilter({ ...filter, page: 0, ...change });
+  const show = (change: ComplexFilter) => setFilter({ ...filter, page: 0, ...change });
   const page = filter.page ?? 0;
 
   return (
@@ -57,7 +55,7 @@ function ComplexList({
             onChange={(developmentStage) => show({ developmentStage })}
           />
           <Select
-            label="차례"
+            label="정렬"
             none="이름"
             value={filter.sort === "name_asc" ? undefined : filter.sort}
             options={[
@@ -76,6 +74,7 @@ function ComplexList({
             label="산업단지"
             rows={list.data?.complexes}
             rowKey={(one) => one.id}
+            current={(one) => one.id === openedId}
             columns={[
               {
                 title: "이름",
@@ -117,11 +116,6 @@ function ComplexView({ client, complexId }: { client: DawneerClient; complexId: 
   const one = complex.data;
   return (
     <Stack as="section" gap="16">
-      <Text typography="body-small">
-        <TextButton href="#/complexes" back color="neutral">
-          산업단지
-        </TextButton>
-      </Text>
       {complex.isError ? (
         <Failed title="산업단지를 불러오지 못했습니다" why={refusal(complex.error)} query={complex} />
       ) : !one ? (
@@ -146,18 +140,18 @@ function ComplexView({ client, complexId }: { client: DawneerClient; complexId: 
                 ["주소", one.address_text],
                 ["면적", formatArea(one.area_m2)],
                 ["조성 단계", sourceWord(one.status_raw, DEVELOPMENT_STAGE_LABEL, one.development_stage)],
-                ["조성이 끝난 만큼", one.development_progress_percent && `${one.development_progress_percent}%`],
+                ["조성 진행률", one.development_progress_percent && `${one.development_progress_percent}%`],
                 ["분양", sourceWord(one.lot_sales_status_raw, LOT_SALES_LABEL, one.lot_sales_status)],
-                ["유치 업종", one.invited_industries_raw && <Lines key="industries">{one.invited_industries_raw}</Lines>],
-                ["관리 기관", one.management_agency_name],
+                ["유치업종", one.invited_industries_raw && <Lines key="industries">{one.invited_industries_raw}</Lines>],
+                ["관리기관", one.management_agency_name],
                 ["시행자", one.developer_name],
-                ["지정한 날", day(one.designated_date)],
-                ["착공한 날", day(one.construction_start_date)],
-                ["준공한 날", day(one.completion_date)],
-                ["사업 기간", one.business_period_raw],
-                ["근거 법", one.designation_basis_law_raw],
-                ["개발 방식", one.development_method_raw],
-                ["개발 목적", one.development_purpose_raw && <Lines key="purpose">{one.development_purpose_raw}</Lines>],
+                ["지정일", day(one.designated_date)],
+                ["착공일", day(one.construction_start_date)],
+                ["준공일", day(one.completion_date)],
+                ["사업기간", one.business_period_raw],
+                ["근거법", one.designation_basis_law_raw],
+                ["개발방식", one.development_method_raw],
+                ["개발목적", one.development_purpose_raw && <Lines key="purpose">{one.development_purpose_raw}</Lines>],
               ]}
             />
           </Card>

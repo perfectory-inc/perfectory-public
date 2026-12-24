@@ -24,12 +24,24 @@ export type TableProps<Row> = {
   rowKey: (row: Row, at: number) => string | number;
   /** 펼친 줄 아래에 표의 폭으로 보일 것. 펼치지 않은 줄은 `null`. */
   opened?: (row: Row, at: number) => ReactNode;
+  /** 옆에 열려 있는 줄. */
+  current?: (row: Row) => boolean;
   /** 칸이 적으면 폭을 다 쓰지 않는다. */
   fit?: boolean;
 };
 
+const CURRENT = { "aria-current": true, className: "table__row--current" } as const;
+
 /** 좁으면 표만 옆으로 밀린다. */
-export function Table<Row>({ label, columns, rows, rowKey, opened, fit }: TableProps<Row>) {
+export function Table<Row>({
+  label,
+  columns,
+  rows,
+  rowKey,
+  opened,
+  current,
+  fit,
+}: TableProps<Row>) {
   return (
     // biome-ignore lint/a11y/noNoninteractiveTabindex: 옆으로 미는 칸은 키보드로도 밀 수 있어야 한다
     <section className="table-scroll" aria-label={label} tabIndex={0}>
@@ -62,7 +74,7 @@ export function Table<Row>({ label, columns, rows, rowKey, opened, fit }: TableP
                 const below = opened?.(row, at);
                 return (
                   <Fragment key={rowKey(row, at)}>
-                    <tr>
+                    <tr {...(current?.(row) ? CURRENT : {})}>
                       {columns.map(({ title, align, nowrap, wide, rowHeader, cell }, column) => {
                         const className = cls("table__cell", {
                           align,
