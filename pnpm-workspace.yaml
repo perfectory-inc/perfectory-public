@@ -30,6 +30,7 @@ trustPolicy: no-downgrade
 # glob 14 and minimatch 11 move together. `vite` is the technology contract's pin (sync-technology-versions.py).
 overrides:
   "brace-expansion@>=5.0.0 <6.0.0": "^5.0.12"
+  "cross-spawn@>=7.0.0 <8.0.0": "^7.1.1"
   "esbuild@>=0.0.0 <0.29.0": "^0.28.1"
   "glob@>=13.0.0 <15.0.0": "^14.0.6"
   "js-yaml@>=4.0.0 <5.0.0": "^4.3.2"

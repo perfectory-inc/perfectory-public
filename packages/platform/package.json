@@ -16,8 +16,7 @@
     "lint": "biome check .",
     "pretypecheck": "node generate.mjs",
     "typecheck": "tsc --noEmit",
-    "pretest": "node generate.mjs",
-    "test": "vitest run"
+    "test": "node generate.mjs && vitest run"
   },
   "peerDependencies": {
     "@tanstack/react-query": "^5.102.8"

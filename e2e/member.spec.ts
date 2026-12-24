@@ -55,8 +55,8 @@ test("회원: 화면이 쓰는 새 중계로 읽고, 쓰고, 서류를 올린다
   expect((await call("PUT", `/me/interests/parcel/${target}`)).status).toBe(200);
   expect((await call("GET", "/me/interests?target_kind=parcel")).json).toMatchObject([{ target_id: target }]);
   expect((await call("DELETE", `/me/interests/parcel/${target}`)).status).toBe(204);
-  const kept = await call("POST", "/me/documents?kind=other", paper);
-  expect(kept).toMatchObject({ status: 200, json: { kind: "other" } });
+  const kept = await call("POST", "/me/documents?kind=business_certificate", paper);
+  expect(kept).toMatchObject({ status: 200, json: { kind: "business_certificate" } });
   expect((await call("GET", `/me/documents/${kept.json.document_id}`)).status).toBe(200);
   // What staff alone may ask is not relayed at all.
   expect((await call("GET", "/members")).status).toBe(404);
