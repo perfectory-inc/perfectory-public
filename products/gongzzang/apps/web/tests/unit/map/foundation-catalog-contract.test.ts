@@ -2,8 +2,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import openapiTS, { astToString } from "openapi-typescript";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { startFoundationVectorManifestPolling } from "@/lib/map/foundation-vector-source-refresh";
+import { describe, expect, it } from "vitest";
 
 const webRoot = resolve(__dirname, "../../..");
 // The provider's own document (SSOT item 20: no consumer copy); the generated types must be
@@ -26,31 +25,5 @@ describe("Foundation Catalog contract types", () => {
       current.endsWith(expected),
       "lib/api/foundation-catalog.generated.ts is stale: run `pnpm api:generate` and commit it",
     ).toBe(true);
-  });
-});
-
-describe("Foundation manifest polling cadence", () => {
-  afterEach(() => vi.useRealTimers());
-
-  it("waits the interval the latest manifest names, not a client constant", async () => {
-    vi.useFakeTimers();
-    const fetchManifest = vi.fn(async () => ({ manifest: { refresh_after_seconds: 9 } }));
-    const stop = startFoundationVectorManifestPolling({
-      initialManifest: { refresh_after_seconds: 7 },
-      intervalMs: (latest) => latest.refresh_after_seconds * 1_000,
-      startImmediately: false,
-      fetchManifest,
-      onManifest: () => undefined,
-    });
-    await vi.advanceTimersByTimeAsync(6_999);
-    expect(fetchManifest).toHaveBeenCalledTimes(0);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(fetchManifest).toHaveBeenCalledTimes(1);
-    // The fetched manifest now says nine seconds.
-    await vi.advanceTimersByTimeAsync(8_999);
-    expect(fetchManifest).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(fetchManifest).toHaveBeenCalledTimes(2);
-    stop();
   });
 });

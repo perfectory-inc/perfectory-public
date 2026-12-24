@@ -167,21 +167,21 @@ const RuntimePublicationUnitSchema = contract<Contract["VectorTilePublicationUni
     .strict(),
 );
 
-const VectorTileRuntimeManifestSchema = contract<Contract["VectorTileRuntimeManifestResponse"]>()(
+// Not strict at this level: the contract still sends `refresh_after_seconds`, which the map no longer reads (it asks at
+// its own interval), so the contract can drop the field without a deployment order.
+const VectorTileRuntimeManifestSchema = contract<
+  Omit<Contract["VectorTileRuntimeManifestResponse"], "refresh_after_seconds">
+>()(
   z
     .object({
       schema_version: z.literal(2),
       current_version: uuidSchema,
       manifest_generation: safeGenerationSchema,
-      // OpenAPI can only say "integer >= 0"; the contract fixes the value at 4. The poller reads it
-      // from here, so this is the one place the client states it.
-      refresh_after_seconds: z.literal(4),
       published_at: z.string().datetime({ offset: true }),
       publication_units: z
         .record(z.string().min(1), RuntimePublicationUnitSchema)
         .refine((units) => Object.keys(units).length > 0),
     })
-    .strict()
     .superRefine((manifest, ctx) => {
       const sourceIds = new Set<string>();
       for (const [unitName, unit] of Object.entries(manifest.publication_units)) {

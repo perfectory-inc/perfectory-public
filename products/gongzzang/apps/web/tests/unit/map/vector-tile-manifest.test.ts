@@ -94,7 +94,6 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
       schema_version: 2,
       current_version: "0196e7e0-3c20-7000-8000-000000000052",
       manifest_generation: 108,
-      refresh_after_seconds: 4,
       published_at: "2026-07-24T00:00:00Z",
       publication_units: {
         parcels: {
@@ -152,7 +151,6 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
         schema_version: 2,
         current_version: "0196e7e0-3c20-7000-8000-000000000052",
         manifest_generation: 108,
-        refresh_after_seconds: 4,
         published_at: "2026-07-24T00:00:00Z",
         publication_units: {
           parcels: {
@@ -196,7 +194,6 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
       schema_version: 2,
       current_version: "0196e7e0-3c20-7000-8000-000000000052",
       manifest_generation: 108,
-      refresh_after_seconds: 4,
       published_at: "2026-07-24T00:00:00Z",
       publication_units: {
         parcels: {
@@ -238,7 +235,6 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
       schema_version: 2,
       current_version: "0196e7e0-3c20-7000-8000-000000000052",
       manifest_generation: 1,
-      refresh_after_seconds: 4,
       published_at: "2026-07-24T00:00:00Z",
       publication_units: {
         parcels: {
@@ -290,7 +286,6 @@ describe("foundation-platform vector tile runtime manifest consumer", () => {
         schema_version: 2,
         current_version: "0196e7e0-3c20-7000-8000-000000000052",
         manifest_generation: 9007199254740992,
-        refresh_after_seconds: 4,
         published_at: "2026-07-24T00:00:00Z",
         publication_units: {},
       }),
