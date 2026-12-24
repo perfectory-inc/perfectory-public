@@ -5,6 +5,7 @@ export { AmountField, type AmountFieldProps } from "./parts/AmountField";
 export { Badge, type BadgeColor } from "./parts/Badge";
 export { BottomSheet, type BottomSheetProps } from "./parts/BottomSheet";
 export { Button, type ButtonProps } from "./parts/Button";
+export { type ChatBubble, ChatBubbles, type ChatBubblesProps } from "./parts/ChatBubbles";
 export { Checkbox, type CheckboxProps } from "./parts/Checkbox";
 export { Chip, ChipGroup, type ChipGroupProps, type ChipProps } from "./parts/Chip";
 export { ConfirmDialog, type ConfirmDialogProps } from "./parts/ConfirmDialog";

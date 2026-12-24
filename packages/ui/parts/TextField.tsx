@@ -8,6 +8,7 @@ import { Label } from "react-aria-components/Label";
 import { TextArea } from "react-aria-components/TextArea";
 import { TextField as Base } from "react-aria-components/TextField";
 import { cls } from "../cls";
+import { Button as Press } from "./Button";
 import { checked, type FieldCheck, FieldNote } from "./FieldNote";
 
 export type MultilineTextFieldProps = FieldCheck & {
@@ -85,18 +86,68 @@ export function TextField({
   );
 }
 
-/** 여러 줄로 적는 칸. 적는 만큼 길어지다가 안에서 밀린다. */
-export function MultilineTextField({
-  tall,
-  ...field
-}: MultilineTextFieldProps & {
-  /** 글 한 편을 적는다: 화면만큼 길어진 뒤에 밀린다. */
-  tall?: boolean;
-}) {
+/** 여러 줄로 적는 칸. 적는 만큼 길어지다가 안에서 밀린다. `onSend` 를 주면 대화의 글을 보내는 칸이다. */
+export function MultilineTextField(
+  props:
+    | (MultilineTextFieldProps & {
+        /** 글 한 편을 적는다: 화면만큼 길어진 뒤에 밀린다. */
+        tall?: boolean;
+        onSend?: never;
+      })
+    | SendFieldProps,
+) {
+  if (props.onSend) return <SendField {...props} />;
+  const { tall, onSend: _, ...field } = props;
   return (
     <Field {...field}>
       <TextArea className={(state) => cls("text-field__box", { multiline: true, tall }, state)} />
     </Field>
+  );
+}
+
+type SendFieldProps = Pick<
+  MultilineTextFieldProps,
+  "label" | "value" | "onChange" | "maxLength"
+> & {
+  /** 「보내기」. 빈 글은 보내지 않고 칸으로 돌아온다. 칸을 비우는 것은 화면의 일이다. */
+  onSend: () => void;
+};
+
+/** 이름은 눈에 보이지 않고, 빈 칸에 무엇을 적을지가 보인다. */
+function SendField({ label, value, onChange, maxLength = 2000, onSend }: SendFieldProps) {
+  const box = useRef<HTMLTextAreaElement>(null);
+  const send = () => {
+    if (value.trim()) onSend();
+    // 이어서 적는다. 휴대폰의 자판도 내려가지 않는다.
+    box.current?.focus();
+  };
+  return (
+    <Base
+      aria-label={label}
+      value={value}
+      onChange={onChange}
+      maxLength={maxLength}
+      className="send-field"
+      onKeyDown={(event) => {
+        const { isComposing, keyCode } = event.nativeEvent;
+        // 229: 사파리는 한글을 맺는 Enter 를 다 적은 뒤의 것으로 알린다.
+        if (event.key !== "Enter" || event.shiftKey || isComposing || keyCode === 229) return;
+        // 손가락 자판에는 Shift+Enter 가 없다. 거기서는 줄을 바꾸고 단추로 보낸다.
+        if (matchMedia("(pointer: coarse)").matches) return;
+        event.preventDefault();
+        send();
+      }}
+    >
+      <TextArea
+        ref={box}
+        rows={1}
+        placeholder={`${objectOf(label)} 적어 주세요`}
+        className={(state) => cls("text-field__box", { multiline: true, send: true }, state)}
+      />
+      <Press size="l" onPress={send}>
+        보내기
+      </Press>
+    </Base>
   );
 }
 

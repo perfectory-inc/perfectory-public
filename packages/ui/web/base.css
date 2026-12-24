@@ -73,6 +73,15 @@ body {
   field-sizing: content;
 }
 
+.text-field__box--send::placeholder {
+  color: var(--fg-tertiary);
+}
+
+/* 띄어쓰기 없는 주소도 말풍선 안에서 줄이 바뀐다. */
+.chat__bubble {
+  overflow-wrap: anywhere;
+}
+
 .visually-hidden {
   position: absolute;
   overflow: hidden;
