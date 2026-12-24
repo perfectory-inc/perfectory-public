@@ -83,10 +83,15 @@ impl AppState {
     }
 }
 
+/// The two styles React Aria (1.23.0) writes into the page itself, each allowed by its own text alone: a pressable's
+/// touch action, and an open dialog's scrolling on an iPhone.
+const LIBRARY_STYLES: &str = "'sha256-38RhXrc7EdReTKsOm23ZPOCUgniTUUcjky8QOOrQx6o=' \
+     'sha256-gYiS/BvZvRcK27JIXTuwhZ3hs2+VJ1X+2gUlE+farlg='";
+
 /// The screens' content policy: this server alone, and the pictures of members' documents from where they are kept.
 fn content_policy(document_origin: &url::Url) -> HeaderValue {
     let policy = format!(
-        "default-src 'self'; img-src 'self' {}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        "default-src 'self'; style-src 'self' {LIBRARY_STYLES}; img-src 'self' {}; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
         document_origin.origin().ascii_serialization()
     );
     HeaderValue::try_from(policy).unwrap_or_else(|_| HeaderValue::from_static("default-src 'none'"))

@@ -1007,7 +1007,9 @@ async fn every_response_carries_the_security_headers() -> TestResult {
         .get(header::CONTENT_SECURITY_POLICY)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.contains("frame-ancestors 'none'")
-            && v.contains("img-src 'self' https://documents.example.test;")));
+            && v.contains("img-src 'self' https://documents.example.test;")
+            && v.contains("style-src 'self' 'sha256-")
+            && !v.contains("unsafe-inline")));
     assert_eq!(
         headers
             .get(header::X_CONTENT_TYPE_OPTIONS)
