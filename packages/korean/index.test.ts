@@ -34,8 +34,10 @@ describe("금액과 면적", () => {
 
   it("㎡ 와 평", () => {
     expect(formatAreaM2(84.97)).toBe("84.97㎡");
-    expect(formatAreaPyeong(400)).toBe("121.0평");
-    expect(formatArea(3305.5)).toBe("3,305.5㎡ (999.9평)");
+    expect(formatAreaPyeong(400)).toBe("121평");
+    expect(formatAreaPyeong(84.97)).toBe("25.7평");
+    expect(formatAreaPyeong(330.45)).toBe("100평");
+    expect(formatArea(3305.5)).toBe("3,305.5㎡ (1,000평)");
   });
 });
 
