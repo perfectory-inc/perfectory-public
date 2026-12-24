@@ -21,6 +21,15 @@
 @import "./parts/skeleton.css";
 @import "./parts/result.css";
 @import "./parts/confirm-dialog.css";
+@import "./parts/form.css";
+@import "./parts/switch.css";
+@import "./parts/radio-cards.css";
+@import "./parts/file-upload.css";
+@import "./parts/list.css";
+@import "./parts/alert.css";
+@import "./parts/stepper.css";
+@import "./parts/toast.css";
+@import "./parts/tooltip.css";
 @import "./parts/scroll.css";
 @import "./parts/press-card.css";
 @import "./parts/panel.css";

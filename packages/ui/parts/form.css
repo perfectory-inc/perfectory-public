@@ -1,0 +1,14 @@
+/* 감싸기만 하고 자리를 차지하지 않는다. */
+.form {
+  display: contents;
+}
+
+.field-note {
+  color: var(--fg-tertiary);
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
+}
+
+.field-note--bad {
+  color: var(--fg-danger);
+}
