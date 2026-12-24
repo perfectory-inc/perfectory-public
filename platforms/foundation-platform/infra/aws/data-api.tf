@@ -5,9 +5,10 @@
 #                left in the work store (contract data_api.copy_prefix) and leaves them and the search-only key on the
 #                shared volume (config/search-index.contract.json serving_files). It writes no index and reads no catalog.
 #   meilisearch  the engine (engine_image, mirrored by digest), started from that snapshot.
-#   api          foundation-data-api on the loopback (api_port), once the init succeeded.
+#   api          foundation-data-api on api_port, once the init succeeded.
 #   cloudflared  the tunnel infra/identity-edge makes (data-api-edge.tf), healthy only while connected.
-# Nothing comes in to the task: the tunnel is its one way in, and the index lane fills an engine of its own.
+# The tunnel is the public's one way in; the contract's internal callers reach the port (internal-apis.tf). The index
+# lane fills an engine of its own.
 # It runs while its scaling's minimum is above 0 and Application Auto Scaling sets the count within the contract's bounds
 # (autoscaling.tf); each task holds its own engine, so the lane restarts them all after a run that changed names.
 
@@ -85,7 +86,7 @@ resource "aws_iam_role_policy" "data_api_execution" {
   policy = data.aws_iam_policy_document.data_api_execution.json
 }
 
-# Nothing in; out, cloudflared's edge port (QUIC on UDP, HTTP/2 on TCP). The task is in the tasks' group too, which gives it HTTPS out and the catalog's port.
+# In, the internal callers' alone (internal-apis.tf); out, cloudflared's edge port (QUIC on UDP, HTTP/2 on TCP). The task is in the tasks' group too, which gives it HTTPS out and the catalog's port.
 resource "aws_security_group" "data_api" {
   name        = local.data_api.task.security_group
   description = "Data API task: the search engine port from the platform tasks only"
@@ -161,7 +162,7 @@ resource "aws_ecs_task_definition" "data_api" {
       command   = ["foundation-data-api"]
       # A blank setting is refused, as the init's: no SIDO is every 시도.
       environment = [for variable in [
-        { name = "FOUNDATION_PLATFORM_DATA_API_LISTEN", value = "127.0.0.1:${local.data_api_service.api_port}" },
+        { name = "FOUNDATION_PLATFORM_DATA_API_LISTEN", value = "0.0.0.0:${local.data_api_service.api_port}" },
         { name = "FOUNDATION_PLATFORM_DATA_API_SEARCH_URL", value = local.data_api_engine_url },
         { name = "FOUNDATION_PLATFORM_DATA_API_SERVING_DIR", value = local.data_api_serving },
         { name = "FOUNDATION_PLATFORM_DATA_API_SIDO", value = local.data_api_service.index_sido },
@@ -278,6 +279,10 @@ resource "aws_ecs_service" "data_api" {
     subnets          = local.egress_subnets
     security_groups  = [data.aws_security_group.tasks.id, aws_security_group.data_api.id]
     assign_public_ip = false
+  }
+  # The internal callers' private name for it (internal-apis.tf).
+  service_registries {
+    registry_arn = aws_service_discovery_service.internal["data_api"].arn
   }
   wait_for_steady_state = true
   depends_on            = [aws_iam_role_policy.data_api_execution, aws_secretsmanager_secret_version.data_api_engine_key]

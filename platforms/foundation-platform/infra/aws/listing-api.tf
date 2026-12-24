@@ -1,11 +1,11 @@
 # The domain-2 listing API (contract listing_api): one always-on task of two containers, after
 # the data API's shape (data-api.tf):
-#   api          foundation-listing-api on the loopback (api_port), from the release's code-location image, which carries
+#   api          foundation-listing-api on api_port, from the release's code-location image, which carries
 #                its DuckDB build and extensions. Listings it reads from the store as its own database role; the places
 #                they stand on from the lakehouse, as its own catalog principal (select on the tables its contract
 #                names; infra/aws-lakekeeper identity.tf services).
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
-# Nothing comes in to the task: the tunnel is its one way in.
+# The tunnel is the public's one way in; the contract's internal callers reach the port (internal-apis.tf).
 
 locals {
   listing_api         = local.contract.listing_api
@@ -169,7 +169,7 @@ resource "aws_iam_role_policy" "listing_api_execution" {
   policy = data.aws_iam_policy_document.listing_api_execution.json
 }
 
-# No way in; out, cloudflared's edge port (QUIC on UDP, HTTP/2 on TCP). The tasks' group gives it HTTPS out, the
+# In, the internal callers' alone (internal-apis.tf); out, cloudflared's edge port (QUIC on UDP, HTTP/2 on TCP). The tasks' group gives it HTTPS out, the
 # catalog's port and the database's.
 resource "aws_security_group" "listing_api" {
   name        = local.listing_api.task.security_group
@@ -206,14 +206,14 @@ resource "aws_ecs_task_definition" "listing_api" {
       command   = ["/opt/foundation-platform/release/foundation-listing-api"]
       # The password reaches sqlx as PGPASSWORD (the URL names none), as the staff task's (staff.tf).
       environment = [
-        { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "127.0.0.1:${local.listing_api_service.api_port}" },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "0.0.0.0:${local.listing_api_service.api_port}" },
         { name = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.listing_api.per_task) },
         { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-listing-api" },
         { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
         # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
         # which offices they hold, as the member task verifies (member-api.tf).
         { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
-        { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value = local.member_internal_url },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_API_URL", value = local.internal_urls["member_api"] },
         # Places: each listing's PNUs asked of the data API's place lookup through the API edge, as the products read it.
         { name = "FOUNDATION_PLATFORM_LISTING_API_DATA_API_URL", value = "https://${local.contract.api_edge.hostname}" },
         # Photo uploads: the vendor's keys through the task's own alias.
@@ -273,6 +273,10 @@ resource "aws_ecs_service" "listing_api" {
     subnets          = local.egress_subnets
     security_groups  = [data.aws_security_group.tasks.id, aws_security_group.listing_api.id]
     assign_public_ip = false
+  }
+  # The internal callers' private name for it (internal-apis.tf).
+  service_registries {
+    registry_arn = aws_service_discovery_service.internal["listing_api"].arn
   }
   wait_for_steady_state = true
   # The identity configuration writes the results' <service>_audience its task reads; it runs first.

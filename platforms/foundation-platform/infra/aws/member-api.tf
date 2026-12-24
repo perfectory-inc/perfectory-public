@@ -1,7 +1,7 @@
 # The domain-3 member API (contract member_api): one always-on task of two containers, after
 # the listing API's shape (listing-api.tf):
 #   api          foundation-member-api on api_port, from the release's code-location image: the tunnel's on the loopback
-#                and our own services' (member-internal.tf), each route behind its own door. It reads the
+#                and our own services' (internal-apis.tf), each route behind its own door. It reads the
 #                store as its own database role, the only role on the schema member, and verifies a member's token with
 #                the public issuer's published keys for the platform project (its audience, identity.secrets.results).
 #                A contact's columns are sealed with their member's data key, which one KMS key wraps and member-keys.tf
@@ -402,7 +402,7 @@ resource "aws_kms_alias" "member_lookup" {
   target_key_id = aws_kms_key.member_lookup.key_id
 }
 
-# In, the internal callers' alone (member-internal.tf); out, cloudflared's edge port (QUIC on UDP, HTTP/2 on TCP). The tasks' group gives it HTTPS out (the
+# In, the internal callers' alone (internal-apis.tf); out, cloudflared's edge port (QUIC on UDP, HTTP/2 on TCP). The tasks' group gives it HTTPS out (the
 # issuer's keys) and the database's port.
 resource "aws_security_group" "member_api" {
   name        = local.member_api.task.security_group
@@ -514,9 +514,9 @@ resource "aws_ecs_service" "member_api" {
     security_groups  = [data.aws_security_group.tasks.id, aws_security_group.member_api.id]
     assign_public_ip = false
   }
-  # The internal callers' private name for it (member-internal.tf).
+  # The internal callers' private name for it (internal-apis.tf).
   service_registries {
-    registry_arn = aws_service_discovery_service.member_api.arn
+    registry_arn = aws_service_discovery_service.internal["member_api"].arn
   }
   wait_for_steady_state = true
   # A new configuration's secrets (a renewed member link token) reach the task at its next start, as identity's.
