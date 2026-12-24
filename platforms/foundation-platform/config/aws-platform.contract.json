@@ -3661,7 +3661,7 @@
         "event_log_cleanup": {"scope": "whole", "block": "dagster.event_log_cleanup", "max_cost_usd": 0.1,
           "approved": "coordinator 2026-12-22: one run that counts Dagster's event log and deletes nothing (dagster.event_log_cleanup.delete is false), then the coordinator turns the delete on"},
         "privacy_erasure": {"scope": "whole", "block": "privacy.erase", "max_cost_usd": 0.1,
-          "approved": "coordinator 2026-12-23: a restored database holds the members who left again, so a person starts the erasure before traffic comes back, and with erase_now and ordered_by for a member who left and asked not to wait (privacy.py run_config); it counts alone while privacy.erase.delete is false"}
+          "approved": "coordinator 2026-12-23: a restored database holds the members who left again, so a person starts the erasure before traffic comes back, and with erase_now and ordered_by for a member who left and asked not to wait (privacy.py run_config)"}
       },
       "jobs_reason": "Jobs no collect lane runs, launched as a whole lane is (launch-run's `lane` is its name; `block` is the block of this contract that holds its size).",
       "whole_per_day": { "succeeded": 1, "failed": 3, "reason": "Coordinator 2026-12-18: a whole lane runs once a day from here under each code version of its job, counted by its runs that succeeded under the job's current one (prod_check CODE_VERSION_TAG; coordinator 2026-12-18 later: the day limits a version's repeat runs, never the build of a new version); a run that failed (a launch-run defect, a lane bug) does not spend it, and up to three failed runs a day may be retried, each bounded by its approved cost (dagster/max_runtime), so failures cost at most three times the approval." },
@@ -3841,8 +3841,6 @@
       "role": "privacy-erase",
       "size": "small",
       "beat": {"every": "day"},
-      "delete": true,
-      "delete_reason": "True: the daily run erases. False, it counts what it would erase (leavings past their after_leave_days with no result, photos past their period, markers no shown listing names) and changes nothing: no listing of a member who left is taken down and no leaving a restore took back is held. Nothing goes by age yet: the stores record their own times and hold no row older than 2026-12-17, an imported listing's too, so the first closed listing is past its 183 days on 2027-06-18. A leaving request_deadline_days past its after_leave_days still fails the run: the law's ten days do not wait for this switch.",
       "launcher": "perfectory-platform-privacy-erase",
       "zitadel_family": "perfectory-platform-identity-erase",
       "zitadel_container": "erase",

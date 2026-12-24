@@ -203,8 +203,7 @@ pub async fn record(
         Some((_, _, true)) => Ok(Recorded::Leaving),
         Some((holder_id, holder_sub, false)) => {
             logins.move_to(zitadel_sub, &holder_sub).await?;
-            ledger.request(member_id).await?;
-            crate::erasure::left(pool, member_id).await?;
+            crate::erasure::left(pool, ledger, member_id).await?;
             let mut tx = pool.begin().await?;
             let holder_id = holder_id.to_string();
             crate::audit(
