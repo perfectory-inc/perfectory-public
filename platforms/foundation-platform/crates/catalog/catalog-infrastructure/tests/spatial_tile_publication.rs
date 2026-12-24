@@ -89,7 +89,6 @@ async fn a_first_activation_publishes_a_complete_dynamic_manifest() -> TestResul
 
         assert_eq!(manifest.schema_version, 2);
         assert_eq!(manifest.manifest_generation.value(), 1);
-        assert_eq!(manifest.refresh_after_seconds, 4);
         assert_eq!(manifest.publication_units.len(), 1);
 
         let unit = published_unit(&manifest, "parcels")?;

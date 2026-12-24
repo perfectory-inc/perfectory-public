@@ -50,7 +50,6 @@ fn manifest(id: Uuid) -> VectorTileRuntimeManifestResponse {
         schema_version: 2,
         current_version: id,
         manifest_generation: 14,
-        refresh_after_seconds: 4,
         published_at: Utc::now(),
         publication_units: BTreeMap::new(),
     }
