@@ -3,7 +3,7 @@
 # Then the way of each lane of lanes/ through them (lanes/run.py). Not beside it: a container that starts changes the
 # host's network, and Chrome drops the requests it has open (ERR_NETWORK_CHANGED).
 #   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, identity, identity-config, console,
-#                                gongzzang-web, matching and documents (scripts/deploy/aws-images-build.py writes it)
+#                                gongzzang-web, matching and documents (scripts/deploy/images.py writes it)
 # Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"

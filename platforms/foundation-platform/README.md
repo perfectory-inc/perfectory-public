@@ -50,8 +50,8 @@ cp .env.example .env   # placeholder를 로컬 시크릿으로 교체
 ```
 
 시험이 쓰는 데이터베이스는 `cargo xtask integration foundation` 이 스스로 띄운다. 서비스 전체를 운영과 같은
-이미지·역할·권한으로 띄우는 것은 저장소 루트의 [`e2e/run.sh`](../../e2e/run.sh) 하나다. `docker-compose.yml` 은
-런타임 이미지를 굽는 정의만 가진다.
+이미지·역할·권한으로 띄우는 것은 저장소 루트의 [`e2e/run.sh`](../../e2e/run.sh) 하나다. 이미지를 굽는 정의는
+저장소 루트의 `docker-bake.json` 이다.
 
 ## 검증
 

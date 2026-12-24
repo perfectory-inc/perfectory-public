@@ -1,6 +1,6 @@
 name: cloudflare-apply
 # Main applies the edge stacks (config/aws-platform.contract.json ci.cloudflare.stacks: the shape
-# ledger's bucket, the lakehouse bucket and the Seoul front door) once the release build of a commit has finished, the way aws-apply.yml
+# ledger's bucket, the lakehouse bucket and the Seoul front door) once a commit's release (release.yml) has succeeded, the way aws-apply.yml
 # applies the AWS stacks: the newest release of main (scripts/deploy/aws-stack.py target), whichever
 # build started the run; nothing when that release predates this file (its jobs would run the release's older
 # scripts under this workflow; the commit that changed this file has its own release, tools/ci/change-scope.json).
@@ -14,7 +14,7 @@ name: cloudflare-apply
 # ci.stack_inputs); the daily plan reads every stack whole.
 on:
   workflow_run:
-    workflows: [foundation-release-build]
+    workflows: [release]
     types: [completed]
     branches: [main]
   schedule:
@@ -29,14 +29,15 @@ env:
 # One run of this workflow at a time on main; a newer run that waits replaces an older one that waits. Never cancelled
 # while it runs. Holding this group is what lets aws-stack.py release a lock a runner left: no other
 # run of this workflow is in progress, so that runner's run has finished (W119). Each stack's job keeps its own group.
+# A release that failed or was replaced brings nothing new: its run waits in a group of its own and runs no job, as aws-apply.yml's.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}${{ github.event_name == 'workflow_run' && github.event.workflow_run.conclusion != 'success' && '-unbuilt' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   target:
     name: Choose the release to apply
-    if: ${{ github.ref == 'refs/heads/main' }}
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     outputs:
@@ -49,6 +50,8 @@ jobs:
           filter: blob:none
       - name: Choose the newest release
         id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           commit="$(python3 scripts/deploy/aws-stack.py target --ref HEAD --workflow .github/workflows/cloudflare-apply.yml)"
           if [ -n "$commit" ]; then echo "commit=$commit" >>"$GITHUB_OUTPUT"; fi

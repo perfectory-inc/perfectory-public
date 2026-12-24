@@ -322,8 +322,8 @@ class RegistryTest(unittest.TestCase):
                            "tools/aqua/registry.yaml", *registry["contracts"]):
                 self.assertIn(f"'{hashed}'", line, f"{name} saves the pinned cache without hashing {hashed}")
 
-    def test_a_server_only_tool_stays_out_of_the_ci_cache(self) -> None:
-        # cosign is fetched by the server's release admission only; prefetching it
+    def test_a_tool_only_the_image_build_takes_stays_out_of_the_ci_cache(self) -> None:
+        # cosign goes into one image only; prefetching it
         # put 52 MB into every CI pinned cache (2026-10-19).
         registry = fetch_pinned.load_registry()
         names = {name for name, _, _ in fetch_pinned.all_pins(registry, "linux", "x86_64")}

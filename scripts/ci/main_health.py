@@ -155,9 +155,10 @@ def render(found: dict[tuple[str, str], list[dict]], blamed: dict[tuple[str, str
 
 
 def gating_workflows(root: Path = ROOT) -> frozenset[str]:
-    """The workflow files whose jobs a change runs (tools/ci/change-scope.json names every one)."""
+    """The workflow files whose jobs a change runs: what tools/ci/change-scope.json names, and the release, which works out
+    its own builds from what each image is made of."""
     contract = json.loads((root / "tools/ci/change-scope.json").read_text(encoding="utf-8"))
-    return frozenset(job["workflow"] for job in contract["jobs"].values())
+    return frozenset(job["workflow"] for job in contract["jobs"].values()) | {"release.yml"}
 
 
 def scheduled_workflows(root: Path = ROOT) -> frozenset[str]:
@@ -414,9 +415,8 @@ def job_limit_minutes(path: str, root: Path = ROOT) -> int:
 def stuck(repo: str, now: datetime, gating: frozenset[str], root: Path = ROOT) -> dict[tuple[str, str], list[dict]]:
     """Per (workflow, job): a job of main's run still in progress past its file's longest timeout.
 
-    The host's deploy waits on a running check (scripts/deploy/release_checks.py); 2026-12-02 GitHub's Actions
-    outage left a check running for hours and the deploy waited silently. A job GitHub should have ended says so here,
-    and the alert job carries it to Slack like a red one."""
+    2026-12-02 GitHub's Actions outage left a check running for hours, and the deploy that waited on it said nothing.
+    A job GitHub should have ended says so here, and the alert job carries it to Slack like a red one."""
     until = now.strftime(STAMP)
     since = (now - timedelta(hours=MAIN_HOURS)).strftime(STAMP)
     found: dict[tuple[str, str], list[dict]] = {}

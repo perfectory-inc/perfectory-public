@@ -131,7 +131,7 @@ impl OwnEngine {
 /// `verify-search-engine`: the engine as the lane runs it, on one synthetic name in the index of no edition of the parcels
 /// and in an edition's, by the image's own user with no network: filled with the contract's settings, left as a snapshot,
 /// started again from it, and asked for both with the search-only key the snapshot carries. The image build runs it
-/// (`scripts/deploy/aws-images-build.py`).
+/// (`scripts/deploy/image_checks.py`).
 ///
 /// # Errors
 /// Any step fails, or the engine started from the snapshot does not find the name in both.

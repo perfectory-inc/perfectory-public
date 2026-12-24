@@ -56,7 +56,7 @@ class Fake:
         return answer()
 
 
-RED = '{"ci.yml": ["foundation-db", "repo", "required"], "foundation-release-build.yml": ["Build the AWS images"]}'
+RED = '{"ci.yml": ["foundation-db", "repo", "required"], "release.yml": ["Build console"]}'
 
 
 def main(fake: Fake, jobs: str = RED, shas: str = SHA, retry: str = "") -> tuple[str, str]:
@@ -81,7 +81,7 @@ class RevertTest(unittest.TestCase):
         self.assertIn("git push origin HEAD:main", fake.ran)
         self.assertEqual([args[3:] for args in fake.full if args[:3] == ["gh", "workflow", "run"]],
                          [["ci.yml", "--ref", "main", "-f", "jobs=foundation-db repo"],
-                          ["foundation-release-build.yml", "--ref", "main"]])
+                          ["release.yml", "--ref", "main"]])
 
     def test_when_only_the_plan_or_the_result_was_red_every_job_runs(self) -> None:
         fake = Fake()
@@ -200,6 +200,15 @@ class SecondTryTest(unittest.TestCase):
         output, _, fake, _ = self.tried("failure")
         self.assertTrue(output.startswith(f"reverted={REVERT}\nnote=자동 되돌림"))
         self.assertIn("git push origin HEAD:main", fake.ran)
+
+    def test_a_log_not_served_yet_is_asked_again_and_then_done_without(self) -> None:
+        answers, waits = iter([answer(code=1, stderr="HTTP 404"), answer(LOG)]), []
+        with contextlib.redirect_stdout(io.StringIO()):
+            with mock.patch.object(revert_culprit.subprocess, "run", side_effect=lambda *_, **__: next(answers)):
+                self.assertEqual(revert_culprit.job_log("o/r", {"id": 7}, wait=waits.append), LOG)
+            self.assertEqual(waits, [revert_culprit.LOG_WAIT_SECONDS])
+            with mock.patch.object(revert_culprit.subprocess, "run", return_value=answer(code=1, stderr="HTTP 404")):
+                self.assertEqual(revert_culprit.job_log("o/r", {"id": 7}, wait=lambda _: None), "")
 
     def test_main_moving_during_the_second_try_leaves_it_to_the_next_look(self) -> None:
         output, out, fake, _ = self.tried("failure", main_moves=True)

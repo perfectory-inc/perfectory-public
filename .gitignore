@@ -22,6 +22,9 @@ __pycache__/
 .env.local.*
 .env.*.local.*
 
+# What an image build fetches before it starts (scripts/deploy/images.py).
+/.build/
+
 # OpenTofu working files: the working directory, local states, variable files (an address or a key
 # given at apply time) and the override file the AWS stack's first apply uses. This repository is public.
 .terraform/

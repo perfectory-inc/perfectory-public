@@ -5,7 +5,7 @@
 # them Iceberg's own Spark runtime and AWS bundle from Maven Central at the version lakehouse-maintenance.contract.json
 # aws.iceberg_version names (BuildKit checks each jar against its digest before the layer exists), Dagster Pipes' external
 # half, and the procedure script. No Dagster and no code location: the task reports to the run that started it. Built for
-# linux/arm64 by the release workflow's aws-images job (scripts/deploy/aws-images-build.py).
+# linux/arm64 (docker-bake.json).
 FROM apache/spark:4.1.4-scala2.13-java17-python3-ubuntu@sha256:c67c7b23fc68fad1d7fd175fa22680722635feccea68dec97afb9f3ff9deeda5 AS spark
 FROM eclipse-temurin:17-jre@sha256:7b3f930567d8ba7b2abb76dda6a57a4ee8d626e561358e59913dd10a86284acf AS java
 

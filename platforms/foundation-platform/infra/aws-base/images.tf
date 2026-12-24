@@ -43,3 +43,10 @@ resource "aws_iam_role_policy_attachment" "image_pull" {
   role       = each.value.name
   policy_arn = aws_iam_policy.image_pull.arn
 }
+
+locals {
+  # Every image the platform runs is here: its own by the tag the release gave it (scripts/deploy/images.py), the ones it
+  # does not build by the digest the version contract pins.
+  image_registry = "${local.contract.account.id}.dkr-ecr.${local.contract.region}.on.aws/${local.contract.ci.images.repository_prefix}"
+  image_mirrors  = "${local.image_registry}${local.contract.ci.images.mirrors_repository}"
+}

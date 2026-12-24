@@ -55,9 +55,6 @@ ANCHORED_STEP = re.compile(r"^      - &([\w-]+)\n((?:        .*\n)+)", re.MULTIL
 STEP_ALIAS = re.compile(r"^      - \*([\w-]+)$", re.MULTILINE)
 # A local action a step uses (`uses: ./.github/actions/rust-setup`) is read through its action.yml.
 LOCAL_ACTION = re.compile(r"^\s*(?:-\s+)?uses:\s*\./([\w./-]+?)/?\s*(?:#.*)?$", re.MULTILINE)
-# aws-apply applies only a commit whose release is whole: every file the AWS plan takes (but its own workflow) is a
-# release input, or a change to it alone waits for the next release.
-PLANNED_JOB, RELEASED_JOB = "infra-plan", "aws-record"
 
 
 def job_if(job: str) -> str:
@@ -400,11 +397,6 @@ def check(root: Path = ROOT, tracked: Iterable[str] | None = None) -> list[str]:
     missing = [name for name in scoped if not (root / WORKFLOWS / name).is_file()]
     if missing:
         return errors + [f"{name}: listed in {CONTRACT} but no such workflow" for name in missing]
-    if PLANNED_JOB in jobs and RELEASED_JOB in jobs:
-        planned, released = (job_inputs(root, job, jobs[job]) for job in (PLANNED_JOB, RELEASED_JOB))
-        own = f"{WORKFLOWS}/{jobs[PLANNED_JOB]['workflow']}"
-        for path in [t for t in tracked if t != own and matches(t, planned) and not matches(t, released)]:
-            errors.append(f"`{path}` is an input of {PLANNED_JOB}, so it is applied, but no input of {RELEASED_JOB}: it would wait for the next release")
     for path in sorted((root / WORKFLOWS).glob("*.y*ml")):
         text = path.read_text(encoding="utf-8")
         if path.name in scoped:

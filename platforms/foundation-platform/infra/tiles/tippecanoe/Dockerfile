@@ -5,8 +5,7 @@
 # image name and the expected version banner live in config/tile-bake-containers.contract.json.
 FROM ubuntu:24.04@sha256:541f4bc68ba6724c7bbf055e3f8e9fd1be134f690a5521a22e7904249ed82f09 AS build
 ARG TIPPECANOE_COMMIT=68ab8dcc229f95b8b25877697d5e8d66783af503
-# The release build passes builders.tippecanoe.make_jobs (tools/release-build.contract.json): nproc
-# inside a CPU-quota builder still reports every host core.
+# A fixed count: nproc inside a CPU-quota builder still reports every host core.
 ARG MAKE_JOBS=2
 RUN apt-get update \
  && apt-get install -y --no-install-recommends build-essential ca-certificates git libsqlite3-dev zlib1g-dev \

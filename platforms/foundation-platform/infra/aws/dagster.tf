@@ -1,52 +1,52 @@
 # Dagster on AWS: its cluster, its always-on services (the webserver and the daemon, each its own), the roles its run
 # tasks may carry, and the alarms that say one is not running. Its database is infra/aws-base platform-database.tf's. Names and sizes
-# are the contract's (config/aws-platform.contract.json: ecs, dagster, alarms); the image is the release's Dagster
-# image by digest, given at apply time. Collectors move in from A2, one at a time.
+# are the contract's (config/aws-platform.contract.json: ecs, dagster, alarms); the images are
+# named by scripts/deploy/images.py at apply time. Collectors move in from A2, one at a time.
 
 variable "dagster_image" {
-  description = "The release's AWS code-location image by digest, from the commit's verified record (scripts/deploy/aws-release-images.py writes it). The service runs it, and every run task Dagster launches runs it too."
+  description = "The release's AWS code-location image. The service runs it, and every run task Dagster launches runs it too."
   type        = string
   validation {
-    condition     = startswith(var.dagster_image, "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(var.dagster_image, "${local.contract.images.repository}@")))
-    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+    condition     = can(regex("^${local.image_registry}code-location:[0-9a-f]{20}$", var.dagster_image))
+    error_message = "The image is this account's private registry's own, by the tag that hashes what it is made of (scripts/deploy/images.py)."
   }
 }
 
 variable "maintenance_image" {
-  description = "The release's maintenance Spark image by digest (the stock Spark image with Iceberg's runtime, Dagster Pipes and the procedure program), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and there is no Spark task definition yet."
+  description = "The release's maintenance Spark image (the stock Spark image with Iceberg's runtime, Dagster Pipes and the procedure program); null: no Spark task definition."
   type        = string
   default     = null
   validation {
-    condition     = var.maintenance_image == null || (startswith(coalesce(var.maintenance_image, "-"), "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.maintenance_image, "-"), "${local.contract.images.repository}@"))))
-    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+    condition     = var.maintenance_image == null || can(regex("^${local.image_registry}maintenance:[0-9a-f]{20}$", var.maintenance_image))
+    error_message = "The image is this account's private registry's own, by the tag that hashes what it is made of (scripts/deploy/images.py)."
   }
 }
 
 variable "matching_image" {
-  description = "The release's masked-lot training image by digest (Splink on DuckDB, Dagster Pipes and the training program), from the commit's verified record (scripts/deploy/aws-release-images.py writes it); null: the record is of a release before that image, and there is no matching task definition yet."
+  description = "The release's masked-lot training image (Splink on DuckDB, Dagster Pipes and the training program); null: no matching task definition."
   type        = string
   default     = null
   validation {
-    condition     = var.matching_image == null || (startswith(coalesce(var.matching_image, "-"), "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(coalesce(var.matching_image, "-"), "${local.contract.images.repository}@"))))
-    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+    condition     = var.matching_image == null || can(regex("^${local.image_registry}matching:[0-9a-f]{20}$", var.matching_image))
+    error_message = "The image is this account's private registry's own, by the tag that hashes what it is made of (scripts/deploy/images.py)."
   }
 }
 
 variable "dagster_service_image" {
-  description = "The release's AWS Dagster image by digest (the webserver and the daemon: Dagster, its instance and workspace files, no location's code), from the commit's verified record (scripts/deploy/aws-release-images.py writes it). It changes only when its inputs do, so a code release leaves the service running."
+  description = "The release's AWS Dagster image (the webserver and the daemon: Dagster, its instance and workspace files, no location's code). It changes only when its inputs do, so a code release leaves the service running."
   type        = string
   validation {
-    condition     = startswith(var.dagster_service_image, "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(var.dagster_service_image, "${local.contract.images.repository}@")))
-    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+    condition     = can(regex("^${local.image_registry}dagster:[0-9a-f]{20}$", var.dagster_service_image))
+    error_message = "The image is this account's private registry's own, by the tag that hashes what it is made of (scripts/deploy/images.py)."
   }
 }
 
 variable "runtime_image" {
-  description = "The release's AWS runtime image by digest, from a verified record (scripts/deploy/aws-release-images.py writes it): the staff API runs from it. infra/aws-base migrates with the same one."
+  description = "The release's AWS runtime image: the staff API runs from it. infra/aws-base migrates with the same one."
   type        = string
   validation {
-    condition     = startswith(var.runtime_image, "${local.contract.images.repository}@") && can(regex("^sha256:[0-9a-f]{64}$", trimprefix(var.runtime_image, "${local.contract.images.repository}@")))
-    error_message = "The image is the contract's release repository (images.repository) by digest: never a tag, never another repository."
+    condition     = can(regex("^${local.image_registry}runtime:[0-9a-f]{20}$", var.runtime_image))
+    error_message = "The image is this account's private registry's own, by the tag that hashes what it is made of (scripts/deploy/images.py)."
   }
 }
 

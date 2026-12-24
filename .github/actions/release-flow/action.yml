@@ -1,10 +1,10 @@
-# One member's way through the images a release ships (e2e/run.sh), where they were just built (ci.yml) and
-# where the release's own were pushed, before its record is written (foundation-release-build.yml).
+# One member's way through the images a release ships (e2e/run.sh), in a branch's check (ci.yml) and in the release
+# (release.yml).
 name: Release flow
 description: Signs in, lists with a photo, approves and shows it, on the images named, and keeps what explains a failure.
 inputs:
   images:
-    description: "The JSON file naming each image: its name in the release record -> its reference."
+    description: "The JSON file naming each image: its name -> its reference."
     required: true
 runs:
   using: composite
