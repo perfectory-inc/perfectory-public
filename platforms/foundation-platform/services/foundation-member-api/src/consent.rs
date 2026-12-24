@@ -12,7 +12,7 @@ use anyhow::{anyhow, Context as _};
 use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use service_shell::{Caller, Json, Member, Path, Problem, Staff, Violation};
+use service_shell::{Caller, Json, MemberEvenSuspended, Path, Problem, Staff, Violation};
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -642,7 +642,7 @@ pub async fn action_terms(State(state): State<AppState>, Path(action): Path<Stri
 )]
 pub async fn my_action_terms(
     State(state): State<AppState>,
-    caller: Caller<Member>,
+    caller: Caller<MemberEvenSuspended>,
     Path(action): Path<String>,
 ) -> Answer {
     let terms = state
@@ -661,7 +661,10 @@ pub async fn my_action_terms(
         (status = 200, description = "지금의 동의.", body = [contract::Consent]),
     )
 )]
-pub async fn consents(State(state): State<AppState>, caller: Caller<Member>) -> Answer {
+pub async fn consents(
+    State(state): State<AppState>,
+    caller: Caller<MemberEvenSuspended>,
+) -> Answer {
     let consents = state
         .queries
         .consents(&state.pool, caller.member_id)
@@ -683,7 +686,7 @@ pub async fn consents(State(state): State<AppState>, caller: Caller<Member>) -> 
 )]
 pub async fn consent(
     State(state): State<AppState>,
-    caller: Caller<Member>,
+    caller: Caller<MemberEvenSuspended>,
     Json(new): Json<NewConsent>,
 ) -> Answer<(StatusCode, Json<Value>)> {
     match state

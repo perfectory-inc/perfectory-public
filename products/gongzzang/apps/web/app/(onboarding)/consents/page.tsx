@@ -4,6 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { ConsentsForm } from "@/components/members/consents-form";
 import { ConsentsManager } from "@/components/members/consents-manager";
 import { LogOut } from "@/components/members/log-out";
+import { firstToAnswer } from "@/lib/members/membership";
 import { fetchServerMembership } from "@/lib/members/membership-server";
 import { ROUTES } from "@/lib/routes";
 import { requireSession } from "@/lib/session/require-session";
@@ -14,10 +15,9 @@ import { requireSession } from "@/lib/session/require-session";
  */
 export default async function ConsentsPage(): Promise<React.ReactElement> {
   const membership = await fetchServerMembership(await requireSession());
-  if (!membership.member) {
-    redirect(ROUTES.signUp as Route);
-  }
-  const asking = membership.terms.required.length > 0;
+  const next = firstToAnswer(membership);
+  const asking = next === ROUTES.consents;
+  if (next && !asking) redirect(next as Route);
   const t = await getTranslations(asking ? "membership.consents" : "membership.manage");
   return (
     <>

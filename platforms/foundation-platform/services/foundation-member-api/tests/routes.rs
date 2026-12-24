@@ -1,11 +1,12 @@
 //! The whole router by address, on the migrated store with a stand-in token issuer: no route answers a caller who names
-//! no one but the few the public reads, a route of our own services' takes the one service's secret alone, and a member
-//! suspended or a staff member without the role is refused at the next request.
+//! no one but the few the public reads, a route of our own services' takes the one service's secret alone, a member
+//! suspended or a staff member without the role is refused at the next request, and one who left comes back alone.
 
 mod shared;
 
-use std::collections::BTreeSet;
+use std::{collections::BTreeSet, sync::Arc};
 
+use async_trait::async_trait;
 use axum::{
     body::Body,
     http::{header, Method, Request, StatusCode},
@@ -15,16 +16,20 @@ use foundation_disposable_database::{
     issuer::{issuer, token},
     login, run_in_production_database, TestResult,
 };
-use foundation_member_api::{openapi_document, router};
+use foundation_member_api::{
+    identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson},
+    link::Logins,
+    openapi_document, router,
+};
 use serde_json::{json, Value};
-use shared::service::{ask, left, member, parts, GONGZZANG_SECRET, MEMBERS, ORGANIZATION, STAFF};
+use shared::{
+    service::{ask, member, parts, verified, GONGZZANG_SECRET, MEMBERS, STAFF},
+    MemoryLedger,
+};
 use sqlx::PgPool;
 use tower::ServiceExt as _;
 use uuid::Uuid;
-use wiremock::{
-    matchers::{method, path},
-    Mock, MockServer, ResponseTemplate,
-};
+use wiremock::MockServer;
 
 /// What answers a caller who names no one, and why. Every other route of the router refuses them.
 const PUBLIC: [(&str, &str); 4] = [
@@ -205,38 +210,63 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
     Ok(())
 }
 
+/// A sign-in directory no request here reaches.
+struct NoLogins;
+
+#[async_trait]
+impl Logins for NoLogins {
+    async fn move_to(&self, _: &str, _: &str) -> anyhow::Result<()> {
+        anyhow::bail!("no sign-in moves here")
+    }
+}
+
+/// An agency whose token is the CI of the person it names.
+struct Agency;
+
+#[async_trait]
+impl IdentityVerifier for Agency {
+    async fn start(&self, _: &str, _: &str) -> Result<Started, IdentityError> {
+        Err(IdentityError::Refused)
+    }
+    async fn verify(&self, _: &str, token: &str) -> Result<VerifiedPerson, IdentityError> {
+        Ok(VerifiedPerson {
+            ci: token.to_owned(),
+            name: "합성 회원".to_owned(),
+        })
+    }
+}
+
+/// The service, its ledger in memory, with a member who signs in as `member-sub`.
+async fn service(
+    admin: &PgPool,
+    issuer: &MockServer,
+    agency: Option<Arc<dyn IdentityVerifier>>,
+) -> TestResult<(Router, Uuid, String)> {
+    let pool = login(admin, "foundation_member").await?;
+    let (mut state, identities) = parts(pool, &issuer.uri(), &issuer.uri())?;
+    state.logins = Some(Arc::new(NoLogins));
+    state.identity = agency;
+    state.ledger = Arc::new(MemoryLedger::default());
+    let member_id = member(admin, "member-sub", "합성 회원").await?;
+    let theirs = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;
+    Ok((router(&state, identities)?, member_id, theirs))
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_suspended_member_and_a_staff_member_without_the_role_are_refused_at_the_next_request(
-) -> TestResult {
-    run_in_production_database("member_routes", |admin| async move {
-        let pool = login(&admin, "foundation_member").await?;
-        let (issuer, zitadel) = (issuer().await, MockServer::start().await);
-        Mock::given(method("GET"))
-            .and(path("/v2/users/member-sub"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "user": {
-                "state": "USER_STATE_ACTIVE", "details": { "resourceOwner": ORGANIZATION } } })))
-            .mount(&zitadel)
-            .await;
-        // Asked once: the second decision finds nothing to change here, and the directory does.
-        Mock::given(method("POST"))
-            .and(path("/v2/users/member-sub/deactivate"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({})))
-            .expect(1)
-            .mount(&zitadel)
-            .await;
-        let (state, identities) = parts(pool, &issuer.uri(), &zitadel.uri())?;
-        let app = router(&state, identities)?;
-        let member_id = member(&admin, "member-sub", "합성 회원").await?;
-        let gone = member(&admin, "left-sub", "합성 회원").await?;
-        left(&admin, gone).await?;
-        let theirs = token(&issuer.uri(), MEMBERS, "member-sub", &[])?;
+async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why() -> TestResult {
+    run_in_production_database("member_suspended", |admin| async move {
+        let issuer = issuer().await;
+        let (app, member_id, theirs) = service(&admin, &issuer, None).await?;
         let staff = token(&issuer.uri(), STAFF, "staff-sub", &["Operator"])?;
         // The same staff member's token once the role was taken: Zitadel's next one names none.
         let former = token(&issuer.uri(), STAFF, "staff-sub", &[])?;
-        let me = "/v1/members/me/id";
+        let (me, standing) = ("/v1/members/me/id", "/v1/me/standing");
         let suspension = format!("/v1/staff/members/{member_id}/suspension");
-        let decision = |suspended| Some(json!({ "suspended": suspended, "reason": "합성 까닭" }));
+        let end = format!("{suspension}/end");
+        let until = "2126-01-01T00:00:00Z";
+        let why = |until: Option<&str>| Some(json!({ "until": until, "rule": "false_listing", "note": "합성 메모" }));
+        let note = || Some(json!({ "note": "합성 메모" }));
 
         assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, 200);
         // No agency is set up here, and a screen hears so before anyone starts: signed up or not.
@@ -245,39 +275,116 @@ async fn a_suspended_member_and_a_staff_member_without_the_role_are_refused_at_t
             assert_eq!((status, &terms["identity_ready"]), (200, &json!(false)));
         }
         for refused in [&former, &theirs] {
-            let (status, _) = ask(&app, Method::POST, &suspension, refused, decision(true)).await?;
-            assert!(matches!(status, 401 | 403), "{status}");
+            for (path, body) in [(&suspension, why(None)), (&end, note())] {
+                let (status, _) = ask(&app, Method::POST, path, refused, body).await?;
+                assert!(matches!(status, 401 | 403), "{status}");
+            }
+        }
+        let (status, over) = ask(&app, Method::POST, &suspension, &staff, why(Some("2020-01-01T00:00:00Z"))).await?;
+        assert_eq!((status, &over["code"]), (422, &json!("suspension_over")));
+        assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, 200);
+
+        let (status, now) = ask(&app, Method::POST, &suspension, &staff, why(Some(until))).await?;
+        let theirs_now = json!({ "until": until, "rule": "false_listing" });
+        assert_eq!((status, &now), (200, &theirs_now));
+        for path in [me, "/v1/me/memberships", "/v1/me/claims", "/v1/members/me/notifications/unread"] {
+            let (status, refused) = ask(&app, Method::GET, path, &theirs, None).await?;
+            assert_eq!((status, &refused["code"]), (403, &json!("suspended")), "{path}");
+        }
+        // They see why and until when, never the note, and what is theirs to see and to end.
+        let (_, hears) = ask(&app, Method::GET, standing, &theirs, None).await?;
+        assert_eq!(hears, json!({ "state": "suspended", "identity_verified": false, "suspension": theirs_now, "may_return_until": null }));
+        for path in ["/v1/members/me", "/v1/members/me/consents"] {
+            assert_eq!(ask(&app, Method::GET, path, &theirs, None).await?.0, 200, "{path}");
+        }
+
+        // The day is past: nothing runs, and they act again.
+        sqlx::query(
+            "INSERT INTO member.member_suspension (member_id, version, suspended, suspended_until, rule, staff_subject, reason) \
+             VALUES ($1, 2, true, now() - interval '1 second', 'false_listing', 'staff-sub', '합성 메모')",
+        )
+        .bind(member_id)
+        .execute(&admin)
+        .await?;
+        assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, 200);
+        // With no end until staff end it, once.
+        let (_, now) = ask(&app, Method::POST, &suspension, &staff, why(None)).await?;
+        assert_eq!(now["until"], Value::Null);
+        assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, 403);
+        for _ in 0..2 {
+            assert_eq!(ask(&app, Method::POST, &end, &staff, note()).await?.0, 204);
         }
         assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, 200);
 
-        let (status, now) = ask(&app, Method::POST, &suspension, &staff, decision(true)).await?;
-        assert_eq!((status, now), (200, json!({ "member_id": member_id, "suspended": true })));
-        for path in [me, "/v1/members/me", "/v1/me/memberships", "/v1/me/claims", "/v1/members/me/interests"] {
-            assert_eq!(ask(&app, Method::GET, path, &theirs, None).await?.0, 404, "{path}");
+        // Every decision is kept, one a change; the audit names the version, never the note.
+        let kept: Vec<(i32, bool)> =
+            sqlx::query_as("SELECT version, suspended FROM member.member_suspension ORDER BY version")
+                .fetch_all(&admin)
+                .await?;
+        assert_eq!(kept, [(1, true), (2, true), (3, true), (4, false)]);
+        let audited: Vec<(String, String)> = sqlx::query_as(
+            "SELECT actor_subject, after::text FROM member.audit_event WHERE action LIKE 'member.staff_%' ORDER BY event_id",
+        )
+        .fetch_all(&admin)
+        .await?;
+        assert_eq!(audited.len(), 3);
+        assert!(audited.iter().all(|(actor, after)| actor == "staff:staff-sub" && !after.contains("합성")));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn who_left_signs_in_hears_until_when_and_comes_back_as_the_same_person_alone() -> TestResult
+{
+    run_in_production_database("member_returns", |admin| async move {
+        let issuer = issuer().await;
+        let (app, member_id, theirs) = service(&admin, &issuer, Some(Arc::new(Agency))).await?;
+        verified(&admin, member_id, None).await?;
+        let stranger = token(&issuer.uri(), MEMBERS, "stranger-sub", &[])?;
+        let (me, standing) = ("/v1/members/me", "/v1/me/standing");
+        let state = |who: String| {
+            let app = app.clone();
+            async move {
+                let (_, now) = ask(&app, Method::GET, standing, &who, None).await?;
+                TestResult::Ok((now["state"].clone(), now["may_return_until"].is_string()))
+            }
+        };
+        let back = |who: String, ci: String| {
+            let app = app.clone();
+            async move {
+                let body = Some(json!({ "identity_token": ci }));
+                let (status, body) = ask(&app, Method::POST, "/v1/me/return", &who, body).await?;
+                TestResult::Ok((status, body["code"].clone()))
+            }
+        };
+        let own = member_id.to_string();
+        assert_eq!(state(stranger.clone()).await?, (json!("none"), false));
+        assert_eq!(state(theirs.clone()).await?, (json!("member"), false));
+        assert_eq!(
+            back(stranger, own.clone()).await?,
+            (404, json!("not_a_member"))
+        );
+        assert_eq!(
+            back(theirs.clone(), own.clone()).await?,
+            (409, json!("already_member"))
+        );
+
+        assert_eq!(ask(&app, Method::DELETE, me, &theirs, None).await?.0, 202);
+        assert_eq!(state(theirs.clone()).await?, (json!("left"), true));
+        for path in [me, "/v1/members/me/id", "/v1/members/me/interests"] {
+            let (status, refused) = ask(&app, Method::GET, path, &theirs, None).await?;
+            assert_eq!((status, &refused["code"]), (403, &json!("left")), "{path}");
         }
-
-        assert_eq!(ask(&app, Method::POST, &suspension, &staff, decision(false)).await?.0, 200);
-        assert_eq!(ask(&app, Method::POST, &suspension, &staff, decision(false)).await?.0, 200);
+        assert_eq!(
+            back(theirs.clone(), "another-person".to_owned()).await?,
+            (422, json!("identity_mismatch"))
+        );
+        assert_eq!(state(theirs.clone()).await?, (json!("left"), true));
+        assert_eq!(back(theirs.clone(), own).await?, (204, Value::Null));
+        assert_eq!(state(theirs.clone()).await?, (json!("member"), false));
         assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, 200);
-        let gone = format!("/v1/staff/members/{gone}/suspension");
-        assert_eq!(ask(&app, Method::POST, &gone, &staff, decision(true)).await?.0, 404);
-
-        // Every decision is kept, one a change; the audit names the version, never the reason.
-        let kept: Vec<(i32, bool, String, String)> = sqlx::query_as(
-            "SELECT version, suspended, staff_subject, reason FROM member.member_suspension ORDER BY version",
-        )
-        .fetch_all(&admin)
-        .await?;
-        let row = |version, suspended| (version, suspended, "staff-sub".to_owned(), "합성 까닭".to_owned());
-        assert_eq!(kept, [row(1, true), row(2, false)]);
-        let audited: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT action, actor_subject, after::text FROM member.audit_event ORDER BY event_id",
-        )
-        .fetch_all(&admin)
-        .await?;
-        let actions: Vec<&str> = audited.iter().map(|(action, _, _)| action.as_str()).collect();
-        assert_eq!(actions, ["member.staff_suspend", "member.staff_restore"]);
-        assert!(audited.iter().all(|(_, actor, after)| actor == "staff:staff-sub" && !after.contains("합성")));
         Ok(())
     })
     .await

@@ -8,7 +8,6 @@ const FAILURES = [
   "wrong",
   "locked",
   "resting",
-  "left",
   "gone",
   "refused",
   "idp",

@@ -109,7 +109,7 @@ impl Members {
             })
     }
 
-    /// The member the sign-in token `bearer` names (`GET /v1/members/me/id`); `None` when its person is no member.
+    /// The member the sign-in token `bearer` names (`GET /v1/members/me/id`); `None` when its person is no member who may act.
     ///
     /// # Errors
     /// The member service refused the token, or did not answer.
@@ -125,7 +125,8 @@ impl Members {
                 .await
                 .map(|member| Some(member.member_id))
                 .map_err(|_| MemberError::Unavailable),
-            reqwest::StatusCode::NOT_FOUND => Ok(None),
+            // Suspended, or left.
+            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::FORBIDDEN => Ok(None),
             reqwest::StatusCode::UNAUTHORIZED => Err(MemberError::Unauthorized),
             status => {
                 tracing::error!(%status, "the member service refused the member id");
@@ -155,7 +156,9 @@ impl Members {
                 .json::<Vec<Mine>>()
                 .await
                 .map_err(|_| MemberError::Unavailable)?,
-            reqwest::StatusCode::NOT_FOUND => return Ok(Places::default()),
+            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::FORBIDDEN => {
+                return Ok(Places::default())
+            }
             reqwest::StatusCode::UNAUTHORIZED => return Err(MemberError::Unauthorized),
             status => {
                 tracing::error!(%status, "the member service refused the member's memberships");

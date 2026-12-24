@@ -17,7 +17,7 @@ use crate::jti_denylist::{JtiDenylist, JtiError};
 /// The member service, by token: who signed up.
 #[derive(Clone, Default)]
 struct FakeMembers {
-    members: Arc<Mutex<HashMap<String, MemberId>>>,
+    members: Arc<Mutex<HashMap<String, Result<MemberId, NoMember>>>>,
 }
 
 impl FakeMembers {
@@ -26,15 +26,16 @@ impl FakeMembers {
         self.members
             .lock()
             .expect("lock")
-            .insert(token.to_owned(), id);
+            .insert(token.to_owned(), Ok(id));
         id
     }
 }
 
 #[async_trait]
 impl MemberDirectory for FakeMembers {
-    async fn member_id(&self, token: &str) -> Result<Option<MemberId>, String> {
-        Ok(self.members.lock().expect("lock").get(token).copied())
+    async fn member_id(&self, token: &str) -> Result<Result<MemberId, NoMember>, String> {
+        let known = self.members.lock().expect("lock").get(token).copied();
+        Ok(known.unwrap_or(Err(NoMember::NotJoined)))
     }
 }
 
@@ -147,6 +148,26 @@ async fn auth_layer_sends_one_who_is_no_member_to_sign_up() {
         members.members.lock().expect("lock").is_empty(),
         "no sign-up on the way"
     );
+}
+
+#[tokio::test]
+async fn auth_layer_tells_a_suspended_member_and_one_who_left_apart() {
+    for (none, code) in [
+        (NoMember::Suspended, "AUTH_SUSPENDED"),
+        (NoMember::Left, "AUTH_LEFT"),
+    ] {
+        let members = FakeMembers::default();
+        members
+            .members
+            .lock()
+            .expect("lock")
+            .insert("DEV.stopped-sub".to_owned(), Err(none));
+
+        let (status, body) = call_app(state(members), Some("Bearer DEV.stopped-sub")).await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN);
+        assert!(body.contains(code), "{body}");
+    }
 }
 
 #[tokio::test]

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use foundation_member_api::sign_in::{
-    AuthRequest, Checked, Directory, Idp, Intent, Members, Session, SignIn, Turned,
+    AuthRequest, Checked, Directory, Idp, Intent, Session, SignIn, Turned,
 };
 use serde_json::{json, Value};
 
@@ -118,16 +118,6 @@ impl Directory for Fake {
     }
 }
 
-/// The sign-ins whose member left.
-struct Leavers;
-
-#[async_trait]
-impl Members for Leavers {
-    async fn left(&self, user: &str) -> anyhow::Result<bool> {
-        Ok(user == "user-left")
-    }
-}
-
 fn request(client: &str, organization: &str) -> AuthRequest {
     AuthRequest {
         client_id: client.to_owned(),
@@ -149,7 +139,7 @@ fn fake() -> Fake {
         users: vec![
             ("trial", "user-trial", MEMBERS, "right-password"),
             ("locked", "user-locked", MEMBERS, "right-password"),
-            ("left", "user-left", MEMBERS, "right-password"),
+            ("another", "user-another", MEMBERS, "right-password"),
             ("owner", "user-staff", STAFF, "staff-password"),
         ],
         locked: vec!["user-locked"],
@@ -158,13 +148,6 @@ fn fake() -> Fake {
                 "linked",
                 Intent {
                     user_id: Some("user-trial".to_owned()),
-                    new_user: None,
-                },
-            ),
-            (
-                "left-linked",
-                Intent {
-                    user_id: Some("user-left".to_owned()),
                     new_user: None,
                 },
             ),
@@ -199,7 +182,6 @@ fn fake() -> Fake {
 fn sign_in(directory: Arc<Fake>) -> SignIn {
     SignIn::new(
         directory,
-        Arc::new(Leavers),
         MEMBERS.to_owned(),
         vec![APP.to_owned()],
         vec!["https://app.example.invalid".to_owned()],
@@ -285,10 +267,10 @@ async fn a_name_tried_too_often_rests() -> anyhow::Result<()> {
             Err(Turned::Resting)
         );
     }
-    assert_eq!(
-        sign_in.password("ours", "left", "right-password").await?,
-        Err(Turned::Left)
-    );
+    assert!(sign_in
+        .password("ours", "another", "right-password")
+        .await?
+        .is_ok());
     Ok(())
 }
 
@@ -350,27 +332,6 @@ async fn a_request_finished_once_is_gone_the_second_time() -> anyhow::Result<()>
     let ask = || by_provider.finish_idp("ours", "linked", "intent-token");
     assert!(ask().await?.is_ok());
     assert_eq!(ask().await?, Err(Turned::Gone));
-    Ok(())
-}
-
-#[tokio::test]
-async fn a_member_who_left_is_told_so_once_the_sign_in_is_proved_theirs() -> anyhow::Result<()> {
-    let sign_in = sign_in(Arc::new(fake()));
-    assert_eq!(
-        sign_in.password("ours", "left", "right-password").await?,
-        Err(Turned::Left)
-    );
-    assert_eq!(
-        sign_in
-            .finish_idp("ours", "left-linked", "intent-token")
-            .await?,
-        Err(Turned::Left)
-    );
-    // Whoever knows only the name learns nothing.
-    assert_eq!(
-        sign_in.password("ours", "left", "wrong").await?,
-        Err(Turned::Wrong)
-    );
     Ok(())
 }
 

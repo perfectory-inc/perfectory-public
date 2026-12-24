@@ -19,12 +19,6 @@ pub trait Logins: Send + Sync {
     /// # Errors
     /// Either user is not a member's (another organization's), or the directory refused or could not be asked.
     async fn move_to(&self, from: &str, to: &str) -> anyhow::Result<()>;
-
-    /// Lets the sign-in `user` sign in and renew, or (`active` false) refuses both; one already so is left as it is.
-    ///
-    /// # Errors
-    /// The user is not a member's, or the directory refused or could not be asked.
-    async fn set_active(&self, user: &str, active: bool) -> anyhow::Result<()>;
 }
 
 /// Zitadel's user service as the member-link machine user: the members' organization's user manager alone.
@@ -41,8 +35,8 @@ impl ZitadelLogins {
     }
 
     /// Refuses `user` unless it is a user of the members' organization: no other organization's user (the staff's)
-    /// is read further, changed or deleted, whatever the role would let the token do. The user, as Zitadel answers it.
-    async fn of_the_members(&self, user: &str) -> anyhow::Result<Value> {
+    /// is read further, changed or deleted, whatever the role would let the token do.
+    async fn of_the_members(&self, user: &str) -> anyhow::Result<()> {
         let found = self
             .api
             .request(reqwest::Method::GET, &format!("/v2/users/{user}"))
@@ -52,11 +46,11 @@ impl ZitadelLogins {
         if !found.status().is_success() {
             bail!("Zitadel refused GetUserByID: HTTP {}", found.status());
         }
-        let mut found: Value = found.json().await.context("GetUserByID's answer")?;
+        let found: Value = found.json().await.context("GetUserByID's answer")?;
         if found["user"]["details"]["resourceOwner"].as_str() != Some(self.organization.as_str()) {
             bail!("user {user} is not of the members' organization");
         }
-        Ok(found["user"].take())
+        Ok(())
     }
 }
 
@@ -112,26 +106,6 @@ impl Logins for ZitadelLogins {
         }
         Ok(())
     }
-
-    async fn set_active(&self, user: &str, active: bool) -> anyhow::Result<()> {
-        let found = self.of_the_members(user).await?;
-        // Zitadel refuses a change to the state the user is in.
-        if (found["state"] != "USER_STATE_INACTIVE") == active {
-            return Ok(());
-        }
-        let change = if active { "reactivate" } else { "deactivate" };
-        let changed = self
-            .api
-            .request(reqwest::Method::POST, &format!("/v2/users/{user}/{change}"))
-            .json(&json!({}))
-            .send()
-            .await
-            .with_context(|| format!("Zitadel did not answer {change}"))?;
-        if !changed.status().is_success() {
-            bail!("Zitadel refused {change}: HTTP {}", changed.status());
-        }
-        Ok(())
-    }
 }
 
 #[cfg(test)]
@@ -164,10 +138,7 @@ mod tests {
         let user = |State(calls): State<Calls>, Path(id): Path<String>| async move {
             calls.push(format!("get {id}"));
             let org = if id == "owner" { "staff" } else { "members" };
-            let state = if id == "off" { "INACTIVE" } else { "ACTIVE" };
-            Json(
-                json!({ "user": { "userId": id, "state": format!("USER_STATE_{state}"), "details": { "resourceOwner": org } } }),
-            )
+            Json(json!({ "user": { "userId": id, "details": { "resourceOwner": org } } }))
         };
         let links = |State(calls): State<Calls>, Path(id): Path<String>| async move {
             calls.push(format!("links {id}"));
@@ -187,18 +158,8 @@ mod tests {
             calls.push(format!("add {id} {idp}"));
             Json(json!({}))
         };
-        let off = |State(calls): State<Calls>, Path(id): Path<String>| async move {
-            calls.push(format!("deactivate {id}"));
-            Json(json!({}))
-        };
-        let on = |State(calls): State<Calls>, Path(id): Path<String>| async move {
-            calls.push(format!("reactivate {id}"));
-            Json(json!({}))
-        };
         let app = Router::new()
             .route("/v2/users/{id}", get(user).delete(remove))
-            .route("/v2/users/{id}/deactivate", post(off))
-            .route("/v2/users/{id}/reactivate", post(on))
             .route("/v2/users/{id}/links/_search", post(links))
             .route("/v2/users/{id}/links", post(add))
             .with_state(calls.clone());
@@ -225,28 +186,6 @@ mod tests {
                 "links new",
                 "delete new",
                 "add member kakao"
-            ]
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_member_is_turned_off_and_on_once_and_no_staff_user_is() -> anyhow::Result<()> {
-        let (url, calls) = zitadel().await?;
-        let logins = logins(url)?;
-        logins.set_active("member", false).await?;
-        logins.set_active("off", false).await?;
-        logins.set_active("off", true).await?;
-        assert!(logins.set_active("owner", false).await.is_err());
-        assert_eq!(
-            calls.taken(),
-            [
-                "get member",
-                "deactivate member",
-                "get off",
-                "get off",
-                "reactivate off",
-                "get owner"
             ]
         );
         Ok(())

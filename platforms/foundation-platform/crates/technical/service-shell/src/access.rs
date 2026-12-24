@@ -33,14 +33,38 @@ impl Tokens for IdentityTokenVerifier {
     }
 }
 
-/// Knows the members who may act now.
+/// Whether a member may act now.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Standing {
+    /// They may.
+    Acting,
+    /// Staff suspended them: they see their own data, and may leave.
+    Suspended,
+    /// They left, and may come back until their data is erased.
+    Left,
+}
+
+impl Standing {
+    /// The answer to a request they may not make.
+    #[must_use]
+    pub fn refusal(self) -> Problem {
+        let (code, title) = match self {
+            Self::Acting => return Problem::internal("a member who may act was refused"),
+            Self::Suspended => ("suspended", "이용이 정지된 회원입니다."),
+            Self::Left => ("left", "탈퇴한 회원입니다."),
+        };
+        Problem::new(StatusCode::FORBIDDEN, code, title)
+    }
+}
+
+/// Knows the members.
 #[async_trait]
 pub trait Members: Send + Sync {
-    /// The member `subject` signs in as, or `None` when they are none now: never signed up, left or suspended.
+    /// The member `subject` signs in as and whether they may act, or `None` when they never signed up.
     ///
     /// # Errors
     /// The members could not be read.
-    async fn acting(&self, subject: &str) -> anyhow::Result<Option<Uuid>>;
+    async fn known(&self, subject: &str) -> anyhow::Result<Option<(Uuid, Standing)>>;
 }
 
 /// What the doors know callers by. A service gives what its doors ask; [`Api::router`](crate::Api::router) fails when
@@ -51,7 +75,7 @@ pub struct Identities {
     pub member_tokens: Option<Arc<dyn Tokens>>,
     /// Verifies staff's tokens, the staff project's alone.
     pub staff_tokens: Option<Arc<dyn Tokens>>,
-    /// Knows the members who may act.
+    /// Knows the members.
     pub members: Option<Arc<dyn Members>>,
     /// The secret each of our services sends, by the service's name.
     pub services: BTreeMap<&'static str, String>,
@@ -204,7 +228,7 @@ impl Door for SignedIn {
 #[derive(Clone, Copy, Debug)]
 pub struct Member;
 
-/// The caller behind [`Member`].
+/// The caller behind [`Member`] and [`MemberEvenSuspended`].
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ActingMember {
     /// The member.
@@ -223,16 +247,10 @@ impl Door for Member {
         request: &Parts,
         identities: &Identities,
     ) -> Result<ActingMember, Problem> {
-        let Subject { subject } = SignedIn.admit(request, identities).await?;
-        let members = identities.members.as_ref().ok_or_else(unready)?;
-        let member_id = members.acting(&subject).await?.ok_or_else(|| {
-            Problem::new(
-                StatusCode::NOT_FOUND,
-                "not_a_member",
-                "이 로그인의 회원이 없습니다.",
-            )
-        })?;
-        Ok(ActingMember { member_id, subject })
+        match member(request, identities).await? {
+            (member, Standing::Acting) => Ok(member),
+            (_, standing) => Err(standing.refusal()),
+        }
     }
 
     fn ready(&self, identities: &Identities) -> anyhow::Result<()> {
@@ -249,6 +267,56 @@ impl Door for Member {
 
     fn name(who: &ActingMember) -> Option<String> {
         Some(format!("member:{}", who.member_id))
+    }
+}
+
+/// The member who makes `request`, whether they may act or not.
+async fn member(
+    request: &Parts,
+    identities: &Identities,
+) -> Result<(ActingMember, Standing), Problem> {
+    let Subject { subject } = SignedIn.admit(request, identities).await?;
+    let members = identities.members.as_ref().ok_or_else(unready)?;
+    let (member_id, standing) = members.known(&subject).await?.ok_or_else(|| {
+        Problem::new(
+            StatusCode::NOT_FOUND,
+            "not_a_member",
+            "이 로그인의 회원이 없습니다.",
+        )
+    })?;
+    Ok((ActingMember { member_id, subject }, standing))
+}
+
+/// A member who has not left, suspended or not: what is their own to see and to end.
+#[derive(Clone, Copy, Debug)]
+pub struct MemberEvenSuspended;
+
+impl sealed::Sealed for MemberEvenSuspended {}
+
+impl Door for MemberEvenSuspended {
+    type Who = ActingMember;
+
+    async fn admit(
+        &self,
+        request: &Parts,
+        identities: &Identities,
+    ) -> Result<ActingMember, Problem> {
+        match member(request, identities).await? {
+            (_, Standing::Left) => Err(Standing::Left.refusal()),
+            (member, Standing::Acting | Standing::Suspended) => Ok(member),
+        }
+    }
+
+    fn ready(&self, identities: &Identities) -> anyhow::Result<()> {
+        Member.ready(identities)
+    }
+
+    fn security(&self) -> Option<(&'static str, Vec<String>)> {
+        SignedIn.security()
+    }
+
+    fn name(who: &ActingMember) -> Option<String> {
+        Member::name(who)
     }
 }
 

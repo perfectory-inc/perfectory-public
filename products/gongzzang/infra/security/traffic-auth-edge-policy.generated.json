@@ -668,6 +668,22 @@
       }
     },
     {
+      "source_policy_id": "gongzzang.api_proxy.come_back",
+      "edge_path": "/api/proxy/me/return",
+      "target_path": "me/return",
+      "target_path_kind": "exact",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "required_roles": [],
+      "rate": {
+        "key_strategy": "session_sub",
+        "key_prefix": "api-proxy:privileged-write",
+        "limit": 300,
+        "window_seconds": 60,
+        "problem_type": "proxy/too-many-requests"
+      }
+    },
+    {
       "source_policy_id": "gongzzang.api_proxy.consents",
       "edge_path": "/api/proxy/me/consents",
       "target_path": "me/consents",

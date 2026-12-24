@@ -106,26 +106,6 @@ pub trait Directory: Send + Sync {
     async fn create_user(&self, organization: &str, request: Value) -> anyhow::Result<String>;
 }
 
-/// What the member store says of a person Zitadel has checked.
-#[async_trait]
-pub trait Members: Send + Sync {
-    /// Whether the member of the sign-in `user` left: their user stays until the erasure run deletes it.
-    async fn left(&self, user: &str) -> anyhow::Result<bool>;
-}
-
-#[async_trait]
-impl Members for sqlx::PgPool {
-    async fn left(&self, user: &str) -> anyhow::Result<bool> {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT FROM member.member m JOIN member.member_current c USING (member_id) \
-             WHERE m.zitadel_sub = $1 AND c.left_at IS NOT NULL)",
-        )
-        .bind(user)
-        .fetch_one(self)
-        .await?)
-    }
-}
-
 /// Why no one is signed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Turned {
@@ -139,8 +119,6 @@ pub enum Turned {
     Locked,
     /// The name rests for up to a minute after [`WRONG_A_MINUTE`] wrong passwords, whether a user has it or not.
     Resting,
-    /// The member left. Said only to one who proved the sign-in theirs, so no one learns it of another.
-    Left,
     /// The provider gave no e-mail, which a new member needs.
     NeedsEmail,
 }
@@ -185,7 +163,6 @@ impl WrongPasswords {
 /// The members' sign-in.
 pub struct SignIn {
     directory: Arc<dyn Directory>,
-    members: Arc<dyn Members>,
     organization: String,
     clients: Vec<String>,
     origins: Vec<String>,
@@ -202,19 +179,17 @@ fn an_id(value: &str) -> bool {
 }
 
 impl SignIn {
-    /// Sign-ins to `organization` through `directory`, but for whom `members` says left, for the member apps
-    /// `clients`, sending a person back only to `origins` (the browser origins).
+    /// Sign-ins to `organization` through `directory` for the member apps `clients`, sending a person back only to
+    /// `origins` (the browser origins).
     #[must_use]
     pub fn new(
         directory: Arc<dyn Directory>,
-        members: Arc<dyn Members>,
         organization: String,
         clients: Vec<String>,
         origins: Vec<String>,
     ) -> Self {
         Self {
             directory,
-            members,
             organization,
             clients,
             origins,
@@ -242,15 +217,14 @@ impl SignIn {
             == Some(self.organization.as_str()))
     }
 
-    /// Finishes `request` with what a check of `user` answered.
+    /// Finishes `request` with what a check of a member's user answered. One suspended or who left signs in too: the
+    /// web asks what they are (`/v1/me/standing`).
     async fn finish(
         &self,
         request: &str,
-        user: &str,
         checked: Checked,
     ) -> anyhow::Result<Result<String, Turned>> {
         Ok(match checked {
-            Checked::Session(_) if self.members.left(user).await? => Err(Turned::Left),
             Checked::Session(session) => self
                 .directory
                 .callback(request, &session)
@@ -317,7 +291,7 @@ impl SignIn {
             return Ok(Err(Turned::Refused));
         }
         let checked = self.directory.password_session(&user, password).await?;
-        self.finish(request, &user, checked).await
+        self.finish(request, checked).await
     }
 
     /// Starts an external login with `idp`, back to `success` or `failure`: the provider's URL, or `Err(turned)`.
@@ -401,7 +375,7 @@ impl SignIn {
             (None, None) => bail!("Zitadel's intent names no user and makes none"),
         };
         let checked = self.directory.intent_session(&user, intent, token).await?;
-        self.finish(request, &user, checked).await
+        self.finish(request, checked).await
     }
 }
 

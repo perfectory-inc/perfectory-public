@@ -198,6 +198,11 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "me/identity",
     methods: ["POST"],
   },
+  comeBack: {
+    sourcePolicyId: "gongzzang.api_proxy.come_back",
+    targetPath: "me/return",
+    methods: ["POST"],
+  },
   consents: {
     sourcePolicyId: "gongzzang.api_proxy.consents",
     targetPath: "me/consents",
@@ -466,6 +471,12 @@ export const apiProxyClient = {
       api.post("me/identity", toJsonRequestOptions(options)),
     postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
       api.post("me/identity", toJsonRequestOptions(options)).json<T>(),
+  },
+  comeBack: {
+    post: (options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/return", toJsonRequestOptions(options)),
+    postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
+      api.post("me/return", toJsonRequestOptions(options)).json<T>(),
   },
   consents: {
     get: (options?: ApiProxyRequestOptions) => api.get("me/consents", options),

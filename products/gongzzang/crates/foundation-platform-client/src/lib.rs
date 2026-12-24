@@ -8,7 +8,8 @@ mod pass;
 pub use member::{
     Consent, ConsentAction, ConsentTerms, Consented, IdentityRecorded, IdentityVerification,
     IdentityVerificationStarted, MemberApiClient, MemberApiConfigError, MemberApiError,
-    MemberApiHttpError, MemberInterest, MemberNotification, MemberRef, SignInAnswer, SignedUp,
+    MemberApiHttpError, MemberInterest, MemberNotification, NoMember, SignInAnswer, SignInState,
+    SignedUp, Standing, Suspension,
 };
 pub use pass::{
     PlatformApiAnswer, PlatformApiCall, PlatformApiClient, PlatformApiConfigError, PlatformApiError,

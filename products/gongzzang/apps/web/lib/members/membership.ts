@@ -9,6 +9,7 @@ import { isHTTPError } from "ky";
 import { z } from "zod";
 import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
 import { refusalOf } from "@/lib/api/refusal";
+import { ROUTES } from "@/lib/routes";
 
 export const TERMS_KINDS = [
   "terms_of_service",
@@ -54,18 +55,43 @@ const ConsentActionSchema = z.object({
 
 export type ConsentAction = z.infer<typeof ConsentActionSchema>;
 
+const SuspensionSchema = z.object({
+  /** 저절로 풀리는 때. 끝이 정해지지 않았으면 null. */
+  until: z.string().nullable(),
+  /** 어긴 약관의 항(회원 계약 `SuspensionRule`). */
+  rule: z.string().nullable(),
+});
+
+export type Suspension = z.infer<typeof SuspensionSchema>;
+
 const MembershipSchema = z.object({
-  member: z.boolean(),
+  /** 가입 전, 회원, 정지된 회원, 탈퇴한 회원(회원 계약 `SignInState`). */
+  state: z.enum(["none", "member", "suspended", "left"]),
   /** 본인인증을 가진 회원인가. 회원인데 false 면 옛 공짱에서 CI 없이 가져온 회원이라 한 번 본인인증해요. */
   identity_verified: z.boolean(),
+  suspension: SuspensionSchema.nullable(),
+  /** 탈퇴한 회원이 돌아올 수 있는 마지막 때. */
+  may_return_until: z.string().nullable(),
   terms: ConsentActionSchema,
 });
 
-/** 회원이 아니면 `terms` 는 가입이 묻는 지금의 판, 회원이면 그 가운데 아직 동의하지 않은 판. */
+/** `terms` 는 회원이면 가입의 판 가운데 아직 동의하지 않은 판, 아니면 가입이 묻는 지금의 판. */
 export type Membership = z.infer<typeof MembershipSchema>;
 
 export function parseMembership(json: unknown): Membership {
   return MembershipSchema.parse(json);
+}
+
+/**
+ * 로그인한 사람이 먼저 답할 화면, 없으면 null. 한 사람은 한 회원이라 옛 공짱에서 CI 없이 온 회원은 한 번 본인인증하고,
+ * 약관은 가입의 필수 판만 여기서 물어요. 정지된 회원에게는 아무것도 묻지 않아요.
+ */
+export function firstToAnswer(membership: Membership): string | null {
+  if (membership.state === "none") return ROUTES.signUp;
+  if (membership.state === "left") return ROUTES.comeBack;
+  if (membership.state === "suspended") return null;
+  if (!membership.identity_verified) return ROUTES.identity;
+  return membership.terms.required.length > 0 ? ROUTES.consents : null;
 }
 
 /** 필수 판을 모두 골랐는지. */
@@ -78,14 +104,10 @@ export async function fetchMembership(): Promise<Membership> {
   return parseMembership(await apiProxyClient.membership.getJson<unknown>());
 }
 
-/**
- * 가입 결과. 본인인증의 사람이 이미 회원이면 이 로그인 수단을 그 회원에 붙여 `linked`(다시 로그인), 그 회원이
- * 탈퇴해 지우는 중이면 `leaving`.
- */
+/** 가입 결과. 본인인증의 사람이 이미 회원이면 이 로그인 수단을 그 회원에 붙여 `linked`(다시 로그인). */
 export type SignUpResult =
   | { readonly kind: "joined" }
   | { readonly kind: "linked" }
-  | { readonly kind: "leaving" }
   | { readonly kind: "consentRequired"; readonly terms: ConsentAction }
   | { readonly kind: "refused"; readonly message: string | null };
 
@@ -109,7 +131,13 @@ export async function recordIdentity(identityToken: string): Promise<SignUpResul
   );
 }
 
-/** 가입·본인인증 기록의 답: 이어 붙였거나 탈퇴 처리 중이면 그 종류, 그 밖의 거절은 공짱 API 의 사유. */
+/** `POST /me/return` — 탈퇴한 회원이 본인인증하고 돌아와요. 거절은 플랫폼의 `code` 로 던져요. */
+export async function comeBack(identityToken: string): Promise<SignUpResult> {
+  await apiProxyClient.comeBack.post({ json: { identity_token: identityToken } });
+  return { kind: "joined" };
+}
+
+/** 가입·본인인증 기록의 답: 이어 붙였으면 그 종류, 그 밖의 거절은 공짱 API 의 사유. */
 async function answered(call: () => Promise<unknown>): Promise<SignUpResult> {
   try {
     await call();
@@ -118,7 +146,6 @@ async function answered(call: () => Promise<unknown>): Promise<SignUpResult> {
     if (!isHTTPError(error)) throw error;
     const problem = problemOf(error);
     if (problem.type?.endsWith("/member-linked")) return { kind: "linked" };
-    if (problem.type?.endsWith("/member-leaving")) return { kind: "leaving" };
     if (problem.terms) return { kind: "consentRequired", terms: problem.terms };
     return { kind: "refused", message: problem.title ?? null };
   }

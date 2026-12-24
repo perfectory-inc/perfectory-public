@@ -3,16 +3,15 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { getTranslations } from "next-intl/server";
 import { MemberMenu } from "@/components/layout/member-menu";
+import { SuspendedNotice } from "@/components/members/suspended-notice";
 import { NotificationBell } from "@/components/notifications/notification-bell";
+import { firstToAnswer } from "@/lib/members/membership";
 import { fetchServerMembership } from "@/lib/members/membership-server";
 import { API, ROUTES } from "@/lib/routes";
 import { SignedInProvider } from "@/lib/session/signed-in";
 import type { SessionData } from "@/lib/session/store";
 
 // cast: typed route generation (next build) 전 단계에서도 타입 오류 없이 redirect 가능
-const SIGN_UP_ROUTE = ROUTES.signUp as Route;
-const CONSENTS_ROUTE = ROUTES.consents as Route;
-const IDENTITY_ROUTE = ROUTES.identity as Route;
 const LISTINGS_ROUTE = ROUTES.listings.index as Route;
 const COMPLEXES_ROUTE = ROUTES.complexes.index as Route;
 const BOOKMARKS_ROUTE = ROUTES.me.bookmarks as Route;
@@ -37,22 +36,12 @@ export async function SiteFrame({
 }): Promise<React.ReactElement> {
   const t = await getTranslations("common");
   const tProfile = await getTranslations("auth.profile");
-  if (session) {
-    // The API refuses a non-member on every call (403), so this is a guide to sign-up, not the guard: when the
-    // API cannot answer, the page shows its own errors instead of a sign-up that could not complete either.
-    const membership = await fetchServerMembership(session).catch(() => null);
-    if (membership && !membership.member) {
-      redirect(SIGN_UP_ROUTE);
-    }
-    // One person is one member: a member imported from the old Gongzzang without a CI verifies once.
-    if (membership && !membership.identity_verified) {
-      redirect(IDENTITY_ROUTE);
-    }
-    // Only joining's required versions are asked at sign-in; another action's are asked when it is taken.
-    if (membership && membership.terms.required.length > 0) {
-      redirect(CONSENTS_ROUTE);
-    }
-  }
+  // The API refuses who may not act on every call (403), so this is a guide, not the guard: when the API cannot
+  // answer, the page shows its own errors instead of a sign-up that could not complete either.
+  const membership = session && (await fetchServerMembership(session).catch(() => null));
+  const next = membership && firstToAnswer(membership);
+  if (next) redirect(next as Route);
+  const suspended = membership?.state === "suspended";
   return (
     <SignedInProvider signedIn={session !== null}>
       {/* One viewport: the header and the page share it, so a page that fills its height (the maps) does
@@ -72,14 +61,18 @@ export async function SiteFrame({
           </nav>
           {session ? (
             <div className="flex items-center md:gap-3">
-              <NotificationBell />
+              {!suspended && <NotificationBell />}
               <MemberMenu>
-                <Link href={BOOKMARKS_ROUTE} className={MENU_LINK}>
-                  {t("nav.bookmarks")}
-                </Link>
-                <Link href={MY_LISTINGS_ROUTE} className={MENU_LINK}>
-                  {t("nav.myListings")}
-                </Link>
+                {!suspended && (
+                  <>
+                    <Link href={BOOKMARKS_ROUTE} className={MENU_LINK}>
+                      {t("nav.bookmarks")}
+                    </Link>
+                    <Link href={MY_LISTINGS_ROUTE} className={MENU_LINK}>
+                      {t("nav.myListings")}
+                    </Link>
+                  </>
+                )}
                 <Link href={PROFILE_ROUTE} className={MENU_LINK}>
                   {tProfile("title")}
                 </Link>
@@ -96,6 +89,7 @@ export async function SiteFrame({
             </Link>
           )}
         </header>
+        {suspended && <SuspendedNotice suspension={membership.suspension} />}
         <div className="min-h-0 flex-1 overflow-y-auto">{children}</div>
       </div>
     </SignedInProvider>

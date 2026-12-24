@@ -1,32 +1,95 @@
-//! Staff suspend a member, or lift it (이용약관 제12조), holding an `x-member.suspension_staff` role.
+//! Staff suspend a member until a day, or with no end, for breaking a rule of the terms (이용약관 제11조·제12조), and
+//! lift it. They hold an `x-member.suspension_staff` role.
 //!
-//! The store decides: `member.acting_member` leaves a suspended member out, so their next request finds no member,
-//! here and in every service that asks who the caller is. The sign-in directory follows: it refuses the suspended
-//! user's new sign-ins and renewals. Each decision is a version naming the staff member and the reason; the audit event
-//! names the version, never the reason.
+//! The store decides, and a day that is past needs no one to lift it: `member.acting_member` leaves a suspended member
+//! out, so their next request is refused, here and in every service that asks who the caller is. They still sign in, see
+//! why and until when, see what is theirs, take a consent back, write to us and leave. Each decision is kept with who and
+//! why; the audit event names its version, never the note. Who leaves suspended and joins again is suspended to the same
+//! day ([`carry`]).
 
 use axum::extract::State;
-use serde::Deserialize;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
-use service_shell::{Caller, Json, Path, Problem, Staff};
-use sqlx::PgPool;
+use service_shell::{Caller, Json, Path, Staff};
+use sqlx::{PgConnection, PgPool};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::staff::{evidence, is_member};
-use crate::{audit, contract, refusal::Reason, Answer, AppState};
+use crate::staff::evidence;
+use crate::{audit, erasure, refusal::Reason, Answer, AppState};
 
-/// The body of a decision (`StaffMemberSuspension`). No `Debug`: the reason may name a person.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct StaffMemberSuspension {
-    /// Suspend, or lift it.
-    pub suspended: bool,
-    /// Why.
-    pub reason: String,
+/// 회원이 어긴 약관의 항(제11조).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[schema(as = SuspensionRule)]
+pub enum Rule {
+    /// 허위·과장 매물, 남의 매물 복제.
+    FalseListing,
+    /// 남의 이름을 쓰거나 인증을 속이려 함.
+    Impersonation,
+    /// 자동화된 수단으로 정보를 대량 수집.
+    Scraping,
+    /// 서비스 운영 방해.
+    Disruption,
+    /// 다른 이용자의 개인정보 수집·공개.
+    PersonalData,
 }
 
-/// Records that `staff` suspends `member_id` or lifts it; one already so keeps its version. Their sign-in's subject, or
-/// `None` when they are no member now.
+/// 회원의 지금 정지.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct Suspension {
+    /// 끝나는 때. 끝이 없으면 null.
+    #[schema(required = true)]
+    pub until: Option<DateTime<Utc>>,
+    /// 어긴 항. 항을 적기 전의 정지면 null.
+    #[schema(required = true)]
+    pub rule: Option<Rule>,
+}
+
+/// 직원이 회원을 정지한다. 이미 정지된 회원이면 끝나는 때와 까닭이 이것으로 바뀐다.
+// No `Debug`: the note may name a person.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewSuspension {
+    /// 끝나는 때. 그때가 지나면 저절로 풀린다. 끝을 두지 않으면 null.
+    #[schema(required = true)]
+    pub until: Option<DateTime<Utc>>,
+    /// 어긴 항. 회원에게 보인다.
+    pub rule: Rule,
+    /// 직원의 메모. 회원에게 보이지 않는다. 개인정보(실명·연락처)는 적지 않는다.
+    #[schema(min_length = 1, max_length = 2000)]
+    pub note: String,
+}
+
+/// 직원이 정지를 푼다.
+// No `Debug`: the note may name a person.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct EndedSuspension {
+    /// 직원의 메모. 회원에게 보이지 않는다.
+    #[schema(min_length = 1, max_length = 2000)]
+    pub note: String,
+}
+
+/// The suspension of `member_id`, a member who may have left, as it stands now.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn now(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Option<Suspension>> {
+    let row: Option<(Option<DateTime<Utc>>, Option<Rule>)> = sqlx::query_as(
+        "SELECT nullif(suspended_until, 'infinity'), suspension_rule FROM member.member \
+         WHERE member_id = $1 AND suspended_until > now()",
+    )
+    .bind(member_id)
+    .fetch_optional(reads)
+    .await?;
+    Ok(row.map(|(until, rule)| Suspension { until, rule }))
+}
+
+/// Records what `staff` decided of `member_id`: `suspension`, or its end. Whether they are a member, one who left and
+/// may come back too; an end of none is not recorded.
 ///
 /// # Errors
 /// The store cannot be read or written.
@@ -34,81 +97,145 @@ pub async fn decide(
     pool: &PgPool,
     staff: &str,
     member_id: Uuid,
-    suspended: bool,
-    reason: &str,
-) -> sqlx::Result<Option<String>> {
+    suspension: Option<&Suspension>,
+    note: &str,
+) -> sqlx::Result<bool> {
     let mut tx = pool.begin().await?;
-    if !is_member(&mut tx, member_id).await? {
-        return Ok(None);
-    }
-    let subject: String =
-        sqlx::query_scalar("SELECT zitadel_sub FROM member.member WHERE member_id = $1")
-            .bind(member_id)
-            .fetch_one(&mut *tx)
-            .await?;
-    // Two decisions at once: the second's version is taken already, and it fails.
-    let version: Option<i32> = sqlx::query_scalar(
-        "INSERT INTO member.member_suspension (member_id, version, suspended, staff_subject, reason) \
-         SELECT $1, coalesce(max(version), 0) + 1, $2, $3, $4 FROM member.member_suspension WHERE member_id = $1 \
-         HAVING coalesce((array_agg(suspended ORDER BY version DESC))[1], false) <> $2 RETURNING version",
+    // Not while their rows go: the suspension would be missing from what is kept of them.
+    erasure::lock(&mut tx, member_id).await?;
+    // Who left may come back, or join again, only by their verification.
+    let here: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.member m \
+         WHERE m.member_id = $1 AND m.version IS NOT NULL AND m.member_id <> member.canary_id() \
+         AND (m.left_at IS NULL OR EXISTS \
+             (SELECT FROM member.identity_verification v WHERE v.member_id = m.member_id)))",
     )
     .bind(member_id)
-    .bind(suspended)
-    .bind(staff)
-    .bind(reason)
-    .fetch_optional(&mut *tx)
+    .fetch_one(&mut *tx)
     .await?;
-    if let Some(version) = version {
-        audit(
-            &mut tx,
-            if suspended {
-                "member.staff_suspend"
-            } else {
-                "member.staff_restore"
-            },
-            &format!("staff:{staff}"),
-            &member_id.to_string(),
-            &json!({ "version": version, "reason": true }),
-        )
-        .await?;
+    if !here {
+        return Ok(false);
     }
+    if suspension.is_none() && now(&mut tx, member_id).await?.is_none() {
+        return Ok(true);
+    }
+    let version: i32 = sqlx::query_scalar(
+        "INSERT INTO member.member_suspension \
+             (member_id, version, suspended, suspended_until, rule, staff_subject, reason) \
+         SELECT $1, coalesce(max(version), 0) + 1, $2, CASE WHEN $2 THEN coalesce($3, 'infinity') END, $4, $5, $6 \
+         FROM member.member_suspension WHERE member_id = $1 RETURNING version",
+    )
+    .bind(member_id)
+    .bind(suspension.is_some())
+    .bind(suspension.and_then(|suspension| suspension.until))
+    .bind(suspension.and_then(|suspension| suspension.rule))
+    .bind(staff)
+    .bind(note)
+    .fetch_one(&mut *tx)
+    .await?;
+    audit(
+        &mut tx,
+        if suspension.is_some() {
+            "member.staff_suspend"
+        } else {
+            "member.staff_restore"
+        },
+        &format!("staff:{staff}"),
+        &member_id.to_string(),
+        &json!({ "version": version, "reason": true }),
+    )
+    .await?;
     tx.commit().await?;
-    Ok(Some(subject))
+    Ok(true)
 }
 
-/// 직원이 회원을 정지하거나 정지를 푼다. 다음 요청부터 그 회원은 회원·매물 서비스에서 회원이 아니고, 새 로그인과 로그인 갱신도 거절된다. 까닭은 판에 남고 감사 기록에는 판 번호만 싣는다. 이미 그 상태면 판을 더하지 않는다.
+/// Suspends `member_id`, now the person whose CI's HMAC is `ci_hmac`, as that person was when they left before, unless
+/// they are suspended for as long already.
+///
+/// # Errors
+/// The store cannot be read or written.
+pub(crate) async fn carry(
+    tx: &mut PgConnection,
+    member_id: Uuid,
+    ci_hmac: &[u8],
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO member.member_suspension \
+             (member_id, version, suspended, suspended_until, rule, staff_subject, reason) \
+         SELECT m.member_id, (SELECT coalesce(max(version), 0) + 1 FROM member.member_suspension WHERE member_id = $1), \
+                true, l.suspended_until, l.suspension_rule, 'service', 'rejoined' \
+         FROM member.left_identity l JOIN member.member m ON m.member_id = $1 \
+         WHERE l.ci_hmac = $2 AND l.suspended_until > greatest(now(), m.suspended_until) \
+         ORDER BY l.left_at DESC LIMIT 1",
+    )
+    .bind(member_id)
+    .bind(ci_hmac)
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// 직원이 회원을 정한 날까지, 또는 끝 없이 정지한다. 다음 요청부터 그 회원은 보기만 하고 새로 하는 일은 모두 거절된다. 로그인은 되어 까닭과 끝나는 날을 보고, 내 정보·동의·문의·탈퇴는 그대로 쓴다. 감사 기록에는 메모가 남지 않는다.
 #[utoipa::path(
     post,
     path = "/v1/staff/members/{member_id}/suspension",
     operation_id = "staffSuspendMember",
-    request_body = contract::StaffMemberSuspension,
+    request_body = NewSuspension,
     responses(
-        (status = 200, description = "지금 상태.", body = contract::MemberSuspension),
-        (status = 404, description = "그런 회원이 없거나 탈퇴했다."),
-        (status = 422, description = "까닭이 비었거나 2000자를 넘는다."),
+        (status = 200, description = "지금의 정지.", body = Suspension),
+        (status = 404, description = "그런 회원이 없다."),
+        (status = 422, description = "code: evidence_invalid 메모가 비었거나 2000자를 넘는다, suspension_over 끝나는 때가 이미 지났다."),
     )
 )]
 pub(crate) async fn suspend(
     State(state): State<AppState>,
     caller: Caller<Staff>,
     Path(member_id): Path<Uuid>,
-    Json(StaffMemberSuspension { suspended, reason }): Json<StaffMemberSuspension>,
-) -> Answer {
-    let reason = evidence(&reason).ok_or(Reason::EvidenceInvalid)?;
-    let logins = state.directory()?;
-    let subject = decide(&state.pool, &caller.staff_id, member_id, suspended, reason)
-        .await?
-        .ok_or(Reason::NoSuchMember)?;
-    // The store has decided already: sent again, the request finishes what the directory missed.
-    logins
-        .set_active(&subject, !suspended)
-        .await
-        .map_err(|error| {
-            Problem::unavailable(
-                error.context("the sign-in directory did not follow a member's suspension"),
-            )
-        })?;
-    Ok(Json(
-        json!({ "member_id": member_id, "suspended": suspended }),
-    ))
+    Json(NewSuspension { until, rule, note }): Json<NewSuspension>,
+) -> Answer<Json<Suspension>> {
+    let note = evidence(&note).ok_or(Reason::EvidenceInvalid)?;
+    if until.is_some_and(|until| until <= Utc::now()) {
+        return Err(Reason::SuspensionOver.into());
+    }
+    let suspension = Suspension {
+        until,
+        rule: Some(rule),
+    };
+    let found = decide(
+        &state.pool,
+        &caller.staff_id,
+        member_id,
+        Some(&suspension),
+        note,
+    )
+    .await?;
+    if !found {
+        return Err(Reason::NoSuchMember.into());
+    }
+    Ok(Json(suspension))
+}
+
+/// 직원이 정지를 푼다. 정지되지 않은 회원이면 아무것도 바뀌지 않는다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/members/{member_id}/suspension/end",
+    operation_id = "staffEndSuspension",
+    request_body = EndedSuspension,
+    responses(
+        (status = 204, description = "정지되어 있지 않다."),
+        (status = 404, description = "그런 회원이 없다."),
+        (status = 422, description = "메모가 비었거나 2000자를 넘는다."),
+    )
+)]
+pub(crate) async fn end(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+    Path(member_id): Path<Uuid>,
+    Json(EndedSuspension { note }): Json<EndedSuspension>,
+) -> Answer<axum::http::StatusCode> {
+    let note = evidence(&note).ok_or(Reason::EvidenceInvalid)?;
+    if !decide(&state.pool, &caller.staff_id, member_id, None, note).await? {
+        return Err(Reason::NoSuchMember.into());
+    }
+    Ok(axum::http::StatusCode::NO_CONTENT)
 }

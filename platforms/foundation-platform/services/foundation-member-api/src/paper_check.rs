@@ -185,10 +185,10 @@ async fn load_member(state: &AppState) -> anyhow::Result<Uuid> {
         .map(|(subject, _)| subject)
         .min()
         .context("there is no load member")?;
-    let (member_id, _) = synthetic::member_ref(state, subject)
+    let load = synthetic::known(state, subject)
         .await?
         .context("the load member was not made")?;
-    Ok(member_id)
+    Ok(load.member_id)
 }
 
 /// Uploads each paper as the first load member and reads what the service kept of it.

@@ -10,7 +10,7 @@ use axum::http::{header, request::Parts, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Extension;
 use foundation_platform_client::{PlatformApiCall, PlatformApiClient};
-use product_identity_infrastructure::middleware::AuthenticatedUser;
+use product_identity_infrastructure::middleware::{AuthenticatedUser, MemberToken, SignedIn};
 
 use crate::http::problem::{problem, ProblemResponse};
 
@@ -25,7 +25,27 @@ pub async fn pass_to_platform(
     call: Parts,
     body: Bytes,
 ) -> Result<Response, ProblemResponse> {
-    let platform = platform.as_deref().ok_or_else(|| {
+    pass(platform.as_deref(), &auth.token, &call, &body).await
+}
+
+/// 아직·더는 회원이 아닐 수 있는, 로그인한 사람의 요청을 플랫폼 서비스로 그대로.
+#[tracing::instrument(skip_all, fields(route = call.extensions.get::<MatchedPath>().map(MatchedPath::as_str)))]
+pub async fn pass_signed_in(
+    State(platform): State<Platform>,
+    Extension(signed_in): Extension<SignedIn>,
+    call: Parts,
+    body: Bytes,
+) -> Result<Response, ProblemResponse> {
+    pass(platform.as_deref(), &signed_in.token, &call, &body).await
+}
+
+async fn pass(
+    platform: Option<&PlatformApiClient>,
+    token: &MemberToken,
+    call: &Parts,
+    body: &[u8],
+) -> Result<Response, ProblemResponse> {
+    let platform = platform.ok_or_else(|| {
         problem(
             "platform-api-unavailable",
             "서비스가 연결되지 않았어요",
@@ -51,7 +71,7 @@ pub async fn pass_to_platform(
         body: body.to_vec(),
     };
     let answer = platform
-        .send(passed, auth.token.as_str())
+        .send(passed, token.as_str())
         .await
         .map_err(|error| {
             tracing::error!(error = %error, "platform API call failed");

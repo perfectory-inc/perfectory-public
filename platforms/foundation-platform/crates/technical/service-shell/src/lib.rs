@@ -37,7 +37,8 @@ pub mod request;
 pub mod run;
 
 pub use access::{
-    Caller, Door, Identities, Member, Members, Public, Service, SignedIn, Staff, Tokens,
+    Caller, Door, Identities, Member, MemberEvenSuspended, Members, Public, Service, SignedIn,
+    Staff, Standing, Tokens,
 };
 pub use api::{Api, Behind};
 pub use page::{Page, PageQuery};

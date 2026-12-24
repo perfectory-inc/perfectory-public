@@ -13,7 +13,7 @@ use crate::backend_rate_limit::{
     self, enforce_backend_rate_limit, BackendRateLimitState, PgBackendRateLimiter,
 };
 use crate::route_policy::RoutePolicies;
-use crate::routes::platform::{pass_to_platform, Platform};
+use crate::routes::platform::{pass_signed_in, pass_to_platform, Platform};
 use crate::settings::Settings;
 use crate::startup::{
     build_client_ip_source, build_internal_auth_secret, build_verifier, connect_postgres,
@@ -109,7 +109,7 @@ async fn async_main() -> Result<(), StartupError> {
 
     let platform_router: Router<()> = listing_routes()
         .with_state(listing_api)
-        .merge(member_routes().with_state(member_api))
+        .merge(member_routes().with_state(member_api.clone()))
         .layer(middleware::from_fn_with_state(
             backend_authorization_state.clone(),
             enforce_backend_roles,
@@ -149,8 +149,13 @@ async fn async_main() -> Result<(), StartupError> {
     let membership_state = routes::membership::MembershipState {
         members: members.clone(),
     };
-    let sign_up_router: Router<()> = sign_up_routes()
-        .with_state(membership_state.clone())
+    let signed_in_router: Router<()> = signed_in_routes()
+        .with_state(membership_state)
+        .merge(
+            Router::new()
+                .route("/me/return", post(pass_signed_in))
+                .with_state(member_api),
+        )
         .layer(middleware::from_fn_with_state(
             backend_authorization_state.clone(),
             enforce_backend_roles,
@@ -163,25 +168,6 @@ async fn async_main() -> Result<(), StartupError> {
             auth_state.clone(),
             signed_in_layer,
         ));
-    let consents_router: Router<()> = Router::new()
-        .route(
-            "/me/consents",
-            get(routes::membership::consents).post(routes::membership::answer),
-        )
-        .with_state(membership_state)
-        .layer(middleware::from_fn_with_state(
-            backend_authorization_state.clone(),
-            enforce_backend_roles,
-        ))
-        .layer(middleware::from_fn_with_state(
-            backend_rate_limit_state.clone(),
-            enforce_backend_rate_limit,
-        ))
-        .layer(middleware::from_fn_with_state(
-            auth_state.clone(),
-            auth_layer,
-        ));
-
     let notifications_state = routes::notifications::NotificationsState {
         members: members.clone(),
     };
@@ -246,8 +232,7 @@ async fn async_main() -> Result<(), StartupError> {
         .merge(platform_router)
         .merge(bookmarks_router)
         .merge(notifications_router)
-        .merge(sign_up_router)
-        .merge(consents_router)
+        .merge(signed_in_router)
         .merge(internal)
         .layer(client_ip_source.into_extension())
         .layer(TraceLayer::new_for_http())
@@ -339,8 +324,9 @@ fn member_routes() -> Router<Platform> {
         .route("/invites/{code}/join", post(pass_to_platform))
 }
 
-/// 가입까지의 경로: 아직 회원이 아닐 수 있어 로그인만 확인해요(`signed_in_layer`). 본인인증이 가입보다 먼저예요.
-fn sign_up_routes() -> Router<routes::membership::MembershipState> {
+/// 로그인만 확인하는 경로(`signed_in_layer`): 아직 회원이 아닌 사람의 가입까지(본인인증이 가입보다 먼저예요)와, 정지된
+/// 회원도 하는 동의 관리. 누구에게 여는지는 회원 서비스가 정해요.
+fn signed_in_routes() -> Router<routes::membership::MembershipState> {
     Router::new()
         .route("/me/membership", get(routes::membership::membership))
         .route(
@@ -349,6 +335,10 @@ fn sign_up_routes() -> Router<routes::membership::MembershipState> {
         )
         .route("/me/sign-up", post(routes::membership::sign_up))
         .route("/me/identity", post(routes::membership::record_identity))
+        .route(
+            "/me/consents",
+            get(routes::membership::consents).post(routes::membership::answer),
+        )
 }
 
 #[cfg(test)]
@@ -360,17 +350,18 @@ mod tests {
     use product_identity_infrastructure::middleware::{MemberToken, SignedIn};
     use tower::ServiceExt as _;
 
-    use super::sign_up_routes;
+    use super::signed_in_routes;
     use crate::routes::membership::MembershipState;
 
-    /// A person with a sign-in and no member yet reaches the member service on every step of a sign-up.
+    /// A person with a sign-in and no member yet reaches the member service on every step of a sign-up, as one suspended
+    /// does with their consents.
     #[tokio::test]
-    async fn every_step_of_a_sign_up_takes_someone_who_is_no_member_yet() {
+    async fn the_routes_of_a_sign_in_take_someone_who_is_no_member_who_may_act() {
         let claims = serde_json::from_value(serde_json::json!({
             "sub": "a-sign-in", "jti": "a-token", "exp": 0, "iss": "an-issuer", "aud": "a-project",
         }))
         .unwrap();
-        let app = sign_up_routes()
+        let app = signed_in_routes()
             .with_state(MembershipState { members: None })
             .layer(axum::Extension(SignedIn {
                 claims,
@@ -383,6 +374,7 @@ mod tests {
             ),
             ("/me/sign-up", r#"{"consents":[],"identity_token":"a.b"}"#),
             ("/me/identity", r#"{"identity_token":"a.b"}"#),
+            ("/me/consents", r#"{"answers":[]}"#),
         ] {
             let request = Request::post(path)
                 .header("content-type", "application/json")

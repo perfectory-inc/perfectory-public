@@ -8,9 +8,10 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use foundation_platform_client::{
-    Consent, ConsentAction, ConsentTerms, Consented, IdentityRecorded, SignedUp,
+    Consent, ConsentAction, ConsentTerms, Consented, IdentityRecorded, SignInState, SignedUp,
+    Standing,
 };
-use product_identity_infrastructure::middleware::{AuthenticatedUser, SignedIn};
+use product_identity_infrastructure::middleware::SignedIn;
 use serde::{Deserialize, Serialize};
 
 use super::members::{client, refused, Members};
@@ -29,10 +30,9 @@ pub struct MembershipState {
 /// `GET /me/membership` 응답.
 #[derive(Debug, Serialize)]
 pub struct MembershipResponse {
-    /// 이미 회원이면 true.
-    pub member: bool,
-    /// 본인인증을 가진 회원이면 true. 회원인데 false 면 웹이 본인인증 화면으로 보내요.
-    pub identity_verified: bool,
+    /// 이 로그인의 지금: 가입 전, 회원, 정지, 탈퇴. 본인인증이 없는 회원은 웹이 본인인증 화면으로 보내요.
+    #[serde(flatten)]
+    pub standing: Standing,
     /// 가입의 판: 회원이 아니면 가입 화면이 묻는 지금의 판 전부, 회원이면 아직 동의하지 않은 판.
     pub terms: ConsentAction,
 }
@@ -46,8 +46,12 @@ pub async fn membership(
     // Only a dev server runs without the member service, and there every sign-in is a member (`DevMembers`).
     let Some(members) = state.members.as_deref() else {
         return Ok(Json(MembershipResponse {
-            member: true,
-            identity_verified: true,
+            standing: Standing {
+                state: SignInState::Member,
+                identity_verified: true,
+                suspension: None,
+                may_return_until: None,
+            },
             terms: ConsentAction {
                 action: MEMBERSHIP.to_owned(),
                 published: true,
@@ -58,23 +62,18 @@ pub async fn membership(
         }));
     };
     let token = signed_in.token.as_str();
-    let found = members
-        .member_ref(token)
+    let standing = members
+        .standing(token)
         .await
         .map_err(|error| refused(&error))?;
-    let member = found.is_some();
-    let identity_verified = found.is_some_and(|member| member.identity_verified);
-    let terms = if member {
-        members.my_action_terms(token, MEMBERSHIP).await
-    } else {
-        members.action_terms(MEMBERSHIP).await
+    let terms = match standing.state {
+        SignInState::Member | SignInState::Suspended => {
+            members.my_action_terms(token, MEMBERSHIP).await
+        }
+        SignInState::None | SignInState::Left => members.action_terms(MEMBERSHIP).await,
     }
     .map_err(|error| refused(&error))?;
-    Ok(Json(MembershipResponse {
-        member,
-        identity_verified,
-        terms,
-    }))
+    Ok(Json(MembershipResponse { standing, terms }))
 }
 
 /// `POST /me/sign-up` 요청. 본인인증 토큰이 개인 값이라 `Debug` 가 없어요.
@@ -90,7 +89,7 @@ pub struct SignUpRequest {
 /// `POST /me/sign-up` — 가입의 필수 약관에 동의하고 가입해요. 새 회원이면 201, 이미 회원이면 200.
 ///
 /// 한 사람은 한 회원이라, 본인인증의 회원이 이미 있으면 이 로그인 수단을 그 회원에 붙이고
-/// `member-linked`(409, 다시 로그인)로 답해요. 그 회원이 탈퇴해 지우는 중이면 `member-leaving`(409). 필수 판이 빠졌으면
+/// `member-linked`(409, 다시 로그인)로 답해요. 그 회원의 정보를 지우는 중이면 `member-erasing`(409). 필수 판이 빠졌으면
 /// 회원 서비스가 본인인증을 쓰기 전에 거절해 `consent-required`(403, 남은 판)로 답해요.
 #[tracing::instrument(skip(state, signed_in, body))]
 pub async fn sign_up(
@@ -131,7 +130,12 @@ pub async fn sign_up(
         ),
         SignedUp::Leaving => (
             "member-leaving",
-            "탈퇴를 처리하고 있는 계정이에요. 처리가 끝난 다음 날부터 다시 가입할 수 있어요",
+            "탈퇴한 계정이에요. 화면을 새로 고치면 돌아올 수 있어요",
+            StatusCode::CONFLICT,
+        ),
+        SignedUp::Erasing => (
+            "member-erasing",
+            "탈퇴한 계정의 지난 정보를 지우고 있어요. 다 지운 뒤에 새로 가입할 수 있어요",
             StatusCode::CONFLICT,
         ),
         SignedUp::IdentityRefused => (
@@ -193,9 +197,9 @@ pub async fn record_identity(
             "이미 가입된 계정에 이 로그인 수단을 연결했어요. 다시 로그인해 주세요",
             StatusCode::CONFLICT,
         ),
-        IdentityRecorded::Leaving => (
-            "member-leaving",
-            "탈퇴를 처리하고 있는 계정이에요. 처리가 끝난 다음 날부터 다시 쓸 수 있어요",
+        IdentityRecorded::OtherLeft => (
+            "member-other-left",
+            "같은 분의 다른 계정이 탈퇴해 있어요. 그 계정으로 로그인하면 돌아올 수 있고, 지난 정보를 모두 지운 뒤에는 이 계정으로 할 수 있어요",
             StatusCode::CONFLICT,
         ),
         IdentityRecorded::Refused(outcome) if outcome == "identity_mismatch" => (
@@ -234,13 +238,13 @@ pub struct ConsentsResponse {
 }
 
 /// `GET /me/consents` — 동의 관리: 지금의 판과 회원의 답. 선택 판은 언제든 켜고 꺼요.
-#[tracing::instrument(skip(state, auth), fields(actor = %auth.member_id))]
+#[tracing::instrument(skip(state, signed_in))]
 pub async fn consents(
     State(state): State<MembershipState>,
-    Extension(auth): Extension<AuthenticatedUser>,
+    Extension(signed_in): Extension<SignedIn>,
 ) -> Result<Json<ConsentsResponse>, ProblemResponse> {
     let members = client(&state.members)?;
-    let token = auth.token.as_str();
+    let token = signed_in.token.as_str();
     let (terms, consents, membership) = tokio::try_join!(
         members.current_terms(),
         members.consents(token),
@@ -278,16 +282,16 @@ pub struct ConsentAnswer {
 }
 
 /// `POST /me/consents` — 회원이 판들에 답해요(로그인 때 물은 판, 행동이 물은 판, 동의 관리). 모두 받으면 204.
-#[tracing::instrument(skip(state, auth, body), fields(actor = %auth.member_id))]
+#[tracing::instrument(skip(state, signed_in, body))]
 pub async fn answer(
     State(state): State<MembershipState>,
-    Extension(auth): Extension<AuthenticatedUser>,
+    Extension(signed_in): Extension<SignedIn>,
     Json(body): Json<ConsentsRequest>,
 ) -> Result<StatusCode, ProblemResponse> {
     let members = client(&state.members)?;
     for answer in &body.answers {
         match members
-            .consent(auth.token.as_str(), &answer.terms_id, answer.given)
+            .consent(signed_in.token.as_str(), &answer.terms_id, answer.given)
             .await
             .map_err(|error| refused(&error))?
         {

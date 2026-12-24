@@ -48,6 +48,12 @@ pub enum AuthError {
     /// 로그인했지만 아직 회원이 아님 — 가입(`POST /me/sign-up`)이 먼저.
     #[error("not a member")]
     NotAMember,
+    /// 이용이 정지된 회원.
+    #[error("suspended")]
+    Suspended,
+    /// 탈퇴한 회원 — 돌아오기(`POST /me/return`)가 먼저.
+    #[error("left")]
+    Left,
     /// 발급자의 서명 키를 못 받음: 토큰이 틀렸다는 말이 아니라 503 이다.
     #[error("JWKS fetch failed: {0}")]
     JwksFetchFailed(String),
@@ -77,6 +83,8 @@ impl AuthError {
             Self::UserProvisioningFailed(_) => "AUTH_USER_PROVISION_FAILED",
             Self::InsufficientRole => "AUTH_INSUFFICIENT_ROLE",
             Self::NotAMember => "AUTH_NOT_A_MEMBER",
+            Self::Suspended => "AUTH_SUSPENDED",
+            Self::Left => "AUTH_LEFT",
             Self::JwksFetchFailed(_) => "AUTH_UNAVAILABLE",
         }
     }
@@ -100,6 +108,8 @@ impl AuthError {
             }
             Self::InsufficientRole => "이 작업을 수행할 권한이 부족해요",
             Self::NotAMember => "회원 가입이 필요해요",
+            Self::Suspended => "이용이 정지된 계정이라 할 수 없어요",
+            Self::Left => "탈퇴한 계정이에요. 본인인증을 하면 돌아올 수 있어요",
             Self::JwksFetchFailed(_) => "로그인을 확인하지 못했어요. 잠시 후 다시 시도해 주세요",
         }
     }
@@ -108,7 +118,9 @@ impl AuthError {
     #[must_use]
     pub const fn status(&self) -> StatusCode {
         match self {
-            Self::InsufficientRole | Self::NotAMember => StatusCode::FORBIDDEN,
+            Self::InsufficientRole | Self::NotAMember | Self::Suspended | Self::Left => {
+                StatusCode::FORBIDDEN
+            }
             Self::UserProvisioningFailed(_) => StatusCode::INTERNAL_SERVER_ERROR,
             Self::JwksFetchFailed(_) => StatusCode::SERVICE_UNAVAILABLE,
             _ => StatusCode::UNAUTHORIZED,

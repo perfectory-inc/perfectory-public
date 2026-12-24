@@ -144,6 +144,24 @@ pub(crate) async fn prove(state: &AppState, subject: &str, token: &str) -> Resul
     Ok(Proven { ci_hmac, name_hash })
 }
 
+/// Whether `ci_hmac` is of the person who is `member_id`.
+///
+/// # Errors
+/// The store cannot be read.
+pub(crate) async fn is_of(
+    pool: &sqlx::PgPool,
+    member_id: uuid::Uuid,
+    ci_hmac: &[u8],
+) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.identity_verification WHERE member_id = $1 AND ci_hmac = $2)",
+    )
+    .bind(member_id)
+    .bind(ci_hmac)
+    .fetch_one(pool)
+    .await
+}
+
 /// `text` without its spaces, as names are compared.
 pub(crate) fn compact(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
@@ -311,6 +329,7 @@ pub async fn record(
             .bind(name_hash)
             .execute(&mut *tx)
             .await?;
+            crate::suspension::carry(&mut tx, member_id, ci_hmac).await?;
             let member_id = member_id.to_string();
             crate::audit(
                 &mut tx,
@@ -334,7 +353,7 @@ pub async fn record(
     request_body = contract::IdentityRecord,
     responses(
         (status = 204, description = "이 회원이 그 본인인증을 가졌다(이미 같은 사람의 것을 가졌으면 이름만 새로 남는다)."),
-        (status = 409, description = "code linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). code leaving: 그 회원이 탈퇴해 지우기를 기다리는 중(정해 둔 기간이 지나 지운 뒤에 된다)."),
+        (status = 409, description = "code linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). code other_left: 그 회원이 탈퇴해 지우기를 기다리는 중(그 로그인으로 돌아오거나, 지운 뒤에 된다)."),
         (status = 422, description = "code identity_refused: 본인인증 기관이 토큰을 받지 않았다. identity_mismatch: 이 회원은 다른 사람의 본인인증을 가졌다."),
     )
 )]
@@ -359,6 +378,6 @@ pub(crate) async fn record_verification(
         Recorded::Verified => Ok(StatusCode::NO_CONTENT),
         Recorded::Mismatch => Err(Reason::IdentityMismatch.into()),
         Recorded::Linked => Err(Reason::Linked.into()),
-        Recorded::Leaving => Err(Reason::Leaving.into()),
+        Recorded::Leaving => Err(Reason::OtherLeft.into()),
     }
 }

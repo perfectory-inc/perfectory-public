@@ -7,8 +7,8 @@
 use std::collections::HashMap;
 
 use anyhow::{ensure, Context};
-use uuid::Uuid;
 
+use crate::me::{self, Known};
 use crate::{AppState, MemberKind, NewContact, NewMember, Proof};
 
 /// The synthetic sign-ins the settings name, subject to kind (`load` or `temporary`); none is no synthetic member.
@@ -30,13 +30,13 @@ pub fn kinds(value: Option<&str>) -> anyhow::Result<HashMap<String, String>> {
     Ok(kinds)
 }
 
-/// The member who signs in as `subject` and whether they count as verified, as `member_ref` answers; a synthetic
-/// sign-in with no member yet is made one first, with no contact.
+/// Who signs in as `subject`, as [`me::known`] answers; a synthetic sign-in with no member yet is made one first, with
+/// no contact.
 ///
 /// # Errors
 /// The store or the audit event fails.
-pub async fn member_ref(state: &AppState, subject: &str) -> anyhow::Result<Option<(Uuid, bool)>> {
-    let found = state.queries.member_ref(&state.pool, subject).await?;
+pub async fn known(state: &AppState, subject: &str) -> anyhow::Result<Option<Known>> {
+    let found = me::known(&state.pool, subject).await?;
     let (None, Some(kind)) = (&found, state.synthetic.get(subject)) else {
         return Ok(found);
     };
@@ -61,7 +61,7 @@ pub async fn member_ref(state: &AppState, subject: &str) -> anyhow::Result<Optio
         )
         .await
         .map_err(|error| anyhow::anyhow!("a synthetic member's sign-up: {error}"))?;
-    state.queries.member_ref(&state.pool, subject).await
+    Ok(me::known(&state.pool, subject).await?)
 }
 
 #[cfg(test)]
