@@ -1,0 +1,47 @@
+# Measurement only, never merged: how long the publisher's release build takes after one line changed, by profile.
+name: measure-release-profile
+on:
+  push:
+    branches: [w/t5-measure-lto]
+permissions:
+  contents: read
+jobs:
+  measure:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04-arm
+    container: rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: thin-1-jobs2, lto: thin, units: 1, jobs: 2}
+          - {name: thin-1-jobs4, lto: thin, units: 1, jobs: 4}
+          - {name: off-1-jobs4, lto: "off", units: 1, jobs: 4}
+          - {name: off-16-jobs4, lto: "off", units: 16, jobs: 4}
+    env:
+      CARGO_PROFILE_RELEASE_LTO: ${{ matrix.lto }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ matrix.units }}
+      SQLX_OFFLINE: "true"
+      CARGO_BUILD_JOBS: ${{ matrix.jobs }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: platforms/foundation-platform
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - run: apt-get update && apt-get install -y --no-install-recommends cmake pkg-config libclang-dev
+      - name: Cold build
+        run: time cargo build --locked --release -p foundation-outbox-publisher -p foundation-data-api -p foundation-listing-api -p foundation-member-api
+      - name: One line in the tiles crate, the publisher alone
+        run: |
+          printf '\n/// measured\npub fn measured_one_line() -> u32 { 1 }\n' >> crates/publisher/foundation-publisher-tiles/src/lib.rs
+          time cargo build --locked --release -p foundation-outbox-publisher
+          time cargo build --locked --release -p foundation-data-api -p foundation-listing-api -p foundation-member-api
+      - name: One line in the shared kernel, all four
+        run: |
+          printf '\n/// measured\npub fn measured_one_line() -> u32 { 1 }\n' >> crates/foundation-shared-kernel/src/lib.rs
+          time cargo build --locked --release -p foundation-outbox-publisher -p foundation-data-api -p foundation-listing-api -p foundation-member-api
+      - run: ls -l target/release/foundation-outbox-publisher target/release/foundation-*-api
