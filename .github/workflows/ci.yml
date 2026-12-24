@@ -282,7 +282,7 @@ jobs:
         with:
           images: ${{ runner.temp }}/aws/images.json
 
-  # orchestration/tests/test_dagster_*.py skip where there is no Dagster. Here they run with the AWS code location's
+  # The orchestration tests that load Dagster skip where there is none. Here they run with the AWS code location's
   # lock, and a test that still skips for want of it fails the job.
   foundation-dagster:
     needs: [plan]
