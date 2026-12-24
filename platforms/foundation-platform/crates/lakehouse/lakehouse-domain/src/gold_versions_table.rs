@@ -162,6 +162,7 @@ pub fn gold_versions_table(
             key,
             newest_first: &[GOLD_VERSION_SEQ_COLUMN],
             removal_column: Some(GOLD_VERSIONS_REMOVAL_COLUMN),
+            not_content: &[],
             keep_ties: false,
         }),
         columns: leak_slice(columns),
@@ -337,6 +338,7 @@ mod tests {
                 key: &["pnu"],
                 newest_first: &["version_seq"],
                 removal_column: Some("row_state"),
+                not_content: &[],
                 keep_ties: false,
             })
         );

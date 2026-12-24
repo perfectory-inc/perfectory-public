@@ -61,6 +61,7 @@ pub const SILVER_LAND_USE_ZONE_AREA: LakehouseTableContract = LakehouseTableCont
         // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
+        not_content: &[],
         keep_ties: true,
     }),
     columns: SILVER_LAND_USE_ZONE_AREA_COLUMNS,
@@ -121,6 +122,7 @@ pub const GOLD_LAND_USE_ZONE_AREA_BY_TILE: LakehouseTableContract = LakehouseTab
         key: &["tile_key", "zone_id"],
         newest_first: &["ingested_at_utc"],
         removal_column: Some("row_state"),
+        not_content: &[],
         keep_ties: false,
     }),
     columns: GOLD_LAND_USE_ZONE_AREA_BY_TILE_COLUMNS,

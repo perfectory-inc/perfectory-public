@@ -94,6 +94,7 @@ pub const SILVER_REAL_TRANSACTION: LakehouseTableContract = LakehouseTableContra
         key: &["dataset_slug", "deal_ym", "row_key"],
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
+        not_content: &[],
         keep_ties: false,
     }),
     columns: SILVER_REAL_TRANSACTION_COLUMNS,
