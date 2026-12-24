@@ -126,6 +126,8 @@ def definitions(platform=None):
         member_url = privacy.database_url(secrets, platform, "member")
         counts = check_standing(member_url, service_key(secrets, platform))
         ended = counts.pop("brokerage_ended")
+        # The numbers the move to one organization table is checked against; it goes with that move.
+        context.log.info(f"member rows to move: {json.dumps(counts.pop('to_move', None))}")
         listing_url = privacy.database_url(secrets, platform, "listing_holder")
         held = hold_listings(listing_url, member_url)
         context.log.info(count_for_move(listing_url))
