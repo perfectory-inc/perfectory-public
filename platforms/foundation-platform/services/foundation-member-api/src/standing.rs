@@ -1,8 +1,8 @@
 //! The daily standing run (`check-standing`): what the roster and the tax office say today ends the memberships they
 //! no longer bear out, the old Gongzzang's imported ones with the rest.
 //!
-//! - An office the roster dropped (a row loaded before, none now: closed) or holds as 폐업 ends every membership
-//!   in it; one it holds as 휴업 or 업무정지 keeps its members, and only its listings stop (`ROSTER_SUSPENDED`). A representative the roster proved (`verified_roster_member_id`) and no longer holds at that office is only
+//! - An office the roster has left out of two loads in a row (`OFFICE_GONE`) or holds as 폐업 ends every membership
+//!   in it; one left out once only stops, as one it holds as 휴업 or 업무정지 keeps its members, and only its listings stop (`ROSTER_SUSPENDED`). A representative the roster proved (`verified_roster_member_id`) and no longer holds at that office is only
 //!   counted, as is everyone else the roster drops: no one's membership ends and no one is told; the representative
 //!   takes people out (owner 2026-12-02: the roster is not the last word on an office's people). An office the roster
 //!   never held (staff placed it on documents) is not the roster's to end.
@@ -72,6 +72,22 @@ pub async fn run_lister_standing(settings: &ListerStandingSettings) -> anyhow::R
     Ok(lister_standing(&pool, &settings.brokerages, &settings.businesses).await?)
 }
 
+/// Whether the roster has left the office `b` out of two loads in a row (one load gone wrong closes none), and does not
+/// hold it under another district now, 폐업 there aside.
+const OFFICE_GONE: &str = "(2 <= (SELECT count(*) FROM member.real_estate_broker_lookup_load l WHERE l.completes_load \
+      AND l.id >= (SELECT max(r.retired_by_load_id) FROM member.real_estate_broker_office r \
+                   WHERE r.sigungu_code = b.sigungu_code AND r.registration_no = b.registration_no)) \
+   AND NOT EXISTS (SELECT FROM member.real_estate_broker_office h \
+                   WHERE h.retired_by_load_id IS NULL AND h.status_name IS DISTINCT FROM '폐업' \
+                     AND h.registration_key IN ( \
+                         SELECT r.registration_key FROM member.real_estate_broker_office r \
+                         WHERE r.sigungu_code = b.sigungu_code AND r.registration_no = b.registration_no)))";
+
+/// Whether every row the roster holds of the office `b` now says 폐업.
+const OFFICE_CLOSED: &str = "(SELECT bool_and(o.status_name IS NOT DISTINCT FROM '폐업') \
+   FROM member.real_estate_broker_office o WHERE o.sigungu_code = b.sigungu_code \
+     AND o.registration_no = b.registration_no AND o.retired_by_load_id IS NULL)";
+
 /// `{"brokerages": {id: "open"|"stopped"|"closed"}, "businesses": {…}}` from what is kept, nothing asked of the tax
 /// office.
 ///
@@ -92,7 +108,7 @@ pub async fn lister_standing(
         "SELECT b.brokerage_id FROM member.brokerage b \
          JOIN member.real_estate_broker_office o ON o.sigungu_code = b.sigungu_code \
          AND o.registration_no = b.registration_no AND o.retired_by_load_id IS NULL \
-         WHERE b.brokerage_id = ANY($1) AND NOT {} AND o.status_name <> '폐업' \
+         WHERE b.brokerage_id = ANY($1) AND NOT ({}) AND o.status_name <> '폐업' \
          AND EXISTS (SELECT FROM member.brokerage_membership_current s WHERE s.brokerage_id = b.brokerage_id AND s.active)",
         crate::ROSTER_SUSPENDED
     ))
@@ -108,18 +124,10 @@ pub async fn lister_standing(
     .bind(businesses)
     .fetch_all(pool)
     .await?;
-    let closed_offices: Vec<Uuid> = sqlx::query_scalar(
+    let closed_offices: Vec<Uuid> = sqlx::query_scalar(&format!(
         "SELECT b.brokerage_id FROM member.brokerage b \
-         JOIN member.real_estate_broker_office o USING (sigungu_code, registration_no) \
-         WHERE b.brokerage_id = ANY($1) \
-         GROUP BY b.brokerage_id \
-         HAVING (bool_or(o.retired_by_load_id IS NULL) \
-                 AND bool_and(o.retired_by_load_id IS NOT NULL OR o.status_name IS NOT DISTINCT FROM '폐업')) \
-             OR (NOT EXISTS (SELECT FROM member.real_estate_broker_office h \
-                             WHERE h.registration_key = ANY(array_agg(o.registration_key)) AND h.retired_by_load_id IS NULL) \
-                 AND 2 <= (SELECT count(*) FROM member.real_estate_broker_lookup_load l \
-                           WHERE l.completes_load AND l.id >= max(o.retired_by_load_id)))",
-    )
+         WHERE b.brokerage_id = ANY($1) AND ({OFFICE_CLOSED} OR {OFFICE_GONE})"
+    ))
     .bind(brokerages)
     .fetch_all(pool)
     .await?;
@@ -259,16 +267,13 @@ async fn broker_office_memberships(
 }
 
 /// The active office memberships the roster no longer bears out, with why (`person_gone` is only counted).
-const UNBORNE_OFFICE_MEMBERSHIPS: &str = "\
-SELECT DISTINCT brokerage_id, member_id, version, role, why FROM (
+fn unborne_office_memberships() -> String {
+    format!(
+        "\
+SELECT brokerage_id, member_id, version, role, why FROM (
 SELECT s.brokerage_id, s.member_id, s.version, s.role,
-       CASE WHEN o.id IS NULL AND EXISTS (SELECT FROM member.real_estate_broker_office r
-                                           WHERE r.sigungu_code = b.sigungu_code AND r.registration_no = b.registration_no)
-              THEN 'office_gone'
-            WHEN o.status_name = '폐업' AND NOT EXISTS (SELECT FROM member.real_estate_broker_office h
-                          WHERE h.sigungu_code = b.sigungu_code AND h.registration_no = b.registration_no
-                            AND h.retired_by_load_id IS NULL AND h.status_name IS DISTINCT FROM '폐업')
-              THEN 'office_closed'
+       CASE WHEN {OFFICE_CLOSED} THEN 'office_closed'
+            WHEN {OFFICE_GONE} THEN 'office_gone'
             WHEN s.role = 'representative' AND EXISTS (SELECT FROM member.real_estate_broker_member v
                           WHERE v.id = s.verified_roster_member_id
                             AND NOT EXISTS (SELECT FROM member.real_estate_broker_member m
@@ -278,11 +283,11 @@ SELECT s.brokerage_id, s.member_id, s.version, s.role,
        END AS why
   FROM member.brokerage_membership_current s
   JOIN member.brokerage b USING (brokerage_id)
-  LEFT JOIN member.real_estate_broker_office o
-    ON o.sigungu_code = b.sigungu_code AND o.registration_no = b.registration_no AND o.retired_by_load_id IS NULL
  WHERE s.active) unborne
  WHERE why IS NOT NULL
- ORDER BY brokerage_id, member_id";
+ ORDER BY brokerage_id, member_id"
+    )
+}
 
 async fn check_offices(pool: &PgPool, report: &mut StandingReport) -> anyhow::Result<()> {
     // An empty roster is a load gone wrong, not every office closed.
@@ -293,7 +298,7 @@ async fn check_offices(pool: &PgPool, report: &mut StandingReport) -> anyhow::Re
     .await?;
     anyhow::ensure!(offices > 0, "the roster holds no office: nothing is ended");
     let unborne: Vec<(Uuid, Uuid, i32, String, String)> =
-        sqlx::query_as(UNBORNE_OFFICE_MEMBERSHIPS)
+        sqlx::query_as(&unborne_office_memberships())
             .fetch_all(pool)
             .await?;
     for (brokerage_id, member_id, version, role, why) in unborne {

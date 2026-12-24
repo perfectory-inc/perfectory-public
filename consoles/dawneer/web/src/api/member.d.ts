@@ -949,7 +949,7 @@ export interface components {
              * @description 이 소속이 지금 모습이 된 때.
              */
             since: string;
-            /** @description 명부가 사무소를 휴업·휴업연장·업무정지로 둔다: 새 매물을 올리지 못한다. 매물 서비스가 소속 하나를 묻는 답에만 싣는다. */
+            /** @description 명부가 사무소를 휴업·휴업연장·업무정지로 두거나, 있던 사무소를 빠뜨렸다: 새 매물을 올리지 못한다. 매물 서비스가 소속 하나를 묻는 답에만 싣는다. */
             suspended?: boolean;
         };
         /** @description 대표가 소속 인원의 직위를 정한다. 명부와 달라도 막지 않는다. */
