@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import type { ReactElement } from "react";
@@ -8,16 +8,24 @@ import {
   Button,
   Card,
   Checkbox,
+  Chip,
+  ChipGroup,
   ConfirmDialog,
   DatePicker,
   Grid,
   I18nProvider,
+  IconButton,
   InfoList,
   MultilineTextField,
+  Panel,
+  PanelSection,
+  Popover,
+  PressCard,
   Result,
   SearchField,
   SegmentedControl,
   Select,
+  SideNav,
   Skeleton,
   Stack,
   Table,
@@ -71,6 +79,53 @@ const PARTS: Record<string, ReactElement> = {
     >
       <MultilineTextField label="이유" help="직원만 봅니다." required value="" onChange={noop} />
     </ConfirmDialog>
+  ),
+  ChipGroup: <ChipGroup label="종류" options={KINDS} value={["a"]} onChange={noop} />,
+  IconButton: <IconButton icon="heart" label="관심" on />,
+  "Panel 회색": (
+    <Panel
+      open
+      title="매물"
+      onClose={noop}
+      cards={{
+        title: "매물 2개",
+        sort: { label: "정렬", value: "a", items: KINDS, onChange: noop },
+        items: [
+          { id: "1", label: "공장 매매", current: true, onPress: noop, children: "공장" },
+          { id: "2", children: "숨겨진 매물" },
+        ],
+      }}
+    />
+  ),
+  "Panel 흰색": (
+    <Panel open title="공장 매매" onBack={noop} footer={<Button block>연락하기</Button>}>
+      <PanelSection title="거래 조건">
+        <PressCard
+          flat
+          label="매물 열기"
+          href="#/1"
+          side={<IconButton icon="heart" label="관심" />}
+        >
+          공장
+        </PressCard>
+      </PanelSection>
+    </Panel>
+  ),
+  "Panel 기다림": <Panel open title="매물" cards={{ title: "매물", loading: true, items: [] }} />,
+  Popover: (
+    <Popover title="가격" trigger={<Chip on>10억까지</Chip>}>
+      값
+    </Popover>
+  ),
+  SideNav: (
+    <SideNav
+      label="메뉴"
+      groups={[
+        { title: "찾기", items: [{ icon: "map", label: "지도", href: "#/", current: true }] },
+        { title: "내 것", items: [{ icon: "bell", label: "알림", href: "#/b", count: 120 }] },
+        { title: "최근 본 매물", items: [{ label: "창고", note: "임대 100만", href: "#/c" }] },
+      ]}
+    />
   ),
   InfoList: <InfoList rows={[["상호", "보기공장"], ["업태", null], false]} />,
   Result: <Result title="없습니다" action={<Button>새로 만들기</Button>} />,
@@ -299,4 +354,61 @@ test("Table 은 펼친 줄 아래에만 내용을 두고, 여는 버튼은 펼�
   expect(screen.getAllByRole("row")).toHaveLength(4);
   expect(screen.getByRole("button", { name: "나" }).getAttribute("aria-expanded")).toBe("true");
   expect(screen.getByRole("button", { name: "가" }).getAttribute("aria-expanded")).toBe("false");
+});
+
+test("Esc 는 초점이 어디에 있든 맨 위에 열린 것 하나만 닫는다", async () => {
+  const [list, detail] = [vi.fn(), vi.fn()];
+  const panels = (open: boolean) => (
+    <>
+      <Panel open title="목록" onClose={list}>
+        <Popover title="가격" trigger={<Chip>가격</Chip>}>
+          값
+        </Popover>
+      </Panel>
+      <Panel open={open} title="상세" onClose={detail}>
+        글
+      </Panel>
+    </>
+  );
+  const { rerender } = show(panels(true));
+  await userEvent.click(screen.getByRole("button", { name: "가격" }));
+  (document.activeElement as HTMLElement).blur();
+  await userEvent.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(detail).not.toHaveBeenCalled();
+  await userEvent.keyboard("{Escape}");
+  expect(detail).toHaveBeenCalledOnce();
+  rerender(<main>{panels(false)}</main>);
+  await userEvent.keyboard("{Escape}");
+  expect(list).toHaveBeenCalledOnce();
+  expect(detail).toHaveBeenCalledOnce();
+});
+
+test("닫힌 Panel 은 사라지는 동안 마지막 내용을 보이고, 초점은 연 것으로 돌아간다", async () => {
+  const page = (name?: string) => (
+    <>
+      <Button>열기</Button>
+      <Panel open={name !== undefined} title={name} onClose={noop}>
+        {name ? <Button>{name} 안</Button> : null}
+      </Panel>
+    </>
+  );
+  const { rerender } = show(page());
+  screen.getByRole("button", { name: "열기" }).focus();
+  rerender(<main>{page("공장")}</main>);
+  screen.getByRole("button", { name: "공장 안" }).focus();
+  rerender(<main>{page()}</main>);
+  const leaving = screen.getByText("공장 안").closest("section") as HTMLElement;
+  expect(leaving.inert).toBe(true);
+  await Promise.resolve();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "열기" }));
+  fireEvent.animationEnd(leaving);
+  expect(screen.queryByText("공장 안")).toBeNull();
+});
+
+test("ChipGroup 은 고른 것을 options 의 차례로 알린다", async () => {
+  const change = vi.fn();
+  show(<ChipGroup label="종류" options={KINDS} value={["b"]} onChange={change} />);
+  await userEvent.click(screen.getByRole("button", { name: "가" }));
+  expect(change).toHaveBeenCalledExactlyOnceWith(["a", "b"]);
 });

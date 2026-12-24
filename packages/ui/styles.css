@@ -1,9 +1,12 @@
 @import "./generated/tokens.css";
 @import "./parts/pressable.css";
 @import "./parts/text.css";
+@import "./parts/icon.css";
 @import "./parts/layout.css";
 @import "./parts/button.css";
 @import "./parts/text-button.css";
+@import "./parts/icon-button.css";
+@import "./parts/chip.css";
 @import "./parts/badge.css";
 @import "./parts/segmented-control.css";
 @import "./parts/popover.css";
@@ -18,4 +21,8 @@
 @import "./parts/skeleton.css";
 @import "./parts/result.css";
 @import "./parts/confirm-dialog.css";
+@import "./parts/scroll.css";
+@import "./parts/press-card.css";
+@import "./parts/panel.css";
+@import "./parts/side-nav.css";
 @import "./web/base.css";

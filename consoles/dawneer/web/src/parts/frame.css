@@ -16,7 +16,7 @@
 
 .frame__home {
   color: var(--fg-primary);
-  font-size: 18px;
+  font-size: var(--text-body-large-size);
   font-weight: 700;
   text-decoration: none;
 }
@@ -31,9 +31,9 @@
 
 .frame__link {
   padding: 8px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-s);
   color: var(--fg-secondary);
-  font-size: 15px;
+  font-size: var(--text-body-size);
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;

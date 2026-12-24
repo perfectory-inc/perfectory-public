@@ -1,6 +1,6 @@
 .skeleton {
   width: 100%;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background-color: var(--bg-neutral);
   animation: skeleton-pulse var(--loop-pulse) infinite alternate;
 }
@@ -11,7 +11,15 @@
 
 .skeleton--size-block {
   height: 320px;
-  border-radius: 12px;
+  border-radius: var(--radius-card);
+}
+
+/* 목록 줄의 사진 자리. */
+.skeleton--size-photo {
+  width: 96px;
+  height: 96px;
+  flex: none;
+  border-radius: var(--radius-m);
 }
 
 @keyframes skeleton-pulse {

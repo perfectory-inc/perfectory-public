@@ -17,7 +17,7 @@ import { Dialog } from "react-aria-components/Dialog";
 import { Group } from "react-aria-components/Group";
 import { Popover } from "react-aria-components/Popover";
 import { cls } from "../cls";
-import { CalendarMark, ChevronLeft, ChevronRight } from "./icons";
+import { Icon } from "./Icon";
 
 export type DatePickerProps = {
   /** 칸 안에 흐리게 보이는 이름. */
@@ -84,7 +84,7 @@ export function DatePicker({ label, value, onChange, size = "s" }: DatePickerPro
           )}
         </DateInput>
         <Button className={icon}>
-          <CalendarMark />
+          <Icon name="calendar" size={16} />
         </Button>
       </Group>
       <Popover offset={6} className={(state) => cls("popover", {}, state)}>
@@ -92,11 +92,11 @@ export function DatePicker({ label, value, onChange, size = "s" }: DatePickerPro
           <Calendar>
             <div className="date-picker__head">
               <Button slot="previous" className={icon}>
-                <ChevronLeft />
+                <Icon name="back" size={16} />
               </Button>
               <CalendarHeading className="date-picker__title" />
               <Button slot="next" className={icon}>
-                <ChevronRight />
+                <Icon name="right" size={16} />
               </Button>
             </div>
             <CalendarGrid>

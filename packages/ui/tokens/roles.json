@@ -53,6 +53,34 @@
     "l": { "$value": "48px" },
     "xl": { "$value": "56px" }
   },
+  "radius": {
+    "$type": "dimension",
+    "xs": { "$value": "{corner.6}" },
+    "s": { "$value": "{corner.8}" },
+    "m": { "$value": "{corner.10}" },
+    "l": { "$value": "{corner.12}" },
+    "xl": { "$value": "{corner.14}" },
+    "card": { "$value": "{corner.12}" },
+    "panel": { "$value": "{corner.16}" },
+    "full": { "$value": "{corner.full}" }
+  },
+  "width": {
+    "$type": "dimension",
+    "side-nav": { "$value": "140px" },
+    "panel": { "$value": "430px" },
+    "popover-wide": { "$value": "400px" },
+    "search": { "$value": "260px" }
+  },
+  "height": {
+    "$type": "dimension",
+    "top-bar": { "$value": "64px" },
+    "panel-head": { "$value": "56px" }
+  },
+  "space": {
+    "$type": "dimension",
+    "panel-gap": { "$value": "8px" },
+    "panel-inset": { "$value": "16px" }
+  },
   "text": {
     "$type": "text",
     "display": { "$value": [32, 42, 700] },

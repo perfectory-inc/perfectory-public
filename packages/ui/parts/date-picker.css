@@ -4,7 +4,7 @@
 
 .date-picker__segment {
   padding: 0 1px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 
 .date-picker__segment.is-placeholder {
@@ -21,7 +21,7 @@
   margin: 0;
   padding: 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: none;
   color: var(--fg-tertiary);
 }
@@ -47,14 +47,14 @@
 
 .date-picker__title {
   margin: 0;
-  font-size: 15px;
+  font-size: var(--text-body-size);
   font-weight: 600;
 }
 
 .date-picker__weekday {
   padding-bottom: 4px;
   color: var(--fg-tertiary);
-  font-size: 12px;
+  font-size: var(--text-caption-small-size);
   font-weight: 400;
 }
 
@@ -64,8 +64,8 @@
   height: 36px;
   align-items: center;
   justify-content: center;
-  border-radius: 18px;
-  font-size: 14px;
+  border-radius: var(--radius-full);
+  font-size: var(--text-body-small-size);
 }
 
 .date-picker__day.is-hovered {
