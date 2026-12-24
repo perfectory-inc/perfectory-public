@@ -31,7 +31,11 @@ enum Command {
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt().json().init();
+    // On stderr: a command's one JSON line on stdout is its answer (orchestration/foundation_dagster/member_standing.py).
+    tracing_subscriber::fmt()
+        .json()
+        .with_writer(std::io::stderr)
+        .init();
     match Cli::parse().command {
         Some(Command::EraseOwner(settings)) => {
             let answer = foundation_listing_api::erase::run(&settings).await?;
