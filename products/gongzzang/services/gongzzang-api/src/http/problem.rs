@@ -22,7 +22,10 @@ pub struct ProblemDetails {
     pub detail: Option<String>,
     /// `consent-required` 의 남은 판(회원 계약 `ConsentAction`): 웹이 보여 주고 동의를 받은 뒤 같은 요청을 다시 보내요.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub terms: Option<serde_json::Value>,
+    pub terms: Option<Box<serde_json::Value>>,
+    /// 맞지 않는 칸의 이름(값은 없어요): 웹이 그 칸 아래에 표시해요.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fields: Vec<String>,
 }
 
 /// RFC 7807 응답 wrapper — `application/problem+json` content-type 강제.
@@ -60,6 +63,7 @@ pub fn problem(
             status: status.as_u16(),
             detail,
             terms: None,
+            fields: Vec::new(),
         },
     }
 }

@@ -28,6 +28,9 @@ use crate::staff::{evidence, is_member, looked};
 use crate::vault::Vault;
 use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
+mod compare;
+use compare::{compare, Compared};
+
 /// The body of a business claim (`BusinessClaim` of the contract). No `Debug`: it holds a person's name.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -86,6 +89,7 @@ pub enum Registered {
 }
 
 /// What a claim asks the tax office: all must match.
+#[derive(Clone, Copy)]
 pub struct Asked<'a> {
     /// The business number, ten digits.
     pub business_no: &'a str,
@@ -93,9 +97,9 @@ pub struct Asked<'a> {
     pub start_date: NaiveDate,
     /// The 대표's name.
     pub name: &'a str,
-    /// The trade name.
+    /// The trade name, or empty: not compared.
     pub trade_name: &'a str,
-    /// The address.
+    /// The address, or empty: not compared.
     pub address: &'a str,
     /// The 주업태, or empty: not compared.
     pub sector: &'a str,
@@ -113,6 +117,18 @@ pub trait BusinessRegistry: Send + Sync {
     /// # Errors
     /// The record could not be asked, or answered what it does not document.
     async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered>;
+
+    /// [`Self::validate`] of each of `rows`, in their order, by one call where the record takes many.
+    ///
+    /// # Errors
+    /// The record could not be asked, or answered what it does not document.
+    async fn validate_each(&self, rows: &[Asked<'_>]) -> anyhow::Result<Vec<Registered>> {
+        let mut found = Vec::with_capacity(rows.len());
+        for asked in rows {
+            found.push(self.validate(asked).await?);
+        }
+        Ok(found)
+    }
 }
 
 /// The National Tax Service's 진위확인 (`api.odcloud.kr nts-businessman/v1/validate`). What a member waits for is asked at
@@ -176,21 +192,60 @@ impl NtsRegistry {
 #[async_trait::async_trait]
 impl BusinessRegistry for NtsRegistry {
     async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
-        // A member does not wait past ANSWER_WITHIN. p_nm2 stays out: it is a foreign 대표's Korean name, never a
-        // second 대표's (v1.1.0's notes).
-        // An optional value left empty is not compared (the spec's blank: an empty string, v1.1.0).
-        let body = json!({ "businesses": [{
-            "b_no": asked.business_no,
-            "start_dt": asked.start_date.format("%Y%m%d").to_string(),
-            "p_nm": asked.name,
-            "b_nm": asked.trade_name,
-            "b_adr": asked.address,
-            "b_sector": asked.sector,
-            "b_type": asked.item,
-            "corp_no": asked.corp_no,
-        }] });
+        let body = json!({ "businesses": [row(asked)] });
         registered(&self.ask(&self.url, &body, ANSWER_WITHIN).await?)
     }
+
+    async fn validate_each(&self, rows: &[Asked<'_>]) -> anyhow::Result<Vec<Registered>> {
+        let sent: Vec<Value> = rows.iter().map(row).collect();
+        // A member does not wait past ANSWER_WITHIN.
+        let body = json!({ "businesses": sent });
+        registered_each(&self.ask(&self.url, &body, ANSWER_WITHIN).await?, &sent)
+    }
+}
+
+/// The values of one row that the tax office echoes under `request_param`.
+const ROW: [&str; 8] = [
+    "b_no", "start_dt", "p_nm", "b_nm", "b_adr", "b_sector", "b_type", "corp_no",
+];
+
+/// One row of the validate operation, an empty optional value not compared (v1.1.0's notes).
+///
+/// `p_nm2` stays out: it is a foreign 대표's Korean name, never a second 대표's.
+fn row(asked: &Asked<'_>) -> Value {
+    json!({
+        "b_no": asked.business_no,
+        "start_dt": asked.start_date.format("%Y%m%d").to_string(),
+        "p_nm": asked.name,
+        "b_nm": asked.trade_name,
+        "b_adr": asked.address,
+        "b_sector": asked.sector,
+        "b_type": asked.item,
+        "corp_no": asked.corp_no,
+    })
+}
+
+/// The standing an answer gives each row of `sent`, told apart by the row it echoes: the spec promises no order.
+fn registered_each(answer: &Value, sent: &[Value]) -> anyhow::Result<Vec<Registered>> {
+    anyhow::ensure!(
+        answer["status_code"] == "OK",
+        "the tax office answered status_code {}",
+        answer["status_code"]
+    );
+    let answered = answer["data"].as_array().map_or(&[][..], Vec::as_slice);
+    let said = |row: &Value, key: &str| row[key].as_str().unwrap_or_default().trim().to_owned();
+    sent.iter()
+        .map(|row| {
+            let business = answered
+                .iter()
+                .find(|business| {
+                    ROW.iter()
+                        .all(|key| said(&business["request_param"], key) == said(row, key))
+                })
+                .context("the tax office answered nothing of a row asked")?;
+            standing_of(business)
+        })
+        .collect()
 }
 
 /// The tax office's standing of a business by its number alone (상태조회), for one whose opening date nobody holds:
@@ -309,7 +364,11 @@ fn registered(answer: &Value) -> anyhow::Result<Registered> {
         "the tax office answered status_code {}",
         answer["status_code"]
     );
-    let business = &answer["data"][0];
+    standing_of(&answer["data"][0])
+}
+
+/// The standing one business of the validate operation's answer has, or why it is not one it documents.
+fn standing_of(business: &Value) -> anyhow::Result<Registered> {
     match business["valid"].as_str() {
         Some("02") => Ok(Registered::NoMatch),
         Some("01") => match business["status"]["b_stt_cd"].as_str() {
@@ -329,8 +388,9 @@ pub enum BusinessRefusal {
     Invalid,
     /// The 대표's name, no agent claiming, is not the one the member's identity verification gave.
     NameMismatch,
-    /// The record does not hold that number with that opening date, name, trade name and address.
-    NoMatch,
+    /// The record does not hold that number with that opening date, name, trade name and address: the claim's fields
+    /// that differ, when it could tell.
+    NoMatch(Vec<&'static str>),
     /// The business is suspended.
     Suspended,
     /// The business is closed.
@@ -346,7 +406,7 @@ impl BusinessRefusal {
         match self {
             Self::Invalid => "invalid",
             Self::NameMismatch => "name_mismatch",
-            Self::NoMatch => "no_match",
+            Self::NoMatch(_) => "no_match",
             Self::Suspended => "suspended",
             Self::Closed => "closed",
             Self::InOffice => "in_office",
@@ -419,7 +479,9 @@ impl Queries {
             return Ok(BusinessClaimed::Unavailable);
         };
         let business_no = claim.business_no.trim();
-        let (trade_name, address) = (claim.trade_name.trim(), claim.address.trim());
+        // ㈜ is one letter the tax office's notes do not name; (주) is.
+        let trade_name = &*claim.trade_name.trim().replace('㈜', "(주)");
+        let address = claim.address.trim();
         let (sector, item) = (claim.main_sector.trim(), claim.main_item.trim());
         let agent = claim.agent.as_ref();
         let representative = claim.representative_name.trim();
@@ -496,7 +558,7 @@ impl Queries {
         if let Some(membership) = standing {
             return Ok(BusinessClaimed::Joined(membership));
         }
-        let asked = |sector, item| Asked {
+        let asked = Asked {
             business_no,
             start_date,
             name: representative,
@@ -506,18 +568,22 @@ impl Queries {
             item,
             corp_no: corp_no.as_deref().unwrap_or_default(),
         };
-        let mut kinds = (!sector.is_empty() || !item.is_empty()).then_some((sector, item));
-        let mut registered = registry.validate(&asked(sector, item)).await;
-        if kinds.is_some() && matches!(registered, Ok(Registered::NoMatch)) {
-            // A 주업태·주종목 read or written otherwise is no refusal: asked again without them, unconfirmed.
-            registered = registry.validate(&asked("", "")).await;
-            kinds = None;
-        }
-        let refusal = match registered {
-            Ok(Registered::Open) => None,
-            Ok(Registered::NoMatch) => Some(BusinessRefusal::NoMatch),
-            Ok(Registered::Suspended) => Some(BusinessRefusal::Suspended),
-            Ok(Registered::Closed) => Some(BusinessRefusal::Closed),
+        // Kept as the tax office matched them.
+        let (standing, trade_name, address, kinds) = match compare(registry, &asked).await {
+            Ok(Compared::Holds {
+                standing,
+                trade_name,
+                address,
+                kinds,
+            }) => (
+                standing,
+                trade_name,
+                address,
+                kinds.then_some((sector, item)),
+            ),
+            Ok(Compared::Differs(fields)) => {
+                return refuse(pool, member_id, BusinessRefusal::NoMatch(fields)).await;
+            }
             Err(error) => {
                 tracing::warn!(
                     error = format!("{error:#}"),
@@ -526,8 +592,15 @@ impl Queries {
                 return Ok(BusinessClaimed::Unavailable);
             }
         };
-        if let Some(refusal) = refusal {
-            return refuse(pool, member_id, refusal).await;
+        match standing {
+            Registered::Open => {}
+            Registered::Suspended => {
+                return refuse(pool, member_id, BusinessRefusal::Suspended).await;
+            }
+            // `compare` answers no NoMatch as a standing.
+            Registered::Closed | Registered::NoMatch => {
+                return refuse(pool, member_id, BusinessRefusal::Closed).await;
+            }
         }
         // The roster offices whose 대표 is this person: all that is kept of the name (x-member.broker_office).
         let named_offices: Vec<String> = sqlx::query_scalar(
@@ -552,8 +625,8 @@ impl Queries {
         .bind(business_no)
         .bind(start_date)
         .bind(trade_name)
-        .bind(address)
-        .bind(unit_key(address))
+        .bind(&address)
+        .bind(unit_key(&address))
         .bind(&named_offices)
         .bind(kinds.map(|(sector, _)| sector).filter(|sector| !sector.is_empty()))
         .bind(kinds.map(|(_, item)| item).filter(|item| !item.is_empty()))
@@ -890,6 +963,17 @@ async fn refuse(
     member_id: Uuid,
     refusal: BusinessRefusal,
 ) -> anyhow::Result<BusinessClaimed> {
+    // The fields' names alone, never a value.
+    let fields = match &refusal {
+        BusinessRefusal::NoMatch(fields) => fields.as_slice(),
+        _ => &[],
+    };
+    tracing::info!(
+        %member_id,
+        outcome = refusal.outcome(),
+        fields = fields.join(","),
+        "a business claim was refused"
+    );
     let mut tx = pool.begin().await?;
     sqlx::query("INSERT INTO member.brokerage_claim_failure (member_id) VALUES ($1)")
         .bind(member_id)
@@ -900,7 +984,7 @@ async fn refuse(
         "business.claim_refused",
         &format!("member:{member_id}"),
         &member_id.to_string(),
-        &json!({ "outcome": refusal.outcome() }),
+        &json!({ "outcome": refusal.outcome(), "fields": fields }),
     )
     .await?;
     tx.commit().await?;
@@ -917,7 +1001,7 @@ async fn refuse(
         (status = 200, description = "이미 대표로 서 있는 사업자 소속.", body = contract::BusinessMembership),
         (status = 202, description = "국세청이 맞다고 한 신청(checking).", body = contract::BusinessClaimState),
         (status = 403, description = "code not_verified: 견줄 본인인증한 이름이 없다(담당자의 신청은 본인인증 기록이 없다). 본인인증을 하고 다시 한다."),
-        (status = 422, description = "거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소·대표자명이 비었거나 김, name_mismatch 적은 대표자명이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 국세청 기록과 번호·개업일·대표자명·상호·주소 중 하나가 맞지 않음(등록증에 적힌 그대로 적어야 한다), suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다."),
+        (status = 422, description = "거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소·대표자명이 비었거나 김, name_mismatch 적은 대표자명이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 국세청 기록과 맞지 않음(등록증에 적힌 그대로 적어야 한다). 다른 칸의 이름이 violations 의 field 에 온다: 번호·개업일·대표자명은 셋 가운데 하나라는 것까지만 알아 셋이 함께 오고, 상호·주소·법인등록번호는 다른 것만 온다, suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다."),
         (status = 429, description = "이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 국세청에 묻지도 않는다."),
     )
 )]
@@ -1310,5 +1394,28 @@ mod tests {
             "b_no": "9999900001", "valid": "01", "request_param": asked, "status": open
         }] });
         assert_eq!(registered(&matched).ok(), Some(Registered::Open));
+    }
+
+    /// The rows are told apart by what the tax office echoes, in whatever order it answers them.
+    #[test]
+    fn each_row_is_answered_by_the_one_it_echoes() {
+        let sent = |trade_name: &str, address: &str| {
+            json!({
+                "b_no": "9999900001", "start_dt": "20000101", "p_nm": "합성 대표", "b_nm": trade_name,
+                "b_adr": address, "b_sector": "", "b_type": "", "corp_no": ""
+            })
+        };
+        let (named, placed) = (sent("합성 상회", ""), sent("", "예시로 99"));
+        let answer = json!({ "status_code": "OK", "data": [
+            { "valid": "02", "request_param": { "b_no": "9999900001", "start_dt": "20000101", "p_nm": "합성 대표",
+              "b_adr": "예시로 99" } },
+            { "valid": "01", "request_param": named, "status": { "b_stt_cd": "01" } },
+        ] });
+        assert_eq!(
+            registered_each(&answer, &[named, placed]).ok(),
+            Some(vec![Registered::Open, Registered::NoMatch])
+        );
+        // A row it says nothing of is no refusal: the claim is unavailable.
+        assert!(registered_each(&answer, &[sent("합성상회", "")]).is_err());
     }
 }

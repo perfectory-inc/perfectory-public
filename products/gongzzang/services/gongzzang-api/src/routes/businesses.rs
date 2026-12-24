@@ -124,7 +124,13 @@ pub async fn claim_business(
         BusinessClaimed::Claimed(claim) => {
             return Ok((StatusCode::ACCEPTED, Json(claim)).into_response())
         }
-        BusinessClaimed::Refused(outcome) => claim_refusal(&outcome),
+        BusinessClaimed::Refused { outcome, fields } => {
+            let (type_id, title) = claim_refusal(&outcome);
+            let title = differs(&fields).unwrap_or_else(|| title.to_owned());
+            let mut refusal = problem(type_id, &title, StatusCode::UNPROCESSABLE_ENTITY, None);
+            refusal.body.fields = fields;
+            return Err(refusal);
+        }
         BusinessClaimed::NotVerified => (
             "identity-not-verified",
             "본인인증을 마친 회원만 사업자 인증을 할 수 있어요",
@@ -132,7 +138,7 @@ pub async fn claim_business(
         ),
         BusinessClaimed::TooManyFailures => (
             "business-claim-too-many",
-            "오늘은 더 시도할 수 없어요. 내일 다시 해 주세요",
+            "공짱에서 하루에 할 수 있는 신청 횟수를 다 썼어요. 내일 다시 해 주세요",
             StatusCode::TOO_MANY_REQUESTS,
         ),
         BusinessClaimed::Unavailable => (
@@ -150,15 +156,15 @@ pub async fn claim_business(
 }
 
 /// 회원 서비스가 거절한 사유의 문제 종류.
-fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
-    let (type_id, title) = match outcome {
+fn claim_refusal(outcome: &str) -> (&'static str, &'static str) {
+    match outcome {
         "name_mismatch" => (
             "identity-name-mismatch",
             "적은 이름이 본인인증한 이름과 달라요. 이름을 바꾸셨으면 본인인증을 다시 해 주세요",
         ),
         "no_match" => (
             "business-not-found",
-            "국세청 기록과 맞지 않아요. 사업자번호·개업일·상호·사업장 주소를 사업자등록증에 적힌 그대로 적어 주세요",
+            "국세청 기록과 맞지 않아요. 사업자등록증에 적힌 그대로 적어 주세요",
         ),
         "suspended" => ("business-suspended", "휴업 중인 사업자는 인증할 수 없어요"),
         "closed" => ("business-closed", "폐업한 사업자는 인증할 수 없어요"),
@@ -170,8 +176,31 @@ fn claim_refusal(outcome: &str) -> (&'static str, &'static str, StatusCode) {
             "business-claim-invalid",
             "사업자번호 10자리·개업일·대표자 이름·상호·사업장 주소를 확인해 주세요",
         ),
-    };
-    (type_id, title, StatusCode::UNPROCESSABLE_ENTITY)
+    }
+}
+
+/// 국세청 기록과 다른 칸을 말하는 글, 다른 칸을 모르면 없어요. 번호·개업일·대표자 이름은 국세청이 셋을 함께만 맞춰 봐서
+/// 어느 것인지 알 수 없어요.
+fn differs(fields: &[String]) -> Option<String> {
+    const AS_WRITTEN: &str = "국세청 기록과 달라요. 사업자등록증에 적힌 그대로 적어 주세요";
+    if fields.is_empty() {
+        return None;
+    }
+    if fields.iter().any(|field| field == "business_no") {
+        return Some(format!(
+            "사업자번호·개업일·대표자 이름 가운데 하나가 {AS_WRITTEN}"
+        ));
+    }
+    let names: Vec<&str> = fields
+        .iter()
+        .map(|field| match field.as_str() {
+            "trade_name" => "상호",
+            "address" => "사업장 주소",
+            "corp_no" => "법인등록번호",
+            _ => "나머지",
+        })
+        .collect();
+    Some(format!("{}가 {AS_WRITTEN}", names.join("·")))
 }
 
 /// 등록증 사진의 가장 큰 크기(회원 서비스의 한도, Textract 한 번 읽기의 한도).
@@ -342,4 +371,30 @@ fn too_large() -> ProblemResponse {
         StatusCode::PAYLOAD_TOO_LARGE,
         None,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::differs;
+
+    #[test]
+    fn a_refusal_names_the_fields_that_differ() {
+        let told = |fields: &[&str]| {
+            differs(
+                &fields
+                    .iter()
+                    .map(|&field| field.to_owned())
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(told(&[]), None);
+        assert_eq!(
+            told(&["business_no", "start_date", "representative_name"]).as_deref(),
+            Some("사업자번호·개업일·대표자 이름 가운데 하나가 국세청 기록과 달라요. 사업자등록증에 적힌 그대로 적어 주세요")
+        );
+        assert_eq!(
+            told(&["trade_name", "address"]).as_deref(),
+            Some("상호·사업장 주소가 국세청 기록과 달라요. 사업자등록증에 적힌 그대로 적어 주세요")
+        );
+    }
 }

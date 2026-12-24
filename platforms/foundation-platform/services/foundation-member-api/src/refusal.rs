@@ -3,7 +3,7 @@
 use std::borrow::Cow;
 
 use axum::http::StatusCode;
-use service_shell::{Problem, Refused};
+use service_shell::{Problem, Refused, Violation};
 
 use crate::{business::BusinessRefusal, office::Refusal, sign_in::Turned, PersonalReadError};
 
@@ -306,12 +306,31 @@ impl Refused for BusinessRefusal {
             Self::NameMismatch => {
                 "적은 대표자명이 본인인증한 이름과 다릅니다. 대표가 아니면 담당자로 신청하고, 이름을 바꿨으면 본인인증을 다시 해 주세요."
             }
-            Self::NoMatch => "국세청 기록과 맞지 않습니다. 등록증에 적힌 그대로 적어 주세요.",
+            Self::NoMatch(_) => "국세청 기록과 맞지 않습니다. 등록증에 적힌 그대로 적어 주세요.",
             Self::Suspended => "휴업 중인 사업자입니다.",
             Self::Closed => "폐업한 사업자입니다.",
             Self::InOffice => "중개사무소에 소속된 회원은 사업자로 인증할 수 없습니다.",
         }
         .into()
+    }
+
+    fn violations(&self) -> Vec<Violation> {
+        let Self::NoMatch(fields) = self else {
+            return Vec::new();
+        };
+        let several = fields.contains(&"business_no");
+        fields
+            .iter()
+            .map(|field| Violation {
+                field: (*field).to_owned(),
+                detail: if several {
+                    "번호·개업일·대표자명 가운데 하나가 국세청 기록과 다릅니다."
+                } else {
+                    "국세청 기록과 다릅니다."
+                }
+                .to_owned(),
+            })
+            .collect()
     }
 }
 

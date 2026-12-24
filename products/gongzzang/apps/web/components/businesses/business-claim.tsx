@@ -15,6 +15,7 @@ import {
   type BusinessClaimState,
   CERTIFICATE_ACCEPT,
   claimBusiness,
+  differingFields,
   fetchMyBusinessStanding,
   formatBusinessNo,
   uploadBusinessCertificate,
@@ -34,26 +35,18 @@ const STATE_KEY = {
   refused: "refused",
 } as const satisfies Record<BusinessClaimState["state"], string>;
 
-/** 칸이 흐리게 읽혔으면 그 아래 확인 요청의 id. */
-function unsureNoteId(unsure: string[], field: string, id: string): string | undefined {
-  return unsure.includes(field) ? id : undefined;
-}
-
-/** 흐리게 읽힌 칸(`unsure` 에 `field` 가 있음) 아래의 확인 요청. */
-function UnsureNote({
-  unsure,
-  field,
+/** 칸 아래의 확인 요청, 없으면 아무것도 없어요. */
+function FieldNote({
   id,
+  note,
 }: {
-  unsure: string[];
-  field: string;
   id: string;
+  note: string | undefined;
 }): React.ReactElement | null {
-  const t = useTranslations("business");
-  if (!unsure.includes(field)) return null;
+  if (note === undefined) return null;
   return (
     <p id={id} className="text-xs font-medium text-error">
-      {t("certificate.unsure")}
+      {note}
     </p>
   );
 }
@@ -171,6 +164,19 @@ export function BusinessClaim(): React.ReactElement {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: BUSINESSES_QUERY_KEY }),
   });
 
+  // The fields the tax office's record differs in, of the last claim it refused.
+  const differing = differingFields(claim.error);
+  function noteOf(field: string): string | undefined {
+    if (differing.includes(field)) {
+      return t(differing.includes("business_no") ? "claim.oneOfThree" : "claim.differs");
+    }
+    return unsure.includes(field) ? t("certificate.unsure") : undefined;
+  }
+  const told = (field: string, note: string) => ({
+    "aria-invalid": differing.includes(field),
+    "aria-describedby": noteOf(field) && note,
+  });
+
   function submit(event: FormEvent<HTMLFormElement>): void {
     event.preventDefault();
     claim.mutate();
@@ -209,86 +215,88 @@ export function BusinessClaim(): React.ReactElement {
               <Label htmlFor="business-no">{t("claim.businessNo")}</Label>
               <Input
                 id="business-no"
-                aria-describedby={unsureNoteId(unsure, "business_no", "business-no-unsure")}
+                {...told("business_no", "business-no-note")}
                 inputMode="numeric"
                 required
                 placeholder="000-00-00000"
                 value={businessNo}
                 onChange={(event) => setBusinessNo(event.target.value)}
               />
-              <UnsureNote unsure={unsure} field="business_no" id="business-no-unsure" />
+              <FieldNote id="business-no-note" note={noteOf("business_no")} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="business-start">{t("claim.startDate")}</Label>
               <Input
                 id="business-start"
-                aria-describedby={unsureNoteId(unsure, "start_date", "business-start-unsure")}
+                {...told("start_date", "business-start-note")}
                 type="date"
                 required
                 value={startDate}
                 onChange={(event) => setStartDate(event.target.value)}
               />
-              <UnsureNote unsure={unsure} field="start_date" id="business-start-unsure" />
+              <FieldNote id="business-start-note" note={noteOf("start_date")} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="business-representative">{t("claim.representativeName")}</Label>
               <Input
                 id="business-representative"
+                {...told("representative_name", "business-representative-note")}
                 required
                 maxLength={50}
                 autoComplete="off"
                 value={representativeName}
                 onChange={(event) => setRepresentativeName(event.target.value)}
               />
+              <FieldNote id="business-representative-note" note={noteOf("representative_name")} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="business-trade-name">{t("claim.tradeName")}</Label>
               <Input
                 id="business-trade-name"
-                aria-describedby={unsureNoteId(unsure, "trade_name", "business-trade-name-unsure")}
+                {...told("trade_name", "business-trade-name-note")}
                 required
                 maxLength={200}
                 value={tradeName}
                 onChange={(event) => setTradeName(event.target.value)}
               />
-              <UnsureNote unsure={unsure} field="trade_name" id="business-trade-name-unsure" />
+              <FieldNote id="business-trade-name-note" note={noteOf("trade_name")} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="business-address">{t("claim.address")}</Label>
               <Input
                 id="business-address"
-                aria-describedby={unsureNoteId(unsure, "address", "business-address-unsure")}
+                {...told("address", "business-address-note")}
                 required
                 maxLength={300}
                 autoComplete="off"
                 value={address}
                 onChange={(event) => setAddress(event.target.value)}
               />
-              <UnsureNote unsure={unsure} field="address" id="business-address-unsure" />
+              <FieldNote id="business-address-note" note={noteOf("address")} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="business-main-sector">{t("claim.mainSector")}</Label>
               <Input
                 id="business-main-sector"
-                aria-describedby={unsureNoteId(unsure, "sectors", "business-main-sector-unsure")}
+                {...told("sectors", "business-main-sector-note")}
                 maxLength={100}
                 autoComplete="off"
                 value={mainSector}
                 onChange={(event) => setMainSector(event.target.value)}
               />
-              <UnsureNote unsure={unsure} field="sectors" id="business-main-sector-unsure" />
+              <FieldNote id="business-main-sector-note" note={noteOf("sectors")} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="business-main-item">{t("claim.mainItem")}</Label>
               <Input
                 id="business-main-item"
-                aria-describedby={unsureNoteId(unsure, "items", "business-main-item-unsure")}
+                {...told("items", "business-main-item-note")}
                 maxLength={100}
                 autoComplete="off"
                 value={mainItem}
                 onChange={(event) => setMainItem(event.target.value)}
               />
-              <UnsureNote unsure={unsure} field="items" id="business-main-item-unsure" />
+              <FieldNote id="business-main-item-note" note={noteOf("items")} />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="business-corp-no">{t("claim.corpNo")}</Label>
@@ -298,10 +306,10 @@ export function BusinessClaim(): React.ReactElement {
                 maxLength={14}
                 autoComplete="off"
                 value={corpNo}
-                aria-describedby={unsureNoteId(unsure, "corp_no", "business-corp-no-unsure")}
+                {...told("corp_no", "business-corp-no-note")}
                 onChange={(event) => setCorpNo(event.target.value)}
               />
-              <UnsureNote unsure={unsure} field="corp_no" id="business-corp-no-unsure" />
+              <FieldNote id="business-corp-no-note" note={noteOf("corp_no")} />
             </div>
             <AgentFields draft={agent} onChange={setAgent} />
             <Button

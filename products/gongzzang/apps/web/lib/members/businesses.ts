@@ -7,6 +7,7 @@
 
 import { z } from "zod";
 import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
+import { refusalOf } from "@/lib/api/refusal";
 
 export const BUSINESSES_QUERY_KEY = ["businesses"] as const;
 /** 사업자와 신청을 함께 읽는 키. `BUSINESSES_QUERY_KEY` 를 무효로 하면 같이 다시 읽혀요. */
@@ -208,4 +209,10 @@ export function formatBusinessNo(businessNo: string): string {
   return businessNo.length === 10
     ? `${businessNo.slice(0, 3)}-${businessNo.slice(3, 5)}-${businessNo.slice(5)}`
     : businessNo;
+}
+
+/** 국세청 기록과 달랐던 칸의 이름(공짱 API 문제 응답의 `fields`). 모르면 비어요. */
+export function differingFields(error: unknown): readonly string[] {
+  const { fields } = refusalOf(error);
+  return Array.isArray(fields) ? fields : [];
 }

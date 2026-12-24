@@ -157,7 +157,7 @@ pub fn consent_required(action: &ConsentAction) -> ProblemResponse {
         StatusCode::FORBIDDEN,
         None,
     );
-    refused.body.terms = serde_json::to_value(action).ok();
+    refused.body.terms = serde_json::to_value(action).ok().map(Box::new);
     refused
 }
 

@@ -102,8 +102,7 @@ impl BusinessRegistry for FakeRegistry {
             chrono::NaiveDate::from_ymd_opt(2020, 1, 1).ok_or_else(|| anyhow::anyhow!("a date"))?;
         let matches = asked.start_date == opened
             && asked.name == "합성 대표"
-            && !asked.trade_name.is_empty()
-            && asked.address.starts_with("예시도 예시시")
+            && (asked.address.is_empty() || asked.address.starts_with("예시도 예시시"))
             // The synthetic businesses' 주업태 is 부동산업: any other given is the tax office's mismatch.
             && (asked.sector.is_empty() || asked.sector == "부동산업");
         Ok(
@@ -224,7 +223,9 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         )
         .execute(&pool)
         .await?;
-        let queries = Queries::from_contract(&schema()?)?;
+        let mut contract = schema()?;
+        contract["x-member"]["claims"]["failures_per_day"] = 5.into();
+        let queries = Queries::from_contract(&contract)?;
         let owner = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
         let claim = |sub: &'static str, no: &'static str, date: &'static str, name: &'static str| {
             let (queries, pool) = (&queries, &pool);
@@ -253,7 +254,7 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         ));
         assert!(matches!(
             claim("synthetic-sub-1", "9999900001", "2020-01-02", "합성 대표").await?,
-            BusinessClaimed::Refused(BusinessRefusal::NoMatch)
+            BusinessClaimed::Refused(BusinessRefusal::NoMatch(_))
         ));
         assert!(matches!(
             claim("synthetic-sub-1", "9999900003", "2020-01-01", "합성 대표").await?,

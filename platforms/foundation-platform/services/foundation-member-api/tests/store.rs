@@ -495,7 +495,9 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         )
         .execute(&pool)
         .await?;
-        let queries = Queries::from_contract(&schema()?)?;
+        let mut contract = schema()?;
+        contract["x-member"]["claims"]["failures_per_day"] = 5.into();
+        let queries = Queries::from_contract(&contract)?;
         let broker =
             VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
         let representative = member(&pool, "synthetic-sub-1", false).await?;

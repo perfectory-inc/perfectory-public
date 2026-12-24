@@ -129,7 +129,13 @@ pub enum BusinessClaimed {
     NotVerified,
     /// Refused, and counted against the member's day (422): `invalid`, `name_mismatch`,
     /// `no_match`, `suspended` or `closed`.
-    Refused(String),
+    Refused {
+        /// The refusal's word.
+        outcome: String,
+        /// The claim's fields the tax office's record differs in, by the contract's names; empty when it could not
+        /// tell. The number, the opening date and the 대표's name come together: one of the three differs.
+        fields: Vec<String>,
+    },
     /// Refused too often in the last day, office claims counted with them (429).
     TooManyFailures,
     /// The verification agency or the tax office could not answer (503).
@@ -495,11 +501,23 @@ impl MemberApiClient {
 
     /// The word of a refusal (`Problem.code`), whatever the status.
     async fn code(response: reqwest::Response) -> Result<String, MemberApiError> {
+        Ok(Self::refusal(response).await?.0)
+    }
+
+    /// The word of a refusal and the fields it is about (`Problem.violations`).
+    async fn refusal(response: reqwest::Response) -> Result<(String, Vec<String>), MemberApiError> {
+        #[derive(Deserialize)]
+        struct Violation {
+            field: String,
+        }
         #[derive(Deserialize)]
         struct Problem {
             code: String,
+            #[serde(default)]
+            violations: Vec<Violation>,
         }
-        Ok(Self::decode::<Problem>(response).await?.code)
+        let Problem { code, violations } = Self::decode(response).await?;
+        Ok((code, violations.into_iter().map(|one| one.field).collect()))
     }
 
     /// The id of the member `token` signs in as, or `None` when they have not signed up (or left).
@@ -748,7 +766,8 @@ impl MemberApiClient {
             StatusCode::TOO_MANY_REQUESTS => Ok(BusinessClaimed::TooManyFailures),
             StatusCode::SERVICE_UNAVAILABLE => Ok(BusinessClaimed::Unavailable),
             StatusCode::UNPROCESSABLE_ENTITY => {
-                Ok(BusinessClaimed::Refused(Self::code(response).await?))
+                let (outcome, fields) = Self::refusal(response).await?;
+                Ok(BusinessClaimed::Refused { outcome, fields })
             }
             status => Err(MemberApiError::Status(status)),
         }

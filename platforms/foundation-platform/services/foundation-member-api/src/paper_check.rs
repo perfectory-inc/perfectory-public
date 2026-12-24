@@ -190,7 +190,7 @@ pub async fn claim(state: &AppState) -> anyhow::Result<&'static str> {
         )
         .await?;
     Ok(match claimed {
-        BusinessClaimed::Refused(BusinessRefusal::NoMatch) => "no_match",
+        BusinessClaimed::Refused(BusinessRefusal::NoMatch(_)) => "no_match",
         BusinessClaimed::Refused(refusal) => refusal.outcome(),
         BusinessClaimed::Unavailable => "tax_office_no_answer",
         BusinessClaimed::TooManyFailures => "too_many_today",

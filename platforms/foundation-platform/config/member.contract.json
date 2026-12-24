@@ -9,7 +9,7 @@
     },
     "roster_reason": "A broker office is a reference to the roster office of its key (sigungu_code, registration_no): a read joins the roster's current row (retired_by_load_id IS NULL) for the office's name and standing, so a closed office reads as closed the day the roster says so.",
     "claims": {
-      "failures_per_day": 5,
+      "failures_per_day": 10,
       "reason": "An office, or a business, is claimed by the member's own name, the one their identity verification (본인인증) gave as they joined and whose keyed hash alone is kept, compared with the roster or the National Tax Service's record, and the office's registration number or the business's number and opening date. One limit counts both kinds of refused claims. A member whose claims were refused this many times in the last 24 hours is refused before anything is asked, so no one guesses a name and number pair by retrying."
     },
     "invites": {
@@ -106,7 +106,7 @@
       }
     },
     "BusinessClaim": {
-      "description": "사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 모두 맞아야(valid 01) 하고, 계속사업자여야 한다. 대표 본인의 신청이면 대표자명이 가입 때 본인인증한 이름과 같아야 하고, 신청 때 본인인증을 다시 하지 않는다(이름을 바꿨거나 이름이 남아 있지 않으면 본인인증을 다시 한다). 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 공백만 무시하고 글자를 그대로 맞춘다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState).",
+      "description": "사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 모두 맞아야(valid 01) 하고, 계속사업자여야 한다. 대표 본인의 신청이면 대표자명이 가입 때 본인인증한 이름과 같아야 하고, 신청 때 본인인증을 다시 하지 않는다(이름을 바꿨거나 이름이 남아 있지 않으면 본인인증을 다시 한다). 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 주소의 공백, 상호의 앞뒤 공백과 (주)·주식회사만 무시한다. 상호의 가운데 공백과 주소 끝 괄호는 뺀 것도 함께 물어, 국세청이 맞다고 한 쪽을 신청에 남긴다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState).",
       "type": "object",
       "additionalProperties": false,
       "required": ["business_no", "start_date", "trade_name", "address", "representative_name"],

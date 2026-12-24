@@ -639,7 +639,7 @@ impl TextReader for ReadsACertificate {
     }
 }
 
-/// A tax office that holds no business, or does not answer: how often it was asked.
+/// A tax office that holds no business, or does not answer: how often it was asked, a call's rows as one.
 #[derive(Default)]
 struct HoldsNone {
     silent: AtomicBool,
@@ -649,13 +649,18 @@ struct HoldsNone {
 #[async_trait]
 impl BusinessRegistry for HoldsNone {
     async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
+        let mut found = self.validate_each(std::slice::from_ref(asked)).await?;
+        found.pop().ok_or_else(|| anyhow::anyhow!("no row"))
+    }
+
+    async fn validate_each(&self, rows: &[Asked<'_>]) -> anyhow::Result<Vec<Registered>> {
         self.asked.fetch_add(1, Ordering::SeqCst);
         anyhow::ensure!(!self.silent.load(Ordering::SeqCst), "synthetic");
-        anyhow::ensure!(
-            (asked.business_no, asked.name, asked.corp_no)
-                == ("0000000001", "합성대표", "1101110123456")
-        );
-        Ok(Registered::NoMatch)
+        anyhow::ensure!(rows
+            .iter()
+            .all(|asked| (asked.business_no, asked.name) == ("0000000001", "합성대표")));
+        anyhow::ensure!(rows.iter().any(|asked| asked.corp_no == "1101110123456"));
+        Ok(rows.iter().map(|_| Registered::NoMatch).collect())
     }
 }
 

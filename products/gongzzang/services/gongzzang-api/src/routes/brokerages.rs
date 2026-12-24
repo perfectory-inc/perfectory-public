@@ -130,7 +130,7 @@ fn joined(claimed: BrokerageClaimed) -> Result<Response, ProblemResponse> {
 const fn too_many() -> (&'static str, &'static str, StatusCode) {
     (
         "brokerage-claim-too-many",
-        "오늘은 더 시도할 수 없어요. 내일 다시 해 주세요",
+        "공짱에서 하루에 할 수 있는 신청 횟수를 다 썼어요. 내일 다시 해 주세요",
         StatusCode::TOO_MANY_REQUESTS,
     )
 }
