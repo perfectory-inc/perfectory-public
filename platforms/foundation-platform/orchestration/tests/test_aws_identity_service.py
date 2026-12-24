@@ -264,23 +264,27 @@ class IdentityOnAws(unittest.TestCase):
         self.assertIn("identity_member_link.arn}:token::", api)
         self.assertIn("FOUNDATION_PLATFORM_MEMBER_API_ZITADEL_URL", api)
 
-    def test_the_member_api_s_internal_port_answers_the_contract_s_callers_alone(self) -> None:
-        internal = aws_stack.contract()["member_api"]["internal"]
-        self.assertEqual(internal["callers"], ["listing_api"])
-        ingress = [address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
-                   and value["security_group_id"] == "${aws_security_group.member_api.id}"]
-        self.assertEqual(ingress, ["aws_vpc_security_group_ingress_rule.member_internal"])
-        rule = body(ingress[0])
-        self.assertEqual((rule["for_each"], rule["referenced_security_group_id"]),
-                         ("${toset(local.member_internal.callers)}", "${local.member_caller_groups[each.key]}"))
-        self.assertEqual((rule["from_port"], rule["to_port"]), ("${local.member_api_service.api_port}",) * 2)
-        self.assertEqual(body("local.member_caller_groups"), {"listing_api": "${aws_security_group.listing_api.id}"})
-        self.assertEqual(body("aws_ecs_service.member_api")["service_registries"], [{"registry_arn": "${aws_service_discovery_service.member_api.arn}"}])
-        # The listing task asks by the private name, and its own routes with a secret the two tasks' roles alone read.
+    def test_each_api_inside_the_vpc_answers_the_contract_s_callers_alone(self) -> None:
+        contract = aws_stack.contract()
+        self.assertEqual({api: contract[api]["internal"]["callers"] for api in ("data_api", "listing_api", "member_api")},
+                         {"data_api": ["listing_api"], "listing_api": ["gongzzang_app"], "member_api": ["listing_api", "gongzzang_app"]})
+        rule = body("aws_vpc_security_group_ingress_rule.internal")
+        self.assertEqual((rule["for_each"], rule["security_group_id"], rule["referenced_security_group_id"]),
+                         ("${local.internal_calls}", "${local.internal_groups[each.value.api]}", "${local.internal_groups[each.value.caller]}"))
+        self.assertEqual((rule["from_port"], rule["to_port"]), ("${local.internal_apis[each.value.api].port}",) * 2)
+        self.assertEqual(body("local.internal_groups"), {name: f"${{aws_security_group.{name.removesuffix('_app')}.id}}" for name in ("data_api", "gongzzang_app", "listing_api", "member_api")})
+        for api in ("data_api", "listing_api", "member_api"):
+            # Nothing else comes in.
+            self.assertFalse([address for address, value in blocks() if address.startswith("aws_vpc_security_group_ingress_rule.")
+                              and value["security_group_id"] == f"${{aws_security_group.{api}.id}}"])
+            self.assertEqual(json.dumps(body(f"aws_ecs_service.{api}")["service_registries"]).replace('\\"', '"'),
+                             f'[{{"registry_arn": "${{aws_service_discovery_service.internal["{api}"].arn}}"}}]')
+            self.assertIn(f"0.0.0.0:${{local.{api}_service.api_port}}", body(f"aws_ecs_task_definition.{api}")["container_definitions"])
+
+    def test_the_listing_api_asks_the_member_api_with_a_secret_the_two_alone_hold(self) -> None:
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]
-        self.assertIn("0.0.0.0:${local.member_api_service.api_port}", api)
         listing = body("aws_ecs_task_definition.listing_api")["container_definitions"]
-        self.assertIn("local.member_internal_url", listing)
+        self.assertIn("local.internal_urls", listing)
         self.assertEqual(body("aws_ssm_parameter.member_listing_caller")["type"], "SecureString")
         for holder in (api, listing):
             self.assertIn("aws_ssm_parameter.member_listing_caller.arn", holder)
