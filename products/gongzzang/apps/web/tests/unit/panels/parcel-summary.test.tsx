@@ -7,7 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/panel/use-panel-stack", () => ({ usePanelStack: () => ({ push: vi.fn() }) }));
 
 const reads = vi.hoisted(() => ({
-  buildings: { buildings: [] as unknown[], unlinked_units: [] as unknown[] },
+  // Null is the real read, its fetch stubbed.
+  buildings: { buildings: [], unlinked_units: [] } as {
+    buildings: unknown[];
+    unlinked_units: unknown[];
+  } | null,
   listings: { listings: [] as unknown[], number_matched: 0, next: null },
   publicAuction: [] as unknown[],
   ownership: null as unknown,
@@ -34,7 +38,7 @@ vi.mock("@/components/panels/parcel/queries", async (importOriginal) => ({
   ).parcelRegulationZonesQuery,
   parcelBuildingsQuery: (pnu: string) => ({
     queryKey: ["panel", "parcel", "buildings", pnu],
-    queryFn: async () => reads.buildings,
+    queryFn: async () => reads.buildings ?? (await fetchBuildings(pnu)),
   }),
   parcelListingsQuery: (pnu: string) => ({
     queryKey: ["panel", "parcel", "listings", pnu],
@@ -87,6 +91,7 @@ vi.mock("@/components/panels/parcel/queries", async (importOriginal) => ({
 }));
 
 import { ParcelSummaryCard } from "@/components/panels/parcel/summary";
+import { fetchBuildings } from "@/lib/api/buildings";
 import { type ParcelDocument, parseParcelDocument } from "@/lib/api/parcels";
 import koMessages from "@/lib/i18n/ko.json";
 
@@ -144,6 +149,23 @@ describe("parcel panel header", () => {
 });
 
 describe("parcel panel sections", () => {
+  it.each([
+    [404, "건축물대장에서 찾은 건물이 없어요", "다시 시도"],
+    [503, "다시 시도", "건축물대장에서 찾은 건물이 없어요"],
+  ])("tells no building in the register from a failure: %i", async (status, said, unsaid) => {
+    const listed = reads.buildings;
+    reads.buildings = null;
+    // Only the building document fails: every other read is answered or missing.
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
+      const url = String(input instanceof Request ? input.url : input);
+      return new Response(null, { status: url.includes("building") ? status : 404 });
+    });
+    renderPanel(parcel());
+    expect(await screen.findByText(said)).toBeTruthy();
+    expect(screen.queryByText(unsaid)).toBeNull();
+    reads.buildings = listed;
+  });
+
   it("shows the source's zone names with 포함/저촉, and a 규제 anchor for them", async () => {
     renderPanel(
       parcel({
@@ -155,7 +177,7 @@ describe("parcel panel sections", () => {
     );
     expect(screen.getAllByText("제2종일반주거지역").length).toBeGreaterThan(0);
     expect(screen.getByText("저촉")).toBeTruthy();
-    await waitFor(() => expect(anchors()).toEqual(["토지", "규제"]));
+    await waitFor(() => expect(anchors()).toEqual(["토지", "건물", "규제"]));
   });
 
   it("lists the lane's zones for a parcel no map ever loaded, by family, with the layers not collected", async () => {
@@ -192,7 +214,7 @@ describe("parcel panel sections", () => {
     );
     vi.stubGlobal("fetch", fetcher);
     renderPanel(parcel());
-    await waitFor(() => expect(anchors()).toEqual(["토지", "규제"]));
+    await waitFor(() => expect(anchors()).toEqual(["토지", "건물", "규제"]));
     expect(screen.getByText("지도 규제 구역")).toBeTruthy();
     expect(screen.getByText("기준일 2026-10-09")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 4, name: "개발제한구역" })).toBeTruthy();
@@ -205,7 +227,7 @@ describe("parcel panel sections", () => {
 
   it("leaves the map zones out when the lane has no document for the parcel", async () => {
     renderPanel(parcel({ zonings: [{ zone_code: "UQA122", zone_name: "제2종일반주거지역" }] }));
-    await waitFor(() => expect(anchors()).toEqual(["토지", "규제"]));
+    await waitFor(() => expect(anchors()).toEqual(["토지", "건물", "규제"]));
     expect(screen.queryByText("지도 규제 구역")).toBeNull();
   });
 

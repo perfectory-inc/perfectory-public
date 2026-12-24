@@ -672,7 +672,7 @@
       "buildings": {
         "title": "건축물",
         "count": "동",
-        "none": "등록된 건축물이 없어요",
+        "none": "건축물대장에서 찾은 건물이 없어요",
         "unknown": "정보 없음",
         "units": {
           "show": "호실 보기",

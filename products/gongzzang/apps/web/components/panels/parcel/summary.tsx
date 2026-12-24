@@ -418,11 +418,22 @@ function useParcelSections(
   sections.push(...factoriesSections(factories.data, t("sections.factories")));
   const buildingList = buildings.data?.buildings ?? [];
   const landRights = data.land_right_total ?? 0;
-  if (buildingList.length > 0 || landRights > 0) {
+  // Answered with none, not still asked for or failed.
+  const noBuilding =
+    buildings.data !== undefined &&
+    buildingList.length + buildings.data.unlinked_units.length === 0;
+  if (buildingList.length > 0 || landRights > 0 || noBuilding) {
     sections.push({
       id: "buildings",
       label: t("sections.buildings"),
-      content: <BuildingsSection entry={entry} buildings={buildingList} landRights={landRights} />,
+      content: (
+        <BuildingsSection
+          entry={entry}
+          buildings={buildingList}
+          none={noBuilding}
+          landRights={landRights}
+        />
+      ),
     });
   }
   sections.push(...registerMastersSections(registerMasters.data, t("sections.registerMasters")));
@@ -660,17 +671,26 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
 function BuildingsSection({
   entry,
   buildings,
+  none,
   landRights,
 }: {
   entry: Entry;
   buildings: Building[];
+  /** The register names no building here. */
+  none: boolean;
   landRights: number;
 }) {
   const t = useTranslations("panels.parcel.summary");
+  const noneWords = useTranslations("panels.parcel.buildings");
   const words = useBuildingWords();
   const { push } = usePanelStack();
   return (
     <div>
+      {none && (
+        <Group title={t("sections.buildings")}>
+          <p className="text-body-sm text-muted">{noneWords("none")}</p>
+        </Group>
+      )}
       {buildings.length > 0 && (
         <Group
           title={t("buildings.title", { count: buildings.length })}
