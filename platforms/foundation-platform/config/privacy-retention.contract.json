@@ -26,7 +26,7 @@
       "on_leave": "erase",
       "days": null,
       "basis": "개인정보 보호법 제21조.",
-      "stores": ["member.interest_version", "member.listing_event", "member.listing_report_event", "member.notification", "member.notification_read", "member.brokerage_membership_version", "member.business_membership_version", "member.business_claim", "member.business_claim_place", "member.business_claim_decision", "member.business_certificate", "member.business_certificate_attempt", "member.broker_document", "member.paper_masking", "member.business_claim_review", "member.brokerage_claim_failure", "member.membership_version", "member.membership", "member.claim", "member.claim_decision", "member.document", "member.document_reading", "member.refused_attempt", "member.paper_statement", "member.member_suspension", "listing.photo_upload", "gongzzang.session"]
+      "stores": ["member.interest_version", "member.listing_event", "member.listing_report_event", "member.notification", "member.notification_read", "member.membership_version", "member.membership", "member.claim", "member.claim_decision", "member.document", "member.document_reading", "member.refused_attempt", "member.paper_statement", "member.member_suspension", "listing.photo_upload", "gongzzang.session"]
     },
     {
       "kind": "ownership_document",
@@ -35,7 +35,7 @@
       "days_after_close": 30,
       "at_once": ["seal_certificate"],
       "basis": "개인정보 보호법 제21조, 제24조의2 (a 인감증명서 carries a resident registration number: kept no longer than its need). A direct listing's papers (its 등기부, an agent's 위임장·인감증명서) prove its owner while it is reviewed and shown, and a company agent's 위임장·인감증명서 their right to claim its business while staff decide: each is pictures of its pages, resident registration numbers painted over past their seventh digit, in the members' papers' bucket, with its link to the listing, staff's looks at it (gone with the link) and its readings, each with where its address is. The erasure run deletes each, file and rows, once every listing it is on has been closed days_after_close days (room for a reopening or a report on it) and every claim naming it was decided by staff that long ago, and with its member. The document types of at_once do not wait for after_leave_days: the first run after their member left deletes them, as it deletes a page staff were still to paint. The claim and staff's decision stay (member_activity), naming the paper by id. What was read of a paper (names, addresses, the first seven digits of a 위임장's or 인감증명서's numbers) is kept in its readings alone, sealed with the member's own key (member.document_reading), and every one of them goes with the paper. The period is temporary until legal review.",
-      "stores": ["member.listing_document", "member.listing_document_look", "member.title_deed_reading", "member.title_deed_place"]
+      "stores": ["member.listing_document", "member.listing_document_look"]
     },
     {
       "kind": "identity_verification",
@@ -49,7 +49,7 @@
       "on_leave": "id_only",
       "days": null,
       "basis": "Holds the member id, its Zitadel subject and when it left (and an imported member's old Gongzzang user id, any other account merged into it erased, or a synthetic member's kind; an office's invite codes, the representative who made each); once the Zitadel user is deleted the subject names nobody. The tombstone the erasure run checks against.",
-      "stores": ["member.member", "member.member_version", "member.gongzzang_import", "member.synthetic_member", "member.brokerage_invite", "member.invite"]
+      "stores": ["member.member", "member.member_version", "member.gongzzang_import", "member.synthetic_member", "member.invite"]
     },
     {
       "kind": "consent_record",
@@ -105,9 +105,6 @@
     "member.organization": "A broker office or a business by its registration number alone, which the public registries confirm to anyone who asks; who is in it is in its membership versions.",
     "member.nts_standing": "What the National Tax Service said of a business's standing (open, paused, closed) on the day it changed: the business's, never a person's.",
     "member.roster_gap": "Which roster load left out much of a district at once, and how many offices: counts alone.",
-    "member.brokerage": "A brokerage office, a business from the public broker registry.",
-    "member.business": "A business by its registration number alone, which the National Tax Service confirms to anyone who asks; who represents it is in its membership versions.",
-    "member.business_standing": "What the National Tax Service said of a business's standing (open, suspended, closed) on the day it changed: the business's, never a person's.",
     "member.consent_terms": "The wording of the terms a member agrees to.",
     "member.consent_terms_decision": "A staff member's approval or withdrawal of a terms draft: the staff account id, never a member's.",
     "member.consent_terms_draft": "A terms draft's revisions as staff wrote them: the wording and the staff account id, never a member's.",
