@@ -25,6 +25,9 @@ function refusal(error: Error): string {
 }
 
 const sender = (mail: Head) => [mail.from_name, mail.from_address].filter(Boolean).join(" · ") || "보낸 사람 없음";
+/** A reply in the staff member's own mail program. The address is a stranger's: nothing in it may add a header. */
+const replyTo = (address: string, about: string | null) =>
+  `mailto:${encodeURIComponent(address).replace("%40", "@")}?subject=${encodeURIComponent(`Re: ${about ?? ""}`)}`;
 const subject = (mail: Head) => mail.subject || "제목 없음";
 const kilobytes = (bytes: number) => `${formatNumber(Math.ceil(bytes / 1024))}KB`;
 
@@ -64,7 +67,7 @@ function InquiryList({ client, openedId }: { client: DawneerClient; openedId: st
           문의함
         </Text>
         <Text as="p" typography="body-small" color="tertiary">
-          손님이 문의 주소로 보낸 메일입니다. 여기서는 아직 답장을 보낼 수 없습니다.
+          손님이 문의 주소로 보낸 메일입니다. 답장은 회사 메일로 합니다.
         </Text>
       </Stack>
       <Card gap="16">
@@ -143,6 +146,14 @@ function Inquiry({ client, inquiryId }: { client: DawneerClient; inquiryId: stri
               </Text>
             )}
           </Card>
+          {mail.data.from_address && (
+            <Text as="p" typography="body-small" color="tertiary">
+              <TextButton size="body-small" href={replyTo(mail.data.from_address, mail.data.subject)}>
+                회사 메일로 답장
+              </TextButton>{" "}
+              회원의 이메일과 같다는 것만으로 본인이라고 보지 마세요.
+            </Text>
+          )}
           {mail.data.attachments.length > 0 && (
             <Card>
               <Text as="h2" typography="body" strong>
