@@ -856,7 +856,8 @@ def main() -> int:
             publisher_context = f"oci-layout://{work / 'publisher-arm64.oci'}@{images['publisher-arm64']['oci_manifest']}"
         if "code-location" not in reused:
             images["code-location-arm64"], measured["code-location-arm64"] = build.build_image(
-                release, "code-location-arm64", CODE_LOCATION_DOCKERFILE, ".", {}, work, blobs, platform=TARGET,
+                release, "code-location-arm64", CODE_LOCATION_DOCKERFILE, ".", {}, work, blobs, repository, cache_read_only,
+                platform=TARGET, cache_subjects=out / "buildcache.sha256",
                 contexts={"foundation-outbox-publisher:local": publisher_context,
                           "foundation-engine-extensions:local": str(extensions),
                           "foundation-cosign:local": str(cosign)})
