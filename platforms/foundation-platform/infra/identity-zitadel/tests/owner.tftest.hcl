@@ -161,6 +161,11 @@ run "a_provider_is_made_once_its_client_is_put" {
     condition     = zitadel_org_idp_google.member["google"].auto_linking == "AUTO_LINKING_OPTION_UNSPECIFIED" && zitadel_org_idp_google.member["google"].is_auto_creation && !zitadel_org_idp_google.member["google"].is_auto_update && tolist(zitadel_org_idp_google.member["google"].scopes) == tolist(["openid"])
     error_message = "Google makes a user on the first sign-in, tells nothing but the account's id and links no account by its address"
   }
+  # The providers whose client is not put yet, too: what they would be made of.
+  assert {
+    condition     = length(local.member_providers) == 3 && alltrue([for provider in local.member_providers : tolist(provider.scopes) == tolist(["openid"]) && provider.auto_linking == "AUTO_LINKING_OPTION_UNSPECIFIED"])
+    error_message = "no provider is asked for a name, an address or a picture, and an address that is the same joins no accounts"
+  }
   assert {
     condition     = zitadel_password_complexity_policy.members.org_id == zitadel_org.members.id && zitadel_password_complexity_policy.members.min_length == 8 && zitadel_password_complexity_policy.members.has_number && !zitadel_password_complexity_policy.members.has_uppercase && !zitadel_password_complexity_policy.members.has_symbol
     error_message = "a member's password is eight characters with a number, and no capital or symbol is asked"
