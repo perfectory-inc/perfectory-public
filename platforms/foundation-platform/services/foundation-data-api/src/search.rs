@@ -10,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use meilisearch_sdk::search::{MatchingStrategies, SearchQuery, SearchResults};
+use meilisearch_sdk::search::{MatchingStrategies, SearchQuery, SearchResult, SearchResults};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 
@@ -218,7 +218,7 @@ pub async fn search(
         .and_then(|typed| lot::road_words(&typed.place));
     let typed_parcel = typed_lot.as_ref().filter(|typed| !typed.underground);
     let sort: Vec<String> = near
-        .map(|(lat, lon)| vec![format!("_geo({lat}, {lon}):asc")])
+        .map(|centre| vec![nearest_first(centre)])
         .unwrap_or_default();
     let sort: Vec<&str> = sort.iter().map(String::as_str).collect();
     let mut multi = state.search.multi_search();
@@ -245,13 +245,14 @@ pub async fn search(
             true,
         ));
     }
-    let answered = multi.execute::<NameDocument>().await.map_err(|error| {
+    let mut answered = multi.execute::<NameDocument>().await.map_err(|error| {
         tracing::warn!(%error, "the search engine did not answer");
         Refusal(
             StatusCode::SERVICE_UNAVAILABLE,
             "search is unavailable".to_owned(),
         )
     })?;
+    leave_out_lesser_typos(&mut answered.results);
     let mut results = answered.results.into_iter();
     let groups: Vec<SearchGroup> = state
         .kinds
@@ -404,6 +405,44 @@ fn roads_of(
     roads
 }
 
+/// The engine's sort by distance from `(lat, lon)`: the field is `_geo`, the expression `_geoPoint`.
+fn nearest_first((lat, lon): (f64, f64)) -> String {
+    format!("_geoPoint({lat}, {lon}):asc")
+}
+
+/// Leaves out of every group the hits found by a typo that match no more words than a hit found as typed does: beside
+/// 가산동 itself 구산동 is no answer. With no hit as typed, or on more words, a typo is forgiven.
+fn leave_out_lesser_typos(results: &mut [SearchResults<NameDocument>]) {
+    let as_typed = results
+        .iter()
+        .flat_map(|found| &found.hits)
+        .map(words_and_typos)
+        .filter(|(_, typos)| *typos == 0)
+        .map(|(words, _)| words)
+        .max();
+    let Some(as_typed) = as_typed else {
+        return;
+    };
+    for found in results {
+        found.hits.retain(|hit| {
+            let (words, typos) = words_and_typos(hit);
+            typos == 0 || words > as_typed
+        });
+    }
+}
+
+/// How many of the typed words `hit` matches and with how many typos, as the engine counted them; 0 of what it did
+/// not say.
+fn words_and_typos(hit: &SearchResult<NameDocument>) -> (u64, u64) {
+    let count = |rule: &str, of: &str| {
+        hit.ranking_score_details
+            .as_ref()
+            .and_then(|details| details.get(rule)?.get(of)?.as_u64())
+            .unwrap_or_default()
+    };
+    (count("words", "matchingWords"), count("typo", "typoCount"))
+}
+
 /// One query of the multi-search: the words among the names of one filter, nearest first when a
 /// centre came. The words of an address drop their most common first when not all match
 /// (`경기 안산 고잔동` keeps 고잔동), a name's its last.
@@ -419,7 +458,9 @@ fn named<'a, Http: meilisearch_sdk::request::HttpClient>(
     query
         .with_query(words)
         .with_filter(filter)
-        .with_limit(limit);
+        .with_limit(limit)
+        // What `leave_out_lesser_typos` reads.
+        .with_show_ranking_score_details(true);
     if address {
         query.with_matching_strategy(MatchingStrategies::FREQUENCY);
     }
@@ -1008,6 +1049,75 @@ mod tests {
     }
 
     /// 2026-12-24: near dongs' lots filled the answer, and the building the road names was never looked up.
+    #[test]
+    fn a_centre_sorts_by_the_expression_the_engine_reads() {
+        assert_eq!(nearest_first((1.5, 2.25)), "_geoPoint(1.5, 2.25):asc");
+    }
+
+    /// What is left of each group's `(name, matching words, typos)`, the counts as the engine gives them.
+    fn left(groups: &[&[(&str, u64, u64)]]) -> anyhow::Result<Vec<Vec<String>>> {
+        let mut results = groups
+            .iter()
+            .map(|hits| {
+                let hits: Vec<_> = hits
+                    .iter()
+                    .map(|(name, words, typos)| {
+                        serde_json::json!({
+                            "name_id": name, "name": name, "display_name": name,
+                            "_rankingScoreDetails": {
+                                "words": {"order": 0, "matchingWords": words, "maxMatchingWords": 3, "score": 1.0},
+                                "typo": {"order": 1, "typoCount": typos, "maxTypoCount": 2, "score": 1.0},
+                            },
+                        })
+                    })
+                    .collect();
+                Ok(serde_json::from_value(serde_json::json!({
+                    "hits": hits, "processingTimeMs": 0, "query": ""
+                }))?)
+            })
+            .collect::<anyhow::Result<Vec<SearchResults<NameDocument>>>>()?;
+        leave_out_lesser_typos(&mut results);
+        Ok(results
+            .into_iter()
+            .map(|found| found.hits.into_iter().map(|hit| hit.result.name).collect())
+            .collect())
+    }
+
+    #[test]
+    fn a_typo_is_no_answer_beside_as_many_words_as_typed() -> anyhow::Result<()> {
+        // 가산동 60-3: across the groups, the one as typed.
+        assert_eq!(
+            left(&[
+                &[("가산동", 1, 0), ("구산동", 1, 1)],
+                &[("구산동재활원", 1, 1), ("고잔동지점", 1, 2)],
+            ])?,
+            [vec!["가산동"], vec![]]
+        );
+        // 가산동 대룡테크노: a typo that matches more words stays.
+        assert_eq!(
+            left(&[
+                &[("가산동", 1, 0), ("구산동", 1, 1)],
+                &[("갈산동 대룡테크노타운", 3, 1), ("구산동재활원", 1, 1)],
+            ])?,
+            [vec!["가산동"], vec!["갈산동 대룡테크노타운"]]
+        );
+        // 남똥: nothing as typed, so the typos are the answer.
+        assert_eq!(
+            left(&[&[("남동", 1, 1)], &[("남동공단", 1, 1)]])?,
+            [vec!["남동"], vec!["남동공단"]]
+        );
+        // 가산디지털1로 168: the road as typed leaves out the names near it, and none found as typed.
+        assert_eq!(
+            left(&[
+                &[("구산동리", 1, 1)],
+                &[("가산시스템", 1, 0), ("가산디지털단지지점", 3, 2)],
+                &[("가산디지털1로", 4, 0), ("가산디지털2로", 4, 2)],
+            ])?,
+            [vec![], vec!["가산시스템"], vec!["가산디지털1로"]]
+        );
+        Ok(())
+    }
+
     #[test]
     fn a_near_name_never_takes_the_answers_place() {
         let hit = |pnu: &str, matched| LotHit {
