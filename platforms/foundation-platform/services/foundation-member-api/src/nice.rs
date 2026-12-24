@@ -5,7 +5,7 @@
 //! service derives. The web opens the window, NICE sends the person back to the web's return URL with a
 //! `web_transaction_id`, and the web sends `<handle>.<web_transaction_id>` with its request. `verify` opens the handle,
 //! refuses it for another caller or past ten minutes, asks NICE for the result, checks its integrity value and decrypts
-//! it. Nothing of the result is kept here: the caller keeps the CI's HMAC and compares the name.
+//! it. Nothing of the result is kept here: the caller seals all of it with the member's key.
 
 use std::{
     num::NonZeroU32,
@@ -115,11 +115,14 @@ struct Answer {
     integrity_value: Option<String>,
 }
 
-/// The fields of a decrypted result this service reads (the guide's 4): the rest is dropped unread.
+/// The fields of a decrypted result this service reads (the guide's 4); the whole is kept sealed as NICE wrote it.
 #[derive(Deserialize)]
 struct Person {
     ci: String,
     name: String,
+    /// Of a phone verification, and only when the contract opens the item.
+    #[serde(default)]
+    mobile_no: Option<String>,
 }
 
 /// What a handle carries: whose verification it is, NICE's numbers for it, and when it started (epoch seconds).
@@ -403,9 +406,14 @@ impl IdentityVerifier for Nice {
         let person: Person = serde_json::from_slice(&plain).map_err(|_| {
             IdentityError::Unavailable("NICE's result names no CI or name".to_owned())
         })?;
+        let given = String::from_utf8(plain)
+            .map_err(|_| IdentityError::Unavailable("NICE's result is not text".to_owned()))?;
         Ok(VerifiedPerson {
+            agency: "nice",
             ci: person.ci,
             name: person.name,
+            phone: person.mobile_no,
+            given,
         })
     }
 }
@@ -542,6 +550,8 @@ mod tests {
         Ok(())
     }
 
+    const RESULT: &str = r#"{"name":"홍길동","ci":"c-i","di":"d-i","mobile_no":"01000000000"}"#;
+
     /// NICE as its guide answers: a token, a window, and the result sealed for that token.
     async fn nice() -> anyhow::Result<MockServer> {
         let server = MockServer::start().await;
@@ -569,10 +579,7 @@ mod tests {
             .mount(&server)
             .await;
         let key = key_string("a-ticket", "a-transaction", iterators(66));
-        let (enc_data, integrity_value) = seal_result(
-            &key,
-            r#"{"name":"홍길동","ci":"c-i","di":"d-i"}"#.as_bytes(),
-        )?;
+        let (enc_data, integrity_value) = seal_result(&key, RESULT.as_bytes())?;
         Mock::given(method("POST"))
             .and(path("/ido/intc/v1.0/auth/result"))
             .and(body_partial_json(
@@ -630,9 +637,14 @@ mod tests {
         let token = format!("{}.w-1", started.handle);
         let person = nice.verify("sub-1", &token).await?;
         assert_eq!(
-            (person.ci.as_str(), person.name.as_str()),
-            ("c-i", "홍길동")
+            (
+                person.ci.as_str(),
+                person.name.as_str(),
+                person.phone.as_deref()
+            ),
+            ("c-i", "홍길동", Some("01000000000"))
         );
+        assert_eq!(person.given, RESULT, "all of it, as NICE wrote it");
         // The same window's id for someone else, a used one, a handle not sealed here: refused.
         assert!(matches!(
             nice.verify("sub-2", &token).await,

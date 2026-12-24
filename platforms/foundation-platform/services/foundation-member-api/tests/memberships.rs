@@ -138,6 +138,7 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         let roles: Vec<&Value> = seen.as_array().ok_or("no people")?.iter().map(|one| &one["role"]).collect();
         assert_eq!(roles, ["representative", "broker", "assistant", "assistant"]);
         assert_eq!(seen[1]["contact_hint"], "m***@e***.com");
+        assert_eq!(seen[1]["name"], BROKER, "the name their verification gave");
         for (who, whose, role, answer) in [
             (&broker, stranger_id, "broker", (403, "not_representative")),
             (&head, stranger_id, "representative", (422, "role_not_given")),

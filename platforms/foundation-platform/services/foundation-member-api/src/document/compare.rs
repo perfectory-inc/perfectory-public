@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     claim::{self, store::Row as Claim},
-    identity::{compact, name_hash, name_is, NameIs},
+    identity::{compact, name_is, NameIs},
     vault::Vault,
 };
 
@@ -259,8 +259,7 @@ async fn lister(
     member_id: Uuid,
     name: &str,
 ) -> anyhow::Result<Compared> {
-    let hash = name_hash(vault, name).await?;
-    let found = match name_is(pool, member_id, &hash).await? {
+    let found = match name_is(pool, vault, member_id, name).await? {
         NameIs::Theirs => is(true),
         NameIs::Another => is(false),
         NameIs::Unknown | NameIs::Unverified => unknown(UnknownWhy::NotVerified),

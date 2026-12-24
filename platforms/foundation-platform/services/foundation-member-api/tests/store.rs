@@ -14,42 +14,24 @@ use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
     canary,
     erasure::{self, ErasureLedger, Step, Stores, Terms},
-    identity::{self, name_hash},
+    identity,
     link::Logins,
     membership::Role,
     organization::Kind,
     schema,
     suspension::{self, Suspension},
     vault::Vault as _,
-    Consented, MemberKind, NewConsent, NewContact, NewMember, PersonalReadError, Proof, Queries,
-    SignUp,
+    Consented, MemberKind, NewConsent, NewMember, PersonalReadError, Proof, Queries, SignUp,
 };
 use shared::{
     rows::{self, acting},
-    service::{sealed, TestVault},
+    service::{person, sealed, verified_as as verified, TestVault},
     MemoryLedger, MemoryPapers, Shredded,
 };
 use sqlx::PgPool;
 use uuid::Uuid;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
-
-/// The member's identity verification on record: the HMAC of `ci` and the hash of the name it gave, or none kept.
-async fn verified(pool: &PgPool, member_id: Uuid, ci: &str, name: Option<&str>) -> TestResult {
-    let name_hash = match name {
-        Some(name) => Some(name_hash(&TestVault, name).await?),
-        None => None,
-    };
-    sqlx::query(
-        "INSERT INTO member.identity_verification (member_id, ci_hmac, name_hash, verified_at) VALUES ($1, $2, $3, now())",
-    )
-    .bind(member_id)
-    .bind(TestVault.identity(ci).await?)
-    .bind(name_hash)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
 
 /// A sign-in directory without the directory: each move it is asked for, in order.
 #[derive(Default)]
@@ -73,15 +55,10 @@ impl Logins for Moved {
     }
 }
 
-/// A sign-up's body; its verification token is the HTTP route's, and the store's call takes the CI's HMAC itself.
+/// A sign-up's body; its verification token is the HTTP route's, and the store's call takes the person themselves.
 fn new_person() -> NewMember {
     NewMember {
         kind: MemberKind::Person,
-        contact: NewContact {
-            name: Some("합성 회원".to_owned()),
-            email: Some("member@example.com".to_owned()),
-            phone: None,
-        },
         identity_token: String::new(),
         consents: Vec::new(),
     }
@@ -188,25 +165,19 @@ async fn a_member_signs_up_once() -> TestResult {
         .execute(&pool)
         .await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let new = NewMember {
-            kind: MemberKind::Person,
-            contact: NewContact {
-                name: Some("합성 회원".to_owned()),
-                email: Some("member@example.com".to_owned()),
-                phone: Some(" 010-0000-0000 ".to_owned()),
-            },
-            identity_token: String::new(),
-            consents: Vec::new(),
-        };
+        let new = new_person();
+        let person = person("synthetic-ci", "합성 회원");
+        let ci_hmac = TestVault.identity(&person.ci).await?;
+        let proof = Proof::Verified(&ci_hmac, &person);
 
         let me = queries
-            .sign_up(&pool, &TestVault, "synthetic-sub-1", &new, None)
+            .sign_up(&pool, &TestVault, "synthetic-sub-1", &new, proof)
             .await?
             .ok_or("no member")?;
         assert_eq!(me["kind"], "person");
-        assert_eq!(me["contact"]["phone"], "010-0000-0000");
+        assert_eq!(me["contact"]["phone"], "01000000000");
         assert!(queries
-            .sign_up(&pool, &TestVault, "synthetic-sub-1", &new, None)
+            .sign_up(&pool, &TestVault, "synthetic-sub-1", &new, proof)
             .await?
             .is_none());
         // Stored sealed to its contact, never as written; the phone beside the value it is found by.
@@ -215,8 +186,15 @@ async fn a_member_signs_up_once() -> TestResult {
         )
         .fetch_one(&pool)
         .await?;
-        assert_eq!(phone, sealed(member_id, "phone", contact_id, "010-0000-0000"));
+        assert_eq!(phone, sealed(member_id, "phone", contact_id, "01000000000"));
         assert_eq!(lookup, b"lookup:01000000000");
+        // And everything the verification gave, sealed too.
+        let (record_id, given): (Uuid, Vec<u8>) =
+            sqlx::query_as("SELECT record_id, given FROM member.identity_record WHERE member_id = $1")
+                .bind(member_id)
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!(given, sealed(member_id, "given", record_id, &person.given));
         assert_eq!(
             acting(&pool, "synthetic-sub-1")
                 .await?
@@ -231,14 +209,12 @@ async fn a_member_signs_up_once() -> TestResult {
         .await?;
         assert_eq!(created, 1);
         // A synthetic member (identity.synthetic_members): no contact, and its mark alone stands in for a verification.
-        let blank = NewContact { name: None, email: None, phone: None };
-        let blank = NewMember { contact: blank, ..new };
-        let load = Some(Proof::Synthetic("load"));
-        let load = queries.sign_up(&pool, &TestVault, "synthetic-load-1", &blank, load).await?;
+        let load = Proof::Synthetic("load");
+        let load = queries.sign_up(&pool, &TestVault, "synthetic-load-1", &new, load).await?;
+        assert!(load.as_ref().is_some_and(|member| member["contact"]["name"].is_null()));
         let marked = acting(&pool, "synthetic-load-1").await?.ok_or("no member")?;
         assert_eq!(Some(marked.0.to_string()), load.and_then(|m| m["member_id"].as_str().map(str::to_owned)));
         assert!(marked.1);
-        assert!(!acting(&pool, "synthetic-sub-1").await?.ok_or("no member")?.1);
 
         Ok(())
     })
@@ -818,7 +794,7 @@ async fn one_person_is_one_member_and_a_second_sign_in_joins_its_logins() -> Tes
         let (one, other) = (TestVault.identity("ci-one").await?, TestVault.identity("ci-other").await?);
         let up = |sub: &'static str, ci: Vec<u8>| {
             let (queries, logins, new, pool) = (&queries, (&logins as _, &ledger as _), &new, &pool);
-            async move { queries.sign_up_verified(pool, &TestVault, logins, sub, new, (&ci, b"name")).await }
+            async move { queries.sign_up_verified(pool, &TestVault, logins, sub, new, (&ci, &person("", "합성 회원"))).await }
         };
 
         let SignUp::Joined(member) = up("synthetic-kakao", one.clone()).await? else {
@@ -864,8 +840,8 @@ async fn a_person_who_left_comes_back_as_they_were_or_joins_anew_as_suspended_as
         let up = |sub: &'static str, ci: &'static str| {
             let (queries, logins, new, pool) = (&queries, (&logins as _, &ledger as _), &new, &pool);
             async move {
-                let ci = TestVault.identity(ci).await?;
-                anyhow::Ok(queries.sign_up_verified(pool, &TestVault, logins, sub, new, (&ci, b"name")).await?)
+                let (ci, person) = (TestVault.identity(ci).await?, person(ci, "합성 회원"));
+                anyhow::Ok(queries.sign_up_verified(pool, &TestVault, logins, sub, new, (&ci, &person)).await?)
             }
         };
         let suspended = |member_id: Uuid| {
@@ -923,8 +899,9 @@ async fn a_person_who_left_comes_back_as_they_were_or_joins_anew_as_suspended_as
         for decided in [Some(&ninety_days), None] {
             assert!(suspension::decide(&pool, "staff-sub", imported, decided, "합성 메모").await?);
         }
-        let ci = TestVault.identity("ci-fled").await?;
-        identity::record(&pool, &logins, &ledger, imported, "synthetic-imported", (&ci, b"name")).await?;
+        let (ci, fled) = (TestVault.identity("ci-fled").await?, person("ci-fled", "합성 회원"));
+        let beyond = (&logins as _, &ledger as _);
+        identity::record(&pool, &TestVault, beyond, imported, "synthetic-imported", (&ci, &fled)).await?;
         assert_eq!(suspended(imported).await?, is_suspended);
         // Their erasing began and did not end: nobody comes back into it.
         let halfway = member(&pool, "synthetic-halfway", false).await?;
@@ -965,6 +942,7 @@ async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> Tes
             "membership",
             // And these with the verification they follow.
             "verified_name",
+            "identity_record",
         ];
         let answered: BTreeSet<&str> = erased.chain(kept).collect();
         let missing: Vec<&String> = naming.iter().filter(|table| !answered.contains(table.as_str())).collect();

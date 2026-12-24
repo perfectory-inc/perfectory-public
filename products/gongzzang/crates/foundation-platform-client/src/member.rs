@@ -438,8 +438,8 @@ impl MemberApiClient {
         }
     }
 
-    /// Signs the person `token` signs in as up, a person with their own contact, by the identity verification
-    /// `identity_token` names when there is one: one person is one member, so a verification whose member exists
+    /// Signs the person `token` signs in as up by the identity verification `identity_token` names, whose name and
+    /// phone become their contact: one person is one member, so a verification whose member exists
     /// links this sign-in to them. Sent once with a verification, whose token may be good for one redemption. The
     /// member API keeps `consents` with the new member, and refuses before the verification when a required version of
     /// joining is missing (`ConsentRequired`).
@@ -449,13 +449,11 @@ impl MemberApiClient {
     pub async fn sign_up(
         &self,
         token: &str,
-        (name, email): (Option<&str>, Option<&str>),
         identity_token: &str,
         consents: &[String],
     ) -> Result<SignedUp, MemberApiError> {
         let body = serde_json::json!({
             "kind": "person",
-            "contact": { "name": name, "email": email },
             "identity_token": identity_token,
             "consents": consents,
         });

@@ -18,7 +18,7 @@ use crate::{
         http::{NewBusinessClaim, NewClaim},
     },
     document::{self, values::Values, Field, Kind, MaskingWait},
-    identity::name_hash,
+    identity::{keep, name_is, NameIs, VerifiedPerson},
     papers::{area, page_name, Area},
     synthetic, AppState,
 };
@@ -215,15 +215,17 @@ pub async fn claim(state: &AppState) -> anyhow::Result<String> {
     let member_id = load_member(state).await?;
     // A claim needs a verification that gave the 대표's name: this member's is of nobody.
     let vault = state.vault.as_ref();
-    sqlx::query(
-        "INSERT INTO member.identity_verification (member_id, ci_hmac, name_hash, verified_at) \
-         VALUES ($1, $2, $3, now()) ON CONFLICT DO NOTHING",
-    )
-    .bind(member_id)
-    .bind(vault.identity("synthetic:paper_check").await?)
-    .bind(name_hash(vault, REPRESENTATIVE).await?)
-    .execute(&state.pool)
-    .await?;
+    if name_is(&state.pool, vault, member_id, REPRESENTATIVE).await? != NameIs::Theirs {
+        let nobody = VerifiedPerson {
+            agency: "synthetic",
+            ci: "synthetic:paper_check".to_owned(),
+            name: REPRESENTATIVE.to_owned(),
+            phone: None,
+            given: "{}".to_owned(),
+        };
+        let ci_hmac = vault.identity(&nobody.ci).await?;
+        keep(&state.pool, vault, member_id, (&ci_hmac, &nobody)).await?;
+    }
     let paper = send(state, member_id, &CERTIFICATE).await?;
     let read = values(state, member_id, &paper).await?;
     let value = |field: Field| {

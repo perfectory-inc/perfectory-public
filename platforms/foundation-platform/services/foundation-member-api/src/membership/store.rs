@@ -297,7 +297,7 @@ pub async fn of_member(
     .await
 }
 
-/// A person of an organization with their contact's email, sealed.
+/// A person of an organization with their contact's name and email, sealed.
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct Person {
     /// Who.
@@ -306,8 +306,10 @@ pub struct Person {
     pub role: Role,
     /// Since when.
     pub joined_at: DateTime<Utc>,
-    /// Their contact, which the email is sealed for.
+    /// Their contact, which both are sealed for.
     pub contact_id: Uuid,
+    /// The name their identity verification gave; none when none did.
+    pub name: Option<Vec<u8>>,
     /// The email.
     pub email: Option<Vec<u8>>,
 }
@@ -322,7 +324,9 @@ pub async fn people(
     member_id: Option<Uuid>,
 ) -> sqlx::Result<Vec<Person>> {
     sqlx::query_as(
-        "SELECT m.member_id, m.role, m.joined_at, c.contact_id, c.email \
+        "SELECT m.member_id, m.role, m.joined_at, c.contact_id, c.email, \
+                CASE WHEN EXISTS (SELECT FROM member.identity_record r WHERE r.member_id = m.member_id) \
+                     THEN c.name END AS name \
          FROM member.membership m \
          JOIN member.member_current v ON v.member_id = m.member_id AND v.left_at IS NULL \
          JOIN member.contact_current c ON c.contact_id = v.contact_id \

@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     document::{self, values::Values, Field},
-    identity::{compact, name_hash, name_is, NameIs},
+    identity::{compact, name_is, NameIs},
     membership::store::{self as places, By},
     nts::{Asked, BusinessRegistry, Registered},
     organization::Kind,
@@ -273,8 +273,7 @@ async fn business(state: &AppState, member_id: Uuid, claim: &NewBusinessClaim) -
         return refused(state, member_id, to, RefusalReason::InOtherKind, &[]).await;
     }
     let vault = state.vault.as_ref();
-    let hash = name_hash(vault, written.name).await?;
-    match name_is(&state.pool, member_id, &hash).await? {
+    match name_is(&state.pool, vault, member_id, written.name).await? {
         NameIs::Theirs => {}
         // The 대표 an agent names is another person; staff check the papers.
         NameIs::Another | NameIs::Unknown if claim.delegated.is_some() => {}

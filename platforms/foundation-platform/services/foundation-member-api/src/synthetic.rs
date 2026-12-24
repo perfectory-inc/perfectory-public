@@ -9,7 +9,7 @@ use std::collections::HashMap;
 use anyhow::{ensure, Context};
 
 use crate::me::{self, Known};
-use crate::{AppState, MemberKind, NewContact, NewMember, Proof};
+use crate::{AppState, MemberKind, NewMember, Proof};
 
 /// The synthetic sign-ins the settings name, subject to kind (`load` or `temporary`); none is no synthetic member.
 ///
@@ -42,11 +42,6 @@ pub async fn known(state: &AppState, subject: &str) -> anyhow::Result<Option<Kno
     };
     let new = NewMember {
         kind: MemberKind::Person,
-        contact: NewContact {
-            name: None,
-            email: None,
-            phone: None,
-        },
         identity_token: String::new(),
         consents: Vec::new(),
     };
@@ -57,7 +52,7 @@ pub async fn known(state: &AppState, subject: &str) -> anyhow::Result<Option<Kno
             state.vault.as_ref(),
             subject,
             &new,
-            Some(Proof::Synthetic(kind)),
+            Proof::Synthetic(kind),
         )
         .await
         .map_err(|error| anyhow::anyhow!("a synthetic member's sign-up: {error}"))?;

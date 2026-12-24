@@ -72,22 +72,6 @@ fn a_contacts_personal_properties_are_the_sealed_columns() -> Result<(), Box<dyn
 }
 
 #[test]
-fn a_new_contact_writes_a_contacts_properties_with_their_marks() -> Result<(), Box<dyn Error>> {
-    let schema = schema()?;
-    let contact = &schema["$defs"]["Contact"]["properties"];
-    let new = schema["$defs"]["NewContact"]["properties"]
-        .as_object()
-        .ok_or("the contract has no NewContact")?;
-    for (name, property) in new {
-        assert_eq!(
-            property["x-member"]["pii"], contact[name]["x-member"]["pii"],
-            "NewContact.{name} is not Contact.{name}"
-        );
-    }
-    Ok(())
-}
-
-#[test]
 fn a_notification_names_the_kinds_an_interest_does() -> Result<(), Box<dyn Error>> {
     let schema = schema()?;
     let enumeration = |resource: &str, property: &str| {

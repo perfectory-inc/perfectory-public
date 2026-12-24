@@ -53,6 +53,7 @@ pub mod vault;
 pub mod zitadel;
 
 pub use consent::{invalid, Consented, Decided, Decision, Drafted, NewConsent, TermsDecision};
+use identity::{SealedRecord, VerifiedPerson};
 pub use inbox::{tell_decided_reports, tell_reviewed_listings, UNREAD_COUNT_CAP};
 pub use routes::{openapi_document, router, StoredMembers, GONGZZANG, LISTING};
 use vault::Vault;
@@ -302,9 +303,9 @@ impl Queries {
             .map_err(PersonalReadError::Store)
     }
 
-    /// Signs `zitadel_sub` up as a member with their own contact and its `proof` (the HMAC of their CI, or a synthetic
-    /// member's mark), and answers the new member, audited as `member.create` in the same transaction; `None` when the
-    /// sign-in already has a member.
+    /// Signs `zitadel_sub` up as a member by its `proof` (their identity verification, whose name and phone become
+    /// their contact, or a synthetic member's mark), and answers the new member, audited as `member.create` in the same
+    /// transaction; `None` when the sign-in already has a member.
     ///
     /// # Errors
     /// The store cannot be written (another member holds `ci_hmac`), or the audit event cannot be written (then
@@ -315,7 +316,7 @@ impl Queries {
         vault: &dyn Vault,
         zitadel_sub: &str,
         new: &NewMember,
-        proof: Option<Proof<'_>>,
+        proof: Proof<'_>,
     ) -> Result<Option<Value>, PersonalReadError> {
         let signed_up: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT FROM member.member WHERE zitadel_sub = $1)")
@@ -329,7 +330,18 @@ impl Queries {
         // Sealing asks S3 and KMS, so it is done before the transaction. Of two sign-ups at one moment one is kept; the
         // other leaves a data key that opens nothing.
         let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
-        let sealed = contact::SealedContact::of(vault, member_id, contact_id, &new.contact).await?;
+        let (contact, given) = match proof {
+            Proof::Verified(_, person) => (
+                person.contact(),
+                Some(
+                    SealedRecord::of(vault, member_id, person.agency, &person.given)
+                        .await
+                        .map_err(PersonalReadError::Vault)?,
+                ),
+            ),
+            Proof::Synthetic(_) => (NewContact::default(), None),
+        };
+        let sealed = contact::SealedContact::of(vault, member_id, contact_id, &contact).await?;
         let mut tx = pool.begin().await.map_err(PersonalReadError::Store)?;
         let added = sqlx::query(
             "INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2) ON CONFLICT (zitadel_sub) DO NOTHING",
@@ -360,30 +372,28 @@ impl Queries {
                 .await
                 .map_err(PersonalReadError::Store)?;
         }
-        let insert = match proof {
-            Some(Proof::Verified(ci_hmac, name_hash)) => Some(
-                sqlx::query(
-                    "INSERT INTO member.identity_verification (member_id, ci_hmac, name_hash, verified_at) \
-                     VALUES ($1, $2, $3, now())",
-                )
-                .bind(member_id)
-                .bind(ci_hmac)
-                .bind(name_hash),
-            ),
-            Some(Proof::Synthetic(kind)) => Some(
+        match proof {
+            Proof::Verified(ci_hmac, _) => sqlx::query(
+                "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
+            )
+            .bind(member_id)
+            .bind(ci_hmac),
+            Proof::Synthetic(kind) => {
                 sqlx::query("INSERT INTO member.synthetic_member (member_id, kind) VALUES ($1, $2)")
                     .bind(member_id)
-                    .bind(kind),
-            ),
-            None => None,
-        };
-        if let Some(insert) = insert {
-            insert
-                .execute(&mut *tx)
+                    .bind(kind)
+            }
+        }
+        .execute(&mut *tx)
+        .await
+        .map_err(PersonalReadError::Store)?;
+        if let Some(given) = given {
+            given
+                .append(&mut tx)
                 .await
                 .map_err(PersonalReadError::Store)?;
         }
-        if let Some(Proof::Verified(ci_hmac, _)) = proof {
+        if let Proof::Verified(ci_hmac, _) = proof {
             suspension::carry(&mut tx, member_id, ci_hmac)
                 .await
                 .map_err(PersonalReadError::Store)?;
@@ -412,7 +422,7 @@ impl Queries {
         (logins, ledger): (&dyn link::Logins, &dyn erasure::ErasureLedger),
         zitadel_sub: &str,
         new: &NewMember,
-        (ci_hmac, name_hash): (&[u8], &[u8]),
+        (ci_hmac, person): (&[u8], &VerifiedPerson),
     ) -> Result<SignUp, PersonalReadError> {
         // The sign-in of a member who left stays until the erasure run deletes it, and is no member's till then.
         let left: Option<bool> = sqlx::query_scalar(
@@ -472,7 +482,7 @@ impl Queries {
                     vault,
                     zitadel_sub,
                     new,
-                    Some(Proof::Verified(ci_hmac, name_hash)),
+                    Proof::Verified(ci_hmac, person),
                 )
                 .await?
                 .map_or(SignUp::AlreadyMember, SignUp::Joined)),
@@ -483,9 +493,8 @@ impl Queries {
 /// What a new member is signed up on.
 #[derive(Clone, Copy)]
 pub enum Proof<'a> {
-    /// The HMAC of the person's CI and the keyed hash of the name the agency returned, from their identity
-    /// verification.
-    Verified(&'a [u8], &'a [u8]),
+    /// The HMAC of the person's CI, and what their identity verification gave of them.
+    Verified(&'a [u8], &'a VerifiedPerson),
     /// A synthetic member's kind (`load` or `temporary`, contract `identity.synthetic_members`).
     Synthetic(&'a str),
 }
@@ -510,8 +519,6 @@ pub enum SignUp {
 pub struct NewMember {
     /// A person or a company.
     pub kind: MemberKind,
-    /// The member's own contact.
-    pub contact: NewContact,
     /// The identity verification's result token (본인인증), required: one person is one member, so a sign-in whose
     /// verification names a member gives that member its logins instead of becoming another.
     pub identity_token: String,
@@ -538,18 +545,14 @@ impl MemberKind {
     }
 }
 
-/// A new contact's values (`NewContact` of the contract). No `Debug`: the values are personal.
-#[derive(Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
+/// A contact's values. No `Debug`: they are personal.
+#[derive(Default, PartialEq, Eq)]
 pub struct NewContact {
     /// The name.
-    #[serde(default)]
     pub name: Option<String>,
     /// The e-mail to reach them at.
-    #[serde(default)]
     pub email: Option<String>,
     /// The phone to reach them at.
-    #[serde(default)]
     pub phone: Option<String>,
 }
 
@@ -768,7 +771,7 @@ async fn sign_up(
             (logins, state.ledger.as_ref()),
             &caller.subject,
             &new,
-            (&proven.ci_hmac, &proven.name_hash),
+            (&proven.ci_hmac, &proven.person),
         )
         .await?;
     match outcome {

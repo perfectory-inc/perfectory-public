@@ -2,10 +2,11 @@
 //!
 //! The service starts a verification for the signed-in caller and hands the web the agency's window and a handle; the
 //! web hands back the handle with the id the window returned (`<handle>.<id>`, the requests' `identity_token`), and the
-//! service redeems it with the agency, server to server, for the person's CI and name, for that caller alone. Neither is
-//! kept: each becomes a keyed hash (`Vault::identity`). A person verifies once, as they join; a claim compares the name
-//! written on it with that hash ([`name_is`]). They verify again only when their name changed or none was kept. The agency
-//! is NICE (`crate::nice`).
+//! service redeems it with the agency, server to server, for the person, for that caller alone. One person is one member by their
+//! CI's keyed hash (`Vault::identity`); everything the agency gave is kept sealed with the member's own key
+//! (`member.identity_record`), and the name and phone it gave are their contact's. A person verifies once, as they join;
+//! a claim compares the name written on it with that name ([`name_is`]). They verify again only when their name or phone
+//! changed or no verification gave one. The agency is NICE (`crate::nice`).
 
 use anyhow::anyhow;
 use async_trait::async_trait;
@@ -14,14 +15,80 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{Caller, Json, Member, Problem, SignedIn};
 
-use crate::{contract, refusal::Reason, vault::Vault, Answer, AppState};
+use crate::{
+    contact::SealedContact, contract, refusal::Reason, vault::Vault, Answer, AppState, NewContact,
+};
 
-/// The person a verification names. No `Debug`: both values are personal and stay in memory.
+/// The person a verification names. No `Debug`: the values are personal.
 pub struct VerifiedPerson {
+    /// Which agency verified them.
+    pub agency: &'static str,
     /// The CI (연계정보) the agency returned.
     pub ci: String,
     /// The real name the agency returned.
     pub name: String,
+    /// The phone verified with, when the agency returned one.
+    pub phone: Option<String>,
+    /// Everything the agency returned of them, as it wrote it.
+    pub given: String,
+}
+
+impl VerifiedPerson {
+    /// What their contact takes of it. The e-mail is never a verification's.
+    pub(crate) fn contact(&self) -> NewContact {
+        NewContact {
+            name: Some(self.name.clone()),
+            email: None,
+            phone: self.phone.clone(),
+        }
+    }
+}
+
+/// Everything one verification gave of a member, sealed with their key: a row of `member.identity_record`.
+pub(crate) struct SealedRecord {
+    record_id: uuid::Uuid,
+    member_id: uuid::Uuid,
+    agency: &'static str,
+    given: Vec<u8>,
+}
+
+impl SealedRecord {
+    /// `given`, what `agency` returned of `member_id`, sealed.
+    ///
+    /// # Errors
+    /// The vault cannot seal it.
+    pub(crate) async fn of(
+        vault: &dyn Vault,
+        member_id: uuid::Uuid,
+        agency: &'static str,
+        given: &str,
+    ) -> anyhow::Result<Self> {
+        let record_id = uuid::Uuid::now_v7();
+        let given = vault.seal(member_id, "given", record_id, given).await?;
+        Ok(Self {
+            record_id,
+            member_id,
+            agency,
+            given,
+        })
+    }
+
+    /// Adds it, once the member's verification is there.
+    ///
+    /// # Errors
+    /// The store refuses it.
+    pub(crate) async fn append(self, tx: &mut sqlx::PgConnection) -> sqlx::Result<()> {
+        sqlx::query(
+            "INSERT INTO member.identity_record (record_id, member_id, agency, given) VALUES ($1, $2, $3, $4)",
+        )
+        .bind(self.record_id)
+        .bind(self.member_id)
+        .bind(self.agency)
+        .bind(self.given)
+        .execute(tx)
+        .await
+        .map(|_| ())
+    }
 }
 
 /// Why a verification token gave no person.
@@ -115,13 +182,13 @@ fn agency(state: &AppState) -> Result<&dyn IdentityVerifier, Problem> {
         .ok_or_else(|| Problem::unavailable(anyhow!("no identity verification agency is set up")))
 }
 
-/// What the store keeps of a person: the HMAC of their CI and the keyed hash of their name.
+/// A person proven: the HMAC of their CI, and what the agency gave of them.
 pub(crate) struct Proven {
     pub(crate) ci_hmac: Vec<u8>,
-    pub(crate) name_hash: Vec<u8>,
+    pub(crate) person: VerifiedPerson,
 }
 
-/// Redeems `token`, the verification `subject` started; the person themselves is not kept.
+/// Redeems `token`, the verification `subject` started.
 ///
 /// # Errors
 /// The agency refused the token, or it or the vault could not be asked.
@@ -133,15 +200,12 @@ pub(crate) async fn prove(state: &AppState, subject: &str, token: &str) -> Resul
             IdentityError::Refused => Reason::IdentityRefused.into(),
             unavailable @ IdentityError::Unavailable(_) => Problem::unavailable(unavailable),
         })?;
-    let vault = state.vault.as_ref();
-    let ci_hmac = vault
+    let ci_hmac = state
+        .vault
         .identity(&person.ci)
         .await
         .map_err(Problem::unavailable)?;
-    let name_hash = name_hash(vault, &person.name)
-        .await
-        .map_err(Problem::unavailable)?;
-    Ok(Proven { ci_hmac, name_hash })
+    Ok(Proven { ci_hmac, person })
 }
 
 /// Whether `ci_hmac` is of the person who is `member_id`.
@@ -167,14 +231,6 @@ pub(crate) fn compact(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
-/// What a name is compared as: its keyed hash, spaces removed, under the CI's key (a CI never starts `name:`).
-///
-/// # Errors
-/// The vault cannot make it.
-pub async fn name_hash(vault: &dyn Vault, name: &str) -> anyhow::Result<Vec<u8>> {
-    vault.identity(&format!("name:{}", compact(name))).await
-}
-
 /// What a name written on a claim is to the member who makes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum NameIs {
@@ -182,26 +238,51 @@ pub(crate) enum NameIs {
     Theirs,
     /// Another than the one their verification gave.
     Another,
-    /// Their verification kept no name.
+    /// No verification of theirs gave a name.
     Unknown,
     /// They have no verification.
     Unverified,
 }
 
-/// The hash of the name the newest verification of `v`, a row of `member.identity_verification`, gave; null when none.
-pub(crate) const NAME_HASH: &str = "coalesce((SELECT n.name_hash FROM member.verified_name n \
-     WHERE n.member_id = v.member_id ORDER BY n.recorded_at DESC LIMIT 1), v.name_hash)";
-
-/// What the name whose keyed hash is `written` is to `member_id`. The mark of a `load` member stands in for nothing
-/// here: only the owner's `temporary` one claims without a verification.
+/// The name `member_id`'s verification gave, their contact's: none in it when none gave one, and none at all when they
+/// have no verification.
 ///
 /// # Errors
-/// The store cannot be read.
+/// The store cannot be read, or the name does not open.
+pub(crate) async fn verified_name(
+    pool: &sqlx::PgPool,
+    vault: &dyn Vault,
+    member_id: uuid::Uuid,
+) -> anyhow::Result<Option<Option<String>>> {
+    let held: Option<(uuid::Uuid, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT c.contact_id, CASE WHEN EXISTS (SELECT FROM member.identity_record r WHERE r.member_id = v.member_id) \
+                THEN c.name END \
+         FROM member.identity_verification v JOIN member.member m ON m.member_id = v.member_id \
+         JOIN member.contact_current c ON c.contact_id = m.contact_id WHERE v.member_id = $1",
+    )
+    .bind(member_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(match held {
+        None => None,
+        Some((_, None)) => Some(None),
+        Some((contact_id, Some(sealed))) => Some(Some(
+            vault.open(member_id, "name", contact_id, &sealed).await?,
+        )),
+    })
+}
+
+/// What the name `written` is to `member_id`. The mark of a `load` member stands in for nothing here: only the owner's
+/// `temporary` one claims without a verification.
+///
+/// # Errors
+/// The store cannot be read, or their name does not open.
 pub(crate) async fn name_is(
     pool: &sqlx::PgPool,
+    vault: &dyn Vault,
     member_id: uuid::Uuid,
-    written: &[u8],
-) -> sqlx::Result<NameIs> {
+    written: &str,
+) -> anyhow::Result<NameIs> {
     let temporary: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM member.synthetic_member WHERE member_id = $1 AND kind = 'temporary')",
     )
@@ -211,22 +292,16 @@ pub(crate) async fn name_is(
     if temporary {
         return Ok(NameIs::Theirs);
     }
-    let held: Option<Option<Vec<u8>>> = sqlx::query_scalar(&format!(
-        "SELECT {NAME_HASH} FROM member.identity_verification v WHERE v.member_id = $1"
-    ))
-    .bind(member_id)
-    .fetch_optional(pool)
-    .await?;
-    Ok(match held {
+    Ok(match verified_name(pool, vault, member_id).await? {
         None => NameIs::Unverified,
         Some(None) => NameIs::Unknown,
-        Some(Some(name)) if name == written => NameIs::Theirs,
+        Some(Some(name)) if compact(&name) == compact(written) => NameIs::Theirs,
         Some(Some(_)) => NameIs::Another,
     })
 }
 
 /// A member's verification to record (contract `IdentityRecord`): the first of one imported from the old Gongzzang
-/// without a CI, or another of one whose name changed or was not kept.
+/// without a CI, or another of one whose name or phone changed.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct IdentityRecord {
@@ -237,7 +312,7 @@ pub struct IdentityRecord {
 /// What recording a member's verification came to.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Recorded {
-    /// The member holds the verification now, or held this person's already: its name is theirs from now on.
+    /// The member holds the verification now, or held this person's already: its name and phone are theirs from now on.
     Verified,
     /// The member holds another person's verification.
     Mismatch,
@@ -247,50 +322,31 @@ pub enum Recorded {
     Leaving,
 }
 
-/// Records `ci_hmac` for `member_id`, who signs in as `zitadel_sub`.
+/// Records the verification of `person`, their CI's HMAC `ci_hmac`, for `member_id`, who signs in as `zitadel_sub`.
 ///
 /// One person is one member: when another member holds it, this sign-in's logins move to them and this member leaves
 /// (the erasure ledger first, as a leaving does).
 ///
 /// # Errors
-/// The store, the directory or the erasure ledger fails.
+/// The store, the vault, the directory or the erasure ledger fails.
 pub async fn record(
     pool: &sqlx::PgPool,
-    logins: &dyn crate::link::Logins,
-    ledger: &dyn crate::erasure::ErasureLedger,
+    vault: &dyn Vault,
+    (logins, ledger): (&dyn crate::link::Logins, &dyn crate::erasure::ErasureLedger),
     member_id: uuid::Uuid,
     zitadel_sub: &str,
-    (ci_hmac, name_hash): (&[u8], &[u8]),
+    (ci_hmac, person): (&[u8], &VerifiedPerson),
 ) -> anyhow::Result<Recorded> {
-    let own: Option<(Vec<u8>, Option<Vec<u8>>)> = sqlx::query_as(&format!(
-        "SELECT v.ci_hmac, {NAME_HASH} FROM member.identity_verification v WHERE v.member_id = $1"
-    ))
-    .bind(member_id)
-    .fetch_optional(pool)
-    .await?;
-    if let Some((own, name)) = own {
+    let own: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT ci_hmac FROM member.identity_verification WHERE member_id = $1")
+            .bind(member_id)
+            .fetch_optional(pool)
+            .await?;
+    if let Some(own) = own {
         if own != ci_hmac {
             return Ok(Recorded::Mismatch);
         }
-        if name.as_deref() != Some(name_hash) {
-            let mut tx = pool.begin().await?;
-            sqlx::query("INSERT INTO member.verified_name (member_id, name_hash) VALUES ($1, $2)")
-                .bind(member_id)
-                .bind(name_hash)
-                .execute(&mut *tx)
-                .await?;
-            let member_id = member_id.to_string();
-            crate::audit(
-                &mut tx,
-                "member.verify",
-                &format!("member:{member_id}"),
-                &member_id,
-                &json!({ "identity": "name_recorded" }),
-            )
-            .await?;
-            tx.commit().await?;
-        }
-        return Ok(Recorded::Verified);
+        return keep(pool, vault, member_id, (ci_hmac, person)).await;
     }
     let holder: Option<(uuid::Uuid, String, bool)> = sqlx::query_as(
         "SELECT m.member_id, m.zitadel_sub, c.left_at IS NOT NULL FROM member.identity_verification v \
@@ -318,41 +374,79 @@ pub async fn record(
             tx.commit().await?;
             Ok(Recorded::Linked)
         }
-        None => {
-            let mut tx = pool.begin().await?;
-            sqlx::query(
-                "INSERT INTO member.identity_verification (member_id, ci_hmac, name_hash, verified_at) \
-                 VALUES ($1, $2, $3, now())",
-            )
-            .bind(member_id)
-            .bind(ci_hmac)
-            .bind(name_hash)
-            .execute(&mut *tx)
-            .await?;
-            crate::suspension::carry(&mut tx, member_id, ci_hmac).await?;
-            let member_id = member_id.to_string();
-            crate::audit(
-                &mut tx,
-                "member.verify",
-                &format!("member:{member_id}"),
-                &member_id,
-                &json!({ "identity": "recorded" }),
-            )
-            .await?;
-            tx.commit().await?;
-            Ok(Recorded::Verified)
-        }
+        None => keep(pool, vault, member_id, (ci_hmac, person)).await,
     }
 }
 
-/// 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름을 바꿨거나 이름이 남아 있지 않은 회원이 다시 한다(그 이름이 이제 이 회원의 이름이다). 한 사람은 한 회원: 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴한다(중복).
+/// Keeps what a verification gave of `member_id`: the verification itself when it is their first, all of it sealed, and
+/// its name and phone as their contact's. Nothing is kept of another person than their first verification's
+/// ([`Recorded::Mismatch`]).
+///
+/// # Errors
+/// The store or the vault fails, or another member holds the verification.
+pub(crate) async fn keep(
+    pool: &sqlx::PgPool,
+    vault: &dyn Vault,
+    member_id: uuid::Uuid,
+    (ci_hmac, person): (&[u8], &VerifiedPerson),
+) -> anyhow::Result<Recorded> {
+    let contact_id: uuid::Uuid =
+        sqlx::query_scalar("SELECT contact_id FROM member.member WHERE member_id = $1")
+            .bind(member_id)
+            .fetch_one(pool)
+            .await?;
+    // Sealed before a connection is taken: each asks the vault.
+    let contact = SealedContact::of(vault, member_id, contact_id, &person.contact()).await?;
+    let given = SealedRecord::of(vault, member_id, person.agency, &person.given).await?;
+    let mut tx = pool.begin().await?;
+    let first = sqlx::query(
+        "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now()) \
+         ON CONFLICT (member_id) DO NOTHING",
+    )
+    .bind(member_id)
+    .bind(ci_hmac)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        > 0;
+    if first {
+        crate::suspension::carry(&mut tx, member_id, ci_hmac).await?;
+    } else {
+        // Asked again here: two verifications of one member at one moment both found none before.
+        let theirs: bool = sqlx::query_scalar(
+            "SELECT ci_hmac = $2 FROM member.identity_verification WHERE member_id = $1",
+        )
+        .bind(member_id)
+        .bind(ci_hmac)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !theirs {
+            return Ok(Recorded::Mismatch);
+        }
+    }
+    given.append(&mut tx).await?;
+    contact.change(&mut tx).await?;
+    let member_id = member_id.to_string();
+    crate::audit(
+        &mut tx,
+        "member.verify",
+        &format!("member:{member_id}"),
+        &member_id,
+        &json!({ "identity": if first { "recorded" } else { "recorded_again" } }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Recorded::Verified)
+}
+
+/// 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름이나 휴대폰 번호를 바꿨거나 본인인증한 이름이 없는 회원이 다시 한다(그 이름과 번호가 이제 이 회원의 것이다). 한 사람은 한 회원: 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴한다(중복).
 #[utoipa::path(
     post,
     path = "/v1/members/me/identity",
     operation_id = "recordIdentityVerification",
     request_body = contract::IdentityRecord,
     responses(
-        (status = 204, description = "이 회원이 그 본인인증을 가졌다(이미 같은 사람의 것을 가졌으면 이름만 새로 남는다)."),
+        (status = 204, description = "이 회원이 그 본인인증을 가졌다(이미 같은 사람의 것을 가졌으면 이름과 휴대폰 번호가 새것이 된다)."),
         (status = 409, description = "code linked: 다른 회원이 이 본인인증을 가져 이 로그인 수단을 그 회원에 붙였고 이 회원은 탈퇴했다(다시 로그인하면 그 회원). code other_left: 그 회원이 탈퇴해 지우기를 기다리는 중(그 로그인으로 돌아오거나, 지운 뒤에 된다)."),
         (status = 422, description = "code identity_refused: 본인인증 기관이 토큰을 받지 않았다. identity_mismatch: 이 회원은 다른 사람의 본인인증을 가졌다."),
     )
@@ -366,11 +460,11 @@ pub(crate) async fn record_verification(
     let proven = prove(&state, &caller.subject, &body.identity_token).await?;
     let recorded = record(
         &state.pool,
-        logins,
-        state.ledger.as_ref(),
+        state.vault.as_ref(),
+        (logins, state.ledger.as_ref()),
         caller.member_id,
         &caller.subject,
-        (&proven.ci_hmac, &proven.name_hash),
+        (&proven.ci_hmac, &proven.person),
     )
     .await
     .map_err(Problem::unavailable)?;

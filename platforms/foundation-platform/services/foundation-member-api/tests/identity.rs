@@ -11,7 +11,11 @@ use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::erasure::Step;
 use foundation_member_api::identity::{self, Recorded};
 use foundation_member_api::link::Logins;
-use shared::{rows::acting, MemoryLedger};
+use shared::{
+    rows::acting,
+    service::{person, sealed, TestVault},
+    MemoryLedger,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -83,30 +87,33 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         let (logins, ledger) = (Moved::default(), MemoryLedger::default());
         let imported = member(&pool, "synthetic-imported", false).await?;
         assert_eq!(acting(&pool, "synthetic-imported").await?, Some((imported, false)));
-        let record = |member_id: Uuid, sub: &'static str, ci_hmac: &'static [u8]| {
-            let (pool, logins, ledger) = (&pool, &logins, &ledger);
-            async move { identity::record(pool, logins, ledger, member_id, sub, (ci_hmac, b"name")).await }
+        let named = |member_id: Uuid, sub: &'static str, ci_hmac: &'static [u8], name: &'static str| {
+            let (pool, beyond) = (&pool, (&logins as _, &ledger as _));
+            async move {
+                identity::record(pool, &TestVault, beyond, member_id, sub, (ci_hmac, &person("", name))).await
+            }
         };
+        let record = |member_id, sub, ci_hmac| named(member_id, sub, ci_hmac, "합성 회원");
         assert_eq!(record(imported, "synthetic-imported", &[1_u8; 32]).await?, Recorded::Verified);
         assert_eq!(acting(&pool, "synthetic-imported").await?, Some((imported, true)));
         // Again with the same person: as it is; with another person: refused.
         assert_eq!(record(imported, "synthetic-imported", &[1_u8; 32]).await?, Recorded::Verified);
         assert_eq!(record(imported, "synthetic-imported", &[2_u8; 32]).await?, Recorded::Mismatch);
-        // Again with another name (a change of name): it is theirs from now on, appended beside the first, once.
-        for _ in 0..2 {
-            assert_eq!(
-                identity::record(&pool, &logins, &ledger, imported, "synthetic-imported", (&[1_u8; 32], &[7_u8; 32])).await?,
-                Recorded::Verified
-            );
-        }
-        let names: Vec<Vec<u8>> = sqlx::query_scalar(
-            "SELECT name_hash FROM member.identity_verification WHERE member_id = $1 \
-             UNION ALL SELECT name_hash FROM member.verified_name WHERE member_id = $1",
-        )
-        .bind(imported)
-        .fetch_all(&pool)
-        .await?;
-        assert_eq!(names, [b"name".to_vec(), vec![7_u8; 32]]);
+        // Again with another name (a change of name): it is their contact's from now on, and their e-mail stays.
+        assert_eq!(named(imported, "synthetic-imported", &[1_u8; 32], "합성 새이름").await?, Recorded::Verified);
+        let (contact_id, name, email): (Uuid, Vec<u8>, Vec<u8>) =
+            sqlx::query_as("SELECT contact_id, name, email FROM member.contact_current WHERE member_id = $1")
+                .bind(imported)
+                .fetch_one(&pool)
+                .await?;
+        assert_eq!(name, sealed(imported, "name", contact_id, "합성 새이름"));
+        assert_eq!(email, b"sealed");
+        // Everything each verification gave is kept beside the earlier ones.
+        let kept: i64 = sqlx::query_scalar("SELECT count(*) FROM member.identity_record WHERE member_id = $1")
+            .bind(imported)
+            .fetch_one(&pool)
+            .await?;
+        assert_eq!(kept, 3);
         // A second imported account of the same person: its logins join the holder and it leaves, a duplicate.
         let duplicate = member(&pool, "synthetic-duplicate", false).await?;
         assert_eq!(record(duplicate, "synthetic-duplicate", &[1_u8; 32]).await?, Recorded::Linked);
@@ -132,7 +139,8 @@ async fn a_member_without_a_verification_records_one_and_a_duplicate_joins_its_h
         )
         .fetch_all(&pool)
         .await?;
-        assert_eq!(events, ["member.verify", "member.verify", "member.withdraw", "member.link"]);
+        let verified = ["member.verify"; 3];
+        assert_eq!(events, [&verified[..], &["member.withdraw", "member.link"]].concat());
         Ok(())
     })
     .await

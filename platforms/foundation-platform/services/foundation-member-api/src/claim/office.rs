@@ -17,7 +17,7 @@ use super::{
     RefusalReason,
 };
 use crate::{
-    identity::{name_hash, name_is, NameIs},
+    identity::{name_is, NameIs},
     membership::{
         rules::JoinRefusal,
         store::{self as places, By, NewPlace},
@@ -88,8 +88,7 @@ pub(super) async fn claim(
     let query = asked(name, number).ok_or(Reason::ValuesInvalid)?;
     let to = (Kind::Brokerage, number);
     let vault = state.vault.as_ref();
-    let hash = name_hash(vault, name).await?;
-    match name_is(&state.pool, member_id, &hash).await? {
+    match name_is(&state.pool, vault, member_id, name).await? {
         NameIs::Theirs => {}
         NameIs::Another => {
             return refused(state, member_id, to, RefusalReason::NameDiffers, &[]).await
@@ -227,9 +226,8 @@ impl Decider {
         let name = vault
             .open(claim.member_id, NAME, claim.claim_id, sealed)
             .await?;
-        let hash = name_hash(vault, &name).await?;
         // They may have verified under another name since.
-        if name_is(&self.pool, claim.member_id, &hash).await? != NameIs::Theirs {
+        if name_is(&self.pool, vault, claim.member_id, &name).await? != NameIs::Theirs {
             return Ok(Listed::Not(RefusalReason::NameDiffers));
         }
         let number = &claim.registration_number;

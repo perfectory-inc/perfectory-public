@@ -49,9 +49,6 @@ mod tests {
     fn fixture(roles: Vec<UserRole>) -> AuthenticatedUser {
         let claims = Claims {
             sub: "sub-1".into(),
-            email: Some("a@example.com".into()),
-            name: Some("alice".into()),
-            preferred_username: None,
             jti: "j1".into(),
             exp: 0,
             nbf: None,

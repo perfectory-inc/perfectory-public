@@ -22,7 +22,7 @@ use super::{
 };
 use crate::{
     document::{self, Field},
-    identity::{compact, name_hash, name_is, NameIs},
+    identity::{compact, name_is, NameIs},
     membership::{
         rules::JoinRefusal,
         store::{self as places, By, Change, NewPlace},
@@ -217,10 +217,7 @@ impl Decider {
             None => None,
         };
         let theirs = match &name {
-            Some(name) => {
-                let hash = name_hash(self.vault.as_ref(), name).await?;
-                name_is(&self.pool, claim.member_id, &hash).await?
-            }
+            Some(name) => name_is(&self.pool, self.vault.as_ref(), claim.member_id, name).await?,
             None => NameIs::Theirs,
         };
         let delegated = claim.power_of_attorney_id.is_some();

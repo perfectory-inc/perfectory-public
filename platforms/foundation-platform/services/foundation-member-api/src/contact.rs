@@ -92,4 +92,27 @@ impl SealedContact {
         .await
         .map(|_| ())
     }
+
+    /// Appends the contact's next version: these values, and the newest version's where one is not given.
+    ///
+    /// # Errors
+    /// The store refuses it.
+    pub async fn change(self, tx: &mut PgConnection) -> sqlx::Result<()> {
+        sqlx::query(
+            "INSERT INTO member.contact_version \
+                 (contact_id, version, member_id, name, email, phone, email_lookup, phone_lookup) \
+             SELECT contact_id, version + 1, member_id, coalesce($2, name), coalesce($3, email), coalesce($4, phone), \
+                    coalesce($5, email_lookup), coalesce($6, phone_lookup) \
+             FROM member.contact_current WHERE contact_id = $1",
+        )
+        .bind(self.contact_id)
+        .bind(self.name)
+        .bind(self.email)
+        .bind(self.phone)
+        .bind(self.email_lookup)
+        .bind(self.phone_lookup)
+        .execute(tx)
+        .await
+        .map(|_| ())
+    }
 }

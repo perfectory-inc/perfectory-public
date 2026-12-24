@@ -43,9 +43,6 @@ mod tests {
     fn sample_claims() -> Claims {
         Claims {
             sub: "zitadel-sub-1".to_owned(),
-            email: Some("u@example.com".to_owned()),
-            name: Some("User One".to_owned()),
-            preferred_username: None,
             jti: "j1".to_owned(),
             exp: i64::MAX,
             nbf: None,

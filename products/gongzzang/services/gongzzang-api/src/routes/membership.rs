@@ -100,10 +100,6 @@ pub async fn sign_up(
     let signed_up = client(&state.members)?
         .sign_up(
             signed_in.token.as_str(),
-            (
-                signed_in.claims.name.as_deref(),
-                signed_in.claims.effective_email(),
-            ),
             &body.identity_token,
             &body.consents,
         )
