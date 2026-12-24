@@ -312,6 +312,8 @@ fn a_number_placed_later_is_built_alone_and_as_the_whole_build_has_it() -> anyho
     assert_eq!(numbers, [LATER]);
     rows.extend(alone);
     rows.sort();
+    // A read empties the build's table, as each run's does.
+    read("")?;
     assert_eq!(rows, build(true)?);
     Ok(())
 }
