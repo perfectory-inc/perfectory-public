@@ -7,13 +7,14 @@ import { useTranslations } from "next-intl";
 import { type Ref, useEffect, useId, useRef, useState } from "react";
 import { AssetOptions } from "@/components/listings/asset-options";
 import { SearchBox } from "@/components/listings/search-box";
+import { Facts } from "@/components/panels/facts";
 import { useBuildingWords } from "@/components/panels/parcel/building-words";
 import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
 import { BuildingNotServedError } from "@/lib/api/building-edge";
 import type { Building } from "@/lib/api/buildings";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { type Asset, type AssetType, optionsOf, withOptions } from "@/lib/listings/asset-fields";
-import { formatAreaM2, formatAreaPyeong } from "@/lib/listings/format";
+import { formatArea } from "@/lib/listings/format";
 import { newAsset, newPlace, OFFERS, type Place } from "@/lib/listings/schema";
 
 /**
@@ -115,10 +116,9 @@ function ChosenPlace({
   const dong = parcel.data?.legal_dong;
   const address = dong ? parcelAddress(pnu, dong.name, mountain) : label;
   const land = parcel.data?.characteristics;
-  const facts = [
-    land?.area_m2 ? `${formatAreaM2(land.area_m2)} (${formatAreaPyeong(land.area_m2)})` : null,
-    land?.land_category,
-  ].filter(Boolean);
+  const facts = [land?.area_m2 ? formatArea(land.area_m2) : null, land?.land_category].filter(
+    (fact) => typeof fact === "string",
+  );
   return (
     <li className="flex flex-col gap-3 rounded-md border border-hairline bg-surface-soft p-3.5">
       <div className="flex items-start justify-between gap-3">
@@ -128,7 +128,11 @@ function ChosenPlace({
           </p>
           {address && (
             <p className="text-muted">
-              {facts.join(" · ") || t(parcel.isPending ? "loadingFacts" : "noFacts")}
+              {facts.length > 0 ? (
+                <Facts of={facts} />
+              ) : (
+                t(parcel.isPending ? "loadingFacts" : "noFacts")
+              )}
             </p>
           )}
           {main && <p className="text-muted">{t("main")}</p>}
@@ -265,7 +269,9 @@ function Buildings({
             const said = (
               <span className="min-w-0">
                 <span className="block font-medium text-ink">{name}</span>
-                <span className="block text-muted">{facts}</span>
+                <span className="block text-muted">
+                  <Facts of={facts} />
+                </span>
               </span>
             );
             return (

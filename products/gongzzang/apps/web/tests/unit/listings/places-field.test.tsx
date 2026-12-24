@@ -106,15 +106,21 @@ const keys = () => places[0]?.assets?.map((asset) => asset.building_register_key
 
 afterEach(() => vi.unstubAllGlobals());
 
+/** A line of facts, each in its own element so that none is broken. */
+const line = (text: string) => (_: string, element: Element | null) =>
+  element?.textContent === text;
+
 describe("PlacesField", () => {
   it("finds a parcel by its address, shows its address and area, and takes it off again", async () => {
     const search = await choose(() => Response.json(register(building("99999-1", 100))));
 
     expect(await screen.findByText("가상도 가상시 가상동 12-3")).toBeDefined();
-    expect(screen.getByText("330.5㎡ (100.0평) · 공장용지")).toBeDefined();
+    expect(screen.getByText(line("330.5㎡ (100.0평) · 공장용지"))).toBeDefined();
     expect(search.value).toBe("");
     // The only building is offered, and there is nothing to choose.
-    expect(await screen.findByText("연면적 100㎡ · 지상 2층 · 2001년 사용승인")).toBeDefined();
+    expect(
+      await screen.findByText(line("연면적 100㎡ (30.3평) · 지상 2층 · 2001년 사용승인")),
+    ).toBeDefined();
     expect(keys()).toEqual(["99999-1"]);
 
     fireEvent.click(screen.getByRole("button", { name: "가상도 가상시 가상동 12-3 빼기" }));
@@ -130,6 +136,12 @@ describe("PlacesField", () => {
     const height = screen.getAllByLabelText("층고 (m)")[0] as HTMLInputElement;
     fireEvent.change(height, { target: { value: "8.5" } });
     expect(places[0]?.assets?.[0]).toMatchObject({ building_options: { floor_height_m: 8.5 } });
+    fireEvent.click(screen.getAllByRole("button", { name: "더하기" })[0] as HTMLElement);
+    fireEvent.change(screen.getByLabelText("1번째 정격 하중 (톤)"), { target: { value: "5" } });
+    expect(screen.getByText("정격 하중 (톤)")).toBeDefined();
+    expect(places[0]?.assets?.[0]).toMatchObject({
+      building_options: { hoist_cranes: [{ lifting_type: "hoist", capacity_ton: 5 }] },
+    });
 
     fireEvent.click(screen.getByRole("button", { name: "앞 건물과 같게" }));
     expect(places[0]?.assets?.[1]).toMatchObject({
