@@ -51,6 +51,7 @@ pub const SILVER_JUSO_ROAD_ADDRESS: LakehouseTableContract = LakehouseTableContr
         key: &["pnu", "building_management_no"],
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
+        not_content: &[],
         keep_ties: false,
     }),
     columns: SILVER_JUSO_ROAD_ADDRESS_COLUMNS,

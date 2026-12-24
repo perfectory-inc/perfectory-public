@@ -362,6 +362,7 @@ fn only_versioned_tables_define_a_current_row_rule() {
                     key: &["official_complex_code"],
                     newest_first: &["valid_from_utc", "ingested_at_utc"],
                     removal_column: None,
+                    not_content: &[],
                     keep_ties: false,
                 })
             );
@@ -458,10 +459,18 @@ fn a_current_row_rule_names_only_the_table_s_own_columns() {
             .iter()
             .chain(latest.newest_first)
             .chain(latest.removal_column.as_ref())
+            .chain(latest.not_content)
         {
             assert!(
                 contract.columns.iter().any(|c| c.name == *column),
                 "{} current-row rule names {column}, which it does not have",
+                contract.table_name
+            );
+        }
+        for column in latest.not_content {
+            assert!(
+                !latest.key.contains(column),
+                "{} names its key's {column} as no content",
                 contract.table_name
             );
         }

@@ -53,6 +53,9 @@ pub struct LakehouseCurrentRowLatest {
     /// The column whose value `removed` marks the key as gone from its source: a key whose current
     /// row is such a marker has no current row. `None` when the table never removes.
     pub removal_column: Option<&'static str>,
+    /// Columns a row keeps that are no part of its content, such as which of an item's rounds a read asked through: a row
+    /// that differs from its key's current one in these alone is no change. None is of the key.
+    pub not_content: &'static [&'static str],
     /// Whether a key's newest version may be several rows: every row tying on `newest_first` is
     /// current, none is picked. For a source that repeats a key within one release.
     pub keep_ties: bool,

@@ -136,6 +136,7 @@ pub const SILVER_LAND_TRANSFER_HISTORY: LakehouseTableContract = LakehouseTableC
         // Then the commit instant: a vintage loaded again outranks its earlier load.
         newest_first: &["source_snapshot_id", "ingested_at_utc"],
         removal_column: Some("row_state"),
+        not_content: &[],
         keep_ties: true,
     }),
     columns: SILVER_LAND_TRANSFER_HISTORY_COLUMNS,
@@ -248,6 +249,7 @@ pub const SILVER_LAND_TRANSFER_RELATION: LakehouseTableContract = LakehouseTable
         key: &["pnu", "transfer_history_seq"],
         newest_first: &["ingested_at_utc"],
         removal_column: Some("row_state"),
+        not_content: &[],
         keep_ties: false,
     }),
     columns: SILVER_LAND_TRANSFER_RELATION_COLUMNS,
