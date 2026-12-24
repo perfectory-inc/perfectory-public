@@ -9,7 +9,7 @@ package, write it first.
 | `@perfectory/platform/member` | the member service's functions and types (`myStanding()`) |
 | `@perfectory/platform/member/query` | the same for TanStack Query (`myStandingOptions()`, `takeInterestMutation()`) |
 | `@perfectory/platform` | `PlatformError` (every refusal is thrown as one), `clientFor` (a server's client) |
-| `@perfectory/platform/relay` | what a web's relay passes on: the operations a member's token opens |
+| `@perfectory/platform/relay` | what a web's relay passes on: the operations a member's token, or anyone, may call |
 
 In a browser a call goes to the web's own `/api/platform`, which puts the member's token on it. On a server a call names
 its client, made for that one request.

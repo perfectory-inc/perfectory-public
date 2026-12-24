@@ -73,20 +73,28 @@ describe("which operations are relayed", () => {
       // Leaving also ends the web's own sessions, so it has its own route (/api/auth/withdraw).
       forMembers:
         (security?.some((door) => "memberToken" in door) ?? false) && operationId !== "leave",
+      forAnyone: security?.some((door) => Object.keys(door).length === 0) ?? false,
     })),
   );
 
-  it("answers every operation of the service 401 or 404 without a session, and sends none", async () => {
+  it("sends without a session only what anyone may ask, and answers the rest 401 or 404", async () => {
     store.getSession.mockResolvedValue(null);
-    for (const { method, path, forMembers } of all)
-      expect([path, (await ask(method, path)).status]).toEqual([path, forMembers ? 401 : 404]);
-    expect(upstream).not.toHaveBeenCalled();
+    for (const { method, path, forMembers, forAnyone } of all) {
+      const status = forAnyone ? 200 : forMembers ? 401 : 404;
+      expect([path, (await ask(method, path)).status]).toEqual([path, status]);
+    }
+    const open = all.filter(({ forAnyone }) => forAnyone);
+    expect(new Set(open.map(({ method }) => method))).toEqual(new Set(["GET"]));
+    expect(upstream).toHaveBeenCalledTimes(open.length);
+    for (const [, init] of upstream.mock.calls)
+      expect(new Headers(init?.headers).get("authorization")).toBeNull();
   });
 
-  it("sends only the members' operations with a session", async () => {
+  it("sends only the members' and anyone's operations with a session", async () => {
     for (const { method, path } of all) await ask(method, path);
-    expect(upstream).toHaveBeenCalledTimes(all.filter(({ forMembers }) => forMembers).length);
-    expect(all.some(({ forMembers }) => !forMembers)).toBe(true);
+    const relayed = all.filter(({ forMembers, forAnyone }) => forMembers || forAnyone);
+    expect(upstream).toHaveBeenCalledTimes(relayed.length);
+    expect(relayed.length).toBeLessThan(all.length);
   });
 
   it.each([

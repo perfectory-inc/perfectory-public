@@ -1,5 +1,6 @@
 "use client";
 
+import { PlatformError } from "@perfectory/platform";
 import { isHTTPError } from "ky";
 import { useTranslations } from "next-intl";
 import { refusalOf } from "@/lib/api/refusal";
@@ -12,9 +13,16 @@ export function useRefusal(): (error: unknown, fallback: string) => string {
   const t = useTranslations("organization.refused");
   return (error, fallback) => {
     const { code, title } = refusalOf(error);
-    // The size limit stands before the service: its answer carries no code.
-    if (isHTTPError(error) && error.response.status === 413) return t("too_large");
-    if (typeof code === "string") return t.has(code) ? t(code) : fallback;
+    // The size limit stands before the service: its answer carries no code of the service's.
+    if (
+      error instanceof PlatformError
+        ? error.status === 413
+        : isHTTPError(error) && error.response.status === 413
+    )
+      return t("too_large");
+    if (typeof code === "string" && t.has(code)) return t(code);
+    // The relay's own refusal is in our words (`title`), which no platform service's answer has.
+    if (typeof code === "string" && !(error instanceof PlatformError)) return fallback;
     return typeof title === "string" && title !== "" ? title : fallback;
   };
 }
