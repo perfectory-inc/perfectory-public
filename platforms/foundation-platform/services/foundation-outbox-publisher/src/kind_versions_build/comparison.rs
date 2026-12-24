@@ -1,7 +1,8 @@
 // one-off: until the lanes of COMPARISONS are built from their dataset folders: a comparison goes in the change that
 // switches its lane, and this module with the last one, `DuckDbParquetStage::hold_to` along.
-//! A lane's rehearsal while its dataset folder waits to replace its stage: one 시도 built twice from the same input
-//! snapshots, by the stage that serves and by the folder, and the two results compared. Nothing is committed.
+//! A lane's rehearsal while its dataset folder waits to replace its stage: one 시도 (every 시도 of a lane whose two sides
+//! place its rows by rules of their own) built twice from the same input snapshots, by the stage that serves and by the
+//! folder, and the two results compared. Nothing is committed.
 //!
 //! Both sides read each input's own rows at its pin, by the contract's current-rows rule, and not its current
 //! table: which rows are current is the same either way, and the current tables are first built by the national run.
@@ -20,18 +21,57 @@ pub(super) struct Comparison {
     folder: &'static str,
     /// What a document holds, as SQL: a side whose documents hold nothing has nothing to compare.
     held: &'static str,
+    /// Of a lane whose two sides place its rows by rules of their own. Every 시도 of it is compared.
+    placed: Option<Placed>,
 }
 
-static COMPARISONS: [Comparison; 2] = [
+/// What tells two placements apart.
+struct Placed {
+    /// A document's entries, as SQL, a list of `{key, via}`: what one side places elsewhere is counted by how each
+    /// placed it.
+    entries: &'static str,
+    /// The folder's step whose rows are the documents' `rounds`: a parcel with more of them than its document holds
+    /// is one the document's ceiling cuts.
+    rounds: &'static str,
+}
+
+static COMPARISONS: [Comparison; 4] = [
     Comparison {
         job: "build-parcel-sub-parcels-versions",
         folder: "by-pnu/sub-parcels",
         held: "CAST(sub_parcels_json->>'on_other_total' AS BIGINT)",
+        placed: None,
     },
     Comparison {
         job: "build-parcel-building-permits-versions",
         folder: "by-pnu/building-permits",
         held: "building_permit_total",
+        placed: None,
+    },
+    Comparison {
+        job: "build-parcel-public-auction-versions",
+        folder: "by-pnu/public-auction",
+        held: "json_array_length(public_auction_json, '$.rounds')",
+        placed: Some(Placed {
+            entries: "list_transform(json_extract(public_auction_json, '$.rounds[*]'), lambda entry: \
+               {'key': [entry->>'cltr_mng_no', entry->>'pbct_cdtn_no'], 'via': entry->>'attached_via'})",
+            rounds: "entries",
+        }),
+    },
+    Comparison {
+        job: "build-parcel-court-auction-versions",
+        folder: "by-pnu/court-auction",
+        held: "json_array_length(court_auction_json, '$.rounds') \
+               + json_array_length(court_auction_json, '$.sale_results')",
+        // An item in progress has photos, if none; a sale result has no such field.
+        placed: Some(Placed {
+            entries: "list_transform(list_concat(json_extract(court_auction_json, '$.rounds[*]'), \
+                 json_extract(court_auction_json, '$.sale_results[*]')), \
+               lambda entry: {'key': [CAST(json_exists(entry, '$.photos') AS VARCHAR), \
+                 entry->>'court_office_code', entry->>'case_no', entry->>'property_seq', entry->>'item_seq'], \
+                 'via': entry->>'attached_via'})",
+            rounds: "rounds",
+        }),
     },
 ];
 
@@ -82,6 +122,7 @@ pub(super) async fn run(kind: &KindBuild, comparison: &Comparison) -> anyhow::Re
         read: &read,
         pins: &NearbyPins(pins.clone()),
         parcels: &parcels_filters(stage),
+        every_sido: comparison.placed.is_some(),
         served_edition: &edition,
         snapshot: &snapshot,
         stamp: &chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string(),
@@ -90,22 +131,31 @@ pub(super) async fn run(kind: &KindBuild, comparison: &Comparison) -> anyhow::Re
         memory: DuckDbParquetStage::open(work)?.memory_limit_bytes()? / 4 * 3,
     };
     let sides = BTreeMap::from([
-        ("stage_rows", build_side(&input, "stage_rows", stage)?),
-        ("folder_rows", build_side(&input, "folder_rows", folder)?),
+        ("stage_rows", build_side(&input, "stage_rows", stage, None)?),
+        (
+            "folder_rows",
+            build_side(
+                &input,
+                "folder_rows",
+                folder,
+                comparison.placed.as_ref().map(|placed| placed.rounds),
+            )?,
+        ),
     ]);
     let duck = DuckDbParquetStage::open_reading_lakehouse(work, &read)?;
     let connection = duck.connection();
     for rows in ["stage_rows", "folder_rows"] {
         connection.execute_batch(&format!(
             "CREATE VIEW {rows} AS FROM read_parquet({})",
-            built_file(work, rows)?
+            built_file(work, rows, "*")?
         ))?;
     }
     let mut columns = content_columns(contract(table)?);
     let content = differ(connection, &columns.join(", "))?;
     columns.push("row_digest");
     let compared = json!({
-        "sido": SIDO, "sides": sides, "content": content,
+        "sides": sides, "content": content,
+        "placed": comparison.placed.as_ref().map(|placed| placed_apart(connection, placed.entries)).transpose()?,
         "digest": differ(connection, "pnu, row_digest")?,
         "first_differences": first_differences(connection, &columns)?,
     });
@@ -128,6 +178,8 @@ struct SideInput<'a> {
     pins: &'a NearbyPins,
     /// [`parcels_filters`] of the serving stage.
     parcels: &'a BTreeMap<&'static str, Vec<String>>,
+    /// Whether every 시도 is built, or [`SIDO`] alone.
+    every_sido: bool,
     served_edition: &'a str,
     snapshot: &'a str,
     stamp: &'a str,
@@ -174,11 +226,13 @@ fn name_inputs(connection: &Connection, input: &SideInput<'_>) -> anyhow::Result
     Ok(())
 }
 
-/// Builds the 시도 with `stage` into the file of `rows`, and what that took.
+/// Builds the 시도 with `stage`, each into its file of `rows`, and what that took; with `rounds` ([`Placed::rounds`])
+/// also how many parcels the document's ceiling cuts.
 fn build_side(
     input: &SideInput<'_>,
     rows: &str,
     stage: &dyn KindVersionsStage,
+    rounds: Option<&str>,
 ) -> anyhow::Result<Value> {
     let at = Instant::now();
     // A session of its own: what one side read stays in no cache the other reads from.
@@ -199,33 +253,61 @@ fn build_side(
     let read_seconds = at.elapsed().as_secs_f64();
     // Before the 시도 is loaded, every byte read came from the lakehouse.
     let lakehouse_bytes = measured(connection)?.bytes_read;
-    let loaded = load_region(stage, connection, dir.path(), "", SIDO)?;
-    build_in_parts(stage, connection, true, input.snapshot, input.stamp)?;
+    let sidos = if input.every_sido {
+        spooled.sidos.clone()
+    } else {
+        BTreeSet::from([SIDO.to_owned()])
+    };
+    let (mut loaded, mut cut) = (0, 0);
+    for sido in &sidos {
+        loaded += load_region(stage, connection, dir.path(), "", sido)?;
+        build_in_parts(stage, connection, true, input.snapshot, input.stamp)?;
+        connection.execute_batch(&format!(
+            "COPY built TO {} (FORMAT parquet)",
+            built_file(input.work, rows, sido)?
+        ))?;
+        if let Some(rounds) = rounds {
+            cut += parcels_cut(connection, rounds, stage.section_column())?;
+        }
+    }
     let peaks = measured(connection)?;
     let seconds = at.elapsed().as_secs_f64();
-    connection.execute_batch(&format!(
-        "COPY built TO {} (FORMAT parquet)",
-        built_file(input.work, rows)?
-    ))?;
     let (documents, records): (i64, i64) = connection.query_row(
         &format!(
-            "SELECT count(*), CAST(coalesce(sum({}), 0) AS BIGINT) FROM built",
-            input.held
+            "SELECT count(*), CAST(coalesce(sum({}), 0) AS BIGINT) FROM read_parquet({})",
+            input.held,
+            built_file(input.work, rows, "*")?
         ),
         [],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     ensure!(
         documents > 0 && records > 0 && loaded > 0,
-        "{rows} of 시도 {SIDO} is empty: nothing to compare"
+        "{rows} of 시도 {sidos:?} is empty: nothing to compare"
     );
-    Ok(json!({"documents": documents, "records_held": records,
+    Ok(
+        json!({"sidos": sidos, "documents": documents, "records_held": records,
+               "parcels_cut": rounds.map(|_| cut),
                "input_rows": loaded, "served_parcels": spooled.served_parcels,
                "seconds": seconds, "read_seconds": read_seconds,
                "read_millis": spooled.read_millis, "lakehouse_bytes_read": lakehouse_bytes,
                "duckdb_peak_buffer_bytes": peaks.buffer_bytes,
                "duckdb_peak_spill_bytes": peaks.spill_bytes,
-               "duckdb_memory_limit_bytes": duck.memory_limit_bytes()?}))
+               "duckdb_memory_limit_bytes": duck.memory_limit_bytes()?}),
+    )
+}
+
+/// How many parcels hold more rows in the loaded `rounds` than the `document` built of them lists.
+fn parcels_cut(connection: &Connection, rounds: &str, document: &str) -> anyhow::Result<i64> {
+    Ok(connection.query_row(
+        &format!(
+            "SELECT count(*) FROM (SELECT pnu, count(*) AS held FROM {rounds} GROUP BY pnu) \
+             LEFT JOIN built USING (pnu) \
+             WHERE held > coalesce(json_array_length({document}, '$.rounds'), 0)"
+        ),
+        [],
+        |row| row.get(0),
+    )?)
 }
 
 /// Keeps every statement's peaks and bytes read where [`measured`] sums them.
@@ -263,12 +345,12 @@ fn measured(connection: &Connection) -> anyhow::Result<Measured> {
         .context("DuckDB kept no measure of its statements")
 }
 
-/// The file a side's rows are kept in, as SQL text.
-fn built_file(work: &Path, rows: &str) -> anyhow::Result<String> {
+/// The file a side's rows of `sido` are kept in (`*` for every one), as SQL text.
+fn built_file(work: &Path, rows: &str, sido: &str) -> anyhow::Result<String> {
     Ok(format!(
         "'{}'",
         foundation_publisher_silver::duckdb_parquet_stage::sql_path(
-            &work.join(format!("{rows}.parquet"))
+            &work.join(format!("{rows}.{sido}.parquet"))
         )?
     ))
 }
@@ -292,6 +374,33 @@ fn first_differences(connection: &Connection, columns: &[&str]) -> anyhow::Resul
     rows.iter()
         .map(|row| serde_json::from_str(row).context("a difference is not JSON"))
         .collect()
+}
+
+/// The entries (`entries` of a document) the two sides do not place alike, counted by how the stage and the folder each
+/// placed them: `not_there` where a side has the entry on no such parcel.
+fn placed_apart(connection: &Connection, entries: &str) -> anyhow::Result<Vec<Value>> {
+    let side = |rows: &str| {
+        format!("(SELECT pnu, unnest({entries}, max_depth := 2), true AS there FROM {rows})")
+    };
+    let via = |side: &str| {
+        format!("CASE WHEN {side}.there THEN coalesce({side}.via, 'its_own_number') ELSE 'not_there' END")
+    };
+    let mut statement = connection.prepare(&format!(
+        "SELECT {} AS by_stage, {} AS by_folder, count(*) \
+         FROM {} s FULL JOIN {} f USING (pnu, key) \
+         GROUP BY ALL HAVING by_stage <> by_folder ORDER BY ALL",
+        via("s"),
+        via("f"),
+        side("stage_rows"),
+        side("folder_rows"),
+    ))?;
+    let rows = statement.query_map([], |row| {
+        Ok(
+            json!({"stage": row.get::<_, String>(0)?, "folder": row.get::<_, String>(1)?,
+                  "entries": row.get::<_, i64>(2)?}),
+        )
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// The rows of `columns` one side holds and the other does not.
@@ -325,6 +434,83 @@ mod tests {
                 assert!(served.contains(&read), "{job}: {read}");
             }
         }
+        Ok(())
+    }
+
+    /// A round the folder leaves out, one it adds and one it places by another path, each counted by its cause.
+    #[test]
+    fn what_the_two_sides_place_apart_is_counted_by_how_each_placed_it() -> anyhow::Result<()> {
+        for (job, column, list) in [
+            (
+                "build-parcel-public-auction-versions",
+                "public_auction_json",
+                "rounds",
+            ),
+            (
+                "build-parcel-court-auction-versions",
+                "court_auction_json",
+                "sale_results",
+            ),
+        ] {
+            let entries = COMPARISONS
+                .iter()
+                .find(|waits| waits.job == job)
+                .and_then(|waits| waits.placed.as_ref())
+                .with_context(|| format!("{job} compares no placement"))?
+                .entries;
+            let entry = |item: u8, via: Option<&str>| {
+                json!({"cltr_mng_no": item.to_string(), "pbct_cdtn_no": 1, "court_office_code": "B999999",
+                       "case_no": item.to_string(), "property_seq": 1, "item_seq": 1, "attached_via": via})
+            };
+            let connection = Connection::open_in_memory()?;
+            for (rows, held) in [
+                (
+                    "stage_rows",
+                    [
+                        entry(1, None),
+                        entry(2, Some("earlier")),
+                        entry(3, Some("code")),
+                    ],
+                ),
+                (
+                    "folder_rows",
+                    [
+                        entry(1, None),
+                        entry(4, Some("later")),
+                        entry(3, Some("later")),
+                    ],
+                ),
+            ] {
+                let mut document = json!({"rounds": [], "sale_results": []});
+                document[list] = json!(held);
+                connection.execute_batch(&format!(
+                    "CREATE TABLE {rows} AS SELECT '9999900001' AS pnu, '{document}' AS {column};"
+                ))?;
+            }
+            assert_eq!(
+                placed_apart(&connection, entries)?,
+                [
+                    json!({"stage": "code", "folder": "later", "entries": 1}),
+                    json!({"stage": "earlier", "folder": "not_there", "entries": 1}),
+                    json!({"stage": "not_there", "folder": "later", "entries": 1}),
+                ],
+                "{job}"
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn a_parcel_whose_document_lists_fewer_rounds_than_it_has_is_cut() -> anyhow::Result<()> {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE entries AS FROM (VALUES ('9999900001'), ('9999900001'), ('9999900002'), \
+               ('9999900003')) t(pnu); \
+             CREATE TABLE built AS FROM (VALUES ('9999900001', '{\"rounds\":[1]}'), \
+               ('9999900002', '{\"rounds\":[1]}')) t(pnu, document);",
+        )?;
+        // One listed in part, one not at all.
+        assert_eq!(parcels_cut(&connection, "entries", "document")?, 2);
         Ok(())
     }
 

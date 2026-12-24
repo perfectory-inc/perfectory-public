@@ -1,0 +1,291 @@
+# 법원경매. 필지마다 사이트가 진행 중으로 올려 둔 물건과 지난 매각결과를 싣는다. 읽는 쪽이 매각기일로 거른다.
+table: gold.parcel_court_auction
+key: [pnu]
+split: sido
+contracts:
+  court_site: datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json
+steps:
+  rounds:
+    reads:
+      items:
+        table: silver.court_auction_item
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - item_seq
+          - user_case_no
+          - court_name
+          - department_name
+          - appraisal_amount_krw
+          - minimum_bid_price_krw
+          - sale_date
+          - sale_time_raw
+          - sale_decision_date
+          - sale_place
+          - failed_bid_count
+          - sale_amount_krw
+          - case_status_code
+          - item_status_code
+          - item_in_progress_yn
+          - usage_lcls_code
+          - usage_mcls_code
+          - usage_scls_code
+          - building_name
+          - print_address_raw
+          - pnu
+          - source_code_pnu_raw
+      photos:
+        table: silver.court_auction_item_photo
+        columns:
+          - court_office_code
+          - case_no
+          - sha256
+          - photo_kind_code
+          - sequence
+          - title
+          - media_format
+          - size_bytes
+      codes:
+        table: silver.court_auction_code
+        columns:
+          - system_code
+          - owner_code
+          - group_code
+          - code
+          - name
+      cases:
+        table: silver.court_auction_case
+        columns:
+          - court_office_code
+          - case_no
+          - user_case_no
+          - case_name
+          - case_received_date
+          - commencement_date
+          - claim_amount_krw
+          - department_name
+          - department_phone
+          - dividend_demand_deadline
+      specs:
+        table: silver.court_auction_item_spec
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - item_usage_code
+          - bid_kind_code
+          - bid_start_date
+          - bid_end_date
+          - sale_decision_date
+          - sale_decision_time_raw
+          - sale_decision_place
+          - deposit_rate_percent
+          - spec_written_date
+          - assumed_rights
+          - superficies
+          - spec_remarks
+          - first_rank_setting
+          - item_remarks
+      schedules:
+        table: silver.court_auction_item_schedule
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - schedule_seq
+          - schedule_date
+          - schedule_time_raw
+          - schedule_kind_code
+          - schedule_place
+          - result_code
+          - minimum_bid_price_krw
+          - sale_amount_krw
+      objects:
+        table: silver.court_auction_item_property
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - object_seq
+          - list_kind_code
+          - realty_kind
+          - building_structure
+          - area_raw
+          - land_category
+          - appraisal_amount_krw
+          - building_unit_raw
+          - print_address_raw
+          - share_numerator
+          - share_denominator
+      annexes:
+        table: silver.court_auction_item_annex
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - object_seq
+          - annex_seq
+          - usage_raw
+          - structure_raw
+          - area_raw
+          - appraisal_amount_krw
+          - remarks
+      appraisal_points:
+        table: silver.court_auction_appraisal_point
+        columns:
+          - court_office_code
+          - case_no
+          - point_seq
+          - table_code
+          - item_code
+          - content
+      related_cases:
+        table: silver.court_auction_related_case
+        columns:
+          - court_office_code
+          - case_no
+          - related_seq
+          - list
+          - related_user_case_no
+          - relation_kind_name
+          - related_court_name
+      case_objects:
+        table: silver.court_auction_case_property
+        columns:
+          - court_office_code
+          - case_no
+          - object_seq
+          - closure_kind_name
+      parties:
+        table: silver.court_auction_case_party
+        columns:
+          - court_office_code
+          - case_no
+          - party_seq
+          - party_kind_name
+      surveys:
+        table: silver.court_auction_survey
+        columns:
+          - court_office_code
+          - case_no
+          - round_seq
+          - surveyed_raw
+          - possession_summary
+          - lease_text
+      survey_objects:
+        table: silver.court_auction_survey_property
+        columns:
+          - court_office_code
+          - case_no
+          - round_seq
+          - object_seq
+          - possession_text
+          - remarks
+          - lease_count
+      tenants:
+        table: silver.court_auction_survey_tenant
+        columns:
+          - court_office_code
+          - case_no
+          - round_seq
+          - tenant_seq
+          - object_seq
+          - usage_raw
+          - deposit_raw
+          - monthly_rent_raw
+          - move_in_raw
+          - fixed_date_raw
+          - leased_part_raw
+      appraisals:
+        table: silver.court_auction_appraisal
+        columns:
+          - court_office_code
+          - case_no
+          - round_seq
+          - appraisal_no
+          - price_basis_date
+          - written_date
+          - opinion
+      appraisal_reports:
+        table: silver.court_auction_appraisal_report
+        columns:
+          - court_office_code
+          - case_no
+          - round_seq
+          - appraisal_no
+          - written_date
+          - sha256
+          - media_format
+          - size_bytes
+      filings:
+        table: silver.court_auction_case_filing
+        columns:
+          - court_office_code
+          - case_no
+          - filing_seq
+          - received_date
+          - filer_role
+          - document_kind
+          - action
+          - result
+      deliveries:
+        table: silver.court_auction_case_delivery
+        columns:
+          - court_office_code
+          - case_no
+          - delivery_seq
+          - registered_date
+          - reached_date
+          - delivery_result
+          - recipient_role
+          - document_kind
+          - action
+      notices:
+        table: silver.court_auction_sale_notice_item
+        columns:
+          - court_office_code
+          - list
+          - list_seq
+          - user_case_no
+          - property_seq
+          - change_text
+          - change_date
+      dividend_notices:
+        table: silver.court_auction_dividend_notice
+        columns:
+          - court_office_code
+          - case_no
+          - commencement_date
+          - notice_date
+          - deadline_date
+    sql: rounds.sql
+    columns: [sale_date, court_office_code, case_no, property_seq, item_seq, entry_json]
+  sale_results:
+    reads:
+      sales:
+        table: silver.court_auction_sale_result
+        columns:
+          - court_office_code
+          - case_no
+          - property_seq
+          - item_seq
+          - user_case_no
+          - court_name
+          - department_name
+          - appraisal_amount_krw
+          - minimum_bid_price_krw
+          - sale_date
+          - sale_decision_date
+          - failed_bid_count
+          - sale_amount_krw
+          - item_status_code
+          - usage_lcls_code
+          - usage_mcls_code
+          - usage_scls_code
+          - building_name
+          - print_address_raw
+          - pnu
+    sql: sale_results.sql
+    columns: [sale_date, court_office_code, case_no, property_seq, item_seq, entry_json]
+sql: document.sql

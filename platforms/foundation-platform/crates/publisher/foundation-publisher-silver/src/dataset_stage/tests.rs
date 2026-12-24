@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use super::DatasetStage;
 
+mod auctions;
 mod building_permits;
 mod energy;
 mod factories;
@@ -61,7 +62,7 @@ fn sql_that_reads_what_the_definition_does_not_give_is_refused() {
 }
 
 #[test]
-fn a_step_reads_the_columns_it_names_and_the_renumbering_alone() {
+fn a_step_reads_the_columns_it_names_and_how_parcels_were_renumbered_alone() {
     let definition = include_str!("../../../../../datasets/by-pnu/sub-parcels/dataset.yaml");
     let of = |definition: &str, step: &'static str| {
         DatasetStage::of(
@@ -71,6 +72,16 @@ fn a_step_reads_the_columns_it_names_and_the_renumbering_alone() {
     };
     let taken = "SELECT * FROM sub_parcels LEFT JOIN renumbering ON src = pnu";
     assert!(of(definition, taken).is_ok());
+    let follows = "SELECT * FROM sub_parcels LEFT JOIN relabelled USING (pnu)";
+    assert!(of(definition, follows).is_ok());
+    assert!(
+        DatasetStage::of(
+            definition,
+            &[("document.sql", follows), ("links.sql", taken)]
+        )
+        .is_err(),
+        "the document's SQL reads no parcel's other number"
+    );
     assert!(of(definition, "SELECT * FROM links").is_err());
     assert!(of(definition, "SELECT * FROM served").is_err());
     for (from, to) in [
