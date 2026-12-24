@@ -30,13 +30,7 @@ fn committed_policy_is_the_least_privilege_ssot() -> Result<(), Box<dyn std::err
             )
         })
         .collect::<Vec<_>>();
-    assert_eq!(
-        actual,
-        vec![
-            ("dawneer-web", vec![]),
-            ("intelligence-normalization", vec![]),
-        ]
-    );
+    assert_eq!(actual, vec![("dawneer-web", vec![])]);
     Ok(())
 }
 
@@ -44,29 +38,30 @@ fn committed_policy_is_the_least_privilege_ssot() -> Result<(), Box<dyn std::err
 fn exact_environment_bindings_resolve_without_repeating_capabilities(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let policy = parse_policy(POLICY)?;
-    let bindings = parse_bindings(&bindings_json(&[
-        binding("dawneer-web", "zitadel-dawneer-web"),
-        binding(
-            "intelligence-normalization",
-            "zitadel-intelligence-normalization",
-        ),
-    ]))?;
+    let bindings = parse_bindings(&bindings_json(&[binding(
+        "dawneer-web",
+        "zitadel-dawneer-web",
+    )]))?;
 
     let resolved = resolve_manifest(policy, bindings)?;
 
-    assert_eq!(resolved.principals.len(), 2);
+    assert_eq!(resolved.principals.len(), 1);
     assert_eq!(
         resolved.principals[0].zitadel_subject,
         "zitadel-dawneer-web"
     );
     assert!(resolved.principals[0].capabilities.is_empty());
-    assert!(resolved.principals[1].capabilities.is_empty());
     Ok(())
 }
 
 #[test]
 fn bindings_must_cover_policy_exactly() -> Result<(), Box<dyn std::error::Error>> {
-    let policy = parse_policy(POLICY)?;
+    let mut second = principal("second", "foundation.catalog:read");
+    second["principal_id"] = json!("018f7c6a-0000-7000-8000-000000000102");
+    let policy = parse_policy(&policy_json(&[
+        principal("dawneer-web", "foundation.catalog:read"),
+        second,
+    ]))?;
     let missing = parse_bindings(&bindings_json(&[binding(
         "dawneer-web",
         "zitadel-dawneer-web",
@@ -79,10 +74,6 @@ fn bindings_must_cover_policy_exactly() -> Result<(), Box<dyn std::error::Error>
     let policy = parse_policy(POLICY)?;
     let unknown = parse_bindings(&bindings_json(&[
         binding("dawneer-web", "zitadel-dawneer-web"),
-        binding(
-            "intelligence-normalization",
-            "zitadel-intelligence-normalization",
-        ),
         binding("unknown-service", "zitadel-unknown-service"),
     ]))?;
     assert!(matches!(
