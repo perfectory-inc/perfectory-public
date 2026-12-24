@@ -230,11 +230,11 @@
     },
     "photos": {
       "legend": "사진",
-      "hint": "여러 장을 한 번에 고를 수 있어요. 첫 장이 대표 사진이에요. JPEG, PNG, WebP 파일을 올릴 수 있어요.",
+      "hint": "여러 장을 한 번에 고를 수 있어요. 첫 장이 대표 사진이에요. JPEG, PNG, WebP, HEIC 파일을 올릴 수 있어요.",
       "add": "사진 추가",
       "uploading": "{count}장 올리는 중...",
       "refused": {
-        "photo_type": "JPEG, PNG, WebP 사진만 올릴 수 있어요. 휴대폰에서 바로 올리거나 JPG로 저장해서 올려 주세요",
+        "photo_type": "JPEG, PNG, WebP, HEIC 사진만 올릴 수 있어요. JPG로 저장해서 올려 주세요",
         "photo_size": "사진 한 장은 {most, number}MB까지 올릴 수 있어요",
         "photos_a_day": "하루에 {most, number}장까지 올릴 수 있어요. 내일 다시 올려 주세요"
       },

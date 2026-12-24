@@ -7,6 +7,7 @@ import { isHTTPError } from "ky";
 import { api } from "@/lib/api";
 import { API_PROXY_CLIENT_OPERATIONS, apiProxyClient } from "@/lib/api/api-proxy-client.generated";
 import type { components, operations } from "@/lib/api/foundation-member.generated";
+import { withoutHeic } from "@/lib/media/heic";
 import { ROUTES } from "@/lib/routes";
 
 type Schemas = components["schemas"];
@@ -258,7 +259,7 @@ export async function uploadDocument(
   file: File,
   { listingId, stated }: { listingId?: string | undefined; stated?: boolean | undefined } = {},
 ): Promise<MyDocument> {
-  const body = await shrink(file);
+  const body = await shrink(await withoutHeic(file));
   // The generated client sends JSON only; the bytes go to the same path as they are.
   return api
     .post(API_PROXY_CLIENT_OPERATIONS.documentUpload.targetPath, {

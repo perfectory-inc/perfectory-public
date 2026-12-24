@@ -228,6 +228,9 @@ importers:
       es-toolkit:
         specifier: ^1.52.0
         version: 1.53.1
+      heic-to:
+        specifier: ^1.6.7
+        version: 1.6.7
       iron-session:
         specifier: ^9.0.1
         version: 9.0.1
@@ -2360,6 +2363,9 @@ packages:
   happy-dom@21.0.4:
     resolution: {integrity: sha512-tFm+GaLBgo6o0awHnvHaNoraVo27qJ+2tZEtZ+cIa08hXbeitrxAJajLI05hsUy/2/YTKcUjQYzHe5mCcraLBw==}
     engines: {node: '>=20.0.0'}
+
+  heic-to@1.6.7:
+    resolution: {integrity: sha512-GCPYNl86u6eZ7mr2aa+uQB+PrQOVKSBYfH8esovr8kh2c6EYQSDYIJ6uhXSmM2hPC8PdBVJ/Trn0jnfM9H9gvg==}
 
   https-proxy-agent@7.0.6:
     resolution: {integrity: sha512-vK9P5/iUfdl95AI+JVyUuIcVtd4ofvtrOr3HNtM2yxC9bnMbEdp3x01OhQNnjb8IJYi38VlTE3mBXwcfvywuSw==}
@@ -4708,6 +4714,8 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
+  heic-to@1.6.7: {}
 
   https-proxy-agent@7.0.6(supports-color@10.2.2):
     dependencies:

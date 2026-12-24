@@ -8,6 +8,7 @@ import { useEffect, useState } from "react";
 import { useRefusal } from "@/components/members/refused";
 import { BusinessForm } from "@/components/organizations/business-form";
 import { UploadInquiry } from "@/components/organizations/paper-upload";
+import { usePhotoAccept } from "@/lib/media/heic";
 import {
   DOCUMENT_ACCEPT,
   fetchDocument,
@@ -32,6 +33,7 @@ export function BusinessClaim({
 }): React.ReactElement {
   const t = useTranslations("organization.certificate");
   const refusal = useRefusal();
+  const accept = usePhotoAccept(DOCUMENT_ACCEPT);
   const [certificateId, setCertificateId] = useState(() => sessionStorage.getItem(UPLOADED_KEY));
   const [byHand, setByHand] = useState(false);
 
@@ -59,7 +61,7 @@ export function BusinessClaim({
     <FileUpload
       variant={variant}
       className={variant === "link" ? "px-0" : "h-12 self-stretch"}
-      accept={DOCUMENT_ACCEPT}
+      accept={accept}
       onFiles={([file]) => file && upload.mutate(file)}
     >
       {label}

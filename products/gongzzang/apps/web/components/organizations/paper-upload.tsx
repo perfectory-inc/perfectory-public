@@ -7,6 +7,7 @@ import { useTranslations } from "next-intl";
 import { Inquiry } from "@/components/members/inquiry";
 import { useRefusal } from "@/components/members/refused";
 import { refusalOf } from "@/lib/api/refusal";
+import { usePhotoAccept } from "@/lib/media/heic";
 import { DOCUMENT_ACCEPT, type DocumentKind, uploadDocument } from "@/lib/members/organizations";
 
 /** 서류 하나를 올리는 줄: 올리면 그 id 를 넘겨요. `listingId` 를 주면 그 매물에 붙여요. `stated` 가 있는 서류는 회원이 확인해야(true) 올릴 수 있어요. */
@@ -29,6 +30,7 @@ export function PaperUpload({
 }): React.ReactElement {
   const t = useTranslations("organization.paper");
   const refusal = useRefusal();
+  const accept = usePhotoAccept(DOCUMENT_ACCEPT);
   const upload = useMutation({
     mutationFn: (file: File) => uploadDocument(kind, file, { listingId, stated }),
     // 방금 저장한 매물은 몇 초 뒤에야 회원 서비스가 안다. 새 매물 서비스가 사건 상자를 없앨 때 지운다.
@@ -52,7 +54,7 @@ export function PaperUpload({
           <FileUpload
             variant="link"
             className="shrink-0 px-0"
-            accept={DOCUMENT_ACCEPT}
+            accept={accept}
             disabled={upload.isPending || stated === false}
             onFiles={([file]) => file && upload.mutate(file)}
           >

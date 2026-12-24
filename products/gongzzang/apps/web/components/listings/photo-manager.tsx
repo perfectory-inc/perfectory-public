@@ -15,6 +15,7 @@ import { toast } from "sonner";
 
 import { refusalOf } from "@/lib/api/refusal";
 import { uploadPhoto } from "@/lib/listings/photos";
+import { usePhotoAccept, withoutHeic } from "@/lib/media/heic";
 
 /** The platform's reasons a photo is not taken, each said in our words (`listingForm.photos.refused`). */
 const REFUSED = ["photo_type", "photo_size", "photos_a_day"] as const;
@@ -44,6 +45,7 @@ export function PhotoManager({
   onBusyChange,
 }: PhotoManagerProps): React.ReactElement {
   const t = useTranslations("listingForm.photos");
+  const accept = usePhotoAccept("image/jpeg,image/png,image/webp");
   const [uploading, setUploading] = useState(0);
 
   async function add(picked: File[]): Promise<void> {
@@ -52,12 +54,13 @@ export function PhotoManager({
     const added: ListingPhoto[] = [];
     for (const file of picked) {
       try {
-        const key = await uploadPhoto(file);
+        const photo = await withoutHeic(file);
+        const key = await uploadPhoto(photo);
         if (
-          !photos.some((photo) => photo.key === key) &&
-          !added.some((photo) => photo.key === key)
+          !photos.some((other) => other.key === key) &&
+          !added.some((other) => other.key === key)
         ) {
-          added.push({ key, src: URL.createObjectURL(file) });
+          added.push({ key, src: URL.createObjectURL(photo) });
         }
       } catch (error) {
         const said = refusalOf(error);
@@ -139,7 +142,7 @@ export function PhotoManager({
         </ol>
       ) : null}
       <FileUpload
-        accept="image/jpeg,image/png,image/webp"
+        accept={accept}
         multiple
         disabled={uploading > 0}
         onFiles={(files) => void add(files)}
