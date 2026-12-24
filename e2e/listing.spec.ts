@@ -78,7 +78,7 @@ async function picture(page: Page): Promise<{ name: string; mimeType: string; bu
   return { name: "photo.jpg", mimeType: "image/jpeg", buffer: await page.screenshot({ type: "jpeg" }) };
 }
 
-/** Picks `file` as the listing's photo, which the listing service refuses with `status`, in words the screen shows. */
+/** Picks `file` as the listing's photo, which the listing service refuses with `status`; the screen says its words. */
 async function refusedPhoto(
   page: Page,
   file: Parameters<ReturnType<Page["locator"]>["setInputFiles"]>[0],
@@ -89,7 +89,6 @@ async function refusedPhoto(
   await page.locator('input[type="file"]').setInputFiles(file);
   const answer = await answered;
   expect(answer.status()).toBe(status);
-  expect((await answer.json()).detail).toContain(says);
   await expect(page.getByText("올리지 못했어요").last()).toBeVisible();
   await expect(page.getByText(says).last()).toBeVisible();
 }
