@@ -11,17 +11,25 @@ selection). Its definition says which of two it is by the function it calls:
   pause has no end date, and none of these waits for a national run. One is held by its own `paused` alone.
 - `lane_status`, a lane of the contract: data, unless its entry says `management` (the backup of the customers' photos)
   or `source_forgets`: a collector whose source deletes what it showed (after about `after_days`), so what a pause
-  leaves unread is lost for good. It collects through the pause; what reads its Bronze waits with the rest.
+  leaves unread is lost for good. It collects through the pause. So does the load of each table it reads what it has
+  read from (collect_lane.loads_forgetful_read): without it the collector asks the same again every day. The approved
+  rebuilds hold that load as they hold every other. What else reads its Bronze waits with the rest.
 
 An alarm, an observer or a sweep starts no run and stays RUNNING."""
 
 from dagster import DefaultSensorStatus
 
+from foundation_dagster import collect_lane
+
+
+def rebuilding(platform):
+    """Whether the owner's approved rebuilds are in: their sensor alone starts loads."""
+    return bool(platform["checks"]["code_changed"].get("approved"))
+
 
 def default_status(platform, status=DefaultSensorStatus):
     """What collects or builds data. `status` is DefaultSensorStatus or DefaultScheduleStatus."""
-    rebuilding = bool(platform["checks"]["code_changed"].get("approved"))
-    return status.STOPPED if platform["dagster"]["automation"]["paused"] or rebuilding else status.RUNNING
+    return status.STOPPED if platform["dagster"]["automation"]["paused"] or rebuilding(platform) else status.RUNNING
 
 
 def job_status(job):
@@ -29,9 +37,14 @@ def job_status(job):
     return DefaultSensorStatus.STOPPED if job.get("paused") else DefaultSensorStatus.RUNNING
 
 
-def lane_status(platform, lane):
-    """A lane of the contract's collect.lanes."""
-    return job_status(lane) if lane.get("management") or lane.get("source_forgets") else default_status(platform)
+def lane_status(platform, job_id):
+    """Lane `job_id` of the contract's collect.lanes."""
+    lane = platform["collect"]["lanes"][job_id]
+    if lane.get("management") or lane.get("source_forgets"):
+        return job_status(lane)
+    if job_id in collect_lane.loads_forgetful_read(platform) and not rebuilding(platform):
+        return job_status(lane)
+    return default_status(platform)
 
 
 def rebuilds_status(platform):

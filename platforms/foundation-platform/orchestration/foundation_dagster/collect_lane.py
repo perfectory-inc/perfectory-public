@@ -431,6 +431,16 @@ def table_owners(here, declaration):
             if job_id in here and started_by_inputs(here[job_id]) for table in grants.get("write", [])}
 
 
+def loads_forgetful_read(platform, declaration=None):
+    """The loads here that write a table a collector of a source that forgets (contract `source_forgets`) reads: a
+    collector selects a table only to know what it has read already. None once it keeps that beside its Bronze."""
+    declaration = declaration or lakekeeper_declaration()
+    here = lanes_here(platform)
+    owners = table_owners(here, declaration)
+    return {owners[table] for job_id, lane in here.items() if lane.get("source_forgets")
+            for table in declaration["lanes"].get(job_id, {}).get("select", []) if table in owners}
+
+
 def input_tables(job_id, lane, declaration, job_list=None):
     """The tables lane `job_id` reads as inputs: its select grants but those read only at a pinned snapshot (contract
     `pinned_reads`, W135) with their current tables, and those only a check reads (check_reads). A current table
