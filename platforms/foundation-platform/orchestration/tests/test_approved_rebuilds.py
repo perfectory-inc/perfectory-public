@@ -161,10 +161,12 @@ class InTheCodeLocation(unittest.TestCase):
 
         module, collect_lane = collectors.load(contract=approving)
         ask = module.defs.get_sensor_def(module.approved_rebuilds.SENSOR)
-        # It alone starts runs while the approvals are in: a lane's own sensor would run a load again on each input.
+        # It alone starts a load while the approvals are in: a lane's own sensor would run a load again on each input. The
+        # collectors whose source forgets go on at their beat.
         starting = {each.name: each.default_status.value for each in module.defs.get_repository_def().sensor_defs
                     if (each.targets or each.asset_selection is not None) and each.name not in collectors.JOB_SENSORS}
-        self.assertEqual({name for name, status in starting.items() if status == "RUNNING"}, {ask.name})
+        self.assertEqual({name for name, status in starting.items() if status == "RUNNING"},
+                         {ask.name, *collectors.FORGOTTEN})
         result = ask.evaluate_tick(dagster.build_sensor_context(instance=dagster.DagsterInstance.ephemeral(),
                                                                 definitions=module.defs))
         self.assertEqual({request.job_name for request in result.run_requests},
