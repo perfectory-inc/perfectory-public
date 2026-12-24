@@ -24,6 +24,7 @@ struct Fake {
     locked: Vec<&'static str>,
     intents: HashMap<&'static str, Intent>,
     created: Mutex<Vec<Value>>,
+    finished: Mutex<Vec<String>>,
 }
 
 #[async_trait]
@@ -73,11 +74,17 @@ impl Directory for Fake {
             token: "synthetic".to_owned(),
         }))
     }
-    async fn callback(&self, request: &str, session: &Session) -> anyhow::Result<String> {
-        Ok(format!(
+    async fn callback(&self, request: &str, session: &Session) -> anyhow::Result<Option<String>> {
+        let mut finished = self.finished.lock().unwrap_or_else(PoisonError::into_inner);
+        if finished.iter().any(|over| over == request) {
+            return Ok(None);
+        }
+        finished.push(request.to_owned());
+        drop(finished);
+        Ok(Some(format!(
             "https://app.example.invalid/api/auth/callback?request={request}&session={}",
             session.id
-        ))
+        )))
     }
     async fn active_idps(&self, organization: &str) -> anyhow::Result<Vec<Idp>> {
         assert_eq!(organization, MEMBERS, "the members' providers alone");
@@ -305,6 +312,20 @@ async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() ->
             .await?,
         Err(Turned::Refused)
     );
+    Ok(())
+}
+
+/// The form sent twice: the second is told to start again, not that the server is out of reach.
+#[tokio::test]
+async fn a_request_finished_once_is_gone_the_second_time() -> anyhow::Result<()> {
+    let by_password = sign_in(Arc::new(fake()));
+    let ask = || by_password.password("ours", "trial", "right-password");
+    assert!(ask().await?.is_ok());
+    assert_eq!(ask().await?, Err(Turned::Gone));
+    let by_provider = sign_in(Arc::new(fake()));
+    let ask = || by_provider.finish_idp("ours", "linked", "intent-token");
+    assert!(ask().await?.is_ok());
+    assert_eq!(ask().await?, Err(Turned::Gone));
     Ok(())
 }
 

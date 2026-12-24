@@ -22,7 +22,7 @@ impl MemberApiClient {
     /// provider's token is not tried twice.
     ///
     /// # Errors
-    /// The call failed, the member API could not ask Zitadel (5xx) or its answer does not parse.
+    /// The call failed or its answer does not parse.
     pub async fn sign_in(
         &self,
         caller: &str,
@@ -41,12 +41,8 @@ impl MemberApiClient {
                 retry: false,
             })
             .await?;
-        let status = response.status();
-        if status.is_server_error() {
-            return Err(MemberApiError::Status(status));
-        }
         Ok(SignInAnswer {
-            status,
+            status: response.status(),
             body: Self::decode(response).await?,
         })
     }

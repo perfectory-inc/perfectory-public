@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { accessible, signIn, test } from "./people.ts";
+import { accessible, setting, signIn, test } from "./people.ts";
 
 test("회원: 로그인하면 보려던 화면이 열리고, 없는 주소는 없다고 말한다", async ({ page }) => {
   await signIn(page, "/profile");
@@ -8,4 +8,13 @@ test("회원: 로그인하면 보려던 화면이 열리고, 없는 주소는 �
   await page.goto("/nowhere");
   await expect(page.getByRole("heading", { name: "페이지를 찾을 수 없어요" })).toBeVisible();
   await accessible(page);
+});
+
+test("회원: 로그인 단추를 두 번 눌러도 한 번 로그인된다", async ({ page }) => {
+  await page.goto("/login?returnTo=/profile");
+  await page.getByRole("button", { name: "로그인" }).dblclick();
+  await page.locator("#login-name").fill(setting("MEMBER_LOGIN"));
+  await page.locator("#login-password").fill(setting("PASSWORD"));
+  await page.locator("form", { has: page.locator("#login-password") }).getByRole("button").dblclick();
+  await expect(page.getByRole("heading", { name: "내 정보" })).toBeVisible();
 });

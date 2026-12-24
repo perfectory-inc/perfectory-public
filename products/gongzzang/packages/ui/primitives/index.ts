@@ -24,6 +24,7 @@ export { Field, type FieldControl, Label } from "./form";
 export { Input, type InputProps } from "./input";
 export { MultiSelect } from "./multi-select";
 export { NativeSelect } from "./native-select";
+export { PostForm, type PostFormProps } from "./post-form";
 export { RangeSlider } from "./range-slider";
 export {
   Select,
