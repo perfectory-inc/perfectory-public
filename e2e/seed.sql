@@ -16,7 +16,7 @@ VALUES ('00000000-0000-7000-8000-000000000003', '00000000-0000-7000-8000-0000000
 WITH load AS (
   INSERT INTO member.real_estate_broker_lookup_load
     (office_snapshot_id, member_snapshot_id, office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load)
-  VALUES (1, 1, '2099-01-01', '2099-01-01', 1, 1, 0, true) RETURNING id)
+  VALUES (1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 1, 1, 0, true) RETURNING id)
 INSERT INTO member.real_estate_broker_office
   (sigungu_code, registration_no, registration_key, office_name, status_code, status_name, loaded_by_load_id)
 SELECT '99999', '99999-2026-00001', '99999202600001', '합성 중개사무소', '1', '영업중', id FROM load;
