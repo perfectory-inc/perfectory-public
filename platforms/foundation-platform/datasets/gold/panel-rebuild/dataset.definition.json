@@ -9,7 +9,7 @@
       "started_by": "inputs",
       "description": "Building panel Gold as a table of appended row versions, the building profile (W138; the owner's word of 12-10, as the parcel profile): gold.building_profile, computed by DuckDB inside the publisher (the publisher's build-building-profile-versions through run-gold-versions; building_profile_stage::BUILDING_PROFILE) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It reads the titles, floors, units, unit areas and unit prices once, nationally, by their contracts' current rows, places every unit under its building's PNU by the shared placing rule (building_unit_placement, the unit price lane's), and folds each PNU's buildings and unlinked units as the Spark building_panel_silver_to_gold does: the PNU is the source's own (no sigungu crosswalk), so a merged 시도's register lands under its own code. Every run builds every PNU (any input moves every document), and appends the ones that changed. Built on AWS from its inputs' heads, never a shadow (Serves::Table): its first build holds every key, and the verdict is the T17 compare of one 시도 against the Spark gold.building_panel left in Basin. The building lane's bake still reads that Spark table until it moves (W129).",
       "pipeline_graph_edges": [
-        "silver-parcel-boundary-to-gold-building-profile",
+        "gold-place-id-registry-to-gold-building-profile",
         "silver-building-register-title-to-gold-building-profile",
         "silver-building-register-floor-to-gold-building-profile",
         "silver-building-register-unit-to-gold-building-profile",
@@ -29,7 +29,7 @@
       "description": "Parcel panel Gold as a table of appended row versions (scripts/ops/gold-versions-build.sh parcel → publisher build-parcel-panel-versions): gold.parcel_profile (the parcel profile, owner 12-10: the word of the industrial complex profile), computed by DuckDB inside the publisher (parcel_panel_stage::PANEL, one 시도 at a time, each row set's current rows chosen per 시도) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Since B5 of the Basin move (W136) it is built on AWS from its inputs' heads, never a shadow (its readers read it, Serves::Table); its first build there holds every key, and the verdict is the T17 compare (one 시도) against the Spark gold.parcel_panel left in Basin. Nothing to do when its inputs, the served parcel edition and its code are the base commit's. A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows, zone anchors, 법정동 names or served parcels changed (ParcelPanel::changed_pnus). It reads no lineage, as the Spark build it shadows does not (gold-panel-rebuild.contract.json unmeasured_inputs). It starts no Spark session. The six kinds and the parcel lane's bake still read the Spark table until they move (W129).",
       "started_by": "inputs",
       "pipeline_graph_edges": [
-        "silver-parcel-boundary-to-gold-parcel-profile",
+        "gold-place-id-registry-to-gold-parcel-profile",
         "silver-land-use-plan-to-gold-parcel-profile",
         "silver-land-use-zone-code-to-gold-parcel-profile",
         "silver-land-individual-price-to-gold-parcel-profile",
@@ -103,14 +103,14 @@
   ],
   "dependencies": [
     {
-      "from": "silver-parcel-boundary",
+      "from": "gold-place-id-registry",
       "to": "gold-building-profile",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/building_profile_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
       ],
-      "description": "서빙 필지와 그 시도를 읽어 문서를 시도마다 나눈다."
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
     },
     {
       "from": "silver-building-register-title",
@@ -204,14 +204,14 @@
       "description": "속성을 parcel_id 로 붙이고 스냅숏마다 ID 목록·연결 파일·변경 내역을 낸다."
     },
     {
-      "from": "silver-parcel-boundary",
+      "from": "gold-place-id-registry",
       "to": "gold-parcel-profile",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_panel_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
       ],
-      "description": "서빙 필지판의 PNU 가 문서의 전체 집합이다. 들고 난 필지만 다시 짓는다."
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
     },
     {
       "from": "silver-land-use-plan",

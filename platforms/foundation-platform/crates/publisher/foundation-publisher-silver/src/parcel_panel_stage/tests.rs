@@ -20,13 +20,10 @@ const UNSERVED: &str = "9999910100100030000";
 
 /// Every input of the panel, as local tables (`Source::Local`), with `extra` statements after.
 pub fn load(connection: &Connection, extra: &str) -> anyhow::Result<()> {
+    let places = crate::place_id_join::test_places(&[P1, P2, P3, P4], &[UNSERVED]);
     connection.execute_batch(&format!(
         r"
-CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, source_snapshot_id VARCHAR,
-  valid_to_utc TIMESTAMP);
-INSERT INTO silver_parcel_boundary VALUES ('{P1}', NULL, '{EDITION}', NULL), ('{P2}', NULL, '{EDITION}', NULL),
-  ('{P3}', NULL, '{EDITION}', NULL), ('{P4}', NULL, '{EDITION}', NULL),
-  ('{UNSERVED}', NULL, 'synthetic__parcel-209903', NULL);
+{places}
 CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, new_code VARCHAR,
   level VARCHAR, effective_date VARCHAR, source VARCHAR);
 INSERT INTO silver_legal_dong_code_change VALUES
@@ -367,12 +364,12 @@ fn a_served_parcel_under_a_superseded_code_takes_its_place_s_latest_official_nam
     const RETIRED: &str = "9999910400100060000";
     const SPLIT: &str = "9999910400100070000";
     let connection = Connection::open_in_memory()?;
+    let places = crate::place_id_join::test_place_rows("current", &[RELABELLED, RETIRED, SPLIT]);
     load(
         &connection,
         &format!(
             r"
-INSERT INTO silver_parcel_boundary VALUES ('{RELABELLED}', NULL, '{EDITION}', NULL),
-  ('{RETIRED}', NULL, '{EDITION}', NULL), ('{SPLIT}', NULL, '{EDITION}', NULL);
+{places}
 INSERT INTO silver_legal_dong_code VALUES
   ('9999910400', '합성시 사라진동', '폐지', DATE '2099-02-01', '사라진동', TIMESTAMP '2099-02-01'),
   ('9999910500', '합성구 이어진동', '존재', DATE '2099-02-01', '이어진동', TIMESTAMP '2099-02-01');

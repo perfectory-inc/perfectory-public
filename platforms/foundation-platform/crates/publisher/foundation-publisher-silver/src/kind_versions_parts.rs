@@ -248,7 +248,7 @@ fn text(value: &str) -> String {
 #[cfg(test)]
 mod part_table_tests {
     use super::*;
-    use crate::kind_versions_stage::{RowSet, PARCEL_SOURCE};
+    use crate::kind_versions_stage::{RowSet, PLACES_SOURCE};
 
     /// A kind whose documents read rows that carry no PNU of their own part: a deal is spooled once
     /// for every part that reads it.
@@ -260,7 +260,7 @@ mod part_table_tests {
         }
 
         fn inputs(&self) -> Vec<&'static str> {
-            vec![PARCEL_SOURCE.as_str()]
+            vec![PLACES_SOURCE.as_str()]
         }
 
         fn row_sets(&self) -> Vec<RowSet> {

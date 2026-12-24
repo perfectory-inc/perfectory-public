@@ -19,7 +19,7 @@ use super::{Serves, PARTITIONS_ENV, REHEARSAL_ENV};
 use crate::{
     by_pnu_gateway_contract::ByPnuLane,
     gold_versions_commit as versions,
-    gold_versions_support::{contract, judge_commit},
+    gold_versions_support::{contract, judge_commit, served_edition},
 };
 
 /// The bounds on a commit of the whole table, against its base
@@ -79,7 +79,7 @@ pub(super) struct Plan {
 }
 
 /// [`Plan`] of the versions table `table`, which the lane `lane` serves and which reads `inputs`
-/// against the served parcel edition `served_edition`.
+/// against the served parcel edition ([`served_edition`]).
 ///
 /// # Errors
 /// Returns the catalog's or the committer's failure, a versions table that does not exist after its
@@ -88,7 +88,6 @@ pub(super) async fn plan(
     table: lakehouse_domain::TableName,
     lane: Serves,
     inputs: &[&'static str],
-    served_edition: String,
 ) -> anyhow::Result<Plan> {
     let versions_contract = contract(table.as_str())?;
     // A rehearsal reads with the reader's catalog token and writes nothing.
@@ -147,7 +146,7 @@ pub(super) async fn plan(
             served_table.as_str()
         },
         inputs,
-        served_edition,
+        served_edition(&catalog).await?,
     )
     .await?;
     Ok(Plan {

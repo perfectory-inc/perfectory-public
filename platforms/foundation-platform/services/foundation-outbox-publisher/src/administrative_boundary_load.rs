@@ -34,7 +34,8 @@ use foundation_publisher_silver::{
 use serde_json::{json, Value};
 
 use crate::bronze_ledger_objects::{ledger_from_env, objects_of};
-use crate::onbid_silver_load::{contract, head, locked, pinned, seconds, served_snapshot_id};
+use crate::gold_versions_support::served_edition;
+use crate::onbid_silver_load::{contract, head, locked, pinned, seconds};
 use crate::silver_load_lane::TablePass;
 use foundation_shared_kernel::settings;
 
@@ -282,7 +283,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     drop(features);
     let (previous, previous_round) = previous_ids(&*locked(&stage)?, &table)?;
     let (changes, withdrawn) = change_rows(&*locked(&stage)?, &change_table)?;
-    let parcels = served_snapshot_id()?;
+    let parcels = served_edition(&catalog).await?;
     let lots = lots_before(
         &*locked(&stage)?,
         &parcel_table,

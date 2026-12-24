@@ -1,15 +1,12 @@
-//! `probe-parcel-registry` and `load-parcel-registry`: the next step of `silver.parcel_registry`.
+//! `run-parcel-registry`: the editions `silver.parcel_registry` does not hold yet.
 //!
-//! `parcel-registry-cycle.sh` asks which regions a run takes (`probe-parcel-registry`: the 시도 the
-//! registry holds nothing for, or the regions no row registers the candidate edition for yet) and
-//! runs one step per region (`load-parcel-registry`: bootstrap, advance or upgrade, chosen from what
-//! the registry as of the edition holds). `DuckDB` inside the publisher builds the step
+//! Each edition `silver.parcel_boundary` holds is registered in turn, oldest first, one step per
+//! region (bootstrap, advance or upgrade, chosen from what the registry as of the edition holds).
+//! `DuckDB` inside the publisher builds the step
 //! (`foundation_publisher_silver::parcel_registry_stage`) on the registry at the head its pass opened
 //! on, and the publisher appends it in the table's one commit of that pass, which records the run's
-//! id, so the same step is never appended twice (`silver_load_lane::TablePass`). It was the Spark job
-//! `parcel_registry_to_silver.py`. The lines the script reads are the ones the Spark job printed:
-//! `parcel-registry-probe {json}`, `parcel-registry-advance-probe {json}` and
-//! `parcel-registry-summary-json {json}`.
+//! id, so the same step is never appended twice (`silver_load_lane::TablePass`). Which registered
+//! edition is served is the place release's choice (`place_id_versions_build`), never this lane's.
 
 use std::{
     path::{Path, PathBuf},
@@ -17,65 +14,38 @@ use std::{
     time::Instant,
 };
 
-use anyhow::{bail, ensure, Context};
+use anyhow::Context;
 use chrono::{DateTime, Utc};
 use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     parcel_registry_stage::{
-        advance_regions, build_step, ledger_unready, missing_regions, snapshot_ids_through, Pins,
-        StepRequest, BOUNDARY_TABLE, LINEAGE_RUN_TABLE, LINEAGE_TABLE, TABLE,
+        advance_regions, build_step, editions, ledger_unready, missing_regions, relations,
+        unregistered_sidos, Pins, StepRequest, BOUNDARY_TABLE, LINEAGE_RUN_TABLE, LINEAGE_TABLE,
+        TABLE,
     },
     process_memory,
     vworld_parcel_editions::valid_from_utc,
-    vworld_parcel_source_contract::served_edition_view,
 };
 use foundation_shared_kernel::settings;
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::json;
 
 use crate::{
-    onbid_silver_load::{
-        contract, head, input_pin, locked, pinned, seconds, served_snapshot_id, PARCEL_SOURCE,
-    },
+    onbid_silver_load::{contract, head, input_pin, locked, pinned, seconds},
     silver_load_lane::TablePass,
 };
 
-const PREFIX: &str = "FOUNDATION_PLATFORM_PARCEL_REGISTRY_";
 /// The AWS lane's work directory (`<env_prefix>_OUTPUT_DIR`, collect_lane.py).
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_REGISTRY_OUTPUT_DIR";
 
-/// The step's setting `<PREFIX>name`, when it is set (a blank one is refused).
-fn optional(name: &str) -> anyhow::Result<Option<String>> {
-    Ok(settings::one(&format!("{PREFIX}{name}"))?)
-}
-
-/// The step's setting `<PREFIX>name`, refused by name when unset.
-fn required(name: &str) -> anyhow::Result<String> {
-    Ok(settings::required(&format!("{PREFIX}{name}"))?)
-}
-
+/// A region's 시도, comma-joined by [`advance_regions`].
 fn sido(text: &str) -> Vec<String> {
     text.split(',').map(str::to_owned).collect()
 }
 
-/// The edition asked for: the served one unless another is named, and another only when the
-/// caller says so (`ALLOW_NON_SERVED_EDITION=1`), as the Spark job's reader flag did.
-fn to_snapshot() -> anyhow::Result<String> {
-    let served = served_snapshot_id()?;
-    let Some(asked) = optional("TO_SNAPSHOT_ID")? else {
-        return Ok(served);
-    };
-    ensure!(
-        asked == served || optional("ALLOW_NON_SERVED_EDITION")?.as_deref() == Some("1"),
-        "{asked} is not the served edition {served}; set {PREFIX}ALLOW_NON_SERVED_EDITION=1 to read another"
-    );
-    Ok(asked)
-}
-
-/// `command` with what `probe-parcel-registry` and `load-parcel-registry` need from the unit's
-/// environment: the three configurations [`open`] loads. The stage directory and the step's own variables
-/// are the script's (`parcel-registry-cycle.sh`), not the unit's. For describing only (never parsed).
+/// `command` with what the lane needs from its environment: the configurations [`open`] loads. For
+/// describing only (never parsed).
 pub(crate) fn settings(command: clap::Command) -> clap::Command {
     LakehouseRead::settings(LakehouseDataCommitter::settings(command))
 }
@@ -117,95 +87,98 @@ async fn open(stage_dir: &Path) -> anyhow::Result<Opened> {
     })
 }
 
-/// Prints which regions a run takes; writes nothing.
-pub(crate) async fn probe() -> anyhow::Result<()> {
-    let question = required("PROBE")?;
-    let snapshot = to_snapshot()?;
-    let through = snapshot_ids_through(PARCEL_SOURCE, &snapshot)?;
-    let opened = open(&PathBuf::from(required("STAGE_DIR")?)).await?;
-    let table_contract = contract(TABLE.as_str())?;
-    let stage = &*locked(&opened.stage)?;
-    match question.as_str() {
-        "missing" => {
-            let missing = missing_regions(stage, table_contract, opened.pins, &snapshot, &through)?;
-            println!(
-                "parcel-registry-probe {}",
-                json!({"to_snapshot_id": snapshot, "missing": missing})
-            );
-        }
-        "advance" => {
-            let waiting = advance_regions(stage, table_contract, opened.pins, &snapshot, &through)?
-                .into_iter()
-                .map(|region| {
-                    json!([
-                        region.to_sido,
-                        region.from_sido,
-                        region.from_snapshot,
-                        region.parcels
-                    ])
-                })
-                .collect::<Vec<_>>();
-            println!(
-                "parcel-registry-advance-probe {}",
-                json!({"to_snapshot_id": snapshot, "waiting": waiting})
-            );
-        }
-        other => bail!("{PREFIX}PROBE is `missing` or `advance`, not {other:?}"),
-    }
-    Ok(())
+/// What one edition's regions came to.
+#[derive(Default)]
+struct Registered {
+    /// Whether a step appended rows.
+    changed: bool,
+    /// Each step's summary.
+    steps: Vec<serde_json::Value>,
+    /// Why the edition's regions wait, when they do.
+    waits: Option<String>,
 }
 
-/// Builds and appends one region's step, and prints the summary line.
-pub(crate) async fn run() -> anyhow::Result<()> {
-    let request = StepRequest {
-        to_snapshot: to_snapshot()?,
-        to_date: required("TO_DATE")?,
-        to_sido: sido(&required("TO_SIDO")?),
-        from_sido: optional("FROM_SIDO")?.as_deref().map(sido),
-        from_snapshot: optional("FROM_SNAPSHOT_ID")?,
-        bootstrap: optional("BOOTSTRAP")?.as_deref() == Some("1"),
-    };
-    ensure!(
-        request.bootstrap || request.from_snapshot.is_some(),
-        "{PREFIX}FROM_SNAPSHOT_ID is required unless {PREFIX}BOOTSTRAP=1"
-    );
-    let summary = optional("SUMMARY_OUTPUT")?;
-    step(
-        &PathBuf::from(required("STAGE_DIR")?),
-        &request,
-        summary.as_deref(),
-    )
-    .await
-    .map(|_| ())
-}
-
-/// The AWS lane's command (B4 of the Basin move), forward only: the registry is
-/// migrated state (its ids are what is served), copied from Basin with its history, never built here from an
-/// empty table: until it holds a snapshot the lane waits. On a registry that holds one it does what
-/// `parcel-registry-cycle.sh` did for the served edition: a bootstrap step for each 시도 the stage's chain
-/// (`ID_RULES_VERSION`) holds nothing for, whose ids are the earlier chain's (an id is the uuid5 of its PNU
-/// and first day), then an advance step for each region that has not reached the served edition (over the
-/// lineage pairs, `advance_regions`). The candidate edition's advance waits for the parcel-edition promotion
-/// controller's move to AWS.
+/// The lane's command, forward only: the registry's ids are what is served and are never built here
+/// from an empty table, so until it holds a snapshot the lane waits. From the newest edition it
+/// holds whole, each later one is registered in turn: a region advances over the lineage pair from
+/// the edition before (`advance_regions`), so an edition is never skipped, and the first one that
+/// cannot be registered whole ends the run.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let stage_dir = PathBuf::from(settings::required(LANE_OUTPUT_ENV)?).join("stage");
-    let snapshot = served_snapshot_id()?;
-    let edition = served_edition_view(PARCEL_SOURCE)?["edition"]
-        .as_str()
-        .map(str::to_owned)
-        .context("the served edition has no name")?;
-    let to_date = valid_from_utc(&edition)?.format("%Y-%m-%d").to_string();
-    let through = snapshot_ids_through(PARCEL_SOURCE, &snapshot)?;
-    let (missing, waiting, unready) = {
+    let (editions, whole) = {
         let opened = open(&stage_dir).await?;
         if opened.pins.registry.is_none() {
             println!("parcel-registry-waiting the registry holds no snapshot: it is migrated from Basin, not built here");
             foundation_publisher_core::pipes::outcome("waiting", None);
             return Ok(());
         }
-        let table_contract = contract(TABLE.as_str())?;
         let stage = &*locked(&opened.stage)?;
-        let waiting = advance_regions(stage, table_contract, opened.pins, &snapshot, &through)?;
+        let (registry, boundaries) = relations(stage, contract(TABLE.as_str())?, opened.pins)?;
+        let editions = editions(stage.connection(), &boundaries)?;
+        let mut whole = None;
+        for (index, edition) in editions.iter().enumerate().rev() {
+            if unregistered_sidos(stage.connection(), &registry, &boundaries, edition)?.is_empty() {
+                whole = Some(index);
+                break;
+            }
+        }
+        (editions, whole)
+    };
+    println!(
+        "parcel-registry-probe {}",
+        json!({"editions": editions, "registered": whole.map(|index| &editions[index])})
+    );
+    let mut changed = false;
+    let mut steps = Vec::new();
+    for (index, edition) in editions
+        .iter()
+        .enumerate()
+        .skip(whole.map_or(0, |held| held + 1))
+    {
+        let through = &editions[..=index];
+        let registered = register(&stage_dir, edition, through).await?;
+        changed |= registered.changed;
+        steps.extend(registered.steps);
+        if let Some(why) = registered.waits {
+            println!("parcel-registry-waiting {why}");
+            foundation_publisher_core::pipes::not_ready(&why);
+            if !changed {
+                foundation_publisher_core::pipes::outcome("waiting", None);
+                return Ok(());
+            }
+            break;
+        }
+    }
+    foundation_publisher_core::pipes::outcome(
+        if changed { "changed" } else { "unchanged" },
+        Some(&json!({ "steps": steps })),
+    );
+    Ok(())
+}
+
+/// Registers `edition` in every region that lacks it; `through` ends with it.
+async fn register(
+    stage_dir: &Path,
+    edition: &str,
+    through: &[String],
+) -> anyhow::Result<Registered> {
+    let name = edition
+        .rsplit_once('-')
+        .map(|(_, name)| name)
+        .with_context(|| format!("{edition} names no edition"))?;
+    let to_date = valid_from_utc(name)?.format("%Y-%m-%d").to_string();
+    let table_contract = contract(TABLE.as_str())?;
+    let (missing, waiting, unready) = {
+        let opened = open(stage_dir).await?;
+        let stage = &*locked(&opened.stage)?;
+        // Only the oldest edition issues a region its first ids. A 시도 a later one adds is another's
+        // successor (29 and 46 -> 12): it takes their ids over the lineage, or waits for it.
+        let missing = if through.len() == 1 {
+            missing_regions(stage, table_contract, opened.pins, edition, through)?
+        } else {
+            Vec::new()
+        };
+        let waiting = advance_regions(stage, table_contract, opened.pins, edition, through)?;
         // An advance reads the land and forest ledger for the parcels the edition lacks:
         // until one dated on or after the edition is in, every advance waits, and the
         // not-ready check brings the lane back.
@@ -218,67 +191,64 @@ pub(crate) async fn run_lane() -> anyhow::Result<()> {
         } else {
             ledger_unready(stage, opened.pins, &to_date, &regions)?
         };
-        (
-            missing_regions(stage, table_contract, opened.pins, &snapshot, &through)?,
-            waiting,
-            unready,
-        )
+        (missing, waiting, unready)
     };
-    println!(
-        "parcel-registry-probe {}",
-        json!({"to_snapshot_id": snapshot, "missing": missing, "waiting": waiting.len()})
-    );
-    let mut changed = false;
-    // Each step's summary, in the run's outcome: Dagster shows it on the run's done check.
-    let mut steps = Vec::new();
+    let mut registered = Registered::default();
+    let request = |to_sido| StepRequest {
+        to_snapshot: edition.to_owned(),
+        to_date: to_date.clone(),
+        to_sido,
+        from_sido: None,
+        from_snapshot: None,
+        bootstrap: false,
+    };
     for (to_sido, _) in missing {
         let request = StepRequest {
-            to_snapshot: snapshot.clone(),
-            to_date: to_date.clone(),
-            to_sido: vec![to_sido],
-            from_sido: None,
-            from_snapshot: None,
             bootstrap: true,
+            ..request(vec![to_sido])
         };
-        let (appended, summary) = step(&stage_dir, &request, None).await?;
-        changed |= appended;
-        steps.push(summary);
+        registered.add(step(stage_dir, &request, through).await?);
     }
-    if let Some(why) = unready {
-        println!("parcel-registry-waiting {why}");
-        foundation_publisher_core::pipes::not_ready(&why);
-        foundation_publisher_core::pipes::outcome("waiting", None);
-        return Ok(());
+    if unready.is_some() {
+        registered.waits = unready;
+        return Ok(registered);
     }
     for region in waiting {
         let request = StepRequest {
-            to_snapshot: snapshot.clone(),
-            to_date: to_date.clone(),
-            to_sido: sido(&region.to_sido),
             from_sido: Some(sido(&region.from_sido)),
             from_snapshot: Some(region.from_snapshot),
-            bootstrap: false,
+            ..request(sido(&region.to_sido))
         };
-        let (appended, summary) = step(&stage_dir, &request, None).await?;
-        changed |= appended;
-        steps.push(summary);
+        registered.add(step(stage_dir, &request, through).await?);
     }
-    foundation_publisher_core::pipes::outcome(
-        if changed { "changed" } else { "unchanged" },
-        Some(&json!({ "steps": steps })),
-    );
-    Ok(())
+    let opened = open(stage_dir).await?;
+    let stage = &*locked(&opened.stage)?;
+    let (registry, boundaries) = relations(stage, table_contract, opened.pins)?;
+    let left = unregistered_sidos(stage.connection(), &registry, &boundaries, edition)?;
+    if !left.is_empty() {
+        registered.waits = Some(format!(
+            "{edition} has no lineage pair to register 시도 {} over",
+            left.join(", ")
+        ));
+    }
+    Ok(registered)
 }
 
-/// Builds and appends the step of `request`, prints the summary line (and writes it to `summary_output`);
-/// whether it appended, and the summary.
+impl Registered {
+    fn add(&mut self, (appended, summary): (bool, serde_json::Value)) {
+        self.changed |= appended;
+        self.steps.push(summary);
+    }
+}
+
+/// Builds and appends the step of `request` and prints the summary line; whether it appended, and the
+/// summary.
 async fn step(
     stage_dir: &Path,
     request: &StepRequest,
-    summary_output: Option<&str>,
+    through: &[String],
 ) -> anyhow::Result<(bool, serde_json::Value)> {
     let started = Instant::now();
-    let through = snapshot_ids_through(PARCEL_SOURCE, &request.to_snapshot)?;
     let opened = open(stage_dir).await?;
     let table_contract = contract(TABLE.as_str())?;
     // A table is born on its first commit, as the Spark job made it.
@@ -307,7 +277,7 @@ async fn step(
         table_contract,
         pins,
         request,
-        &through,
+        through,
         recorded_at,
     )?;
     // Recorded by the run's id: the same inputs give the same id, and a step the table already
@@ -340,13 +310,6 @@ async fn step(
     });
     for (name, value) in &step.counts {
         summary[name] = json!(value);
-    }
-    if let Some(path) = summary_output {
-        std::fs::write(
-            path,
-            format!("{}\n", serde_json::to_string_pretty(&summary)?),
-        )
-        .with_context(|| format!("cannot write {path}"))?;
     }
     println!("parcel-registry-summary-json {summary}");
     Ok((appended, summary))

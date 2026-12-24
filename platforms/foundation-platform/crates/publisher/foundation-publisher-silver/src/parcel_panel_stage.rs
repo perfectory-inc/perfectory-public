@@ -32,7 +32,7 @@ use lakehouse_domain::{LakehouseRowVersions, GOLD_PARCEL_PANEL};
 
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
-    elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PARCEL_SOURCE,
+    elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PLACES_SOURCE,
     PLACE_IDS,
 };
 use crate::land_section_stage::{
@@ -191,7 +191,7 @@ impl KindVersionsStage for ParcelPanel {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE.as_str(),
+            PLACES_SOURCE.as_str(),
             ZONING_SOURCE.as_str(),
             ZONE_CODE_SOURCE.as_str(),
             PRICE_SOURCE.as_str(),

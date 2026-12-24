@@ -36,13 +36,14 @@ use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     elapsed, spool_by_sido, ChangeExplanation, KindVersionsStage, RowSet, BASE_SUFFIX,
 };
+use crate::parcel_shape;
 
 /// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
 const NEAREST_SQL: &str = include_str!("parcel_nearby_stage/nearest.sql");
 const DOCUMENT_SQL: &str = include_str!("parcel_nearby_stage/document.sql");
@@ -148,10 +149,9 @@ pub const RULES_VERSION: &str = "parcel-nearby-duckdb-v2";
 
 /// The spool, and a 시도's table, of the served parcels at their centroids.
 const PARCELS: &str = "parcels";
-/// The served parcels of an edition at their boundaries' centroids: the [`PARCELS`] spool's rows.
+/// The parcels at their shapes' centroids: the [`PARCELS`] spool's rows.
 const PARCEL_POINTS_SQL: &str = "SELECT pnu, ST_X(g) AS lon, ST_Y(g) AS lat \
-    FROM (SELECT pnu, ST_Centroid(ST_GeomFromWKB(geometry_wkb)) AS g FROM {parcels} \
-          WHERE source_snapshot_id = '{edition}' AND ({predicate}) AND geometry_wkb IS NOT NULL)";
+    FROM (SELECT pnu, ST_Centroid(ST_GeomFromWKB(geometry_wkb)) AS g FROM ({shapes}))";
 /// The stores within [`STORE_H3_RING`] rings of each cell, `(cell, store_count)`, of a read.
 const STORE_RINGS: &str = "nearby_store_rings";
 /// The located stores of a read, `(stores)`.
@@ -188,7 +188,10 @@ INSERT INTO nearby_changed_points \
 /// Every input of the build, in the order the summary names them.
 #[must_use]
 pub fn inputs() -> Vec<&'static str> {
-    let mut tables = vec![PARCEL_SOURCE.as_str()];
+    let mut tables = vec![
+        crate::place_id_join::PLACES_SOURCE.as_str(),
+        PARCEL_SOURCE.as_str(),
+    ];
     tables.extend(POINT_FILES.iter().map(|file| file.table));
     tables.extend([
         UNIVERSITY_SOURCE.as_str(),
@@ -959,7 +962,7 @@ impl KindVersionsStage for ParcelNearby {
         whole_table_inputs()
     }
 
-    // The parcels are read by the served edition, not as a Silver's current rows, and the
+    // The parcels are read by their shapes (`parcel_shape`), not as a Silver's current rows, and the
     // facilities are national: no Silver is a row set of it.
     fn row_sets(&self) -> Vec<RowSet> {
         Vec::new()
@@ -1003,28 +1006,18 @@ impl KindVersionsStage for ParcelNearby {
         suffix: &str,
         dir_text: &str,
     ) -> anyhow::Result<BTreeMap<String, u64>> {
-        ensure!(
-            is_plain(edition),
-            "the edition {edition:?} is not a plain snapshot id"
-        );
-        let predicate = contract(PARCEL_SOURCE.as_str())?
-            .current_row_predicate
-            .context("silver.parcel_boundary names its current rows by a predicate")?;
         let at = Instant::now();
         let name = format!("{PARCELS}{suffix}");
-        spool_by_sido(
-            connection,
-            &fill(
-                PARCEL_POINTS_SQL,
-                &[
-                    ("parcels", &source.of(PARCEL_SOURCE.as_str())?),
-                    ("edition", edition),
-                    ("predicate", predicate),
-                ],
-            ),
-            dir_text,
-            &name,
-        )?;
+        for sido in parcel_shape::leave_elsewhere(connection, source, edition, suffix, dir_text)? {
+            let shapes =
+                parcel_shape::shapes_of_sido_sql(source, edition, suffix, dir_text, &sido)?;
+            spool_by_sido(
+                connection,
+                &fill(PARCEL_POINTS_SQL, &[("shapes", &shapes)]),
+                dir_text,
+                &name,
+            )?;
+        }
         let read = elapsed(at);
         let every =
             format!("read_parquet('{dir_text}/{name}/*/*.parquet', hive_partitioning = false)");
@@ -1033,13 +1026,10 @@ impl KindVersionsStage for ParcelNearby {
             [],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
-        ensure!(
-            rows > 0,
-            "edition {edition} holds no served parcel with a boundary"
-        );
+        ensure!(rows > 0, "no parcel that stands today has a boundary");
         ensure!(
             rows == keys,
-            "edition {edition} holds {} parcels more than once",
+            "{} parcels have more than one boundary",
             rows - keys
         );
         if suffix.is_empty() {

@@ -143,14 +143,14 @@
       "description": "필지의 현재 용도지역 행을 서빙 법정동 코드로 다시 매겨 필지 프로필과 같은 섹션 문서로 접는다(DuckDB). 행이 바뀐 PNU 만 다시 짓는다."
     },
     {
-      "from": "silver-parcel-boundary",
+      "from": "gold-place-id-registry",
       "to": "gold-parcel-zoning",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/land_section_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
       ],
-      "description": "서빙 필지판의 PNU 가 문서의 전체 집합이다. 들고 난 필지만 다시 짓는다."
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
     },
     {
       "from": "silver-land-use-zone-code",
@@ -182,6 +182,36 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "description": "the place id of each parcel the build serves, read from the bridge's current rows (place_id_join; the build names the bridge among its inputs and pins it)"
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "parcel-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+      ],
+      "description": "굽기는 자기 Gold 가 지금 서빙하는 장소 등록(또는 그 뒤 것)으로 지어졌는지 이 표의 스냅숏 이력과 맞춰 본 뒤에만 굽는다. 줄은 읽지 않고, 새 등록이 굽기를 깨우지도 않는다. 깨우는 것은 다시 지어진 자기 Gold 다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "building-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+      ],
+      "description": "굽기는 자기 Gold 가 지금 서빙하는 장소 등록(또는 그 뒤 것)으로 지어졌는지 이 표의 스냅숏 이력과 맞춰 본 뒤에만 굽는다. 줄은 읽지 않고, 새 등록이 굽기를 깨우지도 않는다. 깨우는 것은 다시 지어진 자기 Gold 다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "parcel-zoning-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+      ],
+      "description": "굽기는 자기 Gold 가 지금 서빙하는 장소 등록(또는 그 뒤 것)으로 지어졌는지 이 표의 스냅숏 이력과 맞춰 본 뒤에만 굽는다. 줄은 읽지 않고, 새 등록이 굽기를 깨우지도 않는다. 깨우는 것은 다시 지어진 자기 Gold 다."
     }
   ],
   "by_pnu_lanes": {
@@ -256,7 +286,7 @@
       "description": "용도지역 kind Gold as a table of appended row versions (the publisher's build-parcel-zoning-versions through run-gold-versions; land_section_stage::LAND_ZONING): gold.parcel_zoning, the 용도지역 verdicts of inclusion 1·2 of silver.land_use_plan, each zone code resolved to its anchor through silver.land_use_zone_code, folded by the same section SQL the parcel profile composes (one copy, land_section_stage) and kept only on the served parcels that have the section, as the Spark kind build it replaces did. Computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), one commit a 시도. Built on AWS from its inputs' heads, never a shadow (the kind line's gold_table is this table): its first build holds every key, and the verdict is the count of each 시도 against the Spark Gold left in Basin (frozen since 2026-11-26). A change of the code change table, the served edition or the code rebuilds every PNU; otherwise only the PNUs whose rows or served parcels changed.",
       "pipeline_graph_edges": [
         "silver-land-use-plan-to-gold-parcel-zoning",
-        "silver-parcel-boundary-to-gold-parcel-zoning",
+        "gold-place-id-registry-to-gold-parcel-zoning",
         "silver-land-use-zone-code-to-gold-parcel-zoning",
         "silver-legal-dong-code-change-to-gold-parcel-zoning",
         "gold-place-id-bridge-to-gold-parcel-zoning"
@@ -275,7 +305,8 @@
       "description": "Reflect each new Gold snapshot of gold.parcel_profile, the parcel panel's table of appended row versions built on AWS, in R2 by-PNU serving as the parcel lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Its first run is the takeover from the host's gold.parcel_panel packs, an attended full bake: one 시도's shard first (the run tag perfectory-platform/bake-prefixes), then every shard into the same generation, published whole. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, coordinator 2026-12-16).",
       "pipeline_graph_edges": [
         "gold-parcel-profile-to-parcel-by-pnu-section-packs",
-        "gold-parcel-panel-to-parcel-by-pnu-section-packs"
+        "gold-parcel-panel-to-parcel-by-pnu-section-packs",
+        "gold-place-id-registry-to-parcel-by-pnu-section-packs"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -290,7 +321,8 @@
       "description": "Reflect each new Gold snapshot of gold.building_profile, the building panel's table of appended row versions built on AWS, in R2 by-PNU serving as the building lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. A unit link that cites an operator's approval is refused: the AWS run reaches no ledger database, so every link must carry its source evidence (building_link_evidence). Its first run is the takeover from the host's gold.building_panel packs, an attended full bake, one 시도's shard first. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, coordinator 2026-12-16).",
       "pipeline_graph_edges": [
         "gold-building-profile-to-building-by-pnu-section-packs",
-        "gold-building-panel-to-building-by-pnu-section-packs"
+        "gold-building-panel-to-building-by-pnu-section-packs",
+        "gold-place-id-registry-to-building-by-pnu-section-packs"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -304,7 +336,8 @@
       "commits": "as_it_goes",
       "description": "Reflect each new Gold snapshot of gold.parcel_zoning, the 용도지역 kind's table of appended row versions built on AWS (gold_zoning_versions_build, land_section_stage), in R2 by-PNU serving as the parcel-zoning lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Its first run is the takeover from the host's packs: the contract's first 시도 alone, held by the blocking first_sido_held check, then every shard into the same generation, published whole. The host's by_pnu_serving_bake baked this lane until 2026-11-26.",
       "pipeline_graph_edges": [
-        "gold-parcel-zoning-to-parcel-zoning-by-pnu-section-packs"
+        "gold-parcel-zoning-to-parcel-zoning-by-pnu-section-packs",
+        "gold-place-id-registry-to-parcel-zoning-by-pnu-section-packs"
       ],
       "expected_outcome": {
         "changes_within_hours": null,

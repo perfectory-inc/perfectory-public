@@ -42,7 +42,7 @@ use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     current_rows_query, elapsed, fill, is_plain, renumbering_join, served_pnu, spool_by_sido,
     BatchInput, KindVersionsStage, NationalCheck, ResultCheck, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE, PLACE_IDS,
+    PLACES_SOURCE, PLACE_IDS,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
@@ -383,7 +383,7 @@ impl KindVersionsStage for UnitPrice {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE.as_str(),
+            PLACES_SOURCE.as_str(),
             TITLE_SOURCE.as_str(),
             UNIT_SOURCE.as_str(),
             PRICE_SOURCE.as_str(),

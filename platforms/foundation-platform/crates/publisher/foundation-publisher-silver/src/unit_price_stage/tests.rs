@@ -19,12 +19,10 @@ const OLDER: &str = "price:1|exclusive:2|vintage:209909";
 
 fn load(connection: &Connection, prices: &str) -> anyhow::Result<()> {
     connection.execute_batch(crate::place_id_join::TEST_BRIDGE)?;
+    let places = crate::place_id_join::test_places(&[BUILDING_PNU, UNIT_PNU], &[]);
     connection.execute_batch(&format!(
         r"
-CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB,
-  source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP);
-INSERT INTO silver_parcel_boundary VALUES
-  ('{BUILDING_PNU}', NULL, '{EDITION}', NULL), ('{UNIT_PNU}', NULL, '{EDITION}', NULL);
+{places}
 CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR,
   new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR);
 CREATE OR REPLACE TABLE silver_building_register_title (mgm_bldrgst_pk VARCHAR, pnu VARCHAR,

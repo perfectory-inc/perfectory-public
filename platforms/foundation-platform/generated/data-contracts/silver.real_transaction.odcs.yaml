@@ -280,6 +280,7 @@ customProperties:
       - "row_key"
   - property: "upstreamDatasets"
     value:
+      - "gold.place_id_registry"
       - "silver.legal_dong_code"
       - "silver.legal_dong_code_current"
       - "silver.parcel_boundary"

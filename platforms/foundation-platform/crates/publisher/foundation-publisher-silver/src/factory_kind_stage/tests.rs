@@ -33,12 +33,10 @@ fn load(connection: &Connection, factories: &[Factory<'_>]) -> anyhow::Result<()
         .map(|(line, row)| factory(line + 1, *row))
         .collect::<Vec<_>>()
         .join(", ");
+    let places =
+        crate::place_id_join::test_places(&[SITE_PNU, MOVED_PNU], &["9999910100100020000"]);
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, \
-           source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \
-         INSERT INTO silver_parcel_boundary VALUES \
-           ('{SITE_PNU}', NULL, '{EDITION}', NULL), ('{MOVED_PNU}', NULL, '{EDITION}', NULL), \
-           ('9999910100100020000', NULL, 'synthetic__parcel-209903', NULL); \
+        "{places} \
          CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
            new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
          INSERT INTO silver_legal_dong_code_change VALUES \

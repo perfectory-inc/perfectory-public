@@ -58,7 +58,7 @@ use crate::{
 use foundation_shared_kernel::settings;
 
 const PREFIX: &str = "FOUNDATION_PLATFORM_LINEAGE_STEWARDSHIP";
-/// The variable the rules read the parcel source contract from (`vworld_parcel_editions.CONTRACT_ENV`).
+/// The variable the rules read the parcel source contract from (`legal_dong_pairing_load`).
 const SOURCE_CONTRACT_ENV: &str = "VWORLD_PARCEL_SOURCE_CONTRACT";
 const PAIRING_DIR: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_DIR;
 const PAIRING_PHASE: &str = foundation_shared_kernel::settings::names::LEGAL_DONG_PAIRING_PHASE;

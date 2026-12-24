@@ -21,11 +21,129 @@ use crate::parcel_nearby_stage::Source;
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "3";
+pub const CODE_VERSION: &str = "4";
 
 /// The place-id release.
 pub const BRIDGE_SOURCE: lakehouse_domain::TableName =
     lakehouse_domain::GOLD_PLACE_ID_BRIDGE.table_name;
+
+/// The places of the release and the code each stands under.
+pub const PLACES_SOURCE: lakehouse_domain::TableName =
+    lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name;
+
+/// Leaves `into(pnu)`: the current code of each parcel place that stands today, every parcel that
+/// gets a document.
+///
+/// A parcel an edition of the map left out keeps its place while the ledger holds it, so it keeps its
+/// document too. The one reader of that set. The registry is read a region at a time: its newest
+/// rows are chosen by a window, which would hold the nation's 40M places at once.
+///
+/// # Errors
+/// Returns an error when `source` does not pin the registry or `DuckDB` cannot read it.
+pub fn leave_current_places(
+    connection: &Connection,
+    source: &Source<'_>,
+    into: &str,
+) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE {into} (pnu VARCHAR);"
+    ))?;
+    for region in regions(connection, source)? {
+        connection.execute_batch(&format!(
+            "INSERT INTO {into} SELECT DISTINCT current_code FROM ({places}) \
+             WHERE status = 'current' AND current_code IS NOT NULL;",
+            places = current_lines_sql(
+                connection,
+                source,
+                PLACES_SOURCE,
+                &["status", "current_code"],
+                &region
+            )?
+        ))?;
+    }
+    Ok(())
+}
+
+/// Leaves `into(pnu, code)`: every code the place standing under each `pnu` of the table `places`
+/// has held, its own among them.
+///
+/// # Errors
+/// As [`leave_current_places`], for the registry and the bridge.
+pub fn leave_codes_of_places(
+    connection: &Connection,
+    source: &Source<'_>,
+    places: &str,
+    into: &str,
+) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE {into} (pnu VARCHAR, code VARCHAR);"
+    ))?;
+    for region in regions(connection, source)? {
+        let registry = current_lines_sql(
+            connection,
+            source,
+            PLACES_SOURCE,
+            &["place_id", "status", "current_code"],
+            &region,
+        )?;
+        let lines = current_lines_sql(
+            connection,
+            source,
+            BRIDGE_SOURCE,
+            &["place_id", "code"],
+            &format!("{region} AND place_id IN (SELECT place_id FROM asked_places)"),
+        )?;
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE asked_places AS \
+               SELECT current_code AS pnu, place_id FROM ({registry}) \
+               WHERE status = 'current' AND current_code IN (SELECT pnu FROM {places}); \
+             INSERT INTO {into} SELECT DISTINCT p.pnu, l.code \
+               FROM ({lines}) l JOIN asked_places p USING (place_id); \
+             DROP TABLE asked_places;"
+        ))?;
+    }
+    Ok(())
+}
+
+/// The predicate of each region of the parcel unit the registry at `source` holds.
+fn regions(connection: &Connection, source: &Source<'_>) -> anyhow::Result<Vec<String>> {
+    let scopes = connection
+        .prepare(&format!(
+            "SELECT DISTINCT scope FROM {} WHERE unit = 'parcel' ORDER BY scope",
+            source.current(PLACES_SOURCE.as_str())?
+        ))?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    scopes
+        .iter()
+        .map(|scope| {
+            ensure!(
+                scope.bytes().all(|byte| byte.is_ascii_alphanumeric()),
+                "the region {scope:?} is not a plain name"
+            );
+            Ok(format!("unit = 'parcel' AND scope = '{scope}'"))
+        })
+        .collect()
+}
+
+/// The current rows of `table` (the registry or the bridge) at `source` among the keys `within`.
+fn current_lines_sql(
+    connection: &Connection,
+    source: &Source<'_>,
+    table: lakehouse_domain::TableName,
+    columns: &[&str],
+    within: &str,
+) -> anyhow::Result<String> {
+    let contract = industrial_complex_lakehouse_contracts()
+        .iter()
+        .find(|contract| contract.table_name == table)
+        .with_context(|| format!("no lakehouse contract for {table}"))?;
+    let latest = contract
+        .current_row_latest()
+        .with_context(|| format!("{table} keeps no versions per key"))?;
+    let read = with_contract_columns(connection, contract, &source.current(table.as_str())?)?;
+    Ok(latest.current_rows_sql(&read, columns, within))
+}
 
 /// `pnu, place_id, place_unit, place_code_until` of each parcel code of the bridge at `source` among the codes `within`.
 ///
@@ -101,6 +219,34 @@ CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place
 INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-place', '9999999999999999999', \
   '2099-01-01', NULL, 'synthetic-release', TIMESTAMP '2099-01-01');";
 
+/// A registry of the parcel places standing under `current` and of retired ones, each its own id.
+#[cfg(test)]
+pub fn test_places(current: &[&str], retired: &[&str]) -> String {
+    format!(
+        "CREATE OR REPLACE TABLE gold_place_id_registry (unit VARCHAR, scope VARCHAR, \
+           place_id VARCHAR, status VARCHAR, current_code VARCHAR, version_seq BIGINT); {}{}",
+        test_place_rows("current", current),
+        test_place_rows("historic", retired)
+    )
+}
+
+/// The rows [`test_places`] adds of `pnus`.
+#[cfg(test)]
+pub fn test_place_rows(status: &str, pnus: &[&str]) -> String {
+    pnus.iter()
+        .map(|pnu| {
+            let code = if status == "current" {
+                format!("'{pnu}'")
+            } else {
+                "NULL".to_owned()
+            };
+            format!(
+                "INSERT INTO gold_place_id_registry VALUES ('parcel', '99', '{pnu}', '{status}', {code}, 1); "
+            )
+        })
+        .collect()
+}
+
 /// The rule of [`official_pnus_sql`].
 ///
 /// `@lines@` is the bridge's current parcel lines (`code`, `place_id`, `valid_to`), `@within@` a
@@ -139,20 +285,13 @@ pub fn official_pnus_sql(
     source: &Source<'_>,
     within: &str,
 ) -> anyhow::Result<String> {
-    let contract = industrial_complex_lakehouse_contracts()
-        .iter()
-        .find(|contract| contract.table_name == BRIDGE_SOURCE)
-        .with_context(|| format!("no lakehouse contract for {BRIDGE_SOURCE}"))?;
-    let latest = contract
-        .current_row_latest()
-        .with_context(|| format!("{BRIDGE_SOURCE} keeps no versions per key"))?;
-    let read = with_contract_columns(
+    let lines = current_lines_sql(
         connection,
-        contract,
-        &source.current(BRIDGE_SOURCE.as_str())?,
+        source,
+        BRIDGE_SOURCE,
+        &["code", "place_id", "valid_to"],
+        "unit = 'parcel'",
     )?;
-    let lines =
-        latest.current_rows_sql(&read, &["code", "place_id", "valid_to"], "unit = 'parcel'");
     Ok(OFFICIAL_PNUS_SQL
         .replace("@lines@", &lines)
         .replace("@within@", within))

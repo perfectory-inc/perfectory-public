@@ -10,6 +10,8 @@
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-parcel-boundary-to-gold-parcel-boundary",
+        "gold-place-id-registry-to-gold-parcel-boundary",
+        "gold-place-id-bridge-to-gold-parcel-boundary",
         "silver-legal-dong-code-change-to-gold-parcel-boundary"
       ],
       "commits": "as_it_goes",
@@ -25,7 +27,7 @@
       "id": "gold-parcel-boundary-served",
       "type": "gold_table",
       "title": "필지 서빙본",
-      "description": "필지 경계 Silver 한 판을 원천 그대로 서빙하는 모습이다(필지 도형은 편집하지 않는다). 굽기 입력은 여러 조각으로 넘긴다.",
+      "description": "지금 서 있는 필지마다 필지 경계 Silver 의 도형을 원천 그대로(고른 판에 없는 필지는 그 필지를 담은 마지막 판의 것) 서빙하는 모습이다(필지 도형은 편집하지 않는다). 굽기 입력은 여러 조각으로 넘긴다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -37,7 +39,7 @@
       "id": "gold-parcel-boundary",
       "type": "gold_table",
       "title": "필지 서빙본 (판을 쌓는 표)",
-      "description": "필지 경계 Silver 한 판을 원천 그대로 판을 쌓는 표로(필지 도형은 편집하지 않는다): 옛 gold.parcel_boundary_served 의 칸에 row_digest·version_seq·row_state 를 더해 내용(PNU·기하 체크섬·좌표계·출처)이 바뀐 필지의 행만 덧붙인다. 발행기 안의 DuckDB 가 시도마다 계산하고 시도마다 커밋한다. 필지 타일 굽기가 이 표를 읽는다.",
+      "description": "지금 서 있는 필지마다 필지 경계 Silver 의 도형을 원천 그대로(고른 판에 없는 필지는 그 필지를 담은 마지막 판의 것) 판을 쌓는 표로(필지 도형은 편집하지 않는다): 옛 gold.parcel_boundary_served 의 칸에 row_digest·version_seq·row_state 를 더해 내용(PNU·기하 체크섬·좌표계·출처)이 바뀐 필지의 행만 덧붙인다. 발행기 안의 DuckDB 가 시도마다 계산하고 시도마다 커밋한다. 필지 타일 굽기가 이 표를 읽는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -55,9 +57,30 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_shape.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "description": "판을 시도마다 한 번 읽는다(PNU 순 정렬, 시도 밖 파일은 건너뛴다). 판이 바뀌면 모든 필지를 다시 짓는다."
+      "description": "필지의 도형이다: 고른 판의 것이고, 그 판에 없는 필지는 마지막으로 있던 판의 것이다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "gold-parcel-boundary",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
+      ],
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-parcel-boundary",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
+      ],
+      "description": "고른 판에 없는 필지의 도형을 그 필지가 가졌던 번호로 찾는다."
     },
     {
       "from": "silver-legal-dong-code-change",

@@ -44,7 +44,8 @@ use foundation_publisher_silver::{
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
-use crate::onbid_silver_load::{contract, locked, served_snapshot_id};
+use crate::gold_versions_support::served_edition;
+use crate::onbid_silver_load::{contract, locked};
 use crate::silver_load_lane::{LanePlan, PlanSource, TablePass};
 use foundation_shared_kernel::settings;
 
@@ -490,7 +491,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     let ingested_at = chrono::Utc::now();
     // A 물건 is placed by the one resolver, on a search load and on a follow;
     // its inputs are pinned once a run.
-    let pins = PlacePins::pin(&catalog, served_snapshot_id()?).await?;
+    let pins = PlacePins::pin(&catalog, served_edition(&catalog).await?).await?;
     place_identity_stage::load_reference(&*locked(&stage)?, &pins)?;
     let run = Run {
         source,

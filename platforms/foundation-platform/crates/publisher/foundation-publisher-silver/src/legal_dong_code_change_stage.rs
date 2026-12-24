@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
 /// `pair_rows`: the pairs in force of `code_changes` (`legal_dong_code_change_views.pair_rows`).
 pub const PAIR_ROWS_SQL: &str = include_str!("legal_dong_code_change_stage/pair_rows.sql");
@@ -207,8 +207,8 @@ pub fn read_pairs_in_force(
 mod tests {
     use super::*;
 
-    /// The Python view's cases: a 1:1 pair translates either way into the served side; a split, a
-    /// merge and a code the served edition holds are not translated.
+    /// The Python view's cases: a 1:1 pair translates either way into the side parcels stand
+    /// under, and forward when they stand under both; a split and a merge are not translated.
     #[test]
     fn a_one_to_one_pair_translates_into_the_served_code_and_nothing_else_does(
     ) -> anyhow::Result<()> {
@@ -237,9 +237,14 @@ mod tests {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        // 10100 -> 20100 only: 10200 and 20200 are both served (never translated), 10300 split,
-        // 10400/10401 merged, 10500's pair withdrawn, 10600 not a leaf level.
-        assert_eq!(pairs, [("9999910100".to_owned(), "9999920100".to_owned())]);
+        // 10300 is split, 10400/10401 merged, 10500's pair withdrawn, 10600 not a leaf level.
+        assert_eq!(
+            pairs,
+            [
+                ("9999910100".to_owned(), "9999920100".to_owned()),
+                ("9999910200".to_owned(), "9999920200".to_owned()),
+            ]
+        );
         Ok(())
     }
 

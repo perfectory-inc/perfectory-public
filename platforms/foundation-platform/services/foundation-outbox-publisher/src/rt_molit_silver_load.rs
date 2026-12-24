@@ -46,7 +46,8 @@ use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::courtauction_silver_load::TableChecks;
-use crate::onbid_silver_load::{contract, locked, pinned, seconds, served_snapshot_id};
+use crate::gold_versions_support::served_edition;
+use crate::onbid_silver_load::{contract, locked, pinned, seconds};
 use crate::silver_load_lane::{LanePlan, Pass, PlanSource, TablePass};
 use foundation_shared_kernel::settings;
 
@@ -239,7 +240,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<Pass> {
             code_current: pinned(&run.catalog, CODE_CURRENT_TABLE).await?,
             dong_names: pinned(&run.catalog, DONG_NAME_TABLE).await?,
             parcels: pinned(&run.catalog, PARCEL_TABLE).await?,
-            served_snapshot_id: served_snapshot_id()?,
+            served_snapshot_id: served_edition(&run.catalog).await?,
         };
         let stage = &*locked(&stage)?;
         load_reference(stage, &pins)?;

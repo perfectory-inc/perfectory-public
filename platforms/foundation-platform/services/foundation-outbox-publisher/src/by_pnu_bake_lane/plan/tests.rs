@@ -3,7 +3,7 @@ use std::collections::BTreeSet;
 use serde_json::{json, Value};
 
 use super::{
-    after_change_set, bake_shards, change_set, complete, cover, edition_barrier, first_sido_held,
+    after_change_set, bake_shards, change_set, complete, cover, first_sido_held,
     full_before_change_set, holds, pinned, prefixes, served, shard_children, shard_valid,
     takeover_first, target, within, Bake, Change, ChangeSet, LaneState, Mode, Progress, Schemas,
     Served, Shard, FIRST_SHARDS,
@@ -433,16 +433,6 @@ fn only_shards_that_hold_every_row_once_are_published() {
     assert_eq!(complete(patch, &all).expect("whole"), (7, 2));
     let short = vec![("all".to_owned(), shard(None, None, Some(4), 6, 2))];
     assert!(complete(patch, &short).is_err());
-}
-
-#[test]
-fn the_edition_barrier_is_open_only_while_one_edition_was_ever_promoted() {
-    assert!(edition_barrier(&json!({"promotions": [{"edition": "209906"}]})).is_ok());
-    assert!(edition_barrier(
-        &json!({"promotions": [{"edition": "209906"}, {"edition": "209909"}]})
-    )
-    .is_err());
-    assert!(edition_barrier(&json!({})).is_err());
 }
 
 /// An attended run's first 시도: its shard first, then shards covering every other PNU once.

@@ -9,16 +9,14 @@ use foundation_publisher_core::{
     lakehouse_data_commit::LakehouseDataCommitter,
     pipes,
 };
-use foundation_publisher_silver::vworld_parcel_source_contract;
 
 use std::collections::BTreeMap;
 
 use crate::gold_versions_commit::{Base, Renumbered};
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract, TableName};
+use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
-pub(crate) const PARCEL_SOURCE_CONTRACT: &str =
-    include_str!("../../../datasets/silver/parcel-boundary/vworld-parcel-source-objects.json");
 pub(crate) const REBUILD_CONTRACT: &str =
     include_str!("../../../contracts/lakehouse/gold-panel-rebuild.contract.json");
 /// The acceptance gate a commit's loss of current rows is judged by.
@@ -26,8 +24,8 @@ pub(crate) const ROW_LOSS_GATE: &str = "gold_row_loss";
 /// The acceptance gate a commit's share of changed keys is judged by.
 pub(crate) const CHANGED_KEY_SHARE_GATE: &str = "gold_versions_changed_key_share";
 
-/// The share of the current rows one commit may change: past it the run stops, unless the code or
-/// the served edition moved, which explains a change of any size. The
+/// The share of the current rows one commit may change: past it the run stops, unless the code
+/// moved, which explains a change of any size. The
 /// bound and its reason are the acceptance gate's (`acceptance-gates.contract.json`).
 pub(crate) fn changed_key_share() -> anyhow::Result<Bound> {
     acceptance_gates::threshold(CHANGED_KEY_SHARE_GATE, "changed_key_share")
@@ -130,8 +128,8 @@ pub(crate) fn judge(
         return Ok(Verdict::Refused(format!(
             "{counted} of {of}'s {rows_before} current rows changed ({fraction:.3}; the \
              acceptance gate {CHANGED_KEY_SHARE_GATE} admits {bound}; {reissued} more a renumbering \
-             only re-issued) with neither the code nor the served edition moved and nothing the \
-             kind declares explaining it: nothing of it was appended"
+             only re-issued) with the code unmoved and nothing the kind declares \
+             explaining it: nothing of it was appended"
         )));
     }
     Ok(Verdict::Admitted(explained))
@@ -151,17 +149,20 @@ pub(crate) fn max_row_loss_fraction_of(replaced: &str) -> anyhow::Result<f64> {
     Ok(acceptance_gates::threshold_for(ROW_LOSS_GATE, replaced)?.value)
 }
 
-/// The served parcel edition's `silver.parcel_boundary.source_snapshot_id`.
-pub(crate) fn served_edition() -> anyhow::Result<String> {
-    let view = vworld_parcel_source_contract::served_edition_view(PARCEL_SOURCE_CONTRACT)?;
-    let contract: Value = serde_json::from_str(PARCEL_SOURCE_CONTRACT)?;
-    let prefix = contract["snapshot_id_prefix"]
-        .as_str()
-        .context("the parcel source contract names no snapshot_id_prefix")?;
-    let edition = view["edition"]
-        .as_str()
-        .context("the served edition view names no edition")?;
-    Ok(format!("{prefix}{edition}"))
+/// The served parcel edition's `silver.parcel_boundary.source_snapshot_id`: the one the last place
+/// release chose and its commit names (`place_id_versions_build`), the one place it is read from.
+///
+/// # Errors
+/// The catalog does not answer, or no release names an edition yet.
+pub(crate) async fn served_edition(catalog: &IcebergRestCatalog) -> anyhow::Result<String> {
+    let releases = lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name;
+    let history = catalog
+        .load_main_snapshot_history(releases)
+        .await?
+        .with_context(|| format!("{releases} does not exist"))?;
+    crate::gold_versions_commit::base(&history)?
+        .and_then(|release| release.served_edition)
+        .with_context(|| format!("no commit of {releases} names the served parcel edition"))
 }
 
 /// Writes the run's summary file, what the unit's script and the cut-over's gold step read.

@@ -756,25 +756,5 @@ pub(super) fn complete(bake: Bake<'_>, shards: &[(String, Value)]) -> anyhow::Re
     Ok((exported, tombstones))
 }
 
-/// The edition barrier (`edition_lockstep_gate.py`) for a lane of the served
-/// universe, as far as this lane can read it: with one promotion in the parcel source contract every
-/// Gold and the tiles are on the served edition, so it is open. Past one, the barrier's Golds are
-/// read across both catalogs and the tile bake's state on the host, which a lane on AWS cannot: it
-/// stays shut (the run fails, nothing is published) until those move.
-///
-/// # Errors
-/// The barrier cannot be read from here.
-pub(super) fn edition_barrier(contract: &Value) -> anyhow::Result<()> {
-    let promotions = contract["promotions"]
-        .as_array()
-        .context("the parcel source contract lists no promotions")?;
-    ensure!(
-        promotions.len() <= 1,
-        "the served parcel edition was promoted {} times: whether every Gold of the served universe and the tiles are on it is read from the Basin catalog and the host's tile bake, which this lane cannot read; it publishes once they move",
-        promotions.len()
-    );
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests;

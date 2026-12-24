@@ -14,9 +14,9 @@ use anyhow::Context as _;
 use serde_json::Value;
 
 use super::{
-    advance_groups, caught_up, count, fingerprint, read_rules_version, resolve_stewarded, run_id,
-    run_step, snapshot_ids_through, step, steward_resolved, text_rows, LineageRow, Mode,
-    StepRequest, EARLIER_ID_RULES_VERSION, ID_RULES_VERSION, PROBLEMS, READ_ID_RULES_VERSION,
+    advance_groups, caught_up, count, editions_through, fingerprint, read_rules_version,
+    resolve_stewarded, run_id, run_step, served, step, steward_resolved, text_rows, LineageRow,
+    Mode, StepRequest, EARLIER_ID_RULES_VERSION, ID_RULES_VERSION, PROBLEMS, READ_ID_RULES_VERSION,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -717,15 +717,158 @@ fn a_link_across_sido_reads_them_as_one_region() -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_read_as_of_an_edition_holds_it_and_the_ones_before() -> anyhow::Result<()> {
-    let contract = r#"{"snapshot_id_prefix": "synthetic__parcel-",
-                       "editions": {"209909": {}, "209906": {}, "209910": {}}}"#;
+fn a_read_as_of_an_edition_holds_it_and_the_ones_before() {
+    let editions = ["209906", "209909", "209910"].map(|name| format!("synthetic__parcel-{name}"));
     assert_eq!(
-        snapshot_ids_through(contract, "synthetic__parcel-209909")?,
-        ["synthetic__parcel-209906", "synthetic__parcel-209909"]
+        editions_through(&editions, "synthetic__parcel-209909"),
+        editions[..2]
     );
-    assert!(snapshot_ids_through(contract, "synthetic__parcel-209912").is_err());
-    assert!(snapshot_ids_through(contract, "209909").is_err());
+}
+
+/// 시도 98 holds four parcels and 99 a hundred in the first edition. Each case is a later edition's
+/// parcels and the registry rows of its advance, as (status, id, PNU, valid from, valid to).
+struct Later<'a> {
+    parcels: Vec<String>,
+    rows: Vec<(&'a str, String, String, &'a str, &'a str)>,
+}
+
+fn lot(sido: u8, number: u32) -> String {
+    format!("{sido}99910100{number:09}")
+}
+
+fn first_edition() -> Vec<String> {
+    (0..4)
+        .map(|n| lot(98, n))
+        .chain((0..100).map(|n| lot(99, n)))
+        .collect()
+}
+
+/// What is served when `later` follow the first edition, one name each, each registered.
+fn served_after(later: &[(&str, Later<'_>)], from: Option<&str>) -> anyhow::Result<super::Served> {
+    let (_directory, stage) = stage()?;
+    let connection = stage.connection();
+    connection.execute_batch(
+        "CREATE TABLE parcels (pnu VARCHAR, source_snapshot_id VARCHAR);
+         CREATE TABLE registry (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR,
+           valid_to VARCHAR, redirect_to VARCHAR, to_snapshot_id VARCHAR);",
+    )?;
+    let parcel = "INSERT INTO parcels VALUES (?, ?)";
+    let row = "INSERT INTO registry VALUES (?, ?, ?, nullif(?, ''), nullif(?, ''), NULL, ?)";
+    for pnu in first_edition() {
+        connection.execute(parcel, duckdb::params![pnu, "p-209906"])?;
+        let id = format!("id-{pnu}");
+        connection.execute(
+            row,
+            duckdb::params![id, pnu, "current", "2099-06-01", "", "p-209906"],
+        )?;
+    }
+    for (edition, held) in later {
+        for pnu in &held.parcels {
+            connection.execute(parcel, duckdb::params![pnu, edition])?;
+        }
+        for (status, id, pnu, from, to) in &held.rows {
+            connection.execute(row, duckdb::params![id, pnu, status, from, to, edition])?;
+        }
+    }
+    served(connection, "registry", "parcels", from, 0.01)
+}
+
+/// The rows that register an edition in both 시도 without moving a place.
+fn registered<'a>(day: &'a str) -> Vec<(&'a str, String, String, &'a str, &'a str)> {
+    [lot(98, 900), lot(99, 900)]
+        .into_iter()
+        .map(|pnu| ("current", format!("id-{pnu}"), pnu, day, ""))
+        .collect()
+}
+
+#[test]
+fn the_newest_edition_registered_whole_is_served() -> anyhow::Result<()> {
+    let whole = Later {
+        parcels: first_edition(),
+        rows: registered("2099-09-01"),
+    };
+    let half = Later {
+        parcels: first_edition(),
+        rows: registered("2099-10-01").split_off(1),
+    };
+    let found = served_after(&[("p-209909", whole), ("p-209910", half)], None)?;
+    assert_eq!(found.edition, "p-209909");
+    assert_eq!(
+        found.passed_over,
+        [(
+            "p-209910".to_owned(),
+            "the registry lacks it in 시도 98".to_owned()
+        )]
+    );
+    Ok(())
+}
+
+#[test]
+fn an_edition_that_lost_a_regions_places_is_passed_over_until_one_holds_them() -> anyhow::Result<()>
+{
+    // Two of the hundred lots of 99 are gone and no row closes them: 2% there, whatever the country.
+    let lacking = Later {
+        parcels: first_edition()
+            .into_iter()
+            .filter(|pnu| ![lot(99, 1), lot(99, 2)].contains(pnu))
+            .collect(),
+        rows: registered("2099-09-01"),
+    };
+    let still = Later {
+        parcels: lacking.parcels.clone(),
+        rows: registered("2099-10-01"),
+    };
+    let back = Later {
+        parcels: first_edition(),
+        rows: registered("2099-11-01"),
+    };
+    let editions = [
+        ("p-209909", lacking),
+        ("p-209910", still),
+        ("p-209911", back),
+    ];
+    let found = served_after(&editions[..2], Some("p-209906"))?;
+    assert_eq!(found.edition, "p-209906");
+    assert_eq!(found.passed_over.len(), 2, "{:?}", found.passed_over);
+    assert_eq!(found.passed_over[0].1, "시도 99 lacks 2 of 100 places");
+    assert_eq!(
+        served_after(&editions, Some("p-209906"))?.edition,
+        "p-209911"
+    );
+    Ok(())
+}
+
+#[test]
+fn a_renumbered_region_and_a_merged_lot_lose_no_place() -> anyhow::Result<()> {
+    // Every lot of 98 is 97's from the next edition, under its own id; one lot of 99 closes.
+    let day = "2099-09-01";
+    let mut rows = vec![
+        (
+            "historic",
+            format!("id-{}", lot(99, 1)),
+            lot(99, 1),
+            "",
+            day,
+        ),
+        ("current", "id-new".to_owned(), lot(99, 900), day, ""),
+    ];
+    for n in 0..4 {
+        let id = format!("id-{}", lot(98, n));
+        rows.push(("historic", id.clone(), lot(98, n), "", day));
+        rows.push(("current", id, lot(97, n), day, ""));
+    }
+    let parcels = (0..4)
+        .map(|n| lot(97, n))
+        .chain((0..100).filter(|n| *n != 1).map(|n| lot(99, n)))
+        .collect();
+    let found = served_after(&[("p-209909", Later { parcels, rows })], None)?;
+    assert_eq!(found.edition, "p-209909", "{:?}", found.passed_over);
+    // The same edition with nobody to say where 98 went: its places are lost, all of them.
+    let parcels = (0..100).map(|n| lot(99, n)).collect();
+    let rows = registered(day).split_off(1);
+    let found = served_after(&[("p-209909", Later { parcels, rows })], None)?;
+    assert_eq!(found.edition, "p-209906");
+    assert_eq!(found.passed_over[0].1, "시도 98 lacks 4 of 4 places");
     Ok(())
 }
 

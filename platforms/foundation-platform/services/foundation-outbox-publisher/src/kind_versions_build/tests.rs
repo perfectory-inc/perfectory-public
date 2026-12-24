@@ -74,7 +74,7 @@ fn every_lane_s_stage_carries_the_place_id_its_table_has() -> anyhow::Result<()>
 }
 
 /// The cases the driver decides: an explanation is judged only on a run with a base
-/// in which exactly its inputs moved and neither the code nor the served edition did.
+/// in which exactly its inputs moved and the code did not.
 #[test]
 fn an_explanation_is_judged_only_where_it_alone_can_explain() {
     let stores = foundation_publisher_silver::parcel_nearby_stage::STORE_SOURCE.to_string();
@@ -83,7 +83,7 @@ fn an_explanation_is_judged_only_where_it_alone_can_explain() {
     assert!(
         explaining(
             declared(),
-            &BTreeSet::from([stores.clone(), PARCEL_SOURCE.to_string()]),
+            &BTreeSet::from([stores.clone(), PLACES_SOURCE.to_string()]),
             true
         )
         .is_none(),
@@ -91,7 +91,7 @@ fn an_explanation_is_judged_only_where_it_alone_can_explain() {
     );
     assert!(
         explaining(declared(), &BTreeSet::from([stores]), false).is_none(),
-        "the code or the edition moved, or there is no base"
+        "the code moved, or there is no base"
     );
     assert!(explaining(None, &BTreeSet::new(), true).is_none());
 }
@@ -339,7 +339,7 @@ fn the_unit_prices_follow_the_building_profile_s_own_build() -> anyhow::Result<(
 #[test]
 fn only_a_sido_built_from_the_same_parcels_is_compared_with_the_other_table() {
     let from = |parcels: i64, code: &str| versions::BuiltFrom {
-        pins: BTreeMap::from([(PARCEL_SOURCE.as_str().to_owned(), parcels)]),
+        pins: BTreeMap::from([(PLACES_SOURCE.as_str().to_owned(), parcels)]),
         code_version: code.to_owned(),
         served_edition: "edition-b".to_owned(),
     };

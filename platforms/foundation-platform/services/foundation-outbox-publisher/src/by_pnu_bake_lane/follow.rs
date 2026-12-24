@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{ensure, Context};
 use foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane;
+use lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
 use lakehouse_infrastructure::IcebergSnapshotSummary;
 use serde_json::Value;
 
@@ -147,9 +148,41 @@ pub(super) fn differing(
     Ok(differ)
 }
 
+/// Why a Gold whose commit pinned `mine` is built from older places than those served: `None` when it
+/// is not.
+///
+/// `releases` is the place registry's lineage, newest first. A compaction moves its head and no
+/// place, so the Gold is held to the last commit that released places, not to the head.
+///
+/// # Errors
+/// The registry holds no release.
+pub(super) fn older_places(
+    releases: &[IcebergSnapshotSummary],
+    mine: &BTreeMap<String, i64>,
+) -> anyhow::Result<Option<String>> {
+    let table = GOLD_PLACE_ID_REGISTRY.table_name;
+    let served = crate::gold_versions_commit::base(releases)?
+        .with_context(|| format!("{table} holds no release"))?
+        .snapshot_id;
+    let Some(pinned) = mine.get(table.as_str()).copied() else {
+        return Ok(Some(format!("was built before it read {table}")));
+    };
+    let built_from_it = releases
+        .iter()
+        .take_while(|commit| commit.snapshot_id != served)
+        .any(|commit| commit.snapshot_id == pinned)
+        || pinned == served;
+    Ok((!built_from_it).then(|| {
+        format!("was built from the places of {table} {pinned}, before the release {served}")
+    }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::gold_versions_commit::{
+        CODE_VERSION_PROPERTY, CURRENT_RECORDS_PROPERTY, FINGERPRINT_PROPERTY, VERSION_SEQ_PROPERTY,
+    };
 
     fn commit(snapshot_id: i64, pins: &[(&str, i64)]) -> IcebergSnapshotSummary {
         let mut summary = BTreeMap::from([("operation".to_owned(), "append".to_owned())]);
@@ -185,6 +218,41 @@ mod tests {
         );
         assert!(follows(ByPnuLane::Building)?.is_none());
         assert!(follows(ByPnuLane::Parcel)?.is_none());
+        Ok(())
+    }
+
+    /// A Gold built from the served release bakes, also when the registry was compacted after it; one
+    /// built from an earlier release, or before Golds read the places, waits.
+    #[test]
+    fn a_gold_of_an_older_place_release_waits() -> anyhow::Result<()> {
+        let release = |snapshot_id: i64| {
+            let mut commit = commit(snapshot_id, &[]);
+            commit.summary.extend(
+                [
+                    (VERSION_SEQ_PROPERTY, "2"),
+                    (CODE_VERSION_PROPERTY, "c"),
+                    (CURRENT_RECORDS_PROPERTY, "1"),
+                    (FINGERPRINT_PROPERTY, "rows:1;digest_sum:1"),
+                ]
+                .map(|(key, value)| (key.to_owned(), value.to_owned())),
+            );
+            commit
+        };
+        let releases = [commit(9, &[]), release(7), commit(5, &[]), release(3)];
+        let built_from = |snapshot: i64| {
+            older_places(
+                &releases,
+                &BTreeMap::from([(GOLD_PLACE_ID_REGISTRY.table_name.to_string(), snapshot)]),
+            )
+        };
+        assert_eq!(built_from(9)?, None);
+        assert_eq!(built_from(7)?, None);
+        for older in [5, 3, 1] {
+            let why = built_from(older)?.unwrap_or_default();
+            assert!(why.contains("before the release 7"), "{older}: {why}");
+        }
+        let why = older_places(&releases, &BTreeMap::new())?.unwrap_or_default();
+        assert!(why.contains("before it read"), "{why}");
         Ok(())
     }
 

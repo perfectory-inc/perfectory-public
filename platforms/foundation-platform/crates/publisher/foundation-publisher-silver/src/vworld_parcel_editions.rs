@@ -6,15 +6,13 @@
 //! and stopped. Now the contract states the rule (`new_edition_bounds` and the shape [`validate`]
 //! checks) and an edition that passes it is accepted with no hand step: the collector writes the
 //! entry as one create-only object under `accepted_editions.prefix`, and every reader lays those
-//! entries after the contract's `editions` ([`with_accepted`]), as the readers lay the host's
-//! promotions after `promotions`. The contract keeps the rule, the history and the served
-//! edition; serving an accepted edition is still a promotion.
+//! entries after the contract's `editions` ([`with_accepted`]). The contract keeps the rule and the
+//! history; which edition the map is drawn from is no field of it: the place release chooses it
+//! (`place_id_versions_build`).
 //!
 //! An accepted entry adds an edition the contract does not hold, or replaces an earlier accepted
 //! entry of such an edition (the provider re-uploaded it); it never replaces an edition the
-//! contract holds. This is the Python `vworld_parcel_editions` rule set
-//! (`provider_edition`, `held_reuploads`, `select_inventory`, `check_not_partial`, `propose`,
-//! and the edition checks of `validate`), which the host's copy of the collector still runs.
+//! contract holds.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -69,6 +67,14 @@ pub fn names(contract: &Value) -> anyhow::Result<Vec<String>> {
     Ok(names)
 }
 
+/// The first edition the contract holds.
+fn first_name(contract: &Value) -> anyhow::Result<String> {
+    names(contract)?
+        .into_iter()
+        .next()
+        .context("the source contract names no editions")
+}
+
 /// The contract entry of edition `name`.
 fn edition<'a>(contract: &'a Value, name: &str) -> anyhow::Result<&'a Value> {
     editions(contract)?
@@ -78,7 +84,7 @@ fn edition<'a>(contract: &'a Value, name: &str) -> anyhow::Result<&'a Value> {
 
 /// The `source_snapshot_id` of edition `name`.
 ///
-/// The contract's `snapshot_id_prefix` and the name, as `vworld_parcel_editions.snapshot_id` spells it.
+/// The contract's `snapshot_id_prefix` and the name.
 ///
 /// # Errors
 /// The contract holds no such edition or names no prefix.
@@ -92,15 +98,19 @@ pub fn snapshot_id(contract: &Value, name: &str) -> anyhow::Result<String> {
     Ok(format!("{prefix}{name}"))
 }
 
-/// The 시도 the served parcel set carries: its 시도 objects (`vworld_parcel_editions.cadastral_sido`).
+/// The 시도 codes Silver composes a register row's PNU in: the 시도 objects of the first edition held.
+///
+/// Fixed on purpose: a later edition that carries a merged 시도 under its new code would otherwise
+/// give every register row of it a new PNU. Gold reads each PNU through the place it names, whatever
+/// code it is under.
 ///
 /// # Errors
-/// The contract holds no served edition or it lists no objects.
+/// The contract holds no edition or its first one lists no objects.
 pub fn cadastral_sido(contract: &Value) -> anyhow::Result<Vec<String>> {
-    let served = text(contract, "served_edition");
-    let mut sido = edition(contract, served)?["objects"]
+    let first = first_name(contract)?;
+    let mut sido = edition(contract, &first)?["objects"]
         .as_array()
-        .with_context(|| format!("the served edition {served:?} lists no objects"))?
+        .with_context(|| format!("edition {first} lists no objects"))?
         .iter()
         .filter(|object| text(object, "granularity") == "sido")
         .map(|object| {
@@ -119,7 +129,7 @@ pub fn cadastral_sido(contract: &Value) -> anyhow::Result<Vec<String>> {
 ///
 /// `effective` is a change's day (`YYYYMMDD` or `YYYY-MM-DD`; a code abolished that day stops on it).
 /// An edition extracted on the day itself, or across it, could hold either side and is neither.
-/// `None` where the contract holds no such edition yet (`vworld_parcel_editions.bracketing`).
+/// `None` where the contract holds no such edition yet.
 ///
 /// # Errors
 /// The day or an edition's `extracted_on` is not a date.
@@ -157,7 +167,7 @@ pub fn bracketing(
 
 /// The instant edition `name` is valid from.
 ///
-/// The first of its month, UTC (`vworld_parcel_editions.valid_from_utc`).
+/// The first of its month, UTC.
 ///
 /// # Errors
 /// The name is not `YYYYMM`.
@@ -173,7 +183,7 @@ pub fn valid_from_utc(name: &str) -> anyhow::Result<chrono::DateTime<chrono::Utc
 
 /// The objects of edition `name` at the contract's `load_granularity`.
 ///
-/// The other covering would double every parcel (`vworld_parcel_editions.load_objects`).
+/// The other covering would double every parcel.
 ///
 /// # Errors
 /// The contract holds no such edition or names no load granularity.
@@ -227,7 +237,7 @@ pub fn accepted_prefix(contract: &Value) -> anyhow::Result<String> {
 /// disagree with the objects, or a province whose districts are missing.
 #[allow(
     clippy::case_sensitive_file_extension_comparisons,
-    reason = "the provider's names, compared as vworld_parcel_editions.py compares them"
+    reason = "the provider writes its names in this case"
 )]
 pub fn validate(contract: &Value) -> anyhow::Result<()> {
     ensure!(
@@ -239,12 +249,6 @@ pub fn validate(contract: &Value) -> anyhow::Result<()> {
     ensure!(
         GRANULARITIES.contains(&text(contract, "load_granularity")),
         "load_granularity must be one of {GRANULARITIES:?}"
-    );
-    let served = text(contract, "served_edition");
-    ensure!(
-        editions.contains_key(served),
-        "served_edition {served:?} is not one of the editions {:?}",
-        editions.keys().collect::<Vec<_>>()
     );
     ensure!(
         !text(contract, "snapshot_id_prefix").is_empty()
@@ -622,17 +626,15 @@ pub struct Measured {
     pub member_dates: Vec<String>,
 }
 
-/// The handoff prefix of a new edition: the served edition's, up to `/edition=`, then this one's.
+/// The handoff prefix of a new edition: the first edition's, up to `/edition=`, then this one's.
 ///
 /// # Errors
-/// The contract's served edition names no handoff prefix.
+/// The contract's first edition names no handoff prefix.
 pub fn handoff_prefix(contract: &Value, name: &str) -> anyhow::Result<String> {
-    let served = text(contract, "served_edition");
-    let prefix = editions(contract)?
-        .get(served)
-        .map(|edition| text(edition, "handoff_prefix"))
+    let first = first_name(contract)?;
+    let prefix = Some(text(edition(contract, &first)?, "handoff_prefix"))
         .filter(|prefix| !prefix.is_empty())
-        .with_context(|| format!("the served edition {served} names no handoff_prefix"))?;
+        .with_context(|| format!("edition {first} names no handoff_prefix"))?;
     let base = prefix.split("/edition=").next().unwrap_or(prefix);
     Ok(format!("{base}/edition={name}"))
 }
@@ -647,7 +649,7 @@ pub fn handoff_prefix(contract: &Value, name: &str) -> anyhow::Result<String> {
 /// fails the rule.
 #[allow(
     clippy::case_sensitive_file_extension_comparisons,
-    reason = "the provider's member names, compared as vworld_parcel_editions.py compares them"
+    reason = "the provider writes its member names in this case"
 )]
 pub fn propose(
     contract: &Value,

@@ -15,6 +15,7 @@
         "silver-legal-dong-code-current-to-serving-real-estate-broker-lookup",
         "silver-legal-dong-code-to-serving-real-estate-broker-lookup",
         "silver-parcel-boundary-to-serving-real-estate-broker-lookup",
+        "gold-place-id-registry-to-serving-real-estate-broker-lookup",
         "silver-building-register-title-to-serving-real-estate-broker-lookup",
         "gold-place-id-bridge-to-serving-real-estate-broker-lookup"
       ],
@@ -103,6 +104,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.parcel_boundary at its pinned snapshot: an office's 지번 address is placed on a served parcel."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "serving-real-estate-broker-lookup",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
+      ],
+      "description": "어느 필지 판으로 자리를 찾을지 장소 표의 머리에서 읽는다. 줄은 읽지 않으므로 이 표가 바뀌어도 다시 돌지 않는다."
     },
     {
       "from": "silver-building-register-title",

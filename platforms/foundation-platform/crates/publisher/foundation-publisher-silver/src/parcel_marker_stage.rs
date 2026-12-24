@@ -2,10 +2,12 @@
 //!
 //! One row per served PNU: the point and the digest of the boundary it was worked out from, so a
 //! reader takes sixteen bytes and not a shape. It runs on the shared Gold versions driver and reads
-//! the same edition of `silver.parcel_boundary` by the same ranges as the served boundaries
+//! the same shapes by the same ranges as the served boundaries
 //! ([`SERVED_BOUNDARIES`]); its `row_digest` is theirs. A point is worked out only for the rows a
 //! commit appends: a parcel whose boundary stays keeps the point it has, and one the table does not
 //! hold is worked out whether or not its boundary moved.
+
+use std::collections::BTreeMap;
 
 use anyhow::ensure;
 use duckdb::Connection;
@@ -15,6 +17,7 @@ use crate::kind_versions_stage::{
     fill, is_plain, AppendedColumns, KindVersionsStage, RangedRead, RowSet,
 };
 use crate::parcel_boundary_served_stage::{GEOMETRY_SRID, ROW_DIGEST_SQL, SERVED_BOUNDARIES};
+use crate::parcel_nearby_stage::Source;
 
 /// The table the build appends to.
 pub const TABLE: lakehouse_domain::TableName = GOLD_PARCEL_MARKER.table_name;
@@ -40,7 +43,7 @@ const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, marker_lo
     marker_lat DOUBLE, marker_rule VARCHAR, row_digest VARCHAR, source_snapshot_id VARCHAR, \
     published_at_utc VARCHAR, geometry_wkb BLOB);";
 
-/// The edition's rows of the loaded part into `built`, their points not worked out yet.
+/// The shapes of the loaded part into `built`, their points not worked out yet.
 const BUILD_SQL: &str = "INSERT INTO built \
     SELECT pnu, NULL, NULL, '@rule@', @digest@, '@source_snapshot_id@', '@published_at_utc@', \
       geometry_wkb \
@@ -90,6 +93,17 @@ impl KindVersionsStage for ParcelMarkers {
 
     fn ranged_reads(&self) -> Vec<RangedRead> {
         SERVED_BOUNDARIES.ranged_reads()
+    }
+
+    fn spool_more(
+        &self,
+        connection: &Connection,
+        source: &Source<'_>,
+        edition: &str,
+        suffix: &str,
+        dir_text: &str,
+    ) -> anyhow::Result<BTreeMap<String, u64>> {
+        SERVED_BOUNDARIES.spool_more(connection, source, edition, suffix, dir_text)
     }
 
     fn appended_columns(&self) -> Option<AppendedColumns> {

@@ -154,7 +154,6 @@
         "scripts/ci/test_foundation_postgres_production_shape.py",
         "scripts/ci/production-shape-fetch.py",
         "scripts/ci/test_production_shape_fetch.py",
-        "scripts/ci/test_parcel_promotions_check.py",
         ".github/workflows/audit-events.yml",
         "consoles/dawneer/server/src/main.rs",
         "platforms/identity-platform/services/identity-api/src/state.rs",
@@ -259,7 +258,6 @@
         "compose.verify-image.yml",
         ".dockerignore",
         "tools/verify-image/**",
-        "scripts/ci/parcel-promotions-check.py",
         "scripts/guard/migration-approval-gates.py",
         "tools/*.json",
         "tools/*.env",
@@ -510,19 +508,6 @@
         "name": "semgrep-rules",
         "always": "Code-pattern rules (tools/semgrep/rules) span every language and area, so any tracked file can match one.",
         "budget_seconds": 60
-      },
-      {
-        "name": "parcel-edition-promotion-is-readiness-gated-self-test",
-        "paths": [
-          "@parcel-edition-promotion-is-readiness-gated"
-        ]
-      },
-      {
-        "name": "parcel-edition-promotion-is-readiness-gated",
-        "paths": [
-          "platforms/foundation-platform/scripts/lakehouse/jobs/**",
-          "platforms/foundation-platform/datasets/silver/parcel-boundary/vworld-parcel-source-objects.json"
-        ]
       },
       {
         "name": "package-publication-policy-self-test",

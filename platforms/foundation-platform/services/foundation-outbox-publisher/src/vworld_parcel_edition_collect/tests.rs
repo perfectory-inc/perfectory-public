@@ -14,7 +14,7 @@ use foundation_publisher_collection::bronze_object_members::ObjectRanges;
 use serde_json::{json, Value};
 use zip::{write::SimpleFileOptions, ZipWriter};
 
-use super::{cycle, edition_lag, Ingested, Lake, Provider};
+use super::{cycle, Ingested, Lake, Provider};
 
 const PREFIX: &str = "control/parcel-editions/accepted/";
 
@@ -51,34 +51,11 @@ fn entry(edition: &str) -> Value {
 fn contract() -> Value {
     json!({
         "schema_version": 2, "load_granularity": "sigungu", "snapshot_id_prefix": "vworldkr__parcel-",
-        "handoff_suffix": ".jsonl.gz", "served_edition": "209901",
+        "handoff_suffix": ".jsonl.gz",
         "new_edition_bounds": {"max_sido_set_difference": 3, "max_sigungu_count_change_share": 0.05},
         "accepted_editions": {"prefix": PREFIX},
-        "readiness": {"max_served_lag_days": 14},
         "editions": {"209901": entry("209901"), "209902": entry("209902")},
     })
-}
-
-/// The newest edition's wait counts from the day the provider finished it, and none while it is
-/// served.
-#[test]
-fn the_newest_edition_waits_from_its_extraction_while_another_is_served() -> anyhow::Result<()> {
-    let behind = edition_lag(&contract(), at("2099-03-06T04:40:00Z")?)?;
-    assert_eq!(
-        (behind.served.as_str(), behind.newest.as_str()),
-        ("209901", "209902")
-    );
-    assert_eq!((behind.unserved_days, behind.max_unserved_days), (58, 14));
-    let mut served = contract();
-    served["served_edition"] = json!("209902");
-    assert_eq!(
-        edition_lag(&served, at("2099-03-06T04:40:00Z")?)?.unserved_days,
-        0
-    );
-    let mut unbounded = contract();
-    unbounded["readiness"] = json!({});
-    assert!(edition_lag(&unbounded, at("2099-03-06T04:40:00Z")?).is_err());
-    Ok(())
 }
 
 fn catalog() -> Value {
@@ -233,17 +210,12 @@ async fn a_held_edition_asks_for_nothing_more() -> anyhow::Result<()> {
     )
     .await?;
     assert_eq!(outcome.word(), "unchanged");
-    // Every outcome carries what the served_edition_current check judges (orchestration/foundation_dagster/findings.py).
-    assert_eq!(
-        outcome.summary["findings"]["edition_lag"],
-        json!({"served": "209901", "newest": "209902", "unserved_days": 58, "max_unserved_days": 14})
-    );
     assert_eq!(
         *held.ingests.lock().map_err(|_| anyhow::anyhow!("lock"))?,
         0
     );
     // A file of the contract's edition re-uploaded since is named, not collected: a reviewed change
-    // or a promotion moves that entry.
+    // moves that entry.
     let reuploaded = provider(&lake, listing("209902", "2099-01-20"), false);
     let outcome = cycle(
         &contract(),
@@ -303,7 +275,7 @@ async fn a_new_edition_is_collected_measured_and_accepted_by_the_rule() -> anyho
         0
     );
 
-    // The provider re-uploads the accepted edition nobody serves: it is collected and accepted again.
+    // The provider re-uploads the accepted edition: it is collected and accepted again.
     let reuploaded = provider(&lake, listing("209903", "2099-03-09"), false);
     let outcome = cycle(
         &contract(),

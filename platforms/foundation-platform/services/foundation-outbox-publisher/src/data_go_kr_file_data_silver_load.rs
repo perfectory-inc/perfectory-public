@@ -63,7 +63,8 @@ use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::{
-    onbid_silver_load::{seconds, served_snapshot_id},
+    gold_versions_support::served_edition,
+    onbid_silver_load::seconds,
     silver_load_lane::{contract, locked, Held, HeldObject, LanePlan, Pass, PlanSource, TablePass},
 };
 use foundation_shared_kernel::settings;
@@ -467,7 +468,7 @@ async fn load(plan_root: &Path, mut held: Held) -> anyhow::Result<Pass> {
         links |= file.place_link()? != PlaceLink::Unlinked;
     }
     let pins = if links {
-        let pins = PlacePins::pin(&catalog, served_snapshot_id()?).await?;
+        let pins = PlacePins::pin(&catalog, served_edition(&catalog).await?).await?;
         place_identity_stage::load_reference(&*locked(&stage)?, &pins)?;
         Some(pins)
     } else {

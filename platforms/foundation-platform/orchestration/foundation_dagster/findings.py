@@ -25,12 +25,6 @@ it), baked no documents or withheld some. The same run bakes the rest and publis
 publishes nothing and leaves the next run to bake that 시도 again. The bake reports `first_sido` in its findings, none
 from every other run.
 
-served_edition_current: WARN when the newest parcel edition the source contract and its accepted objects hold has waited
-unserved longer than the contract's readiness.max_served_lag_days, counted from the day the provider finished extracting
-it. The host's readiness job raised it as FoundationParcelServedEditionBehind until the host retired
-(2026-12-17); the parcel edition collector (`collect-vworld-parcel-edition`, a daily beat) reports `edition_lag` in its
-findings now, so no run is added for it. Promotion stays a reviewed change of `served_edition`.
-
 served_matches_gold: WARN when an attended run that named a 시도 to verify (collect_lane.VERIFY_SIDO_TAG, the launch
 check of what a screen reads) found a sampled document of that 시도 served otherwise than its Gold row renders, in the
 packs or on the live hostname, or none to compare. The bake reports `served_vs_gold` in its findings
@@ -47,7 +41,7 @@ slug) is in the alarm, sent again when another joins (alerts.NAMES), and its rea
 
 Only the bake's command reports served_current, heads_warm and first_sido_held (COMMAND), the bake's and the profile
 export's served_matches_gold (VERIFYING_COMMANDS), only the versions command
-base_pins_held (VERSIONS_COMMAND) and only the edition collector served_edition_current (EDITION_COMMAND), so only their
+base_pins_held (VERSIONS_COMMAND), so only their
 lanes declare them: a check no run of a lane could judge would
 stand there without a result. A bake run that reports no Gold head (a waiting run)
 judges nothing: the check is not judged (definitions.in_selection), as the step gives every check it was asked for. A failure is the lane's incident
@@ -66,19 +60,15 @@ SERVED_CURRENT = "served_current"
 BASE_PINS_HELD = "base_pins_held"
 HEADS_WARM = "heads_warm"
 FIRST_SIDO_HELD = "first_sido_held"
-SERVED_EDITION_CURRENT = "served_edition_current"
 SERVED_MATCHES_GOLD = "served_matches_gold"
 LOAD_CLEAN = "load_clean"
-CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_EDITION_CURRENT, SERVED_MATCHES_GOLD,
-          LOAD_CLEAN)
+CHECKS = (SERVED_CURRENT, BASE_PINS_HELD, HEADS_WARM, FIRST_SIDO_HELD, SERVED_MATCHES_GOLD, LOAD_CLEAN)
 # The summary's entry a command reports them in.
 SUMMARY_KEY = "findings"
 # The command that reports them: the by-PNU bake's (by_pnu_bake_lane.rs, foundation_publisher_core::pipes::Findings).
 COMMAND = collect_lane.BAKE_COMMAND
 # The command that reports base_pins_held: every versions build's lane command (gold_versions_lane.rs).
 VERSIONS_COMMAND = "run-gold-versions"
-# The command that reports served_edition_current: the parcel edition collector's (vworld_parcel_edition_collect.rs).
-EDITION_COMMAND = "collect-vworld-parcel-edition"
 # The command that reports served_matches_gold beside the bake: the industrial-complex profile export's
 # (industrial_complex_gold_profile_export/verify.rs).
 VERIFYING_COMMANDS = collect_lane.VERIFYING_COMMANDS
@@ -108,9 +98,6 @@ def specs(key, command):
         AssetCheckSpec(BASE_PINS_HELD, asset=key, description=(
             "The versions build's inputs still held the pins its base commit recorded (findings.py)."))] * (
         command == VERSIONS_COMMAND) + [
-        AssetCheckSpec(SERVED_EDITION_CURRENT, asset=key, description=(
-            "The newest parcel edition has not waited unserved longer than the source contract allows "
-            "(findings.py)."))] * (command == EDITION_COMMAND) + [
         AssetCheckSpec(LOAD_CLEAN, asset=key, blocking=True, description=(
             "Every object the load owed is loaded, in time, and none needs a person's look (findings.py)."))] * (
         command in LOAD_COMMANDS)
@@ -142,13 +129,6 @@ def results(key, summary):
                                                   "shards": int(first.get("shards") or 0),
                                                   "documents": int(first.get("documents") or 0),
                                                   "withheld": int(first.get("withheld") or 0)}))
-    lag = found.get("edition_lag")
-    if isinstance(lag, dict):
-        results.append(AssetCheckResult(
-            check_name=SERVED_EDITION_CURRENT, asset_key=key, severity=AssetCheckSeverity.WARN,
-            passed=lag.get("newest") == lag.get("served") or int(lag["unserved_days"]) <= int(lag["max_unserved_days"]),
-            metadata={"served": str(lag.get("served")), "newest": str(lag.get("newest")),
-                      "unserved days": int(lag["unserved_days"]), "bound days": int(lag["max_unserved_days"])}))
     verified = found.get("served_vs_gold")
     if isinstance(verified, dict):
         results.append(AssetCheckResult(

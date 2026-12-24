@@ -24,7 +24,7 @@ use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, KindVersionsStage, ResultCheck, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE, PLACE_IDS,
+    PLACES_SOURCE, PLACE_IDS,
 };
 use crate::place_id_join::BRIDGE_SOURCE;
 use crate::record_kind_stage::text;
@@ -105,7 +105,7 @@ impl KindVersionsStage for FactoryKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE.as_str(),
+            PLACES_SOURCE.as_str(),
             FACTORY_SOURCE.as_str(),
             CODE_CHANGE_SOURCE.as_str(),
             BRIDGE_SOURCE.as_str(),

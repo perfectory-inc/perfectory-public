@@ -104,30 +104,190 @@ fn is_snapshot_id(text: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-' | b'.'))
 }
 
-/// The snapshot ids of the edition `snapshot` names and of every edition before it, oldest first
-/// (`vworld_parcel_editions.snapshot_ids_through`): editions order as their `YYYYMM` names.
+/// `edition` and the editions before it among `editions` ([`editions`]), oldest first.
+#[must_use]
+pub fn editions_through(editions: &[String], edition: &str) -> Vec<String> {
+    editions
+        .iter()
+        .filter(|id| id.as_str() <= edition)
+        .cloned()
+        .collect()
+}
+
+/// The editions `boundaries` (`silver.parcel_boundary` as a relation) holds, oldest first: a
+/// snapshot id ends in its `YYYYMM`, so the ids order as their editions do.
 ///
 /// # Errors
-/// The contract is not the parcel source contract, or `snapshot` is not one of its editions.
-pub fn snapshot_ids_through(contract_json: &str, snapshot: &str) -> anyhow::Result<Vec<String>> {
-    let contract: Value = serde_json::from_str(contract_json)?;
-    let prefix = contract["snapshot_id_prefix"]
-        .as_str()
-        .context("the parcel source contract names no snapshot_id_prefix")?;
-    let editions = contract["editions"]
-        .as_object()
-        .context("the parcel source contract lists no editions")?;
-    let name = snapshot
-        .strip_prefix(prefix)
-        .filter(|name| editions.contains_key(*name))
-        .with_context(|| format!("{snapshot:?} is not the snapshot id of an edition"))?;
-    let mut names = editions.keys().map(String::as_str).collect::<Vec<_>>();
-    names.sort_unstable();
-    Ok(names
-        .into_iter()
-        .filter(|edition| *edition <= name)
-        .map(|edition| format!("{prefix}{edition}"))
-        .collect())
+/// `DuckDB` fails the read, or an id is not spelled as an edition's.
+pub fn editions(connection: &duckdb::Connection, boundaries: &str) -> anyhow::Result<Vec<String>> {
+    let editions = connection
+        .prepare(&format!(
+            "SELECT DISTINCT source_snapshot_id FROM {boundaries} \
+             WHERE source_snapshot_id IS NOT NULL ORDER BY 1"
+        ))?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()
+        .context("DuckDB failed to read the editions")?;
+    for id in &editions {
+        ensure!(is_snapshot_id(id), "{id:?} is no snapshot id");
+    }
+    Ok(editions)
+}
+
+/// The 시도 of `edition` no row of `registry` registers it in: none once it is registered whole.
+///
+/// # Errors
+/// `DuckDB` fails the read.
+pub fn unregistered_sidos(
+    connection: &duckdb::Connection,
+    registry: &str,
+    boundaries: &str,
+    edition: &str,
+) -> anyhow::Result<Vec<String>> {
+    let edition = literal(edition);
+    connection
+        .prepare(&format!(
+            "SELECT DISTINCT substr(pnu, 1, 2) AS sido FROM {boundaries} \
+             WHERE source_snapshot_id = {edition} AND pnu IS NOT NULL \
+               AND substr(pnu, 1, 2) NOT IN (SELECT DISTINCT substr(pnu, 1, 2) FROM {registry} \
+                 WHERE to_snapshot_id = {edition} AND pnu IS NOT NULL) ORDER BY 1"
+        ))?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()
+        .context("DuckDB failed to read the regions an edition is not registered in")
+}
+
+/// Which edition is served, and why each later one is not.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Served {
+    /// The served edition's snapshot id.
+    pub edition: String,
+    /// `(edition, why)` of every edition after it.
+    pub passed_over: Vec<(String, String)>,
+}
+
+/// The newest edition the registry holds whole and that lost no region's places.
+///
+/// From `from` (the oldest edition when none) each later edition is held against the last one that
+/// passed: per 시도 of that one, its places that are still current as of the later edition and whose
+/// parcel the later edition lacks. A renumbered parcel's place is under its new number by then and a
+/// merged or closed one is no longer current, so neither counts; a 시도 past `max_loss` of its
+/// parcels passes the edition over (202610 lacked 92,336 parcels of 48, 0.2% of the country).
+///
+/// # Errors
+/// `DuckDB` fails a read, or no edition is registered whole.
+#[allow(clippy::cast_precision_loss)] // parcel counts far below 2^52
+pub fn served(
+    connection: &duckdb::Connection,
+    registry: &str,
+    boundaries: &str,
+    from: Option<&str>,
+    max_loss: f64,
+) -> anyhow::Result<Served> {
+    connection.execute_batch(step("macros")?)?;
+    let editions = editions(connection, boundaries)?;
+    let mut found = Served::default();
+    for edition in editions
+        .iter()
+        .filter(|id| from.is_none_or(|from| id.as_str() >= from))
+    {
+        let waiting = unregistered_sidos(connection, registry, boundaries, edition)?;
+        if !waiting.is_empty() {
+            found.passed_over.push((
+                edition.clone(),
+                format!("the registry lacks it in 시도 {}", waiting.join(", ")),
+            ));
+            continue;
+        }
+        let lost = if found.edition.is_empty() {
+            Vec::new()
+        } else {
+            let through = editions_through(&editions, edition);
+            lost_places(
+                connection,
+                registry,
+                boundaries,
+                &found.edition,
+                edition,
+                &through,
+            )?
+        };
+        let past = lost
+            .iter()
+            .filter(|(_, missing, held)| *missing as f64 > max_loss * *held as f64)
+            .map(|(sido, missing, held)| format!("시도 {sido} lacks {missing} of {held} places"))
+            .collect::<Vec<_>>();
+        if past.is_empty() {
+            found = Served {
+                edition: edition.clone(),
+                passed_over: Vec::new(),
+            };
+        } else {
+            found.passed_over.push((edition.clone(), past.join("; ")));
+        }
+    }
+    ensure!(
+        !found.edition.is_empty(),
+        "no parcel edition is registered whole: {:?}",
+        found.passed_over
+    );
+    Ok(found)
+}
+
+/// `(시도, places lost, parcels held)` of each 시도 of `held` with a place current as of `edition`
+/// (`through` it) whose parcel `edition` lacks.
+fn lost_places(
+    connection: &duckdb::Connection,
+    registry: &str,
+    boundaries: &str,
+    held: &str,
+    edition: &str,
+    through: &[String],
+) -> anyhow::Result<Vec<(String, i64, i64)>> {
+    let (held, edition) = (literal(held), literal(edition));
+    let through = through
+        .iter()
+        .map(|id| literal(id))
+        .collect::<Vec<_>>()
+        .join(", ");
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TEMP TABLE edition_gone AS \
+           SELECT DISTINCT pnu FROM {boundaries} WHERE source_snapshot_id = {held} AND pnu IS NOT NULL \
+             AND pnu NOT IN (SELECT pnu FROM {boundaries} WHERE source_snapshot_id = {edition} AND pnu IS NOT NULL); \
+         CREATE OR REPLACE TEMP TABLE edition_gone_rows AS \
+           SELECT {REGISTRY_ROW} FROM {registry} WHERE to_snapshot_id IN ({through}) \
+             AND pnu IN (SELECT pnu FROM edition_gone);"
+    ))?;
+    connection
+        .prepare(&format!(
+            "WITH held AS (SELECT substr(pnu, 1, 2) AS sido, count(DISTINCT pnu) AS n FROM {boundaries} \
+               WHERE source_snapshot_id = {held} AND pnu IS NOT NULL GROUP BY 1), \
+             lost AS (SELECT substr(pnu, 1, 2) AS sido, count(*) AS n \
+               FROM registry_current_ids('edition_gone_rows') GROUP BY 1) \
+             SELECT sido, lost.n, held.n FROM lost JOIN held USING (sido) ORDER BY sido"
+        ))?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+        .collect::<Result<Vec<_>, _>>()
+        .context("DuckDB failed to read the places an edition lacks")
+}
+
+/// The rows of this chain ([`ID_RULES_VERSION`]) in the registry at the run's pin, and the parcels
+/// at theirs, as the relations [`editions`], [`unregistered_sidos`] and [`served`] read.
+///
+/// # Errors
+/// A pin names no snapshot `DuckDB` reads.
+pub fn relations(
+    stage: &DuckDbParquetStage,
+    contract: &LakehouseTableContract,
+    pins: Pins,
+) -> anyhow::Result<(String, String)> {
+    Ok((
+        registry_source(stage, contract, pins.registry, ID_RULES_VERSION)?,
+        crate::duckdb_parquet_stage::table_at(
+            BOUNDARY_TABLE.as_str(),
+            lakehouse_infrastructure::SnapshotPin::head(pins.boundaries),
+        )?,
+    ))
 }
 
 /// The rows of the chain `rules` in the registry at `head`, as a relation of the contract's columns;
@@ -793,7 +953,7 @@ fn resolve_stewarded(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
 /// Builds one region's step: `registry_staged` holds the rows to append (the table's columns),
 /// checked so that every parcel of the edition carries exactly one current id.
 ///
-/// `through` are the edition's snapshot id and the ones before it ([`snapshot_ids_through`]).
+/// `through` are the edition's snapshot id and the ones before it ([`editions_through`]).
 ///
 /// # Errors
 /// The request is malformed, the region has no parcels in the edition, the registry holds nothing

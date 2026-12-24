@@ -10,7 +10,7 @@
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-registered-factory-to-gold-parcel-factory",
-        "silver-parcel-boundary-to-gold-parcel-factory",
+        "gold-place-id-registry-to-gold-parcel-factory",
         "silver-legal-dong-code-change-to-gold-parcel-factory",
         "gold-place-id-bridge-to-gold-parcel-factory"
       ],
@@ -27,7 +27,8 @@
       "description": "Reflect each new commit of gold.parcel_factory (the own-producer 등록공장 kind) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-factories), as section packs, exactly as the ownership bake. Its own job, as every own-producer kind's. Nothing to do until the operator's first pack-only publish of the lane. Started when gold_parcel_factories_versions_build commits; the first bake after the takeover is a full generation with a content check against the served one, and at 10:55 as the fallback. Two slots and MemoryMax=5G, the ownership bake's bound.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
-        "gold-parcel-factory-to-parcel-factories-by-pnu-section-packs"
+        "gold-parcel-factory-to-parcel-factories-by-pnu-section-packs",
+        "gold-place-id-registry-to-parcel-factories-by-pnu-section-packs"
       ],
       "commits": "as_it_goes",
       "expected_outcome": {
@@ -42,7 +43,7 @@
       "id": "gold-parcel-factories",
       "type": "gold_table",
       "title": "필지 등록공장 by-PNU 표",
-      "description": "PNU마다 그 필지에 주소를 둔 등록공장(회사명·단지명·생산품)을 담는 데이터 종류 표. 계약의 종류 한 줄(parcel-factories)이 자기 생산자를 이름 짓고, silver.registered_factory 의 가장 새 판에서 만든다. 서빙 필지판의 PNU만, 바뀐 필지만 다시 계산한다. 넘겨받기 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_factory 를 굽는다.",
+      "description": "PNU마다 그 필지에 주소를 둔 등록공장(회사명·단지명·생산품)을 담는 데이터 종류 표. 계약의 종류 한 줄(parcel-factories)이 자기 생산자를 이름 짓고, silver.registered_factory 의 가장 새 판에서 만든다. 지금 서 있는 필지의 PNU만, 바뀐 필지만 다시 계산한다. 넘겨받기 뒤로는 쓰지 않고 남긴다(쌓기만 한다): 레인은 gold.parcel_factory 를 굽는다.",
       "status": "implemented",
       "unscheduled": "replaced",
       "owner": "foundation-platform",
@@ -87,17 +88,17 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/factory_kind_stage.rs"
       ],
-      "description": "공장 파일의 가장 새 판(계약의 newest_edition_sql) 가운데 서빙 필지판의 PNU 에 놓인 공장을 서빙 법정동 코드로 다시 매겨 PNU 마다 이름순으로 접는다(DuckDB). 두 판 사이에 행이 다른 PNU 만 다시 짓는다."
+      "description": "공장 파일의 가장 새 판(계약의 newest_edition_sql) 가운데 지금 서 있는 필지의 PNU 에 놓인 공장을 서빙 법정동 코드로 다시 매겨 PNU 마다 이름순으로 접는다(DuckDB). 두 판 사이에 행이 다른 PNU 만 다시 짓는다."
     },
     {
-      "from": "silver-parcel-boundary",
+      "from": "gold-place-id-registry",
       "to": "gold-parcel-factory",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/factory_kind_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
       ],
-      "description": "서빙 필지판의 PNU 가 문서의 전체 집합이다. 들고 난 필지만 다시 짓는다."
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
     },
     {
       "from": "silver-legal-dong-code-change",
@@ -128,6 +129,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs"
       ],
       "description": "레인의 굽기가 이 표의 현재 행을 읽는다(넘겨받기). 넘겨받은 뒤 첫 굽기는 서빙 세대와 내용을 견주는 전량 세대다(§6-5)."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "parcel-factories-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+      ],
+      "description": "굽기는 자기 Gold 가 지금 서빙하는 장소 등록(또는 그 뒤 것)으로 지어졌는지 이 표의 스냅숏 이력과 맞춰 본 뒤에만 굽는다. 줄은 읽지 않고, 새 등록이 굽기를 깨우지도 않는다. 깨우는 것은 다시 지어진 자기 Gold 다."
     }
   ],
   "by_pnu_lanes": {

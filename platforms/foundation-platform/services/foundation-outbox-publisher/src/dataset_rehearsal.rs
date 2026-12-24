@@ -18,7 +18,7 @@ use foundation_publisher_silver::{
     duckdb::Connection,
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     factory_kind_stage::FACTORIES,
-    kind_versions_stage::{build_in_parts, load_region, spool, KindVersionsStage, PARCEL_SOURCE},
+    kind_versions_stage::{build_in_parts, load_region, spool, KindVersionsStage, PLACES_SOURCE},
     land_ownership_stage::OWNERSHIP,
     parcel_nearby_stage::{NearbyPins, Source},
     parcel_panel_stage::PANEL,
@@ -117,12 +117,12 @@ pub(crate) async fn run(comparison: &Comparison) -> anyhow::Result<()> {
     );
     let catalog = CatalogSettings::reader_from_env()?.rest_catalog().await?;
     // Before anything is read: an input that does not exist or holds no snapshot stops the run here, by its name.
-    let planned =
-        versions::planned_inputs(&catalog, table, table, &inputs, served_edition()?).await?;
+    let edition = served_edition(&catalog).await?;
+    let planned = versions::planned_inputs(&catalog, table, table, &inputs, edition).await?;
     let snapshot = planned
         .pins
-        .get(PARCEL_SOURCE.as_str())
-        .with_context(|| format!("{PARCEL_SOURCE} is not pinned"))?
+        .get(PLACES_SOURCE.as_str())
+        .with_context(|| format!("{PLACES_SOURCE} is not pinned"))?
         .to_string();
     let pins = NearbyPins(planned.pins.clone());
     let work = Path::new(&summary_path)

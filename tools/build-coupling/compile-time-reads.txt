@@ -162,7 +162,7 @@ platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauct
 platforms/foundation-platform/services/foundation-outbox-publisher/src/data_go_kr_file_data_collect.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/data_go_kr_onbid_collect.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/data_go_kr_rtms_collect.rs:1
-platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs:2
+platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/gongzzang_listing_import.rs:2
 platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_address_source_collect/tests.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/industrial_complex_notice_collect.rs:1
@@ -173,7 +173,6 @@ platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_vers
 platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/lakehouse_catalog_reconcile/tests.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/media_store.rs:1
-platforms/foundation-platform/services/foundation-outbox-publisher/src/onbid_silver_load.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/publisher_runtime.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs:1
 platforms/foundation-platform/services/foundation-outbox-publisher/src/silver_load_objects.rs:1

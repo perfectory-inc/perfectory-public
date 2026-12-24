@@ -163,8 +163,7 @@ pub(super) fn run_result_checks(
 }
 
 /// The explanation a run gathers and judges: the kind's, on a run it can explain, one with a base
-/// in which neither the code nor the served edition moved (`unexplained`) and exactly the inputs it
-/// names did.
+/// in which the code did not move (`unexplained`) and exactly the inputs it names did.
 pub(super) fn explaining(
     explanation: Option<ChangeExplanation>,
     moved: &BTreeSet<String>,

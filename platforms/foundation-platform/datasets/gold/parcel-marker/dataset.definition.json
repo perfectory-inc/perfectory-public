@@ -10,6 +10,8 @@
       "description": "The parcels' marker points the listings' map reads (publisher build-parcel-marker-versions through run-gold-versions): gold.parcel_marker, one row per served parcel, the point inside its boundary (parcel_marker_stage::PARCEL_MARKERS) and that boundary's row_digest, the same as gold.parcel_boundary's. DuckDB inside the publisher reads the served edition of silver.parcel_boundary one 시도 at a time and the shared driver appends the parcels the table does not hold, whose digest moved or whose point is by another rule, and a removal marker for one that left, a commit per 시도; the point is worked out for the appended rows alone. A 시도 a run left unbuilt is built by the next one, whether or not its boundaries moved. The check rows_are_the_other_table_s compares each 시도's rows and digest sum with gold.parcel_boundary's.",
       "pipeline_graph_edges": [
         "silver-parcel-boundary-to-gold-parcel-marker",
+        "gold-place-id-registry-to-gold-parcel-marker",
+        "gold-place-id-bridge-to-gold-parcel-marker",
         "silver-legal-dong-code-change-to-gold-parcel-marker",
         "gold-parcel-boundary-to-gold-parcel-marker"
       ],
@@ -43,9 +45,30 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_shape.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_marker_stage.rs"
       ],
-      "description": "서빙 판의 경계를 시도마다 읽어 점과 지문을 낸다."
+      "description": "필지의 도형이다: 고른 판의 것이고, 그 판에 없는 필지는 마지막으로 있던 판의 것이다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "gold-parcel-marker",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
+      ],
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-parcel-marker",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
+      ],
+      "description": "고른 판에 없는 필지의 도형을 그 필지가 가졌던 번호로 찾는다."
     },
     {
       "from": "silver-legal-dong-code-change",

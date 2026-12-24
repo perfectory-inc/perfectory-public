@@ -351,7 +351,7 @@ impl KindVersionsStage for RealTransactionKind {
     fn inputs(&self) -> Vec<&'static str> {
         vec![
             placement::RT_SOURCE.as_str(),
-            placement::PARCEL_SOURCE.as_str(),
+            crate::kind_versions_stage::PLACES_SOURCE.as_str(),
             placement::LAND_SOURCE.as_str(),
             placement::TITLE_SOURCE.as_str(),
             placement::OWNERSHIP_SOURCE.as_str(),

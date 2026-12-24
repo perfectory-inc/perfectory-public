@@ -52,7 +52,6 @@ fn contract() -> Value {
         "load_granularity": "sigungu",
         "snapshot_id_prefix": "vworldkr__parcel-",
         "handoff_suffix": ".jsonl.gz",
-        "served_edition": "209901",
         "new_edition_bounds": {"max_sido_set_difference": 3, "max_sigungu_count_change_share": 0.05},
         "accepted_editions": {"prefix": "control/parcel-editions/accepted/"},
         "editions": {
@@ -369,14 +368,14 @@ fn the_editions_that_bracket_a_change_are_extracted_wholly_before_and_wholly_aft
 }
 
 #[test]
-fn the_cadastral_sido_are_the_served_editions_sido_objects() -> anyhow::Result<()> {
+fn the_cadastral_sido_are_the_first_editions_sido_objects() -> anyhow::Result<()> {
     let objects = |codes: &[&str]| {
         codes
             .iter()
             .map(|code| json!({"region_code": code, "granularity": if code.len() == 2 { "sido" } else { "sigungu" }}))
             .collect::<Vec<_>>()
     };
-    let contract = json!({"served_edition": "209906", "editions": {
+    let contract = json!({"editions": {
         "209906": {"objects": objects(&["99", "98", "99110", "97110"])},
         "209910": {"objects": objects(&["96"])}}});
     assert_eq!(cadastral_sido(&contract)?, ["98", "99"]);

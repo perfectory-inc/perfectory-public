@@ -16465,7 +16465,7 @@
       "current_rows_sql": null,
       "row_versions": {
         "kind": "events",
-        "canonical_reader": "parcel_registry_stage.snapshot_ids_through"
+        "canonical_reader": "parcel_registry_stage.editions_through"
       },
       "columns": [
         {

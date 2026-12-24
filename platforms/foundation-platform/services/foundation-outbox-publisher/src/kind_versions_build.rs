@@ -9,9 +9,9 @@
 //! While a lane serves the Spark table its versions table replaces, the versions table is its shadow:
 //! its inputs are pinned to that table's build-tag commit (`planned_inputs`), so the takeover verdict
 //! compares two engines over one set of inputs, and its first build holds every key. One run: create
-//! the table if it is not there, plan, mend the tags, stop when the inputs, the served edition and the
-//! code are what the base commit was built from; otherwise rebuild the PNUs the stage names
-//! (every PNU for a first build, a new code version or edition, or a moved whole-table input), diff
+//! the table if it is not there, plan, mend the tags, stop when the inputs, the code and (for a kind that
+//! reads the parcels' shapes) the served edition are what the base commit was built from; otherwise rebuild the PNUs the stage names
+//! (every PNU for a first build, a new code version, or a moved whole-table input), diff
 //! them against the head's current rows, refuse a build that loses or changes more than its bounds,
 //! and append.
 
@@ -37,7 +37,7 @@ use foundation_publisher_silver::{
     kind_versions_spool_store::{self, Exported, Manifest, SpoolStore},
     kind_versions_stage::{
         build_in_parts, ensure_no_commit_tables, load_ranged, load_region, spool, spool_base,
-        targets_from_spools, KindVersionsStage, NationalCheck, ResultCheck, Spooled, PARCEL_SOURCE,
+        targets_from_spools, KindVersionsStage, NationalCheck, ResultCheck, Spooled, PLACES_SOURCE,
     },
     land_ownership_stage::OWNERSHIP,
     land_section_stage::{
@@ -47,7 +47,7 @@ use foundation_publisher_silver::{
     onbid_kind_stage::PUBLIC_AUCTION,
     parcel_boundary_served_stage::SERVED_BOUNDARIES,
     parcel_marker_stage,
-    parcel_nearby_stage::{NearbyPins, Source, NEARBY},
+    parcel_nearby_stage::{NearbyPins, Source, NEARBY, PARCEL_SOURCE},
     parcel_panel_stage::PANEL,
     place_filter_attribute_stage, process_memory,
     real_transaction_versions_stage::REAL_TRANSACTION,
@@ -70,8 +70,8 @@ use crate::{
         SERVED_EDITION_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
     },
     gold_versions_support::{
-        base_pins, contract, held, judge, max_row_loss_fraction_of, served_edition, write_summary,
-        Verdict, REBUILD_CONTRACT,
+        base_pins, contract, held, judge, max_row_loss_fraction_of, write_summary, Verdict,
+        REBUILD_CONTRACT,
     },
 };
 
@@ -244,7 +244,7 @@ async fn run_by_sido(
         mut pins,
         edition,
         shadow,
-    } = plan(table, kind.lane, &stage.inputs(), served_edition()?).await?;
+    } = plan(table, kind.lane, &stage.inputs()).await?;
     let ranged = stage.ranged_reads();
     let whole = stage.whole_table_inputs();
     ensure!(
@@ -318,6 +318,12 @@ async fn run_by_sido(
         }
         _ => edition,
     };
+    // Only a kind that reads the parcels' shapes is built from an edition; every other reads the
+    // places that stand today, and a place that came, went or changed its code is a changed key.
+    let edition_moved = pins.contains_key(PARCEL_SOURCE.as_str())
+        && base
+            .as_ref()
+            .is_some_and(|base| base.served_edition.as_deref() != Some(edition.as_str()));
     let moved = base
         .as_ref()
         .map_or_else(BTreeSet::new, |base| versions::moved(base, &pins));
@@ -347,7 +353,7 @@ async fn run_by_sido(
         base.as_ref().is_some_and(|base| {
             moved.is_empty()
                 && !code_change::moved(Some(&base.code_version), &code)
-                && base.served_edition.as_deref() == Some(edition.as_str())
+                && !edition_moved
                 && base.as_of == as_of
         })
     } else if let Some(keys) = &requested {
@@ -391,7 +397,8 @@ async fn run_by_sido(
         || !lost.is_empty()
         || base.as_ref().is_none_or(|base| {
             code_change::moved(Some(&base.code_version), &code)
-            || base.served_edition.as_deref() != Some(edition.as_str())
+            // Shapes read by ranges have no spool of either side to compare.
+            || (edition_moved && !ranged.is_empty())
             || moved.iter().any(|input| whole.contains(&input.as_str()))
             || !base.pins.keys().all(|input| pins.contains_key(input))
             // Time moves a time-dependent kind's documents with no input moving: its every run is
@@ -399,19 +406,13 @@ async fn run_by_sido(
             // twice), and appends only the keys whose digest changed.
             || as_of.is_some()
         });
-    // A moved code version or served edition explains a change of any size.
-    let moved_code_or_edition = base.as_ref().and_then(|base| {
-        if code_change::moved(Some(&base.code_version), &code) {
-            Some(format!("the code version moved to {code}"))
-        } else if base.served_edition.as_deref() != Some(edition.as_str()) {
-            Some(format!(
-                "the served parcel edition moved {} -> {edition}",
-                base.served_edition.as_deref().unwrap_or("-")
-            ))
-        } else {
-            None
-        }
-    });
+    // A moved code version explains a change of any size.
+    let moved_code = |from: &str| {
+        code_change::moved(Some(from), &code).then(|| format!("the code version moved to {code}"))
+    };
+    let moved_whole = base
+        .as_ref()
+        .and_then(|base| moved_code(&base.code_version));
 
     // Compute, one 시도 at a time (rules.txt "DuckDB ports are regional, one pass"): every input is
     // read once into a local spool split by 시도, then each 시도 is loaded, built, diffed and staged
@@ -482,7 +483,7 @@ async fn run_by_sido(
         _ => None,
     };
     // A moved batch explains a change of any size too, as a moved code version does.
-    let moved_code_or_edition = moved_code_or_edition.or_else(|| {
+    let moved_whole = moved_whole.or_else(|| {
         let (batch, id) = (batch_input?, chosen_batch.as_ref()?);
         (base.is_some() && base_batch.as_deref() != Some(id.as_str())).then(|| {
             format!(
@@ -534,7 +535,7 @@ async fn run_by_sido(
         targets_millis = u64::try_from(at.elapsed().as_millis()).unwrap_or(u64::MAX);
         sidos.extend(old.sidos);
     }
-    // A 시도 the head holds and the served edition no longer does (a merged 시도) is diffed too: its
+    // A 시도 the head holds and no parcel stands in any more (a merged 시도) is diffed too: its
     // keys get removal markers.
     if let Some(head) = head {
         sidos.extend(head_sidos(connection, table.as_str(), head)?);
@@ -542,9 +543,9 @@ async fn run_by_sido(
     if per_sido_commits {
         states.owed.clone_from(&sidos);
     }
-    // Every row's `source_snapshot_id`: the served parcels' pin, or a batch read's, whose rows they
+    // Every row's `source_snapshot_id`: the place table's pin, or a batch read's, whose rows they
     // are.
-    let stamp_input = batch_input.map_or(PARCEL_SOURCE.as_str(), |batch| batch.input);
+    let stamp_input = batch_input.map_or(PLACES_SOURCE.as_str(), |batch| batch.input);
     let source_snapshot = pins
         .get(stamp_input)
         .with_context(|| format!("{stamp_input} is not pinned"))?
@@ -592,11 +593,7 @@ async fn run_by_sido(
             .execute_batch(&check.setup_sql)
             .with_context(|| format!("the check {} of {table} did not set up", check.name))?;
     }
-    let explaining = explaining(
-        explanation,
-        &moved,
-        base.is_some() && moved_code_or_edition.is_none(),
-    );
+    let explaining = explaining(explanation, &moved, base.is_some() && moved_whole.is_none());
     if let Some(explanation) = &explaining {
         duck.connection()
             .execute_batch(&explanation.setup_sql)
@@ -807,23 +804,10 @@ async fn run_by_sido(
                     .with_context(|| format!("시도 {sido} removes more keys than it holds"))
             })
             .transpose()?;
-        let explained = from.as_ref().and_then(|from| {
-            if code_change::moved(Some(&from.code_version), &code) {
-                Some(format!("the code version moved to {code}"))
-            } else if from.served_edition != edition {
-                Some(format!(
-                    "the served parcel edition moved {} -> {edition}",
-                    from.served_edition
-                ))
-            } else {
-                None
-            }
-        });
-        let explained = if from.is_none() {
-            moved_code_or_edition.clone()
-        } else {
-            explained
-        };
+        let explained = from.as_ref().map_or_else(
+            || moved_whole.clone(),
+            |from| moved_code(&from.code_version),
+        );
         if let (Some(rows_before), Some(rows_after)) = (
             rows_before.filter(|rows_before| *rows_before > 0),
             rows_after,
@@ -945,7 +929,7 @@ async fn run_by_sido(
         let summary = json!({
             "job": kind.job, "engine": "duckdb", "table": table, "outcome": "rehearsed",
             "served_edition": edition, "pins": pins, "code_version": code,
-            "moved_inputs": moved, "moved_code_or_edition": moved_code_or_edition,
+            "moved_inputs": moved, "moved_code_or_edition": moved_whole,
             "rows": rows, "diff": diff, "checks": checks,
             "phase_millis": phases.0, "read_millis": read.read_millis,
             "duckdb_memory_limit_bytes": memory_limit,
@@ -1032,7 +1016,7 @@ async fn run_by_sido(
         );
         return Ok(());
     }
-    if as_of.is_some() && diff.keys() == 0 && moved.is_empty() && moved_code_or_edition.is_none() {
+    if as_of.is_some() && diff.keys() == 0 && moved.is_empty() && moved_whole.is_none() {
         write_summary(
             &summary_path,
             &json!({
@@ -1055,7 +1039,7 @@ async fn run_by_sido(
         max_loss,
         renumbered.as_ref(),
         || {
-            Ok(match (&moved_code_or_edition, &explaining) {
+            Ok(match (&moved_whole, &explaining) {
                 (Some(why), _) => Some(why.clone()),
                 (None, Some(explanation)) => (explanation.explain)(
                     duck.connection(),

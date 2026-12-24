@@ -19,7 +19,9 @@
 //!   (`code_change::rebuild`), it bakes a full generation even of the Gold head the packs already reflect;
 //! - a takeover bakes the head of the lane's table whole: the takeover verdict is the T17 compare
 //!   (coordinator 2026-12-04), not the host's build pair;
-//! - the edition barrier is read from the parcel source contract ([`plan::edition_barrier`]);
+//! - it bakes only a Gold built from the place release served now or a later one ([`follow::older_places`]):
+//!   every lane's documents and the number table then name one set of places, drawn from one parcel
+//!   edition. Until its Gold is rebuilt it waits, and what is served stays;
 //! - a lane whose rows another lane's documents place (the unit prices, under the building lane's
 //!   PNUs) waits until that lane serves a Gold built from the same inputs ([`follow`]), the host's
 //!   `lane_follow_gate.py`;
@@ -51,11 +53,12 @@ use foundation_publisher_core::{
     lakehouse_catalog::{CatalogSettings, TokenHandover},
     pipes,
 };
+use lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
+use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::{
-    gold_versions_support::PARCEL_SOURCE_CONTRACT,
     industrial_complex_gold_profile_store::{ProfileObjectStore, ProfileStoreConfig},
     lineage_stewardship_lane::read_json,
 };
@@ -167,6 +170,17 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
     tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(future))
 }
 
+/// The lineage of `table`'s `main`, newest first.
+async fn history(
+    catalog: &IcebergRestCatalog,
+    table: lakehouse_domain::TableName,
+) -> anyhow::Result<Vec<IcebergSnapshotSummary>> {
+    catalog
+        .load_main_snapshot_history(table)
+        .await?
+        .with_context(|| format!("{table} has no snapshot"))
+}
+
 impl Lane {
     fn log(&self, line: &str) {
         println!("by-pnu-bake {}: {line}", self.lane.name());
@@ -237,8 +251,21 @@ impl Lane {
             ),
             None => None,
         };
+        // A cut bake of a Gold older than the place release starts over from the head.
+        let pinned = match pinned {
+            Some(gold) if self.behind_the_places(&gold)?.is_none() => Some(gold),
+            _ => None,
+        };
         let gold = pinned.clone().unwrap_or_else(|| head.clone());
-        plan::edition_barrier(&serde_json::from_str(PARCEL_SOURCE_CONTRACT)?)?;
+        if pinned.is_none() {
+            if let Some(why) = self.behind_the_places(&gold)? {
+                self.log(&format!(
+                    "waiting: {why}; it bakes once its Gold is rebuilt"
+                ));
+                pipes::not_ready(&why);
+                return Ok("waiting");
+            }
+        }
         if let Some(follows) = follow::follows(self.lane)? {
             if let Some(why) = self.behind(&follows, &gold)? {
                 self.log(&format!(
@@ -593,6 +620,21 @@ impl Lane {
         Ok(held)
     }
 
+    /// Why the lane may not bake `gold` yet, when it was built from an older place release than the
+    /// one served now; `None` when it may.
+    fn behind_the_places(&self, gold: &str) -> anyhow::Result<Option<String>> {
+        let own_table = self.lane.gold().table_name;
+        block_on(async {
+            let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+            let releases = history(&catalog, GOLD_PLACE_ID_REGISTRY.table_name).await?;
+            let own = history(&catalog, own_table).await?;
+            Ok(
+                follow::older_places(&releases, &follow::pins_at(&own, gold.parse()?)?)?
+                    .map(|why| format!("{own_table} {gold} {why}")),
+            )
+        })
+    }
+
     /// Why the lane may not bake `gold` yet, when the lane it follows serves no Gold built from the
     /// same snapshots of the inputs both read; `None` when it may.
     fn behind(&self, follows: &follow::Follows, gold: &str) -> anyhow::Result<Option<String>> {
@@ -638,17 +680,8 @@ impl Lane {
         let own_table = self.lane.gold().table_name;
         let differ = block_on(async {
             let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
-            let history = |table: lakehouse_domain::TableName| {
-                let catalog = &catalog;
-                async move {
-                    catalog
-                        .load_main_snapshot_history(table)
-                        .await?
-                        .with_context(|| format!("{table} has no snapshot"))
-                }
-            };
-            let mine = follow::pins_at(&history(own_table).await?, gold.parse()?)?;
-            let theirs_pins = follow::pins_at(&history(table).await?, theirs.parse()?)?;
+            let mine = follow::pins_at(&history(&catalog, own_table).await?, gold.parse()?)?;
+            let theirs_pins = follow::pins_at(&history(&catalog, table).await?, theirs.parse()?)?;
             follow::differing(&follows.inputs, &mine, &theirs_pins)
         })?;
         Ok((!differ.is_empty()).then(|| {

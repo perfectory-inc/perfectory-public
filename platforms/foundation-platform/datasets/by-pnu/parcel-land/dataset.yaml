@@ -4,7 +4,7 @@ key: [pnu]
 split: sido
 reads:
   parcels:
-    table: silver.parcel_boundary
+    table: gold.place_id_registry
   zonings:
     table: silver.land_use_plan
     columns: [inclusion_code, zone_code, zone_name]
