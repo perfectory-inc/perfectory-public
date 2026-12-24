@@ -211,7 +211,7 @@
         },
         {
           "name": "web",
-          "at": "products/gongzzang/apps/web/lib/api/register-masters.generated.ts",
+          "at": "products/gongzzang/apps/web/features/parcel/facts/register-masters/register-masters.generated.ts",
           "reason": "the parcel panel's 총괄표제부 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
           "reads": [
             {

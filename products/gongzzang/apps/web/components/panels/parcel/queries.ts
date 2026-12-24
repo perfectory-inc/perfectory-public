@@ -9,7 +9,6 @@ import { fetchNearby } from "@/lib/api/nearby";
 import { fetchOwnership } from "@/lib/api/ownership";
 import { fetchPublicAuction } from "@/lib/api/public-auction";
 import { fetchRealTransaction } from "@/lib/api/real-transaction";
-import { fetchRegisterMasters } from "@/lib/api/register-masters";
 import { fetchRegulationZones } from "@/lib/api/regulation-zones";
 import { fetchSubParcels } from "@/lib/api/sub-parcels";
 import { fetchListingPage } from "@/lib/listings/platform";
@@ -71,13 +70,6 @@ export const parcelNearbyQuery = (pnu: string) => ({
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchNearby(pnu, signal),
   // Computed in Gold from the facility files (the school file monthly, the others yearly or irregularly)
   // and the quarterly 상가 file.
-  staleTime: 60 * 60_000,
-});
-
-export const parcelRegisterMastersQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "register-masters", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchRegisterMasters(pnu, signal),
-  // The 총괄표제부 is a monthly hub.go.kr release.
   staleTime: 60 * 60_000,
 });
 

@@ -4,7 +4,7 @@ import { groupBy } from "es-toolkit";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { Group, type Parcel, type ParcelFact, Rows } from "@/features/parcel/fact";
-import { dayLabel } from "@/features/parcel/provider-values";
+import { dayLabel, filled } from "@/features/parcel/provider-values";
 import {
   type BuildingPermits,
   hasPermitContent,
@@ -21,7 +21,6 @@ import { latestChange, type Ownership, ownerKinds } from "@/lib/api/ownership";
 import type { ParcelDocument } from "@/lib/api/parcels";
 import type { PublicAuctionRound } from "@/lib/api/public-auction";
 import type { RealTransaction } from "@/lib/api/real-transaction";
-import { filled, type RegisterMasters } from "@/lib/api/register-masters";
 import type { RegulationZone, RegulationZones } from "@/lib/api/regulation-zones";
 import { jibunLabel, type SubParcelLink, type SubParcels } from "@/lib/api/sub-parcels";
 import ko from "@/lib/i18n/ko.json";
@@ -47,7 +46,6 @@ import {
   parcelOwnershipQuery,
   parcelPublicAuctionQuery,
   parcelRealTransactionQuery,
-  parcelRegisterMastersQuery,
   parcelRegulationZonesQuery,
   parcelSubParcelsQuery,
 } from "./queries";
@@ -84,22 +82,6 @@ const buildings: ParcelFact<BuildingsResponse> = {
       <BuildingsSection pnu={parcel.pnu} buildings={listed} none={none} landRights={landRights} />
     );
     return [{ id: "buildings", label: words.sections.buildings, content }];
-  },
-};
-
-const registerMasters: ParcelFact<RegisterMasters | null> = {
-  id: "registerMasters",
-  text: { name: words.sections.registerMasters },
-  query: parcelRegisterMastersQuery,
-  sections(answer) {
-    if (!(answer && answer.records.length > 0)) return [];
-    return [
-      {
-        id: "registerMasters",
-        label: words.sections.registerMasters,
-        content: <RegisterMastersSection masters={answer} />,
-      },
-    ];
   },
 };
 
@@ -233,7 +215,6 @@ const realTransaction: ParcelFact<RealTransaction | null> = {
 export const OLD_FACTS = {
   land,
   buildings,
-  registerMasters,
   buildingPermits,
   nearby,
   subParcels,
@@ -526,80 +507,6 @@ function SubParcelsSection({ links }: { links: SubParcels }) {
         </Group>
       )}
     </div>
-  );
-}
-
-/**
- * 총괄표제부 from the register-master lane: each site's totals in the register's own
- * words (주용도, 대지·건축·연면적, 주·부속건축물수, 총주차수, 허가·착공·사용승인일), newest first.
- * A figure the register leaves empty or 0 is not shown.
- */
-function RegisterMastersSection({ masters }: { masters: RegisterMasters }) {
-  const t = useTranslations("panels.parcel.summary");
-  // Each line is its labelled fields in the register's order; a field left out is not shown.
-  const line = (fields: [string, string | null | undefined][], keep: (v: string) => boolean) =>
-    fields
-      .filter((field): field is [string, string] => !!field[1] && keep(field[1]))
-      .map(([key, value]) => t(`registerMasters.${key}`, { value }))
-      .join(" · ");
-  return (
-    <Group title={t("registerMasters.title", { count: masters.total })}>
-      <ul className="flex flex-col gap-2">
-        {masters.records.map((record) => (
-          <li
-            key={[
-              record.main_purpose_name,
-              record.total_floor_area_m2,
-              record.permit_date,
-              record.start_date,
-              record.use_approval_date,
-              record.plot_area_m2,
-            ].join("|")}
-            className="rounded-md border border-hairline px-3 py-2 text-body-sm"
-          >
-            <div className="font-semibold text-ink">{record.main_purpose_name ?? t("none")}</div>
-            <div className="text-muted">
-              {line(
-                [
-                  ["plotArea", record.plot_area_m2],
-                  ["buildingArea", record.building_area_m2],
-                  ["floorArea", record.total_floor_area_m2],
-                ],
-                filled,
-              )}
-            </div>
-            <div className="text-muted">
-              {line(
-                [
-                  ["mainBuildings", record.main_building_count],
-                  ["annexBuildings", record.annex_building_count],
-                  ["parking", record.parking_count],
-                ],
-                filled,
-              )}
-            </div>
-            <div className="text-muted">
-              {line(
-                [
-                  ["permitDate", record.permit_date && dayLabel(record.permit_date)],
-                  ["startDate", record.start_date && dayLabel(record.start_date)],
-                  [
-                    "useApprovalDate",
-                    record.use_approval_date && dayLabel(record.use_approval_date),
-                  ],
-                ],
-                () => true,
-              )}
-            </div>
-          </li>
-        ))}
-      </ul>
-      {masters.total > masters.records.length && (
-        <p className="text-caption text-muted">
-          {t("registerMasters.more", { shown: masters.records.length, total: masters.total })}
-        </p>
-      )}
-    </Group>
   );
 }
 

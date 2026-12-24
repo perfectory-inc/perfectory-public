@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchRegisterMasters, filled } from "./register-masters";
+import { fetchRegisterMasters } from "./register-masters";
 
 vi.mock("@/lib/env", () => ({
   env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },
@@ -59,18 +59,5 @@ describe("fetchRegisterMasters", () => {
       vi.fn(async () => new Response(JSON.stringify(other), { status: 200 })),
     );
     await expect(fetchRegisterMasters(pnu)).rejects.toThrow("disagrees");
-  });
-});
-
-describe("filled", () => {
-  it("drops the register's empty and zero figures and keeps the rest as written", () => {
-    expect([null, undefined, "", "0", "0.00", "12.5"].map(filled)).toEqual([
-      false,
-      false,
-      false,
-      false,
-      false,
-      true,
-    ]);
   });
 });

@@ -5,6 +5,8 @@ import { energy } from "./energy";
 
 import { factories } from "./factories";
 
+import { registerMasters } from "./register-masters";
+
 /**
  * What the panel says of a parcel, in its order. A fact is added here and nowhere else: the panel, its words and its
  * failures all read this list.
@@ -17,7 +19,7 @@ export const FACTS: readonly ParcelFact[] = [
   old.land,
   factories,
   old.buildings,
-  old.registerMasters,
+  registerMasters,
   old.buildingPermits,
   old.nearby,
   old.subParcels,

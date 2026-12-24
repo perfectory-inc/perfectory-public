@@ -466,7 +466,6 @@
         "sections": {
           "land": "토지",
           "buildings": "건물",
-          "registerMasters": "총괄표제부",
           "buildingPermits": "인허가 이력",
           "subParcels": "부속지번",
           "rules": "규제",
@@ -478,19 +477,6 @@
           "source": "건축물대장 부속지번",
           "open": "필지 보기",
           "more": "{shown}건만 보임 · 전체 {total}건"
-        },
-        "registerMasters": {
-          "title": "총괄표제부 {count}건",
-          "plotArea": "대지면적 {value}㎡",
-          "buildingArea": "건축면적 {value}㎡",
-          "floorArea": "연면적 {value}㎡",
-          "mainBuildings": "주건축물수 {value}",
-          "annexBuildings": "부속건축물수 {value}",
-          "parking": "총주차수 {value}",
-          "permitDate": "허가일 {value}",
-          "startDate": "착공일 {value}",
-          "useApprovalDate": "사용승인일 {value}",
-          "more": "최근 {shown}건만 보임 · 전체 {total}건"
         },
         "buildingPermits": {
           "title": "건축인허가 {count}건",
