@@ -40,21 +40,3 @@ export function label(table: Record<string, string>, code: string | null | undef
   if (code == null) return "—";
   return table[code] ?? code;
 }
-
-/** Square meters, with the 평 figure people in this trade think in. */
-export function formatArea(squareMeters: number): string {
-  // 1평 = 400/121 ㎡ (3.305785…), the legal definition; no rounded copy (SSOT 33).
-  const pyeong = Math.round((squareMeters * 121) / 400);
-  return `${squareMeters.toLocaleString("ko-KR")}㎡ (${pyeong.toLocaleString("ko-KR")}평)`;
-}
-
-/** How long ago `iso` was, in the largest whole unit. */
-export function ago(iso: string, now: Date = new Date()): string {
-  const seconds = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 1000));
-  if (seconds < 60) return "방금";
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `${minutes}분 전`;
-  const hours = Math.floor(minutes / 60);
-  if (hours < 48) return `${hours}시간 전`;
-  return `${Math.floor(hours / 24)}일 전`;
-}

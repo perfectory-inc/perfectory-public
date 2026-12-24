@@ -87,7 +87,11 @@ describe("routes", () => {
       page: "review-item",
       itemId: "00000000-0000-0000-0000-000000000001",
     });
-    expect(resolveRoute("/complexes")).toEqual({ page: "complexes" });
+    expect(resolveRoute("/complexes")).toEqual({ page: "complexes", complexId: null });
+    expect(resolveRoute("/complexes/00000000-0000-4000-8000-000000000001")).toEqual({
+      page: "complexes",
+      complexId: "00000000-0000-4000-8000-000000000001",
+    });
   });
 
   it("opens the audit chain by account and by object", () => {

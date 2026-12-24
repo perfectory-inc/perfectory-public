@@ -1,10 +1,11 @@
 // The tables of the 데이터 흐름 screen's 자세히 tabs: collection freshness from the pipeline graph's
 // live overlay. A lane's runs and checks are Dagster's own screen.
+import { formatAgo } from "@perfectory/korean";
 import { useQuery } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import type { DawneerClient } from "../api/client";
-import { ago, label } from "../lib/catalogLabels";
+import { label } from "../lib/catalogLabels";
 import { BINDING_KIND_LABEL, freshnessRows, PIPELINE_STATUS_LABEL, type Tone } from "../lib/operations";
 
 export const TONE_CLASS: Record<Tone, string> = {
@@ -24,7 +25,7 @@ export function When({ iso }: { iso: string | null | undefined }) {
   if (!iso) return <span className="text-slate-400">—</span>;
   return (
     <span title={iso}>
-      {new Date(iso).toLocaleString("ko-KR")} <span className="text-slate-500">({ago(iso)})</span>
+      {new Date(iso).toLocaleString("ko-KR")} <span className="text-slate-500">({formatAgo(iso)})</span>
     </span>
   );
 }

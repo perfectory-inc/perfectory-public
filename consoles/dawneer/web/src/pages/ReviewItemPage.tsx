@@ -1,51 +1,49 @@
+/** @jsxImportSource @perfectory/ui */
+import { formatClock, formatNumber, formatTime } from "@perfectory/korean";
+import { Badge, Button, Card, Grid, InfoList, Select, Skeleton, Stack, Table, Text, TextButton, TextField } from "@perfectory/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 
 import { ApiError, type DawneerClient, type DecisionRequest, type ReviewItem, type StewardDecision } from "../api/client";
 import type { components } from "../api/foundation";
+import { ConfirmAction } from "../components/ConfirmAction";
+import { shortId } from "../lib/documents";
 import {
+  codeTableDay,
+  evidenceLabel,
   formatCode,
-  formatDay,
   gradeLabel,
   KIND_LABEL,
   LEGAL_DONG_OUTCOME_LABEL,
   legalDongRuleLabel,
   levelLabel,
-  officialHistoryLabel,
+  lineageRefusal,
+  lotsSeen,
   OUTCOME_LABEL,
+  officialHistoryLabel,
   placeReferenceReasonLabel,
+  placeSourceLabel,
   REASON_LABEL,
+  relationLabel,
   STATUS_LABEL,
+  waitsFor,
 } from "../lib/labels";
+import { Failed } from "../parts/Failed";
 
 type Outcome = components["schemas"]["LineageDecisionOutcome"];
 type Reason = components["schemas"]["LineageReasonCode"];
 
 const newKey = () => `dawneer-${crypto.randomUUID()}`;
+const REASONS = (Object.keys(REASON_LABEL) as Reason[]).map((value) => ({ value, label: REASON_LABEL[value] }));
+const outcomeLabels = (item: ReviewItem) => (item.kind === "legal_dong" ? LEGAL_DONG_OUTCOME_LABEL : OUTCOME_LABEL);
 
-function message(error: unknown): string {
-  if (error instanceof ApiError) {
-    if (error.status === 409) return `다시 확인해 주세요: ${error.message}`;
-    if (error.status === 403) return `권한이 없습니다: ${error.message}`;
-    return error.message;
-  }
-  return error instanceof Error ? error.message : String(error);
-}
+/** Whether staff may write the lineage: a split, one awaiting data and an unplaced row are settled by the data. */
+const staffMayPair = (item: ReviewItem) => item.kind === "parcel" || (item.kind === "legal_dong" && item.status === "steward");
 
-/** A 법정동 item only a steward may pair; a split or one awaiting data is the data's. */
-function stewardMayPair(item: ReviewItem): boolean {
-  // A place reference is read, not linked: a resolver rule or the source's value settles it.
-  if (item.kind === "place_reference") return false;
-  return item.kind === "parcel" || item.status === "steward";
-}
-
-/**
- * The decision as sent. A reason and a note are optional for every kind; a 법정동 pair stands on the
- * run's recorded evidence, so it never carries a reason.
- */
-export function decisionRequest(item: ReviewItem, outcome: Outcome, chosen: string, reason: Reason | null, note: string): DecisionRequest {
+/** The decision as sent. A 법정동 pair stands on the run's recorded evidence, so it never carries a reason. */
+export function decisionRequest(item: ReviewItem, outcome: Outcome, chosen: string, reason: Reason | undefined, note: string): DecisionRequest {
   const writesLineage = outcome === "link" || outcome === "not_a_link";
-  const reasonCode = writesLineage && item.kind !== "legal_dong" ? reason : null;
+  const reasonCode = writesLineage && item.kind !== "legal_dong" ? reason : undefined;
   return {
     outcome,
     note,
@@ -55,371 +53,459 @@ export function decisionRequest(item: ReviewItem, outcome: Outcome, chosen: stri
   };
 }
 
-/** One item: what the derivation found, who holds it, the decision form and the decision trail. */
+/** What a decision does, in the words of the item's kind. */
+function effectsOf(item: ReviewItem, outcome: Outcome, chosen: string): string[] {
+  const subject = formatCode(item.kind, item.subject_code);
+  const again = "다시 결정하면 나중 것을 따릅니다. 앞의 결정도 기록에 남습니다.";
+  if (outcome === "unsure") return ["모르겠다고 적습니다. 이어진 번호는 바뀌지 않습니다.", again];
+  if (outcome === "escalate") return ["조정자가 정하도록 넘깁니다. 이어진 번호는 바뀌지 않습니다.", again];
+  if (item.kind === "legal_dong")
+    return [
+      outcome === "link"
+        ? `옛 코드 ${subject}의 새 코드를 ${chosen}(으)로 정합니다. 그 동의 필지 번호가 함께 이어집니다.`
+        : "후보 가운데 새 코드가 없다고 적습니다.",
+      again,
+    ];
+  return [
+    outcome === "link"
+      ? `이 땅의 옛 번호를 ${formatCode("parcel", chosen)}(으)로 적습니다. 옛 번호의 자료가 이 땅의 이력으로 이어집니다.`
+      : "이 땅에는 옛 번호가 없다고 적습니다.",
+    again,
+  ];
+}
+
+type Decide = (outcome: Outcome, chosen: string, label?: string) => ReactNode;
+
+/** One item: what the data found, who holds it, the decisions staff may make and those already made. */
 export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; itemId: string; me: string }) {
   const queries = useQueryClient();
   const item = useQuery({ queryKey: ["item", itemId], queryFn: () => client.getItem(itemId) });
-  const [outcome, setOutcome] = useState<Outcome>("link");
-  const [chosen, setChosen] = useState("");
-  const [reason, setReason] = useState<Reason | null>(null);
-  const [note, setNote] = useState("");
-  // One key per decision attempt: a retry after a network error replays instead of deciding twice.
-  const [idempotencyKey, setIdempotencyKey] = useState(newKey);
-  const [notice, setNotice] = useState<string | null>(null);
-
+  // One key per decision: a retry after a lost answer replays it instead of deciding twice.
+  const key = useRef(newKey());
+  const [outcome, setOutcome] = useState<string | null>(null);
   const refresh = () => {
     void queries.invalidateQueries({ queryKey: ["item", itemId] });
     void queries.invalidateQueries({ queryKey: ["items"] });
   };
-  const legalDong = item.data?.kind === "legal_dong";
-  const writesLineage = outcome === "link" || outcome === "not_a_link";
-  const draft = (): DecisionRequest | null => (item.data ? decisionRequest(item.data, outcome, chosen, reason, note) : null);
-
-  const claim = useMutation({ mutationFn: () => client.claim(itemId), onSuccess: refresh, onError: (e) => setNotice(message(e)) });
-  const release = useMutation({ mutationFn: () => client.release(itemId), onSuccess: refresh, onError: (e) => setNotice(message(e)) });
-  const dryRun = useMutation({
-    mutationFn: () => {
-      const body = draft();
-      if (!body) throw new Error("항목을 아직 불러오지 못했습니다");
-      return client.dryRun(itemId, body);
-    },
-    onSuccess: (result) =>
-      setNotice(result.requires_approval ? "문제없음 — 이 결정은 다른 사람의 승인이 필요합니다." : "문제없음 — 바로 결정할 수 있습니다."),
-    onError: (e) => setNotice(message(e)),
-  });
-  const decide = useMutation({
-    mutationFn: () => {
-      const body = draft();
-      if (!body) throw new Error("항목을 아직 불러오지 못했습니다");
-      return client.decide(itemId, body, idempotencyKey);
-    },
-    onSuccess: (result) => {
-      setNotice(
-        result.disposition === "replayed"
-          ? "이미 기록된 결정입니다."
-          : result.requires_approval
-            ? "기록했습니다. 조정자의 승인을 기다립니다."
-            : "기록했습니다.",
-      );
-      setIdempotencyKey(newKey());
-      refresh();
-    },
-    onError: (e) => setNotice(message(e)),
-  });
-  const rule = useMutation({
-    mutationFn: ({ decisionId, approve }: { decisionId: string; approve: boolean }) =>
-      client.rule(decisionId, { verdict: approve ? "approved" : "rejected", note: "" }),
-    onSuccess: refresh,
-    onError: (e) => setNotice(message(e)),
+  const hold = useMutation({
+    mutationFn: async (take: boolean) => void (await (take ? client.claim(itemId) : client.release(itemId))),
+    onSettled: refresh,
   });
 
-  if (item.isPending) return <p className="text-slate-500">불러오는 중…</p>;
-  if (item.isError) return <p className="text-red-700">{message(item.error)}</p>;
+  const back = (
+    <Text typography="body-small">
+      <TextButton href="#/" back color="neutral">
+        필지 계보 검토
+      </TextButton>
+    </Text>
+  );
+  if (item.isError)
+    return (
+      <Stack as="section" gap="16">
+        {back}
+        <Failed title="항목을 불러오지 못했습니다" why={lineageRefusal(item.error)} query={item} />
+      </Stack>
+    );
+  if (item.isPending)
+    return (
+      <Stack as="section" gap="16">
+        {back}
+        <div aria-busy="true" aria-label="항목을 불러오는 중">
+          <Skeleton size="block" />
+        </div>
+      </Stack>
+    );
+
   const data = item.data;
-  const heldByOther = data.claim && data.claim.claimed_by !== me;
-  const busy = decide.isPending || dryRun.isPending;
-  const outcomeLabel = legalDong ? LEGAL_DONG_OUTCOME_LABEL : OUTCOME_LABEL;
-  const mayPair = stewardMayPair(data);
-  // Only "other" must say what it is (the API refuses it without a note).
-  const noteMissing = draft()?.reason_code === "other" && !note.trim();
-  const blocked = (outcome === "link" && !chosen) || (writesLineage && !mayPair) || noteMissing;
-  const choose = (code: string) => {
-    setChosen(code);
-    setOutcome("link");
+  const heldByOther = Boolean(data.claim && data.claim.claimed_by !== me);
+  const record = async (act: () => Promise<{ requires_approval: boolean }>) => {
+    try {
+      const { requires_approval } = await act();
+      key.current = newKey();
+      setOutcome(requires_approval ? "적었습니다. 다른 직원이 승인하면 반영됩니다." : "적었습니다.");
+    } catch (error) {
+      // An answered request was not recorded; only a lost one is sent again under its own key.
+      if (error instanceof ApiError && error.status < 500) key.current = newKey();
+      throw error;
+    } finally {
+      refresh();
+    }
   };
+  const decide: Decide = (code, chosen, label) => (
+    <DecideAction
+      key={`${code}/${chosen}`}
+      client={client}
+      item={data}
+      outcome={code}
+      chosen={chosen}
+      label={label ?? outcomeLabels(data)[code]}
+      disabled={heldByOther}
+      onDecide={(body) => record(() => client.decide(itemId, body, key.current))}
+    />
+  );
 
   return (
-    <section className="space-y-6">
-      <div>
-        <a href="#/" className="text-sm text-blue-700 hover:underline">
-          ← 목록
-        </a>
-        <h1 className="mt-2 text-xl font-semibold">
-          <span className="font-mono">{formatCode(data.kind, data.subject_code)}</span>
-          {data.legal_dong && <span className="ml-2">{data.legal_dong.name}</span>}
-        </h1>
-        <p className="text-sm text-slate-600">
-          {KIND_LABEL[data.kind]} · {STATUS_LABEL[data.status]}
-        </p>
-      </div>
-
-      <div className="flex items-center gap-3 rounded-lg bg-white p-4 text-sm shadow-sm">
-        {data.claim ? (
-          <span>
-            {heldByOther ? "다른 직원이 맡고 있습니다" : "내가 맡고 있습니다"} ·{" "}
-            {new Date(data.claim.expires_at).toLocaleTimeString("ko-KR")}까지
-          </span>
+    <Stack as="section" gap="16">
+      {back}
+      <Stack row wrap gap="8">
+        <Text as="h1" typography="title">
+          {[formatCode(data.kind, data.subject_code), data.legal_dong?.name].filter(Boolean).join(" ")}
+        </Text>
+        <Badge>{KIND_LABEL[data.kind]}</Badge>
+        <Badge color="yellow">{STATUS_LABEL[data.status]}</Badge>
+      </Stack>
+      {outcome && (
+        <Text as="p" role="status" typography="body-small" color="positive">
+          {outcome}
+        </Text>
+      )}
+      <Grid min="480">
+        {data.place_reference ? (
+          <PlaceReferencePanel item={data} />
+        ) : data.legal_dong ? (
+          <LegalDongPanel item={data} decide={decide} />
         ) : (
-          <span className="text-slate-500">아무도 맡지 않았습니다</span>
+          <ParcelCandidates item={data} decide={decide} />
         )}
-        <span className="ml-auto flex gap-2">
-          <button type="button" onClick={() => claim.mutate()} disabled={Boolean(heldByOther)} className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40">
-            맡기 (30분)
-          </button>
-          {data.claim && !heldByOther && (
-            <button type="button" onClick={() => release.mutate()} className="rounded border border-slate-300 px-3 py-1">
-              반납
-            </button>
-          )}
-        </span>
-      </div>
-
-      {data.place_reference ? (
-        <PlaceReferencePanel item={data} />
-      ) : data.legal_dong ? (
-        <LegalDongPanel item={data} chosen={chosen} onChoose={choose} />
-      ) : (
-        <ParcelCandidates item={data} chosen={chosen} onChoose={choose} />
-      )}
-
-      <form
-        className="space-y-3 rounded-lg bg-white p-4 shadow-sm"
-        onSubmit={(event) => {
-          event.preventDefault();
-          setNotice(null);
-          decide.mutate();
-        }}
-      >
-        <h2 className="font-semibold">결정</h2>
-        {!mayPair && (
-          <p className="text-sm text-amber-700">
-            {data.kind === "place_reference"
-              ? "못 놓인 원천 행은 해석기 규칙이나 원천 값이 고칩니다. 승인·거절할 수 없고, 모르겠음·조정자에게 넘김만 남길 수 있습니다."
-              : `${STATUS_LABEL[data.status]} 항목은 데이터가 정합니다. 승인·거절할 수 없고, 모르겠음·조정자에게 넘김만 남길 수 있습니다.`}
-          </p>
-        )}
-        <div className="flex flex-wrap gap-4 text-sm">
-          {(Object.keys(outcomeLabel) as Outcome[]).map((code) => (
-            <label key={code} className="flex items-center gap-1">
-              <input type="radio" name="outcome" checked={outcome === code} onChange={() => setOutcome(code)} />
-              {outcomeLabel[code]}
-            </label>
-          ))}
-        </div>
-        {writesLineage && !legalDong && (
-          <label className="block text-sm">
-            <span className="text-slate-500">이유 (선택)</span>
-            <select
-              className="ml-2 rounded border border-slate-300 px-2 py-1"
-              value={reason ?? ""}
-              onChange={(e) => setReason(e.target.value ? (e.target.value as Reason) : null)}
-            >
-              <option value="">선택 안 함</option>
-              {(Object.keys(REASON_LABEL) as Reason[]).map((code) => (
-                <option key={code} value={code}>
-                  {REASON_LABEL[code]}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <label className="block text-sm">
-          <span className="text-slate-500">메모 ({noteMissing ? "필수: 기타 이유가 무엇인지" : "선택"})</span>
-          <textarea className="mt-1 w-full rounded border border-slate-300 p-2" rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} />
-        </label>
-        {outcome === "link" && !chosen && (
-          <p className="text-sm text-amber-700">{legalDong ? "위에서 짝지을 새 코드를 고르세요." : "위 후보 중 같은 땅을 고르세요."}</p>
-        )}
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={busy || blocked}
-            onClick={() => {
-              setNotice(null);
-              dryRun.mutate();
-            }}
-            className="rounded border border-slate-300 px-4 py-1.5 text-sm disabled:opacity-40"
-          >
-            미리 검사
-          </button>
-          <button type="submit" disabled={busy || Boolean(heldByOther) || blocked} className="rounded bg-slate-900 px-4 py-1.5 text-sm text-white disabled:opacity-40">
-            결정 기록
-          </button>
-        </div>
-        {notice && <p className="text-sm text-slate-700">{notice}</p>}
-      </form>
-
-      <div className="rounded-lg bg-white p-4 shadow-sm">
-        <h2 className="font-semibold">결정 이력</h2>
-        <DecisionTrail item={data} onRule={(decisionId, approve) => rule.mutate({ decisionId, approve })} />
-      </div>
-    </section>
+        <Stack gap="16">
+          <Card>
+            <CardTitle>맡기</CardTitle>
+            <Text as="p" typography="body-small">
+              {data.claim
+                ? `${heldByOther ? "다른 직원이" : "내가"} ${formatClock(data.claim.expires_at)}까지 맡고 있습니다.`
+                : "맡은 직원이 없습니다. 맡으면 30분 동안 다른 직원이 결정하지 못합니다."}
+            </Text>
+            {!heldByOther && (
+              <Stack row gap="8">
+                <Button size="s" color="neutral" variant="weak" loading={hold.isPending} onPress={() => hold.mutate(true)}>
+                  {data.claim ? "30분 더 맡기" : "맡기"}
+                </Button>
+                {data.claim && (
+                  <Button size="s" color="neutral" variant="weak" disabled={hold.isPending} onPress={() => hold.mutate(false)}>
+                    그만 맡기
+                  </Button>
+                )}
+              </Stack>
+            )}
+            {hold.error && (
+              <Text as="p" role="alert" typography="body-small" color="danger">
+                {lineageRefusal(hold.error)}
+              </Text>
+            )}
+          </Card>
+          <Card>
+            <CardTitle>{staffMayPair(data) ? "고를 후보가 없을 때" : "결정"}</CardTitle>
+            {!staffMayPair(data) && (
+              <Text as="p" typography="body-small">
+                {data.kind === "place_reference"
+                  ? "이 자료의 자리는 규칙이나 자료의 값을 고쳐야 정해집니다."
+                  : "이 항목은 자료가 정합니다."}{" "}
+                직원은 모르겠다고 적거나 조정자에게 넘길 수 있습니다.
+              </Text>
+            )}
+            <Stack row wrap gap="8">
+              {staffMayPair(data) && decide("not_a_link", "")}
+              {decide("unsure", "")}
+              {decide("escalate", "")}
+            </Stack>
+          </Card>
+          <Card>
+            <CardTitle>지난 결정</CardTitle>
+            <DecisionTrail
+              item={data}
+              me={me}
+              onRule={(decision, verdict) =>
+                record(async () => {
+                  await client.rule(decision.decision_id, { verdict, note: "" });
+                  return { requires_approval: false };
+                })
+              }
+            />
+          </Card>
+        </Stack>
+      </Grid>
+    </Stack>
   );
 }
 
-function ParcelCandidates({ item, chosen, onChoose }: { item: ReviewItem; chosen: string; onChoose: (code: string) => void }) {
+function CardTitle({ children }: { children: string }) {
   return (
-    <div className="rounded-lg bg-white p-4 shadow-sm">
-      <h2 className="font-semibold">옛 번호 후보</h2>
-      {item.candidates.length === 0 ? (
-        <p className="mt-2 text-sm text-slate-500">자동 도출이 찾은 후보가 없습니다. 원래 번호가 없으면 "원래 번호 없음"으로 결정합니다.</p>
-      ) : (
-        <table className="mt-2 w-full text-sm">
-          <thead className="text-left text-slate-500">
-            <tr>
-              <th className="py-1">선택</th>
-              <th>옛 필지</th>
-              <th>관계</th>
-              <th>등급</th>
-              <th>근거</th>
-            </tr>
-          </thead>
-          <tbody>
-            {item.candidates.map((c) => (
-              <tr key={c.predecessor_pnu} className="border-t border-slate-100">
-                <td className="py-1">
-                  <input type="radio" name="candidate" checked={chosen === c.predecessor_pnu} onChange={() => onChoose(c.predecessor_pnu)} />
-                </td>
-                <td className="font-mono">{formatCode("parcel", c.predecessor_pnu)}</td>
-                <td>{c.relation}</td>
-                <td>
-                  {gradeLabel(c.grade)}
-                  {c.in_effect && <span className="ml-1 rounded bg-amber-100 px-1 text-amber-800">현재 효력</span>}
-                </td>
-                <td className="text-slate-600">{c.evidence_kind}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
+    <Text as="h2" typography="body" strong>
+      {children}
+    </Text>
   );
 }
 
-/** What the pairing run recorded for an abolished 법정동 code, and the new codes it offers. */
+/** One decision's button; its dialog says what is written and, asking the platform, whether another must approve. */
+function DecideAction({
+  client,
+  item,
+  outcome,
+  chosen,
+  label,
+  disabled,
+  onDecide,
+}: {
+  client: DawneerClient;
+  item: ReviewItem;
+  outcome: Outcome;
+  chosen: string;
+  label: string;
+  disabled: boolean;
+  onDecide: (body: DecisionRequest) => Promise<void>;
+}) {
+  const [reason, setReason] = useState<Reason | undefined>();
+  const asksReason = item.kind === "parcel" && (outcome === "link" || outcome === "not_a_link");
+  return (
+    <ConfirmAction
+      label={label}
+      title={`「${label}」(으)로 적을까요?`}
+      now={[
+        ["대상", [formatCode(item.kind, item.subject_code), item.legal_dong?.name].filter(Boolean).join(" ")],
+        outcome === "link" && [item.kind === "legal_dong" ? "새 코드" : "옛 번호", formatCode(item.kind, chosen)],
+      ]}
+      effects={[
+        ...effectsOf(item, outcome, chosen),
+        <Approval key="approval" client={client} item={item} body={decisionRequest(item, outcome, chosen, undefined, "")} />,
+      ]}
+      memo="메모"
+      memoHelp={reason === "other" ? "무엇을 보고 정했는지 적으세요. 직원만 봅니다." : "직원만 봅니다."}
+      memoOptional={reason !== "other"}
+      size="s"
+      disabled={disabled}
+      seen={`${item.evidence_etag}/${item.decisions[0]?.decision_id}`}
+      refusal={lineageRefusal}
+      onConfirm={(note) => onDecide(decisionRequest(item, outcome, chosen, reason, note))}
+    >
+      {asksReason && (
+        <Stack row>
+          <Select label="보고 정한 것" none="고르지 않음" value={reason} options={REASONS} onChange={setReason} />
+        </Stack>
+      )}
+    </ConfirmAction>
+  );
+}
+
+/** The platform's own rules on the decision, asked when its dialog opens; nothing is stored. */
+function Approval({ client, item, body }: { client: DawneerClient; item: ReviewItem; body: DecisionRequest }) {
+  const check = useQuery({
+    queryKey: ["item-check", item.item_id, body],
+    queryFn: () => client.dryRun(item.item_id, body),
+    gcTime: 0,
+    retry: false,
+  });
+  if (check.isPending) return "승인이 필요한지 확인하는 중입니다.";
+  if (check.isError) return lineageRefusal(check.error);
+  return check.data.requires_approval ? "다른 직원이 승인해야 반영됩니다." : "다른 직원의 승인 없이 반영됩니다.";
+}
+
+function ParcelCandidates({ item, decide }: { item: ReviewItem; decide: Decide }) {
+  return (
+    <Card>
+      <CardTitle>옛 번호 후보</CardTitle>
+      {item.candidates.length === 0 ? (
+        <Text as="p" typography="body-small" color="tertiary">
+          자료에서 찾은 후보가 없습니다.
+        </Text>
+      ) : (
+        <Table
+          label="옛 번호 후보"
+          rows={item.candidates}
+          rowKey={(one) => one.predecessor_pnu}
+          columns={[
+            {
+              title: "옛 번호",
+              rowHeader: true,
+              cell: (one) => (
+                <Stack gap="4" align="start">
+                  {formatCode("parcel", one.predecessor_pnu)}
+                  {one.in_effect && <Badge color="green">지금 이어져 있음</Badge>}
+                </Stack>
+              ),
+            },
+            { title: "바뀐 까닭", nowrap: true, cell: (one) => relationLabel(one.relation) },
+            { title: "근거", cell: (one) => `${evidenceLabel(one.evidence_kind)} (${gradeLabel(one.grade)})` },
+            {
+              title: "결정",
+              untitled: true,
+              nowrap: true,
+              cell: (one) => decide("link", one.predecessor_pnu),
+            },
+          ]}
+        />
+      )}
+    </Card>
+  );
+}
+
 /** What the place-reference queue recorded: which source, why, which 법정동, how many rows, a few keys. */
 export function PlaceReferencePanel({ item }: { item: ReviewItem }) {
   const evidence = item.place_reference;
   if (!evidence) return null;
   return (
-    <div className="space-y-2 rounded-lg bg-white p-4 text-sm shadow-sm">
-      <h2 className="font-semibold">근거</h2>
-      <dl className="grid grid-cols-[8rem_1fr] gap-y-1">
-        <dt className="text-slate-500">원천</dt>
-        <dd className="font-mono">{evidence.source}</dd>
-        <dt className="text-slate-500">이유</dt>
-        <dd>
-          {placeReferenceReasonLabel(evidence.reason)} <span className="font-mono text-slate-400">{evidence.reason}</span>
-        </dd>
-        <dt className="text-slate-500">법정동</dt>
-        <dd className="font-mono">{evidence.legal_dong_code ?? "없음"}</dd>
-        <dt className="text-slate-500">행 수</dt>
-        <dd>{evidence.rows.toLocaleString("ko-KR")}행</dd>
-        <dt className="text-slate-500">예시 행 키</dt>
-        <dd className="font-mono">{evidence.sample_row_keys.length ? evidence.sample_row_keys.join(", ") : "—"}</dd>
-      </dl>
-    </div>
+    <Card>
+      <CardTitle>자리를 못 찾은 자료</CardTitle>
+      <InfoList
+        rows={[
+          ["자료", placeSourceLabel(evidence.source)],
+          ["못 찾은 까닭", placeReferenceReasonLabel(evidence.reason)],
+          ["법정동 코드", evidence.legal_dong_code],
+          ["건수", `${formatNumber(evidence.rows)}건`],
+          ["보기 몇 건의 번호", evidence.sample_row_keys.join(", ")],
+        ]}
+      />
+    </Card>
   );
 }
 
-export function LegalDongPanel({ item, chosen, onChoose }: { item: ReviewItem; chosen: string; onChoose: (code: string) => void }) {
+/** What the pairing run recorded for an abolished 법정동 code, and the new codes it offers. */
+export function LegalDongPanel({ item, decide }: { item: ReviewItem; decide: Decide }) {
+  const [written, setWritten] = useState("");
   const evidence = item.legal_dong;
   if (!evidence) return null;
   const split = Object.entries(evidence.split_into);
-  const rows: [string, string][] = [
-    ["옛 코드", `${item.subject_code} ${evidence.name}`],
-    ["단위", levelLabel(evidence.level)],
-    ["폐지일", formatDay(evidence.abolished_date)],
-    ["이름 규칙", legalDongRuleLabel(evidence.rule)],
-    ["지번 비교", evidence.jibun || "—"],
-    ["필지 번호 공식 이력 (30527)", officialHistoryLabel(evidence.official_history)],
-    ["공식 이력이 옮긴 필지 (짝은 아님)", evidence.official_partial_moves ? `${evidence.official_partial_moves}필지` : "—"],
-    ...(evidence.waiting_for ? ([["기다리는 데이터", evidence.waiting_for]] as [string, string][]) : []),
-  ];
+  const mayPair = staffMayPair(item);
   return (
-    <div className="space-y-4 rounded-lg bg-white p-4 shadow-sm">
-      <h2 className="font-semibold">짝 맞추기가 기록한 근거</h2>
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-        {rows.map(([label, value]) => (
-          <div key={label} className="contents">
-            <dt className="text-slate-500">{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      {split.length > 0 && (
-        <div className="text-sm">
-          <h3 className="font-medium">지번이 간 곳</h3>
-          <ul className="mt-1 font-mono">
-            {split.map(([code, count]) => (
-              <li key={code}>
-                {code} · {count}필지
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      <div className="text-sm">
-        <h3 className="font-medium">새 코드 후보</h3>
-        {evidence.candidates.length === 0 ? (
-          <label className="mt-1 block">
-            <span className="text-slate-500">짝 맞추기가 후보를 찾지 못했습니다. 짝지을 새 코드(10자리)를 적으면 다음 짝 맞추기가 전체 코드 표로 다시 확인합니다.</span>
-            <input
-              className="mt-1 block w-40 rounded border border-slate-300 px-2 py-1 font-mono"
-              inputMode="numeric"
-              value={chosen}
-              onChange={(e) => onChoose(e.target.value.replace(/\D/g, "").slice(0, 10))}
-            />
-          </label>
-        ) : (
-          <table className="mt-1 w-full">
-            <thead className="text-left text-slate-500">
-              <tr>
-                <th className="py-1">선택</th>
-                <th>새 코드</th>
-                <th>이름</th>
-                <th>생성일</th>
-              </tr>
-            </thead>
-            <tbody>
-              {evidence.candidates.map((c) => (
-                <tr key={c.code} className="border-t border-slate-100">
-                  <td className="py-1">
-                    <input type="radio" name="candidate" checked={chosen === c.code} onChange={() => onChoose(c.code)} />
-                  </td>
-                  <td className="font-mono">{c.code}</td>
-                  <td>{c.name}</td>
-                  <td>{formatDay(c.created_date)}</td>
-                </tr>
+    <Card gap="16">
+      <CardTitle>없어진 법정동 코드</CardTitle>
+      <InfoList
+        rows={[
+          ["옛 코드", `${item.subject_code} ${evidence.name}`],
+          ["단위", levelLabel(evidence.level)],
+          ["없어진 날", codeTableDay(evidence.abolished_date)],
+          ["이름으로 맞춘 결과", legalDongRuleLabel(evidence.rule)],
+          ["지번으로 맞춘 결과", lotsSeen(evidence.jibun)],
+          ["필지 번호 변동 공식 기록", officialHistoryLabel(evidence.official_history)],
+          evidence.official_partial_moves > 0 && ["그 기록이 옮긴 필지", `${formatNumber(evidence.official_partial_moves)}필지`],
+          evidence.waiting_for && ["기다리는 자료", waitsFor(evidence.waiting_for)],
+          split.length > 0 && [
+            "지번이 간 곳",
+            <Stack key="split" as="ul" gap="4">
+              {split.map(([code, count]) => (
+                <li key={code}>
+                  {code} · {formatNumber(count)}필지
+                </li>
               ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </div>
+            </Stack>,
+          ],
+        ]}
+      />
+      <CardTitle>새 코드 후보</CardTitle>
+      {evidence.candidates.length > 0 ? (
+        <Table
+          label="새 코드 후보"
+          rows={evidence.candidates}
+          rowKey={(one) => one.code}
+          columns={[
+            { title: "새 코드", rowHeader: true, nowrap: true, cell: (one) => one.code },
+            { title: "이름", cell: (one) => one.name },
+            { title: "생긴 날", nowrap: true, cell: (one) => codeTableDay(one.created_date) },
+            ...(mayPair
+              ? [{ title: "결정", untitled: true, nowrap: true, cell: (one: { code: string }) => decide("link", one.code) }]
+              : []),
+          ]}
+        />
+      ) : mayPair ? (
+        <Stack gap="8" align="start">
+          <TextField
+            label="새 코드"
+            help="찾은 후보가 없습니다. 아는 새 코드 10자리를 적으면 다음 짝 맞추기가 코드표와 다시 견줍니다."
+            inputMode="numeric"
+            maxLength={10}
+            value={written}
+            onChange={(value) => setWritten(value.replace(/\D/g, ""))}
+          />
+          {written.length === 10 && written !== item.subject_code && decide("link", written)}
+        </Stack>
+      ) : (
+        <Text as="p" typography="body-small" color="tertiary">
+          없습니다.
+        </Text>
+      )}
+    </Card>
   );
 }
 
-/** Every decision on the item, newest first: who, when, what, why. */
-export function DecisionTrail({ item, onRule }: { item: ReviewItem; onRule: (decisionId: string, approve: boolean) => void }) {
-  if (item.decisions.length === 0) return <p className="mt-2 text-sm text-slate-500">아직 결정이 없습니다.</p>;
-  const labels = item.kind === "legal_dong" ? LEGAL_DONG_OUTCOME_LABEL : OUTCOME_LABEL;
+/** Every decision on the item, newest first: what, which code, why, who and when; one that waits is ruled on here. */
+export function DecisionTrail({
+  item,
+  me,
+  onRule,
+}: {
+  item: ReviewItem;
+  me: string;
+  onRule: (decision: StewardDecision, verdict: "approved" | "rejected") => Promise<void>;
+}) {
+  if (item.decisions.length === 0)
+    return (
+      <Text as="p" typography="body-small" color="tertiary">
+        아직 결정이 없습니다.
+      </Text>
+    );
+  const said = (one: StewardDecision) =>
+    [outcomeLabels(item)[one.outcome], one.candidate_code && formatCode(item.kind, one.candidate_code)].filter(Boolean).join(": ");
+  const who = (one: StewardDecision) => (one.decided_by === me ? "나" : `직원 ${shortId(one.decided_by)}`);
   return (
-    <ul className="mt-2 space-y-2 text-sm">
-      {item.decisions.map((d: StewardDecision) => (
-        <li key={d.decision_id} className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-2">
-          <span className="font-medium">{labels[d.outcome]}</span>
-          {d.candidate_code && <span className="font-mono">{formatCode(item.kind, d.candidate_code)}</span>}
-          {d.reason_code && <span className="text-slate-600">{REASON_LABEL[d.reason_code]}</span>}
-          {d.note && <span className="text-slate-700">“{d.note}”</span>}
-          <span className="text-slate-500">
-            {new Date(d.decided_at).toLocaleString("ko-KR")} · <span className="font-mono">{d.decided_by}</span>
-          </span>
-          {d.requires_approval && (
-            <span className="rounded bg-slate-100 px-1">{d.approval === "approved" ? "승인됨" : d.approval === "rejected" ? "거절됨" : "승인 대기"}</span>
-          )}
-          {d.requires_approval && !d.approval && (
-            <span className="ml-auto flex gap-2">
-              <button type="button" onClick={() => onRule(d.decision_id, true)} className="rounded border border-slate-300 px-2 py-0.5">
-                승인
-              </button>
-              <button type="button" onClick={() => onRule(d.decision_id, false)} className="rounded border border-slate-300 px-2 py-0.5">
-                거절
-              </button>
-            </span>
-          )}
-        </li>
-      ))}
-    </ul>
+    <Stack as="ul" gap="16">
+      {item.decisions.map((one) => {
+        const waits = one.requires_approval && !one.approval;
+        const now: [string, ReactNode][] = [
+          ["결정", said(one)],
+          ["결정한 직원", who(one)],
+        ];
+        return (
+          <li key={one.decision_id}>
+            <Stack gap="4">
+              <Stack row wrap gap="8">
+                <Text typography="body-small" strong>
+                  {said(one)}
+                </Text>
+                {one.requires_approval && (
+                  <Badge color={waits ? "yellow" : one.approval === "approved" ? "green" : "red"}>
+                    {waits ? "승인 기다림" : one.approval === "approved" ? "승인됨" : "거절됨"}
+                  </Badge>
+                )}
+              </Stack>
+              <Text typography="caption" color="tertiary">
+                {[who(one), formatTime(one.decided_at), one.reason_code && REASON_LABEL[one.reason_code]].filter(Boolean).join(" · ")}
+              </Text>
+              {one.note && (
+                <Text as="p" typography="body-small" lines>
+                  {one.note}
+                </Text>
+              )}
+              {waits &&
+                (one.decided_by === me ? (
+                  <Text typography="caption" color="tertiary">
+                    다른 직원이 승인해야 합니다.
+                  </Text>
+                ) : (
+                  <Stack row gap="8">
+                    <ConfirmAction
+                      label="승인"
+                      title="이 결정을 승인할까요?"
+                      now={now}
+                      effects={["이 결정대로 번호를 잇거나 끊습니다."]}
+                      size="s"
+                      refusal={lineageRefusal}
+                      onConfirm={() => onRule(one, "approved")}
+                    />
+                    <ConfirmAction
+                      label="거절"
+                      title="이 결정을 거절할까요?"
+                      now={now}
+                      effects={["이 결정은 반영되지 않습니다. 이어진 번호는 그대로입니다."]}
+                      size="s"
+                      danger
+                      refusal={lineageRefusal}
+                      onConfirm={() => onRule(one, "rejected")}
+                    />
+                  </Stack>
+                ))}
+            </Stack>
+          </li>
+        );
+      })}
+    </Stack>
   );
 }
