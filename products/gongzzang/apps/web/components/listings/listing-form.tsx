@@ -18,9 +18,10 @@ import { useEffect, useState } from "react";
 import { Controller, type UseFormRegister, useForm } from "react-hook-form";
 import { toast } from "sonner";
 import { AmountInput } from "@/components/listings/amount-input";
-import { ParcelsField } from "@/components/listings/parcels-field";
 import { type ListingPhoto, PhotoManager } from "@/components/listings/photo-manager";
+import { PlacesField } from "@/components/listings/places-field";
 import { refusalOf } from "@/lib/api/refusal";
+import type { AssetType } from "@/lib/listings/asset-fields";
 import { formatPriceKrw } from "@/lib/listings/format";
 import {
   createListing,
@@ -36,6 +37,8 @@ import {
   DEAL_AMOUNTS,
   DEAL_TYPES,
   listingFormValues,
+  OFFERS,
+  placesFor,
   VISIBILITIES,
 } from "@/lib/listings/schema";
 import { BROKERAGES_QUERY_KEY, fetchMyBrokerages } from "@/lib/members/brokerages";
@@ -78,6 +81,7 @@ interface SelectFieldProps {
   optionLabel: (value: string) => string;
   placeholder: string;
   register: UseFormRegister<CreateListingFormValues>;
+  onChoose?: (value: string) => void;
   error: string | undefined;
 }
 
@@ -88,12 +92,16 @@ function SelectField({
   optionLabel,
   placeholder,
   register,
+  onChoose,
   error,
 }: SelectFieldProps) {
   return (
     <Field id={name} label={label} error={error}>
       {(control) => (
-        <NativeSelect {...control} {...register(name)}>
+        <NativeSelect
+          {...control}
+          {...register(name, { onChange: (event) => onChoose?.(event.target.value) })}
+        >
           <option value="">{placeholder}</option>
           {options.map((value) => (
             <option key={value} value={value}>
@@ -201,15 +209,16 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
     control: form,
     register,
     handleSubmit,
+    getValues,
+    setValue,
     watch,
-    formState: { errors, isSubmitting },
+    formState: { errors, isSubmitting, isSubmitted },
   } = useForm<CreateListingFormValues>({
     resolver: zodResolver(createListingSchema),
     defaultValues: held
       ? listingFormValues(held.listing)
       : {
-          pnus: [],
-          unit_only: false,
+          places: [],
           sale_price_krw: null,
           deposit_krw: null,
           monthly_rent_krw: null,
@@ -232,6 +241,15 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
   const amounts: readonly ("sale_price_krw" | "deposit_krw" | "monthly_rent_krw")[] = dealType
     ? DEAL_AMOUNTS[dealType]
     : [];
+
+  const assets = watch("places").flatMap((place) => place.assets ?? []);
+  const offered = OFFERS.map((type): [AssetType, number] => [
+    type,
+    assets.filter(({ asset_type }) => asset_type === type).length,
+  ])
+    .filter(([, count]) => count > 0)
+    .map(([type, count]) => t(`counted.${type}`, { count }))
+    .join(" · ");
 
   const refused = useTranslations("listingForm.refused");
   const mutation = useMutation({
@@ -274,34 +292,21 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
         />
       )}
 
-      <Controller
-        control={form}
-        name="pnus"
-        render={({ field }) => (
-          <ParcelsField
-            value={field.value}
-            onChange={field.onChange}
-            error={tErr(errors.pnus?.message)}
-            inputRef={field.ref}
-          />
-        )}
-      />
-
       <div className="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2">
-        <div className="flex flex-col gap-2">
-          <SelectField
-            name="category"
-            label={tField("category")}
-            options={CATEGORIES}
-            optionLabel={(value) => tValue(`Category.${value}`)}
-            placeholder={t("labels.selectPlaceholder")}
-            register={register}
-            error={tErr(errors.category?.message)}
-          />
-          {category === "factory" || category === "warehouse" ? (
-            <Checkbox {...register("unit_only")}>{t("labels.unitOnly")}</Checkbox>
-          ) : null}
-        </div>
+        <SelectField
+          name="category"
+          label={tField("category")}
+          options={CATEGORIES}
+          optionLabel={(value) => tValue(`Category.${value}`)}
+          placeholder={t("labels.selectPlaceholder")}
+          register={register}
+          onChoose={(to) =>
+            setValue("places", placesFor(category ?? "", to, getValues("places")), {
+              shouldValidate: isSubmitted,
+            })
+          }
+          error={tErr(errors.category?.message)}
+        />
         <SelectField
           name="deal_type"
           label={tField("deal_type")}
@@ -338,6 +343,21 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
         ))}
       </div>
 
+      <Controller
+        control={form}
+        name="places"
+        render={({ field }) => (
+          <PlacesField
+            value={field.value}
+            onChange={field.onChange}
+            offers={category === "land" ? "land" : "building"}
+            // The refusals above are of the whole list, which React Hook Form keeps at its root once it holds places.
+            error={tErr(errors.places?.message ?? errors.places?.root?.message)}
+            inputRef={field.ref}
+          />
+        )}
+      />
+
       <Checkbox {...register("price_negotiable")}>{t("labels.negotiable")}</Checkbox>
 
       <SelectField
@@ -356,6 +376,11 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
 
       <PhotoManager photos={photos} onChange={setPhotos} onBusyChange={setUploading} />
 
+      {offered ? (
+        <p role="status" className="text-title-md font-semibold text-ink">
+          {t("offering", { what: offered })}
+        </p>
+      ) : null}
       {refusal ? (
         <p role="alert" className="text-body-sm text-error">
           {refusal}

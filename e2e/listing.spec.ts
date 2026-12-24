@@ -13,7 +13,7 @@ async function person(browser: Browser, refused: string[], options: BrowserConte
   return page;
 }
 
-/** The address search and the parcel's own record are served outside this stack: a made-up parcel answers for them. */
+/** The address search, the parcel's record and its register are served outside this stack: a made-up parcel answers for them. */
 async function standInParcel(page: Page): Promise<void> {
   const pnu = "9999900101100010000";
   const headers = { "access-control-allow-origin": "*" };
@@ -31,6 +31,34 @@ async function standInParcel(page: Page): Promise<void> {
         pnu,
         legal_dong: { name: "가상도 가상시 가상동" },
         characteristics: { area_m2: 330.5, land_category: "공장용지" },
+      },
+    }),
+  );
+  const building = (n: number, floor_area_m2: number) => ({
+    id: `00000000-0000-8000-8000-00000000000${n}`,
+    parcel_id: "00000000-0000-8000-8000-000000000009",
+    register_pk: `99999-${n}`,
+    purpose_code: "17000",
+    purpose_name: "공장",
+    structure_code: null,
+    floor_area_m2,
+    stories: 2,
+    below_ground_floors: 0,
+    has_rooftop: false,
+    rooftop_usage: [],
+    built_year: 2001,
+    floors: [],
+    units: [],
+  });
+  await page.route(`**/v1/buildings/by-pnu/${pnu}?*`, (route) =>
+    route.fulfill({
+      headers,
+      json: {
+        schema_version: "foundation-platform.building_by_pnu_profile.v4",
+        pnu,
+        source: { table: "gold.building_panel", iceberg_snapshot_id: "1" },
+        buildings: [building(1, 1200), building(2, 350), building(3, 20)],
+        unlinked_units: [],
       },
     }),
   );
@@ -79,6 +107,12 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await member.getByLabel("매물 주소").fill("가상동 1");
     await member.getByRole("button", { name: "가상도 가상시 가상동 1", exact: true }).click();
     await expect(member.getByText("330.5㎡ (100.0평) · 공장용지")).toBeVisible();
+    // Every building the register names is offered; the one that is not is taken off.
+    await expect(member.getByText("내놓는 것: 건물 3동")).toBeVisible();
+    await member.getByRole("checkbox", { name: /연면적 20㎡/ }).uncheck();
+    await expect(member.getByText("내놓는 것: 건물 2동")).toBeVisible();
+    await member.getByText("시설 정보 적기 (선택)").first().click();
+    await member.getByLabel("층고 (m)").first().fill("8.5");
     await member.locator("#category").selectOption("factory");
     await member.locator("#deal_type").selectOption("sale");
     await member.locator("#sale_price_krw").fill("1234567000");
@@ -99,6 +133,9 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(member.getByAltText("매물 사진 2")).toHaveCount(0);
     await member.getByRole("button", { name: "매물 등록" }).click();
     await expect(member.getByRole("heading", { name: "매물 고치기" })).toBeVisible();
+    await expect(member.getByText("내놓는 것: 건물 2동")).toBeVisible();
+    await expect(member.getByRole("checkbox", { name: /연면적 20㎡/ })).not.toBeChecked();
+    await expect(member.getByText("시설 정보 1개 적음")).toBeVisible();
     await shows(member, member.locator("fieldset"));
   });
 

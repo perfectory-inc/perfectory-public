@@ -36,6 +36,7 @@ import {
 } from "@/lib/map/zoning-families";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
+import { useBuildingWords } from "./building-words";
 import { ParcelCourtAuctionCard } from "./court-auction";
 import { ParcelListingsCard } from "./listings";
 import { ParcelPublicAuctionCard } from "./public-auction";
@@ -661,6 +662,7 @@ function BuildingsSection({
   landRights: number;
 }) {
   const t = useTranslations("panels.parcel.summary");
+  const words = useBuildingWords();
   const { push } = usePanelStack();
   return (
     <div>
@@ -670,29 +672,15 @@ function BuildingsSection({
           note={t("buildings.source")}
         >
           <ul className="flex flex-col gap-2">
-            {buildings.map((b) => (
-              <li key={b.id} className="rounded-md border border-hairline px-3 py-2 text-body-sm">
-                <div className="font-semibold text-ink">
-                  {[b.name, b.purpose].filter(Boolean).join(" · ") || t("buildings.fallbackName")}
-                </div>
-                <div className="text-muted">
-                  {[
-                    b.structure,
-                    b.total_area_m2 != null
-                      ? t("buildings.floorArea", { area: formatAreaM2(b.total_area_m2) })
-                      : null,
-                    b.stories != null
-                      ? b.below_ground_floors
-                        ? t("buildings.stories", { above: b.stories, below: b.below_ground_floors })
-                        : t("buildings.storiesAbove", { above: b.stories })
-                      : null,
-                    b.built_year != null ? t("buildings.builtYear", { year: b.built_year }) : null,
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </div>
-              </li>
-            ))}
+            {buildings.map((b) => {
+              const { name, facts } = words(b);
+              return (
+                <li key={b.id} className="rounded-md border border-hairline px-3 py-2 text-body-sm">
+                  <div className="font-semibold text-ink">{name}</div>
+                  <div className="text-muted">{facts}</div>
+                </li>
+              );
+            })}
           </ul>
           <div className="flex gap-2">
             <button
