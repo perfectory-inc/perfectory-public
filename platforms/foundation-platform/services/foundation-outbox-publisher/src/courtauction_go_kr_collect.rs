@@ -13,7 +13,9 @@
 //! - no hours of its own: it asks at any hour;
 //! - the run's time budget (`collection.session.run_time_budget_seconds`) is the only thing that
 //!   ends the asking early; the pages it left are asked again by the next run. A run that got no
-//!   answer at all fails, which is what the readiness report and the unit's failure alert read.
+//!   answer at all fails, which is what the readiness report and the unit's failure alert read; so does
+//!   one whose item search of the whole country held no property, which lands none of it. A run whose
+//!   lists were not read to the end, or whose document viewer refused it, ends with a warning.
 //!
 //! Each search's answers of one run land as one gzip JSON Lines Bronze object, one line per page:
 //! the request body, the HTTP status and the response body as received. The Silver load
@@ -447,12 +449,35 @@ pub(crate) async fn collect(
                 break;
             }
         }
+        if role == "item_search" && complete && result.rows == 0 {
+            // Tens of thousands are in progress on any day: none is no list, and the Silver load would read a complete
+            // pass that ended them all.
+            result.lines.clear();
+            result.failed.push(FailedPage {
+                condition: BTreeMap::new(),
+                page_no: 1,
+                reason: "the whole country held no property in progress".to_owned(),
+            });
+            complete = false;
+        }
         result.complete = complete;
         if stop.is_some() {
             break;
         }
     }
     Ok((results, stop))
+}
+
+/// The searches of a run not read to their end, for the run's warning.
+pub(crate) fn unread_lists(
+    contract: &SourceContract,
+    results: &BTreeMap<&'static str, SearchResult>,
+) -> Vec<&'static str> {
+    searches(contract)
+        .into_iter()
+        .map(|(role, _)| role)
+        .filter(|role| !results.get(role).is_some_and(|result| result.complete))
+        .collect()
 }
 
 /// The run's id and every object's `source_snapshot_id`: when the run started.
@@ -784,10 +809,11 @@ async fn run_specs(
         http: specs::http_client(item)?,
         prefix: item.prefix()?,
         storage,
-        captcha_seen: std::sync::atomic::AtomicBool::new(false),
+        refused: std::sync::atomic::AtomicBool::new(false),
     };
     let (result, stop) = specs::collect_specs(&on, asking, deadline, &wanted, Utc::now).await?;
     let mut report = json!(result);
+    report["refused"] = json!(on.refused);
     report["offered"] = json!(candidates);
     report["frontier"] = json!(wanted.len());
     println!("courtauction.go.kr sale specifications: {report}");
@@ -917,6 +943,11 @@ pub async fn run() -> anyhow::Result<()> {
         .iter()
         .map(|(role, pages)| (*role, pages.as_slice()))
         .collect();
+    let unread = unread_lists(&contract, &results);
+    let no_property = stop.is_none()
+        && results
+            .get("item_search")
+            .is_some_and(|result| result.rows == 0);
     let lists_night = night_summary(
         asking.tally.counts(),
         &pool.sessions(),
@@ -1272,7 +1303,25 @@ pub async fn run() -> anyhow::Result<()> {
             counts.renewals
         );
     }
-    foundation_publisher_core::pipes::outcome(
+    if no_property {
+        bail!("courtauction.go.kr: the item search read no property in the whole country, so it is no list; the rest of the run landed");
+    }
+    let mut warnings = Vec::new();
+    if !unread.is_empty() {
+        warnings.push(format!(
+            "lists not read to their end: {} ({} blocks, {} failed)",
+            unread.join(", "),
+            counts.blocks,
+            counts.failed
+        ));
+    }
+    if specs_report["refused"] == JsonValue::Bool(true) {
+        warnings.push(
+            "the court's document viewer refused the run: no further specification was asked"
+                .to_owned(),
+        );
+    }
+    foundation_publisher_core::pipes::outcome_warned(
         if objects
             .iter()
             .any(|o| o["written"] == JsonValue::Bool(true))
@@ -1282,6 +1331,9 @@ pub async fn run() -> anyhow::Result<()> {
             "unchanged"
         },
         None,
+        (!warnings.is_empty())
+            .then(|| warnings.join("; "))
+            .as_deref(),
     );
     Ok(())
 }
