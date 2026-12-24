@@ -182,7 +182,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 /// ([`registry_stage::served`]): the one place it is chosen. Every reader takes it from the
 /// release's commit (`gold_versions_support::served_edition`).
 fn choose_edition(
-    connection: &duckdb::Connection,
+    connection: &foundation_publisher_silver::duckdb::Connection,
     source: &Source<'_>,
     from: Option<&str>,
 ) -> anyhow::Result<registry_stage::Served> {

@@ -53,7 +53,7 @@ pub(super) async fn run(
         pins,
         shadow,
         ..
-    } = plan(table, kind.lane, &stage.inputs(), String::new()).await?;
+    } = plan(table, kind.lane, &stage.inputs()).await?;
     ensure!(
         !rehearsal,
         "{table} is built whole and serves no tiles: there is no rehearsal of it"
