@@ -1,0 +1,14 @@
+.gate {
+  box-sizing: border-box;
+  max-width: 420px;
+  margin: 0 auto;
+  padding: 20vh 16px 24px;
+}
+
+.gate__words {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
