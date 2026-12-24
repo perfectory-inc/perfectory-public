@@ -35,6 +35,29 @@ fn a_definition_past_the_closed_list_is_refused() {
 }
 
 #[test]
+fn sql_that_reads_what_the_definition_does_not_give_is_refused() {
+    for (sql, taken) in [
+        (
+            "WITH newest AS (SELECT * FROM registers) SELECT * FROM newest, unnest([1]) one(n)",
+            true,
+        ),
+        ("SELECT * FROM lakehouse.gold.place_id_registry", false),
+        (
+            "SELECT * FROM registers WHERE pnu IN (SELECT pnu FROM gold.place_id_registry)",
+            false,
+        ),
+        ("SELECT * FROM served", false),
+        ("SELECT * FROM 'other.parquet'", false),
+        ("SELECT * FROM iceberg_scan('s3://other')", false),
+        ("SELECT 1; SELECT 2 FROM served", false),
+        ("DROP TABLE registers", false),
+    ] {
+        let read = DatasetStage::of(DEFINITION, &[("document.sql", sql)]);
+        assert_eq!(read.is_ok(), taken, "{sql}: {read:?}");
+    }
+}
+
+#[test]
 fn a_lookup_is_refused_without_a_key_the_parcels_rows_hold_or_under_a_taken_name() {
     let definition = include_str!("../../../../../datasets/by-pnu/parcel-land/dataset.yaml");
     let files = [
