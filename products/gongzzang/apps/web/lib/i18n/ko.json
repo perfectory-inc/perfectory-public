@@ -151,22 +151,21 @@
       "title": "매물 고치기",
       "description": "사진 순서의 첫 장이 대표 사진이에요. 공개된 직거래 매물은 바로 바뀌고, 매물 주소나 내놓는 것을 바꾸면 다시 검토를 받아요.",
       "loadError": "매물을 불러오지 못했어요",
-      "status": "상태 {status}",
-      "rejectionReason": "반려 사유: {reason}",
-      "previousRejectionReason": "직전 반려 사유: {reason}",
+      "rejectionReason": "돌려보낸 이유: {reason}",
+      "previousRejectionReason": "지난번에 돌려보낸 이유: {reason}",
       "statusValues": {
-        "draft": "초안",
-        "in_review": "검토 대기",
-        "rejected": "반려",
-        "published": "게시",
-        "paused": "멈춤(사무소·사업자가 멈춘 동안)",
-        "closed": "내림"
+        "draft": "아직 안 올렸어요",
+        "in_review": "검토하고 있어요",
+        "rejected": "검토에서 돌려보냈어요",
+        "published": "올라가 있어요",
+        "paused": "사무소·사업자가 멈춰서 잠시 내려가 있어요",
+        "closed": "닫았어요"
       },
       "notFound": "매물을 찾을 수 없어요. 내 매물이 맞는지 확인해 주세요."
     },
     "myListings": {
       "title": "내 매물",
-      "description": "내가 올린 매물이에요. 중개사무소 매물은 바로 올리고, 직거래 매물은 검토를 요청해요. 반려된 매물은 고친 뒤 다시 요청해요.",
+      "description": "내가 올린 매물이에요. 중개사무소 매물은 바로 올리고, 직거래 매물은 검토를 요청해요. 돌려보낸 매물은 고친 뒤 다시 요청해요.",
       "new": "매물 올리기",
       "loadError": "내 매물을 불러오지 못했어요",
       "tabsLabel": "매물 범위",
@@ -191,7 +190,7 @@
       "submit": "검토 요청",
       "publish": "바로 올리기",
       "close": "닫기",
-      "withdraw": "심사 거두기",
+      "withdraw": "검토 거두기",
       "discard": "지우기",
       "submitDone": "검토를 요청했어요",
       "confirmSubmit": {
@@ -206,7 +205,7 @@
       },
       "publishDone": "매물을 올렸어요",
       "closeDone": "매물을 닫았어요",
-      "withdrawDone": "심사를 거뒀어요",
+      "withdrawDone": "검토를 거뒀어요",
       "discardDone": "매물을 지웠어요",
       "moved": "그사이 매물이 바뀌었어요. 새로 불러왔으니 다시 해 주세요.",
       "confirmClose": {
@@ -215,12 +214,12 @@
           "description": "닫으면 매물 목록과 지도에서 바로 내려가요. 다시 올리려면 고친 뒤 다시 올려요."
         },
         "withdraw": {
-          "title": "심사를 거둘까요?",
+          "title": "검토를 거둘까요?",
           "description": "검토를 멈추고 올리지 않아요. 고치면 다시 검토를 요청할 수 있어요."
         },
         "discard": {
           "title": "매물을 지울까요?",
-          "description": "아직 올리지 않은 매물이에요. 지워도 내 매물에 내림으로 남고, 고치면 다시 올릴 수 있어요."
+          "description": "아직 올리지 않은 매물이에요. 지워도 내 매물 맨 아래에 남고, 고치면 다시 올릴 수 있어요."
         },
         "cancel": "그대로 두기"
       },
@@ -277,6 +276,8 @@
       "find": "호 번호로 찾기",
       "found": "찾은 호",
       "chosen": "고른 호",
+      "more": "더 고르기",
+      "fold": "목록 접기",
       "remove": "{name} 빼기",
       "none": "그 번호의 호를 찾지 못했어요",
       "rest": "{count, number}개가 더 있어요. 번호를 더 적으면 찾아 드려요.",
@@ -362,7 +363,7 @@
       "plain": "검토가 끝났어요."
     },
     "rejected": {
-      "title": "매물이 반려됐어요",
+      "title": "매물을 검토에서 돌려보냈어요",
       "description": "고칠 곳을 매물에 적어 두었어요. 고쳐서 다시 요청할 수 있어요.",
       "stillShown": "고칠 곳을 매물에 적어 두었어요. 고쳐서 다시 요청할 수 있어요. 지금 공개된 내용은 그대로예요."
     },
@@ -429,7 +430,7 @@
       "groupHeader": "{label} ({count})",
       "kind": {
         "listing_approved": "매물 승인",
-        "listing_rejected": "매물 반려",
+        "listing_rejected": "매물 돌려보냄",
         "listing_report_decided": "신고 결과",
         "listing_taken_down": "매물 내림",
         "listing_warned": "경고",

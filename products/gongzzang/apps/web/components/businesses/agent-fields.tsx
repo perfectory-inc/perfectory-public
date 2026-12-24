@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { type Dispatch, type SetStateAction, useState } from "react";
 
+import { refusalOf } from "@/lib/api/refusal";
 import { claimRefusal } from "@/lib/members/brokerages";
 import {
   type BusinessAgent,
@@ -43,6 +44,10 @@ export function DocumentUpload({
   const [refusal, setRefusal] = useState<string | null>(null);
   const upload = useMutation({
     mutationFn: (file: File) => uploadBusinessDocument(kind, file, listingId),
+    // 방금 저장한 매물은 몇 초 뒤에야 회원 서비스가 안다. 새 매물 서비스가 사건 상자를 없앨 때 지운다.
+    retry: (tried, error) =>
+      tried < 5 && String(refusalOf(error).type).endsWith("/document-listing"),
+    retryDelay: 2_000,
     onMutate: () => setRefusal(null),
     onSuccess: onUploaded,
     onError: async (error) => setRefusal(await claimRefusal(error)),

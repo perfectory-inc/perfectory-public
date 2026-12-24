@@ -37,6 +37,8 @@ export const ROUTES = {
     new: "/listings/new",
     detail: (id: string) => `/listings/${id}` as const,
     edit: (id: string) => `/listings/${id}/edit` as const,
+    /** The same screen with its review request open. */
+    submit: (id: string) => `/listings/${id}/edit?submit` as const,
   },
   /** 산업단지 목록·검색 (`(authenticated)/complexes/page.tsx`). 단지 상세는 경로가 아니라
    * 패널 스택(`?p=complex:<lakehouse id>.summary`)이라 detail 자리가 없다. */

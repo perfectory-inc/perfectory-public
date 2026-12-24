@@ -10,8 +10,12 @@ import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const act = vi.fn();
+const upload = vi.fn();
 vi.mock("@/lib/api/api-proxy-client.generated", () => ({
-  apiProxyClient: { listingAct: { postJson: (...args: unknown[]) => act(...args) } },
+  apiProxyClient: {
+    listingAct: { postJson: (...args: unknown[]) => act(...args) },
+    businessDocument: { postJson: () => upload() },
+  },
 }));
 
 const toastError = vi.hoisted(() => vi.fn());
@@ -28,6 +32,7 @@ function show(
   status: Listing["status"],
   published_at: string | null,
   transaction_method = "direct",
+  submitting = false,
 ): void {
   const listing = {
     listing_id: ID,
@@ -39,7 +44,7 @@ function show(
   render(
     <QueryClientProvider client={new QueryClient()}>
       <NextIntlClientProvider locale="ko" messages={koMessages}>
-        <ListingActions listing={listing} />
+        <ListingActions listing={listing} submitting={submitting} />
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );
@@ -56,6 +61,35 @@ it("a listing a report took down says why it does not come back", async () => {
   );
 });
 
+it("a direct listing just saved asks for its deed, and can be left for later", () => {
+  show("draft", null, "direct", true);
+  const dialog = screen.getByRole("dialog", { name: "소유 확인 서류를 올려 주세요" });
+  fireEvent.click(within(dialog).getByText("나중에", { selector: "button" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(act).not.toHaveBeenCalled();
+});
+
+it("a deed sent before the member service knows the listing is sent again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const type = "https://gongzzang.com/errors/document-listing";
+  const refused = async () => Response.json({ type, title: "내 매물에만" }, { status: 422 });
+  upload.mockImplementationOnce(() =>
+    ky.post("https://gongzzang.invalid", { fetch: refused, retry: 0 }).json(),
+  );
+  upload.mockResolvedValue({ document_id: "d" });
+  show("draft", null, "direct", true);
+  const deed = new File(["%PDF"], "deed.pdf", { type: "application/pdf" });
+  const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+  fireEvent.change(input, { target: { files: [deed] } });
+  await waitFor(() => expect(upload).toHaveBeenCalledTimes(1));
+  await vi.advanceTimersByTimeAsync(2_500);
+  await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+  const send = within(screen.getByRole("dialog")).getByRole("button", { name: "검토 요청" });
+  await waitFor(() => expect(send).toHaveProperty("disabled", false));
+  expect(screen.queryByText("내 매물에만")).toBeNull();
+  vi.useRealTimers();
+});
+
 describe("closing a listing", () => {
   beforeEach(() => {
     act.mockReset();
@@ -68,7 +102,7 @@ describe("closing a listing", () => {
     ["in_review", PUBLISHED, "닫기"],
     ["rejected", PUBLISHED, "닫기"],
     ["draft", PUBLISHED, "닫기"],
-    ["in_review", null, "심사 거두기"],
+    ["in_review", null, "검토 거두기"],
     ["rejected", null, "지우기"],
     ["draft", null, "지우기"],
   ] as const)("of a listing %s (published %s) says %s", async (status, published, words) => {

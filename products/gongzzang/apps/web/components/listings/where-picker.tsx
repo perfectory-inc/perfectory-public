@@ -3,7 +3,7 @@
 import { Button, Checkbox, Field, Input, NativeSelect } from "@gongzzang/ui";
 import { ChevronDown, X } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { NumberInput } from "@/components/listings/asset-options";
 import { Question } from "@/components/listings/question";
 import { Facts } from "@/components/panels/facts";
@@ -44,7 +44,8 @@ const NOTHING: BuildingsResponse = { buildings: [], unlinked_units: [] };
 
 /**
  * Where in the address the part offered is: its buildings, floors and units as the register names them, in one list of
- * which any line can be picked. Only of a building it does not divide into units are an area and a number written.
+ * which any line can be picked. Once a unit is, the list folds behind what was picked. Only of a building it does not
+ * divide into units are an area and a number written.
  */
 export function WherePicker({
   pnu,
@@ -67,14 +68,29 @@ export function WherePicker({
   const t = useTranslations("listingForm.where");
   const tError = useTranslations("listingForm.errors");
   const { floorText } = useUnitWords();
-  const [typed, setTyped] = useState("");
   const lines = linesOf(register, floorText);
   const picked = pickedOf(lines, assets);
   const [only] = assets.length === 1 ? assets : [];
   const said = only?.part ?? {};
-  const say = (to: Picked, written: Said = said) =>
+  const [folded, setFolded] = useState(true);
+  // The floors picked of a building not divided are said by the list alone.
+  const folds = ({ units, floors }: Picked) => units.size > 0 && floors.size === 0;
+  const more = useRef<HTMLButtonElement>(null);
+  const [justFolded, setJustFolded] = useState(false);
+  useEffect(() => {
+    if (!justFolded) return;
+    setJustFolded(false);
+    // The line pressed is gone, and with it, on a long list, the place on the page: Safari does not keep it.
+    more.current?.focus({ preventScroll: true });
+    more.current?.scrollIntoView({ block: "center" });
+  }, [justFolded]);
+  const say = (to: Picked, written: Said = said) => {
+    if (!folds(picked) && folds(to)) {
+      setFolded(true);
+      setJustFolded(true);
+    }
     onChange(assetsFor(lines, to, written, pnu, [...assets, ...was(pnu)]));
-  const units = lines.flatMap(unitsIn);
+  };
   const [line] = lines;
   const unsaid = missing ? unsaidOf(assets) : undefined;
   const single = lines.length === 1 && line ? line : undefined;
@@ -85,6 +101,47 @@ export function WherePicker({
       error={unsaid && tError(unsaid)}
     >
       <PickedUnits lines={lines} picked={picked} assets={assets} onChange={say} />
+      {folds(picked) && (
+        <Button
+          ref={more}
+          type="button"
+          variant="secondary"
+          size="sm"
+          className="self-start"
+          aria-expanded={!folded}
+          onClick={() => setFolded(!folded)}
+        >
+          {t(folded ? "more" : "fold")}
+        </Button>
+      )}
+      {!(folded && folds(picked)) && <Everything lines={lines} picked={picked} onChange={say} />}
+      {only && isBuilding(only) && !single?.divided && (
+        <PartFields
+          said={said}
+          hint={single ? undefined : t("some")}
+          onChange={(to) => say(picked, { ...said, ...to })}
+        />
+      )}
+    </Question>
+  );
+}
+
+/** All that can be picked, or of many units those a number typed finds. */
+function Everything({
+  lines,
+  picked,
+  onChange,
+}: {
+  lines: readonly BuildingLine[];
+  picked: Picked;
+  onChange: (picked: Picked) => void;
+}): React.ReactElement {
+  const t = useTranslations("listingForm.where");
+  const [typed, setTyped] = useState("");
+  const units = lines.flatMap(unitsIn);
+  const [line] = lines;
+  return (
+    <>
       {units.length > SHOWN && (
         <Input
           type="search"
@@ -101,10 +158,10 @@ export function WherePicker({
           units={units}
           typed={typed}
           picked={picked}
-          onPress={(unit) => say(pressUnits(picked, [unit]))}
+          onPress={(unit) => onChange(pressUnits(picked, [unit]))}
         />
-      ) : single ? (
-        <Floors line={single} picked={picked} onChange={say} />
+      ) : lines.length === 1 && line ? (
+        <Floors line={line} picked={picked} onChange={onChange} />
       ) : (
         <ul className="divide-y divide-hairline">
           {lines.map((building) => (
@@ -112,19 +169,12 @@ export function WherePicker({
               key={building.building?.register_pk ?? ""}
               line={building}
               picked={picked}
-              onChange={say}
+              onChange={onChange}
             />
           ))}
         </ul>
       )}
-      {only && isBuilding(only) && !single?.divided && (
-        <PartFields
-          said={said}
-          hint={single ? undefined : t("some")}
-          onChange={(to) => say(picked, { ...said, ...to })}
-        />
-      )}
-    </Question>
+    </>
   );
 }
 
@@ -385,24 +435,27 @@ function PickedUnits({
 }): React.ReactElement | null {
   const t = useTranslations("listingForm.where");
   const words = useUnitWords();
-  const groups = unitGroups(lines, picked.units).map(({ whole, units }) => ({
-    ids: units.map(({ id }) => id),
-    name: words.group({ whole, units }).name,
-  }));
+  const groups = unitGroups(lines, picked.units).map(({ whole, units }) => {
+    const { name, facts } = words.group({ whole, units });
+    return { ids: units.map(({ id }) => id), name, facts };
+  });
   const named = new Set(groups.flatMap(({ ids }) => ids));
   // One the register no longer names.
   const gone = assets
     .filter(isUnit)
     .flatMap(({ unit_id }) => (unit_id && !named.has(unit_id) ? [unit_id] : []))
-    .map((id, at) => ({ ids: [id], name: t("unnamed", { n: at + 1 }) }));
+    .map((id, at) => ({ ids: [id], name: t("unnamed", { n: at + 1 }), facts: [] }));
   if (groups.length + gone.length === 0) return null;
   return (
-    <ul aria-label={t("chosen")} className="flex flex-wrap gap-2">
-      {[...groups, ...gone].map(({ ids, name }) => (
-        <li key={ids[0]}>
+    <ul aria-label={t("chosen")} className="divide-y divide-hairline">
+      {[...groups, ...gone].map(({ ids, name, facts }) => (
+        <li key={ids[0]} className="flex items-center justify-between gap-3 py-1 text-body-sm">
+          <span className="min-w-0">
+            <Facts of={[name, ...facts]} />
+          </span>
           <Button
             type="button"
-            variant="secondary"
+            variant="ghost"
             size="sm"
             aria-label={t("remove", { name })}
             onClick={() =>
@@ -412,7 +465,6 @@ function PickedUnits({
               })
             }
           >
-            {name}
             <X className="size-4" aria-hidden="true" />
           </Button>
         </li>

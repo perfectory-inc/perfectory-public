@@ -23,7 +23,9 @@ vi.mock("@/components/listings/listing-card", () => ({
 }));
 vi.mock("@/components/listings/listing-actions", () => ({
   ListingActions: () => null,
-  ListingStatus: ({ listing }: { listing: { listing_id: string } }) => <p>{listing.listing_id}</p>,
+  RejectionReason: ({ listing }: { listing: { listing_id: string } }) => (
+    <p>{listing.listing_id}</p>
+  ),
 }));
 
 /** Every sentinel a list watches is in view at once, as it is at the foot of a list that did not grow. */

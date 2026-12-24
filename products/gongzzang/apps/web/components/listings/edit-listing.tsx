@@ -13,7 +13,14 @@ import { ListingActions, ListingStatus } from "@/components/listings/listing-act
 import { ListingForm } from "@/components/listings/listing-form";
 import { fetchNewestListing, newestListingKey } from "@/lib/listings/mutations";
 
-export function EditListing({ id }: { id: string }): React.ReactElement {
+export function EditListing({
+  id,
+  submitting,
+}: {
+  id: string;
+  /** It was just saved: its review request is open. */
+  submitting: boolean;
+}): React.ReactElement {
   const t = useTranslations("listingForm.editPage");
   const newest = useQuery({
     queryKey: newestListingKey(id),
@@ -26,7 +33,7 @@ export function EditListing({ id }: { id: string }): React.ReactElement {
         <>
           <div className="mb-4 flex items-start justify-between gap-4">
             <ListingStatus listing={held.listing} rejectionReason={held.rejection_reason} />
-            <ListingActions listing={held.listing} />
+            <ListingActions listing={held.listing} submitting={submitting} />
           </div>
           <ListingForm key={held.listing.version} held={held} />
         </>

@@ -117,7 +117,10 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(member.locator("#lister")).toContainText("직거래");
     await standInParcel(member);
     await member.getByText("공장", { exact: true }).click();
+    // How much is asked once it is known of what: till then neither the price nor whether it can be talked over.
+    await expect(member.getByText("가격을 협의할 수 있어요")).toHaveCount(0);
     await member.getByText("매매", { exact: true }).click();
+    await expect(member.getByText("가격을 협의할 수 있어요")).toBeVisible();
     await member.getByLabel("매물 주소").fill("가상동 1");
     await member.getByRole("button", { name: "가상도 가상시 가상동 1", exact: true }).click();
     await expect(member.getByText("330.5㎡ (100.0평) · 공장용지")).toBeVisible();
@@ -163,7 +166,10 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await member.getByRole("button", { name: "매물 등록" }).click();
     await expect(member.getByText("국세청에 폐업으로 나와 매물을 올릴 수 없어요")).toBeVisible();
     await member.getByRole("button", { name: "매물 등록" }).click();
+    // A direct listing asks for its deed as soon as it is saved, and is saved even when that waits.
+    await member.getByRole("dialog").getByRole("button", { name: "나중에" }).first().click();
     await expect(member.getByRole("heading", { name: "매물 고치기" })).toBeVisible();
+    await expect(member.getByText("아직 안 올렸어요", { exact: true })).toBeVisible();
     await expect(offered.getByRole("radio", { name: "호실·일부" })).toBeChecked();
     await expect(member.getByRole("checkbox", { name: /연면적 1,200㎡/ })).toBeChecked({ indeterminate: true });
     await expect(member.getByRole("checkbox", { name: /연면적 20㎡/ })).not.toBeChecked();
@@ -177,13 +183,11 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await member.getByRole("button", { name: "검토 요청" }).click();
     const dialog = member.getByRole("dialog");
     const send = dialog.getByRole("button", { name: "검토 요청" });
-    // The member service hears of a new listing at the relay's next look (5 s); until then its deed is asked for again.
-    await expect(async () => {
-      await dialog.locator('input[type="file"]').first().setInputFiles(await picture(member));
-      await expect(send).toBeEnabled({ timeout: 3_000 });
-    }).toPass({ timeout: 30_000 });
+    // The member service hears of a new listing at the relay's next look (5 s); until then the screen sends it again.
+    await dialog.locator('input[type="file"]').first().setInputFiles(await picture(member));
+    await expect(send).toBeEnabled({ timeout: 30_000 });
     await send.click();
-    await expect(member.getByText("상태 검토 대기")).toBeVisible();
+    await expect(member.getByText("검토하고 있어요", { exact: true })).toBeVisible();
   });
 
   const visitor = await person(browser, refused);
