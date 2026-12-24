@@ -662,7 +662,17 @@ pub(crate) async fn upload(
     if photo.is_empty() {
         return Err(Reason::PhotoEmpty.into());
     }
-    let member_id = caller.member_id;
+    let read = take(&state, caller.member_id, media_type, photo).await?;
+    Ok((StatusCode::CREATED, Json(read)))
+}
+
+/// Keeps `photo` as `member_id`'s certificate, painted, and answers what it reads, or what the same photo read before.
+pub(crate) async fn take(
+    state: &AppState,
+    member_id: Uuid,
+    media_type: &str,
+    photo: axum::body::Bytes,
+) -> Answer<Value> {
     let (sha256, floor) = (sha256(&photo), state.queries.certificate_confidence_floor);
     let before: Option<(Uuid, Option<String>, Value)> = sqlx::query_as(
         "SELECT certificate_id, unread_reason, evidence FROM member.business_certificate \
@@ -674,8 +684,7 @@ pub(crate) async fn upload(
     .fetch_optional(&state.pool)
     .await?;
     if let Some((certificate_id, unread, evidence)) = before {
-        let read = answer(certificate_id, unread.as_deref(), &evidence, floor);
-        return Ok((StatusCode::CREATED, Json(read)));
+        return Ok(answer(certificate_id, unread.as_deref(), &evidence, floor));
     }
     if papers::reading_is_spent(&state.pool, member_id, state.queries.days_reading).await? {
         return Err(Reason::TooManyUploads.into());
@@ -711,10 +720,9 @@ pub(crate) async fn upload(
         source: "upload",
     };
     let reading = read(&paper.lines);
-    let (certificate_id, unread) = keep(&state, member_id, &file, &paper, &reading).await?;
+    let (certificate_id, unread) = keep(state, member_id, &file, &paper, &reading).await?;
     let evidence = evidence(&paper.lines, &reading);
-    let read = answer(certificate_id, unread, &evidence, floor);
-    Ok((StatusCode::CREATED, Json(read)))
+    Ok(answer(certificate_id, unread, &evidence, floor))
 }
 
 /// Counts one more upload by `member_id` in `tx`, a certificate's or the document's whose photo will be `document`, or

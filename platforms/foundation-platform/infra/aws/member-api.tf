@@ -445,7 +445,7 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_PAPERS", value = local.papers_url },
-        # One-off (paper_check.rs): goes with it once the log says what came of the synthetic papers.
+        # Each start sends synthetic papers and a claim a member's way, to the tax office's answer (paper_check.rs).
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CHECK_PAPERS", value = "true" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER", value = "s3://${data.aws_s3_bucket.audit.id}/${local.erasure_ledger.requests_prefix}" },

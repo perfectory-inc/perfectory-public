@@ -4,7 +4,14 @@
 
 mod shared;
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{
+    collections::BTreeSet,
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc,
+    },
+    time::Duration,
+};
 
 use anyhow::Context as _;
 use async_trait::async_trait;
@@ -20,10 +27,11 @@ use foundation_disposable_database::{
 };
 use foundation_identity_token::IdentityTokenVerifier;
 use foundation_member_api::{
+    business::{Asked, BusinessRegistry, Registered},
     certificate::{Line, TextReader},
     erasure::ErasureLedger,
     link::ZitadelLogins,
-    openapi_document,
+    openapi_document, paper_check,
     papers::{self, open, Area, PaperStore},
     roster::PgRealEstateBrokerRoster,
     router, schema,
@@ -577,7 +585,7 @@ async fn the_synthetic_papers_go_a_members_way_and_are_looked_at_again() -> Test
         ));
         state.synthetic = Arc::new([("load-sub".to_owned(), "load".to_owned())].into());
         let painting = tokio::spawn(foundation_member_api::papers::mask_arrived(state.clone()));
-        let reports = foundation_member_api::paper_check::check(&state).await?;
+        let reports = paper_check::check(&state).await?;
         painting.abort();
         let seen: Vec<_> = reports
             .iter()
@@ -599,6 +607,92 @@ async fn the_synthetic_papers_go_a_members_way_and_are_looked_at_again() -> Test
             ],
             "{reports:?}"
         );
+        Ok(())
+    })
+    .await
+}
+
+/// A reader that finds a corporation's certificate on every page.
+struct ReadsACertificate;
+
+#[async_trait]
+impl TextReader for ReadsACertificate {
+    async fn lines(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
+        let line = |text: &str| Line {
+            text: text.to_owned(),
+            confidence: 99.0,
+            ..Line::default()
+        };
+        Ok(Some(
+            [
+                "등록번호 : 000-00-00001",
+                "법인명(단체명) : 주식회사합성",
+                "대표자 : 합성대표",
+                "개업연월일 : 2025년 03월 04일",
+                "법인등록번호 : 110111-0123456",
+                "사업장 소재지 : 예시도 예시시 예시로 1",
+                "사업의 종류 : 업태 제조업 종목 합성부품",
+            ]
+            .map(line)
+            .into(),
+        ))
+    }
+}
+
+/// A tax office that holds no business, or does not answer: how often it was asked.
+#[derive(Default)]
+struct HoldsNone {
+    silent: AtomicBool,
+    asked: AtomicUsize,
+}
+
+#[async_trait]
+impl BusinessRegistry for HoldsNone {
+    async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        anyhow::ensure!(!self.silent.load(Ordering::SeqCst), "synthetic");
+        anyhow::ensure!(
+            (asked.business_no, asked.name, asked.corp_no)
+                == ("0000000001", "합성대표", "1101110123456")
+        );
+        Ok(Registered::NoMatch)
+    }
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn the_synthetic_claim_is_refused_by_the_tax_office_and_starts_do_not_add_up() -> TestResult {
+    run_in_production_database("member_claim_check", |admin| async move {
+        let pool = login(&admin, "foundation_member").await?;
+        let issuer = issuer().await;
+        let (mut state, _) = parts(pool.clone(), &issuer.uri(), &issuer.uri())?;
+        let office = Arc::new(HoldsNone::default());
+        state.papers = Arc::new(shared::papers(
+            Arc::new(MemoryPapers::default()),
+            Arc::new(ReadsACertificate),
+        ));
+        state.vault = Arc::new(Plain);
+        state.registry = Some(office.clone());
+        state.synthetic = Arc::new([("load-sub".to_owned(), "load".to_owned())].into());
+        office.silent.store(true, Ordering::SeqCst);
+        assert_eq!(paper_check::claim(&state).await?, "tax_office_no_answer");
+        office.silent.store(false, Ordering::SeqCst);
+        let a_day = schema()?["x-member"]["claims"]["failures_per_day"]
+            .as_i64()
+            .ok_or("no limit")?;
+        for _ in 0..a_day {
+            assert_eq!(paper_check::claim(&state).await?, "no_match");
+        }
+        let asked = office.asked.load(Ordering::SeqCst);
+        assert_eq!(paper_check::claim(&state).await?, "too_many_today");
+        assert_eq!(office.asked.load(Ordering::SeqCst), asked, "it is asked no more that day");
+        // One certificate however often the service starts, and no claim for staff to see.
+        let kept: (i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM member.business_certificate), (SELECT count(*) FROM member.business_claim)",
+        )
+        .fetch_one(&admin)
+        .await?;
+        assert_eq!(kept, (1, 0));
         Ok(())
     })
     .await
@@ -703,8 +797,8 @@ struct Plain;
 
 #[async_trait]
 impl Vault for Plain {
-    async fn seal(&self, _: Uuid, _: &str, _: Uuid, _: &str) -> anyhow::Result<Vec<u8>> {
-        anyhow::bail!("unused")
+    async fn seal(&self, _: Uuid, _: &str, _: Uuid, value: &str) -> anyhow::Result<Vec<u8>> {
+        Ok(value.as_bytes().to_vec())
     }
     async fn open(&self, _: Uuid, _: &str, _: Uuid, sealed: &[u8]) -> anyhow::Result<String> {
         Ok(std::str::from_utf8(sealed)?.to_owned())
@@ -712,8 +806,12 @@ impl Vault for Plain {
     async fn lookup(&self, _: &str) -> anyhow::Result<Vec<u8>> {
         anyhow::bail!("unused")
     }
-    async fn identity(&self, _: &str) -> anyhow::Result<Vec<u8>> {
-        anyhow::bail!("unused")
+    async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>> {
+        let mut hmac = vec![0_u8; 32];
+        for (at, byte) in ci.bytes().enumerate() {
+            hmac[at % 32] ^= byte;
+        }
+        Ok(hmac)
     }
 }
 

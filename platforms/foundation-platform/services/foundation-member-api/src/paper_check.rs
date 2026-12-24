@@ -1,7 +1,9 @@
-//! One-off: three synthetic papers go the way a member's do in the running service.
+//! At the service's start, three synthetic papers and a synthetic claim go the way a member's do.
 //!
-//! They are kept, opened, read by the real reader and painted, and the pages kept are read once more for the digits it
-//! hid. Removed once it has run in production.
+//! The papers are kept, opened, read by the real reader and painted, and the pages kept are read once more for the
+//! digits it hid. The claim is a certificate's: read, claimed with what it says, and refused by the tax office, which
+//! holds no such business. A paper sent again is the one kept before, and a day takes `x-member.claims.failures_per_day`
+//! such claims, so starts add up to no more than that.
 
 use std::time::Duration;
 
@@ -9,10 +11,16 @@ use anyhow::Context as _;
 use uuid::Uuid;
 
 use crate::{
-    business_document,
+    business::{BusinessClaim, BusinessClaimed, BusinessRefusal},
+    business_document, certificate,
     papers::{page_name, Area},
-    synthetic, AppState,
+    synthetic, title_deed, AppState,
 };
+
+/// A corporation's certificate; every value on it is made up, its number one the tax office cannot hold.
+const CERTIFICATE: &[u8] = include_bytes!("paper_check/registration-certificate.jpg");
+/// The 대표 on it.
+const REPRESENTATIVE: &str = "합성대표";
 
 /// A synthetic paper: what it is uploaded as, the last six digits of its persons' numbers, their first seven, and the
 /// corporation's number that stays on it.
@@ -49,7 +57,7 @@ const PAPERS: [Synthetic; 3] = [
     Synthetic {
         kind: "power_of_attorney",
         media_type: "image/jpeg",
-        body: include_bytes!("paper_check/registration-certificate.jpg"),
+        body: CERTIFICATE,
         backs: &[],
         fronts: "",
         corporation: Some("1101110123456"),
@@ -78,7 +86,8 @@ pub struct Report {
     pub original_left: bool,
 }
 
-/// Runs the check and logs what came of it.
+/// Runs both checks and logs what came of each. A claim that comes to anything but the tax office's no match alarms;
+/// one it was not asked of, or did not answer, only says so.
 pub async fn run(state: AppState) {
     match check(&state).await {
         Ok(reports) => {
@@ -90,6 +99,19 @@ pub async fn run(state: AppState) {
                 "the synthetic papers were not checked"
             );
         }
+    }
+    match claim(&state).await {
+        Ok("no_match") => tracing::info!(
+            "the synthetic claim was checked: the tax office answered that it holds no such business"
+        ),
+        Ok(came_to @ ("tax_office_no_answer" | "too_many_today")) => {
+            tracing::warn!(came_to, "the synthetic claim was not checked");
+        }
+        Ok(came_to) => tracing::error!(came_to, "the synthetic claim came to something else"),
+        Err(error) => tracing::error!(
+            error = format!("{error:#}"),
+            "the synthetic claim could not be made"
+        ),
     }
 }
 
@@ -103,21 +125,87 @@ fn most_memory() -> Option<u64> {
     .find_map(|path| std::fs::read_to_string(path).ok()?.trim().parse().ok())
 }
 
-/// Uploads each paper as the first load member and reads what the service kept of it.
-///
-/// # Errors
-/// There is no load member, a paper is refused, or it is not painted within five minutes.
-pub async fn check(state: &AppState) -> anyhow::Result<Vec<Report>> {
+/// The first load member: their sign-in and id.
+async fn load_member(state: &AppState) -> anyhow::Result<(&str, Uuid)> {
     let subject = state
         .synthetic
         .iter()
         .filter(|(_, kind)| *kind == "load")
-        .map(|(subject, _)| subject)
+        .map(|(subject, _)| subject.as_str())
         .min()
         .context("there is no load member")?;
     let (member_id, _) = synthetic::member_ref(state, subject)
         .await?
         .context("the load member was not made")?;
+    Ok((subject, member_id))
+}
+
+/// Claims the business of a synthetic certificate as the first load member, by what the certificate reads, as the
+/// claim's form does: what it came to, `no_match` when the whole way works.
+///
+/// # Errors
+/// There is no load member, the certificate is refused or not read, or the store or the vault fails.
+pub async fn claim(state: &AppState) -> anyhow::Result<&'static str> {
+    let (subject, member_id) = load_member(state).await?;
+    // A claim needs a verification that gave the 대표's name: this member's is of nobody.
+    let vault = state.vault.as_ref();
+    sqlx::query(
+        "INSERT INTO member.identity_verification (member_id, ci_hmac, name_hash, verified_at) \
+         VALUES ($1, $2, $3, now()) ON CONFLICT DO NOTHING",
+    )
+    .bind(member_id)
+    .bind(vault.identity("synthetic:paper_check").await?)
+    .bind(title_deed::name_hash(vault, REPRESENTATIVE).await?)
+    .execute(&state.pool)
+    .await?;
+    let photo = axum::body::Bytes::from_static(CERTIFICATE);
+    let read = certificate::take(state, member_id, "image/jpeg", photo)
+        .await
+        .map_err(|_| anyhow::anyhow!("the certificate was refused"))?;
+    let value = |field: &str| {
+        let text = read[field].as_str().or_else(|| read[field][0].as_str());
+        text.map(str::to_owned)
+            .with_context(|| format!("the certificate's {field} was not read"))
+    };
+    let claim = BusinessClaim {
+        business_no: value("business_no")?,
+        start_date: value("start_date")?,
+        trade_name: value("trade_name")?,
+        address: value("address")?,
+        main_sector: value("sectors")?,
+        main_item: value("items")?,
+        representative_name: REPRESENTATIVE.to_owned(),
+        agent: None,
+        corp_no: Some(value("corp_no")?),
+        certificate_id: Some(value("certificate_id")?.parse()?),
+    };
+    let claimed = state
+        .queries
+        .claim_business(
+            &state.pool,
+            state.registry.as_deref(),
+            vault,
+            subject,
+            &claim,
+        )
+        .await?;
+    Ok(match claimed {
+        BusinessClaimed::Refused(BusinessRefusal::NoMatch) => "no_match",
+        BusinessClaimed::Refused(refusal) => refusal.outcome(),
+        BusinessClaimed::Unavailable => "tax_office_no_answer",
+        BusinessClaimed::TooManyFailures => "too_many_today",
+        BusinessClaimed::NotVerified => "not_verified",
+        BusinessClaimed::NotAMember => "not_a_member",
+        BusinessClaimed::Joined(_) | BusinessClaimed::Claimed(_) => "confirmed",
+    })
+}
+
+/// Uploads each paper as the first load member and reads what the service kept of it.
+///
+/// # Errors
+/// There is no load member, a paper is refused, or it is not painted within five minutes.
+pub async fn check(state: &AppState) -> anyhow::Result<Vec<Report>> {
+    let (_, member_id) = load_member(state).await?;
     let mut reports = Vec::new();
     for paper in &PAPERS {
         let body = axum::body::Bytes::from_static(paper.body);
