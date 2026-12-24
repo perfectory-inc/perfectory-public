@@ -39,7 +39,8 @@ pub struct ListingView {
     pub address: Option<String>,
     /// 매물의 면적.
     pub area: Area,
-    /// ㎡당 값. 나눌 면적을 모르거나 값이 0원이거나 공개된 판이 아니면 null.
+    /// ㎡당 값. 나눌 면적을 모르거나, 땅을 같이 파는지 말하지 않은 건물 매매이거나, 값이 0원이거나, 공개된 판이 아니면
+    /// null.
     #[schema(required = true)]
     pub unit_price: Option<UnitPrice>,
     /// 누구나 보는 매물이 아니면, 부른 사람만 쓰는 사진 주소.
@@ -53,11 +54,12 @@ pub struct ListingView {
 }
 
 /// 땅인가 건물인가.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema, sqlx::Type)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum AreaOf {
     /// 토지 면적.
+    #[default]
     Land,
     /// 건물 면적: 통째면 연면적, 호실은 전용면적, 일부는 적은 넓이.
     Floor,
@@ -91,7 +93,7 @@ const PLACED: &str = "public.ST_X(l.point) AS lon, public.ST_Y(l.point) AS lat, 
      l.unit_price_krw, listing.priced_by(l.filterable, l.body) AS priced_by";
 
 /// What is read of a listing's land and building.
-#[derive(sqlx::FromRow)]
+#[derive(Default, sqlx::FromRow)]
 struct Placed {
     lon: Option<f64>,
     lat: Option<f64>,
@@ -100,7 +102,7 @@ struct Placed {
     floor_m2: Option<f64>,
     main: AreaOf,
     unit_price_krw: Option<f64>,
-    priced_by: AreaOf,
+    priced_by: Option<AreaOf>,
 }
 
 impl Placed {
@@ -119,10 +121,8 @@ impl Placed {
             unit_price: self
                 .unit_price_krw
                 .filter(|_| out)
-                .map(|krw_per_m2| UnitPrice {
-                    krw_per_m2,
-                    by: self.priced_by,
-                }),
+                .zip(self.priced_by)
+                .map(|(krw_per_m2, by)| UnitPrice { krw_per_m2, by }),
             photos,
             state: None,
         }
@@ -250,7 +250,8 @@ impl PublicRow {
 pub fn select_own(sql: &mut QueryBuilder<'_, Postgres>) {
     sql.push(
         "SELECT l.listing_id, l.version, l.published_at, l.updated_at, v.body, l.publication, l.revision, \
-         l.closed_reason, l.published_version, l.organization_id, l.organization_kind, l.owner_member_id, ",
+         l.closed_reason, l.published_version, l.organization_id, l.organization_kind, l.owner_member_id, \
+         v.body #> '{parcels,0,pnu}' IS DISTINCT FROM l.body #> '{parcels,0,pnu}' AS moves, ",
     )
     .push(PLACED)
     .push(", ")
@@ -284,6 +285,8 @@ pub struct OwnRow {
     owner_member_id: Option<Uuid>,
     rejection_reason: Option<String>,
     hidden: Option<Hidden>,
+    /// Whether its newest version is of another land than the one that stands, whose values are read.
+    moves: bool,
 }
 
 impl OwnRow {
@@ -301,6 +304,14 @@ impl OwnRow {
             self.body.0,
         );
         let out = self.published_version == Some(self.version);
+        let placed = if self.moves {
+            Placed {
+                main: self.placed.main,
+                ..Placed::default()
+            }
+        } else {
+            self.placed
+        };
         Ok(ListingView {
             state: Some(ListingState {
                 publication: self.publication,
@@ -313,7 +324,7 @@ impl OwnRow {
                 organization_kind: self.organization_kind,
                 owner_member_id: self.owner_member_id,
             }),
-            ..self.placed.view(listing, photos, out)
+            ..placed.view(listing, photos, out)
         })
     }
 }

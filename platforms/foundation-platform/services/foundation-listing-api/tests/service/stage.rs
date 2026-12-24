@@ -191,12 +191,15 @@ impl Stage {
         Ok(member)
     }
 
-    /// `member` leaves.
-    pub async fn leaves(&self, member: Uuid) -> TestResult {
+    /// `member` left so many days ago, or with `None` came back.
+    pub async fn leaves(&self, member: Uuid, days_ago: Option<i32>) -> TestResult {
         sqlx::query(
-            "INSERT INTO member.member_version (member_id, version, kind, left_at) VALUES ($1, 2, 'person', now())",
+            "INSERT INTO member.member_version (member_id, version, kind, left_at) \
+             SELECT member_id, max(version) + 1, 'person', now() - make_interval(days => $2) \
+               FROM member.member_version WHERE member_id = $1 GROUP BY member_id",
         )
         .bind(member)
+        .bind(days_ago)
         .execute(&self.admin)
         .await?;
         Ok(())

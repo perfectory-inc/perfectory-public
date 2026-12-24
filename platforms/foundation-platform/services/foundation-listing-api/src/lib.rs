@@ -192,6 +192,10 @@ async fn photos(settings: &ListingApiSettings) -> Option<Arc<Photos>> {
     }
 }
 
+/// The longest the service waits for its first look at the listings' land: ECS gives a new task 75 seconds to be healthy
+/// (`startPeriod` and four checks 15 seconds apart), and the task before answers until then.
+const FIRST_ROUND: Duration = Duration::from_secs(45);
+
 /// Serves until a stop signal.
 ///
 /// # Errors
@@ -223,6 +227,7 @@ pub async fn serve(settings: &ListingApiSettings) -> anyhow::Result<()> {
         pool: pool.clone(),
     };
     if let Some(places) = state.places.clone() {
+        place::values::first_round(&places, &pool, FIRST_ROUND).await;
         tokio::spawn(place::keep(state.clone()));
         tokio::spawn(place::values::keep(places, pool.clone()));
     }

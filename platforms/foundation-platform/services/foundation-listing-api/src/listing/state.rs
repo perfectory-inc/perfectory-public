@@ -74,9 +74,9 @@ pub enum ClosedReason {
     Withdrawn,
     /// A report's decision took it down. It does not come back.
     Reported,
-    /// Its owner left.
+    /// Its owner left, and it was of no office or business.
     MemberLeft,
-    /// Its office or business closed for good.
+    /// Its office or business closed for good, or no one was left in it.
     OrganizationClosed,
     /// It was given up before it was ever out.
     Discarded,

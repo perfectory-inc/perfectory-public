@@ -13,7 +13,7 @@ use uuid::Uuid;
 use super::state::{ClosedReason, Publication, PublicationWord, Revision, State, Step, Way};
 use crate::{
     audit::{audit_object, Actor},
-    fields::{Contract, Fields},
+    fields::{lines, Contract, Fields},
     members::OrganizationKind,
 };
 
@@ -52,8 +52,32 @@ pub struct Listing {
     pub updated_at: DateTime<Utc>,
 }
 
-/// The fields that say which land and what of it a listing offers: the values read of the land hold while they do.
-const LAND: [&str; 4] = ["parcels", "spaces", "scope", "excluded_place_ids"];
+/// What of `fields` says which land and which floor a listing offers: the values read of them hold while it stays. What
+/// a parcel or a building has (its water, its floor height) is no part of it.
+fn offered(fields: &Fields) -> Value {
+    let said = |list: &str, names: &[&str]| -> Value {
+        lines(fields, list)
+            .map(|line| names.iter().map(|name| line.get(*name)).collect::<Vec<_>>())
+            .map(|line| json!(line))
+            .collect()
+    };
+    json!([
+        said("parcels", &["pnu", "place_id"]),
+        said(
+            "spaces",
+            &[
+                "pnu",
+                "building_register_key",
+                "unit_id",
+                "name",
+                "floors",
+                "area_m2"
+            ]
+        ),
+        fields.get("scope"),
+        fields.get("excluded_place_ids"),
+    ])
+}
 
 impl Listing {
     /// A listing just made, its first version a draft.
@@ -319,10 +343,8 @@ pub async fn commit_in(
             .get("parcels")
             .and_then(|parcels| parcels.get(0)?.get(name)?.as_str())
     };
-    let same_land = before.is_some_and(|before| {
-        LAND.iter()
-            .all(|name| before.standing.get(*name) == now.standing.get(*name))
-    });
+    let same_land =
+        before.is_some_and(|before| offered(&before.standing) == offered(&now.standing));
     let written = sqlx::query(if before.is_none() {
         "INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, revision_version, \
              closed_reason, organization_id, organization_kind, owner_member_id, visibility, place_id, pnu, \
@@ -407,4 +429,46 @@ async fn tell(
     )
     .await
     .context("the write's audit event could not be written")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_read_of_the_land_holds_until_another_land_or_floor_is_offered() {
+        let fields = |parcel: Value, space: Value, scope: &str| -> Fields {
+            [
+                ("parcels".to_owned(), json!([parcel])),
+                ("spaces".to_owned(), json!([space])),
+                ("scope".to_owned(), json!(scope)),
+            ]
+            .into_iter()
+            .collect()
+        };
+        let parcel = json!({ "pnu": "1", "place_id": "p1" });
+        let space = json!({ "space_id": "a", "pnu": "1", "floors": [1], "area_m2": 10 });
+        let before = offered(&fields(parcel.clone(), space.clone(), "part"));
+        let told = fields(
+            json!({ "pnu": "1", "place_id": "p1", "water_available": true }),
+            json!({ "space_id": "b", "pnu": "1", "floors": [1], "area_m2": 10, "ceiling_height_m": 6 }),
+            "part",
+        );
+        assert_eq!(offered(&told), before);
+        for other in [
+            fields(
+                json!({ "pnu": "2", "place_id": "p1" }),
+                space.clone(),
+                "part",
+            ),
+            fields(
+                parcel.clone(),
+                json!({ "pnu": "1", "floors": [2], "area_m2": 10 }),
+                "part",
+            ),
+            fields(parcel, space, "all"),
+        ] {
+            assert_ne!(offered(&other), before);
+        }
+    }
 }

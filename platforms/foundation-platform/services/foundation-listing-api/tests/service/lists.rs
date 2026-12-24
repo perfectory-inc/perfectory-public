@@ -100,7 +100,7 @@ async fn a_listing_is_seen_while_its_organization_is_open_and_someone_acts_for_i
         stage.suspend(owner, false).await?;
         stage.suspend(broker, false).await?;
         assert_eq!(shown().await?, [0, 1, 2]);
-        stage.leaves(owner).await?;
+        stage.leaves(owner, Some(0)).await?;
         assert_eq!(shown().await?, [1, 2]);
         let after: i64 = sqlx::query_scalar(versions).fetch_one(&stage.admin).await?;
         assert_eq!(after, before);
@@ -386,6 +386,25 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
                 &json!({ "krw_per_m2": price / 500.0, "by": "land" }),
             )
         );
+        // A draft's land is read too: whoever writes it, and whoever reviews it, sees where it is.
+        let draft = stage.draft(broker, office, &land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }))).await?;
+        values::read(&places, &stage.pool, draft).await?;
+        let mine = stage.get(As::Member(broker), &format!("/v1/listings/{draft}?view=mine")).await?;
+        assert_eq!((&mine.body["address"], &mine.body["area"]["land_m2"]), (&json!("가동 2"), &json!(500.0)));
+        // One moving to another land under review says no address: the one it stands at is not what the reviewer reads.
+        let owner = stage.member().await?;
+        let firm = stage.business(&[owner]).await?;
+        let moving = stage.shown(owner, firm, &land()).await?;
+        values::read(&places, &stage.pool, moving).await?;
+        let case = format!("/v1/listings/{moving}?view=mine");
+        let point = json!([127.0, 37.5]);
+        assert_eq!(stage.get(As::Member(owner), &case).await?.body["point"], point);
+        stage.edit(owner, moving, &land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }))).await?.ok()?;
+        assert_eq!(stage.get(As::Member(owner), &case).await?.body["point"], Value::Null);
+        stage.step(owner, moving, "withdraw", None).await?.ok()?;
+        stage.step(owner, moving, "discard", None).await?.ok()?;
+        assert_eq!(stage.get(As::Member(owner), &case).await?.body["point"], point);
+        stage.step(owner, moving, "close", Some(&json!({ "reason": "sold" }))).await?.ok()?;
         for wrong in ["bbox=1,2,3", "view=mine&sort=newest"] {
             let answer = stage.get(As::Member(broker), &format!("/v1/listings?{wrong}")).await?;
             assert_eq!(answer.refused(), (400, "bad_filter"), "{wrong}");
@@ -410,6 +429,70 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         stage.suspend(broker, true).await?;
         let none = stage.get(As::Guest, "/v1/listings/tiles/5/27/12").await?;
         assert_eq!((none.status, none.bytes.is_empty()), (StatusCode::OK, true), "the map shows no more than the list");
+        Ok(())
+    })
+    .await
+}
+
+/// A price is told by the area it is for, and by neither when that was not said.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_price_is_told_by_the_area_it_is_for() -> TestResult {
+    run_in_production_database("listing_priced", |admin| async move {
+        for (filterable, scope, by) in [
+            (
+                json!({ "deal_type": "sale", "category": "land" }),
+                json!("all"),
+                Some("land"),
+            ),
+            (
+                json!({ "deal_type": "lease", "category": "land" }),
+                json!("all"),
+                Some("land"),
+            ),
+            (
+                json!({ "deal_type": "sale", "category": "factory" }),
+                Value::Null,
+                Some("land"),
+            ),
+            (
+                json!({ "deal_type": "lease", "category": "factory" }),
+                Value::Null,
+                None,
+            ),
+            (
+                json!({ "deal_type": "sale", "form": "whole_building" }),
+                json!("all"),
+                Some("land"),
+            ),
+            (
+                json!({ "deal_type": "sale", "form": "whole_building" }),
+                Value::Null,
+                None,
+            ),
+            (
+                json!({ "deal_type": "sale", "form": "whole_building" }),
+                json!("building_only"),
+                Some("floor"),
+            ),
+            (
+                json!({ "deal_type": "sale", "form": "unit_or_part" }),
+                json!("part"),
+                Some("floor"),
+            ),
+            (
+                json!({ "deal_type": "lease", "form": "whole_building" }),
+                Value::Null,
+                Some("floor"),
+            ),
+        ] {
+            let told: Option<String> = sqlx::query_scalar("SELECT listing.priced_by($1, $2)::text")
+                .bind(&filterable)
+                .bind(json!({ "scope": scope }))
+                .fetch_one(&admin)
+                .await?;
+            assert_eq!(told.as_deref(), by, "{filterable} {scope}");
+        }
         Ok(())
     })
     .await

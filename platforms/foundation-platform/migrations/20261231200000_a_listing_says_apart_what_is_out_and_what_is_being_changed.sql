@@ -93,11 +93,14 @@ UPDATE listing.listing_version v
   FROM began b LEFT JOIN listing.listing_version c ON c.listing_id = b.listing_id AND c.version = b.closed_at
  WHERE b.listing_id = v.listing_id AND b.version = v.version;
 
+-- A UUID (v8) of what `said` hashes to: its version and variant bits are there, or a reader that checks them refuses it.
+CREATE FUNCTION pg_temp.uuid_of(said bytea) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$
+    SELECT encode(set_byte(set_byte(head, 6, (get_byte(head, 6) & 15) | 128), 8, (get_byte(head, 8) & 63) | 128), 'hex')::uuid
+      FROM (SELECT substring(sha256(said) FROM 1 FOR 16) AS head) hashed
+$$;
 -- The id the public building document gives a unit of this register number (building_unit_id_for_register_pk).
 CREATE FUNCTION pg_temp.unit_id(register_key text) RETURNS uuid LANGUAGE sql IMMUTABLE AS $$
-    SELECT encode(set_byte(set_byte(head, 6, (get_byte(head, 6) & 15) | 128), 8, (get_byte(head, 8) & 63) | 128), 'hex')::uuid
-      FROM (SELECT substring(sha256('perfectory.catalog.building_unit.v1'::bytea || '\x00'::bytea
-                                    || convert_to(register_key, 'UTF8')) FROM 1 FOR 16) AS head) hashed
+    SELECT pg_temp.uuid_of('perfectory.catalog.building_unit.v1'::bytea || '\x00'::bytea || convert_to(register_key, 'UTF8'))
 $$;
 
 -- A version's fields in the contract's new shape. A line of land becomes its parcel's, a building's or a unit's a space;
@@ -123,8 +126,8 @@ WITH line AS (
       FROM named WHERE pnu IS NOT NULL GROUP BY pnu
 ), space AS (
     SELECT at, kind = 'unit' OR asset ? 'part' AS a_part, pnu, jsonb_strip_nulls(jsonb_build_object(
-               'space_id', md5(concat_ws(':', listing, pnu, asset->>'building_register_key', asset->>'unit_id', asset->'part',
-                   row_number() OVER (PARTITION BY pnu, asset->>'building_register_key', asset->>'unit_id', asset->'part' ORDER BY at)))::uuid,
+               'space_id', pg_temp.uuid_of(convert_to(concat_ws(':', listing, pnu, asset->>'building_register_key', asset->>'unit_id', asset->'part',
+                   row_number() OVER (PARTITION BY pnu, asset->>'building_register_key', asset->>'unit_id', asset->'part' ORDER BY at)), 'UTF8')),
                'pnu', pnu,
                'building_register_key', asset->'building_register_key',
                'unit_id', coalesce(asset->>'unit_id', CASE kind WHEN 'unit' THEN pg_temp.unit_id(asset->>'building_register_key')::text END),
@@ -177,11 +180,14 @@ CREATE FUNCTION listing.price_of(filterable jsonb) RETURNS double precision LANG
     SELECT (filterable->>CASE filterable->>'deal_type' WHEN 'sale' THEN 'sale_price_krw' ELSE 'monthly_rent_krw' END)::double precision
 $$;
 -- Which area's square metre a price is told by: the land's when land is dealt in (alone, or sold with the buildings on it),
--- the floor's for a lease, a unit, a part, and a building sold without its land.
+-- the floor's for a lease, a unit, a part, and a building sold without its land. Neither's of a sale that never said
+-- whether the land goes too, nor of a factory's lease that names no building.
 CREATE FUNCTION listing.priced_by(filterable jsonb, body jsonb) RETURNS text LANGUAGE sql IMMUTABLE AS $$
-    SELECT CASE WHEN NOT filterable ? 'form' OR (filterable->>'deal_type' = 'sale' AND filterable->>'form' = 'whole_building'
-                                                 AND body->>'scope' IS DISTINCT FROM 'building_only')
-                THEN 'land' ELSE 'floor' END
+    SELECT CASE WHEN NOT filterable ? 'form'
+                THEN CASE WHEN filterable->>'deal_type' = 'sale' OR filterable->>'category' = 'land' THEN 'land' END
+                WHEN filterable->>'deal_type' = 'lease' OR filterable->>'form' = 'unit_or_part' OR body->>'scope' = 'building_only'
+                THEN 'floor'
+                WHEN body->>'scope' = 'all' THEN 'land' END
 $$;
 CREATE TABLE listing.listing (
     listing_id uuid PRIMARY KEY,
@@ -223,7 +229,7 @@ CREATE TABLE listing.listing (
     price_krw double precision GENERATED ALWAYS AS (listing.price_of(filterable)) STORED,
     main_area_m2 double precision GENERATED ALWAYS AS (CASE WHEN filterable ? 'form' THEN floor_area_m2 ELSE area_m2 END) STORED,
     unit_price_krw double precision GENERATED ALWAYS AS (nullif(listing.price_of(filterable), 0)
-        / nullif(CASE listing.priced_by(filterable, body) WHEN 'land' THEN area_m2 ELSE floor_area_m2 END, 0)) STORED,
+        / nullif(CASE listing.priced_by(filterable, body) WHEN 'land' THEN area_m2 WHEN 'floor' THEN floor_area_m2 END, 0)) STORED,
     CONSTRAINT unpublished_is_being_made CHECK (NOT (publication = 'unpublished' AND revision = 'none')),
     CONSTRAINT closed_says_why CHECK ((publication = 'closed') = (closed_reason IS NOT NULL)),
     CONSTRAINT published_names_its_version CHECK ((publication = 'published') = (published_version IS NOT NULL)),
@@ -316,7 +322,7 @@ CREATE VIEW listing.listing_of AS
            CASE WHEN l.publication = 'closed' AND l.revision = 'none' THEN v.recorded_at END AS closed_at
       FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version);
 CREATE VIEW listing.review_news AS
-    SELECT v.listing_id, v.version, v.written_tx, v.recorded_at, v.owner_member_id, v.revision = 'none' AS approved,
+    SELECT v.listing_id, v.version, v.written_tx, v.recorded_at, v.owner_member_id, v.organization_id, v.revision = 'none' AS approved,
            v.body->>'visibility' AS visibility, v.publication = 'published' AS still_shown
       FROM listing.listing_version v
       JOIN listing.listing_version prior ON prior.listing_id = v.listing_id AND prior.version = v.version - 1
@@ -326,8 +332,25 @@ CREATE VIEW listing.report_news AS
            d.decision, d.restrict_until, d.listing_closed, d.written_tx, d.decided_at
       FROM listing.listing_report r JOIN listing.listing_report_decision d USING (report_id);
 
--- The erasure and the standing run write only what is theirs: a listing's end for their one reason with the fields it
--- stood with, or an office's listing let go by its owner. One rule for both roles.
+-- When an organization's listings end: it is closed for good, or no one has been in it since empty_since (null while
+-- someone is). One suspended is still in it, and one who left may come back for a while (after_leave_days), with their
+-- places. A place whose member was erased tells nothing any more, and no one can come back to it.
+CREATE VIEW member.organization_ending AS
+SELECT o.organization_id, s.standing = 'closed' AS closed,
+       CASE WHEN NOT coalesce(seats.taken, false) THEN greatest(o.recorded_at, seats.left_last) END AS empty_since
+  FROM member.organization o
+  JOIN member.organization_standing s USING (organization_id)
+ CROSS JOIN LATERAL (
+    SELECT bool_or(m.active AND p.left_at IS NULL) AS taken,
+           max(least(CASE WHEN NOT m.active THEN v.recorded_at END, p.left_at)) AS left_last
+      FROM member.membership m
+      JOIN member.membership_version v USING (organization_id, member_id, version)
+      JOIN member.member p USING (member_id)
+     WHERE m.organization_id = o.organization_id) seats;
+
+-- The erasure and the standing run write only what is theirs, one rule for both roles. The erasure run ends an old
+-- listing of no organization with the fields it stood with, and lets an organization have its own without its owner; the
+-- standing run ends an organization's.
 CREATE OR REPLACE FUNCTION listing.eraser_appends_only_a_closing() RETURNS trigger
     LANGUAGE plpgsql SET search_path = listing, pg_temp AS $$
 BEGIN
@@ -340,15 +363,16 @@ BEGIN
            AND prior.organization_kind IS NOT DISTINCT FROM NEW.organization_kind
            AND ((NEW.publication = 'closed' AND NEW.revision = 'none' AND NEW.body = now.body
                  AND NEW.owner_member_id IS NOT DISTINCT FROM prior.owner_member_id
+                 AND (NEW.organization_id IS NULL) = (session_user = 'foundation_listing_eraser')
                  AND NEW.closed_reason = CASE
                      WHEN prior.publication = 'closed' THEN prior.closed_reason
                      WHEN session_user = 'foundation_listing_eraser' THEN 'member_left'
                      ELSE 'organization_closed' END)
-             OR (session_user = 'foundation_listing_eraser' AND NEW.organization_kind = 'brokerage'
+             OR (session_user = 'foundation_listing_eraser' AND NEW.organization_id IS NOT NULL
                  AND prior.owner_member_id IS NOT NULL AND NEW.owner_member_id IS NULL AND NEW.body = prior.body
                  AND (NEW.publication, NEW.revision) = (prior.publication, prior.revision)
                  AND NEW.closed_reason IS NOT DISTINCT FROM prior.closed_reason))) THEN
-        RAISE EXCEPTION 'a program ends a listing for its own reason or lets an office have it, and writes nothing else'
+        RAISE EXCEPTION 'a program ends a listing for its own reason or lets its organization have it, and writes nothing else'
             USING ERRCODE = 'insufficient_privilege';
     END IF;
     RETURN NEW;

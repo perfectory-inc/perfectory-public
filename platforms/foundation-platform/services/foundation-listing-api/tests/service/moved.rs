@@ -184,7 +184,9 @@ async fn old_fields_are_the_contracts_new_ones() -> TestResult {
             let mut said = body["spaces"].clone();
             for space in said.as_array_mut().into_iter().flatten() {
                 let id = space.as_object_mut().and_then(|space| space.remove("space_id"));
-                assert!(id.is_some_and(|id| id.is_string()), "each space has its id");
+                // A reader that checks a UUID's version and variant (zod does) takes it.
+                let id: Uuid = serde_json::from_value(id.ok_or("a space without its id")?)?;
+                assert_eq!((id.get_version_num(), id.get_variant()), (8, uuid::Variant::RFC4122));
             }
             assert_eq!(said, *spaces);
             assert!(!body.contains_key("description"), "a null is left out");

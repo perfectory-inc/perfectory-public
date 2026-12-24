@@ -67,7 +67,7 @@ class TheWindUp(unittest.TestCase):
             return subprocess.CompletedProcess(command, 0, stdout='{"closed": 2}\n', stderr="")
 
         self.assertEqual(member_standing.wind_up("postgres://listing", run=run), {"closed": 2})
-        self.assertEqual(seen["command"][1:], ["wind-up"])
+        self.assertEqual(seen["command"][1:], ["wind-up", "--after-leave-days", "30"])
         self.assertIn("postgres://listing", seen["env"].values())
 
 
