@@ -102,6 +102,7 @@
       "parcelRequired": "주소를 찾아 골라 주세요",
       "required": "골라 주세요",
       "amountMin": "금액은 0 보다 커야 해요",
+      "leaseFree": "보증금과 월세 가운데 하나는 0 보다 커야 해요",
       "amountRequired": "이 거래 종류는 이 금액이 필요해요",
       "whereUnsaid": "어디인지 골라 주세요",
       "partUnsaid": "층·넓이·호 번호 가운데 하나는 알려 주세요"
@@ -226,6 +227,11 @@
       "hint": "여러 장을 한 번에 고를 수 있어요. 첫 장이 대표 사진이에요. JPEG, PNG, WebP 파일을 올릴 수 있어요.",
       "add": "사진 추가",
       "uploading": "{count}장 올리는 중...",
+      "refused": {
+        "photo_type": "JPEG, PNG, WebP 사진만 올릴 수 있어요",
+        "photo_size": "사진 한 장은 {most, number}MB까지 올릴 수 있어요",
+        "photos_a_day": "하루에 {most, number}장까지 올릴 수 있어요. 내일 다시 올려 주세요"
+      },
       "uploadError": "{name} 을(를) 올리지 못했어요",
       "alt": "매물 사진 {index}",
       "cover": "대표 사진",

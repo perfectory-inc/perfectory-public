@@ -107,7 +107,9 @@ export function placesFor(from: string, to: string, places: readonly Place[]): P
 }
 
 // A message is an i18n key (listingForm.errors.*); the form translates it where it shows it.
-const amount = z.number().int().positive("listingForm.errors.amountMin").nullable();
+const price = z.number().int().positive("listingForm.errors.amountMin").nullable();
+/** 0 is an answer: a lease of only a deposit (전세) or of only a rent. */
+const leaseAmount = z.number().int().nonnegative().nullable();
 
 export const createListingSchema = z
   .object({
@@ -127,9 +129,9 @@ export const createListingSchema = z
     /** The parcels a building offered also stands on that the seller keeps, by place. */
     kept: z.array(z.string()),
     visibility: z.enum(VISIBILITIES, { error: "listingForm.errors.required" }),
-    sale_price_krw: amount,
-    deposit_krw: amount,
-    monthly_rent_krw: amount,
+    sale_price_krw: price,
+    deposit_krw: leaseAmount,
+    monthly_rent_krw: leaseAmount,
     price_negotiable: z.boolean(),
     description: z.string(),
   })
@@ -151,6 +153,13 @@ export const createListingSchema = z
           message: "listingForm.errors.amountRequired",
         });
       }
+    }
+    if (values.deal_type === "lease" && values.deposit_krw === 0 && values.monthly_rent_krw === 0) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["deposit_krw"],
+        message: "listingForm.errors.leaseFree",
+      });
     }
   });
 

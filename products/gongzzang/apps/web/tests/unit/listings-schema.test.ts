@@ -59,6 +59,16 @@ describe("createListingSchema", () => {
     ]);
   });
 
+  it("takes a lease of only a deposit or of only a rent, not of neither", () => {
+    const lease = { ...sale, deal_type: "lease", sale_price_krw: null };
+    expect(failedFields({ ...lease, deposit_krw: 300_000_000, monthly_rent_krw: 0 })).toEqual([]);
+    expect(failedFields({ ...lease, deposit_krw: 0, monthly_rent_krw: 5_000_000 })).toEqual([]);
+    expect(failedFields({ ...lease, deposit_krw: 0, monthly_rent_krw: 0 })).toEqual([
+      "deposit_krw",
+    ]);
+    expect(failedFields({ ...sale, sale_price_krw: 0 })).toEqual(["sale_price_krw"]);
+  });
+
   it("refuses a listing on no parcel and an unchosen category", () => {
     expect(failedFields({ ...sale, places: [], category: "" })).toEqual(["places", "category"]);
   });
