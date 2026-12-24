@@ -440,7 +440,7 @@ def down() -> int:
     state = load_state()
     n = state["names"]
     for role in ROLES:
-        subprocess.run(["docker", "rm", "-f", n[role]], capture_output=True, check=False)
+        subprocess.run(["docker", "rm", "--force", "--volumes", n[role]], capture_output=True, check=False)
     subprocess.run(["docker", "network", "rm", n["network"]], capture_output=True, check=False)
     account, key, secret = r2_parts()
     prefix = canary_root(c)
