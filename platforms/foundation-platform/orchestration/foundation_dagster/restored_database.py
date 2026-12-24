@@ -1,10 +1,11 @@
-"""A database restored from a snapshot for one run of a lane, and gone when the run ends.
+"""Databases restored from snapshots for one run of a lane, and gone when the run ends.
 
-A lane whose contract entry has `restored_database` (config/aws-platform.contract.json collect.lanes) reads a copy of
-another database that it may not reach: the old Gongzzang's member tables, from the snapshot its account shared with
-this one. `lease` restores that snapshot as an instance of this account straight from the shared snapshot (never a copy
-of it), in the platform database's subnets and security group, so the run's task reaches it as it reaches the platform
-database; gives it a password no one else holds; hands the run its address; and deletes it when the run ends, whether
+A lane whose contract entry has `restored_databases` (config/aws-platform.contract.json collect.lanes) reads copies of
+other databases that it may not reach: the old Gongzzang's member tables (`source`) and its login server's (`logins`),
+from the snapshots its account shared with this one. `lease` restores each as an instance of this account straight from
+the shared snapshot (never a copy of it), all at once, in the platform database's subnets and security group, so the
+run's task reaches it as it reaches the platform database; gives it a password no one else holds; hands the run its
+address; and deletes it when the run ends, whether
 the run succeeded, failed or was stopped (no final snapshot, no automated backups kept). An instance that outlives its
 run anyway (the run's task was killed between the restore and the delete) carries its expiry as a tag, and `sweep`
 deletes every restored instance whose expiry has passed: each lease sweeps first, and the code location's sensor
@@ -15,6 +16,7 @@ The password and the address are the run's alone: the address is in the command'
 
 import contextlib
 import datetime
+import json
 import secrets
 import time
 import urllib.parse
@@ -31,13 +33,13 @@ POLL_SECONDS = 30
 
 
 def spec(lane):
-    """The lane's `restored_database` entry, or None."""
-    return lane.get("restored_database")
+    """The lane's `restored_databases` ({name: entry}), or none."""
+    return lane.get("restored_databases", {})
 
 
-def identifier(job_id, run_id):
-    """The instance's name: the lane's and the run's, within RDS's 63 characters of letters, digits and hyphens."""
-    return f"{PREFIX}{job_id.replace('_', '-')}-{run_id[:8]}"[:63].rstrip("-")
+def identifier(name, run_id):
+    """The instance's name: the run's and the copy's (its FOR_TAG names the lane), of letters, digits and hyphens."""
+    return f"{PREFIX}{run_id[:8]}-{name}"
 
 
 def expires_at(now, hours):
@@ -97,19 +99,8 @@ def available(instance):
     return instance["DBInstanceStatus"] == "available" and not instance.get("PendingModifiedValues")
 
 
-@contextlib.contextmanager
-def lease(rds, platform, job_id, run_id, lane, log, now=None, sleep=time.sleep, clock=time.monotonic):
-    """The address (a postgres URL) of the lane's snapshot restored for this run, deleted when the block ends; None
-    for a lane without `restored_database`."""
-    wanted = spec(lane)
-    if wanted is None:
-        yield None
-        return
-    now = now or datetime.datetime.now(datetime.timezone.utc)
-    sweep(rds, log, now)
-    # The platform database's network: its subnet group and security group, which the run tasks reach (dagster.tf).
-    home = rds.describe_db_instances(DBInstanceIdentifier=platform["database"]["identifier"])["DBInstances"][0]
-    name = identifier(job_id, run_id)
+def restore(rds, platform, home, name, wanted, job_id, log, now):
+    """Asks RDS for instance `name` of the snapshot `wanted` names, in the platform database's (`home`) network."""
     try:
         rds.restore_db_instance_from_db_snapshot(
             DBInstanceIdentifier=name,
@@ -135,20 +126,44 @@ def lease(rds, platform, job_id, run_id, lane, log, now=None, sleep=time.sleep, 
     except rds.exceptions.DBInstanceAlreadyExistsFault:
         # A retry of this run's step: the name is the run's, so the copy is the one its earlier attempt restored.
         log(f"restored database {name}: restored by this run's earlier attempt; waiting for it")
+
+
+def address(rds, name, log, sleep, clock):
+    """Instance `name`'s address (a postgres URL) once it is up, with a new password only this run holds."""
+    wait(rds, name, available, sleep, clock)
+    password = secrets.token_urlsafe(32)
+    rds.modify_db_instance(DBInstanceIdentifier=name, MasterUserPassword=password, ApplyImmediately=True)
+    # The new password is pending until RDS applied it.
+    sleep(POLL_SECONDS)
+    instance = wait(rds, name, available, sleep, clock)
+    log(f"restored database {name}: available")
+    return (f"postgres://{urllib.parse.quote(instance['MasterUsername'], safe='')}:"
+            f"{urllib.parse.quote(password, safe='')}@{instance['Endpoint']['Address']}:"
+            f"{instance['Endpoint']['Port']}/{urllib.parse.quote(instance.get('DBName') or 'postgres', safe='')}"
+            "?sslmode=require")
+
+
+@contextlib.contextmanager
+def lease(rds, platform, job_id, run_id, lane, log, now=None, sleep=time.sleep, clock=time.monotonic):
+    """The address of each of the lane's snapshots restored for this run ({name: address}), all deleted when the block
+    ends; none for a lane without `restored_databases`."""
+    names = {name: identifier(name, run_id) for name in spec(lane)}
+    if not names:
+        yield {}
+        return
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    sweep(rds, log, now)
+    # The platform database's network: its subnet group and security group, which the run tasks reach (dagster.tf).
+    home = rds.describe_db_instances(DBInstanceIdentifier=platform["database"]["identifier"])["DBInstances"][0]
+    asked = []
     try:
-        wait(rds, name, available, sleep, clock)
-        password = secrets.token_urlsafe(32)
-        rds.modify_db_instance(DBInstanceIdentifier=name, MasterUserPassword=password, ApplyImmediately=True)
-        # The new password is pending until RDS applied it.
-        sleep(POLL_SECONDS)
-        instance = wait(rds, name, available, sleep, clock)
-        log(f"restored database {name}: available")
-        yield (f"postgres://{urllib.parse.quote(instance['MasterUsername'], safe='')}:"
-               f"{urllib.parse.quote(password, safe='')}@{instance['Endpoint']['Address']}:"
-               f"{instance['Endpoint']['Port']}/{urllib.parse.quote(instance.get('DBName') or 'postgres', safe='')}"
-               "?sslmode=require")
+        for name, wanted in spec(lane).items():
+            asked.append(names[name])
+            restore(rds, platform, home, names[name], wanted, job_id, log, now)
+        yield {name: address(rds, instance, log, sleep, clock) for name, instance in names.items()}
     finally:
-        delete(rds, name, log)
+        for instance in asked:
+            delete(rds, instance, log)
 
 
 def within(address, database):
@@ -158,19 +173,21 @@ def within(address, database):
 
 
 def hands_off(platform, lane):
-    """Whether the lane hands its copy on: it names a `handoff` and the task it names is active (the import's one switch,
-    contract member_import.active, which turns its token and key permissions off too)."""
-    return "handoff" in lane and platform[lane["handoff"]["to"]].get("active", True)
+    """Whether the lane hands its copies on: it names a `handoff` that is not `held`, and the task it names is active
+    (the import's one switch, contract member_import.active, which turns its token and key permissions off too)."""
+    return "handoff" in lane and "held" not in lane["handoff"] and platform[lane["handoff"]["to"]].get("active", True)
 
 
-def hand_off(platform, lane, source, log, secrets_client, sfn, sleep=time.sleep):
-    """Hands the restored copy at `source` to the task the lane's `handoff` names (its contract entry: the member
-    import, infra/aws member-import.tf): writes the copy's `database` address to that task's source secret, starts its
-    state machine with no input and follows it, and empties the secret however it ends. Fails unless it succeeded."""
+def hand_off(platform, lane, copies, log, secrets_client, sfn, sleep=time.sleep):
+    """Hands the restored `copies` ({name: address}) to the task the lane's `handoff` names (its contract entry: the
+    member import, infra/aws member-import.tf): writes each one's address, at the database `databases` names in it, to
+    that task's source secret as one JSON object, starts its state machine with no input and follows it, and empties the
+    secret however it ends. Fails unless it succeeded."""
     handoff = lane["handoff"]
     task = platform[handoff["to"]]
     launcher = f"arn:aws:states:{platform['region']}:{platform['account']['id']}:stateMachine:{task['launcher']}"
-    secrets_client.put_secret_value(SecretId=task["source_secret"], SecretString=within(source, handoff["database"]))
+    secrets_client.put_secret_value(SecretId=task["source_secret"], SecretString=json.dumps(
+        {name: within(copies[name], database) for name, database in handoff["databases"].items()}))
     try:
         execution = sfn.start_execution(stateMachineArn=launcher, input="{}")["executionArn"]
         log(f"{task['launcher']}: started")
@@ -180,8 +197,8 @@ def hand_off(platform, lane, source, log, secrets_client, sfn, sleep=time.sleep)
             raise RuntimeError(f"{task['launcher']} ended {status['status']}: {status.get('error', '')}")
         log(f"{task['launcher']}: succeeded")
     finally:
-        # The copy is deleted when the run ends; its address goes from the secret before that.
-        secrets_client.put_secret_value(SecretId=task["source_secret"], SecretString="gone")
+        # The copies are deleted when the run ends; their addresses go from the secret before that.
+        secrets_client.put_secret_value(SecretId=task["source_secret"], SecretString="{}")
 
 
 def sweep_sensor(platform):

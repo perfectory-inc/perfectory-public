@@ -2215,7 +2215,7 @@
         "read_prefixes": []
       },
       "gongzzang_member_import": {
-        "$comment": "One-off, run again at will before launch (one-off: 옛 공짱 회원 이전 완료): the old Gongzzang's member tables, read from a copy of its database restored for each run from the snapshot its account shares with this one (restored_database: owner 2026-12-18 option 1; the coordinator shared it, the old account's settings and deployments otherwise untouched). The run restores the snapshot straight from the share (no copy is kept in this account), in the platform database's subnets and security group, with a password only the run holds, and deletes it when the run ends however it ends (no final snapshot, no backups kept); an instance a killed run left behind is deleted past its expiry (max_hours) by the code location's sensor restored_database_sweep (orchestration/foundation_dagster/restored_database.py). The command (gongzzang_member_import.rs) reports the copy's schemas, tables, columns and row counts, never a row: names and numbers only reach the run's log and metadata, and personal values reach only the member schema of the platform database once config/gongzzang-member-import.contract.json maps them. Started by its inputs, of which it has none: it runs on its first evaluation and again when its code changes. Cost a run (AWS Price List, ap-northeast-2): the snapshot's 1,000 GB of gp3 restore at about 0.18 USD an hour (0.131 USD a GB-month) beside db.t4g.micro at 0.025, under an hour a run with the restore's wait.",
+        "$comment": "One-off, run again at will before launch (one-off: 옛 공짱 회원 이전 완료): the old Gongzzang's member tables, and its login server's, read from copies of its databases restored for each run from the snapshots its account shares with this one (restored_databases: owner 2026-12-18 option 1; the coordinator shared it, the old account's settings and deployments otherwise untouched). The run restores the snapshot straight from the share (no copy is kept in this account), in the platform database's subnets and security group, with a password only the run holds, and deletes it when the run ends however it ends (no final snapshot, no backups kept); an instance a killed run left behind is deleted past its expiry (max_hours) by the code location's sensor restored_database_sweep (orchestration/foundation_dagster/restored_database.py). The command (gongzzang_member_import.rs) reports the copies' schemas, tables, columns and row counts, and how many old logins hold each kind of password hash and social link, never a row: names and numbers only reach the run's log and metadata, and personal values reach only the member schema of the platform database once config/gongzzang-member-import.contract.json maps them. Started by its inputs, of which it has none: it runs on its first evaluation and again when its code changes. Cost a run (AWS Price List, ap-northeast-2): the snapshot's 1,000 GB of gp3 restore at about 0.18 USD an hour (0.131 USD a GB-month) beside db.t4g.micro at 0.025, under an hour a run with the restore's wait.",
         "role": "import-gongzzang-members",
         "command": "import-gongzzang-members",
         "size": "small",
@@ -2226,18 +2226,32 @@
         "work_dirs": [],
         "write_prefixes": [],
         "read_prefixes": [],
-        "restored_database": {
-          "snapshot": "arn:aws:rds:ap-northeast-2:673325085549:snapshot:gongzzang-member-export-2026-12-18",
-          "snapshot_key": "arn:aws:kms:ap-northeast-2:673325085549:key/d84698ae-9097-48c5-8941-a0c1d46d6985",
-          "instance_class": "db.t4g.micro",
-          "max_hours": 1,
-          "hourly_usd": 0.21,
-          "reason": "The old Gongzzang's database (prod-gongzzang-api-db, PostgreSQL 18.3, 1,000 GB allocated, in its account's private network), which no part of this platform may reach: the coordinator copied its snapshot under a key of its own (snapshot_key, alias gongzzang-member-export; the default aws/rds key cannot be shared) and shared both with this account (2026-12-18). The lane's role may restore that one snapshot, use that one key, and change and delete only the instances it restores (infra/aws/collect.tf). max_hours bounds a restored instance's life when its run could not delete it: three hours is the restore's wait, the read and room. hourly_usd: what the restored instance costs an hour (gp3 at the snapshot's 1,000 GB about 0.18 and the micro instance about 0.025, Seoul on-demand), which a person's launch adds to its task's price to bound the run (prod_check.whole_run_seconds). The lane's job is started by a person alone (started_by hand): a condition would ask again after each failed run, each restoring a database."
+        "restored_databases": {
+          "source": {
+            "snapshot": "arn:aws:rds:ap-northeast-2:673325085549:snapshot:gongzzang-member-export-2026-12-18",
+            "snapshot_key": "arn:aws:kms:ap-northeast-2:673325085549:key/d84698ae-9097-48c5-8941-a0c1d46d6985",
+            "instance_class": "db.t4g.micro",
+            "max_hours": 1,
+            "hourly_usd": 0.21,
+            "reason": "The old Gongzzang's database (prod-gongzzang-api-db, PostgreSQL 18.3, 1,000 GB allocated, in its account's private network), which no part of this platform may reach: the coordinator copied its snapshot under a key of its own (snapshot_key, alias gongzzang-member-export; the default aws/rds key cannot be shared) and shared both with this account (2026-12-18). The lane's role may restore that one snapshot, use that one key, and change and delete only the instances it restores (infra/aws/collect.tf). max_hours bounds a restored instance's life when its run could not delete it: three hours is the restore's wait, the read and room. hourly_usd: what a restored instance costs an hour (gp3 at the snapshot's 1,000 GB about 0.18 and the micro instance about 0.025, Seoul on-demand), which a person's launch adds to its task's price to bound the run (prod_check.whole_run_seconds). The lane's job is started by a person alone (started_by hand): a condition would ask again after each failed run, each restoring a database."
+          },
+          "logins": {
+            "snapshot": "arn:aws:rds:ap-northeast-2:673325085549:snapshot:gongzzang-login-export-2026-12-24",
+            "snapshot_key": "arn:aws:kms:ap-northeast-2:673325085549:key/d84698ae-9097-48c5-8941-a0c1d46d6985",
+            "instance_class": "db.t4g.micro",
+            "max_hours": 1,
+            "hourly_usd": 0.03,
+            "reason": "The old Gongzzang's login database (prod-perfectory-keycloak-db, Keycloak), whose newest automated backup the owner copies under the same key and shares as the members' was, so the old members keep their passwords. Its members' realm alone is read, and of it only the columns config/gongzzang-member-import.contract.json logins names; a password hash reaches Zitadel alone, never a log, a table of this platform or the lakehouse."
+          }
         },
         "handoff": {
           "to": "member_import",
-          "database": "gongzzang_db",
-          "reason": "Once the command has reported the copy (names and counts only), the run hands the copy's members' database to the member import task (contract member_import, restored_database.hand_off): its address in that task's source secret, the import's state machine started and followed, the secret emptied however it ends, all before the copy is deleted. Only while member_import.active: the import's one switch turns this off with its token and key permissions."
+          "databases": {
+            "source": "gongzzang_db",
+            "logins": "keycloak"
+          },
+          "held": "The run counts alone: the old members' password forms, their social links and whose login is whose are read first, and the members are imported once, right after the login server's database is made anew before launch. Taking this out hands the copies on.",
+          "reason": "Once the command has reported the copies (names and counts only), the run hands both databases to the member import task (contract member_import, restored_database.hand_off): their addresses in that task's source secret as one JSON object, the import's state machine started and followed, the secret emptied however it ends, all before the copies are deleted. Only while member_import.active: the import's one switch turns this off with its token and key permissions."
         }
       },
       "gold_parcel_building_permits_versions_build": {
@@ -3747,7 +3761,7 @@
         "rt_molit_real_transaction_silver": { "scope": "whole", "max_cost_usd": 0.1, "approved": "coordinator 2026-12-22: the months already loaded, read again from the same exports under the one-read-a-pass load (thread 4), before 12-28: a pass of 282 exports commits by itself and the run ends at 0.10 USD, so it is the first pass or two of January's rebuild; every month must answer changes 0 and removed 0, else January loads the old way" },
         "silver_refresh_real_estate_broker_member": { "scope": "whole", "max_cost_usd": 0.08, "approved": "coordinator 2026-12-18: one refresh (thread 3), about 0.04 USD; the ceiling is twice that" },
         "gongzzang_listing_import": { "scope": "whole", "max_cost_usd": 0.05, "approved": "coordinator 2026-12-18: the listings' photos into our storage (thread 4), under 0.05 USD" },
-        "gongzzang_member_import": { "scope": "whole", "max_cost_usd": 0.15, "approved": "owner 2026-12-19 (coordinator): one run reading the old members' schema (names and estimated rows, no row) before 12-22, the restored database included, at most 0.15 USD; with backups off (restored_database.py) the copy is up well within the run's 40 minutes" },
+        "gongzzang_member_import": { "scope": "whole", "max_cost_usd": 0.15, "approved": "owner 2026-12-19 (coordinator): one run reading the old members' schema (names and estimated rows, no row) before 12-22, the restored databases included, at most 0.15 USD; with backups off (restored_database.py) the copies are up well within the run's 40 minutes" },
         "silver_industrial_complexes": { "scope": "whole", "max_cost_usd": 0.02, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the Silver load re-derives every complex (65 s for a run of what is new, 2026-12-16), about 0.01 USD" },
         "gold_complex_catalog_versions_build": { "scope": "whole", "max_cost_usd": 0.03, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the catalog build of 1,442 complexes, about 0.02 USD at xlarge" },
         "industrial_complex_edge_export": { "scope": "whole", "max_cost_usd": 0.01, "approved": "coordinator 2026-12-18: the industrial-complex chain once under the complex tree code (thread 2): the edge profiles and index (31 s, 2026-12-16), under 0.01 USD" },

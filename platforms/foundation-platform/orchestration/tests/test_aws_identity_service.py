@@ -105,7 +105,7 @@ class IdentityOnAws(unittest.TestCase):
             "StoreTheSignInProbe": {"sid": "StoreTheSignInProbe", "actions": ["ssm:PutParameter"],
                                     "resources": ["${aws_ssm_parameter.identity_sign_in_probe.arn}"]}})
         writers = sorted(address for address, value in blocks() if "secretsmanager:PutSecretValue" in json.dumps(value))
-        # The member import lane's run writes the restored copy's address, no identity secret (collect.tf HandTheCopyOn).
+        # The member import lane's run writes the restored copy's address, no identity secret (collect.tf HandTheCopiesOn).
         self.assertEqual(writers, ["data.aws_iam_policy_document.identity_config", "data.aws_iam_policy_document.identity_setup",
                                    "data.aws_iam_policy_document.lane"])
         lane = json.dumps(body("data.aws_iam_policy_document.lane"))
