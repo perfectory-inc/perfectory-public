@@ -23,7 +23,7 @@ def text(address: str) -> str:
 class IdentityOnAws(unittest.TestCase):
     def test_every_kind_of_stored_password_opens(self) -> None:
         source = (aws_stack.STACK / "identity.tf").read_text(encoding="utf-8")
-        self.assertIn('{ name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_VERIFIERS", value = "bcrypt,argon2" }', source)
+        self.assertIn('{ name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_VERIFIERS", value = "bcrypt,argon2,pbkdf2" }', source)
         made = dict(re.findall(r'"ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_(\w+)", value = "(\w+)"', source))
         self.assertEqual(made["ALGORITHM"], "argon2id")
         # OWASP's least for argon2id.
