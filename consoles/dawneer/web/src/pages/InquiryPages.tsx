@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { ApiError, type DawneerClient, type StaffInquiry, type StaffInquiryPage } from "../api/client";
 import { Failed } from "../parts/Failed";
-import { ListAndOne } from "../parts/ListAndOne";
+import { ListAndOne, One } from "../parts/ListAndOne";
 import { PageButtons } from "../parts/PageButtons";
 
 type Head = StaffInquiryPage["inquiries"][number];
@@ -41,8 +41,6 @@ function Marks({ of: mail }: { of: Head }) {
 export function InquiriesPage({ client, inquiryId }: { client: DawneerClient; inquiryId: string | null }) {
   return (
     <ListAndOne
-      name="문의함"
-      href="#/inquiries"
       list={<InquiryList client={client} openedId={inquiryId} />}
       one={inquiryId && <Inquiry key={inquiryId} client={client} inquiryId={inquiryId} />}
     />
@@ -119,7 +117,7 @@ function Inquiry({ client, inquiryId }: { client: DawneerClient; inquiryId: stri
   });
 
   return (
-    <Stack as="section" gap="16">
+    <One title={mail.data && subject(mail.data)} href="/inquiries">
       {mail.isError ? (
         <Failed title="문의를 불러오지 못했습니다" why={refusal(mail.error)} query={mail} />
       ) : !mail.data ? (
@@ -128,13 +126,8 @@ function Inquiry({ client, inquiryId }: { client: DawneerClient; inquiryId: stri
         </div>
       ) : (
         <>
-          <Stack gap="4">
-            <Stack row wrap gap="8">
-              <Text as="h1" typography="title">
-                {subject(mail.data)}
-              </Text>
-              <Marks of={mail.data} />
-            </Stack>
+          <Stack row wrap gap="8">
+            <Marks of={mail.data} />
             <Text typography="body-small" color="tertiary">
               {sender(mail.data)} · {formatTime(mail.data.received_at)}
             </Text>
@@ -171,6 +164,6 @@ function Inquiry({ client, inquiryId }: { client: DawneerClient; inquiryId: stri
           )}
         </>
       )}
-    </Stack>
+    </One>
   );
 }
