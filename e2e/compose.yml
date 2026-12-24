@@ -81,7 +81,6 @@ services:
     image: e2e-zitadel:local
     command: [start, --masterkeyFromEnv, --tlsMode, external]
     environment: *zitadel
-    healthcheck: { test: [CMD, /app/zitadel, ready], interval: 3s, retries: 60 }
   zitadel-init:
     <<: *service
     profiles: [once]

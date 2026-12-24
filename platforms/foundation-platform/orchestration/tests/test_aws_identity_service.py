@@ -406,8 +406,16 @@ class IdentityOnAws(unittest.TestCase):
         definitions = body("aws_ecs_task_definition.identity")["container_definitions"]
         zitadel = definitions[:definitions.index('name      = "login"')]
         login = definitions[definitions.index('name      = "login"'):definitions.index('"sign-in-proof"')]
-        self.assertIn('command = ["CMD", "/app/zitadel", "ready"], interval = 60, timeout = 10, startPeriod = 60, retries = 3', zitadel)
-        self.assertIn('${local.identity_service.login_path}/healthy"]', login)
+        self.assertIn('command = local.health_commands["zitadel"], interval = 60, timeout = 10, startPeriod = 60, retries = 3', zitadel)
+        self.assertIn('command = local.health_commands["login"]', login)
+
+    def test_a_health_check_asks_the_port_its_service_listens_on(self) -> None:
+        contract = aws_stack.contract()
+        checks, web, login = contract["ecs"]["health_checks"], contract["gongzzang_app"]["service"], contract["identity"]["service"]
+        self.assertIn(f"/127.0.0.1/{web['web_port']} ", checks["gongzzang-web"][-1])
+        self.assertIn(f"/127.0.0.1/{web['api_port']} ", checks["gongzzang-api"][-1])
+        self.assertIn(f"/127.0.0.1/{contract['listing_api']['service']['api_port']} ", checks["listing-api"][-1])
+        self.assertEqual(f"http://localhost:{login['login_port']}{login['login_path']}/healthy", checks["login"][-1])
 
     def test_a_copy_takes_traffic_only_after_its_own_sign_in_walked(self) -> None:
         # 2026-12-21 (owner: the sign-in must never break): cloudflared joined the tunnel as soon as Login answered its

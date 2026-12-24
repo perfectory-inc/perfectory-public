@@ -51,7 +51,10 @@ LOOKUP_KEY="$(contract .member_api.keys.lookup)"
 (cd "$here" && pnpm install --frozen-lockfile && pnpm exec playwright install --with-deps chromium webkit) >"$RUN/browsers.log" 2>&1 &
 browsers=$!
 
-compose() { docker compose --progress quiet --project-name e2e --file "$here/compose.yml" "$@"; }
+# Each service is up when the command AWS asks it with says so.
+jq '{services: (.ecs.health_checks | map_values({healthcheck: {test: ., interval: "3s", timeout: "5s", retries: 60}}))}' \
+  "$platform/config/aws-platform.contract.json" >"$RUN/health.json"
+compose() { docker compose --progress quiet --project-name e2e --file "$here/compose.yml" --file "$RUN/health.json" "$@"; }
 once() { compose run --rm "$@"; }
 # sql <login> <database> <psql flags...>: the statements on stdin, in the database container, which holds the passwords.
 sql() { compose exec -T db psql --no-psqlrc --quiet --set ON_ERROR_STOP=1 -U "$1" -d "$2" "${@:3}" >/dev/null; }
@@ -178,7 +181,7 @@ PHOTO_MAX_BYTES="$(uploads max_bytes)"
 PHOTOS_A_DAY="$(uploads per_member_per_day)"
 export PHOTO_MAX_BYTES PHOTOS_A_DAY
 sql "$DB_ADMIN" foundation --set subject="$subject" --set photos_a_day="$PHOTOS_A_DAY" <"$here/seed.sql"
-compose up --detach login identity-api foundation-api console member-api listing-api gongzzang-api gongzzang-web
+compose up --detach --wait login identity-api foundation-api console member-api listing-api gongzzang-api gongzzang-web
 while read -r host path; do
   at "$host" "$path" --output /dev/null --retry 30 --retry-delay 2 --retry-all-errors
   echo "up: https://$host$path"

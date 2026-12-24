@@ -106,7 +106,7 @@ resource "aws_ecs_task_definition" "member_import" {
       environment      = local.zitadel_environment
       secrets          = local.zitadel_secrets
       linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/app/zitadel", "ready"], startPeriod = 60 })
+      healthCheck      = merge(local.health_check, { command = local.health_commands["zitadel"], startPeriod = 60 })
       logConfiguration = local.identity_logs
     },
     {

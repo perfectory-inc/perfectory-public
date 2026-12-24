@@ -180,7 +180,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
       ])
       # The image is Debian with bash and no curl: the liveness route over bash's own TCP.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "bash", "-c", format(local.http_health, local.gongzzang_service.api_port, "/healthz")], startPeriod = 15 })
+      healthCheck      = merge(local.health_check, { command = local.health_commands["gongzzang-api"], startPeriod = 15 })
       logConfiguration = local.gongzzang_logs
     },
     {
@@ -209,7 +209,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
       ])
       dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]
       # As the API's: the image has bash and no curl. robots.txt answers 200 with no session; / is a redirect.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "bash", "-c", format(local.http_health, local.gongzzang_service.web_port, "/robots.txt")], startPeriod = 30 })
+      healthCheck      = merge(local.health_check, { command = local.health_commands["gongzzang-web"], startPeriod = 30 })
       logConfiguration = local.gongzzang_logs
     },
     {

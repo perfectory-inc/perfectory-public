@@ -602,7 +602,7 @@ resource "aws_ecs_task_definition" "identity" {
       # Its image holds the one program, whose only probe reads the database too (/debug/ready; v4.23.2 cmd/ready). A copy
       # is replaced only after 180 seconds of it, so a database that is away for a moment does not take the service along.
       # Starting that program for one question takes a second of CPU (2026-12-24), so it is asked once a minute.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/app/zitadel", "ready"], interval = 60, timeout = 10, startPeriod = 60, retries = 3 })
+      healthCheck      = merge(local.health_check, { command = local.health_commands["zitadel"], interval = 60, timeout = 10, startPeriod = 60, retries = 3 })
       logConfiguration = local.identity_logs
     },
     {
@@ -628,7 +628,7 @@ resource "aws_ecs_task_definition" "identity" {
       linuxParameters = { initProcessEnabled = true }
       # Itself only: /ready asks Zitadel, which asks the database. The sign-in proof below walks the rest before traffic.
       # By the image's own wget: its healthcheck.mjs starts a Node for each question, sixty times the CPU.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:${local.identity_service.login_port}${local.identity_service.login_path}/healthy"], startPeriod = 60 })
+      healthCheck      = merge(local.health_check, { command = local.health_commands["login"], startPeriod = 60 })
       logConfiguration = local.identity_logs
     },
     {

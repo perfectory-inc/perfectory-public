@@ -491,7 +491,7 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_IDENTITY_AGENCY", valueFrom = aws_secretsmanager_secret.member_api_identity_agency.arn },
       ]
       # The service asks itself (service-shell run.rs healthy): the health route, which reads nothing.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/opt/foundation-platform/release/foundation-member-api", "--healthcheck"], startPeriod = 15 })
+      healthCheck      = merge(local.health_check, { command = local.health_commands["member-api"], startPeriod = 15 })
       logConfiguration = local.member_api_logs
     },
     {

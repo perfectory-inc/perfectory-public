@@ -235,7 +235,7 @@ resource "aws_ecs_task_definition" "listing_api" {
         ],
       )
       # The health route, which reads nothing.
-      healthCheck      = merge(local.health_check, { command = ["CMD", "bash", "-c", format(local.http_health, local.listing_api_service.api_port, "/healthz")], startPeriod = 15 })
+      healthCheck      = merge(local.health_check, { command = local.health_commands["listing-api"], startPeriod = 15 })
       logConfiguration = local.listing_api_logs
     },
     {

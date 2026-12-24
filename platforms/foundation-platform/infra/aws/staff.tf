@@ -171,7 +171,7 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "IDENTITY_API_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
       ]
       linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/identity-api", "--healthcheck"], startPeriod = 30 })
+      healthCheck      = merge(local.health_check, { command = local.health_commands["identity-api"], startPeriod = 30 })
       logConfiguration = local.staff_logs
     },
     {
@@ -203,7 +203,7 @@ resource "aws_ecs_task_definition" "staff" {
       ] : [])
       dependsOn        = [{ containerName = "identity", condition = "HEALTHY" }]
       linuxParameters  = { initProcessEnabled = true }
-      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/foundation-api", "--healthcheck"], startPeriod = 30 })
+      healthCheck      = merge(local.health_check, { command = local.health_commands["foundation-api"], startPeriod = 30 })
       logConfiguration = local.staff_logs
     },
     {
