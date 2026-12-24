@@ -7,6 +7,7 @@ use super::DatasetStage;
 mod building_permits;
 mod energy;
 mod factories;
+mod filter_attributes;
 mod ownership;
 mod parcel_land;
 mod registers;
@@ -113,6 +114,45 @@ fn a_lookup_is_refused_without_a_key_the_parcels_rows_hold_or_under_a_taken_name
         );
     }
     assert!(DatasetStage::of(definition, &files).is_ok());
+}
+
+#[test]
+fn a_contract_file_is_read_under_its_name_and_refused_when_it_is_no_json_or_missing(
+) -> anyhow::Result<()> {
+    let definition = DEFINITION.replacen(
+        "reads:",
+        "contracts:\n  codes: config/codes.json\nreads:",
+        1,
+    );
+    let of = |definition: &str, sql: &'static str, held: &'static str| {
+        DatasetStage::of(
+            definition,
+            &[("document.sql", sql), ("config/codes.json", held)],
+        )
+    };
+    let sql = "SELECT * FROM registers, codes";
+    let stage = of(&definition, sql, "{\"name\": \"o'clock\"}")?;
+    let read: String = duckdb::Connection::open_in_memory()?.query_row(
+        &stage
+            .sql
+            .replace(sql, "SELECT document ->> 'name' FROM codes"),
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(read, "o'clock");
+    assert!(of(DEFINITION, sql, "{}").is_err(), "a contract no one gave");
+    assert!(of(&definition, sql, "not json").is_err());
+    for (from, to) in [
+        ("config/codes.json", "config/other.json"),
+        ("codes:", "registers:"),
+        ("codes:", "renumbering:"),
+    ] {
+        assert!(
+            of(&definition.replacen(from, to, 1), sql, "{}").is_err(),
+            "{to}"
+        );
+    }
+    Ok(())
 }
 
 /// Every field path of a JSON value under `at`, as `a.b` and `a[].b`.

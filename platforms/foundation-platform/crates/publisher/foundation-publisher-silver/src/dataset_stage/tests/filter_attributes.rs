@@ -6,15 +6,23 @@
 use duckdb::Connection;
 use serde_json::json;
 
-use super::*;
-use crate::kind_versions_stage::{ensure_no_commit_tables, read_for_test, KindVersionsStage};
-use crate::real_transaction_placement_stage::CANDIDATE;
+use crate::{
+    dataset_stage::DatasetStage,
+    kind_versions_stage::{
+        changed_for_test, ensure_no_commit_tables, read_for_test, KindVersionsStage,
+    },
+    real_transaction_placement_stage::{CANDIDATE, LINKED, SCORED_GRADE},
+};
 
 const EDITION: &str = "synthetic__parcel-209906";
 const P1: &str = "9999910100100010000";
 const P2: &str = "9999910100100020000";
 /// Served, but the bridge places it nowhere: no row.
 const UNPLACED: &str = "9999910100100030000";
+
+fn folder() -> anyhow::Result<&'static DatasetStage> {
+    crate::dataset_folders::stage("by-pnu/filter-attributes")
+}
 
 /// A deal of a 실거래 document: dataset, contract date, cancelled, grade.
 fn deal(
@@ -92,9 +100,9 @@ type Built = (
 fn each_attribute_is_read_from_its_gold_s_current_row() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     load(&connection)?;
-    let read = read_for_test(&PLACE_FILTER_ATTRIBUTES, &connection, EDITION, "")?;
+    let read = read_for_test(folder()?, &connection, EDITION, "")?;
     assert_eq!(read.served_parcels, 3);
-    PLACE_FILTER_ATTRIBUTES.build(
+    folder()?.build(
         &connection,
         true,
         "999990000000000001",
@@ -158,9 +166,43 @@ fn each_attribute_is_read_from_its_gold_s_current_row() -> anyhow::Result<()> {
     Ok(())
 }
 
+/// A document is large and few of its values are filtered on: a change of another of its fields builds no parcel again.
 #[test]
-fn a_deal_its_address_placed_or_the_scoring_linked_is_confirmed() {
-    let sql = confirmed_deal_sql();
-    assert!(sql.contains(&format!("'{SCORED_GRADE}'")), "{sql}");
-    assert!(sql.contains(&format!("'{LINKED}'")), "{sql}");
+fn a_partial_run_follows_the_filtered_values_alone() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    load(&connection)?;
+    read_for_test(folder()?, &connection, EDITION, "_old")?;
+    for (document, moved) in [
+        (
+            r#"{"land_category": "공장용지", "area_m2": 1234.5, "shape": "x"}"#,
+            0,
+        ),
+        (r#"{"land_category": "대", "area_m2": 1234.5}"#, 1),
+    ] {
+        connection.execute(
+            "INSERT INTO gold_parcel_profile SELECT pnu, ?, zonings_json, price_json, version_seq + 1, NULL \
+             FROM gold_parcel_profile WHERE pnu = ? ORDER BY version_seq DESC LIMIT 1",
+            [document, P1],
+        )?;
+        read_for_test(folder()?, &connection, EDITION, "")?;
+        assert_eq!(
+            changed_for_test(folder()?, &connection)?,
+            moved,
+            "{document}"
+        );
+    }
+    Ok(())
+}
+
+/// The versions tables forbid two newest rows of one parcel: a step that reads one stops the build.
+#[test]
+fn two_newest_rows_of_one_parcel_stop_the_build() -> anyhow::Result<()> {
+    let connection = Connection::open_in_memory()?;
+    load(&connection)?;
+    connection.execute_batch(&format!(
+        "INSERT INTO gold_building_profile VALUES ('{P1}', '[]', 2, NULL)"
+    ))?;
+    let refused = read_for_test(folder()?, &connection, EDITION, "");
+    assert!(refused.is_err_and(|error| format!("{error:#}").contains("tie on their version order")));
+    Ok(())
 }
