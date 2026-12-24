@@ -11,6 +11,8 @@ import {
   DatePicker,
   Grid,
   I18nProvider,
+  InfoList,
+  MultilineTextField,
   Result,
   SegmentedControl,
   Select,
@@ -19,6 +21,7 @@ import {
   Table,
   Text,
   TextButton,
+  TextField,
 } from "../index";
 
 afterEach(cleanup);
@@ -55,6 +58,19 @@ const PARTS: Record<string, ReactElement> = {
     />
   ),
   DatePicker: <DatePicker label="이 날부터" value="2026-12-25" onChange={noop} />,
+  "ConfirmDialog 적을 것": (
+    <ConfirmDialog
+      open
+      title="거절할까요?"
+      confirm="거절"
+      incomplete
+      onClose={noop}
+      onConfirm={noop}
+    >
+      <MultilineTextField label="이유" help="직원만 봅니다." required value="" onChange={noop} />
+    </ConfirmDialog>
+  ),
+  InfoList: <InfoList rows={[["상호", "보기공장"], ["업태", null], false]} />,
   Result: <Result title="없습니다" action={<Button>새로 만들기</Button>} />,
   SegmentedControl: <SegmentedControl label="볼 것" value="a" items={KINDS} onChange={noop} />,
   Select: <Select label="종류" none="모두" value={undefined} options={KINDS} onChange={noop} />,
@@ -77,6 +93,7 @@ const PARTS: Record<string, ReactElement> = {
   ),
   Text: <Text typography="body">글</Text>,
   TextButton: <TextButton href="#/a">열기</TextButton>,
+  TextField: <TextField label="번호" help="숫자 열 자리" value="" onChange={noop} />,
 };
 test.each(Object.entries(PARTS))("%s 는 접근성 검사를 지난다", async (_, part) => {
   show(part);
@@ -146,6 +163,32 @@ test("DatePicker 는 달력에서 고르면 바로 알리고, 지우면 undefine
   await open();
   await userEvent.click(screen.getByRole("button", { name: "날짜 지우기" }));
   expect(change).toHaveBeenLastCalledWith(undefined);
+});
+
+test("ConfirmDialog 는 적을 것이 남았으면 할 일을 누르지 못하고, 취소는 된다", async () => {
+  const [confirm, close] = [vi.fn(), vi.fn()];
+  show(
+    <ConfirmDialog
+      open
+      title="거절할까요?"
+      confirm="거절"
+      incomplete
+      onClose={close}
+      onConfirm={confirm}
+    >
+      <MultilineTextField label="이유" value="" onChange={noop} />
+    </ConfirmDialog>,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "거절" }));
+  expect(confirm).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByRole("button", { name: "취소" }));
+  expect(close).toHaveBeenCalledOnce();
+});
+
+test("InfoList 는 빈 값을 「없음」으로 적고, 줄 자리가 비면 그 줄을 빼놓는다", () => {
+  show(<InfoList rows={[["업태", null], false]} />);
+  expect(screen.getByRole("term").textContent).toBe("업태");
+  expect(screen.getByRole("definition").textContent).toBe("없음");
 });
 
 test("ConfirmDialog 는 하는 중에는 Escape 로 닫히지 않는다", async () => {

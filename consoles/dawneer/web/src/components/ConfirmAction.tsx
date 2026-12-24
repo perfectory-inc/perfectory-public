@@ -1,8 +1,11 @@
-import { type ReactNode, useRef, useState } from "react";
+/** @jsxImportSource @perfectory/ui */
+import { Button, ConfirmDialog, InfoList, type InfoListProps, MultilineTextField, Stack, Text } from "@perfectory/ui";
+import { useMutation } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
 
 /**
- * A button whose act staff cannot take back. Its dialog (the browser's own) shows how things stand now and what the
- * press does, and takes the act's own memo when it needs one: a memo shared by a list ends up on the wrong row.
+ * A button whose act staff cannot take back. Its dialog shows how things stand now and what the press does, takes the
+ * act's own memo when it needs one, and stays open with the refusal when the act fails.
  */
 export function ConfirmAction({
   label,
@@ -10,88 +13,99 @@ export function ConfirmAction({
   now,
   effects,
   memo,
-  className,
-  disabled,
+  memoHelp,
+  memoOptional = false,
+  main,
+  danger = false,
+  size = "m",
+  disabled = false,
   incomplete = false,
   onConfirm,
+  refusal,
   children,
 }: {
   label: string;
   title: string;
-  now: [name: string, value: ReactNode][];
+  now?: InfoListProps["rows"];
   effects: ReactNode[];
   memo?: string;
-  className: string;
-  disabled: boolean;
+  /** What to write and who reads it. */
+  memoHelp?: string;
+  memoOptional?: boolean;
+  /** The one act this place is for: the only filled button on it. */
+  main?: boolean;
+  danger?: boolean;
+  size?: "s" | "m";
+  disabled?: boolean;
   /** Something the act needs besides the memo is not chosen yet. */
   incomplete?: boolean;
-  onConfirm: (memo: string) => void;
+  onConfirm: (memo: string) => Promise<unknown>;
+  /** What a failure means to staff. */
+  refusal: (error: Error) => string;
   /** What else the act asks, above the memo. */
   children?: ReactNode;
 }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  // Kept when the act fails; a done one's row leaves the list with it.
+  const [open, setOpen] = useState(false);
+  // Kept when the act fails or the dialog closes.
   const [written, setWritten] = useState("");
+  const act = useMutation({
+    mutationFn: () => onConfirm(written.trim()),
+    onSuccess: () => {
+      setOpen(false);
+      setWritten("");
+    },
+  });
   return (
     <>
-      <button type="button" className={className} disabled={disabled} onClick={() => dialog.current?.showModal()}>
-        {label}
-      </button>
-      <dialog
-        ref={dialog}
-        aria-label={title}
-        className="m-auto w-full max-w-lg whitespace-normal rounded-lg bg-white p-5 text-left text-sm text-slate-900 shadow-lg backdrop:bg-black/40"
+      <Button
+        size={size}
+        color={main ? "brand" : "neutral"}
+        variant={main ? "fill" : "weak"}
+        disabled={disabled}
+        onPress={() => {
+          act.reset();
+          setOpen(true);
+        }}
       >
-        {/* `method="dialog"` closes it. Cancel comes before the act, so Enter alone never does it. */}
-        <form method="dialog" className="space-y-4">
-          <h2 className="text-base font-semibold">{title}</h2>
-          <div>
-            <h3 className="font-semibold">지금</h3>
-            <dl className="mt-1 grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1">
-              {now.map(([name, value]) => (
-                <div key={name} className="contents">
-                  <dt className="text-slate-500">{name}</dt>
-                  <dd className="min-w-0 break-words">{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </div>
-          <div>
-            <h3 className="font-semibold">누르면</h3>
-            <ul className="mt-1 list-disc space-y-1 pl-5">
+        {label}
+      </Button>
+      <ConfirmDialog
+        open={open}
+        onClose={() => setOpen(false)}
+        title={title}
+        confirm={label}
+        danger={danger}
+        loading={act.isPending}
+        error={act.error ? refusal(act.error) : undefined}
+        incomplete={incomplete || (memo !== undefined && !memoOptional && !written.trim())}
+        onConfirm={() => act.mutate()}
+      >
+        <Stack gap="16">
+          {now && <InfoList rows={now} />}
+          <Stack gap="4">
+            <Text as="h3" typography="body-small" strong>
+              누르면
+            </Text>
+            <Stack as="ul" gap="4">
               {effects.map((effect, at) => (
-                <li key={at}>{effect}</li>
+                <li key={at}>
+                  <Text typography="body-small">{effect}</Text>
+                </li>
               ))}
-            </ul>
-          </div>
+            </Stack>
+          </Stack>
           {children}
           {memo !== undefined && (
-            <label className="block">
-              <span className="text-slate-500">{memo}</span>
-              <textarea
-                className="mt-1 w-full rounded border border-slate-300 p-2"
-                rows={3}
-                maxLength={2000}
-                value={written}
-                onChange={(event) => setWritten(event.target.value)}
-              />
-            </label>
+            <MultilineTextField
+              label={memo}
+              {...(memoHelp ? { help: memoHelp } : {})}
+              required={!memoOptional}
+              value={written}
+              onChange={setWritten}
+            />
           )}
-          <div className="flex justify-end gap-2">
-            <button type="submit" className="rounded border border-slate-300 px-3 py-1">
-              취소
-            </button>
-            <button
-              type="submit"
-              className="rounded bg-slate-900 px-3 py-1 text-white disabled:opacity-40"
-              disabled={incomplete || (memo !== undefined && !written.trim())}
-              onClick={() => onConfirm(written.trim())}
-            >
-              {label}
-            </button>
-          </div>
-        </form>
-      </dialog>
+        </Stack>
+      </ConfirmDialog>
     </>
   );
 }

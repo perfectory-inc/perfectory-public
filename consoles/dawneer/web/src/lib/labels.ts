@@ -1,5 +1,7 @@
 // Korean words for the steward API's codes. The codes are the contract; these are only how the
 // screen says them.
+import { formatPnu } from "@perfectory/korean";
+
 import type { components } from "../api/foundation";
 
 type S = components["schemas"];
@@ -118,14 +120,4 @@ export function formatCode(kind: S["LineageReviewKind"], code: string): string {
     return [source.replace(/^silver\./, ""), placeReferenceReasonLabel(reason), dong === "-" ? "법정동 없음" : dong].join(" · ");
   }
   return kind === "parcel" ? formatPnu(code) : code;
-}
-
-/** `1234567890 1 0001-0000` → "1234567890 산 1-0" style: dong code, mountain mark, main-sub lot. */
-export function formatPnu(pnu: string): string {
-  if (!/^\d{19}$/.test(pnu)) return pnu;
-  const dong = pnu.slice(0, 10);
-  const mountain = pnu[10] === "2" ? "산 " : "";
-  const main = Number(pnu.slice(11, 15));
-  const sub = Number(pnu.slice(15, 19));
-  return `${dong} ${mountain}${main}${sub ? `-${sub}` : ""}`;
 }

@@ -1,17 +1,19 @@
 // What the listing review screens say about a listing version.
-import type { Listing, PlaceParcel } from "../api/client";
-import { formatPnu } from "./labels";
+import { formatAreaM2, formatPnu, formatPriceKrw, formatTime } from "@perfectory/korean";
+import type { BadgeColor } from "@perfectory/ui";
 
-export const LISTING_STATUS_LABEL: Record<Listing["status"], string> = {
-  draft: "초안",
-  in_review: "검토 대기",
-  rejected: "반려",
-  published: "게시",
-  paused: "멈춤",
-  closed: "내림",
+import { ApiError, type Listing, type PlaceParcel } from "../api/client";
+
+export const LISTING_STATUS: Record<Listing["status"], [BadgeColor, string]> = {
+  draft: ["grey", "쓰는 중"],
+  in_review: ["yellow", "검토 대기"],
+  rejected: ["red", "반려"],
+  published: ["green", "게시 중"],
+  paused: ["yellow", "멈춤"],
+  closed: ["grey", "내림"],
 };
 
-export const CATEGORY_LABEL: Record<string, string> = {
+const CATEGORY_LABEL: Record<string, string> = {
   factory: "공장",
   warehouse: "창고",
   land: "토지",
@@ -20,6 +22,11 @@ export const ASSET_TYPE_LABEL: Record<Listing["asset_type"], string> = {
   building: "건물",
   land: "토지",
   unit: "호실",
+};
+
+export const PLACE_UNRESOLVED_LABEL: Record<NonNullable<Listing["place_unresolved_reason"]>, string> = {
+  pending: "아직 찾는 중입니다.",
+  no_place_id: "이 번호의 필지를 찾지 못했습니다.",
 };
 
 /** What the lister answered they offer, in the form's words. */
@@ -41,7 +48,7 @@ export function offeredText({
         floor_kind === "rooftop" ? "옥탑" : `${floor_kind === "basement" ? "지하 " : ""}${floor_number}층`,
       )
       .join("·");
-    const area = part?.area_m2 ? `${part.area_m2.toLocaleString("ko-KR")}㎡` : null;
+    const area = part?.area_m2 ? formatAreaM2(part.area_m2) : null;
     const said = [ASSET_TYPE_LABEL[asset_type], part && "일부", floors, area, part?.unit_name];
     return said.filter(Boolean).join(" ");
   });
@@ -56,16 +63,21 @@ export function offeredText({
 
 /** A parcel under the listing's buildings that it leaves out: its number and area, to hold against the deed. */
 export function leftOutText({ pnu, area_m2 }: PlaceParcel): string {
-  return `${formatPnu(pnu)} · ${area_m2 ? `${area_m2.toLocaleString("ko-KR")}㎡` : "넓이 모름"}`;
+  return `${formatPnu(pnu)} · ${area_m2 ? formatAreaM2(area_m2) : "면적 모름"}`;
 }
 
-const won = (value: number | undefined) => (value === undefined ? "—" : `${value.toLocaleString("ko-KR")}원`);
+const won = (value: number | undefined) => (value === undefined ? "가격 없음" : formatPriceKrw(value));
 
 /** The asking price: the sale price, or deposit and monthly rent. */
 export function priceText(listing: Listing): string {
   return listing.deal_type === "sale"
     ? `매매 ${won(listing.sale_price_krw)}`
     : `임대 보증금 ${won(listing.deposit_krw)} / 월세 ${won(listing.monthly_rent_krw)}`;
+}
+
+/** The listing in one line: "공장 · 매매 12억원". */
+export function listingTitle(listing: Listing): string {
+  return `${(listing.category && CATEGORY_LABEL[listing.category]) || "매물"} · ${priceText(listing)}`;
 }
 
 type ProseNode = { text?: unknown; content?: unknown };
@@ -93,28 +105,30 @@ const LISTER_REFUSAL: Record<string, string> = {
 };
 
 /** What a refused transition means to the reviewer, by the listing API's reason or else its status. */
-export function refusalMessage(status: number, fallback: string, reason?: string, until?: string): string {
+export function listingRefusal(error: Error): string {
+  if (!(error instanceof ApiError)) return error.message;
+  const { status, reason, until } = error;
   const lister = reason && LISTER_REFUSAL[reason];
   if (lister) {
-    return until ? `${lister} 제한은 ${new Date(until).toLocaleString("ko-KR")}에 끝납니다.` : lister;
+    return until ? `${lister} 제한은 ${formatTime(until)}에 끝납니다.` : lister;
   }
   if (reason === "paper_unpainted") {
     return "주민등록번호를 아직 다 가리지 않은 서류가 있습니다. 올린 서류를 열어 먼저 가려 주세요.";
   }
   switch (status) {
     case 403:
-      return "검토자 역할(Operator·Admin)이 없습니다.";
+      return "매물을 검토할 권한이 없습니다. 관리자에게 권한을 받아 주세요.";
     case 404:
       return "매물이 없습니다.";
     case 409:
-      return "검토 대기 중인 판이 아닙니다. 이미 처리됐을 수 있습니다.";
+      return "지금은 검토를 기다리는 매물이 아닙니다. 이미 처리됐을 수 있습니다.";
     case 412:
-      return "그 사이 새 판이 올라왔습니다. 다시 불러와 새 판을 보고 결정하세요.";
+      return "그 사이 매물이 바뀌었습니다. 바뀐 내용을 보고 다시 결정해 주세요.";
     case 422:
-      return "반려 사유를 적어 주세요.";
+      return "반려하는 이유를 적어 주세요.";
     case 503:
-      return "매물 API 가 회원 서비스나 저장소에 닿지 못했습니다. 잠시 뒤 다시 해 주세요.";
+      return "매물 서비스가 답하지 않았습니다. 잠시 뒤 다시 해 주세요.";
     default:
-      return fallback;
+      return error.message;
   }
 }
