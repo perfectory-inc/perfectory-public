@@ -306,7 +306,9 @@ pub async fn ownership(
     .await?;
     // The business's newest claim that kept them.
     let business: Option<(Option<Vec<u8>>, Option<String>)> = sqlx::query_as(
-        "SELECT c.representative_hash, c.corp_no FROM member.business_claim c \
+        // A 법인등록번호 the tax office did not confirm matches no deed's owner.
+        "SELECT c.representative_hash, CASE WHEN 'corp_no' = ANY (c.unconfirmed) THEN NULL ELSE c.corp_no END \
+         FROM member.business_claim c \
          JOIN member.business b USING (business_no) \
          WHERE b.business_id = $1 AND c.representative_hash IS NOT NULL \
          ORDER BY c.recorded_at DESC LIMIT 1",

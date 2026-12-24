@@ -1,6 +1,6 @@
 //! A confirmed business claim's decision once the lane `business_claim_place` placed its address: a broker office's
-//! is refused (`x-member.broker_office`), an uncertain one or a company agent's is left to staff, and the member of
-//! any other joins its business.
+//! is refused (`x-member.broker_office`), an uncertain one, one its certificate does not bear out or a company agent's is
+//! left to staff, and the member of any other joins its business.
 
 use serde_json::json;
 use sqlx::PgPool;
@@ -20,6 +20,7 @@ impl Queries {
         let placed: Vec<PlacedClaim> = sqlx::query_as(
             "SELECT c.claim_id, c.member_id, c.business_no, c.trade_name, c.address_unit, c.named_offices, \
                     c.main_sector, c.main_item, p.place_id, c.power_of_attorney IS NOT NULL AS delegated, \
+                    c.certificate_unread, \
                     EXISTS (SELECT FROM member.synthetic_member t WHERE t.member_id = c.member_id) \
                       AND EXISTS (SELECT FROM member.business b JOIN member.business_membership_current s USING (business_id) \
                                   WHERE b.business_no = c.business_no AND s.member_id <> c.member_id AND s.active) \
@@ -71,6 +72,8 @@ impl Queries {
                 Decided::Delegated
             } else if claim.contested {
                 Decided::Represented
+            } else if claim.certificate_unread {
+                Decided::Unconfirmed
             } else {
                 Decided::Joined(claim.business_no.clone())
             };
@@ -150,6 +153,7 @@ struct PlacedClaim {
     main_item: Option<String>,
     place_id: Option<String>,
     delegated: bool,
+    certificate_unread: bool,
     contested: bool,
 }
 
@@ -187,6 +191,9 @@ enum Decided {
     /// A test member's, of a business another member represents: they verified no name, so they take it over only when
     /// staff say so.
     Represented,
+    /// The tax office did not confirm its trade name, address or 법인등록번호, and its certificate was not read to say
+    /// them: staff look at the photo.
+    Unconfirmed,
 }
 
 /// Records what the claim `claim_id` of `member_id` came to, once, with its audit event, and puts the member in the
@@ -206,6 +213,7 @@ async fn decide(
         Decided::NamedInBuilding(office) => ("named_in_building", Some(office), None),
         Decided::Delegated => ("delegated", None, None),
         Decided::Represented => ("represented", None, None),
+        Decided::Unconfirmed => ("unconfirmed", None, None),
     };
     let recorded = sqlx::query(
         "INSERT INTO member.business_claim_decision \

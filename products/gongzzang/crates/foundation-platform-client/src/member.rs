@@ -76,13 +76,13 @@ pub struct BusinessClaimState {
     pub claim_id: String,
     /// The business registration number, ten digits.
     pub business_no: String,
-    /// The trade name the tax office confirmed.
+    /// The trade name, as the tax office or its certificate says it.
     pub trade_name: String,
     /// `checking` (its address is being placed, minutes), `joined`, `broker_office` (refused: claim the office
     /// instead), `represented` (an old rule's: another member was its 대표), `named_in_building` (its person is the
     /// 대표 of a broker office in its building: staff decide), `address_unchecked` (its address could not be compared
     /// with the broker roster: staff decide), `delegated` (a company agent's: staff check the power of attorney and
-    /// the seal certificate) or `refused` (staff refused it on the documents; one staff approve reads
+    /// the seal certificate), `unconfirmed` (its certificate could not be read: staff look at the photo) or `refused` (staff refused it on the documents; one staff approve reads
     /// `joined`).
     pub state: String,
     /// When it was claimed (RFC 3339).

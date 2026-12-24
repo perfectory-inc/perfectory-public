@@ -638,7 +638,7 @@ pub(crate) fn photo_type(headers: &HeaderMap) -> Result<&'static str, Reason> {
         .ok_or(Reason::PhotoType)
 }
 
-/// 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 같은 사진을 다시 올리면 앞서 읽은 것을 답하고 세지 않는다. 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다.
+/// 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 같은 사진을 다시 올리면 앞서 읽은 것을 답하고 세지 않는다. 하루에 읽는 쪽수(x-member.papers)를 다 썼으면 읽지 않고 받아 둔다(unread_reason). 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다.
 #[utoipa::path(
     post,
     path = "/v1/members/me/business-certificates",
@@ -649,7 +649,7 @@ pub(crate) fn photo_type(headers: &HeaderMap) -> Result<&'static str, Reason> {
         (status = 413, description = "10MB 를 넘는다."),
         (status = 415, description = "JPEG·PNG·PDF 가 아니다."),
         (status = 422, description = "code empty 빈 본문, unreadable 열 수 없는 파일(깨졌거나 암호가 걸림), too_many_pages 쪽이 x-member.certificates.pages 보다 많음. 아무것도 남기지 않는다."),
-        (status = 429, description = "지난 하루 읽기가 x-member.certificates.per_day 에 닿았거나(못 읽은 것도 센다, 한 장마다 유료 읽기), 하루에 읽는 쪽수 x-member.papers 에 닿았다(회원마다, 모두 합쳐). 신청은 읽은 것 없이도 된다."),
+        (status = 429, description = "지난 하루 읽기가 x-member.certificates.per_day 에 닿았다(못 읽은 것도 센다, 한 장마다 유료 읽기). 신청은 읽은 것 없이도 된다."),
     )
 )]
 pub(crate) async fn upload(
@@ -675,8 +675,10 @@ pub(crate) async fn take(
 ) -> Answer<Value> {
     let (sha256, floor) = (sha256(&photo), state.queries.certificate_confidence_floor);
     let before: Option<(Uuid, Option<String>, Value)> = sqlx::query_as(
-        "SELECT certificate_id, unread_reason, evidence FROM member.business_certificate \
-         WHERE member_id = $1 AND sha256 = $2 AND read_rules = $3 ORDER BY recorded_at DESC LIMIT 1",
+        "SELECT certificate_id, unread_reason, evidence FROM member.business_certificate c \
+         WHERE member_id = $1 AND sha256 = $2 AND read_rules = $3 \
+           AND NOT EXISTS (SELECT FROM member.paper_masking k WHERE k.certificate_id = c.certificate_id AND k.held) \
+         ORDER BY recorded_at DESC LIMIT 1",
     )
     .bind(member_id)
     .bind(&sha256)
@@ -686,9 +688,9 @@ pub(crate) async fn take(
     if let Some((certificate_id, unread, evidence)) = before {
         return Ok(answer(certificate_id, unread.as_deref(), &evidence, floor));
     }
-    if papers::reading_is_spent(&state.pool, member_id, state.queries.days_reading).await? {
-        return Err(Reason::TooManyUploads.into());
-    }
+    // Kept unread then, for staff: a claim it came with is never refused for the money.
+    let spent =
+        papers::reading_is_spent(&state.pool, member_id, state.queries.days_reading).await?;
     // Each read is paid, so it is counted before it, whatever it says; one Textract did not answer is given back.
     let mut tx = state.pool.begin().await?;
     let per_day = state.queries.certificates_per_day;
@@ -703,6 +705,9 @@ pub(crate) async fn take(
         };
         if opened.count > most {
             return Ok(Err(Reason::TooManyPages));
+        }
+        if spent {
+            return Ok(Ok(Masked::unread(opened.pages, true)));
         }
         state.papers.mask(opened.pages, false).await.map(Ok)
     };

@@ -32,6 +32,7 @@ const STATE_KEY = {
   address_unchecked: "addressUnchecked",
   named_in_building: "namedInBuilding",
   delegated: "delegated",
+  unconfirmed: "unconfirmed",
   refused: "refused",
 } as const satisfies Record<BusinessClaimState["state"], string>;
 
@@ -344,6 +345,9 @@ export function BusinessClaim(): React.ReactElement {
       {claim.isError && (
         <>
           <ClaimRefused error={claim.error} fallback={t("claim.error")} />
+          {differing.length > 0 && !differing.includes("business_no") && (
+            <p className="text-sm font-medium text-ink">{t("claim.certificateHelps")}</p>
+          )}
           <p className="text-sm text-muted">{t("claim.staffHelp")}</p>
         </>
       )}

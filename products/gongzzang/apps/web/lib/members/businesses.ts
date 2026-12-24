@@ -34,6 +34,7 @@ const ClaimSchema = z.object({
     "address_unchecked",
     "named_in_building",
     "delegated",
+    "unconfirmed",
     "refused",
   ]),
   claimed_at: z.string(),

@@ -229,6 +229,18 @@ pub struct Masked {
     pub held: bool,
 }
 
+impl Masked {
+    /// `pages` as they came, left to staff; `held`: never sent to the reader.
+    pub(crate) fn unread(pages: Vec<Vec<u8>>, held: bool) -> Self {
+        Self {
+            pages,
+            waits_for: Some(waits::UNREAD),
+            held,
+            ..Self::default()
+        }
+    }
+}
+
 /// How often a page is painted and read again before it is left to staff.
 const ROUNDS: usize = 3;
 /// How long a paper is tried with the reader before it is left to staff.
@@ -615,14 +627,8 @@ async fn mask_document(state: &AppState, arrived: &Arrived) -> anyhow::Result<()
     let Some(pages) = opened.map(|opened| opened.pages) else {
         return kept(state, arrived, &Masked::default()).await;
     };
-    let unread = |pages, held| Masked {
-        pages,
-        waits_for: Some(waits::UNREAD),
-        held,
-        ..Masked::default()
-    };
     if spent {
-        return kept(state, arrived, &unread(pages, true)).await;
+        return kept(state, arrived, &Masked::unread(pages, true)).await;
     }
     let read = async {
         let paper = papers.mask(pages.clone(), kind == SEAL_CERTIFICATE).await?;
@@ -632,7 +638,7 @@ async fn mask_document(state: &AppState, arrived: &Arrived) -> anyhow::Result<()
         // Whatever step fails, no paper is read, and paid for, without end.
         Err(error) if waited > READ_FOR => {
             tracing::warn!(%document_id, error = format!("{error:#}"), "a paper is left to staff");
-            kept(state, arrived, &unread(pages, false)).await
+            kept(state, arrived, &Masked::unread(pages, false)).await
         }
         done => done,
     }

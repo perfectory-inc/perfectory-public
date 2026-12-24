@@ -29,7 +29,7 @@ use crate::vault::Vault;
 use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
 mod compare;
-use compare::{compare, Compared};
+use compare::{bears_out, compare, kind, whose, Compared, Whose};
 
 /// The body of a business claim (`BusinessClaim` of the contract). No `Debug`: it holds a person's name.
 #[derive(Deserialize)]
@@ -391,6 +391,8 @@ pub enum BusinessRefusal {
     /// The record does not hold that number with that opening date, name, trade name and address: the claim's fields
     /// that differ, when it could tell.
     NoMatch(Vec<&'static str>),
+    /// The certificate the claim came with is another number's.
+    AnotherCertificate,
     /// The business is suspended.
     Suspended,
     /// The business is closed.
@@ -407,6 +409,7 @@ impl BusinessRefusal {
             Self::Invalid => "invalid",
             Self::NameMismatch => "name_mismatch",
             Self::NoMatch(_) => "no_match",
+            Self::AnotherCertificate => "another_certificate",
             Self::Suspended => "suspended",
             Self::Closed => "closed",
             Self::InOffice => "in_office",
@@ -533,15 +536,17 @@ impl Queries {
                 return refuse(pool, member_id, BusinessRefusal::Invalid).await;
             }
         }
+        // What the member's certificate said when they uploaded it (CertificateEvidence).
+        let mut certificate: Option<Value> = None;
         if let Some(certificate_id) = claim.certificate_id {
-            let theirs: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT FROM member.business_certificate WHERE certificate_id = $1 AND member_id = $2)",
+            certificate = sqlx::query_scalar(
+                "SELECT evidence FROM member.business_certificate WHERE certificate_id = $1 AND member_id = $2",
             )
             .bind(certificate_id)
             .bind(member_id)
-            .fetch_one(pool)
+            .fetch_optional(pool)
             .await?;
-            if !theirs {
+            if certificate.is_none() {
                 return refuse(pool, member_id, BusinessRefusal::Invalid).await;
             }
         }
@@ -568,6 +573,11 @@ impl Queries {
             item,
             corp_no: corp_no.as_deref().unwrap_or_default(),
         };
+        let floor = self.certificate_confidence_floor;
+        let certificate =
+            certificate.map(|evidence| (whose(&evidence, business_no, floor), evidence));
+        // What the tax office did not confirm, and whether the certificate says it: it stands for those fields.
+        let (mut unconfirmed, mut unread) = (Vec::new(), false);
         // Kept as the tax office matched them.
         let (standing, trade_name, address, kinds) = match compare(registry, &asked).await {
             Ok(Compared::Holds {
@@ -575,15 +585,19 @@ impl Queries {
                 trade_name,
                 address,
                 kinds,
-            }) => (
-                standing,
-                trade_name,
-                address,
-                kinds.then_some((sector, item)),
-            ),
-            Ok(Compared::Differs(fields)) => {
-                return refuse(pool, member_id, BusinessRefusal::NoMatch(fields)).await;
-            }
+            }) => (standing, trade_name, address, kinds),
+            // The number, the opening date and the 대표 are the tax office's word.
+            Ok(Compared::Differs { fields, standing }) => match (standing, &certificate) {
+                (Some(_), Some((Whose::Another, _))) => {
+                    return refuse(pool, member_id, BusinessRefusal::AnotherCertificate).await;
+                }
+                (Some(standing), Some((whose, evidence))) => {
+                    unread = *whose == Whose::Unread || !bears_out(evidence, &asked, &fields);
+                    unconfirmed = fields;
+                    (standing, trade_name.to_owned(), address.to_owned(), false)
+                }
+                _ => return refuse(pool, member_id, BusinessRefusal::NoMatch(fields)).await,
+            },
             Err(error) => {
                 tracing::warn!(
                     error = format!("{error:#}"),
@@ -602,6 +616,16 @@ impl Queries {
                 return refuse(pool, member_id, BusinessRefusal::Closed).await;
             }
         }
+        // 업태·종목 say whether it is a broker office's: the tax office's, else what its own certificate says.
+        let (sector, item) = match &certificate {
+            _ if kinds => (Some(sector), Some(item)),
+            Some((Whose::Theirs, evidence)) => (kind(evidence, "sectors"), kind(evidence, "items")),
+            _ => (None, None),
+        };
+        if !kinds {
+            unconfirmed.extend(sector.map(|_| "sectors"));
+            unconfirmed.extend(item.map(|_| "items"));
+        }
         // The roster offices whose 대표 is this person: all that is kept of the name (x-member.broker_office).
         let named_offices: Vec<String> = sqlx::query_scalar(
             "SELECT sigungu_code || ':' || registration_no FROM member.real_estate_broker_office \
@@ -617,8 +641,8 @@ impl Queries {
             "INSERT INTO member.business_claim \
              (claim_id, member_id, business_no, start_date, trade_name, address, address_unit, named_offices, \
               main_sector, main_item, power_of_attorney, seal_certificate, representative_hash, corp_no, \
-              certificate_id) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+              certificate_id, unconfirmed, certificate_unread) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)",
         )
         .bind(claim_id)
         .bind(member_id)
@@ -628,13 +652,15 @@ impl Queries {
         .bind(&address)
         .bind(unit_key(&address))
         .bind(&named_offices)
-        .bind(kinds.map(|(sector, _)| sector).filter(|sector| !sector.is_empty()))
-        .bind(kinds.map(|(_, item)| item).filter(|item| !item.is_empty()))
+        .bind(sector.filter(|sector| !sector.is_empty()))
+        .bind(item.filter(|item| !item.is_empty()))
         .bind(agent.map(|agent| agent.power_of_attorney))
         .bind(agent.map(|agent| agent.seal_certificate))
         .bind(representative_hash)
         .bind(&corp_no)
         .bind(claim.certificate_id)
+        .bind(&unconfirmed)
+        .bind(unread)
         .execute(&mut *tx)
         .await?;
         audit(
@@ -991,7 +1017,7 @@ async fn refuse(
     Ok(BusinessClaimed::Refused(refusal))
 }
 
-/// 사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(대표 본인이면 가입 때 본인인증한 이름과 같아야 한다)·상호·사업장 주소를 모두 맞추고 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다.
+/// 사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(대표 본인이면 가입 때 본인인증한 이름과 같아야 한다)·상호·사업장 주소를 모두 맞추고(상호·주소·법인등록번호가 다르면 함께 낸 등록증이 근거가 된다) 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다.
 #[utoipa::path(
     post,
     path = "/v1/members/me/businesses",
@@ -999,9 +1025,9 @@ async fn refuse(
     request_body = contract::BusinessClaim,
     responses(
         (status = 200, description = "이미 대표로 서 있는 사업자 소속.", body = contract::BusinessMembership),
-        (status = 202, description = "국세청이 맞다고 한 신청(checking).", body = contract::BusinessClaimState),
+        (status = 202, description = "받은 신청(checking).", body = contract::BusinessClaimState),
         (status = 403, description = "code not_verified: 견줄 본인인증한 이름이 없다(담당자의 신청은 본인인증 기록이 없다). 본인인증을 하고 다시 한다."),
-        (status = 422, description = "거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소·대표자명이 비었거나 김, name_mismatch 적은 대표자명이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 국세청 기록과 맞지 않음(등록증에 적힌 그대로 적어야 한다). 다른 칸의 이름이 violations 의 field 에 온다: 번호·개업일·대표자명은 셋 가운데 하나라는 것까지만 알아 셋이 함께 오고, 상호·주소·법인등록번호는 다른 것만 온다, suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다."),
+        (status = 422, description = "거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소·대표자명이 비었거나 김, name_mismatch 적은 대표자명이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 국세청 기록과 맞지 않음(등록증에 적힌 그대로 적어야 한다). 다른 칸의 이름이 violations 의 field 에 온다: 번호·개업일·대표자명은 셋 가운데 하나라는 것까지만 알아 셋이 함께 오고, 상호·주소·법인등록번호는 다른 것만 온다(등록증을 함께 내면 셋이 맞을 때 이것들로는 거절하지 않는다), another_certificate 함께 낸 등록증의 번호가 적은 번호와 다름, suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다."),
         (status = 429, description = "이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 국세청에 묻지도 않는다."),
     )
 )]

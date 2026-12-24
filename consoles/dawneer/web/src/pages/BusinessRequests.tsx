@@ -15,6 +15,7 @@ const OUTCOME_LABEL: Record<BusinessRequest["outcome"], string> = {
 	address_unchecked: "주소 확인 못 함",
 	named_in_building: "같은 건물 중개사무소 대표",
 	delegated: "회사 담당자(위임장·인감증명서)",
+	unconfirmed: "등록증을 읽지 못함",
 };
 
 /** 123-45-67890. */
@@ -196,6 +197,10 @@ function claimNow(r: BusinessRequest): [string, string][] {
 	return [
 		["사업자", `${businessNo(r.business_no)} ${r.trade_name}`],
 		["기다리는 까닭", OUTCOME_LABEL[r.outcome]],
+		[
+			"국세청이 확인하지 않은 칸",
+			r.unconfirmed.map((field) => FIELD_LABEL[field]).join(", ") || "없음",
+		],
 		["신청한 회원", r.test_member ? `${r.member_id} (시험 회원)` : r.member_id],
 		["지금 대표", r.representatives.join(", ") || "없음"],
 	];
@@ -219,7 +224,7 @@ function approvalEffects(r: BusinessRequest): string[] {
 /**
  * The business claims left to staff: one the tax office confirmed for a business another member already represents, or
  * one whose address could not be checked while its trade name or the roster says broker, or a company agent's with a
- * power of attorney and the 대표's seal certificate. Staff check the documents and approve (the claimant takes the
+ * power of attorney and the 대표's seal certificate, or one whose certificate could not be read. Staff check the documents and approve (the claimant takes the
  * business over, whoever held it told) or refuse, once, with a memo.
  */
 export function BusinessRequests({
@@ -278,7 +283,8 @@ export function BusinessRequests({
 				국세청 확인은 마쳤지만 자동으로 넣지 않은 신청입니다: 주소를
 				동·층·호까지 맞추지 못했는데 상호나 명부가 중개사무소라고 하거나, 같은
 				건물 중개사무소의 명부 대표가 본인이거나, 대표가 아닌 회사 담당자가
-				위임장·인감증명서를 냈습니다. 서류를 확인하고 받거나 거절하세요. 받으면
+				위임장·인감증명서를 냈거나, 국세청이 확인하지 않은 칸을 등록증에서도 읽지
+				못했습니다. 서류를 확인하고 받거나 거절하세요. 받으면
 				신청한 회원이 사업자를 이어받고 쥐고 있던 회원은 빠지며 알림을 받습니다.
 			</p>
 			{requests.isPending && <p className="text-slate-500">불러오는 중…</p>}
@@ -299,7 +305,9 @@ export function BusinessRequests({
 									<span className="font-mono">{businessNo(r.business_no)}</span>{" "}
 									{r.trade_name} · {OUTCOME_LABEL[r.outcome]}
 									{r.roster_office &&
-										` (명부 ${r.roster_office.registration_no}: 같은 건물 ✓ · 대표 이름 같음 ✓ · 호수 ${r.roster_office.units === "met" ? "어긋나지 않음 ✓" : "비교 못 함"})`}{" "}
+										` (명부 ${r.roster_office.registration_no}: 같은 건물 ✓ · 대표 이름 같음 ✓ · 호수 ${r.roster_office.units === "met" ? "어긋나지 않음 ✓" : "비교 못 함"})`}
+									{r.unconfirmed.length > 0 &&
+										` · 국세청이 확인하지 않음: ${r.unconfirmed.map((field) => FIELD_LABEL[field]).join(", ")}`}{" "}
 									· 신청한 회원{" "}
 									<button
 										type="button"

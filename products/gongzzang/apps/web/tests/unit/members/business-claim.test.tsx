@@ -45,6 +45,7 @@ async function refusedFor(fields: string[]) {
 it("국세청 기록과 다른 칸만 그 칸 아래에 말해요", async () => {
   expect(await refusedFor(["address"])).toEqual(["business-address"]);
   expect(screen.getAllByText(T.differs)).toHaveLength(1);
+  expect(screen.getByText(T.certificateHelps)).toBeTruthy();
 });
 
 it("셋 가운데 어느 것인지 모르면 셋을 함께 표시해요", async () => {
@@ -54,4 +55,5 @@ it("셋 가운데 어느 것인지 모르면 셋을 함께 표시해요", async 
     "business-representative",
   ]);
   expect(screen.getAllByText(T.oneOfThree)).toHaveLength(3);
+  expect(screen.queryByText(T.certificateHelps)).toBeNull();
 });

@@ -857,6 +857,135 @@ async fn a_broker_office_is_found_by_its_confirmed_sector_or_in_its_building_and
     .await
 }
 
+/// A certificate `member_id` uploaded, read clearly to say each `(field, text)` of `said`: its id.
+async fn certificate(pool: &PgPool, member_id: Uuid, said: &[(&str, &str)]) -> TestResult<Uuid> {
+    let certificate_id = Uuid::now_v7();
+    let evidence: Vec<serde_json::Value> = said
+        .iter()
+        .map(
+            |(field, text)| serde_json::json!({ "field": field, "text": text, "confidence": 99.0 }),
+        )
+        .collect();
+    let business_no = said
+        .iter()
+        .find_map(|(field, text)| (*field == "business_no").then_some(*text));
+    sqlx::query(
+        "INSERT INTO member.business_certificate (certificate_id, member_id, object_key, sha256, media_type, \
+         bytes, business_no, unread_reason, evidence) \
+         VALUES ($1, $2, 'certificates/' || $1, repeat('0', 64), 'image/jpeg', 1, $3, \
+                 CASE WHEN $3 IS NULL THEN 'no_number' END, $4)",
+    )
+    .bind(certificate_id)
+    .bind(member_id)
+    .bind(business_no)
+    .bind(serde_json::Value::Array(evidence))
+    .execute(pool)
+    .await?;
+    Ok(certificate_id)
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+// One member's claims in order.
+#[allow(clippy::too_many_lines)]
+async fn a_claims_certificate_stands_for_what_the_tax_office_does_not_confirm() -> TestResult {
+    run_in_disposable_database("member_claim_certificate", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        sqlx::query(
+            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
+        )
+        .execute(&pool)
+        .await?;
+        let queries = Queries::from_contract(&schema()?)?;
+        let owner = member(&pool, "synthetic-sub-1", "synthetic-ci-1").await?;
+        // An address the fake tax office does not hold.
+        let claim = |business_no: &'static str, certificate_id: Option<Uuid>| {
+            let (queries, pool) = (&queries, &pool);
+            async move {
+                let asked = BusinessClaim {
+                    address: "합성시 합성로 1".to_owned(),
+                    certificate_id,
+                    ..business_claim(business_no, "2020-01-01", "합성 대표")
+                };
+                queries
+                    .claim_business(
+                        pool,
+                        Some(&FakeRegistry),
+                        &TestVault,
+                        "synthetic-sub-1",
+                        &asked,
+                    )
+                    .await
+            }
+        };
+        let kept = |claimed: BusinessClaimed| {
+            let pool = &pool;
+            async move {
+                let BusinessClaimed::Claimed(state) = claimed else {
+                    return Err(format!("the claim was not kept: {claimed:?}").into());
+                };
+                let claim_id = state["claim_id"].as_str().ok_or("no id")?.to_owned();
+                placed(pool, &claim_id, Some("a-place")).await?;
+                TestResult::Ok(())
+            }
+        };
+        let newest = || async {
+            let claims = queries.business_claims(&pool, "synthetic-sub-1").await?;
+            let claims = claims.ok_or("no member")?;
+            TestResult::Ok(claims[0]["state"].as_str().ok_or("no state")?.to_owned())
+        };
+        // By hand it is told which field differs, and so is one of a business that closed.
+        assert!(matches!(
+            claim("9999900001", None).await?,
+            BusinessClaimed::Refused(BusinessRefusal::NoMatch(fields)) if fields == ["address"]
+        ));
+        let says = |no: &'static str| [("business_no", no), ("address", "합성시  합성로 1")];
+        let closed = certificate(&pool, owner, &says("9999900003")).await?;
+        assert!(matches!(
+            claim("9999900003", Some(closed)).await?,
+            BusinessClaimed::Refused(BusinessRefusal::Closed)
+        ));
+        // Another number's certificate is a file picked by mistake.
+        let of_1 = certificate(&pool, owner, &says("9999900001")).await?;
+        assert!(matches!(
+            claim("9999900004", Some(of_1)).await?,
+            BusinessClaimed::Refused(BusinessRefusal::AnotherCertificate)
+        ));
+        // Its own, saying the address: the member joins, and the claim keeps what was not confirmed.
+        kept(claim("9999900001", Some(of_1)).await?).await?;
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
+        assert_eq!(newest().await?, "joined");
+        let unconfirmed: Vec<String> = sqlx::query_scalar(
+            "SELECT unconfirmed FROM member.business_claim WHERE business_no = '9999900001'",
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(unconfirmed, ["address"]);
+        // Its 종목 says a broker office's.
+        let mut said = says("9999900004").to_vec();
+        said.push(("items", "부동산 중개"));
+        let brokers = certificate(&pool, owner, &said).await?;
+        kept(claim("9999900004", Some(brokers)).await?).await?;
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
+        assert_eq!(newest().await?, "broker_office");
+        // One not read waits for staff, until a clearer photo makes its member the 대표.
+        let blurred = certificate(&pool, owner, &[]).await?;
+        kept(claim("9999900005", Some(blurred)).await?).await?;
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
+        assert_eq!(newest().await?, "unconfirmed");
+        let waiting = queries.business_requests(&pool).await?;
+        assert_eq!(waiting.len(), 1);
+        assert_eq!(waiting[0]["unconfirmed"], serde_json::json!(["address"]));
+        let clear = certificate(&pool, owner, &says("9999900005")).await?;
+        kept(claim("9999900005", Some(clear)).await?).await?;
+        assert_eq!(queries.decide_placed_claims(&pool).await?, 1);
+        assert_eq!(newest().await?, "joined");
+        assert!(queries.business_requests(&pool).await?.is_empty());
+        Ok(())
+    })
+    .await
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_offices_member_claims_no_business_and_a_businesss_member_joins_no_office() -> TestResult

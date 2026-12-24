@@ -3,7 +3,8 @@
 //! A claim is left to staff when it is a test member's and another represents the business (`represented`; a member's
 //! own takes it over), or when its address could not be compared and its trade name or the roster says broker (`address_unchecked`), or when the person is the
 //! 대표 of an open roster office in its building (`named_in_building`), or when a company agent claims it with a power
-//! of attorney and the 대표's seal certificate (`delegated`). Staff decide each once on the documents they check, with a
+//! of attorney and the 대표's seal certificate (`delegated`), or when the tax office did not confirm its trade name,
+//! address or 법인등록번호 and its certificate was not read to say them (`unconfirmed`). Staff decide each once on the documents they check, with a
 //! memo: approved, its member takes the business over as a confirmed 대표 would, whoever held it told; refused, they
 //! hold no place (`member.business_claim_review`). Either way its member is told.
 
@@ -60,7 +61,7 @@ fn papers_unpainted() -> String {
 
 impl Queries {
     /// The claims left to staff (`represented`, `address_unchecked`, `named_in_building` with its roster office,
-    /// `delegated` with its documents) that
+    /// `delegated` with its documents, `unconfirmed` until a clearer photo makes its member the 대표) that
     /// staff have not decided, of members who have not
     /// left, oldest first: each with its business and the business's representatives now (its address is a person's,
     /// so staff read it on the documents).
@@ -71,7 +72,7 @@ impl Queries {
         Ok(sqlx::query_scalar(&format!(
             "SELECT jsonb_build_object('claim_id', c.claim_id, 'member_id', c.member_id, \
              'business_no', c.business_no, 'trade_name', c.trade_name, \
-             'outcome', d.outcome, 'claimed_at', c.recorded_at, \
+             'outcome', d.outcome, 'unconfirmed', c.unconfirmed, 'claimed_at', c.recorded_at, \
              'test_member', EXISTS (SELECT FROM member.synthetic_member t WHERE t.member_id = c.member_id), \
              'documents', CASE WHEN d.outcome = 'delegated' THEN jsonb_build_object( \
                                  'power_of_attorney', c.power_of_attorney, 'seal_certificate', c.seal_certificate) END, \
@@ -87,8 +88,11 @@ impl Queries {
                         WHERE b.business_no = c.business_no AND s.active), '[]'::jsonb)) \
              FROM member.business_claim c JOIN member.business_claim_decision d USING (claim_id) \
              JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
-             WHERE d.outcome IN ('represented', 'address_unchecked', 'named_in_building', 'delegated') \
+             WHERE d.outcome IN ('represented', 'address_unchecked', 'named_in_building', 'delegated', 'unconfirmed') \
                AND NOT EXISTS (SELECT FROM member.business_claim_review r WHERE r.claim_id = c.claim_id) \
+               AND NOT (d.outcome = 'unconfirmed' AND EXISTS ( \
+                 SELECT FROM member.business_membership_current s JOIN member.business b USING (business_id) \
+                 WHERE b.business_no = c.business_no AND s.member_id = c.member_id AND s.active)) \
              ORDER BY c.recorded_at, c.claim_id LIMIT 200",
             papers_unpainted()
         ))
@@ -123,7 +127,8 @@ impl Queries {
             "SELECT c.member_id, c.business_no, {} FROM member.business_claim c \
              JOIN member.business_claim_decision d USING (claim_id) \
              JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
-             WHERE c.claim_id = $1 AND d.outcome IN ('represented', 'address_unchecked', 'named_in_building', 'delegated') \
+             WHERE c.claim_id = $1 \
+               AND d.outcome IN ('represented', 'address_unchecked', 'named_in_building', 'delegated', 'unconfirmed') \
                AND NOT EXISTS (SELECT FROM member.business_claim_review r WHERE r.claim_id = c.claim_id)",
             papers_unpainted()
         ))
@@ -189,7 +194,7 @@ impl Queries {
     }
 }
 
-/// 직원 확인을 기다리는 사업자 인증 신청들(represented 시험 회원이 신청했는데 다른 회원이 이미 대표, `address_unchecked` 주소를 못 맞췄는데 중개사무소 신호가 있음, `named_in_building` 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다), 오래된 것부터.
+/// 직원 확인을 기다리는 사업자 인증 신청들(represented 시험 회원이 신청했는데 다른 회원이 이미 대표, `address_unchecked` 주소를 못 맞췄는데 중개사무소 신호가 있음, `named_in_building` 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다, unconfirmed 국세청이 확인하지 않은 칸을 등록증에서도 읽지 못해 사진을 봐야 함), 오래된 것부터.
 #[utoipa::path(
     get,
     path = "/v1/staff/business-requests",

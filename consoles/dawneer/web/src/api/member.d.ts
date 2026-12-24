@@ -273,7 +273,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 같은 사진을 다시 올리면 앞서 읽은 것을 답하고 세지 않는다. 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다. */
+        /** 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 같은 사진을 다시 올리면 앞서 읽은 것을 답하고 세지 않는다. 하루에 읽는 쪽수(x-member.papers)를 다 썼으면 읽지 않고 받아 둔다(unread_reason). 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다. */
         post: operations["uploadBusinessCertificate"];
         delete?: never;
         options?: never;
@@ -325,7 +325,7 @@ export interface paths {
         /** 부른 회원이 지금 대표로 인증된 사업자들. */
         get: operations["myBusinesses"];
         put?: never;
-        /** 사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(대표 본인이면 가입 때 본인인증한 이름과 같아야 한다)·상호·사업장 주소를 모두 맞추고 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다. */
+        /** 사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(대표 본인이면 가입 때 본인인증한 이름과 같아야 한다)·상호·사업장 주소를 모두 맞추고(상호·주소·법인등록번호가 다르면 함께 낸 등록증이 근거가 된다) 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다. */
         post: operations["claimBusiness"];
         delete?: never;
         options?: never;
@@ -597,7 +597,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원 확인을 기다리는 사업자 인증 신청들(represented 시험 회원이 신청했는데 다른 회원이 이미 대표, `address_unchecked` 주소를 못 맞췄는데 중개사무소 신호가 있음, `named_in_building` 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다), 오래된 것부터. */
+        /** 직원 확인을 기다리는 사업자 인증 신청들(represented 시험 회원이 신청했는데 다른 회원이 이미 대표, `address_unchecked` 주소를 못 맞췄는데 중개사무소 신호가 있음, `named_in_building` 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다, unconfirmed 국세청이 확인하지 않은 칸을 등록증에서도 읽지 못해 사진을 봐야 함), 오래된 것부터. */
         get: operations["staffBusinessRequests"];
         put?: never;
         post?: never;
@@ -1039,7 +1039,7 @@ export interface components {
             /** @description 신뢰도가 x-member.certificates.confidence_floor 보다 낮은 줄에서 읽은 칸(업태·종목은 첫 줄): 회원이 사진과 맞춰 확인한다. */
             unsure: ("business_no" | "trade_name" | "corp_no" | "start_date" | "address" | "sectors" | "items")[];
         };
-        /** @description 사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 모두 맞아야(valid 01) 하고, 계속사업자여야 한다. 대표 본인의 신청이면 대표자명이 가입 때 본인인증한 이름과 같아야 하고, 신청 때 본인인증을 다시 하지 않는다(이름을 바꿨거나 이름이 남아 있지 않으면 본인인증을 다시 한다). 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 주소의 공백, 상호의 앞뒤 공백과 (주)·주식회사만 무시한다. 상호의 가운데 공백과 주소 끝 괄호는 뺀 것도 함께 물어, 국세청이 맞다고 한 쪽을 신청에 남긴다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState). */
+        /** @description 사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 맞춰 보고, 계속사업자여야 한다. 사업자번호·개업일·대표자명은 맞아야(valid 01) 한다. 상호·주소·법인등록번호는 이 사업자의 등록증을 함께 내면(certificate_id) 국세청이 확인하지 않아도 받고, 등록증 없이 손으로 적었으면 맞아야 한다. 대표 본인의 신청이면 대표자명이 가입 때 본인인증한 이름과 같아야 하고, 신청 때 본인인증을 다시 하지 않는다(이름을 바꿨거나 이름이 남아 있지 않으면 본인인증을 다시 한다). 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 주소의 공백, 상호의 앞뒤 공백과 (주)·주식회사만 무시한다. 상호의 가운데 공백과 주소 끝 괄호는 뺀 것도 함께 물어, 국세청이 맞다고 한 쪽을 신청에 남긴다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState). */
         BusinessClaim: {
             /** @description 사업자등록증의 사업장 소재지, 적힌 그대로(동·층·호까지). 맞으면 사업자 정보로 신청에 남는다. */
             address: string;
@@ -1049,7 +1049,7 @@ export interface components {
             business_no: string;
             /**
              * Format: uuid
-             * @description 칸을 채운 등록증(POST /v1/members/me/business-certificates 의 답)의 id. 신청에 남아 직원이 그 등록증을 신청과 함께 본다. 이 회원의 것이어야 한다. 손으로 적었으면 뺀다.
+             * @description 칸을 채운 등록증(POST /v1/members/me/business-certificates 의 답)의 id. 신청에 남아 직원이 그 등록증을 신청과 함께 보고, 국세청이 확인하지 않은 칸의 근거가 된다. 이 회원의 것이어야 한다. 손으로 적었으면 뺀다.
              */
             certificate_id?: string;
             /** @description 법인이면 사업자등록증의 법인등록번호 13자리(하이픈 있어도 됨). 있으면 국세청 진위확인에 같이 보내(corp_no) 맞아야 하고, 신청에 남아 직거래 매물 등기부의 법인 소유자와 맞춘다. 개인사업자면 뺀다. */
@@ -1068,7 +1068,7 @@ export interface components {
             /** @description 사업자등록증의 상호, 적힌 그대로. 맞으면 사업자 정보로 신청에 남는다. */
             trade_name: string;
         };
-        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 시험 회원이 신청했는데 다른 대표가 있어 직원 확인을 기다린다(회원의 신청은 국세청이 맞다고 한 대표가 사업자를 이어받고 옛 대표는 빠지며 알림을 받는다, 사장 12-02), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다, delegated 회사 담당자의 신청이라 직원이 위임장·인감증명서를 확인한다. 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다. */
+        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 시험 회원이 신청했는데 다른 대표가 있어 직원 확인을 기다린다(회원의 신청은 국세청이 맞다고 한 대표가 사업자를 이어받고 옛 대표는 빠지며 알림을 받는다, 사장 12-02), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다, delegated 회사 담당자의 신청이라 직원이 위임장·인감증명서를 확인한다, unconfirmed 국세청이 확인하지 않은 상호·주소·법인등록번호를 등록증에서도 읽지 못해 직원이 사진을 본다(더 선명한 사진으로 다시 신청해도 된다). 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다. */
         BusinessClaimState: {
             /** @description 사업자등록번호 10자리. */
             business_no: string;
@@ -1088,11 +1088,11 @@ export interface components {
              */
             decided_at: string | null;
             /**
-             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 시험 회원의 신청이고 다른 대표가 있어 직원 확인(회원의 신청은 이어받음), address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, delegated 담당자 신청이라 위임장·인감증명서 직원 확인, refused 직원이 서류를 보고 거절.
+             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 시험 회원의 신청이고 다른 대표가 있어 직원 확인(회원의 신청은 이어받음), address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, delegated 담당자 신청이라 위임장·인감증명서 직원 확인, unconfirmed 등록증을 읽지 못해 직원 확인, refused 직원이 서류를 보고 거절.
              * @enum {unknown}
              */
-            state: "checking" | "joined" | "broker_office" | "represented" | "address_unchecked" | "named_in_building" | "delegated" | "refused";
-            /** @description 국세청이 맞다고 한 상호. */
+            state: "checking" | "joined" | "broker_office" | "represented" | "address_unchecked" | "named_in_building" | "delegated" | "unconfirmed" | "refused";
+            /** @description 상호: 국세청이 확인한 것이나 등록증에 적힌 것. */
             trade_name: string;
         };
         /** @description 회사 담당자가 올린 서류 하나(위임장 또는 인감증명서). 읽지 않고, 회원의 데이터 키 옆(DB 백업 밖)에 두고 탈퇴하면 지운다. */
@@ -1165,10 +1165,10 @@ export interface components {
              */
             member_id: string;
             /**
-             * @description represented 시험 회원의 신청이고 다른 회원이 이미 대표(회원의 신청은 이어받아 이 대기열에 안 옴), address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음), delegated 회사 담당자가 위임장·인감증명서를 냈다(documents).
+             * @description represented 시험 회원의 신청이고 다른 회원이 이미 대표(회원의 신청은 이어받아 이 대기열에 안 옴), address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음), delegated 회사 담당자가 위임장·인감증명서를 냈다(documents), unconfirmed 국세청이 확인하지 않은 칸을 등록증에서도 읽지 못했다(직원이 사진을 본다).
              * @enum {unknown}
              */
-            outcome: "represented" | "address_unchecked" | "named_in_building" | "delegated";
+            outcome: "represented" | "address_unchecked" | "named_in_building" | "delegated" | "unconfirmed";
             /** @description 참이면 이 신청의 서류나 그 회원의 등록증에 주민등록번호를 아직 다 가리지 않은 것이 있어 결정할 수 없다. 먼저 가린다. */
             papers_unpainted: boolean;
             /** @description 지금 그 사업자의 대표인 회원 id. */
@@ -1185,8 +1185,10 @@ export interface components {
             } | null;
             /** @description 참이면 시험 회원의 신청이다(aws-platform.contract.json identity.synthetic_members): 본인인증 없이 신청했고, 출시일에 회원과 함께 지워진다. */
             test_member: boolean;
-            /** @description 국세청이 맞다고 한 상호. */
+            /** @description 상호: 국세청이 확인한 것이나 등록증에 적힌 것. */
             trade_name: string;
+            /** @description 국세청이 확인하지 않은 칸: trade_name 상호, address 주소, corp_no 법인등록번호, sectors 업태, items 종목. 번호·개업일·대표자명은 늘 확인됐다. */
+            unconfirmed: ("trade_name" | "address" | "corp_no" | "sectors" | "items")[];
         };
         /** @description 등록증 사진에서 칸 하나를 읽은 자리: 읽은 값과, 그 값을 읽은 Textract LINE 의 상자(쪽 너비·높이에 대한 비율, 왼쪽 위가 0,0)와 신뢰도. 대표자·생년월일과 등록증의 다른 글은 남기지 않는다. */
         CertificateEvidence: {
@@ -3141,7 +3143,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 지난 하루 읽기가 x-member.certificates.per_day 에 닿았거나(못 읽은 것도 센다, 한 장마다 유료 읽기), 하루에 읽는 쪽수 x-member.papers 에 닿았다(회원마다, 모두 합쳐). 신청은 읽은 것 없이도 된다. */
+            /** @description 지난 하루 읽기가 x-member.certificates.per_day 에 닿았다(못 읽은 것도 센다, 한 장마다 유료 읽기). 신청은 읽은 것 없이도 된다. */
             429: {
                 headers: {
                     [name: string]: unknown;
@@ -3307,7 +3309,7 @@ export interface operations {
                     "application/json": components["schemas"]["BusinessMembership"];
                 };
             };
-            /** @description 국세청이 맞다고 한 신청(checking). */
+            /** @description 받은 신청(checking). */
             202: {
                 headers: {
                     [name: string]: unknown;
@@ -3323,7 +3325,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소·대표자명이 비었거나 김, name_mismatch 적은 대표자명이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 국세청 기록과 맞지 않음(등록증에 적힌 그대로 적어야 한다). 다른 칸의 이름이 violations 의 field 에 온다: 번호·개업일·대표자명은 셋 가운데 하나라는 것까지만 알아 셋이 함께 오고, 상호·주소·법인등록번호는 다른 것만 온다, suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다. */
+            /** @description 거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소·대표자명이 비었거나 김, name_mismatch 적은 대표자명이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 국세청 기록과 맞지 않음(등록증에 적힌 그대로 적어야 한다). 다른 칸의 이름이 violations 의 field 에 온다: 번호·개업일·대표자명은 셋 가운데 하나라는 것까지만 알아 셋이 함께 오고, 상호·주소·법인등록번호는 다른 것만 온다(등록증을 함께 내면 셋이 맞을 때 이것들로는 거절하지 않는다), another_certificate 함께 낸 등록증의 번호가 적은 번호와 다름, suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다. */
             422: {
                 headers: {
                     [name: string]: unknown;

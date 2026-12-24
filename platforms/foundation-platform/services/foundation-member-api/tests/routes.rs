@@ -1052,13 +1052,13 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
         let (status, told) = send(&app, certificates, &theirs, photo(8)?).await?;
         assert_eq!(status, StatusCode::CREATED, "{told}");
         assert_ne!(told["certificate_id"], read_once["certificate_id"]);
-        // Once the day's reading is used up, theirs or everyone's, no certificate is read, and an upload waits for the next.
+        // Once the day's reading is used up, theirs or everyone's, a certificate is kept unread, and an upload waits for the next.
         let pages = "UPDATE member.paper_masking SET pages = $1";
         for limit in ["read_pages_per_member", "read_pages_per_day"] {
             let spent = schema()?["x-member"]["papers"][limit].as_i64().ok_or("no limit")?;
             sqlx::query(pages).bind(i16::try_from(spent)?).execute(&admin).await?;
             let (status, told) = send(&app, certificates, &theirs, photo(98)?).await?;
-            assert_eq!((status, &told["code"]), (StatusCode::TOO_MANY_REQUESTS, &json!("too_many_uploads")));
+            assert_eq!((status, &told["unread_reason"]), (StatusCode::CREATED, &json!("no_text")));
             assert!(papers::mask_waiting(&state).await?);
         }
         assert_eq!(store.names(Area::Arriving).len(), kept.len());
@@ -1083,7 +1083,7 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
         }
         let list = format!("/v1/staff/members/{member_id}/business-certificates");
         let (status, seen) = ask(&app, Method::GET, &list, &staff, None).await?;
-        assert_eq!((status, seen.as_array().map(Vec::len)), (StatusCode::OK, Some(2)), "{seen}");
+        assert_eq!((status, seen.as_array().map(Vec::len)), (StatusCode::OK, Some(4)), "{seen}");
         // What does not open is the member's to send again.
         let (status, told) = send(&app, certificates, &theirs, b"synthetic".to_vec()).await?;
         assert_eq!((status, &told["code"]), (StatusCode::UNPROCESSABLE_ENTITY, &json!("unreadable")));

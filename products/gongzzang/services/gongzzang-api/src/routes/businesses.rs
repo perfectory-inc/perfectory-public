@@ -166,6 +166,10 @@ fn claim_refusal(outcome: &str) -> (&'static str, &'static str) {
             "business-not-found",
             "국세청 기록과 맞지 않아요. 사업자등록증에 적힌 그대로 적어 주세요",
         ),
+        "another_certificate" => (
+            "business-certificate-of-another",
+            "올린 등록증의 사업자번호가 적은 번호와 달라요. 이 사업자의 등록증을 다시 올리거나 번호를 고쳐 주세요",
+        ),
         "suspended" => ("business-suspended", "휴업 중인 사업자는 인증할 수 없어요"),
         "closed" => ("business-closed", "폐업한 사업자는 인증할 수 없어요"),
         "in_office" => (
