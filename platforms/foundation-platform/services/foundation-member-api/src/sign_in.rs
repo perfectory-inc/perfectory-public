@@ -12,7 +12,10 @@
 //! The routes answer the product's API alone (their door), so no one on the internet checks a password here past the
 //! web's limits.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::hash::{BuildHasher, RandomState};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context};
 use async_trait::async_trait;
@@ -132,12 +135,51 @@ pub enum Turned {
     Refused,
     /// The name or the password is wrong, or the external login is not theirs.
     Wrong,
-    /// The user is locked.
+    /// The user is locked by an administrator (wrong passwords never lock one).
     Locked,
+    /// The name rests for up to a minute after [`WRONG_A_MINUTE`] wrong passwords, whether a user has it or not.
+    Resting,
     /// The member left. Said only to one who proved the sign-in theirs, so no one learns it of another.
     Left,
     /// The provider gave no e-mail, which a new member needs.
     NeedsEmail,
+}
+
+/// The wrong passwords one name may give in a minute.
+const WRONG_A_MINUTE: u32 = 10;
+
+/// The wrong passwords of the last minute by the name typed, kept as its hash: no name stays, and a long one takes no
+/// more room.
+// shortcut: held in this process, so each copy of the service counts its own and a restart forgets; a shared store is
+// the upgrade once more than a few copies run.
+#[derive(Default)]
+struct WrongPasswords {
+    names: RandomState,
+    counted: Mutex<HashMap<u64, (Instant, u32)>>,
+}
+
+impl WrongPasswords {
+    /// Counts a try at `name` before it is checked, so tries sent together are all counted: `None` when it rests.
+    fn begin(&self, name: &str, now: Instant) -> Option<u64> {
+        let name = self.names.hash_one(name.trim().to_lowercase());
+        let mut counted = self.counted.lock().unwrap_or_else(PoisonError::into_inner);
+        counted.retain(|_, (since, _)| now.duration_since(*since) < Duration::from_secs(60));
+        let (_, tries) = counted.entry(name).or_insert((now, 0));
+        let may = *tries < WRONG_A_MINUTE;
+        if may {
+            *tries += 1;
+        }
+        drop(counted);
+        may.then_some(name)
+    }
+
+    /// Takes back a try that was not a wrong password.
+    fn not_wrong(&self, name: u64) {
+        let mut counted = self.counted.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, tries)) = counted.get_mut(&name) {
+            *tries = tries.saturating_sub(1);
+        }
+    }
 }
 
 /// The members' sign-in.
@@ -147,6 +189,7 @@ pub struct SignIn {
     organization: String,
     clients: Vec<String>,
     origins: Vec<String>,
+    wrong: WrongPasswords,
 }
 
 /// Whether `value` may be one Zitadel id in a path: letters, digits, `_` and `-` (`V2_<number>` for an auth request,
@@ -162,7 +205,7 @@ impl SignIn {
     /// Sign-ins to `organization` through `directory`, but for whom `members` says left, for the member apps
     /// `clients`, sending a person back only to `origins` (the browser origins).
     #[must_use]
-    pub const fn new(
+    pub fn new(
         directory: Arc<dyn Directory>,
         members: Arc<dyn Members>,
         organization: String,
@@ -175,6 +218,7 @@ impl SignIn {
             organization,
             clients,
             origins,
+            wrong: WrongPasswords::default(),
         }
     }
 
@@ -244,6 +288,23 @@ impl SignIn {
             Some(false) => return Ok(Err(Turned::Refused)),
             Some(true) => {}
         }
+        let Some(tried) = self.wrong.begin(name, Instant::now()) else {
+            return Ok(Err(Turned::Resting));
+        };
+        let answer = self.check_password(request, name, password).await;
+        if !matches!(answer, Ok(Err(Turned::Wrong))) {
+            self.wrong.not_wrong(tried);
+        }
+        answer
+    }
+
+    /// Finishes `request` when `name` is a member's and `password` theirs.
+    async fn check_password(
+        &self,
+        request: &str,
+        name: &str,
+        password: &str,
+    ) -> anyhow::Result<Result<String, Turned>> {
         // Found in the members' organization alone: a staff user of the same name is never reached.
         let Some(user) = self
             .directory
@@ -763,7 +824,8 @@ pub(crate) async fn options(
         (status = 422, description = "code wrong: 아이디나 비밀번호가 틀렸다(어느 쪽인지 말하지 않는다)."),
         (status = 403, description = "code refused: 회원 앱의 회원 조직 요청이 아니거나 회원 조직 사용자가 아니다(직원 사용자는 여기서 로그인하지 못한다). code left: 탈퇴한 회원이다(로그인이 맞을 때만 말한다)."),
         (status = 404, description = "code gone: 로그인 요청(auth request)이 없거나 끝났다. 처음부터 다시 시작한다."),
-        (status = 423, description = "code locked: 비밀번호를 여러 번 틀려 잠겼다."),
+        (status = 423, description = "code locked: 관리자가 잠근 계정이다(비밀번호를 틀려서는 잠기지 않는다)."),
+        (status = 429, description = "code resting: 이 아이디로 1분에 열 번 틀렸다. 1분 안에 풀린다(없는 아이디도 똑같이 답한다)."),
     )
 )]
 pub(crate) async fn password(
@@ -831,9 +893,33 @@ pub(crate) async fn finish(
 
 #[cfg(test)]
 mod tests {
-    use super::{answered, Checked, Directory as _, Session, ZitadelDirectory};
+    use super::{
+        answered, Checked, Directory as _, Session, WrongPasswords, ZitadelDirectory,
+        WRONG_A_MINUTE,
+    };
     use axum::{extract::Path, http::StatusCode, response::IntoResponse as _, routing::post, Json};
     use serde_json::{json, Value};
+    use std::time::{Duration, Instant};
+
+    /// Only the wrong passwords of one name count, however it is cased, and the rest ends within the minute.
+    #[test]
+    fn a_name_rests_a_minute_after_its_wrong_passwords() {
+        let (wrong, start) = (WrongPasswords::default(), Instant::now());
+        for _ in 0..WRONG_A_MINUTE * 2 {
+            let right = wrong.begin("someone", start);
+            assert!(right.is_some());
+            wrong.not_wrong(right.unwrap_or_default());
+        }
+        for _ in 0..WRONG_A_MINUTE {
+            assert!(wrong.begin("someone", start).is_some());
+        }
+        assert_eq!(wrong.begin(" SomeOne", start), None);
+        assert!(wrong.begin("another", start).is_some());
+        // Asking while it rests makes it no longer.
+        let later = start + Duration::from_secs(60);
+        assert!(wrong.begin("someone", later).is_some());
+        assert_eq!(wrong.counted.lock().map(|names| names.len()).ok(), Some(1));
+    }
 
     /// What a real Zitadel 4.23.2 (and 4.21.0) answered: the sentence is English, the id is the same in any language.
     #[tokio::test]

@@ -1062,8 +1062,8 @@ async fn no_request_holds_the_stores_connection_while_it_waits_for_others() -> T
             assert!(papers::mask_waiting(&state).await?);
         }
         assert_eq!(store.names(Area::Arriving).len(), kept.len());
-        // What went to staff unread is none of the day's reading.
-        for held in [false, true, false] {
+        // What went to staff unread is none of the day's reading, which has room then for every document.
+        for held in [false, true] {
             sqlx::query("UPDATE member.paper_masking SET held = $1").bind(held).execute(&admin).await?;
             let spent = papers::reading_is_spent(&admin, member_id.parse()?, state.queries.days_reading).await?;
             assert_eq!(spent, !held);

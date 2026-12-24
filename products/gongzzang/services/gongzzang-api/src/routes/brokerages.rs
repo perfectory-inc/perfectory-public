@@ -111,7 +111,7 @@ fn joined(claimed: BrokerageClaimed) -> Result<Response, ProblemResponse> {
             "본인인증을 마친 회원만 중개사 인증을 할 수 있어요",
             StatusCode::FORBIDDEN,
         ),
-        BrokerageClaimed::TooManyFailures => too_many(),
+        BrokerageClaimed::NotNow(why) => not_now(&why),
         BrokerageClaimed::OfficeNotInRoster => (
             "brokerage-office-pending",
             "사무소가 아직 명부에 오르지 않았어요. 하루 이틀 뒤 다시 해 주세요",
@@ -127,9 +127,17 @@ fn joined(claimed: BrokerageClaimed) -> Result<Response, ProblemResponse> {
     Err(problem(type_id, title, status, None))
 }
 
-const fn too_many() -> (&'static str, &'static str, StatusCode) {
+/// 지금은 답하지 않는 신청: 하루 거절 횟수를 다 썼거나, 방금 누른 신청에 답하는 중이에요.
+pub(super) fn not_now(why: &str) -> (&'static str, &'static str, StatusCode) {
+    if why == "still_answering" {
+        return (
+            "claim-still-answering",
+            "방금 누른 신청을 확인하고 있어요. 잠시 뒤 결과를 봐 주세요",
+            StatusCode::TOO_MANY_REQUESTS,
+        );
+    }
     (
-        "brokerage-claim-too-many",
+        "claim-too-many",
         "공짱에서 하루에 할 수 있는 신청 횟수를 다 썼어요. 내일 다시 해 주세요",
         StatusCode::TOO_MANY_REQUESTS,
     )
@@ -227,7 +235,7 @@ pub async fn invited_brokerage(
     let (type_id, title, status) = match invited {
         BrokerageInvited::Office(office) => return Ok(Json(office)),
         BrokerageInvited::NotAMember => not_a_member(),
-        BrokerageInvited::TooManyFailures => too_many(),
+        BrokerageInvited::NotNow(why) => not_now(&why),
         BrokerageInvited::Unknown => (
             UNKNOWN_INVITE.0,
             UNKNOWN_INVITE.1,

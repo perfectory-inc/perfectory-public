@@ -193,7 +193,7 @@ pub async fn claim(state: &AppState) -> anyhow::Result<&'static str> {
         BusinessClaimed::Refused(BusinessRefusal::NoMatch(_)) => "no_match",
         BusinessClaimed::Refused(refusal) => refusal.outcome(),
         BusinessClaimed::Unavailable => "tax_office_no_answer",
-        BusinessClaimed::TooManyFailures => "too_many_today",
+        BusinessClaimed::NotNow(_) => "too_many_today",
         BusinessClaimed::NotVerified => "not_verified",
         BusinessClaimed::NotAMember => "not_a_member",
         BusinessClaimed::Joined(_) | BusinessClaimed::Claimed(_) => "confirmed",

@@ -24,7 +24,7 @@ use foundation_member_api::papers::{self, waits, Masked, PaperId};
 use foundation_member_api::roster::PgRealEstateBrokerRoster;
 use foundation_member_api::title_deed::{self, ownership, title_deed_opened};
 use foundation_member_api::vault::{MemberKeys, Vault};
-use foundation_member_api::{schema, Claim, Queries, Refusal};
+use foundation_member_api::{schema, Claim, Queries, Reason, Refusal};
 use shared::{papers as kept_in, MemoryPapers, NoReader};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -377,7 +377,7 @@ async fn a_business_is_claimed_by_its_verified_owner_while_the_tax_office_finds_
         claim("synthetic-sub-1", "9999900002", "2020-01-01", "합성 대표").await?;
         assert!(matches!(
             claim("synthetic-sub-1", "9999900001", "2020-01-01", "합성 대표").await?,
-            BusinessClaimed::TooManyFailures
+            BusinessClaimed::NotNow(Reason::TooManyFailures)
         ));
         let audited: Vec<String> = sqlx::query_scalar(
             "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'business.%' ORDER BY event_id",
@@ -1197,7 +1197,7 @@ async fn only_the_owners_temporary_member_claims_without_a_verification_and_staf
             claim("synthetic-trial", "9999900004"),
             claim("synthetic-trial", "9999900004")
         );
-        let (kept, BusinessClaimed::TooManyFailures) = (match (one?, other?) {
+        let (kept, BusinessClaimed::NotNow(Reason::StillAnswering)) = (match (one?, other?) {
             (BusinessClaimed::Claimed(state), refused) | (refused, BusinessClaimed::Claimed(state)) => {
                 (state, refused)
             }

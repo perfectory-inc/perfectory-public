@@ -17,7 +17,7 @@ use product_identity_infrastructure::middleware::AuthenticatedUser;
 use serde::{Deserialize, Serialize};
 
 // 사무소 소속과 같은 회원 서비스·같은 미들웨어 묶음에 놓여요.
-use super::brokerages::BrokeragesState;
+use super::brokerages::{not_now, BrokeragesState};
 use super::members::{client, refused};
 use crate::http::problem::{problem, ProblemResponse};
 
@@ -136,11 +136,7 @@ pub async fn claim_business(
             "본인인증을 마친 회원만 사업자 인증을 할 수 있어요",
             StatusCode::FORBIDDEN,
         ),
-        BusinessClaimed::TooManyFailures => (
-            "business-claim-too-many",
-            "공짱에서 하루에 할 수 있는 신청 횟수를 다 썼어요. 내일 다시 해 주세요",
-            StatusCode::TOO_MANY_REQUESTS,
-        ),
+        BusinessClaimed::NotNow(why) => not_now(&why),
         BusinessClaimed::Unavailable => (
             "business-registry-unavailable",
             "지금은 국세청 조회를 할 수 없어요. 잠시 후 다시 해 주세요",

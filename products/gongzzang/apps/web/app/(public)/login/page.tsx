@@ -6,6 +6,7 @@ import { API, ROUTES } from "@/lib/routes";
 const FAILURES = [
   "wrong",
   "locked",
+  "resting",
   "left",
   "gone",
   "refused",

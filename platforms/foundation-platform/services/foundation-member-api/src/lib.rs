@@ -62,7 +62,7 @@ pub use office::{
 pub use routes::{openapi_document, router, ActingMembers, GONGZZANG, LISTING};
 use vault::{phone_digits, Vault};
 
-use refusal::Reason;
+pub use refusal::Reason;
 
 /// What a handler answers: JSON, or the refusal.
 type Answer<T = Json<Value>> = Result<T, Problem>;

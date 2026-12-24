@@ -23,7 +23,7 @@ use foundation_member_api::{
     canary, erasure, schema,
     vault::{phone_digits, MemberKeys, Vault},
     Changed, Claim, Consented, Invited, MemberKind, NewConsent, NewContact, NewMember,
-    PersonalReadError, Proof, Queries, Refusal, SignUp,
+    PersonalReadError, Proof, Queries, Reason, Refusal, SignUp,
 };
 use shared::MemoryPapers;
 use sqlx::PgPool;
@@ -717,11 +717,11 @@ async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_i
         }
         assert!(matches!(
             claim("synthetic-sub-1", ROSTER_KEY.1, "합성 중개사").await?,
-            Claim::TooManyFailures
+            Claim::NotNow(Reason::TooManyFailures)
         ));
         assert!(matches!(
             queries.invited(&pool, "synthetic-sub-1", &code).await?,
-            Invited::TooManyFailures
+            Invited::NotNow(Reason::TooManyFailures)
         ));
         let audited: Vec<String> = sqlx::query_scalar(
             "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'brokerage.%' ORDER BY event_id",

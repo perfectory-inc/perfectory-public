@@ -638,7 +638,7 @@ pub(crate) fn photo_type(headers: &HeaderMap) -> Result<&'static str, Reason> {
         .ok_or(Reason::PhotoType)
 }
 
-/// 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 같은 사진을 다시 올리면 앞서 읽은 것을 답하고 세지 않는다. 하루에 읽는 쪽수(x-member.papers)를 다 썼으면 읽지 않고 받아 둔다(unread_reason). 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다.
+/// 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 같은 사진을 다시 올리면 앞서 읽은 것을 답하고 세지 않는다. 하루에 읽는 쪽수(x-member.papers)를 다 썼으면 읽지 않고 받아 둔다. 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다.
 #[utoipa::path(
     post,
     path = "/v1/members/me/business-certificates",

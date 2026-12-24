@@ -47,6 +47,8 @@ pub enum Reason {
     NoSuchDraft,
     /// The member's claims were refused too often in the last day.
     TooManyFailures,
+    /// Another claim of the member's is being answered.
+    StillAnswering,
     /// The office is in the live register and not in the roster yet.
     OfficeNotInRoster,
     /// The caller does not represent the office.
@@ -166,6 +168,11 @@ impl Reason {
                 TOO_MANY,
                 "too_many_failures",
                 "오늘은 더 확인할 수 없습니다. 내일 다시 해 주세요.",
+            ),
+            Self::StillAnswering => (
+                TOO_MANY,
+                "still_answering",
+                "방금 한 신청을 확인하고 있습니다. 끝난 뒤 다시 해 주세요.",
             ),
             Self::OfficeNotInRoster => (
                 CONFLICT,
@@ -343,6 +350,7 @@ impl Refused for Turned {
             // Not 401: that is the caller's own secret.
             Self::Wrong | Self::NeedsEmail => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Locked => StatusCode::LOCKED,
+            Self::Resting => StatusCode::TOO_MANY_REQUESTS,
         }
     }
 
@@ -352,6 +360,7 @@ impl Refused for Turned {
             Self::Refused => "refused",
             Self::Wrong => "wrong",
             Self::Locked => "locked",
+            Self::Resting => "resting",
             Self::Left => "left",
             Self::NeedsEmail => "needs_email",
         }
@@ -362,7 +371,8 @@ impl Refused for Turned {
             Self::Gone => "로그인 요청이 끝났습니다. 처음부터 다시 해 주세요.",
             Self::Refused => "여기서 로그인할 수 없습니다.",
             Self::Wrong => "로그인을 확인하지 못했습니다.",
-            Self::Locked => "여러 번 틀려 잠겼습니다.",
+            Self::Locked => "관리자가 잠근 계정입니다.",
+            Self::Resting => "비밀번호를 여러 번 틀려 잠깐 쉽니다. 1분 뒤 다시 해 주세요.",
             Self::Left => "탈퇴한 계정입니다. 지난 정보를 모두 지운 뒤에 다시 가입할 수 있습니다.",
             Self::NeedsEmail => "로그인한 곳이 이메일을 주지 않아 가입할 수 없습니다.",
         }

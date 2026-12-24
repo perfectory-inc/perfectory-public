@@ -428,8 +428,8 @@ pub enum BusinessClaimed {
     NotAMember,
     /// No verified name of the member is on record to compare with (an agent: no verification): they verify first.
     NotVerified,
-    /// The member's claims were refused too often in the last day.
-    TooManyFailures,
+    /// Not answered now: refused too often in the last day, or another claim of theirs is being answered.
+    NotNow(Reason),
     /// The tax office could not answer.
     Unavailable,
     /// Refused, and counted.
@@ -466,8 +466,9 @@ impl Queries {
         let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
             return Ok(BusinessClaimed::NotAMember);
         };
-        let Some(_answering) = self.may_claim(pool, member_id).await? else {
-            return Ok(BusinessClaimed::TooManyFailures);
+        let _answering = match self.may_claim(pool, member_id).await? {
+            Ok(answering) => answering,
+            Err(reason) => return Ok(BusinessClaimed::NotNow(reason)),
         };
         let in_office: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT FROM member.brokerage_membership_current WHERE member_id = $1 AND active)",
@@ -752,7 +753,7 @@ impl Queries {
             .await?)
     }
 
-    /// Lets the member's claim be answered, held while it is, or `None`: their claims were refused
+    /// Lets the member's claim be answered, held while it is, or says why not now: their claims were refused
     /// `x-member.claims.failures_per_day` times in the last day, office and business claims together, or another of
     /// theirs is being answered. One at a time, since claims sent together would all pass the count before any of them
     /// is counted.
@@ -760,7 +761,7 @@ impl Queries {
         &self,
         pool: &PgPool,
         member_id: Uuid,
-    ) -> sqlx::Result<Option<Answering<'_>>> {
+    ) -> sqlx::Result<Result<Answering<'_>, Reason>> {
         // shortcut: held in this process, so each copy of the service lets one through; a row in the store is the
         // upgrade once more than a few copies run.
         if !self
@@ -769,7 +770,7 @@ impl Queries {
             .unwrap_or_else(PoisonError::into_inner)
             .insert(member_id)
         {
-            return Ok(None);
+            return Ok(Err(Reason::StillAnswering));
         }
         let answering = Answering {
             members: &self.answering,
@@ -782,7 +783,11 @@ impl Queries {
         .bind(member_id)
         .fetch_one(pool)
         .await?;
-        Ok((failures < self.claim_failures_per_day).then_some(answering))
+        Ok(if failures < self.claim_failures_per_day {
+            Ok(answering)
+        } else {
+            Err(Reason::TooManyFailures)
+        })
     }
 }
 
@@ -1028,7 +1033,7 @@ async fn refuse(
         (status = 202, description = "받은 신청(checking).", body = contract::BusinessClaimState),
         (status = 403, description = "code not_verified: 견줄 본인인증한 이름이 없다(담당자의 신청은 본인인증 기록이 없다). 본인인증을 하고 다시 한다."),
         (status = 422, description = "거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소·대표자명이 비었거나 김, name_mismatch 적은 대표자명이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 국세청 기록과 맞지 않음(등록증에 적힌 그대로 적어야 한다). 다른 칸의 이름이 violations 의 field 에 온다: 번호·개업일·대표자명은 셋 가운데 하나라는 것까지만 알아 셋이 함께 오고, 상호·주소·법인등록번호는 다른 것만 온다(등록증을 함께 내면 셋이 맞을 때 이것들로는 거절하지 않는다), another_certificate 함께 낸 등록증의 번호가 적은 번호와 다름, suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다."),
-        (status = 429, description = "이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 국세청에 묻지도 않는다."),
+        (status = 429, description = "code still_answering: 이 회원의 다른 신청에 답하는 중이다. code too_many_failures: 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 국세청에 묻지도 않는다."),
     )
 )]
 pub(crate) async fn claim(
@@ -1051,7 +1056,7 @@ pub(crate) async fn claim(
         BusinessClaimed::Claimed(claim) => Ok((StatusCode::ACCEPTED, Json(claim))),
         BusinessClaimed::NotAMember => Err(Reason::NoSuchMember.into()),
         BusinessClaimed::NotVerified => Err(Reason::NotVerified.into()),
-        BusinessClaimed::TooManyFailures => Err(Reason::TooManyFailures.into()),
+        BusinessClaimed::NotNow(reason) => Err(reason.into()),
         BusinessClaimed::Unavailable => Err(Problem::unavailable(anyhow!(
             "the tax office could not be asked"
         ))),

@@ -90,8 +90,8 @@ pub enum Claim {
     NotAMember,
     /// No verified name of the member is on record to compare with: they verify first.
     NotVerified,
-    /// The member's claims were refused too often in the last day.
-    TooManyFailures,
+    /// Not answered now: refused too often in the last day, or another claim of theirs is being answered.
+    NotNow(Reason),
     /// The roster could not answer.
     Unavailable,
     /// Refused, and counted.
@@ -107,8 +107,8 @@ pub enum Invited {
     Office(Value),
     /// The sign-in has no member, or they left.
     NotAMember,
-    /// The member's claims were refused too often in the last day.
-    TooManyFailures,
+    /// Not answered now: refused too often in the last day, or another claim of theirs is being answered.
+    NotNow(Reason),
     /// No office's current code is this one: counted.
     Unknown,
 }
@@ -277,8 +277,9 @@ impl Queries {
         let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
             return Ok(Claim::NotAMember);
         };
-        let Some(_answering) = self.may_claim(pool, member_id).await? else {
-            return Ok(Claim::TooManyFailures);
+        let _answering = match self.may_claim(pool, member_id).await? {
+            Ok(answering) => answering,
+            Err(reason) => return Ok(Claim::NotNow(reason)),
         };
         if in_business(pool, member_id).await? {
             return refuse(pool, member_id, Refusal::InBusiness).await;
@@ -397,8 +398,9 @@ impl Queries {
         let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
             return Ok(Claim::NotAMember);
         };
-        let Some(_answering) = self.may_claim(pool, member_id).await? else {
-            return Ok(Claim::TooManyFailures);
+        let _answering = match self.may_claim(pool, member_id).await? {
+            Ok(answering) => answering,
+            Err(reason) => return Ok(Claim::NotNow(reason)),
         };
         if in_business(pool, member_id).await? {
             return refuse(pool, member_id, Refusal::InBusiness).await;
@@ -473,8 +475,9 @@ impl Queries {
         let Some(member_id) = self.member_id(pool, zitadel_sub).await? else {
             return Ok(Invited::NotAMember);
         };
-        let Some(_answering) = self.may_claim(pool, member_id).await? else {
-            return Ok(Invited::TooManyFailures);
+        let _answering = match self.may_claim(pool, member_id).await? {
+            Ok(answering) => answering,
+            Err(reason) => return Ok(Invited::NotNow(reason)),
         };
         let Some((brokerage_id, ..)) = self.invited_office(pool, typed).await? else {
             refuse(pool, member_id, Refusal::UnknownInvite).await?;
@@ -754,7 +757,7 @@ fn claimed(claim: Claim) -> Answer {
         Claim::Joined(membership) => Ok(Json(membership)),
         Claim::NotAMember => Err(Reason::NoSuchMember.into()),
         Claim::NotVerified => Err(Reason::NotVerified.into()),
-        Claim::TooManyFailures => Err(Reason::TooManyFailures.into()),
+        Claim::NotNow(reason) => Err(reason.into()),
         Claim::Unavailable => Err(Problem::unavailable(anyhow!(
             "the roster could not be asked"
         ))),
@@ -774,7 +777,7 @@ fn claimed(claim: Claim) -> Answer {
         (status = 403, description = "code not_verified: 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다."),
         (status = 409, description = "실시간 등록부에서만 찾았다. 명부에 사무소가 오른 뒤(하루 이틀) 다시 든다."),
         (status = 422, description = "거절했다(code: invalid 등록번호가 틀리거나 이름이 비었음, name_mismatch 적은 이름이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, in_business 회사(사업자)에 소속된 회원, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다."),
-        (status = 429, description = "이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다."),
+        (status = 429, description = "code still_answering: 이 회원의 다른 신청에 답하는 중이다. code too_many_failures: 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다."),
     )
 )]
 pub async fn claim(
@@ -808,7 +811,7 @@ pub async fn claim(
         (status = 200, description = "지금의 소속.", body = contract::BrokerageMembership),
         (status = 403, description = "code not_verified: 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다."),
         (status = 422, description = "거절했다(code: invalid 이름이 비었음, name_mismatch 적은 이름이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님, in_business 회사(사업자)에 소속된 회원). 하루 실패 수에 센다."),
-        (status = 429, description = "이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다."),
+        (status = 429, description = "code still_answering: 이 회원의 다른 신청에 답하는 중이다. code too_many_failures: 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다."),
     )
 )]
 pub async fn join(
@@ -841,7 +844,7 @@ pub async fn join(
     responses(
         (status = 200, description = "코드가 부르는 사무소.", body = contract::InvitedBrokerage),
         (status = 422, description = "code: unknown_invite 지금 어느 사무소의 코드도 아니다(다시 만들어 끝난 코드 포함). 하루 실패 수에 센다."),
-        (status = 429, description = "이 회원의 다른 신청에 답하는 중이거나 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다."),
+        (status = 429, description = "code still_answering: 이 회원의 다른 신청에 답하는 중이다. code too_many_failures: 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다."),
     )
 )]
 pub async fn invited(
@@ -856,7 +859,7 @@ pub async fn invited(
     {
         Invited::Office(office) => Ok(Json(office)),
         Invited::NotAMember => Err(Reason::NoSuchMember.into()),
-        Invited::TooManyFailures => Err(Reason::TooManyFailures.into()),
+        Invited::NotNow(reason) => Err(reason.into()),
         Invited::Unknown => Err(Refusal::UnknownInvite.into()),
     }
 }

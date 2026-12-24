@@ -136,8 +136,9 @@ pub enum BusinessClaimed {
         /// tell. The number, the opening date and the 대표's name come together: one of the three differs.
         fields: Vec<String>,
     },
-    /// Refused too often in the last day, office claims counted with them (429).
-    TooManyFailures,
+    /// Not answered now (429): `too_many_failures` (refused too often in the last day) or `still_answering`
+    /// (another claim of theirs is).
+    NotNow(String),
     /// The verification agency or the tax office could not answer (503).
     Unavailable,
 }
@@ -246,8 +247,9 @@ pub enum BrokerageInvited {
     Office(InvitedBrokerage),
     /// The sign-in has no member, or they left (404).
     NotAMember,
-    /// Refused too often in the last day (429).
-    TooManyFailures,
+    /// Not answered now (429): `too_many_failures` (refused too often in the last day) or `still_answering`
+    /// (another claim of theirs is).
+    NotNow(String),
     /// No office's current code is this one, counted against the member's day (422 `unknown_invite`).
     Unknown,
 }
@@ -315,8 +317,9 @@ pub enum BrokerageClaimed {
     /// `no_match`, `office_not_open`, `not_representative` (a claim by one the roster lists
     /// in the office but not as its 대표) or `unknown_invite` (a join by a code no office holds now).
     Refused(String),
-    /// Refused too often in the last day (429).
-    TooManyFailures,
+    /// Not answered now (429): `too_many_failures` (refused too often in the last day) or `still_answering`
+    /// (another claim of theirs is).
+    NotNow(String),
     /// Found only in the live register; the roster takes the office in a day or two (409).
     OfficeNotInRoster,
     /// The live register could not answer (503).
@@ -763,7 +766,9 @@ impl MemberApiClient {
             StatusCode::ACCEPTED => Ok(BusinessClaimed::Claimed(Self::decode(response).await?)),
             StatusCode::NOT_FOUND => Ok(BusinessClaimed::NotAMember),
             StatusCode::FORBIDDEN => Ok(BusinessClaimed::NotVerified),
-            StatusCode::TOO_MANY_REQUESTS => Ok(BusinessClaimed::TooManyFailures),
+            StatusCode::TOO_MANY_REQUESTS => {
+                Ok(BusinessClaimed::NotNow(Self::code(response).await?))
+            }
             StatusCode::SERVICE_UNAVAILABLE => Ok(BusinessClaimed::Unavailable),
             StatusCode::UNPROCESSABLE_ENTITY => {
                 let (outcome, fields) = Self::refusal(response).await?;
@@ -846,7 +851,9 @@ impl MemberApiClient {
             StatusCode::NOT_FOUND => Ok(BrokerageClaimed::NotAMember),
             StatusCode::FORBIDDEN => Ok(BrokerageClaimed::NotVerified),
             StatusCode::CONFLICT => Ok(BrokerageClaimed::OfficeNotInRoster),
-            StatusCode::TOO_MANY_REQUESTS => Ok(BrokerageClaimed::TooManyFailures),
+            StatusCode::TOO_MANY_REQUESTS => {
+                Ok(BrokerageClaimed::NotNow(Self::code(response).await?))
+            }
             StatusCode::SERVICE_UNAVAILABLE => Ok(BrokerageClaimed::Unavailable),
             StatusCode::UNPROCESSABLE_ENTITY => {
                 Ok(BrokerageClaimed::Refused(Self::code(response).await?))
@@ -989,7 +996,9 @@ impl MemberApiClient {
         match response.status() {
             StatusCode::OK => Ok(BrokerageInvited::Office(Self::decode(response).await?)),
             StatusCode::NOT_FOUND => Ok(BrokerageInvited::NotAMember),
-            StatusCode::TOO_MANY_REQUESTS => Ok(BrokerageInvited::TooManyFailures),
+            StatusCode::TOO_MANY_REQUESTS => {
+                Ok(BrokerageInvited::NotNow(Self::code(response).await?))
+            }
             StatusCode::UNPROCESSABLE_ENTITY => Ok(BrokerageInvited::Unknown),
             status => Err(MemberApiError::Status(status)),
         }

@@ -269,6 +269,29 @@ async fn a_password_signs_a_member_in_and_only_a_member() -> anyhow::Result<()> 
     Ok(())
 }
 
+/// A name no one has rests as a member's does, and a right password waits with it.
+#[tokio::test]
+async fn a_name_tried_too_often_rests() -> anyhow::Result<()> {
+    let sign_in = sign_in(Arc::new(fake()));
+    for name in ["trial", "nobody"] {
+        for _ in 0..10 {
+            assert_eq!(
+                sign_in.password("ours", name, "wrong").await?,
+                Err(Turned::Wrong)
+            );
+        }
+        assert_eq!(
+            sign_in.password("ours", name, "right-password").await?,
+            Err(Turned::Resting)
+        );
+    }
+    assert_eq!(
+        sign_in.password("ours", "left", "right-password").await?,
+        Err(Turned::Left)
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() -> anyhow::Result<()>
 {
