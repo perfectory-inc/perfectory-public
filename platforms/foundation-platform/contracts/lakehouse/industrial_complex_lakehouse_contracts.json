@@ -17064,6 +17064,57 @@
       },
       "current_table": "gold.place_number__current"
     },
+    "gold.number_without_place": {
+      "table_name": "gold.number_without_place",
+      "physical_format": "Parquet",
+      "serving_role": "Projection",
+      "current_row_predicate": null,
+      "current_row_latest": null,
+      "current_rows_sql": null,
+      "row_versions": {
+        "kind": "replaced",
+        "key": [
+          "pnu"
+        ]
+      },
+      "columns": [
+        {
+          "name": "pnu",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "reason",
+          "logical_type": "string",
+          "required": true
+        },
+        {
+          "name": "has_building",
+          "logical_type": "boolean",
+          "required": true
+        }
+      ],
+      "partition_spec": [],
+      "sort_order": [
+        "pnu"
+      ],
+      "write_distribution": "hash",
+      "quality_gates": [
+        "pnu unique",
+        "reason is not_on_map or not_in_ledger"
+      ],
+      "load": {
+        "unit": "derived"
+      },
+      "computed": {
+        "inputs": [
+          "gold.place_id_bridge__current",
+          "silver.land_forest_ledger__current",
+          "silver.building_register_title__current",
+          "silver.building_register_unit__current"
+        ]
+      }
+    },
     "gold.place_link": {
       "table_name": "gold.place_link",
       "physical_format": "Parquet",

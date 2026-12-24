@@ -42,6 +42,22 @@
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag; a change bound here would report a source that published nothing."
       }
+    },
+    {
+      "id": "number_without_place",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The numbers an official register names and no place has ever held, gold.number_without_place, computed again by run-computed-current-table when the place bridge, the land and forest ledger or a building register moved: `not_on_map` (the ledger holds it, no edition of the parcel map drew it) and `not_in_ledger` (a building register names it, the ledger does not hold it). No document is made of either; the run logs their counts by 시도 and reason.",
+      "pipeline_graph_edges": [
+        "gold-place-id-bridge-to-gold-number-without-place",
+        "silver-land-forest-ledger-to-gold-number-without-place",
+        "silver-building-register-title-to-gold-number-without-place",
+        "silver-building-register-unit-to-gold-number-without-place"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved and a number got or lost a place. That it is not behind them is the asset reconciler's lag."
+      }
     }
   ],
   "assets": [
@@ -107,9 +123,90 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/place_id_versions_build.rs"
       ],
       "catalog": "lakekeeper"
+    },
+    {
+      "id": "gold-number-without-place",
+      "type": "gold_table",
+      "title": "장소 없는 번호 표",
+      "description": "토지·임야대장이나 건축물대장에는 있는데 장소를 한 번도 가진 적이 없는 번호와 그 까닭이다. not_on_map 은 대장에 살아 있는데 지도 어느 판에도 없는 번호, not_in_ledger 는 건축물대장에만 있는 번호다. 어느 쪽도 문서를 만들지 않고 여기 남긴다. 장소가 생긴 번호는 이 표에서 빠진다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/lakehouse/current_table.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/number_without_place.sql",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/current_rows_follow.rs"
+      ],
+      "catalog": "lakekeeper"
+    },
+    {
+      "id": "number-without-place-count",
+      "type": "serving_surface",
+      "title": "장소 없는 번호의 수",
+      "description": "표의 줄 수 검사(contract_rows_by_sido)가 시도별 수를, 레인의 실행 기록(current-table-count)이 시도와 까닭별 수를 적는다. 번호마다의 까닭은 표에서 본다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/orchestration/foundation_dagster/table_health.py",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/current_rows_follow.rs"
+      ],
+      "surface_kind": "quality_gate"
     }
   ],
   "dependencies": [
+    {
+      "from": "gold-number-without-place",
+      "to": "number-without-place-count",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/current_rows_follow.rs"
+      ],
+      "description": "표를 다시 계산할 때마다 시도와 까닭별 수를 적는다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "gold-number-without-place",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/number_without_place.sql",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/computed_current_lane.rs"
+      ],
+      "description": "장소가 한 번이라도 가졌던 번호를 여기서 읽어 뺀다."
+    },
+    {
+      "from": "silver-land-forest-ledger",
+      "to": "gold-number-without-place",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/number_without_place.sql",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/computed_current_lane.rs"
+      ],
+      "description": "대장에 살아 있는 번호다. 장소가 없으면 not_on_map 으로 남긴다."
+    },
+    {
+      "from": "silver-building-register-title",
+      "to": "gold-number-without-place",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/number_without_place.sql",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/computed_current_lane.rs"
+      ],
+      "description": "건축물대장(표제부)이 부르는 번호다. 장소도 대장 줄도 없으면 not_in_ledger 로 남긴다."
+    },
+    {
+      "from": "silver-building-register-unit",
+      "to": "gold-number-without-place",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/number_without_place.sql",
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/computed_current_lane.rs"
+      ],
+      "description": "건축물대장(전유부)이 부르는 번호다. 표제부와 같이 읽는다."
+    },
     {
       "from": "silver-parcel-registry",
       "to": "gold-place-number",

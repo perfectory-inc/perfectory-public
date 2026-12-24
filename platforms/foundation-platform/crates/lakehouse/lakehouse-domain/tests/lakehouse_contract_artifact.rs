@@ -179,12 +179,16 @@ fn contract_json(contract: &LakehouseTableContract) -> Value {
     if let Some(current) = contract.current_table() {
         value["current_table"] = Value::String(current.table_name.as_str().to_owned());
     }
-    // A computed current table: what it reads and when its day moves, its lane's beat.
+    // A computed current table: what it reads and, where it follows the day, when that moves
+    // (its lane's beat).
     if let Some(computed) = contract.computed_current_table() {
         value["computed"] = serde_json::json!({
-            "inputs": computed.inputs.iter().map(|input| input.as_str()).collect::<Vec<_>>(),
-            "day": {"cron": COMPUTED_DAY_CRON, "timezone": COMPUTED_DAY_TIMEZONE}
+            "inputs": computed.inputs.iter().map(|input| input.as_str()).collect::<Vec<_>>()
         });
+        if computed.follows_day {
+            value["computed"]["day"] =
+                serde_json::json!({"cron": COMPUTED_DAY_CRON, "timezone": COMPUTED_DAY_TIMEZONE});
+        }
     }
     value
 }

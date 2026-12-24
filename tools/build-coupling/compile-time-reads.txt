@@ -69,6 +69,7 @@ platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/c
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs:17
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage/names/tests.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage/tests.rs:2
+platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/current_rows_follow.rs:1
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage.rs:5
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/lines/tests.rs:5
 platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/data_go_kr_file_data_stage/tests.rs:2

@@ -39,7 +39,6 @@ mod publish;
 mod read;
 mod retire;
 pub mod sections;
-mod shard_plan;
 mod takeover;
 mod verify;
 pub use takeover::{compare_documents, takeover_report, BasinReader};
@@ -169,7 +168,7 @@ impl PackCommand {
     pub async fn run(self, basin: std::sync::Arc<dyn BasinReader>) -> anyhow::Result<()> {
         let lane = self.lane;
         match self.kind {
-            PackCommandKind::PlanShards => shard_plan::plan_shards(lane).await,
+            PackCommandKind::PlanShards => bake::plan_shards(lane).await,
             PackCommandKind::Export => bake::run(lane, basin).await,
             PackCommandKind::VerifyEquality => equality::run(lane).await,
             PackCommandKind::ProbeLatency => latency::run(lane).await,

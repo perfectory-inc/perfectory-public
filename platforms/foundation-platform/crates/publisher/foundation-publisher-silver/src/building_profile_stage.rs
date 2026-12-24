@@ -13,6 +13,9 @@
 //!   evidenced links place under it (ordered by 동, 호 and id).
 //! - `unlinked_units_json`: the units no evidenced link places, under their own PNU.
 //!
+//! A PNU no place has ever held gets no row: a document is filed under its place. Those numbers are the
+//! rows of `gold.number_without_place`, each with why.
+//!
 //! A unit's area, use and structure are its exclusive areas' (the sum; the largest row's use and
 //! structure); its price history is every (reference date, price) of the price table's current
 //! rows, newest first. Catalog ids are the catalog domain's `UUIDv8` (`building_unit_placement`).
@@ -292,7 +295,7 @@ docs AS ( \
   SELECT k.pnu, coalesce(b.buildings, '[]'::JSON)::VARCHAR AS buildings_json, \
     coalesce(n.unlinked_units, '[]'::JSON)::VARCHAR AS unlinked_units_json, places.place_id \
   FROM keys k LEFT JOIN buildings b USING (pnu) LEFT JOIN unlinked n USING (pnu) \
-  LEFT JOIN @place_ids@ places ON places.pnu = k.pnu) \
+  JOIN @place_ids@ places ON places.pnu = k.pnu) \
 SELECT pnu, buildings_json, unlinked_units_json, place_id, \
   sha256(to_json({'pnu': pnu, 'buildings_json': buildings_json, \
     'unlinked_units_json': unlinked_units_json, 'place_id': place_id})::VARCHAR) AS row_digest, \

@@ -169,7 +169,7 @@ impl LakehouseDataCommitter {
         Ok(())
     }
 
-    /// Recomputes `computed` ([`CurrentRows::compute`]) when an input head or the run's day moved
+    /// Recomputes `computed` ([`CurrentRows::compute`]) when an input head moved, or the run's day where it follows the day,
     /// since its rows ([`COMPUTED_FROM_PROPERTY`]), or `whole` (its lane's code moved, and the mark
     /// records no code version), then marks it: the one writer of a computed
     /// current table, its own lane's command (owner 2026-12-17). The batch says what became of the
@@ -195,7 +195,11 @@ impl LakehouseDataCommitter {
         let today = (chrono::Utc::now() + chrono::Duration::hours(9))
             .format("%Y%m%d")
             .to_string();
-        let mark = serde_json::json!({"inputs": pins, "today": today}).to_string();
+        let mut mark = serde_json::json!({"inputs": pins});
+        if computed.follows_day {
+            mark["today"] = today.clone().into();
+        }
+        let mark = mark.to_string();
         let name = computed.contract.table_name;
         let table = self.load(name).await?;
         if !whole && table.metadata().properties().get(COMPUTED_FROM_PROPERTY) == Some(&mark) {

@@ -1,7 +1,7 @@
 //! `run-computed-current-table`: one computed current table as its own AWS lane, so
 //! its Dagster asset is that table alone (owner 2026-12-17, the per-table Dagster redesign's first
 //! step). Its lane's contract names the table (`TABLE`); the run computes it again when an input
-//! head or the day (KST) moved since its rows, or while its code moved (`code_change::whole`), and
+//! head (or the day, KST, where its batch reads it) moved since its rows, or while its code moved (`code_change::whole`), and
 //! nothing otherwise. Dagster starts it when an input's data version changes and at the day's beat.
 
 use anyhow::Context;

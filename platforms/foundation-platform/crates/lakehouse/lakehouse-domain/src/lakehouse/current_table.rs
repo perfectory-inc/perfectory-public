@@ -8,7 +8,8 @@
 //! this contract, written by the parent's lane.
 
 use super::{
-    industrial_complex_lakehouse_contracts, LakehouseTableContract, SILVER_LEGAL_DONG_CODE_CURRENT,
+    industrial_complex_lakehouse_contracts, LakehouseTableContract, GOLD_NUMBER_WITHOUT_PLACE,
+    SILVER_LEGAL_DONG_CODE_CURRENT,
 };
 use crate::TableName;
 
@@ -54,8 +55,8 @@ pub fn current_tables() -> &'static [LakehouseTableContract] {
 ///
 /// The interface: a `DuckDB` batch the publisher holds by name, which reads each input at the head it is
 /// pinned to (`{<input>}`) and the run's day (`{today}`, KST `YYYYMMDD`), and leaves its rows in
-/// `result`. Its own lane (`run-computed-current-table`) replaces its rows when an input head or
-/// the day moved; no other writer computes it.
+/// `result`. Its own lane (`run-computed-current-table`) replaces its rows when an input head moved,
+/// or the day where the batch reads it; no other writer computes it.
 #[derive(Clone, Copy, Debug)]
 pub struct ComputedCurrentTable {
     /// The table.
@@ -66,20 +67,42 @@ pub struct ComputedCurrentTable {
     pub compute: &'static str,
     /// The table the batch leaves.
     pub result: &'static str,
+    /// Whether the batch reads `{today}`: only then do its rows move with the day.
+    pub follows_day: bool,
+    /// A column whose rows the run counts by 시도 and value, in its log.
+    pub counted_by: Option<&'static str>,
 }
 
 /// The computed current tables. Each is its own Dagster asset, its lane's one table (owner
-/// 2026-12-17): it starts when an input moves and when the day moves ([`COMPUTED_DAY_CRON`]).
-pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[ComputedCurrentTable {
-    contract: &SILVER_LEGAL_DONG_CODE_CURRENT,
-    inputs: &[crate::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name],
-    compute: "legal_dong_code_current",
-    result: "code_current",
-}];
+/// 2026-12-17): it starts when an input moves and, where it follows the day, when that moves
+/// ([`COMPUTED_DAY_CRON`]).
+pub const COMPUTED_CURRENT_TABLES: &[ComputedCurrentTable] = &[
+    ComputedCurrentTable {
+        contract: &SILVER_LEGAL_DONG_CODE_CURRENT,
+        inputs: &[crate::REFERENCE_LEGAL_DONG_CODE_CHANGE.table_name],
+        compute: "legal_dong_code_current",
+        result: "code_current",
+        follows_day: true,
+        counted_by: None,
+    },
+    ComputedCurrentTable {
+        contract: &GOLD_NUMBER_WITHOUT_PLACE,
+        inputs: &[
+            TableName::new("gold.place_id_bridge__current"),
+            TableName::new("silver.land_forest_ledger__current"),
+            TableName::new("silver.building_register_title__current"),
+            TableName::new("silver.building_register_unit__current"),
+        ],
+        compute: "number_without_place",
+        result: "number_without_place",
+        follows_day: false,
+        counted_by: Some("reason"),
+    },
+];
 
 /// When `{today}` moves: midnight in Korea (KST, UTC+9, no daylight saving).
 ///
-/// The contract artifact exports it with the table, and its lane's beat points there.
+/// The contract artifact exports it with a table that follows the day, and its lane's beat points there.
 pub const COMPUTED_DAY_CRON: &str = "0 0 * * *";
 /// The time zone of [`COMPUTED_DAY_CRON`].
 pub const COMPUTED_DAY_TIMEZONE: &str = "Asia/Seoul";

@@ -813,6 +813,47 @@ pub const GOLD_PLACE_NUMBER: LakehouseTableContract = LakehouseTableContract {
     load: LakehouseLoadUnit::Derived,
 };
 
+pub(super) const GOLD_NUMBER_WITHOUT_PLACE_COLUMNS: &[LakehouseColumn] = &[
+    LakehouseColumn {
+        name: "pnu",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "reason",
+        logical_type: "string",
+        required: true,
+    },
+    LakehouseColumn {
+        name: "has_building",
+        logical_type: "boolean",
+        required: true,
+    },
+];
+
+/// The numbers an official register names and no place has ever held, each with why.
+///
+/// `not_on_map` is a number the land and forest ledger holds and no edition of the parcel map has drawn,
+/// `not_in_ledger` one a building register names and the ledger does not hold. No document is made of
+/// either: this table is where they are kept and counted, and a number that gets a place leaves it.
+pub const GOLD_NUMBER_WITHOUT_PLACE: LakehouseTableContract = LakehouseTableContract {
+    table_name: crate::TableName::new("gold.number_without_place"),
+    layer: LakehouseLayer::Gold,
+    physical_format: LakehousePhysicalFormat::Parquet,
+    serving_role: LakehouseServingRole::Projection,
+    current_row_predicate: None,
+    row_versions: LakehouseRowVersions::Replaced {
+        key: LakehouseRowKey::Columns(&["pnu"]),
+        twin: None,
+    },
+    columns: GOLD_NUMBER_WITHOUT_PLACE_COLUMNS,
+    partition_spec: &[],
+    sort_order: &["pnu"],
+    write_distribution: LakehouseWriteDistribution::Hash,
+    quality_gates: &["pnu unique", "reason is not_on_map or not_in_ledger"],
+    load: LakehouseLoadUnit::Derived,
+};
+
 pub(super) const GOLD_PLACE_ID_CHANGELOG_COLUMNS: &[LakehouseColumn] = &[
     LakehouseColumn {
         name: "unit",
