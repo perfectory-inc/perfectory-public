@@ -31,7 +31,7 @@ class BotoTakesTheRequestsTest(unittest.TestCase):
         rds.check = check
         with lease(rds, []):
             pass
-        self.assertEqual([call for call, _ in rds.calls], ["restore", "modify", "delete"])
+        self.assertEqual([call for call, _ in rds.calls], ["restore", "restore", "modify", "modify", "delete", "delete"])
 
 
 if __name__ == "__main__":

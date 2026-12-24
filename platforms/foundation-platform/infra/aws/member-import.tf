@@ -1,8 +1,8 @@
 # The old Gongzzang members' import (one-off: 옛 공짱 회원 이전 완료; contract member_import,
-# config/gongzzang-member-import.contract.json): the task the lane gongzzang_member_import's run hands its restored copy
+# config/gongzzang-member-import.contract.json): the task the lane gongzzang_member_import's run hands its restored copies
 # to, after the erasure run's Zitadel task (privacy.tf).
 #
-# The run writes the copy's address to source_secret, starts the state machine launcher with no input, and empties the
+# The run writes the copies' addresses to source_secret, starts the state machine launcher with no input, and empties the
 # secret when the machine ends; the machine starts the task with its command fixed (RunTask's caller could override the
 # command or the role). The task runs its own Zitadel (nothing else in the VPC reaches Zitadel's port) beside the member
 # API's import-gongzzang, which makes each member's user as the import's machine user (ORG_USER_MANAGER of the members'
@@ -16,11 +16,11 @@ locals {
   member_import_documents = jsondecode(file("${path.module}/../../config/gongzzang-member-import.contract.json")).documents.url
 }
 
-# The copy's address, which the run writes before it starts the machine and empties after: never an override, a log
+# The copies' addresses, which the run writes before it starts the machine and empties after: never an override, a log
 # line or a state machine's input.
 resource "aws_secretsmanager_secret" "member_import_source" {
   name        = local.contract.member_import.source_secret
-  description = "The restored old Gongzzang copy's address for the member import task, written by the import lane's run."
+  description = "The restored old Gongzzang copies' addresses for the member import task, written by the import lane's run."
 }
 
 # The import machine user's token and its organization, which the identity config task writes (identity-config.tf).
@@ -110,8 +110,8 @@ resource "aws_ecs_task_definition" "member_import" {
       logConfiguration = local.identity_logs
     },
     {
-      # Its end ends the task. The store's password reaches sqlx as PGPASSWORD (the URL names none); the copy's
-      # address is whole in its secret.
+      # Its end ends the task. The store's password reaches sqlx as PGPASSWORD (the URL names none); the copies'
+      # addresses are whole in their secret.
       name      = local.contract.member_import.container
       image     = var.dagster_image
       essential = true
@@ -129,7 +129,8 @@ resource "aws_ecs_task_definition" "member_import" {
       ]
       secrets = [
         { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_member_import.arn}:password::" },
-        { name = "FOUNDATION_PLATFORM_MEMBER_IMPORT_SOURCE_DATABASE_URL", valueFrom = aws_secretsmanager_secret.member_import_source.arn },
+        { name = "FOUNDATION_PLATFORM_MEMBER_IMPORT_SOURCE_DATABASE_URL", valueFrom = "${aws_secretsmanager_secret.member_import_source.arn}:source::" },
+        { name = "FOUNDATION_PLATFORM_MEMBER_IMPORT_LOGINS_DATABASE_URL", valueFrom = "${aws_secretsmanager_secret.member_import_source.arn}:logins::" },
         { name = "ZITADEL_TOKEN", valueFrom = "${aws_secretsmanager_secret.identity_member_import.arn}:token::" },
         { name = "ZITADEL_ORGANIZATION", valueFrom = "${aws_secretsmanager_secret.identity_member_import.arn}:organization::" },
         # An old business's standing is asked of the National Tax Service with the member API's data.go.kr key.

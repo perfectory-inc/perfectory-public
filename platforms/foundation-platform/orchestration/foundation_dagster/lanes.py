@@ -895,18 +895,18 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
                 # image), which reports back to this run through Pipes (task_lane.py).
                 result = task_lane.run(context, job_id, lane, platform, extra)
             else:
-                # A lane that reads a snapshot restored for this run alone gets its address; the restored copy is
+                # A lane that reads snapshots restored for this run alone gets their addresses; the restored copies are
                 # deleted when the run ends, however it ends (restored_database.py).
                 rds = boto3.client("rds", region_name=platform["region"]) if restored_database.spec(lane) else None
-                with restored_database.lease(rds, platform, job_id, run_id, lane, context.log.info) as source:
-                    if source is not None:
-                        extra[f"{lane['env_prefix']}_SOURCE_DATABASE_URL"] = source
+                with restored_database.lease(rds, platform, job_id, run_id, lane, context.log.info) as copies:
+                    for name, address in copies.items():
+                        extra[f"{lane['env_prefix']}_{name.upper()}_DATABASE_URL"] = address
                     result = collect_lane.collect(job_id, run_id, secrets, parameters, vendor, context.log.info,
                                                   lambda argv, env: launch(argv, {**env, **extra}))
-                    if source is not None and restored_database.hands_off(platform, lane):
-                        # The copy goes on to the task the lane hands it to (the member import), before it is deleted.
+                    if copies and restored_database.hands_off(platform, lane):
+                        # The copies go on to the task the lane hands them to (the member import), before they go.
                         restored_database.hand_off(
-                            platform, lane, source, context.log.info,
+                            platform, lane, copies, context.log.info,
                             boto3.client("secretsmanager", region_name=platform["region"]),
                             boto3.client("stepfunctions", region_name=platform["region"]))
         except collect_lane.NotReady as waiting:
