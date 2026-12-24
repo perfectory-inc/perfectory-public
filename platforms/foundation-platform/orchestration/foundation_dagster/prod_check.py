@@ -751,14 +751,15 @@ def launch_run(args, context):
         # Contract checks.launch.whole_per_day: the runs that succeeded under the job's code version spend its day (a
         # job with none: every run that succeeded); those that failed, under any version, are retried, a few.
         limit = launch["whole_per_day"]
+        allowed = limit["rehearsed" if job == f"{lane}_rehearsal" else "succeeded"]  # a rehearsal commits nothing
         today = runs_of(context, {"pipelineName": job, "tags": [LAUNCHED_BY], "updatedAfter": context.now() - DAY_SECONDS},
-                        limit["succeeded"] + limit["failed"] + 1, url)
+                        allowed + limit["failed"] + 1, url)
         succeeded = [run["runId"] for run in today if run["status"] == "SUCCESS"
                      and (not version or {"key": CODE_VERSION_TAG, "value": version} in run["tags"])]
         failed = [run["runId"] for run in today if run["status"] in FAILED_STATUSES]
-        if len(succeeded) >= limit["succeeded"]:
+        if len(succeeded) >= allowed:
             raise Refused(f"{job} succeeded here in the last day under its code version ({', '.join(succeeded)}): a "
-                          f"whole lane {limit['succeeded']} time(s) a day at most under each")
+                          f"whole lane {allowed} time(s) a day at most under each")
         if len(failed) >= limit["failed"]:
             raise Refused(f"{job} failed here {len(failed)} times in the last day ({', '.join(failed)}): at most "
                           f"{limit['failed']} failed runs a day; ask the coordinator")

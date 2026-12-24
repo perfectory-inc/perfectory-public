@@ -147,9 +147,11 @@ pub(crate) async fn run(comparison: &Comparison) -> anyhow::Result<()> {
             held_to,
         )
     };
+    // One limit for both, under what the first side leaves the second: a session's own is what is free when it opens.
+    let even = Some(DuckDbParquetStage::open(work)?.memory_limit_bytes()? / 4 * 3);
     let sides = BTreeMap::from([
-        ("stage_rows", side("stage_rows", stage, None)?),
-        ("folder_rows", side("folder_rows", &folder, None)?),
+        ("stage_rows", side("stage_rows", stage, even)?),
+        ("folder_rows", side("folder_rows", &folder, even)?),
     ]);
     let duck = DuckDbParquetStage::open_reading_lakehouse(work, &read)?;
     let connection = duck.connection();
