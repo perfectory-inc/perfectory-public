@@ -2,7 +2,7 @@
 //! parcel copy, in one answer per keystroke (owner 2026-12-20: a road address is found as a lot
 //! number is).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use axum::{
     extract::{Query, State},
@@ -314,31 +314,31 @@ async fn lots(
         };
         let mut hits = lots_of(connection, &tables, &dongs, &typed, limit)?;
         let mut roads = roads;
-        if let Some(words) = road_words {
-            let named = under(
+        let named = match road_words {
+            Some(words) => Some(under(
                 connection,
                 &state.regions.table,
                 &words,
                 &state.synonyms,
                 near,
-            )?;
-            hits.extend(addresses_under(
-                connection,
-                &state.road_table,
-                &named,
-                &typed,
-                limit,
-            )?);
-            // Read just now, in every region the words name.
+            )?),
+            None => None,
+        };
+        if let Some(named) = &named {
+            // Shown in every region the words name.
             roads.retain(|road| road.matched != LotMatch::Exact || road.name != named.name);
         }
-        hits.extend(addresses_of(
-            connection,
-            &state.road_table,
-            &roads,
-            &typed,
-            limit,
-        )?);
+        let names: BTreeSet<&str> = named
+            .iter()
+            .filter(|road| !road.sigungu.is_empty())
+            .map(|road| road.name.as_str())
+            .chain(roads.iter().map(|road| road.name.as_str()))
+            .collect();
+        let addresses = addresses(connection, &state.road_table, &names, &typed)?;
+        if let Some(named) = &named {
+            hits.extend(addresses_under(&addresses, named, &typed, limit));
+        }
+        hits.extend(addresses_of(&addresses, &roads, &typed, limit));
         Ok(best(hits, limit))
     })
     .await
@@ -508,83 +508,115 @@ pub fn lots_of(
         unit,
         status,
     } = tables;
-    let mut statement = connection.prepare(&format!(
-        "SELECT pnu, place_id FROM {table} WHERE pnu >= ? AND pnu < ? ORDER BY pnu LIMIT ?"
-    ))?;
-    let mut moved = connection.prepare(&format!(
-        "SELECT code FROM {moves} WHERE current_code = ? AND code <> current_code ORDER BY code"
-    ))?;
-    let mut earlier = connection.prepare(&format!(
-        "SELECT place_id FROM {codes} WHERE pnu >= ? AND pnu < ? ORDER BY pnu"
-    ))?;
+    // One read of each table for every dong, sorted here: `DuckDB` reads a table twice for an ORDER BY with a LIMIT.
+    let codes_now: Vec<String> = dongs.iter().map(|(code, ..)| code.clone()).collect();
+    let now = in_ranges(connection, table, &codes_now, typed)?;
+    let mut moved: Vec<(String, String)> = if codes_now.is_empty() {
+        Vec::new()
+    } else {
+        connection
+            .prepare(&format!(
+                "SELECT current_code, code FROM {moves} \
+                 WHERE current_code IN ({}) AND code <> current_code",
+                vec!["?"; codes_now.len()].join(", ")
+            ))?
+            .query_map(duckdb::params_from_iter(&codes_now), |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })?
+            .collect::<Result<_, _>>()?
+    };
+    moved.sort();
+    let olds: Vec<String> = moved.iter().map(|(_, old)| old.clone()).collect();
+    let earlier = in_ranges(connection, codes, &olds, typed)?;
     // One place at a time by the order its table is in: a join to the parcels reads every parcel of the nation.
     let mut served = connection.prepare(&format!(
-        "SELECT p.current_code, r.full_name FROM {places} p \
-         LEFT JOIN {regions} r ON r.code = left(p.current_code, 10) \
-         WHERE p.place_id = ? AND p.unit = ? AND p.status = ? AND p.current_code IS NOT NULL"
+        "SELECT current_code FROM {places} \
+         WHERE place_id = ? AND unit = ? AND status = ? AND current_code IS NOT NULL"
+    ))?;
+    let mut region = connection.prepare(&format!(
+        "SELECT full_name FROM {regions} WHERE code = left(?, 10)"
     ))?;
     let mut hits: Vec<LotHit> = Vec::new();
     for (code, shown, matched) in dongs {
-        let from = lot::prefix(code, typed);
-        // ':' follows '9': every code with the prefix sorts below it.
-        let until = format!("{from}:");
-        let left = i64::try_from(limit.saturating_sub(hits.len()))?;
-        if left == 0 {
-            break;
-        }
-        let rows = statement.query_map(duckdb::params![from, until, left], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
-        for row in rows {
-            let (pnu, place_id) = row?;
-            let label = lot::written(&pnu)
-                .map_or_else(|| pnu.clone(), |number| format!("{shown} {number}"));
-            hits.push(LotHit {
-                pnu,
-                place_id,
-                label,
-                matched: *matched,
+        let hit = |pnu: String, place_id: String, dong: &str| LotHit {
+            label: lot::written(&pnu)
+                .map_or_else(|| pnu.clone(), |number| format!("{dong} {number}")),
+            pnu,
+            place_id,
+            matched: *matched,
+        };
+        let left = limit.saturating_sub(hits.len());
+        hits.extend(
+            now.iter()
+                .filter(|(pnu, _)| pnu.starts_with(code.as_str()))
+                .take(left)
+                .map(|(pnu, place_id)| hit(pnu.clone(), place_id.clone(), shown)),
+        );
+        let were = moved
+            .iter()
+            .filter(|(current, _)| current == code)
+            .flat_map(|(_, old)| {
+                earlier
+                    .iter()
+                    .filter(move |(pnu, _)| pnu.starts_with(old.as_str()))
             });
-        }
-        let olds = moved
-            .query_map([code], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        for old in olds {
-            let from = lot::prefix(&old, typed);
-            let until = format!("{from}:");
-            let were = earlier
-                .query_map([from, until], |row| row.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()?;
-            for place_id in were {
-                if hits.len() >= limit {
-                    break;
-                }
-                // Most lots kept their number: the new code's range has given their place already.
-                if hits.iter().any(|hit| hit.place_id == place_id) {
-                    continue;
-                }
-                let now = served
-                    .query_map(duckdb::params![place_id, unit, status], |row| {
-                        Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
-                    })?
-                    .next()
-                    .transpose()?;
-                let Some((pnu, dong)) = now else {
-                    continue;
-                };
-                let dong = dong.as_deref().unwrap_or(shown);
-                let label = lot::written(&pnu)
-                    .map_or_else(|| pnu.clone(), |number| format!("{dong} {number}"));
-                hits.push(LotHit {
-                    pnu,
-                    place_id,
-                    label,
-                    matched: *matched,
-                });
+        for (_, place_id) in were {
+            if hits.len() >= limit {
+                break;
             }
+            // Most lots kept their number: the new code's range has given their place already.
+            if hits.iter().any(|hit| hit.place_id == *place_id) {
+                continue;
+            }
+            let Some(pnu) = served
+                .query_map(duckdb::params![place_id, unit, status], |row| {
+                    row.get::<_, String>(0)
+                })?
+                .next()
+                .transpose()?
+            else {
+                continue;
+            };
+            let elsewhere = if pnu.starts_with(code.as_str()) {
+                None
+            } else {
+                region
+                    .query_map([&pnu], |row| row.get::<_, String>(0))?
+                    .next()
+                    .transpose()?
+            };
+            let dong = elsewhere.as_deref().unwrap_or(shown);
+            hits.push(hit(pnu, place_id.clone(), dong));
         }
     }
     Ok(hits)
+}
+
+/// The codes of `table` that `typed` names in each dong of `dongs`, with their places, in the codes' order.
+fn in_ranges(
+    connection: &duckdb::Connection,
+    table: &str,
+    dongs: &[String],
+    typed: &lot::Lot,
+) -> anyhow::Result<Vec<(String, String)>> {
+    if dongs.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ranges = vec!["(pnu >= ? AND pnu < ?)"; dongs.len()].join(" OR ");
+    // ':' follows '9': every code with the prefix sorts below it.
+    let bounds = dongs.iter().flat_map(|dong| {
+        let from = lot::prefix(dong, typed);
+        let until = format!("{from}:");
+        [from, until]
+    });
+    let mut found: Vec<(String, String)> = connection
+        .prepare(&format!("SELECT pnu, place_id FROM {table} WHERE {ranges}"))?
+        .query_map(duckdb::params_from_iter(bounds), |row| {
+            Ok((row.get(0)?, row.get(1)?))
+        })?
+        .collect::<Result<_, _>>()?;
+    found.sort();
+    Ok(found)
 }
 
 /// A road the engine found for the words before a building number.
@@ -643,74 +675,97 @@ pub fn under(
     })
 }
 
-/// The parcels of the building number `typed` on `road`, at most `limit`: every 시군구's own number before any one's
-/// sub numbers, the ones above ground first.
+/// A parcel of a building number on a road.
+struct Address {
+    /// In the order they are shown: above ground first, then by sub number and code.
+    underground: bool,
+    sub_no: i32,
+    pnu: String,
+    sigungu: String,
+    road_name: String,
+    place_id: String,
+}
+
+/// The parcels of the building number `typed` on every road called one of `names`, in the order they are shown.
 ///
-/// # Errors
-/// The copy cannot be read.
-pub fn addresses_under(
+/// One read for them all, sorted here: the table is in the order of the roads' names, and `DuckDB` reads it twice for
+/// an ORDER BY with a LIMIT.
+fn addresses(
     connection: &duckdb::Connection,
     table: &str,
+    names: &BTreeSet<&str>,
+    typed: &lot::Lot,
+) -> anyhow::Result<Vec<Address>> {
+    if names.is_empty() {
+        return Ok(Vec::new());
+    }
+    let (main, sub) = (i32::from(typed.main), typed.sub.map(i32::from));
+    let mut asked: Vec<&dyn duckdb::ToSql> = vec![&main, &sub, &typed.underground];
+    asked.extend(names.iter().map(|name| name as &dyn duckdb::ToSql));
+    let mut found = connection
+        .prepare(&format!(
+            "SELECT underground, sub_no, pnu, sigungu, road_name, place_id FROM {table} \
+             WHERE main_no = ? AND sub_no = coalesce(?, sub_no) AND (underground OR NOT ?) \
+               AND road_name IN ({})",
+            vec!["?"; names.len()].join(", ")
+        ))?
+        .query_map(asked.as_slice(), |row| {
+            Ok(Address {
+                underground: row.get(0)?,
+                sub_no: row.get(1)?,
+                pnu: row.get(2)?,
+                sigungu: row.get(3)?,
+                road_name: row.get(4)?,
+                place_id: row.get(5)?,
+            })
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    found.sort_by(|a, b| (a.underground, a.sub_no, &a.pnu).cmp(&(b.underground, b.sub_no, &b.pnu)));
+    Ok(found)
+}
+
+/// The `addresses` on `road`, at most `limit`: a building of the number itself in every 시군구 before one of its sub
+/// numbers.
+fn addresses_under(
+    addresses: &[Address],
     road: &NamedRoad,
     typed: &lot::Lot,
     limit: usize,
-) -> anyhow::Result<Vec<LotHit>> {
+) -> Vec<LotHit> {
     let ranks: HashMap<&str, (usize, &str)> = road
         .sigungu
         .iter()
         .enumerate()
         .map(|(rank, (code, full_name))| (code.as_str(), (rank, full_name.as_str())))
         .collect();
-    let (Some(first), Some(last)) = (ranks.keys().min(), ranks.keys().max()) else {
-        return Ok(Vec::new());
-    };
-    // One read, not one a 시군구: the table is in the order of the roads' names.
-    let mut statement = connection.prepare(&format!(
-        "SELECT sigungu, pnu, place_id, sub_no, underground FROM {table} \
-         WHERE sigungu BETWEEN ? AND ? AND road_name = ? AND main_no = ? \
-           AND sub_no = coalesce(?, sub_no) AND (underground OR NOT ?)"
-    ))?;
-    let rows = statement
-        .query_map(
-            duckdb::params![
-                first,
-                last,
-                road.name,
-                i32::from(typed.main),
-                typed.sub.map(i32::from),
-                typed.underground
-            ],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, i32>(3)?,
-                    row.get::<_, bool>(4)?,
-                ))
-            },
-        )?
-        .collect::<Result<Vec<_>, _>>()?;
-    let mut found: Vec<_> = rows
-        .into_iter()
-        .filter_map(|(sigungu, pnu, place_id, sub_no, underground)| {
-            let (rank, full_name) = *ranks.get(sigungu.as_str())?;
-            let number = building_number(typed, sub_no, underground);
-            let label = format!("{full_name} {} {number}", road.name);
-            Some(((underground, sub_no, rank, pnu), place_id, label))
-        })
+    let mut found: Vec<_> = addresses
+        .iter()
+        .filter(|address| address.road_name == road.name)
+        .filter_map(|address| Some((address, *ranks.get(address.sigungu.as_str())?)))
         .collect();
-    found.sort();
-    found.truncate(limit);
-    Ok(found
+    found.sort_by_key(|(address, (rank, _))| (address.underground, address.sub_no, *rank));
+    found
         .into_iter()
-        .map(|((_, _, _, pnu), place_id, label)| LotHit {
-            pnu,
-            place_id,
-            label,
-            matched: LotMatch::Exact,
+        .take(limit)
+        .map(|(address, (_, full_name))| {
+            let shown = format!("{full_name} {}", road.name);
+            address.hit(&shown, LotMatch::Exact, typed)
         })
-        .collect())
+        .collect()
+}
+
+impl Address {
+    fn hit(&self, road: &str, matched: LotMatch, typed: &lot::Lot) -> LotHit {
+        LotHit {
+            pnu: self.pnu.clone(),
+            place_id: self.place_id.clone(),
+            label: format!(
+                "{road} {}",
+                building_number(typed, self.sub_no, self.underground)
+            ),
+            matched,
+        }
+    }
 }
 
 /// `typed`'s building number with the sub number and 지하 its row has.
@@ -724,60 +779,23 @@ fn building_number(typed: &lot::Lot, sub_no: i32, underground: bool) -> String {
     }
 }
 
-/// The parcels of the building number `typed` on each of `roads`, at most `limit` in all.
-///
-/// # Errors
-/// The copy cannot be read.
-pub fn addresses_of(
-    connection: &duckdb::Connection,
-    table: &str,
+/// The `addresses` on each of `roads`, at most `limit` in all.
+fn addresses_of(
+    addresses: &[Address],
     roads: &[Road],
     typed: &lot::Lot,
     limit: usize,
-) -> anyhow::Result<Vec<LotHit>> {
-    let mut statement = connection.prepare(&format!(
-        "SELECT pnu, place_id, sub_no, underground FROM {table} \
-         WHERE sigungu = ? AND road_name = ? AND main_no = ? AND sub_no = coalesce(?, sub_no) \
-           AND (underground OR NOT ?) \
-         ORDER BY underground, sub_no, pnu LIMIT ?"
-    ))?;
-    let mut hits = Vec::new();
-    let sub = typed.sub.map(i32::from);
-    for road in roads {
-        let left = i64::try_from(limit.saturating_sub(hits.len()))?;
-        if left == 0 {
-            break;
-        }
-        let rows = statement.query_map(
-            duckdb::params![
-                road.sigungu,
-                road.name,
-                i32::from(typed.main),
-                sub,
-                typed.underground,
-                left
-            ],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, i32>(2)?,
-                    row.get::<_, bool>(3)?,
-                ))
-            },
-        )?;
-        for row in rows {
-            let (pnu, place_id, sub_no, underground) = row?;
-            let number = building_number(typed, sub_no, underground);
-            hits.push(LotHit {
-                pnu,
-                place_id,
-                label: format!("{} {number}", road.shown),
-                matched: road.matched,
-            });
-        }
-    }
-    Ok(hits)
+) -> Vec<LotHit> {
+    roads
+        .iter()
+        .flat_map(|road| {
+            addresses
+                .iter()
+                .filter(|address| address.sigungu == road.sigungu && address.road_name == road.name)
+                .map(|address| address.hit(&road.shown, road.matched, typed))
+        })
+        .take(limit)
+        .collect()
 }
 
 #[cfg(test)]
@@ -938,12 +956,12 @@ mod tests {
         let typed = lot::parse(typed).ok_or_else(|| anyhow::anyhow!("not a number"))?;
         let words = lot::road_words(&typed.place).unwrap_or_default();
         let road = under(&connection, "regions", &words, &BTreeMap::new(), near)?;
-        Ok(
-            addresses_under(&connection, "road_addresses", &road, &typed, 4)?
-                .into_iter()
-                .map(|hit| hit.label)
-                .collect(),
-        )
+        let names = BTreeSet::from([road.name.as_str()]);
+        let read = addresses(&connection, "road_addresses", &names, &typed)?;
+        Ok(addresses_under(&read, &road, &typed, 4)
+            .into_iter()
+            .map(|hit| hit.label)
+            .collect())
     }
 
     #[test]
@@ -1032,12 +1050,16 @@ mod tests {
                 matched: LotMatch::Similar,
             },
         ];
-        let typed = lot::parse("가나대로 12").ok_or_else(|| anyhow::anyhow!("not a number"))?;
-        let found: Vec<(String, String)> =
-            addresses_of(&connection, "road_addresses", &roads, &typed, 10)?
-                .into_iter()
-                .map(|hit| (hit.place_id, hit.label))
-                .collect();
+        let hits = |typed: &str, limit| -> anyhow::Result<Vec<LotHit>> {
+            let typed = lot::parse(typed).ok_or_else(|| anyhow::anyhow!("not a number"))?;
+            let names = BTreeSet::from(["가나대로"]);
+            let read = addresses(&connection, "road_addresses", &names, &typed)?;
+            Ok(addresses_of(&read, &roads, &typed, limit))
+        };
+        let found: Vec<(String, String)> = hits("가나대로 12", 10)?
+            .into_iter()
+            .map(|hit| (hit.place_id, hit.label))
+            .collect();
         let want = [
             ("p1", "가상도 하나시 가나대로 12"),
             ("p2", "가상도 하나시 가나대로 12-3"),
@@ -1048,18 +1070,11 @@ mod tests {
             found,
             want.map(|(place, label)| (place.to_owned(), label.to_owned()))
         );
-        let typed = lot::parse("가나대로 12-3").ok_or_else(|| anyhow::anyhow!("not a number"))?;
-        let found = addresses_of(&connection, "road_addresses", &roads, &typed, 10)?;
+        let found = hits("가나대로 12-3", 10)?;
         assert_eq!(found.len(), 1, "a sub number names its building only");
         assert_eq!(found[0].pnu, "9999910100100020000");
-        let typed = lot::parse("가나대로 12").ok_or_else(|| anyhow::anyhow!("not a number"))?;
-        assert_eq!(
-            addresses_of(&connection, "road_addresses", &roads, &typed, 2)?.len(),
-            2
-        );
-        let typed =
-            lot::parse("가나대로 지하 12").ok_or_else(|| anyhow::anyhow!("not a number"))?;
-        let found = addresses_of(&connection, "road_addresses", &roads, &typed, 10)?;
+        assert_eq!(hits("가나대로 12", 2)?.len(), 2);
+        let found = hits("가나대로 지하 12", 10)?;
         assert_eq!(found.len(), 1, "지하 names the underground building only");
         assert_eq!(found[0].label, "가상도 하나시 가나대로 지하 12");
         Ok(())
