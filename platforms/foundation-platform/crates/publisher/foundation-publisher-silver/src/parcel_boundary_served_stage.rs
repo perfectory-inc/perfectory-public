@@ -99,7 +99,9 @@ impl KindVersionsStage for ServedBoundaries {
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        let mut inputs: Vec<_> = parcel_shape::INPUTS.map(|table| table.as_str()).to_vec();
+        let mut inputs: Vec<_> = parcel_shape::INPUTS
+            .map(lakehouse_domain::TableName::as_str)
+            .to_vec();
         inputs.push(CODE_CHANGE_SOURCE.as_str());
         inputs
     }

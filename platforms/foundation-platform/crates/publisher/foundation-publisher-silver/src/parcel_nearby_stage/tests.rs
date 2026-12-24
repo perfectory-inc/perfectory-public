@@ -348,7 +348,7 @@ fn a_tie_the_contract_forbids_is_refused() -> anyhow::Result<()> {
 
 #[test]
 fn the_inputs_are_the_builds() {
-    assert_eq!(inputs().len(), 10);
+    assert_eq!(inputs().len(), 11);
     assert!(whole_table_inputs()
         .iter()
         .all(|table| inputs().contains(table)));

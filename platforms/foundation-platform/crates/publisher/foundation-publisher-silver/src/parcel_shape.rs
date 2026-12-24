@@ -123,9 +123,10 @@ pub fn leave_elsewhere(
     Ok(sidos)
 }
 
-/// `pnu, geometry_wkb, geometry_checksum_sha256, source_snapshot_id` of the parcels `served` (a
-/// relation of `pnu`) among the PNUs `@range@` names, the served edition `@edition@` read from
-/// `@table@`: the text a ranged read fills.
+/// The shapes of the parcels `served`: the text a ranged read fills.
+///
+/// It gives `pnu, geometry_wkb, geometry_checksum_sha256, source_snapshot_id` of `served` (a relation
+/// of `pnu`) among the PNUs `@range@` names, the served edition `@edition@` read from `@table@`.
 ///
 /// # Errors
 /// The contract of `silver.parcel_boundary` names no current rows.
@@ -168,6 +169,7 @@ pub fn shapes_of_sido_sql(
 
 /// The place table and the bridge a test's shapes are read by: each parcel a place of its own code.
 #[cfg(test)]
+#[must_use]
 pub fn test_places_with_codes(current: &[&str], retired: &[&str]) -> String {
     format!(
         "{} {} INSERT INTO gold_place_id_bridge \

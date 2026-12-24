@@ -774,7 +774,7 @@ fn served_after(later: &[(&str, Later<'_>)], from: Option<&str>) -> anyhow::Resu
 }
 
 /// The rows that register an edition in both 시도 without moving a place.
-fn registered<'a>(day: &'a str) -> Vec<(&'a str, String, String, &'a str, &'a str)> {
+fn registered(day: &str) -> Vec<(&str, String, String, &str, &str)> {
     [lot(98, 900), lot(99, 900)]
         .into_iter()
         .map(|pnu| ("current", format!("id-{pnu}"), pnu, day, ""))

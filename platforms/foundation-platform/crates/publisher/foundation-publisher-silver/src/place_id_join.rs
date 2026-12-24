@@ -221,6 +221,7 @@ INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', 'synthetic-place', '999
 
 /// A registry of the parcel places standing under `current` and of retired ones, each its own id.
 #[cfg(test)]
+#[must_use]
 pub fn test_places(current: &[&str], retired: &[&str]) -> String {
     format!(
         "CREATE OR REPLACE TABLE gold_place_id_registry (unit VARCHAR, scope VARCHAR, \
@@ -232,19 +233,18 @@ pub fn test_places(current: &[&str], retired: &[&str]) -> String {
 
 /// The rows [`test_places`] adds of `pnus`.
 #[cfg(test)]
+#[must_use]
 pub fn test_place_rows(status: &str, pnus: &[&str]) -> String {
-    pnus.iter()
-        .map(|pnu| {
-            let code = if status == "current" {
-                format!("'{pnu}'")
-            } else {
-                "NULL".to_owned()
-            };
-            format!(
-                "INSERT INTO gold_place_id_registry VALUES ('parcel', '99', '{pnu}', '{status}', {code}, 1); "
-            )
-        })
-        .collect()
+    pnus.iter().fold(String::new(), |rows, pnu| {
+        let code = if status == "current" {
+            format!("'{pnu}'")
+        } else {
+            "NULL".to_owned()
+        };
+        rows + &format!(
+            "INSERT INTO gold_place_id_registry VALUES ('parcel', '99', '{pnu}', '{status}', {code}, 1); "
+        )
+    })
 }
 
 /// The rule of [`official_pnus_sql`].

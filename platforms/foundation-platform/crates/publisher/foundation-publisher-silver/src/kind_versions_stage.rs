@@ -192,7 +192,7 @@ pub fn national_verdict(
 /// geometries (39,861,511 parcels). The read of a table ordered by PNU skips the files
 /// outside the ranges, so each row is read once a run. Its input is one of the stage's whole-table
 /// inputs: a partial run finds the changed keys by comparing two spools, and a ranged read has none.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct RangedRead {
     /// The table the load leaves, with a `pnu` column: the build is shown a part of it at a time, as
     /// it is a row set's.
