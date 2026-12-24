@@ -6,7 +6,7 @@ use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
 };
 
-use super::changed_editions_of;
+use super::{changed_editions_of, content_columns};
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
 const TABLE: lakehouse_domain::TableName =
@@ -78,5 +78,20 @@ fn a_table_named_with_a_clause_after_it_gives_only_the_groups_whose_list_moved(
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
     assert_eq!(cases, ["2099타경99997", "2099타경99998"]);
+    Ok(())
+}
+
+/// The round a photo was asked through is kept and compared with nothing: another round's read of the same photo is no
+/// change, while its place in the list is one.
+#[test]
+fn a_column_the_contract_names_as_no_content_is_not_compared() -> anyhow::Result<()> {
+    let photo = &lakehouse_domain::SILVER_ONBID_REAL_ESTATE_ITEM_PHOTO;
+    assert!(photo
+        .columns
+        .iter()
+        .any(|column| column.name == "pbct_cdtn_no"));
+    let compared = content_columns(photo)?;
+    assert!(!compared.contains(&"pbct_cdtn_no"), "{compared:?}");
+    assert!(compared.contains(&"sequence"), "{compared:?}");
     Ok(())
 }

@@ -85,6 +85,7 @@ const fn table(
             newest_first: &["ingested_at_utc"],
             removal_column: Some("row_state"),
             // A row keyed by its own SHA-256 may repeat in a file; repeats stay one key's set.
+            not_content: &[],
             keep_ties,
         }),
         columns,

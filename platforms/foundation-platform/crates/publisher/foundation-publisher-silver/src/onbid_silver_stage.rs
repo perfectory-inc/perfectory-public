@@ -29,13 +29,11 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL};
-use crate::silver_changes::{self, is_load_column, table_key};
+use crate::silver_changes::{self, content_columns, table_key};
 
 pub use crate::silver_load_plan::PLAN_SCHEMA;
 /// The item condition every item-level answer carries.
 const KEY: [&str; 2] = ["cltr_mng_no", "pbct_cdtn_no"];
-/// Which round answered an item-level response: kept, but not content.
-const ASKED_THROUGH: [&str; 1] = ["pbct_cdtn_no"];
 
 const SOURCE_CONTRACT: &str =
     include_str!("../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json");
@@ -247,24 +245,6 @@ impl Extraction {
             "CREATE OR REPLACE TEMP TABLE onbid_values AS\nSELECT line_number, ordinal, json_extract(item, [{paths}]) AS v\nFROM onbid_items;\n\n"
         )
     }
-}
-
-/// The columns compared for a change: every column but the key, the item condition, the load's own
-/// and which round answered (`data_go_kr_onbid.content_columns`).
-#[must_use]
-pub fn content_columns(contract: &LakehouseTableContract) -> Vec<&'static str> {
-    let key = table_key(contract).unwrap_or_else(|_| KEY.to_vec());
-    contract
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .filter(|name| {
-            !KEY.contains(name)
-                && !key.contains(name)
-                && !is_load_column(contract, name)
-                && !ASKED_THROUGH.contains(name)
-        })
-        .collect()
 }
 
 impl OnbidSource {
@@ -854,7 +834,7 @@ pub fn compared_changes(
     rederived: bool,
 ) -> anyhow::Result<u64> {
     let mut compared = table_key(contract)?;
-    compared.extend(content_columns(contract));
+    compared.extend(content_columns(contract)?);
     silver_changes::changed_of(
         stage,
         contract,

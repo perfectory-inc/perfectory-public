@@ -355,6 +355,7 @@ pub const fn hub_release_table(
             key,
             newest_first: &["vintage", "ingested_at_utc"],
             removal_column: Some(REMOVAL),
+            not_content: &[],
             keep_ties: true,
         }),
         columns,

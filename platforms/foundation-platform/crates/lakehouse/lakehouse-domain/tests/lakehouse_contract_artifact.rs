@@ -199,12 +199,18 @@ fn contract_fields(contract: &LakehouseTableContract) -> Value {
         "physical_format": format!("{:?}", contract.physical_format),
         "serving_role": format!("{:?}", contract.serving_role),
         "current_row_predicate": contract.current_row_predicate,
-        "current_row_latest": contract.current_row_latest().map(|latest| serde_json::json!({
-            "key": latest.key,
-            "newest_first": latest.newest_first,
-            "removal_column": latest.removal_column,
-            "keep_ties": latest.keep_ties
-        })),
+        "current_row_latest": contract.current_row_latest().map(|latest| {
+            let mut rule = serde_json::json!({
+                "key": latest.key,
+                "newest_first": latest.newest_first,
+                "removal_column": latest.removal_column,
+                "keep_ties": latest.keep_ties
+            });
+            if !latest.not_content.is_empty() {
+                rule["not_content"] = serde_json::json!(latest.not_content);
+            }
+            rule
+        }),
         // The one SQL rendering of the rule every SQL reader substitutes into.
         "current_rows_sql": contract.current_rows_sql_template(),
         "row_versions": row_versions_json(contract.table_name.as_str(), &contract.row_versions),
