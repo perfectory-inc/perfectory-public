@@ -21,8 +21,6 @@ pub mod provider_acquisition_plan;
 pub mod public_data_bronze_plan;
 /// Generic planning helpers for immutable public-data bulk files.
 pub mod public_data_bulk_plan;
-/// Planning helpers for `rt.molit.go.kr` real-transaction CSV export Bronze files.
-pub mod rt_molit_real_transaction_export_plan;
 /// Planning helpers for `VWorld` provider dataset-file collection.
 pub mod vworld_dataset_collection_plan;
 
@@ -65,11 +63,6 @@ pub use public_data_bulk_plan::{
     PublicDataBulkFilePlanError, PublicDataBulkFilePlanInput,
     PublicDataBulkFileSourcePartitionKeyInput, PublicDataBulkFileStorageLocationInput,
     PublicDataBulkFileStorageLocationPlan,
-};
-pub use rt_molit_real_transaction_export_plan::{
-    plan_rt_molit_real_transaction_export, plan_rt_molit_real_transaction_export_content_addressed,
-    RtMolitExportScope, RtMolitRealTransactionExportPlanError,
-    RtMolitRealTransactionExportPlanInput, RtMolitRealTransactionExportRequest,
 };
 pub use vworld_dataset_collection_plan::{
     plan_vworld_dataset_collection, VWorldDatasetCollectionEndpoint, VWorldDatasetCollectionJob,

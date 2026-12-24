@@ -712,18 +712,6 @@ fn data_go_kr_onbid_collect_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-#[test]
-fn rt_molit_real_transaction_collect_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "collect-rt-molit-real-transaction"
-        ])?,
-        Command::CollectRtMolitRealTransaction
-    );
-    Ok(())
-}
-
 /// The data.go.kr file-data collector.
 #[test]
 fn data_go_kr_file_data_collect_command_is_explicit() -> anyhow::Result<()> {
