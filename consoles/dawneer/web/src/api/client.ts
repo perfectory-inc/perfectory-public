@@ -43,6 +43,11 @@ export type Listing = ListingComponents["schemas"]["Listing"];
 /** One listing's newest version for a reviewer, with the business that listed it (null unless direct). */
 export type ReviewedListing =
 	ListingOperations["reviewListing"]["responses"][200]["content"]["application/json"];
+/** What publishing a listing says: of a direct one, how each owner of its title deed agreed. */
+export type PublishRequest = NonNullable<
+	ListingOperations["publishListing"]["requestBody"]
+>["content"]["application/json"];
+export type OwnerAgreed = NonNullable<PublishRequest["owners"]>[number];
 /** What the review reads of a place's public `building-sites` record. */
 export interface PlaceParcel {
 	pnu: string;
@@ -414,10 +419,18 @@ export class DawneerClient {
 	}
 
 	/** Publishes the version the reviewer read; its ETag is the version number (412 when it moved). */
-	publishListing(listingId: string, version: number): Promise<Listing> {
+	publishListing(
+		listingId: string,
+		version: number,
+		request: PublishRequest,
+	): Promise<Listing> {
 		return this.call(
 			`listings/${encodeURIComponent(listingId)}:publish`,
-			{ method: "POST", headers: { "if-match": `"${version}"` } },
+			{
+				method: "POST",
+				headers: { "if-match": `"${version}"` },
+				body: JSON.stringify(request),
+			},
 			"listing",
 		);
 	}

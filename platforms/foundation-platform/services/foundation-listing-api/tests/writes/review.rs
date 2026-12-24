@@ -1,5 +1,5 @@
 //! What review decides: a listing closes whatever its newest version waits for, a reviewer publishes nothing its lister
-//! may not post now, and a listing says its owner is verified only when staff opened its title deed.
+//! may not post now, and only what every owner of the title deed staff opened agreed to.
 
 use axum::{
     http::{Method, StatusCode},
@@ -13,7 +13,9 @@ use wiremock::{
     Mock, MockServer, ResponseTemplate,
 };
 
-use super::{acts, app, ask, fields, issuer, members, represents, title_deeds, token, LISTING};
+use super::{
+    acts, agreed, app, ask, fields, issuer, members, represents, title_deeds, token, LISTING,
+};
 
 /// What the public shows is taken down whatever its newest version waits for, and what was never published is given up
 /// the same way: neither its owner's edit nor a review keeps a listing out of reach.
@@ -35,8 +37,8 @@ async fn a_listing_closes_whatever_its_newest_version_waits_for() -> TestResult<
         let (owner_t, reporter_t, reviewer_t) =
             (Some(owner_token.as_str()), Some(reporter_token.as_str()), Some(reviewer_token.as_str()));
         let act = |one: &str, action: &str, token, version: i64| {
-            let (app, uri) = (app.clone(), format!("{one}:{action}"));
-            async move { ask(&app, Method::POST, &uri, token, Some(&format!("\"{version}\"")), None).await }
+            let (app, uri, body) = (app.clone(), format!("{one}:{action}"), (action == "publish").then(agreed));
+            async move { ask(&app, Method::POST, &uri, token, Some(&format!("\"{version}\"")), body.as_ref()).await }
         };
         let reject = json!({ "reason": "등기부가 다른 땅입니다" });
         let mut moved = fields();
@@ -199,7 +201,7 @@ async fn a_review_publishes_nothing_of_a_restricted_owner_or_a_business_that_sto
                     &uri,
                     Some(token.as_str()),
                     Some("\"2\""),
-                    None,
+                    Some(&agreed()),
                 )
                 .await
             }
@@ -276,7 +278,8 @@ async fn nothing_is_decided_unpainted(
         .and(path_regex("/ownership/opened$"))
         .respond_with(
             ResponseTemplate::new(200)
-                .set_body_json(json!({ "title_deed": true, "unpainted": true })),
+                .set_body_json(json!({ "title_deed": true, "unpainted": true, "owners": 1,
+                                       "powers_of_attorney": [], "seal_certificates": [] })),
         )
         .with_priority(1)
         .up_to_n_times(2)
@@ -306,7 +309,9 @@ async fn nothing_is_decided_unpainted(
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn a_listing_says_its_owner_is_verified_only_when_staff_opened_its_title_deed_in_the_review(
+// One review, read top to bottom.
+#[allow(clippy::too_many_lines)]
+async fn a_direct_listing_is_published_only_when_every_owner_of_its_opened_title_deed_agreed(
 ) -> TestResult {
     run_in_production_database("listing_ownership", |admin| async move {
         let pool = login(&admin, LISTING).await?;
@@ -347,20 +352,47 @@ async fn a_listing_says_its_owner_is_verified_only_when_staff_opened_its_title_d
             )
             .await?;
             nothing_is_decided_unpainted(&app, &members, &one, reviewer_t).await?;
-            let (status, _, shown) = ask(
-                &app,
-                Method::POST,
-                &format!("{one}:publish"),
-                reviewer_t,
-                Some("\"2\""),
-                None,
-            )
-            .await?;
-            assert_eq!(status, StatusCode::OK);
-            assert_eq!(
-                shown.get("real_ownership_verified"),
-                opened.then_some(&json!(true))
-            );
+            let publish = |body: serde_json::Value| {
+                let (app, uri) = (app.clone(), format!("{one}:publish"));
+                async move {
+                    ask(
+                        &app,
+                        Method::POST,
+                        &uri,
+                        reviewer_t,
+                        Some("\"2\""),
+                        Some(&body),
+                    )
+                    .await
+                }
+            };
+            let refused = |answer: &(StatusCode, Option<String>, serde_json::Value)| {
+                (answer.0, answer.2["reason"].as_str().map(str::to_owned))
+            };
+            let because = |why: &str| (StatusCode::CONFLICT, Some(why.to_owned()));
+            if opened {
+                // One owner the reviewer names no word of, then the lister's own.
+                assert_eq!(
+                    refused(&publish(json!({})).await?),
+                    because("owner_uncovered")
+                );
+                let (status, _, shown) = publish(agreed()).await?;
+                assert_eq!(
+                    (status, &shown["real_ownership_verified"]),
+                    (StatusCode::OK, &json!(true))
+                );
+                let said: serde_json::Value = sqlx::query_scalar(
+                    "SELECT after FROM listing.audit_event WHERE action = 'listing.publish'",
+                )
+                .fetch_one(&admin)
+                .await?;
+                assert_eq!(said["owners"], json!(["self"]));
+            } else {
+                assert_eq!(
+                    refused(&publish(agreed()).await?),
+                    because("title_deed_unopened")
+                );
+            }
             // Asked of the version under review: a look before it was sent there is none of it.
             let since: chrono::DateTime<chrono::Utc> =
                 serde_json::from_value(waiting["updated_at"].clone())?;

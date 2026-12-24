@@ -1,6 +1,6 @@
 //! The routes of papers: a member's own, and staff's.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::{
     extract::State as Extracted,
@@ -22,6 +22,7 @@ use super::{
 };
 use crate::{
     audit, contract,
+    identity::compact,
     refusal::Reason,
     staff::{is_member, looked},
     Answer, AppState,
@@ -732,12 +733,37 @@ pub struct Since {
 }
 
 /// 매물의 서류를 직원이 봤는지.
-#[derive(Clone, Copy, Debug, Serialize, ToSchema)]
+#[derive(Clone, Debug, Default, Serialize, ToSchema)]
 pub struct OwnershipOpened {
     /// 참이면 직원이 `since` 뒤에 등기부를 열어 봤다.
     pub title_deed: bool,
     /// 참이면 주민등록번호를 아직 다 가리지 않은 서류가 있어 결정할 수 없다.
     pub unpainted: bool,
+    /// 직원이 연 등기부들에서 읽은 소유자의 수. 토지와 건물의 등기부에 같은 이름이 있으면 한 사람이고, 한 등기부 안의 같은 이름은 두 사람이다. 소유자를 못 읽은 등기부가 있으면 null.
+    pub owners: Option<usize>,
+    /// 직원이 `since` 뒤에 연 위임장들.
+    pub powers_of_attorney: Vec<Uuid>,
+    /// 직원이 `since` 뒤에 연 인감증명서들.
+    pub seal_certificates: Vec<Uuid>,
+}
+
+/// How many people own what `deeds` are of; none when one of them names no owner we read.
+fn owners(deeds: &[Values]) -> Option<usize> {
+    let mut most: BTreeMap<String, usize> = BTreeMap::new();
+    for deed in deeds {
+        let mut named: BTreeMap<String, usize> = BTreeMap::new();
+        for name in deed.of(Field::Owner) {
+            *named.entry(compact(name)).or_default() += 1;
+        }
+        if named.is_empty() {
+            return None;
+        }
+        for (name, times) in named {
+            let known = most.entry(name).or_default();
+            *known = times.max(*known);
+        }
+    }
+    Some(most.values().sum())
 }
 
 /// 직원이 그 매물의 등기부를 열어 봤는지, 아직 가리지 않은 서류가 있는지. 매물 서비스가 심사를 결정할 때 묻는다.
@@ -753,17 +779,54 @@ pub(crate) async fn ownership_opened(
     Path(listing_id): Path<Uuid>,
     Query(Since { since }): Query<Since>,
 ) -> Answer<Json<OwnershipOpened>> {
-    let (title_deed, unpainted) = store::ownership_opened(&state.pool, listing_id, since).await?;
-    Ok(Json(OwnershipOpened {
-        title_deed,
-        unpainted,
-    }))
+    let mut said = OwnershipOpened {
+        unpainted: store::one_unpainted(&state.pool, listing_id).await?,
+        ..OwnershipOpened::default()
+    };
+    let mut deeds = Vec::new();
+    for (document_id, member_id, kind) in store::looked_at(&state.pool, listing_id, since).await? {
+        match kind {
+            Kind::TitleDeed => {
+                let vault = state.vault.as_ref();
+                deeds.push(store::values(&state.pool, vault, member_id, document_id).await?);
+            }
+            Kind::PowerOfAttorney => said.powers_of_attorney.push(document_id),
+            Kind::SealCertificate => said.seal_certificates.push(document_id),
+            Kind::BusinessCertificate | Kind::Other => {}
+        }
+    }
+    said.title_deed = !deeds.is_empty();
+    said.owners = owners(&deeds);
+    Ok(Json(said))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{fields, Field, Kind, Values};
+    use super::{fields, owners, Field, Kind, Values};
     use crate::document::values::Value;
+
+    #[test]
+    fn an_owner_of_two_deeds_is_one_and_two_of_one_name_on_a_deed_are_two() {
+        let deed = |names: &[&str]| Values {
+            values: names
+                .iter()
+                .map(|name| Value {
+                    field: Field::Owner,
+                    text: (*name).to_owned(),
+                    confidence: None,
+                    region: None,
+                })
+                .collect(),
+            ..Values::default()
+        };
+        let land = deed(&["합성 일", "합성이"]);
+        assert_eq!(owners(&[land.clone(), deed(&["합성일"])]), Some(2));
+        assert_eq!(
+            owners(&[land.clone(), deed(&["합성일", "합성일"])]),
+            Some(3)
+        );
+        assert_eq!(owners(&[land, deed(&[])]), None);
+    }
 
     #[test]
     fn staff_see_a_line_for_each_value_and_one_for_each_field_not_read() {

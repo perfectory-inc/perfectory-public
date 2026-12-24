@@ -161,6 +161,7 @@ pub async fn hold(
                 business,
                 before: Some(json!({ "version": version, "status": from })),
                 reason: None,
+                owners: None,
                 recorded: Some(&recorded),
             };
             if !commit(pool, contract, &write).await? {

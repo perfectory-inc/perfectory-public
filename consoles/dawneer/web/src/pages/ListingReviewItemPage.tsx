@@ -4,7 +4,7 @@ import { Badge, Button, Card, Grid, InfoList, Skeleton, Stack, Text, TextButton 
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ApiError, type DawneerClient, type Listing, type ReviewedListing } from "../api/client";
+import { ApiError, type DawneerClient, type Listing, type OwnerAgreed, type ReviewedListing } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { documentRefusal } from "../lib/documents";
 import {
@@ -17,8 +17,10 @@ import {
   PLACE_UNRESOLVED_LABEL,
   VISIBILITY,
 } from "../lib/listingReview";
+import { needsReason, ownersRead } from "../lib/ownership";
 import { Failed } from "../parts/Failed";
 import { DocumentCard } from "./DocumentCard";
+import { OwnersAgreed } from "./OwnersAgreed";
 
 /** The parcels under the buildings that the seller keeps, each by its number and area. */
 function LeftOut({ client, places }: { client: DawneerClient; places: readonly string[] }) {
@@ -52,9 +54,14 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
     queryKey: ["review-listing", listingId],
     queryFn: () => client.reviewListing(listingId),
   });
+  const [agreed, setAgreed] = useState<(OwnerAgreed | undefined)[]>();
   // Asked for only when staff open them: each look is audited, and opening the title deed here is what lets the
   // listing be published.
-  const deeds = useMutation({ mutationFn: () => client.staffListingOwnership(listingId) });
+  const deeds = useMutation({
+    mutationFn: () => client.staffListingOwnership(listingId),
+    // A look at the papers again keeps what was picked.
+    onSuccess: (papers) => setAgreed((now) => now ?? Array(Math.max(1, ownersRead(papers).length)).fill(undefined)),
+  });
   const [outcome, setOutcome] = useState<string | null>(null);
 
   const back = (
@@ -83,6 +90,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
 
   const { listing } = view.data;
   const direct = listing.transaction_method === "direct";
+  const asksWhy = direct && agreed !== undefined && needsReason(deeds.data ?? [], agreed.length);
   const [color, status] = LISTING_STATUS[listing.status];
   const decide = async (decision: () => Promise<Listing>, said: string) => {
     try {
@@ -144,7 +152,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                 소유 확인
               </Text>
               <Text as="p" typography="body-small" color="tertiary">
-                공개하기 전에 이 매물에 올린 등기부를 열어 확인하세요. 열 때마다 누가 보았는지 기록이 남습니다.
+                공개하기 전에 이 매물에 올린 등기부를 열어 소유자가 모두 동의했는지 확인하세요. 열어야 공개할 수 있습니다. 열 때마다 누가 보았는지 기록이 남습니다.
               </Text>
               <Stack row>
                 <Button size="s" color="neutral" variant="weak" loading={deeds.isPending} onPress={() => deeds.mutate()}>
@@ -183,10 +191,27 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                     ["공개 범위", VISIBILITY[listing.visibility][0]],
                   ]}
                   seen={listing.version}
+                  disabled={direct && !agreed}
                   effects={[VISIBILITY[listing.visibility][1], "공개한 뒤에는 이 화면에서 되돌릴 수 없습니다."]}
-                  onConfirm={() => decide(() => client.publishListing(listingId, listing.version), "공개했습니다.")}
+                  {...(asksWhy && {
+                    memo: "읽은 소유자와 다르게 고른 이유",
+                    memoHelp:
+                      "못 읽은 등기부가 있으면 그림으로 확인했다고 적습니다. 감사 기록에 남습니다. 이름은 적지 마세요.",
+                  })}
+                  onConfirm={(reason) =>
+                    decide(
+                      () =>
+                        client.publishListing(listingId, listing.version, {
+                          ...(direct && agreed && { owners: agreed.filter((owner) => owner !== undefined) }),
+                          ...(asksWhy && { reason }),
+                        }),
+                      "공개했습니다.",
+                    )
+                  }
                   refusal={listingRefusal}
-                />
+                >
+                  {direct && agreed && <OwnersAgreed documents={deeds.data ?? []} agreed={agreed} onAgreed={setAgreed} />}
+                </ConfirmAction>
                 <ConfirmAction
                   danger
                   label="돌려보내기"

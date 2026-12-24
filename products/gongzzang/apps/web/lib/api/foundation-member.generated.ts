@@ -1713,6 +1713,12 @@ export interface components {
         OrganizationStanding: "open" | "paused" | "closed";
         /** @description 매물의 서류를 직원이 봤는지. */
         OwnershipOpened: {
+            /** @description 직원이 연 등기부들에서 읽은 소유자의 수. 토지와 건물의 등기부에 같은 이름이 있으면 한 사람이고, 한 등기부 안의 같은 이름은 두 사람이다. 소유자를 못 읽은 등기부가 있으면 null. */
+            owners?: number | null;
+            /** @description 직원이 `since` 뒤에 연 위임장들. */
+            powers_of_attorney: string[];
+            /** @description 직원이 `since` 뒤에 연 인감증명서들. */
+            seal_certificates: string[];
             /** @description 참이면 직원이 `since` 뒤에 등기부를 열어 봤다. */
             title_deed: boolean;
             /** @description 참이면 주민등록번호를 아직 다 가리지 않은 서류가 있어 결정할 수 없다. */

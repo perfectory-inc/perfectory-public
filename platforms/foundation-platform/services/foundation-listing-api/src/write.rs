@@ -32,6 +32,7 @@ use crate::{
     append_in, held, in_review,
     members::{Kind, Places},
     members_listings,
+    ownership::{self, Owner},
     posting::{posting_refused, standing_refused, taken_down_refused},
     published, rejection, AppState, Audience, Contract, Held, Mine, Writer,
 };
@@ -848,6 +849,8 @@ pub(crate) struct Write<'a> {
     pub(crate) business: Option<Uuid>,
     pub(crate) before: Option<Value>,
     pub(crate) reason: Option<&'a str>,
+    /// How each owner agreed, of a listing published out of review.
+    pub(crate) owners: Option<&'a [Owner]>,
     /// The contract `$id` the version records; this contract's when `None`.
     pub(crate) recorded: Option<&'a str>,
 }
@@ -880,7 +883,7 @@ pub(crate) async fn commit(
     {
         return Ok(false);
     }
-    let after = json!({
+    let mut after = json!({
         "version": write.document["version"],
         "status": write.document["status"],
         "brokerage_id": write.brokerage,
@@ -888,6 +891,9 @@ pub(crate) async fn commit(
         "written_by": write.member,
         "written_as": write.part,
     });
+    if let Some(owners) = write.owners {
+        after["owners"] = json!(owners);
+    }
     let listing_id: Uuid = serde_json::from_value(write.document["listing_id"].clone())?;
     audit(
         &mut tx,
@@ -1050,6 +1056,7 @@ pub async fn create(
             business,
             before: None,
             reason: None,
+            owners: None,
             recorded: None,
         },
         StatusCode::CREATED,
@@ -1091,11 +1098,13 @@ pub(crate) fn note_refused(note: Option<&str>) -> Option<Refusal> {
         })
 }
 
-/// A transition's body: `reason`, which a rejection needs.
+/// A transition's body: `reason`, which a rejection needs, and `owners`, which publishing out of review does.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Reason {
+struct Said {
     reason: Option<String>,
+    #[serde(default)]
+    owners: Vec<Owner>,
 }
 
 /// `POST /v1/listings/{listing_id}:{action}`: the transition `action` (submit, publish, reject, close).
@@ -1120,20 +1129,23 @@ pub async fn act(
     if action == "edit" || !writes.lifecycle.acts(action) {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let reason = if body.is_empty() {
-        Reason::default()
+    let mut said = if body.is_empty() {
+        Said::default()
     } else {
-        match serde_json::from_slice::<Reason>(&body) {
-            Ok(reason) => reason,
+        match serde_json::from_slice::<Said>(&body) {
+            Ok(said) => said,
             Err(_) => {
                 return status(
                     StatusCode::UNPROCESSABLE_ENTITY,
-                    "the body is { \"reason\": \"…\" }",
+                    "the body is { \"reason\": \"…\", \"owners\": [ … ] }",
                 )
             }
         }
     };
-    let reason = reason.reason.filter(|reason| !reason.trim().is_empty());
+    let reason = said
+        .reason
+        .take()
+        .filter(|reason| !reason.trim().is_empty());
     if action == "reject" && reason.is_none() {
         return status(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -1143,13 +1155,20 @@ pub async fn act(
     if let Some(refusal) = note_refused(reason.as_deref()) {
         return refusal;
     }
-    transition(&state, listing_id, action, &headers, Change::Status(reason)).await
+    transition(
+        &state,
+        listing_id,
+        action,
+        &headers,
+        Change::Status(reason, said.owners),
+    )
+    .await
 }
 
-/// What a transition changes beyond the status: the fields (an edit) or nothing but its reason.
+/// What a transition changes beyond the status: the fields (an edit), or nothing but its reason and how each owner agreed.
 enum Change {
     Fields(serde_json::Map<String, Value>),
-    Status(Option<String>),
+    Status(Option<String>, Vec<Owner>),
 }
 
 /// Makes the transition `action` of `listing_id`.
@@ -1217,13 +1236,13 @@ async fn transition(
             crate::placing::on_write(writes, &mut fields, Some(&current)).await;
             Change::Fields(fields)
         }
-        status @ Change::Status(_) => status,
+        status @ Change::Status(..) => status,
     };
     let changes = match &change {
         Change::Fields(fields) => writes
             .lifecycle
             .reviews_again(&current, &Value::Object(fields.clone())),
-        Change::Status(_) => false,
+        Change::Status(..) => false,
     };
     let Some(transition) =
         writes
@@ -1272,23 +1291,35 @@ async fn transition(
             return refusal;
         }
     }
-    // A reviewer's decision is on the owner's papers: none while one of them still waits to be painted, and the version
-    // published says it is verified when staff opened the title deed uploaded for it.
-    let mut verified = false;
+    // A reviewer's decision is on the owner's papers: none while one of them still waits to be painted, and what is
+    // published is what every owner of the title deed agreed to.
     if from == "in_review" && matches!(action, "publish" | "reject") {
         let Ok(since) = serde_json::from_value(current["updated_at"].clone()) else {
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         };
         match writes.members.ownership_papers(listing_id, since).await {
-            Ok(papers) if papers.unpainted => {
-                let said = json!({ "detail": "a paper of the listing is not painted yet", "reason": "paper_unpainted" });
-                return (StatusCode::CONFLICT, Json(said)).into_response();
+            Ok(papers) => {
+                let refused = match &change {
+                    _ if papers.unpainted => Some((
+                        "paper_unpainted",
+                        "a paper of the listing is not painted yet",
+                    )),
+                    Change::Status(reason, owners)
+                        if action == "publish" && brokerage.is_none() =>
+                    {
+                        ownership::refused(owners, &papers, reason.is_some())
+                    }
+                    _ => None,
+                };
+                if let Some((reason, detail)) = refused {
+                    let said = json!({ "detail": detail, "reason": reason });
+                    return (StatusCode::CONFLICT, Json(said)).into_response();
+                }
             }
-            Ok(papers) => verified = papers.title_deed,
             Err(error) => return unavailable(error),
         }
     }
-    let (mut document, reason) = match change {
+    let (mut document, reason, owners) = match change {
         Change::Fields(mut document) => {
             document.insert("transaction_method".to_owned(), json!(method_of(brokerage)));
             // An edit that leaves what review checked as it was keeps review's word on the owner's papers.
@@ -1297,10 +1328,10 @@ async fn transition(
                     document.insert("real_ownership_verified".to_owned(), verified.clone());
                 }
             }
-            (document, None)
+            (document, None, Vec::new())
         }
-        Change::Status(reason) => match current.clone() {
-            Value::Object(document) => (document, reason),
+        Change::Status(reason, owners) => match current.clone() {
+            Value::Object(document) => (document, reason, owners),
             _ => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
         },
     };
@@ -1316,12 +1347,9 @@ async fn transition(
     };
     document.insert("published_at".to_owned(), published_at);
     // Said of the version published out of review alone, as a member's body cannot carry it.
-    if from == "in_review" && transition.to == "published" {
-        if verified {
-            document.insert("real_ownership_verified".to_owned(), json!(true));
-        } else {
-            document.remove("real_ownership_verified");
-        }
+    let reviewed = from == "in_review" && transition.to == "published";
+    if reviewed && brokerage.is_none() {
+        document.insert("real_ownership_verified".to_owned(), json!(true));
     }
     written(
         state,
@@ -1342,6 +1370,7 @@ async fn transition(
             business,
             before: Some(json!({ "version": version, "status": from })),
             reason: reason.as_deref(),
+            owners: reviewed.then_some(owners.as_slice()),
             recorded: None,
         },
         StatusCode::OK,

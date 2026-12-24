@@ -79,15 +79,20 @@ async fn members(tokens: &[(&str, Uuid)], office: Uuid, brokers: &[Uuid]) -> Moc
     server
 }
 
-/// The member service's answer whether staff opened a listing's title deed and whether a paper is not painted, at wiremock's `priority` (1 before 5).
+/// A publish's body: the title deed's one owner is who lists.
+fn agreed() -> Value {
+    json!({ "owners": ["self"] })
+}
+
+/// The member service's answer whether staff opened a listing's title deed (one owner's) and whether a paper is not painted, at wiremock's `priority` (1 before 5).
 async fn title_deeds(server: &MockServer, (opened, unpainted): (bool, bool), priority: u8) {
     Mock::given(method("GET"))
         .and(path_regex("^/v1/listings/[0-9a-f-]{36}/ownership/opened$"))
         .and(with_header("authorization", OURS))
-        .respond_with(
-            ResponseTemplate::new(200)
-                .set_body_json(json!({ "title_deed": opened, "unpainted": unpainted })),
-        )
+        .respond_with(ResponseTemplate::new(200).set_body_json(
+            json!({ "title_deed": opened, "unpainted": unpainted, "owners": 1,
+                                       "powers_of_attorney": [], "seal_certificates": [] }),
+        ))
         .with_priority(priority)
         .mount(server)
         .await;
@@ -424,7 +429,7 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             ask(&app, Method::POST, &format!("{mine}:reject"), reviewer_t, Some("\"3\""), None).await?.0,
             StatusCode::UNPROCESSABLE_ENTITY
         );
-        let (published, _, shown) = ask(&app, Method::POST, &publish, reviewer_t, Some("\"3\""), None).await?;
+        let (published, _, shown) = ask(&app, Method::POST, &publish, reviewer_t, Some("\"3\""), Some(&agreed())).await?;
         assert_eq!((published, shown["status"].as_str()), (StatusCode::OK, Some("published")));
         let (public, _, read) = ask(&app, Method::GET, &mine, None, None, None).await?;
         assert_eq!((public, read["sale_price_krw"].as_i64()), (StatusCode::OK, Some(900_000_000)));
@@ -604,7 +609,7 @@ async fn a_listing_is_seen_by_its_visibility_and_by_its_parties_whatever_it_is()
                 &format!("{one}:publish"),
                 reviewer_t,
                 Some("\"2\""),
-                None
+                Some(&agreed())
             )
             .await?
             .0,
@@ -1155,7 +1160,7 @@ async fn a_report_waits_for_one_decision_that_takes_the_listing_down_or_restrict
             let (_, _, draft) = ask(&app, Method::POST, &direct, owner_t, None, Some(&fields())).await?;
             let one = format!("/v1/listings/{}", draft["listing_id"].as_str().ok_or("no id")?);
             assert_eq!(ask(&app, Method::POST, &format!("{one}:submit"), owner_t, Some("\"1\""), None).await?.0, StatusCode::OK);
-            assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"2\""), None).await?.0, StatusCode::OK);
+            assert_eq!(ask(&app, Method::POST, &format!("{one}:publish"), reviewer_t, Some("\"2\""), Some(&agreed())).await?.0, StatusCode::OK);
             ids.push(one);
         }
         let reports = format!("{}/reports", ids[0]);

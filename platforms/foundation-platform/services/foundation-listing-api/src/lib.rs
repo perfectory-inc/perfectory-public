@@ -14,6 +14,7 @@ pub mod erase;
 pub mod filter;
 pub mod hold;
 pub mod members;
+mod ownership;
 pub mod photo;
 mod places;
 pub mod placing;

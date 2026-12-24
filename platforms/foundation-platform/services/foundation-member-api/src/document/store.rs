@@ -380,7 +380,7 @@ pub async fn mine(
 }
 
 /// Keeps that the staff member `staff_id` looked at the papers `document_ids` from `listing_id`, which its publishing
-/// asks for ([`ownership_opened`]).
+/// asks for ([`looked_at`]).
 ///
 /// # Errors
 /// The store cannot be written.
@@ -402,25 +402,37 @@ pub async fn looked(
     .map(|_| ())
 }
 
-/// Whether staff opened a title deed of `listing_id` from it since `since`, and whether a paper of it may still show a
-/// resident registration number.
+/// The papers of `listing_id` staff opened from it since `since`: each one's id, whose it is and its kind.
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn ownership_opened(
+pub async fn looked_at(
     pool: &PgPool,
     listing_id: Uuid,
     since: DateTime<Utc>,
-) -> sqlx::Result<(bool, bool)> {
-    sqlx::query_as(&format!(
-        "SELECT EXISTS (SELECT FROM member.listing_document_look l JOIN member.document d USING (document_id) \
-                 WHERE l.listing_id = $1 AND l.looked_at >= $2 AND d.kind = 'title_deed'), \
-                EXISTS (SELECT FROM member.listing_document l JOIN member.document d USING (document_id) \
+) -> sqlx::Result<Vec<(Uuid, Uuid, Kind)>> {
+    sqlx::query_as(
+        "SELECT DISTINCT d.document_id, d.member_id, d.kind \
+         FROM member.listing_document_look l JOIN member.document d USING (document_id) \
+         WHERE l.listing_id = $1 AND l.looked_at >= $2 ORDER BY d.document_id",
+    )
+    .bind(listing_id)
+    .bind(since)
+    .fetch_all(pool)
+    .await
+}
+
+/// Whether a paper of `listing_id` may still show a resident registration number.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn one_unpainted(pool: &PgPool, listing_id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(&format!(
+        "SELECT EXISTS (SELECT FROM member.listing_document l JOIN member.document d USING (document_id) \
                  WHERE l.listing_id = $1 AND {})",
         unpainted("d.document_id")
     ))
     .bind(listing_id)
-    .bind(since)
     .fetch_one(pool)
     .await
 }

@@ -348,6 +348,7 @@ pub async fn reask(
             business,
             before: Some(json!({ "version": version, "place_id": document["place_id"] })),
             reason: None,
+            owners: None,
             recorded: Some(&recorded),
         };
         // Another write meanwhile placed it again or moved it: the next round sees that version.

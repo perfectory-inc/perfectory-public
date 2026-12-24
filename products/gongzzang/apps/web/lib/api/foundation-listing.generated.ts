@@ -1243,7 +1243,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 지금 상태에서는 이 전이가 없다. */
+            /** @description 지금 상태에서는 이 전이가 없다. 심사 중인 직거래 매물을 결정할 수 없으면 reason 이 있다: paper_unpainted(가리지 않은 서류가 있다)·title_deed_unopened(이 심사에서 등기부를 열지 않았다)·owner_uncovered(본인도 서류 한 벌도 아닌 소유자가 있다). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1546,7 +1546,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 지금 상태에서는 이 전이가 없다. */
+            /** @description 지금 상태에서는 이 전이가 없다. 심사 중인 직거래 매물을 결정할 수 없으면 reason 이 있다: paper_unpainted(가리지 않은 서류가 있다)·title_deed_unopened(이 심사에서 등기부를 열지 않았다)·owner_uncovered(본인도 서류 한 벌도 아닌 소유자가 있다). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1598,6 +1598,19 @@ export interface operations {
         requestBody?: {
             content: {
                 "application/json": {
+                    /** @description 직거래 매물을 심사해 게시할 때 꼭 있다. 등기부의 소유자마다 하나: 매물을 낸 본인(사업자의 매물이면 그 사업자)이면 self, 다른 소유자면 그가 준 위임장과 인감증명서. */
+                    owners?: ("self" | {
+                        /**
+                         * Format: uuid
+                         * @description 이 매물에 붙은 위임장의 서류 id. 한 장에 여러 소유자가 맡겼으면 같은 id 를 다시 쓴다.
+                         */
+                        power_of_attorney: string;
+                        /**
+                         * Format: uuid
+                         * @description 이 매물에 붙은 인감증명서의 서류 id. 소유자마다 다르다.
+                         */
+                        seal_certificate: string;
+                    })[];
                     /** @description 사유 (감사 기록에 남는다). */
                     reason?: string;
                 };
@@ -1634,7 +1647,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 지금 상태에서는 이 전이가 없다. */
+            /** @description 지금 상태에서는 이 전이가 없다. 심사 중인 직거래 매물을 결정할 수 없으면 reason 이 있다: paper_unpainted(가리지 않은 서류가 있다)·title_deed_unopened(이 심사에서 등기부를 열지 않았다)·owner_uncovered(본인도 서류 한 벌도 아닌 소유자가 있다). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1722,7 +1735,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 지금 상태에서는 이 전이가 없다. */
+            /** @description 지금 상태에서는 이 전이가 없다. 심사 중인 직거래 매물을 결정할 수 없으면 reason 이 있다: paper_unpainted(가리지 않은 서류가 있다)·title_deed_unopened(이 심사에서 등기부를 열지 않았다)·owner_uncovered(본인도 서류 한 벌도 아닌 소유자가 있다). */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -1810,7 +1823,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 지금 상태에서는 이 전이가 없다. */
+            /** @description 지금 상태에서는 이 전이가 없다. 심사 중인 직거래 매물을 결정할 수 없으면 reason 이 있다: paper_unpainted(가리지 않은 서류가 있다)·title_deed_unopened(이 심사에서 등기부를 열지 않았다)·owner_uncovered(본인도 서류 한 벌도 아닌 소유자가 있다). */
             409: {
                 headers: {
                     [name: string]: unknown;

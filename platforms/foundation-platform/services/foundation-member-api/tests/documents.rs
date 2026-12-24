@@ -110,7 +110,8 @@ async fn staff_paint_the_paper_left_to_them_and_its_painted_pages_alone_are_kept
         let (_, listing_hears) = rig.get(LISTING_SECRET, &opened).await?;
         assert_eq!(
             listing_hears,
-            json!({ "title_deed": false, "unpainted": false })
+            json!({ "title_deed": false, "unpainted": false, "owners": 0,
+                    "powers_of_attorney": [], "seal_certificates": [] })
         );
         // Nothing to paint is said with no region.
         assert_eq!(
@@ -350,7 +351,20 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
             (opened(listing, "2999-01-01T00:00:00Z"), false),
             (opened(Uuid::now_v7(), "2020-01-01T00:00:00Z"), false),
         ] {
-            assert_eq!(rig.get(LISTING_SECRET, &path).await?.1["title_deed"], title_deed, "{path}");
+            let (_, said) = rig.get(LISTING_SECRET, &path).await?;
+            assert_eq!((&said["title_deed"], &said["owners"]), (&json!(title_deed), &json!(if title_deed { 2 } else { 0 })));
+        }
+        // Another owner's 위임장 and 인감증명서 count once staff opened them, from this listing alone.
+        let mut papers = Vec::new();
+        for kind in ["power_of_attorney", "seal_certificate"] {
+            let paper = rows::paper(&rig.admin, owner, kind, None).await?;
+            rows::attach(&rig.admin, paper, listing).await?;
+            papers.push(paper);
+        }
+        for given in [json!([[], []]), json!([[papers[0]], [papers[1]]])] {
+            let (_, said) = rig.get(LISTING_SECRET, &opened(listing, "2020-01-01T00:00:00Z")).await?;
+            assert_eq!(json!([said["powers_of_attorney"], said["seal_certificates"]]), given);
+            assert_eq!(rig.get(&staff, &ownership).await?.0, 200);
         }
         // Its owner left: no one's to see while it waits for the erasure.
         left(&rig.admin, owner).await?;

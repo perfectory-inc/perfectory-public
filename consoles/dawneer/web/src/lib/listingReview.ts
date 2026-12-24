@@ -121,6 +121,12 @@ export function listingRefusal(error: Error): string {
   if (reason === "paper_unpainted") {
     return "주민등록번호를 아직 다 가리지 않은 서류가 있습니다. 올린 서류를 열어 먼저 가려 주세요.";
   }
+  if (reason === "title_deed_unopened") {
+    return "이 매물의 등기부를 아직 열어 보지 않았습니다. 등기부를 열어 확인해 주세요. 올린 등기부가 없으면 돌려보내 주세요.";
+  }
+  if (reason === "owner_uncovered") {
+    return "동의가 확인되지 않은 소유자가 있습니다. 소유자마다 본인이거나, 그 사람의 위임장과 인감증명서가 있어야 합니다.";
+  }
   switch (status) {
     case 403:
       return "매물을 검토할 권한이 없습니다. 관리자에게 권한을 받아 주세요.";

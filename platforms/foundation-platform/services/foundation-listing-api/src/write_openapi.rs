@@ -70,7 +70,7 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
                 "200": { "description": "새 판. ETag 가 그 판이다.", "content": listing },
                 "403": { "description": "부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·office_closed·business_suspended·business_closed·lister_left(낸 회원이 지금 그곳 소속이 아니다)·taken_down(신고 결정으로 내린 매물)." },
                 "404": { "description": "그런 매물이 없거나 부른 이의 매물이 아니다." },
-                "409": { "description": "지금 상태에서는 이 전이가 없다." },
+                "409": { "description": "지금 상태에서는 이 전이가 없다. 심사 중인 직거래 매물을 결정할 수 없으면 reason 이 있다: paper_unpainted(가리지 않은 서류가 있다)·title_deed_unopened(이 심사에서 등기부를 열지 않았다)·owner_uncovered(본인도 서류 한 벌도 아닌 소유자가 있다)." },
                 "412": { "description": "If-Match 의 판이 가장 새 판이 아니다." },
                 "428": { "description": "If-Match 가 없다." }
             }))
@@ -99,12 +99,16 @@ pub fn operations(document: &mut Value, lifecycle: &Lifecycle) {
             .iter()
             .find(|t| t.action == action)
             .map_or("", |t| t.to.as_str());
-        let reason = json!({ "required": action == "reject", "content": { "application/json": { "schema": {
+        let mut body = json!({ "required": action == "reject", "content": { "application/json": { "schema": {
             "type": "object", "additionalProperties": false,
             "properties": { "reason": { "type": "string", "maxLength": crate::write::NOTE_MAX_CHARS, "description": "사유 (감사 기록에 남는다)." } },
             "required": if action == "reject" { json!(["reason"]) } else { json!([]) }
         } } } });
-        let mut operation = transition(&format!("{action}: 상태 {to} 인 새 판."), reason);
+        if action == "publish" {
+            body["content"]["application/json"]["schema"]["properties"]["owners"] =
+                crate::ownership::schema();
+        }
+        let mut operation = transition(&format!("{action}: 상태 {to} 인 새 판."), body);
         operation["operationId"] = json!(format!("{action}Listing"));
         paths[format!("/v1/listings/{{listing_id}}:{action}")]["post"] = operation;
     }

@@ -71,6 +71,7 @@ describe("listing review labels", () => {
     expect(restricted).toContain("올리기 제한");
     expect(restricted).toContain("2026");
     expect(listingRefusal(new ApiError(403, "x", "business_suspended"))).toContain("휴업");
+    expect(listingRefusal(new ApiError(409, "x", "owner_uncovered"))).toContain("소유자마다");
     expect(listingRefusal(new ApiError(500, "the server said so"))).toBe("the server said so");
   });
 });

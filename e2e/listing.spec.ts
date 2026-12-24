@@ -232,7 +232,12 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(staff.getByText("직접 가려야 이 서류로")).toHaveCount(0);
     await shown(staff.getByAltText("등기부 1쪽"));
     await staff.getByRole("button", { name: "공개", exact: true }).click();
-    await staff.getByRole("alertdialog").getByRole("button", { name: "공개" }).click();
+    // Nobody read the deed, so the reviewer says who owns it, how they agreed and by what they know.
+    const publish = staff.getByRole("alertdialog");
+    await publish.getByRole("button", { name: /소유자 1/ }).click();
+    await staff.getByRole("option", { name: /매물을 낸 본인/ }).click();
+    await publish.getByLabel("읽은 소유자와 다르게 고른 이유").fill("그림으로 확인");
+    await publish.getByRole("button", { name: "공개" }).click();
     await expect(staff.getByText("공개했습니다.")).toBeVisible();
   });
 

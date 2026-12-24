@@ -15,12 +15,18 @@ pub enum MemberError {
 }
 
 /// What staff may decide a listing on ([`Members::ownership_papers`]).
-#[derive(Clone, Copy, Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 pub struct OwnershipPapers {
     /// They opened its title deed.
     pub title_deed: bool,
     /// One of its papers is not painted yet.
     pub unpainted: bool,
+    /// How many owners were read off the title deeds they opened; none when one of them was not read.
+    pub owners: Option<usize>,
+    /// The 위임장 they opened.
+    pub powers_of_attorney: Vec<Uuid>,
+    /// The 인감증명서 they opened.
+    pub seal_certificates: Vec<Uuid>,
 }
 
 /// What kind of organization a member is in.
@@ -175,8 +181,8 @@ impl Members {
         Ok(places)
     }
 
-    /// What staff may decide `listing` on: whether they opened a title deed uploaded for it since `since`, and whether a
-    /// paper of it is not painted yet (`GET /v1/listings/{l}/ownership/opened`).
+    /// What staff may decide `listing` on: which of its papers they opened since `since`, and whether one is not painted
+    /// yet (`GET /v1/listings/{l}/ownership/opened`).
     ///
     /// # Errors
     /// The member service did not answer.

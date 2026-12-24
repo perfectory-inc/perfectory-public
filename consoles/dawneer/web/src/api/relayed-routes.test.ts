@@ -37,7 +37,7 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	exportAudit: (c) => c.exportAudit(new URLSearchParams()),
 	reviewListings: (c) => c.reviewListings(),
 	reviewListing: (c) => c.reviewListing(ID),
-	publishListing: (c) => c.publishListing(ID, 1),
+	publishListing: (c) => c.publishListing(ID, 1, {}),
 	rejectListing: (c) => c.rejectListing(ID, 1, "x"),
 	reviewReports: (c) => c.reviewReports(),
 	reviewReport: (c) => c.reviewReport(ID),
