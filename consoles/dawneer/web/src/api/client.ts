@@ -5,10 +5,7 @@
 import type { components as CatalogComponents } from "./catalog";
 import type { components as DataCatalogComponents } from "./data-catalog";
 import type { components } from "./foundation";
-import type {
-	components as ListingComponents,
-	operations as ListingOperations,
-} from "./listing";
+import type { components as ListingComponents } from "./listing";
 import type { components as MemberComponents } from "./member";
 import { type DocumentFilter, documentQuery } from "../lib/documents";
 
@@ -36,35 +33,30 @@ export type RunNowRecorded = DataCatalogSchemas["RunNowRecorded"];
 export type AuditEvent = DataCatalogSchemas["AuditEventView"];
 export type AuditEventPage = DataCatalogSchemas["AuditEventPage"];
 export type AuditImportStatus = DataCatalogSchemas["AuditImportStatusPage"];
-/** A listing version as the listing API writes it (its contract). */
-export type Listing = ListingComponents["schemas"]["Listing"];
-/** One listing's newest version for a reviewer, with the business that listed it (null unless direct). */
-export type ReviewedListing =
-	ListingOperations["reviewListing"]["responses"][200]["content"]["application/json"];
-/** What publishing a listing says: of a direct one, how each owner of its title deed agreed. */
-export type PublishRequest = NonNullable<
-	ListingOperations["publishListing"]["requestBody"]
->["content"]["application/json"];
-export type OwnerAgreed = NonNullable<PublishRequest["owners"]>[number];
+type ListingSchemas = ListingComponents["schemas"];
+/** A listing as its lister wrote it (its contract). */
+export type Listing = ListingSchemas["Listing"];
+/** A listing with where it stands and what its land says of it. */
+export type ListingView = ListingSchemas["ListingView"];
+export type ListingState = ListingSchemas["ListingState"];
+/** Everything staff decide on about one listing: its newest version, its lister's standing, its reports and what may be
+ * decided now. */
+export type ListingCase = ListingSchemas["ListingCase"];
+/** One decision on a case, with the `fingerprint` of what was seen. */
+export type ListingDecision = ListingSchemas["NewDecision"];
+/** How an owner of a direct listing's title deed agreed. */
+export type OwnerAgreed = ListingSchemas["Owner"];
+/** A member's report of a listing. */
+export type ListingReport = ListingSchemas["Report"];
 /** What the review reads of a place's public `building-sites` record. */
 export interface PlaceParcel {
 	pnu: string;
 	area_m2?: number | null;
 }
-/** The review queue: listings waiting for review, oldest submission first. */
-export type ReviewListingPage =
-	ListingOperations["reviewListings"]["responses"][200]["content"]["application/json"];
-/** Members' reports waiting for a decision, oldest first. */
-export type ReviewReportPage =
-	ListingOperations["reviewReports"]["responses"][200]["content"]["application/json"];
-/** One report with the listing's newest version, the listing's other reports and its owner's restrictions. */
-export type ReviewReport =
-	ListingOperations["reviewReport"]["responses"][200]["content"]["application/json"];
-/** A report as the listing API keeps it. */
-export type ListingReport = ReviewReport["report"];
-/** A reviewer's one decision on a report. */
-export type ReportDecision =
-	ListingOperations["decideReport"]["requestBody"]["content"]["application/json"];
+/** Listings waiting for review, the longest waiting first. */
+export type ListingPage = ListingSchemas["Page_ListingView"];
+/** Reports waiting for a decision, oldest first. */
+export type ReportPage = ListingSchemas["Page_Report"];
 
 /** A terms version the member service published (its contract): its wording never changes once published. */
 export type ConsentTerms = MemberComponents["schemas"]["ConsentTerms"];
@@ -169,10 +161,6 @@ export class ApiError extends Error {
 	constructor(
 		readonly status: number,
 		message: string,
-		/** Why, as a code of the API's, when it gives one. */
-		readonly reason?: string,
-		/** Until when that holds, an RFC 3339 time. */
-		readonly until?: string,
 	) {
 		super(message);
 	}
@@ -195,9 +183,6 @@ async function refused(response: Response): Promise<ApiError> {
 			error?: string;
 			detail?: string;
 			violations?: { detail: string }[];
-			reason?: string;
-			code?: string;
-			until?: string;
 		};
 		const told = [
 			body.detail,
@@ -206,8 +191,6 @@ async function refused(response: Response): Promise<ApiError> {
 		return new ApiError(
 			response.status,
 			body.error ?? (body.detail ? told.join(" ") : text),
-			body.reason ?? body.code,
-			body.until,
 		);
 	} catch {
 		return new ApiError(response.status, text || response.statusText);
@@ -377,18 +360,35 @@ export class DawneerClient {
 		return this.call(`complexes/${encodeURIComponent(complexId)}`);
 	}
 
-	/** Listings waiting for review, oldest submission first. */
-	reviewListings(cursor?: string): Promise<ReviewListingPage> {
-		const query = new URLSearchParams({ limit: "50" });
-		if (cursor) query.set("cursor", cursor);
-		return this.call(`review/listings?${query.toString()}`, {}, "listing");
+	/** Listings waiting for review, the longest waiting first. */
+	staffListings(after?: string): Promise<ListingPage> {
+		const query = after ? `?${new URLSearchParams({ page_token: after })}` : "";
+		return this.call(`staff/listings${query}`, {}, "listing");
 	}
 
-	/** One listing's newest version, whatever its state, with the business that listed it. */
-	reviewListing(listingId: string): Promise<ReviewedListing> {
+	/** Reports waiting for a decision, oldest first. */
+	staffReports(after?: string): Promise<ReportPage> {
+		const query = after ? `?${new URLSearchParams({ page_token: after })}` : "";
+		return this.call(`staff/reports${query}`, {}, "listing");
+	}
+
+	/** One listing, whatever its state, with everything staff decide on. */
+	staffListingCase(listingId: string): Promise<ListingCase> {
 		return this.call(
-			`review/listings/${encodeURIComponent(listingId)}`,
+			`staff/cases/listing/${encodeURIComponent(listingId)}`,
 			{},
+			"listing",
+		);
+	}
+
+	/** Decides on what was seen; 409 `case_changed` when it moved. The answer is the case as it now stands. */
+	decideListingCase(
+		listingId: string,
+		decision: ListingDecision,
+	): Promise<ListingCase> {
+		return this.call(
+			`staff/cases/listing/${encodeURIComponent(listingId)}`,
+			{ method: "POST", body: JSON.stringify(decision) },
 			"listing",
 		);
 	}
@@ -402,23 +402,6 @@ export class DawneerClient {
 		);
 	}
 
-	/** Publishes the version the reviewer read; its ETag is the version number (412 when it moved). */
-	publishListing(
-		listingId: string,
-		version: number,
-		request: PublishRequest,
-	): Promise<Listing> {
-		return this.call(
-			`listings/${encodeURIComponent(listingId)}:publish`,
-			{
-				method: "POST",
-				headers: { "if-match": `"${version}"` },
-				body: JSON.stringify(request),
-			},
-			"listing",
-		);
-	}
-
 	/** Every terms version the member service published, the latest effective date first (announced ones too). */
 	termsVersions(): Promise<ConsentTerms[]> {
 		return this.call("terms/versions", {}, "member");
@@ -427,34 +410,6 @@ export class DawneerClient {
 	/** Every terms draft, newest first, with its latest revision and decision. */
 	termsDrafts(): Promise<TermsDraft[]> {
 		return this.call("staff/terms", {}, "member");
-	}
-
-	/** Members' reports waiting for a decision, oldest first. */
-	reviewReports(cursor?: string): Promise<ReviewReportPage> {
-		const query = new URLSearchParams({ limit: "50" });
-		if (cursor) query.set("cursor", cursor);
-		return this.call(`review/reports?${query.toString()}`, {}, "listing");
-	}
-
-	/** One report with what the reviewer needs to decide it. */
-	reviewReport(reportId: string): Promise<ReviewReport> {
-		return this.call(
-			`review/reports/${encodeURIComponent(reportId)}`,
-			{},
-			"listing",
-		);
-	}
-
-	/** Decides a report once; the answer is the report as it now stands. */
-	decideReport(
-		reportId: string,
-		decision: ReportDecision,
-	): Promise<ReviewReport> {
-		return this.call(
-			`review/reports/${encodeURIComponent(reportId)}:decide`,
-			{ method: "POST", body: JSON.stringify(decision) },
-			"listing",
-		);
 	}
 
 	/** Starts a draft with its first revision. */
@@ -674,23 +629,6 @@ export class DawneerClient {
 			`staff/claims/${encodeURIComponent(claimId)}`,
 			{ method: "POST", body: JSON.stringify(decision) },
 			"member",
-		);
-	}
-
-	/** Rejects the version the reviewer read, with the reason the audit chain keeps. */
-	rejectListing(
-		listingId: string,
-		version: number,
-		reason: string,
-	): Promise<Listing> {
-		return this.call(
-			`listings/${encodeURIComponent(listingId)}:reject`,
-			{
-				method: "POST",
-				headers: { "if-match": `"${version}"` },
-				body: JSON.stringify({ reason }),
-			},
-			"listing",
 		);
 	}
 

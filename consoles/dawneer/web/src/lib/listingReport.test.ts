@@ -1,30 +1,41 @@
 import { describe, expect, it } from "vitest";
 
+import type { ListingState } from "../api/client";
 import { decisionEffects, decisionOutcome, decisionRequest } from "./listingReport";
+
+const REPORT = "00000000-0000-7000-8000-000000000001";
+const state = (changed: Partial<ListingState>) =>
+  ({ publication: "unpublished", revision: "none", closed_reason: null, hidden: null, ...changed }) as ListingState;
+const published = state({ publication: "published" });
+const inReview = state({ revision: "in_review" });
+const reported = state({ publication: "closed", closed_reason: "reported" });
 
 describe("a report's decision", () => {
   it("sends days only with a restriction and no blank note", () => {
-    expect(decisionRequest("dismiss", " ", 30)).toEqual({
-      decision: "dismiss",
+    expect(decisionRequest("seen", REPORT, "dismiss", " ", 30)).toEqual({
+      fingerprint: "seen",
       note: null,
-      days: null,
+      decision: { action: "decide_report", report_id: REPORT, decision: "dismiss", days: null },
     });
-    expect(decisionRequest("restrict", " 반복 ", 30)).toEqual({
-      decision: "restrict",
+    expect(decisionRequest("seen", REPORT, "restrict", " 반복 ", 30)).toMatchObject({
       note: "반복",
-      days: 30,
+      decision: { decision: "restrict", days: 30 },
     });
   });
 
-  it("says a take-down closes only a newest version that is up", () => {
-    expect(decisionEffects("take_down", 7, "published")[0]).toContain("바로 내려가고");
-    expect(decisionEffects("take_down", 7, "in_review")[0]).toContain("내려가지 않습니다");
-    expect(decisionEffects("restrict", 30, "published")[0]).toContain("30일");
+  it("says a take-down closes, and tells its lister of, only a listing that is out", () => {
+    const said = decisionEffects("take_down", 7, published).join(" ");
+    expect(said).toContain("바로 내려가고");
+    expect(said).toContain("올린 회원에게 매물이 내려갔다");
+    for (const other of [inReview, reported, undefined])
+      expect(decisionEffects("take_down", 7, other).join(" ")).not.toContain("매물을 올린 회원에게");
+    expect(decisionEffects("take_down", 7, inReview)[0]).toContain("내릴 것이 없습니다");
+    expect(decisionEffects("restrict", 30, published)[0]).toContain("30일");
   });
 
   it("reports what the service did, not what was asked", () => {
-    expect(decisionOutcome("take_down", "published", "closed")).toBe("매물을 내렸습니다.");
-    expect(decisionOutcome("take_down", "in_review", "in_review")).toContain("내려간 매물은 없습니다");
-    expect(decisionOutcome("take_down", "closed", "closed")).toContain("이미 내려가");
+    expect(decisionOutcome("take_down", published, reported)).toBe("매물을 내렸습니다.");
+    expect(decisionOutcome("take_down", inReview, inReview)).toContain("내려간 매물은 없습니다");
+    expect(decisionOutcome("take_down", reported, reported)).toContain("내려간 매물은 없습니다");
   });
 });

@@ -22,23 +22,31 @@ it("publishes a direct listing with how each owner of its deed agreed, and why w
   const listing = {
     listing_id: "l1",
     version: 3,
-    status: "in_review",
     visibility: "public",
     transaction_method: "direct",
     category: "land",
-    assets: [],
+    parcels: [],
+    spaces: [],
     deal_type: "sale",
     updated_at: "2099-07-02T00:00:00Z",
   };
-  const publishListing = vi.fn().mockResolvedValue({ ...listing, status: "published" });
+  const waiting = {
+    listing: { listing, address: null, state: { publication: "unpublished", revision: "in_review" } },
+    fingerprint: "seen",
+    actions: [
+      { action: "approve", refused: null },
+      { action: "reject", refused: null },
+    ],
+  };
+  const decideListingCase = vi.fn().mockResolvedValue({ ...waiting, actions: [] });
   const client = {
-    reviewListing: async () => ({ listing }),
+    staffListingCase: async () => waiting,
     staffListingOwnership: async () => [
       paper("deed", "title_deed", ["owner", "합성일"], ["owner", "합성이"]),
       paper("power", "power_of_attorney", ["principal", "합성이"]),
       paper("seal", "seal_certificate", ["name", "합성이"]),
     ],
-    publishListing,
+    decideListingCase,
   };
   render(
     <I18nProvider locale="ko-KR">
@@ -60,15 +68,20 @@ it("publishes a direct listing with how each owner of its deed agreed, and why w
   };
   await pick("소유자 1 고르세요|고르세요 소유자 1", /매물을 낸 본인/);
   await press();
-  expect(publishListing).not.toHaveBeenCalled();
+  expect(decideListingCase).not.toHaveBeenCalled();
   await userEvent.click(dialog.getByRole("button", { name: "소유자 2 빼기" }));
   await press();
-  expect(publishListing).not.toHaveBeenCalled();
+  expect(decideListingCase).not.toHaveBeenCalled();
   await userEvent.click(dialog.getByRole("button", { name: "소유자 더하기" }));
   await pick("소유자 2 고르세요|고르세요 소유자 2", /위임장 1 \(합성이\)/);
   await press();
-  expect(publishListing).toHaveBeenCalledExactlyOnceWith("l1", 3, {
-    owners: ["self", { power_of_attorney: "power", seal_certificate: "seal" }],
+  expect(decideListingCase).toHaveBeenCalledExactlyOnceWith("l1", {
+    fingerprint: "seen",
+    decision: {
+      action: "approve",
+      owners: ["self", { power_of_attorney: "power", seal_certificate: "seal" }],
+      correction: null,
+    },
   });
   expect((await screen.findByRole("status")).textContent).toBe("공개했습니다.");
 });

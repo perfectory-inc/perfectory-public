@@ -100,7 +100,7 @@ export function App() {
         ) : page.page === "report-list" ? (
           <ReportListPage client={client} />
         ) : page.page === "report-item" ? (
-          <ReportItemPage key={page.reportId} client={client} reportId={page.reportId} />
+          <ReportItemPage key={page.reportId} client={client} listingId={page.listingId} reportId={page.reportId} />
         ) : page.page === "terms" ? (
           <TermsPage client={client} me={current.sub} />
         ) : page.page === "claims" ? (

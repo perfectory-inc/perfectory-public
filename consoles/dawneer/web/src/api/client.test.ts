@@ -79,13 +79,6 @@ describe("DawneerClient", () => {
     const refused = new DawneerClient(SESSION, recording(422, problem).fetchImpl).claim(ITEM);
     await expect(refused).rejects.toMatchObject({ status: 422, message: "약관의 모양이 아닙니다. 제목이 없습니다." });
   });
-
-  it("carries why a listing may not be published, and until when", async () => {
-    const until = "2026-12-30T00:00:00Z";
-    const { fetchImpl } = recording(403, { detail: "x", reason: "posting_restricted", until });
-    const refused = new DawneerClient(SESSION, fetchImpl).listItems({ kind: "legal_dong", status: "steward", prefix: "", undecidedOnly: false, actionableOnly: false });
-    await expect(refused).rejects.toMatchObject({ status: 403, reason: "posting_restricted", until });
-  });
 });
 
 describe("the default fetch", () => {

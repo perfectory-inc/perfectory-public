@@ -655,8 +655,7 @@ async fn relay(
     if let Some(address) = address(&headers) {
         request = request.header(STAFF_ADDRESS, address);
     }
-    // If-Match carries the listing version a transition applies to (412 when it moved).
-    for name in [header::CONTENT_TYPE.as_str(), "idempotency-key", "if-match"] {
+    for name in [header::CONTENT_TYPE.as_str(), "idempotency-key"] {
         if let Some(value) = headers.get(name) {
             request = request.header(name, value.clone());
         }
