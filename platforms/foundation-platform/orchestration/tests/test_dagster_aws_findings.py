@@ -108,7 +108,7 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
         # Coordinator 2026-12-22: one bad file stopped every file of its lane.
         findings, reported = self.findings, self.reported
         key = dagster.AssetKey(["iceberg", "silver", "x"])
-        for command in findings.LOAD_COMMANDS:
+        for command in (*findings.LOAD_COMMANDS, findings.ROSTER_COMMAND):
             self.assertEqual([spec.name for spec in findings.specs(key, command)], [findings.LOAD_CLEAN])
 
         @dagster.multi_asset(specs=[dagster.AssetSpec(key)], check_specs=findings.specs(key, findings.LOAD_COMMANDS[0]))

@@ -14,6 +14,7 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
+    members::Kind,
     write::{caller, status, unavailable, writes, REVIEW_LIMIT},
     AppState,
 };
@@ -104,10 +105,10 @@ pub async fn activity(
     };
     match writes
         .members
-        .office_membership(page.brokerage_id, member)
+        .membership(member, page.brokerage_id, Kind::Brokerage)
         .await
     {
-        Ok(Some(membership)) if membership["role"] == "representative" => {}
+        Ok(Some(membership)) if membership.role == "representative" => {}
         Ok(_) => {
             return status(
                 StatusCode::FORBIDDEN,

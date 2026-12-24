@@ -9,9 +9,10 @@ VALUES ('00000000-0000-7000-8000-000000000002', 1, '00000000-0000-7000-8000-0000
 INSERT INTO member.member_version (member_id, version, kind, contact_id)
 VALUES ('00000000-0000-7000-8000-000000000001', 1, 'person', '00000000-0000-7000-8000-000000000002');
 INSERT INTO member.synthetic_member (member_id, kind) VALUES ('00000000-0000-7000-8000-000000000001', 'load');
-INSERT INTO member.business (business_id, business_no) VALUES ('00000000-0000-7000-8000-000000000003', '0000000000');
-INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by)
-VALUES ('00000000-0000-7000-8000-000000000003', '00000000-0000-7000-8000-000000000001', 1, true, 'nts');
+INSERT INTO member.organization (organization_id, kind, registration_number)
+VALUES ('00000000-0000-7000-8000-000000000003', 'business', '0000000000');
+INSERT INTO member.membership_version (organization_id, member_id, version, role, active, verified_through)
+VALUES ('00000000-0000-7000-8000-000000000003', '00000000-0000-7000-8000-000000000001', 1, 'representative', true, 'nts');
 -- All but one of the photos the member may upload in a day are asked for: the flow uploads the last.
 INSERT INTO listing.photo_upload (upload_id, member_id)
 SELECT gen_random_uuid(), '00000000-0000-7000-8000-000000000001' FROM generate_series(2, :photos_a_day);

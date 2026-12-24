@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{Caller, Json, Member, Problem, SignedIn};
 
-use crate::{contract, refusal::Reason, Answer, AppState};
+use crate::{contract, refusal::Reason, vault::Vault, Answer, AppState};
 
 /// The person a verification names. No `Debug`: both values are personal and stay in memory.
 pub struct VerifiedPerson {
@@ -138,10 +138,23 @@ pub(crate) async fn prove(state: &AppState, subject: &str, token: &str) -> Resul
         .identity(&person.ci)
         .await
         .map_err(Problem::unavailable)?;
-    let name_hash = crate::title_deed::name_hash(vault, &person.name)
+    let name_hash = name_hash(vault, &person.name)
         .await
         .map_err(Problem::unavailable)?;
     Ok(Proven { ci_hmac, name_hash })
+}
+
+/// `text` without its spaces, as names are compared.
+pub(crate) fn compact(text: &str) -> String {
+    text.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// What a name is compared as: its keyed hash, spaces removed, under the CI's key (a CI never starts `name:`).
+///
+/// # Errors
+/// The vault cannot make it.
+pub async fn name_hash(vault: &dyn Vault, name: &str) -> anyhow::Result<Vec<u8>> {
+    vault.identity(&format!("name:{}", compact(name))).await
 }
 
 /// What a name written on a claim is to the member who makes it.

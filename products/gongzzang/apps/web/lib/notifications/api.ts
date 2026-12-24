@@ -44,7 +44,7 @@ export const NotificationDetailSchema = z
       .catch(undefined),
     reason: z.string().optional().catch(undefined),
     until: z.string().datetime({ offset: true }).optional().catch(undefined),
-    verified_by: z.enum(["nts", "staff"]).optional().catch(undefined),
+    verified_by: z.enum(["nts", "staff", "roster"]).optional().catch(undefined),
   })
   .catch({});
 

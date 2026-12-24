@@ -1229,7 +1229,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·business_suspended·business_closed·taken_down(신고 결정으로 내린 매물). */
+            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·office_closed·business_suspended·business_closed·lister_left(낸 회원이 지금 그곳 소속이 아니다)·taken_down(신고 결정으로 내린 매물). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1532,7 +1532,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·business_suspended·business_closed·taken_down(신고 결정으로 내린 매물). */
+            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·office_closed·business_suspended·business_closed·lister_left(낸 회원이 지금 그곳 소속이 아니다)·taken_down(신고 결정으로 내린 매물). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1620,7 +1620,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·business_suspended·business_closed·taken_down(신고 결정으로 내린 매물). */
+            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·office_closed·business_suspended·business_closed·lister_left(낸 회원이 지금 그곳 소속이 아니다)·taken_down(신고 결정으로 내린 매물). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1708,7 +1708,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·business_suspended·business_closed·taken_down(신고 결정으로 내린 매물). */
+            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·office_closed·business_suspended·business_closed·lister_left(낸 회원이 지금 그곳 소속이 아니다)·taken_down(신고 결정으로 내린 매물). */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -1796,7 +1796,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·business_suspended·business_closed·taken_down(신고 결정으로 내린 매물). */
+            /** @description 부른 이가 이 전이를 할 수 없다. 매물을 낸 회원·사무소·사업자 때문이면 reason 이 있다: posting_restricted(until 까지)·office_suspended·office_closed·business_suspended·business_closed·lister_left(낸 회원이 지금 그곳 소속이 아니다)·taken_down(신고 결정으로 내린 매물). */
             403: {
                 headers: {
                     [name: string]: unknown;

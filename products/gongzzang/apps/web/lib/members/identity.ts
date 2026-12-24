@@ -68,8 +68,8 @@ export async function identityToken(verification: Promise<string | null>): Promi
 
 /** 신청이 본인인증 때문에 거절됐는가: 남긴 이름이 없거나, 적은 이름이 본인인증한 이름과 달라요. */
 export function needsIdentity(error: unknown): boolean {
-  const { type } = refusalOf(error);
-  return typeof type === "string" && /\/identity-(not-verified|name-mismatch)$/.test(type);
+  const { code } = refusalOf(error);
+  return code === "not_verified" || code === "name_differs";
 }
 
 /** 본인인증 단계에서 멈춘 사유의 문구 열쇠, 그 단계가 아니면 null. */

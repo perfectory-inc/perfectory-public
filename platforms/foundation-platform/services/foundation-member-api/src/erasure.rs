@@ -349,7 +349,7 @@ pub struct EraseSettings {
     /// How many days after a leaving its member is erased (the contract's `after_leave_days`).
     #[arg(long = "after-leave-days")]
     pub after_leave_days: u16,
-    /// A `document_type` that waits for no days once its member left (the contract's `at_once`).
+    /// A kind of paper that waits for no days once its member left (the contract's `at_once`).
     #[arg(long = "at-once", value_parser = non_blank)]
     pub at_once: Vec<String>,
     /// One of `members` whose days are not over, erased because they asked for it.
@@ -370,8 +370,8 @@ pub struct EraseSettings {
 /// Each ends once its days (`$1`) are past: the rejoin checks by when the member left, the consents of a member who is
 /// gone once their leaving is that old (one who came back keeps theirs), and the papers
 /// ([`PAPERS`]: what this statement names, each with its file) of listings and business claims once every listing they
-/// are on has been closed that long and every claim naming them was decided by staff that long ago (the claim and its
-/// decision stay, naming the paper by id).
+/// are on has been closed that long and every claim naming them was decided that long ago (the claim and its decisions
+/// stay, naming the paper by id).
 pub const EXPIRIES: [(&str, &str); 3] = [
     (
         "rejoin_check",
@@ -385,61 +385,67 @@ pub const EXPIRIES: [(&str, &str); 3] = [
     ),
     (
         "ownership_document",
-        "SELECT d.document_id, d.member_id, d.object_key FROM member.broker_document d \
+        "SELECT d.document_id, d.member_id, d.object_key FROM member.document d \
          WHERE (EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id) \
-             OR EXISTS (SELECT 1 FROM member.business_claim c \
-                 WHERE d.document_id IN (c.power_of_attorney, c.seal_certificate))) \
+             OR EXISTS (SELECT 1 FROM member.claim c \
+                 WHERE d.document_id IN (c.power_of_attorney_id, c.seal_certificate_id))) \
          AND NOT EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id \
              AND NOT coalesce((SELECT e.status = 'closed' AND e.occurred_at < now() - make_interval(days => $1) \
                  FROM member.listing_event e WHERE e.listing_id = l.listing_id::text \
                  ORDER BY e.version DESC, e.occurred_at DESC LIMIT 1), false)) \
-         AND NOT EXISTS (SELECT 1 FROM member.business_claim c \
-             WHERE d.document_id IN (c.power_of_attorney, c.seal_certificate) \
-             AND NOT EXISTS (SELECT 1 FROM member.business_claim_review r \
-                 WHERE r.claim_id = c.claim_id AND r.reviewed_at < now() - make_interval(days => $1)))",
+         AND NOT EXISTS (SELECT 1 FROM member.claim c \
+             WHERE d.document_id IN (c.power_of_attorney_id, c.seal_certificate_id) \
+             AND (c.state NOT IN ('joined', 'refused') OR EXISTS (SELECT 1 FROM member.claim_decision r \
+                 WHERE r.claim_id = c.claim_id AND r.recorded_at >= now() - make_interval(days => $1))))",
     ),
 ];
 
 /// A closed listing's or a decided claim's papers (a title deed, an agent's power of attorney and seal certificate).
 const PAPERS: &str = EXPIRIES[2].0;
 
-/// What a paper's rows are deleted by, after its file: a deed's place and reading and its listings go before it.
-const PAPER_ROWS: [&str; 4] = [
-    "DELETE FROM member.title_deed_place WHERE document_id = $1",
-    "DELETE FROM member.title_deed_reading WHERE document_id = $1",
+/// What a paper's rows are deleted by, after its file: every reading of it, with all that was read, goes with it.
+const PAPER_ROWS: [&str; 2] = [
     "DELETE FROM member.listing_document WHERE document_id = $1",
-    "DELETE FROM member.broker_document WHERE document_id = $1",
+    "DELETE FROM member.document WHERE document_id = $1",
 ];
 
-/// The photos of uploads whose document is not there: not written after its photo was kept, or ended since. A day old,
-/// so none is an upload still going, and the day's limit has counted it.
-const LEFT_BEHIND: &str =
-    "SELECT a.member_id, a.object_key FROM member.business_certificate_attempt a \
-     WHERE a.object_key IS NOT NULL AND a.attempted_at < now() - interval '1 day' \
-     AND NOT EXISTS (SELECT 1 FROM member.broker_document d WHERE d.object_key = a.object_key)";
+/// The uploads that broke off: their file may be there, and nobody can use them. A day old, so none is still going.
+const LEFT_BEHIND: &str = "SELECT document_id, member_id, object_key FROM member.document \
+     WHERE stored_at IS NULL AND recorded_at < now() - interval '1 day'";
+
+/// Why the paper `d` waits for staff to paint it, if it does.
+macro_rules! waits_for {
+    () => {
+        "(SELECT r.waits_for FROM member.document_reading r \
+          WHERE r.document_id = d.document_id AND r.finished_at IS NOT NULL \
+          ORDER BY r.finished_at DESC, r.reading_id DESC LIMIT 1)"
+    };
+}
 
 /// The papers staff were to paint that nobody needs painted now, named as [`PAPERS`]' are: uploaded over `$1` days ago for
-/// a listing that closed or a claim staff decided, or for neither. What an old member held there is for staff to paint.
-const NEEDED_NO_MORE: &str = "SELECT d.document_id, d.member_id, d.object_key FROM member.broker_document d \
-     WHERE (SELECT k.waits_for FROM member.paper_masking k WHERE k.document_id = d.document_id \
-            ORDER BY k.masked_at DESC, k.masking_id DESC LIMIT 1) IS NOT NULL \
-     AND d.document_type IN ('power_of_attorney', 'seal_certificate', 'title_deed') \
+/// a listing that closed or a claim that was decided, or for neither. What an old member held there is for staff to paint.
+const NEEDED_NO_MORE: &str = concat!(
+    "SELECT d.document_id, d.member_id, d.object_key FROM member.document d WHERE ",
+    waits_for!(),
+    " IS NOT NULL \
+     AND d.source = 'upload' AND d.kind IN ('power_of_attorney', 'seal_certificate', 'title_deed') \
      AND d.recorded_at < now() - make_interval(days => $1) \
      AND NOT EXISTS (SELECT 1 FROM member.listing_document l WHERE l.document_id = d.document_id \
          AND NOT coalesce((SELECT e.status = 'closed' FROM member.listing_event e \
              WHERE e.listing_id = l.listing_id::text ORDER BY e.version DESC, e.occurred_at DESC LIMIT 1), false)) \
-     AND NOT EXISTS (SELECT 1 FROM member.business_claim c \
-         WHERE d.document_id IN (c.power_of_attorney, c.seal_certificate) \
-         AND NOT EXISTS (SELECT 1 FROM member.business_claim_review r WHERE r.claim_id = c.claim_id))";
+     AND NOT EXISTS (SELECT 1 FROM member.claim c \
+         WHERE d.document_id IN (c.power_of_attorney_id, c.seal_certificate_id) \
+         AND c.state NOT IN ('joined', 'refused'))"
+);
 
 /// The members who left with a paper staff were to paint.
-const LEFT_WAITING: &str = "SELECT DISTINCT p.member_id FROM \
-     (SELECT document_id AS paper_id, member_id FROM member.broker_document \
-      UNION ALL SELECT certificate_id, member_id FROM member.business_certificate) p \
-     WHERE (SELECT k.waits_for FROM member.paper_masking k WHERE coalesce(k.document_id, k.certificate_id) = p.paper_id \
-            ORDER BY k.masked_at DESC, k.masking_id DESC LIMIT 1) IS NOT NULL \
-     AND (SELECT v.left_at FROM member.member_version v WHERE v.member_id = p.member_id \
-          ORDER BY v.version DESC LIMIT 1) IS NOT NULL";
+const LEFT_WAITING: &str = concat!(
+    "SELECT DISTINCT d.member_id FROM member.document d WHERE ",
+    waits_for!(),
+    " IS NOT NULL \
+     AND (SELECT v.left_at FROM member.member_version v WHERE v.member_id = d.member_id \
+          ORDER BY v.version DESC LIMIT 1) IS NOT NULL"
+);
 
 /// Deletes `object_key` of `member_id`, or with none all their papers, wherever they are.
 async fn end_paper(
@@ -458,19 +464,6 @@ async fn end_left_waiting(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Res
     let members: Vec<Uuid> = sqlx::query_scalar(LEFT_WAITING).fetch_all(pool).await?;
     for member_id in members {
         papers.delete(Area::Waiting, member_id, None).await?;
-    }
-    Ok(())
-}
-
-/// Deletes each photo [`LEFT_BEHIND`] names, then the attempt that named it.
-async fn end_left_behind(pool: &PgPool, papers: &dyn PaperStore) -> anyhow::Result<()> {
-    let photos: Vec<(Uuid, String)> = sqlx::query_as(LEFT_BEHIND).fetch_all(pool).await?;
-    for (member_id, object_key) in photos {
-        end_paper(papers, member_id, Some(&object_key)).await?;
-        sqlx::query("DELETE FROM member.business_certificate_attempt WHERE object_key = $1")
-            .bind(&object_key)
-            .execute(pool)
-            .await?;
     }
     Ok(())
 }
@@ -528,7 +521,7 @@ fn expiries(keep: &[(String, u16)]) -> anyhow::Result<Vec<(&'static str, &'stati
 
 /// What a leaving member's rows are deleted by, each table's in turn.
 /// A notification's reads go before it; a notification the member caused goes with theirs.
-const ERASED: [(&str, &str); 22] = [
+pub const ERASED: [(&str, &str); 14] = [
         ("notification_read", "DELETE FROM member.notification_read WHERE notification_id IN \
           (SELECT notification_id FROM member.notification WHERE member_id = $1 OR actor_member_id = $1)"),
         ("notification", "DELETE FROM member.notification WHERE member_id = $1 OR actor_member_id = $1"),
@@ -536,27 +529,13 @@ const ERASED: [(&str, &str); 22] = [
         ("listing_event", "DELETE FROM member.listing_event WHERE owner_member_id = $1"),
         ("listing_report_event", "DELETE FROM member.listing_report_event \
           WHERE reporter_member_id = $1 OR owner_member_id = $1"),
-        ("brokerage_membership_version", "DELETE FROM member.brokerage_membership_version WHERE member_id = $1"),
-        ("business_membership_version", "DELETE FROM member.business_membership_version WHERE member_id = $1"),
-        ("brokerage_claim_failure", "DELETE FROM member.brokerage_claim_failure WHERE member_id = $1"),
-        // A claim's place, decision and staff's review go before it.
-        ("business_claim_place", "DELETE FROM member.business_claim_place WHERE claim_id IN \
-          (SELECT claim_id FROM member.business_claim WHERE member_id = $1)"),
-        ("business_claim_decision", "DELETE FROM member.business_claim_decision WHERE claim_id IN \
-          (SELECT claim_id FROM member.business_claim WHERE member_id = $1)"),
-        ("business_claim_review", "DELETE FROM member.business_claim_review WHERE claim_id IN \
-          (SELECT claim_id FROM member.business_claim WHERE member_id = $1)"),
-        ("business_claim", "DELETE FROM member.business_claim WHERE member_id = $1"),
-        ("business_certificate", "DELETE FROM member.business_certificate WHERE member_id = $1"),
-        ("business_certificate_attempt", "DELETE FROM member.business_certificate_attempt WHERE member_id = $1"),
-        // A deed's place and reading, and a document's listing, go before the document.
-        ("title_deed_place", "DELETE FROM member.title_deed_place WHERE document_id IN \
-          (SELECT document_id FROM member.broker_document WHERE member_id = $1)"),
-        ("title_deed_reading", "DELETE FROM member.title_deed_reading WHERE document_id IN \
-          (SELECT document_id FROM member.broker_document WHERE member_id = $1)"),
+        // The place each version is the newest of goes with it, as a claim's decisions and a paper's readings do.
+        ("membership_version", "DELETE FROM member.membership_version WHERE member_id = $1"),
+        ("refused_attempt", "DELETE FROM member.refused_attempt WHERE member_id = $1"),
+        ("claim", "DELETE FROM member.claim WHERE member_id = $1"),
         ("listing_document", "DELETE FROM member.listing_document WHERE document_id IN \
-          (SELECT document_id FROM member.broker_document WHERE member_id = $1)"),
-        ("broker_document", "DELETE FROM member.broker_document WHERE member_id = $1"),
+          (SELECT document_id FROM member.document WHERE member_id = $1)"),
+        ("document", "DELETE FROM member.document WHERE member_id = $1"),
         ("member_suspension", "DELETE FROM member.member_suspension WHERE member_id = $1"),
         ("identity_verification", "DELETE FROM member.identity_verification WHERE member_id = $1"),
         // The account they were made for stays, the mark the import finds them by; the others merged into it go.
@@ -635,7 +614,7 @@ pub struct Stores<'a> {
 pub struct Terms<'a> {
     /// The contract's `after_leave_days`.
     pub after_leave_days: u16,
-    /// The document types of the contract's `at_once`.
+    /// The kinds of paper of the contract's `at_once`.
     pub at_once: &'a [String],
     /// Who asked not to wait, if a person started this run for them.
     pub order: Option<Order<'a>>,
@@ -747,7 +726,7 @@ async fn settle_one(
     Ok(line)
 }
 
-/// Holds `member_id` as left and deletes nothing of theirs but the papers of a type in `at_once`: their line.
+/// Holds `member_id` as left and deletes nothing of theirs but the papers of a kind in `at_once`: their line.
 async fn hold(
     stores: &Stores<'_>,
     mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
@@ -756,8 +735,8 @@ async fn hold(
 ) -> anyhow::Result<Value> {
     let restored = restore(&mut tx, member_id, true).await?;
     let past = sqlx::query_as(
-        "SELECT document_id, member_id, object_key FROM member.broker_document \
-         WHERE member_id = $1 AND document_type = ANY($2)",
+        "SELECT document_id, member_id, object_key FROM member.document \
+         WHERE member_id = $1 AND kind = ANY($2)",
     )
     .bind(member_id)
     .bind(at_once)
@@ -834,9 +813,10 @@ pub async fn end_past(
     end_left_waiting(pool, papers)
         .await
         .context("deleting the papers of members who left")?;
-    end_left_behind(pool, papers)
+    let left_behind = sqlx::query_as(LEFT_BEHIND).fetch_all(pool).await?;
+    end_papers(pool, papers, left_behind)
         .await
-        .context("deleting the photos no document has")?;
+        .context("deleting the uploads that broke off")?;
     Ok(())
 }
 

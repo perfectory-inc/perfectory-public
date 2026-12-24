@@ -70,7 +70,8 @@ async fn an_old_listing_gets_its_owner_and_the_public_reads_it_as_before() -> Te
         // An office no one is left to act for.
         let empty = Uuid::now_v7();
         sqlx::query(
-            "INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, '99999', '1')",
+            "INSERT INTO member.organization (organization_id, kind, sigungu_code, registration_number) \
+             VALUES ($1, 'brokerage', '99999', '1')",
         )
         .bind(empty)
         .execute(&pool)

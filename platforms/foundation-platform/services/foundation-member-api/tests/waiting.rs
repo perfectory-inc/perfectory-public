@@ -22,11 +22,11 @@ INSERT INTO member.contact_version (contact_id, version, member_id, name)
 VALUES ('99999999-0000-7000-8000-000000000002', 1, '99999999-0000-7000-8000-000000000001', 'sealed');
 INSERT INTO member.member_version (member_id, version, kind, contact_id)
 VALUES ('99999999-0000-7000-8000-000000000001', 1, 'person', '99999999-0000-7000-8000-000000000002');
-INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no)
-VALUES ('99999999-0000-7000-8000-000000000003', '99999', 'wait-0001');
-INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active)
-VALUES ('99999999-0000-7000-8000-000000000003', '99999999-0000-7000-8000-000000000001', 1, 'broker', true);
-INSERT INTO member.broker_document (document_id, member_id, document_type, object_key, sha256, media_type, bytes)
+INSERT INTO member.organization (organization_id, kind, sigungu_code, registration_number)
+VALUES ('99999999-0000-7000-8000-000000000003', 'brokerage', '99999', 'wait-0001');
+INSERT INTO member.membership_version (organization_id, member_id, version, role, active, verified_through)
+VALUES ('99999999-0000-7000-8000-000000000003', '99999999-0000-7000-8000-000000000001', 1, 'broker', true, 'staff');
+INSERT INTO member.document (document_id, member_id, kind, object_key, sha256, media_type, bytes)
 VALUES ('99999999-0000-7000-8000-000000000004', '99999999-0000-7000-8000-000000000001', 'seal_certificate',
         'business-documents/seal', repeat('a', 64), 'image/png', 1),
        ('99999999-0000-7000-8000-000000000005', '99999999-0000-7000-8000-000000000001', 'power_of_attorney',
@@ -129,10 +129,10 @@ async fn a_member_waiting_to_be_erased_stays_left_after_a_restore_and_loses_only
                 ]
             );
             let held: (i64, i64, i64, String) = sqlx::query_as(
-                "SELECT (SELECT count(*) FROM member.brokerage_membership_current), \
-                 (SELECT count(*) FROM member.brokerage_membership_version), \
+                "SELECT (SELECT count(*) FROM member.membership_current), \
+                 (SELECT count(*) FROM member.membership_version), \
                  (SELECT count(*) FROM member.contact_version WHERE member_id = $1), \
-                 (SELECT string_agg(document_type, ',') FROM member.broker_document)",
+                 (SELECT string_agg(kind, ',') FROM member.document)",
             )
             .bind(WAITING)
             .fetch_one(&world.admin)

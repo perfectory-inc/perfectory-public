@@ -1,0 +1,677 @@
+//! The store of claims: a claim's row says where it stands, and each move is one row of `member.claim_decision`.
+
+use chrono::{DateTime, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::{types::Json, PgConnection};
+use uuid::Uuid;
+
+use super::{attempt, rules, EndReason, RefusalReason, State, StillRepresents, WaitReason};
+use crate::{audit, document::Field, membership::store::By, organization::Kind};
+
+/// The column a claim's 대표's name is sealed to.
+pub(crate) const NAME: &str = "representative_name";
+
+/// What a claim moves to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Move {
+    /// Staff decide.
+    Wait(WaitReason),
+    /// The member is in this organization by it.
+    Join(Uuid),
+    /// Refused.
+    Refuse(RefusalReason),
+}
+
+/// The text column a word of one of our enums is kept as.
+fn word<T: Serialize>(value: T) -> Option<String> {
+    serde_json::to_value(value)
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+}
+
+impl Move {
+    const fn state(self) -> State {
+        match self {
+            Self::Wait(_) => State::Waiting,
+            Self::Join(_) => State::Joined,
+            Self::Refuse(_) => State::Refused,
+        }
+    }
+
+    fn reason(self) -> Option<String> {
+        match self {
+            Self::Wait(reason) => word(reason),
+            Self::Refuse(reason) => word(reason),
+            Self::Join(_) => None,
+        }
+    }
+
+    const fn organization_id(self) -> Option<Uuid> {
+        match self {
+            Self::Join(organization_id) => Some(organization_id),
+            Self::Wait(_) | Self::Refuse(_) => None,
+        }
+    }
+}
+
+/// What the tax office said of one earlier representative, as a claim's decision keeps it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+pub struct Asked {
+    /// Who.
+    pub member_id: Uuid,
+    /// What it said.
+    pub still_represents: StillRepresents,
+    /// When it was asked; none when it could not be.
+    pub asked_at: Option<DateTime<Utc>>,
+    /// Why staff ended them, when the tax office had not denied them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ended_for: Option<EndReason>,
+}
+
+/// The roster office a claim's address met, and by what.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Met {
+    /// The office's 시군구 code and registration number.
+    pub office: Option<(String, String)>,
+    /// `trade_name`, `representative` or `sector`.
+    pub by: &'static str,
+}
+
+/// What a decision was made on.
+#[derive(Clone, Debug, Default)]
+pub struct Basis<'a> {
+    /// The roster office it met.
+    pub met: Option<Met>,
+    /// The earlier representatives.
+    pub representatives: &'a [Asked],
+    /// The readings staff saw.
+    pub reading_ids: Vec<Uuid>,
+}
+
+/// A business claim's values: the tax office confirmed all but `unconfirmed`.
+#[derive(Clone, Copy, Debug)]
+pub struct Confirmed<'a> {
+    /// The opening date.
+    pub opened_on: NaiveDate,
+    /// The trade name.
+    pub trade_name: &'a str,
+    /// The address.
+    pub address: &'a str,
+    /// Its 동·층·호.
+    pub address_unit: Option<&'a str>,
+    /// The 업태, when it confirmed that.
+    pub sector: Option<&'a str>,
+    /// The 종목, when it confirmed that.
+    pub item: Option<&'a str>,
+    /// The corporation's number.
+    pub corporate_registration_number: Option<&'a str>,
+    /// The 대표's name it confirmed, sealed.
+    pub representative_name: &'a [u8],
+    /// The fields it did not confirm, for which the certificate stands.
+    pub unconfirmed: &'a [Field],
+}
+
+/// The papers a claim names.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Papers {
+    /// The certificate.
+    pub certificate_id: Option<Uuid>,
+    /// The power of attorney.
+    pub power_of_attorney_id: Option<Uuid>,
+    /// The seal certificate.
+    pub seal_certificate_id: Option<Uuid>,
+}
+
+/// Keeps a business claim whose address is yet to be placed.
+///
+/// # Errors
+/// The store cannot be written: the member has one that waits already.
+pub async fn check(
+    tx: &mut PgConnection,
+    claim_id: Uuid,
+    member_id: Uuid,
+    registration_number: &str,
+    confirmed: &Confirmed<'_>,
+    papers: Papers,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, opened_on, trade_name, \
+                address, address_unit, sector, item, corporate_registration_number, representative_name, \
+                certificate_id, power_of_attorney_id, seal_certificate_id, unconfirmed) \
+         VALUES ($1, $2, 'business', $3, 'checking', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
+    )
+    .bind(claim_id)
+    .bind(member_id)
+    .bind(registration_number)
+    .bind(confirmed.opened_on)
+    .bind(confirmed.trade_name)
+    .bind(confirmed.address)
+    .bind(confirmed.address_unit)
+    .bind(confirmed.sector)
+    .bind(confirmed.item)
+    .bind(confirmed.corporate_registration_number)
+    .bind(confirmed.representative_name)
+    .bind(papers.certificate_id)
+    .bind(papers.power_of_attorney_id)
+    .bind(papers.seal_certificate_id)
+    .bind(confirmed.unconfirmed)
+    .execute(&mut *tx)
+    .await?;
+    made(tx, claim_id, member_id).await
+}
+
+/// Keeps a claim to an office the roster does not have, under its 대표's sealed `name`.
+///
+/// # Errors
+/// The store cannot be written: the member has one that waits already.
+pub async fn await_roster(
+    tx: &mut PgConnection,
+    claim_id: Uuid,
+    member_id: Uuid,
+    registration_number: &str,
+    name: &[u8],
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, representative_name) \
+         VALUES ($1, $2, 'brokerage', $3, 'checking', $4)",
+    )
+    .bind(claim_id)
+    .bind(member_id)
+    .bind(registration_number)
+    .bind(name)
+    .execute(&mut *tx)
+    .await?;
+    made(tx, claim_id, member_id).await
+}
+
+async fn made(tx: &mut PgConnection, claim_id: Uuid, member_id: Uuid) -> sqlx::Result<()> {
+    audit(
+        tx,
+        "claim.made",
+        &format!("member:{member_id}"),
+        &member_id.to_string(),
+        &json!({ "claim_id": claim_id }),
+    )
+    .await
+}
+
+/// Keeps a claim decided as it is made: a broker office's that joins, or either kind's that is refused, which keeps
+/// nothing the member wrote but the number, and which fields differ (`unconfirmed`).
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn decided_at_once(
+    tx: &mut PgConnection,
+    claim_id: Uuid,
+    member_id: Uuid,
+    (kind, registration_number): (Kind, &str),
+    to: Move,
+    unconfirmed: &[Field],
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, state_reason, organization_id, \
+                unconfirmed) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+    )
+    .bind(claim_id)
+    .bind(member_id)
+    .bind(kind)
+    .bind(registration_number)
+    .bind(to.state())
+    .bind(to.reason())
+    .bind(to.organization_id())
+    .bind(unconfirmed)
+    .execute(&mut *tx)
+    .await?;
+    step(tx, claim_id, member_id, to, &Basis::default(), By::Service).await?;
+    if let Move::Refuse(reason) = to {
+        attempt::count(tx, member_id, &word(reason).unwrap_or_default()).await?;
+    }
+    Ok(())
+}
+
+/// Moves a claim, when it may go there from where it is now. The caller holds its member
+/// ([`crate::membership::store::hold`]).
+///
+/// # Errors
+/// The store cannot be read or written.
+pub async fn decide(
+    tx: &mut PgConnection,
+    claim_id: Uuid,
+    to: Move,
+    basis: &Basis<'_>,
+    by: By<'_>,
+) -> sqlx::Result<bool> {
+    let now: Option<(Uuid, State)> =
+        sqlx::query_as("SELECT member_id, state FROM member.claim WHERE claim_id = $1")
+            .bind(claim_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    let Some((member_id, from)) = now else {
+        return Ok(false);
+    };
+    if !rules::may_become(from, to.state()) {
+        return Ok(false);
+    }
+    sqlx::query(
+        "UPDATE member.claim SET state = $2, state_reason = $3, organization_id = $4 WHERE claim_id = $1",
+    )
+    .bind(claim_id)
+    .bind(to.state())
+    .bind(to.reason())
+    .bind(to.organization_id())
+    .execute(&mut *tx)
+    .await?;
+    step(tx, claim_id, member_id, to, basis, by).await?;
+    Ok(true)
+}
+
+/// Adds what the tax office now says of the earlier representatives to a claim that waits, which stays as it is.
+///
+/// # Errors
+/// The store cannot be read or written.
+pub async fn asked_again(
+    tx: &mut PgConnection,
+    claim_id: Uuid,
+    representatives: &[Asked],
+    staff_id: &str,
+) -> sqlx::Result<bool> {
+    let added: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO member.claim_decision (claim_id, step, state, state_reason, office_sigungu_code, \
+                office_registration_number, matched_by, representatives) \
+         SELECT c.claim_id, d.step + 1, c.state, c.state_reason, d.office_sigungu_code, d.office_registration_number, \
+                d.matched_by, $2 \
+         FROM member.claim c CROSS JOIN LATERAL (SELECT * FROM member.claim_decision \
+              WHERE claim_id = c.claim_id ORDER BY step DESC LIMIT 1) d \
+         WHERE c.claim_id = $1 AND c.state = 'waiting' RETURNING (SELECT member_id FROM member.claim WHERE claim_id = $1)",
+    )
+    .bind(claim_id)
+    .bind(Json(representatives))
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some(member_id) = added else {
+        return Ok(false);
+    };
+    audit(
+        tx,
+        "claim.asked_again",
+        &format!("staff:{staff_id}"),
+        &member_id.to_string(),
+        &json!({ "claim_id": claim_id }),
+    )
+    .await?;
+    Ok(true)
+}
+
+async fn step(
+    tx: &mut PgConnection,
+    claim_id: Uuid,
+    member_id: Uuid,
+    to: Move,
+    basis: &Basis<'_>,
+    by: By<'_>,
+) -> sqlx::Result<()> {
+    let (staff_id, note, actor) = match by {
+        By::Staff { id, note } => (Some(id), Some(note), format!("staff:{id}")),
+        By::Member(member_id) => (None, None, format!("member:{member_id}")),
+        By::Service => (None, None, "system:member-service".to_owned()),
+    };
+    let office = basis.met.as_ref().and_then(|met| met.office.as_ref());
+    sqlx::query(
+        "INSERT INTO member.claim_decision (claim_id, step, state, state_reason, office_sigungu_code, \
+                office_registration_number, matched_by, representatives, by_staff_id, note, reading_ids) \
+         SELECT $1, coalesce(max(step), 0)::smallint + 1::smallint, $2, $3, $4, $5, $6, $7, $8, $9, $10 \
+         FROM member.claim_decision WHERE claim_id = $1",
+    )
+    .bind(claim_id)
+    .bind(to.state())
+    .bind(to.reason())
+    .bind(office.map(|(sigungu_code, _)| sigungu_code))
+    .bind(office.map(|(_, registration_number)| registration_number))
+    .bind(basis.met.as_ref().map(|met| met.by))
+    .bind(Json(basis.representatives))
+    .bind(staff_id)
+    .bind(note)
+    .bind(&basis.reading_ids)
+    .execute(&mut *tx)
+    .await?;
+    audit(
+        tx,
+        "claim.decided",
+        &actor,
+        &member_id.to_string(),
+        &json!({
+            "claim_id": claim_id, "state": to.state(), "reason": to.reason(),
+            "organization_id": to.organization_id(),
+        }),
+    )
+    .await
+}
+
+/// A claim as the service works on it.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct Row {
+    /// The claim.
+    pub claim_id: Uuid,
+    /// Whose.
+    pub member_id: Uuid,
+    /// To what.
+    pub kind: Kind,
+    /// Its registration number.
+    pub registration_number: String,
+    /// When it was made.
+    pub recorded_at: DateTime<Utc>,
+    /// Where it stands.
+    pub state: State,
+    /// What it waits for.
+    pub waits_for: Option<WaitReason>,
+    /// Why it was refused.
+    pub refusal_reason: Option<RefusalReason>,
+    /// The opening date.
+    pub opened_on: Option<NaiveDate>,
+    /// The trade name.
+    pub trade_name: Option<String>,
+    /// The address.
+    pub address: Option<String>,
+    /// Its 동·층·호.
+    pub address_unit: Option<String>,
+    /// The 업태.
+    pub sector: Option<String>,
+    /// The 종목.
+    pub item: Option<String>,
+    /// The corporation's number.
+    pub corporate_registration_number: Option<String>,
+    /// The 대표's name, sealed with the member's key.
+    pub representative_name: Option<Vec<u8>>,
+    /// The certificate.
+    pub certificate_id: Option<Uuid>,
+    /// The power of attorney.
+    pub power_of_attorney_id: Option<Uuid>,
+    /// The seal certificate.
+    pub seal_certificate_id: Option<Uuid>,
+    /// Where its address is.
+    pub place_id: Option<String>,
+    /// The fields the tax office did not confirm.
+    pub unconfirmed: Vec<Field>,
+}
+
+const ROW: &str = "c.claim_id, c.member_id, c.kind, c.registration_number, c.recorded_at, c.state, \
+    CASE WHEN c.state = 'waiting' THEN c.state_reason END AS waits_for, \
+    CASE WHEN c.state = 'refused' THEN c.state_reason END AS refusal_reason, \
+    c.opened_on, c.trade_name, c.address, c.address_unit, c.sector, c.item, c.corporate_registration_number, \
+    c.representative_name, c.certificate_id, c.power_of_attorney_id, c.seal_certificate_id, c.place_id, \
+    c.unconfirmed";
+
+/// The claim `claim_id`, of a member who has not left.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn one(reads: &mut PgConnection, claim_id: Uuid) -> sqlx::Result<Option<Row>> {
+    sqlx::query_as(&format!(
+        "SELECT {ROW} FROM member.claim c \
+         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL WHERE c.claim_id = $1"
+    ))
+    .bind(claim_id)
+    .fetch_optional(&mut *reads)
+    .await
+}
+
+/// The claims whose address the lane placed and nobody decided yet, the oldest first.
+///
+/// One whose certificate stands for what the tax office did not confirm waits until it was read, a day at most
+/// (`document::read`).
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn placed(reads: &mut PgConnection) -> sqlx::Result<Vec<Row>> {
+    sqlx::query_as(&format!(
+        "SELECT {ROW} FROM member.claim c WHERE c.state = 'checking' AND c.placed_at IS NOT NULL \
+           AND NOT ((cardinality(c.unconfirmed) > 0 OR num_nonnulls(c.sector, c.item) = 0) AND EXISTS ( \
+               SELECT FROM member.document_reading r \
+               WHERE r.document_id = c.certificate_id AND r.finished_at IS NULL)) \
+         ORDER BY c.recorded_at LIMIT 100"
+    ))
+    .fetch_all(&mut *reads)
+    .await
+}
+
+/// The claims to an office that waited for the roster and wait no more, the oldest first: the roster has one of that number
+/// now, or `days` are over.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn listed(reads: &mut PgConnection, days: i32) -> sqlx::Result<Vec<Row>> {
+    sqlx::query_as(&format!(
+        "SELECT {ROW} FROM member.claim c \
+         JOIN member.member_current v ON v.member_id = c.member_id AND v.left_at IS NULL \
+         WHERE c.state = 'checking' AND c.kind = 'brokerage' \
+           AND (c.recorded_at < now() - make_interval(days => $1) OR EXISTS ( \
+               SELECT FROM member.real_estate_broker_office o WHERE o.retired_by_load_id IS NULL \
+                 AND o.registration_key = regexp_replace(c.registration_number, '[[:space:]-]', '', 'g'))) \
+         ORDER BY c.recorded_at LIMIT 100"
+    ))
+    .bind(days)
+    .fetch_all(&mut *reads)
+    .await
+}
+
+/// Whether the roster has an office of that number, in any 시군구.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn on_roster(reads: &mut PgConnection, registration_number: &str) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.real_estate_broker_office WHERE retired_by_load_id IS NULL \
+             AND registration_key = regexp_replace($1, '[[:space:]-]', '', 'g'))",
+    )
+    .bind(registration_number)
+    .fetch_one(&mut *reads)
+    .await
+}
+
+/// The claims of `member_id` that wait for the roster.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn unlisted_of(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Vec<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT claim_id FROM member.claim WHERE member_id = $1 AND kind = 'brokerage' AND state = 'checking'",
+    )
+    .bind(member_id)
+    .fetch_all(&mut *reads)
+    .await
+}
+
+/// The claim of `member_id` to that number that still stands, and what it waits for: one not decided yet, or the one
+/// they are in by.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn standing(
+    reads: &mut PgConnection,
+    member_id: Uuid,
+    kind: Kind,
+    registration_number: &str,
+) -> sqlx::Result<Option<(Uuid, Option<WaitReason>)>> {
+    sqlx::query_as(
+        "SELECT c.claim_id, CASE WHEN c.state = 'waiting' THEN c.state_reason END FROM member.claim c \
+         LEFT JOIN member.membership m ON m.organization_id = c.organization_id AND m.member_id = c.member_id AND m.active \
+         WHERE c.member_id = $1 AND c.kind = $2 AND c.registration_number = $3 \
+           AND (c.state IN ('checking', 'waiting') OR (c.state = 'joined' AND m.member_id IS NOT NULL)) \
+         ORDER BY c.recorded_at DESC LIMIT 1",
+    )
+    .bind(member_id)
+    .bind(kind)
+    .bind(registration_number)
+    .fetch_optional(&mut *reads)
+    .await
+}
+
+/// The newest claim by which `member_id` joined `organization_id`.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn joined(
+    reads: &mut PgConnection,
+    member_id: Uuid,
+    organization_id: Uuid,
+) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT claim_id FROM member.claim WHERE member_id = $1 AND organization_id = $2 AND state = 'joined' \
+         ORDER BY recorded_at DESC LIMIT 1",
+    )
+    .bind(member_id)
+    .bind(organization_id)
+    .fetch_optional(&mut *reads)
+    .await
+}
+
+/// A claim as its member sees it.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct Told {
+    /// The claim.
+    pub claim_id: Uuid,
+    /// To what.
+    pub kind: Kind,
+    /// The office's or the business's name.
+    pub name: Option<String>,
+    /// Where it stands.
+    pub state: State,
+    /// What it waits for.
+    pub waits_for: Option<WaitReason>,
+    /// Why it was refused.
+    pub refusal_reason: Option<RefusalReason>,
+    /// The fields the tax office did not confirm.
+    pub unconfirmed: Vec<Field>,
+    /// Where they are in by it.
+    pub organization_id: Option<Uuid>,
+    /// When it was made.
+    pub claimed_at: DateTime<Utc>,
+    /// When it was decided.
+    pub decided_at: Option<DateTime<Utc>>,
+}
+
+/// The twenty newest claims of `member_id`, or the one of `claim_id` alone.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn told(
+    reads: &mut PgConnection,
+    member_id: Uuid,
+    claim_id: Option<Uuid>,
+) -> sqlx::Result<Vec<Told>> {
+    sqlx::query_as(
+        "SELECT c.claim_id, c.kind, coalesce(c.trade_name, s.name) AS name, c.state, c.unconfirmed, \
+                CASE WHEN c.state = 'waiting' THEN c.state_reason END AS waits_for, \
+                CASE WHEN c.state = 'refused' THEN c.state_reason END AS refusal_reason, c.organization_id, \
+                c.recorded_at AS claimed_at, \
+                CASE WHEN c.state IN ('joined', 'refused') THEN (SELECT max(d.recorded_at) \
+                     FROM member.claim_decision d WHERE d.claim_id = c.claim_id) END AS decided_at \
+         FROM member.claim c LEFT JOIN member.organization_standing s USING (organization_id) \
+         WHERE c.member_id = $1 AND ($2::uuid IS NULL OR c.claim_id = $2) \
+         ORDER BY c.recorded_at DESC, c.claim_id DESC LIMIT 20",
+    )
+    .bind(member_id)
+    .bind(claim_id)
+    .fetch_all(&mut *reads)
+    .await
+}
+
+/// A representative a claim's organization has now, and what the tax office can be asked about them by.
+#[derive(Clone, Debug, sqlx::FromRow)]
+pub struct Earlier {
+    /// Who.
+    pub member_id: Uuid,
+    /// The version of their place, which tells a change since it was read.
+    pub version: i32,
+    /// Their claim's name, sealed with their key; none of who came without one (the old Gongzzang's, staff's).
+    pub claim_id: Option<Uuid>,
+    /// The sealed name.
+    pub representative_name: Option<Vec<u8>>,
+}
+
+/// Who represents the organization a claim is to now, other than the claimant.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn earlier(reads: &mut PgConnection, claim: &Row) -> sqlx::Result<Vec<Earlier>> {
+    sqlx::query_as(
+        "SELECT m.member_id, m.version, n.claim_id, n.representative_name \
+         FROM member.organization o JOIN member.membership_current m USING (organization_id) \
+         LEFT JOIN LATERAL (SELECT e.claim_id, e.representative_name FROM member.claim e \
+              WHERE e.organization_id = o.organization_id AND e.member_id = m.member_id \
+                AND e.representative_name IS NOT NULL ORDER BY e.recorded_at DESC LIMIT 1) n ON true \
+         WHERE o.kind = $1 AND o.registration_number = $2 AND o.kind = 'business' \
+           AND m.role = 'representative' AND m.member_id <> $3 ORDER BY m.member_id",
+    )
+    .bind(claim.kind)
+    .bind(&claim.registration_number)
+    .bind(claim.member_id)
+    .fetch_all(&mut *reads)
+    .await
+}
+
+/// Whether the roster has a person of the name `compact` as an open or closed office's 대표: the offices, as
+/// `<시군구>:<등록번호>`.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn named_offices(reads: &mut PgConnection, compact: &str) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar(
+        "SELECT sigungu_code || ':' || registration_no FROM member.real_estate_broker_office \
+         WHERE retired_by_load_id IS NULL AND $1 = ANY (regexp_split_to_array( \
+               regexp_replace(coalesce(representative_name, ''), '\\s', '', 'g'), '[,·/]'))",
+    )
+    .bind(compact)
+    .fetch_all(&mut *reads)
+    .await
+}
+
+/// Puts other papers in place of those a claim was refused for.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn replace_papers(
+    tx: &mut PgConnection,
+    claim_id: Uuid,
+    power_of_attorney_id: Option<Uuid>,
+    seal_certificate_id: Option<Uuid>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE member.claim SET power_of_attorney_id = coalesce($2, power_of_attorney_id), \
+                seal_certificate_id = coalesce($3, seal_certificate_id) WHERE claim_id = $1",
+    )
+    .bind(claim_id)
+    .bind(power_of_attorney_id)
+    .bind(seal_certificate_id)
+    .execute(&mut *tx)
+    .await
+    .map(|_| ())
+}
+
+/// Tells `member_id` of a claim of theirs or of a business they were in.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn tell(
+    tx: &mut PgConnection,
+    member_id: Uuid,
+    kind: &str,
+    (target_kind, target_id): (&str, Uuid),
+    detail: Option<serde_json::Value>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(member_id)
+    .bind(kind)
+    .bind(target_kind)
+    .bind(target_id.to_string())
+    .bind(detail)
+    .execute(&mut *tx)
+    .await
+    .map(|_| ())
+}

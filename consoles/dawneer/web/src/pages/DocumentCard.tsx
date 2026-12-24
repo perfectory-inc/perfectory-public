@@ -1,3 +1,5 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+
 import type { DawneerClient, FieldRead, StaffDocument, StaffDocumentRow } from "../api/client";
 import { Badge } from "../components/OperationsTables";
 import {
@@ -18,15 +20,11 @@ import { PaperPages, placed } from "./PaperPages";
 const CARD = "space-y-3 rounded-lg bg-white p-4 shadow-sm";
 const TD = "py-2 pr-3 align-top";
 
-/** The member who uploaded it, by name; one without a name yet by their number. */
+/** A member by name, their number small beside it: the end of it alone tells two of one name apart. */
 export function MemberLink({ of }: { of: Pick<StaffDocumentRow, "member_id" | "member_name"> }) {
 	return (
-		<a href={`#/office-members/${of.member_id}`} title={of.member_id} className="text-blue-700 hover:underline">
-			{of.member_name ?? (
-				<>
-					이름 없음 <span className="font-mono">{shortId(of.member_id)}</span>
-				</>
-			)}
+		<a href={`#/members/${of.member_id}`} title={of.member_id} className="text-blue-700 hover:underline">
+			{of.member_name ?? "이름 모름"} <span className="font-mono text-xs text-slate-500">{shortId(of.member_id)}</span>
 		</a>
 	);
 }
@@ -39,7 +37,7 @@ export function UsedIn({ row }: { row: Pick<StaffDocumentRow, "claim_ids" | "lis
 		<ul>
 			{row.claim_ids.map((id) => (
 				<li key={id}>
-					<a href="#/office-members" title={id} className="text-blue-700 hover:underline">
+					<a href={`#/claims/${id}`} title={id} className="text-blue-700 hover:underline">
 						신청 <span className="font-mono">{shortId(id)}</span>
 					</a>
 				</li>
@@ -55,7 +53,7 @@ export function UsedIn({ row }: { row: Pick<StaffDocumentRow, "claim_ids" | "lis
 	);
 }
 
-const NUMBER = "bg-red-600 px-1 text-xs text-white";
+const numbered = (field: FieldRead) => `${field.unsure ? "bg-amber-600" : "bg-red-600"} px-1 text-xs text-white`;
 
 /** How many fields before the one at `at` were read from its very place. */
 const sharing = (fields: FieldRead[], at: number) => {
@@ -83,7 +81,7 @@ function Field({
 		<tr className="border-t border-slate-100">
 			<th scope="row" className={`${TD} whitespace-nowrap font-normal`}>
 				{field.region && (
-					<span className={`mr-1 inline-block ${NUMBER}`}>{number}</span>
+					<span className={`mr-1 inline-block ${numbered(field)}`}>{number}</span>
 				)}
 				{FIELD_LABEL[field.field]}
 				{paged && field.region && <span className="ml-1 text-slate-500">{field.region.page}쪽</span>}
@@ -99,6 +97,11 @@ function Field({
 				{field.confidence !== null && (
 					<span className="ml-1 text-slate-500">
 						{Math.round(field.confidence)}%
+					</span>
+				)}
+				{field.unsure && (
+					<span className="ml-1">
+						<Badge tone="warn">흐림</Badge>
 					</span>
 				)}
 			</td>
@@ -127,6 +130,75 @@ function Field({
 	);
 }
 
+/** Each time the document was read, and having it read again. What was decided on it stays. */
+function Readings({
+	client,
+	document,
+	onAgain,
+}: {
+	client: DawneerClient;
+	document: StaffDocument;
+	onAgain: () => void;
+}) {
+	const again = useMutation({
+		mutationFn: () => client.staffReadDocumentAgain(document.document_id),
+		onSuccess: onAgain,
+	});
+	const left = document.reads_left_today;
+	const busy = document.state === "waiting" || document.state === "reading";
+	return (
+		<div className={CARD}>
+			<h3 className="font-semibold">읽은 기록</h3>
+			{document.history.length > 0 && (
+				<table className="w-full text-left">
+					<tbody>
+						{document.history.map((reading) => {
+							const [tone, label] = STATE[reading.state];
+							return (
+								<tr key={reading.reading_id} className="border-t border-slate-100">
+									<td className={TD}>{time(reading.recorded_at)}</td>
+									<td className={TD}>
+										{!reading.masked && <Badge tone={tone}>{label}</Badge>}
+										{!reading.masked && reading.reason && <span className="ml-1">{REASON_LABEL[reading.reason]}</span>}
+									</td>
+									<td className={TD}>
+										{reading.masked ? "직원이 번호를 가림" : reading.made_by_staff_id ? "직원이 다시 읽음" : "올릴 때 읽음"}
+										{reading.made_by_staff_id && ` (직원 ${shortId(reading.made_by_staff_id)})`}
+									</td>
+								</tr>
+							);
+						})}
+					</tbody>
+				</table>
+			)}
+			{document.kind !== "other" && (
+				<p className="flex flex-wrap items-center gap-2">
+					<button
+						type="button"
+						disabled={busy || left === 0 || again.isPending}
+						onClick={() => again.mutate()}
+						className="rounded bg-slate-900 px-3 py-1.5 text-white disabled:opacity-40"
+					>
+						다시 읽기
+					</button>
+					<span className="text-slate-500">
+						{busy
+							? "읽기를 기다리는 중입니다."
+							: left === 0
+								? "오늘은 더 다시 읽을 수 없습니다."
+								: `오늘 ${left}번 더 할 수 있습니다. 이미 결정한 신청이나 매물은 바뀌지 않습니다.`}
+					</span>
+				</p>
+			)}
+			{again.isError && (
+				<p role="alert" className="text-red-700">
+					{documentRefusal(again.error)}
+				</p>
+			)}
+		</div>
+	);
+}
+
 /** One document as every screen shows it: its painted pages with a numbered box where each field was read, and beside
  * them what was read, what it was compared with and where it is used. `onAgain` looks at the
  * document again, which is another audit event: nothing here does it on its own but a press. */
@@ -139,6 +211,13 @@ export function DocumentCard({
 	document: StaffDocument;
 	onAgain: () => void;
 }) {
+	const queries = useQueryClient();
+	// A list or a claim that shows this document is asked for again: it may be decided now, on what is seen now.
+	const changed = () => {
+		for (const key of ["staff-documents", "staff-claims", "staff-claim"])
+			void queries.invalidateQueries({ queryKey: [key] });
+		onAgain();
+	};
 	const [tone, label] = STATE[document.state];
 	const compares = document.fields.some((field) => field.compared.length > 0);
 	const busy = document.state === "waiting" || document.state === "reading";
@@ -154,7 +233,7 @@ export function DocumentCard({
 					)}
 					<PaperPages
 						client={client}
-						paperId={document.document_id}
+						documentId={document.document_id}
 						name={KIND_LABEL[document.kind]}
 						paper={document}
 						describe={documentRefusal}
@@ -165,12 +244,12 @@ export function DocumentCard({
 										<span
 											key={at}
 											aria-hidden="true"
-											className="absolute border-2 border-red-600"
+											className={`absolute border-2 ${field.unsure ? "border-amber-600" : "border-red-600"}`}
 											style={placed(field.region)}
 										>
 											{/* Two fields read from one place (a corporate owner and its number) keep both numbers in view. */}
 											<span
-												className={`absolute bottom-full ${NUMBER}`}
+												className={`absolute bottom-full ${numbered(field)}`}
 												style={{ left: `${sharing(document.fields, at) * 1.25}rem` }}
 											>
 												{at + 1}
@@ -179,7 +258,7 @@ export function DocumentCard({
 									),
 							)
 						}
-						onPainted={onAgain}
+						onPainted={changed}
 					/>
 					<p className="text-slate-500">
 						그림은 {new Date(document.url_expires_at).toLocaleTimeString("ko-KR")}까지 열립니다.{" "}
@@ -235,6 +314,7 @@ export function DocumentCard({
 							</p>
 						)}
 					</div>
+					<Readings client={client} document={document} onAgain={changed} />
 				</div>
 			</div>
 		</article>

@@ -23,18 +23,24 @@ use foundation_disposable_database::{
     login, run_in_disposable_database, run_in_production_database, TestResult,
 };
 use foundation_member_api::{
-    business::{Asked, BusinessRegistry, BusinessStatus, Registered},
     canary,
-    certificate::ImportedReading,
     erasure::{come_back, Step},
     import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
-    import_documents::{self, import_documents, DocumentFolders, OldDocument, OldFiles, Tools},
+    import_documents::{
+        self, import_documents, DocumentFolders, ImportedReading, OldDocument, OldFiles, Tools,
+    },
     import_listings::{import_listings, read_listings, OldListing, Owners},
+    nts::{Asked, BusinessRegistry, BusinessStatus, Registered},
+    organization::Kind,
     papers::Area,
     vault::{phone_digits, Vault},
 };
 use serde_json::json;
-use shared::{papers, MemoryLedger, MemoryPapers, Reads, Sheet};
+use shared::{
+    papers,
+    rows::{load, organization, roster_office},
+    MemoryLedger, MemoryPapers, Reads, Sheet,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -136,10 +142,9 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
         waiting_for_staff: 0,
         certificates: ImportedReading {
             read: 0,
-            business_no: 0,
-            start_date: 0,
+            registration_number: 0,
+            opened_on: 0,
             name: 0,
-            valid: 0,
             verified: 0,
             not_verified: BTreeMap::new(),
         },
@@ -377,18 +382,16 @@ async fn an_old_office_follows_its_member_without_verifying_again() -> TestResul
             ]
         );
         assert_eq!(*tax_office.0.lock().await, 3, "only who passed every other check is asked");
-        let joined: Vec<(String, String, bool, Option<i64>)> = sqlx::query_as(
-            "SELECT role, verified_by, pending, verified_roster_member_id FROM member.brokerage_membership_current",
+        let joined: Vec<(String, String, String, Option<i64>)> = sqlx::query_as(
+            "SELECT m.kind, m.role, m.verified_through, v.roster_person_id FROM member.membership_current m \
+             JOIN member.membership_version v USING (organization_id, member_id, version) ORDER BY m.kind",
         )
         .fetch_all(&admin)
         .await?;
-        assert_eq!(joined, [("representative".to_owned(), "gongzzang-import".to_owned(), false, Some(1))]);
+        let as_representative = |kind: &str, person| (kind.to_owned(), "representative".to_owned(), "import".to_owned(), person);
+        assert_eq!(joined, [as_representative("brokerage", Some(1)), as_representative("business", None)]);
         assert_eq!(
-            count(&admin, "SELECT count(*) FROM member.business_membership_current WHERE active AND verified_by = 'gongzzang-import'").await?,
-            1
-        );
-        assert_eq!(
-            count(&admin, "SELECT count(*) FROM member.audit_event WHERE source = 'member_import' AND (after ? 'brokerage_id' OR after ? 'business_id')").await?,
+            count(&admin, "SELECT count(*) FROM member.audit_event WHERE source = 'member_import' AND after ? 'organization_id'").await?,
             2
         );
 
@@ -450,25 +453,26 @@ async fn an_old_members_documents_are_kept_painted_once() -> TestResult {
                 ("document:unsupported_type", 1)
             ]
         );
-        let (member_id, certificate_id, object, numbers): (Uuid, Uuid, String, Vec<u8>) = sqlx::query_as(
-            "SELECT c.member_id, c.certificate_id, c.object_key, k.numbers FROM member.business_certificate c \
-             JOIN member.paper_masking k USING (certificate_id) \
-             WHERE c.source = 'gongzzang-import' AND c.business_no = '9999900001' AND k.pages = 1 AND k.waits_for IS NULL",
+        #[allow(clippy::type_complexity, reason = "a row of the test's own query")]
+        let read: Vec<(Uuid, String, String, Option<String>, Uuid, Option<Vec<u8>>)> = sqlx::query_as(
+            "SELECT d.member_id, d.kind, d.object_key, d.old_kind, r.reading_id, r.read_values FROM member.document d \
+             JOIN member.document_reading r USING (document_id) WHERE d.source = 'import' AND d.stored_at IS NOT NULL \
+             AND r.done_by = 'machine' AND r.pages = 1 AND r.waits_for IS NULL ORDER BY d.kind",
         )
-        .fetch_one(&admin)
+        .fetch_all(&admin)
         .await?;
-        assert_eq!(TestVault.open(member_id, "paper_numbers", certificate_id, &numbers).await?, "7001011");
-        let kept_document: String = sqlx::query_scalar(
-            "SELECT d.object_key FROM member.broker_document d JOIN member.paper_masking k USING (document_id) \
-             WHERE d.document_type = 'license' AND d.media_type = 'image/jpeg' AND k.numbers IS NULL",
-        )
-        .fetch_one(&admin)
-        .await?;
-        assert!(object.starts_with("certificates/") && kept_document.starts_with("broker-licenses/"));
-        assert_eq!(
-            store.names(Area::Kept),
-            [(member_id, format!("{kept_document}/1.jpg")), (member_id, format!("{object}/1.jpg"))]
-        );
+        let [(member_id, certificate, object, None, reading_id, Some(sealed)), (_, other, kept_document, Some(old_kind), _, None)] =
+            read.as_slice()
+        else {
+            return Err(format!("{read:?}").into());
+        };
+        assert_eq!((certificate.as_str(), other.as_str(), old_kind.as_str()), ("business_certificate", "other", "license"));
+        // Its number is sealed with what else was read; of the person's, not a digit is kept.
+        let values = TestVault.open(*member_id, "read_values", *reading_id, sealed).await?;
+        assert!(values.contains("9999900001") && !values.contains("700101"), "{values}");
+        let mut pages = [object, kept_document].map(|object| (*member_id, format!("{object}/1.jpg")));
+        pages.sort();
+        assert_eq!(store.names(Area::Kept), pages);
         assert!(store.names(Area::Arriving).is_empty() && store.names(Area::Waiting).is_empty());
         assert_eq!(
             count(&admin, "SELECT count(*) FROM member.audit_event WHERE source = 'member_import' AND after ? 'document_id'").await?,
@@ -581,7 +585,7 @@ async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_
         )
         .await?;
         let sheets = imported_certificates();
-        // And one the reader takes nothing from.
+        // And one the reader refuses.
         let blank = Sheet::new(903, &[]);
         let mut files = BTreeMap::new();
         let mut documents = Vec::new();
@@ -621,13 +625,12 @@ async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_
         assert_eq!(
             (
                 report.read,
-                report.business_no,
-                report.start_date,
+                report.registration_number,
+                report.opened_on,
                 report.name,
-                report.valid,
                 report.verified
             ),
-            (4, 3, 3, 3, 1, 1)
+            (4, 3, 3, 3, 1)
         );
         assert_eq!(
             report.not_verified,
@@ -638,16 +641,16 @@ async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_
             ])
         );
         let verified_by: String =
-            sqlx::query_scalar("SELECT verified_by FROM member.business_membership_current")
+            sqlx::query_scalar("SELECT verified_through FROM member.membership_current")
                 .fetch_one(&admin)
                 .await?;
         assert_eq!(verified_by, "nts");
         let reasons: Vec<Option<String>> = sqlx::query_scalar(
-            "SELECT unread_reason FROM member.business_certificate ORDER BY certificate_id",
+            "SELECT unread_reason FROM member.document_reading JOIN member.document USING (document_id) ORDER BY document_id",
         )
         .fetch_all(&admin)
         .await?;
-        assert_eq!(reasons, [None, None, None, Some("no_text".to_owned())]);
+        assert_eq!(reasons, [None, None, None, Some("refused".to_owned())]);
         Ok(())
     })
     .await
@@ -828,26 +831,15 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
         };
         import::import_offices(&importer, &TestRoster, &TestTaxOffice::default(), &offices, &mut Report::default()).await?;
         // The roster holds member 1's office open and another here closed; the tax office, a business here closed.
-        sqlx::raw_sql(
-            "INSERT INTO member.business (business_id, business_no) VALUES (gen_random_uuid(), '9999900002'); \
-             INSERT INTO member.business_standing (business_id, standing) \
-                 SELECT business_id, 'closed' FROM member.business WHERE business_no = '9999900002'",
-        )
-        .execute(&pool)
-        .await?;
-        sqlx::raw_sql(
-            "INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) \
-                 VALUES (gen_random_uuid(), '99999', '99999-0000-00002'); \
-             WITH load AS (INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, \
-                     office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load) \
-                 VALUES (1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 2, 2, 0, true) RETURNING id) \
-             INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key, \
-                 office_name, status_code, status_name, loaded_by_load_id) \
-             SELECT '99999', o.no, replace(o.no, '-', ''), '합성 중개사무소', '1', o.status, load.id \
-             FROM load, (VALUES ('99999-0000-00001', '영업중'), ('99999-0000-00002', '폐업')) AS o (no, status)",
-        )
-        .execute(&pool)
-        .await?;
+        let closed = organization(&pool, Kind::Business, "9999900002").await?;
+        sqlx::query("INSERT INTO member.nts_standing (organization_id, standing) VALUES ($1, 'closed')")
+            .bind(closed)
+            .execute(&pool)
+            .await?;
+        organization(&pool, Kind::Brokerage, "99999-0000-00002").await?;
+        let roster = load(&pool).await?;
+        roster_office(&pool, roster, "99999-0000-00001", "영업중").await?;
+        roster_office(&pool, roster, "99999-0000-00002", "폐업").await?;
 
         let old = |n: u128, author: Option<u128>, registration_no: Option<&str>, business_no: Option<&str>| OldListing {
             listing_id: Uuid::from_u128(100 + n),

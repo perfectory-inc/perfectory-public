@@ -116,8 +116,8 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
 
 /// The member service's terms: the browser asks `/api/member/<path>` and only these are relayed to
 /// `<api edge>/v1/<path>`: the published versions, and the drafts staff write and another staff member
-/// approves; and a member staff put in a brokerage office, or take out, on the documents they checked (their
-/// registration certificates among them); and customers' mail to the inquiry address, read alone. The member
+/// approves; and members' claims to an office or a business, their places in them and the documents they uploaded,
+/// which staff check and decide; and customers' mail to the inquiry address, read alone. The member
 /// API checks the staff roles and the two-person rule; this list only narrows what a signed-in browser can ask for.
 const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
     (
@@ -146,13 +146,14 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
         Method::POST,
         &[Literal("staff"), Literal("members"), Literal("lookup")],
     ),
+    // A member's places, one ended, and their documents.
     (
         Method::GET,
         &[
             Literal("staff"),
             Literal("members"),
             Uuid,
-            Literal("brokerages"),
+            OneOf(&["memberships", "documents"]),
         ],
     ),
     (
@@ -161,7 +162,7 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("staff"),
             Literal("members"),
             Uuid,
-            Literal("brokerages"),
+            Literal("memberships"),
         ],
     ),
     (
@@ -170,43 +171,23 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("staff"),
             Literal("members"),
             Uuid,
-            Literal("brokerages"),
+            Literal("memberships"),
             Uuid,
-            Literal("remove"),
+            Literal("end"),
         ],
     ),
-    (
-        Method::GET,
-        &[
-            Literal("staff"),
-            Literal("members"),
-            Uuid,
-            OneOf(&["businesses", "business-certificates", "business-documents"]),
-        ],
-    ),
+    // Claims to an office or a business: the list, one opened and decided, its earlier representatives asked about.
+    (Method::GET, &[Literal("staff"), Literal("claims")]),
+    (Method::GET, &[Literal("staff"), Literal("claims"), Uuid]),
+    (Method::POST, &[Literal("staff"), Literal("claims"), Uuid]),
     (
         Method::POST,
         &[
             Literal("staff"),
-            Literal("members"),
+            Literal("claims"),
             Uuid,
-            Literal("businesses"),
+            Literal("ask-representatives"),
         ],
-    ),
-    (
-        Method::POST,
-        &[
-            Literal("staff"),
-            Literal("members"),
-            Uuid,
-            Literal("businesses"),
-            Uuid,
-            Literal("remove"),
-        ],
-    ),
-    (
-        Method::GET,
-        &[Literal("staff"), Literal("business-requests")],
     ),
     // A direct listing's ownership documents, a title deed read and compared (owner 2026-12-21).
     (
@@ -218,22 +199,17 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("ownership"),
         ],
     ),
-    (
-        Method::POST,
-        &[
-            Literal("staff"),
-            Literal("business-requests"),
-            Uuid,
-            Literal("decision"),
-        ],
-    ),
-    // The papers whose resident registration numbers staff paint over themselves (owner 2026-12-23).
-    // Members' uploaded documents: the list, and one opened.
+    // Members' uploaded documents: the list, one opened, its numbers painted over, read again.
     (Method::GET, &[Literal("staff"), Literal("documents")]),
     (Method::GET, &[Literal("staff"), Literal("documents"), Uuid]),
     (
         Method::POST,
-        &[Literal("staff"), Literal("papers"), Uuid, Literal("mask")],
+        &[
+            Literal("staff"),
+            Literal("documents"),
+            Uuid,
+            OneOf(&["mask", "reading"]),
+        ],
     ),
     // Customers' mail to the inquiry address: a page of the list, and one mail as text.
     (Method::GET, &[Literal("staff"), Literal("inquiries")]),
@@ -487,21 +463,14 @@ mod tests {
         let member = "00000000-0000-5000-8000-000000000001";
         assert!(member_allowed(
             &Method::POST,
-            &format!("staff/members/{member}/brokerages/{member}/remove")
+            &format!("staff/members/{member}/memberships/{member}/end")
         ));
+        assert!(member_allowed(&Method::GET, "staff/claims"));
         assert!(member_allowed(
             &Method::POST,
-            &format!("staff/members/{member}/businesses/{member}/remove")
+            &format!("staff/claims/{member}/ask-representatives")
         ));
-        assert!(member_allowed(&Method::GET, "staff/business-requests"));
-        assert!(member_allowed(
-            &Method::GET,
-            &format!("staff/members/{member}/business-certificates")
-        ));
-        assert!(member_allowed(
-            &Method::GET,
-            &format!("staff/members/{member}/business-documents")
-        ));
+        assert!(!member_allowed(&Method::POST, "staff/claims"));
         assert!(member_allowed(
             &Method::GET,
             &format!("staff/listings/{member}/ownership")
@@ -509,10 +478,6 @@ mod tests {
         assert!(!member_allowed(
             &Method::GET,
             "staff/listings/not-an-id/ownership"
-        ));
-        assert!(member_allowed(
-            &Method::POST,
-            &format!("staff/business-requests/{member}/decision")
         ));
         assert!(member_allowed(&Method::GET, "staff/documents"));
         assert!(member_allowed(
@@ -522,14 +487,14 @@ mod tests {
         assert!(!member_allowed(&Method::GET, "staff/documents/not-an-id"));
         assert!(member_allowed(
             &Method::POST,
-            &format!("staff/papers/{member}/mask")
+            &format!("staff/documents/{member}/mask")
         ));
-        assert!(!member_allowed(&Method::POST, "staff/papers/a/mask"));
+        assert!(!member_allowed(&Method::POST, "staff/documents/a/mask"));
         assert!(member_allowed(&Method::GET, "staff/inquiries/abc123"));
         assert!(!member_allowed(&Method::GET, "staff/inquiries/a%2Fb"));
         assert!(!member_allowed(&Method::POST, "staff/inquiries/abc123"));
         assert!(
-            !member_allowed(&Method::POST, "staff/members/not-a-uuid/brokerages"),
+            !member_allowed(&Method::POST, "staff/members/not-a-uuid/memberships"),
             "a staff route takes a member id alone"
         );
     }

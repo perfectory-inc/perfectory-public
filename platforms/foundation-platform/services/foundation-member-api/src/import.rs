@@ -28,10 +28,12 @@ use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
 use crate::{
-    business::{self, BusinessStatus, NtsRegistry, Registered, NTS_VALIDATE_URL},
+    claim::office::roster_role,
     erasure::{self, ErasureLedger},
-    office::{ineligible, role},
-    papers::{open::Opener, Papers, S3Papers},
+    membership::Role,
+    nts::{BusinessStatus, NtsRegistry, Registered, NTS_VALIDATE_URL},
+    organization::{store::named, Kind},
+    papers::{open::Opener, reader::Textract, Papers, S3Papers},
     roster::PgRealEstateBrokerRoster,
     vault::{phone_digits, Vault},
     Queries,
@@ -217,7 +219,7 @@ pub struct Report {
     /// Of them, those staff must paint themselves.
     pub waiting_for_staff: u64,
     /// What reading the imported business certificates came to.
-    pub certificates: crate::certificate::ImportedReading,
+    pub certificates: crate::import_documents::ImportedReading,
     /// What giving the old listings their owners came to.
     pub listings: crate::import_listings::Owners,
 }
@@ -1057,58 +1059,54 @@ async fn broker_office(
     else {
         return Ok(Err("broker:no_match"));
     };
-    if ineligible(&found).is_some() {
+    // Only one the roster holds 영업중: a stopped or closed one is staff's to look at.
+    if found.office_status_name.as_deref() != Some("영업중") {
         return Ok(Err("broker:office_not_open"));
     }
-    let role = role(&found);
     let mut tx = pool.begin().await?;
-    sqlx::query(
-            "INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, $2, $3) \
-             ON CONFLICT (sigungu_code, registration_no) DO NOTHING",
-        )
-        .bind(Uuid::now_v7())
-        .bind(&sigungu_code)
-        .bind(&found.registration_no)
-        .execute(&mut *tx)
-        .await?;
-    let brokerage_id: Uuid = sqlx::query_scalar(
-            "SELECT brokerage_id FROM member.brokerage WHERE sigungu_code = $1 AND registration_no = $2",
-        )
-        .bind(&sigungu_code)
-        .bind(&found.registration_no)
-        .fetch_one(&mut *tx)
-        .await?;
-    let now: Option<(i32, bool)> = sqlx::query_as(
-            "SELECT version, active FROM member.brokerage_membership_current WHERE brokerage_id = $1 AND member_id = $2",
-        )
-        .bind(brokerage_id)
-        .bind(member_id)
-        .fetch_optional(&mut *tx)
-        .await?;
-    if now.is_some_and(|(_, active)| active) {
-        return Ok(Err("broker:already_held"));
-    }
-    sqlx::query(
-            "INSERT INTO member.brokerage_membership_version \
-             (brokerage_id, member_id, version, role, active, pending, verified_by, verified_roster_member_id) \
-             VALUES ($1, $2, $3, $4, true, false, 'gongzzang-import', $5)",
-        )
-        .bind(brokerage_id)
-        .bind(member_id)
-        .bind(now.map_or(1, |(version, _)| version + 1))
-        .bind(role)
-        .bind(found.roster_member_id)
-        .execute(&mut *tx)
-        .await?;
-    audit(
+    let organization_id = named(
         &mut tx,
-        member_id,
-        "create",
-        &json!({ "brokerage_id": brokerage_id, "role": role }),
+        Kind::Brokerage,
+        Some(&sigungu_code),
+        &found.registration_no,
     )
     .await?;
+    let (role, person) = (roster_role(&found), found.roster_member_id);
+    if !put_in(&mut tx, member_id, organization_id, role, person).await? {
+        return Ok(Err("broker:already_held"));
+    }
     tx.commit().await?;
     Ok(Ok(()))
+}
+
+/// Puts `member_id` in `organization_id` as `role` (`person` the roster's row of them), with its audit event, unless they
+/// are in an organization already.
+async fn put_in(
+    tx: &mut PgConnection,
+    member_id: Uuid,
+    organization_id: Uuid,
+    role: Role,
+    person: Option<i64>,
+) -> sqlx::Result<bool> {
+    let added = sqlx::query(
+        "INSERT INTO member.membership_version \
+                (organization_id, member_id, version, role, active, verified_through, roster_person_id) \
+         SELECT $1, $2, coalesce(max(version), 0) + 1, $3, true, 'import', $4 \
+         FROM member.membership_version WHERE organization_id = $1 AND member_id = $2 \
+         HAVING NOT EXISTS (SELECT FROM member.membership_current WHERE member_id = $2)",
+    )
+    .bind(organization_id)
+    .bind(member_id)
+    .bind(role)
+    .bind(person)
+    .execute(&mut *tx)
+    .await?;
+    if added.rows_affected() == 0 {
+        return Ok(false);
+    }
+    let after = json!({ "organization_id": organization_id, "role": role });
+    audit(tx, member_id, "create", &after).await?;
+    Ok(true)
 }
 
 /// Puts `member_id` in `old` as its 대표 when the tax office holds it open, or why not.
@@ -1139,15 +1137,15 @@ async fn business_office(
     let Some(business_no) = old.business_no.as_deref().and_then(business_digits) else {
         return Ok(Err("business:invalid_number"));
     };
-    let standing: Option<(i32, bool)> = sqlx::query_as(
-            "SELECT s.version, s.active FROM member.business_membership_current s \
-             JOIN member.business b USING (business_id) WHERE b.business_no = $1 AND s.member_id = $2",
-        )
-        .bind(&business_no)
-        .bind(member_id)
-        .fetch_optional(pool)
-        .await?;
-    if standing.is_some_and(|(_, active)| active) {
+    let held: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.membership_current m JOIN member.organization o USING (organization_id) \
+         WHERE m.member_id = $1 AND o.kind = 'business' AND o.registration_number = $2)",
+    )
+    .bind(member_id)
+    .bind(&business_no)
+    .fetch_one(pool)
+    .await?;
+    if held {
         return Ok(Err("business:already_held"));
     }
     match registry.status(&business_no).await {
@@ -1167,23 +1165,18 @@ async fn business_office(
         }
     }
     let mut tx = pool.begin().await?;
-    let business_id = business::business(&mut tx, &business_no).await?;
-    sqlx::query(
-            "INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by) \
-             VALUES ($1, $2, $3, true, 'gongzzang-import')",
-        )
-        .bind(business_id)
-        .bind(member_id)
-        .bind(standing.map_or(1, |(version, _)| version + 1))
-        .execute(&mut *tx)
-        .await?;
-    audit(
+    let organization_id = named(&mut tx, Kind::Business, None, &business_no).await?;
+    if !put_in(
         &mut tx,
         member_id,
-        "create",
-        &json!({ "business_id": business_id }),
+        organization_id,
+        Role::Representative,
+        None,
     )
-    .await?;
+    .await?
+    {
+        return Ok(Err("business:already_held"));
+    }
     tx.commit().await?;
     Ok(Ok(()))
 }
@@ -1237,7 +1230,7 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     let papers = Papers {
         store: Arc::new(S3Papers::new(&settings.papers).await?),
         opener: Opener::own()?,
-        reader: Arc::new(crate::certificate::Textract::new().await),
+        reader: Arc::new(Textract::new().await),
     };
     let tools = crate::import_documents::Tools {
         papers: &papers,

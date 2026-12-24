@@ -25,15 +25,22 @@ ERASE_GRANTS = {
     "GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase",
     "GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.consent TO foundation_member_erase",
-    "GRANT SELECT ON TABLE member.paper_masking TO foundation_member_erase",
+    "GRANT SELECT ON TABLE member.claim_decision, member.document_reading TO foundation_member_erase",
     "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
     "text, text, text, jsonb, jsonb, text, text, text, text, text, uuid) TO foundation_member_erase",
     "GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification, "
-    "member.notification_read, member.brokerage_membership_version, member.identity_verification, "
-    "member.brokerage_claim_failure, member.business_membership_version, member.listing_event, member.listing_report_event, "
-    "member.business_claim, member.business_claim_place, member.business_claim_decision, member.business_claim_review, "
-    "member.business_certificate, member.business_certificate_attempt, member.broker_document, member.listing_document, "
-    "member.title_deed_reading, member.title_deed_place, member.member_suspension, member.gongzzang_import TO foundation_member_erase",
+    "member.notification_read, member.membership_version, member.identity_verification, member.refused_attempt, "
+    "member.listing_event, member.listing_report_event, member.claim, member.document, member.listing_document, "
+    "member.member_suspension, member.gongzzang_import TO foundation_member_erase",
+}
+# How a claim stands (each move is a row of claim_decision too), when a paper's file was stored, a reading's start and
+# finish. All else is only added to.
+MEMBER_REWRITES = {
+    "GRANT UPDATE (state, state_reason, organization_id, power_of_attorney_id, seal_certificate_id) "
+    "ON TABLE member.claim TO foundation_member",
+    "GRANT UPDATE (stored_at) ON TABLE member.document TO foundation_member",
+    "GRANT UPDATE (started_at, finished_at, pages, unread_fields, unread_reason, waits_for, rules, held, read_values, address) "
+    "ON TABLE member.document_reading TO foundation_member",
 }
 IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing.
@@ -44,15 +51,12 @@ IMPORT_GRANTS = {
     "member.identity_verification, member.gongzzang_import TO foundation_member_import",
     # Their offices (owner 2026-12-21): the roster read, an office or business and a membership version added.
     "GRANT SELECT ON TABLE member.real_estate_broker_member, member.real_estate_broker_office, "
-    "member.brokerage_membership_current, member.business_membership_current TO foundation_member_import",
-    "GRANT SELECT, INSERT ON TABLE member.brokerage, member.business, member.brokerage_membership_version, "
-    "member.business_membership_version TO foundation_member_import",
+    "member.membership_current TO foundation_member_import",
+    "GRANT SELECT, INSERT ON TABLE member.organization, member.membership_version TO foundation_member_import",
     # Their old document photos (owner 2026-12-21).
-    "GRANT SELECT, INSERT ON TABLE member.business_certificate, member.broker_document, member.paper_masking "
-    "TO foundation_member_import",
+    "GRANT SELECT, INSERT ON TABLE member.document, member.document_reading TO foundation_member_import",
     # The old listings' owners: one function appends them, and no listing table is read or written.
-    "GRANT SELECT ON TABLE member.business_standing_current, member.real_estate_broker_lookup_load "
-    "TO foundation_member_import",
+    "GRANT SELECT ON TABLE member.organization_standing, member.organization_open TO foundation_member_import",
     "GRANT USAGE ON SCHEMA listing TO foundation_member_import",
     "GRANT EXECUTE ON FUNCTION listing.old_listing_gets_its_owner(uuid, uuid, uuid, uuid) TO foundation_member_import",
     "GRANT EXECUTE ON FUNCTION member.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean, "
@@ -69,12 +73,12 @@ RESTORE_CHECK_GRANTS = {
 # events reach it in its own inbox, member.listing_event and member.listing_report_event).
 OUTSIDE = set()
 RUNTIME_ROLE = "foundation_api"
-# The code server's observer executes the business claims' head (collect.observed_sources business_claims) and reads no
-# claim.
+# The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
+# and reads no address.
 OBSERVER_ROLE = "foundation_operator_requests"
 OBSERVER_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_operator_requests",
-    "GRANT EXECUTE ON FUNCTION member.business_claim_head() TO foundation_operator_requests",
+    "GRANT EXECUTE ON FUNCTION member.address_head() TO foundation_operator_requests",
 }
 # The roster lane, which runs as the runtime role, loads the member service's copy of the broker roster, and the listing
 # relay (foundation-api, through the role) adds the listing events to the member service's inbox; nothing else.
@@ -83,10 +87,11 @@ RUNTIME_GRANTS = {
     "GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member, "
     "member.real_estate_broker_lookup_load TO foundation_api",
     "GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api",
-    "GRANT SELECT (claim_id, address, recorded_at) ON TABLE member.business_claim TO foundation_api",
-    "GRANT SELECT, INSERT ON TABLE member.business_claim_place TO foundation_api",
-    "GRANT SELECT (document_id, address, recorded_at) ON TABLE member.title_deed_reading TO foundation_api",
-    "GRANT SELECT, INSERT ON TABLE member.title_deed_place TO foundation_api",
+    "GRANT SELECT, INSERT ON TABLE member.roster_gap TO foundation_api",
+    "GRANT SELECT (claim_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at) "
+    "ON TABLE member.claim TO foundation_api",
+    "GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at) "
+    "ON TABLE member.document_reading TO foundation_api",
     "GRANT INSERT ON TABLE member.listing_event, member.listing_report_event TO foundation_api",
 }
 
@@ -126,9 +131,12 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
                     *({role} for role in LISTING_ROLES)):
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
-    def test_on_it_the_member_role_adds_and_never_rewrites(self):
+    def test_on_it_the_member_role_adds_and_writes_again_only_what_is_named(self):
+        rewrites = {statement.rstrip(";") for _name, statement in statements()
+                    if grantees(statement) == {MEMBER_ROLE} and "UPDATE" in statement}
+        self.assertEqual(rewrites, MEMBER_REWRITES)
         for name, statement in statements():
-            if on_member(statement) and grantees(statement) == {MEMBER_ROLE}:
+            if on_member(statement) and grantees(statement) == {MEMBER_ROLE} and statement.rstrip(";") not in rewrites:
                 # Its audit door appends an audit event, as INSERT does.
                 self.assertRegex(statement, r"^GRANT ((USAGE|SELECT|INSERT) ON |EXECUTE ON FUNCTION member\.audit\()",
                                  f"{name}: {statement}")

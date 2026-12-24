@@ -110,7 +110,7 @@ pub async fn import_listings(
         .map(|member| member.user_id)
         .collect();
     let offices: Vec<(Uuid, String)> =
-        sqlx::query_as("SELECT brokerage_id, registration_no FROM member.brokerage")
+        sqlx::query_as("SELECT organization_id, registration_number FROM member.organization WHERE kind = 'brokerage'")
             .fetch_all(pool)
             .await?;
     let mut owners = Owners::default();
@@ -165,10 +165,12 @@ fn brokerage(offices: &[(Uuid, String)], registration_no: Option<&str>) -> Optio
 }
 
 async fn business(pool: &PgPool, business_no: Option<&str>) -> sqlx::Result<Option<Uuid>> {
-    sqlx::query_scalar("SELECT business_id FROM member.business WHERE business_no = $1")
-        .bind(business_no.and_then(business_digits))
-        .fetch_optional(pool)
-        .await
+    sqlx::query_scalar(
+        "SELECT organization_id FROM member.organization WHERE kind = 'business' AND registration_number = $1",
+    )
+    .bind(business_no.and_then(business_digits))
+    .fetch_optional(pool)
+    .await
 }
 
 /// Whether the daily hold would pause or close a listing of this office or business: by its own rule,
@@ -178,10 +180,7 @@ async fn stopped(
     brokerage: Option<Uuid>,
     business: Option<Uuid>,
 ) -> sqlx::Result<bool> {
-    let standing = lister_standing(pool, brokerage.as_slice(), business.as_slice()).await?;
-    Ok(["brokerages", "businesses"].iter().any(|kind| {
-        standing[kind]
-            .as_object()
-            .is_some_and(|held| held.values().any(|answer| answer != "open"))
-    }))
+    let lists_as: Vec<Uuid> = brokerage.into_iter().chain(business).collect();
+    let standing = lister_standing(pool, &lists_as).await?;
+    Ok(standing.values().any(|answer| *answer != "open"))
 }

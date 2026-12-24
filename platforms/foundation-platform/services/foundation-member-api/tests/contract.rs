@@ -4,8 +4,7 @@
 
 use std::error::Error;
 
-use foundation_member_api::{schema, Queries, CONTACT_COLUMNS, SEALED_COLUMNS};
-use serde_json::Value;
+use foundation_member_api::{schema, CONTACT_COLUMNS, SEALED_COLUMNS};
 
 /// The resources that hold a person's values: a contact, and a mail to the inquiry address.
 const PERSONAL: [&str; 3] = ["Contact", "StaffInquiryHead", "StaffInquiry"];
@@ -85,15 +84,6 @@ fn a_new_contact_writes_a_contacts_properties_with_their_marks() -> Result<(), B
             "NewContact.{name} is not Contact.{name}"
         );
     }
-    Ok(())
-}
-
-#[test]
-fn the_roster_is_named_by_the_contract() -> Result<(), Box<dyn Error>> {
-    assert!(Queries::from_contract(&schema()?).is_ok());
-    let mut wrong = schema()?;
-    wrong["x-member"]["roster"]["office"] = Value::from("catalog.office; DROP TABLE x");
-    assert!(Queries::from_contract(&wrong).is_err());
     Ok(())
 }
 

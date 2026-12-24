@@ -4,57 +4,6 @@
  */
 
 export interface paths {
-    "/v1/brokerage-invites/{code}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 초대 코드가 부르는 사무소: 합류 전에 회원이 확인한다. 없는 코드는 하루 실패 수에 센다. */
-        get: operations["invitedBrokerage"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/brokerage-invites/{code}/join": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 초대 코드로 사무소에 합류한다. 코드가 대표의 동의라서 대표가 받는 단계는 없다. 적은 이름은 가입 때 본인인증한 이름과 같아야 하고, 그 이름이 명부의 그 사무소에 있으면 명부의 직위로, 없으면 중개보조원으로 시작하고, 직위는 대표가 바꾼다. 이미 소속이면 그대로 답한다. */
-        post: operations["joinBrokerage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/brokerages/{brokerage_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 중개사무소 하나와 지금 소속된 회원. 상호와 영업 상태는 중개사 명부의 것. */
-        get: operations["brokerage"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/consents/actions/{action}": {
         parameters: {
             query?: never;
@@ -158,6 +107,126 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/invites/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 초대 코드가 부르는 사무소. 들어가기 전에 확인한다. 없는 코드는 하루 실패 수에 센다. */
+        get: operations["invitedTo"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/invites/{code}/join": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 초대 코드로 들어온다. 명부에 있으면 명부의 직위로, 없으면 중개보조원으로 시작한다. 이미 소속이면 그대로 답한다. */
+        post: operations["join"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 나의 신청들, 새것부터 20건. */
+        get: operations["myClaims"];
+        put?: never;
+        /** 신청한다. 같은 곳의 기다리는 신청이 있으면 그 신청을 답한다. 아직 명부에 없는 번호의 중개사무소는 `checking` 으로 받아 두고, 명부에 오르면 저절로 정하고 알린다. 막힌 신청도 200 이고 `state` 가 `refused` 다(하루 실패 수에 센다). */
+        post: operations["claimOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/claims/{claim_id}/papers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 맞지 않았던 위임장이나 인감증명서만 바꿔 다시 낸다. 직원 확인으로 돌아간다. */
+        post: operations["replaceClaimPapers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 서류 하나를 올린다. 바로 답하고 뒤에서 읽는다. 주민등록번호 뒤 여섯 자리를 칠한 그림만 보관한다. 같은 파일이면 앞의 서류를 답한다. */
+        post: operations["uploadDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 내가 올린 서류 하나의 지금 상태와, 사업자등록증이면 읽은 값. */
+        get: operations["myDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/memberships": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 부른 회원의 지금 소속들. */
+        get: operations["myMemberships"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/members/me": {
         parameters: {
             query?: never;
@@ -172,162 +241,6 @@ export interface paths {
         post: operations["signUp"];
         /** 탈퇴: 삭제 원장에 요청을 남기고 탈퇴 판을 쌓는다. 이때부터 회원은 없는 사람이다. 연락처·관심·알림·사무소 소속은 정해 둔 기간(privacy-retention 계약의 `after_leave_days`) 동안 누구에게도 보이지 않게 두었다가 매일 도는 삭제 run 이 지운다. */
         delete: operations["leave"];
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/members/me/brokerages": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 부른 회원이 지금 소속된 사무소들(대표·소속 공인중개사·중개보조원). */
-        get: operations["myBrokerages"];
-        put?: never;
-        /** 대표의 사무소 인증: 가입 때 본인인증한 이름과 같은 대표자명과 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 이미 그렇게 서 있으면 그대로 답한다. 소속 공인중개사·중개보조원은 이 길이 아니라 사무소 초대 코드로 든다. */
-        post: operations["claimBrokerage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/members/me/brokerages/{brokerage_id}/invite": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 대표가 사무소의 지금 초대 코드를 본다(복사해 건넨다). 없거나 기한(x-member.invites.days)이 지났으면 새로 만든다. */
-        get: operations["brokerageInvite"];
-        put?: never;
-        /** 대표가 초대 코드를 다시 만든다. 옛 코드는 바로 받지 않는다. 감사 기록 하나를 남긴다. */
-        post: operations["remakeBrokerageInvite"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/members/me/brokerages/{brokerage_id}/members": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 대표가 사무소의 지금 소속 인원을 본다(대표 먼저). 각자 가린 이메일을 같이 준다. 감사 기록 하나를 남긴다. */
-        get: operations["officeMembers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/members/me/brokerages/{brokerage_id}/members/{member_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 대표가 소속 인원의 직위(소속 공인중개사·중개보조원)를 정한다. 명부와 달라도 막지 않는다. 누가 언제 정했는지 새 판과 감사 기록에 남는다. */
-        post: operations["setOfficeMemberRole"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/members/me/brokerages/{brokerage_id}/members/{member_id}/remove": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 대표가 소속 인원을 내보낸다. 누가 언제 했는지 새 판과 감사 기록에 남는다. */
-        post: operations["removeOfficeMember"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/members/me/business-certificates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 사업자등록증 사진(JPEG·PNG·PDF, 10MB 까지)을 올리면 한 번 읽어 등록번호·상호·개업일·사업장 주소·업태·종목을 답한다. 사업자 인증 신청 칸을 채우는 데 쓴다(신청은 POST /v1/members/me/businesses). 같은 사진을 다시 올리면 앞서 읽은 것을 답하고 세지 않는다. 하루에 읽는 쪽수(x-member.papers)를 다 썼으면 읽지 않고 받아 둔다. 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 회원과 함께 지워진다. */
-        post: operations["uploadBusinessCertificate"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/members/me/business-claims": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 부른 회원의 최근 사업자 인증 신청 열 건과 각각의 결과, 새것부터. */
-        get: operations["myBusinessClaims"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/members/me/business-documents": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 회사 담당자(대표가 아닌 사람)가 사업자 인증 신청에 낼 위임장(`power_of_attorney`) 또는 대표의 인감증명서(`seal_certificate`), 직거래 매물을 올린 사람이 그 매물의 등기부(`title_deed`, 등기사항증명서) 사진(JPEG·PNG·PDF, 10MB 까지)을 올린다. 신청(POST /v1/members/me/businesses 의 agent)에 그 id 를 넣거나 `listing_id` 로 자기 매물에 붙이면 직원이 본다. 등기부는 `listing_id` 가 꼭 있고, Textract 가 소재지·소유자를 읽어 직원 카드에 보인다(`GET /v1/staff/listings/{listing_id}/ownership`). 같은 파일을 다시 올리면 전에 남긴 것의 id 와 종류를 돌려준다. 사진은 회원과 함께 지워지고, 붙은 매물이 모두 닫히고 낸 사업자 신청이 모두 직원 결정된 지 30일 뒤에도 지워진다(신청과 결정 기록은 남는다). 올린 그대로는 남기지 않는다: 쪽마다 그림으로 바꿔 주민등록번호의 뒤 6자리를 칠한 것만 남기고, 번호는 앞 7자리까지만 회원의 키로 봉인해 남긴다. */
-        post: operations["uploadBusinessDocument"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/members/me/businesses": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 부른 회원이 지금 대표로 인증된 사업자들. */
-        get: operations["myBusinesses"];
-        put?: never;
-        /** 사업자 인증 신청: 국세청 진위확인으로 사업자번호·개업일·대표자명(대표 본인이면 가입 때 본인인증한 이름과 같아야 한다)·상호·사업장 주소를 모두 맞추고(상호·주소·법인등록번호가 다르면 함께 낸 등록증이 근거가 된다) 계속사업자면 신청을 남긴다(202, 확인 중). 주소를 장소로 놓은 뒤 몇 분 안에 대표로 들거나, 중개사무소라 거절되거나, 다른 대표가 있어 직원 확인으로 간다(GET /v1/members/me/business-claims). 이미 대표로 서 있으면 그 소속을 답한다. */
-        post: operations["claimBusiness"];
-        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -522,6 +435,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/organizations/{organization_id}/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 대표가 지금 초대 코드를 본다. 없거나 기한이 지났으면 새로 만든다. */
+        get: operations["invite"];
+        put?: never;
+        /** 대표가 초대 코드를 다시 만든다. 옛 코드는 바로 끝난다. */
+        post: operations["remakeInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 대표가 함께하는 사람들을 본다(대표 먼저, 그다음 들어온 순). 감사 기록 하나를 남긴다. */
+        get: operations["organizationMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/members/{member_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 대표가 내보내거나, 회원이 스스로 나간다(`member_id` 가 나일 때, 대표도 된다). 마지막 사람이 나가면 조직의 매물이 보이지 않는다. */
+        delete: operations["endMembership"];
+        options?: never;
+        head?: never;
+        /** 대표가 역할을 정한다. 명부와 달라도 막지 않는다. */
+        patch: operations["setMemberRole"];
+        trace?: never;
+    };
     "/v1/sign-in/idp": {
         parameters: {
             query?: never;
@@ -590,15 +556,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/staff/business-requests": {
+    "/v1/staff/claims": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 직원 확인을 기다리는 사업자 인증 신청들(represented 시험 회원이 신청했는데 다른 회원이 이미 대표, `address_unchecked` 주소를 못 맞췄는데 중개사무소 신호가 있음, `named_in_building` 같은 건물 영업중 중개사무소의 명부 대표가 본인, delegated 회사 담당자가 위임장·인감증명서를 냄 — documents 의 id 를 GET /v1/staff/members/{member_id}/business-documents 에서 연다, unconfirmed 국세청이 확인하지 않은 칸을 등록증에서도 읽지 못해 사진을 봐야 함), 오래된 것부터. */
-        get: operations["staffBusinessRequests"];
+        /** 직원이 신청들을 본다. 기다리는 것은 오래된 것부터, 그 밖은 새것부터. */
+        get: operations["staffClaims"];
         put?: never;
         post?: never;
         delete?: never;
@@ -607,7 +573,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/staff/business-requests/{claim_id}/decision": {
+    "/v1/staff/claims/{claim_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원이 신청 하나를 연다. */
+        get: operations["staffClaim"];
+        put?: never;
+        /** 직원이 기다리는 신청을 정한다. 회원과, 끝난 앞 대표에게 알림이 간다. */
+        post: operations["staffDecideClaim"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/claims/{claim_id}/ask-representatives": {
         parameters: {
             query?: never;
             header?: never;
@@ -616,8 +600,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 직원이 서류를 확인하고 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. 받으면 그 회원이 사업자를 이어받고(쥐고 있던 회원은 빠지고 알림 `business_taken_over`), 거절하면 아무 자리도 없다. 어느 쪽이든 신청한 회원에게 알림(`business_claim_approved`·`business_claim_refused`)이 간다. 근거 메모가 남고, 감사 기록 하나를 쓴다. */
-        post: operations["staffDecideBusinessRequest"];
+        /** 앞 대표들이 여전히 대표인지 국세청에 다시 묻는다. */
+        post: operations["staffAskRepresentatives"];
         delete?: never;
         options?: never;
         head?: never;
@@ -631,7 +615,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원이 올라온 서류들을 본다, 새것부터. 신청이나 매물에 아직 쓰이지 않은 것도 나오고, 탈퇴한 회원의 것과 지운 것은 나오지 않는다. 회원의 이름이 나오므로 볼 때마다 감사 기록 하나를 남긴다. */
+        /** 직원이 올라온 서류들을 본다, 새것부터. 신청이나 매물에 아직 쓰이지 않은 것도 나오고, 탈퇴한 회원의 것과 지운 것은 나오지 않는다. 올린 회원의 이름이 나오므로 볼 때마다 감사한다. */
         get: operations["staffDocuments"];
         put?: never;
         post?: never;
@@ -652,6 +636,40 @@ export interface paths {
         get: operations["staffDocument"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/documents/{document_id}/mask": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원이 주민등록번호 뒤 여섯 자리를 칠한다. 칠한 그림만 남고 앞의 그림은 지워진다. */
+        post: operations["staffMaskDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/documents/{document_id}/reading": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원이 서류를 다시 읽게 한다. 보관된 그림을 읽고, 이미 정한 신청과 매물은 바뀌지 않는다. */
+        post: operations["staffReadDocumentAgain"];
         delete?: never;
         options?: never;
         head?: never;
@@ -699,7 +717,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 직원이 직거래 매물의 소유 확인 서류(올린 등기부, 대리인이면 위임장·인감증명서)를 본다: 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다), 등기부는 Textract 가 읽은 소재지(배치된 `place_id`)·소유자 대조(본인인증 실명·사업자 대표·법인등록번호)·근거 상자. 결정은 직원이 한다. 볼 때마다 감사한다. */
+        /** 직원이 직거래 매물의 소유 확인 서류들을 연다, 새것부터 100장. 견준 것은 이 매물의 것만 싣는다. 여기서 등기부를 열어야 매물을 게시할 수 있다. 결정은 직원이 하고, 볼 때마다 감사한다. */
         get: operations["staffListingOwnership"];
         put?: never;
         post?: never;
@@ -726,50 +744,15 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/staff/members/{member_id}/brokerages": {
+    "/v1/staff/members/{member_id}/documents": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 회원 하나의 지금 사무소 소속. */
-        get: operations["staffMemberBrokerages"];
-        put?: never;
-        /** 직원이 서류를 확인하고 회원을 사무소에 넣는다(대표 승인 없이 바로 소속, 사무소가 없으면 만든다). 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. 이미 그 역할로 속해 있으면 그대로 답한다. */
-        post: operations["staffPlaceInBrokerage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/staff/members/{member_id}/brokerages/{brokerage_id}/remove": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 직원이 서류를 확인하고 회원을 사무소에서 뺀다. 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. */
-        post: operations["staffRemoveFromBrokerage"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/staff/members/{member_id}/business-certificates": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 직원이 회원이 올린 사업자등록증을 본다: 최신 100장, 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다)와 읽은 것. 볼 때마다 감사한다. */
-        get: operations["staffMemberBusinessCertificates"];
+        /** 직원이 회원 하나의 서류들을 연다, 새것부터 100장. */
+        get: operations["staffMemberDocuments"];
         put?: never;
         post?: never;
         delete?: never;
@@ -778,42 +761,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/staff/members/{member_id}/business-documents": {
+    "/v1/staff/members/{member_id}/memberships": {
         parameters: {
             query?: never;
             header?: never;
             path?: never;
             cookie?: never;
         };
-        /** 직원이 회원의 서류(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류)를 본다: 최신 100장, 각 쪽을 5분 동안 여는 서명 링크(주민등록번호 뒤 6자리는 칠해져 있다). 볼 때마다 감사한다. */
-        get: operations["staffMemberBusinessDocuments"];
+        /** 직원이 회원의 소속들을 본다(지금 것 먼저, 끝난 것도). */
+        get: operations["staffMemberships"];
         put?: never;
-        post?: never;
+        /** 직원이 회원을 조직에 넣는다. 조직이 없으면 만들고, 이미 그렇게 서 있으면 그대로 답한다. 끝난 소속도 이것으로 되돌린다. */
+        post: operations["staffPlace"];
         delete?: never;
         options?: never;
         head?: never;
         patch?: never;
         trace?: never;
     };
-    "/v1/staff/members/{member_id}/businesses": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 회원 하나가 지금 대표로 있는 사업자들. */
-        get: operations["staffMemberBusinesses"];
-        put?: never;
-        /** 직원이 서류(사업자등록증·대표 신분)를 확인하고 회원을 사업자의 대표로 넣는다(국세청 조회가 안 될 때, 사업자가 없으면 만든다). 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. 이미 대표면 그대로 답한다. */
-        post: operations["staffPlaceInBusiness"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/staff/members/{member_id}/businesses/{business_id}/remove": {
+    "/v1/staff/members/{member_id}/memberships/{organization_id}/end": {
         parameters: {
             query?: never;
             header?: never;
@@ -822,8 +788,8 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 직원이 서류를 확인하고 회원을 사업자의 대표에서 뺀다. 근거 메모는 소속 판에 남고, 감사 기록 하나를 쓴다. */
-        post: operations["staffRemoveFromBusiness"];
+        /** 직원이 회원의 소속을 끝낸다. */
+        post: operations["staffEndMembership"];
         delete?: never;
         options?: never;
         head?: never;
@@ -841,40 +807,6 @@ export interface paths {
         put?: never;
         /** 직원이 회원을 정지하거나 정지를 푼다. 다음 요청부터 그 회원은 회원·매물 서비스에서 회원이 아니고, 새 로그인과 로그인 갱신도 거절된다. 까닭은 판에 남고 감사 기록에는 판 번호만 싣는다. 이미 그 상태면 판을 더하지 않는다. */
         post: operations["staffSuspendMember"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/staff/papers": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** 직원이 가려야 하는 서류들: 기계가 못 읽었거나 주민등록번호를 다 가렸는지 확신하지 못한 것, 오래된 것부터 20장. 각 쪽을 5분 동안 여는 서명 링크가 있고, 그 쪽은 아직 가려지지 않았다. 볼 때마다 감사한다. */
-        get: operations["staffWaitingPapers"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/staff/papers/{paper_id}/mask": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 직원이 서류에 상자를 그려 까맣게 칠한다. 칠한 쪽만 보관되고 칠하기 전 쪽은 바로 지워진다. 보이는 주민등록번호가 없으면 상자 없이 보낸다. 이미 가린 서류에도 더 칠할 수 있다. 감사 기록 하나를 쓴다. */
-        post: operations["staffMaskPaper"];
         delete?: never;
         options?: never;
         head?: never;
@@ -902,179 +834,47 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @description 플랫폼에 들어온 중개사무소 하나. 상호와 영업 상태는 중개사 명부의 현재 행에서 읽는다. */
-        Brokerage: {
-            /**
-             * Format: uuid
-             * @description 중개사무소 id (UUID v7).
-             */
-            brokerage_id: string;
-            /** @description 명부에 현재 행이 있다. */
-            in_roster: boolean;
-            /** @description 지금 소속된 회원. */
-            members: components["schemas"]["BrokerageMembership"][];
-            /** @description 상호. 명부에 없으면 null. */
-            office_name: string | null;
-            /** @description 중개사무소 등록번호 (명부 키, 법정 게시 정보). */
-            registration_no: string;
-            /** @description 등록한 시군구 코드 (명부 키). */
-            sigungu_code: string;
-            /** @description 명부의 영업 상태 코드. */
-            status_code: string | null;
-            /** @description 명부의 영업 상태 이름 (영업·휴업·폐업 등). */
-            status_name: string | null;
+        /** @description 신청을 받는다. */
+        Approval: {
+            /** @description 참이면 앞 대표들을 끝내고 받는다. 거짓이면 모두 대표로 둔다. */
+            end_earlier_representatives: boolean;
+            end_reason?: null | components["schemas"]["EndReason"];
+            /** @description 본 모습의 지문. */
+            fingerprint: string;
+            /** @description 확인한 서류와 방법. 개인정보는 적지 않는다. */
+            note: string;
         };
-        /** @description 대표의 사무소 인증: 가입 때 본인인증한 이름과 중개사무소 등록번호로 중개사 명부에서 본인을 찾는다. 명부의 그 사무소 대표면 대표로 든다. 소속 공인중개사·중개보조원은 사무소 초대 코드로 든다(BrokerageJoin). */
-        BrokerageClaim: {
-            /** @description 중개사무소 등록번호 (법정 게시 정보). */
-            registration_no: string;
-            /** @description 사무소 대표자명, 곧 신청하는 회원의 이름. 가입 때 본인인증한 이름과 같아야 하고(띄어쓰기는 따지지 않는다), 이 이름을 명부에서 찾는다. 남기지 않는다. */
-            representative_name: string;
-        };
-        /** @description 사무소의 지금 초대 코드. 대표만 본다. 공짱 화면은 이 코드로 초대 링크를 만들고 코드도 함께 보여 손으로 칠 수 있게 한다. 다시 만들면 옛 코드는 바로 받지 않는다. */
-        BrokerageInvite: {
-            /**
-             * Format: uuid
-             * @description 중개사무소 id.
-             */
-            brokerage_id: string;
-            /** @description 초대 코드: 헷갈리는 글자(I·L·O·U) 없는 8자. 새었다 싶으면 대표가 다시 만든다. */
-            code: string;
-            /**
-             * Format: date-time
-             * @description 이 코드가 끝나는 때(x-member.invites.days). 그 뒤 대표가 보면 새 코드를 만든다.
-             */
-            expires_at: string;
-            /**
-             * Format: date-time
-             * @description 이 코드를 만든 때.
-             */
-            made_at: string;
-        };
-        /** @description 사무소 초대 코드로 합류: 코드가 대표의 동의라서 대표가 받는 단계는 없다. 가입 때 본인인증한 이름이 중개사 명부의 그 사무소에 있으면 명부의 직위(소속 공인중개사·중개보조원)로, 없으면 중개보조원으로 시작하고, 직위는 대표가 정한다. */
-        BrokerageJoin: {
-            /** @description 합류하는 회원의 이름. 가입 때 본인인증한 이름과 같아야 하고(띄어쓰기는 따지지 않는다), 이 이름을 명부에서 찾는다. 남기지 않는다. */
-            name: string;
-        };
-        /** @description 회원 하나가 중개사무소 하나에 속함. 이름은 명부에 있고 여기에 싣지 않는다. */
-        BrokerageMembership: {
-            /**
-             * Format: uuid
-             * @description 중개사무소 id.
-             */
-            brokerage_id: string;
-            /**
-             * Format: uuid
-             * @description 회원 id.
-             */
-            member_id: string;
-            /**
-             * Format: uuid
-             * @description 사무소의 대표 회원 id, 없으면 null: 중개보조원이 올린 매물의 담당자는 대표다. 매물 서비스가 소속 하나를 묻는 답에만 싣는다.
-             */
-            representative_member_id?: string | null;
-            /**
-             * @description 사무소에서의 역할: 대표, 소속 공인중개사, 중개보조원.
-             * @enum {unknown}
-             */
-            role: "representative" | "broker" | "assistant";
-            /**
-             * Format: date-time
-             * @description 이 소속이 지금 모습이 된 때.
-             */
-            since: string;
-            /** @description 명부가 사무소를 휴업·휴업연장·업무정지로 두거나, 있던 사무소를 빠뜨렸다: 새 매물을 올리지 못한다. 매물 서비스가 소속 하나를 묻는 답에만 싣는다. */
-            suspended?: boolean;
-        };
-        /** @description 대표가 소속 인원의 직위를 정한다. 명부와 달라도 막지 않는다. */
-        BrokerageRoleChange: {
-            /**
-             * @description broker 소속 공인중개사, assistant 중개보조원.
-             * @enum {unknown}
-             */
-            role: "broker" | "assistant";
-        };
-        /** @description 회사 담당자의 사업자 인증 신청 쪽(인증 브리프 12.0z, 사장 12-02): 국세청이 신청의 대표자명을 맞다 하면 직원이 위임장과 인감증명서를 보고 받거나 거절한다. 서류는 POST /v1/members/me/business-documents 로 먼저 올린 이 회원의 것이어야 한다. */
-        BusinessAgent: {
-            /**
-             * Format: uuid
-             * @description 올린 위임장(kind power_of_attorney)의 id.
-             */
-            power_of_attorney: string;
-            /**
-             * Format: uuid
-             * @description 올린 대표의 인감증명서(kind seal_certificate)의 id.
-             */
-            seal_certificate: string;
-        };
-        /** @description 회원이 올린 사업자등록증 사진 하나와 Amazon Textract 로 한 번 읽은 것. 사업자 인증 신청 칸을 채우는 데 쓰고, 업태·종목은 국세청 API 에 없어 공장 정보로 남긴다. 대표자 생년월일·주민번호와 사진의 글은 남기지 않는다. 사진은 회원의 데이터 키 옆(DB 백업 밖)에 두고 탈퇴하면 지운다. */
-        BusinessCertificate: {
-            /** @description 사업장 소재지. 못 읽었으면 null. */
+        /** @description 사업자등록증에서 읽은 값. 신청 칸을 채우는 데 쓴다. */
+        CertificateReading: {
+            /** @description 사업장 소재지. */
             address: string | null;
-            /** @description 읽은 등록번호 10자리. 못 읽었으면 null. */
-            business_no: string | null;
-            /**
-             * Format: uuid
-             * @description 등록증 id (UUID v7).
-             */
-            certificate_id: string;
-            /** @description 법인등록번호 13자리(하이픈 없이). 개인사업자이거나 못 읽었으면 null. */
-            corp_no: string | null;
-            /** @description 종목, 적힌 그대로. */
+            /** @description 법인등록번호 13자리. */
+            corporate_registration_number: string | null;
+            /** @description 종목들. */
             items: string[];
-            /** @description 업태, 적힌 그대로. */
-            sectors: string[];
             /**
              * Format: date
-             * @description 개업연월일. 못 읽었으면 null.
+             * @description 개업일.
              */
-            start_date: string | null;
-            /** @description 상호(법인은 법인명). 못 읽었으면 null. */
-            trade_name: string | null;
-            /**
-             * @description 등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음. 읽었으면 null.
-             * @enum {unknown}
-             */
-            unread_reason: "no_text" | "no_number" | null;
-            /** @description 신뢰도가 x-member.certificates.confidence_floor 보다 낮은 줄에서 읽은 칸(업태·종목은 첫 줄): 회원이 사진과 맞춰 확인한다. */
-            unsure: ("business_no" | "trade_name" | "corp_no" | "start_date" | "address" | "sectors" | "items")[];
-        };
-        /** @description 사업자 인증 신청: 국세청 사업자등록 진위확인에 사업자번호·개업일·대표자명·상호·사업장 주소를 함께 보내 맞춰 보고, 계속사업자여야 한다. 사업자번호·개업일·대표자명은 맞아야(valid 01) 한다. 상호·주소·법인등록번호는 이 사업자의 등록증을 함께 내면(certificate_id) 국세청이 확인하지 않아도 받고, 등록증 없이 손으로 적었으면 맞아야 한다. 대표 본인의 신청이면 대표자명이 가입 때 본인인증한 이름과 같아야 하고, 신청 때 본인인증을 다시 하지 않는다(이름을 바꿨거나 이름이 남아 있지 않으면 본인인증을 다시 한다). 상호와 주소는 사업자등록증에 적힌 그대로 적는다(국세청은 주소의 공백, 상호의 앞뒤 공백과 (주)·주식회사만 무시한다. 상호의 가운데 공백과 주소 끝 괄호는 뺀 것도 함께 물어, 국세청이 맞다고 한 쪽을 신청에 남긴다). 맞으면 신청이 '확인 중'으로 남고, 주소를 장소로 놓아 중개사무소인지 본 뒤 대표로 든다(BusinessClaimState). */
-        BusinessClaim: {
-            /** @description 사업자등록증의 사업장 소재지, 적힌 그대로(동·층·호까지). 맞으면 사업자 정보로 신청에 남는다. */
-            address: string;
-            /** @description 회사 담당자(대표가 아닌 사람)의 신청: 위임장·인감증명서. 있으면 대표자명을 본인인증한 이름과 견주지 않고, 국세청이 맞다 하면 직원이 서류를 확인한다(delegated). 대표 본인이면 뺀다. */
-            agent?: components["schemas"]["BusinessAgent"];
-            /** @description 사업자등록번호 10자리(하이픈 없이). */
-            business_no: string;
-            /**
-             * Format: uuid
-             * @description 칸을 채운 등록증(POST /v1/members/me/business-certificates 의 답)의 id. 신청에 남아 직원이 그 등록증을 신청과 함께 보고, 국세청이 확인하지 않은 칸의 근거가 된다. 이 회원의 것이어야 한다. 손으로 적었으면 뺀다.
-             */
-            certificate_id?: string;
-            /** @description 법인이면 사업자등록증의 법인등록번호 13자리(하이픈 있어도 됨). 있으면 국세청 진위확인에 같이 보내(corp_no) 맞아야 하고, 신청에 남아 직거래 매물 등기부의 법인 소유자와 맞춘다. 개인사업자면 뺀다. */
-            corp_no?: string;
-            /** @description 사업자등록증의 주종목(첫 종목), 적힌 그대로. main_sector 와 같이 다룬다(b_type). */
-            main_item?: string;
-            /** @description 사업자등록증의 주업태(첫 업태), 적힌 그대로. 있으면 국세청 진위확인에 같이 보내고(b_sector), 맞지 않아도 거절하지 않고 빼고 다시 묻는다. 국세청이 맞다 한 것만 신청에 남는다. 부동산 중개면 중개사무소로 판정한다. */
-            main_sector?: string;
-            /** @description 사업자등록증의 대표자명, 적힌 그대로. 대표 본인이면 가입 때 본인인증한 이름과 같아야 한다(띄어쓰기는 따지지 않는다). 국세청에 이 이름으로 묻고, 잠근 값(해시)만 남긴다. */
-            representative_name: string;
-            /**
-             * Format: date
-             * @description 사업자등록증의 개업일. 맞으면 사업자 정보로 신청에 남는다.
-             */
-            start_date: string;
-            /** @description 사업자등록증의 상호, 적힌 그대로. 맞으면 사업자 정보로 신청에 남는다. */
-            trade_name: string;
-        };
-        /** @description 국세청이 맞다고 한 사업자 인증 신청 하나와 그 결과. checking 은 주소를 장소로 놓는 몇 분 동안이고, 그다음 하나로 정해진다: joined 대표로 들었다, broker_office 국세청이 확인한 주업태·주종목이 부동산 중개이거나, 영업 중인 중개사무소와 같은 건물이고 상호에 '공인중개사사무소'·'부동산중개'가 있어 거절했다(중개사무소 인증으로 안내), represented 시험 회원이 신청했는데 다른 대표가 있어 직원 확인을 기다린다(회원의 신청은 국세청이 맞다고 한 대표가 사업자를 이어받고 옛 대표는 빠지며 알림을 받는다, 사장 12-02), address_unchecked 주소를 장소로 놓지 못했는데 상호에 그 문자가 있거나 본인이 명부의 대표라 직원 확인을 기다린다, named_in_building 같은 건물 영업 중인 중개사무소의 명부 대표가 본인이라 직원 확인을 기다린다, delegated 회사 담당자의 신청이라 직원이 위임장·인감증명서를 확인한다, unconfirmed 국세청이 확인하지 않은 상호·주소·법인등록번호를 등록증에서도 읽지 못해 직원이 사진을 본다(더 선명한 사진으로 다시 신청해도 된다). 직원 확인을 기다리던 신청은 직원이 받으면 joined, 거절하면 refused 가 된다. */
-        BusinessClaimState: {
+            opened_on: string | null;
             /** @description 사업자등록번호 10자리. */
-            business_no: string;
+            registration_number: string | null;
+            /** @description 대표자 이름들. */
+            representatives: string[];
+            /** @description 참이면 "외 1명"처럼 적혀 대표 이름이 다 나오지 않았다. */
+            representatives_missing: boolean;
+            /** @description 업태들. */
+            sectors: string[];
+            /** @description 상호. */
+            trade_name: string | null;
+            /** @description 흐리게 읽힌 칸. 회원이 등록증과 맞춰 본다. */
+            unsure: components["schemas"]["DocumentField"][];
+        };
+        /** @description 나의 신청 하나. */
+        Claim: {
             /**
              * Format: uuid
-             * @description 신청 id (UUID v7).
+             * @description 신청 id.
              */
             claim_id: string;
             /**
@@ -1084,134 +884,60 @@ export interface components {
             claimed_at: string;
             /**
              * Format: date-time
-             * @description 정해진 때(직원이 정했으면 그때). checking 이면 null.
+             * @description 정해진 때. 아직이면 null.
              */
             decided_at: string | null;
+            /** @description 국세청 기록과 다른 칸. `next_step` 이 `check_values` 일 때만 있다. 앞의 셋(번호·개업일·대표자)이면 그 가운데 하나가 다르다. */
+            differing_fields: components["schemas"]["DocumentField"][];
+            /** @description 갈래. */
+            kind: components["schemas"]["OrganizationKind"];
+            /** @description 사무소나 회사의 이름. 바로 막힌 신청이면 null. */
+            name: string | null;
+            next_step: null | components["schemas"]["ClaimNextStep"];
             /**
-             * @description checking 확인 중, joined 대표로 듦, broker_office 중개사무소라 거절, represented 시험 회원의 신청이고 다른 대표가 있어 직원 확인(회원의 신청은 이어받음), address_unchecked 주소를 확인하지 못해 직원 확인, named_in_building 같은 건물 중개사무소의 대표로 명부에 있어 직원 확인, delegated 담당자 신청이라 위임장·인감증명서 직원 확인, unconfirmed 등록증을 읽지 못해 직원 확인, refused 직원이 서류를 보고 거절.
-             * @enum {unknown}
+             * Format: uuid
+             * @description 들어간 조직 id. `joined` 일 때만 있다.
              */
-            state: "checking" | "joined" | "broker_office" | "represented" | "address_unchecked" | "named_in_building" | "delegated" | "unconfirmed" | "refused";
-            /** @description 상호: 국세청이 확인한 것이나 등록증에 적힌 것. */
-            trade_name: string;
+            organization_id: string | null;
+            /** @description 상태. */
+            state: components["schemas"]["ClaimState"];
         };
-        /** @description 회사 담당자가 올린 서류 하나(위임장 또는 인감증명서). 읽지 않고, 회원의 데이터 키 옆(DB 백업 밖)에 두고 탈퇴하면 지운다. */
-        BusinessDocument: {
-            /**
-             * Format: uuid
-             * @description 서류 id (UUID v7). 신청의 agent 에 넣는다.
-             */
-            document_id: string;
-            /** @description power_of_attorney 위임장, seal_certificate 대표의 인감증명서, title_deed 직거래 매물의 등기부. 같은 파일을 전에 올렸으면 그때의 종류. */
-            kind: string;
-        };
-        /** @description 회원 하나가 사업자 하나의 대표로 인증됨. 대표자명은 싣지 않는다. */
-        BusinessMembership: {
-            /**
-             * Format: uuid
-             * @description 사업자 id.
-             */
-            business_id: string;
-            /** @description 사업자등록번호 10자리. */
-            business_no: string;
-            /**
-             * Format: uuid
-             * @description 회원 id.
-             */
-            member_id: string;
+        /** @description 신청이 움직인 한 번. */
+        ClaimDecision: {
             /**
              * Format: date-time
-             * @description 이 소속이 지금 모습이 된 때.
+             * @description 정한 때.
              */
-            since: string;
-            /** @description 국세청이 마지막으로 휴업이라 했다: 새 매물을 올리지 못한다. 매물 서비스가 소속 하나를 묻는 답에만 싣는다. */
-            suspended?: boolean;
-            /**
-             * @description 확인한 곳: nts 국세청 진위확인, staff 직원이 서류 확인, gongzzang-import 옛 공짱에서 옮김(국세청 상태조회와 옛 대표 이름).
-             * @enum {unknown}
-             */
-            verified_by: "nts" | "staff" | "gongzzang-import";
+            decided_at: string;
+            /** @description 정한 직원. 저절로 정해졌으면 null. */
+            decided_by_staff_id: string | null;
+            /** @description 직원의 메모. 회원에게는 나가지 않는다. */
+            note: string | null;
+            refusal_reason: null | components["schemas"]["ClaimRefusalReason"];
+            /** @description 그 뒤의 상태. */
+            state: components["schemas"]["ClaimState"];
+            waits_for: null | components["schemas"]["ClaimWaitReason"];
         };
-        /** @description 직원 확인을 기다리는 사업자 인증 신청 하나. 주소는 개인 값이라 싣지 않는다(직원은 서류에서 본다). */
-        BusinessRequest: {
-            /** @description 사업자등록번호 10자리. */
-            business_no: string;
-            /**
-             * Format: uuid
-             * @description 신청 id (UUID v7).
-             */
-            claim_id: string;
-            /**
-             * Format: date-time
-             * @description 신청한 때.
-             */
-            claimed_at: string;
-            /** @description delegated 의 서류: 위임장과 인감증명서의 id(GET /v1/staff/members/{member_id}/business-documents 에서 연다). 그 밖에는 null. */
-            documents: {
-                /**
-                 * Format: uuid
-                 * @description 위임장 id.
-                 */
-                power_of_attorney: string;
-                /**
-                 * Format: uuid
-                 * @description 인감증명서 id.
-                 */
-                seal_certificate: string;
-            } | null;
-            /**
-             * Format: uuid
-             * @description 신청한 회원 id.
-             */
-            member_id: string;
-            /**
-             * @description represented 시험 회원의 신청이고 다른 회원이 이미 대표(회원의 신청은 이어받아 이 대기열에 안 옴), address_unchecked 주소를 장소로 놓지 못했는데 상호나 명부가 중개사무소라 한다, named_in_building 같은 건물의 영업중 중개사무소 명부 대표가 본인 실명이다(호·동이 어긋나지 않음), delegated 회사 담당자가 위임장·인감증명서를 냈다(documents), unconfirmed 국세청이 확인하지 않은 칸을 등록증에서도 읽지 못했다(직원이 사진을 본다).
-             * @enum {unknown}
-             */
-            outcome: "represented" | "address_unchecked" | "named_in_building" | "delegated" | "unconfirmed";
-            /** @description 참이면 이 신청의 서류나 그 회원의 등록증에 주민등록번호를 아직 다 가리지 않은 것이 있어 결정할 수 없다. 먼저 가린다. */
-            papers_unpainted: boolean;
-            /** @description 지금 그 사업자의 대표인 회원 id. */
-            representatives: string[];
-            /** @description named_in_building 의 근거: 같은 건물(장소)과 대표 이름이 맞은 명부 사무소. 그 밖에는 null. */
-            roster_office: {
-                /** @description 명부의 중개사무소 등록번호. */
-                registration_no: string;
-                /**
-                 * @description 동·층·호: met 양쪽에 있고 호·동이 어긋나지 않음, unknown 한쪽에 없어 비교 못 함.
-                 * @enum {unknown}
-                 */
-                units: "met" | "unknown";
-            } | null;
-            /** @description 참이면 시험 회원의 신청이다(aws-platform.contract.json identity.synthetic_members): 본인인증 없이 신청했고, 출시일에 회원과 함께 지워진다. */
-            test_member: boolean;
-            /** @description 상호: 국세청이 확인한 것이나 등록증에 적힌 것. */
-            trade_name: string;
-            /** @description 국세청이 확인하지 않은 칸: trade_name 상호, address 주소, corp_no 법인등록번호, sectors 업태, items 종목. 번호·개업일·대표자명은 늘 확인됐다. */
-            unconfirmed: ("trade_name" | "address" | "corp_no" | "sectors" | "items")[];
-        };
-        /** @description 등록증 사진에서 칸 하나를 읽은 자리: 읽은 값과, 그 값을 읽은 Textract LINE 의 상자(쪽 너비·높이에 대한 비율, 왼쪽 위가 0,0)와 신뢰도. 대표자·생년월일과 등록증의 다른 글은 남기지 않는다. */
-        CertificateEvidence: {
-            /** @description Textract 가 그 줄을 읽은 신뢰도, 0~100. */
-            confidence: number;
-            /**
-             * @description 칸: business_no 등록번호, trade_name 상호, corp_no 법인등록번호, start_date 개업연월일, address 소재지, sectors 업태 하나, items 종목 하나.
-             * @enum {unknown}
-             */
-            field: "business_no" | "trade_name" | "corp_no" | "start_date" | "address" | "sectors" | "items";
-            /** @description 상자의 높이, 쪽 높이에 대한 비율. */
-            height: number;
-            /** @description 상자의 왼쪽, 쪽 너비에 대한 비율. */
-            left: number;
-            /** @description 쪽, 1부터. */
-            page: number;
-            /** @description 그 칸에 읽어 남긴 값(개업연월일은 YYYY-MM-DD). */
-            text: string;
-            /** @description 상자의 위쪽, 쪽 높이에 대한 비율. */
-            top: number;
-            /** @description 상자의 너비, 쪽 너비에 대한 비율. */
-            width: number;
-        };
+        /**
+         * @description 받지 않은 신청에 대해 회원이 다음에 할 일. 화면의 글과 단추가 이것 하나로 정해진다.
+         * @enum {string}
+         */
+        ClaimNextStep: "retake_certificate" | "use_its_certificate" | "replace_power_of_attorney" | "replace_seal_certificate" | "claim_brokerage" | "check_values" | "show_all_representatives" | "ask_for_invite" | "wait_until_open" | "verify_again" | "leave_first" | "contact_us";
+        /**
+         * @description 신청을 받지 않은 까닭. 직원에게만 보인다.
+         * @enum {string}
+         */
+        ClaimRefusalReason: "certificate_unreadable" | "another_certificate" | "power_of_attorney_wrong" | "seal_certificate_wrong" | "broker_office" | "values_differ" | "representatives_not_shown" | "not_representative" | "not_open" | "name_differs" | "in_other_kind" | "other_representative" | "suspected_fraud" | "other";
+        /**
+         * @description 신청의 상태. 회원에게는 이 넷만 보인다.
+         * @enum {string}
+         */
+        ClaimState: "checking" | "waiting" | "joined" | "refused";
+        /**
+         * @description 신청이 직원을 기다리는 까닭. 직원에게만 보인다.
+         * @enum {string}
+         */
+        ClaimWaitReason: "other_representative" | "co_representative" | "delegated" | "address_unchecked" | "named_in_building" | "unconfirmed";
         /** @description 견준 것 하나. 저장하지 않고 볼 때 견준다. */
         Compared: {
             /**
@@ -1235,6 +961,24 @@ export interface components {
          * @enum {string}
          */
         ComparisonResult: "same" | "different" | "unknown";
+        /** @description 신청의 값. `unconfirmed` 밖의 칸은 국세청이 맞다고 했다. */
+        ConfirmedBusiness: {
+            /** @description 법인등록번호. 개인사업자면 null. */
+            corporate_registration_number: string | null;
+            /** @description 종목. 국세청이 맞다고 하지 않았으면 null. */
+            item: string | null;
+            /**
+             * Format: date
+             * @description 개업일.
+             */
+            opened_on: string;
+            /** @description 업태. 국세청이 맞다고 하지 않았으면 null. */
+            sector: string | null;
+            /** @description 상호. */
+            trade_name: string;
+            /** @description 국세청이 맞다고 하지 않은 칸. 등록증 사진에서 확인한다. */
+            unconfirmed: components["schemas"]["DocumentField"][];
+        };
         /** @description 회원이 동의서 판 하나에 준 지금의 동의 또는 철회. */
         Consent: {
             /**
@@ -1327,6 +1071,19 @@ export interface components {
             /** @description 연락용 전화번호. */
             phone: string | null;
         };
+        /** @description 대표를 대신하는 직원의 서류. */
+        Delegation: {
+            /**
+             * Format: uuid
+             * @description 올린 위임장의 서류 id.
+             */
+            power_of_attorney_id: string;
+            /**
+             * Format: uuid
+             * @description 올린 대표의 인감증명서의 서류 id.
+             */
+            seal_certificate_id: string;
+        };
         /**
          * @description 서류에서 읽는 칸.
          * @enum {string}
@@ -1342,6 +1099,28 @@ export interface components {
          * @enum {string}
          */
         DocumentState: "waiting" | "reading" | "read" | "partly_read" | "failed";
+        /** @description 앞에 있는 대표 하나. */
+        EarlierRepresentative: {
+            /**
+             * Format: date-time
+             * @description 물은 때. 물을 수 없었으면 null.
+             */
+            asked_at: string | null;
+            /**
+             * Format: uuid
+             * @description 회원 id.
+             */
+            member_id: string;
+            /** @description 회원의 이름. 회원 정보에 이름이 없으면 null. */
+            member_name: string | null;
+            /** @description 국세청의 답. */
+            still_represents: components["schemas"]["StillRepresents"];
+        };
+        /**
+         * @description 국세청이 아니라고 하지 않은 앞 대표를 직원이 끝내는 까닭.
+         * @enum {string}
+         */
+        EndReason: "not_on_certificate" | "confirmed" | "other";
         /** @description 읽은 칸 하나와, 다른 곳의 값과 견준 결과. */
         FieldRead: {
             /** @description 견준 것들. 견줄 것이 없으면 비어 있다. */
@@ -1356,8 +1135,20 @@ export interface components {
             /** @description 읽었는지. */
             read: boolean;
             region: null | components["schemas"]["PageRegion"];
-            /** @description 읽은 값. 못 읽었으면 null. 읽었는데 null 이면 값을 보관하지 않는 칸(등기부 소유자의 이름)이다. */
+            /** @description 읽은 값. 못 읽었으면 null. */
             text: string | null;
+            /** @description 흐리게 읽혀 그림과 맞춰 볼 값인지. */
+            unsure: boolean;
+        };
+        /** @description 직원이 찾은 회원 하나. */
+        FoundMember: {
+            /**
+             * Format: uuid
+             * @description 회원 id.
+             */
+            member_id: string;
+            /** @description 회원의 이름. 회원 정보에 이름이 없으면 null. */
+            member_name: string | null;
         };
         /** @description 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름을 바꿨거나 이름이 남아 있지 않은 회원이 다시 한다. */
         IdentityRecord: {
@@ -1404,15 +1195,35 @@ export interface components {
              */
             target_kind: "listing" | "parcel" | "court_auction" | "manufacturer" | "industrial_complex";
         };
-        /** @description 초대 코드가 부르는 사무소: 합류 전에 회원이 확인한다. */
-        InvitedBrokerage: {
+        /** @description 사무소의 지금 초대 코드. 받은 회원은 바로 들어온다. */
+        Invite: {
+            /** @description 코드 8자. */
+            code: string;
+            /**
+             * Format: date-time
+             * @description 끝나는 때.
+             */
+            expires_at: string;
+            /**
+             * Format: date-time
+             * @description 만든 때.
+             */
+            made_at: string;
+        };
+        /** @description 초대 코드가 부르는 사무소. */
+        InvitedTo: {
+            /** @description 상호. 명부에 아직 없으면 null. */
+            name: string | null;
             /**
              * Format: uuid
-             * @description 중개사무소 id.
+             * @description 조직 id.
              */
-            brokerage_id: string;
-            /** @description 명부의 사무소 이름(법정 게시 정보). 명부에 없으면 null. */
-            office_name: string | null;
+            organization_id: string;
+        };
+        /** @description 초대 코드로 들어오기. */
+        Join: {
+            /** @description 들어오는 회원의 이름. 본인인증한 이름과 같아야 한다. */
+            name: string;
         };
         /** @description 한 갈래의 수. */
         KindCount: {
@@ -1434,6 +1245,32 @@ export interface components {
              */
             read: number;
         };
+        /** @description 매물 서비스가 묻는 소속 하나: 이 회원이 이 조직으로 지금 매물을 올릴 수 있는지. */
+        ListingMembership: {
+            /** @description 갈래. */
+            kind: components["schemas"]["OrganizationKind"];
+            /**
+             * Format: uuid
+             * @description 회원 id.
+             */
+            member_id: string;
+            /**
+             * Format: uuid
+             * @description 조직 id.
+             */
+            organization_id: string;
+            /** @description 대표 회원들, 먼저 들어온 사람부터. 중개보조원이 올린 매물의 담당은 첫 사람이다. */
+            representative_member_ids: string[];
+            /** @description 역할. */
+            role: components["schemas"]["MembershipRole"];
+            /** @description 영업 상태. `open` 일 때만 새 매물을 올린다. */
+            standing: components["schemas"]["OrganizationStanding"];
+        };
+        /** @description 직원이 까맣게 칠할 자리들. 보이는 번호가 없으면 비어 있다. */
+        MaskRegions: {
+            /** @description 칠할 자리. */
+            regions: components["schemas"]["PageRegion"][];
+        };
         /**
          * @description 주민등록번호 뒤 여섯 자리를 가렸는지.
          * @enum {string}
@@ -1446,8 +1283,6 @@ export interface components {
         MaskingWait: "unread" | "still_shown" | "unsure";
         /** @description 로그인하는 회원 하나. 본인만 읽는다. */
         Member: {
-            /** @description 회원이 속한 중개사무소. */
-            brokerages: components["schemas"]["BrokerageMembership"][];
             /** @description 회원 자신의 연락처. 없으면 null. */
             contact: components["schemas"]["Contact"] | null;
             /**
@@ -1486,6 +1321,95 @@ export interface components {
             /** @description 지금 정지되어 있으면 true. */
             suspended: boolean;
         };
+        /** @description 나의 소속 하나. */
+        Membership: {
+            /**
+             * Format: date-time
+             * @description 들어온 때.
+             */
+            joined_at: string;
+            /**
+             * Format: uuid
+             * @description 나의 회원 id. 소속의 주소 `/v1/organizations/{organization_id}/members/{member_id}` 의 뒷자리다.
+             */
+            member_id: string;
+            /** @description 조직. */
+            organization: components["schemas"]["Organization"];
+            /** @description 역할. */
+            role: components["schemas"]["MembershipRole"];
+        };
+        /**
+         * @description 소속이 끝난 까닭.
+         * @enum {string}
+         */
+        MembershipEndedReason: "removed" | "resigned" | "replaced" | "member_left" | "organization_closed";
+        /**
+         * @description 조직에서의 역할. 사업자에는 대표만 있다.
+         * @enum {string}
+         */
+        MembershipRole: "representative" | "broker" | "assistant";
+        /** @description 내가 올린 서류 하나. 읽기는 뒤에서 하므로 `state` 가 `waiting`·`reading` 인 동안 다시 묻는다. */
+        MyDocument: {
+            certificate: null | components["schemas"]["CertificateReading"];
+            /**
+             * Format: uuid
+             * @description 서류 id.
+             */
+            document_id: string;
+            /** @description 갈래. */
+            kind: components["schemas"]["DocumentKind"];
+            reason: null | components["schemas"]["UnreadReason"];
+            /**
+             * Format: date-time
+             * @description 올린 때.
+             */
+            recorded_at: string;
+            /** @description 읽은 상태. */
+            state: components["schemas"]["DocumentState"];
+        };
+        /** @description 중개사무소의 대표가 내는 신청. */
+        NewBrokerageClaim: {
+            /** @description 중개사무소 등록번호. */
+            registration_number: string;
+            /** @description 대표자 이름. 본인인증한 이름과 같아야 한다. */
+            representative_name: string;
+        };
+        /** @description 사업자의 대표, 또는 대표를 대신하는 직원이 내는 신청. 값은 사업자등록증에 적힌 그대로다. */
+        NewBusinessClaim: {
+            /** @description 사업장 소재지(동·층·호까지). */
+            address: string;
+            /**
+             * Format: uuid
+             * @description 올린 사업자등록증의 서류 id. 직접 적었으면 뺀다.
+             */
+            certificate_id?: string | null;
+            /** @description 법인등록번호 13자리. 개인사업자면 뺀다. */
+            corporate_registration_number?: string | null;
+            delegated?: null | components["schemas"]["Delegation"];
+            /** @description 첫 종목. */
+            item?: string | null;
+            /**
+             * Format: date
+             * @description 개업일.
+             */
+            opened_on: string;
+            /** @description 사업자등록번호 10자리. */
+            registration_number: string;
+            /** @description 대표자 이름. 대표 본인이면 본인인증한 이름과 같아야 하고, 국세청에는 이 이름으로 묻는다. */
+            representative_name: string;
+            /** @description 첫 업태. 국세청이 맞다고 한 것만 남긴다. */
+            sector?: string | null;
+            /** @description 상호. */
+            trade_name: string;
+        };
+        /** @description 새 신청. 갈래마다 내는 값이 다르다. */
+        NewClaim: (components["schemas"]["NewBrokerageClaim"] & {
+            /** @enum {string} */
+            kind: "brokerage";
+        }) | (components["schemas"]["NewBusinessClaim"] & {
+            /** @enum {string} */
+            kind: "business";
+        });
         /** @description 동의 또는 철회. 동의는 지금의 판에만 준다. */
         NewConsent: {
             /** @description 동의면 true, 철회면 false. */
@@ -1543,10 +1467,10 @@ export interface components {
                  */
                 until?: string;
                 /**
-                 * @description 사업자 이어받음: 국세청 확인(nts)인지 직원의 서류 확인(staff)인지.
+                 * @description 무엇으로 확인됐나: 국세청(nts), 직원의 서류 확인(staff), 중개사 명부(roster: 명부에 오르기를 기다리던 중개사무소의 신청). 직원이 정한 신청의 알림에는 없다.
                  * @enum {unknown}
                  */
-                verified_by?: "nts" | "staff";
+                verified_by?: "nts" | "staff" | "roster";
                 /**
                  * @description 승인: 승인된 매물을 누가 보나.
                  * @enum {unknown}
@@ -1554,7 +1478,7 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 직원이 내 사업자 인증 신청을 받음, 거절함(대상은 그 신청).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청).
              * @enum {unknown}
              */
             kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused";
@@ -1581,25 +1505,59 @@ export interface components {
             /** @description 이번에 읽음이 된 알림 수. */
             marked: number;
         };
-        /** @description 대표가 보는 자기 사무소의 소속 인원 하나. 이름은 싣지 않고, 누구인지 알아보도록 가린 이메일만 싣는다. */
-        OfficeMember: {
-            /** @description 가린 이메일(첫 글자와 끝 도메인만, 예: k***@g***.com): 연락처가 되지 못한다. 이메일이 없으면 null. */
+        /** @description 조직 하나. */
+        Organization: {
+            /** @description 갈래. */
+            kind: components["schemas"]["OrganizationKind"];
+            /** @description 중개사무소는 명부의 상호, 사업자는 국세청이 맞다고 한 상호. 모르면 null. */
+            name: string | null;
+            /**
+             * Format: uuid
+             * @description 조직 id.
+             */
+            organization_id: string;
+            /** @description 중개사무소 등록번호 또는 사업자등록번호 10자리. */
+            registration_number: string;
+            /** @description 중개사무소의 시군구 코드(5자리). 사업자는 null. */
+            sigungu_code: string | null;
+            /** @description 영업 상태. */
+            standing: components["schemas"]["OrganizationStanding"];
+        };
+        /**
+         * @description 조직의 갈래.
+         * @enum {string}
+         */
+        OrganizationKind: "brokerage" | "business";
+        /** @description 대표가 보는, 함께하는 사람 하나. */
+        OrganizationMember: {
+            /** @description 가린 이메일. 이메일이 없으면 null. */
             contact_hint: string | null;
+            /**
+             * Format: date-time
+             * @description 들어온 때.
+             */
+            joined_at: string;
             /**
              * Format: uuid
              * @description 회원 id.
              */
             member_id: string;
-            /**
-             * @description 사무소에서의 직위: 대표, 소속 공인중개사, 중개보조원.
-             * @enum {unknown}
-             */
-            role: "representative" | "broker" | "assistant";
-            /**
-             * Format: date-time
-             * @description 이 소속이 지금 모습이 된 때.
-             */
-            since: string;
+            /** @description 본인인증한 이름. 없으면 null 이고 `contact_hint` 로 알아본다. */
+            name: string | null;
+            /** @description 역할. */
+            role: components["schemas"]["MembershipRole"];
+        };
+        /**
+         * @description 조직의 영업 상태. 중개사무소는 명부, 사업자는 국세청의 말로 정한다.
+         * @enum {string}
+         */
+        OrganizationStanding: "open" | "paused" | "closed";
+        /** @description 매물의 서류를 직원이 봤는지. */
+        OwnershipOpened: {
+            /** @description 참이면 직원이 `since` 뒤에 등기부를 열어 봤다. */
+            title_deed: boolean;
+            /** @description 참이면 주민등록번호를 아직 다 가리지 않은 서류가 있어 결정할 수 없다. */
+            unpainted: boolean;
         };
         /** @description 쪽 위의 자리. 쪽의 너비와 높이에 대한 비율이고 왼쪽 위가 0,0 이다. */
         PageRegion: {
@@ -1628,6 +1586,43 @@ export interface components {
              * @description 너비.
              */
             width: number;
+        };
+        /** @description One page of a list. */
+        Page_StaffClaimRow: {
+            /** @description 이 쪽의 줄. */
+            items: {
+                /**
+                 * Format: uuid
+                 * @description 신청 id.
+                 */
+                claim_id: string;
+                /**
+                 * Format: date-time
+                 * @description 신청한 때.
+                 */
+                claimed_at: string;
+                /** @description 갈래. */
+                kind: components["schemas"]["OrganizationKind"];
+                /** @description 참이면 서류의 번호를 먼저 가려야 결정할 수 있다. */
+                masking_waits: boolean;
+                /**
+                 * Format: uuid
+                 * @description 신청한 회원 id.
+                 */
+                member_id: string;
+                /** @description 사무소나 회사의 이름. */
+                name: string | null;
+                refusal_reason: null | components["schemas"]["ClaimRefusalReason"];
+                /** @description 등록번호. */
+                registration_number: string | null;
+                /** @description 상태. */
+                state: components["schemas"]["ClaimState"];
+                /** @description 참이면 시험 회원의 신청이다. 본인인증 없이 신청했고, 출시일에 회원과 함께 지워진다. */
+                test_member: boolean;
+                waits_for: null | components["schemas"]["ClaimWaitReason"];
+            }[];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
         };
         /** @description One page of a list. */
         Page_StaffDocumentRow: {
@@ -1668,19 +1663,6 @@ export interface components {
             /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
             next_page_token: string | null;
         };
-        /** @description 서류의 쪽 위 상자 하나, 쪽 너비·높이에 대한 비율. */
-        PaperBox: {
-            /** @description 높이. */
-            height: number;
-            /** @description 왼쪽 끝. */
-            left: number;
-            /** @description 쪽, 1부터. */
-            page: number;
-            /** @description 위 끝. */
-            top: number;
-            /** @description 너비. */
-            width: number;
-        };
         /** @description An answer that is not the one asked for. */
         Problem: {
             /** @description What went wrong, one word a program tells it by. It does not change; `detail` may. */
@@ -1699,6 +1681,8 @@ export interface components {
         ReadingRow: {
             /** @description 다시 읽게 하거나 가린 직원. 올릴 때 저절로 읽었으면 null. */
             made_by_staff_id: string | null;
+            /** @description 직원이 번호를 가린 줄인지. 읽은 줄이 아니라 `state` 와 `reason` 은 보지 않는다. */
+            masked: boolean;
             /**
              * Format: uuid
              * @description 읽기 id.
@@ -1712,6 +1696,47 @@ export interface components {
             recorded_at: string;
             /** @description 결과. */
             state: components["schemas"]["DocumentState"];
+        };
+        /** @description 받지 않는 까닭 하나와, 그때 회원에게 나가는 다음 할 일. */
+        RefusalChoice: {
+            /** @description 회원에게 나가는 다음 할 일. */
+            next_step: components["schemas"]["ClaimNextStep"];
+            /** @description 까닭. */
+            reason: components["schemas"]["ClaimRefusalReason"];
+        };
+        /** @description 신청을 받지 않는다. */
+        RefusalOrder: {
+            /** @description 본 모습의 지문. */
+            fingerprint: string;
+            /** @description 확인한 서류와 방법. 개인정보는 적지 않는다. */
+            note: string;
+            /** @description 까닭. 신청의 `refusal_choices` 가운데 하나다. */
+            reason: components["schemas"]["ClaimRefusalReason"];
+        };
+        /** @description 맞지 않았던 서류만 바꿔 내기. */
+        ReplacedPapers: {
+            /**
+             * Format: uuid
+             * @description 새로 올린 위임장의 서류 id.
+             */
+            power_of_attorney_id?: string | null;
+            /**
+             * Format: uuid
+             * @description 새로 올린 인감증명서의 서류 id.
+             */
+            seal_certificate_id?: string | null;
+        };
+        /** @description 역할 바꾸기. */
+        RoleChange: {
+            /** @description 새 역할. 대표는 줄 수 없다. */
+            role: components["schemas"]["MembershipRole"];
+        };
+        /** @description 같은 건물의 명부 사무소. */
+        RosterOffice: {
+            /** @description 중개사무소 등록번호. */
+            registration_number: string;
+            /** @description 동·층·호를 견줄 수 있었나. 거짓이면 한쪽에 없다. */
+            units_compared: boolean;
         };
         /** @description 외부 로그인 끝. */
         SignInFinish: {
@@ -1762,152 +1787,63 @@ export interface components {
             /** @description 제공자의 로그인 주소. */
             auth_url: string;
         };
-        /** @description 직원이 보는 회원 하나의 지금 사무소 소속 하나. 이름·연락처·근거 메모는 싣지 않는다. */
-        StaffBrokerageMembership: {
-            /** @description 지금 소속이면 true. */
-            active: boolean;
+        /** @description 직원이 연 신청 하나: 결정에 필요한 것 전부. 볼 때마다 감사 기록 하나를 남긴다. */
+        StaffClaim: components["schemas"]["StaffClaimRow"] & {
+            confirmed: null | components["schemas"]["ConfirmedBusiness"];
+            /** @description 지금까지의 결정, 오래된 것부터. */
+            decisions: components["schemas"]["ClaimDecision"][];
+            /** @description 낸 서류의 id: 등록증, 위임장, 인감증명서. `GET /v1/staff/documents/{document_id}` 로 연다. */
+            document_ids: string[];
+            /** @description 지금 본 모습의 지문. 결정에 그대로 보낸다. 그 사이 바뀌었으면 409. */
+            fingerprint: string;
+            /** @description 신청한 회원의 이름. 회원 정보에 이름이 없으면 null. */
+            member_name: string | null;
+            /** @description 받지 않을 때 고를 수 있는 까닭. 기다리는 신청이 아니면 비어 있다. */
+            refusal_choices: components["schemas"]["RefusalChoice"][];
+            /** @description 지금 이 조직의 대표들과, 국세청에 다시 물은 답. */
+            representatives: components["schemas"]["EarlierRepresentative"][];
+            roster_office: null | components["schemas"]["RosterOffice"];
+        };
+        /** @description 직원이 보는 신청 한 줄. 주소와 이름은 싣지 않는다. */
+        StaffClaimRow: {
             /**
              * Format: uuid
-             * @description 중개사무소 id.
+             * @description 신청 id.
              */
-            brokerage_id: string;
+            claim_id: string;
+            /**
+             * Format: date-time
+             * @description 신청한 때.
+             */
+            claimed_at: string;
+            /** @description 갈래. */
+            kind: components["schemas"]["OrganizationKind"];
+            /** @description 참이면 서류의 번호를 먼저 가려야 결정할 수 있다. */
+            masking_waits: boolean;
             /**
              * Format: uuid
-             * @description 회원 id.
+             * @description 신청한 회원 id.
              */
             member_id: string;
-            /** @description 중개사무소 등록번호. */
-            registration_no: string;
-            /**
-             * @description 사무소에서의 역할.
-             * @enum {unknown}
-             */
-            role: "representative" | "broker" | "assistant";
-            /** @description 사무소의 시군구 코드. */
-            sigungu_code: string;
-            /**
-             * Format: date-time
-             * @description 이 소속이 지금 모습이 된 때.
-             */
-            since: string;
-            /**
-             * @description 무엇으로 들었나: registry 명부, vworld_live 실시간 등록부, invite 대표의 초대 코드, staff 직원의 서류 확인, gongzzang-import 옛 공짱에서 옮김(명부 대조). 예전 판은 null.
-             * @enum {unknown}
-             */
-            verified_by: "registry" | "vworld_live" | "invite" | "staff" | "gongzzang-import" | null;
+            /** @description 사무소나 회사의 이름. */
+            name: string | null;
+            refusal_reason: null | components["schemas"]["ClaimRefusalReason"];
+            /** @description 등록번호. */
+            registration_number: string | null;
+            /** @description 상태. */
+            state: components["schemas"]["ClaimState"];
+            /** @description 참이면 시험 회원의 신청이다. 본인인증 없이 신청했고, 출시일에 회원과 함께 지워진다. */
+            test_member: boolean;
+            waits_for: null | components["schemas"]["ClaimWaitReason"];
         };
-        /** @description 직원이 서류를 확인하고 회원을 사무소에 바로 넣는다. 사무소가 아직 없으면 만든다. */
-        StaffBrokeragePlacement: {
-            /** @description 근거: 확인한 서류와 확인 방법의 메모. 개인정보(주민번호·연락처·실명 등)는 적지 않는다. 소속 판에만 남고(보관은 소속 판의 보관 종류를 따른다), 감사 기록에는 메모가 있다는 것과 그 판만 싣는다. 탈퇴하면 소속 판과 함께 지운다. */
-            evidence: string;
-            /** @description 중개사무소 등록번호. */
-            registration_no: string;
-            /**
-             * @description 사무소에서의 역할.
-             * @enum {unknown}
-             */
-            role: "representative" | "broker" | "assistant";
-            /** @description 사무소의 시군구 코드(5자리). */
-            sigungu_code: string;
-        };
-        /** @description 직원이 서류를 확인하고 회원을 사무소에서 뺀다. */
-        StaffBrokerageRemoval: {
-            /** @description 근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
-            evidence: string;
-        };
-        /** @description 직원이 보는 회원의 사업자등록증 하나: 읽은 것과, 쪽을 잠깐 여는 서명 링크. 볼 때마다 감사한다. */
-        StaffBusinessCertificate: {
-            /** @description 사업장 소재지. 못 읽었으면 null. */
-            address: string | null;
-            /** @description 읽은 등록번호 10자리. 못 읽었으면 null. */
-            business_no: string | null;
-            /**
-             * Format: uuid
-             * @description 등록증 id (UUID v7).
-             */
-            certificate_id: string;
-            /** @description 칸마다 사진의 어디에서 어떤 글자로 읽었는지(읽은 때부터; 그 전에 읽은 등록증은 빈 목록). */
-            evidence: components["schemas"]["CertificateEvidence"][];
-            /** @description 종목, 적힌 그대로. */
-            items: string[];
-            /**
-             * @description 주민등록번호 가리기: running 하는 중(보통 1분 안), waiting 기계가 못 읽었거나 확신이 없어 직원이 가려야 함(pages 는 아직 가리지 않은 쪽), done 끝남.
-             * @enum {unknown}
-             */
-            masking: "running" | "waiting" | "done";
-            /** @description 쪽마다 그림을 여는 서명 링크(5분), 첫 쪽부터. 주민등록번호의 뒤 6자리는 칠해져 있다. masking 이 running 이거나 열리지 않는 파일이면 비어 있다. */
-            pages: string[];
-            /**
-             * Format: date-time
-             * @description 올린 때.
-             */
-            recorded_at: string;
-            /** @description 업태, 적힌 그대로. */
-            sectors: string[];
-            /**
-             * Format: date
-             * @description 개업연월일. 못 읽었으면 null.
-             */
-            start_date: string | null;
-            /** @description 상호(법인은 법인명). 못 읽었으면 null. */
-            trade_name: string | null;
-            /**
-             * @description 등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음. 읽었으면 null.
-             * @enum {unknown}
-             */
-            unread_reason: "no_text" | "no_number" | null;
-            /**
-             * Format: date-time
-             * @description 링크가 닫히는 때(5분 뒤).
-             */
-            url_expires_at: string;
-        };
-        /** @description 직원이 서류(사업자등록증·대표 신분)를 확인하고 직원 확인을 기다리는 사업자 인증 신청을 한 번 받거나 거절한다. */
-        StaffBusinessDecision: {
-            /** @description 받으면 true(그 회원이 사업자를 이어받고, 쥐고 있던 회원은 빠지며 알림을 받는다), 거절하면 false. */
-            approve: boolean;
-            /** @description 근거: 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
-            evidence: string;
-        };
-        /** @description 직원이 보는 회원의 서류 하나(올린 위임장·인감증명서, 옛 공짱에서 가져온 서류): 쪽을 잠깐 여는 서명 링크. 볼 때마다 감사한다. */
-        StaffBusinessDocument: {
-            /**
-             * Format: uuid
-             * @description 서류 id.
-             */
-            document_id: string;
-            /** @description power_of_attorney 위임장, seal_certificate 인감증명서, 그 밖에는 옛 공짱이 붙인 종류 그대로. */
-            document_type: string;
-            /**
-             * @description 주민등록번호 가리기: running 하는 중(보통 1분 안), waiting 기계가 못 읽었거나 확신이 없어 직원이 가려야 함(pages 는 아직 가리지 않은 쪽), done 끝남.
-             * @enum {unknown}
-             */
-            masking: "running" | "waiting" | "done";
-            /** @description 쪽마다 그림을 여는 서명 링크(5분), 첫 쪽부터. 주민등록번호의 뒤 6자리는 칠해져 있다. masking 이 running 이거나 열리지 않는 파일이면 비어 있다. */
-            pages: string[];
-            /**
-             * Format: date-time
-             * @description 올린(가져온) 때.
-             */
-            recorded_at: string;
-            /**
-             * Format: date-time
-             * @description 링크가 닫히는 때.
-             */
-            url_expires_at: string;
-        };
-        /** @description 직원이 서류(사업자등록증·대표 신분 확인)를 확인하고 회원을 사업자의 대표로 넣는다. 국세청 조회가 안 될 때를 위한 것이다. 사업자가 아직 없으면 만든다. */
-        StaffBusinessPlacement: {
-            /** @description 사업자등록번호 10자리(하이픈 없이). */
-            business_no: string;
-            /** @description 근거: 확인한 서류와 확인 방법의 메모. 개인정보(주민번호·연락처·실명 등)는 적지 않는다. 소속 판에만 남고(보관은 소속 판의 보관 종류를 따른다), 감사 기록에는 메모가 있다는 것과 그 판만 싣는다. 탈퇴하면 소속 판과 함께 지운다. */
-            evidence: string;
-        };
-        /** @description 직원이 서류를 확인하고 회원을 사업자의 대표에서 뺀다(폐업·대표 교체 등). */
-        StaffBusinessRemoval: {
-            /** @description 근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
-            evidence: string;
-        };
+        /** @description 직원의 결정. 기다리는 신청에 한 번 한다. */
+        StaffDecision: (components["schemas"]["Approval"] & {
+            /** @enum {string} */
+            decision: "approve";
+        }) | (components["schemas"]["RefusalOrder"] & {
+            /** @enum {string} */
+            decision: "refuse";
+        });
         /** @description 직원이 연 서류 하나. 볼 때마다 감사 기록 하나를 남긴다. */
         StaffDocument: components["schemas"]["StaffDocumentRow"] & {
             /** @description 갈래가 읽는 칸마다 한 줄. 못 읽은 칸도 있다. 업태·종목·대표자·소유자는 값마다 한 줄. */
@@ -1937,7 +1873,7 @@ export interface components {
             /** @description 최근 30일에 올린 서류를 갈래마다 지금 상태로 센 것. 첫 쪽에만 있다. */
             last_30_days: components["schemas"]["KindCount"][] | null;
         };
-        /** @description 직원이 보는 서류 한 줄. 서류에서 읽은 값은 싣지 않는다. */
+        /** @description 직원이 보는 서류 한 줄. 올린 회원의 이름 말고는 이름·번호·주소와 읽은 값을 싣지 않는다. */
         StaffDocumentRow: {
             /** @description 이 서류를 낸 신청들. */
             claim_ids: string[];
@@ -1970,6 +1906,11 @@ export interface components {
             state: components["schemas"]["DocumentState"];
             /** @description 읽어야 하는데 못 읽은 칸의 이름. `partly_read` 일 때만 있다. */
             unread_fields: components["schemas"]["DocumentField"][];
+        };
+        /** @description 직원이 회원의 소속을 끝낸다. */
+        StaffEnding: {
+            /** @description 까닭. 개인정보는 적지 않는다. */
+            note: string;
         };
         /** @description 직원이 연 메일 하나. 원문은 버킷에만 있고 보관 기간이 지나면 지워진다. */
         StaffInquiry: {
@@ -2049,39 +1990,47 @@ export interface components {
             /** @description true 정지, false 풀기. */
             suspended: boolean;
         };
-        /** @description 직원이 보는 직거래 매물의 소유 확인 서류 하나(올린 등기부, 대리인이면 위임장·인감증명서): 쪽을 잠깐 여는 서명 링크, 등기부면 읽은 것과 대조. 결정은 직원이 한다. 볼 때마다 감사한다. */
-        StaffOwnershipDocument: {
-            /** @description 등기부(kind title_deed)만: Textract 가 읽은 것과 대조. */
-            deed?: components["schemas"]["StaffTitleDeed"];
-            /**
-             * Format: uuid
-             * @description 서류 id.
-             */
-            document_id: string;
-            /** @description title_deed 등기부, power_of_attorney 위임장, seal_certificate 인감증명서. */
-            kind: string;
-            /**
-             * @description 주민등록번호 가리기: running 하는 중(보통 1분 안), waiting 기계가 못 읽었거나 확신이 없어 직원이 가려야 함(pages 는 아직 가리지 않은 쪽), done 끝남.
-             * @enum {unknown}
-             */
-            masking: "running" | "waiting" | "done";
-            /** @description 쪽마다 그림을 여는 서명 링크(5분), 첫 쪽부터. 주민등록번호의 뒤 6자리는 칠해져 있다. masking 이 running 이거나 열리지 않는 파일이면 비어 있다. */
-            pages: string[];
+        /** @description 직원이 보는 회원의 소속 하나. 끝난 것도 나온다. */
+        StaffMembership: {
+            /** @description 지금 소속인지. */
+            active: boolean;
             /**
              * Format: date-time
-             * @description 올린 때.
+             * @description 끝난 때. 지금 소속이면 null.
              */
-            recorded_at: string;
+            ended_at: string | null;
+            ended_reason: null | components["schemas"]["MembershipEndedReason"];
             /**
              * Format: date-time
-             * @description 링크가 닫히는 때.
+             * @description 들어온 때.
              */
-            url_expires_at: string;
+            joined_at: string;
+            /** @description 조직. */
+            organization: components["schemas"]["Organization"];
+            /** @description 역할. */
+            role: components["schemas"]["MembershipRole"];
+            /** @description 무엇으로 확인하고 들어왔나. */
+            verified_through: components["schemas"]["VerifiedThrough"];
         };
-        /** @description 직원이 서류에 그린, 까맣게 칠할 상자들. 보이는 주민등록번호가 없으면 비어 있다. */
-        StaffPaperMask: {
-            /** @description 칠할 상자들. */
-            boxes: components["schemas"]["PaperBox"][];
+        /** @description 직원이 보는 회원 하나와 그 소속들. */
+        StaffMemberships: {
+            /** @description 회원의 이름. 회원 정보에 이름이 없으면 null. */
+            member_name: string | null;
+            /** @description 소속들. 지금 것 먼저, 끝난 것도. */
+            memberships: components["schemas"]["StaffMembership"][];
+        };
+        /** @description 직원이 서류를 확인하고 회원을 조직에 넣는다. 끝난 소속을 되돌리는 길이기도 하다. */
+        StaffPlacement: {
+            /** @description 조직의 갈래. */
+            kind: components["schemas"]["OrganizationKind"];
+            /** @description 확인한 서류와 방법. 개인정보는 적지 않는다. */
+            note: string;
+            /** @description 중개사무소 등록번호 또는 사업자등록번호 10자리. */
+            registration_number: string;
+            /** @description 역할. 사업자는 `representative` 만. */
+            role: components["schemas"]["MembershipRole"];
+            /** @description 중개사무소의 시군구 코드(5자리). 사업자면 뺀다. */
+            sigungu_code?: string | null;
         };
         /** @description 직원 콘솔이 알리는 직원의 로그인이나 로그아웃. 누구인지는 토큰이 말한다. */
         StaffSession: {
@@ -2091,70 +2040,11 @@ export interface components {
              */
             event: "sign_in" | "sign_out" | "sign_out_idle";
         };
-        /** @description 등기부에서 읽은 소재지와 소유자, 그 대조. 소유자 이름은 남기지 않고 키 해시로만 맞춘다(본인인증 실명, 사업자의 국세청 확인 대표). 소재지는 장소로 놓여(place_id) 매물의 장소와 맞춘다. */
-        StaffTitleDeed: {
-            /** @description 등기부의 소재지([토지]·[건물]·[집합건물] 줄, 고유번호 뺌). 못 찾았으면 null. */
-            address?: string | null;
-            /** @description 법인 소유자의 법인등록번호 13자리(개인의 주민번호는 등기부가 가려 읽지 않는다). */
-            corp_nos?: string[];
-            /** @description 칸마다 사진의 어느 쪽 어디에서 읽었는지. */
-            evidence?: components["schemas"]["TitleDeedEvidence"][];
-            /** @description 사업자 신청의 법인등록번호가 corp_nos 에 있는가. 사업자가 없거나 법인등록번호가 없으면 null. */
-            is_company?: boolean | null;
-            /** @description 현재 소유자(요약의 소유자·공유자, 요약이 없으면 갑구의 마지막 소유자)마다 대조. */
-            owners?: components["schemas"]["TitleDeedOwner"][];
-            /** @description 소재지를 놓은 장소. 아직 놓지 않았거나 놓지 못했으면 null. */
-            place_id?: string | null;
-            /** @description 소재지를 장소로 놓지 못한 까닭. 놓았거나 아직이면 null. */
-            place_unresolved_reason?: string | null;
-            /**
-             * @description reading Textract 가 읽는 중, read 읽음, unread 읽지 못함(unread_reason).
-             * @enum {unknown}
-             */
-            state: "reading" | "read" | "unread";
-            /**
-             * @description refused 읽을 글자를 찾지 못했거나 열리지 않는 파일.
-             * @enum {unknown}
-             */
-            unread_reason?: "refused";
-        };
-        /** @description 직원이 주민등록번호를 가려야 하는 서류 하나: 쪽을 잠깐 여는 서명 링크(아직 가리지 않은 쪽). 볼 때마다 감사한다. */
-        StaffWaitingPaper: {
-            /** @description business_certificate 사업자등록증, title_deed 등기부, power_of_attorney 위임장, seal_certificate 인감증명서, 그 밖에는 옛 공짱이 붙인 종류 그대로. */
-            kind: string;
-            /**
-             * @description 언제나 waiting.
-             * @enum {unknown}
-             */
-            masking: "running" | "waiting" | "done";
-            /**
-             * Format: uuid
-             * @description 서류를 낸 회원 id.
-             */
-            member_id: string;
-            /** @description 쪽마다 그림을 여는 서명 링크(5분), 첫 쪽부터. */
-            pages: string[];
-            /**
-             * Format: uuid
-             * @description 서류 id(document_id 또는 certificate_id).
-             */
-            paper_id: string;
-            /**
-             * Format: date-time
-             * @description 올린(가져온) 때.
-             */
-            recorded_at: string;
-            /**
-             * Format: date-time
-             * @description 링크가 닫히는 때.
-             */
-            url_expires_at: string;
-            /**
-             * @description 까닭: unread 기계가 읽지 못했다, still_shown 칠한 뒤에도 번호가 읽혔다, unsure 번호가 있어야 할 서류에서 찾지 못했거나, 개인의 것인지 법인의 것인지 확실하지 않다.
-             * @enum {unknown}
-             */
-            waits_for: "unread" | "still_shown" | "unsure";
-        };
+        /**
+         * @description 앞 대표가 여전히 대표인지 국세청에 다시 물은 답.
+         * @enum {string}
+         */
+        StillRepresents: "yes" | "no" | "no_answer" | "cannot_ask";
         /** @description 초안의 마지막 개정에 대한 결정: 승인(게시, 그 개정을 쓴 직원도 한다)이나 철회. */
         TermsDecision: {
             /**
@@ -2198,35 +2088,6 @@ export interface components {
             /** @description 마지막 개정을 쓴 직원(토큰의 sub). 처음 가져온 초안은 import. */
             written_by: string;
         };
-        /** @description 등기부 사진에서 칸 하나를 읽은 자리: 남긴 값(소유자는 법인등록번호만, 이름은 없음)과 그 줄의 상자(쪽 너비·높이에 대한 비율), 신뢰도, 쪽. */
-        TitleDeedEvidence: {
-            /** @description Textract 가 그 줄을 읽은 신뢰도, 0~100. */
-            confidence: number;
-            /**
-             * @description address 소재지, owner 소유자.
-             * @enum {unknown}
-             */
-            field: "address" | "owner";
-            /** @description 상자의 높이, 쪽 높이에 대한 비율. */
-            height: number;
-            /** @description 상자의 왼쪽, 쪽 너비에 대한 비율. */
-            left: number;
-            /** @description 쪽, 1부터. */
-            page: number;
-            /** @description 소재지, 또는 법인 소유자의 법인등록번호. 개인 소유자는 null. */
-            text: string | null;
-            /** @description 상자의 위쪽, 쪽 높이에 대한 비율. */
-            top: number;
-            /** @description 상자의 너비, 쪽 너비에 대한 비율. */
-            width: number;
-        };
-        /** @description 등기부의 소유자 하나의 대조. 이름은 보이지 않는다. */
-        TitleDeedOwner: {
-            /** @description 매물을 올린 회원의 본인인증 기관이 돌려준 실명(회원이 적은 이름이 아님)과 같은가. 본인인증이 없거나 그 실명을 남기기 전에 인증했으면 null. */
-            is_lister: boolean | null;
-            /** @description 매물의 사업자를 국세청이 확인한 대표자명과 같은가. 사업자가 없으면 null. */
-            is_representative: boolean | null;
-        };
         /**
          * @description 견줄 수 없는 까닭.
          * @enum {string}
@@ -2242,6 +2103,11 @@ export interface components {
          * @enum {string}
          */
         UnreadReason: "not_opened" | "no_text" | "refused" | "no_answer";
+        /**
+         * @description 무엇으로 확인하고 들어왔나.
+         * @enum {string}
+         */
+        VerifiedThrough: "roster" | "nts" | "invite" | "staff" | "import";
         /** @description One field that is not right. */
         Violation: {
             /** @description What is wrong with it, for a person. Never the value sent. */
@@ -2258,147 +2124,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    invitedBrokerage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 초대 코드(8자, 대소문자·띄어쓰기·- 는 따지지 않는다). */
-                code: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 코드가 부르는 사무소. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InvitedBrokerage"];
-                };
-            };
-            /** @description code: unknown_invite 지금 어느 사무소의 코드도 아니다(다시 만들어 끝난 코드 포함). 하루 실패 수에 센다. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description code still_answering: 이 회원의 다른 신청에 답하는 중이다. code too_many_failures: 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    joinBrokerage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description 초대 코드(8자, 대소문자·띄어쓰기·- 는 따지지 않는다). */
-                code: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BrokerageJoin"];
-            };
-        };
-        responses: {
-            /** @description 지금의 소속. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BrokerageMembership"];
-                };
-            };
-            /** @description code not_verified: 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절했다(code: invalid 이름이 비었음, name_mismatch 적은 이름이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), office_not_open 명부의 그 사무소가 영업중이 아님, unknown_invite 지금 어느 사무소의 코드도 아님, in_business 회사(사업자)에 소속된 회원). 하루 실패 수에 센다. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description code still_answering: 이 회원의 다른 신청에 답하는 중이다. code too_many_failures: 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    brokerage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                brokerage_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 중개사무소. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Brokerage"];
-                };
-            };
-            /** @description 그런 중개사무소가 없다. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
     actionConsentTerms: {
         parameters: {
             query?: never;
@@ -2676,6 +2401,397 @@ export interface operations {
             };
         };
     };
+    invitedTo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 초대 코드(8자, 대소문자·띄어쓰기·- 는 따지지 않는다). */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 코드가 부르는 사무소. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitedTo"];
+                };
+            };
+            /** @description code: unknown_invite 지금 어느 사무소의 코드도 아니다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지난 하루 거절이 너무 많다. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    join: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 초대 코드. */
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Join"];
+            };
+        };
+        responses: {
+            /** @description 지금의 소속. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"];
+                };
+            };
+            /** @description code: not_verified 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code: organization_not_open 사무소가 영업 중이 아님, in_other_kind 사업자에 소속이 있음. 하루 실패 수에 센다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code: unknown_invite 어느 사무소의 코드도 아님, name_differs 적은 이름이 본인인증한 이름과 다름, values_invalid 이름이 모양에 맞지 않음. 앞의 둘은 하루 실패 수에 센다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지난 하루 거절이 너무 많다. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    myClaims: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 신청들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Claim"][];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    claimOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewClaim"];
+            };
+        };
+        responses: {
+            /** @description 신청과 지금 상태. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Claim"];
+                };
+            };
+            /** @description code: not_verified 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본문의 값이 모양에 맞지 않거나, 서류가 이 회원의 것이 아니다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code: too_many_failures 지난 하루 막힌 신청이 너무 많다, still_answering 앞의 신청에 답하는 중이다. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 명부·국세청이 답하지 않는다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    replaceClaimPapers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                claim_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplacedPapers"];
+            };
+        };
+        responses: {
+            /** @description 신청과 지금 상태. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Claim"];
+                };
+            };
+            /** @description 그런 신청이 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 서류를 바꿔 낼 수 있는 신청이 아니다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 바꿀 서류가 없거나 이 회원의 것이 아니다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    uploadDocument: {
+        parameters: {
+            query: {
+                /** @description 갈래. */
+                kind: "business_certificate" | "title_deed" | "power_of_attorney" | "seal_certificate" | "other";
+                /** @description 이 서류를 붙일 나의 매물. */
+                listing_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/pdf": string;
+                "image/jpeg": string;
+                "image/png": string;
+            };
+        };
+        responses: {
+            /** @description 올린 서류. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyDocument"];
+                };
+            };
+            /** @description 10MB 를 넘는다. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description JPEG·PNG·PDF 가 아니다. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 파일이 비었거나 쪽이 너무 많거나, 매물이 이 회원의 것이 아니다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 하루에 올릴 수 있는 수를 넘었다. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    myDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 서류. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyDocument"];
+                };
+            };
+            /** @description 그런 서류가 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    myMemberships: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금의 소속. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Membership"][];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     me: {
         parameters: {
             query?: never;
@@ -2777,563 +2893,6 @@ export interface operations {
         responses: {
             /** @description 탈퇴를 받았다. 지우기는 정해 둔 기간이 지난 뒤의 삭제 run 에서 끝난다. */
             202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    myBrokerages: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 지금의 소속. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BrokerageMembership"][];
-                };
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    claimBrokerage: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BrokerageClaim"];
-            };
-        };
-        responses: {
-            /** @description 지금의 소속. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BrokerageMembership"];
-                };
-            };
-            /** @description code not_verified: 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 실시간 등록부에서만 찾았다. 명부에 사무소가 오른 뒤(하루 이틀) 다시 든다. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절했다(code: invalid 등록번호가 틀리거나 이름이 비었음, name_mismatch 적은 이름이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 명부의 그 사무소에 그 실명이 없음, office_not_open 명부의 그 사무소가 영업중이 아님, in_business 회사(사업자)에 소속된 회원, not_representative 명부가 그 사람을 그 사무소의 대표가 아닌 소속으로 둠: 대표에게 초대 코드를 받아 든다). 하루 실패 수에 센다. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description code still_answering: 이 회원의 다른 신청에 답하는 중이다. code too_many_failures: 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day). 아무것도 묻지 않는다. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    brokerageInvite: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                brokerage_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 사무소의 지금 초대 코드. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BrokerageInvite"];
-                };
-            };
-            /** @description 이 사무소의 대표가 아니다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    remakeBrokerageInvite: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                brokerage_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 사무소의 지금 초대 코드. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BrokerageInvite"];
-                };
-            };
-            /** @description 이 사무소의 대표가 아니다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    officeMembers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                brokerage_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 지금의 소속 인원. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OfficeMember"][];
-                };
-            };
-            /** @description 이 사무소의 대표가 아니다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    setOfficeMemberRole: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                brokerage_id: string;
-                member_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BrokerageRoleChange"];
-            };
-        };
-        responses: {
-            /** @description 그 회원의 지금 소속. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BrokerageMembership"];
-                };
-            };
-            /** @description 이 사무소의 대표가 아니다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 그 사무소에 지금 그 회원이 없다(대표 자신 포함). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 대표가 주는 직위가 아니다(broker 또는 assistant). */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    removeOfficeMember: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                brokerage_id: string;
-                member_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 내보냈다. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 이 사무소의 대표가 아니다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 그 사무소에 지금 그 회원이 없다(대표 자신 포함). */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    uploadBusinessCertificate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/pdf": string;
-                "image/jpeg": string;
-                "image/png": string;
-            };
-        };
-        responses: {
-            /** @description 올린 등록증과 읽은 것(못 읽었으면 unread_reason). */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessCertificate"];
-                };
-            };
-            /** @description 10MB 를 넘는다. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description JPEG·PNG·PDF 가 아니다. */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description code empty 빈 본문, unreadable 열 수 없는 파일(깨졌거나 암호가 걸림), too_many_pages 쪽이 x-member.certificates.pages 보다 많음. 아무것도 남기지 않는다. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 지난 하루 읽기가 x-member.certificates.per_day 에 닿았다(못 읽은 것도 센다, 한 장마다 유료 읽기). 신청은 읽은 것 없이도 된다. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    myBusinessClaims: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 신청과 결과. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessClaimState"][];
-                };
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    uploadBusinessDocument: {
-        parameters: {
-            query: {
-                /** @description 서류 종류: `power_of_attorney`, `seal_certificate` 또는 `title_deed`. */
-                kind: string;
-                /** @description 이 서류를 붙일 자기 매물. 등기부에는 꼭 있다. */
-                listing_id?: string;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/pdf": string;
-                "image/jpeg": string;
-                "image/png": string;
-            };
-        };
-        responses: {
-            /** @description 남긴 서류의 id 와 종류. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessDocument"];
-                };
-            };
-            /** @description 10MB 를 넘는다. */
-            413: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description JPEG·PNG·PDF 가 아니다. */
-            415: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description code kind 종류가 셋 중 하나가 아님, listing 등기부에 listing_id 가 없거나 자기 매물이 아님, empty 빈 본문, unreadable 열 수 없는 파일(깨졌거나 암호가 걸림), too_many_pages 쪽이 x-member.business_documents.pages 보다 많음. 아무것도 남기지 않는다. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 지난 하루 올린 서류가 x-member.business_documents.per_day 에 닿았다. */
-            429: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    myBusinesses: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 지금의 사업자 소속. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessMembership"][];
-                };
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    claimBusiness: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["BusinessClaim"];
-            };
-        };
-        responses: {
-            /** @description 이미 대표로 서 있는 사업자 소속. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessMembership"];
-                };
-            };
-            /** @description 받은 신청(checking). */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessClaimState"];
-                };
-            };
-            /** @description code not_verified: 견줄 본인인증한 이름이 없다(담당자의 신청은 본인인증 기록이 없다). 본인인증을 하고 다시 한다. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절했다(code: invalid 번호·날짜 형식이 틀리거나 상호·주소·대표자명이 비었거나 김, name_mismatch 적은 대표자명이 본인인증한 이름과 다름(개명했으면 본인인증을 다시 한다), no_match 국세청 기록과 맞지 않음(등록증에 적힌 그대로 적어야 한다). 다른 칸의 이름이 violations 의 field 에 온다: 번호·개업일·대표자명은 셋 가운데 하나라는 것까지만 알아 셋이 함께 오고, 상호·주소·법인등록번호는 다른 것만 온다(등록증을 함께 내면 셋이 맞을 때 이것들로는 거절하지 않는다), another_certificate 함께 낸 등록증의 번호가 적은 번호와 다름, suspended 휴업, closed 폐업, in_office 중개사무소에 소속된 회원). 하루 실패 수에 센다. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description code still_answering: 이 회원의 다른 신청에 답하는 중이다. code too_many_failures: 지난 하루 거절이 너무 많다(x-member.claims.failures_per_day, 사무소 청구와 함께 센다). 국세청에 묻지도 않는다. */
-            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3836,6 +3395,221 @@ export interface operations {
             };
         };
     };
+    invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 초대 코드. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invite"];
+                };
+            };
+            /** @description 이 중개사무소의 대표가 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    remakeInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 새 초대 코드. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invite"];
+                };
+            };
+            /** @description 이 중개사무소의 대표가 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    organizationMembers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 함께하는 사람. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationMember"][];
+                };
+            };
+            /** @description 이 조직의 대표가 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    endMembership: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 끝냈다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이 조직의 대표가 아니고 나의 소속도 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지금 그 회원이 없거나, 나 아닌 대표다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setMemberRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organization_id: string;
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RoleChange"];
+            };
+        };
+        responses: {
+            /** @description 바꾼 뒤의 그 사람. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationMember"];
+                };
+            };
+            /** @description 이 조직의 대표가 아니다. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 지금 그 회원이 없거나 대표다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 줄 수 없는 역할이다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     startSignInWithIdp: {
         parameters: {
             query?: never;
@@ -4052,22 +3826,29 @@ export interface operations {
             };
         };
     };
-    staffBusinessRequests: {
+    staffClaims: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 상태. 없으면 `waiting`. */
+                state?: "checking" | "waiting" | "joined" | "refused";
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
         };
         requestBody?: never;
         responses: {
-            /** @description 기다리는 신청들. */
+            /** @description 신청 한 쪽. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BusinessRequest"][];
+                    "application/json": components["schemas"]["Page_StaffClaimRow"];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
@@ -4081,7 +3862,45 @@ export interface operations {
             };
         };
     };
-    staffDecideBusinessRequest: {
+    staffClaim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                claim_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 신청. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffClaim"];
+                };
+            };
+            /** @description 그런 신청이 없거나 회원이 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffDecideClaim: {
         parameters: {
             query?: never;
             header?: never;
@@ -4092,42 +3911,80 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StaffBusinessDecision"];
+                "application/json": components["schemas"]["StaffDecision"];
             };
         };
         responses: {
-            /** @description 받았다: 그 회원의 그 사업자 소속. */
+            /** @description 정한 뒤의 신청. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["BusinessMembership"];
+                    "application/json": components["schemas"]["StaffClaim"];
                 };
             };
-            /** @description 거절했다. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 그 신청은 직원 확인을 기다리고 있지 않다. */
+            /** @description 그런 신청이 없거나 회원이 탈퇴했다. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 주민등록번호를 아직 다 가리지 않은 서류가 있다(paper_unpainted). */
+            /** @description code: changed 본 뒤에 바뀌었다(다시 연다), not_waiting 이미 정해졌다, masking_waits 서류의 번호를 먼저 가린다, in_other_kind 회원이 그 사이 다른 갈래의 조직에 들어갔다, organization_not_open 폐업했다, member_suspended 회원의 이용이 정지됐다. */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 근거가 비었거나 너무 길다. */
+            /** @description code: evidence_invalid 메모가 비었거나 길다, end_reason_missing 국세청이 아니라고 하지 않은 앞 대표를 끝내는 까닭이 없다, values_invalid 이 신청에 고를 수 없는 까닭이다. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffAskRepresentatives: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                claim_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 새 답이 든 신청. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffClaim"];
+                };
+            };
+            /** @description 그런 신청이 없거나 회원이 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 기다리는 신청이 아니다. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4230,6 +4087,114 @@ export interface operations {
             };
         };
     };
+    staffMaskDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MaskRegions"];
+            };
+        };
+        responses: {
+            /** @description 칠한 뒤의 서류. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffDocument"];
+                };
+            };
+            /** @description 그런 서류가 없거나 지금 칠할 수 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 다른 직원이 칠하거나 기계가 읽는 중이다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 자리가 쪽 밖이다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffReadDocumentAgain: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 읽기를 기다린다. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffDocumentRow"];
+                };
+            };
+            /** @description 그런 서류가 없거나 지웠다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이미 기다리거나 읽는 중이다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 오늘 더 읽을 수 없다(서류마다 3번, 전체 50번). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     staffInquiries: {
         parameters: {
             query?: {
@@ -4302,10 +4267,7 @@ export interface operations {
     };
     staffListingOwnership: {
         parameters: {
-            query?: {
-                /** @description 매물을 올린 사업자(매물 심사의 `business_id`): 소유자를 그 대표·법인등록번호와 견준다. */
-                business_id?: string;
-            };
+            query?: never;
             header?: never;
             path: {
                 listing_id: string;
@@ -4314,13 +4276,13 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 그 매물에 올린 서류들, 최신 것 먼저. */
+            /** @description 그 매물에 붙은 서류들. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StaffOwnershipDocument"][];
+                    "application/json": components["schemas"]["StaffDocument"][];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
@@ -4353,7 +4315,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["MemberRef"][];
+                    "application/json": components["schemas"]["FoundMember"][];
                 };
             };
             /** @description 번호에 숫자가 없다. */
@@ -4374,7 +4336,45 @@ export interface operations {
             };
         };
     };
-    staffMemberBrokerages: {
+    staffMemberDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                member_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 서류들. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffDocument"][];
+                };
+            };
+            /** @description 그런 회원이 없거나 탈퇴했다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffMemberships: {
         parameters: {
             query?: never;
             header?: never;
@@ -4391,7 +4391,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StaffBrokerageMembership"][];
+                    "application/json": components["schemas"]["StaffMemberships"];
                 };
             };
             /** @description 그런 회원이 없거나 탈퇴했다. */
@@ -4412,7 +4412,7 @@ export interface operations {
             };
         };
     };
-    staffPlaceInBrokerage: {
+    staffPlace: {
         parameters: {
             query?: never;
             header?: never;
@@ -4423,17 +4423,17 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StaffBrokeragePlacement"];
+                "application/json": components["schemas"]["StaffPlacement"];
             };
         };
         responses: {
-            /** @description 그 회원의 그 사무소 소속. */
+            /** @description 지금의 소속. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["StaffBrokerageMembership"];
+                    "application/json": components["schemas"]["StaffMembership"];
                 };
             };
             /** @description 그런 회원이 없거나 탈퇴했다. */
@@ -4443,7 +4443,14 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 시군구 코드·등록번호·역할·근거 중 받지 않는 것이 있다. */
+            /** @description code: in_other_kind 다른 갈래의 조직에 소속이 있음, organization_not_open 폐업한 조직, member_suspended 이용이 정지된 회원. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 번호·역할·메모가 맞지 않다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4461,248 +4468,37 @@ export interface operations {
             };
         };
     };
-    staffRemoveFromBrokerage: {
+    staffEndMembership: {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 member_id: string;
-                brokerage_id: string;
+                organization_id: string;
             };
             cookie?: never;
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["StaffBrokerageRemoval"];
+                "application/json": components["schemas"]["StaffEnding"];
             };
         };
         responses: {
-            /** @description 뺐다. */
+            /** @description 끝냈다. */
             204: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 그 회원은 이 사무소에 속해 있지도 신청하지도 않았다. */
+            /** @description 지금 그 소속이 없다. */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 근거가 비었거나 너무 길다. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    staffMemberBusinessCertificates: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                member_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 그 회원의 등록증들, 최신 것 먼저. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StaffBusinessCertificate"][];
-                };
-            };
-            /** @description 그런 회원이 없거나 탈퇴했다. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    staffMemberBusinessDocuments: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                member_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 그 회원의 서류들, 최신 것 먼저. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StaffBusinessDocument"][];
-                };
-            };
-            /** @description 그런 회원이 없거나 탈퇴했다. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    staffMemberBusinesses: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                member_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 사업자 소속들. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessMembership"][];
-                };
-            };
-            /** @description 그런 회원이 없거나 탈퇴했다. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    staffPlaceInBusiness: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                member_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StaffBusinessPlacement"];
-            };
-        };
-        responses: {
-            /** @description 그 회원의 그 사업자 소속. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["BusinessMembership"];
-                };
-            };
-            /** @description 그런 회원이 없거나 탈퇴했다. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 사업자번호나 근거를 받지 않는다. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    staffRemoveFromBusiness: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                member_id: string;
-                business_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StaffBusinessRemoval"];
-            };
-        };
-        responses: {
-            /** @description 뺐다. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 그 회원은 이 사업자의 대표가 아니다. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 근거가 비었거나 너무 길다. */
+            /** @description 메모가 비었거나 너무 길다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -4752,89 +4548,6 @@ export interface operations {
                 content?: never;
             };
             /** @description 까닭이 비었거나 2000자를 넘는다. */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    staffWaitingPapers: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 가려야 하는 서류들. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["StaffWaitingPaper"][];
-                };
-            };
-            /** @description 거절이나 실패. `code` 로 가른다. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-        };
-    };
-    staffMaskPaper: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                paper_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["StaffPaperMask"];
-            };
-        };
-        responses: {
-            /** @description 칠했다. 칠하기 전 쪽은 남지 않는다. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 그런 서류가 없거나, 아직 기계가 읽는 중이거나, 회원이 탈퇴했다. */
-            404: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 다른 직원이 지금 가리는 중이다. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            /** @description 상자가 그 서류의 쪽 안에 있지 않거나 너무 많다. */
             422: {
                 headers: {
                     [name: string]: unknown;

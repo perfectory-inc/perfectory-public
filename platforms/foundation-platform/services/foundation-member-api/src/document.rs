@@ -1,13 +1,25 @@
-//! A member's papers as staff look at them: what was read of each, and whether its numbers are painted.
+//! A member's papers: kept painted, read behind the upload, compared when looked at.
 
+pub mod agent;
+pub mod certificate;
+pub mod compare;
 pub mod http;
+pub mod mask;
+pub mod read;
 pub mod store;
+pub mod title_deed;
+pub mod upload;
+pub mod values;
 
+use std::fmt::Write as _;
+
+use aws_lc_rs::digest::{digest, SHA256};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 /// 서류의 갈래.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 #[schema(as = DocumentKind)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
@@ -24,7 +36,8 @@ pub enum Kind {
 }
 
 /// 서류를 읽은 상태. 저장하지 않고 가장 새 읽기에서 정한다.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 #[schema(as = DocumentState)]
 #[serde(rename_all = "snake_case")]
 pub enum State {
@@ -41,7 +54,8 @@ pub enum State {
 }
 
 /// 읽지 못한 까닭.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum UnreadReason {
     /// 파일이 열리지 않는다.
@@ -55,7 +69,8 @@ pub enum UnreadReason {
 }
 
 /// 주민등록번호 뒤 여섯 자리를 가렸는지.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum Masking {
     /// 가리는 중이다.
@@ -67,7 +82,8 @@ pub enum Masking {
 }
 
 /// 직원이 가려야 하는 까닭.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 #[serde(rename_all = "snake_case")]
 pub enum MaskingWait {
     /// 기계가 읽지 못했다.
@@ -79,7 +95,8 @@ pub enum MaskingWait {
 }
 
 /// 서류에서 읽는 칸.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
 #[schema(as = DocumentField)]
 #[serde(rename_all = "snake_case")]
 pub enum Field {
@@ -113,4 +130,15 @@ pub enum Field {
     IssuedOn,
     /// 주민등록번호 앞 일곱 자리.
     ResidentNumberFront,
+}
+
+/// `body`'s SHA-256 in hexadecimal digits.
+pub(crate) fn sha256(body: &[u8]) -> String {
+    digest(&SHA256, body)
+        .as_ref()
+        .iter()
+        .fold(String::new(), |mut hex, byte| {
+            let _ = write!(hex, "{byte:02x}");
+            hex
+        })
 }

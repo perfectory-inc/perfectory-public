@@ -6,7 +6,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
-import { claimRefusal } from "@/lib/members/brokerages";
+import { useRefusal } from "@/components/members/refused";
 import { identityRefusal, identityToken, verifyIdentity } from "@/lib/members/identity";
 import { recordIdentity } from "@/lib/members/membership";
 import { API, ROUTES } from "@/lib/routes";
@@ -24,6 +24,7 @@ export function IdentityRecordForm({
   const t = useTranslations("identity.record");
   const tIdentity = useTranslations("identity");
   const router = useRouter();
+  const refusal = useRefusal();
   const [failure, setFailure] = useState<string | null>(null);
 
   const record = useMutation({
@@ -32,7 +33,7 @@ export function IdentityRecordForm({
     onMutate: () => setFailure(null),
     onError: (error) => {
       const stopped = identityRefusal(error);
-      setFailure(stopped ? tIdentity(stopped) : claimRefusal(error));
+      setFailure(stopped ? tIdentity(stopped) : refusal(error, t("error")));
     },
     onSuccess: (result) => {
       if (result.kind !== "joined") return;

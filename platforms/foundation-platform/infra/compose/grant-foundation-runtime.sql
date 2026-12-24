@@ -75,7 +75,7 @@ GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_api;
 GRANT SELECT ON TABLE listing.listing_current TO foundation_api;
 -- The listing service's own outbox: the relay leases and marks its rows, and the listing version load reads them.
 GRANT SELECT, UPDATE ON TABLE listing.outbox_event TO foundation_api;
--- The broker roster is the member service's copy (config/member.contract.json x-member.roster), loaded by the roster
+-- The broker roster is the member service's copy, loaded by the roster
 -- lane, which runs as the runtime role: it reads the current rows, retires a changed office's and appends the new.
 GRANT USAGE ON SCHEMA member TO foundation_api;
 -- The old listings' import reads what the public sees of one, which asks who may act.
@@ -84,13 +84,14 @@ GRANT SELECT (brokerage_id) ON TABLE member.acting_brokerage TO foundation_api;
 GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member,
     member.real_estate_broker_lookup_load TO foundation_api;
 GRANT USAGE ON SEQUENCE member.real_estate_broker_lookup_load_id_seq TO foundation_api;
--- Each roster run first places the business claims that wait for a place with the same resolver: it reads a waiting
--- claim's address and adds its place once; the member service decides the claim.
-GRANT SELECT (claim_id, address, recorded_at) ON TABLE member.business_claim TO foundation_api;
-GRANT SELECT, INSERT ON TABLE member.business_claim_place TO foundation_api;
--- And the title deeds read whose location waits for a place, the same way; staff compare it with the listing's.
-GRANT SELECT (document_id, address, recorded_at) ON TABLE member.title_deed_reading TO foundation_api;
-GRANT SELECT, INSERT ON TABLE member.title_deed_place TO foundation_api;
+-- A file that leaves out much of a district at once is noted, and closes none of its offices.
+GRANT SELECT, INSERT ON TABLE member.roster_gap TO foundation_api;
+-- Each roster run first places the addresses that wait for a place with the same resolver, a business claim's and a
+-- title deed's: it reads the address alone and writes where it is once. The member service decides by it.
+GRANT SELECT (claim_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)
+    ON TABLE member.claim TO foundation_api;
+GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at)
+    ON TABLE member.document_reading TO foundation_api;
 -- The listing outbox's relay, foundation-api's background task (listing_relay.rs; on AWS the staff role, a member of
 -- this role), delivers the listing service's version events to the member service's inbox, once by event id: it adds
 -- rows and reads none. Its report decision events go to member.listing_report_event the same way.

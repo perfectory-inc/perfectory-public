@@ -187,6 +187,9 @@ const ServerEnvSchema = PublicEnvSchema.extend({
   INTERNAL_AUTH_SECRET: isProduction
     ? requiredInternalAuthSecret
     : requiredInternalAuthSecret.default(devInternalAuthSecret),
+  // Where customers' mail is received (the platform contract's member_api.inquiry.address), absent until it is: the
+  // pages show no way to ask before that (components/members/inquiry.tsx).
+  INQUIRY_ADDRESS: z.preprocess((value) => value || undefined, z.email().optional()),
   // Our load test's token (the platform's gongzzang_app.load_token_source): a request carrying it skips the rate
   // limits (lib/ratelimit.ts). Absent, nothing is skipped.
   GONGZZANG_LOAD_TOKEN: z.string().min(1).optional(),
@@ -206,6 +209,7 @@ const parsed = Schema.safeParse({
   GONGZZANG_API_URL: process.env.GONGZZANG_API_URL,
   FOUNDATION_PLATFORM_MEMBER_API_URL: process.env.FOUNDATION_PLATFORM_MEMBER_API_URL,
   NAVER_MAPS_CLIENT_ID: process.env.NAVER_MAPS_CLIENT_ID,
+  INQUIRY_ADDRESS: process.env.INQUIRY_ADDRESS,
   ZITADEL_ISSUER: process.env.ZITADEL_ISSUER,
   ZITADEL_CLIENT_ID: process.env.ZITADEL_CLIENT_ID,
   ZITADEL_AUDIENCE: process.env.ZITADEL_AUDIENCE,

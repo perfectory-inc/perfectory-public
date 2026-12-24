@@ -113,34 +113,69 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "me/bookmarks",
     methods: ["GET"],
   },
-  myBrokerages: {
-    sourcePolicyId: "gongzzang.api_proxy.my_brokerages",
-    targetPath: "me/brokerages",
+  myMemberships: {
+    sourcePolicyId: "gongzzang.api_proxy.my_memberships",
+    targetPath: "me/memberships",
     methods: ["GET"],
   },
-  brokerageClaim: {
-    sourcePolicyId: "gongzzang.api_proxy.brokerage_claim",
-    targetPath: "me/brokerages",
-    methods: ["POST"],
-  },
-  myBusinesses: {
-    sourcePolicyId: "gongzzang.api_proxy.my_businesses",
-    targetPath: "me/businesses",
+  myClaims: {
+    sourcePolicyId: "gongzzang.api_proxy.my_claims",
+    targetPath: "me/claims",
     methods: ["GET"],
   },
-  businessClaim: {
-    sourcePolicyId: "gongzzang.api_proxy.business_claim",
-    targetPath: "me/businesses",
+  organizationClaim: {
+    sourcePolicyId: "gongzzang.api_proxy.organization_claim",
+    targetPath: "me/claims",
     methods: ["POST"],
   },
-  businessCertificate: {
-    sourcePolicyId: "gongzzang.api_proxy.business_certificate",
-    targetPath: "me/business-certificates",
+  claimPapers: {
+    sourcePolicyId: "gongzzang.api_proxy.claim_papers",
+    targetPath: "me/claims/:claim_id/papers",
     methods: ["POST"],
   },
-  businessDocument: {
-    sourcePolicyId: "gongzzang.api_proxy.business_document",
-    targetPath: "me/business-documents",
+  documentUpload: {
+    sourcePolicyId: "gongzzang.api_proxy.document_upload",
+    targetPath: "me/documents",
+    methods: ["POST"],
+  },
+  myDocument: {
+    sourcePolicyId: "gongzzang.api_proxy.my_document",
+    targetPath: "me/documents/:document_id",
+    methods: ["GET"],
+  },
+  organizationMembers: {
+    sourcePolicyId: "gongzzang.api_proxy.organization_members",
+    targetPath: "organizations/:organization_id/members",
+    methods: ["GET"],
+  },
+  memberRole: {
+    sourcePolicyId: "gongzzang.api_proxy.member_role",
+    targetPath: "organizations/:organization_id/members/:member_id",
+    methods: ["PATCH"],
+  },
+  memberEnd: {
+    sourcePolicyId: "gongzzang.api_proxy.member_end",
+    targetPath: "organizations/:organization_id/members/:member_id",
+    methods: ["DELETE"],
+  },
+  organizationInvite: {
+    sourcePolicyId: "gongzzang.api_proxy.organization_invite",
+    targetPath: "organizations/:organization_id/invite",
+    methods: ["GET"],
+  },
+  organizationInviteRemake: {
+    sourcePolicyId: "gongzzang.api_proxy.organization_invite_remake",
+    targetPath: "organizations/:organization_id/invite",
+    methods: ["POST"],
+  },
+  invitedTo: {
+    sourcePolicyId: "gongzzang.api_proxy.invited_to",
+    targetPath: "invites/:code",
+    methods: ["GET"],
+  },
+  inviteJoin: {
+    sourcePolicyId: "gongzzang.api_proxy.invite_join",
+    targetPath: "invites/:code/join",
     methods: ["POST"],
   },
   identityVerification: {
@@ -171,41 +206,6 @@ export const API_PROXY_CLIENT_OPERATIONS = {
   consentsAnswer: {
     sourcePolicyId: "gongzzang.api_proxy.consents_answer",
     targetPath: "me/consents",
-    methods: ["POST"],
-  },
-  brokerageInvite: {
-    sourcePolicyId: "gongzzang.api_proxy.brokerage_invite",
-    targetPath: "me/brokerages/:brokerage_id/invite",
-    methods: ["GET"],
-  },
-  brokerageInviteRemake: {
-    sourcePolicyId: "gongzzang.api_proxy.brokerage_invite_remake",
-    targetPath: "me/brokerages/:brokerage_id/invite",
-    methods: ["POST"],
-  },
-  invitedBrokerage: {
-    sourcePolicyId: "gongzzang.api_proxy.invited_brokerage",
-    targetPath: "me/brokerage-invites/:code",
-    methods: ["GET"],
-  },
-  brokerageJoin: {
-    sourcePolicyId: "gongzzang.api_proxy.brokerage_join",
-    targetPath: "me/brokerage-invites/:code/join",
-    methods: ["POST"],
-  },
-  officeMembers: {
-    sourcePolicyId: "gongzzang.api_proxy.office_members",
-    targetPath: "me/brokerages/:brokerage_id/members",
-    methods: ["GET"],
-  },
-  officeMemberRole: {
-    sourcePolicyId: "gongzzang.api_proxy.office_member_role",
-    targetPath: "me/brokerages/:brokerage_id/members/:member_id",
-    methods: ["POST"],
-  },
-  officeMemberRemove: {
-    sourcePolicyId: "gongzzang.api_proxy.office_member_remove",
-    targetPath: "me/brokerages/:brokerage_id/members/:member_id/remove",
     methods: ["POST"],
   },
 } as const;
@@ -323,37 +323,127 @@ export const apiProxyClient = {
     get: (options?: ApiProxyRequestOptions) => api.get("me/bookmarks", options),
     getJson: <T>(options?: ApiProxyRequestOptions) => api.get("me/bookmarks", options).json<T>(),
   },
-  myBrokerages: {
-    get: (options?: ApiProxyRequestOptions) => api.get("me/brokerages", options),
-    getJson: <T>(options?: ApiProxyRequestOptions) => api.get("me/brokerages", options).json<T>(),
+  myMemberships: {
+    get: (options?: ApiProxyRequestOptions) => api.get("me/memberships", options),
+    getJson: <T>(options?: ApiProxyRequestOptions) => api.get("me/memberships", options).json<T>(),
   },
-  brokerageClaim: {
+  myClaims: {
+    get: (options?: ApiProxyRequestOptions) => api.get("me/claims", options),
+    getJson: <T>(options?: ApiProxyRequestOptions) => api.get("me/claims", options).json<T>(),
+  },
+  organizationClaim: {
     post: (options?: ApiProxyJsonRequestOptions) =>
-      api.post("me/brokerages", toJsonRequestOptions(options)),
+      api.post("me/claims", toJsonRequestOptions(options)),
     postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
-      api.post("me/brokerages", toJsonRequestOptions(options)).json<T>(),
+      api.post("me/claims", toJsonRequestOptions(options)).json<T>(),
   },
-  myBusinesses: {
-    get: (options?: ApiProxyRequestOptions) => api.get("me/businesses", options),
-    getJson: <T>(options?: ApiProxyRequestOptions) => api.get("me/businesses", options).json<T>(),
+  claimPapers: {
+    post: (params: { readonly claim_id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api.post(
+        `me/claims/${encodePathParam(params.claim_id)}/papers`,
+        toJsonRequestOptions(options),
+      ),
+    postJson: <T>(params: { readonly claim_id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api
+        .post(`me/claims/${encodePathParam(params.claim_id)}/papers`, toJsonRequestOptions(options))
+        .json<T>(),
   },
-  businessClaim: {
+  documentUpload: {
     post: (options?: ApiProxyJsonRequestOptions) =>
-      api.post("me/businesses", toJsonRequestOptions(options)),
+      api.post("me/documents", toJsonRequestOptions(options)),
     postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
-      api.post("me/businesses", toJsonRequestOptions(options)).json<T>(),
+      api.post("me/documents", toJsonRequestOptions(options)).json<T>(),
   },
-  businessCertificate: {
-    post: (options?: ApiProxyJsonRequestOptions) =>
-      api.post("me/business-certificates", toJsonRequestOptions(options)),
-    postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
-      api.post("me/business-certificates", toJsonRequestOptions(options)).json<T>(),
+  myDocument: {
+    get: (params: { readonly document_id: string }, options?: ApiProxyRequestOptions) =>
+      api.get(`me/documents/${encodePathParam(params.document_id)}`, options),
+    getJson: <T>(params: { readonly document_id: string }, options?: ApiProxyRequestOptions) =>
+      api.get(`me/documents/${encodePathParam(params.document_id)}`, options).json<T>(),
   },
-  businessDocument: {
-    post: (options?: ApiProxyJsonRequestOptions) =>
-      api.post("me/business-documents", toJsonRequestOptions(options)),
-    postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
-      api.post("me/business-documents", toJsonRequestOptions(options)).json<T>(),
+  organizationMembers: {
+    get: (params: { readonly organization_id: string }, options?: ApiProxyRequestOptions) =>
+      api.get(`organizations/${encodePathParam(params.organization_id)}/members`, options),
+    getJson: <T>(params: { readonly organization_id: string }, options?: ApiProxyRequestOptions) =>
+      api
+        .get(`organizations/${encodePathParam(params.organization_id)}/members`, options)
+        .json<T>(),
+  },
+  memberRole: {
+    patch: (
+      params: { readonly organization_id: string; readonly member_id: string },
+      options?: ApiProxyJsonRequestOptions,
+    ) =>
+      api.patch(
+        `organizations/${encodePathParam(params.organization_id)}/members/${encodePathParam(params.member_id)}`,
+        toJsonRequestOptions(options),
+      ),
+    patchJson: <T>(
+      params: { readonly organization_id: string; readonly member_id: string },
+      options?: ApiProxyJsonRequestOptions,
+    ) =>
+      api
+        .patch(
+          `organizations/${encodePathParam(params.organization_id)}/members/${encodePathParam(params.member_id)}`,
+          toJsonRequestOptions(options),
+        )
+        .json<T>(),
+  },
+  memberEnd: {
+    delete: (
+      params: { readonly organization_id: string; readonly member_id: string },
+      options?: ApiProxyRequestOptions,
+    ) =>
+      api.delete(
+        `organizations/${encodePathParam(params.organization_id)}/members/${encodePathParam(params.member_id)}`,
+        options,
+      ),
+    deleteJson: <T>(
+      params: { readonly organization_id: string; readonly member_id: string },
+      options?: ApiProxyRequestOptions,
+    ) =>
+      api
+        .delete(
+          `organizations/${encodePathParam(params.organization_id)}/members/${encodePathParam(params.member_id)}`,
+          options,
+        )
+        .json<T>(),
+  },
+  organizationInvite: {
+    get: (params: { readonly organization_id: string }, options?: ApiProxyRequestOptions) =>
+      api.get(`organizations/${encodePathParam(params.organization_id)}/invite`, options),
+    getJson: <T>(params: { readonly organization_id: string }, options?: ApiProxyRequestOptions) =>
+      api.get(`organizations/${encodePathParam(params.organization_id)}/invite`, options).json<T>(),
+  },
+  organizationInviteRemake: {
+    post: (params: { readonly organization_id: string }, options?: ApiProxyJsonRequestOptions) =>
+      api.post(
+        `organizations/${encodePathParam(params.organization_id)}/invite`,
+        toJsonRequestOptions(options),
+      ),
+    postJson: <T>(
+      params: { readonly organization_id: string },
+      options?: ApiProxyJsonRequestOptions,
+    ) =>
+      api
+        .post(
+          `organizations/${encodePathParam(params.organization_id)}/invite`,
+          toJsonRequestOptions(options),
+        )
+        .json<T>(),
+  },
+  invitedTo: {
+    get: (params: { readonly code: string }, options?: ApiProxyRequestOptions) =>
+      api.get(`invites/${encodePathParam(params.code)}`, options),
+    getJson: <T>(params: { readonly code: string }, options?: ApiProxyRequestOptions) =>
+      api.get(`invites/${encodePathParam(params.code)}`, options).json<T>(),
+  },
+  inviteJoin: {
+    post: (params: { readonly code: string }, options?: ApiProxyJsonRequestOptions) =>
+      api.post(`invites/${encodePathParam(params.code)}/join`, toJsonRequestOptions(options)),
+    postJson: <T>(params: { readonly code: string }, options?: ApiProxyJsonRequestOptions) =>
+      api
+        .post(`invites/${encodePathParam(params.code)}/join`, toJsonRequestOptions(options))
+        .json<T>(),
   },
   identityVerification: {
     post: (options?: ApiProxyJsonRequestOptions) =>
@@ -386,94 +476,5 @@ export const apiProxyClient = {
       api.post("me/consents", toJsonRequestOptions(options)),
     postJson: <T>(options?: ApiProxyJsonRequestOptions) =>
       api.post("me/consents", toJsonRequestOptions(options)).json<T>(),
-  },
-  brokerageInvite: {
-    get: (params: { readonly brokerage_id: string }, options?: ApiProxyRequestOptions) =>
-      api.get(`me/brokerages/${encodePathParam(params.brokerage_id)}/invite`, options),
-    getJson: <T>(params: { readonly brokerage_id: string }, options?: ApiProxyRequestOptions) =>
-      api.get(`me/brokerages/${encodePathParam(params.brokerage_id)}/invite`, options).json<T>(),
-  },
-  brokerageInviteRemake: {
-    post: (params: { readonly brokerage_id: string }, options?: ApiProxyJsonRequestOptions) =>
-      api.post(
-        `me/brokerages/${encodePathParam(params.brokerage_id)}/invite`,
-        toJsonRequestOptions(options),
-      ),
-    postJson: <T>(
-      params: { readonly brokerage_id: string },
-      options?: ApiProxyJsonRequestOptions,
-    ) =>
-      api
-        .post(
-          `me/brokerages/${encodePathParam(params.brokerage_id)}/invite`,
-          toJsonRequestOptions(options),
-        )
-        .json<T>(),
-  },
-  invitedBrokerage: {
-    get: (params: { readonly code: string }, options?: ApiProxyRequestOptions) =>
-      api.get(`me/brokerage-invites/${encodePathParam(params.code)}`, options),
-    getJson: <T>(params: { readonly code: string }, options?: ApiProxyRequestOptions) =>
-      api.get(`me/brokerage-invites/${encodePathParam(params.code)}`, options).json<T>(),
-  },
-  brokerageJoin: {
-    post: (params: { readonly code: string }, options?: ApiProxyJsonRequestOptions) =>
-      api.post(
-        `me/brokerage-invites/${encodePathParam(params.code)}/join`,
-        toJsonRequestOptions(options),
-      ),
-    postJson: <T>(params: { readonly code: string }, options?: ApiProxyJsonRequestOptions) =>
-      api
-        .post(
-          `me/brokerage-invites/${encodePathParam(params.code)}/join`,
-          toJsonRequestOptions(options),
-        )
-        .json<T>(),
-  },
-  officeMembers: {
-    get: (params: { readonly brokerage_id: string }, options?: ApiProxyRequestOptions) =>
-      api.get(`me/brokerages/${encodePathParam(params.brokerage_id)}/members`, options),
-    getJson: <T>(params: { readonly brokerage_id: string }, options?: ApiProxyRequestOptions) =>
-      api.get(`me/brokerages/${encodePathParam(params.brokerage_id)}/members`, options).json<T>(),
-  },
-  officeMemberRole: {
-    post: (
-      params: { readonly brokerage_id: string; readonly member_id: string },
-      options?: ApiProxyJsonRequestOptions,
-    ) =>
-      api.post(
-        `me/brokerages/${encodePathParam(params.brokerage_id)}/members/${encodePathParam(params.member_id)}`,
-        toJsonRequestOptions(options),
-      ),
-    postJson: <T>(
-      params: { readonly brokerage_id: string; readonly member_id: string },
-      options?: ApiProxyJsonRequestOptions,
-    ) =>
-      api
-        .post(
-          `me/brokerages/${encodePathParam(params.brokerage_id)}/members/${encodePathParam(params.member_id)}`,
-          toJsonRequestOptions(options),
-        )
-        .json<T>(),
-  },
-  officeMemberRemove: {
-    post: (
-      params: { readonly brokerage_id: string; readonly member_id: string },
-      options?: ApiProxyJsonRequestOptions,
-    ) =>
-      api.post(
-        `me/brokerages/${encodePathParam(params.brokerage_id)}/members/${encodePathParam(params.member_id)}/remove`,
-        toJsonRequestOptions(options),
-      ),
-    postJson: <T>(
-      params: { readonly brokerage_id: string; readonly member_id: string },
-      options?: ApiProxyJsonRequestOptions,
-    ) =>
-      api
-        .post(
-          `me/brokerages/${encodePathParam(params.brokerage_id)}/members/${encodePathParam(params.member_id)}/remove`,
-          toJsonRequestOptions(options),
-        )
-        .json<T>(),
   },
 } as const;

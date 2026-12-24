@@ -23,14 +23,12 @@ mod traffic_auth_policy;
 mod routes {
     pub mod auth_event;
     pub mod bookmarks;
-    pub mod brokerages;
-    pub mod businesses;
     pub mod health;
     pub mod identity_verifications;
-    pub mod listings;
     pub mod members;
     pub mod membership;
     pub mod notifications;
+    pub mod platform;
     pub mod sign_in;
     pub mod users;
 }

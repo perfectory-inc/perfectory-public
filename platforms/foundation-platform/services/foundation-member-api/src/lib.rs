@@ -20,12 +20,8 @@ use service_shell::{Caller, Identities, Json, Problem, SignedIn};
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
-pub mod business;
-pub mod business_document;
-pub mod business_review;
 pub mod canary;
-pub mod certificate;
-mod claim_decision;
+pub mod claim;
 mod consent;
 mod contract;
 pub mod document;
@@ -37,10 +33,11 @@ pub mod import_listings;
 mod inbox;
 pub mod inquiry;
 pub mod link;
+pub mod membership;
 pub mod nice;
-mod office;
+pub mod nts;
+pub mod organization;
 pub mod paper_check;
-mod paper_review;
 pub mod papers;
 mod refusal;
 pub mod roster;
@@ -50,15 +47,11 @@ pub mod staff;
 pub mod standing;
 pub mod suspension;
 pub mod synthetic;
-pub mod title_deed;
 pub mod vault;
 pub mod zitadel;
 
 pub use consent::{invalid, Consented, Decided, Decision, Drafted, NewConsent, TermsDecision};
 pub use inbox::{tell_decided_reports, tell_reviewed_listings, UNREAD_COUNT_CAP};
-pub use office::{
-    BrokerageClaim, BrokerageJoin, BrokerageRoleChange, Changed, Claim, Invited, Refusal,
-};
 pub use routes::{openapi_document, router, ActingMembers, GONGZZANG, LISTING};
 use vault::{phone_digits, Vault};
 
@@ -77,14 +70,6 @@ pub const CONTACT_COLUMNS: [&str; 5] = ["contact_id", "member_id", "name", "emai
 /// The contact columns that hold a person's values, sealed by the vault.
 pub const SEALED_COLUMNS: [&str; 3] = ["name", "email", "phone"];
 
-/// The roster holds the office `b` as 휴업 or 업무정지 (its row now, `o`), or held it and leaves it out now.
-///
-/// The membership answer's `suspended`, and a stopped office to the listings. Its members stay (owner 2026-12-24).
-const ROSTER_SUSPENDED: &str = "CASE WHEN o.registration_no IS NULL \
-    THEN EXISTS (SELECT FROM member.real_estate_broker_office r \
-                 WHERE r.sigungu_code = b.sigungu_code AND r.registration_no = b.registration_no) \
-    ELSE coalesce(o.status_name IN ('휴업', '휴업연장', '업무정지'), false) END";
-
 /// The contract.
 ///
 /// # Errors
@@ -93,21 +78,10 @@ pub fn schema() -> anyhow::Result<Value> {
     serde_json::from_str(CONTRACT).context("config/member.contract.json is not JSON")
 }
 
-/// A membership of the current version `alias` of `member.brokerage_membership_current`, in the
-/// contract's shape.
-fn membership_object(alias: &str) -> String {
-    format!(
-        "jsonb_build_object('brokerage_id', {alias}.brokerage_id, 'member_id', {alias}.member_id, \
-         'role', {alias}.role, 'since', {alias}.recorded_at)"
-    )
-}
-
 /// The statements, made once from the contract.
 #[derive(Debug)]
 pub struct Queries {
     me: String,
-    brokerage: String,
-    membership: String,
     /// The contract's target kinds (`Interest.target_kind`), what an interest or a notification is about.
     target_kinds: Vec<String>,
     /// The contract's notification kinds (`Notification.kind`).
@@ -117,9 +91,11 @@ pub struct Queries {
     recipient_contacts: String,
     /// The kinds each action asks (`x-member.consents`).
     consent_actions: std::collections::BTreeMap<String, consent::Action>,
-    /// The refused office claims a member may have in a day (`x-member.claims.failures_per_day`).
+    /// The refused claims and joins a member may have in a day (`x-member.claims.failures_per_day`).
     claim_failures_per_day: i64,
-    /// The members whose claim this process is answering ([`business::Answering`]).
+    /// The days a claim to an office the roster does not have waits for it (`x-member.claims.roster_days`).
+    claim_roster_days: i32,
+    /// The members whose claim this process is answering (`claim::attempt::Answering`).
     answering: std::sync::Mutex<std::collections::HashSet<uuid::Uuid>>,
     /// The certificate photos a member may upload in a day (`x-member.certificates.per_day`).
     certificates_per_day: i64,
@@ -135,7 +111,11 @@ pub struct Queries {
     /// The pages a document may have (`x-member.business_documents.pages`).
     pub document_pages: usize,
     /// The pages read in a day (`x-member.papers`).
-    pub days_reading: papers::DaysReading,
+    pub days_reading: document::read::DaysReading,
+    /// How often staff have one paper read again in a day (`x-member.papers.read_again_per_paper`).
+    read_again_per_paper: i64,
+    /// How often staff have papers read again in a day, all together (`x-member.papers.read_again_per_day`).
+    read_again_per_day: i64,
     /// The words of a broker office's trade name (`x-member.broker_office.trade_name_words`).
     broker_office_words: Vec<String>,
     /// The roster's name of an open office's standing (`x-member.broker_office.open_status_name`).
@@ -168,26 +148,11 @@ fn positive(schema: &Value, pointer: &str) -> anyhow::Result<i64> {
 }
 
 impl Queries {
-    /// The statements over the roster tables `schema` names.
+    /// The statements and the numbers `schema` names.
     ///
     /// # Errors
-    /// The contract names no roster office table, or one that is not `schema.table`.
+    /// The contract lacks one.
     pub fn from_contract(schema: &Value) -> anyhow::Result<Self> {
-        let office = schema["x-member"]["roster"]["office"]
-            .as_str()
-            .context("config/member.contract.json names no x-member.roster.office")?;
-        let is_name = |part: &str| {
-            !part.is_empty()
-                && part
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
-        };
-        if !office
-            .split_once('.')
-            .is_some_and(|(schema, table)| is_name(schema) && is_name(table))
-        {
-            bail!("x-member.roster.office {office:?} is not schema.table");
-        }
         let contact = CONTACT_COLUMNS
             .iter()
             .map(|column| {
@@ -199,42 +164,12 @@ impl Queries {
             })
             .collect::<Vec<_>>()
             .join(", ");
-        let held = |alias: &str, by: &str| {
-            format!(
-                "COALESCE((SELECT jsonb_agg({} ORDER BY {alias}.brokerage_id, {alias}.member_id) \
-                 FROM member.brokerage_membership_current {alias} WHERE {by} AND {alias}.active), '[]'::jsonb)",
-                membership_object(alias)
-            )
-        };
         Ok(Self {
             answering: std::sync::Mutex::default(),
             me: format!(
                 "SELECT jsonb_build_object('member_id', m.member_id, 'kind', m.kind, 'joined_at', m.joined_at, \
-                 'contact', (SELECT jsonb_build_object({contact}) FROM member.contact_current c WHERE c.contact_id = m.contact_id), \
-                 'brokerages', {}) FROM member.acting_member m WHERE m.zitadel_sub = $1",
-                held("s", "s.member_id = m.member_id")
-            ),
-            brokerage: format!(
-                "SELECT jsonb_build_object('brokerage_id', b.brokerage_id, 'sigungu_code', b.sigungu_code, \
-                 'registration_no', b.registration_no, 'in_roster', o.registration_no IS NOT NULL, \
-                 'office_name', o.office_name, 'status_code', o.status_code, 'status_name', o.status_name, \
-                 'members', {}) \
-                 FROM member.brokerage b LEFT JOIN {office} o ON o.sigungu_code = b.sigungu_code \
-                 AND o.registration_no = b.registration_no AND o.retired_by_load_id IS NULL \
-                 WHERE b.brokerage_id = $1",
-                held("s", "s.brokerage_id = b.brokerage_id")
-            ),
-            // `suspended`: the roster holds the office as 휴업 or 업무정지 or leaves it out, and the listing service takes no new listing from it;
-            // `representative_member_id`: whose an 중개보조원's listing is (its 담당자 is the office's 대표).
-            membership: format!(
-                "SELECT {} || jsonb_build_object('suspended', {ROSTER_SUSPENDED}, 'representative_member_id', \
-                 (SELECT r.member_id FROM member.brokerage_membership_current r WHERE r.brokerage_id = s.brokerage_id \
-                  AND r.active AND r.role = 'representative' ORDER BY r.member_id LIMIT 1)) \
-                 FROM member.brokerage_membership_current s JOIN member.brokerage b USING (brokerage_id) \
-                 LEFT JOIN {office} o ON o.sigungu_code = b.sigungu_code \
-                 AND o.registration_no = b.registration_no AND o.retired_by_load_id IS NULL \
-                 WHERE s.brokerage_id = $1 AND s.member_id = $2 AND s.active",
-                membership_object("s")
+                 'contact', (SELECT jsonb_build_object({contact}) FROM member.contact_current c WHERE c.contact_id = m.contact_id)) \
+                 FROM member.acting_member m WHERE m.zitadel_sub = $1"
             ),
             recipient_contacts: format!(
                 "SELECT jsonb_build_object({contact}) \
@@ -247,6 +182,7 @@ impl Queries {
                  ORDER BY g.member_id"
             ),
             claim_failures_per_day: positive(schema, "/x-member/claims/failures_per_day")?,
+            claim_roster_days: i32::try_from(positive(schema, "/x-member/claims/roster_days")?)?,
             invite_days: i32::try_from(positive(schema, "/x-member/invites/days")?)?,
             certificates_per_day: positive(schema, "/x-member/certificates/per_day")?,
             certificate_pages: positive(schema, "/x-member/certificates/pages")?.try_into()?,
@@ -259,10 +195,12 @@ impl Queries {
                 as f32,
             business_documents_per_day: positive(schema, "/x-member/business_documents/per_day")?,
             document_pages: positive(schema, "/x-member/business_documents/pages")?.try_into()?,
-            days_reading: papers::DaysReading {
+            days_reading: document::read::DaysReading {
                 all: positive(schema, "/x-member/papers/read_pages_per_day")?,
                 each: positive(schema, "/x-member/papers/read_pages_per_member")?,
             },
+            read_again_per_paper: positive(schema, "/x-member/papers/read_again_per_paper")?,
+            read_again_per_day: positive(schema, "/x-member/papers/read_again_per_day")?,
             broker_office_words: enumerated(schema, "/x-member/broker_office/trade_name_words")?,
             broker_sector_words: enumerated(schema, "/x-member/broker_office/sector_words")?,
             broker_office_open: schema
@@ -586,39 +524,6 @@ impl Queries {
                 .await?,
         )
     }
-
-    /// The office `brokerage_id` with its roster row's name and standing, or `None`.
-    ///
-    /// # Errors
-    /// The store cannot be read.
-    pub async fn brokerage(
-        &self,
-        pool: &PgPool,
-        brokerage_id: Uuid,
-    ) -> anyhow::Result<Option<Value>> {
-        Ok(sqlx::query_scalar(&self.brokerage)
-            .bind(brokerage_id)
-            .fetch_optional(pool)
-            .await?)
-    }
-
-    /// `member_id`'s current place in `brokerage_id`, or `None` when they hold none: the answer a
-    /// listing write asks before a broker writes an office's listing.
-    ///
-    /// # Errors
-    /// The store cannot be read.
-    pub async fn membership(
-        &self,
-        pool: &PgPool,
-        brokerage_id: Uuid,
-        member_id: Uuid,
-    ) -> anyhow::Result<Option<Value>> {
-        Ok(sqlx::query_scalar(&self.membership)
-            .bind(brokerage_id)
-            .bind(member_id)
-            .fetch_optional(pool)
-            .await?)
-    }
 }
 
 /// What a new member is signed up on.
@@ -862,9 +767,9 @@ pub struct AppState {
     /// Records a member's leaving before the store forgets them.
     pub ledger: Arc<dyn erasure::ErasureLedger>,
     /// The tax office's record of businesses; none without the data.go.kr key, and a business claim is then unavailable.
-    pub registry: Option<Arc<dyn business::BusinessRegistry>>,
+    pub registry: Option<Arc<dyn nts::BusinessRegistry>>,
     /// The tax office's 상태조회, asked when a business lists (the same registry); `None` without its key.
-    pub standing: Option<Arc<dyn business::BusinessStatus>>,
+    pub standing: Option<Arc<dyn nts::BusinessStatus>>,
     /// Opens, reads, paints and keeps members' papers.
     pub papers: Arc<papers::Papers>,
     /// The synthetic members' sign-ins, subject to kind (contract `identity.synthetic_members`).
@@ -1207,24 +1112,29 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     );
     canary::make(&pool, &*vault).await?;
     let logins = logins(settings)?;
-    // shortcut: [scale-ledger S44] the roster alone; the live register gives no 시군구 to make an office from, so a person the
-    // daily file has not loaded yet claims a day or two later. Add it once its answer carries the office key.
     // One registry, so a claim's 진위확인 and a listing's 상태조회 share the tax office's one pace.
-    let nts = settings
+    let tax_office = settings
         .data_go_kr_service_key
         .clone()
-        .map(|key| business::NtsRegistry::new(business::NTS_VALIDATE_URL, key).map(Arc::new))
+        .map(|key| nts::NtsRegistry::new(nts::NTS_VALIDATE_URL, key).map(Arc::new))
         .transpose()?;
-    let registry = nts
+    let registry = tax_office
         .clone()
-        .map(|nts| -> Arc<dyn business::BusinessRegistry> { nts });
-    let standing = nts.map(|nts| -> Arc<dyn business::BusinessStatus> { nts });
+        .map(|registry| -> Arc<dyn nts::BusinessRegistry> { registry });
+    let standing = tax_office.map(|registry| -> Arc<dyn nts::BusinessStatus> { registry });
     let broker =
         VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
     let agency = identity(settings)?;
     let sign_in = members_sign_in(settings, &pool)?;
     tokio::spawn(inbox::tell_listing_news(pool.clone()));
-    tokio::spawn(business::decide_claims(pool.clone(), queries.clone()));
+    let decider = claim::decide::Decider {
+        pool: pool.clone(),
+        queries: queries.clone(),
+        vault: vault.clone(),
+        roster: broker.clone(),
+        registry: registry.clone(),
+    };
+    tokio::spawn(decider.run());
     let state = AppState {
         pool,
         queries,
@@ -1238,13 +1148,13 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         papers: Arc::new(papers::Papers {
             store: Arc::new(papers::S3Papers::new(&settings.papers).await?),
             opener: papers::open::Opener::own()?,
-            reader: Arc::new(certificate::Textract::new().await),
+            reader: Arc::new(papers::reader::Textract::new().await),
         }),
         synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
         sign_in,
         mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
     };
-    tokio::spawn(papers::mask_arrived(state.clone()));
+    tokio::spawn(document::read::run(state.clone()));
     if settings.check_papers {
         tokio::spawn(paper_check::run(state.clone()));
     }

@@ -1,0 +1,739 @@
+//! The routes of places: a member's own, an organization's people, invites, and staff's.
+
+use anyhow::anyhow;
+use axum::{extract::State, http::StatusCode};
+use catalog_domain::real_estate_broker::BrokerVerifyQuery;
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use service_shell::{Caller, Json, Member, Path, Problem, Refused, Staff};
+use sqlx::PgConnection;
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::{
+    rules,
+    store::{self, By, Change, NewPlace, Place},
+    EndedReason, Role, VerifiedThrough,
+};
+use crate::{
+    audit,
+    claim::{attempt, file::digits, office::roster_role},
+    identity::{name_hash, name_is, NameIs},
+    organization::{store::named, Kind, Organization, Standing},
+    refusal::Reason,
+    staff::{evidence, is_member, looked, names},
+    standing, Answer, AppState,
+};
+
+/// 나의 소속 하나.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct Membership {
+    /// 나의 회원 id. 소속의 주소 `/v1/organizations/{organization_id}/members/{member_id}` 의 뒷자리다.
+    pub member_id: Uuid,
+    /// 조직.
+    pub organization: Organization,
+    /// 역할.
+    pub role: Role,
+    /// 들어온 때.
+    pub joined_at: DateTime<Utc>,
+}
+
+/// 대표가 보는, 함께하는 사람 하나.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct OrganizationMember {
+    /// 회원 id.
+    pub member_id: Uuid,
+    /// 역할.
+    pub role: Role,
+    /// 들어온 때.
+    pub joined_at: DateTime<Utc>,
+    /// 본인인증한 이름. 없으면 null 이고 `contact_hint` 로 알아본다.
+    #[schema(required = true)]
+    pub name: Option<String>,
+    /// 가린 이메일. 이메일이 없으면 null.
+    #[schema(required = true)]
+    pub contact_hint: Option<String>,
+}
+
+/// 역할 바꾸기.
+#[derive(Clone, Copy, Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RoleChange {
+    /// 새 역할. 대표는 줄 수 없다.
+    pub role: Role,
+}
+
+/// 사무소의 지금 초대 코드. 받은 회원은 바로 들어온다.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct Invite {
+    /// 코드 8자.
+    pub code: String,
+    /// 만든 때.
+    pub made_at: DateTime<Utc>,
+    /// 끝나는 때.
+    pub expires_at: DateTime<Utc>,
+}
+
+/// 초대 코드가 부르는 사무소.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct InvitedTo {
+    /// 조직 id.
+    pub organization_id: Uuid,
+    /// 상호. 명부에 아직 없으면 null.
+    #[schema(required = true)]
+    pub name: Option<String>,
+}
+
+/// 초대 코드로 들어오기.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Join {
+    /// 들어오는 회원의 이름. 본인인증한 이름과 같아야 한다.
+    #[schema(min_length = 1, max_length = 50)]
+    pub name: String,
+}
+
+/// 매물 서비스가 묻는 소속 하나: 이 회원이 이 조직으로 지금 매물을 올릴 수 있는지.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ListingMembership {
+    /// 조직 id.
+    pub organization_id: Uuid,
+    /// 갈래.
+    pub kind: Kind,
+    /// 회원 id.
+    pub member_id: Uuid,
+    /// 역할.
+    pub role: Role,
+    /// 영업 상태. `open` 일 때만 새 매물을 올린다.
+    pub standing: Standing,
+    /// 대표 회원들, 먼저 들어온 사람부터. 중개보조원이 올린 매물의 담당은 첫 사람이다.
+    pub representative_member_ids: Vec<Uuid>,
+}
+
+/// 직원이 보는 회원 하나와 그 소속들.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct StaffMemberships {
+    /// 회원의 이름. 회원 정보에 이름이 없으면 null.
+    #[schema(required = true)]
+    pub member_name: Option<String>,
+    /// 소속들. 지금 것 먼저, 끝난 것도.
+    pub memberships: Vec<StaffMembership>,
+}
+
+/// 직원이 보는 회원의 소속 하나. 끝난 것도 나온다.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct StaffMembership {
+    /// 조직.
+    pub organization: Organization,
+    /// 역할.
+    pub role: Role,
+    /// 지금 소속인지.
+    pub active: bool,
+    /// 무엇으로 확인하고 들어왔나.
+    pub verified_through: VerifiedThrough,
+    /// 들어온 때.
+    pub joined_at: DateTime<Utc>,
+    /// 끝난 때. 지금 소속이면 null.
+    #[schema(required = true)]
+    pub ended_at: Option<DateTime<Utc>>,
+    /// 끝난 까닭. 지금 소속이면 null.
+    #[schema(required = true)]
+    pub ended_reason: Option<EndedReason>,
+}
+
+impl From<Place> for Membership {
+    fn from(place: Place) -> Self {
+        Self {
+            member_id: place.member_id,
+            organization: place.organization,
+            role: place.role,
+            joined_at: place.joined_at,
+        }
+    }
+}
+
+impl From<Place> for StaffMembership {
+    fn from(place: Place) -> Self {
+        Self {
+            organization: place.organization,
+            role: place.role,
+            active: place.active,
+            verified_through: place.verified_through,
+            joined_at: place.joined_at,
+            ended_at: place.ended_at,
+            ended_reason: place.ended_reason,
+        }
+    }
+}
+
+/// 직원이 서류를 확인하고 회원을 조직에 넣는다. 끝난 소속을 되돌리는 길이기도 하다.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StaffPlacement {
+    /// 조직의 갈래.
+    pub kind: Kind,
+    /// 중개사무소의 시군구 코드(5자리). 사업자면 뺀다.
+    #[schema(pattern = "^[0-9]{5}$")]
+    pub sigungu_code: Option<String>,
+    /// 중개사무소 등록번호 또는 사업자등록번호 10자리.
+    #[schema(min_length = 1, max_length = 64)]
+    pub registration_number: String,
+    /// 역할. 사업자는 `representative` 만.
+    pub role: Role,
+    /// 확인한 서류와 방법. 개인정보는 적지 않는다.
+    #[schema(min_length = 1, max_length = 2000)]
+    pub note: String,
+}
+
+/// 직원이 회원의 소속을 끝낸다.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct StaffEnding {
+    /// 까닭. 개인정보는 적지 않는다.
+    #[schema(min_length = 1, max_length = 2000)]
+    pub note: String,
+}
+
+/// 부른 회원의 지금 소속들.
+#[utoipa::path(
+    get,
+    path = "/v1/me/memberships",
+    operation_id = "myMemberships",
+    responses((status = 200, description = "지금의 소속.", body = [Membership]))
+)]
+pub(crate) async fn mine(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+) -> Answer<Json<Vec<Membership>>> {
+    let mut reads = state.pool.acquire().await?;
+    let member_id = caller.member_id;
+    let places = store::of_member(&mut reads, member_id, None, false).await?;
+    Ok(Json(places.into_iter().map(Membership::from).collect()))
+}
+
+/// `member_id` must represent `organization_id` now.
+async fn represents(
+    reads: &mut PgConnection,
+    organization_id: Uuid,
+    member_id: Uuid,
+) -> Answer<()> {
+    match store::role(reads, organization_id, member_id).await? {
+        Some(Role::Representative) => Ok(()),
+        _ => Err(Reason::NotRepresentative.into()),
+    }
+}
+
+/// An email as its organization's representative may see it: its first letters and its top-level domain.
+fn email_hint(email: &str) -> Option<String> {
+    let (local, domain) = email.trim().split_once('@')?;
+    let first = |text: &str| text.chars().next();
+    let tld = domain.rsplit_once('.').map(|(_, tld)| tld)?;
+    Some(format!("{}***@{}***.{tld}", first(local)?, first(domain)?))
+}
+
+/// The people of `organization_id`, or `whose` alone, for its representative `member_id`: opening their emails is one
+/// audited read.
+async fn shown(
+    state: &AppState,
+    member_id: Uuid,
+    organization_id: Uuid,
+    whose: Option<Uuid>,
+) -> Answer<Vec<OrganizationMember>> {
+    let mut reads = state.pool.acquire().await?;
+    represents(&mut reads, organization_id, member_id).await?;
+    let people = store::people(&mut reads, organization_id, whose).await?;
+    // Each email is opened with its member's key, a call each: no connection waits with them.
+    drop(reads);
+    let mut shown = Vec::with_capacity(people.len());
+    for person in people {
+        let contact_hint = match &person.email {
+            Some(sealed) => email_hint(
+                &state
+                    .vault
+                    .open(person.member_id, "email", person.contact_id, sealed)
+                    .await?,
+            ),
+            None => None,
+        };
+        shown.push(OrganizationMember {
+            member_id: person.member_id,
+            role: person.role,
+            joined_at: person.joined_at,
+            name: None,
+            contact_hint,
+        });
+    }
+    let ids: Vec<Uuid> = shown.iter().map(|person| person.member_id).collect();
+    let mut tx = state.pool.begin().await?;
+    audit(
+        &mut tx,
+        "organization.members_read",
+        &format!("member:{member_id}"),
+        &organization_id.to_string(),
+        &json!({ "attributes": ["contact_hint"], "member_ids": ids }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(shown)
+}
+
+/// 대표가 함께하는 사람들을 본다(대표 먼저, 그다음 들어온 순). 감사 기록 하나를 남긴다.
+#[utoipa::path(
+    get,
+    path = "/v1/organizations/{organization_id}/members",
+    operation_id = "organizationMembers",
+    responses(
+        (status = 200, description = "지금 함께하는 사람.", body = [OrganizationMember]),
+        (status = 403, description = "이 조직의 대표가 아니다."),
+    )
+)]
+pub(crate) async fn people(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(organization_id): Path<Uuid>,
+) -> Answer<Json<Vec<OrganizationMember>>> {
+    Ok(Json(
+        shown(&state, caller.member_id, organization_id, None).await?,
+    ))
+}
+
+/// Holds two members still, always in one order.
+async fn hold_both(tx: &mut PgConnection, one: Uuid, other: Uuid) -> sqlx::Result<()> {
+    store::hold(tx, one.min(other)).await?;
+    store::hold(tx, one.max(other)).await
+}
+
+/// 대표가 역할을 정한다. 명부와 달라도 막지 않는다.
+#[utoipa::path(
+    patch,
+    path = "/v1/organizations/{organization_id}/members/{member_id}",
+    operation_id = "setMemberRole",
+    request_body = RoleChange,
+    responses(
+        (status = 200, description = "바꾼 뒤의 그 사람.", body = OrganizationMember),
+        (status = 403, description = "이 조직의 대표가 아니다."),
+        (status = 404, description = "지금 그 회원이 없거나 대표다."),
+        (status = 422, description = "줄 수 없는 역할이다."),
+    )
+)]
+pub(crate) async fn set_role(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path((organization_id, member_id)): Path<(Uuid, Uuid)>,
+    Json(change): Json<RoleChange>,
+) -> Answer<Json<OrganizationMember>> {
+    let me = caller.member_id;
+    let mut tx = state.pool.begin().await?;
+    hold_both(&mut tx, me, member_id).await?;
+    represents(&mut tx, organization_id, me).await?;
+    let from = store::role(&mut tx, organization_id, member_id)
+        .await?
+        .filter(|role| *role != Role::Representative)
+        .ok_or(Reason::NoSuchMembership)?;
+    if !rules::may_set_role(Role::Representative, from, change.role) {
+        return Err(Reason::RoleNotGiven.into());
+    }
+    let to = Change::Role(change.role);
+    store::change(&mut tx, organization_id, member_id, to, By::Member(me)).await?;
+    tx.commit().await?;
+    let person = shown(&state, me, organization_id, Some(member_id)).await?;
+    Ok(Json(
+        person.into_iter().next().ok_or(Reason::NoSuchMembership)?,
+    ))
+}
+
+/// 대표가 내보내거나, 회원이 스스로 나간다(`member_id` 가 나일 때, 대표도 된다). 마지막 사람이 나가면 조직의 매물이 보이지 않는다.
+#[utoipa::path(
+    delete,
+    path = "/v1/organizations/{organization_id}/members/{member_id}",
+    operation_id = "endMembership",
+    responses(
+        (status = 204, description = "끝냈다."),
+        (status = 403, description = "이 조직의 대표가 아니고 나의 소속도 아니다."),
+        (status = 404, description = "지금 그 회원이 없거나, 나 아닌 대표다."),
+    )
+)]
+pub(crate) async fn end(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path((organization_id, member_id)): Path<(Uuid, Uuid)>,
+) -> Answer<StatusCode> {
+    let me = caller.member_id;
+    let themself = me == member_id;
+    let mut tx = state.pool.begin().await?;
+    hold_both(&mut tx, me, member_id).await?;
+    if !themself {
+        represents(&mut tx, organization_id, me).await?;
+    }
+    let reason = if themself {
+        EndedReason::Resigned
+    } else {
+        EndedReason::Removed
+    };
+    store::role(&mut tx, organization_id, member_id)
+        .await?
+        .filter(|whose| rules::may_end(Role::Representative, *whose, themself))
+        .ok_or(Reason::NoSuchMembership)?;
+    let end = Change::End(reason);
+    store::change(&mut tx, organization_id, member_id, end, By::Member(me)).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// The current invite code of `organization_id` for its representative, a new one when `remake`.
+async fn code(
+    state: &AppState,
+    member_id: Uuid,
+    organization_id: Uuid,
+    remake: bool,
+) -> Answer<Json<Invite>> {
+    let mut tx = state.pool.begin().await?;
+    represents(&mut tx, organization_id, member_id).await?;
+    // A business has its 대표 alone.
+    crate::organization::store::one(&mut tx, organization_id)
+        .await?
+        .filter(|organization| organization.kind == Kind::Brokerage)
+        .ok_or(Reason::NotRepresentative)?;
+    let invite = state
+        .queries
+        .invite(&mut tx, organization_id, member_id, remake)
+        .await?;
+    tx.commit().await?;
+    Ok(Json(invite))
+}
+
+/// 대표가 지금 초대 코드를 본다. 없거나 기한이 지났으면 새로 만든다.
+#[utoipa::path(
+    get,
+    path = "/v1/organizations/{organization_id}/invite",
+    operation_id = "invite",
+    responses(
+        (status = 200, description = "지금 초대 코드.", body = Invite),
+        (status = 403, description = "이 중개사무소의 대표가 아니다."),
+    )
+)]
+pub(crate) async fn invite(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(organization_id): Path<Uuid>,
+) -> Answer<Json<Invite>> {
+    code(&state, caller.member_id, organization_id, false).await
+}
+
+/// 대표가 초대 코드를 다시 만든다. 옛 코드는 바로 끝난다.
+#[utoipa::path(
+    post,
+    path = "/v1/organizations/{organization_id}/invite",
+    operation_id = "remakeInvite",
+    responses(
+        (status = 200, description = "새 초대 코드.", body = Invite),
+        (status = 403, description = "이 중개사무소의 대표가 아니다."),
+    )
+)]
+pub(crate) async fn remake_invite(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(organization_id): Path<Uuid>,
+) -> Answer<Json<Invite>> {
+    code(&state, caller.member_id, organization_id, true).await
+}
+
+/// Refuses a join for `reason`, counted against `member_id`'s day.
+async fn refused<T>(state: &AppState, member_id: Uuid, reason: Reason) -> Answer<T> {
+    let problem = Problem::from(reason);
+    let mut tx = state.pool.begin().await?;
+    attempt::count(&mut tx, member_id, Refused::code(&reason)).await?;
+    tx.commit().await?;
+    Err(problem)
+}
+
+/// 초대 코드가 부르는 사무소. 들어가기 전에 확인한다. 없는 코드는 하루 실패 수에 센다.
+#[utoipa::path(
+    get,
+    path = "/v1/invites/{code}",
+    operation_id = "invitedTo",
+    params(("code" = String, Path, description = "초대 코드(8자, 대소문자·띄어쓰기·- 는 따지지 않는다).", min_length = 1, max_length = 32)),
+    responses(
+        (status = 200, description = "코드가 부르는 사무소.", body = InvitedTo),
+        (status = 422, description = "code: unknown_invite 지금 어느 사무소의 코드도 아니다."),
+        (status = 429, description = "지난 하루 거절이 너무 많다."),
+    )
+)]
+pub(crate) async fn invited_to(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(typed): Path<String>,
+) -> Answer<Json<InvitedTo>> {
+    let _answering = state
+        .queries
+        .may_claim(&state.pool, caller.member_id)
+        .await??;
+    let mut reads = state.pool.acquire().await?;
+    let office = state.queries.invited_to(&mut reads, &typed).await?;
+    drop(reads);
+    match office {
+        Some(office) => Ok(Json(InvitedTo {
+            organization_id: office.organization_id,
+            name: office.name,
+        })),
+        None => refused(&state, caller.member_id, Reason::UnknownInvite).await,
+    }
+}
+
+/// 초대 코드로 들어온다. 명부에 있으면 명부의 직위로, 없으면 중개보조원으로 시작한다. 이미 소속이면 그대로 답한다.
+#[utoipa::path(
+    post,
+    path = "/v1/invites/{code}/join",
+    operation_id = "join",
+    params(("code" = String, Path, description = "초대 코드.", min_length = 1, max_length = 32)),
+    request_body = Join,
+    responses(
+        (status = 200, description = "지금의 소속.", body = Membership),
+        (status = 403, description = "code: not_verified 견줄 본인인증한 이름이 없다. 본인인증을 하고 다시 한다."),
+        (status = 409, description = "code: organization_not_open 사무소가 영업 중이 아님, in_other_kind 사업자에 소속이 있음. 하루 실패 수에 센다."),
+        (status = 422, description = "code: unknown_invite 어느 사무소의 코드도 아님, name_differs 적은 이름이 본인인증한 이름과 다름, values_invalid 이름이 모양에 맞지 않음. 앞의 둘은 하루 실패 수에 센다."),
+        (status = 429, description = "지난 하루 거절이 너무 많다."),
+    )
+)]
+pub(crate) async fn join(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(typed): Path<String>,
+    Json(join): Json<Join>,
+) -> Answer<Json<Membership>> {
+    let member_id = caller.member_id;
+    let _answering = state.queries.may_claim(&state.pool, member_id).await??;
+    let mut reads = state.pool.acquire().await?;
+    let office = state.queries.invited_to(&mut reads, &typed).await?;
+    drop(reads);
+    let Some(office) = office else {
+        return refused(&state, member_id, Reason::UnknownInvite).await;
+    };
+    let name = join.name.trim();
+    let query = BrokerVerifyQuery::parse(name, None, Some(&office.registration_number))
+        .map_err(|_| Reason::ValuesInvalid)?;
+    let hash = name_hash(state.vault.as_ref(), name).await?;
+    match name_is(&state.pool, member_id, &hash).await? {
+        NameIs::Theirs => {}
+        NameIs::Another => return refused(&state, member_id, Reason::NameDiffers).await,
+        NameIs::Unknown | NameIs::Unverified => return Err(Reason::NotVerified.into()),
+    }
+    let found = state
+        .broker
+        .execute(&query)
+        .await
+        .map_err(|_| Problem::unavailable(anyhow!("the roster could not be asked")))?
+        .found
+        // A registration number is the office's only within its 시군구.
+        .filter(|found| found.sigungu_code == office.sigungu_code);
+    // The roster's word is the role a member starts with, never more than a 소속 공인중개사: the representative decides it.
+    let role = match found.as_ref().map(roster_role) {
+        None | Some(Role::Assistant) => Role::Assistant,
+        Some(Role::Broker | Role::Representative) => Role::Broker,
+    };
+    let organization_id = office.organization_id;
+    let place = NewPlace {
+        organization_id,
+        member_id,
+        role,
+        verified_through: VerifiedThrough::Invite,
+        roster_person_id: found.and_then(|found| found.roster_member_id),
+        claim_id: None,
+        by: By::Member(member_id),
+    };
+    let mut tx = state.pool.begin().await?;
+    if let Err(refusal) = store::join(&mut tx, &place).await? {
+        tx.rollback().await?;
+        return refused(&state, member_id, refusal.into()).await;
+    }
+    let place = one(&mut tx, member_id, organization_id).await?;
+    tx.commit().await?;
+    Ok(Json(place.into()))
+}
+
+/// The place `member_id` has in `organization_id` now.
+async fn one(reads: &mut PgConnection, member_id: Uuid, organization_id: Uuid) -> Answer<Place> {
+    let places = store::of_member(reads, member_id, Some(organization_id), false).await?;
+    Ok(places.into_iter().next().ok_or(Reason::NoSuchMembership)?)
+}
+
+/// 회원이 지금 이 조직에 속해 있는지와 조직의 영업 상태. 사업자는 국세청에 그 자리에서 묻고, 답이 없으면 마지막 답을 쓴다.
+#[utoipa::path(
+    get,
+    path = "/v1/members/{member_id}/memberships/{organization_id}",
+    operation_id = "listingMembership",
+    responses(
+        (status = 200, description = "지금의 소속.", body = ListingMembership),
+        (status = 404, description = "그 회원은 그 조직에 없다."),
+    )
+)]
+pub(crate) async fn for_listing(
+    State(state): State<AppState>,
+    Path((member_id, organization_id)): Path<(Uuid, Uuid)>,
+) -> Answer<Json<ListingMembership>> {
+    let mut reads = state.pool.acquire().await?;
+    let place = one(&mut reads, member_id, organization_id).await?;
+    let representative_member_ids = store::representatives(&mut reads, organization_id).await?;
+    drop(reads);
+    let Organization {
+        kind,
+        standing,
+        registration_number,
+        ..
+    } = place.organization;
+    let now = match kind {
+        Kind::Brokerage => None,
+        Kind::Business => standing::ask_now(&state, organization_id, &registration_number).await?,
+    };
+    Ok(Json(ListingMembership {
+        organization_id,
+        kind,
+        member_id,
+        role: place.role,
+        standing: now.unwrap_or(standing),
+        representative_member_ids,
+    }))
+}
+
+/// 직원이 회원의 소속들을 본다(지금 것 먼저, 끝난 것도).
+#[utoipa::path(
+    get,
+    path = "/v1/staff/members/{member_id}/memberships",
+    operation_id = "staffMemberships",
+    responses(
+        (status = 200, description = "소속들.", body = StaffMemberships),
+        (status = 404, description = "그런 회원이 없거나 탈퇴했다."),
+    )
+)]
+pub(crate) async fn staff_list(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+    Path(member_id): Path<Uuid>,
+) -> Answer<Json<StaffMemberships>> {
+    let mut reads = state.pool.acquire().await?;
+    if !is_member(&mut reads, member_id).await? {
+        return Err(Reason::NoSuchMember.into());
+    }
+    let places = store::of_member(&mut reads, member_id, None, true).await?;
+    drop(reads);
+    looked(
+        &state.pool,
+        &caller.staff_id,
+        "staff.member_read",
+        &member_id.to_string(),
+        &json!({ "seen": "memberships" }),
+    )
+    .await?;
+    let vault = state.vault.as_ref();
+    let mut names = names(&state.pool, vault, [member_id].into()).await?;
+    Ok(Json(StaffMemberships {
+        member_name: names.remove(&member_id),
+        memberships: places.into_iter().map(Into::into).collect(),
+    }))
+}
+
+/// 직원이 회원을 조직에 넣는다. 조직이 없으면 만들고, 이미 그렇게 서 있으면 그대로 답한다. 끝난 소속도 이것으로 되돌린다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/members/{member_id}/memberships",
+    operation_id = "staffPlace",
+    request_body = StaffPlacement,
+    responses(
+        (status = 200, description = "지금의 소속.", body = StaffMembership),
+        (status = 404, description = "그런 회원이 없거나 탈퇴했다."),
+        (status = 409, description = "code: in_other_kind 다른 갈래의 조직에 소속이 있음, organization_not_open 폐업한 조직, member_suspended 이용이 정지된 회원."),
+        (status = 422, description = "번호·역할·메모가 맞지 않다."),
+    )
+)]
+pub(crate) async fn staff_place(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+    Path(member_id): Path<Uuid>,
+    Json(placement): Json<StaffPlacement>,
+) -> Answer<Json<StaffMembership>> {
+    let note = evidence(&placement.note).ok_or(Reason::EvidenceInvalid)?;
+    let (kind, number) = (placement.kind, placement.registration_number.trim());
+    let sigungu_code = placement.sigungu_code.as_deref().map(str::trim);
+    let named_so = match kind {
+        Kind::Brokerage => {
+            sigungu_code.is_some_and(|code| digits(code, 5))
+                && (1..=64).contains(&number.chars().count())
+        }
+        Kind::Business => sigungu_code.is_none() && digits(number, 10),
+    };
+    if !named_so || !rules::has_role(kind, placement.role) {
+        return Err(Reason::PlacementInvalid.into());
+    }
+    let mut tx = state.pool.begin().await?;
+    if !is_member(&mut tx, member_id).await? {
+        return Err(Reason::NoSuchMember.into());
+    }
+    if kind == Kind::Business {
+        store::hold_business(&mut tx, number).await?;
+    }
+    store::hold(&mut tx, member_id).await?;
+    let organization_id = named(&mut tx, kind, sigungu_code, number).await?;
+    let place = NewPlace {
+        organization_id,
+        member_id,
+        role: placement.role,
+        verified_through: VerifiedThrough::Staff,
+        roster_person_id: None,
+        claim_id: None,
+        by: By::Staff {
+            id: &caller.staff_id,
+            note,
+        },
+    };
+    store::join(&mut tx, &place).await?.map_err(Reason::from)?;
+    let place = one(&mut tx, member_id, organization_id).await?;
+    tx.commit().await?;
+    Ok(Json(place.into()))
+}
+
+/// 직원이 회원의 소속을 끝낸다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/members/{member_id}/memberships/{organization_id}/end",
+    operation_id = "staffEndMembership",
+    request_body = StaffEnding,
+    responses(
+        (status = 204, description = "끝냈다."),
+        (status = 404, description = "지금 그 소속이 없다."),
+        (status = 422, description = "메모가 비었거나 너무 길다."),
+    )
+)]
+pub(crate) async fn staff_end(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+    Path((member_id, organization_id)): Path<(Uuid, Uuid)>,
+    Json(ending): Json<StaffEnding>,
+) -> Answer<StatusCode> {
+    let note = evidence(&ending.note).ok_or(Reason::EvidenceInvalid)?;
+    let by = By::Staff {
+        id: &caller.staff_id,
+        note,
+    };
+    let end = Change::End(EndedReason::Removed);
+    let mut tx = state.pool.begin().await?;
+    if !store::change(&mut tx, organization_id, member_id, end, by).await? {
+        return Err(Reason::NoSuchMembership.into());
+    }
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::email_hint;
+
+    #[test]
+    fn a_representative_sees_an_emails_first_letters_alone() {
+        assert_eq!(
+            email_hint("someone@mail.invalid").as_deref(),
+            Some("s***@m***.invalid")
+        );
+        assert_eq!(email_hint("no address"), None);
+    }
+}

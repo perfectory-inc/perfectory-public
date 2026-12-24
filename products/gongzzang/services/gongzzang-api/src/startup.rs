@@ -8,7 +8,7 @@ use sqlx::postgres::PgPoolOptions;
 use crate::http::client_address::{parse_client_ip_source, CLIENT_IP_SOURCE_ENV};
 use crate::routes;
 use crate::settings::Settings;
-use foundation_platform_client::{ListingApiClient, MemberApiClient};
+use foundation_platform_client::{MemberApiClient, PlatformApiClient};
 use product_identity_infrastructure::middleware::{DevMembers, MemberDirectory};
 
 #[derive(Debug, thiserror::Error)]
@@ -225,21 +225,36 @@ pub fn build_members(
     Ok((members, directory))
 }
 
-/// The listing API client, where a member's listing writes go; none in a dev server without the platform API.
+/// The clients of the listing API, where a member's listings are, and of the member API, where their claims,
+/// memberships and papers are; none in a dev server without them.
 ///
 /// # Errors
 ///
-/// Returns a startup error when the platform API endpoint fails validation.
-pub fn build_listing_api() -> Result<Option<Arc<ListingApiClient>>, StartupError> {
-    optional_setting(Settings::from_env().foundation_platform_listing_api_url)
+/// Returns a startup error when an endpoint fails validation.
+pub fn build_platform(
+) -> Result<(routes::platform::Platform, routes::platform::Platform), StartupError> {
+    let settings = Settings::from_env();
+    Ok((
+        platform_client(
+            settings.foundation_platform_listing_api_url,
+            "FOUNDATION_PLATFORM_LISTING_API_URL",
+        )?,
+        platform_client(
+            settings.foundation_platform_member_api_url,
+            "FOUNDATION_PLATFORM_MEMBER_API_URL",
+        )?,
+    ))
+}
+
+fn platform_client(
+    base_url: Option<String>,
+    name: &str,
+) -> Result<routes::platform::Platform, StartupError> {
+    optional_setting(base_url)
         .map(|base_url| {
-            ListingApiClient::new(&base_url)
+            PlatformApiClient::new(&base_url)
                 .map(Arc::new)
-                .map_err(|error| {
-                    production_config_error(format!(
-                        "FOUNDATION_PLATFORM_LISTING_API_URL invalid: {error}"
-                    ))
-                })
+                .map_err(|error| production_config_error(format!("{name} invalid: {error}")))
         })
         .transpose()
 }

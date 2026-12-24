@@ -5,13 +5,13 @@ test("회원: 로그인하면 보려던 화면이 열리고, 없는 주소는 �
   await signIn(page, "/profile");
   await expect(page.getByRole("heading", { name: "내 정보" })).toBeVisible();
   await accessible(page);
-  // The member stands for a business already, and the page says what the service answered.
+  // The member stands for a business already: the page names it and asks for no kind, another business alone is offered.
   await page.goto("/me/brokerage");
-  await page.getByRole("radio", { name: "중개사무소예요" }).check();
-  await page.getByLabel("중개사무소 등록번호").fill("99999-2026-00001");
-  await page.getByLabel("대표자 이름").fill("합성 대표");
-  await page.getByRole("button", { name: "신청하기", exact: true }).click();
-  await expect(page.getByText("회사(사업자)에 소속된 회원은 중개사무소에 들 수 없어요")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "내 소속" })).toBeVisible();
+  await expect(page.getByText("어느 쪽이세요?")).toHaveCount(0);
+  await page.getByRole("button", { name: "다른 사업자도 인증하기" }).click();
+  await expect(page.getByRole("button", { name: "사진이 없으면 직접 적기" })).toBeVisible();
+  await accessible(page);
   await page.goto("/nowhere");
   await expect(page.getByRole("heading", { name: "페이지를 찾을 수 없어요" })).toBeVisible();
   await accessible(page);

@@ -69,27 +69,27 @@ export type ConsentTerms = MemberComponents["schemas"]["ConsentTerms"];
 export type TermsDraft = MemberComponents["schemas"]["TermsDraft"];
 /** Approving publishes the revision on its effective date; withdrawing ends the draft. */
 export type TermsDecision = MemberComponents["schemas"]["TermsDecision"];
-/** A member's place in a brokerage office, as staff see it: `verified_by` says how it was checked. */
-export type StaffBrokerageMembership =
-	MemberComponents["schemas"]["StaffBrokerageMembership"];
-/** Staff put a member in an office on the documents they checked; `evidence` is that memo. */
-export type StaffBrokeragePlacement =
-	MemberComponents["schemas"]["StaffBrokeragePlacement"];
-export type BusinessMembership =
-	MemberComponents["schemas"]["BusinessMembership"];
-export type StaffBusinessPlacement =
-	MemberComponents["schemas"]["StaffBusinessPlacement"];
-/** A business claim left to staff (another member represents it, or its address could not be checked). */
-export type BusinessRequest = MemberComponents["schemas"]["BusinessRequest"];
+/** A claim to an office or a business, as the list shows it: no name of a person and no address. */
+export type StaffClaimRow = MemberComponents["schemas"]["StaffClaimRow"];
+export type StaffClaimPage = MemberComponents["schemas"]["Page_StaffClaimRow"];
+/** A claim opened: everything a decision is made on. */
+export type StaffClaim = MemberComponents["schemas"]["StaffClaim"];
+/** Staff's one decision on a claim that waits, with the `fingerprint` of what they saw. */
+export type StaffDecision = MemberComponents["schemas"]["StaffDecision"];
+/** A member's place in an office or a business, an ended one too. */
+export type StaffMembership = MemberComponents["schemas"]["StaffMembership"];
+/** A member's places and the name staff know them by; null when none is kept. */
+export type StaffMemberships = MemberComponents["schemas"]["StaffMemberships"];
+/** A member found by an e-mail address or a phone number. */
+export type FoundMember = MemberComponents["schemas"]["FoundMember"];
+/** Staff put a member in an office or a business on the documents they checked; `note` is that memo. */
+export type StaffPlacement = MemberComponents["schemas"]["StaffPlacement"];
 /** A page of customers' mails, newest first; `next_before` asks for the next. */
 export type StaffInquiryPage = MemberComponents["schemas"]["StaffInquiryPage"];
 /** One customer's mail as text, with its attachments' names and sizes. */
 export type StaffInquiry = MemberComponents["schemas"]["StaffInquiry"];
-export type StaffBusinessCertificate =
-	MemberComponents["schemas"]["StaffBusinessCertificate"];
-export type StaffBusinessDocument =
-	MemberComponents["schemas"]["StaffBusinessDocument"];
-export type PaperBox = MemberComponents["schemas"]["PaperBox"];
+/** A place on a page, as ratios of its width and height. */
+export type PageRegion = MemberComponents["schemas"]["PageRegion"];
 /** A document a member uploaded, as the list shows it: the member's name, and nothing read from the document. */
 export type StaffDocumentRow = MemberComponents["schemas"]["StaffDocumentRow"];
 /** A document opened: its painted pages, what was read and what each value was compared with. */
@@ -97,10 +97,6 @@ export type StaffDocument = MemberComponents["schemas"]["StaffDocument"];
 export type StaffDocumentPage =
 	MemberComponents["schemas"]["StaffDocumentPage"];
 export type FieldRead = MemberComponents["schemas"]["FieldRead"];
-export type StaffOwnershipDocument =
-	MemberComponents["schemas"]["StaffOwnershipDocument"];
-export type StaffBusinessDecision =
-	MemberComponents["schemas"]["StaffBusinessDecision"];
 
 /**
  * The parts of `GET /catalog/v1/pipeline-graph` this console reads. The document has no OpenAPI
@@ -192,6 +188,7 @@ async function refused(response: Response): Promise<ApiError> {
 			detail?: string;
 			violations?: { detail: string }[];
 			reason?: string;
+			code?: string;
 			until?: string;
 		};
 		const told = [
@@ -201,7 +198,7 @@ async function refused(response: Response): Promise<ApiError> {
 		return new ApiError(
 			response.status,
 			body.error ?? (body.detail ? told.join(" ") : text),
-			body.reason,
+			body.reason ?? body.code,
 			body.until,
 		);
 	} catch {
@@ -492,7 +489,7 @@ export class DawneerClient {
 	}
 
 	/** The members whose contact holds the phone number on the documents (the lookup is audited as the staff's). */
-	staffLookupMember(phone: string): Promise<{ member_id: string }[]> {
+	staffLookupMember(phone: string): Promise<FoundMember[]> {
 		return this.call(
 			"staff/members/lookup",
 			{ method: "POST", body: JSON.stringify({ phone }) },
@@ -500,93 +497,54 @@ export class DawneerClient {
 		);
 	}
 
-	/** The offices a member is in, or waits for. */
-	staffMemberBrokerages(memberId: string): Promise<StaffBrokerageMembership[]> {
+	/** The offices and businesses a member is in, and those they were in. */
+	staffMemberships(memberId: string): Promise<StaffMemberships> {
 		return this.call(
-			`staff/members/${encodeURIComponent(memberId)}/brokerages`,
+			`staff/members/${encodeURIComponent(memberId)}/memberships`,
 			{},
 			"member",
 		);
 	}
 
-	/** Puts a member in an office on the documents the staff checked. */
+	/** Puts a member in an office or a business on the documents the staff checked; an ended place stands again. */
 	staffPlaceMember(
 		memberId: string,
-		placement: StaffBrokeragePlacement,
-	): Promise<StaffBrokerageMembership> {
+		placement: StaffPlacement,
+	): Promise<StaffMembership> {
 		return this.call(
-			`staff/members/${encodeURIComponent(memberId)}/brokerages`,
+			`staff/members/${encodeURIComponent(memberId)}/memberships`,
 			{ method: "POST", body: JSON.stringify(placement) },
 			"member",
 		);
 	}
 
-	/** Takes a member out of an office, with the memo of why. */
-	staffRemoveMember(
+	/** Ends a member's place, with the memo of why. */
+	staffEndMembership(
 		memberId: string,
-		brokerageId: string,
-		evidence: string,
+		organizationId: string,
+		note: string,
 	): Promise<void> {
 		return this.call(
-			`staff/members/${encodeURIComponent(memberId)}/brokerages/${encodeURIComponent(brokerageId)}/remove`,
-			{ method: "POST", body: JSON.stringify({ evidence }) },
+			`staff/members/${encodeURIComponent(memberId)}/memberships/${encodeURIComponent(organizationId)}/end`,
+			{ method: "POST", body: JSON.stringify({ note }) },
 			"member",
 		);
 	}
 
-	/** The businesses a member represents (직거래). */
-	staffMemberBusinesses(memberId: string): Promise<BusinessMembership[]> {
+	/** Every document of a member's, newest first, each opened as [`staffDocument`] opens one. */
+	staffMemberDocuments(memberId: string): Promise<StaffDocument[]> {
 		return this.call(
-			`staff/members/${encodeURIComponent(memberId)}/businesses`,
+			`staff/members/${encodeURIComponent(memberId)}/documents`,
 			{},
 			"member",
 		);
 	}
 
-	/** Puts a member in a business as its 대표 on the documents the staff checked. */
-	staffPlaceMemberInBusiness(
-		memberId: string,
-		placement: StaffBusinessPlacement,
-	): Promise<BusinessMembership> {
+	/** The documents a direct listing's lister put on it, newest first, compared with this listing alone. Opening its
+	 * title deed here is what lets it be published. */
+	staffListingOwnership(listingId: string): Promise<StaffDocument[]> {
 		return this.call(
-			`staff/members/${encodeURIComponent(memberId)}/businesses`,
-			{ method: "POST", body: JSON.stringify(placement) },
-			"member",
-		);
-	}
-
-	/** A member's registration certificates, newest first, each with a link that opens its photo for a few minutes. */
-	staffMemberCertificates(
-		memberId: string,
-	): Promise<StaffBusinessCertificate[]> {
-		return this.call(
-			`staff/members/${encodeURIComponent(memberId)}/business-certificates`,
-			{},
-			"member",
-		);
-	}
-
-	/** A member's documents (an agent's power of attorney and seal certificate, the old Gongzzang's), newest first, each
-	 * with a link that opens its photo for a few minutes. */
-	staffMemberDocuments(memberId: string): Promise<StaffBusinessDocument[]> {
-		return this.call(
-			`staff/members/${encodeURIComponent(memberId)}/business-documents`,
-			{},
-			"member",
-		);
-	}
-
-	/** A direct listing's ownership documents (its title deed read and compared with the lister and `businessId`'s
-	 * 대표·법인등록번호, an agent's power of attorney and seal certificate), newest first, each with a short link. */
-	staffListingOwnership(
-		listingId: string,
-		businessId: string | null,
-	): Promise<StaffOwnershipDocument[]> {
-		const query = businessId
-			? `?${new URLSearchParams({ business_id: businessId }).toString()}`
-			: "";
-		return this.call(
-			`staff/listings/${encodeURIComponent(listingId)}/ownership${query}`,
+			`staff/listings/${encodeURIComponent(listingId)}/ownership`,
 			{},
 			"member",
 		);
@@ -625,41 +583,63 @@ export class DawneerClient {
 		);
 	}
 
-	/** Paints `boxes` over a paper, for good; none when the paper that waits shows nothing to paint. */
-	staffMaskPaper(paperId: string, boxes: PaperBox[]): Promise<void> {
+	/** Paints `regions` over a document, for good; none when the document that waits shows nothing to paint. */
+	staffMaskDocument(
+		documentId: string,
+		regions: PageRegion[],
+	): Promise<StaffDocument> {
 		return this.call(
-			`staff/papers/${encodeURIComponent(paperId)}/mask`,
-			{ method: "POST", body: JSON.stringify({ boxes }) },
+			`staff/documents/${encodeURIComponent(documentId)}/mask`,
+			{ method: "POST", body: JSON.stringify({ regions }) },
 			"member",
 		);
 	}
 
-	/** The business claims waiting for staff, oldest first. */
-	staffBusinessRequests(): Promise<BusinessRequest[]> {
-		return this.call("staff/business-requests", {}, "member");
+	/** Has a document read again; what was decided on it stays. */
+	staffReadDocumentAgain(documentId: string): Promise<StaffDocumentRow> {
+		return this.call(
+			`staff/documents/${encodeURIComponent(documentId)}/reading`,
+			{ method: "POST" },
+			"member",
+		);
 	}
 
-	/** Approves or refuses a business claim waiting for staff, once, with the memo of what was checked. */
-	staffDecideBusinessRequest(
+	/** One page of the claims in `state`: those waiting oldest first, the others newest first. */
+	staffClaims(
+		state: StaffClaimRow["state"],
+		pageToken?: string,
+	): Promise<StaffClaimPage> {
+		const query = new URLSearchParams({ state });
+		if (pageToken) query.set("page_token", pageToken);
+		return this.call(`staff/claims?${query}`, {}, "member");
+	}
+
+	/** One claim; each look is audited. */
+	staffClaim(claimId: string): Promise<StaffClaim> {
+		return this.call(
+			`staff/claims/${encodeURIComponent(claimId)}`,
+			{},
+			"member",
+		);
+	}
+
+	/** Asks the tax office of a waiting claim's earlier representatives again. */
+	staffAskRepresentatives(claimId: string): Promise<StaffClaim> {
+		return this.call(
+			`staff/claims/${encodeURIComponent(claimId)}/ask-representatives`,
+			{ method: "POST" },
+			"member",
+		);
+	}
+
+	/** Decides a claim that waits, once. */
+	staffDecideClaim(
 		claimId: string,
-		decision: StaffBusinessDecision,
-	): Promise<BusinessMembership | undefined> {
+		decision: StaffDecision,
+	): Promise<StaffClaim> {
 		return this.call(
-			`staff/business-requests/${encodeURIComponent(claimId)}/decision`,
+			`staff/claims/${encodeURIComponent(claimId)}`,
 			{ method: "POST", body: JSON.stringify(decision) },
-			"member",
-		);
-	}
-
-	/** Takes a member out of a business, with the memo of why. */
-	staffRemoveMemberFromBusiness(
-		memberId: string,
-		businessId: string,
-		evidence: string,
-	): Promise<void> {
-		return this.call(
-			`staff/members/${encodeURIComponent(memberId)}/businesses/${encodeURIComponent(businessId)}/remove`,
-			{ method: "POST", body: JSON.stringify({ evidence }) },
 			"member",
 		);
 	}

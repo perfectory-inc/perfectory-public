@@ -175,27 +175,55 @@
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
-      "source_policy_id": "gongzzang.api_proxy.my_brokerages",
+      "source_policy_id": "gongzzang.api_proxy.my_memberships",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
-      "source_policy_id": "gongzzang.api_proxy.brokerage_claim",
+      "source_policy_id": "gongzzang.api_proxy.my_claims",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
-      "source_policy_id": "gongzzang.api_proxy.my_businesses",
+      "source_policy_id": "gongzzang.api_proxy.organization_claim",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
-      "source_policy_id": "gongzzang.api_proxy.business_claim",
+      "source_policy_id": "gongzzang.api_proxy.claim_papers",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
-      "source_policy_id": "gongzzang.api_proxy.business_certificate",
+      "source_policy_id": "gongzzang.api_proxy.document_upload",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
-      "source_policy_id": "gongzzang.api_proxy.business_document",
+      "source_policy_id": "gongzzang.api_proxy.my_document",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.organization_members",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.member_role",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.member_end",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.organization_invite",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.organization_invite_remake",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.invited_to",
+      "reason": "key_strategy_not_representable_in_wafv2"
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.invite_join",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
@@ -220,34 +248,6 @@
     },
     {
       "source_policy_id": "gongzzang.api_proxy.consents_answer",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.brokerage_invite",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.brokerage_invite_remake",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.invited_brokerage",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.brokerage_join",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.office_members",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.office_member_role",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.office_member_remove",
       "reason": "key_strategy_not_representable_in_wafv2"
     }
   ],

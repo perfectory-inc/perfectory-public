@@ -1,0 +1,425 @@
+//! The whole service on a migrated store, asked by address as the product's API, staff and the listing service ask it.
+
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex, PoisonError,
+};
+use std::time::Duration;
+
+use anyhow::Context as _;
+use async_trait::async_trait;
+use axum::{
+    body::{to_bytes, Body},
+    http::{header, Method, Request},
+    Router,
+};
+use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
+use chrono::NaiveDate;
+use foundation_disposable_database::{
+    issuer::{issuer, token},
+    login, TestResult,
+};
+use foundation_identity_token::IdentityTokenVerifier;
+use foundation_member_api::{
+    claim::decide::Decider,
+    erasure::{ErasureLedger, Record, Step},
+    identity::name_hash,
+    link::ZitadelLogins,
+    nts::{Asked, BusinessRegistry, BusinessStatus, Registered},
+    roster::PgRealEstateBrokerRoster,
+    router, schema,
+    sign_in::{SignIn, ZitadelDirectory},
+    vault::{phone_digits, Vault},
+    zitadel::Api,
+    ActingMembers, AppState, Queries, GONGZZANG, LISTING,
+};
+use serde_json::Value;
+use service_shell::Identities;
+use sqlx::PgPool;
+use tower::ServiceExt as _;
+use uuid::Uuid;
+use wiremock::MockServer;
+
+use super::{MemoryPapers, NoReader};
+
+pub const MEMBERS: &str = "member-project";
+pub const STAFF: &str = "staff-project";
+pub const ORGANIZATION: &str = "members-organization";
+pub const GONGZZANG_SECRET: &str = "a synthetic secret of the product's API";
+pub const LISTING_SECRET: &str = "a synthetic secret of the listing service";
+
+/// A vault without KMS: a value sealed to its member, column and id (its bytes flipped, so the store never holds the
+/// plaintext), which opens only for those.
+pub struct TestVault;
+
+pub fn sealed(member_id: Uuid, column: &str, id: Uuid, value: &str) -> Vec<u8> {
+    let mut sealed = format!("{column}:{id}:{member_id}:").into_bytes();
+    sealed.extend(value.bytes().map(|byte| !byte));
+    sealed
+}
+
+#[async_trait]
+impl Vault for TestVault {
+    async fn seal(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        id: Uuid,
+        value: &str,
+    ) -> anyhow::Result<Vec<u8>> {
+        Ok(sealed(member_id, column, id, value))
+    }
+    async fn open(
+        &self,
+        member_id: Uuid,
+        column: &str,
+        id: Uuid,
+        sealed: &[u8],
+    ) -> anyhow::Result<String> {
+        let to = format!("{column}:{id}:{member_id}:");
+        let value = sealed
+            .strip_prefix(to.as_bytes())
+            .context("sealed to another member, column or id")?;
+        Ok(String::from_utf8(value.iter().map(|byte| !byte).collect())?)
+    }
+    async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
+        Ok(format!("lookup:{}", phone_digits(phone)).into_bytes())
+    }
+    // 32 bytes, the stored hash's length, folded from what is hashed.
+    async fn identity(&self, hashed: &str) -> anyhow::Result<Vec<u8>> {
+        let mut hmac = [0_u8; 32];
+        for (at, byte) in hashed.bytes().enumerate() {
+            hmac[at % 32] ^= byte;
+        }
+        Ok(hmac.to_vec())
+    }
+}
+
+/// A ledger no request here reaches.
+struct NoLedger;
+
+#[async_trait]
+impl ErasureLedger for NoLedger {
+    async fn newest(&self, _: Uuid) -> anyhow::Result<Option<Record>> {
+        anyhow::bail!("nobody leaves here")
+    }
+    async fn append(&self, _: Uuid, _: u32, _: Step) -> anyhow::Result<()> {
+        anyhow::bail!("nobody leaves here")
+    }
+}
+
+/// The service's state on `pool`, its sign-in directory `zitadel`, and who it takes a token of `issuer`'s for.
+pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState, Identities)> {
+    let verifier = |audience: &str| {
+        IdentityTokenVerifier::new(
+            issuer,
+            audience,
+            Duration::from_secs(2),
+            Duration::from_secs(5),
+        )
+        .map_err(|error| error.to_string())
+    };
+    let api = || {
+        Api::new(
+            zitadel.to_owned(),
+            "id.example.invalid".into(),
+            "synthetic".into(),
+        )
+    };
+    let roster = Arc::new(PgRealEstateBrokerRoster::new(pool.clone()));
+    let mut contract = schema()?;
+    contract["x-member"]["claims"]["failures_per_day"] = 5.into();
+    let queries = Arc::new(Queries::from_contract(&contract)?);
+    let identities = Identities {
+        member_tokens: Some(Arc::new(verifier(MEMBERS)?)),
+        staff_tokens: Some(Arc::new(verifier(STAFF)?)),
+        members: Some(Arc::new(ActingMembers {
+            pool: pool.clone(),
+            queries: queries.clone(),
+        })),
+        services: [
+            (GONGZZANG, GONGZZANG_SECRET.to_owned()),
+            (LISTING, LISTING_SECRET.to_owned()),
+        ]
+        .into(),
+    };
+    let state = AppState {
+        pool: pool.clone(),
+        queries,
+        broker: VerifyRealEstateBroker::new(roster, None),
+        identity: None,
+        logins: Some(Arc::new(ZitadelLogins::new(api()?, ORGANIZATION.into()))),
+        vault: Arc::new(TestVault),
+        ledger: Arc::new(NoLedger),
+        registry: None,
+        standing: None,
+        papers: Arc::new(super::papers(
+            Arc::new(MemoryPapers::default()),
+            Arc::new(NoReader),
+        )),
+        synthetic: Arc::default(),
+        sign_in: Some(Arc::new(SignIn::new(
+            Arc::new(ZitadelDirectory::new(api()?)),
+            Arc::new(pool),
+            ORGANIZATION.into(),
+            Vec::new(),
+            Vec::new(),
+        ))),
+        mailbox: None,
+    };
+    Ok((state, identities))
+}
+
+/// A tax office without the tax office. It knows the numbers `99999000NN`, opened 2020-01-01 at an address of 예시시,
+/// its 주업태 부동산업, and says of each what it was told to: 1 to 7 open but 2, suspended, and 3, closed, at first.
+#[derive(Default)]
+pub struct TaxOffice {
+    /// The 대표 it has for every number.
+    representatives: Mutex<Vec<String>>,
+    /// What it says of a number now, in place of what it said at first; `None` does not answer.
+    said: Mutex<Vec<(String, Option<Registered>)>>,
+    /// It takes longer to answer than anything else a claim waits for.
+    pub slow: AtomicBool,
+}
+
+impl TaxOffice {
+    pub fn of(representatives: &[&str]) -> Arc<Self> {
+        let office = Self::default();
+        office.represented_by(representatives);
+        Arc::new(office)
+    }
+
+    pub fn represented_by(&self, names: &[&str]) {
+        *self
+            .representatives
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) =
+            names.iter().map(|name| (*name).to_owned()).collect();
+    }
+
+    pub fn says(&self, number: &str, said: Option<Registered>) {
+        self.said
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(0, (number.to_owned(), said));
+    }
+
+    fn stands(&self, number: &str) -> anyhow::Result<Registered> {
+        let said = self.said.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, said)) = said.iter().find(|(of, _)| of == number) {
+            return said.context("no answer");
+        }
+        drop(said);
+        Ok(match number.strip_prefix("99999000") {
+            Some("01" | "04" | "05" | "06" | "07") => Registered::Open,
+            Some("02") => Registered::Suspended,
+            Some("03") => Registered::Closed,
+            _ => Registered::NoMatch,
+        })
+    }
+}
+
+#[async_trait]
+impl BusinessRegistry for TaxOffice {
+    async fn validate(&self, asked: &Asked<'_>) -> anyhow::Result<Registered> {
+        if self.slow.load(Ordering::Relaxed) {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        let stands = self.stands(asked.business_no)?;
+        let opened = NaiveDate::from_ymd_opt(2020, 1, 1).context("a date")?;
+        let names = self
+            .representatives
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let matches = asked.start_date == opened
+            && names.iter().any(|name| name == asked.name)
+            && (asked.address.is_empty() || asked.address.starts_with("예시도 예시시"))
+            && (asked.sector.is_empty() || asked.sector == "부동산업");
+        Ok(if matches { stands } else { Registered::NoMatch })
+    }
+}
+
+#[async_trait]
+impl BusinessStatus for TaxOffice {
+    async fn status(&self, business_no: &str) -> anyhow::Result<Registered> {
+        self.stands(business_no)
+    }
+}
+
+/// The service, and what it stands on.
+pub struct Rig {
+    /// The store, as its owner.
+    pub admin: PgPool,
+    pub state: AppState,
+    pub papers: Arc<MemoryPapers>,
+    pub app: Router,
+    issuer: MockServer,
+}
+
+impl Rig {
+    /// The service on `admin`'s store as its own role, `set` having changed what it is made of.
+    pub async fn new(admin: PgPool, set: impl FnOnce(&mut AppState)) -> TestResult<Self> {
+        let pool = login(&admin, "foundation_member").await?;
+        Self::on(admin, pool, set).await
+    }
+
+    /// The service on `admin`'s store by the connections of `pool`, `set` having changed what it is made of.
+    pub async fn on(
+        admin: PgPool,
+        pool: PgPool,
+        set: impl FnOnce(&mut AppState),
+    ) -> TestResult<Self> {
+        let issuer = issuer().await;
+        let (mut state, identities) = parts(pool, &issuer.uri(), &issuer.uri())?;
+        let papers = Arc::new(MemoryPapers::default());
+        state.papers = Arc::new(super::papers(papers.clone(), Arc::new(NoReader)));
+        set(&mut state);
+        let app = router(&state, identities)?;
+        Ok(Self {
+            admin,
+            state,
+            papers,
+            app,
+            issuer,
+        })
+    }
+
+    /// The service with `office` for the tax office.
+    pub async fn with(admin: PgPool, office: Arc<TaxOffice>) -> TestResult<Self> {
+        Self::new(admin, |state| {
+            state.registry = Some(office.clone());
+            state.standing = Some(office);
+        })
+        .await
+    }
+
+    /// The token the member who signs in as `sub` holds.
+    pub fn member(&self, sub: &str) -> TestResult<String> {
+        token(&self.issuer.uri(), MEMBERS, sub, &[])
+    }
+
+    /// The token the staff member `sub` holds, who checks papers.
+    pub fn staff(&self, sub: &str) -> TestResult<String> {
+        token(&self.issuer.uri(), STAFF, sub, &["BrokerVerifier"])
+    }
+
+    pub async fn get(&self, who: &str, path: &str) -> TestResult<(u16, Value)> {
+        ask(&self.app, Method::GET, path, who, None).await
+    }
+
+    pub async fn post(&self, who: &str, path: &str, body: Value) -> TestResult<(u16, Value)> {
+        ask(&self.app, Method::POST, path, who, Some(body)).await
+    }
+
+    /// Decides every claim whose address is placed or whose office is on the roster now: how many.
+    pub async fn decide(&self) -> TestResult<usize> {
+        let decider = Decider {
+            pool: self.state.pool.clone(),
+            queries: self.state.queries.clone(),
+            vault: self.state.vault.clone(),
+            roster: self.state.broker.clone(),
+            registry: self.state.registry.clone(),
+        };
+        Ok(decider.pass().await?)
+    }
+}
+
+/// The status and body `token`'s holder gets for `method` of `path`.
+pub async fn ask(
+    app: &Router,
+    method: Method,
+    path: &str,
+    token: &str,
+    body: Option<Value>,
+) -> TestResult<(u16, Value)> {
+    let body = body.map_or_else(Vec::new, |body| body.to_string().into_bytes());
+    send(app, method, path, token, ("application/json", body)).await
+}
+
+/// The status and body `token`'s holder gets for `method` of `path` with a body of the type named.
+pub async fn send(
+    app: &Router,
+    method: Method,
+    path: &str,
+    token: &str,
+    (media_type, body): (&str, Vec<u8>),
+) -> TestResult<(u16, Value)> {
+    let request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, media_type)
+        .body(Body::from(body))?;
+    let answer = app.clone().oneshot(request).await?;
+    let status = answer.status().as_u16();
+    let body = to_bytes(answer.into_body(), 1 << 20).await?;
+    Ok((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
+}
+
+/// A synthetic member who signs in as `sub`, their contact sealed as [`TestVault`] seals it: `name` theirs.
+pub async fn member(pool: &PgPool, sub: &str, name: &str) -> TestResult<Uuid> {
+    let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
+    sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
+        .bind(member_id)
+        .bind(sub)
+        .execute(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, phone_lookup) \
+         VALUES ($1, 1, $2, $3, $4, $5, 'lookup:01000000000')",
+    )
+    .bind(contact_id)
+    .bind(member_id)
+    .bind(sealed(member_id, "name", contact_id, name))
+    .bind(sealed(member_id, "email", contact_id, "member@example.com"))
+    .bind(sealed(member_id, "phone", contact_id, "010-0000-0000"))
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO member.member_version (member_id, version, kind, contact_id) VALUES ($1, 1, 'person', $2)",
+    )
+    .bind(member_id)
+    .bind(contact_id)
+    .execute(pool)
+    .await?;
+    Ok(member_id)
+}
+
+/// Ends `member_id`'s membership of the service: they left.
+pub async fn left(pool: &PgPool, member_id: Uuid) -> TestResult {
+    sqlx::query(
+        "INSERT INTO member.member_version (member_id, version, kind, contact_id, left_at) \
+         SELECT member_id, version + 1, kind, contact_id, now() FROM member.member_current WHERE member_id = $1",
+    )
+    .bind(member_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// The member's identity verification on record, its name `name` when it kept one.
+pub async fn verified(pool: &PgPool, member_id: Uuid, name: Option<&str>) -> TestResult {
+    let name_hash = match name {
+        Some(name) => Some(name_hash(&TestVault, name).await?),
+        None => None,
+    };
+    sqlx::query(
+        "INSERT INTO member.identity_verification (member_id, ci_hmac, name_hash, verified_at) VALUES ($1, $2, $3, now())",
+    )
+    .bind(member_id)
+    .bind(TestVault.identity(&member_id.to_string()).await?)
+    .bind(name_hash)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// The mark of a synthetic member of `kind`.
+pub async fn marked(pool: &PgPool, member_id: Uuid, kind: &str) -> TestResult {
+    sqlx::query("INSERT INTO member.synthetic_member (member_id, kind) VALUES ($1, $2)")
+        .bind(member_id)
+        .bind(kind)
+        .execute(pool)
+        .await?;
+    Ok(())
+}

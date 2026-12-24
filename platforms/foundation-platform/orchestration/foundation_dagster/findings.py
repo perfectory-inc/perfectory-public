@@ -34,7 +34,8 @@ that names no 시도.
 
 load_clean: ERROR, blocking, when a load in passes (LOAD_COMMANDS) could not take an object it owed (a file whose header
 or rows its contract refuses, or that shrank past its bound), loaded one a person must look at (an export whose lots
-link below its bound), or loaded one that had waited past its window. Every other object of the run is loaded, and its
+link below its bound), or loaded one that had waited past its window; and when the broker roster's load (ROSTER_COMMAND)
+found that its file left out much of a district at once, whose offices keep what the roster last said. Every other object of the run is loaded, and its
 tables are materialized before the check fails the run, so what reads them starts (coordinator 2026-12-22: one bad file
 stopped every file of its lane). The load reports `to_see` in its findings, {} from a clean run: each name (a file's
 slug) is in the alarm, sent again when another joins (alerts.NAMES), and its reasons stand here.
@@ -76,6 +77,8 @@ PROFILE_COMMAND = VERIFYING_COMMANDS[1]
 # The commands that report load_clean: every load of Bronze objects in passes (silver_load_lane.rs run_passes).
 LOAD_COMMANDS = ("run-court-auction-silver", "run-data-go-kr-file-data-silver", "run-legal-dong-code-snapshot-silver",
                  "run-onbid-public-auction-silver", "run-rt-molit-real-transaction-silver")
+# And the broker roster's, whose names are the districts a cut file left out (real_estate_broker_lookup_load.rs).
+ROSTER_COMMAND = "load-real-estate-broker-lookup"
 # The metadata key of the things a failed check found bad, by name (alerts.py reads it).
 NAMES = "names"
 
@@ -100,7 +103,7 @@ def specs(key, command):
         command == VERSIONS_COMMAND) + [
         AssetCheckSpec(LOAD_CLEAN, asset=key, blocking=True, description=(
             "Every object the load owed is loaded, in time, and none needs a person's look (findings.py)."))] * (
-        command in LOAD_COMMANDS)
+        command in (*LOAD_COMMANDS, ROSTER_COMMAND))
 
 
 def results(key, summary):

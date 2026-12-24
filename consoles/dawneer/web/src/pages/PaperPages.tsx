@@ -1,25 +1,15 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation } from "@tanstack/react-query";
 import { type PointerEvent, type ReactNode, useState } from "react";
 
 import type {
 	DawneerClient,
-	PaperBox,
-	StaffBusinessDocument,
+	PageRegion,
+	StaffDocument,
 } from "../api/client";
 import { dragged, type Point } from "../lib/paperBox";
 
-const PAPER_LABEL: Record<string, string> = {
-	business_certificate: "사업자등록증",
-	title_deed: "등기부",
-	power_of_attorney: "위임장",
-	seal_certificate: "인감증명서",
-};
-
-/** What a kind of paper is called; the old Gongzzang's kinds as they came. */
-export const paperLabel = (kind: string) => PAPER_LABEL[kind] ?? kind;
-
 /** Where a box is on its page. */
-export const placed = (box: Omit<PaperBox, "page">) => ({
+export const placed = (box: Omit<PageRegion, "page">) => ({
 	left: `${box.left * 100}%`,
 	top: `${box.top * 100}%`,
 	width: `${box.width * 100}%`,
@@ -37,8 +27,8 @@ function Canvas({
 	url: string;
 	name: string;
 	page: number;
-	boxes: PaperBox[];
-	onDraw: (box: PaperBox) => void;
+	boxes: PageRegion[];
+	onDraw: (box: PageRegion) => void;
 }) {
 	const [drag, setDrag] = useState<{ from: Point; to: Point } | null>(null);
 	const at = (event: PointerEvent<HTMLDivElement>): Point => {
@@ -81,7 +71,7 @@ function Canvas({
  * painted pages are kept, and `onPainted` reads the paper again. */
 export function PaperPages({
 	client,
-	paperId,
+	documentId,
 	name,
 	paper,
 	over,
@@ -89,22 +79,20 @@ export function PaperPages({
 	describe,
 }: {
 	client: DawneerClient;
-	paperId: string;
+	documentId: string;
 	name: string;
-	paper: Pick<StaffBusinessDocument, "masking" | "pages">;
+	paper: Pick<StaffDocument, "masking" | "pages">;
 	over?: (page: number) => ReactNode;
 	onPainted: () => void;
 	describe: (error: unknown) => string;
 }) {
-	const queries = useQueryClient();
-	const [boxes, setBoxes] = useState<PaperBox[] | null>(null);
+	const [boxes, setBoxes] = useState<PageRegion[] | null>(null);
 	const [turned, setPage] = useState(1);
 	const paint = useMutation({
-		mutationFn: (drawn: PaperBox[]) => client.staffMaskPaper(paperId, drawn),
+		mutationFn: (drawn: PageRegion[]) =>
+			client.staffMaskDocument(documentId, drawn),
 		onSuccess: () => {
 			setBoxes(null);
-			void queries.invalidateQueries({ queryKey: ["staff-documents"] });
-			void queries.invalidateQueries({ queryKey: ["staff-business-requests"] });
 			onPainted();
 		},
 	});

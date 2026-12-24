@@ -31,14 +31,10 @@ macro_rules! resources {
 }
 
 resources! {
-    Brokerage, BrokerageClaim, BrokerageInvite, BrokerageJoin, BrokerageMembership, BrokerageRoleChange,
-    BusinessCertificate, BusinessClaim, BusinessClaimState, BusinessDocument, BusinessMembership, BusinessRequest,
     Consent, ConsentAction, ConsentTerms, IdentityRecord, IdentityVerification, IdentityVerificationStart, Interest,
-    InvitedBrokerage, Member, MemberRef, MemberSuspension, NewConsent, NewMember, Notification, NotificationsMarked,
-    OfficeMember, StaffBrokerageMembership, StaffBrokeragePlacement, StaffBrokerageRemoval, StaffBusinessCertificate,
-    StaffBusinessDecision, StaffBusinessDocument, StaffBusinessPlacement, StaffBusinessRemoval, StaffInquiry,
-    StaffInquiryPage, StaffMemberLookup, StaffMemberSuspension, StaffOwnershipDocument, StaffPaperMask, StaffSession,
-    StaffWaitingPaper, TermsDecision, TermsDraft, UnreadNotifications,
+    Member, MemberRef, MemberSuspension, NewConsent, NewMember, Notification, NotificationsMarked, StaffInquiry,
+    StaffInquiryPage, StaffMemberLookup, StaffMemberSuspension, StaffSession, TermsDecision, TermsDraft,
+    UnreadNotifications,
 }
 
 /// What an interest is in (`Interest.target_kind`).

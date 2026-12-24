@@ -3,9 +3,16 @@
 //! no owner who is still a member tells its office's 대표, or with none its longest-standing 소속 공인중개사, never an
 //! 중개보조원.
 
+mod shared;
+
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
-use foundation_member_api::{schema, tell_decided_reports, tell_reviewed_listings, Queries};
+use foundation_member_api::{
+    membership::Role::{self, Assistant, Broker, Representative},
+    organization::Kind,
+    schema, tell_decided_reports, tell_reviewed_listings, Queries,
+};
 use serde_json::json;
+use shared::rows::{organization, place};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -155,25 +162,12 @@ async fn a_reports_decision_tells_its_reporter_and_unless_dismissed_the_listings
 }
 
 /// An office of `staff`, each joining in turn with their role, all active.
-async fn office(pool: &PgPool, registration_no: &str, staff: &[(Uuid, &str)]) -> TestResult<Uuid> {
-    let brokerage_id = Uuid::now_v7();
-    sqlx::query("INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, '99999', $2)")
-        .bind(brokerage_id)
-        .bind(registration_no)
-        .execute(pool)
-        .await?;
+async fn office(pool: &PgPool, number: &str, staff: &[(Uuid, Role)]) -> TestResult<Uuid> {
+    let organization_id = organization(pool, Kind::Brokerage, number).await?;
     for (member_id, role) in staff {
-        sqlx::query(
-            "INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active, pending, \
-             verified_by, staff_subject, staff_evidence) VALUES ($1, $2, 1, $3, true, false, 'staff', 'staff-sub', '합성')",
-        )
-        .bind(brokerage_id)
-        .bind(member_id)
-        .bind(role)
-        .execute(pool)
-        .await?;
+        place(pool, organization_id, *member_id, *role, "staff").await?;
     }
-    Ok(brokerage_id)
+    Ok(organization_id)
 }
 
 #[tokio::test]
@@ -193,14 +187,14 @@ async fn a_decision_on_a_listing_with_no_owner_tells_its_offices_representative_
         let with_representative = office(
             &pool,
             "99999-2026-00001",
-            &[(older_broker, "broker"), (representative, "representative"), (assistant, "assistant")],
+            &[(older_broker, Broker), (representative, Representative), (assistant, Assistant)],
         )
         .await?;
         let brokers_only =
-            office(&pool, "99999-2026-00002", &[(assistant, "assistant"), (first_broker, "broker"), (second_broker, "broker")]).await?;
-        let assistants_only = office(&pool, "99999-2026-00003", &[(lone_assistant, "assistant")]).await?;
+            office(&pool, "99999-2026-00002", &[(assistant, Assistant), (first_broker, Broker), (second_broker, Broker)]).await?;
+        let assistants_only = office(&pool, "99999-2026-00003", &[(lone_assistant, Assistant)]).await?;
         // A 대표 who left the platform is passed over for the broker.
-        let rep_left = office(&pool, "99999-2026-00004", &[(left, "representative"), (stayed, "broker")]).await?;
+        let rep_left = office(&pool, "99999-2026-00004", &[(left, Representative), (stayed, Broker)]).await?;
 
         report_decided(&pool, "warn", reporter, None, Some(with_representative)).await?;
         report_decided(&pool, "take_down", reporter, Some(left), Some(brokers_only)).await?;

@@ -23,12 +23,12 @@ fn event(event_type: &str, payload: serde_json::Value) -> EventEnvelope {
 async fn a_listing_version_event_lands_in_the_member_inbox_once() -> TestResult {
     run_in_production_database("member_inbox", |admin| async move {
         let inbox = MemberInbox { pool: login(&admin, "foundation_staff").await? };
-        let owner = Uuid::now_v7();
+        let (owner, lister) = (Uuid::now_v7(), Uuid::now_v7());
         let appended = foundation_outbox::LISTING_VERSION_APPENDED;
         let version = event(
             appended,
             json!({"listing_id": "l-1", "version": 2, "status": "in_review", "owner_member_id": owner,
-                   "listing": {"visibility": "verified_business"}}),
+                   "business_id": lister, "listing": {"visibility": "verified_business", "place_id": "place-1"}}),
         );
         inbox.publish(&version).await?;
         inbox.publish(&version).await?;
@@ -59,9 +59,11 @@ async fn a_listing_version_event_lands_in_the_member_inbox_once() -> TestResult 
         .fetch_one(&admin)
         .await?;
         assert_eq!(told_from, json!([office, business, true, "wrong_price", true]));
-        let visibility: Option<String> =
-            sqlx::query_scalar("SELECT visibility FROM member.listing_event").fetch_one(&admin).await?;
-        assert_eq!(visibility.as_deref(), Some("verified_business"));
+        let of_the_listing: serde_json::Value =
+            sqlx::query_scalar("SELECT jsonb_build_array(visibility, place_id, business_id) FROM member.listing_event")
+                .fetch_one(&admin)
+                .await?;
+        assert_eq!(of_the_listing, json!(["verified_business", "place-1", lister]));
         let held: Vec<(Uuid, String, i32, String, Uuid)> = sqlx::query_as(
             "SELECT event_id, listing_id, version, status, owner_member_id FROM member.listing_event",
         )

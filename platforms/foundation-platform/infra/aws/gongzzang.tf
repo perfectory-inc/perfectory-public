@@ -198,6 +198,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "DB_POOL_MAX", value = tostring(local.contract.database.connection_budget.clients.gongzzang_web.per_task) },
         { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
         { name = "ZITADEL_REDIRECT_URI", value = local.gongzzang_callback },
+        # Shown to customers only while their mail is received (inquiries.tf).
+        { name = "INQUIRY_ADDRESS", value = local.inquiry_receiving ? local.inquiry.address : "" },
       ]
       secrets = concat(local.gongzzang_shared_secrets, [
         { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:web::" },

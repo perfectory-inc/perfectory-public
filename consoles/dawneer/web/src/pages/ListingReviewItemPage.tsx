@@ -25,14 +25,6 @@ const message = (error: unknown) =>
 		? refusalMessage(error.status, error.message, error.reason, error.until)
 		: String((error as Error)?.message ?? error);
 
-/** The ownership documents are the member service's, which asks for another role than the review's. */
-const documentsMessage = (error: unknown) =>
-	error instanceof ApiError
-		? error.status === 403
-			? "사무소 확인 역할(BrokerVerifier)이 없어 서류를 열 수 없습니다."
-			: `서류를 열지 못했습니다(${error.status}): ${error.message}`
-		: String((error as Error)?.message ?? error);
-
 /** The parcels under the buildings that the seller keeps, each by its number and area. */
 function LeftOut({
 	client,
@@ -153,13 +145,7 @@ export function ListingReviewItemPage({
 			</dl>
 
 			{data.transaction_method === "direct" && (
-				<OwnershipEvidence
-					client={client}
-					listingId={listingId}
-					businessId={listing.data.business_id}
-					listingPlace={data.place_id}
-					describe={documentsMessage}
-				/>
+				<OwnershipEvidence client={client} listingId={listingId} />
 			)}
 
 			<div className="space-y-3 rounded-lg bg-white p-4 shadow-sm">

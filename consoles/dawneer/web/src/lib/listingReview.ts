@@ -86,8 +86,10 @@ export function descriptionText(doc: unknown): string {
 const LISTER_REFUSAL: Record<string, string> = {
   posting_restricted: "이 매물을 낸 회원이나 사무소·사업자가 게시 제한 중이라 게시할 수 없습니다.",
   office_suspended: "이 매물을 낸 사무소가 휴업이나 업무정지 중이라 게시할 수 없습니다.",
+  office_closed: "이 매물을 낸 사무소가 폐업해 게시할 수 없습니다.",
   business_suspended: "이 매물을 낸 사업자가 휴업 중이라 게시할 수 없습니다.",
   business_closed: "이 매물을 낸 사업자가 폐업해 게시할 수 없습니다.",
+  lister_left: "이 매물을 낸 회원이 지금 그 사무소나 사업자의 소속이 아니라 게시할 수 없습니다.",
 };
 
 /** What a refused transition means to the reviewer, by the listing API's reason or else its status. */

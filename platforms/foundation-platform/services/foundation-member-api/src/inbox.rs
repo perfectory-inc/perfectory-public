@@ -56,11 +56,9 @@ const TELL_DECIDED_REPORTS: &str = "INSERT INTO member.notification (notificatio
      FROM member.listing_report_event e \
      CROSS JOIN LATERAL (SELECT coalesce( \
              (SELECT o.member_id FROM member.member_current o WHERE o.member_id = e.owner_member_id AND o.left_at IS NULL), \
-             (SELECT s.member_id FROM member.brokerage_membership_current s \
-              JOIN member.member_current d ON d.member_id = s.member_id AND d.left_at IS NULL \
-              WHERE s.brokerage_id = e.brokerage_id AND s.active AND s.role IN ('representative', 'broker') \
-              ORDER BY s.role <> 'representative', (SELECT min(v.recorded_at) FROM member.brokerage_membership_version v \
-                  WHERE v.brokerage_id = s.brokerage_id AND v.member_id = s.member_id), s.member_id LIMIT 1)) AS member_id) AS holder \
+             (SELECT s.member_id FROM member.membership_current s \
+              WHERE s.organization_id = e.brokerage_id AND s.role IN ('representative', 'broker') \
+              ORDER BY s.role <> 'representative', s.joined_at, s.member_id LIMIT 1)) AS member_id) AS holder \
      CROSS JOIN LATERAL ( \
          SELECT e.event_id, e.reporter_member_id, 'listing_report_decided', jsonb_build_object('outcome', \
              CASE e.decision WHEN 'dismiss' THEN 'no_problem' \
@@ -70,8 +68,8 @@ const TELL_DECIDED_REPORTS: &str = "INSERT INTO member.notification (notificatio
                  WHEN 'restrict' THEN 'posting_restricted' END, jsonb_build_object('reason', e.reason, 'until', e.restrict_until) \
          UNION ALL SELECT md5(e.event_id::text || ':' || held.member_id)::uuid, held.member_id, 'posting_restricted', \
              jsonb_build_object('reason', e.reason, 'until', e.restrict_until) \
-             FROM (SELECT s.member_id FROM member.brokerage_membership_current s WHERE s.brokerage_id = e.brokerage_id AND s.active \
-                 UNION SELECT b.member_id FROM member.business_membership_current b WHERE b.business_id = e.business_id AND b.active) AS held \
+             FROM (SELECT s.member_id FROM member.membership_current s \
+                   WHERE s.organization_id IN (e.brokerage_id, e.business_id)) AS held \
              WHERE e.decision = 'restrict' AND held.member_id IS DISTINCT FROM holder.member_id \
      ) AS told (notification_id, member_id, kind, detail) \
      JOIN member.member_current m ON m.member_id = told.member_id AND m.left_at IS NULL \

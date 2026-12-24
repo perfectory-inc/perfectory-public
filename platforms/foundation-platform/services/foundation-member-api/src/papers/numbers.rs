@@ -9,8 +9,8 @@
 use image::{Rgb, RgbImage};
 use regex::Regex;
 
-use crate::certificate::{Line, Word};
-use crate::title_deed::{is_corporate, starts_as_corporations, CORPORATE};
+use super::reader::{Line, Word};
+use crate::document::title_deed::{is_corporate, starts_as_corporations, CORPORATE};
 
 /// How much of a number is kept: the birth date and the digit after it.
 const KEPT: usize = 7;

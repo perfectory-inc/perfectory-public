@@ -12,7 +12,9 @@ export function ConfirmAction({
   memo,
   className,
   disabled,
+  incomplete = false,
   onConfirm,
+  children,
 }: {
   label: string;
   title: string;
@@ -21,7 +23,11 @@ export function ConfirmAction({
   memo?: string;
   className: string;
   disabled: boolean;
+  /** Something the act needs besides the memo is not chosen yet. */
+  incomplete?: boolean;
   onConfirm: (memo: string) => void;
+  /** What else the act asks, above the memo. */
+  children?: ReactNode;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
   // Kept when the act fails; a done one's row leaves the list with it.
@@ -58,6 +64,7 @@ export function ConfirmAction({
               ))}
             </ul>
           </div>
+          {children}
           {memo !== undefined && (
             <label className="block">
               <span className="text-slate-500">{memo}</span>
@@ -77,7 +84,7 @@ export function ConfirmAction({
             <button
               type="submit"
               className="rounded bg-slate-900 px-3 py-1 text-white disabled:opacity-40"
-              disabled={memo !== undefined && !written.trim()}
+              disabled={incomplete || (memo !== undefined && !written.trim())}
               onClick={() => onConfirm(written.trim())}
             >
               {label}

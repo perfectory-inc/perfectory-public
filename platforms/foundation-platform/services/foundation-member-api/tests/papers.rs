@@ -15,9 +15,14 @@ use std::{
 
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{
-    certificate::{Frame, Line, TextReader},
+    document::MaskingWait,
     erasure,
-    papers::{numbers, open::pixels, waits, Area, Masked, PaperStore as _},
+    papers::{
+        numbers,
+        open::pixels,
+        reader::{Frame, Line, TextReader},
+        Area, Masked, PaperStore as _,
+    },
 };
 use shared::{papers, MemoryPapers, NoReader, Reads, Sheet};
 use sqlx::PgPool;
@@ -259,7 +264,7 @@ async fn a_doubtful_number_read_only_after_the_covering_waits_for_staff_too() ->
     let photo = Sheet::new(900, &["합성"]).photo()?;
     let paper = papers.mask(vec![photo], false).await?;
     assert_eq!(paper.fronts, ["7001011"]);
-    assert_eq!(paper.waits_for, Some(waits::UNSURE));
+    assert_eq!(paper.waits_for, Some(MaskingWait::Unsure));
     Ok(())
 }
 
@@ -269,12 +274,12 @@ async fn a_paper_that_may_still_show_a_number_waits_for_staff() -> TestResult {
     let labelled = Sheet::new(900, &["주민등록번호:", "합성 대표", "예시도"]);
     assert_eq!(
         painted(vec![labelled], false).await?.0.waits_for,
-        Some(waits::UNSURE)
+        Some(MaskingWait::Unsure)
     );
     let nameless = Sheet::new(900, &["인감증명서", "합성 대표"]);
     assert_eq!(
         painted(vec![nameless.clone()], true).await?.0.waits_for,
-        Some(waits::UNSURE)
+        Some(MaskingWait::Unsure)
     );
     assert_eq!(
         painted(vec![nameless.clone()], false).await?.0.waits_for,
@@ -290,14 +295,14 @@ async fn a_paper_that_may_still_show_a_number_waits_for_staff() -> TestResult {
         .await?;
     assert_eq!(
         (paper.waits_for, paper.pages.len()),
-        (Some(waits::UNREAD), 2)
+        (Some(MaskingWait::Unread), 2)
     );
     // A reader that names the corners of a page upside down as it lies has the wrong end painted.
     let mut upside_down = Sheet::new(900, &["700101-1234567"]).turned(180.0);
     upside_down.corners_as_it_lies = true;
     assert_eq!(
         painted(vec![upside_down], false).await?.0.waits_for,
-        Some(waits::SHOWN)
+        Some(MaskingWait::StillShown)
     );
     Ok(())
 }
@@ -396,20 +401,28 @@ async fn waiting(
     days: i32,
 ) -> TestResult<Uuid> {
     let document_id = Uuid::now_v7();
-    let object = format!("business-documents/{document_id}");
+    let object = format!("documents/{document_id}");
+    // One of the old service's own kinds was brought here, never uploaded.
+    let old = (kind == "license").then_some(kind);
     sqlx::query(
-        "INSERT INTO member.broker_document (document_id, member_id, document_type, object_key, sha256, media_type, bytes, recorded_at) \
-         VALUES ($1, $2, $3, $4, encode(sha256(convert_to($4, 'UTF8')), 'hex'), 'image/png', 1, now() - make_interval(days => $5))",
+        "INSERT INTO member.document (document_id, member_id, kind, old_kind, source, object_key, sha256, media_type, bytes, \
+                recorded_at, stored_at) \
+         VALUES ($1, $2, CASE WHEN $6::text IS NULL THEN $3 ELSE 'other' END, $6, \
+                CASE WHEN $6::text IS NULL THEN 'upload' ELSE 'import' END, $4, encode(sha256(convert_to($4, 'UTF8')), 'hex'), \
+                'image/png', 1, now() - make_interval(days => $5), now())",
     )
     .bind(document_id)
     .bind(member_id)
     .bind(kind)
     .bind(&object)
     .bind(days)
+    .bind(old)
     .execute(pool)
     .await?;
     sqlx::query(
-        "INSERT INTO member.paper_masking (masking_id, document_id, pages, waits_for) VALUES ($1, $1, 1, 'unread')",
+        "INSERT INTO member.document_reading \
+                (reading_id, document_id, done_by, started_at, finished_at, pages, unread_fields, waits_for) \
+         VALUES ($1, $1, 'machine', now(), now(), 1, '{}', 'unread')",
     )
     .bind(document_id)
     .execute(pool)
@@ -483,7 +496,7 @@ async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult
         erasure::end_past(&eraser, &kept, &keep).await?;
         let mut want: Vec<(Uuid, String)> = needed
             .iter()
-            .map(|document_id| (stays, format!("business-documents/{document_id}/1.jpg")))
+            .map(|document_id| (stays, format!("documents/{document_id}/1.jpg")))
             .collect();
         want.sort();
         assert_eq!(kept.names(Area::Waiting), want);

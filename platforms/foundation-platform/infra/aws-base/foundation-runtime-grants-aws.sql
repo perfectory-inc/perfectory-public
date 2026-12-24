@@ -23,9 +23,9 @@ GRANT SELECT ON TABLE catalog.operator_action TO foundation_operator_requests;
 -- executes the function that gives the store's head, and reads no listing.
 GRANT USAGE ON SCHEMA listing TO foundation_operator_requests;
 GRANT EXECUTE ON FUNCTION listing.listing_version_head() TO foundation_operator_requests;
--- And of the business claims (collect.observed_sources business_claims): their head, no claim.
+-- And of the addresses members gave (collect.observed_sources business_claims): their head, no address.
 GRANT USAGE ON SCHEMA member TO foundation_operator_requests;
-GRANT EXECUTE ON FUNCTION member.business_claim_head() TO foundation_operator_requests;
+GRANT EXECUTE ON FUNCTION member.address_head() TO foundation_operator_requests;
 
 -- The listing service connects as its own role: it reads the listing store, and appends a
 -- version with its outbox event and never rewrites one. Each write is one audit event of
@@ -54,33 +54,33 @@ GRANT EXECUTE ON FUNCTION
     TO foundation_listing;
 
 -- The member service reads a member, an office and a membership, and an office's name and standing from its copy of
--- the broker roster (config/member.contract.json x-member.roster), which the roster lane loads into the schema member.
+-- the broker roster (its _office and _member), which the roster lane loads into the schema member.
 -- It signs a member up, records a membership, keeps an interest and a notification and marks one read
 -- by adding rows and versions, keeps a terms draft's revisions and decisions, publishes an approved version and records
--- a consent or a withdrawal the same way, and never rewrites one (the terms tables' triggers refuse it besides).
+-- a consent or a withdrawal the same way, and never rewrites one (the terms tables' triggers refuse it besides). What it
+-- does write again is named by column: how a claim stands (each move is a row of claim_decision), when a paper's file
+-- was stored, and a reading's start and finish.
 GRANT USAGE ON SCHEMA member TO foundation_member;
 GRANT SELECT ON ALL TABLES IN SCHEMA member TO foundation_member;
-GRANT INSERT ON TABLE member.member, member.member_version, member.contact_version, member.brokerage,
-    member.brokerage_membership_version, member.interest_version, member.notification, member.notification_read,
+GRANT INSERT ON TABLE member.member, member.member_version, member.contact_version, member.organization,
+    member.membership_version, member.interest_version, member.notification, member.notification_read,
     member.consent_terms, member.consent_terms_draft, member.consent_terms_decision, member.consent,
-    member.brokerage_claim_failure, member.business, member.business_membership_version, member.business_standing
+    member.refused_attempt, member.nts_standing TO foundation_member;
+-- A member's claim to an organization and each of its moves.
+GRANT INSERT ON TABLE member.claim, member.claim_decision TO foundation_member;
+GRANT UPDATE (state, state_reason, organization_id, power_of_attorney_id, seal_certificate_id) ON TABLE member.claim
     TO foundation_member;
--- A business claim the tax office confirmed, what it came to once its address was placed, and staff's decision on one
--- left to them.
-GRANT INSERT ON TABLE member.business_claim, member.business_claim_decision, member.business_claim_review
-    TO foundation_member;
--- A member's photo of their registration certificate and what Textract read in it.
-GRANT INSERT ON TABLE member.business_certificate, member.business_certificate_attempt TO foundation_member;
--- What came of a paper once its numbers were painted over, by the service and by staff.
-GRANT INSERT ON TABLE member.paper_masking TO foundation_member;
+-- A member's papers, and each time one was read or painted.
+GRANT INSERT ON TABLE member.document, member.document_reading TO foundation_member;
+GRANT UPDATE (stored_at) ON TABLE member.document TO foundation_member;
+GRANT UPDATE (started_at, finished_at, pages, unread_fields, unread_reason, waits_for, rules, held, read_values, address)
+    ON TABLE member.document_reading TO foundation_member;
 -- An office's invite codes, a version each time its representative remakes one.
-GRANT INSERT ON TABLE member.brokerage_invite TO foundation_member;
+GRANT INSERT ON TABLE member.invite TO foundation_member;
 -- Staff's suspension of a member and its lifting, a version each.
 GRANT INSERT ON TABLE member.member_suspension TO foundation_member;
--- A member's documents (an agent's power of attorney and seal certificate, a direct listing's title deed), the listing a
--- document is for, each look staff took at it and what Textract read in a deed.
-GRANT INSERT ON TABLE member.broker_document, member.listing_document, member.listing_document_look,
-    member.title_deed_reading TO foundation_member;
+-- The listing a paper is for, and each look staff took at it.
+GRANT INSERT ON TABLE member.listing_document, member.listing_document_look TO foundation_member;
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member), and verifying
 -- again the name it gave.
 GRANT INSERT ON TABLE member.identity_verification, member.verified_name TO foundation_member;
@@ -101,21 +101,19 @@ GRANT EXECUTE ON FUNCTION
 
 -- The erasure run (config/privacy-retention.contract.json, kinds member_contact and member_activity) is the only role that
 -- deletes in the schema member: it reads who left and deletes a left member's contact, interests, notifications and their
--- read marks, brokerage and business memberships, business claims and refused claims (the member API's `erase`). It reads those tables because a DELETE's WHERE does.
+-- read marks, places in organizations, claims, papers and refused attempts (the member API's `erase`). It reads those
+-- tables because a DELETE's WHERE does. A place now, a claim's moves and a paper's readings go with what they are of.
 -- The erasure ledger, not the database, says who left: a member a restore took back gets its leaving version again,
 -- with one audit event of source erasure (member.leave) in the same transaction.
 GRANT USAGE ON SCHEMA member TO foundation_member_erase;
 GRANT SELECT ON TABLE member.member TO foundation_member_erase;
 GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase;
 GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification,
-    member.notification_read, member.brokerage_membership_version, member.identity_verification,
-    member.brokerage_claim_failure, member.business_membership_version, member.listing_event,
-    member.listing_report_event, member.business_claim, member.business_claim_place,
-    member.business_claim_decision, member.business_claim_review, member.business_certificate,
-    member.business_certificate_attempt, member.broker_document, member.listing_document, member.title_deed_reading,
-    member.title_deed_place, member.member_suspension, member.gongzzang_import TO foundation_member_erase;
--- It finds the papers staff were to paint that nobody needs any more; a paper's row takes its maskings with it.
-GRANT SELECT ON TABLE member.paper_masking TO foundation_member_erase;
+    member.notification_read, member.membership_version, member.identity_verification, member.refused_attempt,
+    member.listing_event, member.listing_report_event, member.claim, member.document, member.listing_document,
+    member.member_suspension, member.gongzzang_import TO foundation_member_erase;
+-- It finds the papers nobody needs any more: when staff decided their claim, and which staff were to paint.
+GRANT SELECT ON TABLE member.claim_decision, member.document_reading TO foundation_member_erase;
 -- Before it deletes a verification it keeps the HMAC apart for the rejoin check (rejoin_check).
 GRANT SELECT, INSERT, DELETE ON TABLE member.left_identity TO foundation_member_erase;
 -- A leaving member's consents go once the leaving is older than consent_record's days.
@@ -135,18 +133,15 @@ GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.conta
     member.identity_verification, member.gongzzang_import TO foundation_member_import;
 -- With them, their offices (owner 2026-12-21: no verifying again): it reads the roster to find a broker at the old
 -- office's registration number, and adds the office and an active membership version of a member it made
--- (verified_by gongzzang-import); the same trigger holds it to those members.
+-- (verified_through import); the same trigger holds it to those members.
 GRANT SELECT ON TABLE member.real_estate_broker_member, member.real_estate_broker_office,
-    member.brokerage_membership_current, member.business_membership_current TO foundation_member_import;
-GRANT SELECT, INSERT ON TABLE member.brokerage, member.business, member.brokerage_membership_version,
-    member.business_membership_version TO foundation_member_import;
+    member.membership_current TO foundation_member_import;
+GRANT SELECT, INSERT ON TABLE member.organization, member.membership_version TO foundation_member_import;
 -- With them, their old document photos (owner 2026-12-21), kept beside their key; the same trigger holds it to them.
-GRANT SELECT, INSERT ON TABLE member.business_certificate, member.broker_document, member.paper_masking
-    TO foundation_member_import;
+GRANT SELECT, INSERT ON TABLE member.document, member.document_reading TO foundation_member_import;
 -- With them, the old listings' owners: whether an office or business stopped is read as the daily hold reads it, and
 -- the one function writes the owner of a listing no one holds. It reads and writes no listing table.
-GRANT SELECT ON TABLE member.business_standing_current, member.real_estate_broker_lookup_load
-    TO foundation_member_import;
+GRANT SELECT ON TABLE member.organization_standing, member.organization_open TO foundation_member_import;
 GRANT USAGE ON SCHEMA listing TO foundation_member_import;
 GRANT EXECUTE ON FUNCTION listing.old_listing_gets_its_owner(uuid, uuid, uuid, uuid) TO foundation_member_import;
 GRANT EXECUTE ON FUNCTION

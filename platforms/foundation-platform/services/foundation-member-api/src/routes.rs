@@ -14,9 +14,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    business, business_document, business_review, certificate, consent, contract, document,
-    enumerated, erasure, identity, inbox, inquiry, office, paper_review, schema, sign_in, staff,
-    standing, suspension, title_deed, AppState, Queries,
+    claim, consent, contract, document, enumerated, erasure, identity, inbox, inquiry, membership,
+    schema, sign_in, staff, suspension, AppState, Queries,
 };
 
 /// The product's API, which signs members in on its own screens.
@@ -95,7 +94,7 @@ impl Members for ActingMembers {
 fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
     let staff_doors = StaffDoors::from_contract(contract)?;
     let public = |because| Public { because };
-    let photo = || DefaultBodyLimit::max(certificate::MAX_BYTES);
+    let photo = || DefaultBodyLimit::max(document::upload::MAX_BYTES);
     Ok(Api::new()
         // A person who signed in, a member or not yet one.
         .route(SignedIn, routes!(crate::me))
@@ -105,30 +104,30 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         // A member.
         .route(Member, routes!(erasure::leave))
         .route_within(ASKS_OTHERS, Member, routes!(identity::record_verification))
-        .route(Member, routes!(office::memberships))
-        .route_within(ASKS_OTHERS, Member, routes!(office::claim))
+        .route(Member, routes!(membership::http::mine))
+        .route(Member, routes!(membership::http::people))
         .route(
             Member,
-            routes!(office::current_invite, office::remake_invite),
+            routes!(membership::http::set_role, membership::http::end),
         )
-        .route(Member, routes!(office::office_members))
-        .route(Member, routes!(office::set_member_role))
-        .route(Member, routes!(office::remove_member))
-        .route(Member, routes!(office::invited))
-        .route_within(ASKS_OTHERS, Member, routes!(office::join))
-        .route(Member, routes!(business::memberships))
-        .route_within(ASKS_OTHERS, Member, routes!(business::claim))
-        .route(Member, routes!(business::claims))
+        .route(
+            Member,
+            routes!(membership::http::invite, membership::http::remake_invite),
+        )
+        .route(Member, routes!(membership::http::invited_to))
+        .route_within(ASKS_OTHERS, Member, routes!(membership::http::join))
+        .route_within(
+            ASKS_OTHERS,
+            Member,
+            routes!(claim::http::new, claim::http::mine),
+        )
+        .route(Member, routes!(claim::http::replace_papers))
         .route_within(
             TAKES_A_PHOTO,
             Member,
-            routes!(certificate::upload).layer(photo()),
+            routes!(document::http::upload).layer(photo()),
         )
-        .route_within(
-            TAKES_A_PHOTO,
-            Member,
-            routes!(business_document::upload).layer(photo()),
-        )
+        .route(Member, routes!(document::http::mine))
         .route(Member, routes!(inbox::interests))
         .route(Member, routes!(inbox::take_interest, inbox::drop_interest))
         .route(Member, routes!(inbox::notifications))
@@ -138,10 +137,6 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(Member, routes!(consent::my_action_terms))
         .route(Member, routes!(consent::consents, consent::consent))
         // Anyone.
-        .route(
-            public("중개사무소의 공개 화면이 읽는다"),
-            routes!(office::brokerage),
-        )
         .route(
             public("시행 중인 약관은 누구나 본다"),
             routes!(consent::current_terms),
@@ -163,52 +158,50 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(staff_doors.terms.clone(), routes!(consent::revise))
         .route(staff_doors.terms, routes!(consent::decide))
         .route(staff_doors.office.clone(), routes!(staff::lookup))
-        .route(
+        .route_within(
+            ASKS_OTHERS,
             staff_doors.office.clone(),
-            routes!(staff::brokerages, staff::place),
+            routes!(document::http::staff_ownership),
         )
-        .route(staff_doors.office.clone(), routes!(staff::remove))
-        .route(staff_doors.office.clone(), routes!(certificate::staff_list))
         .route(
             staff_doors.office.clone(),
-            routes!(business_document::staff_list),
+            routes!(membership::http::staff_list, membership::http::staff_place),
+        )
+        .route(
+            staff_doors.office.clone(),
+            routes!(membership::http::staff_end),
+        )
+        .route(staff_doors.office.clone(), routes!(claim::http::staff_list))
+        .route(
+            staff_doors.office.clone(),
+            routes!(claim::http::staff_one, claim::http::staff_decide),
         )
         .route_within(
             ASKS_OTHERS,
             staff_doors.office.clone(),
-            routes!(title_deed::staff_ownership),
+            routes!(claim::http::staff_ask),
         )
         .route(
-            staff_doors.office.clone(),
-            routes!(business::staff_memberships, business::staff_place),
-        )
-        .route(staff_doors.office.clone(), routes!(business::staff_remove))
-        .route(
-            staff_doors.office.clone(),
-            routes!(business_review::staff_requests),
-        )
-        .route(
-            staff_doors.office.clone(),
-            routes!(business_review::staff_decide),
-        )
-        .route(
-            staff_doors.office.clone(),
-            routes!(paper_review::staff_waiting),
-        )
-        .route_within(
-            ASKS_OTHERS,
             staff_doors.office.clone(),
             routes!(document::http::staff_list),
         )
-        .route_within(
-            ASKS_OTHERS,
+        .route(
             staff_doors.office.clone(),
             routes!(document::http::staff_one),
         )
+        .route(
+            staff_doors.office.clone(),
+            routes!(document::http::staff_read_again),
+        )
         .route_within(
             TAKES_A_PHOTO,
+            staff_doors.office.clone(),
+            routes!(document::http::staff_mask),
+        )
+        .route_within(
+            ASKS_OTHERS,
             staff_doors.office,
-            routes!(paper_review::staff_mask),
+            routes!(document::http::staff_of_member),
         )
         .route_within(
             ASKS_OTHERS,
@@ -230,14 +223,12 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route_within(ASKS_OTHERS, Service(GONGZZANG), routes!(sign_in::password))
         .route_within(ASKS_OTHERS, Service(GONGZZANG), routes!(sign_in::start))
         .route_within(ASKS_OTHERS, Service(GONGZZANG), routes!(sign_in::finish))
-        .route(Service(LISTING), routes!(office::membership))
-        .route(Service(LISTING), routes!(business::membership))
         .route_within(
             ASKS_OTHERS,
             Service(LISTING),
-            routes!(standing::business_standing),
+            routes!(membership::http::for_listing),
         )
-        .route(Service(LISTING), routes!(title_deed::opened)))
+        .route(Service(LISTING), routes!(document::http::ownership_opened)))
 }
 
 /// The service, its callers known by `identities`.

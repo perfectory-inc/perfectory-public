@@ -1,156 +1,38 @@
-//! The member reads on the migrated schema with synthetic people and a synthetic roster office: a member reads
-//! their own card and offices, a left member reads as none, an office reads its name from the roster's current
-//! row, and a membership answers while it holds; a sign-in signs up once, and a member joins the office the roster
-//! finds them in, once. A member keeps and drops interests by adding versions, and reads, counts and marks the
-//! notifications a service sends them. A contact's values are stored sealed to their column and contact, and a
-//! phone beside its lookup value. A member consents to the current terms version only, and a recipient sees the
-//! contacts of those whose consent to it stands. A leaving is appended once, and the erasure deletes what the
-//! member left, restores a leaving a restore lost, and deletes nothing more the second time.
+//! The member's store on the migrated schema with synthetic people: a member reads their own card, a left member reads as
+//! none; a sign-in signs up once. A member keeps and drops interests by adding versions, and reads, counts and marks the
+//! notifications a service sends them. A contact's values are stored sealed to their column and contact, and a phone
+//! beside its lookup value, by which staff find its member. A member consents to the current terms version only, and a
+//! recipient sees the contacts of those whose consent to it stands. A leaving is appended once, and the erasure deletes
+//! what the member left, restores a leaving a restore lost, and deletes nothing more the second time.
 
 mod shared;
 
-use std::sync::{Arc, PoisonError};
+use std::{collections::BTreeSet, sync::PoisonError};
 
 use async_trait::async_trait;
-use catalog_application::verify_real_estate_broker::VerifyRealEstateBroker;
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
-use foundation_member_api::link::Logins;
-use foundation_member_api::roster::PgRealEstateBrokerRoster;
-use foundation_member_api::sign_in::Members;
-use foundation_member_api::staff::StaffBrokeragePlacement;
-use foundation_member_api::title_deed::name_hash;
 use foundation_member_api::{
     canary,
     erasure::{self, ErasureLedger, Step, Stores, Terms},
+    identity::name_hash,
+    link::Logins,
+    membership::Role,
+    organization::Kind,
     schema,
-    vault::{phone_digits, Vault},
-    Changed, Claim, Consented, Invited, MemberKind, NewConsent, NewContact, NewMember,
-    PersonalReadError, Proof, Queries, Reason, Refusal, SignUp,
+    sign_in::Members,
+    vault::Vault as _,
+    Consented, MemberKind, NewConsent, NewContact, NewMember, PersonalReadError, Proof, Queries,
+    SignUp,
 };
-use shared::{MemoryLedger, MemoryPapers, Shredded};
+use shared::{
+    rows,
+    service::{sealed, TestVault},
+    MemoryLedger, MemoryPapers, Shredded,
+};
 use sqlx::PgPool;
 use uuid::Uuid;
 
 static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("../../migrations");
-
-const ROSTER_KEY: (&str, &str) = ("99999", "99999-2099-00001");
-
-/// A vault without KMS: a value sealed to its member, column and contact (its bytes flipped, so the store never holds
-/// the plaintext), which opens only for those.
-struct TestVault;
-
-fn sealed(member_id: Uuid, column: &str, contact_id: Uuid, value: &str) -> Vec<u8> {
-    let mut sealed = format!("{column}:{contact_id}:{member_id}:").into_bytes();
-    sealed.extend(value.bytes().map(|byte| !byte));
-    sealed
-}
-
-#[async_trait]
-impl Vault for TestVault {
-    async fn seal(
-        &self,
-        member_id: Uuid,
-        column: &str,
-        contact_id: Uuid,
-        value: &str,
-    ) -> anyhow::Result<Vec<u8>> {
-        Ok(sealed(member_id, column, contact_id, value))
-    }
-
-    async fn open(
-        &self,
-        member_id: Uuid,
-        column: &str,
-        contact_id: Uuid,
-        sealed: &[u8],
-    ) -> anyhow::Result<String> {
-        let to = format!("{column}:{contact_id}:{member_id}:");
-        let value = sealed
-            .strip_prefix(to.as_bytes())
-            .ok_or_else(|| anyhow::anyhow!("sealed to another member, column or contact"))?;
-        Ok(String::from_utf8(value.iter().map(|byte| !byte).collect())?)
-    }
-
-    async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
-        Ok(format!("lookup:{}", phone_digits(phone)).into_bytes())
-    }
-    async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>> {
-        let mut hmac = [0_u8; 32];
-        for (at, byte) in ci.bytes().enumerate() {
-            hmac[at % 32] ^= byte;
-        }
-        Ok(hmac.to_vec())
-    }
-}
-
-async fn roster_office(pool: &PgPool) -> TestResult<i64> {
-    let load: i64 = sqlx::query_scalar(
-        "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id,
-             office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load)
-         VALUES (1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 1, 1, 0, true) RETURNING id",
-    )
-    .fetch_one(pool)
-    .await?;
-    sqlx::query(
-        "INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key,
-             office_name, status_code, status_name, loaded_by_load_id)
-         VALUES ($1, $2, replace($2, '-', ''), '합성 중개사무소', '1', '영업중', $3)",
-    )
-    .bind(ROSTER_KEY.0)
-    .bind(ROSTER_KEY.1)
-    .bind(load)
-    .execute(pool)
-    .await?;
-    Ok(load)
-}
-
-/// The office's 대표 on the roster, licence `LICENSE`: the roster row's id.
-async fn roster_representative(pool: &PgPool, load: i64) -> TestResult<i64> {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO member.real_estate_broker_member (sigungu_code, registration_no, registration_key,
-             member_name, name_key, member_kind_name, license_no, license_key, position_name, loaded_by_load_id)
-         VALUES ($1, $2, replace($2, '-', ''), $3, $3, '공인중개사', $4, $4, '대표', $5) RETURNING id",
-    )
-    .bind(ROSTER_KEY.0)
-    .bind(ROSTER_KEY.1)
-    .bind(ROSTER_NAME)
-    .bind(LICENSE)
-    .bind(load)
-    .fetch_one(pool)
-    .await?)
-}
-
-const ROSTER_NAME: &str = "합성 중개사";
-
-/// A 소속공인중개사 of the office on the roster.
-async fn roster_broker(pool: &PgPool, load: i64) -> TestResult<i64> {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO member.real_estate_broker_member (sigungu_code, registration_no, registration_key,
-             member_name, name_key, member_kind_name, license_no, license_key, position_name, loaded_by_load_id)
-         VALUES ($1, $2, replace($2, '-', ''), '합성 소속', '합성 소속', '공인중개사', '209999998', '209999998', '일반', $3)
-         RETURNING id",
-    )
-    .bind(ROSTER_KEY.0)
-    .bind(ROSTER_KEY.1)
-    .bind(load)
-    .fetch_one(pool)
-    .await?)
-}
-
-/// A 중개보조원 of the office on the roster.
-async fn roster_assistant(pool: &PgPool, load: i64) -> TestResult<i64> {
-    Ok(sqlx::query_scalar(
-        "INSERT INTO member.real_estate_broker_member (sigungu_code, registration_no, registration_key,
-             member_name, name_key, member_kind_name, position_name, loaded_by_load_id)
-         VALUES ($1, $2, replace($2, '-', ''), '합성 보조', '합성 보조', '중개보조원', '일반', $3)
-         RETURNING id",
-    )
-    .bind(ROSTER_KEY.0)
-    .bind(ROSTER_KEY.1)
-    .bind(load)
-    .fetch_one(pool)
-    .await?)
-}
 
 /// The member's identity verification on record: the HMAC of `ci` and the hash of the name it gave, or none kept.
 async fn verified(pool: &PgPool, member_id: Uuid, ci: &str, name: Option<&str>) -> TestResult {
@@ -209,8 +91,6 @@ fn new_person() -> NewMember {
     }
 }
 
-const LICENSE: &str = "209999999";
-
 async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
     let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
@@ -250,51 +130,14 @@ async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
     Ok(member_id)
 }
 
-async fn brokerage(pool: &PgPool, key: (&str, &str)) -> TestResult<Uuid> {
-    let brokerage_id = Uuid::now_v7();
-    sqlx::query(
-        "INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, $2, $3)",
-    )
-    .bind(brokerage_id)
-    .bind(key.0)
-    .bind(key.1)
-    .execute(pool)
-    .await?;
-    Ok(brokerage_id)
-}
-
-async fn hold(
-    pool: &PgPool,
-    brokerage_id: Uuid,
-    member_id: Uuid,
-    version: i32,
-    active: bool,
-) -> TestResult {
-    sqlx::query(
-        "INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active)
-         VALUES ($1, $2, $3, 'broker', $4)",
-    )
-    .bind(brokerage_id)
-    .bind(member_id)
-    .bind(version)
-    .bind(active)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
+async fn a_member_reads_their_own_card_and_each_read_is_audited() -> TestResult {
     run_in_disposable_database("member_reads", |pool| async move {
         MIGRATOR.run(&pool).await?;
-        roster_office(&pool).await?;
         let queries = Queries::from_contract(&schema()?)?;
         let member_id = member(&pool, "synthetic-sub-1", false).await?;
         member(&pool, "synthetic-sub-left", true).await?;
-        let office = brokerage(&pool, ROSTER_KEY).await?;
-        let unlisted = brokerage(&pool, ("99999", "99999-2099-09999")).await?;
-        hold(&pool, office, member_id, 1, true).await?;
         // Without its audit event there is no answer: a login that may not write source member reads nothing.
         assert!(matches!(
             queries.member(&pool, &TestVault, "synthetic-sub-1").await,
@@ -316,8 +159,6 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
         assert_eq!(me["kind"], "person");
         assert_eq!(me["contact"]["email"], "member@example.com");
         assert_eq!(me["contact"]["name"], "합성 회원");
-        assert_eq!(me["brokerages"][0]["brokerage_id"], office.to_string());
-        assert_eq!(me["brokerages"][0]["role"], "broker");
         assert!(queries.member(&pool, &TestVault, "synthetic-sub-left").await?.is_none());
         assert!(queries.member(&pool, &TestVault, "no-such-sub").await?.is_none());
         // One audit event for the one answer that held a person's values, naming the member, never a value.
@@ -335,50 +176,6 @@ async fn members_offices_and_memberships_read_by_the_contract() -> TestResult {
                 serde_json::json!({ "attributes": ["contact"] }),
             )]
         );
-
-        let read = queries.brokerage(&pool, office).await?.ok_or("no office")?;
-        assert_eq!(read["in_roster"], true);
-        assert_eq!(read["office_name"], "합성 중개사무소");
-        assert_eq!(read["members"][0]["member_id"], member_id.to_string());
-        let read = queries
-            .brokerage(&pool, unlisted)
-            .await?
-            .ok_or("no office")?;
-        assert_eq!(read["in_roster"], false);
-        assert!(read["office_name"].is_null());
-        assert!(queries.brokerage(&pool, Uuid::now_v7()).await?.is_none());
-
-        let held = queries
-            .membership(&pool, office, member_id)
-            .await?
-            .ok_or("not held")?;
-        assert_eq!(held["role"], "broker");
-        // A member's own offices (GET /v1/members/me/brokerages): the one held now, none once it ends; none for a sign-in
-        // that is no member, or whose member left.
-        let mine = queries
-            .memberships(&pool, "synthetic-sub-1")
-            .await?
-            .ok_or("no member")?;
-        assert_eq!(mine.len(), 1);
-        assert_eq!(mine[0]["brokerage_id"], office.to_string());
-        assert!(queries
-            .memberships(&pool, "synthetic-sub-left")
-            .await?
-            .is_none());
-        assert!(queries.memberships(&pool, "no-such-sub").await?.is_none());
-        hold(&pool, office, member_id, 2, false).await?;
-        assert_eq!(
-            queries.memberships(&pool, "synthetic-sub-1").await?,
-            Some(Vec::new())
-        );
-        assert!(queries
-            .membership(&pool, office, member_id)
-            .await?
-            .is_none());
-        assert!(queries
-            .membership(&pool, unlisted, member_id)
-            .await?
-            .is_none());
         Ok(())
     })
     .await
@@ -412,7 +209,6 @@ async fn a_member_signs_up_once() -> TestResult {
             .ok_or("no member")?;
         assert_eq!(me["kind"], "person");
         assert_eq!(me["contact"]["phone"], "010-0000-0000");
-        assert_eq!(me["brokerages"], serde_json::json!([]));
         assert!(queries
             .sign_up(&pool, &TestVault, "synthetic-sub-1", &new, None)
             .await?
@@ -449,271 +245,6 @@ async fn a_member_signs_up_once() -> TestResult {
         assert!(marked.1);
         assert!(!queries.member_ref(&pool, "synthetic-sub-1").await?.ok_or("no member")?.1);
 
-        Ok(())
-    })
-    .await
-}
-
-#[tokio::test]
-#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-// One office's story, claim to invite to join, in order: split, each part would build the same state again.
-#[allow(clippy::too_many_lines)]
-async fn an_office_is_claimed_by_its_representative_and_its_people_join_by_its_invite_code(
-) -> TestResult {
-    run_in_disposable_database("member_office_claim", |pool| async move {
-        MIGRATOR.run(&pool).await?;
-        let load = roster_office(&pool).await?;
-        let roster_row = roster_representative(&pool, load).await?;
-        sqlx::query(
-            "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
-        )
-        .execute(&pool)
-        .await?;
-        let mut contract = schema()?;
-        contract["x-member"]["claims"]["failures_per_day"] = 5.into();
-        let queries = Queries::from_contract(&contract)?;
-        let broker =
-            VerifyRealEstateBroker::new(Arc::new(PgRealEstateBrokerRoster::new(pool.clone())), None);
-        let representative = member(&pool, "synthetic-sub-1", false).await?;
-        verified(&pool, representative, "synthetic-ci-1", Some("합성 중개사")).await?;
-        let claim = |sub: &'static str, registration: &'static str, name: &'static str| {
-            let (queries, pool, broker) = (&queries, &pool, &broker);
-            async move {
-                queries
-                    .claim(pool, broker, &TestVault, sub, registration, name)
-                    .await
-            }
-        };
-        let join = |sub: &'static str, code: String, name: &'static str| {
-            let (queries, pool, broker) = (&queries, &pool, &broker);
-            async move {
-                queries
-                    .join(pool, broker, &TestVault, sub, &code, name)
-                    .await
-            }
-        };
-        assert!(matches!(
-            claim("no-such-sub", ROSTER_KEY.1, "합성 중개사").await?,
-            Claim::NotAMember
-        ));
-        // A name other than the one the member verified, though the office lists it, and an office that does not list
-        // their own are refused and counted.
-        assert!(matches!(
-            claim("synthetic-sub-1", ROSTER_KEY.1, "합성 소속").await?,
-            Claim::Refused(Refusal::NameMismatch)
-        ));
-        assert!(matches!(
-            claim("synthetic-sub-1", "99999-2099-09999", "합성 중개사").await?,
-            Claim::Refused(Refusal::NoMatch(checked)) if checked == vec!["registry"]
-        ));
-        for _ in 0..2 {
-            let Claim::Joined(membership) =
-                claim("synthetic-sub-1", ROSTER_KEY.1, "합성 중개사").await?
-            else {
-                return Err("the roster's representative did not join".into());
-            };
-            assert_eq!(membership["member_id"], representative.to_string());
-            assert_eq!(membership["role"], "representative");
-        }
-        // The second claim added nothing; the one version names the roster row that proved it.
-        let versions: Vec<(i32, Option<String>, Option<i64>)> = sqlx::query_as(
-            "SELECT version, verified_by, verified_roster_member_id FROM member.brokerage_membership_version",
-        )
-        .fetch_all(&pool)
-        .await?;
-        assert_eq!(versions, vec![(1, Some("registry".to_owned()), Some(roster_row))]);
-        let office: Uuid =
-            sqlx::query_scalar("SELECT brokerage_id FROM member.brokerage").fetch_one(&pool).await?;
-
-        // A 소속공인중개사 the roster lists does not claim the office by its number: they join by its code.
-        roster_broker(&pool, load).await?;
-        let colleague = member(&pool, "synthetic-sub-2", false).await?;
-        verified(&pool, colleague, "synthetic-ci-2", Some("합성 소속")).await?;
-        assert!(matches!(
-            claim("synthetic-sub-2", ROSTER_KEY.1, "합성 소속").await?,
-            Claim::Refused(Refusal::NotRepresentative)
-        ));
-        assert!(queries.invite(&pool, "synthetic-sub-2", office, false).await?.is_none());
-        let invite = queries
-            .invite(&pool, "synthetic-sub-1", office, false)
-            .await?
-            .ok_or("the representative reads no invite")?;
-        let first = invite["code"].as_str().ok_or("no code")?.to_owned();
-        let again = queries
-            .invite(&pool, "synthetic-sub-1", office, false)
-            .await?
-            .ok_or("the representative reads no invite")?;
-        assert_eq!(again["code"], first.as_str());
-        let Invited::Office(invited) = queries
-            .invited(&pool, "synthetic-sub-2", &first.to_lowercase())
-            .await?
-        else {
-            return Err("the code names no office".into());
-        };
-        assert_eq!(invited["brokerage_id"], office.to_string());
-        assert_eq!(invited["office_name"], "합성 중개사무소");
-        // Remade, the old code is taken no more.
-        let remade = queries
-            .invite(&pool, "synthetic-sub-1", office, true)
-            .await?
-            .ok_or("the representative remade no invite")?;
-        let code = remade["code"].as_str().ok_or("no code")?.to_owned();
-        assert_ne!(code, first);
-        assert!(matches!(
-            join("synthetic-sub-2", first.clone(), "합성 소속").await?,
-            Claim::Refused(Refusal::UnknownInvite)
-        ));
-        for _ in 0..2 {
-            let Claim::Joined(membership) =
-                join("synthetic-sub-2", code.clone(), "합성 소속").await?
-            else {
-                return Err("the roster's broker did not join".into());
-            };
-            assert_eq!(membership["member_id"], colleague.to_string());
-            assert_eq!(membership["role"], "broker");
-        }
-        assert!(queries.membership(&pool, office, colleague).await?.is_some());
-
-        // A 중개보조원 the roster lists joins as one; a name the office does not list joins too, as the least role,
-        // with no roster row named. Each version names the representative whose code it was.
-        roster_assistant(&pool, load).await?;
-        let assistant = member(&pool, "synthetic-sub-4", false).await?;
-        verified(&pool, assistant, "synthetic-ci-4", Some("합성 보조")).await?;
-        let Claim::Joined(membership) =
-            join("synthetic-sub-4", code.clone(), "합성 보조").await?
-        else {
-            return Err("the roster's assistant did not join".into());
-        };
-        assert_eq!(membership["role"], "assistant");
-        let stranger = member(&pool, "synthetic-sub-5", false).await?;
-        verified(&pool, stranger, "synthetic-ci-5", Some("합성 아무개")).await?;
-        let Claim::Joined(membership) =
-            join("synthetic-sub-5", code.clone(), "합성 아무개").await?
-        else {
-            return Err("a name the roster does not list did not join".into());
-        };
-        assert_eq!(membership["role"], "assistant");
-        let proof: Vec<(Option<String>, bool, Option<Uuid>)> = sqlx::query_as(
-            "SELECT verified_by, verified_roster_member_id IS NOT NULL, decided_by \
-             FROM member.brokerage_membership_current WHERE member_id = ANY($1) ORDER BY member_id",
-        )
-        .bind(vec![colleague, assistant, stranger])
-        .fetch_all(&pool)
-        .await?;
-        let invite = Some("invite".to_owned());
-        assert_eq!(
-            proof,
-            vec![
-                (invite.clone(), true, Some(representative)),
-                (invite.clone(), true, Some(representative)),
-                (invite, false, Some(representative)),
-            ]
-        );
-
-        // The representative sees their people, sets a role whatever the roster says, and takes one out.
-        assert!(queries.office_members(&pool, &TestVault, "synthetic-sub-2", office).await?.is_none());
-        let people = queries
-            .office_members(&pool, &TestVault, "synthetic-sub-1", office)
-            .await?
-            .ok_or("the representative reads no people")?;
-        let roles: Vec<&str> = people.iter().filter_map(|person| person["role"].as_str()).collect();
-        assert_eq!(roles, ["representative", "broker", "assistant", "assistant"]);
-        assert_eq!(people[1]["contact_hint"], "m***@e***.com");
-        assert!(matches!(
-            queries.change_member(&pool, "synthetic-sub-2", office, stranger, Some("broker")).await?,
-            Changed::NotRepresentative
-        ));
-        assert!(matches!(
-            queries.change_member(&pool, "synthetic-sub-1", office, stranger, Some("representative")).await?,
-            Changed::Invalid
-        ));
-        assert!(matches!(
-            queries.change_member(&pool, "synthetic-sub-1", office, representative, Some("broker")).await?,
-            Changed::NoMember
-        ));
-        let Changed::Set(membership) =
-            queries.change_member(&pool, "synthetic-sub-1", office, stranger, Some("broker")).await?
-        else {
-            return Err("the representative did not set a role".into());
-        };
-        assert_eq!(membership["role"], "broker");
-        assert!(matches!(
-            queries.change_member(&pool, "synthetic-sub-1", office, assistant, None).await?,
-            Changed::Removed
-        ));
-        assert!(queries.membership(&pool, office, assistant).await?.is_none());
-        assert!(matches!(
-            queries.change_member(&pool, "synthetic-sub-1", office, assistant, None).await?,
-            Changed::NoMember
-        ));
-        let decided: Vec<(String, bool, Option<Uuid>)> = sqlx::query_as(
-            "SELECT role, active, decided_by FROM member.brokerage_membership_current \
-             WHERE member_id = ANY($1) ORDER BY member_id",
-        )
-        .bind(vec![assistant, stranger])
-        .fetch_all(&pool)
-        .await?;
-        assert_eq!(
-            decided,
-            vec![
-                ("assistant".to_owned(), false, Some(representative)),
-                ("broker".to_owned(), true, Some(representative)),
-            ]
-        );
-
-        // A member with no verification on record, or one that kept no name (the old Gongzzang's), has nothing to
-        // compare; one refused too often is stopped first.
-        let unverified = member(&pool, "synthetic-sub-3", false).await?;
-        assert!(matches!(
-            join("synthetic-sub-3", code.clone(), "합성 소속").await?,
-            Claim::NotVerified
-        ));
-        verified(&pool, unverified, "synthetic-ci-3", None).await?;
-        for claimed in [
-            join("synthetic-sub-3", code.clone(), "합성 소속").await?,
-            claim("synthetic-sub-3", ROSTER_KEY.1, "합성 중개사").await?,
-        ] {
-            assert!(matches!(claimed, Claim::NotVerified), "{claimed:?}");
-        }
-        // The owner's temporary member claims by any name the roster lists as the 대표; a load member does not.
-        for (sub, kind) in [("synthetic-load", "load"), ("synthetic-trial", "temporary")] {
-            let marked = member(&pool, sub, false).await?;
-            sqlx::query("INSERT INTO member.synthetic_member (member_id, kind) VALUES ($1, $2)")
-                .bind(marked)
-                .bind(kind)
-                .execute(&pool)
-                .await?;
-        }
-        assert!(matches!(claim("synthetic-load", ROSTER_KEY.1, "합성 중개사").await?, Claim::NotVerified));
-        assert!(matches!(claim("synthetic-trial", ROSTER_KEY.1, "합성 중개사").await?, Claim::Joined(_)));
-        for _ in 0..3 {
-            claim("synthetic-sub-1", ROSTER_KEY.1, "refused").await?;
-        }
-        assert!(matches!(
-            claim("synthetic-sub-1", ROSTER_KEY.1, "합성 중개사").await?,
-            Claim::NotNow(Reason::TooManyFailures)
-        ));
-        assert!(matches!(
-            queries.invited(&pool, "synthetic-sub-1", &code).await?,
-            Invited::NotNow(Reason::TooManyFailures)
-        ));
-        let audited: Vec<String> = sqlx::query_scalar(
-            "SELECT action FROM member.audit_event WHERE source = 'member' AND action LIKE 'brokerage.%' ORDER BY event_id",
-        )
-        .fetch_all(&pool)
-        .await?;
-        assert_eq!(
-            audited,
-            [
-                "brokerage.claim_refused", "brokerage.claim_refused", "brokerage.claim", "brokerage.claim_refused",
-                "brokerage.invite_made", "brokerage.invite_made", "brokerage.claim_refused", "brokerage.join",
-                "brokerage.join", "brokerage.join", "brokerage.members_read", "brokerage.role_set",
-                "brokerage.remove", "brokerage.claim", "brokerage.claim_refused", "brokerage.claim_refused",
-                "brokerage.claim_refused",
-            ]
-        );
-        let read = queries.brokerage(&pool, office).await?.ok_or("no office")?;
-        assert_eq!(read["members"].as_array().map(Vec::len), Some(4));
         Ok(())
     })
     .await
@@ -1143,20 +674,22 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .await?;
         let leaving = member(&pool, "sub-leaving", false).await?;
         let staying = member(&pool, "sub-staying", false).await?;
-        let office = brokerage(&pool, ("99999", "erase-0001")).await?;
-        hold(&pool, office, leaving, 1, true).await?;
         // The owner's temporary member, who goes on launch day: what they claimed and hold goes, the mark stays.
         sqlx::raw_sql(&format!(
             "INSERT INTO member.synthetic_member (member_id, kind) VALUES ('{leaving}', 'temporary');
-             INSERT INTO member.business_claim (claim_id, member_id, business_no, start_date, trade_name, address)
-             VALUES ('{0}', '{leaving}', '9999900001', '2020-01-01', '합성 상호', '예시도');
-             INSERT INTO member.business (business_id, business_no) VALUES ('{0}', '9999900001');
-             INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by)
-             VALUES ('{0}', '{leaving}', 1, true, 'nts');",
+             INSERT INTO member.claim (claim_id, member_id, kind, registration_number, state, opened_on, trade_name, address)
+             VALUES ('{0}', '{leaving}', 'business', '9999900001', 'checking', '2020-01-01', '합성 상호', '예시도');
+             INSERT INTO member.claim_decision (claim_id, step, state, state_reason)
+             VALUES ('{0}', 1, 'waiting', 'address_unchecked');
+             INSERT INTO member.refused_attempt (member_id) VALUES ('{leaving}');",
             Uuid::now_v7()
         ))
         .execute(&pool)
         .await?;
+        let business = rows::organization(&pool, Kind::Business, "9999900001").await?;
+        rows::place(&pool, business, leaving, Role::Representative, "nts").await?;
+        let paper = rows::paper(&pool, leaving, "title_deed", None).await?;
+        rows::attach(&pool, paper, Uuid::now_v7()).await?;
         sqlx::query(
             "INSERT INTO member.interest_version (member_id, target_kind, target_id, version, active)
              VALUES ($1, 'parcel', '9999910100100010000', 1, true), ($2, 'parcel', '9999910100100010000', 1, true)",
@@ -1229,9 +762,10 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             lines,
             [
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "restored": false, "deleted": {
-                    "notification_read": 2, "notification": 2, "interest_version": 1,
-                    "listing_event": 0, "listing_report_event": 0, "brokerage_membership_version": 1, "brokerage_claim_failure": 0,
-                    "identity_verification": 1, "business_claim_place": 0, "business_claim_decision": 0, "business_claim_review": 0, "business_claim": 1, "business_certificate": 0, "business_certificate_attempt": 0, "title_deed_place": 0, "title_deed_reading": 0, "listing_document": 0, "broker_document": 0, "member_suspension": 0, "business_membership_version": 1, "gongzzang_import": 2, "contact_version": 1 } }),
+                    "notification_read": 2, "notification": 2, "interest_version": 1, "listing_event": 0,
+                    "listing_report_event": 0, "membership_version": 1, "refused_attempt": 1, "claim": 1,
+                    "listing_document": 1, "document": 1, "member_suspension": 0, "identity_verification": 1,
+                    "gongzzang_import": 2, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
             ]
@@ -1250,6 +784,13 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .fetch_one(&pool)
         .await?;
         assert_eq!(left, 3, "the staying member keeps their contact, interest and verification");
+        let went_with: i64 = sqlx::query_scalar(
+            "SELECT (SELECT count(*) FROM member.membership) + (SELECT count(*) FROM member.claim_decision)
+                  + (SELECT count(*) FROM member.document_reading)",
+        )
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(went_with, 0, "the place now, a claim's decisions and a paper's readings go with what they are of");
         let kept: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT member_id, encode(ci_hmac, 'hex') FROM member.left_identity",
         )
@@ -1378,9 +919,47 @@ async fn a_person_who_left_signs_up_again_and_the_rejoin_check_finds_them() -> T
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn staff_put_a_member_in_an_office_and_take_them_out_on_the_documents_they_checked(
-) -> TestResult {
-    run_in_disposable_database("member_staff_office", |pool| async move {
+async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> TestResult {
+    run_in_disposable_database("member_erasure_covers", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        // What moved into the new tables refuses every write, a deletion too, until it is dropped.
+        let naming: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT c.relname::text FROM pg_class c \
+             JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = 'member' \
+             JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped \
+             WHERE c.relkind IN ('r', 'p') AND a.attname LIKE '%member\\_id' AND a.atttypid = 'uuid'::regtype \
+               AND NOT EXISTS (SELECT FROM pg_trigger t WHERE t.tgrelid = c.oid AND t.tgname = 'its_rows_have_moved')",
+        )
+        .fetch_all(&pool)
+        .await?;
+        let erased = erasure::ERASED.iter().map(|(table, _)| *table);
+        let kept = [
+            // Who was a member, that they left, and since when.
+            "member",
+            "member_version",
+            // Kept for their own days (`erasure::EXPIRIES`).
+            "consent",
+            "left_identity",
+            // The mark of a test member, no person's.
+            "synthetic_member",
+            // It goes with its newest version.
+            "membership",
+            // And these with the verification they follow.
+            "verified_name",
+        ];
+        let answered: BTreeSet<&str> = erased.chain(kept).collect();
+        let missing: Vec<&String> = naming.iter().filter(|table| !answered.contains(table.as_str())).collect();
+        assert!(missing.is_empty(), "{missing:?} name a member, and no erasure answers for them");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn staff_find_a_member_by_the_phone_on_their_papers_and_the_lookup_is_audited() -> TestResult
+{
+    run_in_disposable_database("member_staff_lookup", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
             "INSERT INTO member.audit_writer (source, writer_role) VALUES ('member', session_user)",
@@ -1388,69 +967,18 @@ async fn staff_put_a_member_in_an_office_and_take_them_out_on_the_documents_they
         .execute(&pool)
         .await?;
         let queries = Queries::from_contract(&schema()?)?;
-        let broker = member(&pool, "synthetic-staff-broker", false).await?;
-        let gone = member(&pool, "synthetic-staff-gone", true).await?;
-        // Found by the phone on the documents, and the lookup is audited as the staff member's.
+        let here = member(&pool, "synthetic-here", false).await?;
+        member(&pool, "synthetic-gone", true).await?;
         let found = queries.staff_lookup(&pool, &TestVault, "staff-1", "010-0000-0000").await?;
-        assert!(found.iter().any(|m| m["member_id"] == broker.to_string()));
-        assert!(found.iter().all(|m| m["member_id"] != gone.to_string()), "a member who left is not found");
-        let placement = StaffBrokeragePlacement {
-            sigungu_code: ROSTER_KEY.0.to_owned(),
-            registration_no: ROSTER_KEY.1.to_owned(),
-            role: "broker".to_owned(),
-            evidence: "합성 등록증 사본 확인".to_owned(),
-        };
-        assert!(queries.staff_place(&pool, "staff-1", gone, &placement).await?.is_none());
-        let placed = queries
-            .staff_place(&pool, "staff-1", broker, &placement)
-            .await?
-            .ok_or("a member is placed")?;
-        assert_eq!(placed["verified_by"], "staff");
-        assert_eq!(placed["active"], true);
-        // Placing again in the same role adds no version.
-        queries.staff_place(&pool, "staff-1", broker, &placement).await?;
-        let brokerage_id = Uuid::parse_str(placed["brokerage_id"].as_str().ok_or("no office")?)?;
-        let versions: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM member.brokerage_membership_version WHERE brokerage_id = $1 AND member_id = $2",
-        )
-        .bind(brokerage_id)
-        .bind(broker)
-        .fetch_one(&pool)
-        .await?;
-        assert_eq!(versions, 1);
-        let (subject, memo): (Option<String>, Option<String>) = sqlx::query_as(
-            "SELECT staff_subject, staff_evidence FROM member.brokerage_membership_current \
-             WHERE brokerage_id = $1 AND member_id = $2",
-        )
-        .bind(brokerage_id)
-        .bind(broker)
-        .fetch_one(&pool)
-        .await?;
-        assert_eq!((subject.as_deref(), memo.as_deref()), (Some("staff-1"), Some("합성 등록증 사본 확인")));
-        assert_eq!(queries.staff_brokerages(&pool, broker).await?.ok_or("a member")?.len(), 1);
-        assert!(queries.staff_remove(&pool, "staff-2", broker, brokerage_id, "합성 폐업 확인").await?);
-        assert!(queries.staff_brokerages(&pool, broker).await?.ok_or("a member")?.is_empty());
-        assert!(
-            !queries.staff_remove(&pool, "staff-2", broker, brokerage_id, "합성 폐업 확인").await?,
-            "nothing left to take out"
-        );
-        // The audit names who and which office, never the memo.
+        assert_eq!(found, [here], "a member who left is not found");
         let audited: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT action, actor_subject, after::text FROM member.audit_event WHERE source = 'member' \
-             AND (action LIKE 'brokerage.staff_%' OR action = 'staff.member_lookup') ORDER BY event_id",
+            "SELECT action, actor_subject, after::text FROM member.audit_event WHERE source = 'member'",
         )
         .fetch_all(&pool)
         .await?;
-        let actions: Vec<(&str, &str)> = audited.iter().map(|(a, s, _)| (a.as_str(), s.as_str())).collect();
-        assert_eq!(
-            actions,
-            [
-                ("staff.member_lookup", "staff:staff-1"),
-                ("brokerage.staff_place", "staff:staff-1"),
-                ("brokerage.staff_remove", "staff:staff-2")
-            ]
-        );
-        assert!(audited.iter().all(|(_, _, after)| !after.contains("합성")));
+        assert_eq!(audited.len(), 1);
+        assert_eq!((audited[0].0.as_str(), audited[0].1.as_str()), ("staff.member_lookup", "staff:staff-1"));
+        assert!(!audited[0].2.contains("0000-0000"), "the number looked for is not kept");
         Ok(())
     })
     .await
