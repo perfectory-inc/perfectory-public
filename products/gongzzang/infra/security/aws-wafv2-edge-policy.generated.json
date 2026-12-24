@@ -67,7 +67,7 @@
       "source_policy_id": "gongzzang.auth.sign_in",
       "priority": 1050,
       "aggregate_key_type": "IP",
-      "limit_per_5m": 150,
+      "limit_per_5m": 1500,
       "match": {
         "path_match": "EXACT",
         "methods": ["POST"],
