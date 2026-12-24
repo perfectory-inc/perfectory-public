@@ -268,17 +268,6 @@ def run_tags(platform, which):
     }
 
 
-def database_url(client, platform):
-    """The foundation database as the audit writer, which logs in as itself on RDS (§4), over TLS."""
-    import urllib.parse
-
-    secret = json.loads(client.get_secret_value(
-        SecretId=platform["database"]["foundation"]["audit_importer_secret"])["SecretString"])
-    return "postgres://{}:{}@{}:{}/{}?sslmode=require".format(
-        urllib.parse.quote(secret["username"], safe=""), urllib.parse.quote(secret["password"], safe=""),
-        secret["host"], secret["port"], secret["dbname"])
-
-
 def environment(url, **extra):
     return {collect_lane.env_name("RUNTIME_ENV"): "production", collect_lane.env_name("EXECUTION_CONTEXT"): "service",
             "FOUNDATION_AUDIT_EVENTS_CONTRACT": str(EVENTS_CONTRACT), "DATABASE_URL": url, **extra}
@@ -368,7 +357,7 @@ def definitions(platform=None):
             path = pathlib.Path(scratch) / "events.json"
             path.write_text(json.dumps({"events": events, "cursors": {"aws": mark, "github": mark, "deploy": mark}}),
                             encoding="utf-8")
-            url = database_url(session.client("secretsmanager"), platform)
+            url = collect_lane.database_url(session.client("secretsmanager"), platform, "audit_importer")
             publisher("import-audit-events", environment(url, FOUNDATION_AUDIT_EVENTS_FILE=str(path)), context.log.info)
         findings, looked = reviewed(staff_events(url, since), audit["staff_access"]["most_seen"])
         counts = {source: sum(1 for each in events if each["source"] == source) for source in ("aws", "github", "deploy")}
@@ -384,7 +373,7 @@ def definitions(platform=None):
         import boto3
 
         session = boto3.Session(region_name=platform["region"])
-        url = database_url(session.client("secretsmanager"), platform)
+        url = collect_lane.database_url(session.client("secretsmanager"), platform, "audit_importer")
         now = datetime.datetime.now(datetime.timezone.utc)
         with tempfile.TemporaryDirectory() as scratch:
             directory = pathlib.Path(scratch)
