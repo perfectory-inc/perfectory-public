@@ -19,6 +19,7 @@ locals {
     node     = { document = data.aws_iam_policy_document.apply_node.json, purpose = "the AI node's activation and association" }
     watch    = { document = data.aws_iam_policy_document.apply_watch.json, purpose = "the alarm channel, the budget, Cost Anomaly Detection and Access Analyzer" }
     serving  = { document = data.aws_iam_policy_document.apply_serving.json, purpose = "the by-PNU shadow table and its HTTP API" }
+    images   = { document = data.aws_iam_policy_document.apply_images.json, purpose = "the platform's image repositories" }
   }
   # Each role's policies: the apply and base roles apply, each its own stacks (what neither may do to the other's is the
   # fixed layer's, infra/aws-ci-root deployers.tf).
@@ -34,6 +35,7 @@ locals {
     base-nat       = { role = local.ci.deployers.roles.base.role, policy = "nat" }
     base-identity  = { role = local.ci.deployers.roles.base.role, policy = "identity" }
     base-guards    = { role = local.ci.deployers.roles.base.role, policy = "guards" }
+    base-images    = { role = local.ci.deployers.roles.base.role, policy = "images" }
     base-watch     = { role = local.ci.deployers.roles.base.role, policy = "watch" }
   }
 }

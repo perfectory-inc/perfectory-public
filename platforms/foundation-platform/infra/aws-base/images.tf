@@ -1,0 +1,49 @@
+# The platform's private image repositories (contract ci.images), one for each image an apply runs and one for the images
+# we do not build. Only the release's role pushes to them (infra/aws-ci images.tf); a task pulls with its execution role.
+
+resource "aws_ecr_repository" "image" {
+  for_each             = toset(concat(local.contract.ci.images.repositories, [local.contract.ci.images.mirrors_repository]))
+  name                 = "${local.contract.ci.images.repository_prefix}${each.key}"
+  image_tag_mutability = "IMMUTABLE_WITH_EXCLUSION"
+  image_tag_mutability_exclusion_filter {
+    filter      = local.contract.ci.images.cache_tag
+    filter_type = "WILDCARD"
+  }
+}
+
+resource "aws_ecr_lifecycle_policy" "image" {
+  for_each   = toset(local.contract.ci.images.repositories)
+  repository = aws_ecr_repository.image[each.key].name
+  policy = jsonencode({ rules = [{
+    rulePriority = 1
+    description  = "The newest ${local.contract.ci.images.keep} images"
+    selection    = { tagStatus = "any", countType = "imageCountMoreThan", countNumber = local.contract.ci.images.keep }
+    action       = { type = "expire" }
+  }] })
+}
+
+# What an execution role needs to start a task from one of them. Every execution role without AWS's own
+# AmazonECSTaskExecutionRolePolicy, which also writes any log, takes this one.
+data "aws_iam_policy_document" "image_pull" {
+  statement {
+    sid       = "SignInToTheRegistry"
+    actions   = ["ecr:GetAuthorizationToken"]
+    resources = ["*"]
+  }
+  statement {
+    sid       = "PullThePlatformsImages"
+    actions   = ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"]
+    resources = [for repository in aws_ecr_repository.image : repository.arn]
+  }
+}
+
+resource "aws_iam_policy" "image_pull" {
+  name   = local.contract.ci.images.pull_policy
+  policy = data.aws_iam_policy_document.image_pull.json
+}
+
+resource "aws_iam_role_policy_attachment" "image_pull" {
+  for_each   = aws_iam_role.one_off_execution
+  role       = each.value.name
+  policy_arn = aws_iam_policy.image_pull.arn
+}

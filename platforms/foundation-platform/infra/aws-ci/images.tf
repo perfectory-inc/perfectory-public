@@ -30,3 +30,13 @@ resource "aws_iam_role_policy" "images" {
   role   = local.ci.images.role
   policy = data.aws_iam_policy_document.images.json
 }
+
+# The repositories themselves are the base stack's (infra/aws-base images.tf). Their images are never deleted by hand and
+# no repository is removed here: ecr:BatchDeleteImage and ecr:DeleteRepository are the SSO profile's.
+data "aws_iam_policy_document" "apply_images" {
+  statement {
+    sid       = "KeepTheImageRepositories"
+    actions   = ["ecr:CreateRepository", "ecr:PutImageTagMutability", "ecr:PutLifecyclePolicy", "ecr:TagResource", "ecr:UntagResource"]
+    resources = ["arn:aws:ecr:${local.region}:${local.account}:repository/${local.ci.images.repository_prefix}*"]
+  }
+}
