@@ -58,56 +58,17 @@ class TheCheck(unittest.TestCase):
             member_standing.service_key(Secrets(), aws_stack.contract())
 
 
-class TheHold(unittest.TestCase):
-    def test_a_stopped_offices_listings_pause_and_an_open_ones_show_again(self):
-        commands = []
+class TheWindUp(unittest.TestCase):
+    def test_the_listings_of_the_closed_end_as_the_listing_hold_role(self):
+        seen = {}
 
         def run(command, env, **_):
-            commands.append((command, env))
-            answer = {"listers": {"brokerages": ["o1", "o2"], "businesses": ["b1", "b2"]},
-                      "lister-standing": {"brokerages": {"o1": "stopped", "o2": "open"},
-                                          "businesses": {"b1": "open", "b2": "closed"}},
-                      "hold": {"paused": 1, "resumed": 2, "closed": 1}}[command[1]]
-            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(answer) + "\n", stderr="")
+            seen.update(command=command, env=env)
+            return subprocess.CompletedProcess(command, 0, stdout='{"closed": 2}\n', stderr="")
 
-        self.assertEqual(member_standing.hold_listings("postgres://listing", "postgres://member", run=run),
-                         {"paused": 1, "resumed": 2, "closed": 1})
-        (listers, listing_env), (ask, member_env), (hold, hold_env) = commands
-        self.assertEqual(ask[1:], ["lister-standing", "--brokerages", "o1", "o2", "--businesses", "b1", "b2"])
-        self.assertEqual(hold[1:], ["hold", "--stopped", "o1", "--closed", "b2", "--open", "b1", "o2"])
-        self.assertIn("postgres://listing", listing_env.values())
-        self.assertIn("postgres://listing", hold_env.values())
-        self.assertIn("postgres://member", member_env.values())
-        self.assertNotIn("postgres://member", listing_env.values())
-
-    def test_no_listed_office_asks_nothing(self):
-        commands = []
-
-        def run(command, env, **_):
-            commands.append(command)
-            return subprocess.CompletedProcess(command, 0, stdout=json.dumps({"brokerages": [], "businesses": []}),
-                                               stderr="")
-
-        self.assertEqual(member_standing.hold_listings("l", "m", run=run), {"paused": 0, "resumed": 0, "closed": 0})
-        self.assertEqual(len(commands), 1)
-
-    def test_an_office_the_member_service_did_not_answer_fails_the_run(self):
-        def run(command, env, **_):
-            answer = {"listers": {"brokerages": ["o1"], "businesses": []},
-                      "lister-standing": {"brokerages": {}, "businesses": {}}}[command[1]]
-            return subprocess.CompletedProcess(command, 0, stdout=json.dumps(answer), stderr="")
-
-        with self.assertRaisesRegex(RuntimeError, "did not answer"):
-            member_standing.hold_listings("l", "m", run=run)
-
-    def test_the_count_for_the_move_is_one_line_and_a_failed_one_fails_no_run(self):
-        def answers(code, out, err=""):
-            return lambda command, env, **_: subprocess.CompletedProcess(command, code, stdout=out, stderr=err)
-
-        self.assertEqual(member_standing.count_for_move("postgres://listing", run=answers(0, '{"cannot_move": 0}\n')),
-                         'listing count-for-move: {"cannot_move": 0}')
-        self.assertIn("gave no count: count-for-move exited 1: statement timeout",
-                      member_standing.count_for_move("postgres://listing", run=answers(1, "", "statement timeout")))
+        self.assertEqual(member_standing.wind_up("postgres://listing", run=run), {"closed": 2})
+        self.assertEqual(seen["command"][1:], ["wind-up"])
+        self.assertIn("postgres://listing", seen["env"].values())
 
 
 class TheRole(unittest.TestCase):
@@ -157,14 +118,10 @@ class DefinedWithTheMemberService(unittest.TestCase):
         with (mock.patch("boto3.Session", return_value=mock.Mock(**{"client.return_value": client})),
               mock.patch.object(member_standing, "service_key", return_value="key"),
               mock.patch.object(member_standing, "check_standing", return_value=json.loads(json.dumps(COUNTS))) as check,
-              mock.patch.object(member_standing, "hold_listings",
-                                return_value={"paused": 0, "resumed": 0, "closed": 0}) as hold,
-              mock.patch.object(member_standing, "count_for_move", return_value="counted")):
+              mock.patch.object(member_standing, "wind_up", return_value={"closed": 0}) as wind_up):
             self.assertTrue(dagster.materialize([standing]).success)
         self.assertTrue(check.call_args.args[0].startswith("postgres://member:p@db.example.invalid:5432/foundation?"))
-        listing, member = hold.call_args.args
-        self.assertTrue(listing.startswith("postgres://listing_holder:p@"))
-        self.assertEqual(member, check.call_args.args[0])
+        self.assertTrue(wind_up.call_args.args[0].startswith("postgres://listing_holder:p@"))
 
     def test_it_starts_when_the_roster_s_load_changed_it_and_at_its_beat_not_on_a_same_version_load(self):
         import datetime

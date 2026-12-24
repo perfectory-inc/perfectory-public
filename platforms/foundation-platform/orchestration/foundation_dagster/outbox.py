@@ -4,8 +4,7 @@
   in the pipeline graph (collect_lane.emits_events: the industrial-complex canonical load, W130): a collector's Bronze
   write adds its orphan_candidate.displaced rows to catalog.outbox_event in the same transaction (bronze_repository), so the relay
   starts when a collector's data version changes (definitions.inputs_changed()), never by a schedule,
-  and the code server, whose role reads no job's secret (infra/aws dagster.tf), never polls the database; the listing
-  service's outbox is not this asset's: foundation-api relays it as a background task (listing_relay.rs) within seconds;
+  and the code server, whose role reads no job's secret (infra/aws dagster.tf), never polls the database;
 - its run, under the contract's outbox role and a collect size class, runs the publisher's publish-outbox-once through
   Dagster Pipes (PipesSubprocessClient, as a lane's command) with the database role and no object storage: it writes no
   object, the tile release writes the runtime manifest (§3, addendum 2026-12-16); the lease, the retries and the

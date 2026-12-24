@@ -3,10 +3,12 @@
 //! it holds as 휴업 or 업무정지 keeps them; a closed business's places end, a suspended one's stay, an unknown number is only
 //! counted; a business joined under a broker office's trade name in an open roster office's building ends. A second run
 //! changes nothing, and an empty roster ends nothing.
-//! The listing service's lister standing answers from what is kept: an office the roster holds open with a member and a
-//! business with a representative and no suspended or closed standing are open, everything else asked of is stopped.
+//! What the listing service shows and ends by (`member.organization_open`, `member.organization_standing`): an office the
+//! roster holds open with a member and a business with a representative and no suspended or closed standing are open.
 
 mod shared;
+
+use std::collections::HashMap;
 
 use async_trait::async_trait;
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
@@ -15,7 +17,7 @@ use foundation_member_api::{
     nts::{BusinessStatus, Registered},
     organization::Kind,
     schema,
-    standing::{check, lister_standing, StandingReport},
+    standing::{check, StandingReport},
     Queries,
 };
 use shared::rows::{end, load, organization, place, roster_office, SIGUNGU};
@@ -247,9 +249,9 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         // An office the roster holds paused keeps its members, and lists nothing.
         let halted = [resting_office, stopped_office, left_out, never_held, suspended];
         let asked = [&halted[..], &[open_office, open][..]].concat();
-        let standing = lister_standing(&runner, &asked).await?;
+        let standing = stands(&runner, &asked).await?;
         assert!(halted.iter().all(|id| standing[id] == "stopped"), "{standing:?}");
-        assert_eq!((standing[&open_office], standing[&open]), ("open", "open"));
+        assert_eq!((standing[&open_office].as_str(), standing[&open].as_str()), ("open", "open"));
 
         // A second run after a load that leaves office 3 out again ends its membership, and keeps no standing again.
         load(&admin).await?;
@@ -286,6 +288,20 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         Ok(())
     })
     .await
+}
+
+/// How each of `asked` stands to who shows or ends its listings: `open`, `closed` for good, or `stopped`.
+async fn stands(pool: &PgPool, asked: &[Uuid]) -> sqlx::Result<HashMap<Uuid, String>> {
+    let said: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT id, CASE WHEN EXISTS (SELECT FROM member.organization_open o WHERE o.organization_id = id) THEN 'open' \
+                         WHEN EXISTS (SELECT FROM member.organization_standing s WHERE s.organization_id = id \
+                                      AND s.standing = 'closed') THEN 'closed' ELSE 'stopped' END \
+         FROM unnest($1::uuid[]) AS id",
+    )
+    .bind(asked)
+    .fetch_all(pool)
+    .await?;
+    Ok(said.into_iter().collect())
 }
 
 /// Records what the tax office last answered about a business.
@@ -330,14 +346,14 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
         let unknown = Uuid::now_v7();
 
         let asked = [offices.clone(), vec![open, suspended, unknown]].concat();
-        let answer = lister_standing(&runner, &asked).await?;
+        let answer = stands(&runner, &asked).await?;
         for id in [offices[1], offices[3], offices[4], offices[5], suspended, unknown] {
             assert_eq!(answer[&id], "stopped");
         }
-        assert_eq!((answer[&offices[0]], answer[&open], answer[&offices[2]]), ("open", "open", "closed"));
+        assert_eq!((answer[&offices[0]].as_str(), answer[&open].as_str(), answer[&offices[2]].as_str()), ("open", "open", "closed"));
         let of = |id: Uuid| {
             let runner = runner.clone();
-            async move { lister_standing(&runner, &[id]).await.map(|answer| answer[&id]) }
+            async move { stands(&runner, &[id]).await.map(|answer| answer[&id].clone()) }
         };
         business_stands(&admin, suspended, "closed").await?;
         assert_eq!(of(suspended).await?, "closed");

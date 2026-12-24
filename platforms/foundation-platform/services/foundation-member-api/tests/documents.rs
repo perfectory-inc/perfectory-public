@@ -305,17 +305,7 @@ async fn a_title_deeds_owners_are_shown_beside_the_lister_and_the_business_that_
         assert_eq!(rig.decide().await?, 1);
         let business: Uuid = sqlx::query_scalar("SELECT organization_id FROM member.claim").fetch_one(&rig.admin).await?;
         let listing = Uuid::now_v7();
-        sqlx::query(
-            "INSERT INTO member.listing_event \
-                    (event_id, listing_id, version, status, owner_member_id, business_id, place_id, occurred_at) \
-             VALUES ($1, $2::text, 1, 'in_review', $3, $4, 'place-1', now())",
-        )
-        .bind(Uuid::now_v7())
-        .bind(listing)
-        .bind(owner)
-        .bind(business)
-        .execute(&rig.admin)
-        .await?;
+        rows::listing(&rig.admin, listing, (1, "unpublished", "in_review"), (owner, Some(business)), 0).await?;
         let deed = rows::paper(&rig.admin, owner, "title_deed", None).await?;
         rows::attach(&rig.admin, deed, listing).await?;
         let value = |field: &str, text: &str| json!({ "field": field, "text": text, "confidence": 90.0, "region": null });
@@ -776,24 +766,13 @@ async fn a_paper_goes_with_all_that_was_read_once_what_it_was_for_is_over_its_da
         let owner = member(&admin, "sub-1", "합성 회원").await?;
         // Closed 31 days ago, closed 29 days ago, and still shown.
         let (long_closed, just_closed, shown) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        for (listing, version, status, days) in [
+        for (listing, version, state, days) in [
             (long_closed, 1, "published", 40),
             (long_closed, 2, "closed", 31),
             (just_closed, 1, "closed", 29),
             (shown, 1, "published", 40),
         ] {
-            sqlx::query(
-                "INSERT INTO member.listing_event (event_id, listing_id, version, status, owner_member_id, occurred_at) \
-                 VALUES ($1, $2::text, $3, $4, $5, now() - make_interval(days => $6))",
-            )
-            .bind(Uuid::now_v7())
-            .bind(listing)
-            .bind(version)
-            .bind(status)
-            .bind(owner)
-            .bind(days)
-            .execute(&admin)
-            .await?;
+            rows::listing(&admin, listing, (version, state, "none"), (owner, None), days).await?;
         }
         let mut deeds = Vec::new();
         for listings in [vec![long_closed], vec![long_closed, shown], vec![just_closed]] {
@@ -918,6 +897,36 @@ async fn a_start_sends_synthetic_papers_and_a_claim_a_members_way_and_starts_do_
         let staff = rig.staff("staff-1")?;
         let (status, claims) = rig.get(&staff, "/v1/staff/claims?state=refused").await?;
         assert_eq!((status, &claims["items"]), (200, &json!([])), "{claims}");
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_paper_is_taken_for_a_listing_as_soon_as_it_is_written_and_for_its_owners_alone(
+) -> TestResult {
+    run_in_production_database("member_paper_of_a_new_listing", |admin| async move {
+        let (rig, theirs, member_id) = on_one_connection(admin).await?;
+        let other = member(&rig.admin, "sub-2", "합성 회원").await?;
+        let (mine, anothers) = (Uuid::now_v7(), Uuid::now_v7());
+        for (listing, owner) in [(mine, member_id), (anothers, other)] {
+            rows::listing(
+                &rig.admin,
+                listing,
+                (1, "unpublished", "draft"),
+                (owner, None),
+                0,
+            )
+            .await?;
+        }
+        let deed = |listing: Uuid| format!("title_deed&listing_id={listing}");
+        let (status, sent) = upload(&rig, &theirs, &deed(mine), photo(8)?).await?;
+        assert_eq!(status, 200, "{sent}");
+        for not_theirs in [anothers, Uuid::now_v7()] {
+            let answer = upload(&rig, &theirs, &deed(not_theirs), photo(10)?).await?;
+            assert_eq!(refused(&answer), (422, "listing"));
+        }
         Ok(())
     })
     .await

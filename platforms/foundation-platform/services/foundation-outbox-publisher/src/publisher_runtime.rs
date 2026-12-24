@@ -18,7 +18,6 @@ pub(super) async fn run_publisher() -> anyhow::Result<()> {
     let config = PublisherConfig::default();
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-    // The catalog outbox; the listing outbox's relay is foundation-api's background task (listing_relay.rs).
     let worker = OutboxWorker::new(pool, broadcaster, config, OutboxScope::Catalog);
     let task = tokio::spawn(async move { worker.run(shutdown_rx).await });
 
@@ -42,7 +41,6 @@ pub(super) async fn run_publisher_once() -> anyhow::Result<()> {
     let broadcaster = fallback_broadcaster()?;
     let config = PublisherConfig::default();
     let max_retries = config.max_retries;
-    // The catalog outbox; the listing outbox's relay is foundation-api's background task (listing_relay.rs).
     let scope = OutboxScope::Catalog;
     let stats = OutboxWorker::new(pool.clone(), broadcaster, config, scope)
         .tick()

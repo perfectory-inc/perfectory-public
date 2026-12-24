@@ -3,7 +3,7 @@
 use foundation_disposable_database::TestResult;
 use foundation_member_api::{me, membership::Role, organization::Kind, schema};
 use service_shell::Standing;
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
 
 /// The district of every synthetic office.
@@ -204,6 +204,41 @@ pub async fn attach(pool: &PgPool, document_id: Uuid, listing_id: Uuid) -> TestR
         .bind(listing_id)
         .execute(pool)
         .await?;
+    Ok(())
+}
+
+/// A version of the listing `listing_id` written `days` ago, as the listing service writes one: its number, `publication`
+/// and `revision`, and whose it is (its owner, and the business it is listed for).
+pub async fn listing(
+    to: impl PgExecutor<'_>,
+    listing_id: Uuid,
+    (version, publication, revision): (i32, &str, &str),
+    (owner, business): (Uuid, Option<Uuid>),
+    days: i32,
+) -> TestResult {
+    sqlx::query(
+        "WITH written AS (INSERT INTO listing.listing_version (listing_id, version, publication, revision, closed_reason, \
+                 organization_id, organization_kind, owner_member_id, contract, body, updated_at, recorded_at) \
+             VALUES ($1, $2, $3, $4, CASE $3 WHEN 'closed' THEN 'withdrawn' END, $6, CASE WHEN $6 IS NOT NULL THEN 'business' END, \
+                 $5, 'synthetic', '{\"visibility\": \"private\", \"parcels\": [{\"place_id\": \"place-1\"}]}', \
+                 now() - make_interval(days => $7), now() - make_interval(days => $7)) RETURNING *) \
+         INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, closed_reason, \
+             organization_id, organization_kind, owner_member_id, filterable, body, updated_at) \
+         SELECT listing_id, version, publication, revision, CASE publication WHEN 'published' THEN version END, closed_reason, \
+             organization_id, organization_kind, owner_member_id, '{}', body, updated_at FROM written \
+         ON CONFLICT (listing_id) DO UPDATE SET (version, publication, revision, published_version, closed_reason, updated_at) \
+             = (excluded.version, excluded.publication, excluded.revision, excluded.published_version, excluded.closed_reason, \
+                excluded.updated_at)",
+    )
+    .bind(listing_id)
+    .bind(version)
+    .bind(publication)
+    .bind(revision)
+    .bind(owner)
+    .bind(business)
+    .bind(days)
+    .execute(to)
+    .await?;
     Ok(())
 }
 

@@ -20,8 +20,6 @@ const QUARANTINE_CONSUMER_KEY: &str = "outbox-publisher";
 pub enum OutboxScope {
     /// Catalog schema outbox.
     Catalog,
-    /// The listing service's own outbox.
-    Listing,
 }
 
 impl OutboxScope {
@@ -30,7 +28,6 @@ impl OutboxScope {
     pub const fn table_qualified(self) -> &'static str {
         match self {
             Self::Catalog => "catalog.outbox_event",
-            Self::Listing => "listing.outbox_event",
         }
     }
 
@@ -39,7 +36,6 @@ impl OutboxScope {
     pub const fn label(self) -> &'static str {
         match self {
             Self::Catalog => "catalog",
-            Self::Listing => "listing",
         }
     }
 }

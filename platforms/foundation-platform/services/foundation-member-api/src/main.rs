@@ -1,7 +1,6 @@
 //! `foundation-member-api`: the members-and-customers domain's server, and with
 //! `erase <member_id…>` the erasure run's deleting of what those members left, and with `import-gongzzang` the old
-//! Gongzzang members' one-off import, and with `check-canary` the monthly restore check's opening of the canary's contact,
-//! and with `lister-standing` whether offices and businesses may still list.
+//! Gongzzang members' one-off import, and with `check-canary` the monthly restore check's opening of the canary's contact.
 
 use std::io::Write as _;
 
@@ -30,8 +29,6 @@ enum Command {
     CheckStanding(foundation_member_api::standing::StandingSettings),
     /// Draws a member's paper from the standard input as pictures of its pages, in a process of its own (papers/open.rs).
     OpenPaper(foundation_member_api::papers::open::OpenSettings),
-    /// Prints whether each office and business named may still list, from what is kept, as one JSON line.
-    ListerStanding(foundation_member_api::standing::ListerStandingSettings),
 }
 
 #[tokio::main]
@@ -68,11 +65,6 @@ async fn main() -> anyhow::Result<()> {
                 "{}",
                 serde_json::to_string(&report)?
             )?;
-            Ok(())
-        }
-        Some(Command::ListerStanding(settings)) => {
-            let answer = foundation_member_api::standing::run_lister_standing(&settings).await?;
-            writeln!(std::io::stdout().lock(), "{answer}")?;
             Ok(())
         }
         Some(Command::CheckCanary(settings)) => {

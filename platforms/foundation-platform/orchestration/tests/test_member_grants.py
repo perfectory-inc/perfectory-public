@@ -33,10 +33,14 @@ ERASE_GRANTS = {
     "member.listing_event, member.listing_report_event, member.claim, member.document, member.listing_document, "
     "member.member_suspension, member.gongzzang_import, member.paper_statement, member.access_record "
     "TO foundation_member_erase",
+    # Which of a member's papers are for a listing that closed, and when it did.
+    "GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase",
+    "GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase",
 }
 # How a claim stands (each move is a row of claim_decision too), when a paper's file was stored, a reading's start and
-# finish, when a notification was read. All else is only added to.
+# finish, when a notification was read, and how far the news of listings is told. All else is only added to.
 MEMBER_REWRITES = {
+    "GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member",
     "GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member",
     "GRANT UPDATE (state, state_reason, organization_id, power_of_attorney_id, seal_certificate_id) "
     "ON TABLE member.claim TO foundation_member",
@@ -71,9 +75,9 @@ RESTORE_CHECK_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO platform_admin",
     "GRANT EXECUTE ON FUNCTION member.canary_contact() TO platform_admin",
 }
-# What the member role holds outside the schema member: nothing (the listing service's version and report decision
-# events reach it in its own inbox, member.listing_event and member.listing_report_event).
-OUTSIDE = set()
+# What the member role holds outside the schema member: three views the listing schema makes for it, whose a listing is,
+# what a review said of it and what a report's decision did, and no listing itself.
+OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news"}
 RUNTIME_ROLE = "foundation_api"
 # The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
 # and reads no address.
@@ -82,8 +86,7 @@ OBSERVER_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_operator_requests",
     "GRANT EXECUTE ON FUNCTION member.address_head() TO foundation_operator_requests",
 }
-# The roster lane, which runs as the runtime role, loads the member service's copy of the broker roster, and the listing
-# relay (foundation-api, through the role) adds the listing events to the member service's inbox; nothing else.
+# The roster lane, which runs as the runtime role, loads the member service's copy of the broker roster; nothing else.
 RUNTIME_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_api",
     "GRANT SELECT, INSERT, UPDATE ON TABLE member.real_estate_broker_office, member.real_estate_broker_member, "
@@ -94,16 +97,22 @@ RUNTIME_GRANTS = {
     "ON TABLE member.claim TO foundation_api",
     "GRANT SELECT (reading_id, address, recorded_at, placed_at), UPDATE (pnu, place_id, unresolved_reason, placed_at) "
     "ON TABLE member.document_reading TO foundation_api",
-    "GRANT INSERT ON TABLE member.listing_event, member.listing_report_event TO foundation_api",
 }
 
-# The listing service and its erasure step ask which members and offices may act now, and read their ids alone.
-LISTING_ROLES = ("foundation_listing", "foundation_listing_eraser")
-
-
-def acting_grants(role):
-    return {f"GRANT SELECT (member_id) ON TABLE member.acting_member TO {role}",
-            f"GRANT SELECT (brokerage_id) ON TABLE member.acting_brokerage TO {role}"}
+# What each listing role reads of the members: who asks and whom they list for, whether an owner and an organization may
+# act now, and which organization closed for good. No name, no phone, no paper.
+LISTING_GRANTS = {role: {f"GRANT {held} TO {role}" for held in ("USAGE ON SCHEMA member", *reads)} for role, reads in {
+    "foundation_listing": (
+        "SELECT (member_id, zitadel_sub, version, left_at, suspended_until) ON TABLE member.member",
+        "SELECT (member_id) ON TABLE member.acting_member",
+        "SELECT (organization_id, member_id, kind, role, joined_at) ON TABLE member.membership_current",
+        "SELECT (organization_id) ON TABLE member.organization_open",
+        "SELECT (organization_id, standing) ON TABLE member.organization_standing"),
+    "foundation_listing_eraser": (
+        "SELECT (member_id) ON TABLE member.acting_member",
+        "SELECT (organization_id) ON TABLE member.organization_open"),
+    "foundation_listing_holder": ("SELECT (organization_id, standing) ON TABLE member.organization_standing",),
+}.items()}
 
 
 GRANT = re.compile(r"\b(GRANT|ALTER\s+DEFAULT\s+PRIVILEGES)\b(.*?);", re.IGNORECASE | re.DOTALL)
@@ -130,7 +139,7 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
         for name, statement in statements():
             if on_member(statement) and grantees(statement) not in (
                     {ERASE_ROLE}, {IMPORT_ROLE}, {RESTORE_CHECK_ROLE}, {RUNTIME_ROLE}, {OBSERVER_ROLE},
-                    *({role} for role in LISTING_ROLES)):
+                    *({role} for role in LISTING_GRANTS)):
                 self.assertEqual(grantees(statement), {MEMBER_ROLE}, f"{name}: {statement}")
 
     def test_on_it_the_member_role_adds_and_writes_again_only_what_is_named(self):
@@ -159,13 +168,13 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
     def test_the_runtime_role_loads_the_roster_alone(self):
         runtime = {statement.rstrip(";") for _name, statement in statements()
                    if RUNTIME_ROLE in grantees(statement) and on_member(statement)}
-        self.assertEqual(runtime, RUNTIME_GRANTS | acting_grants(RUNTIME_ROLE))
+        self.assertEqual(runtime, RUNTIME_GRANTS)
 
-    def test_the_listing_roles_read_who_may_act_by_id_alone(self):
-        for role in LISTING_ROLES:
+    def test_the_listing_roles_read_who_may_act_and_no_person(self):
+        for role, granted in LISTING_GRANTS.items():
             held = {statement.rstrip(";") for _name, statement in statements()
                     if role in grantees(statement) and on_member(statement)}
-            self.assertEqual(held, {f"GRANT USAGE ON SCHEMA member TO {role}"} | acting_grants(role))
+            self.assertEqual(held, granted)
 
     def test_the_observer_executes_the_claims_head_alone(self):
         observer = {statement.rstrip(";") for _name, statement in statements()
@@ -176,7 +185,7 @@ class TheMemberSchemaIsTheMemberRolesAlone(unittest.TestCase):
         self.assertTrue(any(on_member(statement) and grantees(statement) == {MEMBER_ROLE}
                             for _name, statement in statements()))
 
-    def test_outside_it_the_member_role_reads_the_report_events_alone(self):
+    def test_outside_it_the_member_role_reads_the_listing_views_alone(self):
         outside = set()
         for _name, statement in statements():
             if MEMBER_ROLE in grantees(statement) and not on_member(statement):
