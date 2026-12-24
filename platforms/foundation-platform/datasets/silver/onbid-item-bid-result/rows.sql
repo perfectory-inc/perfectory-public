@@ -53,5 +53,5 @@ SELECT
   onbid_decimal(item['apslPrcCtrsLowstBidRto']) AS apsl_prc_ctrs_lowst_bid_rto,
   onbid_decimal(item['frstCtrsLowstBidPrcRto']) AS frst_ctrs_lowst_bid_prc_rto,
   onbid_decimal(item['feeRate']) AS fee_rate
-FROM (SELECT line_number, unnest(onbid_items(http_status, body), max_depth := 2) FROM answers)
+FROM (SELECT line_number, unnest(onbid_items(onbid_answer(http_status, body)), max_depth := 2) FROM answers)
 QUALIFY row_number() OVER (PARTITION BY cltr_mng_no, pbct_cdtn_no ORDER BY line_number DESC, ordinal DESC) = 1

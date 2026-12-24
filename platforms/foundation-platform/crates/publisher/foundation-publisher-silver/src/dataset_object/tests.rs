@@ -6,7 +6,7 @@ use anyhow::Context;
 use chrono::DateTime;
 use serde_json::{json, Value};
 
-use super::{LandedObject, ObjectDataset, ROWS};
+use super::{LandedObject, ObjectDataset, ObjectRows, ROWS};
 use crate::{
     dataset_folders::object,
     duckdb_parquet_stage::DuckDbParquetStage,
@@ -23,9 +23,13 @@ const RUN: &str = "20990102T030405Z";
 #[test]
 fn a_folder_read_from_bronze_names_one_source_its_fields_and_its_sql() {
     let sql = "SELECT onbid_whole(item), onbid_decimal(item), onbid_kst(item) \
-               FROM (SELECT unnest(onbid_items(http_status, body), max_depth := 2) FROM answers)";
+               FROM (SELECT unnest(onbid_items(onbid_answer(http_status, body)), max_depth := 2) FROM answers)";
     let files = [
         ("rows.sql", sql),
+        (
+            "datasets/functions/onbid_answer.sql",
+            include_str!("../../../../../datasets/functions/onbid_answer.sql"),
+        ),
         (
             "datasets/functions/onbid_items.sql",
             include_str!("../../../../../datasets/functions/onbid_items.sql"),
@@ -53,6 +57,8 @@ fn a_folder_read_from_bronze_names_one_source_its_fields_and_its_sql() {
     for (from, to) in [
         ("split: object", "split: whole"),
         ("split: object", "split: object\npins: [gold.place_number]"),
+        // The table keeps every round's result: its contract names no removal column.
+        ("sql: rows.sql", "sql: rows.sql\nremoved_when: rows.sql"),
         ("key: [cltr_mng_no, pbct_cdtn_no]", "key: [cltr_mng_no]"),
         ("bronze: datagokr__", "table: silver."),
         ("bronze: datagokr__", "table: silver.a\n    bronze: "),
@@ -92,7 +98,11 @@ fn landed(directory: &Path, lines: &str) -> anyhow::Result<PathBuf> {
     Ok(path)
 }
 
-fn read(stage: &DuckDbParquetStage, folder: &ObjectDataset, path: &Path) -> anyhow::Result<u64> {
+fn read(
+    stage: &DuckDbParquetStage,
+    folder: &ObjectDataset,
+    path: &Path,
+) -> anyhow::Result<ObjectRows> {
     folder.read(
         stage.connection(),
         &LandedObject {
@@ -169,7 +179,7 @@ fn same_rows(role: Role, lines: &str) -> anyhow::Result<()> {
     let stage = DuckDbParquetStage::open(directory.path())?;
     let path = landed(stage.directory(), lines)?;
     let source = OnbidSource::compiled()?;
-    stage.connection().execute_batch(&source.values_sql()?)?;
+    stage.connection().execute_batch(&source.values_sql())?;
     let folder = object(role.folder().context("a folder")?)?;
     assert_eq!(folder.contract().table_name, role.table());
     assert_eq!(folder.source(), source.source_slug(role)?);
@@ -186,7 +196,9 @@ fn same_rows(role: Role, lines: &str) -> anyhow::Result<()> {
         DateTime::UNIX_EPOCH,
     )?;
     assert!(before.rows > 0, "{} reads no row", role.name());
-    assert_eq!(read(&stage, folder, &path)?, before.rows);
+    let whole = before.complete;
+    let rows = before.rows;
+    assert_eq!(read(&stage, folder, &path)?, ObjectRows { rows, whole });
     for (of, not_of) in [("onbid_rows", ROWS), (ROWS, "onbid_rows")] {
         let found: i64 = stage.connection().query_row(
             &format!("SELECT count(*) FROM (FROM {of} EXCEPT ALL FROM {not_of})"),
@@ -196,6 +208,68 @@ fn same_rows(role: Role, lines: &str) -> anyhow::Result<()> {
         assert_eq!(found, 0, "{}: rows only in {of}", role.name());
     }
     Ok(())
+}
+
+/// The open rounds, and whether the object read every one of them: a combination of division and private contract ends at an
+/// answer of no data, at an empty page, or once its pages hold the total.
+#[test]
+fn the_item_list_is_the_rows_of_the_role_and_whole_when_every_combination_ended(
+) -> anyhow::Result<()> {
+    let contract: Value = serde_json::from_str(include_str!(
+        "../../../../../datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
+    ))?;
+    let divisions = contract["property_division_codes"]
+        .as_object()
+        .context("the divisions")?;
+    let mut asked = Vec::new();
+    for division in divisions.keys().filter(|code| !code.starts_with('$')) {
+        for private in ["N", "Y"] {
+            asked.push(json!({"prptDivCd": division, "pvctTrgtYn": private}));
+        }
+    }
+    let line = |request: &Value, status: i64, body: &Value| json!({"request": request, "http_status": status, "body": body.to_string()});
+    let page = |numbers: &[&str], total: &Value| {
+        let items: Vec<_> = numbers
+            .iter()
+            .map(|number| item(number, &json!({"ltnoPnu": "9999999999000010000"})))
+            .collect();
+        json!({"header": {"resultCode": "00"}, "body": {"items": {"item": items}, "totalCount": total}})
+    };
+    let none = json!({"header": {"resultCode": "03"}});
+    let (last, others) = asked.split_last().context("a combination")?;
+    let ended: Vec<_> = others.iter().map(|asked| line(asked, 200, &none)).collect();
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let folder = object("silver/onbid-item-list")?;
+    for (pages, whole) in [
+        (
+            vec![
+                (200, page(&["a", "b"], &json!(3))),
+                (200, page(&["c"], &json!(3))),
+            ],
+            true,
+        ),
+        (vec![(200, page(&["a", "b"], &json!("2")))], true),
+        (
+            vec![(200, page(&["a"], &json!(9))), (200, page(&[], &json!(9)))],
+            true,
+        ),
+        (vec![(200, page(&["a", "b"], &json!(3)))], false),
+        (vec![(200, page(&["a"], &Value::Null))], false),
+        (vec![(200, page(&["a"], &json!(2))), (500, none)], false),
+    ] {
+        let mut lines = ended.clone();
+        lines.extend(pages.iter().map(|(status, body)| line(last, *status, body)));
+        let lines: Vec<_> = lines.iter().map(Value::to_string).collect();
+        let lines = lines.join("\n");
+        same_rows(Role::ItemList, &lines)?;
+        let path = landed(stage.directory(), &lines)?;
+        assert_eq!(read(&stage, folder, &path)?.whole, whole, "{pages:?}");
+    }
+    same_rows(
+        Role::ItemList,
+        include_str!("../onbid_silver_stage/fixtures/item_list.jsonl"),
+    )
 }
 
 #[test]

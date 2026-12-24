@@ -2,7 +2,7 @@
 -- staged key that is new or whose content differs from its current rows, and, when the object holds
 -- the whole list, one removal marker per key with a current row the pass no longer holds. It was
 -- `silver_release_compare.release_changes`: a key is compared by the multiset of its rows (the staged
--- side holds one), null-safe. The onbid item load's `item_changes.sql`, for any table.
+-- side holds one), null-safe.
 --
 -- Parameters: {current} (the table's current rows at the pinned head, every column), {staged},
 -- {out}, {key} (the key columns), {key_matches} and {content_matches} (`c.x IS NOT DISTINCT FROM
