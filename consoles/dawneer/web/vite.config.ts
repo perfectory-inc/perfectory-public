@@ -1,5 +1,4 @@
 import optimizeLocales from "@react-aria/optimize-locales-plugin";
-import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
@@ -8,7 +7,7 @@ import { defineConfig } from "vitest/config";
 // development run `vite build --watch` next to the server.
 export default defineConfig({
   // 부품의 말은 한국어만 싣는다.
-  plugins: [{ ...optimizeLocales.vite({ locales: ["ko-KR"] }), enforce: "pre" }, react(), tailwindcss()],
+  plugins: [{ ...optimizeLocales.vite({ locales: ["ko-KR"] }), enforce: "pre" }, react()],
   build: { outDir: "dist", emptyOutDir: true, sourcemap: false },
   test: { environment: "node" },
 });
