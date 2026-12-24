@@ -1,8 +1,16 @@
 // Words for the 서류 screens: a member's uploaded document, what was read from it and what it was compared with.
 import { ApiError, type FieldRead, type StaffDocumentRow } from "../api/client";
+import type { BadgeColor } from "@perfectory/ui";
 import type { Tone } from "./operations";
 
 type Compared = FieldRead["compared"][number];
+
+export const TONE_COLOR: Record<Tone, BadgeColor> = {
+	ok: "green",
+	warn: "yellow",
+	bad: "red",
+	idle: "grey",
+};
 
 export const KIND_LABEL: Record<StaffDocumentRow["kind"], string> = {
 	business_certificate: "사업자등록증",
@@ -92,8 +100,6 @@ export function whyUnread(
 	return `못 읽은 칸: ${row.unread_fields.map((field) => FIELD_LABEL[field]).join(", ")}`;
 }
 
-export const time = (iso: string) => new Date(iso).toLocaleString("ko-KR");
-
 /** An id short enough for a table; the two ends tell ids made in the same minute apart. */
 export const shortId = (id: string) => `${id.slice(0, 4)}…${id.slice(-4)}`;
 
@@ -138,7 +144,5 @@ export function documentRefusal(error: unknown): string {
 	if (error.status === 403)
 		return "서류를 볼 역할(BrokerVerifier)이 없습니다.";
 	if (error.status === 404) return "없는 서류이거나 지웠습니다.";
-	// The service says who holds the document, or that today's readings are used up.
-	if (error.status === 409 || error.status === 429) return error.message;
-	return `서류를 열지 못했습니다(${error.status}): ${error.message}`;
+	return error.message;
 }

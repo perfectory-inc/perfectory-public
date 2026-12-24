@@ -1,212 +1,115 @@
+/** @jsxImportSource @perfectory/ui */
+import { Button, ConfirmDialog, Result, Stack, Text } from "@perfectory/ui";
 import { useMutation } from "@tanstack/react-query";
-import { type PointerEvent, type ReactNode, useState } from "react";
+import { useState } from "react";
 
-import type {
-	DawneerClient,
-	PageRegion,
-	StaffDocument,
-} from "../api/client";
-import { dragged, type Point } from "../lib/paperBox";
+import type { DawneerClient, PageRegion, StaffDocument } from "../api/client";
+import { documentRefusal, KIND_LABEL } from "../lib/documents";
+import { Paper, PaperToMask } from "../parts/Paper";
 
-/** Where a box is on its page. */
-export const placed = (box: Omit<PageRegion, "page">) => ({
-	left: `${box.left * 100}%`,
-	top: `${box.top * 100}%`,
-	width: `${box.width * 100}%`,
-	height: `${box.height * 100}%`,
-});
-
-/** One page to draw boxes on by dragging. */
-function Canvas({
-	url,
-	name,
-	page,
-	boxes,
-	onDraw,
-}: {
-	url: string;
-	name: string;
-	page: number;
-	boxes: PageRegion[];
-	onDraw: (box: PageRegion) => void;
-}) {
-	const [drag, setDrag] = useState<{ from: Point; to: Point } | null>(null);
-	const at = (event: PointerEvent<HTMLDivElement>): Point => {
-		const frame = event.currentTarget.getBoundingClientRect();
-		return {
-			x: (event.clientX - frame.left) / frame.width,
-			y: (event.clientY - frame.top) / frame.height,
-		};
-	};
-	const drawing = drag && dragged(page, drag.from, drag.to);
-	return (
-		<div
-			className="relative max-w-3xl cursor-crosshair touch-none select-none"
-			onPointerDown={(event) => {
-				event.currentTarget.setPointerCapture(event.pointerId);
-				setDrag({ from: at(event), to: at(event) });
-			}}
-			onPointerMove={(event) => drag && setDrag({ ...drag, to: at(event) })}
-			onPointerUp={() => {
-				if (drawing) onDraw(drawing);
-				setDrag(null);
-			}}
-			onPointerCancel={() => setDrag(null)}
-		>
-			<img src={url} alt={name} draggable={false} className="block w-full" />
-			{[...boxes, ...(drawing ? [drawing] : [])].map((box, index) => (
-				<span
-					key={index}
-					aria-hidden="true"
-					className="pointer-events-none absolute bg-black/70"
-					style={placed(box)}
-				/>
-			))}
-		</div>
-	);
-}
-
-/** A member's paper one page at a time, the last six digits of each resident registration number painted over; `over`
- * draws on a page (from 1). Each link opens its page for five minutes. Staff paint over what the machine left: only the
- * painted pages are kept, and `onPainted` reads the paper again. */
+/** A member's paper one page at a time, the last six digits of each resident registration number painted over, with a
+ * numbered box where each field was read. Each link opens its page for five minutes. Staff paint over what the machine
+ * left: only the painted pages are kept, and `onPainted` reads the paper again. */
 export function PaperPages({
-	client,
-	documentId,
-	name,
-	paper,
-	over,
-	onPainted,
-	describe,
+  client,
+  document,
+  onPainted,
 }: {
-	client: DawneerClient;
-	documentId: string;
-	name: string;
-	paper: Pick<StaffDocument, "masking" | "pages">;
-	over?: (page: number) => ReactNode;
-	onPainted: () => void;
-	describe: (error: unknown) => string;
+  client: DawneerClient;
+  document: StaffDocument;
+  onPainted: () => void;
 }) {
-	const [boxes, setBoxes] = useState<PageRegion[] | null>(null);
-	const [turned, setPage] = useState(1);
-	const paint = useMutation({
-		mutationFn: (drawn: PageRegion[]) =>
-			client.staffMaskDocument(documentId, drawn),
-		onSuccess: () => {
-			setBoxes(null);
-			onPainted();
-		},
-	});
-	if (paper.masking === "running")
-		return (
-			<p className="text-slate-500">
-				주민등록번호를 가리는 중 — 잠시 뒤 다시 여세요.
-			</p>
-		);
-	const count = paper.pages.length;
-	const page = Math.min(turned, count);
-	const url = paper.pages[page - 1];
-	if (!url)
-		return <p className="text-amber-700">열리지 않는 파일입니다.</p>;
-	const waiting = paper.masking === "waiting";
-	return (
-		<div className="flex flex-col gap-2">
-			{waiting && (
-				<p className="text-amber-700">
-					기계가 주민등록번호를 다 가렸는지 확신하지 못한 서류입니다. 직접
-					가려야 이 서류로 결정할 수 있습니다.
-				</p>
-			)}
-			{boxes ? (
-				<Canvas
-					key={url}
-					url={url}
-					name={`${name} ${page}쪽`}
-					page={page}
-					boxes={boxes.filter((box) => box.page === page)}
-					onDraw={(box) => setBoxes([...boxes, box])}
-				/>
-			) : (
-				<a
-					href={url}
-					target="_blank"
-					rel="noreferrer"
-					className="relative block max-w-3xl"
-				>
-					<img src={url} alt={`${name} ${page}쪽`} className="block w-full" />
-					{over?.(page)}
-				</a>
-			)}
-			{count > 1 && (
-				<div className="flex items-center gap-2">
-					<button
-						type="button"
-						disabled={page === 1}
-						onClick={() => setPage(page - 1)}
-						className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
-					>
-						‹ 앞 쪽
-					</button>
-					<span aria-live="polite">
-						{page} / {count}쪽
-					</span>
-					<button
-						type="button"
-						disabled={page === count}
-						onClick={() => setPage(page + 1)}
-						className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
-					>
-						다음 쪽 ›
-					</button>
-				</div>
-			)}
-			{boxes ? (
-				<div className="flex flex-wrap items-center gap-2">
-					<span className="text-slate-600">
-						{count > 1 && `${count}쪽을 모두 넘겨 보며 `}주민등록번호의 뒤 6자리마다
-						끌어서 상자를 그리세요. 저장하면 가리기
-						전 그림은 지워집니다.
-					</span>
-					<button
-						type="button"
-						disabled={paint.isPending || (boxes.length === 0 && !waiting)}
-						onClick={() => paint.mutate(boxes)}
-						className="rounded bg-slate-900 px-2 py-0.5 text-white disabled:opacity-40"
-					>
-						{boxes.length === 0
-							? "가릴 번호 없음"
-							: `${boxes.length}곳 가려서 저장`}
-					</button>
-					<button
-						type="button"
-						disabled={paint.isPending || boxes.length === 0}
-						onClick={() => setBoxes(boxes.slice(0, -1))}
-						className="rounded border border-slate-300 px-2 py-0.5 disabled:opacity-40"
-					>
-						마지막 상자 지우기
-					</button>
-					<button
-						type="button"
-						disabled={paint.isPending}
-						onClick={() => setBoxes(null)}
-						className="underline disabled:opacity-40"
-					>
-						그만두기
-					</button>
-				</div>
-			) : (
-				<button
-					type="button"
-					onClick={() => setBoxes([])}
-					className="self-start underline"
-				>
-					번호 가리기
-				</button>
-			)}
-			{paint.isError && (
-				<p role="alert" className="text-red-700">
-					{describe(paint.error)}
-				</p>
-			)}
-		</div>
-	);
+  const [boxes, setBoxes] = useState<PageRegion[] | null>(null);
+  const [asking, setAsking] = useState(false);
+  const [turned, setPage] = useState(1);
+  const paint = useMutation({
+    mutationFn: (drawn: PageRegion[]) => client.staffMaskDocument(document.document_id, drawn),
+    onSuccess: () => {
+      setAsking(false);
+      setBoxes(null);
+      onPainted();
+    },
+  });
+  if (document.masking === "running")
+    return <Result title="주민등록번호를 가리는 중입니다" description="잠시 뒤 다시 여세요." />;
+  const count = document.pages.length;
+  const page = Math.min(turned, count);
+  const url = document.pages[page - 1];
+  if (!url) return <Result title="열리지 않는 파일입니다" />;
+  const waiting = document.masking === "waiting";
+  const name = `${KIND_LABEL[document.kind]} ${page}쪽`;
+  return (
+    <Stack gap="12">
+      {waiting && (
+        <Text as="p" typography="body-small" color="warning">
+          기계가 주민등록번호를 다 가렸는지 확신하지 못한 서류입니다. 직접 가려야 이 서류로 결정할 수 있습니다.
+        </Text>
+      )}
+      {boxes ? (
+        <PaperToMask
+          key={url}
+          url={url}
+          name={name}
+          page={page}
+          boxes={boxes.filter((box) => box.page === page)}
+          onDraw={(box) => setBoxes([...boxes, box])}
+        />
+      ) : (
+        <Paper url={url} name={name} page={page} fields={document.fields} />
+      )}
+      {count > 1 && (
+        <Stack row gap="8">
+          <Button size="s" color="neutral" variant="weak" disabled={page === 1} onPress={() => setPage(page - 1)}>
+            앞 쪽
+          </Button>
+          <div aria-live="polite">
+            <Text typography="body-small">
+              {page} / {count}쪽
+            </Text>
+          </div>
+          <Button size="s" color="neutral" variant="weak" disabled={page === count} onPress={() => setPage(page + 1)}>
+            다음 쪽
+          </Button>
+        </Stack>
+      )}
+      {boxes ? (
+        <>
+          <Text as="p" typography="body-small" color="secondary">
+            {count > 1 && `${count}쪽을 모두 넘겨 보며 `}주민등록번호의 뒤 6자리마다 끌어서 상자를 그리세요.
+          </Text>
+          <Stack row wrap gap="8">
+            <Button size="s" disabled={boxes.length === 0 && !waiting} onPress={() => setAsking(true)}>
+              {boxes.length === 0 ? "가릴 번호 없음" : `${boxes.length}곳 가려서 저장`}
+            </Button>
+            <Button size="s" color="neutral" variant="weak" disabled={boxes.length === 0} onPress={() => setBoxes(boxes.slice(0, -1))}>
+              마지막 상자 지우기
+            </Button>
+            <Button size="s" color="neutral" variant="weak" onPress={() => setBoxes(null)}>
+              그만두기
+            </Button>
+          </Stack>
+          <ConfirmDialog
+            open={asking}
+            onClose={() => {
+              setAsking(false);
+              paint.reset();
+            }}
+            title={boxes.length === 0 ? "가릴 번호가 없나요?" : `${boxes.length}곳을 가릴까요?`}
+            description="저장하면 가리기 전 그림은 지워지고, 되돌릴 수 없습니다."
+            confirm="저장"
+            danger
+            loading={paint.isPending}
+            error={paint.isError ? documentRefusal(paint.error) : undefined}
+            onConfirm={() => paint.mutate(boxes)}
+          />
+        </>
+      ) : (
+        <Stack row>
+          <Button size="s" {...(waiting ? {} : { color: "neutral", variant: "weak" })} onPress={() => setBoxes([])}>
+            번호 가리기
+          </Button>
+        </Stack>
+      )}
+    </Stack>
+  );
 }

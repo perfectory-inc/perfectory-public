@@ -1,0 +1,46 @@
+.table-scroll {
+  position: relative;
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.table--fit {
+  width: auto;
+}
+
+.table__cell {
+  padding: 8px;
+  border-bottom: 1px solid var(--line-hairline);
+  color: var(--fg-primary);
+  font-weight: 400;
+  text-align: start;
+  vertical-align: top;
+}
+
+.table__cell--head {
+  color: var(--fg-tertiary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* 표의 글이 묶음의 제목과 같은 줄에서 시작한다. */
+.table__cell--first {
+  padding-left: 0;
+}
+
+.table__cell--align-end {
+  text-align: end;
+}
+
+.table__cell--wide {
+  min-width: 200px;
+}
+
+.table__cell--nowrap {
+  white-space: nowrap;
+}

@@ -1,0 +1,54 @@
+.paper {
+  position: relative;
+  display: block;
+  max-width: 768px;
+}
+
+.paper--drawing {
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+
+.paper__page {
+  display: block;
+  width: 100%;
+}
+
+.paper__ink {
+  position: absolute;
+  background-color: var(--fg-primary);
+  opacity: 0.75;
+  pointer-events: none;
+}
+
+.paper__box {
+  position: absolute;
+  border: 2px solid var(--line-danger);
+}
+
+.paper__box--unsure {
+  border-color: var(--fg-warning);
+}
+
+.paper__number {
+  display: inline-block;
+  min-width: 18px;
+  box-sizing: border-box;
+  padding: 0 4px;
+  background-color: var(--bg-danger);
+  color: var(--fg-inverse);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  text-align: center;
+}
+
+.paper__number--unsure {
+  background-color: var(--fg-warning);
+}
+
+.paper__box > .paper__number {
+  position: absolute;
+  top: -2px;
+}

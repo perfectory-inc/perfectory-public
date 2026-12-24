@@ -1,0 +1,23 @@
+/* 누르면 줄고 스프링으로 돌아온다. 줄어드는 정도는 부품이 --press 로 정한다. */
+.pressable {
+  --press: var(--press-button);
+  transition:
+    transform var(--motion-quick),
+    background-color var(--motion-quick),
+    border-color var(--motion-quick);
+}
+
+.pressable.is-pressed {
+  transform: scale(var(--press));
+  transition:
+    transform var(--motion-rapid),
+    background-color var(--motion-rapid);
+}
+
+.pressable--size-small {
+  --press: var(--press-small);
+}
+
+.pressable--size-wide {
+  --press: var(--press-wide);
+}

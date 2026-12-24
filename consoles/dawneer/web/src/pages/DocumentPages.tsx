@@ -1,318 +1,227 @@
+/** @jsxImportSource @perfectory/ui */
+import { formatNumber, formatTime } from "@perfectory/korean";
+import {
+  Badge,
+  Button,
+  Card,
+  DatePicker,
+  Result,
+  SegmentedControl,
+  Select,
+  Skeleton,
+  Stack,
+  Table,
+  Text,
+  TextButton,
+} from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 
 import type { DawneerClient } from "../api/client";
-import { Badge } from "../components/OperationsTables";
 import {
-	type DocumentFilter,
-	documentFilter,
-	documentQuery,
-	documentRefusal,
-	KIND_LABEL,
-	MASKING_WAIT_LABEL,
-	STATE,
-	time,
-	whyUnread,
+  type DocumentFilter,
+  documentFilter,
+  documentQuery,
+  documentRefusal,
+  KIND_LABEL,
+  MASKING_WAIT_LABEL,
+  STATE,
+  TONE_COLOR,
+  whyUnread,
 } from "../lib/documents";
 import { DocumentCard, MemberLink, UsedIn } from "./DocumentCard";
-
-const TH = "px-3 py-2 font-medium";
-const TD = "px-3 py-2 align-top";
-
-function Choice({
-	label,
-	value,
-	options,
-	onChange,
-}: {
-	label: string;
-	value: string | undefined;
-	options: [value: string, label: string][];
-	onChange: (value: string) => void;
-}) {
-	return (
-		<label className="flex items-center gap-1">
-			<span className="text-slate-500">{label}</span>
-			<select
-				className="rounded border border-slate-300 p-1.5"
-				value={value ?? ""}
-				onChange={(event) => onChange(event.target.value)}
-			>
-				<option value="">모두</option>
-				{options.map(([id, name]) => (
-					<option key={id} value={id}>
-						{name}
-					</option>
-				))}
-			</select>
-		</label>
-	);
-}
 
 /** Every document members uploaded, newest first, used by a claim or listing or not; `attention` keeps the ones staff
  * have something to do with (not read, partly read, a resident number left to paint). The member who uploaded is named; what was read from the document
  * (an owner, a number, an address) is not here. Each page read is one audit event. */
-export function DocumentListPage({
-	client,
-	query,
-}: {
-	client: DawneerClient;
-	query: string;
-}) {
-	const filter = documentFilter(query);
-	const page = useQuery({
-		queryKey: ["staff-documents", documentQuery(filter)],
-		queryFn: () => client.staffDocuments(filter),
-		gcTime: 0,
-	});
-	// Another filter starts at its first page.
-	const go = (change: DocumentFilter) => {
-		window.location.hash = `/documents?${documentQuery({ ...filter, page_token: undefined, ...change })}`;
-	};
-	const narrowed = filter.claim_id ?? filter.listing_id;
-	const all = filter.show !== "attention";
-	const next = page.data?.next_page_token;
+export function DocumentListPage({ client, query }: { client: DawneerClient; query: string }) {
+  const filter = documentFilter(query);
+  const page = useQuery({
+    queryKey: ["staff-documents", documentQuery(filter)],
+    queryFn: () => client.staffDocuments(filter),
+    gcTime: 0,
+  });
+  // Another filter starts at its first page.
+  const go = (change: DocumentFilter) => {
+    window.location.hash = `/documents?${documentQuery({ ...filter, page_token: undefined, ...change })}`;
+  };
+  const narrowed = filter.claim_id ?? filter.listing_id;
+  const show = filter.show === "attention" ? "attention" : "all";
+  const next = page.data?.next_page_token;
+  const waiting = page.data?.attention;
 
-	return (
-		<section className="space-y-4">
-			<h1 className="text-xl font-semibold">서류</h1>
-			{page.data?.last_30_days && (
-				<div className="rounded-lg bg-white p-4 text-sm shadow-sm">
-					<h2 className="font-semibold">최근 30일에 올린 서류</h2>
-					{page.data.last_30_days.length === 0 ? (
-						<p className="mt-2 text-slate-500">없습니다.</p>
-					) : (
-						<table className="mt-2 w-full max-w-3xl">
-							<thead className="text-left text-slate-500">
-								<tr>
-									<th className={TH}>서류 종류</th>
-									<th className={TH}>다 읽음</th>
-									<th className={TH}>일부 못 읽음</th>
-									<th className={TH}>읽지 못함</th>
-								</tr>
-							</thead>
-							<tbody>
-								{page.data.last_30_days.map((count) => (
-									<tr key={count.kind} className="border-t border-slate-100">
-										<td className={TD}>{KIND_LABEL[count.kind]}</td>
-										<td className={TD}>{count.read}</td>
-										<td className={TD}>{count.partly_read}</td>
-										<td className={TD}>{count.failed}</td>
-									</tr>
-								))}
-							</tbody>
-						</table>
-					)}
-				</div>
-			)}
-			<div className="space-y-3 rounded-lg bg-white p-4 text-sm shadow-sm">
-				<div className="flex flex-wrap items-center gap-3">
-					{(
-						[
-							["all", "전부"],
-							["attention", "확인할 것만"],
-						] as const
-					).map(([show, label]) => (
-						<button
-							key={show}
-							type="button"
-							aria-pressed={all === (show === "all")}
-							onClick={() => go({ show })}
-							className={`rounded border px-3 py-1.5 ${all === (show === "all") ? "border-slate-900 bg-slate-900 text-white" : "border-slate-300"}`}
-						>
-							{label}
-							{show === "attention" &&
-								typeof page.data?.attention === "number" &&
-								` (${page.data.attention})`}
-						</button>
-					))}
-					<Choice
-						label="서류 종류"
-						value={filter.kind}
-						options={Object.entries(KIND_LABEL)}
-						onChange={(kind) => go({ kind })}
-					/>
-					<Choice
-						label="상태"
-						value={filter.state}
-						options={Object.entries(STATE).map(([id, [, name]]) => [id, name])}
-						onChange={(state) => go({ state })}
-					/>
-					{(["from", "to"] as const).map((name) => (
-						<label key={name} className="flex items-center gap-1">
-							<span className="text-slate-500">
-								{name === "from" ? "올린 날" : "~"}
-							</span>
-							{/* A date being typed is not one yet: it is taken when the box is left. */}
-							<input
-								key={filter[name]}
-								type="date"
-								aria-label={name === "from" ? "이 날부터" : "이 날까지"}
-								className="rounded border border-slate-300 p-1.5"
-								defaultValue={filter[name]}
-								onBlur={(event) =>
-									event.target.value !== (filter[name] ?? "") &&
-									go({ [name]: event.target.value })
-								}
-							/>
-						</label>
-					))}
-					{narrowed && (
-						<a href="#/documents" className="underline">
-							{filter.claim_id ? "신청" : "매물"} 하나의 서류만 보는 중 · 풀기
-						</a>
-					)}
-				</div>
-				{page.isPending && <p className="text-slate-500">불러오는 중…</p>}
-				{page.isError && (
-					<p role="alert" className="text-red-700">
-						{documentRefusal(page.error)}
-					</p>
-				)}
-				{page.data?.items.length === 0 && (
-					<p className="text-slate-500">
-						{all ? "그런 서류가 없습니다." : "확인할 서류가 없습니다."}
-					</p>
-				)}
-				{page.data && page.data.items.length > 0 && (
-					<div className="overflow-x-auto">
-						<table className="w-full">
-							<thead className="text-left text-slate-500">
-								<tr>
-									<th className={TH}>올린 때</th>
-									<th className={TH}>올린 회원</th>
-									<th className={TH}>서류 종류</th>
-									<th className={TH}>상태</th>
-									<th className={TH}>이유</th>
-									<th className={TH}>주민등록번호</th>
-									<th className={TH}>쓰인 곳</th>
-									<th className={TH} />
-								</tr>
-							</thead>
-							<tbody>
-								{page.data.items.map((row) => {
-									const [tone, label] = STATE[row.state];
-									return (
-										<tr
-											key={row.document_id}
-											className="border-t border-slate-100"
-										>
-											<td className={`${TD} whitespace-nowrap`}>
-												{time(row.recorded_at)}
-											</td>
-											<td className={TD}>
-												<MemberLink of={row} />
-											</td>
-											<td className={TD}>{KIND_LABEL[row.kind]}</td>
-											<td className={TD}>
-												<Badge tone={tone}>{label}</Badge>
-											</td>
-											<td className={TD}>{whyUnread(row)}</td>
-											<td className={TD}>
-												{row.masking === "done" ? (
-													"가림"
-												) : row.masking === "running" ? (
-													"가리는 중"
-												) : (
-													<span
-														title={
-															row.masking_waits_for
-																? MASKING_WAIT_LABEL[row.masking_waits_for]
-																: undefined
-														}
-													>
-														<Badge tone="warn">직원이 가려야 함</Badge>
-													</span>
-												)}
-											</td>
-											<td className={TD}>
-												<UsedIn row={row} />
-											</td>
-											<td className={TD}>
-												<a
-													href={`#/documents/${row.document_id}`}
-													className="text-blue-700 hover:underline"
-												>
-													열기
-												</a>
-											</td>
-										</tr>
-									);
-								})}
-							</tbody>
-						</table>
-					</div>
-				)}
-				<div className="flex gap-3">
-					{filter.page_token && (
-						<button type="button" onClick={() => go({})} className="underline">
-							처음 쪽
-						</button>
-					)}
-					{next && (
-						<button
-							type="button"
-							onClick={() => go({ page_token: next })}
-							className="underline"
-						>
-							다음 쪽
-						</button>
-					)}
-				</div>
-				<p className="text-slate-500">
-					올린 회원의 이름만 보입니다. 서류에서 읽은 이름·번호·주소는 서류를 열
-					때만 나옵니다. 이 목록도 서류도 볼 때마다 누가 보았는지 기록이
-					남습니다.
-				</p>
-			</div>
-		</section>
-	);
+  return (
+    <Stack as="section" gap="16">
+      <Text as="h1" typography="title">
+        서류
+      </Text>
+      {page.data?.last_30_days && (
+        <Card>
+          <Text as="h2" typography="body" strong>
+            최근 30일에 올린 서류
+          </Text>
+          {page.data.last_30_days.length === 0 ? (
+            <Text typography="body-small" color="tertiary">
+              없습니다.
+            </Text>
+          ) : (
+            <Table
+              label="최근 30일에 올린 서류"
+              fit
+              rows={page.data.last_30_days}
+              rowKey={(count) => count.kind}
+              columns={[
+                { title: "서류 종류", rowHeader: true, cell: (count) => KIND_LABEL[count.kind] },
+                { title: "다 읽음", align: "end", cell: (count) => formatNumber(count.read) },
+                { title: "일부 못 읽음", align: "end", cell: (count) => formatNumber(count.partly_read) },
+                { title: "읽지 못함", align: "end", cell: (count) => formatNumber(count.failed) },
+              ]}
+            />
+          )}
+        </Card>
+      )}
+      <Card gap="16">
+        <Stack row wrap gap="8">
+          <SegmentedControl
+            label="볼 서류"
+            value={show}
+            onChange={(value) => go({ show: value })}
+            items={[
+              { value: "all", label: "전부" },
+              {
+                value: "attention",
+                label: typeof waiting === "number" ? `확인할 것만 ${formatNumber(waiting)}` : "확인할 것만",
+              },
+            ]}
+          />
+          <Select
+            label="서류 종류"
+            none="모두"
+            value={filter.kind}
+            options={Object.entries(KIND_LABEL).map(([value, label]) => ({ value, label }))}
+            onChange={(kind) => go({ kind })}
+          />
+          <Select
+            label="상태"
+            none="모두"
+            value={filter.state}
+            options={Object.entries(STATE).map(([value, [, label]]) => ({ value, label }))}
+            onChange={(state) => go({ state })}
+          />
+          <DatePicker label="이 날부터" value={filter.from} onChange={(from) => go({ from })} />
+          <DatePicker label="이 날까지" value={filter.to} onChange={(to) => go({ to })} />
+          {narrowed && (
+            <Text typography="body-small">
+              {filter.claim_id ? "신청" : "매물"} 하나의 서류만 보는 중 <TextButton href="#/documents">풀기</TextButton>
+            </Text>
+          )}
+        </Stack>
+        {page.isError ? (
+          <Result
+            failed
+            title="서류를 불러오지 못했습니다"
+            description={documentRefusal(page.error)}
+            action={
+              <Button size="s" color="neutral" variant="weak" loading={page.isFetching} onPress={() => void page.refetch()}>
+                다시 시도
+              </Button>
+            }
+          />
+        ) : page.data?.items.length === 0 ? (
+          <Result title={show === "all" ? "그런 서류가 없습니다" : "확인할 서류가 없습니다"} />
+        ) : (
+          <Table
+            label="서류"
+            rows={page.data?.items}
+            rowKey={(row) => row.document_id}
+            columns={[
+              { title: "올린 때", nowrap: true, cell: (row) => formatTime(row.recorded_at) },
+              { title: "올린 회원", nowrap: true, cell: (row) => <MemberLink of={row} /> },
+              { title: "서류 종류", nowrap: true, cell: (row) => KIND_LABEL[row.kind] },
+              {
+                title: "상태",
+                cell: (row) => {
+                  const [tone, label] = STATE[row.state];
+                  return <Badge color={TONE_COLOR[tone]}>{label}</Badge>;
+                },
+              },
+              { title: "이유", wide: true, cell: whyUnread },
+              {
+                title: "주민등록번호",
+                nowrap: true,
+                cell: (row) =>
+                  row.masking === "done" ? (
+                    "가림"
+                  ) : row.masking === "running" ? (
+                    "가리는 중"
+                  ) : (
+                    <Badge color="yellow" {...(row.masking_waits_for ? { title: MASKING_WAIT_LABEL[row.masking_waits_for] } : {})}>
+                      직원이 가려야 함
+                    </Badge>
+                  ),
+              },
+              { title: "쓰인 곳", nowrap: true, cell: (row) => <UsedIn row={row} /> },
+              {
+                title: "열기",
+                untitled: true,
+                nowrap: true,
+                cell: (row) => <TextButton href={`#/documents/${row.document_id}`}>열기</TextButton>,
+              },
+            ]}
+          />
+        )}
+        {(filter.page_token || next) && (
+          <Stack row gap="8">
+            {filter.page_token && (
+              <Button size="s" color="neutral" variant="weak" onPress={() => go({})}>
+                처음 쪽
+              </Button>
+            )}
+            {next && (
+              <Button size="s" color="neutral" variant="weak" onPress={() => go({ page_token: next })}>
+                다음 쪽
+              </Button>
+            )}
+          </Stack>
+        )}
+        <Text as="p" typography="caption" color="tertiary">
+          올린 회원의 이름만 보입니다. 서류에서 읽은 이름·번호·주소는 서류를 열 때만 나옵니다. 이 목록도 서류도 볼 때마다 누가
+          보았는지 기록이 남습니다.
+        </Text>
+      </Card>
+    </Stack>
+  );
 }
 
 /** One document, opened by its id. */
-export function DocumentPage({
-	client,
-	documentId,
-}: {
-	client: DawneerClient;
-	documentId: string;
-}) {
-	return (
-		<section className="space-y-4">
-			<a href="#/documents" className="text-sm text-blue-700 hover:underline">
-				← 서류
-			</a>
-			<DocumentView client={client} documentId={documentId} />
-		</section>
-	);
+export function DocumentPage({ client, documentId }: { client: DawneerClient; documentId: string }) {
+  return (
+    <Stack as="section" gap="16">
+      <Text as="h1" typography="body-small">
+        <TextButton href="#/documents" back color="neutral">
+          서류
+        </TextButton>
+      </Text>
+      <DocumentView client={client} documentId={documentId} />
+    </Stack>
+  );
 }
 
 /** A document read by its id, for any screen that knows only that. */
-export function DocumentView({
-	client,
-	documentId,
-}: {
-	client: DawneerClient;
-	documentId: string;
-}) {
-	const document = useQuery({
-		queryKey: ["staff-document", documentId],
-		queryFn: () => client.staffDocument(documentId),
-		// Every read is one audit event and its links last minutes: only opening it reads it, and nothing is kept.
-		refetchOnReconnect: false,
-		gcTime: 0,
-	});
-	if (document.isPending) return <p className="text-slate-500">불러오는 중…</p>;
-	if (document.isError)
-		return (
-			<p role="alert" className="text-red-700">
-				{documentRefusal(document.error)}
-			</p>
-		);
-	return (
-		<DocumentCard
-			client={client}
-			document={document.data}
-			onAgain={() => void document.refetch()}
-		/>
-	);
+export function DocumentView({ client, documentId }: { client: DawneerClient; documentId: string }) {
+  const document = useQuery({
+    queryKey: ["staff-document", documentId],
+    queryFn: () => client.staffDocument(documentId),
+    // Every read is one audit event and its links last minutes: only opening it reads it, and nothing is kept.
+    refetchOnReconnect: false,
+    gcTime: 0,
+  });
+  if (document.isPending)
+    return (
+      <div aria-busy="true" aria-label="서류를 불러오는 중">
+        <Skeleton size="block" />
+      </div>
+    );
+  if (document.isError)
+    return <Result failed title="서류를 열지 못했습니다" description={documentRefusal(document.error)} />;
+  return <DocumentCard client={client} document={document.data} onAgain={() => void document.refetch()} />;
 }

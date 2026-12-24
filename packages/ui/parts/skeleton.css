@@ -1,0 +1,25 @@
+.skeleton {
+  width: 100%;
+  border-radius: 6px;
+  background-color: var(--bg-neutral);
+  animation: skeleton-pulse var(--loop-pulse) infinite alternate;
+}
+
+.skeleton--size-line {
+  height: 20px;
+}
+
+.skeleton--size-block {
+  height: 320px;
+  border-radius: 12px;
+}
+
+@keyframes skeleton-pulse {
+  from {
+    opacity: 1;
+  }
+
+  to {
+    opacity: 0.5;
+  }
+}

@@ -1,0 +1,49 @@
+.field {
+  display: inline-flex;
+  box-sizing: border-box;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  border: 1px solid var(--line-field);
+  background-color: var(--bg-surface);
+  color: var(--fg-primary);
+  font-family: inherit;
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.field--size-s {
+  height: var(--control-s);
+  padding: 0 10px;
+  border-radius: 8px;
+  font-size: 14px;
+}
+
+.field--size-m {
+  height: var(--control-m);
+  padding: 0 12px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+
+.field.is-hovered {
+  background-color: var(--bg-hover);
+}
+
+.field.is-focus-within {
+  border-color: var(--line-brand);
+}
+
+.field.is-disabled {
+  background-color: var(--bg-neutral);
+  color: var(--fg-disabled);
+}
+
+.field__label {
+  color: var(--fg-tertiary);
+}
+
+.field__mark {
+  display: inline-flex;
+  color: var(--fg-tertiary);
+}

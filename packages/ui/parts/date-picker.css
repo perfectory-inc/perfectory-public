@@ -1,0 +1,91 @@
+.date-picker__input {
+  display: inline-flex;
+}
+
+.date-picker__segment {
+  padding: 0 1px;
+  border-radius: 4px;
+}
+
+.date-picker__segment.is-placeholder {
+  color: var(--fg-tertiary);
+}
+
+.date-picker__segment.is-focused {
+  background-color: var(--bg-brand);
+  color: var(--fg-inverse);
+}
+
+.date-picker__open {
+  display: inline-flex;
+  margin: 0;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--fg-tertiary);
+}
+
+.date-picker__open.is-hovered {
+  background-color: var(--bg-neutral);
+}
+
+.date-picker__body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+}
+
+.date-picker__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 8px;
+}
+
+.date-picker__title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.date-picker__weekday {
+  padding-bottom: 4px;
+  color: var(--fg-tertiary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.date-picker__day {
+  display: flex;
+  width: 36px;
+  height: 36px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18px;
+  font-size: 14px;
+}
+
+.date-picker__day.is-hovered {
+  background-color: var(--bg-neutral);
+}
+
+.date-picker__day.is-today {
+  color: var(--fg-brand);
+  font-weight: 600;
+}
+
+.date-picker__day.is-outside-month {
+  opacity: 0;
+}
+
+.date-picker__day.is-disabled {
+  color: var(--fg-disabled);
+}
+
+.date-picker__day.is-selected {
+  background-color: var(--bg-brand);
+  color: var(--fg-inverse);
+}

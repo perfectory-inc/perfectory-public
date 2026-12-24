@@ -18,6 +18,7 @@ import { ReportListPage } from "./pages/ReportListPage";
 import { ReviewItemPage } from "./pages/ReviewItemPage";
 import { ReviewListPage } from "./pages/ReviewListPage";
 import { TermsPage } from "./pages/TermsPage";
+import { Frame } from "./parts/Frame";
 
 function useHashRoute(): string {
   const [hash, setHash] = useState(window.location.hash);
@@ -89,32 +90,12 @@ export function App() {
   return (
     <>
     {!now && <SignedOut />}
-    <div className="min-h-screen" hidden={!now}>
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-3 sm:px-6">
-          <nav className="flex flex-wrap items-center gap-x-6 gap-y-1 whitespace-nowrap">
-            <a href="#/" className="text-lg font-semibold">
-              더니어
-            </a>
-            {MENU.map((item) => (
-              <a
-                key={item.href}
-                href={item.href}
-                className={`text-sm hover:text-slate-900 ${(item.page as readonly string[]).includes(page.page) ? "font-semibold text-slate-900" : "text-slate-600"}`}
-              >
-                {item.label}
-              </a>
-            ))}
-          </nav>
-          <div className="flex items-center gap-3 whitespace-nowrap text-sm">
-            <span className="text-slate-600">{current.name || current.email}</span>
-            <button type="button" onClick={onSignOut} className="rounded border border-slate-300 px-3 py-1 hover:bg-slate-100">
-              로그아웃
-            </button>
-          </div>
-        </div>
-      </header>
-      <main className="mx-auto max-w-[1600px] px-4 py-6 sm:px-6">
+    <div hidden={!now}>
+      <Frame
+        menu={MENU.map(({ href, label, page: pages }) => ({ href, label, current: (pages as readonly string[]).includes(page.page) }))}
+        who={current.name || current.email}
+        onSignOut={onSignOut}
+      >
         {page.page === "review-item" ? (
           <ReviewItemPage client={client} itemId={page.itemId} me={current.sub} />
         ) : page.page === "flow" ? (
@@ -154,7 +135,7 @@ export function App() {
         ) : (
           <ReviewListPage client={client} />
         )}
-      </main>
+      </Frame>
     </div>
     </>
   );

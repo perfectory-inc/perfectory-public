@@ -1,0 +1,65 @@
+/* 브라우저에만 있는 것. 앱은 이 폴더를 받지 않는다. */
+body {
+  margin: 0;
+  background-color: var(--bg-sunken);
+  color: var(--fg-primary);
+  /* 한글은 낱말에서 줄을 바꾼다. 긴 번호만 가운데서 끊는다. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  font-family:
+    "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+}
+
+.pressable {
+  cursor: pointer;
+  user-select: none;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.pressable.is-disabled {
+  cursor: default;
+}
+
+/* 초점은 아래 한 모양뿐이다. 마우스로 연 목록에 브라우저의 테두리가 뜨지 않는다. */
+.pressable,
+.date-picker__segment {
+  outline: none;
+}
+
+.is-focus-visible {
+  outline: 2px solid var(--line-brand);
+  outline-offset: 2px;
+}
+
+.visually-hidden {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.table {
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 고른 자리로 미끄러진다. 자리는 React Aria 가 translate 로 옮긴다. */
+.segmented__pill {
+  transition:
+    translate var(--motion-small),
+    width var(--motion-small),
+    height var(--motion-small);
+}
+
+.select__list:focus-visible,
+.date-picker__body:focus-visible,
+.dialog__body:focus-visible {
+  outline: none;
+}
+
+.stack {
+  list-style: none;
+}

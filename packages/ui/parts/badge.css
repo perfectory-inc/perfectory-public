@@ -1,0 +1,37 @@
+.badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  /* 20 짜리 글줄 안에서 줄을 키우지 않는다. */
+  margin: -2px 0;
+  padding: 0 8px;
+  border-radius: 6px;
+  font-size: var(--text-caption-small-size);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.badge--color-grey {
+  background-color: var(--bg-neutral);
+  color: var(--fg-secondary);
+}
+
+.badge--color-blue {
+  background-color: var(--bg-brand-weak);
+  color: var(--fg-brand);
+}
+
+.badge--color-green {
+  background-color: var(--bg-positive-weak);
+  color: var(--fg-positive);
+}
+
+.badge--color-red {
+  background-color: var(--bg-danger-weak);
+  color: var(--fg-danger);
+}
+
+.badge--color-yellow {
+  background-color: var(--bg-warning-weak);
+  color: var(--fg-warning);
+}
