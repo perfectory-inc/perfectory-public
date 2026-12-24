@@ -810,12 +810,12 @@ class TheLaneAsDeclared(unittest.TestCase):
         self.assertEqual(env[collect_lane.CODE_VERSION_ENV], "given")
 
     def test_a_release_file_a_command_reads_is_passed_by_its_path_under_the_platform_root(self):
-        # The HUB titles lane's endpoint catalog: the release's file (the binary does not compile it in).
-        lane = LANES["building_register_titles_collect"]
+        # The transactions' source contract: the release's file (the binary does not compile it in).
+        lane = LANES["rt_molit_real_transaction_silver"]
         env = collect_lane.environment(lane, Vendor().answer, "postgres://x", {}, pathlib.Path(tempfile.gettempdir()),
                                        "refresh")
-        catalog = pathlib.Path(env[f"{lane['env_prefix']}_ENDPOINT_CATALOG_PATH"])
-        self.assertEqual(catalog, collect_lane.PLATFORM_ROOT / "contracts" / "public-source-endpoint-catalog.v1.json")
+        contract = pathlib.Path(env[f"{lane['env_prefix']}_SOURCE_CONTRACT"])
+        self.assertEqual(contract, collect_lane.PLATFORM_ROOT / lane["platform_files"]["SOURCE_CONTRACT"])
         # ...and the code location's image carries it (W121: the pairing rules were in the release, not the image).
         dockerfile = (collect_lane.PLATFORM_ROOT / "orchestration" / "deploy" / "Dockerfile.aws").read_text("utf-8")
         copied = [source for line in dockerfile.replace("\\\n", " ").splitlines()

@@ -25,10 +25,10 @@ use crate::{
         live_write_bronze_streaming_object_storage_from_env,
     },
     content_spool::SpoolDir,
-    mode::releases::{distinct, newest_first, receive, within, Listed, Spool},
+    mode::releases::{distinct, newest_first, receive, within, Catalogue, Listed, Spool},
     run::waits_for_the_owner,
     seen::Seen,
-    sources::{self, Make},
+    sources,
     spec::{Dataset, Limits, Spec},
 };
 
@@ -64,15 +64,16 @@ struct Shelf<'a> {
 
 struct Lane {
     spec: Spec,
-    make: Make,
+    from: Box<dyn Catalogue>,
     pool: PgPool,
 }
 
 impl Lane {
     async fn from_env() -> anyhow::Result<Self> {
         let (spec, make) = sources::named(&settings::required(&format!("{PREFIX}_SOURCE"))?)?;
+        let from = make.catalogue(&spec)?;
         let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
-        Ok(Self { spec, make, pool })
+        Ok(Self { spec, from, pool })
     }
 
     /// The lane's datasets, or only those of `named` when it names any of them (the lane may have changed since).
@@ -99,7 +100,7 @@ impl Lane {
         for dataset in datasets {
             shelves.push(Shelf {
                 dataset,
-                files: self.make.catalogue(&self.spec, dataset)?.list().await?,
+                files: self.from.list(dataset).await?,
                 seen: Seen::load(&self.pool, &self.spec.bronze_source(dataset)?).await?,
             });
         }
@@ -156,7 +157,11 @@ fn planned(
         .iter()
         .copied()
         .partition(|named| named.file.by_agent);
-    let direct = within(&direct, limits.new_bytes_per_run, |named| named.file);
+    let direct = within(
+        &direct,
+        limits.new_bytes_per_run.unwrap_or(u64::MAX),
+        |named| named.file,
+    );
     let agent = &agent[..by_agent.min(agent.len())];
     let largest = agent
         .iter()
@@ -323,7 +328,7 @@ async fn received(
             .collect();
         let missed = release_files(
             &lane.spec,
-            lane.make,
+            lane.from.as_ref(),
             shelf.dataset,
             &lacked,
             &lane.pool,
@@ -345,7 +350,7 @@ async fn received(
 /// The store may not be written, the spool cannot be made, or the provider does not let the collector in.
 pub async fn release_files(
     spec: &Spec,
-    make: Make,
+    from: &dyn Catalogue,
     dataset: &Dataset,
     files: &[Listed],
     pool: &PgPool,
@@ -360,8 +365,7 @@ pub async fn release_files(
     };
     let seen = Seen::load(pool, &spec.bronze_source(dataset)?).await?;
     let mut out = Bronze::new(spec, dataset, seen, &ledger, storage.as_ref(), Utc::now());
-    let from = make.catalogue(spec, dataset)?;
-    receive(files, from.as_ref(), &spool, &mut out).await
+    receive(files, from, &spool, &mut out).await
 }
 
 /// Measures the ZIPs of `sources` not measured yet.

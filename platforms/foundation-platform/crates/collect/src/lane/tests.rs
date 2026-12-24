@@ -10,6 +10,7 @@ fn listed(id: &str, day: Option<u32>, bytes: u64, by_agent: bool) -> Listed {
         edition: String::new(),
         bytes,
         by_agent,
+        once: false,
     }
 }
 
@@ -37,8 +38,9 @@ async fn a_plan_takes_what_one_run_may_and_reports_all_that_bronze_lacks() -> an
         },
     ];
     let limits = Limits {
-        new_bytes_per_run: 15,
+        new_bytes_per_run: Some(15),
         agent_file_bytes: 90,
+        format: None,
     };
     let plan = planned(&spec, &shelves, limits, 1)?;
     assert_eq!(plan["files"], json!(["B-1-20990109"]));

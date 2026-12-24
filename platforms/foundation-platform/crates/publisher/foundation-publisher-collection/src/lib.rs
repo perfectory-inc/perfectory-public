@@ -27,8 +27,6 @@
 //! APIs): plans, ledgers, page and bulk ingest, rate control, provider acquisition and Bronze
 //! catalog recovery. It depends on `foundation-publisher-core` and on no other lane.
 
-use foundation_publisher_core::public_data_control_support;
-
 // The Bronze landing is the collection engine's; the sources that have not moved there reach it by these names.
 #[cfg(any(test, feature = "test-fixtures"))]
 pub use collect::recording_ledger;
@@ -38,10 +36,6 @@ pub use collect::{
 };
 
 pub mod bronze_schema_profile;
-/// One hub.go.kr bulk collection job (an endpoint's own_job) in one command: plan, ingest, members.
-pub mod building_hub_bulk_collect;
-pub mod building_hub_bulk_collection_plan;
-pub mod building_hub_bulk_ingest;
 pub mod page_collector;
 pub mod provider_acquisition_import;
 pub mod vworld_cadastral_silver_shard_export;

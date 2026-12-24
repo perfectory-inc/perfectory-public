@@ -1,6 +1,8 @@
 //! V-World 데이터셋 파일: a dataset's page lists its files, and a signed-in session downloads them. The files over about
 //! 500 MB come only through the site's own download agent.
 
+use std::collections::BTreeMap;
+
 use anyhow::{ensure, Context as _};
 use async_trait::async_trait;
 use chrono::NaiveDate;
@@ -18,7 +20,7 @@ use tokio::sync::OnceCell;
 
 use crate::{
     mode::releases::{Body, Catalogue, Listed},
-    spec::{Dataset, Releases, Spec},
+    spec::{Dataset, Spec},
     vworld_credentials::{vworld_password_name, vworld_username_name, VWorldLoginSettings},
 };
 
@@ -33,21 +35,18 @@ const PNU_CHANGE_CONTRACT: &str = include_str!(
     "../../../../datasets/gold/lineage-stewardship/vworld-parcel-number-change-history.contract.json"
 );
 
-/// The files of `dataset`, listed and given at `spec.base_url`.
+/// The files of the site at `spec.base_url`.
 ///
 /// # Errors
-/// The dataset is not one of releases, or what names its files does not read.
-pub fn of_dataset(spec: &Spec, dataset: &Dataset) -> anyhow::Result<Box<dyn Catalogue>> {
-    let names = if dataset.slug == "parcel_number_change_history" {
-        known_names(PNU_CHANGE_CONTRACT)?
-    } else {
-        Vec::new()
-    };
-    Ok(Box::new(Page {
+/// What names the files of the PNU change history does not read.
+pub fn of_source(spec: &Spec) -> anyhow::Result<Box<dyn Catalogue>> {
+    Ok(Box::new(Site {
         base_url: spec.base_url.clone(),
         user_agent: spec.user_agent.clone(),
-        listed: dataset.releases()?.clone(),
-        names,
+        names: BTreeMap::from([(
+            "parcel_number_change_history",
+            known_names(PNU_CHANGE_CONTRACT)?,
+        )]),
         session: OnceCell::new(),
     }))
 }
@@ -66,18 +65,17 @@ fn known_names(contract: &str) -> anyhow::Result<Vec<Regex>> {
         .collect()
 }
 
-/// One dataset's page.
-struct Page {
+/// The site, a page a dataset.
+struct Site {
     base_url: String,
     user_agent: String,
-    listed: Releases,
-    /// What every file is called; none when any name will do.
-    names: Vec<Regex>,
+    /// What every file of a dataset is called, when not any name will do.
+    names: BTreeMap<&'static str, Vec<Regex>>,
     /// The client that signed in.
     session: OnceCell<VWorldDatasetFileClient>,
 }
 
-impl Page {
+impl Site {
     fn client(&self, cookie_header: Option<String>) -> anyhow::Result<VWorldDatasetFileClient> {
         Ok(VWorldDatasetFileClient::new(&VWorldDatasetFileConfig {
             base_uri: self.base_url.clone(),
@@ -89,28 +87,26 @@ impl Page {
 }
 
 #[async_trait]
-impl Catalogue for Page {
-    async fn list(&self) -> anyhow::Result<Vec<Listed>> {
+impl Catalogue for Site {
+    async fn list(&self, dataset: &Dataset) -> anyhow::Result<Vec<Listed>> {
+        let page = dataset.releases()?;
+        let names = self.names.get(dataset.slug.as_str());
         let files = self
             .client(None)?
             .fetch_dataset_file_inventory(&VWorldDatasetFileInventorySelector {
-                svc_cde: self.listed.service.clone(),
-                ds_id: self.listed.pk.clone(),
-                listed_from: self.listed.listed_from.clone(),
+                svc_cde: page.service.clone(),
+                ds_id: page.pk.clone(),
+                listed_from: page.listed_from.clone(),
             })
             .await
-            .with_context(|| {
-                format!("failed to list {}/{}", self.listed.service, self.listed.pk)
-            })?;
+            .with_context(|| format!("failed to list {}/{}", page.service, page.pk))?;
         files
             .into_iter()
             .map(|file| {
                 ensure!(
-                    self.names.is_empty()
-                        || self
-                            .names
-                            .iter()
-                            .any(|name| name.is_match(&file.provider_file_name)),
+                    names.is_none_or(|names| names
+                        .iter()
+                        .any(|name| name.is_match(&file.provider_file_name))),
                     "the list names {:?}, a file the contract does not know",
                     file.provider_file_name
                 );
@@ -194,6 +190,7 @@ fn listed(row: VWorldDatasetFileInventoryItem) -> anyhow::Result<Listed> {
         edition: row.base_ym,
         bytes: row.size_kib.saturating_mul(1024),
         by_agent: row.download_kind == VWorldDatasetFileKind::SelectionArchive,
+        once: false,
     })
 }
 
