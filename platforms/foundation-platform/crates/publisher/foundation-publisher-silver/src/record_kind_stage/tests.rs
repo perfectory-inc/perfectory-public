@@ -271,6 +271,51 @@ fn a_partial_run_names_the_pnus_whose_sites_or_parcels_changed() -> anyhow::Resu
     Ok(())
 }
 
+/// A number the ledgers held without a parcel on the map gets its place later: a partial run builds that
+/// number alone, and its row beside the base's rows is what the whole build leaves.
+#[test]
+fn a_number_placed_later_is_built_alone_and_as_the_whole_build_has_it() -> anyhow::Result<()> {
+    const LATER: &str = "9999910100100020000";
+    let connection = Connection::open_in_memory()?;
+    let read = |suffix: &str| {
+        crate::kind_versions_stage::read_for_test(&REGISTER_MASTERS, &connection, EDITION, suffix)
+    };
+    let build = |all: bool| -> anyhow::Result<Vec<(String, String, i64, String)>> {
+        REGISTER_MASTERS.build(
+            &connection,
+            all,
+            "999990000000000001",
+            "2099-01-03T00:00:00Z",
+        )?;
+        built(&connection)
+    };
+    load(&connection, &sites())?;
+    connection.execute_batch(&format!(
+        "DELETE FROM gold_place_id_registry WHERE place_id = '{LATER}';"
+    ))?;
+    read("_old")?;
+    read("")?;
+    let mut rows = build(true)?;
+    assert!(rows.iter().all(|row| row.0 != LATER));
+    connection.execute_batch(&format!(
+        "{} INSERT INTO gold_place_id_bridge VALUES ('parcel', '99', '{LATER}', '{LATER}', \
+           '2099-02-01', NULL, 'synthetic-release', TIMESTAMP '2099-02-01');",
+        crate::place_id_join::test_place_rows("current", &[LATER])
+    ))?;
+    read("")?;
+    assert_eq!(
+        crate::kind_versions_stage::changed_for_test(&REGISTER_MASTERS, &connection)?,
+        1
+    );
+    let alone = build(false)?;
+    let numbers: Vec<&str> = alone.iter().map(|row| row.0.as_str()).collect();
+    assert_eq!(numbers, [LATER]);
+    rows.extend(alone);
+    rows.sort();
+    assert_eq!(rows, build(true)?);
+    Ok(())
+}
+
 /// The demolition reports remove duplicates and rank on the provider's text and trim only what the
 /// document writes (`building_demolition_silver_to_gold.py`): a report padded with spaces is another
 /// report than the same one unpadded, and both are written trimmed.

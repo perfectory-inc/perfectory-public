@@ -5,10 +5,11 @@
 //! - a number has no document, or a document's own number does not find it;
 //! - a number the served bundle answers is gone and nothing says why: what is gone is counted by
 //!   시도 and reason (merged, split, struck from the ledger, not in the ledger), and only a number whose
-//!   last parcel no longer stands has one;
-//! - a listing on sale or under review stands on a number the bundle does not answer. A listing whose
-//!   number the listing service never found a place for is counted and refuses nothing: a member writes
-//!   that number, and one that names no parcel would otherwise hold back every bundle.
+//!   last parcel no longer stands has one.
+//!
+//! A listing on sale or under review whose number the bundle does not answer refuses nothing: one listing
+//! never holds back the nation's documents. It is reported with why its number is gone. A number a
+//! renumbering replaced is still answered, so its listing is none of them.
 
 use std::{collections::BTreeMap, path::Path};
 
@@ -29,6 +30,8 @@ use lakehouse_infrastructure::{reader_tag, SnapshotPin};
 pub(crate) const PREFIX: &str = "FOUNDATION_PLATFORM_PARCEL_NUMBER_GATE_";
 /// The reason of a number that is gone with none.
 const UNEXPLAINED: &str = "까닭 없음";
+/// Why a listing's number is unanswered when the served bundle does not answer it either.
+const NEVER_SERVED: &str = "앞 묶음에도 없음";
 /// How many numbers a refusal names.
 const NAMED: usize = 5;
 
@@ -56,9 +59,8 @@ struct Found {
     /// 시도 -> reason -> numbers gone since the served bundle.
     gone: BTreeMap<String, BTreeMap<String, u64>>,
     unexplained: Vec<String>,
-    listings_without_document: Vec<String>,
-    /// Numbers of listings that never had a place, unanswered as before.
-    listings_never_placed: u64,
+    /// The listings whose number the bundle does not answer: listing, number, reason.
+    listings_unanswered: Vec<(String, String, String)>,
 }
 
 impl Found {
@@ -73,10 +75,6 @@ impl Found {
             (
                 "numbers the served bundle answers are gone with no reason",
                 &self.unexplained,
-            ),
-            (
-                "numbers a listing stands on have no document",
-                &self.listings_without_document,
             ),
         ] {
             ensure!(
@@ -110,7 +108,7 @@ fn count(connection: &Connection, table: &str) -> anyhow::Result<u64> {
 }
 
 /// Compares `numbers` and `documents` (pnu, place_id, place_unit), `before` (pnu) and `listings`
-/// (pnu, placed).
+/// (listing_id, pnu).
 /// `explain` fills `holders` (pnu, status) and `sentences` (pnu, reason) of the numbers in
 /// `lost(pnu)`, and is asked only when one is lost.
 fn compare(
@@ -157,14 +155,14 @@ fn compare(
             connection,
             &format!("SELECT pnu FROM gone WHERE reason = '{UNEXPLAINED}' ORDER BY pnu"),
         )?,
-        listings_without_document: keys(
-            connection,
-            "SELECT DISTINCT pnu FROM listings ANTI JOIN numbers USING (pnu) WHERE placed ORDER BY pnu",
-        )?,
-        listings_never_placed: count(
-            connection,
-            "(SELECT DISTINCT pnu FROM listings ANTI JOIN numbers USING (pnu) WHERE NOT placed)",
-        )?,
+        listings_unanswered: connection
+            .prepare(&format!(
+                "SELECT listing_id, pnu, coalesce(reason, '{NEVER_SERVED}') \
+                 FROM (FROM listings ANTI JOIN numbers USING (pnu)) LEFT JOIN gone USING (pnu) \
+                 ORDER BY listing_id"
+            ))?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect::<Result<_, _>>()?,
     })
 }
 
@@ -198,12 +196,11 @@ fn contract_of(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
         .with_context(|| format!("no lakehouse contract for {table}"))
 }
 
-/// The numbers of the listings on sale or under review, each with whether the listing service found its
-/// place.
-async fn listed_numbers() -> anyhow::Result<Vec<(String, bool)>> {
+/// The listings on sale or under review, each with its number.
+async fn listed_numbers() -> anyhow::Result<Vec<(String, String)>> {
     let pool = ledger_pool::connect(&settings::required("DATABASE_URL")?).await?;
     sqlx::query_as(
-        "SELECT DISTINCT primary_pnu, place_id IS NOT NULL FROM listing.listing_current \
+        "SELECT listing_id::text, primary_pnu FROM listing.listing_current \
          WHERE status IN ('in_review', 'published') AND primary_pnu IS NOT NULL",
     )
     .fetch_all(&pool)
@@ -273,14 +270,14 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     };
     connection.execute_batch(&format!(
         "CREATE TABLE numbers AS {}; CREATE TABLE documents AS {}; CREATE TABLE before AS {served}; \
-         CREATE TABLE listings (pnu VARCHAR, placed BOOLEAN);",
+         CREATE TABLE listings (listing_id VARCHAR, pnu VARCHAR);",
         current(connection, &GOLD_PLACE_NUMBER, baking(numbers_at), &placed, "TRUE")?,
         current(connection, gold, baking(gold_at), &placed, "TRUE")?,
     ))?;
-    for (pnu, placed) in &listings {
+    for (listing, pnu) in &listings {
         connection.execute(
             "INSERT INTO listings VALUES (?, ?)",
-            foundation_publisher_silver::duckdb::params![pnu, placed],
+            foundation_publisher_silver::duckdb::params![listing, pnu],
         )?;
     }
     let found = compare(connection, |connection| {
@@ -323,11 +320,18 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     std::fs::write(&summary, serde_json::to_vec(&found)?)
         .with_context(|| format!("cannot write {summary}"))?;
     println!(
-        "{} numbers of {} documents; gone since the served bundle: {}; numbers of listings that never had a place: {}",
+        "{} numbers of {} documents; gone since the served bundle: {}; listings on a number it does not answer: {} {}",
         found.numbers,
         found.documents,
         serde_json::to_string(&found.gone)?,
-        found.listings_never_placed
+        found.listings_unanswered.len(),
+        serde_json::to_string(
+            &found
+                .listings_unanswered
+                .iter()
+                .take(NAMED)
+                .collect::<Vec<_>>()
+        )?
     );
     found.hold()
 }
@@ -341,7 +345,7 @@ mod tests {
         connection.execute_batch(&format!(
             "CREATE TABLE numbers (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR); \
              CREATE TABLE documents (pnu VARCHAR, place_id VARCHAR, place_unit VARCHAR); \
-             CREATE TABLE before (pnu VARCHAR); CREATE TABLE listings (pnu VARCHAR, placed BOOLEAN); \
+             CREATE TABLE before (pnu VARCHAR); CREATE TABLE listings (listing_id VARCHAR, pnu VARCHAR); \
              INSERT INTO documents VALUES ('9999900000100010000', 'a', '9999900000'); \
              INSERT INTO numbers VALUES ('9999900000100010000', 'a', '9999900000'), \
                ('9999900000100020000', 'a', '9999900000'); {sql}"
@@ -400,19 +404,29 @@ mod tests {
     }
 
     #[test]
-    fn a_listing_keeps_its_number() -> anyhow::Result<()> {
-        let on = |pnu: &str, placed: bool| -> anyhow::Result<Found> {
-            compare(
-                &stage(&format!("INSERT INTO listings VALUES ('{pnu}', {placed});"))?,
-                |_| Ok(()),
-            )
-        };
-        on("9999900000100020000", true)?.hold()?;
-        assert!(on("9999900000100090000", true)?.hold().is_err());
-        // A number its writer made up holds no bundle back.
-        let made_up = on("9999900000100090000", false)?;
-        made_up.hold()?;
-        assert_eq!(made_up.listings_never_placed, 1);
+    fn a_listing_whose_number_is_gone_is_reported_and_holds_no_bundle_back() -> anyhow::Result<()> {
+        // `l1` stands on the number a one-to-one renumbering replaced, `l2` on a merged one, `l3` on one never answered.
+        let found = compare(
+            &stage(
+                "INSERT INTO before VALUES ('9999900000100020000'), ('9999900000100050000'); \
+                 INSERT INTO listings VALUES ('l1', '9999900000100020000'), \
+                   ('l2', '9999900000100050000'), ('l3', '9999900000100090000');",
+            )?,
+            |connection| {
+                connection.execute_batch(
+                    "INSERT INTO holders VALUES ('9999900000100050000', 'historic'); \
+                     INSERT INTO sentences VALUES ('9999900000100050000', '1번에 합병되어 말소');",
+                )?;
+                Ok(())
+            },
+        )?;
+        found.hold()?;
+        let reported: Vec<(&str, &str)> = found
+            .listings_unanswered
+            .iter()
+            .map(|(listing, _, reason)| (listing.as_str(), reason.as_str()))
+            .collect();
+        assert_eq!(reported, [("l2", "합쳐짐"), ("l3", NEVER_SERVED)]);
         Ok(())
     }
 }
