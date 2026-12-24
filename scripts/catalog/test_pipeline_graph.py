@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unittest
 
 from pipeline_graph import reconcile_inputs, TAKEOVER_VIA, CONTRACTS, ENDPOINTS, FOUNDATION, GRAPH, ROOT, load_json, migration_tables
 
@@ -56,7 +57,12 @@ def drop_place_id_bridge_edge(graph: dict) -> None:
     graph["edges"] = [e for e in graph["edges"] if e["id"] != "gold-place-id-bridge-to-gold-parcel-court-auction"]
 
 
-def main() -> None:
+class TheGraphCoversEveryDataset(unittest.TestCase):
+    def test_every_planted_fault_is_refused(self) -> None:
+        plant_faults()
+
+
+def plant_faults() -> None:
     baseline = load_json(ROOT / GRAPH)
     with tempfile.TemporaryDirectory(prefix="pipeline-graph-self-test-") as temporary:
         root = Path(temporary)
@@ -234,4 +240,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    unittest.main()
