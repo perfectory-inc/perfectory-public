@@ -90,8 +90,9 @@ locals {
     # mail's arguments with it, the address and the reset code included (v4.23.2 internal/i18n/translator.go).
     { name = "ZITADEL_LOG_LEVEL", value = "error" },
     # The stored passwords it opens, beside the kind it makes: all are off by default, and a kind it does not know refuses
-    # its owner. Both stay on, so a sign-in works before and after the kind it makes changes, and after a roll back.
-    { name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_VERIFIERS", value = "bcrypt,argon2" },
+    # its owner. The first two stay on, so a sign-in works before and after the kind it makes changes, and after a roll
+    # back; pbkdf2 is what a member brought over from the old login has until their next sign-in.
+    { name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_VERIFIERS", value = "bcrypt,argon2,pbkdf2" },
     # New passwords, and an older one at its next sign-in, are stored as argon2id at OWASP's least (19 MiB, 2, 1).
     { name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_ALGORITHM", value = "argon2id" },
     { name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_MEMORY", value = "19456" },
