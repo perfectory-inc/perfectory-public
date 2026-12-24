@@ -23,7 +23,7 @@
 | 캐시 | **moka (L1) + Valkey (L2)** | |
 | 검색 | **PostgreSQL FTS** (Phase 1) → **Meilisearch** (Phase 3) | |
 | 임베딩 | **Gemini Embedding 2 + pgvector** (Phase 3+) | |
-| 모노레포 | **Cargo workspace + pnpm + Turborepo** | |
+| 모노레포 | **Cargo workspace + pnpm workspace** | |
 | 코드 스타일 | **Biome v2.4** (단독, 보안은 Semgrep+Snyk+gitleaks) | |
 | 본인인증 | **NICE 평가정보** (도입 시점은 sub-project 3) | |
 

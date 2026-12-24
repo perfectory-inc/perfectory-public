@@ -10,21 +10,20 @@
     "pnpm": "12.21.0"
   },
   "scripts": {
-    "build": "turbo run build",
-    "dev": "turbo run dev",
+    "build": "pnpm --filter @gongzzang/web run build",
+    "dev": "pnpm --filter @gongzzang/web run dev",
     "lint": "biome check . && knip",
     "lint:fix": "biome check --write .",
     "format": "biome format --write .",
-    "typecheck": "turbo run typecheck",
-    "test": "turbo run test",
-    "clean": "turbo run clean && rimraf node_modules **/node_modules"
+    "typecheck": "pnpm -r --filter \"@gongzzang/*\" run typecheck",
+    "test": "pnpm --filter @gongzzang/web run test",
+    "clean": "rimraf node_modules **/node_modules"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.12",
     "knip": "^6.57.0",
     "markdownlint-cli2": "^0.23.2",
     "rimraf": "^6.1.3",
-    "turbo": "2.10.12",
     "typescript": "5.9.3"
   }
 }

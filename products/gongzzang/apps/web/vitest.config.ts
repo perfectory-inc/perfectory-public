@@ -22,7 +22,7 @@ export default defineConfig({
       {
         extends: true,
         test: {
-          // The CI unit step (`pnpm turbo test` -> `vitest run --project unit`):
+          // The CI unit step (`pnpm run test` -> `vitest run --project unit`):
           // deterministic, mocked, no backing services.
           name: "unit",
           environment: "happy-dom",

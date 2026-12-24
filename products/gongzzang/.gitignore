@@ -10,7 +10,6 @@
 # === Node / pnpm / TS ===
 node_modules/
 .pnpm-store/
-.turbo/
 dist/
 build/
 .next/
