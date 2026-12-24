@@ -107,6 +107,11 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
             UuidAction(&["decide"]),
         ],
     ),
+    // The public record of a parcel a listing leaves out: its number and area.
+    (
+        Method::GET,
+        &[Literal("places"), Uuid, Literal("building-sites")],
+    ),
 ];
 
 /// The member service's terms: the browser asks `/api/member/<path>` and only these are relayed to
@@ -403,6 +408,11 @@ mod tests {
             &Method::POST,
             &format!("review/reports/{ID}:decide")
         ));
+        assert!(listing_allowed(
+            &Method::GET,
+            &format!("places/{ID}/building-sites")
+        ));
+        assert!(!listing_allowed(&Method::GET, &format!("places/{ID}")));
         assert!(
             !listing_allowed(&Method::POST, &format!("listings/{ID}/reports")),
             "reporting is a member's"

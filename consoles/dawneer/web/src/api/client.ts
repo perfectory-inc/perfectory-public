@@ -44,6 +44,11 @@ export type Listing = ListingComponents["schemas"]["Listing"];
 /** One listing's newest version for a reviewer, with the business that listed it (null unless direct). */
 export type ReviewedListing =
 	ListingOperations["reviewListing"]["responses"][200]["content"]["application/json"];
+/** What the review reads of a place's public `building-sites` record. */
+export interface PlaceParcel {
+	pnu: string;
+	area_m2?: number | null;
+}
 /** The review queue: listings waiting for review, oldest submission first. */
 export type ReviewListingPage =
 	ListingOperations["reviewListings"]["responses"][200]["content"]["application/json"];
@@ -394,6 +399,15 @@ export class DawneerClient {
 	reviewListing(listingId: string): Promise<ReviewedListing> {
 		return this.call(
 			`review/listings/${encodeURIComponent(listingId)}`,
+			{},
+			"listing",
+		);
+	}
+
+	/** The parcel of a place by today's number, with its area (m²). */
+	parcelOfPlace(placeId: string): Promise<PlaceParcel> {
+		return this.call(
+			`places/${encodeURIComponent(placeId)}/building-sites`,
 			{},
 			"listing",
 		);

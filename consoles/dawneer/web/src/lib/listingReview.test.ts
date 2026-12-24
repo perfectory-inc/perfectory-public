@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Listing } from "../api/client";
-import { descriptionText, offeredText, priceText, refusalMessage } from "./listingReview";
+import { descriptionText, leftOutText, offeredText, priceText, refusalMessage } from "./listingReview";
 
 const base = {
   listing_id: "00000000-0000-7000-8000-000000000001",
@@ -26,9 +26,8 @@ describe("listing review labels", () => {
     expect(text({ scope: "part", assets: [part, unit] })).toBe("호실·일부: 건물 일부 지하 1층·1층 84㎡ B1, 호실");
     expect(text({ scope: "building_only", assets: [building] })).toBe("건물만 (땅 제외): 건물");
     expect(text({ scope: "all", assets: [building, building] })).toBe("땅과 건물 전부: 건물 2개");
-    expect(text({ scope: "all", assets: [building], excluded_place_ids: ["p_2"] })).toBe(
-      "땅과 건물 전부: 건물 (건물이 선 필지 가운데 1개는 뺌: p_2)",
-    );
+    expect(leftOutText({ pnu: "9999930100100120003", area_m2: 1000.5 })).toBe("9999930100 12-3 · 1,000.5㎡");
+    expect(leftOutText({ pnu: "9999930100100120003", area_m2: null })).toBe("9999930100 12-3 · 넓이 모름");
     expect(text({ scope: "all", deal_type: "lease", assets: [building] })).toBe("건물 전부: 건물");
     expect(text({ assets: [building] })).toBe("답 없음: 건물");
     expect(text({ scope: "all", category: "land", assets: [{ asset_type: "land" }] })).toBe("토지");

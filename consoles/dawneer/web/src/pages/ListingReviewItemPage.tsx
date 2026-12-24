@@ -1,4 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+	useMutation,
+	useQueries,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient, Listing, ReviewedListing } from "../api/client";
@@ -7,6 +12,7 @@ import {
 	ASSET_TYPE_LABEL,
 	CATEGORY_LABEL,
 	descriptionText,
+	leftOutText,
 	LISTING_STATUS_LABEL,
 	offeredText,
 	priceText,
@@ -26,6 +32,35 @@ const documentsMessage = (error: unknown) =>
 			? "사무소 확인 역할(BrokerVerifier)이 없어 서류를 열 수 없습니다."
 			: `서류를 열지 못했습니다(${error.status}): ${error.message}`
 		: String((error as Error)?.message ?? error);
+
+/** The parcels under the buildings that the seller keeps, each by its number and area. */
+function LeftOut({
+	client,
+	places,
+}: {
+	client: DawneerClient;
+	places: readonly string[];
+}) {
+	const reads = useQueries({
+		queries: places.map((place) => ({
+			queryKey: ["place-parcel", place],
+			queryFn: () => client.parcelOfPlace(place),
+		})),
+	});
+	return (
+		<ul>
+			{places.map((place, at) => (
+				<li key={place}>
+					{reads[at]?.data
+						? leftOutText(reads[at].data)
+						: reads[at]?.isError
+							? `지번을 불러오지 못했습니다 (장소 ${place})`
+							: "불러오는 중…"}
+				</li>
+			))}
+		</ul>
+	);
+}
 
 /** One listing's newest version: what the seller wrote, and publish or reject at exactly that version. */
 export function ListingReviewItemPage({
@@ -107,6 +142,14 @@ export function ListingReviewItemPage({
 				<dd className="whitespace-pre-line">{description || "—"}</dd>
 				<dt className="text-slate-500">내놓는 것</dt>
 				<dd>{offeredText(data)}</dd>
+				{data.excluded_place_ids && (
+					<>
+						<dt className="text-slate-500">빼고 파는 땅</dt>
+						<dd>
+							<LeftOut client={client} places={data.excluded_place_ids} />
+						</dd>
+					</>
+				)}
 			</dl>
 
 			{data.transaction_method === "direct" && (

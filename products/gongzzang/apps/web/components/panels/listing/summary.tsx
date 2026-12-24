@@ -13,7 +13,7 @@ import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { parcelMediaStore } from "@/lib/api/public-auction";
 import { optionsOf } from "@/lib/listings/asset-fields";
 import { formatAreaM2, formatAreaPyeong, formatPriceKrw } from "@/lib/listings/format";
-import { useListingLand } from "@/lib/listings/land";
+import { type Lot, useListingLand } from "@/lib/listings/land";
 import { useLandWords, useOfferedBadges, useOfferedParts } from "@/lib/listings/offered";
 import { optionRows } from "@/lib/listings/options";
 import {
@@ -52,7 +52,7 @@ export function ListingSummaryCard({
   const landWords = useLandWords();
   const pnu = data?.primary_pnu ?? null;
   const parcel = useQuery({ ...parcelQuery(pnu ?? ""), enabled: pnu !== null });
-  const landRow = useLandRow(data);
+  const landRows = useLandRows(data);
   // The panel renders "empty" for a null listing before it reaches here.
   if (!data) return null;
   const kind = data.category
@@ -67,7 +67,7 @@ export function ListingSummaryCard({
     data,
     price,
     landWords(data),
-    landRow.row,
+    landRows.rows,
     (key, values) => t(key, values),
     (key) => tListings(key),
   );
@@ -82,7 +82,7 @@ export function ListingSummaryCard({
         <SignedListingPhotos id={data.listing_id} alt={kind} />
       )}
       <ListingHeader data={data} kind={kind} price={price} address={address} />
-      <ReadsFailed what={tPanels("parcel.errors.loadFailed")} reads={landRow.reads} />
+      <ReadsFailed what={tPanels("parcel.errors.loadFailed")} reads={landRows.reads} />
       <Rows
         rows={
           lacksBuilding(data)
@@ -328,10 +328,12 @@ function AssetOptions({ asset }: { asset: Asset }) {
  * The land under the listing, its buildings' other parcels too. Of a listing that offers no land, or a part, it is the
  * land the building stands on, not what is offered.
  */
-function useLandRow(data: Listing | null) {
+function useLandRows(
+  data: Listing | null,
+): Pick<ReturnType<typeof useListingLand>, "reads"> & { rows: Row[] } {
   const t = useTranslations("listings.detail");
   const { land, parcels, reads, unread } = useListingLand(data);
-  if (!data || land?.named_m2 == null) return { reads, row: null };
+  if (!data || land?.named_m2 == null) return { reads, rows: [] };
   const offered =
     data.scope === "all" ||
     (!data.scope &&
@@ -345,15 +347,36 @@ function useLandRow(data: Listing | null) {
       : count > 1
         ? t("areaOf", { area: words(land.total_m2), count })
         : words(land.total_m2);
-  const value = [
-    area,
-    others > 0 && land.total_m2 === null && t("areaOthers", { count: others }),
-    land.kept.length > 0 && t("areaKept", { count: land.kept.length }),
-  ];
-  return {
-    reads,
-    row: [t(offered ? "area" : "areaUnder"), value.filter(Boolean).join(" · ")] as const,
-  };
+  const value = [area, others > 0 && land.total_m2 === null && t("areaOthers", { count: others })];
+  const rows: Row[] = [[t(offered ? "area" : "areaUnder"), value.filter(Boolean).join(" · ")]];
+  if (land.kept.length > 0) rows.push([t("areaKept"), <KeptLots key="kept" lots={land.kept} />]);
+  return { reads, rows };
+}
+
+/** The parcels under the buildings that are not offered, each by its address and area. */
+function KeptLots({ lots }: { lots: readonly Lot[] }) {
+  return (
+    <ul>
+      {lots.map((lot) => (
+        <KeptLot key={lot.pnu} lot={lot} />
+      ))}
+    </ul>
+  );
+}
+
+function KeptLot({ lot: { pnu, area_m2 } }: { lot: Lot }) {
+  const mountain = useTranslations("panels.parcel.summary")("mountain");
+  const dong = useQuery(parcelQuery(pnu)).data?.legal_dong;
+  return (
+    <li>
+      <Facts
+        of={[
+          parcelAddress(pnu, dong?.name, mountain),
+          ...(area_m2 ? [`${formatAreaM2(area_m2)} · ${formatAreaPyeong(area_m2)}`] : []),
+        ]}
+      />
+    </li>
+  );
 }
 
 type Translate = (key: string, values?: Record<string, string>) => string;
@@ -363,7 +386,7 @@ function listingTerms(
   data: Listing,
   price: string,
   offered: string | null,
-  land: Row | null,
+  land: readonly Row[],
   t: Translate,
   tListings: Translate,
 ): Row[] {
@@ -372,7 +395,7 @@ function listingTerms(
   if (data.management_fee_krw) {
     rows.push([t("managementFee"), formatPriceKrw(data.management_fee_krw)]);
   }
-  if (land) rows.push(land);
+  rows.push(...land);
   if (data.transaction_method) {
     rows.push([
       t("transactionMethod"),

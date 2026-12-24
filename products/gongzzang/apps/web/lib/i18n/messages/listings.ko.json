@@ -240,7 +240,7 @@
       "areaOf": "{area} ({count}필지 합계)",
       "areaAlone": "적힌 주소만 {area}",
       "areaOthers": "외 {count}필지",
-      "areaKept": "건물이 선 {count}필지는 빠져요",
+      "areaKept": "빠지는 땅",
       "publishedAt": "게시",
       "updatedAt": "수정",
       "openParcel": "필지 정보 보기",

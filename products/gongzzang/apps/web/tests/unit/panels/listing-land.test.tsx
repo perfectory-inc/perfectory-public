@@ -65,8 +65,9 @@ async function landOfListing(changes: object, site: object = whole) {
   );
   const name = await screen.findByText(/^(토지 면적|건물이 선 땅)$/);
   const said = [name.textContent, name.nextElementSibling?.textContent];
+  const out = screen.queryByText("빠지는 땅")?.nextElementSibling?.textContent;
   cleanup();
-  return { said, asked: asked.some((url) => url.includes("/building-sites")) };
+  return { said, out, asked: asked.some((url) => url.includes("/building-sites")) };
 }
 
 afterEach(() => vi.unstubAllGlobals());
@@ -82,9 +83,11 @@ it("says the land its building stands on, each parcel once, and what of it is no
   for (const scope of ["building_only", "part"]) {
     expect((await landOfListing({ scope })).said).toEqual(["건물이 선 땅", together]);
   }
-  expect((await landOfListing({ excluded_place_ids: ["p_0013"] })).said[1]).toBe(
-    "330.5㎡ · 100.0평 · 건물이 선 1필지는 빠져요",
-  );
+  const { said, out } = await landOfListing({ excluded_place_ids: ["p_0013"] });
+  expect(said[1]).toBe("330.5㎡ · 100.0평");
+  // Which land it is, not only how many.
+  expect(out).toContain("13");
+  expect(out).toContain("1,000㎡ · 302.5평");
 });
 
 it("says the named parcel alone when another is not known, and asks nothing more of land", async () => {

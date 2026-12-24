@@ -1,5 +1,6 @@
 // What the listing review screens say about a listing version.
-import type { Listing } from "../api/client";
+import type { Listing, PlaceParcel } from "../api/client";
+import { formatPnu } from "./labels";
 
 export const LISTING_STATUS_LABEL: Record<Listing["status"], string> = {
   draft: "초안",
@@ -33,8 +34,7 @@ export function offeredText({
   category,
   deal_type,
   assets,
-  excluded_place_ids: kept = [],
-}: Pick<Listing, "scope" | "category" | "deal_type" | "assets" | "excluded_place_ids">): string {
+}: Pick<Listing, "scope" | "category" | "deal_type" | "assets">): string {
   const lines = assets.map(({ asset_type, part }) => {
     const floors = part?.floors
       ?.map(({ floor_kind, floor_number }) =>
@@ -51,8 +51,12 @@ export function offeredText({
     return count > 1 ? `${line} ${count}개` : line;
   });
   if (category === "land") return each.join(", ");
-  const offered = `${scope ? SCOPE_LABEL[deal_type][scope] : "답 없음"}: ${each.join(", ")}`;
-  return kept.length > 0 ? `${offered} (건물이 선 필지 가운데 ${kept.length}개는 뺌: ${kept.join(", ")})` : offered;
+  return `${scope ? SCOPE_LABEL[deal_type][scope] : "답 없음"}: ${each.join(", ")}`;
+}
+
+/** A parcel under the listing's buildings that it leaves out: its number and area, to hold against the deed. */
+export function leftOutText({ pnu, area_m2 }: PlaceParcel): string {
+  return `${formatPnu(pnu)} · ${area_m2 ? `${area_m2.toLocaleString("ko-KR")}㎡` : "넓이 모름"}`;
 }
 
 const won = (value: number | undefined) => (value === undefined ? "—" : `${value.toLocaleString("ko-KR")}원`);

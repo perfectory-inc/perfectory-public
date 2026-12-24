@@ -97,6 +97,11 @@
 			"path": "listings/00000000-0000-5000-8000-000000000001:publish"
 		},
 		{
+			"method": "GET",
+			"api": "listing",
+			"path": "places/00000000-0000-5000-8000-000000000001/building-sites"
+		},
+		{
 			"method": "POST",
 			"api": "listing",
 			"path": "listings/00000000-0000-5000-8000-000000000001:reject"
