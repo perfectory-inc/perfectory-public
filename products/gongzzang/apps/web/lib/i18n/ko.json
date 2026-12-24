@@ -232,7 +232,7 @@
     },
     "photos": {
       "legend": "사진",
-      "hint": "여러 장을 한 번에 고를 수 있어요. 첫 장이 대표 사진이에요 (JPEG·PNG·WebP).",
+      "hint": "여러 장을 한 번에 고를 수 있어요. 첫 장이 대표 사진이에요. JPEG, PNG, WebP 파일을 올릴 수 있어요.",
       "add": "사진 추가",
       "uploading": "{count}장 올리는 중...",
       "uploadError": "{name} 을(를) 올리지 못했어요",
@@ -257,9 +257,9 @@
       "sameAsBefore": "앞 건물과 같게",
       "cranes": {
         "add": "더하기",
-        "kind": "{n}번째 종류",
-        "capacity": "{n}번째 톤수",
-        "tons": "톤",
+        "kind": "종류",
+        "capacity": "정격 하중 (톤)",
+        "nth": "{n}번째 {what}",
         "remove": "{n}번째 빼기"
       }
     }

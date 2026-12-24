@@ -28,7 +28,13 @@ import { filled, type RegisterMasters } from "@/lib/api/register-masters";
 import type { RegulationZone, RegulationZones } from "@/lib/api/regulation-zones";
 import { jibunLabel, type SubParcelLink, type SubParcels } from "@/lib/api/sub-parcels";
 import { gasConnection } from "@/lib/api/utility";
-import { formatAreaM2, formatAreaPyeong, formatPriceKrw, UNITS } from "@/lib/listings/format";
+import {
+  formatArea,
+  formatAreaM2,
+  formatAreaPyeong,
+  formatPriceKrw,
+  UNITS,
+} from "@/lib/listings/format";
 import {
   ZONING_FAMILIES,
   ZONING_PENDING_LAYER_CODES,
@@ -36,6 +42,7 @@ import {
 } from "@/lib/map/zoning-families";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
+import { Facts } from "../facts";
 import { useBuildingWords } from "./building-words";
 import { ParcelCourtAuctionCard } from "./court-auction";
 import { ParcelListingsCard } from "./listings";
@@ -509,7 +516,7 @@ function characteristicRows(
   const area = c?.area_m2;
   return [
     [t("land.category"), c?.land_category ?? dash],
-    [t("land.area"), area != null ? `${formatAreaM2(area)} (${formatAreaPyeong(area)})` : dash],
+    [t("land.area"), area != null ? formatArea(area) : dash],
     [t("land.useSituation"), c?.land_use_situation ?? dash],
     [t("land.terrainHeight"), c?.terrain_height ?? dash],
     [t("land.terrainShape"), c?.terrain_shape ?? dash],
@@ -677,7 +684,9 @@ function BuildingsSection({
               return (
                 <li key={b.id} className="rounded-md border border-hairline px-3 py-2 text-body-sm">
                   <div className="font-semibold text-ink">{name}</div>
-                  <div className="text-muted">{facts}</div>
+                  <div className="text-muted">
+                    <Facts of={facts} />
+                  </div>
                 </li>
               );
             })}
