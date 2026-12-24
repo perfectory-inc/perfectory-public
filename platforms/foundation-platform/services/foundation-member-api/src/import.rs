@@ -717,15 +717,15 @@ pub async fn import(
             continue;
         }
         let mut tx = pool.begin().await?;
-        let left: Option<bool> = sqlx::query_scalar(
-            "SELECT left_at IS NOT NULL FROM member.member_current WHERE member_id = $1",
+        // One who left and came back here is theirs to decide, not the old service's again.
+        let left_once: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM member.member_version WHERE member_id = $1 AND left_at IS NOT NULL)",
         )
         .bind(member_id)
-        .fetch_optional(&mut *tx)
+        .fetch_one(&mut *tx)
         .await?;
-        if left == Some(false) {
-            ledger.request(member_id).await?;
-            if let Some(version) = erasure::append_leaving(&mut tx, member_id).await? {
+        if !left_once {
+            if let Some(version) = erasure::leave_in(&mut tx, ledger, member_id).await? {
                 audit(
                     &mut tx,
                     member_id,

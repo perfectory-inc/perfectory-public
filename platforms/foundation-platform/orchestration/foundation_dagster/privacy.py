@@ -1,19 +1,19 @@
 """The erasure run (owner 2026-12-19, items 13 and 16; config/privacy-retention.contract.json), in this code location:
 one daily asset, defined once the member service runs (member_api.service.desired_count > 0).
 
-`privacy/erasure` reads every request in the erasure ledger (the audit bucket, outside every database backup) and each
-day erases again every one whose `after_leave_days` have passed since the request, so a restored database or Zitadel
-loses what a leaving erased the first time the run follows the restore (the restore's runbook runs it before traffic
-comes back). A leaving still inside them is erased only the papers of the contract's `at_once`; the run holds it as left
-(a restore that took the leaving back would show the member again) and takes its listings down. One who asked not to wait
-is erased by a run a person starts with their id (`erase_now`, run_config), and each day again as any other erased one:
+`privacy/erasure` reads which members the erasure ledger (the audit bucket, outside every database backup) holds and each
+day makes the stores say again what it says of them, so a restored database or Zitadel loses what a leaving erased the
+first time the run follows the restore (the restore's runbook runs it before traffic comes back). What a member's newest
+record means is decided in one place, the member API's `erase`, under the member's lock: one who came back stays; one
+who left within `after_leave_days` is held as left and loses only the papers of the contract's `at_once`; one whose days
+are over is erased, every day again. One who asked not to wait is erased by a run a person starts with their id
+(`erase_now`, run_config), and each day again as any other erased one:
 
-1. the member API's `erase --at-once <document_type> --waiting <member_id>… <member_id…>` as the erasure role foundation_member_erase, deleting each one's data key
-   (member_api.contact_keys, so their contact opens in no backup either): takes every id as left (it
-   appends the leaving a restore took back), deletes its contact, interests, notifications and memberships, one JSON
-   line a member (`skipped: unknown` for an id the store never had), then ends the kinds the member store keeps after
-   a leaving once past their days and a closed listing's papers (file and rows) once it has been closed theirs
-   (`--keep <kind>=<days>`, kept(terms, "member")), every day, also with no leaving;
+1. the member API's `erase --after-leave-days <days> --at-once <document_type> <member_id…>` as the erasure role
+   foundation_member_erase: one JSON line a member (services/foundation-member-api erasure.rs `settle`), the erased ones'
+   data key (member_api.contact_keys, so their contact opens in no backup either) and papers deleted; then it ends the
+   kinds the member store keeps after a leaving once past their days and a closed listing's papers (file and rows) once
+   it has been closed theirs (`--keep <kind>=<days>`, kept(terms, "member")), every day, also with no leaving;
 2. the listing API's `erase-owner --keep dispute_record=<days> --keep listing_advertisement=<days> <member_id…>` as foundation_listing_eraser for
    every member who left, waiting or erased: closes each listing whose newest version is still open (a copy of it, status closed), so a
    restore's reopened listing closes again, then deletes every listing closed longer ago than its days with its outbox
@@ -30,10 +30,9 @@ is erased by a run a person starts with their id (`erase_now`, run_config), and 
    starts a one-off task beside its own Zitadel with its command fixed (infra/aws privacy.tf);
 4. a result per member under the ledger's results prefix when anything was deleted or none was written yet.
 
-While the contract's `privacy.erase.delete` is false a run counts what it would erase and changes nothing.
-
-A request with no result past its days and the deadline (after_leave_days + request_deadline_days) fails the run, which tells Slack, and so
-does an id the member store does not know: the ledger, not the database, says who left.
+The run does the rest and then fails, which tells Slack, for a member whose ledger did not answer (nothing of theirs
+changes), an id the member store does not know (the ledger, not the database, says who left) and an order to erase
+someone who came back. The contract's `privacy.erase.paused` stops it.
 """
 
 import datetime
@@ -74,32 +73,21 @@ def enabled(platform):
 
 
 def ledger(s3, bucket, ledger):
-    """({member_id: requested time} of every request, {member_id} with a result)."""
-    def keys(prefix):
-        for page in s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix):
-            for entry in page.get("Contents", []):
-                name = entry["Key"][len(prefix):]
-                if name.endswith(".json") and "/" not in name:
-                    yield name[:-len(".json")], entry["LastModified"]
+    """({member_id} the ledger holds records of, {member_id} with a result). What a record says is erase's to read."""
+    def pages(prefix):
+        return s3.get_paginator("list_objects_v2").paginate(Bucket=bucket, Prefix=prefix, Delimiter="/")
 
-    return dict(keys(ledger["requests_prefix"])), {member for member, _at in keys(ledger["results_prefix"])}
-
-
-def split(requests, early, now, days):
-    """(the members whose `days` since they asked to leave have passed or who are in `early`: erased already, or told
-    not to wait; the ones still waiting), each sorted. The ledger's time counts, so a restored database moves no one's day."""
-    limit = now - datetime.timedelta(days=days)
-    due = sorted(member for member, at in requests.items() if at <= limit or member in early)
-    return due, sorted(set(requests) - set(due))
+    members = set()
+    for page in pages(ledger["requests_prefix"]):
+        if page.get("Contents"):
+            raise RuntimeError(f"{ledger['requests_prefix']} holds an object under no member: not a record of the ledger")
+        members |= {each["Prefix"][len(ledger["requests_prefix"]):-1] for each in page.get("CommonPrefixes", [])}
+    results = {entry["Key"][len(ledger["results_prefix"]):].removesuffix(".json")
+               for page in pages(ledger["results_prefix"]) for entry in page.get("Contents", [])}
+    return members, results
 
 
-def overdue(requests, results, erased, now, days):
-    """The requests older than `days` that no run has finished: no result before this run, and not erased by it."""
-    limit = now - datetime.timedelta(days=days)
-    return sorted(member for member, at in requests.items() if at < limit and member not in results | erased)
-
-
-def run_config(lane, args, platform):
+def run_config(lane, args):
     """launch-run's run config of a run told to erase members before their days (`erase_now`, their ids, and `ordered_by`),
     else empty; ValueError when they are not such an order."""
     if not {"erase_now", "ordered_by"} & set(args):
@@ -107,8 +95,6 @@ def run_config(lane, args, platform):
     members, by = args.get("erase_now"), args.get("ordered_by")
     if f"{lane}_job" != JOB:
         raise ValueError("erase_now and ordered_by are privacy_erasure's")
-    if not platform["privacy"]["erase"]["delete"]:
-        raise ValueError("privacy.erase.delete is false: a run erases nobody")
     if not isinstance(members, list) or not members or not all(isinstance(each, str) for each in members):
         raise ValueError("erase_now is the ids of the members who left and asked to be erased now")
     if not isinstance(by, str) or not ORDERED_BY.match(by):
@@ -163,22 +149,28 @@ def member_papers(platform):
     return f"s3://{papers['bucket']}/{papers['prefix']}"
 
 
-def erase_members(members, waiting, url, days, keys, papers_at, papers, order, run=subprocess.run):
-    """The member API's `erase` as the erasure role, deleting each of `members`' data key at `keys` and
-    papers at `papers_at`, holding each of `waiting` as left and deleting their papers of the types `papers` alone,
-    recording who gave `order`, and ending each kept kind past its `days` ({kind: days}): {member_id: its line}."""
+def ledger_url(platform, terms):
+    """Where the erasure ledger's records are: erase reads each member's and records an erasing."""
+    return f"s3://{platform['audit']['bucket']}/{terms['ledger']['requests_prefix']}"
+
+
+def erase_members(members, url, platform, terms, order, run=subprocess.run):
+    """The member API's `erase` as the erasure role, for every one of the ledger's `members`, recording who gave `order`,
+    and ending each kept kind past its days: {member_id: its line}."""
     env = {**os.environ, collect_lane.env_name("MEMBER_API_DATABASE_URL"): url,
-           collect_lane.env_name("MEMBER_API_CONTACT_KEYS"): keys,
-           collect_lane.env_name("MEMBER_API_PAPERS"): papers_at}
-    done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", MEMBER_API), "erase", *keep_arguments(days),
-                *(argument for paper in papers for argument in ("--at-once", paper)), *order_arguments(order),
-                *(argument for member in waiting for argument in ("--waiting", member)), *members],
+           collect_lane.env_name("MEMBER_API_CONTACT_KEYS"): contact_keys(platform),
+           collect_lane.env_name("MEMBER_API_PAPERS"): member_papers(platform),
+           collect_lane.env_name("MEMBER_API_ERASURE_LEDGER"): ledger_url(platform, terms)}
+    done = run([os.environ.get("FOUNDATION_PLATFORM_MEMBER_API_BIN", MEMBER_API), "erase",
+                *keep_arguments(kept(terms, "member")), "--after-leave-days", str(terms["after_leave_days"]),
+                *(argument for paper in at_once(terms) for argument in ("--at-once", paper)), *order_arguments(order),
+                *members],
                env=env, capture_output=True, text=True, check=False)
     if done.returncode != 0:
         raise RuntimeError(f"erase exited {done.returncode}: {collect_lane.redact(done.stderr[-2000:])}")
     lines = [json.loads(line) for line in done.stdout.splitlines() if line.strip()]
     found = {line["member_id"]: line for line in lines}
-    if set(found) != {*members, *waiting}:
+    if set(found) != set(members):
         raise RuntimeError("erase did not answer for every member it was given")
     return found
 
@@ -279,17 +271,14 @@ def stale_markers(store, bucket, prefix, photo_prefix, shown):
     return [key for key in listed if f"{photo_prefix}{key[len(prefix):]}" not in named]
 
 
-def delete_stale_markers(session, platform, shown, run_id, sqs, delete=True):
+def delete_stale_markers(session, platform, shown, run_id, sqs):
     """Deletes the marker of every photo no shown version names (`shown()`), with the run's own alias of the vendor,
-    after sending those photos to be purged (a failed send leaves the markers for the next run): their count. Counts
-    them alone unless `delete`."""
+    after sending those photos to be purged (a failed send leaves the markers for the next run): their count."""
     credentials = collect_lane.vended(session.client("lambda"), collect_lane.vendor_function(platform),
                                       platform["privacy"]["erase"]["vend_alias"], run_id)
     store = collect_lane.object_store(credentials)
     [photo_prefix] = photo_prefixes(platform)
     stale = stale_markers(store, credentials["bucket"], marker_prefix(), photo_prefix, shown)
-    if not delete:
-        return len(stale)
     purge(sqs, platform, [f"{photo_prefix}{key[len(marker_prefix()):]}" for key in stale])
     delete_objects(store, credentials["bucket"], stale)
     return len(stale)
@@ -328,7 +317,7 @@ def delete_users(sfn, platform, subjects, sleep=time.sleep):
 
 def changed(line, results):
     """Whether this run erased the member for the first time, or again after a restore."""
-    return "skipped" not in line and (line["member_id"] not in results or any(line["deleted"].values()))
+    return "deleted" in line and (line["member_id"] not in results or any(line["deleted"].values()))
 
 
 def result(line, now):
@@ -393,14 +382,6 @@ def delete_subjects(zitadel_url, issuer_host, token, subjects, urlopen=urllib.re
 # ---------------------------------------------------------------- the asset
 
 
-def count(due, waiting, results, photos, markers):
-    """What a run would erase, counted while the contract's `delete` is false. Of what goes by age alone it counts the
-    photos (the contract's delete_reason says from when the rest can go)."""
-    return {"requests": len(due) + len(waiting), "members_waiting": len(waiting),
-            "members_to_erase": len(set(due) - results),
-            "photos_to_delete": len(photos), "markers_to_delete": markers}
-
-
 def run_tags(platform):
     erase = platform["privacy"]["erase"]
     size = platform["collect"]["size_classes"][erase["size"]]
@@ -437,52 +418,42 @@ def definitions(platform=None, terms=None):
         session = boto3.Session(region_name=platform["region"])
         s3 = session.client("s3")
         now = datetime.datetime.now(datetime.timezone.utc)
-        requests, results = ledger(s3, bucket, entries)
+        members, results = ledger(s3, bucket, entries)
         order = context.op_execution_context.op_config
-        strangers = set(order["erase_now"]) - set(requests)
+        strangers = set(order["erase_now"]) - members
         if strangers:
-            raise RuntimeError(f"{len(strangers)} of erase_now never asked to leave (the ledger holds no request): nothing "
+            raise RuntimeError(f"{len(strangers)} of erase_now never asked to leave (the ledger holds no record): nothing "
                                "is erased; the member leaves first")
-        due, waiting = split(requests, results | set(order["erase_now"]), now, terms["after_leave_days"])
-        deadline = terms["after_leave_days"] + terms["request_deadline_days"]
         listing_url = database_url(session.client("secretsmanager"), platform, "listing_eraser")
         listing_days = kept(terms, "listing")
         sqs = session.client("sqs")
-        if not platform["privacy"]["erase"]["delete"]:
-            found = count(due, waiting, results, customer_photos(platform, listing_photos(listing_url, listing_days)),
-                          delete_stale_markers(session, platform, lambda: shown_photos(listing_url), context.run_id, sqs,
-                                               delete=False))
-            context.log.info(f"privacy/erasure counted alone: {json.dumps(found)}")
-            late = overdue(requests, results, set(), now, deadline)
-            if late:
-                raise RuntimeError(f"{len(late)} leaving(s) past the {deadline}-day deadline wait for "
-                                   "privacy.erase.delete")
-            return MaterializeResult(metadata=found)
-        answers = erase_members(due, waiting, database_url(session.client("secretsmanager"), platform),
-                                kept(terms, "member"), contact_keys(platform), member_papers(platform),
-                                at_once(terms), order)
-        known = {member for member, line in answers.items() if "skipped" not in line}
-        lines = {member: answers[member] for member in due}
-        erased = known & set(due)
+        lines = erase_members(sorted(members), database_url(session.client("secretsmanager"), platform), platform, terms,
+                              order)
+
+        def those(what):
+            return sorted(member for member, line in lines.items() if what in line)
+
+        erased, waiting, returned = those("deleted"), those("waiting"), those("returned")
         photos = listing_photos(listing_url, listing_days)
         # A key under no photo prefix is no customer photo of this store (an old import's shared key): left, counted.
         ours = customer_photos(platform, photos)
         purge(sqs, platform, ours)
         delete_photos(session, platform, ours, context.run_id)
-        closed = erase_owners(sorted(known), listing_url, listing_days)
+        closed = erase_owners(sorted([*erased, *waiting]), listing_url, listing_days)
         markers = delete_stale_markers(session, platform, lambda: shown_photos(listing_url), context.run_id, sqs)
         subjects = sorted(line["zitadel_sub"] for line in lines.values() if changed(line, results))
         if subjects:
             delete_users(session.client("stepfunctions"), platform, subjects)
         written = record(s3, bucket, entries, lines, results, now)
-        unknown = len(answers) - len(known)
-        late = overdue(requests, results, erased, now, deadline)
-        if unknown or late:
-            raise RuntimeError(f"{unknown} leaving(s) of a member the store does not know, {len(late)} past the "
-                               f"{deadline}-day deadline unerased")
-        return MaterializeResult(metadata={"requests": len(requests), "members_waiting": len(waiting),
-                                           "papers_at_once": sum(line.get("papers", 0) for line in answers.values()),
-                                           "erased": len(erased), "skipped": unknown, "results_written": len(written),
+        unknown, unreadable, back = those("skipped"), those("unreadable"), set(order["erase_now"]) & set(returned)
+        if unknown or unreadable or back:
+            raise RuntimeError(f"{len(unknown)} leaving(s) of a member the store does not know, {len(unreadable)} member(s) "
+                               f"whose ledger did not answer, {len(back)} of erase_now who came back")
+        return MaterializeResult(metadata={"members": len(members), "members_waiting": len(waiting),
+                                           "members_returned": len(returned),
+                                           "restored": sum(line.get("restored", False) for line in lines.values()),
+                                           "papers_at_once": sum(line.get("papers", 0) for line in lines.values()),
+                                           "erased": len(erased), "results_written": len(written),
                                            "listings_closed": closed["listings_closed"],
                                            "listings_expired": closed["listings_expired"],
                                            "reports_expired": closed["reports_expired"],
