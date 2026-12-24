@@ -40,8 +40,19 @@ function searchParamsRecord(search: string): Record<string, string> | undefined 
   return searchParams;
 }
 
-async function assignJsonBody(req: NextRequest, requestInit: KyOptions): Promise<void> {
+/** The longest a passed-through call takes: a claim asks the tax office more than once (the API allows it 25 s). */
+const UPSTREAM_TIMEOUT_MS = 30_000;
+
+async function assignBody(req: NextRequest, requestInit: KyOptions): Promise<void> {
   if (!BODY_METHODS.has(req.method)) return;
+
+  // A paper goes as the bytes it is.
+  const mediaType = req.headers.get("content-type");
+  if (mediaType && !mediaType.startsWith("application/json")) {
+    requestInit.body = await req.arrayBuffer();
+    requestInit.headers = { ...requestInit.headers, "content-type": mediaType };
+    return;
+  }
 
   try {
     requestInit.json = await req.json();
@@ -66,10 +77,11 @@ async function buildProxyRequestOptions(req: NextRequest, requestId: string): Pr
     method: req.method,
     headers,
     throwHttpErrors: false,
+    timeout: UPSTREAM_TIMEOUT_MS,
     searchParams: searchParamsRecord(new URL(req.url).search),
   };
 
-  await assignJsonBody(req, requestInit);
+  await assignBody(req, requestInit);
   return requestInit;
 }
 

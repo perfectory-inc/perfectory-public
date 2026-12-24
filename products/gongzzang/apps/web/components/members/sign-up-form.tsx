@@ -6,7 +6,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { type FormEvent, useState } from "react";
-import { claimRefusal } from "@/lib/members/brokerages";
+import { useRefusal } from "@/components/members/refused";
 import { identityRefusal, identityToken, verifyIdentity } from "@/lib/members/identity";
 import { type ConsentAction, requiredAllChosen, signUp } from "@/lib/members/membership";
 import { API, ROUTES } from "@/lib/routes";
@@ -25,6 +25,7 @@ export function SignUpForm({
   const t = useTranslations("membership.signUp");
   const tIdentity = useTranslations("identity");
   const router = useRouter();
+  const refusal = useRefusal();
   const [terms, setTerms] = useState(initial);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
   const [failure, setFailure] = useState<string | null>(null);
@@ -36,7 +37,7 @@ export function SignUpForm({
     // The window was blocked or not finished, or the API refused to start one (`본인인증 준비 중` before NICE's values).
     onError: (error) => {
       const stopped = identityRefusal(error);
-      setFailure(stopped ? tIdentity(stopped) : claimRefusal(error));
+      setFailure(stopped ? tIdentity(stopped) : refusal(error, t("error")));
     },
     onSuccess: (result) => {
       if (result.kind === "joined") {

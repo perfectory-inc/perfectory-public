@@ -4,7 +4,7 @@
 use reqwest::{Method, StatusCode};
 use serde::{Deserialize, Serialize};
 
-use super::{Call, CallBody, MemberApiClient, MemberApiError};
+use super::{Call, MemberApiClient, MemberApiError};
 
 /// A terms version (`ConsentTerms` of the member contract).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -155,7 +155,7 @@ impl MemberApiClient {
                 path: "v1/members/me/consents",
                 query: &[],
                 token,
-                body: Some(CallBody::Json(&body)),
+                body: Some(&body),
                 retry: true,
             })
             .await?;

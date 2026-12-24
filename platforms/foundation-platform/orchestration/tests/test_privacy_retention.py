@@ -133,10 +133,11 @@ class RetentionContract(unittest.TestCase):
                     self.assertGreater(kind["days_after_close"], 0)
 
     def test_what_waits_for_no_days_is_a_document_type_the_member_api_takes(self):
-        source = text(PLATFORM / "services" / "foundation-member-api" / "src" / "business_document.rs")
+        api = json.loads(text(PLATFORM / "generated" / "openapi" / "member.v1.json"))
+        kinds = api["components"]["schemas"]["DocumentKind"]["enum"]
         [papers] = [kind["at_once"] for kind in self.contract["kinds"] if "at_once" in kind]
         for paper in papers:
-            self.assertIn(f'"{paper}"', source)
+            self.assertIn(paper, kinds)
 
     def test_every_kept_store_has_the_code_that_ends_it(self):
         for kind in self.contract["kinds"]:

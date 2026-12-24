@@ -19,9 +19,9 @@ use tokio::sync::watch;
 /// An event without all four fields (one written before events carried an owner) is delivered as nothing.
 /// The conflict names no column: naming one reads it, and this role only adds to the inbox.
 const DELIVER: &str = "INSERT INTO member.listing_event \
-         (event_id, listing_id, version, status, owner_member_id, visibility, occurred_at) \
+         (event_id, listing_id, version, status, owner_member_id, visibility, place_id, business_id, occurred_at) \
      SELECT $1, $2->>'listing_id', ($2->>'version')::integer, $2->>'status', ($2->>'owner_member_id')::uuid, \
-         $2->'listing'->>'visibility', $3 \
+         $2->'listing'->>'visibility', $2->'listing'->>'place_id', ($2->>'business_id')::uuid, $3 \
      WHERE $2->>'listing_id' IS NOT NULL AND $2->>'version' IS NOT NULL AND $2->>'status' IS NOT NULL \
          AND $2->>'owner_member_id' IS NOT NULL \
      ON CONFLICT DO NOTHING";

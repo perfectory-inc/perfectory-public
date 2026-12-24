@@ -7,15 +7,18 @@ last_reviewed: 2026-12-22
 
 # foundation-member-api
 
-API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는 로그인한 회원 자신 `GET /v1/members/me`, 중개사무소 `GET /v1/brokerages/{brokerage_id}` 입니다. 경로마다 문(누가 부르나)이 `src/routes.rs` 한 표에 있고, 문·오류·기록은 공통 껍데기(`crates/technical/service-shell`)가 합니다. 거절은 모두 `application/problem+json` 이고 `code` 로 가릅니다(`src/refusal.rs`). 매물 서비스만 묻는 소속·사업자 상태 경로는 그 서비스의 비밀(`..._LISTING_CALLER`)로만 열리고 공개 문서에는 없습니다.
+API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는 로그인한 회원 자신 `GET /v1/members/me`, 그 사람의 소속 `GET /v1/me/memberships` 입니다. 경로마다 문(누가 부르나)이 `src/routes.rs` 한 표에 있고, 문·오류·기록은 공통 껍데기(`crates/technical/service-shell`)가 합니다. 거절은 모두 `application/problem+json` 이고 `code` 로 가릅니다(`src/refusal.rs`). 매물 서비스만 묻는 소속·사업자 상태 경로는 그 서비스의 비밀(`..._LISTING_CALLER`)로만 열리고 공개 문서에는 없습니다.
 
 - 자원 정본: [`config/member.contract.json`](../../config/member.contract.json) — 속성마다 개인정보 등급(`x-member.pii`)이 있고, 개인정보는 `Contact` 에만 있습니다.
 - 계약 문서: [`generated/openapi/member.v1.json`](../../generated/openapi/member.v1.json) — `cargo run -p foundation-member-api --bin export-member-openapi -- generated/openapi/member.v1.json`
 - 저장소: 플랫폼 RDS `foundation` 의 `member` 스키마. 이 서비스 밖의 스키마는 읽지 않습니다. 중개사무소의 상호·영업 상태는 명부 레인이 이 스키마에 채우는 중개사 명부 사본(`member.real_estate_broker_office`)의 현재 행에서 읽습니다. 감사 사건은 같은 트랜잭션에서 `member.audit_event` 에 쓰고, 감사 가져오기가 사슬에 넣습니다.
 - 로그인 토큰: 플랫폼의 검증기 하나(`crates/technical/foundation-identity-token`).
-- 중개사 인증 `POST /v1/members/me/brokerages`: 대표만 이 길로 듭니다. 적은 대표자명이 가입 때 본인인증한 이름과 같고(아래), 명부의 그 등록번호 사무소 대표자명과 같으면 대표로 들어갑니다. 명부가 대표가 아닌 소속으로 두면 `not_representative` 로 거절합니다.
-- 사무소 초대 `…/brokerages/{brokerage_id}/invite`(대표만): 사무소마다 지금 유효한 초대 코드 하나(8자, `x-member.invites.days` 동안)를 보거나 다시 만듭니다. 다시 만들면 옛 코드는 바로 받지 않습니다. 소속 공인중개사·중개보조원은 `POST /v1/brokerage-invites/{code}/join` 로 바로 들어갑니다(대표가 받는 단계 없음). 적은 이름이 본인인증한 이름과 같아야 하고, 그 이름이 명부의 그 사무소에 있으면 명부의 직위로, 없으면 중개보조원으로 시작합니다. 틀린 코드도 실패에 셉니다.
-- 사무소 인원 `…/brokerages/{brokerage_id}/members`(대표만): 지금 소속 인원과 가린 이메일을 봅니다. `…/members/{member_id}` 로 직위(소속 공인중개사·중개보조원)를 정하고 `…/members/{member_id}/remove` 로 내보냅니다. 명부와 달라도 막지 않고, 누가 언제 했는지 새 판(`decided_by`)과 감사 기록에 남습니다. 명부에서 빠져도 대표 아닌 사람을 저절로 내보내지 않습니다.
+- 조직(`member.organization`): 중개사무소(`brokerage`)와 사업자(`business`)는 종류가 다른 같은 표입니다. 소속·신청·초대·서류도 표 하나씩이고, 열렸는지·멈췄는지·닫혔는지는 뷰 `member.organization_standing` 하나가 답합니다. 한 사람은 한 종류의 조직에만 속합니다(DB 가 막음).
+- 신청 `POST /v1/me/claims`: 대표가 되거나 대표의 위임을 받은 사람만 이 길로 듭니다. 중개사무소는 명부의 대표자명으로, 사업자는 국세청 확인으로 가립니다. 결정 규칙은 `src/claim/rules.rs` 의 `decide` 하나입니다. 기계가 정하지 못한 신청만 직원에게 갑니다. 아직 명부에 없는 번호의 중개사무소는 받아 두고(`x-member.claims.roster_days`), 매일 받는 명부에 오르면 저절로 정해 알립니다(`src/claim/office.rs`).
+- 대표가 이미 있는 사업자에 새 대표가 확인되면 앞 대표의 이름으로 국세청에 다시 묻습니다. 여전히 맞으면 둘 다 대표이고, 아니라고 할 때만 앞 대표를 끝냅니다. 답이 없으면 직원이 봅니다.
+- 초대 코드(8자, `x-member.invites.days` 동안): 대표가 만들고, 코드를 가진 사람이 바로 들어옵니다. 명부에 그 이름이 있으면 명부의 직위로, 없으면 중개보조원으로 시작합니다. 틀린 코드도 실패에 셉니다.
+- 함께하는 사람: 대표가 직위를 정하고 내보냅니다. 명부와 달라도 막지 않고, 누가 언제 했는지 새 판(`member.membership_version`)과 감사 기록에 남습니다.
+- 서류(등록증·위임장·인감증명서·등기부): 올리면 주민번호 뒤 6자리를 칠한 그림만 남깁니다(`src/papers.rs`). 읽은 값은 읽을 때마다 한 줄(`member.document_reading`)에 회원의 열쇠로 잠가 두고, 서류를 지우면 함께 지워집니다.
 - **본인인증은 한 사람에 한 번입니다.** 가입 때 받은 이름을 잠근 값(키 해시)으로 두고, 사업자·중개사 신청과 합류는 적은 이름을 그 값과 견줍니다(`identity::name_is`). 이름을 바꿨거나(`name_mismatch`) 이름이 남아 있지 않은 회원(`not_verified`, 옛 공짱 회원 등)만 `POST /v1/members/me/identity` 로 다시 하고, 새 이름은 `member.verified_name` 에 쌓입니다. 사장의 시험 회원(`synthetic_member.kind = temporary`)은 표시가 본인인증을 대신합니다(`load` 는 아닙니다). 국세청·명부·직원 확인은 똑같이 합니다.
 - 거절은 회원마다 하루 상한(계약 `x-member.claims`)에 세고 감사 기록에 남습니다. 본인인증 어댑터가 없으면 가입과 본인인증 다시 하기만 503 입니다.
 - 헬스: `/healthz`
@@ -72,4 +75,4 @@ gh workflow run prod-check.yml -R perfectory-inc/perfectory-ops -f check=launch-
 - 보관: 받은 날부터 3년(`config/privacy-retention.contract.json` 의 `dispute_record`). 버킷의 수명 규칙이 지웁니다.
 - 권한: 계약 `x-member.inquiry_staff` 역할만. 목록과 읽기마다 감사 기록(`inquiry.list`·`inquiry.read`)에 메일 id 만 남습니다.
 - 본문은 글자로만, 첨부는 이름과 크기만 보입니다. 바이러스 검사를 통과하지 못했거나 10MB 를 넘는 메일은 내용을 열지 않습니다.
-- 받는 주소는 `config/aws-platform.contract.json` 의 `member_api.inquiry.address` 한 곳에만 적습니다. 공짱의 문의 단추와 메일의 답장 주소도 여기서 읽습니다. 그 도메인의 메일은 모두 SES 로 오므로 다른 메일함을 쓰는 도메인은 고르면 안 됩니다. 답장은 아직 없습니다.
+- 받을 주소는 아직 정하지 않았습니다. `config/aws-platform.contract.json` 의 `member_api.inquiry.address` 를 적기 전에는 아무것도 받지 않아 빈 목록입니다. 그 도메인의 메일은 모두 SES 로 오므로 다른 메일함을 쓰는 도메인은 고르면 안 됩니다. 답장은 아직 없습니다.

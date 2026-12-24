@@ -205,7 +205,19 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "GET",
-        path: "/me/brokerages",
+        path: "/me/memberships",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:authenticated-read",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 1200,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "GET",
+        path: "/me/claims",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
@@ -217,7 +229,31 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "POST",
-        path: "/me/brokerages",
+        path: "/me/claims",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:privileged-write",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 300,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/me/claims/{claim_id}/papers",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:privileged-write",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 300,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "POST",
+        path: "/me/documents",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
@@ -229,7 +265,55 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "GET",
-        path: "/me/businesses",
+        path: "/me/documents/{document_id}",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:authenticated-read",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 1200,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "GET",
+        path: "/organizations/{organization_id}/members",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:authenticated-read",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 1200,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "PATCH",
+        path: "/organizations/{organization_id}/members/{member_id}",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:privileged-write",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 300,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "DELETE",
+        path: "/organizations/{organization_id}/members/{member_id}",
+        rate: Some(BackendRateRule {
+            key_prefix: "api-proxy:privileged-write",
+            key_strategy: BackendRateKeyStrategy::SessionSub,
+            limit: 300,
+            window_seconds: 60,
+            problem_type: "proxy/too-many-requests",
+        }),
+        required_roles: &[],
+    },
+    BackendRoutePolicy {
+        method: "GET",
+        path: "/organizations/{organization_id}/invite",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
@@ -241,7 +325,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "POST",
-        path: "/me/businesses",
+        path: "/organizations/{organization_id}/invite",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
@@ -252,12 +336,12 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         required_roles: &[],
     },
     BackendRoutePolicy {
-        method: "POST",
-        path: "/me/business-certificates",
+        method: "GET",
+        path: "/invites/{code}",
         rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:privileged-write",
+            key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 300,
+            limit: 1200,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -265,7 +349,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "POST",
-        path: "/me/business-documents",
+        path: "/invites/{code}/join",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
@@ -340,90 +424,6 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         path: "/me/consents",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-write",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 300,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
-        path: "/me/brokerages/{brokerage_id}/invite",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:authenticated-read",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 1200,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "POST",
-        path: "/me/brokerages/{brokerage_id}/invite",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:privileged-write",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 300,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
-        path: "/me/brokerage-invites/{code}",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:authenticated-read",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 1200,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "POST",
-        path: "/me/brokerage-invites/{code}/join",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:privileged-write",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 300,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
-        path: "/me/brokerages/{brokerage_id}/members",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:authenticated-read",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 1200,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "POST",
-        path: "/me/brokerages/{brokerage_id}/members/{member_id}",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:privileged-write",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 300,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "POST",
-        path: "/me/brokerages/{brokerage_id}/members/{member_id}/remove",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,
             limit: 300,
             window_seconds: 60,

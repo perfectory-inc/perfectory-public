@@ -21,20 +21,23 @@
 //! answers the sign-up check by name and number, and a place is a signal beside it. Its 동·층·호 is
 //! `unit_key`'s, the one form a business's address is compared in.
 //!
-//! Each run first places the business claims that wait for a place (`member.business_claim`, which the member service
-//! writes once the tax office confirms a claim) the same way and with the same pins, into
-//! `member.business_claim_place`; the member service then decides each claim against the roster
-//! (`x-member.broker_office`). A direct listing's title deed's location the member service read
-//! (`member.title_deed_reading`) is placed the same way into `member.title_deed_place`, which staff compare with the
-//! listing's place. The lane observes the claims' head (`collect.observed_sources` `business_claims`, which counts the
-//! deeds read too), so a new claim or deed starts it and is placed within minutes whether or not the roster changed.
+//! Each run first places the addresses the member service left for it, the same way and with the same pins, each in
+//! its own row: a business claim's (`member.claim`), which the member service then decides against the roster
+//! (`x-member.broker_office`), and the one read off a title deed or a power of attorney (`member.document_reading`),
+//! which staff compare with the listing's place. The lane observes the head of both (`collect.observed_sources`
+//! `business_claims`), so a new address starts it and is placed within minutes whether or not the roster changed.
+//!
+//! A file cut short says that offices are gone which are not. A district that loses more than [`MISSING_OVER`] of its
+//! offices and more than [`MISSING_OVER_PERCENT`] percent of them in one load is written down with that load
+//! (`member.roster_gap`): its missing offices keep what the roster last said (`member.organization_standing`), and each
+//! run names it for a person (`findings.to_see`) until they are back.
 //!
 //! It runs as the AWS lane `real_estate_broker_lookup_load` and writes
 //! the roster in the AWS ledger, which it fills from Silver by its own first load: the roster is not the
 //! record, the Silver tables are. Its result is the run's outcome (`changed`, `unchanged`, or `waiting`
 //! while a broker Silver table holds no snapshot yet) with the load's counts as its summary.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 use anyhow::{bail, Context};
@@ -65,6 +68,16 @@ const KEYS_PER_QUERY: usize = 500;
 /// Offices per committed batch: the first load's 106,429 offices are six batches, and a run stopped
 /// at its limit keeps every batch it committed.
 const OFFICES_PER_BATCH: usize = 20_000;
+/// A district loses an office or two in a month; more than this many of them, and more than this share, at once is a file
+/// cut short (coordinator 2026-12-24).
+const MISSING_OVER: i64 = 10;
+const MISSING_OVER_PERCENT: i64 = 5;
+/// The offices `f` that left the roster open and are neither back nor in another district.
+const MISSING: &str = "f.status_name IS DISTINCT FROM '폐업' AND NOT EXISTS (\
+    SELECT FROM member.real_estate_broker_office here WHERE here.retired_by_load_id IS NULL \
+       AND here.sigungu_code = f.sigungu_code AND here.registration_no = f.registration_no) AND NOT EXISTS (\
+    SELECT FROM member.real_estate_broker_office moved WHERE moved.retired_by_load_id IS NULL \
+       AND moved.registration_key = f.registration_key AND moved.status_name IS DISTINCT FROM '폐업')";
 /// The watermark of a load that has not completed once: every Silver row is at or after it.
 const UNLOADED_WATERMARK: &str = "1970-01-01 00:00:00";
 
@@ -366,92 +379,60 @@ async fn placed_rows<T: serde::de::DeserializeOwned>(
     ))
 }
 
-/// A business claim's or a title deed's place, or why it has none.
+/// Where an address a member gave is, or why nowhere.
 #[derive(Deserialize)]
-struct PlacedClaim {
-    /// The claim's id, or the deed's document id.
-    claim_id: String,
+struct PlacedAddress {
+    /// The claim's id, or the reading's.
+    id: String,
     pnu: Option<String>,
     place_id: Option<String>,
     place_unresolved_reason: Option<String>,
 }
 
-/// The business claims placed in one run, the oldest first: far more than a day's claims.
-const CLAIMS_PER_RUN: i64 = 1_000;
+/// The addresses of one table placed in one run, the oldest first: far more than a day's.
+const ADDRESSES_PER_RUN: i64 = 1_000;
 
-/// Places every business claim that waits for its place (`member.business_claim` with no `business_claim_place`), as
-/// an office is placed and with the same pins, so the member service compares the two (x-member.broker_office). The
-/// claims placed.
-async fn place_business_claims(
-    reader: &LakehouseReader,
-    conn: &mut PgConnection,
-) -> anyhow::Result<usize> {
-    place_waiting(
-        reader,
-        conn,
-        "SELECT claim_id::text, address FROM member.business_claim c \
-         WHERE NOT EXISTS (SELECT FROM member.business_claim_place p WHERE p.claim_id = c.claim_id) \
-         ORDER BY recorded_at LIMIT $1",
-        "INSERT INTO member.business_claim_place (claim_id, pnu, place_id, place_unresolved_reason) \
-         VALUES ($1::uuid, $2, $3, $4) ON CONFLICT (claim_id) DO NOTHING",
-    )
-    .await
-}
-
-/// Places every title deed read whose location waits for its place, as a claim is: the deeds placed.
-async fn place_title_deeds(
-    reader: &LakehouseReader,
-    conn: &mut PgConnection,
-) -> anyhow::Result<usize> {
-    place_waiting(
-        reader,
-        conn,
-        "SELECT document_id::text, address FROM member.title_deed_reading r WHERE address IS NOT NULL \
-         AND NOT EXISTS (SELECT FROM member.title_deed_place p WHERE p.document_id = r.document_id) \
-         ORDER BY recorded_at LIMIT $1",
-        "INSERT INTO member.title_deed_place (document_id, pnu, place_id, place_unresolved_reason) \
-         VALUES ($1::uuid, $2, $3, $4) ON CONFLICT (document_id) DO NOTHING",
-    )
-    .await
-}
-
-/// Places the rows `waiting` gives (an id and an address, the oldest first) with the one resolver, and adds each
-/// place by `insert`: the rows placed.
+/// Places the addresses of `member.{table}` (its key `key`) that wait for it, as an office is placed and with the same
+/// pins, each in its own row once: how many.
 async fn place_waiting(
     reader: &LakehouseReader,
     conn: &mut PgConnection,
-    waiting: &str,
-    insert: &str,
+    table: &str,
+    key: &str,
 ) -> anyhow::Result<usize> {
-    let waiting: Vec<(String, String)> = sqlx::query_as(waiting)
-        .bind(CLAIMS_PER_RUN)
-        .fetch_all(&mut *conn)
-        .await?;
+    let waiting: Vec<(String, String)> = sqlx::query_as(&format!(
+        "SELECT {key}::text, address FROM member.{table} WHERE address IS NOT NULL AND placed_at IS NULL \
+         ORDER BY recorded_at LIMIT $1"
+    ))
+    .bind(ADDRESSES_PER_RUN)
+    .fetch_all(&mut *conn)
+    .await?;
     if waiting.is_empty() {
         return Ok(0);
     }
     let values = waiting
         .iter()
         .enumerate()
-        .map(|(row, (claim_id, address))| {
-            format!("({}, {}, {})", row + 1, quote(claim_id), quote(address))
-        })
+        .map(|(row, (id, address))| format!("({}, {}, {})", row + 1, quote(id), quote(address)))
         .collect::<Vec<_>>()
         .join(", ");
     reader.execute(&format!(
-        "CREATE OR REPLACE TEMP TABLE business_claims AS \
-         SELECT * FROM (VALUES {values}) AS t(_row, claim_id, address)"
+        "CREATE OR REPLACE TEMP TABLE waiting_addresses AS \
+         SELECT * FROM (VALUES {values}) AS t(_row, id, address)"
     ))?;
-    let placed: Vec<PlacedClaim> =
-        placed_rows(reader, "business_claims", &["address".to_owned()]).await?;
-    for claim in &placed {
-        sqlx::query(insert)
-            .bind(&claim.claim_id)
-            .bind(&claim.pnu)
-            .bind(&claim.place_id)
-            .bind(&claim.place_unresolved_reason)
-            .execute(&mut *conn)
-            .await?;
+    let placed: Vec<PlacedAddress> =
+        placed_rows(reader, "waiting_addresses", &["address".to_owned()]).await?;
+    for place in &placed {
+        sqlx::query(&format!(
+            "UPDATE member.{table} SET pnu = $2, place_id = $3, unresolved_reason = $4, placed_at = now() \
+             WHERE {key} = $1::uuid AND placed_at IS NULL"
+        ))
+        .bind(&place.id)
+        .bind(&place.pnu)
+        .bind(&place.place_id)
+        .bind(&place.place_unresolved_reason)
+        .execute(&mut *conn)
+        .await?;
     }
     Ok(placed.len())
 }
@@ -511,8 +492,8 @@ pub async fn run() -> anyhow::Result<()> {
             .acquire()
             .await?
             .detach();
-    let claims_placed = place_business_claims(&reader, &mut conn).await?;
-    let deeds_placed = place_title_deeds(&reader, &mut conn).await?;
+    let claims_placed = place_waiting(&reader, &mut conn, "claim", "claim_id").await?;
+    let papers_placed = place_waiting(&reader, &mut conn, "document_reading", "reading_id").await?;
     let completed = sqlx::query(
         "SELECT id, office_watermark, member_watermark FROM member.real_estate_broker_lookup_load
          WHERE completes_load ORDER BY id DESC LIMIT 1",
@@ -554,8 +535,9 @@ pub async fn run() -> anyhow::Result<()> {
                 "office_snapshot": office.snapshot_id,
                 "member_snapshot": member.snapshot_id,
                 "business_claims_placed": claims_placed,
-                "title_deeds_placed": deeds_placed,
+                "papers_placed": papers_placed,
                 "roster": roster_coverage(&mut conn).await?,
+                "findings": { "to_see": missing_offices(&mut conn).await? },
             })),
         );
         return Ok(());
@@ -617,6 +599,7 @@ pub async fn run() -> anyhow::Result<()> {
             office_lines: &office_lines,
             member_lines: &member_lines,
             completes,
+            after: completed.as_ref().map_or(0, |(id, _, _)| *id),
         };
         let (id, batch_retired) = write_load(&mut conn, &load).await?;
         load_id = id;
@@ -631,7 +614,7 @@ pub async fn run() -> anyhow::Result<()> {
             "load": load_id,
             "first": first,
             "business_claims_placed": claims_placed,
-                "title_deeds_placed": deeds_placed,
+            "papers_placed": papers_placed,
             "changed_offices": changed.len(),
             "resumed_offices": resumed.len(),
             "batches": batches.len(),
@@ -642,9 +625,65 @@ pub async fn run() -> anyhow::Result<()> {
             "office_snapshot": office.snapshot_id,
             "member_snapshot": member.snapshot_id,
             "roster": roster_coverage(&mut conn).await?,
+            "findings": { "to_see": missing_offices(&mut conn).await? },
         })),
     );
     Ok(())
+}
+
+/// Writes down each district that lost too many of its offices at once since the load `completed`, with every load that
+/// took some of them off the roster.
+async fn note_gaps(conn: &mut PgConnection, completed: i64) -> anyhow::Result<()> {
+    sqlx::query(&format!(
+        "WITH missing AS (
+             SELECT f.sigungu_code, f.registration_no, f.retired_by_load_id AS load_id
+               FROM member.real_estate_broker_office f WHERE f.retired_by_load_id > $1 AND {MISSING}
+         ), district AS (
+             SELECT sigungu_code, count(DISTINCT registration_no) AS lost,
+                    (SELECT count(DISTINCT o.registration_no) FROM member.real_estate_broker_office o
+                      WHERE o.sigungu_code = missing.sigungu_code AND o.retired_by_load_id IS NULL) AS kept
+               FROM missing GROUP BY sigungu_code
+         )
+         INSERT INTO member.roster_gap (load_id, sigungu_code, held, lost)
+         SELECT DISTINCT load_id, sigungu_code, kept + lost, lost FROM missing JOIN district USING (sigungu_code)
+          WHERE lost > $2 AND lost * 100 > (kept + lost) * $3"
+    ))
+    .bind(completed)
+    .bind(MISSING_OVER)
+    .bind(MISSING_OVER_PERCENT)
+    .execute(&mut *conn)
+    .await?;
+    Ok(())
+}
+
+/// The districts whose offices a cut file left out and that still miss too many of them, each with what it misses:
+/// `load_clean` (`orchestration/foundation_dagster/findings.py`) names them to a person.
+async fn missing_offices(conn: &mut PgConnection) -> anyhow::Result<BTreeMap<String, String>> {
+    let gaps: Vec<(String, i64, i32)> = sqlx::query_as(&format!(
+        "SELECT p.sigungu_code, count(DISTINCT f.registration_no), max(p.held)
+           FROM member.roster_gap p
+           JOIN member.real_estate_broker_office f
+             ON f.retired_by_load_id = p.load_id AND f.sigungu_code = p.sigungu_code
+          WHERE {MISSING}
+          GROUP BY p.sigungu_code
+         HAVING count(DISTINCT f.registration_no) > $1
+            AND count(DISTINCT f.registration_no) * 100 > max(p.held) * $2"
+    ))
+    .bind(MISSING_OVER)
+    .bind(MISSING_OVER_PERCENT)
+    .fetch_all(&mut *conn)
+    .await?;
+    Ok(gaps
+        .into_iter()
+        .map(|(sigungu, lost, held)| {
+            (
+                sigungu,
+                format!(
+                    "{lost} of its {held} offices are not in the file and keep what it last said"
+                ),
+            )
+        })
+        .collect())
 }
 
 /// How many current offices the roster holds, and how many of them have a place and a 동·층·호: a business claim is
@@ -776,6 +815,8 @@ struct Load<'a> {
     member_lines: &'a [String],
     /// The load's last batch: its watermarks are the ones the next load reads from.
     completes: bool,
+    /// The last load that completed, 0 before the first.
+    after: i64,
 }
 
 /// Writes one batch of a load in one transaction: retire the batch's offices' rows, insert their
@@ -859,6 +900,9 @@ async fn write_load(conn: &mut PgConnection, load: &Load<'_>) -> anyhow::Result<
     .bind(load.completes)
     .execute(&mut *tx)
     .await?;
+    if load.completes {
+        note_gaps(&mut tx, load.after).await?;
+    }
     tx.commit().await?;
     Ok((load_id, retired))
 }
@@ -887,6 +931,56 @@ mod tests {
         assert_eq!(watermark_micros(UNLOADED_WATERMARK)?, 0);
         assert!(watermark_micros("2026-11-18 07:15:11.131736 +09:00").is_err());
         Ok(())
+    }
+
+    /// Of 99001's 40 offices eleven left and one of them moved, of 99002's twelve and one had closed, of 99003's 400
+    /// fifteen: only 99002 lost too many of its own at once, until the file has them again.
+    #[tokio::test]
+    #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+    async fn a_district_a_cut_file_left_out_is_named_until_its_offices_are_back(
+    ) -> foundation_disposable_database::TestResult {
+        foundation_disposable_database::run_in_disposable_database("roster_gap", |pool| async move {
+            sqlx::migrate!("../../migrations").run(&pool).await?;
+            sqlx::raw_sql(
+                "INSERT INTO member.real_estate_broker_lookup_load
+                     (id, office_snapshot_id, member_snapshot_id, office_watermark, member_watermark,
+                      changed_offices, inserted_rows, retired_rows, completes_load)
+                 OVERRIDING SYSTEM VALUE
+                 SELECT id, 1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 1, 1, 0, true
+                   FROM generate_series(1, 3) id;
+                 INSERT INTO member.real_estate_broker_office
+                     (sigungu_code, registration_no, registration_key, status_name, loaded_by_load_id, retired_by_load_id)
+                 SELECT code, code || '-' || n, code || n,
+                        CASE WHEN code = '99002' AND n = 1 THEN '폐업' ELSE '영업중' END, 1, CASE WHEN n <= lost THEN 2 END
+                   FROM (VALUES ('99001', 40, 11), ('99002', 40, 12), ('99003', 400, 15)) district (code, held, lost),
+                        generate_series(1, held) n;
+                 INSERT INTO member.real_estate_broker_office
+                     (sigungu_code, registration_no, registration_key, status_name, loaded_by_load_id)
+                 VALUES ('99009', '99001-1', '990011', '영업중', 2);",
+            )
+            .execute(&pool)
+            .await?;
+            let mut conn = pool.acquire().await?;
+            note_gaps(&mut conn, 1).await?;
+            let gaps: Vec<(i64, String, i32, i32)> =
+                sqlx::query_as("SELECT load_id, sigungu_code, held, lost FROM member.roster_gap")
+                    .fetch_all(&mut *conn)
+                    .await?;
+            assert_eq!(gaps, [(2, "99002".to_owned(), 39, 11)]);
+            let missing = missing_offices(&mut conn).await?;
+            assert_eq!(missing.keys().collect::<Vec<_>>(), ["99002"]);
+            sqlx::query(
+                "INSERT INTO member.real_estate_broker_office
+                     (sigungu_code, registration_no, registration_key, status_name, loaded_by_load_id)
+                 SELECT sigungu_code, registration_no, registration_key, status_name, 3
+                   FROM member.real_estate_broker_office WHERE sigungu_code = '99002' AND retired_by_load_id = 2",
+            )
+            .execute(&mut *conn)
+            .await?;
+            assert!(missing_offices(&mut conn).await?.is_empty());
+            Ok(())
+        })
+        .await
     }
 
     fn office(name: &str) -> OfficeRow {

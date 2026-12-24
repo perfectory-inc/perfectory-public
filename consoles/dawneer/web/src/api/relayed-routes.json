@@ -154,47 +154,57 @@
 		{
 			"method": "GET",
 			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/brokerages"
+			"path": "staff/members/00000000-0000-5000-8000-000000000001/memberships"
 		},
 		{
 			"method": "POST",
 			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/brokerages"
+			"path": "staff/members/00000000-0000-5000-8000-000000000001/memberships"
 		},
 		{
 			"method": "POST",
 			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/brokerages/00000000-0000-5000-8000-000000000001/remove"
+			"path": "staff/members/00000000-0000-5000-8000-000000000001/memberships/00000000-0000-5000-8000-000000000001/end"
 		},
 		{
 			"method": "GET",
 			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/businesses"
+			"path": "staff/members/00000000-0000-5000-8000-000000000001/documents"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/documents/00000000-0000-5000-8000-000000000001/mask"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/documents/00000000-0000-5000-8000-000000000001/reading"
 		},
 		{
 			"method": "GET",
 			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/business-certificates"
+			"path": "staff/claims"
 		},
 		{
 			"method": "GET",
 			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/business-documents"
+			"path": "staff/claims/00000000-0000-5000-8000-000000000001"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/claims/00000000-0000-5000-8000-000000000001/ask-representatives"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/claims/00000000-0000-5000-8000-000000000001"
 		},
 		{
 			"method": "GET",
 			"api": "member",
 			"path": "staff/listings/00000000-0000-5000-8000-000000000001/ownership"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/businesses"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/businesses/00000000-0000-5000-8000-000000000001/remove"
 		},
 		{
 			"method": "GET",
@@ -205,21 +215,6 @@
 			"method": "GET",
 			"api": "member",
 			"path": "staff/documents/00000000-0000-5000-8000-000000000001"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/papers/00000000-0000-5000-8000-000000000001/mask"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/business-requests"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/business-requests/00000000-0000-5000-8000-000000000001/decision"
 		},
 		{
 			"method": "GET",

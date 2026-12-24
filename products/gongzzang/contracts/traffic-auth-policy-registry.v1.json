@@ -375,49 +375,105 @@
       "rate_profile": "api_proxy.authenticated_read"
     },
     {
-      "id": "gongzzang.api_proxy.my_brokerages",
+      "id": "gongzzang.api_proxy.my_memberships",
       "target_path_kind": "exact",
-      "target_path": "me/brokerages",
+      "target_path": "me/memberships",
       "methods": ["GET"],
       "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.authenticated_read"
     },
     {
-      "id": "gongzzang.api_proxy.brokerage_claim",
+      "id": "gongzzang.api_proxy.my_claims",
       "target_path_kind": "exact",
-      "target_path": "me/brokerages",
-      "methods": ["POST"],
-      "exposure_class": "authenticated_user",
-      "rate_profile": "api_proxy.privileged_write"
-    },
-    {
-      "id": "gongzzang.api_proxy.my_businesses",
-      "target_path_kind": "exact",
-      "target_path": "me/businesses",
+      "target_path": "me/claims",
       "methods": ["GET"],
       "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.authenticated_read"
     },
     {
-      "id": "gongzzang.api_proxy.business_claim",
+      "id": "gongzzang.api_proxy.organization_claim",
       "target_path_kind": "exact",
-      "target_path": "me/businesses",
+      "target_path": "me/claims",
       "methods": ["POST"],
       "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.privileged_write"
     },
     {
-      "id": "gongzzang.api_proxy.business_certificate",
-      "target_path_kind": "exact",
-      "target_path": "me/business-certificates",
+      "id": "gongzzang.api_proxy.claim_papers",
+      "target_path_kind": "template",
+      "target_path": "me/claims/:claim_id/papers",
       "methods": ["POST"],
       "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.privileged_write"
     },
     {
-      "id": "gongzzang.api_proxy.business_document",
+      "id": "gongzzang.api_proxy.document_upload",
       "target_path_kind": "exact",
-      "target_path": "me/business-documents",
+      "target_path": "me/documents",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.api_proxy.my_document",
+      "target_path_kind": "template",
+      "target_path": "me/documents/:document_id",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.api_proxy.organization_members",
+      "target_path_kind": "template",
+      "target_path": "organizations/:organization_id/members",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.api_proxy.member_role",
+      "target_path_kind": "template",
+      "target_path": "organizations/:organization_id/members/:member_id",
+      "methods": ["PATCH"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.api_proxy.member_end",
+      "target_path_kind": "template",
+      "target_path": "organizations/:organization_id/members/:member_id",
+      "methods": ["DELETE"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.api_proxy.organization_invite",
+      "target_path_kind": "template",
+      "target_path": "organizations/:organization_id/invite",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.api_proxy.organization_invite_remake",
+      "target_path_kind": "template",
+      "target_path": "organizations/:organization_id/invite",
+      "methods": ["POST"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.api_proxy.invited_to",
+      "target_path_kind": "template",
+      "target_path": "invites/:code",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.api_proxy.invite_join",
+      "target_path_kind": "template",
+      "target_path": "invites/:code/join",
       "methods": ["POST"],
       "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.privileged_write"
@@ -469,62 +525,6 @@
       "methods": ["POST"],
       "exposure_class": "authenticated_user",
       "rate_profile": "api_proxy.authenticated_write"
-    },
-    {
-      "id": "gongzzang.api_proxy.brokerage_invite",
-      "target_path_kind": "template",
-      "target_path": "me/brokerages/:brokerage_id/invite",
-      "methods": ["GET"],
-      "exposure_class": "authenticated_user",
-      "rate_profile": "api_proxy.authenticated_read"
-    },
-    {
-      "id": "gongzzang.api_proxy.brokerage_invite_remake",
-      "target_path_kind": "template",
-      "target_path": "me/brokerages/:brokerage_id/invite",
-      "methods": ["POST"],
-      "exposure_class": "authenticated_user",
-      "rate_profile": "api_proxy.privileged_write"
-    },
-    {
-      "id": "gongzzang.api_proxy.invited_brokerage",
-      "target_path_kind": "template",
-      "target_path": "me/brokerage-invites/:code",
-      "methods": ["GET"],
-      "exposure_class": "authenticated_user",
-      "rate_profile": "api_proxy.authenticated_read"
-    },
-    {
-      "id": "gongzzang.api_proxy.brokerage_join",
-      "target_path_kind": "template",
-      "target_path": "me/brokerage-invites/:code/join",
-      "methods": ["POST"],
-      "exposure_class": "authenticated_user",
-      "rate_profile": "api_proxy.privileged_write"
-    },
-    {
-      "id": "gongzzang.api_proxy.office_members",
-      "target_path_kind": "template",
-      "target_path": "me/brokerages/:brokerage_id/members",
-      "methods": ["GET"],
-      "exposure_class": "authenticated_user",
-      "rate_profile": "api_proxy.authenticated_read"
-    },
-    {
-      "id": "gongzzang.api_proxy.office_member_role",
-      "target_path_kind": "template",
-      "target_path": "me/brokerages/:brokerage_id/members/:member_id",
-      "methods": ["POST"],
-      "exposure_class": "authenticated_user",
-      "rate_profile": "api_proxy.privileged_write"
-    },
-    {
-      "id": "gongzzang.api_proxy.office_member_remove",
-      "target_path_kind": "template",
-      "target_path": "me/brokerages/:brokerage_id/members/:member_id/remove",
-      "methods": ["POST"],
-      "exposure_class": "authenticated_user",
-      "rate_profile": "api_proxy.privileged_write"
     }
   ],
   "backend_route_policies": [
@@ -680,8 +680,8 @@
       "rate_profile": "api_proxy.authenticated_read"
     },
     {
-      "id": "gongzzang.backend.my_brokerages",
-      "path": "/me/brokerages",
+      "id": "gongzzang.backend.my_memberships",
+      "path": "/me/memberships",
       "methods": ["GET"],
       "router_group": "protected",
       "exposure_class": "authenticated_user",
@@ -689,17 +689,8 @@
       "rate_profile": "api_proxy.authenticated_read"
     },
     {
-      "id": "gongzzang.backend.brokerage_claim",
-      "path": "/me/brokerages",
-      "methods": ["POST"],
-      "router_group": "protected",
-      "exposure_class": "authenticated_user",
-      "auth_policy": "bearer_jwt",
-      "rate_profile": "api_proxy.privileged_write"
-    },
-    {
-      "id": "gongzzang.backend.my_businesses",
-      "path": "/me/businesses",
+      "id": "gongzzang.backend.my_claims",
+      "path": "/me/claims",
       "methods": ["GET"],
       "router_group": "protected",
       "exposure_class": "authenticated_user",
@@ -707,8 +698,8 @@
       "rate_profile": "api_proxy.authenticated_read"
     },
     {
-      "id": "gongzzang.backend.business_claim",
-      "path": "/me/businesses",
+      "id": "gongzzang.backend.organization_claim",
+      "path": "/me/claims",
       "methods": ["POST"],
       "router_group": "protected",
       "exposure_class": "authenticated_user",
@@ -716,8 +707,8 @@
       "rate_profile": "api_proxy.privileged_write"
     },
     {
-      "id": "gongzzang.backend.business_certificate",
-      "path": "/me/business-certificates",
+      "id": "gongzzang.backend.claim_papers",
+      "path": "/me/claims/:claim_id/papers",
       "methods": ["POST"],
       "router_group": "protected",
       "exposure_class": "authenticated_user",
@@ -725,8 +716,80 @@
       "rate_profile": "api_proxy.privileged_write"
     },
     {
-      "id": "gongzzang.backend.business_document",
-      "path": "/me/business-documents",
+      "id": "gongzzang.backend.document_upload",
+      "path": "/me/documents",
+      "methods": ["POST"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.backend.my_document",
+      "path": "/me/documents/:document_id",
+      "methods": ["GET"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.backend.organization_members",
+      "path": "/organizations/:organization_id/members",
+      "methods": ["GET"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.backend.member_role",
+      "path": "/organizations/:organization_id/members/:member_id",
+      "methods": ["PATCH"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.backend.member_end",
+      "path": "/organizations/:organization_id/members/:member_id",
+      "methods": ["DELETE"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.backend.organization_invite",
+      "path": "/organizations/:organization_id/invite",
+      "methods": ["GET"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.backend.organization_invite_remake",
+      "path": "/organizations/:organization_id/invite",
+      "methods": ["POST"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.privileged_write"
+    },
+    {
+      "id": "gongzzang.backend.invited_to",
+      "path": "/invites/:code",
+      "methods": ["GET"],
+      "router_group": "protected",
+      "exposure_class": "authenticated_user",
+      "auth_policy": "bearer_jwt",
+      "rate_profile": "api_proxy.authenticated_read"
+    },
+    {
+      "id": "gongzzang.backend.invite_join",
+      "path": "/invites/:code/join",
       "methods": ["POST"],
       "router_group": "protected",
       "exposure_class": "authenticated_user",
@@ -786,69 +849,6 @@
       "exposure_class": "authenticated_user",
       "auth_policy": "bearer_jwt",
       "rate_profile": "api_proxy.authenticated_write"
-    },
-    {
-      "id": "gongzzang.backend.brokerage_invite",
-      "path": "/me/brokerages/:brokerage_id/invite",
-      "methods": ["GET"],
-      "router_group": "protected",
-      "exposure_class": "authenticated_user",
-      "auth_policy": "bearer_jwt",
-      "rate_profile": "api_proxy.authenticated_read"
-    },
-    {
-      "id": "gongzzang.backend.brokerage_invite_remake",
-      "path": "/me/brokerages/:brokerage_id/invite",
-      "methods": ["POST"],
-      "router_group": "protected",
-      "exposure_class": "authenticated_user",
-      "auth_policy": "bearer_jwt",
-      "rate_profile": "api_proxy.privileged_write"
-    },
-    {
-      "id": "gongzzang.backend.invited_brokerage",
-      "path": "/me/brokerage-invites/:code",
-      "methods": ["GET"],
-      "router_group": "protected",
-      "exposure_class": "authenticated_user",
-      "auth_policy": "bearer_jwt",
-      "rate_profile": "api_proxy.authenticated_read"
-    },
-    {
-      "id": "gongzzang.backend.brokerage_join",
-      "path": "/me/brokerage-invites/:code/join",
-      "methods": ["POST"],
-      "router_group": "protected",
-      "exposure_class": "authenticated_user",
-      "auth_policy": "bearer_jwt",
-      "rate_profile": "api_proxy.privileged_write"
-    },
-    {
-      "id": "gongzzang.backend.office_members",
-      "path": "/me/brokerages/:brokerage_id/members",
-      "methods": ["GET"],
-      "router_group": "protected",
-      "exposure_class": "authenticated_user",
-      "auth_policy": "bearer_jwt",
-      "rate_profile": "api_proxy.authenticated_read"
-    },
-    {
-      "id": "gongzzang.backend.office_member_role",
-      "path": "/me/brokerages/:brokerage_id/members/:member_id",
-      "methods": ["POST"],
-      "router_group": "protected",
-      "exposure_class": "authenticated_user",
-      "auth_policy": "bearer_jwt",
-      "rate_profile": "api_proxy.privileged_write"
-    },
-    {
-      "id": "gongzzang.backend.office_member_remove",
-      "path": "/me/brokerages/:brokerage_id/members/:member_id/remove",
-      "methods": ["POST"],
-      "router_group": "protected",
-      "exposure_class": "authenticated_user",
-      "auth_policy": "bearer_jwt",
-      "rate_profile": "api_proxy.privileged_write"
     },
     {
       "id": "gongzzang.backend.notifications_list",

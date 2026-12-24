@@ -208,10 +208,11 @@ async fn a_review_publishes_nothing_of_a_restricted_owner_or_a_business_that_sto
 
         // The business stopped after it submitted.
         Mock::given(method("GET"))
-            .and(path(format!("/v1/businesses/{resting}/standing")))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(json!({ "standing": "suspended" })),
-            )
+            .and(path(format!("/v1/members/{owner}/memberships/{resting}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "kind": "business", "role": "representative", "standing": "paused",
+                "representative_member_ids": [owner] })))
+            .with_priority(1)
             .mount(&members)
             .await;
         let (refused, _, why) = publish(&submitted[2]).await?;

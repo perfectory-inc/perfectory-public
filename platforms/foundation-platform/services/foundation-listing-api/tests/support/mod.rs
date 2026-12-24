@@ -35,16 +35,28 @@ pub async fn acts(pool: &PgPool, member: Uuid, office: Option<Uuid>) -> TestResu
         sqlx::query(sql).bind(member).execute(pool).await?;
     }
     if let Some(office) = office {
-        sqlx::query("INSERT INTO member.brokerage (brokerage_id, sigungu_code, registration_no) VALUES ($1, '99999', $1::text)")
-            .bind(office)
-            .execute(pool)
-            .await?;
-        sqlx::query("INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active) VALUES ($1, $2, 1, 'broker', true)")
-            .bind(office)
-            .bind(member)
-            .execute(pool)
-            .await?;
+        sqlx::query(
+            "INSERT INTO member.organization (organization_id, kind, sigungu_code, registration_number) \
+             VALUES ($1, 'brokerage', '99999', $1::text)",
+        )
+        .bind(office)
+        .execute(pool)
+        .await?;
+        joins(pool, member, office).await?;
     }
+    Ok(())
+}
+
+/// Puts `member` in `office` as its broker.
+pub async fn joins(pool: &PgPool, member: Uuid, office: Uuid) -> TestResult<()> {
+    sqlx::query(
+        "INSERT INTO member.membership_version (organization_id, member_id, version, role, active, verified_through) \
+         VALUES ($1, $2, 1, 'broker', true, 'staff')",
+    )
+    .bind(office)
+    .bind(member)
+    .execute(pool)
+    .await?;
     Ok(())
 }
 

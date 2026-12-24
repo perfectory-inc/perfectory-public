@@ -84,8 +84,8 @@
     },
     "lister": {
       "label": "매물을 내는 곳",
-      "brokerage": "중개사무소 · 중개",
-      "business": "사업자 {businessNo} · 직거래",
+      "brokerage": "{name} · 중개",
+      "business": "{name} · 직거래",
       "none": "중개사무소 소속이나 사업자 인증이 있어야 매물을 올릴 수 있어요.",
       "loadFailed": "매물을 낼 수 있는 자격을 불러오지 못했어요"
     },
@@ -95,6 +95,7 @@
       "taken_down": "신고를 확인해 내린 매물이라 다시 올릴 수 없어요",
       "posting_restricted": "신고를 확인해 {until}까지 매물을 올릴 수 없어요",
       "office_suspended": "사무소가 휴업이나 업무정지 중이라 매물을 올릴 수 없어요",
+      "office_closed": "폐업한 사무소로 나와 매물을 올릴 수 없어요",
       "business_suspended": "국세청에 휴업으로 나와 매물을 올릴 수 없어요",
       "business_closed": "국세청에 폐업으로 나와 매물을 올릴 수 없어요"
     },
@@ -408,12 +409,14 @@
       "plain": "내 사업자 인증은 끝났어요. 잘못된 일이면 사업자 인증을 다시 신청해 주세요."
     },
     "businessClaimApproved": {
-      "title": "사업자로 인증됐어요",
-      "description": "직원이 서류를 확인했어요. 이제 직거래 매물을 올릴 수 있어요."
+      "title": "인증됐어요",
+      "plain": "직원이 서류를 확인했어요. 이제 직거래 매물을 올릴 수 있어요.",
+      "roster": "중개사무소가 명부에 올라 저절로 인증됐어요. 이제 매물을 올릴 수 있어요."
     },
     "businessClaimRefused": {
-      "title": "사업자 인증을 할 수 없었어요",
-      "description": "직원이 서류를 확인했지만 인증할 수 없었어요. 궁금하면 고객센터로 문의해 주세요."
+      "title": "인증할 수 없었어요",
+      "plain": "직원이 서류를 확인했지만 인증할 수 없었어요. 신청 화면에서 다음에 할 일을 확인해 주세요.",
+      "roster": "중개사무소를 명부에서 확인하지 못했어요. 신청 화면에서 다음에 할 일을 확인해 주세요."
     },
     "bell": {
       "ariaWithUnread": "미읽음 알림 {count}건",
@@ -435,8 +438,8 @@
         "listing_warned": "경고",
         "posting_restricted": "등록 제한",
         "business_taken_over": "사업자 이어받음",
-        "business_claim_approved": "사업자 인증 완료",
-        "business_claim_refused": "사업자 인증 거절",
+        "business_claim_approved": "인증 완료",
+        "business_claim_refused": "인증 거절",
         "other": "기타"
       }
     }
@@ -1223,49 +1226,213 @@
       "fetchFailed": "산업단지 목록을 불러오지 못했어요"
     }
   },
-  "brokerage": {
+  "inquiry": {
+    "write": "문의하기 ({address})"
+  },
+  "organization": {
     "page": {
       "title": "중개사·사업자 인증",
       "description": "중개사무소에 속하거나 사업자로 인증되면 매물을 올릴 수 있어요.",
+      "loadError": "신청과 소속을 불러오지 못했어요"
+    },
+    "choose": {
       "which": "어느 쪽이세요?",
       "kind": {
         "brokerage": "중개사무소예요",
         "business": "사업자예요 (직거래)"
-      }
+      },
+      "another": "다른 사업자도 인증하기"
     },
-    "loadError": "중개사무소 소속을 불러오지 못했어요",
-    "verified": "인증된 중개사무소",
-    "role": {
-      "representative": "대표 공인중개사",
-      "broker": "소속 공인중개사",
-      "assistant": "중개보조원"
-    },
-    "claim": {
+    "office": {
       "identity": "사무소 대표가 등록번호와 본인 이름으로 신청해요. 이름은 가입할 때 본인인증한 이름과 같아야 해요. 소속 공인중개사·중개보조원은 대표에게 초대 링크를 받아 주세요.",
       "registration": "중개사무소 등록번호",
       "representativeName": "대표자 이름",
-      "submit": "신청하기",
-      "done": "중개사 인증이 끝났어요.",
-      "error": "인증하지 못했어요. 잠시 후 다시 해 주세요."
+      "submit": "신청하기"
+    },
+    "certificate": {
+      "name": "사업자등록증",
+      "fills": "사업자등록증을 올리면 칸을 저희가 채워요.",
+      "upload": "사업자등록증 올리기",
+      "again": "다른 사진으로 다시 읽기",
+      "byHand": "사진이 없으면 직접 적기",
+      "byHandNow": "기다리지 않고 직접 적기",
+      "write": "직접 적기",
+      "retake": "다시 올리기",
+      "badge": {
+        "reading": "읽는 중",
+        "failed": "읽지 못함"
+      },
+      "reading": "사업자등록증을 읽는 중",
+      "soon": "보통 몇 초면 끝나요. 이 화면을 나가도 계속 읽고 있어요.",
+      "slow": "지금은 읽는 데 오래 걸려요. 직접 적으면 바로 신청할 수 있어요.",
+      "failed": {
+        "not_opened": "파일이 열리지 않았어요. 사진(JPEG·PNG)이나 암호가 없는 PDF 로 다시 올려 주세요.",
+        "no_text": "글자가 흐려서 읽지 못했어요. 밝은 곳에서 등록증이 화면에 꽉 차게 다시 찍어 주세요.",
+        "refused": "이 파일은 읽을 수 없었어요. 다른 사진으로 다시 올려 주세요.",
+        "no_answer": "읽는 곳이 답하지 않았어요. 직접 적으면 바로 신청할 수 있어요."
+      },
+      "error": "올리지 못했어요. 직접 적어 신청할 수 있어요."
+    },
+    "business": {
+      "check": "등록증과 같은지 확인해 주세요",
+      "checkHint": "다른 곳이 있으면 고쳐 주세요.",
+      "write": "사업자등록증의 값을 적어 주세요",
+      "asWritten": "등록증에 적힌 그대로(주소는 동·층·호까지) 적어 주세요. 띄어쓰기는 상관없어요.",
+      "read": "사업자등록증에서 읽은 값",
+      "edit": "고치기",
+      "unsure": "흐리게 읽혔어요. 등록증과 같은지 꼭 확인해 주세요.",
+      "differs": "국세청 기록과 달라요. 등록증을 보고 고쳐 주세요.",
+      "oneOfThree": "사업자번호·개업일·대표자 이름 가운데 하나가 달라요.",
+      "certificateHelps": "아래의 '사업자등록증 올리기'로 등록증을 올리면 바로 돼요.",
+      "field": {
+        "registration_number": "사업자등록번호",
+        "trade_name": "상호",
+        "representative_name": "대표자",
+        "opened_on": "개업일",
+        "address": "사업장 소재지",
+        "sector": "업태 (첫 줄)",
+        "item": "종목 (첫 줄)",
+        "corporate_registration_number": "법인등록번호 (법인만)"
+      },
+      "whichRepresentative": "어느 대표인지 골라 주세요",
+      "representativeVerified": "본인인증한 이름과 같아야 해요.",
+      "representativeOfPapers": "위임장을 써 준 대표의 이름이에요.",
+      "representativesMissing": "등록증에 대표 이름이 다 나오지 않았어요. 대표 이름이 모두 나온 등록증을 올려 주세요.",
+      "who": "누가 신청하세요?",
+      "representative": "제가 대표예요",
+      "delegate": "대표를 대신하는 직원이에요",
+      "powerOfAttorney": "위임장",
+      "sealCertificate": "대표의 인감증명서",
+      "sealCertificateHint": "3개월 안에 뗀 것",
+      "masked": "주민등록번호 뒤 여섯 자리는 저희가 가려서 보관해요.",
+      "submit": "신청하기"
+    },
+    "paper": {
+      "upload": "올리기",
+      "again": "다시 올리기",
+      "uploading": "올리는 중...",
+      "uploaded": "올렸어요",
+      "error": "올리지 못했어요. 다시 올려 주세요."
+    },
+    "claims": {
+      "title": "내 신청",
+      "kind": {
+        "brokerage": "중개사무소",
+        "business": "사업자"
+      },
+      "badge": {
+        "checking": "확인 중",
+        "waiting": "직원 확인 중",
+        "joined": "인증됨",
+        "refused": "인증 안 됨"
+      },
+      "state": {
+        "checking": "국세청 확인은 끝났고 사업장 주소를 보고 있어요. 몇 분이면 끝나요.",
+        "unlisted": "아직 명부에 없는 번호예요. 번호가 맞으면 명부에 오르는 대로 저절로 인증돼요. 번호를 다시 확인해 주세요.",
+        "unclear": "등록증 사진이 흐려 직원이 확인하고 있어요. 더 선명한 사진으로 다시 신청하면 기다리지 않아도 돼요.",
+        "waiting": "직원이 서류를 보고 있어요. 끝나면 알림으로 알려 드려요. 더 하실 일은 없어요.",
+        "joined": "이제 매물을 올릴 수 있어요.",
+        "refused": "인증할 수 없었어요."
+      },
+      "newListing": "매물 올리기",
+      "again": "다시 신청하기",
+      "asBrokerage": "중개사무소로 인증하기"
+    },
+    "nextStep": {
+      "retake_certificate": "등록증이 흐려서 확인하지 못했어요. 밝은 곳에서 등록증이 화면에 꽉 차게 다시 찍어 올려 주세요.",
+      "use_its_certificate": "올린 등록증의 사업자번호가 적은 번호와 달라요. 이 사업자의 등록증을 올리거나 번호를 고쳐 주세요.",
+      "replace_power_of_attorney": "위임장을 확인하지 못했어요. 대표의 이름과 도장, 맡긴 일이 적힌 위임장을 다시 올려 주세요.",
+      "replace_seal_certificate": "인감증명서를 확인하지 못했어요. 3개월 안에 뗀 대표의 인감증명서를 다시 올려 주세요.",
+      "claim_brokerage": "중개사무소로 확인됐어요. 중개사무소로 인증해 주세요.",
+      "check_values": "적은 값이 공식 기록과 달라요. 등록증과 한 글자씩 맞춰 보고 다시 신청해 주세요.",
+      "show_all_representatives": "대표가 여러 분인 등록증이에요. 대표 이름이 모두 나온 등록증을 올려 주세요.",
+      "ask_for_invite": "명부에 이 사무소의 대표로 나오지 않아요. 소속 공인중개사나 중개보조원이면 대표에게 초대 링크를 받아 주세요.",
+      "wait_until_open": "지금 영업 중이 아닌 곳으로 나와요. 영업을 다시 시작한 뒤에 신청해 주세요.",
+      "verify_again": "적은 이름이 본인인증한 이름과 달라요. 이름을 다시 확인하고, 이름을 바꿨으면 본인인증을 다시 해 주세요.",
+      "leave_first": "중개사무소와 사업자에 함께 속할 수 없어요. 지금 소속에서 나간 뒤에 신청해 주세요.",
+      "contact_us": "서류를 확인했지만 인증할 수 없었어요."
+    },
+    "claimError": "신청하지 못했어요. 잠시 후 다시 해 주세요.",
+    "refused": {
+      "not_verified": "본인인증한 이름이 없어요. 본인인증을 한 뒤 다시 신청해 주세요.",
+      "name_differs": "적은 이름이 본인인증한 이름과 달라요. 이름을 바꿨으면 본인인증을 다시 해 주세요.",
+      "too_many_failures": "오늘은 더 확인할 수 없어요. 내일 다시 해 주세요.",
+      "too_many_uploads": "오늘은 더 올릴 수 없어요. 등록증은 직접 적어 신청할 수 있어요.",
+      "organization_not_open": "영업 중인 곳이 아니에요.",
+      "in_other_kind": "중개사무소와 사업자에 함께 속할 수 없어요. 지금 소속에서 먼저 나가 주세요.",
+      "unknown_invite": "쓸 수 없는 초대 링크예요. 대표에게 새 링크를 받아 주세요.",
+      "member_suspended": "이용이 정지된 계정이라 할 수 없어요.",
+      "not_representative": "이 사무소의 대표만 할 수 있어요.",
+      "no_such_membership": "이미 이곳의 소속이 아니에요.",
+      "values_invalid": "적은 값을 다시 확인해 주세요.",
+      "paper_not_theirs": "서류를 찾지 못했어요. 다시 올려 주세요.",
+      "papers_not_replaceable": "서류를 바꿔 낼 수 있는 신청이 아니에요. 새로 신청해 주세요.",
+      "photo_type": "사진(JPEG·PNG)이나 PDF 만 올릴 수 있어요.",
+      "empty": "빈 파일이에요. 다시 골라 주세요.",
+      "unreadable": "열 수 없는 파일이에요. 암호를 풀거나 사진으로 올려 주세요.",
+      "too_many_pages": "쪽이 너무 많아요. 필요한 쪽만 올려 주세요.",
+      "too_large": "파일이 10MB 를 넘어요. 사진으로 찍어 올리면 돼요."
+    },
+    "memberships": {
+      "title": "내 소속",
+      "role": {
+        "brokerage": {
+          "representative": "대표 공인중개사",
+          "broker": "소속 공인중개사",
+          "assistant": "중개보조원"
+        },
+        "business": {
+          "representative": "대표"
+        }
+      },
+      "since": "{role} · {day}부터",
+      "standing": {
+        "open": "영업 중",
+        "paused": "휴업",
+        "closed": "폐업"
+      },
+      "hidden": {
+        "paused": "소속은 그대로예요. 다시 열 때까지 매물이 보이지 않아요.",
+        "closed": "폐업한 곳으로 나와 매물이 보이지 않아요."
+      }
+    },
+    "leave": {
+      "brokerage": {
+        "ask": "이 사무소에서 나가기",
+        "title": "{name}에서 나갈까요?",
+        "what": "나가면 이 사무소의 매물을 올리거나 고칠 수 없어요. 마지막 사람이 나가면 이 사무소의 매물이 보이지 않아요. 다시 들어오려면 초대 링크가 있거나 대표로 다시 신청해야 해요."
+      },
+      "business": {
+        "ask": "이 사업자에서 나가기",
+        "title": "{name}에서 나갈까요?",
+        "what": "나가면 이 사업자의 매물을 올리거나 고칠 수 없어요. 마지막 사람이 나가면 이 사업자의 매물이 보이지 않아요. 다시 들어오려면 새로 신청해야 해요."
+      },
+      "confirm": "나가기",
+      "cancel": "취소",
+      "error": "나가지 못했어요. 잠시 후 다시 해 주세요."
     },
     "invite": {
       "title": "초대 링크",
-      "description": "이 링크(또는 코드)를 받은 사람은 로그인과 본인인증 뒤 바로 우리 사무소 소속이 돼요. 명부에 있으면 명부의 직위로, 없으면 중개보조원으로 시작하고, 아래에서 바꿀 수 있어요.",
-      "code": "코드",
-      "expires": "{at}까지",
+      "description": "이 링크로 들어온 사람은 본인인증 뒤 바로 우리 사무소 소속이 돼요. 명부에 있으면 명부의 직위로, 없으면 중개보조원으로 시작해요.",
+      "code": "코드 <code>{value}</code> · {day}까지",
       "copy": "링크 복사",
       "copied": "복사했어요",
       "remake": "다시 만들기",
       "error": "다시 만들지 못했어요. 잠시 후 다시 해 주세요.",
       "loadFailed": "초대 링크를 불러오지 못했어요"
     },
-    "members": {
-      "title": "소속 인원",
+    "people": {
+      "title": "함께하는 사람",
       "unknown": "이메일 없는 회원",
+      "since": "{role} · {day}부터",
+      "change": "바꾸기",
+      "changeOf": "{name} 바꾸기",
+      "what": "직위를 바꾸면 바로 반영돼요. 내보내면 이 사무소의 매물을 더는 다룰 수 없어요.",
       "role": "직위",
       "remove": "내보내기",
+      "cancel": "닫기",
       "error": "처리하지 못했어요. 잠시 후 다시 해 주세요.",
-      "loadFailed": "소속 인원을 불러오지 못했어요",
+      "loadFailed": "함께하는 사람을 불러오지 못했어요",
       "empty": "아직 함께하는 직원이 없어요. 초대 링크로 부를 수 있어요."
     },
     "join": {
@@ -1276,7 +1443,7 @@
       "name": "내 이름",
       "submit": "이 사무소에 합류",
       "done": "{role}(으)로 합류했어요.",
-      "mine": "내 중개사무소 보기",
+      "mine": "내 소속 보기",
       "unknown": "쓸 수 없는 초대 링크예요. 대표에게 새 링크를 받아 주세요.",
       "error": "합류하지 못했어요. 잠시 후 다시 해 주세요.",
       "loadFailed": "초대를 확인하지 못했어요"
@@ -1297,58 +1464,6 @@
       "signInAgain": "다시 로그인하기",
       "leaving": "탈퇴를 처리하고 있는 계정이에요. 처리가 끝난 다음 날부터 다시 쓸 수 있어요.",
       "error": "본인인증하지 못했어요. 잠시 후 다시 해 주세요."
-    }
-  },
-  "business": {
-    "loadError": "사업자 인증을 불러오지 못했어요",
-    "verified": "인증된 사업자",
-    "claim": {
-      "identity": "대표자 이름은 가입할 때 본인인증한 이름과 같아야 하고, 사업자등록증의 값이 국세청 기록과 모두 맞으면 신청이 받아져요. 휴업·폐업 사업자는 인증되지 않아요.",
-      "asWritten": "상호와 사업장 주소는 사업자등록증에 적힌 그대로(동·층·호까지) 적어 주세요.",
-      "differs": "국세청 기록과 달라요. 등록증을 보고 고쳐 주세요.",
-      "oneOfThree": "사업자번호·개업일·대표자 이름 가운데 하나가 달라요.",
-      "businessNo": "사업자등록번호",
-      "startDate": "개업일 (사업자등록증)",
-      "representativeName": "대표자 이름 (사업자등록증)",
-      "tradeName": "상호 (사업자등록증)",
-      "address": "사업장 소재지 (사업자등록증)",
-      "mainSector": "업태 첫 줄 (사업자등록증, 없으면 비워 두세요)",
-      "mainItem": "종목 첫 줄 (사업자등록증, 없으면 비워 두세요)",
-      "corpNo": "법인등록번호 (법인만, 사업자등록증에 적힌 그대로)",
-      "submit": "신청하기",
-      "error": "인증하지 못했어요. 잠시 후 다시 해 주세요.",
-      "certificateHelps": "위의 '사업자등록증 사진 올리기'로 등록증을 올리면 바로 돼요.",
-      "staffHelp": "여러 번 맞지 않으면 고객센터에 사업자등록증을 보내 주세요. 직원이 확인해 인증해 드려요."
-    },
-    "agent": {
-      "toggle": "대표 본인이 아니에요 (회사 담당자)",
-      "help": "위의 대표자 이름은 사업자등록증에 적힌 대표의 이름으로 적고, 대표가 써 준 위임장과 대표의 인감증명서를 올려 주세요. 직원이 확인한 뒤 인증돼요.",
-      "powerOfAttorney": "위임장 올리기 (JPEG·PNG·PDF)",
-      "sealCertificate": "인감증명서 올리기 (JPEG·PNG·PDF)",
-      "uploading": "올리는 중...",
-      "uploaded": "올렸어요",
-      "error": "올리지 못했어요. 다시 올려 주세요."
-    },
-    "certificate": {
-      "upload": "사업자등록증 사진 올리기",
-      "again": "다른 사진으로 다시 읽기",
-      "byHand": "사진이 없으면 직접 적기",
-      "reading": "사업자등록증을 읽는 중...",
-      "read": "사업자등록증에서 읽은 값을 채웠어요. 등록증과 같은지 확인하고, 다르면 고쳐 주세요.",
-      "unread": "사업자등록번호를 읽지 못했어요. 더 선명한 사진으로 다시 올리거나 직접 적어 주세요.",
-      "error": "사업자등록증을 읽지 못했어요. 직접 적어 주세요.",
-      "unsure": "사진에서 흐리게 읽혔어요. 등록증과 같은지 꼭 확인해 주세요."
-    },
-    "state": {
-      "checking": "{tradeName}: 국세청 확인은 끝났고, 사업장 주소를 확인하고 있어요. 몇 분이면 끝나요.",
-      "joined": "{tradeName}: 사업자 인증이 끝났어요. 이제 직거래 매물을 올릴 수 있어요.",
-      "brokerOffice": "{tradeName}: 중개사무소로 확인돼 사업자 인증을 할 수 없어요. 위의 중개사 인증으로 사무소에 들어와 주세요.",
-      "represented": "{tradeName}: 이미 다른 분이 이 사업자의 대표로 인증돼 있어요. 직원이 확인한 뒤 알려 드려요.",
-      "addressUnchecked": "{tradeName}: 사업장 주소를 확인하지 못했어요. 직원이 확인한 뒤 알려 드려요.",
-      "namedInBuilding": "{tradeName}: 같은 건물의 중개사무소 대표로 등록돼 있어요. 직원이 확인한 뒤 알려 드려요.",
-      "delegated": "{tradeName}: 국세청 확인은 끝났어요. 직원이 위임장과 인감증명서를 확인한 뒤 알려 드려요.",
-      "unconfirmed": "{tradeName}: 직원이 등록증 사진을 확인하고 있어요. 더 선명한 사진으로 다시 신청하면 기다리지 않아도 돼요.",
-      "refused": "{tradeName}: 직원이 서류를 확인했지만 사업자 인증을 할 수 없었어요. 궁금하면 고객센터로 문의해 주세요."
     }
   },
   "membership": {

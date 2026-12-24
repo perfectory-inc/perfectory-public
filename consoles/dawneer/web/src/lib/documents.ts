@@ -138,7 +138,7 @@ export function documentRefusal(error: unknown): string {
 	if (error.status === 403)
 		return "서류를 볼 역할(BrokerVerifier)이 없습니다.";
 	if (error.status === 404) return "없는 서류이거나 지웠습니다.";
-	if (error.status === 409)
-		return "다른 직원이 가리는 중입니다. 잠시 뒤 다시 보세요.";
+	// The service says who holds the document, or that today's readings are used up.
+	if (error.status === 409 || error.status === 429) return error.message;
 	return `서류를 열지 못했습니다(${error.status}): ${error.message}`;
 }

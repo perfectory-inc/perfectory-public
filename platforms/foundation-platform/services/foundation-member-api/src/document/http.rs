@@ -1,17 +1,112 @@
-//! The routes of papers staff look at.
+//! The routes of papers: a member's own, and staff's.
 
 use std::collections::BTreeSet;
 
-use axum::extract::State as Extracted;
+use axum::{
+    extract::State as Extracted,
+    http::{HeaderMap, StatusCode},
+};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use service_shell::{Caller, Json, Page, PageQuery, Path, Query, Staff};
+use service_shell::{Bytes, Caller, Json, Member, Page, PageQuery, Path, Query, Staff};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::{store, Field, Kind, Masking, MaskingWait, State, UnreadReason};
-use crate::{refusal::Reason, staff::looked, Answer, AppState};
+use super::{
+    compare, mask,
+    store::{self, Which},
+    upload,
+    values::Values,
+    Field, Kind, Masking, MaskingWait, State, UnreadReason,
+};
+use crate::{
+    audit, contract,
+    refusal::Reason,
+    staff::{is_member, looked},
+    Answer, AppState,
+};
+
+/// 올리는 서류.
+#[derive(Clone, Copy, Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct Upload {
+    /// 갈래.
+    #[param(inline)]
+    pub kind: Kind,
+    /// 이 서류를 붙일 나의 매물.
+    pub listing_id: Option<Uuid>,
+}
+
+/// 내가 올린 서류 하나. 읽기는 뒤에서 하므로 `state` 가 `waiting`·`reading` 인 동안 다시 묻는다.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct MyDocument {
+    /// 서류 id.
+    pub document_id: Uuid,
+    /// 갈래.
+    pub kind: Kind,
+    /// 올린 때.
+    pub recorded_at: DateTime<Utc>,
+    /// 읽은 상태.
+    pub state: State,
+    /// 읽지 못한 까닭. `failed` 일 때만 있다.
+    #[schema(required = true)]
+    pub reason: Option<UnreadReason>,
+    /// 사업자등록증에서 읽은 값. 그 밖의 서류이거나 아직이면 null.
+    #[schema(required = true)]
+    pub certificate: Option<CertificateReading>,
+}
+
+/// 사업자등록증에서 읽은 값. 신청 칸을 채우는 데 쓴다.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct CertificateReading {
+    /// 사업자등록번호 10자리.
+    #[schema(required = true)]
+    pub registration_number: Option<String>,
+    /// 상호.
+    #[schema(required = true)]
+    pub trade_name: Option<String>,
+    /// 대표자 이름들.
+    pub representatives: Vec<String>,
+    /// 참이면 "외 1명"처럼 적혀 대표 이름이 다 나오지 않았다.
+    pub representatives_missing: bool,
+    /// 개업일.
+    #[schema(required = true)]
+    pub opened_on: Option<NaiveDate>,
+    /// 사업장 소재지.
+    #[schema(required = true)]
+    pub address: Option<String>,
+    /// 업태들.
+    pub sectors: Vec<String>,
+    /// 종목들.
+    pub items: Vec<String>,
+    /// 법인등록번호 13자리.
+    #[schema(required = true)]
+    pub corporate_registration_number: Option<String>,
+    /// 흐리게 읽힌 칸. 회원이 등록증과 맞춰 본다.
+    pub unsure: Vec<Field>,
+}
+
+impl CertificateReading {
+    /// What `values`, read of a certificate, fill the claim's form with; a field read with less confidence than `floor`
+    /// is the member's to check.
+    fn of(values: &Values, floor: f32) -> Self {
+        let first = |field| values.of(field).next().map(str::to_owned);
+        let every = |field| values.of(field).map(str::to_owned).collect();
+        Self {
+            registration_number: first(Field::RegistrationNumber),
+            trade_name: first(Field::TradeName),
+            representatives: every(Field::Representative),
+            representatives_missing: values.representatives_missing,
+            opened_on: first(Field::OpenedOn).and_then(|day| day.parse().ok()),
+            address: first(Field::Address),
+            sectors: every(Field::Sector),
+            items: every(Field::Item),
+            corporate_registration_number: first(Field::CorporateRegistrationNumber),
+            unsure: values.unsure(floor),
+        }
+    }
+}
 
 /// 직원 목록의 거르기.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, IntoParams)]
@@ -73,7 +168,7 @@ pub struct KindCount {
     pub failed: i64,
 }
 
-/// 직원이 보는 서류 한 줄. 서류에서 읽은 값은 싣지 않는다.
+/// 직원이 보는 서류 한 줄. 올린 회원의 이름 말고는 이름·번호·주소와 읽은 값을 싣지 않는다.
 #[derive(Clone, Debug, Deserialize, Serialize, ToSchema)]
 pub struct StaffDocumentRow {
     /// 서류 id.
@@ -130,12 +225,14 @@ pub struct FieldRead {
     pub field: Field,
     /// 읽었는지.
     pub read: bool,
-    /// 읽은 값. 못 읽었으면 null. 읽었는데 null 이면 값을 보관하지 않는 칸(등기부 소유자의 이름)이다.
+    /// 읽은 값. 못 읽었으면 null.
     #[schema(required = true)]
     pub text: Option<String>,
     /// 신뢰도(0~100). 못 읽었으면 null.
     #[schema(required = true)]
     pub confidence: Option<f32>,
+    /// 흐리게 읽혀 그림과 맞춰 볼 값인지.
+    pub unsure: bool,
     /// 읽은 자리. 못 읽었으면 null.
     #[schema(required = true)]
     pub region: Option<PageRegion>,
@@ -144,7 +241,7 @@ pub struct FieldRead {
 }
 
 /// 쪽 위의 자리. 쪽의 너비와 높이에 대한 비율이고 왼쪽 위가 0,0 이다.
-#[derive(Clone, Copy, Debug, Serialize, ToSchema)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PageRegion {
     /// 쪽, 1부터.
@@ -234,6 +331,8 @@ pub struct ReadingRow {
     pub reading_id: Uuid,
     /// 시작한 때.
     pub recorded_at: DateTime<Utc>,
+    /// 직원이 번호를 가린 줄인지. 읽은 줄이 아니라 `state` 와 `reason` 은 보지 않는다.
+    pub masked: bool,
     /// 결과.
     pub state: State,
     /// 읽지 못한 까닭.
@@ -244,7 +343,89 @@ pub struct ReadingRow {
     pub made_by_staff_id: Option<String>,
 }
 
-/// 직원이 올라온 서류들을 본다, 새것부터. 신청이나 매물에 아직 쓰이지 않은 것도 나오고, 탈퇴한 회원의 것과 지운 것은 나오지 않는다. 회원의 이름이 나오므로 볼 때마다 감사 기록 하나를 남긴다.
+/// 직원이 까맣게 칠할 자리들. 보이는 번호가 없으면 비어 있다.
+#[derive(Clone, Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MaskRegions {
+    /// 칠할 자리.
+    #[schema(max_items = 200)]
+    pub regions: Vec<PageRegion>,
+}
+
+/// 서류 하나를 올린다. 바로 답하고 뒤에서 읽는다. 주민등록번호 뒤 여섯 자리를 칠한 그림만 보관한다. 같은 파일이면 앞의 서류를 답한다.
+#[utoipa::path(
+    post,
+    path = "/v1/me/documents",
+    operation_id = "uploadDocument",
+    params(Upload),
+    request_body(content(
+        (inline(contract::Photo) = "image/jpeg"),
+        (inline(contract::Photo) = "image/png"),
+        (inline(contract::Photo) = "application/pdf"),
+    )),
+    responses(
+        (status = 200, description = "올린 서류.", body = MyDocument),
+        (status = 413, description = "10MB 를 넘는다."),
+        (status = 415, description = "JPEG·PNG·PDF 가 아니다."),
+        (status = 422, description = "파일이 비었거나 쪽이 너무 많거나, 매물이 이 회원의 것이 아니다."),
+        (status = 429, description = "하루에 올릴 수 있는 수를 넘었다."),
+    )
+)]
+pub(crate) async fn upload(
+    Extracted(state): Extracted<AppState>,
+    caller: Caller<Member>,
+    Query(Upload { kind, listing_id }): Query<Upload>,
+    headers: HeaderMap,
+    Bytes(file): Bytes,
+) -> Answer<Json<MyDocument>> {
+    let paper = (kind, listing_id);
+    let document_id = upload::upload(&state, caller.member_id, paper, &headers, &file).await?;
+    Ok(Json(theirs(&state, caller.member_id, document_id).await?))
+}
+
+/// 내가 올린 서류 하나의 지금 상태와, 사업자등록증이면 읽은 값.
+#[utoipa::path(
+    get,
+    path = "/v1/me/documents/{document_id}",
+    operation_id = "myDocument",
+    responses(
+        (status = 200, description = "서류.", body = MyDocument),
+        (status = 404, description = "그런 서류가 없다."),
+    )
+)]
+pub(crate) async fn mine(
+    Extracted(state): Extracted<AppState>,
+    caller: Caller<Member>,
+    Path(document_id): Path<Uuid>,
+) -> Answer<Json<MyDocument>> {
+    Ok(Json(theirs(&state, caller.member_id, document_id).await?))
+}
+
+/// The paper `document_id` of `member_id` as they see it.
+async fn theirs(state: &AppState, member_id: Uuid, document_id: Uuid) -> Answer<MyDocument> {
+    let (kind, recorded_at, read, reason) = store::mine(&state.pool, member_id, document_id)
+        .await?
+        .ok_or(Reason::NoSuchDocument)?;
+    let certificate =
+        if kind == Kind::BusinessCertificate && matches!(read, State::Read | State::PartlyRead) {
+            let vault = state.vault.as_ref();
+            let values = store::values(&state.pool, vault, member_id, document_id).await?;
+            let floor = state.queries.certificate_confidence_floor;
+            Some(CertificateReading::of(&values, floor))
+        } else {
+            None
+        };
+    Ok(MyDocument {
+        document_id,
+        kind,
+        recorded_at,
+        state: read,
+        reason,
+        certificate,
+    })
+}
+
+/// 직원이 올라온 서류들을 본다, 새것부터. 신청이나 매물에 아직 쓰이지 않은 것도 나오고, 탈퇴한 회원의 것과 지운 것은 나오지 않는다. 올린 회원의 이름이 나오므로 볼 때마다 감사한다.
 #[utoipa::path(
     get,
     path = "/v1/staff/documents",
@@ -295,32 +476,325 @@ pub(crate) async fn staff_one(
     caller: Caller<Staff>,
     Path(document_id): Path<Uuid>,
 ) -> Answer<Json<StaffDocument>> {
-    let store::Opened {
-        row,
-        object,
-        masking,
-        fields,
-        history,
-    } = store::one(&state.pool, &*state.vault, document_id)
+    Ok(Json(seen(&state, document_id, &caller.staff_id).await?))
+}
+
+/// The paper `document_id` opened by the staff member `staff_id`, their look audited.
+async fn seen(state: &AppState, document_id: Uuid, staff_id: &str) -> Answer<StaffDocument> {
+    let one = opened(state, Which::One(document_id)).await?.pop();
+    let one = one.ok_or(Reason::NoSuchDocument)?;
+    let what = json!({ "document_ids": [document_id] });
+    let (action, member) = ("staff.document_view", one.row.member_id.to_string());
+    looked(&state.pool, staff_id, action, &member, &what).await?;
+    Ok(one)
+}
+
+/// The papers `which` names as staff see them, each value beside what we know.
+async fn opened(state: &AppState, which: Which) -> anyhow::Result<Vec<StaffDocument>> {
+    let vault = state.vault.as_ref();
+    let only = match which {
+        Which::Listing(listing_id) => Some(listing_id),
+        Which::One(_) | Which::Member(_) => None,
+    };
+    let mut papers = Vec::new();
+    for paper in store::open(&state.pool, vault, which).await? {
+        let store::Opened {
+            row,
+            object_key,
+            masking,
+            values,
+            history,
+            read_again,
+        } = paper;
+        let mut fields = fields(row.kind, values, state.queries.certificate_confidence_floor);
+        compare::compare(&state.pool, vault, &row, only, &mut fields).await?;
+        let (pages, url_expires_at) = state
+            .papers
+            .links(row.member_id, &object_key, masking)
+            .await?;
+        let left = state.queries.read_again_per_paper - read_again;
+        papers.push(StaffDocument {
+            row,
+            pages,
+            url_expires_at,
+            fields,
+            history,
+            reads_left_today: u8::try_from(left.max(0)).unwrap_or(u8::MAX),
+        });
+    }
+    Ok(papers)
+}
+
+/// The fields a paper of `kind` shows, in the order staff see them.
+const fn fields_of(kind: Kind) -> &'static [Field] {
+    match kind {
+        Kind::BusinessCertificate => &[
+            Field::RegistrationNumber,
+            Field::TradeName,
+            Field::Representative,
+            Field::OpenedOn,
+            Field::Address,
+            Field::Sector,
+            Field::Item,
+            Field::CorporateRegistrationNumber,
+        ],
+        Kind::TitleDeed => &[Field::Address, Field::Owner],
+        Kind::PowerOfAttorney => &[
+            Field::Principal,
+            Field::Agent,
+            Field::Address,
+            Field::WrittenOn,
+        ],
+        Kind::SealCertificate => &[Field::Name, Field::IssuedOn, Field::ResidentNumberFront],
+        Kind::Other => &[],
+    }
+}
+
+/// A line for each value read, unsure below `floor`, and one for each field of `kind` that was not.
+fn fields(kind: Kind, values: Values, floor: f32) -> Vec<FieldRead> {
+    let order = fields_of(kind);
+    let at = |field: Field| order.iter().position(|one| *one == field);
+    let mut lines: Vec<FieldRead> = values
+        .values
+        .into_iter()
+        .map(|value| FieldRead {
+            field: value.field,
+            read: true,
+            text: Some(value.text),
+            confidence: value.confidence,
+            unsure: value.confidence.is_some_and(|sure| sure < floor),
+            region: value.region,
+            compared: Vec::new(),
+        })
+        .collect();
+    for field in order {
+        if !lines.iter().any(|line| line.field == *field) {
+            lines.push(FieldRead {
+                field: *field,
+                read: false,
+                text: None,
+                confidence: None,
+                unsure: false,
+                region: None,
+                compared: Vec::new(),
+            });
+        }
+    }
+    // A corporation's number read beside a deed's owner has no line of its own when there is none: it comes last.
+    lines.sort_by_key(|line| at(line.field).unwrap_or(order.len()));
+    lines
+}
+
+/// 직원이 서류를 다시 읽게 한다. 보관된 그림을 읽고, 이미 정한 신청과 매물은 바뀌지 않는다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/documents/{document_id}/reading",
+    operation_id = "staffReadDocumentAgain",
+    responses(
+        (status = 202, description = "읽기를 기다린다.", body = StaffDocumentRow),
+        (status = 404, description = "그런 서류가 없거나 지웠다."),
+        (status = 409, description = "이미 기다리거나 읽는 중이다."),
+        (status = 429, description = "오늘 더 읽을 수 없다(서류마다 3번, 전체 50번)."),
+    )
+)]
+pub(crate) async fn staff_read_again(
+    Extracted(state): Extracted<AppState>,
+    caller: Caller<Staff>,
+    Path(document_id): Path<Uuid>,
+) -> Answer<(StatusCode, Json<StaffDocumentRow>)> {
+    let staff_id = caller.staff_id.as_str();
+    let mut tx = state.pool.begin().await?;
+    if !store::hold(&mut tx, document_id).await? {
+        return Err(Reason::PaperBusy.into());
+    }
+    let member_id = store::member_of(&mut tx, document_id)
         .await?
         .ok_or(Reason::NoSuchDocument)?;
-    let (pages, url_expires_at) = state.papers.links(row.member_id, &object, masking).await?;
-    let seen = json!({ "document_ids": [document_id] });
+    for (of, most) in [
+        (Some(document_id), state.queries.read_again_per_paper),
+        (None, state.queries.read_again_per_day),
+    ] {
+        if store::read_again(&mut tx, of).await? >= most {
+            return Err(Reason::TooManyReadings.into());
+        }
+    }
+    if !store::ask_to_read(&mut tx, document_id, Some(staff_id)).await? {
+        return Err(Reason::BeingRead.into());
+    }
+    let (actor, what) = (
+        format!("staff:{staff_id}"),
+        json!({ "document_id": document_id }),
+    );
+    let object = member_id.to_string();
+    audit(&mut tx, "staff.document_read_again", &actor, &object, &what).await?;
+    tx.commit().await?;
+    let row = store::row(&state.pool, &*state.vault, document_id)
+        .await?
+        .ok_or(Reason::NoSuchDocument)?;
+    Ok((StatusCode::ACCEPTED, Json(row)))
+}
+
+/// 직원이 주민등록번호 뒤 여섯 자리를 칠한다. 칠한 그림만 남고 앞의 그림은 지워진다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/documents/{document_id}/mask",
+    operation_id = "staffMaskDocument",
+    request_body = MaskRegions,
+    responses(
+        (status = 200, description = "칠한 뒤의 서류.", body = StaffDocument),
+        (status = 404, description = "그런 서류가 없거나 지금 칠할 수 없다."),
+        (status = 409, description = "다른 직원이 칠하거나 기계가 읽는 중이다."),
+        (status = 422, description = "자리가 쪽 밖이다."),
+    )
+)]
+pub(crate) async fn staff_mask(
+    Extracted(state): Extracted<AppState>,
+    caller: Caller<Staff>,
+    Path(document_id): Path<Uuid>,
+    Json(MaskRegions { regions }): Json<MaskRegions>,
+) -> Answer<Json<StaffDocument>> {
+    mask::paint(&state, document_id, &regions, &caller.staff_id).await?;
+    Ok(Json(seen(&state, document_id, &caller.staff_id).await?))
+}
+
+/// 직원이 회원 하나의 서류들을 연다, 새것부터 100장.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/members/{member_id}/documents",
+    operation_id = "staffMemberDocuments",
+    responses(
+        (status = 200, description = "서류들.", body = [StaffDocument]),
+        (status = 404, description = "그런 회원이 없거나 탈퇴했다."),
+    )
+)]
+pub(crate) async fn staff_of_member(
+    Extracted(state): Extracted<AppState>,
+    caller: Caller<Staff>,
+    Path(member_id): Path<Uuid>,
+) -> Answer<Json<Vec<StaffDocument>>> {
+    let mut reads = state.pool.acquire().await?;
+    let is_member = is_member(&mut reads, member_id).await?;
+    drop(reads);
+    if !is_member {
+        return Err(Reason::NoSuchMember.into());
+    }
+    let papers = opened(&state, Which::Member(member_id)).await?;
+    let what = json!({ "document_ids": ids(&papers) });
     let (staff, action) = (&caller.staff_id, "staff.document_view");
-    looked(
-        &state.pool,
-        staff,
-        action,
-        &row.member_id.to_string(),
-        &seen,
+    looked(&state.pool, staff, action, &member_id.to_string(), &what).await?;
+    Ok(Json(papers))
+}
+
+fn ids<'a>(papers: impl IntoIterator<Item = &'a StaffDocument>) -> Vec<Uuid> {
+    papers
+        .into_iter()
+        .map(|paper| paper.row.document_id)
+        .collect()
+}
+
+/// 직원이 직거래 매물의 소유 확인 서류들을 연다, 새것부터 100장. 견준 것은 이 매물의 것만 싣는다. 여기서 등기부를 열어야 매물을 게시할 수 있다. 결정은 직원이 하고, 볼 때마다 감사한다.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/listings/{listing_id}/ownership",
+    operation_id = "staffListingOwnership",
+    responses((status = 200, description = "그 매물에 붙은 서류들.", body = [StaffDocument]))
+)]
+pub(crate) async fn staff_ownership(
+    Extracted(state): Extracted<AppState>,
+    caller: Caller<Staff>,
+    Path(listing_id): Path<Uuid>,
+) -> Answer<Json<Vec<StaffDocument>>> {
+    let papers = opened(&state, Which::Listing(listing_id)).await?;
+    // One with no page to show yet was not looked at.
+    let shown = ids(papers.iter().filter(|paper| !paper.pages.is_empty()));
+    let mut tx = state.pool.begin().await?;
+    store::looked(&mut tx, &shown, listing_id, &caller.staff_id).await?;
+    audit(
+        &mut tx,
+        "staff.document_view",
+        &format!("staff:{}", caller.staff_id),
+        &listing_id.to_string(),
+        &json!({ "listing_id": listing_id, "document_ids": ids(&papers) }),
     )
     .await?;
-    Ok(Json(StaffDocument {
-        row,
-        pages,
-        url_expires_at,
-        fields,
-        history,
-        reads_left_today: 0,
+    tx.commit().await?;
+    Ok(Json(papers))
+}
+
+/// 언제부터를 묻는지.
+#[derive(Clone, Copy, Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct Since {
+    /// 심사하는 판이 쓰인 때.
+    pub since: DateTime<Utc>,
+}
+
+/// 매물의 서류를 직원이 봤는지.
+#[derive(Clone, Copy, Debug, Serialize, ToSchema)]
+pub struct OwnershipOpened {
+    /// 참이면 직원이 `since` 뒤에 등기부를 열어 봤다.
+    pub title_deed: bool,
+    /// 참이면 주민등록번호를 아직 다 가리지 않은 서류가 있어 결정할 수 없다.
+    pub unpainted: bool,
+}
+
+/// 직원이 그 매물의 등기부를 열어 봤는지, 아직 가리지 않은 서류가 있는지. 매물 서비스가 심사를 결정할 때 묻는다.
+#[utoipa::path(
+    get,
+    path = "/v1/listings/{listing_id}/ownership/opened",
+    operation_id = "titleDeedOpened",
+    params(Since),
+    responses((status = 200, description = "본 것.", body = OwnershipOpened))
+)]
+pub(crate) async fn ownership_opened(
+    Extracted(state): Extracted<AppState>,
+    Path(listing_id): Path<Uuid>,
+    Query(Since { since }): Query<Since>,
+) -> Answer<Json<OwnershipOpened>> {
+    let (title_deed, unpainted) = store::ownership_opened(&state.pool, listing_id, since).await?;
+    Ok(Json(OwnershipOpened {
+        title_deed,
+        unpainted,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{fields, Field, Kind, Values};
+    use crate::document::values::Value;
+
+    #[test]
+    fn staff_see_a_line_for_each_value_and_one_for_each_field_not_read() {
+        let value = |field, text: &str| Value {
+            field,
+            text: text.to_owned(),
+            confidence: Some(if text == "합성이" { 71.0 } else { 99.0 }),
+            region: None,
+        };
+        let read = Values {
+            values: vec![
+                value(Field::Owner, "합성일"),
+                value(Field::CorporateRegistrationNumber, "9999999999999"),
+                value(Field::Owner, "합성이"),
+            ],
+            ..Values::default()
+        };
+        let lines: Vec<_> = fields(Kind::TitleDeed, read, 90.0)
+            .into_iter()
+            .map(|line| (line.field, line.text, line.unsure))
+            .collect();
+        assert_eq!(
+            lines,
+            [
+                (Field::Address, None, false),
+                (Field::Owner, Some("합성일".to_owned()), false),
+                (Field::Owner, Some("합성이".to_owned()), true),
+                (
+                    Field::CorporateRegistrationNumber,
+                    Some("9999999999999".to_owned()),
+                    false
+                ),
+            ]
+        );
+    }
 }

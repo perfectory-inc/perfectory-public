@@ -2,7 +2,8 @@ use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::sync::Arc;
 
-use axum::routing::get;
+use axum::extract::DefaultBodyLimit;
+use axum::routing::{get, patch, post};
 use axum::{middleware, Router};
 use product_identity_infrastructure::middleware::{auth_layer, signed_in_layer, AuthState};
 use tower_http::trace::TraceLayer;
@@ -12,6 +13,7 @@ use crate::backend_rate_limit::{
     self, enforce_backend_rate_limit, BackendRateLimitState, PgBackendRateLimiter,
 };
 use crate::route_policy::RoutePolicies;
+use crate::routes::platform::{pass_to_platform, Platform};
 use crate::settings::Settings;
 use crate::startup::{
     build_client_ip_source, build_internal_auth_secret, build_verifier, connect_postgres,
@@ -43,9 +45,7 @@ async fn async_main() -> Result<(), StartupError> {
     .await?;
 
     let (members, member_directory) = startup::build_members(dev_mode)?;
-    let listings_state = routes::listings::ListingsState {
-        listing_api: startup::build_listing_api()?,
-    };
+    let (listing_api, member_api) = startup::build_platform()?;
 
     let verifier = build_verifier(dev_mode, is_production)?;
     let backend_rate_limiter: Arc<dyn backend_rate_limit::BackendRateLimiter> =
@@ -107,41 +107,9 @@ async fn async_main() -> Result<(), StartupError> {
             auth_layer,
         ));
 
-    let listings_router: Router<()> = Router::new()
-        // The list and one listing as the signed-in member, so the platform shows them what their visibility allows.
-        .route(
-            "/listings",
-            get(routes::listings::pass_to_platform).post(routes::listings::pass_to_platform),
-        )
-        .route("/listings/mine", get(routes::listings::pass_to_platform))
-        // A transition, `{id}:{action}` (submit, close): one segment, as the platform's.
-        .route(
-            "/listings/{id}",
-            get(routes::listings::pass_to_platform)
-                .put(routes::listings::pass_to_platform)
-                .post(routes::listings::pass_to_platform),
-        )
-        .route(
-            "/listings/{id}/newest",
-            get(routes::listings::pass_to_platform),
-        )
-        .route(
-            "/listings/{id}/photos",
-            get(routes::listings::pass_to_platform),
-        )
-        .route(
-            "/listings/{id}/reports",
-            axum::routing::post(routes::listings::pass_to_platform),
-        )
-        .route(
-            "/listings/photos",
-            axum::routing::post(routes::listings::pass_to_platform),
-        )
-        .route(
-            "/listings/photos/{upload_id}",
-            axum::routing::post(routes::listings::pass_to_platform),
-        )
-        .with_state(listings_state.clone())
+    let platform_router: Router<()> = listing_routes()
+        .with_state(listing_api)
+        .merge(member_routes().with_state(member_api))
         .layer(middleware::from_fn_with_state(
             backend_authorization_state.clone(),
             enforce_backend_roles,
@@ -161,78 +129,10 @@ async fn async_main() -> Result<(), StartupError> {
     let bookmarks_router: Router<()> = Router::new()
         .route(
             "/listings/{id}/bookmark",
-            axum::routing::post(routes::bookmarks::toggle_bookmark)
-                .delete(routes::bookmarks::delete_bookmark),
+            post(routes::bookmarks::toggle_bookmark).delete(routes::bookmarks::delete_bookmark),
         )
         .route("/me/bookmarks", get(routes::bookmarks::list_my_bookmarks))
         .with_state(bookmarks_state)
-        .layer(middleware::from_fn_with_state(
-            backend_authorization_state.clone(),
-            enforce_backend_roles,
-        ))
-        .layer(middleware::from_fn_with_state(
-            backend_rate_limit_state.clone(),
-            enforce_backend_rate_limit,
-        ))
-        .layer(middleware::from_fn_with_state(
-            auth_state.clone(),
-            auth_layer,
-        ));
-
-    let brokerages_state = routes::brokerages::BrokeragesState {
-        members: members.clone(),
-    };
-    let brokerages_router: Router<()> = Router::new()
-        .route(
-            "/me/brokerages",
-            get(routes::brokerages::list_my_brokerages).post(routes::brokerages::claim_brokerage),
-        )
-        .route(
-            "/me/brokerages/{brokerage_id}/invite",
-            get(routes::brokerages::brokerage_invite)
-                .post(routes::brokerages::remake_brokerage_invite),
-        )
-        .route(
-            "/me/brokerages/{brokerage_id}/members",
-            get(routes::brokerages::office_members),
-        )
-        .route(
-            "/me/brokerages/{brokerage_id}/members/{member_id}",
-            axum::routing::post(routes::brokerages::set_office_member_role),
-        )
-        .route(
-            "/me/brokerages/{brokerage_id}/members/{member_id}/remove",
-            axum::routing::post(routes::brokerages::remove_office_member),
-        )
-        .route(
-            "/me/brokerage-invites/{code}",
-            get(routes::brokerages::invited_brokerage),
-        )
-        .route(
-            "/me/brokerage-invites/{code}/join",
-            axum::routing::post(routes::brokerages::join_brokerage),
-        )
-        .route(
-            "/me/businesses",
-            get(routes::businesses::list_my_businesses).post(routes::businesses::claim_business),
-        )
-        .route(
-            "/me/business-certificates",
-            axum::routing::post(routes::businesses::upload_business_certificate)
-                // base64 makes the photo a third larger.
-                .layer(axum::extract::DefaultBodyLimit::max(
-                    routes::businesses::CERTIFICATE_MAX_BYTES / 3 * 4 + 1024,
-                )),
-        )
-        .route(
-            "/me/business-documents",
-            axum::routing::post(routes::businesses::upload_business_document).layer(
-                axum::extract::DefaultBodyLimit::max(
-                    routes::businesses::CERTIFICATE_MAX_BYTES / 3 * 4 + 1024,
-                ),
-            ),
-        )
-        .with_state(brokerages_state)
         .layer(middleware::from_fn_with_state(
             backend_authorization_state.clone(),
             enforce_backend_roles,
@@ -296,11 +196,11 @@ async fn async_main() -> Result<(), StartupError> {
         )
         .route(
             "/me/notifications/{id}/read",
-            axum::routing::patch(routes::notifications::mark_read),
+            patch(routes::notifications::mark_read),
         )
         .route(
             "/me/notifications/mark-all-read",
-            axum::routing::post(routes::notifications::mark_all_read),
+            post(routes::notifications::mark_all_read),
         )
         .with_state(notifications_state)
         .layer(middleware::from_fn_with_state(
@@ -322,36 +222,29 @@ async fn async_main() -> Result<(), StartupError> {
             .map(Arc::from),
     };
     let sign_in: Router<()> = Router::new()
-        .route(
-            "/internal/sign-in/options",
-            axum::routing::post(routes::sign_in::options),
-        )
+        .route("/internal/sign-in/options", post(routes::sign_in::options))
         .route(
             "/internal/sign-in/password",
-            axum::routing::post(routes::sign_in::password),
+            post(routes::sign_in::password),
         )
-        .route(
-            "/internal/sign-in/idp",
-            axum::routing::post(routes::sign_in::idp),
-        )
+        .route("/internal/sign-in/idp", post(routes::sign_in::idp))
         .route(
             "/internal/sign-in/idp/finish",
-            axum::routing::post(routes::sign_in::idp_finish),
+            post(routes::sign_in::idp_finish),
         )
         .with_state(sign_in_state);
     let internal: Router<()> = Router::new()
         .route(
             "/internal/auth/event",
-            axum::routing::post(routes::auth_event::post_auth_event),
+            post(routes::auth_event::post_auth_event),
         )
         .with_state(auth_event_state)
         .merge(sign_in);
 
     let app = public
         .merge(protected)
-        .merge(listings_router)
+        .merge(platform_router)
         .merge(bookmarks_router)
-        .merge(brokerages_router)
         .merge(notifications_router)
         .merge(sign_up_router)
         .merge(consents_router)
@@ -395,22 +288,67 @@ async fn stopped() {
     let _ = tokio::signal::ctrl_c().await;
 }
 
+/// The largest photo the member service takes (its `papers.max_bytes`), which says itself what is too large.
+const PAPER_MAX_BYTES: usize = 10 * 1024 * 1024;
+
+/// What the platform's listing service answers a signed-in member: each route of ours is the platform's under `/v1`.
+fn listing_routes() -> Router<Platform> {
+    Router::new()
+        // As the signed-in member, so the platform shows what their visibility allows.
+        .route("/listings", get(pass_to_platform).post(pass_to_platform))
+        .route("/listings/mine", get(pass_to_platform))
+        // A transition, `{id}:{action}` (submit, close): one segment, as the platform's.
+        .route(
+            "/listings/{id}",
+            get(pass_to_platform)
+                .put(pass_to_platform)
+                .post(pass_to_platform),
+        )
+        .route("/listings/{id}/newest", get(pass_to_platform))
+        .route("/listings/{id}/photos", get(pass_to_platform))
+        .route("/listings/{id}/reports", post(pass_to_platform))
+        .route("/listings/photos", post(pass_to_platform))
+        .route("/listings/photos/{upload_id}", post(pass_to_platform))
+}
+
+/// What the platform's member service answers a signed-in member, the same way.
+fn member_routes() -> Router<Platform> {
+    Router::new()
+        .route("/me/memberships", get(pass_to_platform))
+        .route("/me/claims", get(pass_to_platform).post(pass_to_platform))
+        .route("/me/claims/{claim_id}/papers", post(pass_to_platform))
+        .route(
+            "/me/documents",
+            // A little over: the member service refuses a photo past its limit in its own words.
+            post(pass_to_platform).layer(DefaultBodyLimit::max(PAPER_MAX_BYTES + 1024 * 1024)),
+        )
+        .route("/me/documents/{document_id}", get(pass_to_platform))
+        .route(
+            "/organizations/{organization_id}/members",
+            get(pass_to_platform),
+        )
+        .route(
+            "/organizations/{organization_id}/members/{member_id}",
+            patch(pass_to_platform).delete(pass_to_platform),
+        )
+        .route(
+            "/organizations/{organization_id}/invite",
+            get(pass_to_platform).post(pass_to_platform),
+        )
+        .route("/invites/{code}", get(pass_to_platform))
+        .route("/invites/{code}/join", post(pass_to_platform))
+}
+
 /// 가입까지의 경로: 아직 회원이 아닐 수 있어 로그인만 확인해요(`signed_in_layer`). 본인인증이 가입보다 먼저예요.
 fn sign_up_routes() -> Router<routes::membership::MembershipState> {
     Router::new()
         .route("/me/membership", get(routes::membership::membership))
         .route(
             "/me/identity-verifications",
-            axum::routing::post(routes::identity_verifications::start_identity_verification),
+            post(routes::identity_verifications::start_identity_verification),
         )
-        .route(
-            "/me/sign-up",
-            axum::routing::post(routes::membership::sign_up),
-        )
-        .route(
-            "/me/identity",
-            axum::routing::post(routes::membership::record_identity),
-        )
+        .route("/me/sign-up", post(routes::membership::sign_up))
+        .route("/me/identity", post(routes::membership::record_identity))
 }
 
 #[cfg(test)]

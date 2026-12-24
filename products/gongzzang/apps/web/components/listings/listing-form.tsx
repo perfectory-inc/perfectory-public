@@ -52,12 +52,11 @@ import {
   placesFor,
   VISIBILITIES,
 } from "@/lib/listings/schema";
-import { BROKERAGES_QUERY_KEY, fetchMyBrokerages } from "@/lib/members/brokerages";
 import {
-  BUSINESSES_QUERY_KEY,
-  fetchMyBusinesses,
-  formatBusinessNo,
-} from "@/lib/members/businesses";
+  fetchMyMemberships,
+  MEMBERSHIPS_QUERY_KEY,
+  organizationName,
+} from "@/lib/members/organizations";
 import { ROUTES } from "@/lib/routes";
 
 /** The first control of a field that says why it was refused. */
@@ -68,6 +67,7 @@ const REFUSED = [
   "taken_down",
   "posting_restricted",
   "office_suspended",
+  "office_closed",
   "business_suspended",
   "business_closed",
 ] as const;
@@ -160,26 +160,17 @@ function ListerField({
 /** The offices and businesses a member may list a new draft by, and the one chosen (the first, till another is). */
 function useListers(enabled: boolean) {
   const t = useTranslations("listingForm");
-  const brokerages = useQuery({
-    queryKey: BROKERAGES_QUERY_KEY,
-    queryFn: fetchMyBrokerages,
+  const memberships = useQuery({
+    queryKey: MEMBERSHIPS_QUERY_KEY,
+    queryFn: fetchMyMemberships,
     enabled,
   });
-  const businesses = useQuery({
-    queryKey: BUSINESSES_QUERY_KEY,
-    queryFn: fetchMyBusinesses,
-    enabled,
-  });
-  const listers: { lister: Lister; label: string }[] = [
-    ...(brokerages.data ?? []).map((membership) => ({
-      lister: { kind: "brokerage", id: membership.brokerage_id } as const,
-      label: t("lister.brokerage"),
-    })),
-    ...(businesses.data ?? []).map((membership) => ({
-      lister: { kind: "business", id: membership.business_id } as const,
-      label: t("lister.business", { businessNo: formatBusinessNo(membership.business_no) }),
-    })),
-  ];
+  const listers: { lister: Lister; label: string }[] = (memberships.data ?? []).map(
+    ({ organization }) => ({
+      lister: { kind: organization.kind, id: organization.organization_id },
+      label: t(`lister.${organization.kind}`, { name: organizationName(organization) }),
+    }),
+  );
   const [listerKey, setListerKey] = useState("");
   const firstLister = listers[0] ? `${listers[0].lister.kind}:${listers[0].lister.id}` : "";
   useEffect(() => {
@@ -188,8 +179,8 @@ function useListers(enabled: boolean) {
   const lister = listers.find(
     ({ lister: option }) => `${option.kind}:${option.id}` === listerKey,
   )?.lister;
-  const loaded = enabled && brokerages.isSuccess && businesses.isSuccess;
-  return { listers, listerKey, setListerKey, lister, loaded, reads: [brokerages, businesses] };
+  const loaded = enabled && memberships.isSuccess;
+  return { listers, listerKey, setListerKey, lister, loaded, reads: [memberships] };
 }
 
 interface ListingFormProps {

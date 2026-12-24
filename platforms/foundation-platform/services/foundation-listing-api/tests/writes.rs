@@ -30,7 +30,7 @@ use foundation_listing_api::{
 };
 use serde_json::{json, Value};
 use sqlx::PgPool;
-use support::{acts, app_without_writes, ask, fields, ERASER, LISTING, SEEDED};
+use support::{acts, app_without_writes, ask, fields, joins, ERASER, LISTING, SEEDED};
 use tower::ServiceExt as _;
 use uuid::Uuid;
 use wiremock::{
@@ -66,14 +66,15 @@ async fn members(tokens: &[(&str, Uuid)], office: Uuid, brokers: &[Uuid]) -> Moc
             .await;
     }
     for broker in brokers {
-        Mock::given(method("GET"))
-            .and(path(format!("/v1/brokerages/{office}/members/{broker}")))
-            .and(with_header("authorization", OURS))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(json!({ "brokerage_id": office })),
-            )
-            .mount(&server)
-            .await;
+        belongs(
+            &server,
+            *broker,
+            office,
+            "brokerage",
+            ("broker", "open"),
+            None,
+        )
+        .await;
     }
     server
 }
@@ -92,14 +93,40 @@ async fn title_deeds(server: &MockServer, (opened, unpainted): (bool, bool), pri
         .await;
 }
 
-/// The member service's answer that `member` represents `business` (`GET /v1/businesses/{b}/members/{m}`).
-async fn represents(server: &MockServer, business: Uuid, member: Uuid) {
+/// The member service's answer that `member` is in `organization`, of `kind`, in that role, which stands so and whose
+/// `head` represents it (`GET /v1/members/{m}/memberships/{o}`).
+async fn belongs(
+    server: &MockServer,
+    member: Uuid,
+    organization: Uuid,
+    kind: &str,
+    (role, standing): (&str, &str),
+    head: Option<Uuid>,
+) {
+    let heads: Vec<Uuid> = head.into_iter().collect();
     Mock::given(method("GET"))
-        .and(path(format!("/v1/businesses/{business}/members/{member}")))
+        .and(path(format!(
+            "/v1/members/{member}/memberships/{organization}"
+        )))
         .and(with_header("authorization", OURS))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "business_id": business })))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "organization_id": organization, "kind": kind, "member_id": member, "role": role,
+            "standing": standing, "representative_member_ids": heads })))
         .mount(server)
         .await;
+}
+
+/// The member service's answer that `member` represents the open `business`.
+async fn represents(server: &MockServer, business: Uuid, member: Uuid) {
+    belongs(
+        server,
+        member,
+        business,
+        "business",
+        ("representative", "open"),
+        Some(member),
+    )
+    .await;
 }
 
 /// Staff's decision number `version` on `member`.
@@ -162,11 +189,7 @@ async fn a_suspended_or_departed_members_listings_are_shown_to_no_one_from_the_n
         acts(&admin, owner, None).await?;
         acts(&admin, broker, Some(office)).await?;
         acts(&admin, colleague, Some(shared)).await?;
-        sqlx::query("INSERT INTO member.brokerage_membership_version (brokerage_id, member_id, version, role, active) VALUES ($1, $2, 1, 'broker', true)")
-            .bind(shared)
-            .bind(broker)
-            .execute(&admin)
-            .await?;
+        joins(&admin, broker, shared).await?;
         // The owner's own, one of an office of the broker alone, one of an office they share, and one no member holds.
         let mut ids = Vec::new();
         for (by, brokerage) in [
@@ -319,34 +342,23 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
         let mut unsaid = fields();
         unsaid.as_object_mut().ok_or("no fields")?.remove("scope");
         assert_eq!(ask(&app, Method::POST, &direct, owner_t, None, Some(&unsaid)).await?.0, StatusCode::UNPROCESSABLE_ENTITY);
-        // A business the tax office holds suspended (휴업) lists nothing new.
-        let resting = Uuid::now_v7();
-        Mock::given(method("GET"))
-            .and(path(format!("/v1/businesses/{resting}/members/{owner}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "business_id": resting, "suspended": true })))
-            .mount(&members)
-            .await;
-        let resting = format!("/v1/listings?business_id={resting}");
-        assert_eq!(ask(&app, Method::POST, &resting, owner_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
-        // Nor does an office the roster holds suspended (휴업, 업무정지), whose members stay.
-        let halted = Uuid::now_v7();
-        Mock::given(method("GET"))
-            .and(path(format!("/v1/brokerages/{halted}/members/{owner}")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "brokerage_id": halted, "role": "broker", "suspended": true })))
-            .mount(&members)
-            .await;
-        let halted = format!("/v1/listings?brokerage_id={halted}");
-        assert_eq!(ask(&app, Method::POST, &halted, owner_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
-        // A business the daily run last held open but the tax office, asked as it lists, holds closed lists nothing.
-        let shut = Uuid::now_v7();
-        represents(&members, shut, owner).await;
-        Mock::given(method("GET"))
-            .and(path(format!("/v1/businesses/{shut}/standing")))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "standing": "closed" })))
-            .mount(&members)
-            .await;
-        let shut = format!("/v1/listings?business_id={shut}");
-        assert_eq!(ask(&app, Method::POST, &shut, owner_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
+        // Nor does an office or a business that is not open, whose members stay: 휴업, 업무정지, or closed as the tax
+        // office says when asked as it lists.
+        for (kind, named, standing, reason) in [
+            ("business", "business_id", "paused", "business_suspended"),
+            ("business", "business_id", "closed", "business_closed"),
+            ("brokerage", "brokerage_id", "paused", "office_suspended"),
+            ("brokerage", "brokerage_id", "closed", "office_closed"),
+        ] {
+            let halted = Uuid::now_v7();
+            belongs(&members, owner, halted, kind, ("representative", standing), Some(owner)).await;
+            let uri = format!("/v1/listings?{named}={halted}");
+            let (status, _, why) = ask(&app, Method::POST, &uri, owner_t, None, Some(&fields())).await?;
+            assert_eq!((status, why["reason"].as_str()), (StatusCode::FORBIDDEN, Some(reason)));
+        }
+        // An office named as a business is none of the caller's.
+        let crossed = format!("/v1/listings?business_id={office}");
+        assert_eq!(ask(&app, Method::POST, &crossed, broker_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
 
         // A broker drafts it, listed by their office, and owns it; its PNU is placed as it is written.
         placed(&members, "9999910100100010000", "place-one").await;
@@ -541,8 +553,8 @@ async fn a_listing_is_seen_by_its_visibility_and_by_its_parties_whatever_it_is()
         represents(&members, firm, owner).await;
         acts(&admin, owner, None).await?;
         // The outsider is a broker of an office: that alone is no verified business.
-        offices(&members, &tokens.1, &[office]).await;
-        businesses(&members, &tokens.2, &[Uuid::now_v7()]).await;
+        places(&members, &tokens.1, &[office], &[]).await;
+        places(&members, &tokens.2, &[], &[Uuid::now_v7()]).await;
         let app = app(pool.clone(), &issuer, &members)?;
         let (owner_t, outsider_t, verified_t, reviewer_t) = (
             Some(tokens.0.as_str()),
@@ -665,31 +677,17 @@ async fn a_listing_is_seen_by_its_visibility_and_by_its_parties_whatever_it_is()
     .await
 }
 
-/// The member service's answer to `token`'s own offices (`GET /v1/members/me/brokerages`).
-async fn offices(server: &MockServer, token: &str, held: &[Uuid]) {
-    let held: Vec<Value> = held
+/// The member service's answer to `token`'s own places (`GET /v1/me/memberships`): these offices and businesses.
+async fn places(server: &MockServer, token: &str, offices: &[Uuid], businesses: &[Uuid]) {
+    let held: Vec<Value> = [("brokerage", offices), ("business", businesses)]
         .iter()
-        .map(|office| json!({ "brokerage_id": office }))
+        .flat_map(|(kind, held)| {
+            held.iter()
+                .map(move |id| json!({ "organization": { "organization_id": id, "kind": kind }, "role": "broker" }))
+        })
         .collect();
     Mock::given(method("GET"))
-        .and(path("/v1/members/me/brokerages"))
-        .and(with_header(
-            "authorization",
-            format!("Bearer {token}").as_str(),
-        ))
-        .respond_with(ResponseTemplate::new(200).set_body_json(held))
-        .mount(server)
-        .await;
-}
-
-/// The member service's answer to `token`'s own businesses (`GET /v1/members/me/businesses`).
-async fn businesses(server: &MockServer, token: &str, held: &[Uuid]) {
-    let held: Vec<Value> = held
-        .iter()
-        .map(|business| json!({ "business_id": business }))
-        .collect();
-    Mock::given(method("GET"))
-        .and(path("/v1/members/me/businesses"))
+        .and(path("/v1/me/memberships"))
         .and(with_header(
             "authorization",
             format!("Bearer {token}").as_str(),
@@ -747,21 +745,21 @@ async fn a_members_list_pages_reads_only_their_offices_and_keeps_a_rejection_unt
             &[owner, colleague],
         )
         .await;
-        Mock::given(method("GET"))
-            .and(path(format!("/v1/brokerages/{other}/members/{outsider}")))
-            .respond_with(
-                ResponseTemplate::new(200).set_body_json(json!({ "brokerage_id": other })),
-            )
-            .mount(&members)
-            .await;
-        offices(&members, &owner_t, &[office]).await;
+        belongs(
+            &members,
+            outsider,
+            other,
+            "brokerage",
+            ("broker", "open"),
+            None,
+        )
+        .await;
         let firm = Uuid::now_v7();
+        places(&members, &owner_t, &[office], &[firm]).await;
         represents(&members, firm, owner).await;
-        businesses(&members, &owner_t, &[firm]).await;
-        offices(&members, &colleague_t, &[office]).await;
-        offices(&members, &outsider_t, &[other]).await;
-        offices(&members, &leaver_t, &[]).await;
-        businesses(&members, &leaver_t, &[]).await;
+        places(&members, &colleague_t, &[office], &[]).await;
+        places(&members, &outsider_t, &[other], &[]).await;
+        places(&members, &leaver_t, &[], &[]).await;
         let app = app(pool.clone(), &issuer, &members)?;
         let (owner_t, colleague_t, outsider_t, reviewer_t) = (
             Some(owner_t.as_str()),
@@ -1304,13 +1302,7 @@ async fn an_assistants_listing_is_its_offices_representatives_or_the_offices_alo
         let assistant_t = token(&issuer.uri(), "assistant-sub", &["Broker"])?;
         let members = members(&[(assistant_t.as_str(), assistant)], office, &[]).await;
         for (brokerage, head) in [(office, Some(representative)), (leaderless, None)] {
-            Mock::given(method("GET"))
-                .and(path(format!("/v1/brokerages/{brokerage}/members/{assistant}")))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "brokerage_id": brokerage, "member_id": assistant, "role": "assistant",
-                    "suspended": false, "representative_member_id": head })))
-                .mount(&members)
-                .await;
+            belongs(&members, assistant, brokerage, "brokerage", ("assistant", "open"), head).await;
         }
         let app = app(pool.clone(), &issuer, &members)?;
         let owner_of = |listing: Value| {
@@ -1365,13 +1357,15 @@ async fn each_version_names_its_writer_and_only_the_offices_representative_reads
         )
         .await;
         for (member, role) in [(assistant, "assistant"), (representative, "representative")] {
-            Mock::given(method("GET"))
-                .and(path(format!("/v1/brokerages/{office}/members/{member}")))
-                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                    "brokerage_id": office, "member_id": member, "role": role,
-                    "suspended": false, "representative_member_id": representative })))
-                .mount(&members)
-                .await;
+            belongs(
+                &members,
+                member,
+                office,
+                "brokerage",
+                (role, "open"),
+                Some(representative),
+            )
+            .await;
         }
         let app = app(pool.clone(), &issuer, &members)?;
         let (made, _, listing) = ask(

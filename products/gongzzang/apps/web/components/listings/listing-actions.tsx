@@ -24,8 +24,8 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { DocumentUpload } from "@/components/businesses/agent-fields";
 import { listingRefusal } from "@/components/listings/listing-form";
+import { PaperUpload } from "@/components/organizations/paper-upload";
 import {
   actOnListing,
   type MemberAction,
@@ -191,7 +191,7 @@ function SubmitWithDeed({
           {t("confirmSubmit.description")}
         </DialogDescription>
         <div className="flex flex-col gap-3">
-          <DocumentUpload
+          <PaperUpload
             kind="title_deed"
             label={t("confirmSubmit.deed")}
             listingId={listingId}
@@ -206,14 +206,14 @@ function SubmitWithDeed({
           </Checkbox>
           {up.agent && (
             <>
-              <DocumentUpload
+              <PaperUpload
                 kind="power_of_attorney"
                 label={t("confirmSubmit.powerOfAttorney")}
                 listingId={listingId}
                 uploaded={up.powerOfAttorney}
                 onUploaded={() => setUp((now) => ({ ...now, powerOfAttorney: true }))}
               />
-              <DocumentUpload
+              <PaperUpload
                 kind="seal_certificate"
                 label={t("confirmSubmit.sealCertificate")}
                 listingId={listingId}

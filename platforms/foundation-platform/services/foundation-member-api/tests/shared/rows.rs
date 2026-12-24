@@ -1,0 +1,201 @@
+//! Rows of the member schema the tests write themselves.
+
+use foundation_disposable_database::TestResult;
+use foundation_member_api::{membership::Role, organization::Kind};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+/// The district of every synthetic office.
+pub const SIGUNGU: &str = "99999";
+
+/// The organization of `kind` numbered `number`, made when there is none.
+pub async fn organization(pool: &PgPool, kind: Kind, number: &str) -> TestResult<Uuid> {
+    let district = (kind == Kind::Brokerage).then_some(SIGUNGU);
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO member.organization (organization_id, kind, sigungu_code, registration_number) \
+         VALUES ($1, $2, $3, $4) ON CONFLICT (kind, sigungu_code, registration_number) DO NOTHING",
+    )
+    .bind(Uuid::now_v7())
+    .bind(kind)
+    .bind(district)
+    .bind(number)
+    .execute(&mut *tx)
+    .await?;
+    let organization_id = sqlx::query_scalar(
+        "SELECT organization_id FROM member.organization \
+         WHERE kind = $1 AND sigungu_code IS NOT DISTINCT FROM $2 AND registration_number = $3",
+    )
+    .bind(kind)
+    .bind(district)
+    .bind(number)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(organization_id)
+}
+
+/// `member_id` in `organization_id` as `role` from now on, joined `through` what proved them.
+pub async fn place(
+    pool: &PgPool,
+    organization_id: Uuid,
+    member_id: Uuid,
+    role: Role,
+    through: &str,
+) -> TestResult {
+    sqlx::query(
+        "INSERT INTO member.membership_version (organization_id, member_id, version, role, active, verified_through) \
+         SELECT $1, $2, coalesce(max(version), 0) + 1, $3, true, $4 FROM member.membership_version \
+         WHERE organization_id = $1 AND member_id = $2",
+    )
+    .bind(organization_id)
+    .bind(member_id)
+    .bind(role)
+    .bind(through)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Ends `member_id`'s place in `organization_id`, as they resigned.
+pub async fn end(pool: &PgPool, organization_id: Uuid, member_id: Uuid) -> TestResult {
+    sqlx::query(
+        "INSERT INTO member.membership_version \
+                (organization_id, member_id, version, role, active, ended_reason, verified_through) \
+         SELECT organization_id, member_id, version + 1, role, false, 'resigned', verified_through \
+         FROM member.membership WHERE organization_id = $1 AND member_id = $2",
+    )
+    .bind(organization_id)
+    .bind(member_id)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// A complete load of the roster, which its rows name.
+pub async fn load(pool: &PgPool) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id,
+             office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load)
+         VALUES (1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 1, 1, 0, true) RETURNING id",
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
+/// The office `number` on the roster as `load` holds it, doing business as `status` says.
+pub async fn roster_office(pool: &PgPool, load: i64, number: &str, status: &str) -> TestResult {
+    sqlx::query(
+        "INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key,
+             office_name, status_code, status_name, loaded_by_load_id)
+         VALUES ($1, $2, replace($2, '-', ''), '합성 중개사무소', '1', $3, $4)",
+    )
+    .bind(SIGUNGU)
+    .bind(number)
+    .bind(status)
+    .bind(load)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// `name` at the office `number` on the roster, at `position`: the row's id.
+pub async fn roster_person(
+    pool: &PgPool,
+    load: i64,
+    number: &str,
+    (name, member_kind, position): (&str, &str, Option<&str>),
+) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "INSERT INTO member.real_estate_broker_member (sigungu_code, registration_no, registration_key,
+             member_name, name_key, member_kind_name, license_no, license_key, position_name, loaded_by_load_id)
+         VALUES ($1, $2, replace($2, '-', ''), $3, $3, $4, '209999999', '209999999', $5, $6) RETURNING id",
+    )
+    .bind(SIGUNGU)
+    .bind(number)
+    .bind(name)
+    .bind(member_kind)
+    .bind(position)
+    .bind(load)
+    .fetch_one(pool)
+    .await?)
+}
+
+/// A paper of `kind` that `member_id` uploaded, one page of it kept: read whole by the machine, or left to staff to paint
+/// for `waits_for`.
+pub async fn paper(
+    pool: &PgPool,
+    member_id: Uuid,
+    kind: &str,
+    waits_for: Option<&str>,
+) -> TestResult<Uuid> {
+    let document_id = unread(pool, member_id, kind).await?;
+    sqlx::query(
+        "INSERT INTO member.document_reading (reading_id, document_id, done_by, started_at, finished_at, pages, \
+                unread_fields, unread_reason, waits_for) \
+         VALUES ($1, $1, 'machine', now(), now(), 1, '{}', CASE WHEN $2 = 'unread' THEN 'no_text' END, $2)",
+    )
+    .bind(document_id)
+    .bind(waits_for)
+    .execute(pool)
+    .await?;
+    Ok(document_id)
+}
+
+/// A paper of `kind` that `member_id` uploaded and nothing reads.
+pub async fn unread(pool: &PgPool, member_id: Uuid, kind: &str) -> TestResult<Uuid> {
+    let document_id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO member.document (document_id, member_id, kind, object_key, sha256, media_type, bytes, stored_at) \
+         VALUES ($1, $2, $3, 'documents/' || $1, encode(sha256(convert_to($1::text, 'UTF8')), 'hex'), 'image/png', 1, now())",
+    )
+    .bind(document_id)
+    .bind(member_id)
+    .bind(kind)
+    .execute(pool)
+    .await?;
+    Ok(document_id)
+}
+
+/// A paper of `kind` that `member_id` uploaded and the machine was to read `hours` ago, and did not yet.
+pub async fn asked(pool: &PgPool, member_id: Uuid, kind: &str, hours: i32) -> TestResult<Uuid> {
+    let document_id = unread(pool, member_id, kind).await?;
+    sqlx::query(
+        "INSERT INTO member.document_reading (reading_id, document_id, done_by, recorded_at) \
+         VALUES ($1, $1, 'machine', now() - make_interval(hours => $2))",
+    )
+    .bind(document_id)
+    .bind(hours)
+    .execute(pool)
+    .await?;
+    Ok(document_id)
+}
+
+/// Puts the paper `document_id` on `listing_id`.
+pub async fn attach(pool: &PgPool, document_id: Uuid, listing_id: Uuid) -> TestResult {
+    sqlx::query("INSERT INTO member.listing_document (document_id, listing_id) VALUES ($1, $2)")
+        .bind(document_id)
+        .bind(listing_id)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+/// Keeps `values` (`document::values::Values` as JSON) as what the machine read of the paper [`paper`] made.
+pub async fn read(
+    pool: &PgPool,
+    (document_id, member_id): (Uuid, Uuid),
+    values: &serde_json::Value,
+) -> TestResult {
+    sqlx::query("UPDATE member.document_reading SET read_values = $2 WHERE reading_id = $1")
+        .bind(document_id)
+        .bind(super::service::sealed(
+            member_id,
+            "read_values",
+            document_id,
+            &values.to_string(),
+        ))
+        .execute(pool)
+        .await?;
+    Ok(())
+}

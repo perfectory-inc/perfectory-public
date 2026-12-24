@@ -4,7 +4,9 @@ import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
 import "./globals.css";
 import { Toaster } from "@gongzzang/ui";
+import { InquiryAddress } from "@/components/members/inquiry";
 import { preconnectDataOrigins } from "@/lib/browser-data-origins";
+import { env } from "@/lib/env";
 import { QueryProvider } from "@/lib/query";
 import { siteOrigin } from "@/lib/site-origin";
 
@@ -43,10 +45,12 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </head>
       <body>
         <NextIntlClientProvider messages={messages}>
-          <QueryProvider>
-            {children}
-            <Toaster />
-          </QueryProvider>
+          <InquiryAddress value={env.INQUIRY_ADDRESS}>
+            <QueryProvider>
+              {children}
+              <Toaster />
+            </QueryProvider>
+          </InquiryAddress>
         </NextIntlClientProvider>
       </body>
     </html>

@@ -8,10 +8,8 @@ use thiserror::Error;
 
 use crate::{parse_foundation_endpoint_url, FoundationEndpointUrlError};
 
-mod business;
 mod consent;
 mod sign_in;
-pub use business::{BusinessAgent, BusinessDocumentKept, DocumentUploaded};
 pub use consent::{Consent, ConsentAction, ConsentTerms, Consented};
 pub use sign_in::SignInAnswer;
 
@@ -43,215 +41,6 @@ pub struct MemberNotification {
     pub read_at: Option<String>,
     /// When it came (RFC 3339).
     pub created_at: String,
-}
-
-/// A member's place in a brokerage (`BrokerageMembership` of the member contract).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BrokerageMembership {
-    /// The brokerage's id.
-    pub brokerage_id: String,
-    /// `representative`, `broker` or `assistant`.
-    pub role: String,
-    /// When the place came to stand as it does (RFC 3339).
-    pub since: String,
-}
-
-/// A member's place as the 대표 of a business the tax office confirmed (`BusinessMembership` of the member contract).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BusinessMembership {
-    /// The business's id: what a direct listing names.
-    pub business_id: String,
-    /// The business registration number, ten digits.
-    pub business_no: String,
-    /// `nts` (the tax office's record) or `staff` (documents staff checked).
-    pub verified_by: String,
-    /// When the place came to stand as it does (RFC 3339).
-    pub since: String,
-}
-
-/// A business claim the tax office confirmed and what it came to (`BusinessClaimState` of the member contract).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BusinessClaimState {
-    /// The claim's id.
-    pub claim_id: String,
-    /// The business registration number, ten digits.
-    pub business_no: String,
-    /// The trade name, as the tax office or its certificate says it.
-    pub trade_name: String,
-    /// `checking` (its address is being placed, minutes), `joined`, `broker_office` (refused: claim the office
-    /// instead), `represented` (an old rule's: another member was its 대표), `named_in_building` (its person is the
-    /// 대표 of a broker office in its building: staff decide), `address_unchecked` (its address could not be compared
-    /// with the broker roster: staff decide), `delegated` (a company agent's: staff check the power of attorney and
-    /// the seal certificate), `unconfirmed` (its certificate could not be read: staff look at the photo) or `refused` (staff refused it on the documents; one staff approve reads
-    /// `joined`).
-    pub state: String,
-    /// When it was claimed (RFC 3339).
-    pub claimed_at: String,
-    /// When it was decided; none while checking.
-    pub decided_at: Option<String>,
-}
-
-/// What a business claim asks the tax office, as the certificate writes it (`BusinessClaim`).
-#[derive(Debug, Clone, Copy)]
-pub struct BusinessClaim<'a> {
-    /// The business registration number, ten digits.
-    pub business_no: &'a str,
-    /// The opening date (`YYYY-MM-DD`).
-    pub start_date: &'a str,
-    /// The trade name.
-    pub trade_name: &'a str,
-    /// The business's address.
-    pub address: &'a str,
-    /// The 대표's name: the member's own as verified, unless an agent claims.
-    pub representative_name: &'a str,
-    /// 주업태, as read or written; empty when none. The tax office must confirm it to count.
-    pub main_sector: &'a str,
-    /// 주종목, as read or written; empty when none.
-    pub main_item: &'a str,
-    /// A company agent's claim (not the 대표 themself); none when the member is the 대표.
-    pub agent: Option<BusinessAgent<'a>>,
-    /// A corporation's registration number (법인등록번호); none for a sole proprietor.
-    pub corp_no: Option<&'a str>,
-    /// The uploaded certificate the fields were filled from; none when they were written by hand.
-    pub certificate_id: Option<&'a str>,
-}
-
-/// What a business claim came to (`claimBusiness`'s answers).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BusinessClaimed {
-    /// The member represents the business already (200).
-    Joined(BusinessMembership),
-    /// The tax office confirmed it: checking, or left to staff (202).
-    Claimed(BusinessClaimState),
-    /// The sign-in has no member, or they left (404).
-    NotAMember,
-    /// The member has no identity verification on record (403).
-    NotVerified,
-    /// Refused, and counted against the member's day (422): `invalid`, `name_mismatch`,
-    /// `no_match`, `suspended` or `closed`.
-    Refused {
-        /// The refusal's word.
-        outcome: String,
-        /// The claim's fields the tax office's record differs in, by the contract's names; empty when it could not
-        /// tell. The number, the opening date and the 대표's name come together: one of the three differs.
-        fields: Vec<String>,
-    },
-    /// Not answered now (429): `too_many_failures` (refused too often in the last day) or `still_answering`
-    /// (another claim of theirs is).
-    NotNow(String),
-    /// The verification agency or the tax office could not answer (503).
-    Unavailable,
-}
-
-/// What a registration certificate's photo says, read once as it was uploaded (`BusinessCertificate` of the member
-/// contract): what the claim's fields are filled with.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BusinessCertificateReading {
-    /// The certificate's id.
-    pub certificate_id: String,
-    /// 등록번호, ten digits; none when it was not read.
-    pub business_no: Option<String>,
-    /// Why no number was read: `no_text` or `no_number`; none when it was.
-    pub unread_reason: Option<String>,
-    /// 상호 (a corporation's 법인명).
-    pub trade_name: Option<String>,
-    /// 법인등록번호, thirteen digits; none on a sole proprietor's or when it was not read.
-    #[serde(default)]
-    pub corp_no: Option<String>,
-    /// 개업연월일 (`YYYY-MM-DD`).
-    pub start_date: Option<String>,
-    /// 사업장 소재지.
-    pub address: Option<String>,
-    /// 업태.
-    pub sectors: Vec<String>,
-    /// 종목.
-    pub items: Vec<String>,
-    /// The fields read below the member contract's confidence floor, for the member to check against the photo.
-    #[serde(default)]
-    pub unsure: Vec<String>,
-}
-
-/// What a certificate's upload came to (`uploadBusinessCertificate`'s answers).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CertificateUploaded {
-    /// Kept and read (201).
-    Read(Box<BusinessCertificateReading>),
-    /// The sign-in has no member, or they left (404).
-    NotAMember,
-    /// Nothing kept (422): `empty`, `unreadable` (a file that does not open) or `too_many_pages`.
-    Refused(String),
-    /// The member's reads of the day are used up (429).
-    TooMany,
-    /// Not a JPEG, PNG or PDF (415).
-    Unsupported,
-    /// Past the member API's size (413).
-    TooLarge,
-    /// The reader could not answer (503).
-    Unavailable,
-}
-
-/// An office's current invite code, as its representative sees it (`BrokerageInvite` of the member contract).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct BrokerageInvite {
-    /// The brokerage's id.
-    pub brokerage_id: String,
-    /// Eight letters; a remade code ends the one before.
-    pub code: String,
-    /// When the code was made (RFC 3339).
-    pub made_at: String,
-    /// When the code ends (RFC 3339): the representative's next look after it makes a new one.
-    pub expires_at: String,
-}
-
-/// One of an office's people now, as its representative sees them (`OfficeMember`): no name, a masked email.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OfficeMember {
-    /// The member's id.
-    pub member_id: String,
-    /// `representative`, `broker` or `assistant`.
-    pub role: String,
-    /// When the place became what it is (RFC 3339).
-    pub since: String,
-    /// The masked email (`k***@g***.com`), when the member has one.
-    pub contact_hint: Option<String>,
-}
-
-/// What a representative's change of one of their people came to.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum OfficeMemberChanged {
-    /// The member's place now, in the role set.
-    Set(BrokerageMembership),
-    /// The member is out of the office.
-    Removed,
-    /// Not a role a representative gives.
-    Invalid,
-    /// The caller does not represent the office.
-    NotRepresentative,
-    /// The office has no such member now, other than its representative.
-    NoMember,
-}
-
-/// The office an invite code names, for the member to confirm before they join (`InvitedBrokerage`).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct InvitedBrokerage {
-    /// The brokerage's id.
-    pub brokerage_id: String,
-    /// The roster's name of the office, when the roster holds it.
-    pub office_name: Option<String>,
-}
-
-/// What reading an invite code came to (`invitedBrokerage`'s answers).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BrokerageInvited {
-    /// The office the code names (200).
-    Office(InvitedBrokerage),
-    /// The sign-in has no member, or they left (404).
-    NotAMember,
-    /// Not answered now (429): `too_many_failures` (refused too often in the last day) or `still_answering`
-    /// (another claim of theirs is).
-    NotNow(String),
-    /// No office's current code is this one, counted against the member's day (422 `unknown_invite`).
-    Unknown,
 }
 
 /// The member a sign-in is (`MemberRef` of the member contract): no personal value.
@@ -301,28 +90,6 @@ pub enum IdentityVerificationStarted {
     /// The return URL is not one of our apps' (422).
     ReturnUrlRefused,
     /// No agency configured yet, or it could not be asked (503).
-    Unavailable,
-}
-
-/// What a brokerage claim or a join by an invite code came to (`claimBrokerage`'s and `joinBrokerage`'s answers).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum BrokerageClaimed {
-    /// The member holds the place now (200).
-    Joined(BrokerageMembership),
-    /// The sign-in has no member, or they left (404).
-    NotAMember,
-    /// The member has no identity verification on record (403).
-    NotVerified,
-    /// Refused, and counted against the member's day (422): `invalid`, `name_mismatch`,
-    /// `no_match`, `office_not_open`, `not_representative` (a claim by one the roster lists
-    /// in the office but not as its 대표) or `unknown_invite` (a join by a code no office holds now).
-    Refused(String),
-    /// Not answered now (429): `too_many_failures` (refused too often in the last day) or `still_answering`
-    /// (another claim of theirs is).
-    NotNow(String),
-    /// Found only in the live register; the roster takes the office in a day or two (409).
-    OfficeNotInRoster,
-    /// The live register could not answer (503).
     Unavailable,
 }
 
@@ -382,22 +149,13 @@ pub enum MemberApiHttpError {
 }
 
 /// One call: its name for the breaker's log, its route, the member's sign-in token it carries and its body.
-/// What a call sends.
-#[derive(Clone, Copy)]
-enum CallBody<'a> {
-    /// A JSON document.
-    Json(&'a serde_json::Value),
-    /// A file as its media type (a certificate's photo).
-    Bytes(&'a str, &'a [u8]),
-}
-
 struct Call<'a> {
     operation: &'static str,
     method: Method,
     path: &'a str,
     query: &'a [(&'a str, String)],
     token: &'a str,
-    body: Option<CallBody<'a>>,
+    body: Option<&'a serde_json::Value>,
     /// Whether a failed attempt is tried again: not for a call whose body may be good once (a verification's token).
     retry: bool,
 }
@@ -463,10 +221,7 @@ impl MemberApiClient {
                 request.bearer_auth(token)
             };
             let request = match body {
-                Some(CallBody::Json(body)) => request.json(body),
-                Some(CallBody::Bytes(media_type, bytes)) => request
-                    .header(reqwest::header::CONTENT_TYPE, media_type)
-                    .body(bytes.to_vec()),
+                Some(body) => request.json(body),
                 None => request,
             };
             let response = request.send().await?;
@@ -549,58 +304,6 @@ impl MemberApiClient {
         Ok(Some(Self::json::<MemberRef>(response).await?.member_id))
     }
 
-    /// The brokerages the member `token` signs in as belongs to; none when they have not signed up.
-    /// A broker is a member who holds an office here, not a role in the token.
-    ///
-    /// # Errors
-    /// The call failed or the token was refused.
-    pub async fn brokerages(
-        &self,
-        token: &str,
-    ) -> Result<Vec<BrokerageMembership>, MemberApiError> {
-        #[derive(Deserialize)]
-        struct Member {
-            brokerages: Vec<BrokerageMembership>,
-        }
-        let response = self
-            .send(Call {
-                operation: "brokerages",
-                method: Method::GET,
-                path: "v1/members/me",
-                query: &[],
-                token,
-                body: None,
-                retry: true,
-            })
-            .await?;
-        if response.status() == StatusCode::NOT_FOUND {
-            return Ok(Vec::new());
-        }
-        Ok(Self::json::<Member>(response).await?.brokerages)
-    }
-
-    /// The businesses the member `token` signs in as represents now; none when they have not signed up.
-    ///
-    /// # Errors
-    /// The call failed or the token was refused.
-    pub async fn businesses(&self, token: &str) -> Result<Vec<BusinessMembership>, MemberApiError> {
-        let response = self
-            .send(Call {
-                operation: "businesses",
-                method: Method::GET,
-                path: "v1/members/me/businesses",
-                query: &[],
-                token,
-                body: None,
-                retry: true,
-            })
-            .await?;
-        if response.status() == StatusCode::NOT_FOUND {
-            return Ok(Vec::new());
-        }
-        Self::json(response).await
-    }
-
     /// The member `token` signs in as and whether they hold an identity verification, or `None` when they have not
     /// signed up (or left).
     ///
@@ -642,7 +345,7 @@ impl MemberApiClient {
                 path: "v1/members/me/identity",
                 query: &[],
                 token,
-                body: Some(CallBody::Json(&body)),
+                body: Some(&body),
                 retry: false,
             })
             .await?;
@@ -679,7 +382,7 @@ impl MemberApiClient {
                 path: "v1/members/me/identity-verifications",
                 query: &[],
                 token,
-                body: Some(CallBody::Json(&body)),
+                body: Some(&body),
                 retry: false,
             })
             .await?;
@@ -691,347 +394,6 @@ impl MemberApiClient {
             StatusCode::SERVICE_UNAVAILABLE => Ok(IdentityVerificationStarted::Unavailable),
             status => Err(MemberApiError::Status(status)),
         }
-    }
-
-    /// The member `token` signs in as's newest business claims, the newest first; none when they have not signed up.
-    ///
-    /// # Errors
-    /// The call failed or the token was refused.
-    pub async fn business_claims(
-        &self,
-        token: &str,
-    ) -> Result<Vec<BusinessClaimState>, MemberApiError> {
-        let response = self
-            .send(Call {
-                operation: "business_claims",
-                method: Method::GET,
-                path: "v1/members/me/business-claims",
-                query: &[],
-                token,
-                body: None,
-                retry: true,
-            })
-            .await?;
-        if response.status() == StatusCode::NOT_FOUND {
-            return Ok(Vec::new());
-        }
-        Self::json(response).await
-    }
-
-    /// Claims the business `claim` names for the member `token` signs in as: the 대표's name is compared with the name
-    /// the member verified and with the tax office's, and the trade name and the address must be the certificate's.
-    /// Sent once: a refusal counts against the member's day.
-    ///
-    /// # Errors
-    /// The call failed or its answer does not parse.
-    pub async fn claim_business(
-        &self,
-        token: &str,
-        claim: &BusinessClaim<'_>,
-    ) -> Result<BusinessClaimed, MemberApiError> {
-        let mut body = serde_json::json!({
-            "business_no": claim.business_no,
-            "start_date": claim.start_date,
-            "trade_name": claim.trade_name,
-            "address": claim.address,
-            "representative_name": claim.representative_name,
-            "main_sector": claim.main_sector,
-            "main_item": claim.main_item,
-        });
-        if let Some(corp_no) = claim.corp_no {
-            body["corp_no"] = serde_json::json!(corp_no);
-        }
-        if let Some(certificate_id) = claim.certificate_id {
-            body["certificate_id"] = serde_json::json!(certificate_id);
-        }
-        if let Some(agent) = claim.agent {
-            body["agent"] = serde_json::json!({
-                "power_of_attorney": agent.power_of_attorney,
-                "seal_certificate": agent.seal_certificate,
-            });
-        }
-        let response = self
-            .send(Call {
-                operation: "claim_business",
-                method: Method::POST,
-                path: "v1/members/me/businesses",
-                query: &[],
-                token,
-                body: Some(CallBody::Json(&body)),
-                retry: false,
-            })
-            .await?;
-        match response.status() {
-            StatusCode::OK => Ok(BusinessClaimed::Joined(Self::decode(response).await?)),
-            StatusCode::ACCEPTED => Ok(BusinessClaimed::Claimed(Self::decode(response).await?)),
-            StatusCode::NOT_FOUND => Ok(BusinessClaimed::NotAMember),
-            StatusCode::FORBIDDEN => Ok(BusinessClaimed::NotVerified),
-            StatusCode::TOO_MANY_REQUESTS => {
-                Ok(BusinessClaimed::NotNow(Self::code(response).await?))
-            }
-            StatusCode::SERVICE_UNAVAILABLE => Ok(BusinessClaimed::Unavailable),
-            StatusCode::UNPROCESSABLE_ENTITY => {
-                let (outcome, fields) = Self::refusal(response).await?;
-                Ok(BusinessClaimed::Refused { outcome, fields })
-            }
-            status => Err(MemberApiError::Status(status)),
-        }
-    }
-
-    /// Uploads the member `token` signs in as's photo of their registration certificate (`bytes`, as `media_type`):
-    /// the member API keeps it and reads it once. Sent once: each read is paid.
-    ///
-    /// # Errors
-    /// The call failed or its answer does not parse.
-    pub async fn upload_business_certificate(
-        &self,
-        token: &str,
-        media_type: &str,
-        bytes: &[u8],
-    ) -> Result<CertificateUploaded, MemberApiError> {
-        let response = self
-            .send(Call {
-                operation: "upload_business_certificate",
-                method: Method::POST,
-                path: "v1/members/me/business-certificates",
-                query: &[],
-                token,
-                body: Some(CallBody::Bytes(media_type, bytes)),
-                retry: false,
-            })
-            .await?;
-        match response.status() {
-            StatusCode::CREATED => Ok(CertificateUploaded::Read(Self::decode(response).await?)),
-            StatusCode::NOT_FOUND => Ok(CertificateUploaded::NotAMember),
-            StatusCode::TOO_MANY_REQUESTS => Ok(CertificateUploaded::TooMany),
-            StatusCode::UNSUPPORTED_MEDIA_TYPE => Ok(CertificateUploaded::Unsupported),
-            StatusCode::PAYLOAD_TOO_LARGE => Ok(CertificateUploaded::TooLarge),
-            StatusCode::SERVICE_UNAVAILABLE => Ok(CertificateUploaded::Unavailable),
-            StatusCode::UNPROCESSABLE_ENTITY => {
-                Ok(CertificateUploaded::Refused(Self::code(response).await?))
-            }
-            status => Err(MemberApiError::Status(status)),
-        }
-    }
-
-    /// Claims the brokerage `registration_no` names for the member `token` signs in as, its 대표:
-    /// `representative_name` is compared with the name the member verified and with the broker roster. Sent once: a
-    /// refusal counts against the member's day.
-    ///
-    /// # Errors
-    /// The call failed or its answer does not parse.
-    pub async fn claim_brokerage(
-        &self,
-        token: &str,
-        registration_no: &str,
-        representative_name: &str,
-    ) -> Result<BrokerageClaimed, MemberApiError> {
-        let body = serde_json::json!({
-            "registration_no": registration_no,
-            "representative_name": representative_name,
-        });
-        let response = self
-            .send(Call {
-                operation: "claim_brokerage",
-                method: Method::POST,
-                path: "v1/members/me/brokerages",
-                query: &[],
-                token,
-                body: Some(CallBody::Json(&body)),
-                retry: false,
-            })
-            .await?;
-        Self::claimed(response).await
-    }
-
-    /// What a claim's or a join's answer says.
-    async fn claimed(response: reqwest::Response) -> Result<BrokerageClaimed, MemberApiError> {
-        match response.status() {
-            StatusCode::OK => Ok(BrokerageClaimed::Joined(Self::decode(response).await?)),
-            StatusCode::NOT_FOUND => Ok(BrokerageClaimed::NotAMember),
-            StatusCode::FORBIDDEN => Ok(BrokerageClaimed::NotVerified),
-            StatusCode::CONFLICT => Ok(BrokerageClaimed::OfficeNotInRoster),
-            StatusCode::TOO_MANY_REQUESTS => {
-                Ok(BrokerageClaimed::NotNow(Self::code(response).await?))
-            }
-            StatusCode::SERVICE_UNAVAILABLE => Ok(BrokerageClaimed::Unavailable),
-            StatusCode::UNPROCESSABLE_ENTITY => {
-                Ok(BrokerageClaimed::Refused(Self::code(response).await?))
-            }
-            status => Err(MemberApiError::Status(status)),
-        }
-    }
-
-    /// The current invite code of `brokerage_id`, or a new one ending it when `remake`, when the member `token`
-    /// signs in as represents it; `None` when they do not.
-    ///
-    /// # Errors
-    /// The call failed, was refused or its answer does not parse.
-    pub async fn brokerage_invite(
-        &self,
-        token: &str,
-        brokerage_id: &str,
-        remake: bool,
-    ) -> Result<Option<BrokerageInvite>, MemberApiError> {
-        let path = format!(
-            "v1/members/me/brokerages/{}/invite",
-            uuid_segment(brokerage_id)?
-        );
-        let response = self
-            .send(Call {
-                operation: "brokerage_invite",
-                method: if remake { Method::POST } else { Method::GET },
-                path: &path,
-                query: &[],
-                token,
-                body: None,
-                // A remake retried would end the code the first one made.
-                retry: !remake,
-            })
-            .await?;
-        if response.status() == StatusCode::FORBIDDEN {
-            return Ok(None);
-        }
-        Ok(Some(Self::json(response).await?))
-    }
-
-    /// The people of `brokerage_id` now, when the member `token` signs in as represents it; `None` when they do not.
-    ///
-    /// # Errors
-    /// The call failed, was refused or its answer does not parse.
-    pub async fn office_members(
-        &self,
-        token: &str,
-        brokerage_id: &str,
-    ) -> Result<Option<Vec<OfficeMember>>, MemberApiError> {
-        let path = format!(
-            "v1/members/me/brokerages/{}/members",
-            uuid_segment(brokerage_id)?
-        );
-        let response = self
-            .send(Call {
-                operation: "office_members",
-                method: Method::GET,
-                path: &path,
-                query: &[],
-                token,
-                body: None,
-                retry: true,
-            })
-            .await?;
-        if response.status() == StatusCode::FORBIDDEN {
-            return Ok(None);
-        }
-        Ok(Some(Self::json(response).await?))
-    }
-
-    /// The representative `token` signs in as sets `member_id`'s role in `brokerage_id` (`broker` or `assistant`),
-    /// or takes them out when `role` is `None`.
-    ///
-    /// # Errors
-    /// The call failed or its answer does not parse.
-    pub async fn change_office_member(
-        &self,
-        token: &str,
-        brokerage_id: &str,
-        member_id: &str,
-        role: Option<&str>,
-    ) -> Result<OfficeMemberChanged, MemberApiError> {
-        let place = format!(
-            "v1/members/me/brokerages/{}/members/{}",
-            uuid_segment(brokerage_id)?,
-            uuid_segment(member_id)?
-        );
-        let (path, body) = match role {
-            Some(role) => (place, Some(serde_json::json!({ "role": role }))),
-            None => (format!("{place}/remove"), None),
-        };
-        let response = self
-            .send(Call {
-                operation: "change_office_member",
-                method: Method::POST,
-                path: &path,
-                query: &[],
-                token,
-                body: body.as_ref().map(CallBody::Json),
-                // The same change twice comes to the same place.
-                retry: true,
-            })
-            .await?;
-        match response.status() {
-            StatusCode::OK => Ok(OfficeMemberChanged::Set(Self::decode(response).await?)),
-            StatusCode::NO_CONTENT => Ok(OfficeMemberChanged::Removed),
-            StatusCode::UNPROCESSABLE_ENTITY => Ok(OfficeMemberChanged::Invalid),
-            StatusCode::FORBIDDEN => Ok(OfficeMemberChanged::NotRepresentative),
-            StatusCode::NOT_FOUND => Ok(OfficeMemberChanged::NoMember),
-            status => Err(MemberApiError::Status(status)),
-        }
-    }
-
-    /// The office the invite code `code` names, for the member `token` signs in as to confirm.
-    ///
-    /// # Errors
-    /// The call failed or its answer does not parse.
-    pub async fn invited_brokerage(
-        &self,
-        token: &str,
-        code: &str,
-    ) -> Result<BrokerageInvited, MemberApiError> {
-        let Some(code) = code_segment(code) else {
-            return Ok(BrokerageInvited::Unknown);
-        };
-        let path = format!("v1/brokerage-invites/{code}");
-        let response = self
-            .send(Call {
-                operation: "invited_brokerage",
-                method: Method::GET,
-                path: &path,
-                query: &[],
-                token,
-                body: None,
-                // A miss counts against the member's day: asked once.
-                retry: false,
-            })
-            .await?;
-        match response.status() {
-            StatusCode::OK => Ok(BrokerageInvited::Office(Self::decode(response).await?)),
-            StatusCode::NOT_FOUND => Ok(BrokerageInvited::NotAMember),
-            StatusCode::TOO_MANY_REQUESTS => {
-                Ok(BrokerageInvited::NotNow(Self::code(response).await?))
-            }
-            StatusCode::UNPROCESSABLE_ENTITY => Ok(BrokerageInvited::Unknown),
-            status => Err(MemberApiError::Status(status)),
-        }
-    }
-
-    /// The member `token` signs in as joins the office whose invite code is `code`, under `name`, the name
-    /// they verified. Sent once: a refusal counts against the member's day.
-    ///
-    /// # Errors
-    /// The call failed or its answer does not parse.
-    pub async fn join_brokerage(
-        &self,
-        token: &str,
-        code: &str,
-        name: &str,
-    ) -> Result<BrokerageClaimed, MemberApiError> {
-        let Some(code) = code_segment(code) else {
-            return Ok(BrokerageClaimed::Refused("unknown_invite".to_owned()));
-        };
-        let path = format!("v1/brokerage-invites/{code}/join");
-        let body = serde_json::json!({ "name": name });
-        let response = self
-            .send(Call {
-                operation: "join_brokerage",
-                method: Method::POST,
-                path: &path,
-                query: &[],
-                token,
-                body: Some(CallBody::Json(&body)),
-                retry: false,
-            })
-            .await?;
-        Self::claimed(response).await
     }
 
     /// Signs the person `token` signs in as up, a person with their own contact, by the identity verification
@@ -1062,7 +424,7 @@ impl MemberApiClient {
                 path: "v1/members/me",
                 query: &[],
                 token,
-                body: Some(CallBody::Json(&body)),
+                body: Some(&body),
                 retry: false,
             })
             .await?;
@@ -1275,20 +637,6 @@ impl MemberApiClient {
     }
 }
 
-/// `id` as a path segment: only a UUID is ever put in a path.
-/// An invite code as a path segment, when it can be one: letters, digits, spaces aside and dashes, as a member types it.
-fn code_segment(typed: &str) -> Option<String> {
-    let code: String = typed
-        .chars()
-        .filter(|letter| !letter.is_whitespace())
-        .collect();
-    ((1..=32).contains(&code.len())
-        && code
-            .bytes()
-            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-'))
-    .then_some(code)
-}
-
 fn uuid_segment(id: &str) -> Result<&str, MemberApiError> {
     let valid = id.len() == 36
         && id
@@ -1330,22 +678,7 @@ fn not_signed_up(status: StatusCode, code: &str) -> Result<SignedUp, MemberApiEr
 mod tests {
     use reqwest::StatusCode;
 
-    use super::{
-        code_segment, not_signed_up, uuid_segment, BusinessCertificateReading, MemberApiClient,
-        SignedUp,
-    };
-
-    #[test]
-    fn a_certificates_reading_is_passed_on_whole() -> Result<(), serde_json::Error> {
-        let answer = serde_json::json!({
-            "certificate_id": "k", "business_no": "9999900001", "unread_reason": null, "trade_name": "합성 상회",
-            "corp_no": "1101110123456", "start_date": "2020-01-01", "address": null, "sectors": ["제조업"],
-            "items": [], "unsure": ["corp_no"],
-        });
-        let reading: BusinessCertificateReading = serde_json::from_value(answer.clone())?;
-        assert_eq!(serde_json::to_value(reading)?, answer);
-        Ok(())
-    }
+    use super::{not_signed_up, uuid_segment, MemberApiClient, SignedUp};
 
     #[test]
     fn a_target_is_one_path_segment_each() {
@@ -1357,15 +690,6 @@ mod tests {
         );
         assert!(uuid_segment("0193b8e0-0000-7000-8000-000000000001").is_ok());
         assert!(uuid_segment("../me").is_err());
-    }
-
-    #[test]
-    fn an_invite_code_is_one_path_segment_as_typed() {
-        assert_eq!(code_segment(" k7qm-2xrd ").as_deref(), Some("k7qm-2xrd"));
-        assert_eq!(code_segment("K7QM 2XRD").as_deref(), Some("K7QM2XRD"));
-        assert_eq!(code_segment("../me"), None);
-        assert_eq!(code_segment("a?b"), None);
-        assert_eq!(code_segment(""), None);
     }
 
     #[test]

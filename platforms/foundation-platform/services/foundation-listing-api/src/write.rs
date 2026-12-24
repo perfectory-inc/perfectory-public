@@ -29,8 +29,10 @@ use uuid::Uuid;
 
 use crate::audit::{audit, looked, Actor};
 use crate::{
-    append_in, held, in_review, members_listings,
-    posting::{posting_refused, refused_for, taken_down_refused},
+    append_in, held, in_review,
+    members::{Kind, Places},
+    members_listings,
+    posting::{posting_refused, standing_refused, taken_down_refused},
     published, rejection, AppState, Audience, Contract, Held, Mine, Writer,
 };
 
@@ -391,8 +393,8 @@ pub(crate) async fn audience(state: &AppState, headers: &HeaderMap) -> Result<Au
         return Ok(Audience::Anyone);
     };
     let (token, verified) = verified(writes, headers).await?;
-    match writes.members.businesses(token).await {
-        Ok(businesses) if businesses.is_empty() => Ok(Audience::Anyone),
+    match writes.members.places(token).await {
+        Ok(places) if places.businesses.is_empty() => Ok(Audience::Anyone),
         Ok(_) => Ok(Audience::VerifiedBusiness),
         Err(MemberError::Unauthorized) => {
             // A reviewer's staff token is no member's there: it reads as anyone.
@@ -517,20 +519,17 @@ async fn parties(
     }
     let mut part = None;
     if let Some(member) = caller.member {
-        let of = match (brokerage, business) {
-            (Some(brokerage), _) => writes
+        let of = match lister(brokerage, business) {
+            Some((organization, kind)) => writes
                 .members
-                .office_membership(brokerage, member)
+                .membership(member, organization, kind)
                 .await
                 .map_err(unavailable)?
-                .map(|membership| (Party::Broker, role(&membership))),
-            (None, Some(business)) => writes
-                .members
-                .represents(business, member)
-                .await
-                .map_err(unavailable)?
-                .map(|_| (Party::Business, "business".to_owned())),
-            (None, None) => None,
+                .map(|held| match kind {
+                    Kind::Brokerage => (Party::Broker, held.role),
+                    Kind::Business => (Party::Business, BUSINESS.to_owned()),
+                }),
+            None => None,
         };
         if let Some((of, written_as)) = of {
             parties.insert(of);
@@ -543,9 +542,16 @@ async fn parties(
     Ok((parties, part))
 }
 
-/// A member's role in an office as the member service answers it (`representative`, `broker` or `assistant`).
-fn role(membership: &Value) -> String {
-    membership["role"].as_str().unwrap_or("broker").to_owned()
+/// What a version says of who wrote it when they write it as their business's.
+const BUSINESS: &str = "business";
+
+/// The office, or the business, that lists a listing.
+const fn lister(brokerage: Option<Uuid>, business: Option<Uuid>) -> Option<(Uuid, Kind)> {
+    match (brokerage, business) {
+        (Some(brokerage), _) => Some((brokerage, Kind::Brokerage)),
+        (None, Some(business)) => Some((business, Kind::Business)),
+        (None, None) => None,
+    }
 }
 
 /// The way of the deal of a listing listed by `brokerage` (brokered) or by a business (direct).
@@ -718,12 +724,12 @@ pub async fn mine(
         Ok(None) => return status(StatusCode::FORBIDDEN, "only a member has listings"),
         Err(error) => return unavailable(error),
     };
-    let (offices, businesses) = match (
-        writes.members.offices(token).await,
-        writes.members.businesses(token).await,
-    ) {
-        (Ok(offices), Ok(businesses)) => (offices, businesses),
-        (Err(error), _) | (_, Err(error)) => return unavailable(error),
+    let Places {
+        offices,
+        businesses,
+    } = match writes.members.places(token).await {
+        Ok(places) => places,
+        Err(error) => return unavailable(error),
     };
     let mine = if office {
         Mine::ByOffices(&offices, &businesses)
@@ -948,32 +954,6 @@ pub struct CreateParams {
     pub business_id: Option<Uuid>,
 }
 
-/// Whether `member` holds a place in the office `brokerage` (`Some` whether it is suspended, or `None`), whose a
-/// listing they make is (an 중개보조원 is no listing's 담당자, so theirs is the office's 대표's, or with none the
-/// office's alone, owner 2026-12-02), and their role there, which the version records as who wrote it.
-async fn office_lister(
-    members: &Members,
-    brokerage: Uuid,
-    member: Uuid,
-) -> (Result<Option<bool>, MemberError>, Option<Uuid>, String) {
-    let held = members.office_membership(brokerage, member).await;
-    let owner = match &held {
-        Ok(Some(membership)) if membership["role"] == "assistant" => membership
-            ["representative_member_id"]
-            .as_str()
-            .and_then(|id| Uuid::parse_str(id).ok()),
-        _ => Some(member),
-    };
-    let part = match &held {
-        Ok(Some(membership)) => role(membership),
-        _ => "broker".to_owned(),
-    };
-    let held = held.map(|membership| {
-        membership.map(|membership| membership["suspended"].as_bool().unwrap_or(false))
-    });
-    (held, owner, part)
-}
-
 /// `POST /v1/listings`: a new listing, its first version a draft, owned by the caller (an 중개보조원's by its office's 대표).
 ///
 /// One office or one business the caller is of lists it: a member lists as a broker or as a business whose 대표 the
@@ -995,48 +975,48 @@ pub async fn create(
     let Some(member) = caller.member else {
         return status(StatusCode::FORBIDDEN, "only a member lists");
     };
-    let method = method_of(params.brokerage_id);
+    let (office, business) = (params.brokerage_id, params.business_id);
+    let method = method_of(office);
     let Some(transition) = writes.lifecycle.find("create", None, method) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
-    let (held, refused, owner, part) =
-        match (params.brokerage_id, params.business_id) {
-            (Some(brokerage), None) => {
-                let (held, owner, part) = office_lister(&writes.members, brokerage, member).await;
-                (held, "the caller is no member of the office", owner, part)
-            }
-            (None, Some(business)) => (
-                writes.members.represents(business, member).await,
-                "the caller does not represent the business",
-                Some(member),
-                "business".to_owned(),
-            ),
+    let (organization, kind) =
+        match (office, business) {
+            (Some(brokerage), None) => (brokerage, Kind::Brokerage),
+            (None, Some(business)) => (business, Kind::Business),
             _ => return status(
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "a listing is listed by one office (brokerage_id) or one business (business_id)",
             ),
         };
-    match held {
-        Ok(Some(false)) => {}
-        // A suspended (휴업, an office's 업무정지 too) office or business keeps its listings and lists nothing new until it opens again.
-        Ok(Some(true)) => {
-            return status(StatusCode::FORBIDDEN, "the office or business is suspended")
+    let held = match writes.members.membership(member, organization, kind).await {
+        Ok(Some(held)) => held,
+        Ok(None) => {
+            return status(
+                StatusCode::FORBIDDEN,
+                "the caller is not of the office or business",
+            )
         }
-        Ok(None) => return status(StatusCode::FORBIDDEN, refused),
         Err(error) => return unavailable(error),
-    }
-    // Only after the tie is known: a stranger learns nothing of an office's or a business's restriction.
-    if let Some(refusal) = posting_refused(
-        &state,
-        writes,
-        Some(member),
-        params.brokerage_id,
-        params.business_id,
-    )
-    .await
-    {
+    };
+    // Only after the tie is known: a stranger learns nothing of an office's or a business's standing or restriction.
+    if let Some(refusal) = standing_refused(kind, Some(&held)) {
         return refusal;
     }
+    if let Some(refusal) = posting_refused(&state, Some(member), office, business).await {
+        return refusal;
+    }
+    // An 중개보조원 is no listing's 담당자, so theirs is the office's 대표's, or with none the office's alone (owner
+    // 2026-12-02); the version records who wrote it.
+    let owner = if held.role == "assistant" {
+        held.representative_member_ids.first().copied()
+    } else {
+        Some(member)
+    };
+    let part = match kind {
+        Kind::Brokerage => held.role,
+        Kind::Business => BUSINESS.to_owned(),
+    };
     let mut document = match fields(&body) {
         Ok(fields) => fields,
         Err(refusal) => return refusal,
@@ -1066,8 +1046,8 @@ pub async fn create(
             part: &part,
             document: Value::Object(document),
             owner,
-            brokerage: params.brokerage_id,
-            business: params.business_id,
+            brokerage: office,
+            business,
             before: None,
             reason: None,
             recorded: None,
@@ -1267,8 +1247,8 @@ async fn transition(
         }
     }
     // A draft a member takes out (to review, or an office's straight to the public), an edit that keeps a published
-    // listing out, or a reviewer's publish is refused for a restricted member, office or business, a suspended (휴업)
-    // office and a business the tax office does not hold open. The member is who writes, but the listing's owner when
+    // listing out, or a reviewer's publish is refused for a restricted member, office or business and for an office or
+    // business that is not open. The member is who writes, but the listing's owner when
     // a reviewer does.
     if matches!(from, "draft" | "published" | "in_review")
         && matches!(transition.to.as_str(), "in_review" | "published")
@@ -1278,19 +1258,17 @@ async fn transition(
         } else {
             caller.member
         };
-        if let (Some(brokerage), Some(member)) = (brokerage, member) {
-            match writes.members.holds(brokerage, member).await {
-                Ok(Some(true)) => {
-                    return refused_for(
-                        "office_suspended",
-                        &json!({ "detail": "the office is suspended" }),
-                    )
+        if let (Some((organization, kind)), Some(member)) = (lister(brokerage, business), member) {
+            match writes.members.membership(member, organization, kind).await {
+                Ok(held) => {
+                    if let Some(refusal) = standing_refused(kind, held.as_ref()) {
+                        return refusal;
+                    }
                 }
-                Ok(_) => {}
                 Err(error) => return unavailable(error),
             }
         }
-        if let Some(refusal) = posting_refused(state, writes, member, brokerage, business).await {
+        if let Some(refusal) = posting_refused(state, member, brokerage, business).await {
             return refusal;
         }
     }

@@ -10,22 +10,18 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use crate::{
+    members::{Kind, Membership, Standing},
     write::{Refusal, Writes},
     AppState,
 };
 
-/// The refusal of posting by the lister: a business the tax office does not hold open, or a `member`, an office or a
-/// business a reviewer's decision restricts.
+/// The refusal of posting by a lister a reviewer's decision restricts: the `member`, the office or the business.
 pub async fn posting_refused(
     state: &AppState,
-    writes: &Writes,
     member: Option<Uuid>,
     brokerage: Option<Uuid>,
     business: Option<Uuid>,
 ) -> Option<Refusal> {
-    if let Some(refusal) = tax_office_refuses(writes, business).await {
-        return Some(refusal);
-    }
     match crate::report::restricted(&state.pool, member, brokerage, business).await {
         Ok(until) => until.map(refused_until),
         Err(error) => {
@@ -33,6 +29,31 @@ pub async fn posting_refused(
             Some(StatusCode::SERVICE_UNAVAILABLE.into_response())
         }
     }
+}
+
+/// The refusal of posting by a lister of `kind` whose `membership` ended, or whose office or business is not open: it
+/// keeps its listings and lists nothing new until it opens again.
+pub fn standing_refused(kind: Kind, membership: Option<&Membership>) -> Option<Refusal> {
+    let (reason, detail) = match (kind, membership.map(|held| held.standing)) {
+        (_, Some(Standing::Open)) => return None,
+        (_, None) => (
+            "lister_left",
+            "the lister is no longer of the office or business",
+        ),
+        (Kind::Brokerage, Some(Standing::Paused)) => {
+            ("office_suspended", "the office is suspended")
+        }
+        (Kind::Brokerage, Some(Standing::Closed)) => ("office_closed", "the office is closed"),
+        (Kind::Business, Some(Standing::Paused)) => (
+            "business_suspended",
+            "the tax office holds the business suspended",
+        ),
+        (Kind::Business, Some(Standing::Closed)) => (
+            "business_closed",
+            "the tax office holds the business closed",
+        ),
+    };
+    Some(refused_for(reason, &json!({ "detail": detail })))
 }
 
 /// The refusal of bringing back a listing a report's decision took down: it only closes from then on.
@@ -53,18 +74,6 @@ pub async fn taken_down_refused(
             Some(StatusCode::SERVICE_UNAVAILABLE.into_response())
         }
     }
-}
-
-/// The refusal of a business's listing when the tax office, asked now, holds the business suspended or closed: a new
-/// listing or one submitted for review waits until it opens (the daily standing run's rule, asked again as it lists).
-async fn tax_office_refuses(writes: &Writes, business: Option<Uuid>) -> Option<Refusal> {
-    let standing = writes.members.standing(business?).await?;
-    matches!(standing.as_str(), "suspended" | "closed").then(|| {
-        refused_for(
-            &format!("business_{standing}"),
-            &json!({ "detail": format!("the tax office holds the business {standing}") }),
-        )
-    })
 }
 
 /// The answer to a write by a restricted member or office.

@@ -5,17 +5,18 @@ import { DawneerClient, loadSession, type SessionInfo, signOut } from "./api/cli
 import { SignedOut } from "./components/SignedOut";
 import { MENU, movedTo, resolveRoute } from "./lib/routes";
 import { AuditPage } from "./pages/AuditPage";
+import { ClaimsPage } from "./pages/ClaimsPage";
 import { ComplexesPage } from "./pages/ComplexesPage";
 import { DocumentListPage, DocumentPage } from "./pages/DocumentPages";
 import { FlowPage } from "./pages/FlowPage";
 import { InquiryListPage, InquiryPage } from "./pages/InquiryPages";
 import { ListingReviewItemPage } from "./pages/ListingReviewItemPage";
 import { ListingReviewListPage } from "./pages/ListingReviewListPage";
+import { MemberPage } from "./pages/MemberPage";
 import { ReportItemPage } from "./pages/ReportItemPage";
 import { ReportListPage } from "./pages/ReportListPage";
 import { ReviewItemPage } from "./pages/ReviewItemPage";
 import { ReviewListPage } from "./pages/ReviewListPage";
-import { OfficeMembersPage } from "./pages/OfficeMembersPage";
 import { TermsPage } from "./pages/TermsPage";
 
 function useHashRoute(): string {
@@ -130,8 +131,10 @@ export function App() {
           <ReportItemPage key={page.reportId} client={client} reportId={page.reportId} />
         ) : page.page === "terms" ? (
           <TermsPage client={client} me={current.sub} />
-        ) : page.page === "office-members" ? (
-          <OfficeMembersPage key={page.memberId} client={client} opened={page.memberId} />
+        ) : page.page === "claims" ? (
+          <ClaimsPage client={client} claimId={page.claimId} />
+        ) : page.page === "members" ? (
+          <MemberPage client={client} opened={page.memberId} />
         ) : page.page === "document-list" ? (
           <DocumentListPage client={client} query={page.query} />
         ) : page.page === "document" ? (

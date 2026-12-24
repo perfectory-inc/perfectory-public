@@ -189,6 +189,29 @@ describe("api proxy route", () => {
     );
   });
 
+  it("sends a paper on as the bytes it is, and waits as long as the API may", async () => {
+    getSessionMock.mockResolvedValueOnce(session());
+    apiMock.mockResolvedValueOnce(Response.json({}));
+    const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+
+    await POST(
+      new NextRequest("http://localhost:3000/api/proxy/me/documents?kind=title_deed", {
+        method: "POST",
+        headers: { cookie: "sid=sid_1", "content-type": "application/pdf" },
+        body: bytes,
+      }),
+      { params: Promise.resolve({ path: ["me", "documents"] }) },
+    );
+
+    const [path, sent] = apiMock.mock.calls[0] ?? [];
+    expect(path).toBe("me/documents");
+    expect(new Uint8Array(sent.body)).toEqual(bytes);
+    expect(sent.json).toBeUndefined();
+    expect(sent.headers["content-type"]).toBe("application/pdf");
+    expect(sent.searchParams).toEqual({ kind: "title_deed" });
+    expect(sent.timeout).toBeGreaterThan(25_000);
+  });
+
   it("preserves binary responses as bytes", async () => {
     getSessionMock.mockResolvedValueOnce(session());
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xdb]);

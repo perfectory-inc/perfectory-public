@@ -20,7 +20,8 @@ export type Route =
   | { page: "report-list" }
   | { page: "report-item"; reportId: string }
   | { page: "terms" }
-  | { page: "office-members"; memberId: string | null }
+  | { page: "claims"; claimId: string | null }
+  | { page: "members"; memberId: string | null }
   | { page: "document-list"; query: string }
   | { page: "document"; documentId: string }
   | { page: "inquiry-list" }
@@ -56,8 +57,10 @@ export function resolveRoute(path: string): Route {
   const reportId = target.match(/^\/reports\/([0-9a-f-]{36})$/)?.[1];
   if (reportId) return { page: "report-item", reportId };
   if (target === "/terms") return { page: "terms" };
-  const member = target.match(/^\/office-members(?:\/([0-9a-f-]{36}))?$/);
-  if (member) return { page: "office-members", memberId: member[1] ?? null };
+  const claim = target.match(/^\/claims(?:\/([0-9a-f-]{36}))?$/);
+  if (claim) return { page: "claims", claimId: claim[1] ?? null };
+  const member = target.match(/^\/members(?:\/([0-9a-f-]{36}))?$/);
+  if (member) return { page: "members", memberId: member[1] ?? null };
   if (target === "/documents") return { page: "document-list", query };
   const documentId = target.match(/^\/documents\/([0-9a-f-]{36})$/)?.[1];
   if (documentId) return { page: "document", documentId };
@@ -99,7 +102,7 @@ export const MENU = [
   { href: "#/listings", label: "매물 검토", page: ["listing-review-list", "listing-review-item"] },
   { href: "#/reports", label: "매물 신고", page: ["report-list", "report-item"] },
   { href: "#/terms", label: "약관", page: ["terms"] },
-  { href: "#/office-members", label: "중개사무소 소속", page: ["office-members"] },
+  { href: "#/claims", label: "회원·신청", page: ["claims", "members"] },
   { href: "#/documents", label: "서류", page: ["document-list", "document"] },
   { href: "#/inquiries", label: "문의함", page: ["inquiry-list", "inquiry"] },
   { href: "#/audit", label: "감사 기록", page: ["audit"] },

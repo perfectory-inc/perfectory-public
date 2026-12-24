@@ -115,11 +115,9 @@ function describeDecision(
         ? t("restricted.description", { until: UNTIL_DAY.format(new Date(detail.until)) })
         : t("restricted.plain");
     case "business_taken_over":
-      return t(`businessTakenOver.${detail.verified_by ?? "plain"}`);
     case "business_claim_approved":
-      return t("businessClaimApproved.description");
     case "business_claim_refused":
-      return t("businessClaimRefused.description");
+      return t(`${CARDS[kind]?.words}.${detail.verified_by ?? "plain"}`);
     default:
       return undefined;
   }

@@ -1,96 +1,176 @@
-//! What staff see of papers, read from the tables each kind is kept in.
+//! The store of papers and of what was read of them.
 
-use std::collections::BTreeMap;
-
-use futures_util::{stream, StreamExt as _};
-use serde::Deserialize;
-use serde_json::json;
+use chrono::{DateTime, Utc};
 use service_shell::PageQuery;
-use sqlx::{types::Json, PgPool};
+use sqlx::{types::Json, PgConnection, PgPool};
 use uuid::Uuid;
 
 use super::{
-    http::{
-        FieldRead, KindCount, PageRegion, ReadingRow, Show, StaffDocumentFilter, StaffDocumentRow,
-    },
-    Field, Kind,
+    http::{KindCount, ReadingRow, Show, StaffDocumentFilter, StaffDocumentRow},
+    values::Values,
+    Kind, MaskingWait, State, UnreadReason,
 };
-use crate::{papers::newest, vault::Vault};
+use crate::{staff::names, vault::Vault};
 
-/// How many members' names are opened at once.
-const NAMES_AT_ONCE: usize = 10;
+/// Holds the paper `document_id` for this transaction, or says that another has it: painted, asked to be read again.
+///
+/// # Errors
+/// The store cannot be reached.
+pub async fn hold(tx: &mut PgConnection, document_id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT pg_try_advisory_xact_lock(hashtextextended('paper:' || $1::text, 0))",
+    )
+    .bind(document_id)
+    .fetch_one(tx)
+    .await
+}
 
-/// Every paper of the members who have not left, as `stated`: what was read of it, by the service's one reading, and
-/// how its painting stands, by the newest. `attention` is the one rule of what staff are to look at.
-fn stated() -> String {
+/// Has the machine read `document_id`, for the staff member `by` who asked: whether it was not to be read already.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn ask_to_read(
+    tx: &mut PgConnection,
+    document_id: Uuid,
+    by: Option<&str>,
+) -> sqlx::Result<bool> {
+    let asked = sqlx::query(
+        "INSERT INTO member.document_reading (reading_id, document_id, done_by, by_staff_id) \
+         VALUES ($1, $2, 'machine', $3) ON CONFLICT (document_id) WHERE finished_at IS NULL DO NOTHING",
+    )
+    .bind(Uuid::now_v7())
+    .bind(document_id)
+    .bind(by)
+    .execute(tx)
+    .await?;
+    Ok(asked.rows_affected() == 1)
+}
+
+/// Whether each of `papers` is `member_id`'s own, of its kind, and kept.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn theirs(
+    reads: &mut PgConnection,
+    member_id: Uuid,
+    papers: &[(Uuid, Kind)],
+) -> sqlx::Result<bool> {
+    for (document_id, kind) in papers {
+        let is_theirs: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM member.document \
+             WHERE document_id = $1 AND member_id = $2 AND kind = $3 AND stored_at IS NOT NULL)",
+        )
+        .bind(document_id)
+        .bind(member_id)
+        .bind(kind)
+        .fetch_one(&mut *reads)
+        .await?;
+        if !is_theirs {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The newest reading of `document_id` that read something, and its sealed values.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn sealed_values(
+    reads: &mut PgConnection,
+    document_id: Uuid,
+) -> sqlx::Result<Option<(Uuid, Vec<u8>)>> {
+    sqlx::query_as(
+        "SELECT reading_id, read_values FROM member.document_reading \
+         WHERE document_id = $1 AND read_values IS NOT NULL ORDER BY recorded_at DESC, reading_id DESC LIMIT 1",
+    )
+    .bind(document_id)
+    .fetch_optional(&mut *reads)
+    .await
+}
+
+/// What was last read of `document_id`, a paper of `member_id`: nothing while it was never read.
+///
+/// # Errors
+/// The store cannot be read, or the vault cannot open it.
+pub async fn values(
+    pool: &PgPool,
+    vault: &dyn Vault,
+    member_id: Uuid,
+    document_id: Uuid,
+) -> anyhow::Result<Values> {
+    let mut reads = pool.acquire().await?;
+    let sealed = sealed_values(&mut reads, document_id).await?;
+    drop(reads);
+    match sealed {
+        Some((reading_id, sealed)) => Values::open(vault, member_id, reading_id, &sealed).await,
+        None => Ok(Values::default()),
+    }
+}
+
+/// Whether a resident registration number may still show on the paper `column` names: its newest finished reading waits
+/// for staff to paint it, or it has none yet.
+#[must_use]
+pub fn unpainted(column: &str) -> String {
     format!(
-        "WITH paper AS ( \
-             SELECT c.certificate_id AS document_id, 'business_certificate'::text AS kind, c.member_id, c.object_key, \
-                    c.recorded_at, CASE WHEN c.evidence <> '[]' THEN c.evidence ELSE \
-                        (SELECT coalesce(jsonb_agg(v), '[]') FROM ( \
-                             VALUES ('business_no', c.business_no), ('trade_name', c.trade_name), \
-                                    ('start_date', c.start_date::text), ('address', c.address) \
-                             UNION ALL SELECT 'sectors', unnest(c.sectors) \
-                             UNION ALL SELECT 'items', unnest(c.items)) v (field, text) \
-                         WHERE v.text IS NOT NULL) END AS evidence, \
-                    CASE c.unread_reason WHEN 'no_text' THEN 'no_text' END AS reason, \
-                    array_remove(ARRAY[CASE WHEN c.business_no IS NULL THEN 'registration_number' END, \
-                                       CASE WHEN c.trade_name IS NULL THEN 'trade_name' END, \
-                                       CASE WHEN c.start_date IS NULL THEN 'opened_on' END, \
-                                       CASE WHEN c.address IS NULL THEN 'address' END], NULL) AS unread_fields, \
-                    ARRAY(SELECT b.claim_id FROM member.business_claim b \
-                          WHERE b.certificate_id = c.certificate_id ORDER BY 1) AS claim_ids, \
-                    ARRAY[]::uuid[] AS listing_ids, k.pages, k.waits_for \
-             FROM member.business_certificate c {certificate} \
-             UNION ALL \
-             SELECT d.document_id, CASE WHEN d.document_type IN ('title_deed', 'power_of_attorney', 'seal_certificate') \
-                                        THEN d.document_type ELSE 'other' END, d.member_id, d.object_key, \
-                    d.recorded_at, coalesce(r.evidence, '[]'), r.unread_reason, \
-                    CASE d.document_type \
-                        WHEN 'title_deed' THEN array_remove(ARRAY[ \
-                            CASE WHEN r.address IS NULL THEN 'address' END, \
-                            CASE WHEN coalesce(cardinality(r.owner_hashes), 0) = 0 THEN 'owner' END], NULL) \
-                        ELSE ARRAY[]::text[] END, \
-                    ARRAY(SELECT b.claim_id FROM member.business_claim b \
-                          WHERE d.document_id IN (b.power_of_attorney, b.seal_certificate) ORDER BY 1), \
-                    ARRAY(SELECT l.listing_id FROM member.listing_document l \
-                          WHERE l.document_id = d.document_id ORDER BY 1), k.pages, k.waits_for \
-             FROM member.broker_document d LEFT JOIN member.title_deed_reading r USING (document_id) {document} \
-         ), seen AS ( \
-             SELECT p.*, v.contact_id, f.masking_id AS reading_id, f.masked_at AS read_at, f.numbers, \
-                    CASE WHEN p.pages IS NULL THEN 'running' WHEN p.waits_for IS NOT NULL THEN 'waiting' \
-                         ELSE 'done' END AS masking, \
-                    f.masking_id IS NULL AND p.kind <> 'business_certificate' AS unread, \
-                    CASE WHEN f.masking_id IS NULL AND p.kind <> 'business_certificate' THEN \
-                             CASE WHEN p.recorded_at < now() - interval '1 hour' THEN 'no_answer' END \
-                         WHEN f.pages = 0 THEN 'not_opened' WHEN p.reason IS NOT NULL THEN p.reason \
-                         WHEN f.waits_for = 'unread' THEN 'refused' END AS failed \
-             FROM paper p JOIN member.member_current v ON v.member_id = p.member_id AND v.left_at IS NULL \
-             LEFT JOIN member.paper_masking f \
-                 ON coalesce(f.document_id, f.certificate_id) = p.document_id AND f.staff_subject IS NULL \
-         ), told AS ( \
-             SELECT *, CASE WHEN failed IS NOT NULL THEN 'failed' WHEN unread THEN 'waiting' \
-                            WHEN cardinality(unread_fields) > 0 THEN 'partly_read' \
-                            ELSE 'read' END AS state FROM seen \
-         ), stated AS ( \
-             SELECT *, state IN ('failed', 'partly_read') OR masking = 'waiting' AS attention, \
-                    jsonb_build_object('document_id', document_id, 'kind', kind, 'recorded_at', recorded_at, \
-                        'member_id', member_id, 'state', state, 'reason', failed, 'unread_fields', \
-                        CASE state WHEN 'partly_read' THEN unread_fields ELSE ARRAY[]::text[] END, \
-                        'masking', masking, 'masking_waits_for', waits_for, \
-                        'claim_ids', claim_ids, 'listing_ids', listing_ids) AS shown \
-             FROM told) ",
-        certificate = newest("certificate_id", "c.certificate_id"),
-        document = newest("document_id", "d.document_id"),
+        "coalesce((SELECT r.waits_for IS NOT NULL FROM member.document_reading r \
+                   WHERE r.document_id = {column} AND r.finished_at IS NOT NULL \
+                   ORDER BY r.finished_at DESC, r.reading_id DESC LIMIT 1), true)"
     )
 }
 
-/// The sealed name of the member a row names.
-const NAME: &str =
-    "(SELECT c.name FROM member.contact_current c WHERE c.contact_id = s.contact_id)";
+/// How the reading `r` stands, and why it read nothing.
+const STATE: &str = "CASE WHEN r.finished_at IS NULL THEN CASE WHEN r.recorded_at < now() - interval '1 hour' \
+        THEN 'failed' WHEN r.started_at IS NOT NULL THEN 'reading' ELSE 'waiting' END \
+    WHEN r.unread_reason IS NOT NULL THEN 'failed' WHEN cardinality(r.unread_fields) > 0 THEN 'partly_read' \
+    ELSE 'read' END AS state, \
+    CASE WHEN r.finished_at IS NOT NULL THEN r.unread_reason WHEN r.recorded_at < now() - interval '1 hour' \
+        THEN 'no_answer' END AS reason";
 
-/// A row, its member's contact and their sealed name.
-type Listed = (Json<StaffDocumentRow>, Option<Uuid>, Option<Vec<u8>>);
+/// Every kept paper of the members who have not left, as `stated`: how its newest reading by the machine stands, and by
+/// its newest finished reading how its painting does. `attention` is the one rule of what staff are to look at.
+fn stated() -> String {
+    format!(
+        "WITH seen AS ( \
+             SELECT d.document_id, d.kind, d.member_id, d.object_key, d.recorded_at, m.state, m.reason, \
+                    m.unread_fields, p.pages, p.waits_for, \
+                    CASE WHEN p.pages IS NULL THEN 'running' WHEN p.waits_for IS NOT NULL THEN 'waiting' \
+                         ELSE 'done' END AS masking \
+             FROM member.document d \
+             JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
+             JOIN LATERAL (SELECT {STATE}, r.unread_fields FROM member.document_reading r \
+                  WHERE r.document_id = d.document_id AND r.done_by = 'machine' \
+                  ORDER BY r.recorded_at DESC, r.reading_id DESC LIMIT 1) m ON true \
+             LEFT JOIN LATERAL (SELECT r.pages, r.waits_for FROM member.document_reading r \
+                  WHERE r.document_id = d.document_id AND r.finished_at IS NOT NULL \
+                  ORDER BY r.finished_at DESC, r.reading_id DESC LIMIT 1) p ON true \
+             WHERE d.stored_at IS NOT NULL \
+         ), stated AS ( \
+             SELECT *, state IN ('failed', 'partly_read') OR masking = 'waiting' AS attention, \
+                    ARRAY(SELECT c.claim_id FROM member.claim c WHERE c.member_id = seen.member_id AND document_id \
+                          IN (c.certificate_id, c.power_of_attorney_id, c.seal_certificate_id) ORDER BY 1) AS claim_ids, \
+                    ARRAY(SELECT l.listing_id FROM member.listing_document l \
+                          WHERE l.document_id = seen.document_id ORDER BY 1) AS listing_ids \
+             FROM seen) "
+    )
+}
+
+/// The columns of [`Listed`], of `s`, a row of `stated`.
+const LISTED: &str = "jsonb_build_object('document_id', s.document_id, 'kind', s.kind, 'recorded_at', s.recorded_at, \
+        'member_id', s.member_id, 'state', s.state, 'reason', s.reason, \
+        'unread_fields', CASE s.state WHEN 'partly_read' THEN s.unread_fields ELSE ARRAY[]::text[] END, \
+        'masking', s.masking, 'masking_waits_for', s.waits_for, \
+        'claim_ids', s.claim_ids, 'listing_ids', s.listing_ids) AS shown, \
+    s.object_key, s.pages, s.waits_for";
+
+/// A paper's row, and where its pages are.
+#[derive(sqlx::FromRow)]
+struct Listed {
+    shown: Json<StaffDocumentRow>,
+    object_key: String,
+    pages: Option<i16>,
+    waits_for: Option<MaskingWait>,
+}
 
 /// The papers `filter` asks for on the page `page`, the newest first, one more than it holds when others follow.
 ///
@@ -106,9 +186,9 @@ pub async fn list(
     let of_one = filter.claim_id.is_some() || filter.listing_id.is_some();
     let every = filter.show.map_or(of_one, |show| show == Show::All);
     let rows: Vec<Listed> = sqlx::query_as(&format!(
-        "{} SELECT s.shown, s.contact_id, {NAME} FROM ( \
-             SELECT * FROM stated WHERE ($1 OR attention) AND ($2::jsonb IS NULL OR to_jsonb(kind) = $2) \
-             AND ($3::jsonb IS NULL OR to_jsonb(state) = $3) AND ($4::uuid IS NULL OR $4 = ANY (claim_ids)) \
+        "{} SELECT {LISTED} FROM ( \
+             SELECT * FROM stated WHERE ($1 OR attention) AND ($2::text IS NULL OR kind = $2) \
+             AND ($3::text IS NULL OR state = $3) AND ($4::uuid IS NULL OR $4 = ANY (claim_ids)) \
              AND ($5::uuid IS NULL OR $5 = ANY (listing_ids)) \
              AND ($6::date IS NULL OR recorded_at >= $6::date::timestamp AT TIME ZONE 'Asia/Seoul') \
              AND ($7::date IS NULL OR recorded_at < ($7::date + 1)::timestamp AT TIME ZONE 'Asia/Seoul') \
@@ -117,8 +197,8 @@ pub async fn list(
         stated()
     ))
     .bind(every)
-    .bind(filter.kind.map(|kind| json!(kind)))
-    .bind(filter.state.map(|state| json!(state)))
+    .bind(filter.kind)
+    .bind(filter.state)
     .bind(filter.claim_id)
     .bind(filter.listing_id)
     .bind(filter.from)
@@ -127,39 +207,22 @@ pub async fn list(
     .bind(page.read())
     .fetch_all(pool)
     .await?;
-    Ok(named(vault, rows).await)
+    let rows = named(pool, vault, rows).await?;
+    Ok(rows.into_iter().map(|row| row.shown.0).collect())
 }
 
-/// `rows` with their members' names, each opened once. One that does not open leaves its name out, never the list.
-async fn named(vault: &dyn Vault, rows: Vec<Listed>) -> Vec<StaffDocumentRow> {
-    let sealed: BTreeMap<Uuid, (Uuid, Vec<u8>)> = rows
-        .iter()
-        .filter_map(|(row, contact_id, name)| {
-            Some(((*contact_id)?, (row.member_id, name.clone()?)))
-        })
-        .collect();
-    // Gathered first: a stream of a closure over borrowed names is not `Send` to the compiler.
-    let opening: Vec<_> = sealed
-        .into_iter()
-        .map(|(contact_id, (member_id, name))| async move {
-            let opened = vault.open(member_id, "name", contact_id, &name).await;
-            if let Err(error) = &opened {
-                tracing::warn!(%member_id, error = format!("{error:#}"), "a member's name was not opened");
-            }
-            Some((member_id, opened.ok()?))
-        })
-        .collect();
-    let opened: Vec<Option<(Uuid, String)>> = stream::iter(opening)
-        .buffer_unordered(NAMES_AT_ONCE)
-        .collect()
-        .await;
-    let names: BTreeMap<Uuid, String> = opened.into_iter().flatten().collect();
-    rows.into_iter()
-        .map(|(Json(row), ..)| StaffDocumentRow {
-            member_name: names.get(&row.member_id).cloned(),
-            ..row
-        })
-        .collect()
+/// `rows` with their members' names.
+async fn named(
+    pool: &PgPool,
+    vault: &dyn Vault,
+    mut rows: Vec<Listed>,
+) -> sqlx::Result<Vec<Listed>> {
+    let of = rows.iter().map(|row| row.shown.member_id).collect();
+    let names = names(pool, vault, of).await?;
+    for row in &mut rows {
+        row.shown.member_name = names.get(&row.shown.member_id).cloned();
+    }
+    Ok(rows)
 }
 
 /// How many papers staff are to look at, and what the last 30 days' came to, a line a kind.
@@ -181,252 +244,215 @@ pub async fn counts(pool: &PgPool) -> sqlx::Result<(i64, Vec<KindCount>)> {
     Ok((attention, kinds))
 }
 
-/// One value where it was read, as a reading keeps it; a certificate read before places were kept has none.
-#[derive(Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct Traced {
-    field: String,
-    text: Option<String>,
-    confidence: Option<f32>,
-    page: Option<u16>,
-    left: f32,
-    top: f32,
-    width: f32,
-    height: f32,
+/// Which papers staff open.
+#[derive(Clone, Copy, Debug)]
+pub enum Which {
+    /// One.
+    One(Uuid),
+    /// A listing's.
+    Listing(Uuid),
+    /// A member's.
+    Member(Uuid),
 }
 
-/// One paper, and what opens it.
+/// A paper opened.
 pub struct Opened {
     /// Its row.
     pub row: StaffDocumentRow,
     /// Its name in the store.
-    pub object: String,
+    pub object_key: String,
     /// Its pages and whether they wait for staff to paint them; none while it was not read.
     pub masking: Option<(i16, bool)>,
-    /// The kind's fields.
-    pub fields: Vec<FieldRead>,
-    /// The service's one reading of it.
+    /// What was last read of it.
+    pub values: Values,
+    /// Every time it was read or painted, the newest first.
     pub history: Vec<ReadingRow>,
+    /// How often staff had it read again in the last day.
+    pub read_again: i64,
 }
 
-/// A paper's row, its member's contact and their sealed name, its name in the store, its pages, what was read of it,
-/// when and by which reading, and the first digits of its numbers, sealed.
-type Kept = (
-    Json<StaffDocumentRow>,
-    Option<Uuid>,
-    Option<Vec<u8>>,
-    String,
-    Option<i16>,
-    Json<Vec<Traced>>,
-    Option<Uuid>,
-    Option<chrono::DateTime<chrono::Utc>>,
-    Option<Vec<u8>>,
-);
+/// The rows of the papers `which` names, the newest 100, with their members' names.
+async fn rows(pool: &PgPool, vault: &dyn Vault, which: Which) -> sqlx::Result<Vec<Listed>> {
+    let (of, id) = match which {
+        Which::One(id) => ("s.document_id = $1", id),
+        Which::Listing(id) => ("$1 = ANY (s.listing_ids)", id),
+        Which::Member(id) => ("s.member_id = $1", id),
+    };
+    let rows: Vec<Listed> = sqlx::query_as(&format!(
+        "{} SELECT {LISTED} FROM stated s WHERE {of} ORDER BY s.document_id DESC LIMIT 100",
+        stated()
+    ))
+    .bind(id)
+    .fetch_all(pool)
+    .await?;
+    named(pool, vault, rows).await
+}
 
-/// The paper `document_id`, or none: no such one, or its member left.
+/// The row of the paper `document_id`; none when it is not kept or its member left.
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn one(
+pub async fn row(
     pool: &PgPool,
     vault: &dyn Vault,
     document_id: Uuid,
-) -> anyhow::Result<Option<Opened>> {
-    let kept: Option<Kept> = sqlx::query_as(&format!(
-        "{} SELECT s.shown, s.contact_id, {NAME}, s.object_key, s.pages, s.evidence, s.reading_id, s.read_at, s.numbers \
-         FROM stated s WHERE s.document_id = $1",
-        stated()
+) -> sqlx::Result<Option<StaffDocumentRow>> {
+    let mut rows = rows(pool, vault, Which::One(document_id)).await?;
+    Ok(rows.pop().map(|listed| listed.shown.0))
+}
+
+/// The papers `which` names, the newest 100.
+///
+/// # Errors
+/// The store cannot be read, or the vault cannot open what was read.
+pub async fn open(pool: &PgPool, vault: &dyn Vault, which: Which) -> anyhow::Result<Vec<Opened>> {
+    let mut papers = Vec::new();
+    for listed in rows(pool, vault, which).await? {
+        let row = listed.shown.0;
+        let history = history(pool, row.document_id).await?;
+        let mut reads = pool.acquire().await?;
+        let read_again = read_again(&mut reads, Some(row.document_id)).await?;
+        drop(reads);
+        papers.push(Opened {
+            values: values(pool, vault, row.member_id, row.document_id).await?,
+            masking: listed
+                .pages
+                .map(|pages| (pages, listed.waits_for.is_some())),
+            object_key: listed.object_key,
+            history,
+            read_again,
+            row,
+        });
+    }
+    Ok(papers)
+}
+
+/// How often staff had papers read again in the last day: `document_id`, or every one.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn read_again(reads: &mut PgConnection, document_id: Option<Uuid>) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "SELECT count(*) FROM member.document_reading \
+         WHERE done_by = 'machine' AND by_staff_id IS NOT NULL AND recorded_at > now() - interval '1 day' \
+           AND ($1::uuid IS NULL OR document_id = $1)",
+    )
+    .bind(document_id)
+    .fetch_one(reads)
+    .await
+}
+
+/// Whose the kept paper `document_id` is, when they have not left.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn member_of(reads: &mut PgConnection, document_id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT d.member_id FROM member.document d \
+         JOIN member.member_current v ON v.member_id = d.member_id AND v.left_at IS NULL \
+         WHERE d.document_id = $1 AND d.stored_at IS NOT NULL",
+    )
+    .bind(document_id)
+    .fetch_optional(reads)
+    .await
+}
+
+/// A paper of `member_id` as they see it: its kind, when it was uploaded, how its reading stands and why it failed.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn mine(
+    pool: &PgPool,
+    member_id: Uuid,
+    document_id: Uuid,
+) -> sqlx::Result<Option<(Kind, DateTime<Utc>, State, Option<UnreadReason>)>> {
+    sqlx::query_as(&format!(
+        "SELECT d.kind, d.recorded_at, {STATE} FROM member.document d \
+         JOIN LATERAL (SELECT * FROM member.document_reading \
+              WHERE document_id = d.document_id AND done_by = 'machine' \
+              ORDER BY recorded_at DESC, reading_id DESC LIMIT 1) r ON true \
+         WHERE d.document_id = $1 AND d.member_id = $2 AND d.stored_at IS NOT NULL"
     ))
     .bind(document_id)
+    .bind(member_id)
     .fetch_optional(pool)
+    .await
+}
+
+/// Keeps that the staff member `staff_id` looked at the papers `document_ids` from `listing_id`, which its publishing
+/// asks for ([`ownership_opened`]).
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn looked(
+    tx: &mut PgConnection,
+    document_ids: &[Uuid],
+    listing_id: Uuid,
+    staff_id: &str,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "INSERT INTO member.listing_document_look (document_id, listing_id, staff_subject) \
+         SELECT document_id, $2, $3 FROM unnest($1::uuid[]) AS document_id",
+    )
+    .bind(document_ids)
+    .bind(listing_id)
+    .bind(staff_id)
+    .execute(tx)
+    .await
+    .map(|_| ())
+}
+
+/// Whether staff opened a title deed of `listing_id` from it since `since`, and whether a paper of it may still show a
+/// resident registration number.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn ownership_opened(
+    pool: &PgPool,
+    listing_id: Uuid,
+    since: DateTime<Utc>,
+) -> sqlx::Result<(bool, bool)> {
+    sqlx::query_as(&format!(
+        "SELECT EXISTS (SELECT FROM member.listing_document_look l JOIN member.document d USING (document_id) \
+                 WHERE l.listing_id = $1 AND l.looked_at >= $2 AND d.kind = 'title_deed'), \
+                EXISTS (SELECT FROM member.listing_document l JOIN member.document d USING (document_id) \
+                 WHERE l.listing_id = $1 AND {})",
+        unpainted("d.document_id")
+    ))
+    .bind(listing_id)
+    .bind(since)
+    .fetch_one(pool)
+    .await
+}
+
+/// A reading as it is answered.
+#[derive(sqlx::FromRow)]
+struct Read {
+    reading_id: Uuid,
+    recorded_at: DateTime<Utc>,
+    masked: bool,
+    state: State,
+    reason: Option<UnreadReason>,
+    by_staff_id: Option<String>,
+}
+
+async fn history(pool: &PgPool, document_id: Uuid) -> sqlx::Result<Vec<ReadingRow>> {
+    let readings: Vec<Read> = sqlx::query_as(&format!(
+        "SELECT r.reading_id, r.recorded_at, r.done_by = 'staff' AS masked, {STATE}, r.by_staff_id FROM member.document_reading r \
+         WHERE r.document_id = $1 ORDER BY r.recorded_at DESC, r.reading_id DESC"
+    ))
+    .bind(document_id)
+    .fetch_all(pool)
     .await?;
-    let Some((row, contact, name, object, pages, evidence, reading, read_at, numbers)) = kept
-    else {
-        return Ok(None);
-    };
-    let Some(row) = named(vault, vec![(row, contact, name)]).await.pop() else {
-        return Ok(None);
-    };
-    let fronts = match numbers {
-        Some(sealed) if row.kind == Kind::SealCertificate => {
-            vault
-                .open(row.member_id, "paper_numbers", document_id, &sealed)
-                .await?
-        }
-        _ => String::new(),
-    };
-    let history = reading
-        .zip(read_at)
-        .map(|(reading_id, recorded_at)| ReadingRow {
-            reading_id,
-            recorded_at,
-            state: row.state,
-            reason: row.reason,
-            made_by_staff_id: None,
-        });
-    Ok(Some(Opened {
-        masking: pages.map(|pages| (pages, row.masking_waits_for.is_some())),
-        fields: fields(row.kind, &evidence, &fronts),
-        history: history.into_iter().collect(),
-        object,
-        row,
-    }))
-}
-
-/// The fields a kind is read for.
-const fn fields_of(kind: Kind) -> &'static [Field] {
-    match kind {
-        Kind::BusinessCertificate => &[
-            Field::RegistrationNumber,
-            Field::TradeName,
-            Field::OpenedOn,
-            Field::Address,
-            Field::Sector,
-            Field::Item,
-            Field::CorporateRegistrationNumber,
-        ],
-        Kind::TitleDeed => &[
-            Field::Address,
-            Field::Owner,
-            Field::CorporateRegistrationNumber,
-        ],
-        Kind::SealCertificate => &[Field::ResidentNumberFront],
-        Kind::PowerOfAttorney | Kind::Other => &[],
-    }
-}
-
-/// What `one` says: an owner is told apart from their number, which is kept in their stead (a person's name is not).
-fn says(one: &Traced) -> [Option<(Field, Option<&str>)>; 2] {
-    let text = one.text.as_deref();
-    let field = match one.field.as_str() {
-        "business_no" => Field::RegistrationNumber,
-        "trade_name" => Field::TradeName,
-        "start_date" => Field::OpenedOn,
-        "address" => Field::Address,
-        "sectors" => Field::Sector,
-        "items" => Field::Item,
-        "corp_no" => Field::CorporateRegistrationNumber,
-        "owner" => {
-            return [
-                Some((Field::Owner, None)),
-                text.map(|number| (Field::CorporateRegistrationNumber, Some(number))),
-            ]
-        }
-        _ => return [None, None],
-    };
-    [Some((field, text)), None]
-}
-
-/// A line for each value of each field `kind` is read for, or for the field when it was not read.
-fn fields(kind: Kind, evidence: &[Traced], fronts: &str) -> Vec<FieldRead> {
-    let mut read: Vec<FieldRead> = evidence
-        .iter()
-        .flat_map(|one| {
-            says(one)
-                .into_iter()
-                .flatten()
-                .map(|(field, text)| FieldRead {
-                    field,
-                    read: true,
-                    text: text.map(str::to_owned),
-                    confidence: one.confidence,
-                    region: one.page.map(|page| PageRegion {
-                        page,
-                        left: one.left,
-                        top: one.top,
-                        width: one.width,
-                        height: one.height,
-                    }),
-                    compared: Vec::new(),
-                })
+    Ok(readings
+        .into_iter()
+        .map(|read| ReadingRow {
+            reading_id: read.reading_id,
+            recorded_at: read.recorded_at,
+            masked: read.masked,
+            state: read.state,
+            reason: read.reason,
+            made_by_staff_id: read.by_staff_id,
         })
-        .collect();
-    let bare = |field, text: Option<&str>| FieldRead {
-        field,
-        read: text.is_some(),
-        text: text.map(str::to_owned),
-        confidence: None,
-        region: None,
-        compared: Vec::new(),
-    };
-    read.extend(
-        fronts
-            .split(',')
-            .filter(|front| !front.is_empty())
-            .map(|front| bare(Field::ResidentNumberFront, Some(front))),
-    );
-    for field in fields_of(kind) {
-        if !read.iter().any(|one| one.field == *field) {
-            read.push(bare(*field, None));
-        }
-    }
-    let place = |field| fields_of(kind).iter().position(|known| *known == field);
-    read.sort_by_key(|one| place(one.field));
-    read
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{fields, Field, Kind, Traced};
-
-    fn read(field: &str, text: Option<&str>) -> Traced {
-        Traced {
-            field: field.to_owned(),
-            text: text.map(str::to_owned),
-            ..Traced::default()
-        }
-    }
-
-    fn told(kind: Kind, evidence: &[Traced], fronts: &str) -> Vec<(Field, bool, Option<String>)> {
-        fields(kind, evidence, fronts)
-            .into_iter()
-            .map(|one| (one.field, one.read, one.text))
-            .collect()
-    }
-
-    #[test]
-    fn every_field_of_a_kind_has_a_line_read_or_not() {
-        let evidence = [
-            read("business_no", Some("9999900001")),
-            read("sectors", Some("제조업")),
-            read("items", Some("기계")),
-            read("sectors", Some("도매업")),
-        ];
-        let text = |text: &str| Some(text.to_owned());
-        assert_eq!(
-            told(Kind::BusinessCertificate, &evidence, ""),
-            [
-                (Field::RegistrationNumber, true, text("9999900001")),
-                (Field::TradeName, false, None),
-                (Field::OpenedOn, false, None),
-                (Field::Address, false, None),
-                (Field::Sector, true, text("제조업")),
-                (Field::Sector, true, text("도매업")),
-                (Field::Item, true, text("기계")),
-                (Field::CorporateRegistrationNumber, false, None),
-            ]
-        );
-        assert_eq!(
-            told(Kind::SealCertificate, &[], "7001011"),
-            [(Field::ResidentNumberFront, true, text("7001011"))]
-        );
-    }
-
-    #[test]
-    fn a_deeds_owner_is_read_without_their_name_and_a_corporations_number_apart() {
-        let evidence = [read("owner", None), read("owner", Some("1101110123456"))];
-        assert_eq!(
-            told(Kind::TitleDeed, &evidence, ""),
-            [
-                (Field::Address, false, None),
-                (Field::Owner, true, None),
-                (Field::Owner, true, None),
-                (
-                    Field::CorporateRegistrationNumber,
-                    true,
-                    Some("1101110123456".to_owned())
-                ),
-            ]
-        );
-    }
+        .collect())
 }

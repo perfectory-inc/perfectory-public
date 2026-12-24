@@ -93,7 +93,7 @@ class TheTunnelOpensOnlyThePublicPaths(unittest.TestCase):
 
 class EveryApiPathPassesItsTunnel(unittest.TestCase):
     def test_each_openapi_path_is_admitted_by_the_route_its_edge_builds(self) -> None:
-        # A first segment with a hyphen (sign-in, brokerage-invites) was once cut at the hyphen and answered 404.
+        # A first segment with a hyphen (sign-in) was once cut at the hyphen and answered 404.
         for edge, document in (("member", "member"), ("listing", "listing"), ("data", "data")):
             rendered = (EDGE / f"{edge}-api-edge.tf").read_text(encoding="utf-8")
             segment = re.search(r'regex\("(\^/v1/\([^"]+\))", path\)\[0\]', rendered)

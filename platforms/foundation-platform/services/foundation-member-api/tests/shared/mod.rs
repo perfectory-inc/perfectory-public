@@ -2,6 +2,9 @@
 //! still show, a store of papers, the erasure ledger and the members' keys in memory.
 #![allow(dead_code, reason = "each test file takes what it needs")]
 
+pub mod rows;
+pub mod service;
+
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
@@ -11,10 +14,10 @@ use std::{
 use async_trait::async_trait;
 use chrono::{TimeDelta, Utc};
 use foundation_member_api::{
-    certificate::{Line, TextReader, Word},
     erasure::{ErasureLedger, Record, Step},
     papers::{
         open::{self, Opener},
+        reader::{Line, TextReader, Word},
         Area, PaperStore, Papers,
     },
     vault::MemberKeys,

@@ -1,0 +1,29 @@
+import { describe, expect, it } from "vitest";
+
+import { ApiError } from "../api/client";
+import { ending, registrationNumber, staffRefusal } from "./claims";
+
+describe("how an approval may end the earlier representatives", () => {
+	it("asks for a reason unless the tax office denied every one", () => {
+		const said = (...all: ("yes" | "no" | "no_answer" | "cannot_ask")[]) =>
+			ending(all.map((still_represents) => ({ still_represents })));
+		expect(said()).toBe("none");
+		expect(said("no", "no")).toBe("denied");
+		for (const other of ["yes", "no_answer", "cannot_ask"] as const)
+			expect(said("no", other)).toBe("needs_reason");
+	});
+});
+
+it("writes a business's number in its three parts and an office's as it came", () => {
+	expect(registrationNumber("business", "9999900001")).toBe("999-99-00001");
+	expect(registrationNumber("brokerage", "99999-2099-00001")).toBe(
+		"99999-2099-00001",
+	);
+});
+
+it("names the role a refusal is about, and otherwise says the service's words", () => {
+	expect(staffRefusal(new ApiError(403, "no"))).toContain("BrokerVerifier");
+	expect(staffRefusal(new ApiError(409, "그 사이 바뀌었습니다."))).toBe(
+		"그 사이 바뀌었습니다.",
+	);
+});

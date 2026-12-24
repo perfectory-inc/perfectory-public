@@ -1,5 +1,6 @@
 import { Input, Label, PostForm } from "@gongzzang/ui";
 import { getTranslations } from "next-intl/server";
+import { Inquiry } from "@/components/members/inquiry";
 import { failureOf, signInStep } from "@/lib/auth/sign-in";
 import { API, ROUTES } from "@/lib/routes";
 
@@ -66,6 +67,7 @@ export default async function LoginPage({
           {t(`failures.${shown}`)}
         </p>
       )}
+      {shown === "locked" && <Inquiry />}
 
       {!authRequest || finished ? (
         start

@@ -25,7 +25,7 @@ try:
 except ImportError:  # the code location's own tests run with it; the rest run anywhere
     dagster = None
 
-COUNTS = {"brokerage_ended": {"office_gone": 1}, "businesses_asked": 2, "businesses_changed": 1,
+COUNTS = {"brokerage_ended": 1, "representatives_off_roster": 1, "businesses_asked": 2, "businesses_changed": 1,
           "businesses_suspended": 0, "businesses_unknown": 0, "business_ended": 1}
 
 

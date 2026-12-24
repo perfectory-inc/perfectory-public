@@ -783,7 +783,6 @@ dependencies = [
  "async-trait",
  "axum",
  "axum-client-ip",
- "base64",
  "clap",
  "foundation-platform-client",
  "gongzzang-workspace-hack",

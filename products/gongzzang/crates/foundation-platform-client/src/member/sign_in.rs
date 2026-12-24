@@ -2,7 +2,7 @@
 
 use reqwest::{Method, StatusCode};
 
-use super::{Call, CallBody, MemberApiClient, MemberApiError};
+use super::{Call, MemberApiClient, MemberApiError};
 
 /// A step of a member's sign-in on our own pages (`v1/sign-in/...`), passed on as the member API answered it.
 ///
@@ -37,7 +37,7 @@ impl MemberApiClient {
                 path: &path,
                 query: &[],
                 token: caller,
-                body: Some(CallBody::Json(body)),
+                body: Some(body),
                 retry: false,
             })
             .await?;

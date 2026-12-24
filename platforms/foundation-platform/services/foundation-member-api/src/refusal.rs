@@ -3,12 +3,11 @@
 use std::borrow::Cow;
 
 use axum::http::StatusCode;
-use service_shell::{Problem, Refused, Violation};
+use service_shell::{Problem, Refused};
 
-use crate::{business::BusinessRefusal, office::Refusal, sign_in::Turned, PersonalReadError};
+use crate::{membership::rules::JoinRefusal, sign_in::Turned, PersonalReadError};
 
-/// Why a request the door let in is refused, where a claim ([`Refusal`], [`BusinessRefusal`]) or a sign-in ([`Turned`])
-/// does not say it itself.
+/// Why a request the door let in is refused, where a sign-in ([`Turned`]) does not say it itself.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Reason {
     /// The sign-in has no member who may act now: the word of a member's door, for a route that lets anyone signed in.
@@ -49,28 +48,24 @@ pub enum Reason {
     TooManyFailures,
     /// Another claim of the member's is being answered.
     StillAnswering,
-    /// The office is in the live register and not in the roster yet.
-    OfficeNotInRoster,
     /// The caller does not represent the office.
     NotRepresentative,
     /// Not a role a representative gives.
     RoleNotGiven,
     /// No such member, or they left.
     NoSuchMember,
-    /// No such office.
-    NoSuchBrokerage,
-    /// No such business.
-    NoSuchBusiness,
     /// The member holds no place there.
     NoSuchMembership,
-    /// No claim of that id waits for staff.
-    NoSuchRequest,
     /// No such paper, or none that can be painted now.
     NoSuchPaper,
     /// No such document, or its member left.
     NoSuchDocument,
-    /// Another staff member is painting the paper.
+    /// Another staff member is painting the paper, or the machine is reading it.
     PaperBusy,
+    /// The paper waits to be read, or is being read, already.
+    BeingRead,
+    /// Staff had the paper, or every paper together, read again as often as they may in a day.
+    TooManyReadings,
     /// The boxes are not on the paper's pages.
     PaperBoxes,
     /// A paper the decision is on is not painted yet.
@@ -103,6 +98,30 @@ pub enum Reason {
     DocumentListing,
     /// The member uploaded as many as they may in a day.
     TooManyUploads,
+    /// No office's current invite code is this one.
+    UnknownInvite,
+    /// The name written is not the one the member's identity verification gave.
+    NameDiffers,
+    /// The member is in an organization of the other kind.
+    InOtherKind,
+    /// The organization is closed, or paused and no staff put them in.
+    OrganizationNotOpen,
+    /// The member is suspended, or left since.
+    MemberSuspended,
+    /// A claim's or a join's values are not ones there could be.
+    ValuesInvalid,
+    /// A paper named is not the member's, or not of its kind.
+    PaperNotTheirs,
+    /// The claim is not one whose papers may be sent again.
+    PapersNotReplaceable,
+    /// No such claim.
+    NoSuchClaim,
+    /// The claim does not wait for staff.
+    ClaimNotWaiting,
+    /// What staff saw changed since.
+    ClaimChanged,
+    /// An earlier representative the tax office has not denied is ended without a reason.
+    EndReasonMissing,
 }
 
 impl Reason {
@@ -174,11 +193,6 @@ impl Reason {
                 "still_answering",
                 "방금 한 신청을 확인하고 있습니다. 끝난 뒤 다시 해 주세요.",
             ),
-            Self::OfficeNotInRoster => (
-                CONFLICT,
-                "office_not_in_roster",
-                "아직 명부에 오르지 않은 사무소입니다. 하루 이틀 뒤 다시 해 주세요.",
-            ),
             Self::NotRepresentative => (
                 FORBIDDEN,
                 "not_representative",
@@ -190,24 +204,27 @@ impl Reason {
                 "no_such_member",
                 "그런 회원이 없거나 탈퇴했습니다.",
             ),
-            Self::NoSuchBrokerage => (MISSING, "no_such_brokerage", "그런 중개사무소가 없습니다."),
-            Self::NoSuchBusiness => (MISSING, "no_such_business", "그런 사업자가 없습니다."),
             Self::NoSuchMembership => (
                 MISSING,
                 "no_such_membership",
                 "그 회원은 그곳에 소속되어 있지 않습니다.",
-            ),
-            Self::NoSuchRequest => (
-                MISSING,
-                "no_such_request",
-                "직원 확인을 기다리는 신청이 아닙니다.",
             ),
             Self::NoSuchPaper => (MISSING, "no_such_paper", "가릴 수 있는 서류가 아닙니다."),
             Self::NoSuchDocument => (MISSING, "no_such_document", "그런 서류가 없습니다."),
             Self::PaperBusy => (
                 CONFLICT,
                 "paper_busy",
-                "다른 직원이 지금 이 서류를 가리고 있습니다.",
+                "다른 직원이 지금 이 서류를 가리고 있거나 읽는 중입니다.",
+            ),
+            Self::BeingRead => (
+                CONFLICT,
+                "being_read",
+                "이미 읽기를 기다리거나 읽는 중입니다.",
+            ),
+            Self::TooManyReadings => (
+                TOO_MANY,
+                "too_many_readings",
+                "오늘은 더 다시 읽을 수 없습니다. 내일 다시 해 주세요.",
             ),
             Self::PaperBoxes => (
                 INVALID,
@@ -216,7 +233,7 @@ impl Reason {
             ),
             Self::PaperUnpainted => (
                 CONFLICT,
-                "paper_unpainted",
+                "masking_waits",
                 "주민등록번호를 아직 다 가리지 않은 서류가 있습니다. 먼저 가려 주세요.",
             ),
             Self::NoSuchTarget => (MISSING, "no_such_target", "그런 대상이 없습니다."),
@@ -253,6 +270,68 @@ impl Reason {
                 "too_many_uploads",
                 "오늘은 더 올릴 수 없습니다. 내일 다시 해 주세요.",
             ),
+            Self::UnknownInvite => (
+                INVALID,
+                "unknown_invite",
+                "지금 쓰는 초대 코드가 아닙니다.",
+            ),
+            Self::NameDiffers => (
+                INVALID,
+                "name_differs",
+                "적은 이름이 본인인증한 이름과 다릅니다. 이름을 바꿨으면 본인인증을 다시 해 주세요.",
+            ),
+            Self::InOtherKind => (
+                CONFLICT,
+                "in_other_kind",
+                "중개사무소와 사업자에 함께 소속될 수 없습니다. 지금 소속에서 먼저 나가 주세요.",
+            ),
+            Self::OrganizationNotOpen => (
+                CONFLICT,
+                "organization_not_open",
+                "영업 중인 곳이 아닙니다.",
+            ),
+            Self::MemberSuspended => (
+                CONFLICT,
+                "member_suspended",
+                "이용이 정지되었거나 탈퇴한 회원입니다.",
+            ),
+            Self::ValuesInvalid => (
+                INVALID,
+                "values_invalid",
+                "적은 값을 다시 확인해 주세요.",
+            ),
+            Self::PaperNotTheirs => (INVALID, "paper_not_theirs", "올린 서류가 아닙니다."),
+            Self::PapersNotReplaceable => (
+                CONFLICT,
+                "papers_not_replaceable",
+                "서류를 바꿔 낼 수 있는 신청이 아닙니다.",
+            ),
+            Self::NoSuchClaim => (MISSING, "no_such_claim", "그런 신청이 없습니다."),
+            Self::ClaimNotWaiting => (
+                CONFLICT,
+                "not_waiting",
+                "직원 확인을 기다리는 신청이 아닙니다.",
+            ),
+            Self::ClaimChanged => (
+                CONFLICT,
+                "changed",
+                "그 사이 바뀌었습니다. 다시 열어 확인해 주세요.",
+            ),
+            Self::EndReasonMissing => (
+                INVALID,
+                "end_reason_missing",
+                "앞 대표를 끝내는 까닭을 골라 주세요.",
+            ),
+        }
+    }
+}
+
+impl From<JoinRefusal> for Reason {
+    fn from(refusal: JoinRefusal) -> Self {
+        match refusal {
+            JoinRefusal::NotActing => Self::MemberSuspended,
+            JoinRefusal::NotOpen => Self::OrganizationNotOpen,
+            JoinRefusal::InOtherKind => Self::InOtherKind,
         }
     }
 }
@@ -268,77 +347,6 @@ impl Refused for Reason {
 
     fn detail(&self) -> Cow<'static, str> {
         self.told().2.into()
-    }
-}
-
-impl Refused for Refusal {
-    fn status(&self) -> StatusCode {
-        StatusCode::UNPROCESSABLE_ENTITY
-    }
-
-    fn code(&self) -> &'static str {
-        self.outcome()
-    }
-
-    fn detail(&self) -> Cow<'static, str> {
-        match self {
-            Self::Invalid => "등록번호와 이름을 다시 확인해 주세요.",
-            Self::NameMismatch => {
-                "적은 이름이 본인인증한 이름과 다릅니다. 이름을 바꿨으면 본인인증을 다시 해 주세요."
-            }
-            Self::NoMatch(_) => "명부의 그 사무소에 본인인증한 이름이 없습니다.",
-            Self::OfficeNotOpen => "명부에 영업중인 사무소가 아닙니다.",
-            Self::NotRepresentative => {
-                "명부에 대표로 올라 있지 않습니다. 대표에게 초대 코드를 받아 주세요."
-            }
-            Self::UnknownInvite => "지금 쓰는 초대 코드가 아닙니다.",
-            Self::InBusiness => "사업자에 소속된 회원은 사무소에 들 수 없습니다.",
-        }
-        .into()
-    }
-}
-
-impl Refused for BusinessRefusal {
-    fn status(&self) -> StatusCode {
-        StatusCode::UNPROCESSABLE_ENTITY
-    }
-
-    fn code(&self) -> &'static str {
-        self.outcome()
-    }
-
-    fn detail(&self) -> Cow<'static, str> {
-        match self {
-            Self::Invalid => "사업자번호·개업일·상호·주소·대표자명을 다시 확인해 주세요.",
-            Self::NameMismatch => {
-                "적은 대표자명이 본인인증한 이름과 다릅니다. 대표가 아니면 담당자로 신청하고, 이름을 바꿨으면 본인인증을 다시 해 주세요."
-            }
-            Self::NoMatch(_) => "국세청 기록과 맞지 않습니다. 등록증에 적힌 그대로 적어 주세요.",
-            Self::AnotherCertificate => "올린 등록증의 사업자번호가 적은 번호와 다릅니다.",
-            Self::Suspended => "휴업 중인 사업자입니다.",
-            Self::Closed => "폐업한 사업자입니다.",
-            Self::InOffice => "중개사무소에 소속된 회원은 사업자로 인증할 수 없습니다.",
-        }
-        .into()
-    }
-
-    fn violations(&self) -> Vec<Violation> {
-        let Self::NoMatch(fields) = self else {
-            return Vec::new();
-        };
-        let several = fields.contains(&"business_no");
-        fields
-            .iter()
-            .map(|field| Violation {
-                field: (*field).to_owned(),
-                detail: if several {
-                    "번호·개업일·대표자명 가운데 하나가 국세청 기록과 다릅니다."
-                } else {
-                    "국세청 기록과 다릅니다."
-                }
-                .to_owned(),
-            })
-            .collect()
     }
 }
 
