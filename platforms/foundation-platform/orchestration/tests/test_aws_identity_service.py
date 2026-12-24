@@ -280,11 +280,16 @@ class IdentityOnAws(unittest.TestCase):
             self.assertEqual(json.dumps(body(f"aws_ecs_service.{api}")["service_registries"]).replace('\\"', '"'),
                              f'[{{"registry_arn": "${{aws_service_discovery_service.internal["{api}"].arn}}"}}]')
             self.assertIn(f"0.0.0.0:${{local.{api}_service.api_port}}", body(f"aws_ecs_task_definition.{api}")["container_definitions"])
+        # Each caller asks by the private name, never through the public edge, which counts a task as one visitor.
+        for caller, task in (("gongzzang_app", "gongzzang"), ("listing_api", "listing_api")):
+            definitions = body(f"aws_ecs_task_definition.{task}")["container_definitions"]
+            asked = {api for api in ("data_api", "listing_api", "member_api") if re.search(rf'local\.internal_urls\[\\*"{api}', definitions)}
+            self.assertEqual(asked, {api for api in ("data_api", "listing_api", "member_api") if caller in contract[api]["internal"]["callers"]})
+            self.assertNotIn("api_edge.hostname", definitions)
 
     def test_the_listing_api_asks_the_member_api_with_a_secret_the_two_alone_hold(self) -> None:
         api = body("aws_ecs_task_definition.member_api")["container_definitions"]
         listing = body("aws_ecs_task_definition.listing_api")["container_definitions"]
-        self.assertIn("local.internal_urls", listing)
         self.assertEqual(body("aws_ssm_parameter.member_listing_caller")["type"], "SecureString")
         for holder in (api, listing):
             self.assertIn("aws_ssm_parameter.member_listing_caller.arn", holder)

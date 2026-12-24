@@ -54,7 +54,7 @@ pub struct ListingApiClient {
 }
 
 impl ListingApiClient {
-    /// A client of the listing API at `base_url` (the API edge).
+    /// A client of the listing API at `base_url`.
     ///
     /// # Errors
     /// The URL is not a Foundation endpoint, or the HTTP client cannot be built.
