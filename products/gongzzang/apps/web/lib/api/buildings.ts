@@ -5,6 +5,8 @@ import { BuildingUnitSchema } from "./building-units";
 
 export const BuildingSchema = z.object({
   id: z.string(),
+  /** The building's own number in the 건축물대장: what a listing names it by. */
+  register_pk: z.string(),
   name: z.string(),
   // 대장이 말하지 않은 값은 키가 생략된다 — 0 이나 빈 문자열로
   // 지어내지 않는다.
@@ -31,6 +33,7 @@ export function toBuildingsResponse(profile: EdgeBuildingProfile): BuildingsResp
   return {
     buildings: profile.buildings.map((building) => ({
       id: building.id,
+      register_pk: building.register_pk,
       name: "",
       // The register's name for the purpose, never its code (screen labels use source words).
       purpose: building.purpose_name ?? null,

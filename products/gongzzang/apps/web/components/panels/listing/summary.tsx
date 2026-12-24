@@ -5,6 +5,8 @@ import { useTranslations } from "next-intl";
 import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
 import { ReportListingButton } from "@/components/listings/report-listing";
 import { PhotoGrid, PhotoTile } from "@/components/media/photo-grid";
+import { useBuildingWords } from "@/components/panels/parcel/building-words";
+import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { parcelMediaStore } from "@/lib/api/public-auction";
 import { formatAreaM2, formatAreaPyeong, formatPriceKrw } from "@/lib/listings/format";
@@ -213,7 +215,7 @@ function ListingHeader({
 
 type Asset = NonNullable<Listing["assets"]>[number];
 
-/** One asset's filled options (its building, land or unit options), headed by its kind and facility. */
+/** One asset's filled options, headed by its kind and facility; a building also by what the register says it is. */
 function AssetOptions({ asset }: { asset: Asset }) {
   const t = useTranslations("listings");
   const label = (key: string) => (t.has(key) ? t(key) : null);
@@ -223,7 +225,14 @@ function AssetOptions({ asset }: { asset: Asset }) {
     ...optionRows(asset.land_options as Record<string, unknown> | null, label, yes),
     ...optionRows(asset.unit_options as Record<string, unknown> | null, label, yes),
   ];
-  if (rows.length === 0) return null;
+  const key = asset.asset_type === "building" ? asset.building_register_key : null;
+  const words = useBuildingWords();
+  const register = useQuery({
+    ...parcelBuildingsQuery(asset.pnu ?? ""),
+    enabled: Boolean(key && asset.pnu),
+  });
+  const building = register.data?.buildings.find(({ register_pk }) => register_pk === key);
+  if (rows.length === 0 && !building) return null;
   const kind = t(`values.AssetType.${asset.asset_type}`);
   return (
     <section className="flex flex-col gap-2 border-t border-hairline pt-4">
@@ -232,6 +241,11 @@ function AssetOptions({ asset }: { asset: Asset }) {
           ? `${kind} · ${t(`values.FacilityType.${asset.facility_type}`)}`
           : kind}
       </h3>
+      {building && (
+        <p className="text-body-sm text-muted">
+          {[words(building).name, words(building).facts].filter(Boolean).join(" · ")}
+        </p>
+      )}
       <Rows rows={rows} />
     </section>
   );
