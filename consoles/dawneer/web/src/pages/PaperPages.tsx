@@ -76,7 +76,7 @@ function Canvas({
 	);
 }
 
-/** A member's paper as its pages in order, the last six digits of each resident registration number painted over; `over`
+/** A member's paper one page at a time, the last six digits of each resident registration number painted over; `over`
  * draws on a page (from 1). Each link opens its page for five minutes. Staff paint over what the machine left: only the
  * painted pages are kept, and `onPainted` reads the paper again. */
 export function PaperPages({
@@ -98,11 +98,12 @@ export function PaperPages({
 }) {
 	const queries = useQueryClient();
 	const [boxes, setBoxes] = useState<PaperBox[] | null>(null);
+	const [turned, setPage] = useState(1);
 	const paint = useMutation({
 		mutationFn: (drawn: PaperBox[]) => client.staffMaskPaper(paperId, drawn),
 		onSuccess: () => {
 			setBoxes(null);
-			void queries.invalidateQueries({ queryKey: ["staff-waiting-papers"] });
+			void queries.invalidateQueries({ queryKey: ["staff-documents"] });
 			void queries.invalidateQueries({ queryKey: ["staff-business-requests"] });
 			onPainted();
 		},
@@ -113,7 +114,10 @@ export function PaperPages({
 				주민등록번호를 가리는 중 — 잠시 뒤 다시 여세요.
 			</p>
 		);
-	if (paper.pages.length === 0)
+	const count = paper.pages.length;
+	const page = Math.min(turned, count);
+	const url = paper.pages[page - 1];
+	if (!url)
 		return <p className="text-amber-700">열리지 않는 파일입니다.</p>;
 	const waiting = paper.masking === "waiting";
 	return (
@@ -124,38 +128,54 @@ export function PaperPages({
 					가려야 이 서류로 결정할 수 있습니다.
 				</p>
 			)}
-			{paper.pages.map((url, at) =>
-				boxes ? (
-					<Canvas
-						key={url}
-						url={url}
-						name={`${name} ${at + 1}쪽`}
-						page={at + 1}
-						boxes={boxes.filter((box) => box.page === at + 1)}
-						onDraw={(box) => setBoxes([...boxes, box])}
-					/>
-				) : (
-					<a
-						key={url}
-						href={url}
-						target="_blank"
-						rel="noreferrer"
-						className="relative block max-w-xl"
+			{boxes ? (
+				<Canvas
+					key={url}
+					url={url}
+					name={`${name} ${page}쪽`}
+					page={page}
+					boxes={boxes.filter((box) => box.page === page)}
+					onDraw={(box) => setBoxes([...boxes, box])}
+				/>
+			) : (
+				<a
+					href={url}
+					target="_blank"
+					rel="noreferrer"
+					className="relative block max-w-3xl"
+				>
+					<img src={url} alt={`${name} ${page}쪽`} className="block w-full" />
+					{over?.(page)}
+				</a>
+			)}
+			{count > 1 && (
+				<div className="flex items-center gap-2">
+					<button
+						type="button"
+						disabled={page === 1}
+						onClick={() => setPage(page - 1)}
+						className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
 					>
-						<img
-							src={url}
-							alt={`${name} ${at + 1}쪽`}
-							loading="lazy"
-							className="block w-full"
-						/>
-						{over?.(at + 1)}
-					</a>
-				),
+						‹ 앞 쪽
+					</button>
+					<span aria-live="polite">
+						{page} / {count}쪽
+					</span>
+					<button
+						type="button"
+						disabled={page === count}
+						onClick={() => setPage(page + 1)}
+						className="rounded border border-slate-300 px-3 py-1 disabled:opacity-40"
+					>
+						다음 쪽 ›
+					</button>
+				</div>
 			)}
 			{boxes ? (
 				<div className="flex flex-wrap items-center gap-2">
 					<span className="text-slate-600">
-						주민등록번호의 뒤 6자리마다 끌어서 상자를 그리세요. 저장하면 가리기
+						{count > 1 && `${count}쪽을 모두 넘겨 보며 `}주민등록번호의 뒤 6자리마다
+						끌어서 상자를 그리세요. 저장하면 가리기
 						전 그림은 지워집니다.
 					</span>
 					<button

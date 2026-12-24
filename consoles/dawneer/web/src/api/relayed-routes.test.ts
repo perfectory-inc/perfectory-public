@@ -59,7 +59,8 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 		c.staffPlaceMemberInBusiness(ID, {} as never),
 	staffRemoveMemberFromBusiness: (c) =>
 		c.staffRemoveMemberFromBusiness(ID, ID, "x"),
-	staffWaitingPapers: (c) => c.staffWaitingPapers(),
+	staffDocuments: (c) => c.staffDocuments({}),
+	staffDocument: (c) => c.staffDocument(ID),
 	staffMaskPaper: (c) => c.staffMaskPaper(ID, []),
 	staffBusinessRequests: (c) => c.staffBusinessRequests(),
 	staffDecideBusinessRequest: (c) =>

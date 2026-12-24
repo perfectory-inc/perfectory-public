@@ -7,6 +7,7 @@ import { nextLook } from "./lib/idle";
 import { MENU, movedTo, resolveRoute } from "./lib/routes";
 import { AuditPage } from "./pages/AuditPage";
 import { ComplexesPage } from "./pages/ComplexesPage";
+import { DocumentListPage, DocumentPage } from "./pages/DocumentPages";
 import { FlowPage } from "./pages/FlowPage";
 import { InquiryListPage, InquiryPage } from "./pages/InquiryPages";
 import { ListingReviewItemPage } from "./pages/ListingReviewItemPage";
@@ -130,7 +131,11 @@ export function App() {
         ) : page.page === "terms" ? (
           <TermsPage client={client} me={current.sub} />
         ) : page.page === "office-members" ? (
-          <OfficeMembersPage client={client} />
+          <OfficeMembersPage key={page.memberId} client={client} opened={page.memberId} />
+        ) : page.page === "document-list" ? (
+          <DocumentListPage client={client} query={page.query} />
+        ) : page.page === "document" ? (
+          <DocumentPage key={page.documentId} client={client} documentId={page.documentId} />
         ) : page.page === "inquiry-list" ? (
           <InquiryListPage client={client} />
         ) : page.page === "inquiry" ? (

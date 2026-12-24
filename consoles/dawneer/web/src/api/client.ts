@@ -10,6 +10,7 @@ import type {
 	operations as ListingOperations,
 } from "./listing";
 import type { components as MemberComponents } from "./member";
+import { type DocumentFilter, documentQuery } from "../lib/documents";
 
 type Schemas = components["schemas"];
 export type ReviewItem = Schemas["LineageReviewItem"];
@@ -85,8 +86,13 @@ export type StaffBusinessCertificate =
 export type StaffBusinessDocument =
 	MemberComponents["schemas"]["StaffBusinessDocument"];
 export type PaperBox = MemberComponents["schemas"]["PaperBox"];
-export type StaffWaitingPaper =
-	MemberComponents["schemas"]["StaffWaitingPaper"];
+/** A document a member uploaded, as the list shows it: the member's name, and nothing read from the document. */
+export type StaffDocumentRow = MemberComponents["schemas"]["StaffDocumentRow"];
+/** A document opened: its painted pages, what was read and what each value was compared with. */
+export type StaffDocument = MemberComponents["schemas"]["StaffDocument"];
+export type StaffDocumentPage =
+	MemberComponents["schemas"]["StaffDocumentPage"];
+export type FieldRead = MemberComponents["schemas"]["FieldRead"];
 export type StaffOwnershipDocument =
 	MemberComponents["schemas"]["StaffOwnershipDocument"];
 export type StaffBusinessDecision =
@@ -591,9 +597,20 @@ export class DawneerClient {
 		);
 	}
 
-	/** The papers staff are to paint, oldest first, each with a link to every page for a few minutes. */
-	staffWaitingPapers(): Promise<StaffWaitingPaper[]> {
-		return this.call("staff/papers", {}, "member");
+	/** One page of the documents members uploaded, newest first. */
+	staffDocuments(filter: DocumentFilter): Promise<StaffDocumentPage> {
+		// The API's own default is `attention`; the screen opens on every document.
+		const query = documentQuery({ show: "all", ...filter });
+		return this.call(`staff/documents?${query}`, {}, "member");
+	}
+
+	/** One document, with a link to each page for a few minutes; each look is audited. */
+	staffDocument(documentId: string): Promise<StaffDocument> {
+		return this.call(
+			`staff/documents/${encodeURIComponent(documentId)}`,
+			{},
+			"member",
+		);
 	}
 
 	/** Paints `boxes` over a paper, for good; none when the paper that waits shows nothing to paint. */

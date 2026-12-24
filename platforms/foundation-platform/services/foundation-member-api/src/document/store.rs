@@ -50,7 +50,7 @@ fn stated() -> String {
                         WHEN 'title_deed' THEN array_remove(ARRAY[ \
                             CASE WHEN r.address IS NULL THEN 'address' END, \
                             CASE WHEN coalesce(cardinality(r.owner_hashes), 0) = 0 THEN 'owner' END], NULL) \
-                        WHEN 'seal_certificate' THEN ARRAY['name', 'issued_on'] ELSE ARRAY[]::text[] END, \
+                        ELSE ARRAY[]::text[] END, \
                     ARRAY(SELECT b.claim_id FROM member.business_claim b \
                           WHERE d.document_id IN (b.power_of_attorney, b.seal_certificate) ORDER BY 1), \
                     ARRAY(SELECT l.listing_id FROM member.listing_document l \
@@ -70,7 +70,7 @@ fn stated() -> String {
                  ON coalesce(f.document_id, f.certificate_id) = p.document_id AND f.staff_subject IS NULL \
          ), told AS ( \
              SELECT *, CASE WHEN failed IS NOT NULL THEN 'failed' WHEN unread THEN 'waiting' \
-                            WHEN cardinality(unread_fields) > 0 OR kind = 'power_of_attorney' THEN 'partly_read' \
+                            WHEN cardinality(unread_fields) > 0 THEN 'partly_read' \
                             ELSE 'read' END AS state FROM seen \
          ), stated AS ( \
              SELECT *, state IN ('failed', 'partly_read') OR masking = 'waiting' AS attention, \
@@ -290,14 +290,8 @@ const fn fields_of(kind: Kind) -> &'static [Field] {
             Field::Owner,
             Field::CorporateRegistrationNumber,
         ],
-        Kind::PowerOfAttorney => &[
-            Field::Principal,
-            Field::Agent,
-            Field::Address,
-            Field::WrittenOn,
-        ],
-        Kind::SealCertificate => &[Field::Name, Field::IssuedOn, Field::ResidentNumberFront],
-        Kind::Other => &[],
+        Kind::SealCertificate => &[Field::ResidentNumberFront],
+        Kind::PowerOfAttorney | Kind::Other => &[],
     }
 }
 
@@ -414,11 +408,7 @@ mod tests {
         );
         assert_eq!(
             told(Kind::SealCertificate, &[], "7001011"),
-            [
-                (Field::Name, false, None),
-                (Field::IssuedOn, false, None),
-                (Field::ResidentNumberFront, true, text("7001011")),
-            ]
+            [(Field::ResidentNumberFront, true, text("7001011"))]
         );
     }
 

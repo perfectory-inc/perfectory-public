@@ -736,6 +736,7 @@ async fn named(pool: &PgPool, member_id: Uuid, name: &[u8]) -> TestResult {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
 async fn staff_find_every_paper_one_no_request_uses_and_one_that_was_never_read() -> TestResult {
     run_in_production_database("member_staff_documents", |admin| async move {
         let pool = login(&admin, "foundation_member").await?;
@@ -753,7 +754,13 @@ async fn staff_find_every_paper_one_no_request_uses_and_one_that_was_never_read(
         let left = member(&admin, "left-sub", true).await?;
         let page = Sheet::new(300, &["700101-1234567"]).photo()?;
         waiting_paper(&admin, &store, left, "title_deed", page.clone()).await?;
-        let seal = waiting_paper(&admin, &store, unopened, "seal_certificate", page).await?;
+        let seal = waiting_paper(&admin, &store, unopened, "seal_certificate", page.clone()).await?;
+        // A mandate whose numbers are painted: nothing else is read of it, so it asks for no look.
+        let mandate = waiting_paper(&admin, &store, member_id, "power_of_attorney", page).await?;
+        sqlx::query("UPDATE member.paper_masking SET waits_for = NULL WHERE masking_id = $1")
+            .bind(mandate)
+            .execute(&admin)
+            .await?;
         // A certificate no request names, read whole; a deed no reading came to in its hour, and one just sent.
         let certificate = Uuid::now_v7();
         sqlx::query(
@@ -798,6 +805,7 @@ async fn staff_find_every_paper_one_no_request_uses_and_one_that_was_never_read(
                     json!([deeds[1], name, "waiting", null, "running"]),
                     json!([deeds[0], name, "failed", "no_answer", "running"]),
                     json!([certificate, name, "read", null, "running"]),
+                    json!([mandate, name, "read", null, "done"]),
                     json!([seal, null, "failed", "refused", "waiting"]),
                 ]
             ),

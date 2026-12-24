@@ -34,12 +34,21 @@ describe("routes", () => {
   });
 
   it("has one menu for the flow and none for the moved pages", () => {
-    expect(MENU.map((item) => item.href)).toEqual(["#/", "#/flow", "#/complexes", "#/listings", "#/reports", "#/terms", "#/office-members", "#/inquiries", "#/audit"]);
+    expect(MENU.map((item) => item.href)).toEqual(["#/", "#/flow", "#/complexes", "#/listings", "#/reports", "#/terms", "#/office-members", "#/documents", "#/inquiries", "#/audit"]);
   });
 
   it("opens the terms versions", () => {
     expect(resolveRoute("/terms")).toEqual({ page: "terms" });
-    expect(resolveRoute("/office-members")).toEqual({ page: "office-members" });
+    expect(resolveRoute("/office-members")).toEqual({ page: "office-members", memberId: null });
+  });
+
+  it("opens the documents, one document and the member who uploaded it", () => {
+    const id = "00000000-0000-7000-8000-000000000001";
+    expect(resolveRoute("/documents")).toEqual({ page: "document-list", query: "" });
+    expect(resolveRoute("/documents?show=all&kind=title_deed")).toEqual({ page: "document-list", query: "show=all&kind=title_deed" });
+    expect(resolveRoute(`/documents/${id}`)).toEqual({ page: "document", documentId: id });
+    expect(resolveRoute("/documents/not-an-id")).toEqual({ page: "review-list" });
+    expect(resolveRoute(`/office-members/${id}`)).toEqual({ page: "office-members", memberId: id });
   });
 
   it("opens the listing review queue and one listing", () => {

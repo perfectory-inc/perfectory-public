@@ -1650,6 +1650,8 @@ export interface components {
                  * @description 올린 회원 id.
                  */
                 member_id: string;
+                /** @description 올린 회원의 이름. 회원 정보에 이름이 없으면 null. */
+                member_name: string | null;
                 reason: null | components["schemas"]["UnreadReason"];
                 /**
                  * Format: date-time

@@ -10,7 +10,6 @@ import { ApiError } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { BusinessRequests, Certificates, Documents } from "./BusinessRequests";
 import { MemberBusinesses } from "./MemberBusinesses";
-import { WaitingPapers } from "./WaitingPapers";
 
 const ROLE_LABEL: Record<StaffBrokerageMembership["role"], string> = {
 	representative: "대표 공인중개사",
@@ -47,11 +46,20 @@ function message(error: unknown): string {
  * cannot verify, or one the roster lists late. Each change is a new membership version with the staff member and the
  * memo, and an audit event naming who and which office (the memo stays out of the audit, which is never erased).
  */
-export function OfficeMembersPage({ client }: { client: DawneerClient }) {
+export function OfficeMembersPage({
+	client,
+	opened,
+}: {
+	client: DawneerClient;
+	/** The member a link names. */
+	opened: string | null;
+}) {
 	const queries = useQueryClient();
 	const [phone, setPhone] = useState("");
-	const [members, setMembers] = useState<string[] | null>(null);
-	const [memberId, setMemberId] = useState<string | null>(null);
+	const [members, setMembers] = useState<string[] | null>(
+		opened ? [opened] : null,
+	);
+	const [memberId, setMemberId] = useState<string | null>(opened);
 	const [form, setForm] = useState<StaffBrokeragePlacement>({
 		sigungu_code: "",
 		registration_no: "",
@@ -135,7 +143,6 @@ export function OfficeMembersPage({ client }: { client: DawneerClient }) {
 				</p>
 			</div>
 
-			<WaitingPapers client={client} onOpenMember={open} describe={message} />
 			<BusinessRequests
 				client={client}
 				onNotice={setNotice}

@@ -223,7 +223,9 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
         ],
     ),
     // The papers whose resident registration numbers staff paint over themselves (owner 2026-12-23).
-    (Method::GET, &[Literal("staff"), Literal("papers")]),
+    // Members' uploaded documents: the list, and one opened.
+    (Method::GET, &[Literal("staff"), Literal("documents")]),
+    (Method::GET, &[Literal("staff"), Literal("documents"), Uuid]),
     (
         Method::POST,
         &[Literal("staff"), Literal("papers"), Uuid, Literal("mask")],
@@ -502,7 +504,12 @@ mod tests {
             &Method::POST,
             &format!("staff/business-requests/{member}/decision")
         ));
-        assert!(member_allowed(&Method::GET, "staff/papers"));
+        assert!(member_allowed(&Method::GET, "staff/documents"));
+        assert!(member_allowed(
+            &Method::GET,
+            &format!("staff/documents/{member}")
+        ));
+        assert!(!member_allowed(&Method::GET, "staff/documents/not-an-id"));
         assert!(member_allowed(
             &Method::POST,
             &format!("staff/papers/{member}/mask")
