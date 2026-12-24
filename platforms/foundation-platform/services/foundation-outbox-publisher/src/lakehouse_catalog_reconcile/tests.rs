@@ -84,28 +84,23 @@ fn the_generated_declaration_passes_the_reconcilers_checks() -> anyhow::Result<(
 }
 
 /// The warehouse's own grants settle as a table's do: a new lane gets the rule's, a lane that holds
-/// more loses it, a retired one loses all, and anyone else's is drift.
+/// more loses it, and anyone else's is undeclared.
 #[test]
 fn every_lane_holds_describe_on_the_warehouse_and_no_more() -> anyhow::Result<()> {
-    let mut declared = declaration(&[TABLE.as_str()], json!({LANE: {}, "oidc~new": {}}))?;
-    declared.retired_principals = vec!["oidc~retired".to_owned()];
+    let declared = declaration(&[TABLE.as_str()], json!({LANE: {}, "oidc~new": {}}))?;
     let grant = |kind: &str, who: &str| (kind.to_owned(), who.to_owned());
     let live: BTreeSet<Grant> = [
         grant("ownership", OPERATOR),
         grant("describe", LANE),
         grant("select", LANE),
-        grant("describe", "oidc~retired"),
         grant("describe", "oidc~other"),
     ]
     .into();
-    let (missing, revoke, extra) =
+    let (missing, revoke, undeclared) =
         grant_changes(&live, &declared_warehouse_grants(&declared), &declared);
     assert_eq!(missing, vec![grant("describe", "oidc~new")]);
-    assert_eq!(
-        revoke,
-        vec![grant("describe", "oidc~retired"), grant("select", LANE)]
-    );
-    assert_eq!(extra, vec![grant("describe", "oidc~other")]);
+    assert_eq!(revoke, vec![grant("select", LANE)]);
+    assert_eq!(undeclared, vec![grant("describe", "oidc~other")]);
     Ok(())
 }
 
@@ -199,31 +194,58 @@ fn a_grant_a_declared_lane_no_longer_declares_is_taken_back() -> anyhow::Result<
     Ok(())
 }
 
-/// 2026-12-21: the deploy that stopped declaring listing_version_silver_load deleted its client, and
-/// its selects stayed in Lakekeeper as drift that failed every apply. A retired lane's principal
-/// loses its grants; an unknown principal's are still drift.
+/// 2026-12-21 and 2026-12-24: the deploy that stopped declaring a lane deleted its client, and its grants stayed in
+/// Lakekeeper as drift that failed every apply until a list by hand named it. No principal's grants outlive its
+/// declaration now, but the operator's own and a role's.
 #[test]
-fn a_retired_lanes_grants_are_taken_back() -> anyhow::Result<()> {
-    let mut declared = declaration(&[TABLE.as_str()], json!({LANE: {"select": [TABLE]}}))?;
-    declared.retired_principals = vec!["oidc~retired".to_owned()];
+fn an_undeclared_principals_grants_are_taken_back() -> anyhow::Result<()> {
+    let declared = declaration(&[TABLE.as_str()], json!({LANE: {"select": [TABLE]}}))?;
+    let grant = |kind: &str, who: &str| (kind.to_owned(), who.to_owned());
     let live: BTreeSet<Grant> = [
-        ("select".to_owned(), LANE.to_owned()),
-        ("select".to_owned(), "oidc~retired".to_owned()),
-        ("select".to_owned(), "oidc~other".to_owned()),
+        grant("ownership", OPERATOR),
+        grant("select", LANE),
+        grant("select", "oidc~gone"),
+        grant("select", "role:\"by hand\""),
     ]
     .into();
-    let (missing, revoke, extra) = grant_changes(
+    let (missing, revoke, undeclared) = grant_changes(
         &live,
         &declared_grants(&declared, TABLE.as_str()),
         &declared,
     );
-    assert!(missing.is_empty());
-    assert_eq!(
-        revoke,
-        vec![("select".to_owned(), "oidc~retired".to_owned())]
-    );
-    assert_eq!(extra, vec![("select".to_owned(), "oidc~other".to_owned())]);
+    assert!(missing.is_empty() && revoke.is_empty());
+    let on = |grants| Undeclared {
+        path: "/table".to_owned(),
+        what: TABLE.to_string(),
+        grants,
+    };
+    let (take, leave) = taken_back(DriftMode::Fail, vec![on(undeclared.clone())]);
+    assert_eq!(take[0].grants, vec![grant("select", "oidc~gone")]);
+    assert_eq!(leave[0].grants, vec![grant("select", "role:\"by hand\"")]);
+    let (take, leave) = taken_back(DriftMode::Report, vec![on(undeclared)]);
+    assert!(take.is_empty(), "a stack that only reports changes nothing");
+    assert_eq!(leave[0].grants.len(), 2);
     Ok(())
+}
+
+/// A declaration that lost its lanes takes nothing back: the principals are counted over the whole catalog, not a table.
+#[test]
+fn more_than_three_principals_at_once_lose_nothing() {
+    let on = |lanes: std::ops::Range<usize>| -> Vec<Undeclared> {
+        lanes
+            .map(|lane| Undeclared {
+                path: format!("/table/{lane}"),
+                what: format!("silver.t{lane}"),
+                grants: vec![("select".to_owned(), format!("oidc~{lane}"))],
+            })
+            .collect()
+    };
+    let (take, leave) = taken_back(DriftMode::Fail, on(0..MOST_TAKEN_BACK));
+    assert_eq!(take.len(), MOST_TAKEN_BACK);
+    assert!(leave.iter().all(|on| on.grants.is_empty()));
+    let (take, leave) = taken_back(DriftMode::Fail, on(0..MOST_TAKEN_BACK + 1));
+    assert!(take.is_empty());
+    assert_eq!(leave.len(), MOST_TAKEN_BACK + 1);
 }
 
 /// A pin is granted as Lakekeeper's `write` (2026-12-10: six by-PNU bakes holding select alone were
