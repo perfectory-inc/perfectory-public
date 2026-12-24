@@ -268,7 +268,7 @@ impl Queries {
         .await
     }
 
-    /// `action`'s current versions (`ConsentAction`), or `None` for no such action. With `member_id`, only those the
+    /// `action`'s current versions (`ConsentAction` but `identity_ready`), or `None` for no such action. With `member_id`, only those the
     /// member has not consented to: their latest answer to the version or to one of its kind since the latest major
     /// one up to it (a minor version carries it) is not a consent.
     ///
@@ -603,6 +603,13 @@ pub async fn terms_versions(State(state): State<AppState>) -> Answer {
     Ok(Json(state.queries.terms_versions(&state.pool).await?))
 }
 
+/// What a screen reads before an action: its `terms`, and whether an identity can be verified now.
+fn before_action(state: &AppState, terms: Option<Value>) -> Answer {
+    let mut action = terms.ok_or(Reason::NoSuchAction)?;
+    action["identity_ready"] = json!(state.identity.is_some());
+    Ok(Json(action))
+}
+
 /// 한 행동(x-member.consents: membership 가입, `deal_request` 매수·매도 의뢰)의 지금 판: 필수 판과 같이 묻는 선택 판. 가입 화면이 읽는다.
 #[utoipa::path(
     get,
@@ -619,7 +626,7 @@ pub async fn action_terms(State(state): State<AppState>, Path(action): Path<Stri
         .queries
         .action_terms(&state.pool, &action, None)
         .await?;
-    Ok(Json(terms.ok_or(Reason::NoSuchAction)?))
+    before_action(&state, terms)
 }
 
 /// 한 행동의 지금 판 가운데 회원이 아직 동의하지 않은 것. 행동의 API 는 처리 첫 줄에 이것을 묻고, required 가 남았으면 403(code `consent_required`)으로 거절한다. 화면은 그 판을 보여 주고 동의를 받은 뒤 같은 요청을 다시 보낸다. 가입의 필수 판이 남았으면 로그인 때 묻는다.
@@ -642,7 +649,7 @@ pub async fn my_action_terms(
         .queries
         .action_terms(&state.pool, &action, Some(caller.member_id))
         .await?;
-    Ok(Json(terms.ok_or(Reason::NoSuchAction)?))
+    before_action(&state, terms)
 }
 
 /// 회원이 답한 판마다 지금의 동의 또는 철회.

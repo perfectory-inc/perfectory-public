@@ -472,6 +472,11 @@ async fn a_suspended_member_and_a_staff_member_without_the_role_are_refused_at_t
         let decision = |suspended| Some(json!({ "suspended": suspended, "reason": "합성 까닭" }));
 
         assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, StatusCode::OK);
+        // No agency is set up here, and a screen hears so before anyone starts: signed up or not.
+        for terms in ["/v1/consents/actions/membership", "/v1/members/me/consents/actions/membership"] {
+            let (status, terms) = ask(&app, Method::GET, terms, &theirs, None).await?;
+            assert_eq!((status, &terms["identity_ready"]), (StatusCode::OK, &json!(false)));
+        }
         for refused in [&former, &theirs] {
             let (status, _) = ask(&app, Method::POST, &suspension, refused, decision(true)).await?;
             assert!(matches!(status, StatusCode::FORBIDDEN | StatusCode::UNAUTHORIZED), "{status}");
