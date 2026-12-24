@@ -1,0 +1,63 @@
+-- 입찰이 끝난 회차마다 온비드가 답한 결과. 한 저장본이 같은 회차를 두 번 답하면 뒤에 온 답이 새 답이다.
+SELECT
+  py_text(item['cltrMngNo']) AS cltr_mng_no,
+  onbid_whole(item['pbctCdtnNo']) AS pbct_cdtn_no,
+  onbid_whole(item['onbidCltrno']) AS onbid_cltr_no,
+  onbid_whole(item['onbidPbancNo']) AS onbid_pbanc_no,
+  py_text(item['pbancMngNo']) AS pbanc_mng_no,
+  onbid_whole(item['pbctNo']) AS pbct_no,
+  py_text(item['pbctNsq']) AS pbct_nsq,
+  py_text(item['prptDivCd']) AS prpt_div_cd,
+  py_text(item['pbctStatCd']) AS pbct_stat_cd,
+  onbid_whole(item['usbdNft']) AS usbd_nft,
+  onbid_whole(item['apslEvlAmt']) AS appraisal_amount_krw,
+  py_text(item['lowstBidPrcIndctCont']) AS lowest_bid_price_raw,
+  onbid_whole(item['lowstBidPrcIndctCont']) AS lowest_bid_price_krw,
+  onbid_whole(item['scfbAmt']) AS winning_bid_amount_krw,
+  onbid_whole(item['vldBddrNope']) AS valid_bidder_count,
+  onbid_whole(item['nfctBddrNope']) AS invalid_bidder_count,
+  onbid_kst(item['cltrBidBgngDt']) AS bid_begins_at,
+  onbid_kst(item['cltrBidEndDt']) AS bid_ends_at,
+  onbid_kst(item['cltrOpbdDt']) AS opened_at,
+  py_text(item['bidAmtClgCont']) AS bid_amounts_raw,
+  line_number AS source_line_number,
+  py_text(item['pbctStatNm']) AS pbct_stat_nm,
+  py_text(item['prptDivNm']) AS prpt_div_nm,
+  py_text(item['dspsMthodCd']) AS dsps_mthod_cd,
+  py_text(item['dspsMthodNm']) AS dsps_mthod_nm,
+  py_text(item['cltrUsgLclsCtgrId']) AS cltr_usg_lcls_ctgr_id,
+  py_text(item['cltrUsgMclsCtgrId']) AS cltr_usg_mcls_ctgr_id,
+  py_text(item['cltrUsgSclsCtgrId']) AS cltr_usg_scls_ctgr_id,
+  py_text(item['cltrUsgLclsCtgrNm']) AS cltr_usg_lcls_ctgr_nm,
+  py_text(item['cltrUsgMclsCtgrNm']) AS cltr_usg_mcls_ctgr_nm,
+  py_text(item['cltrUsgSclsCtgrNm']) AS cltr_usg_scls_ctgr_nm,
+  py_text(item['onbidCltrNm']) AS onbid_cltr_nm,
+  py_text(item['pbctsn']) AS pbctsn,
+  py_text(item['orgNm']) AS org_nm,
+  py_text(item['onbidPbancNm']) AS onbid_pbanc_nm,
+  py_text(item['bidMthodCd']) AS bid_mthod_cd,
+  py_text(item['bidMthodNm']) AS bid_mthod_nm,
+  py_text(item['cptnMthodCd']) AS cptn_mthod_cd,
+  py_text(item['cptnMthodNm']) AS cptn_mthod_nm,
+  py_text(item['totalamtUnpcDivCd']) AS totalamt_unpc_div_cd,
+  py_text(item['totalamtUnpcDivNm']) AS totalamt_unpc_div_nm,
+  onbid_kst(item['opbdBgngDt']) AS opbd_bgng_dt,
+  onbid_kst(item['opbdCmptnDt']) AS opbd_cmptn_dt,
+  onbid_decimal(item['apslPrcCtrsScfbPrcRto']) AS apsl_prc_ctrs_scfb_prc_rto,
+  onbid_decimal(item['lowstBidCtrsScfbPrcRto']) AS lowst_bid_ctrs_scfb_prc_rto,
+  py_text(item['pbctTdpsCont']) AS pbct_tdps_cont,
+  py_text(item['bidDivCd']) AS bid_div_cd,
+  py_text(item['bidDivNm']) AS bid_div_nm,
+  py_text(item['afsbRtrcnRsnCont']) AS afsb_rtrcn_rsn_cont,
+  py_text(item['rtrcnRsnCont']) AS rtrcn_rsn_cont,
+  onbid_decimal(item['apslPrcCtrsLowstBidRto']) AS apsl_prc_ctrs_lowst_bid_rto,
+  onbid_decimal(item['frstCtrsLowstBidPrcRto']) AS frst_ctrs_lowst_bid_prc_rto,
+  onbid_decimal(item['feeRate']) AS fee_rate
+FROM (
+  SELECT line_number, ordinal, json_transform(item, '"MAP(VARCHAR, JSON)"') AS item
+  FROM (
+    SELECT line_number, unnest(range(len(items))) AS ordinal, unnest(items) AS item
+    FROM (SELECT line_number, onbid_items(http_status, body) AS items FROM answers)
+  )
+)
+QUALIFY row_number() OVER (PARTITION BY cltr_mng_no, pbct_cdtn_no ORDER BY line_number DESC, ordinal DESC) = 1
