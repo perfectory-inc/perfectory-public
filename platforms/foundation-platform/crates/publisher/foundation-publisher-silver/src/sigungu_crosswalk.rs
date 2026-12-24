@@ -59,6 +59,7 @@ use serde_json::{json, Map, Value};
 use crate::duckdb_parquet_stage::{
     scan_shaped_select, table_at, DuckDbParquetStage, LakehouseRead,
 };
+use crate::vworld_parcel_editions::cadastral_sido;
 
 const BASELINE_JSON: &str =
     include_str!("../../../../contracts/lakehouse/sigungu-crosswalk-baseline.json");

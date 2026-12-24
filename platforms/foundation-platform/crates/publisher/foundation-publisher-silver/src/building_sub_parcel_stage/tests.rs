@@ -396,7 +396,7 @@ fn a_partial_run_reads_the_base_of_the_moved_silver_only() -> anyhow::Result<()>
         &SUB_PARCELS,
         &connection,
         EDITION,
-        &[crate::kind_versions_stage::PARCEL_SOURCE.as_str()],
+        &[crate::kind_versions_stage::PLACES_SOURCE.as_str()],
         &new,
         &new,
     )?;

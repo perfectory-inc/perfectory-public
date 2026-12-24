@@ -10,8 +10,6 @@ pub mod sigungu_crosswalk;
 /// The code.go.kr 법정동 source contract, embedded once.
 pub mod code_go_kr_legal_dong_contract;
 
-/// The served edition of the parcel source contract.
-
 /// The parcel source contract's editions, proposed and accepted by rule.
 pub mod vworld_parcel_editions;
 
