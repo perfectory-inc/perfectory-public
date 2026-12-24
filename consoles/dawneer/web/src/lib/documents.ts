@@ -66,7 +66,7 @@ export const FIELD_LABEL: Record<FieldRead["field"], string> = {
 };
 
 export const WITH_LABEL: Record<Compared["with"], string> = {
-	claim: "신청한 사업자(국세청 확인)",
+	claim: "인증하는 사업자(국세청 확인)",
 	listing_place: "매물의 장소",
 	lister: "올린 회원의 실명",
 	representative: "대표 이름(국세청 확인)",

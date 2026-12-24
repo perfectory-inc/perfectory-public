@@ -227,9 +227,9 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await staff.getByRole("alertdialog").getByRole("button", { name: "저장" }).click();
     await expect(staff.getByText("직접 가려야 이 서류로")).toHaveCount(0);
     await shown(staff.getByAltText("등기부 1쪽"));
-    await staff.getByRole("button", { name: "게시", exact: true }).click();
-    await staff.getByRole("alertdialog").getByRole("button", { name: "게시" }).click();
-    await expect(staff.getByText("게시했습니다.")).toBeVisible();
+    await staff.getByRole("button", { name: "공개", exact: true }).click();
+    await staff.getByRole("alertdialog").getByRole("button", { name: "공개" }).click();
+    await expect(staff.getByText("공개했습니다.")).toBeVisible();
   });
 
   await test.step("누구에게나 사진과 함께 보인다", async () => {

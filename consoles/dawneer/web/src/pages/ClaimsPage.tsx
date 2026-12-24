@@ -62,7 +62,7 @@ export function ClaimsPage({ client, claimId }: { client: DawneerClient; claimId
       <Card gap="16">
         <Stack row>
           <SegmentedControl
-            label="볼 신청"
+            label="볼 인증"
             value={state}
             items={(Object.keys(CLAIM_STATE) as State[]).map((value) => ({ value, label: CLAIM_STATE[value][1] }))}
             onChange={(value) => {
@@ -73,7 +73,7 @@ export function ClaimsPage({ client, claimId }: { client: DawneerClient; claimId
         </Stack>
         <ClaimList client={client} state={state} token={token} onPage={setToken} />
         <Text as="p" typography="caption" color="tertiary">
-          신청을 열 때마다 누가 보았는지 기록이 남습니다.
+          인증을 열 때마다 누가 보았는지 기록이 남습니다.
         </Text>
       </Card>
     </Stack>
@@ -96,13 +96,13 @@ function ClaimList({
     queryFn: () => client.staffClaims(state, token),
   });
   const next = page.data?.next_page_token;
-  if (page.isError) return <Failed title="신청을 불러오지 못했습니다" why={staffRefusal(page.error)} query={page} />;
+  if (page.isError) return <Failed title="인증을 불러오지 못했습니다" why={staffRefusal(page.error)} query={page} />;
   if (page.data?.items.length === 0)
-    return <Result title={state === "waiting" ? "직원 확인을 기다리는 신청이 없습니다" : "그런 신청이 없습니다"} />;
+    return <Result title={state === "waiting" ? "직원 확인을 기다리는 인증이 없습니다" : "그런 인증이 없습니다"} />;
   return (
     <>
       <Table
-        label="신청"
+        label="인증"
         rows={page.data?.items}
         rowKey={(row) => row.claim_id}
         columns={[
@@ -120,7 +120,7 @@ function ClaimList({
           ...(state === "waiting" || state === "refused"
             ? [
                 {
-                  title: state === "waiting" ? "기다리는 이유" : "받지 않은 이유",
+                  title: state === "waiting" ? "기다리는 이유" : "거절한 이유",
                   nowrap: true,
                   cell: (row: StaffClaimRow) =>
                     row.waits_for ? WAITS_FOR[row.waits_for][0] : row.refusal_reason && REFUSAL_LABEL[row.refusal_reason],
@@ -132,7 +132,7 @@ function ClaimList({
             nowrap: true,
             cell: (row) => (row.masking_waits ? <Badge color="yellow">먼저 가려야 함</Badge> : null),
           },
-          { title: "신청한 때", nowrap: true, cell: (row) => formatTime(row.claimed_at) },
+          { title: "낸 때", nowrap: true, cell: (row) => formatTime(row.claimed_at) },
         ]}
       />
       <PageButtons
@@ -155,7 +155,7 @@ function ClaimView({ client, claimId }: { client: DawneerClient; claimId: string
   const back = (
     <Text typography="body-small">
       <TextButton href="#/claims" back color="neutral">
-        신청
+        인증 확인
       </TextButton>
     </Text>
   );
@@ -163,14 +163,14 @@ function ClaimView({ client, claimId }: { client: DawneerClient; claimId: string
     return (
       <Stack as="section" gap="16">
         {back}
-        <Failed title="신청을 불러오지 못했습니다" why={staffRefusal(claim.error)} query={claim} />
+        <Failed title="인증을 불러오지 못했습니다" why={staffRefusal(claim.error)} query={claim} />
       </Stack>
     );
   if (claim.isPending)
     return (
       <Stack as="section" gap="16">
         {back}
-        <div aria-busy="true" aria-label="신청을 불러오는 중">
+        <div aria-busy="true" aria-label="인증을 불러오는 중">
           <Skeleton size="block" />
         </div>
       </Stack>
@@ -187,20 +187,20 @@ function ClaimView({ client, claimId }: { client: DawneerClient; claimId: string
         <Badge color={TONE_COLOR[tone]}>{label}</Badge>
         {seen.test_member && <Badge>시험 회원</Badge>}
         <Text typography="body-small" color="tertiary">
-          {formatTime(seen.claimed_at)}에 신청
+          {formatTime(seen.claimed_at)}에 냄
         </Text>
       </Stack>
       <Grid min="480">
         <Stack gap="16">
           <Card>
-            <CardTitle>신청</CardTitle>
+            <CardTitle>인증</CardTitle>
             <InfoList
               rows={[
                 seen.waits_for && ["기다리는 이유", WAITS_FOR[seen.waits_for][1]],
-                seen.refusal_reason && ["받지 않은 이유", REFUSAL_LABEL[seen.refusal_reason]],
-                ["신청한 곳", KIND_LABEL[seen.kind]],
+                seen.refusal_reason && ["거절한 이유", REFUSAL_LABEL[seen.refusal_reason]],
+                ["인증할 곳", KIND_LABEL[seen.kind]],
                 ["등록번호", seen.registration_number && registrationNumber(seen.kind, seen.registration_number)],
-                ["신청한 회원", <MemberLink key="member" of={seen} />],
+                ["낸 회원", <MemberLink key="member" of={seen} />],
                 seen.roster_office && [
                   "명부의 사무소",
                   `${seen.roster_office.registration_number}: 같은 건물이고 대표 이름이 같습니다. ${
@@ -261,7 +261,7 @@ function Representatives({ claim }: { claim: StaffClaim }) {
 function Confirmed({ of }: { of: NonNullable<StaffClaim["confirmed"]> }) {
   return (
     <Card>
-      <CardTitle>신청의 값</CardTitle>
+      <CardTitle>낸 값</CardTitle>
       <InfoList
         rows={[
           ["상호", of.trade_name],
@@ -298,7 +298,7 @@ function Papers({ client, claimId }: { client: DawneerClient; claimId: string })
           <Failed title="서류를 불러오지 못했습니다" why={staffRefusal(papers.error)} query={papers} />
         ) : papers.data?.items.length === 0 ? (
           <Text as="p" typography="body-small" color="tertiary">
-            서류 없이 직접 적은 신청이거나, 서류를 이미 지웠습니다.
+            서류 없이 직접 적어 낸 인증이거나, 서류를 이미 지웠습니다.
           </Text>
         ) : (
           <Table
@@ -370,14 +370,14 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
   const shared = {
     ...MEMO,
     now: [
-      ["신청", name],
+      ["인증", name],
       ["앞에 있는 대표", earlier > 0 && `${earlier}명`],
     ] as [string, string | false][],
     seen: fingerprint,
     disabled: blocked,
     refusal: staffRefusal,
   };
-  const joins = `신청한 회원이 ${name}의 대표가 되고 알림을 받습니다.`;
+  const joins = `인증을 낸 회원이 ${name}의 대표가 되고 알림을 받습니다.`;
   const approve = (note: string, end: boolean) =>
     decide({
       decision: "approve",
@@ -390,8 +390,8 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
     <ConfirmAction
       {...shared}
       danger
-      label="앞 대표를 끝내고 받기"
-      title={`${name}: 앞 대표를 끝내고 받을까요?`}
+      label="앞 대표를 끝내고 인증"
+      title={`${name}: 앞 대표를 끝내고 인증할까요?`}
       effects={[
         joins,
         `앞에 있는 대표 ${earlier}명의 소속이 바로 끝나고, 끝났다는 알림을 받습니다.`,
@@ -429,8 +429,8 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
         <ConfirmAction
           {...shared}
           main={may !== "needs_reason"}
-          label={earlier === 0 ? "받기" : `${earlier === 1 ? "둘 다" : "모두"} 대표로 받기`}
-          title={`${name} 신청을 받을까요?`}
+          label={earlier === 0 ? "인증하기" : `${earlier === 1 ? "둘 다" : "모두"} 대표로 인증`}
+          title={`${name} 인증을 해 줄까요?`}
           effects={earlier > 0 ? [joins, `앞에 있는 대표 ${earlier}명도 그대로 대표입니다.`] : [joins]}
           onConfirm={(note) => approve(note, false)}
         />
@@ -439,9 +439,9 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
           {...shared}
           danger
           label="거절"
-          title={`${name} 신청을 거절할까요?`}
+          title={`${name} 인증을 거절할까요?`}
           effects={[
-            "이 신청이 끝나고, 회원이 알림을 받습니다. 회원은 다시 신청할 수 있습니다.",
+            "이 인증이 거절로 끝나고, 회원이 알림을 받습니다. 회원은 다시 인증할 수 있습니다.",
             "고른 이유와 메모는 회원에게 나가지 않습니다. 다음에 할 일만 나갑니다.",
             "앞에 있는 대표는 그대로입니다.",
           ]}

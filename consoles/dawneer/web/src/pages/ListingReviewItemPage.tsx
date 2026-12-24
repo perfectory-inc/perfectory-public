@@ -8,7 +8,6 @@ import { ApiError, type DawneerClient, type Listing, type ReviewedListing } from
 import { ConfirmAction } from "../components/ConfirmAction";
 import { documentRefusal } from "../lib/documents";
 import {
-  ASSET_TYPE_LABEL,
   descriptionText,
   leftOutText,
   LISTING_STATUS,
@@ -122,7 +121,6 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                 "빼고 파는 땅",
                 <LeftOut key="left-out" client={client} places={listing.excluded_place_ids} />,
               ],
-              ["대표 자산", ASSET_TYPE_LABEL[listing.asset_type]],
               ["필지", listing.primary_pnu && formatPnu(listing.primary_pnu)],
               listing.place_unresolved_reason && [
                 "지도의 자리",
@@ -144,7 +142,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                 소유 확인
               </Text>
               <Text as="p" typography="body-small" color="tertiary">
-                게시하기 전에 이 매물에 올린 등기부를 열어 확인하세요. 열 때마다 누가 보았는지 기록이 남습니다.
+                공개하기 전에 이 매물에 올린 등기부를 열어 확인하세요. 열 때마다 누가 보았는지 기록이 남습니다.
               </Text>
               <Stack row>
                 <Button size="s" color="neutral" variant="weak" loading={deeds.isPending} onPress={() => deeds.mutate()}>
@@ -176,24 +174,24 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
               <Stack row wrap gap="8">
                 <ConfirmAction
                   main
-                  label="게시"
-                  title="이 매물을 게시할까요?"
+                  label="공개"
+                  title="이 매물을 공개할까요?"
                   now={[["매물", listingTitle(listing)]]}
                   seen={listing.version}
-                  effects={["손님에게 바로 보입니다.", "게시한 뒤에는 이 화면에서 되돌릴 수 없습니다."]}
-                  onConfirm={() => decide(() => client.publishListing(listingId, listing.version), "게시했습니다.")}
+                  effects={["손님에게 바로 보입니다.", "공개한 뒤에는 이 화면에서 되돌릴 수 없습니다."]}
+                  onConfirm={() => decide(() => client.publishListing(listingId, listing.version), "공개했습니다.")}
                   refusal={listingRefusal}
                 />
                 <ConfirmAction
                   danger
-                  label="반려"
-                  title="이 매물을 반려할까요?"
+                  label="돌려보내기"
+                  title="이 매물을 돌려보낼까요?"
                   now={[["매물", listingTitle(listing)]]}
                   seen={listing.version}
                   effects={["손님에게 보이지 않습니다.", "매물을 올린 회원이 고쳐서 다시 낼 수 있습니다."]}
-                  memo="반려하는 이유"
+                  memo="돌려보내는 이유"
                   memoHelp="매물을 올린 회원이 이 글을 그대로 봅니다."
-                  onConfirm={(reason) => decide(() => client.rejectListing(listingId, listing.version, reason), "반려했습니다.")}
+                  onConfirm={(reason) => decide(() => client.rejectListing(listingId, listing.version, reason), "돌려보냈습니다.")}
                   refusal={listingRefusal}
                 />
               </Stack>

@@ -259,7 +259,7 @@ function NewPlace({ onPlace }: { onPlace: (placement: StaffPlacement) => Promise
       label="소속에 넣기"
       title="회원을 소속에 넣기"
       effects={[
-        "신청으로 확인되지 않는 회원을, 서류를 직접 확인하고 넣는 일입니다.",
+        "인증으로 확인되지 않는 회원을, 서류를 직접 확인하고 넣는 일입니다.",
         "회원이 바로 이곳의 매물과 문의를 다룰 수 있습니다.",
       ]}
       incomplete={!named}
