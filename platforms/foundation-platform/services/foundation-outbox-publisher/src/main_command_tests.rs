@@ -712,15 +712,12 @@ fn data_go_kr_onbid_collect_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The data.go.kr file-data collector.
+/// The collection engine; the lane's environment names the source.
 #[test]
-fn data_go_kr_file_data_collect_command_is_explicit() -> anyhow::Result<()> {
+fn collect_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "collect-data-go-kr-file-data"
-        ])?,
-        Command::CollectDataGoKrFileData
+        parse_command(["foundation-outbox-publisher", "collect"])?,
+        Command::Collect
     );
     Ok(())
 }

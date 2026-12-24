@@ -19,6 +19,7 @@ rules:
         - "/platforms/foundation-platform/services/foundation-outbox-publisher/src/*collect*"
         - "/platforms/foundation-platform/services/foundation-outbox-publisher/src/*onbid*"
         - "/platforms/foundation-platform/crates/publisher/foundation-publisher-collection/src/**"
+        - "/platforms/foundation-platform/crates/collect/src/**"
         - "/platforms/foundation-platform/crates/collection/*/src/**"
       exclude:
         - "tests.rs"

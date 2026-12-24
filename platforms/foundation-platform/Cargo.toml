@@ -26,6 +26,7 @@ members = [
     "crates/technical/foundation-http-validators",
     "crates/technical/service-shell",
     "crates/foundation-outbox",
+    "crates/collect",
     "crates/publisher/foundation-publisher-core",
     "crates/publisher/foundation-publisher-by-pnu",
     "crates/publisher/foundation-publisher-collection",
@@ -244,6 +245,7 @@ foundation-publisher-silver = { path = "crates/publisher/foundation-publisher-si
 foundation-shapefile = { path = "crates/technical/foundation-shapefile" }
 foundation-media-originals = { path = "crates/technical/foundation-media-originals" }
 foundation-disposable-database = { path = "crates/technical/foundation-disposable-database" }
+collect = { path = "crates/collect" }
 foundation-outbox       = { path = "crates/foundation-outbox" }
 foundation-publisher-core   = { path = "crates/publisher/foundation-publisher-core" }
 foundation-publisher-by-pnu = { path = "crates/publisher/foundation-publisher-by-pnu" }
