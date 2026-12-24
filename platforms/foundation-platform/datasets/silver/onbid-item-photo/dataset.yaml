@@ -1,0 +1,15 @@
+# 온비드 물건의 사진·감정평가서·첨부: 파일마다 한 줄, 내용의 해시로 가린다. 파일은 수집할 때 이미 받아 두었다.
+table: silver.onbid_real_estate_item_photo
+key: [cltr_mng_no, sha256]
+split: object
+reads:
+  answers:
+    bronze: datagokr__onbid_real_estate_item_detail
+    columns: [http_status, body]
+contracts:
+  onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
+functions:
+  onbid_answer: datasets/functions/onbid_answer.sql
+  onbid_items: datasets/functions/onbid_items.sql
+  onbid_whole: datasets/functions/onbid_whole.sql
+sql: rows.sql

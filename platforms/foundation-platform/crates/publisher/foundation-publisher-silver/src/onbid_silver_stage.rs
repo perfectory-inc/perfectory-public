@@ -132,16 +132,17 @@ impl Role {
 
     /// The dataset folder that reads the same rows, compared with this load's before it takes the role's place.
     #[must_use]
-    pub const fn folder(self) -> Option<&'static str> {
-        Some(match self {
+    pub const fn folder(self) -> &'static str {
+        match self {
             Self::ItemList => "silver/onbid-item-list",
             Self::ItemBidResult => "silver/onbid-item-bid-result",
             Self::ItemBidInfo => "silver/onbid-item-bid-info",
             Self::Announcement => "silver/onbid-announcement",
             Self::AnnouncementBidResult => "silver/onbid-announcement-bid-result",
             Self::AnnouncementDetail => "silver/onbid-announcement-detail",
-            Self::ItemPhoto | Self::ItemDetail => return None,
-        })
+            Self::ItemPhoto => "silver/onbid-item-photo",
+            Self::ItemDetail => "silver/onbid-item-detail",
+        }
     }
 
     /// Whether a key-less item refuses the object (the item tables, whose key every answer carries).
@@ -335,20 +336,6 @@ impl OnbidSource {
         found
     }
 
-    /// The keys the inventory marks `pii` under an API's lists.
-    fn private_keys(&self, api: &str) -> anyhow::Result<Vec<String>> {
-        let mut keys = self
-            .fields(api)?
-            .iter()
-            .filter(|field| field.get("pii").and_then(Value::as_bool) == Some(true))
-            .filter_map(|field| field.get("path").and_then(Value::as_str))
-            .map(|path| path.rsplit('.').next().unwrap_or(path).to_owned())
-            .collect::<Vec<_>>();
-        keys.sort();
-        keys.dedup();
-        Ok(keys)
-    }
-
     /// Every response key the inventory knows for an API, with the collector's `<field>Media` and
     /// `<field>Original` siblings.
     fn known_fields(&self, api: &str) -> anyhow::Result<Vec<String>> {
@@ -413,13 +400,17 @@ impl OnbidSource {
             .collect())
     }
 
-    /// The macros the rows are read with: the shared Python readers, then the Onbid ones with the source contract.
+    /// The macros the rows are read with: the shared Python readers, then the Onbid ones with the source contract and the
+    /// field inventory.
     #[must_use]
     pub fn values_sql(&self) -> String {
-        let contract = self.contract.to_string().replace('\'', "''");
+        let json =
+            |held: &Value| format!("CAST('{}' AS JSON)", held.to_string().replace('\'', "''"));
         format!(
             "{PYTHON_VALUES_SQL}\n{}",
-            VALUES_SQL.replace("@onbid@", &format!("CAST('{contract}' AS JSON)"))
+            VALUES_SQL
+                .replace("@onbid@", &json(&self.contract))
+                .replace("@onbid_fields@", &json(&self.inventory))
         )
     }
 
@@ -474,7 +465,6 @@ impl OnbidSource {
         if role == Role::ItemPhoto {
             return self.photo_sql(contract);
         }
-        let drop = sql_list(&self.private_keys(role.api())?)?;
         let mut extraction = Extraction::default();
         let mut built = std::collections::BTreeMap::new();
         for (column, key) in self.column_sources(role, contract)? {
@@ -488,7 +478,7 @@ impl OnbidSource {
             let expression = if column == "pnu" {
                 format!("onbid_pnu({value})")
             } else if column.ends_with("_json") {
-                format!("onbid_json_text({value}, {drop})")
+                format!("onbid_json_text({value})")
             } else {
                 match logical {
                     "string" => format!("py_text({value})"),

@@ -28,7 +28,7 @@ SELECT
   onbid_whole(item['ptctCmsn']) AS ptct_cmsn,
   py_text(item['pbancPtctQlfcCont']) AS pbanc_ptct_qlfc_cont,
   py_text(item['anncmAlCont']) AS anncm_al_cont,
-  onbid_json_text(item['atchFileList'], []) AS atch_file_list_json,
+  onbid_json_text(item['atchFileList']) AS atch_file_list_json,
   line_number AS source_line_number
 FROM (SELECT line_number, unnest(onbid_items(onbid_answer(http_status, body)), max_depth := 2) FROM answers)
 WHERE pbanc_mng_no IS NOT NULL AND pbct_no IS NOT NULL

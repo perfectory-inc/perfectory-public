@@ -47,11 +47,11 @@ SELECT
   py_text(item['opsnCltrBidPsblYn']) AS opsn_cltr_bid_psbl_yn,
   onbid_decimal(item['bidPsblCltrQnty']) AS bid_psbl_cltr_qnty,
   onbid_decimal(item['ptctCmsn']) AS ptct_cmsn,
-  onbid_json_text(item['prpslEvlItemClgList'], []) AS prpsl_evl_item_clg_list_json,
+  onbid_json_text(item['prpslEvlItemClgList']) AS prpsl_evl_item_clg_list_json,
   py_text(item['prcnNsqBidRsltNm']) AS prcn_nsq_bid_rslt_nm,
   onbid_whole(item['prcnNsqLowstBidPrc']) AS prcn_nsq_lowst_bid_prc,
-  onbid_json_text(item['prcnBidClgList'], []) AS prcn_bid_clg_list_json,
-  onbid_json_text(item['cseqBidInfClgList'], []) AS cseq_bid_inf_clg_list_json,
+  onbid_json_text(item['prcnBidClgList']) AS prcn_bid_clg_list_json,
+  onbid_json_text(item['cseqBidInfClgList']) AS cseq_bid_inf_clg_list_json,
   line_number AS source_line_number
 FROM (SELECT line_number, unnest(onbid_items(onbid_answer(http_status, body)), max_depth := 2) FROM answers)
 WHERE cltr_mng_no IS NOT NULL

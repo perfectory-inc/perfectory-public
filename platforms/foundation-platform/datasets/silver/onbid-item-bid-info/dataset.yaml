@@ -8,6 +8,7 @@ reads:
     columns: [http_status, body]
 contracts:
   onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
+  onbid_fields: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json
 functions:
   onbid_answer: datasets/functions/onbid_answer.sql
   onbid_items: datasets/functions/onbid_items.sql
