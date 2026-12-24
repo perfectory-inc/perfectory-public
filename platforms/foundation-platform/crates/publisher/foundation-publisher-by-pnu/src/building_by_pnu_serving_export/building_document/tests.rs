@@ -27,15 +27,7 @@ fn build(
     provenance: &GoldSnapshotProvenance,
     row: &JsonMap<String, JsonValue>,
 ) -> anyhow::Result<Vec<u8>> {
-    build_with_approvals(provenance, row, &ApprovedBuildingLinks::default())
-}
-
-fn build_with_approvals(
-    provenance: &GoldSnapshotProvenance,
-    row: &JsonMap<String, JsonValue>,
-    approvals: &ApprovedBuildingLinks,
-) -> anyhow::Result<Vec<u8>> {
-    document_with_approvals(provenance, row, approvals)?.to_bytes()
+    document(provenance, row)?.to_bytes()
 }
 
 fn row() -> JsonMap<String, JsonValue> {
@@ -143,63 +135,6 @@ fn proven_parent_without_a_visible_title_remains_an_unlinked_unit() -> anyhow::R
         json!(serde_json::to_string(&vec![raw])?),
     );
     assert!(build(&provenance(), &gold).is_err());
-    Ok(())
-}
-
-#[test]
-fn unlinked_approved_parent_still_requires_the_exact_active_binding() -> anyhow::Result<()> {
-    let application = "11111111-1111-4111-8111-111111111111";
-    let active = ApprovedBuildingLinks::fixture(
-        application,
-        "source-row:UNIT-1",
-        "UNIT-1",
-        Some("MISSING-TITLE"),
-    );
-    let mut raw = unit(None)?;
-    raw["building_register_pk"] = json!("MISSING-TITLE");
-    raw["building_link_evidence"] = json!({"unit_row_id":"source-row:UNIT-1",
-        "building_link_method":"parent_key", "normalization_application_id":application});
-    let mut gold = row();
-    gold.insert(
-        "unlinked_units_json".to_owned(),
-        json!(serde_json::to_string(&vec![raw.clone()])?),
-    );
-    build_with_approvals(&provenance(), &gold, &active)?;
-    assert!(build(&provenance(), &gold).is_err());
-    for wrong_parent in [json!("OTHER-TITLE"), JsonValue::Null] {
-        raw["building_register_pk"] = wrong_parent;
-        gold.insert(
-            "unlinked_units_json".to_owned(),
-            json!(serde_json::to_string(&vec![raw.clone()])?),
-        );
-        assert!(build_with_approvals(&provenance(), &gold, &active).is_err());
-    }
-    Ok(())
-}
-
-#[test]
-fn serving_requires_the_current_approval_for_the_same_unit_and_parent() -> anyhow::Result<()> {
-    let application = "11111111-1111-4111-8111-111111111111";
-    let active =
-        ApprovedBuildingLinks::fixture(application, "source-row:UNIT-1", "UNIT-1", Some("BLDG-1"));
-    let mut raw = unit(Some(building_id_for_register_pk("BLDG-1")))?;
-    assert!(
-        build_with_approvals(&provenance(), &row_with_building(raw.clone())?, &active).is_err()
-    );
-    raw["building_link_evidence"] = json!({
-        "unit_row_id": "source-row:UNIT-1", "building_link_method": "parent_key",
-        "normalization_application_id": application
-    });
-    let row = row_with_building(raw)?;
-    build_with_approvals(&provenance(), &row, &active)?;
-    assert!(build(&provenance(), &row).is_err());
-    for invalid in [
-        ApprovedBuildingLinks::fixture(application, "other-row", "UNIT-1", Some("BLDG-1")),
-        ApprovedBuildingLinks::fixture(application, "source-row:UNIT-1", "UNIT-2", Some("BLDG-1")),
-        ApprovedBuildingLinks::fixture(application, "source-row:UNIT-1", "UNIT-1", None),
-    ] {
-        assert!(build_with_approvals(&provenance(), &row, &invalid).is_err());
-    }
     Ok(())
 }
 
@@ -364,11 +299,7 @@ fn pages_of(bytes: &[Vec<u8>]) -> anyhow::Result<Vec<BuildingByPnuPage>> {
 /// target, and joins back into the same bytes, also across a building cut between pages.
 #[test]
 fn pages_join_back_into_the_document_they_cut() -> anyhow::Result<()> {
-    let document = document_with_approvals(
-        &provenance(),
-        &large_row(PNU, 3, 40, 7, 64)?,
-        &ApprovedBuildingLinks::default(),
-    )?;
+    let document = document(&provenance(), &large_row(PNU, 3, 40, 7, 64)?)?;
     let whole = document.to_bytes()?;
     let member = crate::by_pnu_pack::member_length(&whole)?;
     for target in [member / 2 + 1, member / 3, member / 7] {
@@ -395,11 +326,7 @@ fn pages_join_back_into_the_document_they_cut() -> anyhow::Result<()> {
 /// Pages that are not one document's 1..n in order are refused, never joined.
 #[test]
 fn pages_of_another_document_or_order_are_refused() -> anyhow::Result<()> {
-    let document = document_with_approvals(
-        &provenance(),
-        &large_row(PNU, 2, 30, 3, 64)?,
-        &ApprovedBuildingLinks::default(),
-    )?;
+    let document = document(&provenance(), &large_row(PNU, 2, 30, 3, 64)?)?;
     let member = crate::by_pnu_pack::member_length(&document.to_bytes()?)?;
     let pages = pages_of(&paginate(&document, member, member / 3, 64)?)?;
     let mut reversed = pages.clone();
@@ -420,18 +347,10 @@ fn a_document_past_one_request_is_paged_and_one_no_cut_fits_is_withheld() -> any
     let budget = &crate::by_pnu_gateway_contract::section_pack_policy()?
         .read_path
         .request_cpu_budget;
-    let small = document_with_approvals(
-        &provenance(),
-        &large_row(PNU, 1, 3, 1, 16)?,
-        &ApprovedBuildingLinks::default(),
-    )?;
+    let small = document(&provenance(), &large_row(PNU, 1, 3, 1, 16)?)?;
     assert_eq!(served(&small)?, Served::Whole(small.to_bytes()?));
 
-    let large = document_with_approvals(
-        &provenance(),
-        &large_row(PNU, 4, 150, 10, 1_000)?,
-        &ApprovedBuildingLinks::default(),
-    )?;
+    let large = document(&provenance(), &large_row(PNU, 4, 150, 10, 1_000)?)?;
     let member = crate::by_pnu_pack::member_length(&large.to_bytes()?)?;
     assert!(
         u64::try_from(member)? > budget.document_max_bytes,
@@ -451,11 +370,7 @@ fn a_document_past_one_request_is_paged_and_one_no_cut_fits_is_withheld() -> any
         large.to_bytes()?
     );
 
-    let one_huge_unit = document_with_approvals(
-        &provenance(),
-        &large_row(PNU, 1, 1, 0, 600_000)?,
-        &ApprovedBuildingLinks::default(),
-    )?;
+    let one_huge_unit = document(&provenance(), &large_row(PNU, 1, 1, 0, 600_000)?)?;
     let Served::Withheld { page, reason } = served(&one_huge_unit)? else {
         anyhow::bail!("a document no cut fits was not withheld");
     };

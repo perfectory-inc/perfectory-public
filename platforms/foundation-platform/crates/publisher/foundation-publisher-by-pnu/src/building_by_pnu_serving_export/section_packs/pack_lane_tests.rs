@@ -160,7 +160,7 @@ async fn a_pack_only_lane_is_cut_over_without_objects() -> anyhow::Result<()> {
         &provenance,
         &rows,
         &std::collections::BTreeMap::new(),
-        &Renderer::load(lane).await?,
+        &Renderer::of(lane),
         None,
     )
     .await?;
@@ -258,7 +258,7 @@ async fn unit_price_patch_scan_keeps_the_change_set_by_key_2026_10_30() -> anyho
 
     const NIL: &str = "00000000-0000-0000-0000-000000000000";
     let lane = lane()?;
-    let renderer = Renderer::load(lane).await?;
+    let renderer = Renderer::of(lane);
     let key = |pnu: &str, building: &str| format!("{pnu}{building}");
     let upserts = BTreeSet::from([key(PNU_A, BUILDING_1), key(PNU_A, NIL)]);
     let patch = PatchTarget {

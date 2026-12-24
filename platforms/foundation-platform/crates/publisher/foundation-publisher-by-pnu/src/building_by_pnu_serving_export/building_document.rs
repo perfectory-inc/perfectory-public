@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::building_link_evidence::{ApprovedBuildingLinks, BuildingLinkEvidence};
+use crate::building_link_evidence::BuildingLinkEvidence;
 use anyhow::{ensure, Context};
 use catalog_domain::{
     building_id_for_register_pk, building_unit_id_for_register_pk, parcel_id_for_pnu,
@@ -336,10 +336,9 @@ pub fn join_pages(pages: &[BuildingByPnuPage]) -> anyhow::Result<BuildingByPnuDo
 }
 
 /// The typed document of one Gold row, after every identity check the served bytes rely on.
-pub(super) fn document_with_approvals(
+pub(super) fn document(
     provenance: &GoldSnapshotProvenance,
     row: &JsonMap<String, JsonValue>,
-    approvals: &ApprovedBuildingLinks,
 ) -> anyhow::Result<BuildingByPnuDocument> {
     let pnu = row
         .get("pnu")
@@ -405,7 +404,6 @@ pub(super) fn document_with_approvals(
                 parcel_id,
                 Some(building.id),
                 Some(building.register_pk.as_str()),
-                approvals,
                 &mut units_seen,
             )?;
         }
@@ -415,15 +413,7 @@ pub(super) fn document_with_approvals(
     for raw in raw_unlinked {
         let unit: UnitResponse = serde_json::from_value(raw.clone())
             .context("unlinked_units_json does not parse as UnitResponse")?;
-        validate_unit(
-            &unit,
-            &raw,
-            parcel_id,
-            None,
-            None,
-            approvals,
-            &mut units_seen,
-        )?;
+        validate_unit(&unit, &raw, parcel_id, None, None, &mut units_seen)?;
         unlinked_units.push(unit);
     }
     Ok(BuildingByPnuDocument {
@@ -453,7 +443,6 @@ fn validate_unit(
     parcel_id: uuid::Uuid,
     building_id: Option<uuid::Uuid>,
     building_register_pk: Option<&str>,
-    approvals: &ApprovedBuildingLinks,
     seen: &mut BTreeSet<uuid::Uuid>,
 ) -> anyhow::Result<()> {
     let pk = raw
@@ -497,7 +486,7 @@ fn validate_unit(
     )?;
     // A verified source parent can be absent from the visible title projection.
     // Keep that claim for evidence validation while the public unit remains unlinked.
-    approvals.validate(&evidence, pk, raw_parent.as_str())?;
+    evidence.validate(pk, raw_parent.as_str())?;
     ensure!(
         seen.insert(unit.id),
         "unit appears more than once in Gold row"

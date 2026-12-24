@@ -7,9 +7,8 @@
 //!
 //! The evidence rule is the building unit handoff contract's (`relationship_evidence_policy`), the one
 //! the Spark writer and the serving boundary (`foundation_publisher_core::building_link_evidence`)
-//! read: a link stands when the unit names its row, the method and no refusal, and either the source
-//! method's record and input SHA-256 (no application) or an approved application id (no record, no
-//! digest); a link without that evidence is dropped and the unit is served under its own PNU. The
+//! read: a link stands when the unit names its row, the source method, its record and its input SHA-256,
+//! and neither a refusal nor an application id (always null: no staff correction exists); a link without that evidence is dropped and the unit is served under its own PNU. The
 //! catalog ids are the catalog domain's `UUIDv8` (`catalog_domain::building_id_for_register_pk`,
 //! `building_unit_id_for_register_pk`): the SHA-256 of `perfectory.catalog.<kind>.v1`, a NUL and the
 //! register key, its first 16 bytes with the version 8 and the RFC 4122 variant.
@@ -27,9 +26,6 @@ pub const CODE_VERSION: &str = "1";
 const HANDOFF_CONTRACT: &str =
     include_str!("../../../../contracts/lakehouse/building-unit-handoff.json");
 
-/// The nil UUID an application id may not be.
-const NIL_UUID: &str = "00000000-0000-0000-0000-000000000000";
-
 #[derive(Deserialize)]
 struct Handoff {
     relationship_evidence_policy: Policy,
@@ -42,8 +38,6 @@ pub struct Policy {
     pub source_method: String,
     /// What a link's input SHA-256 must match.
     pub sha256_pattern: String,
-    /// What an approved application id must match.
-    pub application_id_pattern: String,
     /// The evidence columns a unit row carries.
     pub columns: Vec<String>,
 }
@@ -96,23 +90,14 @@ pub fn evidence_valid_sql(alias: &str) -> anyhow::Result<String> {
     let reason = text(alias, "building_link_reason");
     let application = text(alias, "normalization_application_id");
     let unit_row = text(alias, "unit_row_id");
-    let source_valid = format!(
-        "(({method}) = {} AND ({source}) IS NOT NULL AND regexp_matches(({digest}), {}) \
-         AND ({application}) IS NULL)",
-        literal(&policy.source_method),
-        literal(&policy.sha256_pattern)
-    );
-    let approved = format!(
-        "(regexp_matches(({application}), {}) AND ({application}) <> {} AND ({source}) IS NULL \
-         AND ({digest}) IS NULL)",
-        literal(&policy.application_id_pattern),
-        literal(NIL_UUID)
-    );
     let parent = format!("{alias}.building_mgm_bldrgst_pk");
     Ok(format!(
         "(({parent} IS NULL OR (length({parent}) > 0 AND {parent} = trim({parent}, ' '))) \
-         AND ({unit_row}) IS NOT NULL AND ({method}) IS NOT NULL AND ({reason}) IS NULL \
-         AND coalesce({source_valid} OR {approved}, FALSE))"
+         AND ({unit_row}) IS NOT NULL AND ({reason}) IS NULL AND ({application}) IS NULL \
+         AND ({source}) IS NOT NULL \
+         AND coalesce(({method}) = {} AND regexp_matches(({digest}), {}), FALSE))",
+        literal(&policy.source_method),
+        literal(&policy.sha256_pattern)
     ))
 }
 
@@ -195,7 +180,8 @@ mod tests {
     const SHA: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 
     /// A unit with source evidence hangs off its building; one whose evidence is incomplete, one
-    /// with a refusal and one without a building are served under their own PNU.
+    /// with a refusal, one without a building and one that names an application id are served under
+    /// their own PNU.
     #[test]
     fn a_unit_hangs_off_its_building_only_with_evidence() -> anyhow::Result<()> {
         let connection = duckdb::Connection::open_in_memory()?;
@@ -211,7 +197,7 @@ mod tests {
                ('u2', '9999910100100020000', 'b1', 'r2', 'parent_key', 'rec', 'short', NULL, NULL), \
                ('u3', '9999910100100020000', 'b1', 'r3', 'parent_key', 'rec', '{SHA}', 'refused', NULL), \
                ('u4', '9999910100100030000', NULL, 'r4', NULL, NULL, NULL, NULL, NULL), \
-               ('u5', '9999910100100020000', 'b1', 'r5', 'steward', NULL, NULL, NULL, \
+               ('u5', '9999910100100020000', 'b1', 'r5', 'parent_key', 'rec', '{SHA}', NULL, \
                 '12345678-1234-1234-1234-123456789abc');"
         ))?;
         place(&connection, "units", "titles", "placed")?;
@@ -234,7 +220,7 @@ mod tests {
                 own("u2", "9999910100100020000"),
                 own("u3", "9999910100100020000"),
                 own("u4", "9999910100100030000"),
-                linked("u5"),
+                own("u5", "9999910100100020000"),
             ]
         );
         Ok(())

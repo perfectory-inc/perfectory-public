@@ -22,19 +22,12 @@ async fn a_bake_refuses_packs_of_another_document() -> anyhow::Result<()> {
         sample_candidates_per_million: None,
         progress: None,
     };
-    let approvals = ApprovedBuildingLinks::default();
     let documents = rows
         .iter()
-        .map(|row| {
-            building_document::document_with_approvals(&provenance(SNAPSHOT), row, &approvals)
-        })
+        .map(|row| building_document::document(&provenance(SNAPSHOT), row))
         .collect::<anyhow::Result<Vec<_>>>()?;
     let changed = [
-        building_document::document_with_approvals(
-            &provenance(SNAPSHOT),
-            &changed_row()?,
-            &approvals,
-        )?,
+        building_document::document(&provenance(SNAPSHOT), &changed_row()?)?,
         documents[1].clone(),
     ];
     let documents = documents
@@ -92,12 +85,9 @@ async fn a_bake_refuses_packs_of_another_document() -> anyhow::Result<()> {
 /// the Worker hands that member out as it is.
 #[test]
 fn a_bake_compares_the_member_bytes_not_the_parsed_document() -> anyhow::Result<()> {
-    let approvals = ApprovedBuildingLinks::default();
     let documents = [spark_row()?, empty_row(PNU_B)]
         .iter()
-        .map(|row| {
-            building_document::document_with_approvals(&provenance(SNAPSHOT), row, &approvals)
-        })
+        .map(|row| building_document::document(&provenance(SNAPSHOT), row))
         .collect::<anyhow::Result<Vec<_>>>()?;
     let mut writer = crate::by_pnu_pack::PackWriter::new(crate::by_pnu_pack::PackIdentity {
         lane: LANE.unit().to_owned(),
@@ -167,11 +157,7 @@ fn every_lane_is_baked_at_a_candidate_rate_that_yields_the_sample() -> anyhow::R
     let documents = rows
         .iter()
         .map(|row| {
-            let document = building_document::document_with_approvals(
-                &provenance(SNAPSHOT),
-                row,
-                &ApprovedBuildingLinks::default(),
-            )?;
+            let document = building_document::document(&provenance(SNAPSHOT), row)?;
             as_pack(&document)
         })
         .collect::<anyhow::Result<Vec<_>>>()?;

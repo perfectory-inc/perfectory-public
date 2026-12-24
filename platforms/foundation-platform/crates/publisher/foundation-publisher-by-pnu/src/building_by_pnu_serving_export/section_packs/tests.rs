@@ -25,7 +25,6 @@ use super::publish::{self, ChangeSetPaths, PublishConfig};
 use super::read::{self, PackView, Resolved};
 use super::sample;
 use super::sections::{self, PackDocument, PackProvenance, Renderer, KNOWN_SECTIONS};
-use crate::building_link_evidence::ApprovedBuildingLinks;
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
 use crate::by_pnu_pack::tests::assert_golden;
 use crate::by_pnu_serving_manifest::{ServedManifest, ServingManifest};
@@ -175,11 +174,7 @@ fn as_pack(
 }
 
 fn object(row: &JsonMap<String, JsonValue>, snapshot: &str) -> anyhow::Result<Vec<u8>> {
-    let document = building_document::document_with_approvals(
-        &provenance(snapshot),
-        row,
-        &ApprovedBuildingLinks::default(),
-    )?;
+    let document = building_document::document(&provenance(snapshot), row)?;
     document.to_bytes()
 }
 

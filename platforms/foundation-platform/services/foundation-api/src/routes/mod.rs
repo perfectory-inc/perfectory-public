@@ -21,7 +21,7 @@ use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::warn;
 
-use crate::identity_authorization::{IdentityAuthorizationError, RequiredPrincipalKind};
+use crate::identity_authorization::IdentityAuthorizationError;
 use crate::state::{AppState, SchemaReadiness};
 use crate::traffic::{TrafficConfig, TrafficRuntime};
 
@@ -35,7 +35,6 @@ pub mod catalog;
 mod catalog_openapi;
 mod data_catalog;
 mod lineage_review;
-mod normalization;
 pub mod pipeline_graph;
 
 use api_error::ApiError;
@@ -96,7 +95,6 @@ fn application_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
         .merge(system_routes())
         .merge(complex_catalog_routes())
         .merge(map_catalog_routes(state))
-        .merge(normalization::routes(state))
         .merge(lineage_review::routes(state))
         .merge(data_catalog::routes(state))
 }
@@ -134,68 +132,49 @@ fn map_catalog_routes(state: &Arc<AppState>) -> Router<Arc<AppState>> {
 
 #[derive(Clone, Copy)]
 struct IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind,
     resource: &'static str,
     action: &'static str,
 }
 
-const STAFF_CATALOG_WRITE: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Staff,
-    resource: "foundation.catalog",
-    action: "write",
-};
 const STAFF_SPATIAL_MAP_EDIT: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.spatial",
     action: "map_edit",
 };
 /// Reading the data catalog.
 const STAFF_METADATA_READ: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.metadata",
     action: "read",
 };
 const STAFF_LINEAGE_REVIEW: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.lineage",
     action: "review",
 };
 const STAFF_LINEAGE_ADJUDICATE: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.lineage",
     action: "adjudicate",
 };
 /// Running an AWS lane once now.
 const STAFF_JOBS_OPERATE: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.operations",
     action: "operate",
 };
 /// Reading the audit chain of every change to the platform.
 const STAFF_AUDIT_READ: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Staff,
     resource: "foundation.operations",
     action: "audit_read",
-};
-const SERVICE_NORMALIZATION_PROPOSE: IdentityRoutePolicy = IdentityRoutePolicy {
-    required_principal_kind: RequiredPrincipalKind::Service,
-    resource: "foundation.normalization",
-    action: "propose",
 };
 
 /// Every Identity policy a Foundation route asks for. The same list, as data, is
 /// `config/identity-route-policies.contract.json` (checked by `routes::tests::route_policies`), and
 /// Identity checks its staff role matrix and workload policy against that file.
 #[cfg(test)]
-const ROUTE_POLICIES: [IdentityRoutePolicy; 8] = [
-    STAFF_CATALOG_WRITE,
+const ROUTE_POLICIES: [IdentityRoutePolicy; 6] = [
     STAFF_SPATIAL_MAP_EDIT,
     STAFF_METADATA_READ,
     STAFF_LINEAGE_REVIEW,
     STAFF_LINEAGE_ADJUDICATE,
     STAFF_JOBS_OPERATE,
     STAFF_AUDIT_READ,
-    SERVICE_NORMALIZATION_PROPOSE,
 ];
 
 #[derive(Clone)]
@@ -246,7 +225,6 @@ async fn enforce_identity_authorization(
         .identity_authorization
         .authorize(
             bearer,
-            state.policy.required_principal_kind,
             state.policy.resource,
             state.policy.action,
             resource_id,
@@ -396,19 +374,6 @@ fn canonical_route_label(path: &str) -> String {
         // log label instead of one per PNU — this normalizer bounds cardinality, it does not route.
         ["catalog", "v1", "parcels", "by-pnu", ..] => "/catalog/v1/parcels/by-pnu/{pnu}".to_owned(),
         ["catalog", "v1", "map-edits", _] => "/catalog/v1/map-edits/{unit}".to_owned(),
-        ["internal", "normalization", "proposals"] => {
-            "/internal/normalization/proposals".to_owned()
-        }
-        ["catalog", "v1", "normalization", "proposals", _, action]
-            if matches!(*action, "approve" | "reject" | "apply") =>
-        {
-            "/catalog/v1/normalization/proposals/{id}/{action}".to_owned()
-        }
-        ["catalog", "v1", "normalization", "applications", _, action]
-            if matches!(*action, "rollback") =>
-        {
-            "/catalog/v1/normalization/applications/{id}/{action}".to_owned()
-        }
         ["catalog", "v1", "lineage-review", "items"] => {
             "/catalog/v1/lineage-review/items".to_owned()
         }

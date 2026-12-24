@@ -19,14 +19,6 @@ use crate::building_register_floor::{
     RawBuildingRegisterFloor,
 };
 
-mod proposal;
-
-pub use proposal::{
-    building_register_unit_parent_binding, validate_building_register_unit_proposal,
-    validate_building_register_unit_target_identity,
-    validate_building_register_unit_target_identity_matches, BUILDING_REGISTER_UNIT_SCHEMA_VERSION,
-};
-
 /// Raw 전유부 unit fields.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RawBuildingRegisterUnit<'a> {

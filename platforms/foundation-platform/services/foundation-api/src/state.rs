@@ -7,11 +7,6 @@ use catalog_application::{
     ports::MapEditStore, AppendMapEdit, RecordOperatorAction, RuntimeManifestReleases,
 };
 use catalog_infrastructure::{PgAuditEventStore, PgCatalogRepository, PgOperatorActionLedger};
-use foundation_normalization_application::{
-    ApplyNormalizationProposal, NormalizationUnitOfWork, ReviewNormalizationProposal,
-    RollbackNormalizationApplication, SubmitNormalizationProposal,
-};
-use foundation_normalization_infrastructure::PgNormalizationUnitOfWork;
 use lakehouse_application::ports::IndustrialComplexGoldPointerReader;
 use lakehouse_infrastructure::PgIndustrialComplexGoldPointerReader;
 use sqlx::migrate::Migrate;
@@ -303,10 +298,6 @@ pub struct AppState {
     pub catalog_repo: Arc<PgCatalogRepository>,
     pub industrial_complex_gold_pointer_reader: Arc<dyn IndustrialComplexGoldPointerReader>,
     pub append_map_edit: AppendMapEdit,
-    pub submit_normalization_proposal: SubmitNormalizationProposal,
-    pub review_normalization_proposal: ReviewNormalizationProposal,
-    pub apply_normalization_proposal: ApplyNormalizationProposal,
-    pub rollback_normalization_application: RollbackNormalizationApplication,
     /// Review items, claims, decisions and approvals of parcel lineage.
     pub lineage_stewardship: Arc<dyn LineageStewardshipStore>,
     /// Run-now requests of the AWS lanes, into the append-only ledger.
@@ -389,7 +380,6 @@ impl IdentityAuthorization for RejectingIdentityAuthorization {
     async fn authorize(
         &self,
         _bearer: &str,
-        _required_principal_kind: crate::identity_authorization::RequiredPrincipalKind,
         _resource: &str,
         _action: &str,
         _resource_id: Option<&str>,
@@ -490,18 +480,6 @@ impl AppState {
             .with_audit_event_store(Arc::new(MemoryAuditStore::default())))
     }
 
-    #[cfg(test)]
-    pub fn bootstrap_for_test_with_normalization_uow_and_identity_authorization(
-        normalization_uow: Arc<dyn NormalizationUnitOfWork>,
-        identity_authorization: Arc<dyn IdentityAuthorization>,
-    ) -> anyhow::Result<Self> {
-        let pool = sqlx::PgPool::connect_lazy(&test_database_url())?;
-        Ok(
-            Self::from_pool_with_normalization_uow(pool, normalization_uow, identity_authorization)
-                .with_audit_event_store(Arc::new(MemoryAuditStore::default())),
-        )
-    }
-
     async fn bootstrap_with_config(config: AppConfig) -> anyhow::Result<Self> {
         let pool = PgPoolOptions::new()
             .max_connections(config.database.max_connections)
@@ -586,15 +564,6 @@ impl AppState {
         pool: sqlx::PgPool,
         identity_authorization: Arc<dyn IdentityAuthorization>,
     ) -> Self {
-        let normalization_uow = Arc::new(PgNormalizationUnitOfWork::new(pool.clone()));
-        Self::from_pool_with_normalization_uow(pool, normalization_uow, identity_authorization)
-    }
-
-    fn from_pool_with_normalization_uow(
-        pool: sqlx::PgPool,
-        normalization_uow: Arc<dyn NormalizationUnitOfWork>,
-        identity_authorization: Arc<dyn IdentityAuthorization>,
-    ) -> Self {
         let catalog_repo = Arc::new(PgCatalogRepository::new(pool.clone()));
         // Fail closed: without a configured store an edit is refused,
         // never silently dropped. An edit is pinned to the release the runtime manifest names
@@ -605,14 +574,6 @@ impl AppState {
         );
         let industrial_complex_gold_pointer_reader =
             Arc::new(PgIndustrialComplexGoldPointerReader::new(pool.clone()));
-        let submit_normalization_proposal =
-            SubmitNormalizationProposal::new(normalization_uow.clone());
-        let review_normalization_proposal =
-            ReviewNormalizationProposal::new(normalization_uow.clone());
-        let apply_normalization_proposal =
-            ApplyNormalizationProposal::new(normalization_uow.clone());
-        let rollback_normalization_application =
-            RollbackNormalizationApplication::new(normalization_uow);
         let lineage_stewardship = Arc::new(PgLineageStewardshipStore::new(pool.clone()));
         // The ledger row is the request: the AWS Dagster's sensor `operator_run_now` starts it.
         let record_operator_action =
@@ -624,10 +585,6 @@ impl AppState {
             catalog_repo,
             industrial_complex_gold_pointer_reader,
             append_map_edit,
-            submit_normalization_proposal,
-            review_normalization_proposal,
-            apply_normalization_proposal,
-            rollback_normalization_application,
             lineage_stewardship,
             record_operator_action,
             audit_events,
