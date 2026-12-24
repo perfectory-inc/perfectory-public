@@ -143,8 +143,7 @@ export function OwnershipEvidence({
 		<div className="space-y-3 rounded-lg bg-white p-4 text-sm shadow-sm">
 			<h2 className="font-semibold">소유 확인 (등기부)</h2>
 			<p className="text-slate-600">
-				이번 검토에서 등기부를 열어 본 뒤 게시해야 매물에 실소유 확인 표시가
-				붙습니다.
+				게시하기 전에 이 매물에 올린 등기부를 열어 확인하세요.
 			</p>
 			{!documents.data ? (
 				<button
