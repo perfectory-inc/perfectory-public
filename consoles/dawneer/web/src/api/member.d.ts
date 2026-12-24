@@ -624,6 +624,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원이 올라온 서류들을 본다, 새것부터. 신청이나 매물에 아직 쓰이지 않은 것도 나오고, 탈퇴한 회원의 것과 지운 것은 나오지 않는다. 회원의 이름이 나오므로 볼 때마다 감사 기록 하나를 남긴다. */
+        get: operations["staffDocuments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/documents/{document_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 직원이 서류 하나를 연다. */
+        get: operations["staffDocument"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/inquiries": {
         parameters: {
             query?: never;
@@ -1176,6 +1210,29 @@ export interface components {
             /** @description 상자의 너비, 쪽 너비에 대한 비율. */
             width: number;
         };
+        /** @description 견준 것 하나. 저장하지 않고 볼 때 견준다. */
+        Compared: {
+            /**
+             * Format: uuid
+             * @description 견준 신청이나 매물의 id. 없으면 null.
+             */
+            id: string | null;
+            /** @description 결과. */
+            result: components["schemas"]["ComparisonResult"];
+            why: null | components["schemas"]["UnknownWhy"];
+            /** @description 무엇과. */
+            with: components["schemas"]["ComparedWith"];
+        };
+        /**
+         * @description 읽은 값을 견준 상대.
+         * @enum {string}
+         */
+        ComparedWith: "claim" | "listing_place" | "lister" | "representative" | "principal" | "issued_within";
+        /**
+         * @description 견준 결과.
+         * @enum {string}
+         */
+        ComparisonResult: "same" | "different" | "unknown";
         /** @description 회원이 동의서 판 하나에 준 지금의 동의 또는 철회. */
         Consent: {
             /**
@@ -1268,6 +1325,38 @@ export interface components {
             /** @description 연락용 전화번호. */
             phone: string | null;
         };
+        /**
+         * @description 서류에서 읽는 칸.
+         * @enum {string}
+         */
+        DocumentField: "registration_number" | "trade_name" | "representative" | "opened_on" | "address" | "sector" | "item" | "corporate_registration_number" | "owner" | "principal" | "agent" | "written_on" | "name" | "issued_on" | "resident_number_front";
+        /**
+         * @description 서류의 갈래.
+         * @enum {string}
+         */
+        DocumentKind: "business_certificate" | "title_deed" | "power_of_attorney" | "seal_certificate" | "other";
+        /**
+         * @description 서류를 읽은 상태. 저장하지 않고 가장 새 읽기에서 정한다.
+         * @enum {string}
+         */
+        DocumentState: "waiting" | "reading" | "read" | "partly_read" | "failed";
+        /** @description 읽은 칸 하나와, 다른 곳의 값과 견준 결과. */
+        FieldRead: {
+            /** @description 견준 것들. 견줄 것이 없으면 비어 있다. */
+            compared: components["schemas"]["Compared"][];
+            /**
+             * Format: float
+             * @description 신뢰도(0~100). 못 읽었으면 null.
+             */
+            confidence: number | null;
+            /** @description 칸. */
+            field: components["schemas"]["DocumentField"];
+            /** @description 읽었는지. */
+            read: boolean;
+            region: null | components["schemas"]["PageRegion"];
+            /** @description 읽은 값. 못 읽었으면 null. 읽었는데 null 이면 값을 보관하지 않는 칸(등기부 소유자의 이름)이다. */
+            text: string | null;
+        };
         /** @description 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름을 바꿨거나 이름이 남아 있지 않은 회원이 다시 한다. */
         IdentityRecord: {
             /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>". 회원 서비스가 CI 와 이름을 받고 그 HMAC 만 남긴다. */
@@ -1323,6 +1412,36 @@ export interface components {
             /** @description 명부의 사무소 이름(법정 게시 정보). 명부에 없으면 null. */
             office_name: string | null;
         };
+        /** @description 한 갈래의 수. */
+        KindCount: {
+            /**
+             * Format: int64
+             * @description 읽지 못함.
+             */
+            failed: number;
+            /** @description 갈래. */
+            kind: components["schemas"]["DocumentKind"];
+            /**
+             * Format: int64
+             * @description 일부 못 읽음.
+             */
+            partly_read: number;
+            /**
+             * Format: int64
+             * @description 다 읽음.
+             */
+            read: number;
+        };
+        /**
+         * @description 주민등록번호 뒤 여섯 자리를 가렸는지.
+         * @enum {string}
+         */
+        Masking: "running" | "waiting" | "done";
+        /**
+         * @description 직원이 가려야 하는 까닭.
+         * @enum {string}
+         */
+        MaskingWait: "unread" | "still_shown" | "unsure";
         /** @description 로그인하는 회원 하나. 본인만 읽는다. */
         Member: {
             /** @description 회원이 속한 중개사무소. */
@@ -1480,6 +1599,71 @@ export interface components {
              */
             since: string;
         };
+        /** @description 쪽 위의 자리. 쪽의 너비와 높이에 대한 비율이고 왼쪽 위가 0,0 이다. */
+        PageRegion: {
+            /**
+             * Format: float
+             * @description 높이.
+             */
+            height: number;
+            /**
+             * Format: float
+             * @description 왼쪽 끝.
+             */
+            left: number;
+            /**
+             * Format: int32
+             * @description 쪽, 1부터.
+             */
+            page: number;
+            /**
+             * Format: float
+             * @description 위 끝.
+             */
+            top: number;
+            /**
+             * Format: float
+             * @description 너비.
+             */
+            width: number;
+        };
+        /** @description One page of a list. */
+        Page_StaffDocumentRow: {
+            /** @description 이 쪽의 줄. */
+            items: {
+                /** @description 이 서류를 낸 신청들. */
+                claim_ids: string[];
+                /**
+                 * Format: uuid
+                 * @description 서류 id.
+                 */
+                document_id: string;
+                /** @description 갈래. */
+                kind: components["schemas"]["DocumentKind"];
+                /** @description 이 서류가 붙은 매물들. */
+                listing_ids: string[];
+                /** @description 주민등록번호를 가렸는지. */
+                masking: components["schemas"]["Masking"];
+                masking_waits_for: null | components["schemas"]["MaskingWait"];
+                /**
+                 * Format: uuid
+                 * @description 올린 회원 id.
+                 */
+                member_id: string;
+                reason: null | components["schemas"]["UnreadReason"];
+                /**
+                 * Format: date-time
+                 * @description 올린 때.
+                 */
+                recorded_at: string;
+                /** @description 읽은 상태. */
+                state: components["schemas"]["DocumentState"];
+                /** @description 읽어야 하는데 못 읽은 칸의 이름. `partly_read` 일 때만 있다. */
+                unread_fields: components["schemas"]["DocumentField"][];
+            }[];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
+        };
         /** @description 서류의 쪽 위 상자 하나, 쪽 너비·높이에 대한 비율. */
         PaperBox: {
             /** @description 높이. */
@@ -1506,6 +1690,24 @@ export interface components {
             status: number;
             /** @description The fields that are not right. */
             violations?: components["schemas"]["Violation"][];
+        };
+        /** @description 읽은 한 번. */
+        ReadingRow: {
+            /** @description 다시 읽게 하거나 가린 직원. 올릴 때 저절로 읽었으면 null. */
+            made_by_staff_id: string | null;
+            /**
+             * Format: uuid
+             * @description 읽기 id.
+             */
+            reading_id: string;
+            reason: null | components["schemas"]["UnreadReason"];
+            /**
+             * Format: date-time
+             * @description 시작한 때.
+             */
+            recorded_at: string;
+            /** @description 결과. */
+            state: components["schemas"]["DocumentState"];
         };
         /** @description 외부 로그인 끝. */
         SignInFinish: {
@@ -1701,6 +1903,69 @@ export interface components {
         StaffBusinessRemoval: {
             /** @description 근거: 빼는 까닭과 확인한 것의 메모. 개인정보는 적지 않으며, 넣을 때와 같이 다룬다. */
             evidence: string;
+        };
+        /** @description 직원이 연 서류 하나. 볼 때마다 감사 기록 하나를 남긴다. */
+        StaffDocument: components["schemas"]["StaffDocumentRow"] & {
+            /** @description 갈래가 읽는 칸마다 한 줄. 못 읽은 칸도 있다. 업태·종목·대표자·소유자는 값마다 한 줄. */
+            fields: components["schemas"]["FieldRead"][];
+            /** @description 지금까지 읽은 기록, 새것부터. */
+            history: components["schemas"]["ReadingRow"][];
+            /** @description 쪽마다 그림을 여는 링크. 가리는 중이거나 열리지 않는 파일이면 비어 있다. */
+            pages: string[];
+            /**
+             * Format: int32
+             * @description 오늘 이 서류를 더 다시 읽을 수 있는 횟수.
+             */
+            reads_left_today: number;
+            /**
+             * Format: date-time
+             * @description 링크가 끝나는 때.
+             */
+            url_expires_at: string;
+        };
+        /** @description 직원이 보는 서류의 한 쪽. */
+        StaffDocumentPage: components["schemas"]["Page_StaffDocumentRow"] & {
+            /**
+             * Format: int64
+             * @description 볼 것의 수. `show=attention` 의 줄과 같은 조건으로 센다. 첫 쪽에만 있다.
+             */
+            attention: number | null;
+            /** @description 최근 30일에 올린 서류를 갈래마다 지금 상태로 센 것. 첫 쪽에만 있다. */
+            last_30_days: components["schemas"]["KindCount"][] | null;
+        };
+        /** @description 직원이 보는 서류 한 줄. 서류에서 읽은 값은 싣지 않는다. */
+        StaffDocumentRow: {
+            /** @description 이 서류를 낸 신청들. */
+            claim_ids: string[];
+            /**
+             * Format: uuid
+             * @description 서류 id.
+             */
+            document_id: string;
+            /** @description 갈래. */
+            kind: components["schemas"]["DocumentKind"];
+            /** @description 이 서류가 붙은 매물들. */
+            listing_ids: string[];
+            /** @description 주민등록번호를 가렸는지. */
+            masking: components["schemas"]["Masking"];
+            masking_waits_for: null | components["schemas"]["MaskingWait"];
+            /**
+             * Format: uuid
+             * @description 올린 회원 id.
+             */
+            member_id: string;
+            /** @description 올린 회원의 이름. 회원 정보에 이름이 없으면 null. */
+            member_name: string | null;
+            reason: null | components["schemas"]["UnreadReason"];
+            /**
+             * Format: date-time
+             * @description 올린 때.
+             */
+            recorded_at: string;
+            /** @description 읽은 상태. */
+            state: components["schemas"]["DocumentState"];
+            /** @description 읽어야 하는데 못 읽은 칸의 이름. `partly_read` 일 때만 있다. */
+            unread_fields: components["schemas"]["DocumentField"][];
         };
         /** @description 직원이 연 메일 하나. 원문은 버킷에만 있고 보관 기간이 지나면 지워진다. */
         StaffInquiry: {
@@ -1958,11 +2223,21 @@ export interface components {
             /** @description 매물의 사업자를 국세청이 확인한 대표자명과 같은가. 사업자가 없으면 null. */
             is_representative: boolean | null;
         };
+        /**
+         * @description 견줄 수 없는 까닭.
+         * @enum {string}
+         */
+        UnknownWhy: "being_placed" | "not_placed" | "listing_not_placed" | "not_verified" | "not_confirmed" | "no_power_of_attorney";
         /** @description 안 읽은 알림 수 (배지). */
         UnreadNotifications: {
             /** @description 안 읽은 알림 수. 1000 에서 멈춘다 (그 값은 그 이상). */
             count: number;
         };
+        /**
+         * @description 읽지 못한 까닭.
+         * @enum {string}
+         */
+        UnreadReason: "not_opened" | "no_text" | "refused" | "no_answer";
         /** @description One field that is not right. */
         Violation: {
             /** @description What is wrong with it, for a person. Never the value sent. */
@@ -3842,6 +4117,92 @@ export interface operations {
             };
             /** @description 근거가 비었거나 너무 길다. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffDocuments: {
+        parameters: {
+            query?: {
+                /** @description `attention` 은 볼 것만: 읽지 못함, 일부 못 읽음, 직원이 번호를 가려야 함. 없으면 `attention`, 신청이나 매물을 주면 `all`. */
+                show?: "attention" | "all";
+                /** @description 갈래. */
+                kind?: "business_certificate" | "title_deed" | "power_of_attorney" | "seal_certificate" | "other";
+                /** @description 읽은 상태. */
+                state?: "waiting" | "reading" | "read" | "partly_read" | "failed";
+                /** @description 이 신청에 낸 서류만. */
+                claim_id?: string;
+                /** @description 이 매물에 붙은 서류만. */
+                listing_id?: string;
+                /** @description 이날부터 올린 것(서울 날짜). */
+                from?: string;
+                /** @description 이날까지 올린 것(서울 날짜). */
+                to?: string;
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 서류 한 쪽. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffDocumentPage"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 서류. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffDocument"];
+                };
+            };
+            /** @description 그런 서류가 없거나 지웠다. */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

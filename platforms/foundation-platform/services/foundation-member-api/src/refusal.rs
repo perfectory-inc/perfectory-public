@@ -65,6 +65,8 @@ pub enum Reason {
     NoSuchRequest,
     /// No such paper, or none that can be painted now.
     NoSuchPaper,
+    /// No such document, or its member left.
+    NoSuchDocument,
     /// Another staff member is painting the paper.
     PaperBusy,
     /// The boxes are not on the paper's pages.
@@ -194,6 +196,7 @@ impl Reason {
                 "직원 확인을 기다리는 신청이 아닙니다.",
             ),
             Self::NoSuchPaper => (MISSING, "no_such_paper", "가릴 수 있는 서류가 아닙니다."),
+            Self::NoSuchDocument => (MISSING, "no_such_document", "그런 서류가 없습니다."),
             Self::PaperBusy => (
                 CONFLICT,
                 "paper_busy",
