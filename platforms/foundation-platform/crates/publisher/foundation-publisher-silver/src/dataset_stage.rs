@@ -427,8 +427,8 @@ impl DatasetStage {
     /// The dataset `definition` (the text of `dataset.yaml`) with the folder's SQL `files`.
     ///
     /// # Errors
-    /// Refuses an unknown field, a table or column no contract holds, a key other than the parcel or
-    /// other than the table's own, an input name SQL cannot read or a step shares, a lookup whose key no parcel's rows
+    /// Refuses an unknown field, a table or column no contract holds, a key that does not begin with the parcel or is
+    /// not the table's own, an input name SQL cannot read or a step shares, a lookup whose key no parcel's rows
     /// hold, and a
     /// SQL file the folder lacks or that reads what the definition does not give it ([`reads_only`]).
     pub fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
@@ -447,8 +447,10 @@ impl DatasetStage {
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
         ensure!(
-            split == Split::Sido && key == ["pnu"] && own_key == Some(&["pnu"]),
-            "{table} is split by 시도, so its key is the parcel's [pnu]: not {key:?}, the contract's is {own_key:?}"
+            split == Split::Sido
+                && key.first().is_some_and(|first| first == "pnu")
+                && own_key.is_some_and(|own| key == own),
+            "{table} is split by 시도, so its key begins with the parcel's pnu: not {key:?}, the contract's is {own_key:?}"
         );
         let section = section_of(contract)?;
         let file = |wanted: &str| folder_file(&table, files, wanted);
