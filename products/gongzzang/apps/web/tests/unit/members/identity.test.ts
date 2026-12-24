@@ -17,14 +17,18 @@ import {
 } from "@/lib/members/identity";
 
 describe("본인인증", () => {
-  const popup = { location: { href: "about:blank" }, close: vi.fn() };
+  const popup = { location: { href: "about:blank" }, close: vi.fn(), closed: false };
 
   beforeEach(() => {
     post.mockReset();
     popup.close.mockReset();
+    popup.closed = false;
     vi.spyOn(window, "open").mockReturnValue(popup as unknown as Window);
   });
-  afterEach(() => vi.restoreAllMocks());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
 
   it("창을 기관 주소로 보내고, 돌아온 거래 번호를 handle 에 이어 줘요", async () => {
     post.mockResolvedValue({ auth_url: "https://window.test/S1", handle: "sealed" });
@@ -47,6 +51,33 @@ describe("본인인증", () => {
     returned.postMessage(null);
     returned.close();
     await expect(identityToken(pending)).rejects.toBeInstanceOf(IdentityNotFinished);
+  });
+
+  it("손으로 닫은 창은 바로 끝나지 않은 인증이에요", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(document, "hasFocus").mockReturnValue(true);
+    post.mockResolvedValue({ auth_url: "https://window.test/S1", handle: "sealed" });
+    const pending = verifyIdentity();
+    await vi.advanceTimersByTimeAsync(5_000);
+    popup.closed = true;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await pending).toBeNull();
+  });
+
+  it("기관 화면이 opener 를 끊어 닫힌 것처럼 보이는 창은 끝까지 기다려요", async () => {
+    vi.useFakeTimers();
+    const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+    post.mockResolvedValue({ auth_url: "https://window.test/S1", handle: "sealed" });
+    const pending = verifyIdentity();
+    popup.closed = true;
+    await vi.advanceTimersByTimeAsync(1_000);
+    focus.mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(5_000);
+    vi.useRealTimers();
+    const returned = new BroadcastChannel(IDENTITY_RETURN_CHANNEL);
+    returned.postMessage("w-1");
+    returned.close();
+    expect(await pending).toBe("sealed.w-1");
   });
 
   it("회원 서비스가 시작하지 못하면 창을 닫아요", async () => {
