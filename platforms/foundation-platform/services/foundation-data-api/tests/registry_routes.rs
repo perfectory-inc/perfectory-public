@@ -62,7 +62,8 @@ fn write_copy(path: &std::path::Path, more: &str) -> Outcome {
     let copy = duckdb::Connection::open(path)?;
     copy.execute_batch(
         "CREATE TABLE parcel_codes AS SELECT * FROM (VALUES \
-           ('9999910101100010000', 'p1'), ('9999910101100020000', 'p2')) AS t(pnu, place_id); \
+           ('9999910101100010000', 'p1', NULL::DOUBLE, NULL::DOUBLE), \
+           ('9999910101100020000', 'p2', 37.2::DOUBLE, 127.123457::DOUBLE)) AS t(pnu, place_id, lat, lon); \
          CREATE TABLE place_current AS SELECT * FROM (VALUES \
            ('parcel', '99', 'p1', 'current', '9999910101100010000', NULL, 3), \
            ('parcel', '99', 'p2', 'current', '9999910101100020000', NULL, 2), \
@@ -141,11 +142,30 @@ async fn a_place_answers_with_its_code_history_and_its_document() -> Outcome {
         .as_str()
         .ok_or("no document")?
         .ends_with("/9999910101100020000"));
+    assert_eq!(
+        (&place["lat"], &place["lon"]),
+        (&serde_json::json!(37.2), &serde_json::json!(127.123457))
+    );
+    let (_, _, pointless) = get(&app, "/v1/places/p1").await?;
+    assert!(pointless["lat"].is_null() && pointless["lon"].is_null());
     let (status, _, redirected) = get(&app, "/v1/places/p3").await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(redirected["redirect_to"], "p1");
     assert!(redirected["document"].is_null());
+    assert!(redirected["lat"].is_null());
     assert_eq!(get(&app, "/v1/places/none").await?.0, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+/// The service is deployed before the copy is written with the points.
+#[tokio::test]
+async fn a_place_of_a_copy_without_points_answers_without_one() -> Outcome {
+    let (app, _dir) = service_with(
+        "ALTER TABLE parcel_codes DROP COLUMN lat; ALTER TABLE parcel_codes DROP COLUMN lon;",
+    )?;
+    let (status, _, place) = get(&app, "/v1/places/p2").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert!(place["lat"].is_null() && place["lon"].is_null());
     Ok(())
 }
 

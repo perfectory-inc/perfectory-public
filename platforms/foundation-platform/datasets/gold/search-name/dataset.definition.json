@@ -26,13 +26,14 @@
       "id": "search_name_index_sync",
       "dagster_group": "gold",
       "started_by": "inputs",
-      "description": "The text search index: the publisher's sync-search-names reads the rows gold.search_name appended after the version the index records it applied and moves them into Meilisearch — a moved name is added or replaced, a removal marker deletes it — then records the new version in the index itself; with no record (a new engine) it builds the whole index aside and swaps it in. The data API task's init runs the same subcommand on an empty engine (infra/aws data-api.tf), so the index has one writer path. Its scope is the data API task's; it also writes the task's DuckDB copy of that scope (registry, places by the one PNU-to-place rule, regions, road numbers) into the work store when the snapshots it is written from moved (contract data_api.copy_prefix). An attended run narrows to one 시도 with the run tag perfectory-platform/sido.",
+      "description": "The text search index: the publisher's sync-search-names reads the rows gold.search_name appended after the version the index records it applied and moves them into Meilisearch — a moved name is added or replaced, a removal marker deletes it — then records the new version in the index itself; with no record (a new engine) it builds the whole index aside and swaps it in. The data API task's init runs the same subcommand on an empty engine (infra/aws data-api.tf), so the index has one writer path. Its scope is the data API task's; it also writes the task's DuckDB copy of that scope (registry, places by the one PNU-to-place rule, regions, road numbers, the parcels' marker points) into the work store when the snapshots it is written from moved (contract data_api.copy_prefix). An attended run narrows to one 시도 with the run tag perfectory-platform/sido.",
       "pipeline_graph_edges": [
         "gold-search-name-to-search-name-index",
         "gold-place-id-registry-to-search-name-index",
         "gold-place-id-bridge-to-search-name-index",
         "silver-legal-dong-code-current-to-search-name-index",
-        "silver-juso-road-address-to-search-name-index"
+        "silver-juso-road-address-to-search-name-index",
+        "gold-parcel-marker-to-search-name-index"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -181,6 +182,14 @@
       "status": "implemented",
       "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"],
       "description": "도로마다 건물번호와 그 건물이 선 필지를 사본에 싣는다 — 도로명 검색이 읽는다."
+    },
+    {
+      "from": "gold-parcel-marker",
+      "to": "search-name-index",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"],
+      "description": "필지마다 저장해 둔 마커 점을 사본의 필지 코드 표에 싣는다 — 장소 조회(GET /v1/places)가 좌표로 답한다."
     }
   ]
 }

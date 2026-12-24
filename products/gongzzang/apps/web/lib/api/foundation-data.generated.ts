@@ -225,6 +225,16 @@ export interface components {
             document?: string | null;
             /** @description Every version the registry appended, oldest first: its code history. */
             history: components["schemas"]["PlaceVersion"][];
+            /**
+             * Format: double
+             * @description A current parcel's latitude (WGS 84): the point inside it a map marker stands on; none when it has none.
+             */
+            lat?: number | null;
+            /**
+             * Format: double
+             * @description The longitude of that point.
+             */
+            lon?: number | null;
             /** @description The place's id. */
             place_id: string;
             /** @description The place it became, when redirected. */
