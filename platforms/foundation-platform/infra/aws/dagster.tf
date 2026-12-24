@@ -293,7 +293,7 @@ locals {
     webserver = {
       command = ["dagster-webserver", "-h", "0.0.0.0", "-p", "3000", "-w", local.dagster.workspace]
       healthCheck = {
-        command     = ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/server_info', timeout=5)"]
+        command     = ["CMD", "bash", "-c", format(local.http_health, 3000, "/server_info")]
         interval    = 30
         timeout     = 10
         retries     = 3
