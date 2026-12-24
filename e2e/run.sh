@@ -234,17 +234,22 @@ INSERT INTO credential SELECT id, 'password', '{json.dumps(cost)}',
                               '{json.dumps({**encoded, "additionalParameters": {}})}' FROM user_entity;""")
 PY
 once member-import | jq -e 'if .imported == 2 and .passwords == 2 then . else error end'
-# How the login server keeps the two members' passwords now: a stored password's way alone is read, never the rest.
+# What the login server holds of the two members, by the numbers the member store gave them: how each one's password is
+# kept now (its way alone is read, never the rest), and that nothing it was ever told names a person.
+old_members() { compose exec -T db psql --no-psqlrc --set ON_ERROR_STOP=1 -At -U "$DB_ADMIN" "$@"; }
+OLD_NUMBERS="$(old_members -d foundation -c "SELECT string_agg(zitadel_sub, ',') FROM member.member JOIN member.gongzzang_import USING (member_id)")"
 kept_as() {
-  local ways
-  ways="$(compose exec -T db psql --no-psqlrc --set ON_ERROR_STOP=1 -At -U "$DB_ADMIN" -d zitadel --set login="$OLD_LOGIN" --set unconfirmed="$OLD_UNCONFIRMED" <<'SQL'
+  local ways named
+  ways="$(old_members -d zitadel --set numbers="$OLD_NUMBERS" <<'SQL'
 SELECT string_agg(way, ' ') FROM (
   SELECT DISTINCT ON (aggregate_id) split_part(payload ->> 'encodedHash', '$', 2) AS way FROM eventstore.events2
-  WHERE aggregate_type = 'user' AND payload ->> 'encodedHash' <> '' AND aggregate_id IN (
-    SELECT aggregate_id FROM eventstore.events2 WHERE aggregate_type = 'user' AND payload ->> 'userName' IN (:'login', :'unconfirmed'))
+  WHERE aggregate_type = 'user' AND payload ->> 'encodedHash' <> '' AND aggregate_id = ANY (string_to_array(:'numbers', ','))
   ORDER BY aggregate_id, sequence DESC) newest;
 SQL
   )"
+  named="$(old_members -d zitadel <<<"SELECT count(*) FROM eventstore.events2 WHERE payload::text ~ 'old\.(member|unconfirmed)|길동|길순|synthetic-ci|010-?0000-?000|00000000-0000-4000-8000'")"
+  echo "events of the login server that name an old member: $named"
+  [[ "$named" == 0 ]]
   echo "the old members' passwords are kept as: $ways"
   [[ "$ways" == "$1 $1" ]]
 }
