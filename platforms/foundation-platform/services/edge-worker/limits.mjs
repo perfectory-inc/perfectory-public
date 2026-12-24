@@ -1,8 +1,9 @@
-// The per-visitor limits of the edge Workers (r2-connections.contract.json visitor_rate_limit, W139b), derived from
+// The per-address limits of the edge Workers (r2-connections.contract.json visitor_rate_limit, W139b), derived from
 // the load test's model of one visitor (load-test.contract.json flows.journey) so they follow it. The Workers'
 // Wrangler renderers write them into each Worker's rate limiting binding.
 
-/// { tiles, by_pnu }: what one period allows a visitor at a tile Worker and at a by-PNU Worker.
+/// { tiles, by_pnu }: what one period allows an address at a tile Worker and at a by-PNU Worker: its visitors_per_address
+/// visitors, each at their fastest.
 export function visitorLimits(load, policy) {
   const journey = load.flows.journey;
   const side = 2 * journey.viewport_radius + 1;
@@ -14,7 +15,8 @@ export function visitorLimits(load, policy) {
   // One parcel click: the parcel, the panel lanes and the building, as often as the shortest think time allows.
   const perClick = 1 + journey.parcel_lanes.length + (journey.building ? 1 : 0);
   const clicks = Math.ceil(policy.period_seconds / journey.think_seconds[0]);
-  return { tiles: journey.units.length * perUnit, by_pnu: perClick * clicks };
+  const visitors = policy.visitors_per_address;
+  return { tiles: visitors * journey.units.length * perUnit, by_pnu: visitors * perClick * clicks };
 }
 
 /// The binding a gateway block's Worker gets (Wrangler `ratelimits`), its limit by the gateway's kind.
