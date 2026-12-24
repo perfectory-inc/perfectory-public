@@ -13,11 +13,18 @@ use foundation_shared_kernel::ids::IngestionRunId;
 use sqlx::PgPool;
 use uuid::Uuid;
 
+/// The last thing an item gave.
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct Given {
+    fingerprint: String,
+    at: DateTime<Utc>,
+}
+
 /// What one Bronze source has given, as this run found it and has added to it.
 pub struct Seen {
     ledger: Option<PgPool>,
     source: String,
-    items: BTreeMap<String, String>,
+    items: BTreeMap<String, Given>,
     last_landed: Option<String>,
 }
 
@@ -54,8 +61,8 @@ impl Seen {
         .execute(ledger)
         .await
         .with_context(|| format!("failed to fill collect.seen of {source} from Bronze"))?;
-        let items = sqlx::query_as::<_, (String, String)>(
-            "SELECT DISTINCT ON (item) item, fingerprint
+        let items = sqlx::query_as::<_, (String, String, DateTime<Utc>)>(
+            "SELECT DISTINCT ON (item) item, fingerprint, seen_at
                FROM collect.seen
               WHERE source = $1
               ORDER BY item, seen_at DESC, id DESC",
@@ -76,7 +83,10 @@ impl Seen {
         Ok(Self {
             ledger: Some(ledger.clone()),
             source: source.to_owned(),
-            items: items.into_iter().collect(),
+            items: items
+                .into_iter()
+                .map(|(item, fingerprint, at)| (item, Given { fingerprint, at }))
+                .collect(),
             last_landed,
         })
     }
@@ -84,7 +94,13 @@ impl Seen {
     /// The last fingerprint of `item`; none when it was never seen.
     #[must_use]
     pub fn get(&self, item: &str) -> Option<&str> {
-        self.items.get(item).map(String::as_str)
+        self.items.get(item).map(|given| given.fingerprint.as_str())
+    }
+
+    /// When `item` gave its last fingerprint.
+    #[must_use]
+    pub fn when(&self, item: &str) -> Option<DateTime<Utc>> {
+        self.items.get(item).map(|given| given.at)
     }
 
     /// The last fingerprint of the greatest item whose name starts with `prefix`.
@@ -94,7 +110,7 @@ impl Seen {
             .range(prefix.to_owned()..)
             .take_while(|(item, _)| item.starts_with(prefix))
             .last()
-            .map(|(_, fingerprint)| fingerprint.as_str())
+            .map(|(_, given)| given.fingerprint.as_str())
     }
 
     /// The item that landed last.
@@ -154,7 +170,11 @@ impl Seen {
             .await
             .with_context(|| format!("failed to record {item} of {} as seen", self.source))?;
         }
-        self.items.insert(item.to_owned(), fingerprint.to_owned());
+        let given = Given {
+            fingerprint: fingerprint.to_owned(),
+            at,
+        };
+        self.items.insert(item.to_owned(), given);
         Ok(())
     }
 }

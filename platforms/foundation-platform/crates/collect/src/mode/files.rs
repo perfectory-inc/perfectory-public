@@ -7,7 +7,6 @@ use chrono::NaiveDate;
 use crate::{
     bronze::Bronze,
     http::Http,
-    seen::Seen,
     source::{Source, Task, Whole},
     spec::FileFormat,
 };
@@ -49,7 +48,7 @@ pub struct Current<S> {
 
 #[async_trait]
 impl<S: Shelf> Source for Current<S> {
-    async fn plan(&self, _seen: &Seen, http: &Http) -> anyhow::Result<Vec<Task>> {
+    async fn plan(&self, _held: &Bronze<'_>, http: &Http) -> anyhow::Result<Vec<Task>> {
         Ok(vec![Task(self.shelf.current(http).await?)])
     }
 
@@ -84,9 +83,9 @@ pub struct Earlier<S> {
 
 #[async_trait]
 impl<S: Shelf> Source for Earlier<S> {
-    async fn plan(&self, seen: &Seen, http: &Http) -> anyhow::Result<Vec<Task>> {
+    async fn plan(&self, held: &Bronze<'_>, http: &Http) -> anyhow::Result<Vec<Task>> {
         let mut keys = self.shelf.earlier(http).await?;
-        keys.retain(|key| seen.get(key).is_none());
+        keys.retain(|key| held.seen.get(key).is_none());
         keys.truncate(self.per_run);
         Ok(keys.into_iter().map(Task).collect())
     }

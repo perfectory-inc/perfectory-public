@@ -60,6 +60,10 @@ impl Rig {
         })
     }
 
+    async fn regions(&self, seen: Seen) -> anyhow::Result<Regions> {
+        regions_of(&self.spec, seen, &self.ledger, &self.storage, Utc::now()).await
+    }
+
     /// One run at `at` against a site that answers `changes` and `table`: whether each was asked, and what failed.
     async fn run(&mut self, at: &str, changes: &str, table: &str) -> anyhow::Result<(usize, bool)> {
         self.server.reset().await;
@@ -190,4 +194,53 @@ fn the_day_asked_from_is_the_site_s_and_is_kept_a_week() -> anyhow::Result<()> {
     assert_eq!(from(Some("2099-01-24 digest")), "2099-01-24");
     assert_eq!(from(Some("2099-01-23 digest")), "2099-01-30");
     Ok(())
+}
+
+#[tokio::test]
+async fn the_regions_are_the_last_landed_table_s() -> anyhow::Result<()> {
+    let mut rig = Rig::new().await?;
+    let none = Seen::nothing("codegokr__legal_dong_code");
+    assert!(rig.regions(none).await.is_err(), "no table was received");
+    // One code of the 시군구 level and a 동 of it.
+    let table = page(100_000..100_002, "09:00")?;
+    rig.run("2026-10-29T00:10:00Z", &page(0..1, "09:00")?, &table)
+        .await?;
+    let seen = rig.seen.take().context("the run before")?;
+    assert_eq!(rig.regions(seen).await?.sigungu, ["99001"]);
+    Ok(())
+}
+
+#[test]
+fn a_si_with_gu_is_asked_by_its_gu() {
+    let named = |region_cd: &str, full_name: &str, status: &str| CodeRow {
+        region_cd: region_cd.to_owned(),
+        full_name: full_name.to_owned(),
+        status: status.to_owned(),
+        parent_cd: String::new(),
+        rank: String::new(),
+        created_date: String::new(),
+        abolished_date: String::new(),
+        last_work_date: String::new(),
+        lowest_name: String::new(),
+        jumin_cd: String::new(),
+        jijuk_cd: String::new(),
+    };
+    let rows = [
+        named("1100000000", "서울특별시", EXISTS), // 시도: not a 시군구
+        named("1168000000", "서울특별시 강남구", EXISTS),
+        named("1168010100", "서울특별시 강남구 역삼동", EXISTS), // a 동: not a 시군구
+        named("4111000000", "경기도 수원시", EXISTS),            // has 구
+        named("4111100000", "경기도 수원시 장안구", EXISTS),
+        named("4111300000", "경기도 수원시 권선구", EXISTS),
+        named("4115000000", "경기도 의정부시", EXISTS), // no 구
+        named("4672000000", "전라남도 장흥군", "폐지"), // abolished
+        named("3611000000", "세종특별자치시", EXISTS),
+        // A code prefix two 군 share names no 구: 증평군 is no 구 of 영동군, and both are asked.
+        named("4374000000", "충청북도 영동군", EXISTS),
+        named("4374500000", "충청북도 증평군", EXISTS),
+    ];
+    assert_eq!(
+        sigungu(&rows),
+        ["11680", "36110", "41111", "41113", "41150", "43740", "43745"]
+    );
 }

@@ -1,7 +1,7 @@
 //! The one way into Bronze: a source hands over what it received whole, and the object, its ledger row and its
 //! [`Seen`] row follow.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, io::BufRead as _, sync::Arc};
 
 use anyhow::{bail, Context as _};
 use chrono::{DateTime, NaiveDate, Utc};
@@ -12,9 +12,10 @@ use collection_application::{
     PublicDataBulkFileStorageLocationInput,
 };
 use collection_domain::{build_bronze_content_object_key, IngestionTrigger};
+use flate2::read::MultiGzDecoder;
 use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::ids::IngestionRunId;
-use serde_json::json;
+use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -114,6 +115,12 @@ impl<'a> Bronze<'a> {
         self.seen.get(&self.dataset.edition_id(id)).is_some()
     }
 
+    /// When the edition the provider calls `id` was last received.
+    #[must_use]
+    pub fn received_at(&self, id: &str) -> Option<DateTime<Utc>> {
+        self.seen.when(&self.dataset.edition_id(id))
+    }
+
     /// Whether the edition `id` is the one that landed last.
     #[must_use]
     pub fn landed_last(&self, id: &str) -> bool {
@@ -130,7 +137,7 @@ impl<'a> Bronze<'a> {
         let format = self.format_of(&bytes);
         let item = self.dataset.edition_id(id);
         let (operation, at) = (self.dataset.operation(), self.at);
-        let identity = self.file_identity(format);
+        let identity = self.identity(self.dataset.leaf(), format.extension());
         let source = self.spec.catalog_entry(self.dataset, at)?;
         let landing = Landing {
             source: &source,
@@ -174,7 +181,34 @@ impl<'a> Bronze<'a> {
         id: &str,
         format: FileFormat,
     ) -> anyhow::Result<Option<Vec<u8>>> {
-        let Some(sha256) = self.seen.get(&self.dataset.edition_id(id)) else {
+        let identity = self.identity(self.dataset.leaf(), format.extension());
+        self.object(&self.dataset.edition_id(id), identity).await
+    }
+
+    /// The lines [`Self::month`] landed last of `month`; none when it never did.
+    ///
+    /// # Errors
+    /// The store does not give them, or they are no text.
+    pub async fn month_lines(&self, month: &str) -> anyhow::Result<Option<Vec<String>>> {
+        let item = self.dataset.edition_id(month);
+        let identity = self.identity(item.clone(), "gz");
+        let Some(object) = self.object(&item, identity).await? else {
+            return Ok(None);
+        };
+        std::io::BufReader::new(MultiGzDecoder::new(object.as_slice()))
+            .lines()
+            .collect::<Result<_, _>>()
+            .map(Some)
+            .with_context(|| format!("failed to read the lines of {item}"))
+    }
+
+    /// The bytes `item` landed last under the key `identity` makes.
+    async fn object(
+        &self,
+        item: &str,
+        identity: PublicDataBulkFileIdentity,
+    ) -> anyhow::Result<Option<Vec<u8>>> {
+        let Some(sha256) = self.seen.get(item) else {
             return Ok(None);
         };
         let location =
@@ -182,22 +216,21 @@ impl<'a> Bronze<'a> {
                 source_slug: &self.spec.bronze_source(self.dataset)?,
                 ingest_date: self.at.date_naive(),
                 ingestion_run_id: IngestionRunId::new(Uuid::new_v4()),
-                identity: self.file_identity(format),
+                identity,
             })?;
         let key = build_bronze_content_object_key(&location.object_key, sha256)?;
         let bytes = self.storage.read_object_bytes(key.as_str()).await?;
         Ok(Some(bytes))
     }
 
-    /// The names every file of the dataset has in its key.
-    fn file_identity(&self, format: FileFormat) -> PublicDataBulkFileIdentity {
-        let leaf = self.dataset.leaf();
+    /// The names an object of the dataset has in its key.
+    fn identity(&self, id: String, extension: &str) -> PublicDataBulkFileIdentity {
         PublicDataBulkFileIdentity {
             operation: self.dataset.operation(),
             provider_file_period: None,
             provider_snapshot_date: Some(self.at.date_naive()),
-            provider_file_name: format!("{leaf}.{}", format.extension()),
-            provider_file_id: leaf,
+            provider_file_name: format!("{id}.{extension}"),
+            provider_file_id: id,
             provider_updated_at: None,
         }
     }
@@ -215,15 +248,41 @@ impl<'a> Bronze<'a> {
     /// A line holds a newline, or the ledger or the store refuses.
     pub async fn pass(&mut self, id: &str, lines: &[String], _whole: Whole) -> anyhow::Result<()> {
         let item = self.dataset.edition_id(id);
-        let (leaf, operation) = (self.dataset.leaf(), self.dataset.operation());
+        let params = json!({ "pass": item });
+        self.lines(&item, self.dataset.leaf(), params, lines).await
+    }
+
+    /// Lands every answer's line of one month (`YYYYMM`) in one gzip JSON Lines object, named by the dataset and the month.
+    ///
+    /// # Errors
+    /// As [`Self::pass`].
+    pub async fn month(
+        &mut self,
+        month: &str,
+        lines: &[String],
+        _whole: Whole,
+    ) -> anyhow::Result<()> {
+        let item = self.dataset.edition_id(month);
+        self.lines(&item, item.clone(), json!({ "deal_ymd": month }), lines)
+            .await
+    }
+
+    async fn lines(
+        &mut self,
+        item: &str,
+        file_id: String,
+        params: JsonValue,
+        lines: &[String],
+    ) -> anyhow::Result<()> {
+        let operation = self.dataset.operation();
         let mut objects = JsonLinesWriter::new(
             LineObjects {
                 source: self.spec.catalog_entry(self.dataset, self.at)?,
                 operation: &operation,
                 collected_at: self.at,
-                file_id: Box::new(|_| leaf.clone()),
+                file_id: Box::new(|_| file_id.clone()),
                 content_qualified: true,
-                params: Box::new(|| json!({ "pass": item })),
+                params: Box::new(|| params.clone()),
             },
             Target::Live {
                 uow: self.ledger,
@@ -233,10 +292,10 @@ impl<'a> Bronze<'a> {
         objects.push_group(lines).await?;
         let landed = objects.finish().await?;
         let [object] = landed.as_slice() else {
-            bail!("{item} landed as {} objects: a pass is one", landed.len());
+            bail!("{item} landed as {} objects: it is one", landed.len());
         };
         let run = object.run_id.context("a live object names its run")?;
-        self.saw(&item, &object.checksum_sha256, run, object.new)
+        self.saw(item, &object.checksum_sha256, run, object.new)
             .await
     }
 

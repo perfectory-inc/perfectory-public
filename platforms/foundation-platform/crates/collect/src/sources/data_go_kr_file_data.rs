@@ -60,7 +60,7 @@ pub fn of_dataset(dataset: &Dataset) -> anyhow::Result<Vec<Box<dyn Source>>> {
             },
             max_pages: pages.max_pages,
         })],
-        Mode::Releases(_) | Mode::Table(_) => bail!("{} is no file data", dataset.slug),
+        _ => bail!("{} is no file data", dataset.slug),
     })
 }
 

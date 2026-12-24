@@ -5,19 +5,27 @@
 //! day, reads the whole table, which lands when its rows are not the landed table's: two answers never share their bytes,
 //! each carries the time it was made.
 
-use anyhow::{bail, Context as _};
+use std::collections::BTreeMap;
+
+use anyhow::{bail, ensure, Context as _};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, NaiveDate, Utc};
-use foundation_publisher_core::legal_dong_table::{CodeRow, FullTableContract};
+use collection_application::ports::BronzeIngestUnitOfWork;
+use foundation_outbox::{
+    object_storage::{R2ObjectStorage, R2ObjectStorageConfig},
+    ObjectStorageService,
+};
+use foundation_publisher_core::legal_dong_table::{CodeRow, FullTableContract, EXISTS};
 use reqwest::header::{HeaderMap, COOKIE, REFERER, SET_COOKIE};
 use sha2::{Digest as _, Sha256};
+use sqlx::PgPool;
 
 use crate::{
     bronze::Bronze,
     http::Http,
     seen::Seen,
     source::{Source, Task, Whole},
-    spec::{Changes, Dataset, FileFormat, Mode, Table},
+    spec::{Changes, Dataset, FileFormat, Mode, Spec, Table},
 };
 
 /// This source's description.
@@ -25,6 +33,81 @@ pub const SOURCE: &str = include_str!("../../../../datasets/sources/code-go-kr/s
 
 /// The item that keeps the day last asked from and the digest of its answer, once the whole table was read.
 const CONFIRMED: &str = "changes-confirmed";
+
+const LEGAL_DONG: &str = "legal_dong_code";
+
+/// The regions a source is asked one by one: the 시군구 of the last 법정동 table received.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Regions {
+    /// Their codes' first five digits, in order.
+    pub sigungu: Vec<String>,
+}
+
+impl Regions {
+    /// What tells one list from another.
+    #[must_use]
+    pub fn digest(&self) -> String {
+        format!("{:x}", Sha256::digest(self.sigungu.join(",")))
+    }
+}
+
+/// The regions as Bronze holds them, read with the lane's read-only key.
+///
+/// # Errors
+/// No table was received, the ledger or the store refuses, or the table names no 시군구.
+pub async fn regions(
+    pool: &PgPool,
+    ledger: &dyn BronzeIngestUnitOfWork,
+    at: DateTime<Utc>,
+) -> anyhow::Result<Regions> {
+    let spec = Spec::of(SOURCE)?;
+    let seen = Seen::load(pool, &spec.bronze_source(&spec.datasets[LEGAL_DONG])?).await?;
+    let store = R2ObjectStorage::from_config(R2ObjectStorageConfig::lakehouse_reader_from_env()?);
+    regions_of(&spec, seen, ledger, &store, at).await
+}
+
+async fn regions_of(
+    spec: &Spec,
+    seen: Seen,
+    ledger: &dyn BronzeIngestUnitOfWork,
+    store: &dyn ObjectStorageService,
+    at: DateTime<Utc>,
+) -> anyhow::Result<Regions> {
+    let dataset = &spec.datasets[LEGAL_DONG];
+    let table = Bronze::new(spec, dataset, seen, ledger, store, at)
+        .landed_bytes(&dataset.leaf(), FileFormat::Html)
+        .await?
+        .context("no 법정동 table was received")?;
+    let sigungu = sigungu(&FullTableContract::compiled()?.parse(text(&table)?)?);
+    ensure!(!sigungu.is_empty(), "the 법정동 table names no 시군구");
+    Ok(Regions { sigungu })
+}
+
+/// The codes that exist at the 시군구 level (their last five digits zero, the 시군구 part not), except a 시 whose 구 are
+/// listed (`41110` 수원시, when `41111` 장안구 is). A 구 is told by its name, the 시's and one more word, not by a shared
+/// prefix: `43745` 증평군 is no 구 of `43740` 영동군.
+fn sigungu(rows: &[CodeRow]) -> Vec<String> {
+    let sigungu: BTreeMap<&str, &str> = rows
+        .iter()
+        .filter(|row| {
+            row.status == EXISTS
+                && row.region_cd.len() == 10
+                && row.region_cd.ends_with("00000")
+                && &row.region_cd[2..5] != "000"
+        })
+        .map(|row| (&row.region_cd[..5], row.full_name.trim()))
+        .collect();
+    let has_gu = |si: &str| {
+        sigungu
+            .values()
+            .any(|name| name.strip_prefix(si).is_some_and(|gu| gu.starts_with(' ')))
+    };
+    sigungu
+        .iter()
+        .filter(|(_, name)| !has_gu(name))
+        .map(|(code, _)| (*code).to_owned())
+        .collect()
+}
 
 /// The source of `dataset`.
 ///
@@ -41,7 +124,7 @@ struct LegalDong(Table);
 
 #[async_trait]
 impl Source for LegalDong {
-    async fn plan(&self, _seen: &Seen, _http: &Http) -> anyhow::Result<Vec<Task>> {
+    async fn plan(&self, _held: &Bronze<'_>, _http: &Http) -> anyhow::Result<Vec<Task>> {
         Ok(vec![Task(self.0.file.clone())])
     }
 

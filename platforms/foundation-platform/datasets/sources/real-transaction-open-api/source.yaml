@@ -1,0 +1,101 @@
+# 국토교통부 실거래가 12종 OpenAPI: 무엇을 받는가. 어떻게 묻는지는 crates/collect/src/sources/real_transaction.rs 에,
+# 받은 것을 표로 읽는 법은 옆의 data-go-kr-rtms.contract.json 에, 종마다 첫 달은 ../rt-molit/rt-molit-real-transaction.contract.json 에 있다.
+provider: data.go.kr
+base_url: https://apis.data.go.kr/1613000
+user_agent: perfectory-foundation-rtms/1
+request_timeout_seconds: 60
+months:
+  # API 가 주는 가장 큰 쪽. 시군구 한 달은 거의 한 번에 온다.
+  page_rows: 1000
+  asked_again:
+    # 신고는 계약 뒤 30일 안에 오고, 해제의 31% 도 30일 안이다.
+    - { up_to_months: 2, every_days: 1 }
+    # 해제의 99% 가 354일 안에 온다.
+    - { up_to_months: 12, every_days: 7 }
+    # 잰 것 가운데 가장 늦은 해제가 442일 뒤였다.
+    - { up_to_months: 24, every_days: 30 }
+datasets:
+  real_transaction_industrial_trade:
+    name_ko: 공장창고 실거래가
+    institution_ko: 국토교통부
+    published: daily
+    mode:
+      months:
+        path: /RTMSDataSvcInduTrade/getRTMSDataSvcInduTrade
+  real_transaction_land_trade:
+    name_ko: 토지 실거래가
+    institution_ko: 국토교통부
+    published: daily
+    mode:
+      months:
+        path: /RTMSDataSvcLandTrade/getRTMSDataSvcLandTrade
+  real_transaction_commercial_trade:
+    name_ko: 상업업무용 실거래가
+    institution_ko: 국토교통부
+    published: daily
+    mode:
+      months:
+        path: /RTMSDataSvcNrgTrade/getRTMSDataSvcNrgTrade
+  real_transaction_apartment_trade:
+    name_ko: 아파트 매매 실거래가
+    institution_ko: 국토교통부
+    published: daily
+    mode:
+      months:
+        path: /RTMSDataSvcAptTradeDev/getRTMSDataSvcAptTradeDev
+  real_transaction_apartment_rent:
+    name_ko: 아파트 전월세 실거래가
+    institution_ko: 국토교통부
+    published: daily
+    mode:
+      months:
+        path: /RTMSDataSvcAptRent/getRTMSDataSvcAptRent
+  real_transaction_apartment_presale:
+    name_ko: 아파트 분양권전매 실거래가
+    institution_ko: 국토교통부
+    published: daily
+    mode:
+      months:
+        path: /RTMSDataSvcSilvTrade/getRTMSDataSvcSilvTrade
+  real_transaction_officetel_trade:
+    name_ko: 오피스텔 매매 실거래가
+    institution_ko: 국토교통부
+    published: daily
+    mode:
+      months:
+        path: /RTMSDataSvcOffiTrade/getRTMSDataSvcOffiTrade
+  real_transaction_officetel_rent:
+    name_ko: 오피스텔 전월세 실거래가
+    institution_ko: 국토교통부
+    published: daily
+    mode:
+      months:
+        path: /RTMSDataSvcOffiRent/getRTMSDataSvcOffiRent
+  real_transaction_row_house_trade:
+    name_ko: 연립다세대 매매 실거래가
+    institution_ko: 국토교통부
+    published: daily
+    mode:
+      months:
+        path: /RTMSDataSvcRHTrade2/getRTMSDataSvcRHTrade2
+  real_transaction_row_house_rent:
+    name_ko: 연립다세대 전월세 실거래가
+    institution_ko: 국토교통부
+    published: daily
+    mode:
+      months:
+        path: /RTMSDataSvcRHRent/getRTMSDataSvcRHRent
+  real_transaction_detached_house_trade:
+    name_ko: 단독다가구 매매 실거래가
+    institution_ko: 국토교통부
+    published: daily
+    mode:
+      months:
+        path: /RTMSDataSvcSHTrade/getRTMSDataSvcSHTrade
+  real_transaction_detached_house_rent:
+    name_ko: 단독다가구 전월세 실거래가
+    institution_ko: 국토교통부
+    published: daily
+    mode:
+      months:
+        path: /RTMSDataSvcSHRent/getRTMSDataSvcSHRent

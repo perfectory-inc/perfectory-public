@@ -36,6 +36,7 @@ pub mod bronze_object_members;
 pub mod bronze_object_storage;
 pub mod bulk_streaming_bronze;
 pub mod content_spool;
+pub mod data_go_kr;
 pub mod http;
 pub mod lane;
 pub mod mode;

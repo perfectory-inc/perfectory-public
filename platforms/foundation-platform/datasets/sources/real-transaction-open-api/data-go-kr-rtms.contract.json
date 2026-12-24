@@ -1,5 +1,5 @@
 {
-  "$comment": "Owner decision 2026-11-28: the 12 kinds of 국토교통부 실거래가 come from the data.go.kr RTMS OpenAPI, the one channel, on AWS. Read by collect-data-go-kr-rtms (services/foundation-outbox-publisher/src/data_go_kr_rtms_collect.rs, compiled in). The unit is one (kind, 계약 달) nationwide: every LAWD_CD and page of that month, written as one Bronze object only when every call answered, so Silver keeps its whole-month rule. When a month is asked again and which kind's old history goes first are refresh_tiers and priority; how many recent months every kind fills first and each kind's first month are read from rt-molit-real-transaction.contract.json (recent_history_months, each dataset's first_month), which the served document reads too. Values the first live call confirms (after the data.go.kr maintenance that ends 2026-11-30 06:00 KST): the operation paths, result_codes and the JSON answer (result_type). Each kind's API asks at its own adaptive rate and uses the provider's whole quota: no spacing and no share of our own; the operating account's approved 1,000,000 calls a KST day per API (owner 2026-11-28) is read from the gateway's X-RateLimit fields and its quota answer, not restated here.",
+  "$comment": "How the items of the data.go.kr RTMS OpenAPI, the one channel of the 12 kinds of 국토교통부 실거래가 (owner decision 2026-11-28), become rows. What is asked and when a month is asked again is source.yaml beside this file. A Bronze object is one (kind, 계약 달) nationwide, landed only when every 시군구 answered to its last page, so the Silver load keeps its whole-month rule.",
   "version": 1,
   "silver": {
     "$comment": "How a page item becomes a row of silver.real_transaction (W101c, coordinator 2026-12-02: Silver reads the API Bronze). The item's fields take the bulk export's header names (rt-molit-real-transaction.contract.json; rt_molit_silver_stage/columns.sql maps those to the Silver columns), so one reader of names, lots and placement serves both sources. 시군구 is the full name the 법정동 code snapshot gives the item's 시군구 code (sigungu_field + '00000') followed by its umdNm; the placement's address_codes resolves it as it resolves the export's 시군구, and an item whose 시군구 code or full name the snapshot does not hold is rejected with that reason (never dropped). 계약년월 is year_field and month_field, 계약일 day_field. rent_kind: 전월세구분, which the API does not carry, is 전세 when monthlyRent is 0 and 월세 otherwise (the export's 월세금 is 0 for every 전세 row). What the API lacks stays empty: 도로조건, the road name of every kind but the apartments', the apartment rent's 주택유형, the detached house rent's 번지. Measured 2026-12-02 (W101c, read-only) on the 2026-10 objects: every item of 11 kinds named a full name of the code.go.kr table.",
@@ -194,82 +194,6 @@
         "dealingGbn": "거래유형",
         "estateAgentSggNm": "중개사소재지"
       }
-    }
-  },
-  "base_url": "https://apis.data.go.kr/1613000",
-  "user_agent": "perfectory-foundation-rtms/1",
-  "result_type": "json",
-  "result_codes": {
-    "ok": "000",
-    "no_data": "03"
-  },
-  "page_size": 1000,
-  "page_size_reason": "the largest page the RTMS API serves; one call per 시군구 for most months",
-  "request_timeout_seconds": 60,
-  "history_from_month": "2006-01",
-  "history_reason": "The earliest 계약 달 this channel asks (owner 2026-11-28, D1 ii): the whole history again by API, so Silver reads only this source; the export's Bronze stays as frozen raw history (append-only, not read). The collector takes the later of this and a kind's first_month, so each kind starts at its own first month.",
-  "districts": {
-    "source_prefix": "bronze/source=codegokr__legal_dong_code/",
-    "reason": "The 시군구 a month is asked for: the active 5-digit codes of the newest code.go.kr 법정동 table in Bronze, read by the same parser the reference table's load uses (legal_dong_code_snapshot_stage::FullTableContract), until the legal-dong component is on the Lakekeeper catalog. A 시 whose 구 are listed is asked by its 구."
-  },
-  "refresh_tiers": [
-    {"max_age_months": 2, "every_days": 1, "reason": "this month and the two before: reports arrive within 30 days of the contract, and 31% of cancellations within 30 days (810 measured)"},
-    {"max_age_months": 12, "every_days": 7, "reason": "cancellations: p99 354 days after the contract"},
-    {"max_age_months": 24, "every_days": 30, "reason": "the latest cancellation measured came 442 days after the contract"}
-  ],
-  "priority": [
-    "real_transaction_industrial_trade",
-    "real_transaction_land_trade",
-    "real_transaction_commercial_trade"
-  ],
-  "kinds": {
-    "real_transaction_industrial_trade": {
-      "service": "RTMSDataSvcInduTrade",
-      "operation": "getRTMSDataSvcInduTrade"
-    },
-    "real_transaction_land_trade": {
-      "service": "RTMSDataSvcLandTrade",
-      "operation": "getRTMSDataSvcLandTrade"
-    },
-    "real_transaction_commercial_trade": {
-      "service": "RTMSDataSvcNrgTrade",
-      "operation": "getRTMSDataSvcNrgTrade"
-    },
-    "real_transaction_apartment_trade": {
-      "service": "RTMSDataSvcAptTradeDev",
-      "operation": "getRTMSDataSvcAptTradeDev"
-    },
-    "real_transaction_apartment_rent": {
-      "service": "RTMSDataSvcAptRent",
-      "operation": "getRTMSDataSvcAptRent"
-    },
-    "real_transaction_apartment_presale": {
-      "service": "RTMSDataSvcSilvTrade",
-      "operation": "getRTMSDataSvcSilvTrade"
-    },
-    "real_transaction_officetel_trade": {
-      "service": "RTMSDataSvcOffiTrade",
-      "operation": "getRTMSDataSvcOffiTrade"
-    },
-    "real_transaction_officetel_rent": {
-      "service": "RTMSDataSvcOffiRent",
-      "operation": "getRTMSDataSvcOffiRent"
-    },
-    "real_transaction_row_house_trade": {
-      "service": "RTMSDataSvcRHTrade2",
-      "operation": "getRTMSDataSvcRHTrade2"
-    },
-    "real_transaction_row_house_rent": {
-      "service": "RTMSDataSvcRHRent",
-      "operation": "getRTMSDataSvcRHRent"
-    },
-    "real_transaction_detached_house_trade": {
-      "service": "RTMSDataSvcSHTrade",
-      "operation": "getRTMSDataSvcSHTrade"
-    },
-    "real_transaction_detached_house_rent": {
-      "service": "RTMSDataSvcSHRent",
-      "operation": "getRTMSDataSvcSHRent"
     }
   }
 }
