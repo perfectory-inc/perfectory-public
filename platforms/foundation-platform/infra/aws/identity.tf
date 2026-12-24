@@ -101,9 +101,6 @@ locals {
     { name = "ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_THREADS", value = "1" },
     { name = "ZITADEL_SAML_DEFAULTLOGINURLV2", value = "${local.identity_service.login_path}/login?samlRequest=" },
   ]
-  # The three containers share a quarter vCPU and each check starts a program of its own (Zitadel's alone took 3 s at that
-  # size, 2026-12-24), so one that meets a password check is waited for longer than the common 5 seconds.
-  identity_health_check = merge(local.health_check, { timeout = 10 })
   # A migration may build an index for longer than the login's statement_timeout (identity-bootstrap.sql). The value is
   # libpq's options, taken as is into Zitadel's connection string: no space in it.
   zitadel_migrates = [{ name = "ZITADEL_DATABASE_POSTGRES_OPTIONS", value = "-cstatement_timeout=0" }]
@@ -605,8 +602,9 @@ resource "aws_ecs_task_definition" "identity" {
       secrets         = local.zitadel_secrets
       linuxParameters = { initProcessEnabled = true }
       # Its image holds the one program, whose only probe reads the database too (/debug/ready; v4.23.2 cmd/ready). A copy
-      # is replaced only after 150 seconds of it, so a database that is away for a moment does not take the service along.
-      healthCheck      = merge(local.identity_health_check, { command = ["CMD", "/app/zitadel", "ready"], startPeriod = 60, retries = 10 })
+      # is replaced only after 180 seconds of it, so a database that is away for a moment does not take the service along.
+      # Starting that program for one question takes a second of CPU (2026-12-24), so it is asked once a minute.
+      healthCheck      = merge(local.health_check, { command = ["CMD", "/app/zitadel", "ready"], interval = 60, timeout = 10, startPeriod = 60, retries = 3 })
       logConfiguration = local.identity_logs
     },
     {
@@ -631,7 +629,8 @@ resource "aws_ecs_task_definition" "identity" {
       dependsOn       = [{ containerName = "zitadel", condition = "HEALTHY" }]
       linuxParameters = { initProcessEnabled = true }
       # Itself only: /ready asks Zitadel, which asks the database. The sign-in proof below walks the rest before traffic.
-      healthCheck      = merge(local.identity_health_check, { command = ["CMD", "/usr/local/bin/node", "/app/healthcheck.mjs", "${local.identity_service.login_path}/healthy"], startPeriod = 30 })
+      # By the image's own wget: its healthcheck.mjs starts a Node for each question, sixty times the CPU.
+      healthCheck      = merge(local.health_check, { command = ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:${local.identity_service.login_port}${local.identity_service.login_path}/healthy"], startPeriod = 60 })
       logConfiguration = local.identity_logs
     },
     {
@@ -666,7 +665,7 @@ resource "aws_ecs_task_definition" "identity" {
       # cmd/cloudflared/tunnel/subcommands.go readyCommand). Without it the service was 1/1 with the tunnel unproven
       # (2026-12-08: the task ran for hours while cloudflared could not reach the edge), so the apply's steady state now
       # means the tunnel is up. The image is distroless: the binary by its path (the image's Dockerfile).
-      healthCheck      = merge(local.identity_health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
+      healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
       logConfiguration = local.identity_logs
     },
   ])
