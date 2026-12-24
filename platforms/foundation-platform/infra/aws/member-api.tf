@@ -461,6 +461,8 @@ resource "aws_ecs_task_definition" "member_api" {
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY", value = aws_kms_alias.member_contact.arn },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS", value = local.contact_keys_url },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_PAPERS", value = local.papers_url },
+        # An address read of a paper, looked for inside the VPC: at the edge a request's log would keep it.
+        { name = "FOUNDATION_PLATFORM_MEMBER_API_DATA_API_URL", value = local.internal_urls["data_api"] },
         # Each start sends synthetic papers and a claim a member's way, to the tax office's answer (paper_check.rs).
         { name = "FOUNDATION_PLATFORM_MEMBER_API_CHECK_PAPERS", value = "true" },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY", value = aws_kms_alias.member_lookup.arn },

@@ -17,7 +17,8 @@ use foundation_member_api::{
     erasure::{ErasureLedger, Record, Step},
     papers::{
         open::{self, Opener},
-        reader::{Line, TextReader, Word},
+        reader::{TextReader, Word},
+        rows::width,
         Area, PaperStore, Papers,
     },
     vault::MemberKeys,
@@ -31,6 +32,7 @@ pub fn papers(store: Arc<dyn PaperStore>, reader: Arc<dyn TextReader>) -> Papers
         store,
         opener: Opener::new(env!("CARGO_BIN_EXE_foundation-member-api").into()),
         reader,
+        confidence_floor: 90.0,
     }
 }
 
@@ -39,9 +41,39 @@ pub struct NoReader;
 
 #[async_trait]
 impl TextReader for NoReader {
-    async fn lines(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
+    async fn words(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Word>>> {
         anyhow::bail!("nothing is read here")
     }
+}
+
+/// The words of a page that says `rows`, one under another: each letter as wide as it is printed, each space of a row
+/// its own, so that more of them start a column.
+pub fn words(rows: &[&str]) -> Vec<Word> {
+    (0_u8..)
+        .zip(rows)
+        .flat_map(|(at, row)| {
+            let top = f32::from(at).mul_add(0.03, 0.1);
+            let mut left = 0.1;
+            let mut words = Vec::new();
+            for part in row.split(' ') {
+                let right = part.chars().map(width).sum::<f32>().mul_add(0.009, left);
+                if !part.is_empty() {
+                    words.push(Word {
+                        text: part.to_owned(),
+                        confidence: 99.0,
+                        corners: [
+                            (left, top),
+                            (right, top),
+                            (right, top + 0.015),
+                            (left, top + 0.015),
+                        ],
+                    });
+                }
+                left = right + 0.006;
+            }
+            words
+        })
+        .collect()
 }
 
 /// What was asked to be deleted: every paper of a member, or the one named.
@@ -360,11 +392,11 @@ impl Sheet {
     }
 
     /// What `page`, this sheet painted or not, still says.
-    fn read(&self, page: &RgbImage) -> Vec<Line> {
+    fn read(&self, page: &RgbImage) -> Vec<Word> {
         self.lines
             .iter()
-            .filter_map(|line| {
-                let words: Vec<Word> = Self::words(line)
+            .flat_map(|line| {
+                Self::words(line)
                     .iter()
                     .flat_map(|letters| {
                         let seen: Vec<_> = letters
@@ -376,15 +408,7 @@ impl Sheet {
                             .filter_map(|part| self.word(part))
                             .collect::<Vec<_>>()
                     })
-                    .collect();
-                let text: Vec<&str> = words.iter().map(|word| word.text.as_str()).collect();
-                (!words.is_empty()).then(|| Line {
-                    text: text.join(" "),
-                    confidence: 99.0,
-                    page: 1,
-                    words: words.clone(),
-                    ..Line::default()
-                })
+                    .collect::<Vec<_>>()
             })
             .collect()
     }
@@ -403,6 +427,7 @@ impl Sheet {
         }
         Some(Word {
             text: letters.iter().filter_map(|letter| letter.1).collect(),
+            confidence: 99.0,
             corners,
         })
     }
@@ -434,7 +459,7 @@ pub struct Reads(pub Vec<Sheet>);
 
 #[async_trait]
 impl TextReader for Reads {
-    async fn lines(&self, document: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
+    async fn words(&self, document: &[u8]) -> anyhow::Result<Option<Vec<Word>>> {
         let widths: BTreeSet<u32> = self.0.iter().map(|sheet| sheet.width).collect();
         anyhow::ensure!(widths.len() == self.0.len(), "two sheets of one width");
         let page = open::pixels(document)?;

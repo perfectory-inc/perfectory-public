@@ -33,7 +33,7 @@ export const REASON_LABEL: Record<
 	string
 > = {
 	not_opened: "파일이 열리지 않음",
-	no_text: "글자가 없음",
+	no_text: "글자가 없거나 흐림",
 	refused: "읽는 기계가 받지 않음",
 	no_answer: "한 시간 동안 답이 없음",
 };

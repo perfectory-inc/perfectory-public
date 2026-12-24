@@ -15,16 +15,17 @@ use std::{
 
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::{
-    document::MaskingWait,
+    document::{MaskingWait, UnreadReason},
     erasure,
     papers::{
         numbers,
         open::pixels,
-        reader::{Frame, Line, TextReader},
+        reader::{TextReader, Word},
+        rows::{self, Row},
         Area, Masked, PaperStore as _,
     },
 };
-use shared::{papers, MemoryPapers, NoReader, Reads, Sheet};
+use shared::{papers, words, MemoryPapers, NoReader, Reads, Sheet};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -41,14 +42,26 @@ async fn painted(sheets: Vec<Sheet>, names_someone: bool) -> TestResult<(Masked,
         Arc::new(MemoryPapers::default()),
         Arc::new(Reads(sheets.clone())),
     );
-    let masked = papers.mask(photos, names_someone).await?;
+    let pages = photos.into_iter().map(Into::into).collect();
+    let masked = papers.mask(pages, names_someone).await?;
     let mut said = Vec::new();
     for page in &masked.pages {
-        let lines = Reads(sheets.clone()).lines(page).await?.unwrap_or_default();
-        let texts: Vec<String> = lines.into_iter().map(|line| line.text).collect();
-        said.push(texts.join("\n"));
+        said.push(text(&papers.rows(page).await?.unwrap_or_default()));
     }
     Ok((masked, said))
+}
+
+/// What `rows` say, one after another.
+fn text(rows: &[Row]) -> String {
+    rows.iter().fold(String::new(), |mut all, row| {
+        let words: Vec<&str> = row
+            .words
+            .iter()
+            .map(|placed| placed.word.text.as_str())
+            .collect();
+        let _ = writeln!(all, "{}", words.join(" "));
+        all
+    })
 }
 
 /// The most important one: the picture kept is read again, by its pixels.
@@ -102,10 +115,7 @@ async fn no_reader_finds_the_last_six_digits_on_the_picture_that_is_kept() -> Te
             );
         }
         // Nor does what is read from it say one.
-        let kept: String = paper.lines.iter().fold(String::new(), |mut all, line| {
-            let _ = writeln!(all, "{}", line.text);
-            all
-        });
+        let kept: String = paper.rows.iter().map(|rows| text(rows)).collect();
         assert!(kept.contains("700101-1******"), "{kept}");
         assert!(secret.iter().all(|back| !kept.contains(back)), "{kept}");
     }
@@ -193,42 +203,23 @@ fn a_number_is_covered_or_kept_only_when_its_start_and_its_words_agree() {
         &["법인등록번호 900303-3234569"],
     ];
     // By (whole, doubtful): the numbers covered and those left to staff.
-    for (rows, found) in covered
+    for (says, found) in covered
         .iter()
         .map(|rows| (*rows, (1, 0)))
         .chain(kept.iter().map(|rows| (*rows, (0, 0))))
         .chain(left_to_staff.iter().map(|rows| (*rows, (0, 1))))
     {
-        let lines: Vec<Line> = (1_u8..)
-            .zip(rows)
-            .map(|(at, row)| line(row, 0.1 * f32::from(at)))
-            .collect();
-        let page = numbers::look(&lines, (900.0, 1200.0));
-        assert_eq!((page.whole.len(), page.doubtful.len()), found, "{rows:?}");
+        let mut read = rows::rows(words(says), (900.0, 1200.0));
+        let page = numbers::look(&read);
+        assert_eq!((page.whole.len(), page.doubtful.len()), found, "{says:?}");
         // The last number is the one asked about: what a reading of the paper keeps says a corporation's alone.
-        let number = rows
+        let number = says
             .iter()
             .flat_map(|row| row.split(' '))
             .rfind(|word| word.len() == 14 && word.contains('-'))
             .unwrap_or_default();
-        let says = lines
-            .iter()
-            .any(|line| numbers::masked(&line.text, &page).contains(number));
-        assert_eq!(says, found == (0, 0), "{rows:?}");
-    }
-}
-
-/// A line that says `text`, `top` of the way down its page.
-fn line(text: &str, top: f32) -> Line {
-    Line {
-        text: text.to_owned(),
-        frame: Frame {
-            left: 0.1,
-            top,
-            width: 0.6,
-            height: 0.05,
-        },
-        ..Line::default()
+        numbers::mask(&mut read, &page);
+        assert_eq!(text(&read).contains(number), found == (0, 0), "{says:?}");
     }
 }
 
@@ -238,20 +229,14 @@ struct ReadsMoreLater(AtomicBool);
 
 #[async_trait::async_trait]
 impl TextReader for ReadsMoreLater {
-    async fn lines(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
+    async fn words(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Word>>> {
         let later = self.0.swap(true, Ordering::Relaxed);
         let texts = if later {
             ["주민등록번호 700101-", "합성 대표 110111-1234569"]
         } else {
             ["주민등록번호 700101-1234567", "합성 대표"]
         };
-        Ok(Some(
-            [0.2, 0.4]
-                .into_iter()
-                .zip(texts)
-                .map(|(top, text)| line(text, top))
-                .collect(),
-        ))
+        Ok(Some(words(&texts)))
     }
 }
 
@@ -262,9 +247,46 @@ async fn a_doubtful_number_read_only_after_the_covering_waits_for_staff_too() ->
         Arc::new(ReadsMoreLater::default()),
     );
     let photo = Sheet::new(900, &["합성"]).photo()?;
-    let paper = papers.mask(vec![photo], false).await?;
+    let paper = papers.mask(vec![photo.into()], false).await?;
     assert_eq!(paper.fronts, ["7001011"]);
     assert_eq!(paper.waits_for, Some(MaskingWait::Unsure));
+    Ok(())
+}
+
+/// A reader sure of a page's words as far as these say.
+struct Sure(Vec<f32>);
+
+#[async_trait::async_trait]
+impl TextReader for Sure {
+    async fn words(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Word>>> {
+        let mut read = words(&vec!["합성"; self.0.len()]);
+        for (word, sure) in read.iter_mut().zip(&self.0) {
+            word.confidence = *sure;
+        }
+        Ok(Some(read))
+    }
+}
+
+#[tokio::test]
+async fn a_page_out_of_focus_is_to_be_taken_again_and_waits_for_staff() -> TestResult {
+    let photo = Sheet::new(900, &["합성"]).photo()?;
+    for (sure, unread, waits_for) in [
+        (vec![99.0, 97.0, 60.0], None, None),
+        (
+            vec![99.0, 60.0, 60.0],
+            Some(UnreadReason::NoText),
+            Some(MaskingWait::Unread),
+        ),
+        (
+            vec![],
+            Some(UnreadReason::NoText),
+            Some(MaskingWait::Unread),
+        ),
+    ] {
+        let papers = papers(Arc::new(MemoryPapers::default()), Arc::new(Sure(sure)));
+        let paper = papers.mask(vec![photo.clone().into()], false).await?;
+        assert_eq!((paper.unread, paper.waits_for), (unread, waits_for));
+    }
     Ok(())
 }
 
@@ -291,7 +313,10 @@ async fn a_paper_that_may_still_show_a_number_waits_for_staff() -> TestResult {
     );
     let refused = Sheet::new(901, &["합성"]);
     let paper = papers
-        .mask(vec![nameless.photo()?, refused.photo()?], false)
+        .mask(
+            vec![nameless.photo()?.into(), refused.photo()?.into()],
+            false,
+        )
         .await?;
     assert_eq!(
         (paper.waits_for, paper.pages.len()),
@@ -300,10 +325,13 @@ async fn a_paper_that_may_still_show_a_number_waits_for_staff() -> TestResult {
     // A reader that names the corners of a page upside down as it lies has the wrong end painted.
     let mut upside_down = Sheet::new(900, &["700101-1234567"]).turned(180.0);
     upside_down.corners_as_it_lies = true;
-    assert_eq!(
-        painted(vec![upside_down], false).await?.0.waits_for,
-        Some(MaskingWait::StillShown)
-    );
+    let blank = Sheet::new(901, &[]);
+    for sheets in [vec![upside_down.clone()], vec![blank, upside_down]] {
+        assert_eq!(
+            painted(sheets, false).await?.0.waits_for,
+            Some(MaskingWait::StillShown)
+        );
+    }
     Ok(())
 }
 
@@ -358,14 +386,15 @@ async fn what_is_uploaded_opens_as_pictures_of_its_pages_or_not_at_all() -> Test
         .ok_or("a PDF opens")?;
     assert_eq!((opened.count, opened.pages.len()), (2, 2));
     for page in &opened.pages {
-        let drawn = pixels(page)?;
+        let drawn = pixels(&page.kept)?;
         assert_eq!(drawn.dimensions(), (2400, 1600));
         assert!(
             drawn.pixels().any(|pixel| pixel.0[0] < 64),
             "its text is drawn"
         );
         // A picture alone: no text beside it a covered number could be read from.
-        assert!(!page.windows(6).any(|part| part == b"700101"));
+        assert_eq!(page.as_sent, None);
+        assert!(!page.kept.windows(6).any(|part| part == b"700101"));
     }
     let over = papers
         .opener
@@ -380,7 +409,14 @@ async fn what_is_uploaded_opens_as_pictures_of_its_pages_or_not_at_all() -> Test
         .await?
         .ok_or("a photo opens")?;
     assert_eq!((opened.count, opened.pages.len()), (1, 1));
-    assert_eq!(pixels(&opened.pages[0])?.dimensions(), (900, 1200));
+    assert_eq!(pixels(&opened.pages[0].kept)?.dimensions(), (900, 1200));
+    // A larger one is read as large as it was sent, and kept smaller.
+    let large = Sheet::new(3000, &["합성"]).photo()?;
+    let opened = papers.opener.open(&large, 1, SOON).await?;
+    let page = opened.ok_or("a large photo opens")?.pages.remove(0);
+    let as_sent = page.as_sent.ok_or("it is read as it was sent")?;
+    assert_eq!(pixels(&as_sent)?.dimensions(), (3000, 3300));
+    assert_eq!(pixels(&page.kept)?.dimensions(), (2182, 2400));
     for broken in [&b"%PDF-1.7 synthetic"[..], b"\xFF\xD8\xFFsynthetic", b""] {
         assert_eq!(papers.opener.open(broken, 1, SOON).await?, None);
     }

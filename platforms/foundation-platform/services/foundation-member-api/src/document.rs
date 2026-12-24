@@ -1,13 +1,15 @@
 //! A member's papers: kept painted, read behind the upload, compared when looked at.
 
-pub mod agent;
-pub mod certificate;
+pub mod addresses;
+mod cells;
 pub mod compare;
+pub mod corporation;
+pub mod fields;
+pub mod forms;
 pub mod http;
 pub mod mask;
 pub mod read;
 pub mod store;
-pub mod title_deed;
 pub mod upload;
 pub mod values;
 
@@ -79,7 +81,7 @@ pub enum State {
 pub enum UnreadReason {
     /// 파일이 열리지 않는다.
     NotOpened,
-    /// 글자가 없다.
+    /// 글자가 없거나, 거의 다 흐리다.
     NoText,
     /// 기계가 받지 않았다.
     Refused,

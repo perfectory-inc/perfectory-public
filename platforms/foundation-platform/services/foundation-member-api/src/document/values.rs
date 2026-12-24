@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{http::PageRegion, Field};
-use crate::{papers::reader::Line, vault::Vault};
+use crate::{papers::reader::Word, vault::Vault};
 
 /// The column a reading's values are sealed to.
 const COLUMN: &str = "read_values";
@@ -17,34 +17,53 @@ pub struct Value {
     pub field: Field,
     /// As the paper writes it (a date as `YYYY-MM-DD`).
     pub text: String,
-    /// The reader's confidence, 0–100, the least of its lines; none of a value that is no line's.
+    /// The reader's confidence, 0–100, the least of its words; none of a value read from none.
     pub confidence: Option<f32>,
-    /// Where it is, all of its lines together.
+    /// What is known of such a value says it may be wrong: it is to be checked against the picture.
+    #[serde(default)]
+    pub doubtful: bool,
+    /// Where it is, all of its words together.
     pub region: Option<PageRegion>,
 }
 
 impl Value {
-    /// `text`, read as `field` from the lines `on` of `lines`; none when they name no line.
+    /// `text`, read as `field` from `words` of the page `page`; none when there are none.
     #[must_use]
-    pub fn on(field: Field, text: String, lines: &[Line], on: &[usize]) -> Option<Self> {
-        let mut on = on.iter().filter_map(|at| lines.get(*at));
-        let first = on.next()?;
-        let (frame, confidence) = on
-            .fold((first.frame, first.confidence), |(frame, least), line| {
-                (frame.around(line.frame), least.min(line.confidence))
-            });
+    pub fn on<'a>(
+        field: Field,
+        text: String,
+        page: u16,
+        words: impl Iterator<Item = &'a Word>,
+        doubtful: bool,
+    ) -> Option<Self> {
+        let mut confidence: Option<f32> = None;
+        let (mut left, mut top, mut right, mut bottom) = (1.0_f32, 1.0_f32, 0.0_f32, 0.0_f32);
+        for word in words {
+            confidence = Some(confidence.map_or(word.confidence, |sure| sure.min(word.confidence)));
+            for (x, y) in word.corners {
+                (left, right) = (left.min(x), right.max(x));
+                (top, bottom) = (top.min(y), bottom.max(y));
+            }
+        }
         Some(Self {
             field,
             text,
-            confidence: Some(confidence),
+            confidence: Some(confidence?),
+            doubtful,
             region: Some(PageRegion {
-                page: u16::try_from(first.page).unwrap_or(u16::MAX),
-                left: frame.left,
-                top: frame.top,
-                width: frame.width,
-                height: frame.height,
+                page,
+                left,
+                top,
+                width: right - left,
+                height: bottom - top,
             }),
         })
+    }
+
+    /// Whether it is to be checked against the picture: doubtful, or read with less confidence than `floor`.
+    #[must_use]
+    pub fn is_unsure(&self, floor: f32) -> bool {
+        self.doubtful || self.confidence.is_some_and(|sure| sure < floor)
     }
 }
 
@@ -67,7 +86,7 @@ impl Values {
             .map(|value| value.text.as_str())
     }
 
-    /// The fields whose value (the first, of one with several: a claim's) was read with less confidence than `floor`.
+    /// The fields whose value (the first, of one with several: a claim's) is unsure below `floor`.
     #[must_use]
     pub fn unsure(&self, floor: f32) -> Vec<Field> {
         let mut seen: Vec<Field> = Vec::new();
@@ -77,10 +96,7 @@ impl Values {
                 continue;
             }
             seen.push(value.field);
-            if value
-                .confidence
-                .is_some_and(|confidence| confidence < floor)
-            {
+            if value.is_unsure(floor) {
                 unsure.push(value.field);
             }
         }

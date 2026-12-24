@@ -361,7 +361,7 @@ async fn keep(
     .bind(document_id)
     .bind(i16::try_from(paper.pages.len())?)
     .bind(read::unread_fields(kind, values))
-    .bind(read::unread(paper))
+    .bind(paper.unread)
     .bind(paper.waits_for)
     .bind(&*read::RULES)
     .bind(sealed)

@@ -29,12 +29,16 @@ use hayro::{
 use image::{codecs::jpeg::JpegEncoder, imageops::FilterType, DynamicImage, RgbImage};
 use tokio::{io::AsyncWriteExt as _, process::Command, sync::Semaphore};
 
-/// A page's longer side at most: an A4 page at about 200 dots an inch, what a reader reads small print at.
+/// The longer side a page is kept at, at most: an A4 page at about 200 dots an inch.
 const LONG_SIDE: u32 = 2400;
+/// The longer side and the bytes of a picture the reader takes, at most (`DetectDocumentText`'s quotas).
+const READ_SIDE: u32 = 10_000;
+const READ_BYTES: usize = 10_000_000;
 /// The most pixels a picture may declare.
 const MOST_PIXELS: u64 = 50_000_000;
-/// The JPEG quality a page is kept at.
+/// The JPEG quality a page is kept at, and the one it is read at as it was sent.
 const QUALITY: u8 = 85;
+const READ_QUALITY: u8 = 95;
 /// The most the opening process may hold.
 #[cfg(target_os = "linux")]
 const MEMORY: u64 = 352 << 20;
@@ -50,8 +54,26 @@ const KOREAN_FONT: &str = "/usr/share/fonts/truetype/nanum/NanumGothic.ttf";
 pub struct Opened {
     /// How many pages it has.
     pub count: usize,
-    /// Its pages, each a JPEG; none when it has more than were asked for.
-    pub pages: Vec<Vec<u8>>,
+    /// Its pages; none when it has more than were asked for.
+    pub pages: Vec<Page>,
+}
+
+/// A page as pictures, each a JPEG.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Page {
+    /// As it is kept.
+    pub kept: Vec<u8>,
+    /// As large as it was sent, when that is larger: a reader reads a photo best before it is made smaller.
+    pub as_sent: Option<Vec<u8>>,
+}
+
+impl From<Vec<u8>> for Page {
+    fn from(kept: Vec<u8>) -> Self {
+        Self {
+            kept,
+            as_sent: None,
+        }
+    }
 }
 
 /// Opens papers, one at a time: a task has the memory for one.
@@ -121,7 +143,7 @@ impl Opener {
     }
 }
 
-/// What the process wrote: the count of pages, then each page after its length.
+/// What the process wrote: the count of pages, then each page's two pictures, each after its length (0: none).
 fn framed(mut written: &[u8]) -> Option<Opened> {
     let number = |from: &mut &[u8]| {
         let (four, rest) = from.split_first_chunk::<4>()?;
@@ -130,11 +152,17 @@ fn framed(mut written: &[u8]) -> Option<Opened> {
     };
     let count = number(&mut written)?;
     let mut pages = Vec::new();
+    let picture = |from: &mut &[u8]| {
+        let length = number(from)?;
+        let (picture, rest) = from.split_at_checked(length)?;
+        *from = rest;
+        Some(picture.to_vec())
+    };
     while !written.is_empty() {
-        let length = number(&mut written)?;
-        let (page, rest) = written.split_at_checked(length)?;
-        pages.push(page.to_vec());
-        written = rest;
+        pages.push(Page {
+            kept: picture(&mut written)?,
+            as_sent: picture(&mut written).map(|large| (!large.is_empty()).then_some(large))?,
+        });
     }
     Some(Opened { count, pages })
 }
@@ -165,15 +193,11 @@ pub fn run(settings: &OpenSettings) -> anyhow::Result<()> {
     let mut paper = Vec::new();
     std::io::stdin().lock().read_to_end(&mut paper)?;
     let mut out = std::io::stdout().lock();
-    let number = |out: &mut std::io::StdoutLock<'_>, of: usize| -> anyhow::Result<()> {
-        Ok(out.write_all(&u32::try_from(of)?.to_le_bytes())?)
-    };
     if !paper.starts_with(b"%PDF-") {
         let page = picture(&paper)?;
         number(&mut out, 1)?;
         if settings.most > 0 {
-            number(&mut out, page.len())?;
-            out.write_all(&page)?;
+            write(&mut out, &page)?;
         }
         return Ok(out.flush()?);
     }
@@ -219,12 +243,22 @@ pub fn run(settings: &OpenSettings) -> anyhow::Result<()> {
                 .collect();
             let page = RgbImage::from_raw(drawn.width().into(), drawn.height().into(), pixels)
                 .context("a page's pixels are not its size")?;
-            let page = jpeg(&page)?;
-            number(&mut out, page.len())?;
-            out.write_all(&page)?;
+            write(&mut out, &jpeg(&page)?.into())?;
         }
     }
     Ok(out.flush()?)
+}
+
+fn number(out: &mut impl Write, of: usize) -> anyhow::Result<()> {
+    Ok(out.write_all(&u32::try_from(of)?.to_le_bytes())?)
+}
+
+fn write(out: &mut impl Write, page: &Page) -> anyhow::Result<()> {
+    for picture in [&page.kept[..], page.as_sent.as_deref().unwrap_or_default()] {
+        number(out, picture.len())?;
+        out.write_all(picture)?;
+    }
+    Ok(())
 }
 
 /// The font a PDF names and does not carry.
@@ -240,13 +274,25 @@ fn font(asked: &FontQuery) -> Option<(FontData, u32)> {
     }
 }
 
-/// `paper`, a picture, turned upright and no larger than a page is kept.
-fn picture(paper: &[u8]) -> anyhow::Result<Vec<u8>> {
-    let mut page = foundation_media_originals::upright(paper, MOST_PIXELS)?;
-    if page.width().max(page.height()) > LONG_SIDE {
-        page = page.resize(LONG_SIDE, LONG_SIDE, FilterType::Triangle);
+/// `paper`, a picture, turned upright: no larger than a page is kept, and as it was sent when that is larger.
+fn picture(paper: &[u8]) -> anyhow::Result<Page> {
+    let page = foundation_media_originals::upright(paper, MOST_PIXELS)?;
+    let long = page.width().max(page.height());
+    if long <= LONG_SIDE {
+        return Ok(jpeg(&page.into_rgb8())?.into());
     }
-    jpeg(&page.into_rgb8())
+    let as_sent = match &page {
+        // A camera's photo. Another kind of picture has no room here for a second copy of its pixels.
+        DynamicImage::ImageRgb8(pixels) if long <= READ_SIDE => {
+            Some(encoded(pixels, READ_QUALITY)?).filter(|picture| picture.len() <= READ_BYTES)
+        }
+        _ => None,
+    };
+    let page = page.resize(LONG_SIDE, LONG_SIDE, FilterType::Triangle);
+    Ok(Page {
+        kept: jpeg(&page.into_rgb8())?,
+        as_sent,
+    })
 }
 
 /// `page` as it is kept.
@@ -254,13 +300,17 @@ fn picture(paper: &[u8]) -> anyhow::Result<Vec<u8>> {
 /// # Errors
 /// The encoder refuses it.
 pub fn jpeg(page: &RgbImage) -> anyhow::Result<Vec<u8>> {
-    let mut kept = Vec::new();
+    encoded(page, QUALITY)
+}
+
+fn encoded(page: &RgbImage, quality: u8) -> anyhow::Result<Vec<u8>> {
+    let mut picture = Vec::new();
     page.write_with_encoder(JpegEncoder::new_with_quality(
-        Cursor::new(&mut kept),
-        QUALITY,
+        Cursor::new(&mut picture),
+        quality,
     ))
     .context("a page was not written")?;
-    Ok(kept)
+    Ok(picture)
 }
 
 /// The pixels of a page we wrote.

@@ -224,6 +224,7 @@ mod tests {
                 field,
                 text: text.to_owned(),
                 confidence: Some(confidence),
+                doubtful: false,
                 region: None,
             })
             .into(),

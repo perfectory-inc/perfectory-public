@@ -10,20 +10,20 @@ use anyhow::Context as _;
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use super::{
-    agent, certificate, sha256, title_deed, values::Values, Field, Kind, MaskingWait, UnreadReason,
-};
+use super::{fields, sha256, values::Values, Field, Kind, MaskingWait, UnreadReason};
 use crate::{
-    papers::{area, page_name, Area, Masked},
+    papers::{area, open::Page, page_name, Area, Masked},
     AppState, Queries,
 };
 
 /// The rules that read papers, by their source: a paper other rules read is read again when it is sent again.
 pub static RULES: LazyLock<String> = LazyLock::new(|| {
-    let source: [&[u8]; 4] = [
-        include_bytes!("agent.rs"),
-        include_bytes!("certificate.rs"),
-        include_bytes!("title_deed.rs"),
+    let source: [&[u8]; 6] = [
+        include_bytes!("../papers/rows.rs"),
+        include_bytes!("cells.rs"),
+        include_bytes!("corporation.rs"),
+        include_bytes!("fields.rs"),
+        include_bytes!("forms.rs"),
         include_bytes!("values.rs"),
     ];
     sha256(&source.concat())
@@ -174,7 +174,7 @@ async fn before(state: &AppState, taken: &Taken) -> anyhow::Result<Option<Before
 }
 
 /// The pages of a paper read before, wherever a reading that broke off left each.
-async fn pages(state: &AppState, taken: &Taken, before: &Before) -> anyhow::Result<Vec<Vec<u8>>> {
+async fn pages(state: &AppState, taken: &Taken, before: &Before) -> anyhow::Result<Vec<Page>> {
     let waiting = before.waits_for.is_some();
     let mut pages = Vec::new();
     for at in 1..=usize::try_from(before.pages)? {
@@ -184,13 +184,13 @@ async fn pages(state: &AppState, taken: &Taken, before: &Before) -> anyhow::Resu
         if page.is_none() {
             page = store.get(area(!waiting), taken.member_id, &name).await?;
         }
-        pages.push(page.context("a page of a paper is not there")?);
+        pages.push(page.context("a page of a paper is not there")?.into());
     }
     Ok(pages)
 }
 
 /// The pages of the file `taken` was uploaded as; none when it is gone or does not open.
-async fn uploaded(state: &AppState, taken: &Taken) -> anyhow::Result<Option<Vec<Vec<u8>>>> {
+async fn uploaded(state: &AppState, taken: &Taken) -> anyhow::Result<Option<Vec<Page>>> {
     let papers = &state.papers;
     let arrived = papers
         .store
@@ -240,7 +240,7 @@ async fn read(state: &AppState, taken: &Taken) -> anyhow::Result<()> {
         // Whatever step fails, no paper is read, and paid for, without end.
         Some(pages) if !taken.room || taken.given_up => Made {
             paper: Masked {
-                pages,
+                pages: pages.into_iter().map(|page| page.kept).collect(),
                 waits_for: Some(MaskingWait::Unread),
                 ..Masked::default()
             },
@@ -255,9 +255,13 @@ async fn read(state: &AppState, taken: &Taken) -> anyhow::Result<()> {
                     paper.fronts.push(front.clone());
                 }
             }
+            let mut values = values(taken.kind, &paper);
+            if let Some(addresses) = &state.addresses {
+                addresses.check(&mut values).await;
+            }
             Made {
-                values: values(taken.kind, &paper),
-                unread: unread(&paper),
+                values,
+                unread: paper.unread,
                 paper,
             }
         }
@@ -269,24 +273,18 @@ async fn read(state: &AppState, taken: &Taken) -> anyhow::Result<()> {
     finish(state, taken, before.is_some(), &made).await
 }
 
-/// Why nothing of `paper` was read, if nothing was.
-pub(crate) const fn unread(paper: &Masked) -> Option<UnreadReason> {
-    match (paper.lines.is_empty(), paper.refused) {
-        (true, true) => Some(UnreadReason::Refused),
-        (true, false) => Some(UnreadReason::NoText),
-        (false, _) => None,
-    }
-}
-
-/// What `paper`, one of `kind`, says.
+/// What `paper`, one of `kind`, says: nothing of one no page of which was clear, whose next photo reads better than its
+/// values are checked one by one.
 pub(crate) fn values(kind: Kind, paper: &Masked) -> Values {
-    match kind {
-        Kind::BusinessCertificate => certificate::read(&paper.lines),
-        Kind::TitleDeed => title_deed::read(&paper.lines),
-        Kind::PowerOfAttorney => agent::power_of_attorney(&paper.lines),
-        Kind::SealCertificate => agent::seal_certificate(&paper.lines, &paper.fronts),
-        Kind::Other => Values::default(),
+    if paper.unread.is_some() {
+        return Values::default();
     }
+    let mut values = fields::read(kind, &paper.rows, &paper.fronts);
+    // Another owner may be on the page that was not read.
+    for owner in values.values.iter_mut().filter(|_| paper.partly_read) {
+        owner.doubtful |= owner.field == Field::Owner;
+    }
+    values
 }
 
 /// The fields a paper of `kind` is read for that `values` lacks. A power of attorney has no set form: it is unread only
@@ -398,8 +396,50 @@ async fn alarm(state: &AppState) -> sqlx::Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{unread_fields, Field, Kind, Values};
-    use crate::document::values::Value;
+    use super::{unread_fields, values, Field, Kind, Masked, Values};
+    use crate::{
+        document::values::Value,
+        papers::{reader::Word, rows::rows},
+    };
+
+    #[test]
+    fn the_owners_of_a_deed_with_a_page_not_read_are_to_be_checked() {
+        let on = |at: f32, left: f32, right: f32, text: &str| Word {
+            text: text.to_owned(),
+            confidence: 99.0,
+            corners: [
+                (left, at),
+                (right, at),
+                (right, at + 0.02),
+                (left, at + 0.02),
+            ],
+        };
+        let page = rows(
+            vec![
+                on(0.1, 0.1, 0.2, "소유권보존"),
+                on(0.1, 0.22, 0.28, "소유자"),
+                on(0.1, 0.3, 0.38, "합성주인"),
+                on(0.1, 0.4, 0.68, "600101-*******"),
+                on(0.1, 0.7, 0.76, "예시도"),
+            ],
+            (900.0, 1200.0),
+        );
+        for partly_read in [false, true] {
+            let paper = Masked {
+                rows: vec![page.clone()],
+                partly_read,
+                ..Masked::default()
+            };
+            let read = values(Kind::TitleDeed, &paper);
+            let mut owners = read
+                .values
+                .iter()
+                .filter(|value| value.field == Field::Owner)
+                .peekable();
+            assert!(owners.peek().is_some());
+            assert!(owners.all(|owner| owner.doubtful || !partly_read));
+        }
+    }
 
     fn read(fields: &[Field]) -> Values {
         Values {
@@ -409,6 +449,7 @@ mod tests {
                     field: *field,
                     text: "합성".to_owned(),
                     confidence: None,
+                    doubtful: false,
                     region: None,
                 })
                 .collect(),

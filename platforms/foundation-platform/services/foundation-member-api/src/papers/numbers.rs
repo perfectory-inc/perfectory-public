@@ -1,16 +1,16 @@
 //! Where a page writes a resident registration number (주민등록번호), and the covering of its last six digits.
 //!
 //! The reader gives words with the corners of each; a number may run over several of them, on a page held at any angle.
-//! So the page's rows are made again along the direction its text runs, a number is looked for in each row, and what is
-//! covered is the part of each word its last six digits take. A corporation's number has the same shape: it is told
-//! apart by how it starts and the words beside it ([`whose`]). A covering cannot be undone and a number left is kept,
-//! so one that may be either's is neither covered nor kept: staff look.
+//! So a number is looked for in each of the page's [`rows`](super::rows), and what is covered is the part
+//! of each word its last six digits take. A corporation's number has the same shape: it is told apart by how it starts
+//! and the words beside it ([`whose`]). A covering cannot be undone and a number left is kept, so one that may be
+//! either's is neither covered nor kept: staff look.
 
 use image::{Rgb, RgbImage};
 use regex::Regex;
 
-use super::reader::{Line, Word};
-use crate::document::title_deed::{is_corporate, starts_as_corporations, CORPORATE};
+use super::rows::{width, Row};
+use crate::document::corporation::{is_corporate, starts_as_corporations, CORPORATE};
 
 /// How much of a number is kept: the birth date and the digit after it.
 const KEPT: usize = 7;
@@ -67,87 +67,14 @@ const fn meant(read: char) -> char {
     }
 }
 
-/// How wide a character is printed beside a digit.
-const fn width(character: char) -> f32 {
-    match character {
-        '-' | '.' | ',' | ':' | '(' | ')' | '[' | ']' | '\'' | '|' | '/' | ' ' => 0.6,
-        c if c.is_ascii() => 1.0,
-        _ => 1.8,
-    }
-}
-
-/// The words of `line`, or the line itself where the reader told none apart.
-fn words_of(line: &Line) -> Vec<Word> {
-    if !line.words.is_empty() {
-        return line.words.clone();
-    }
-    let (left, top) = (line.frame.left, line.frame.top);
-    let (right, bottom) = (left + line.frame.width, top + line.frame.height);
-    vec![Word {
-        text: line.text.clone(),
-        corners: [(left, top), (right, top), (right, bottom), (left, bottom)],
-    }]
-}
-
-/// The rows of a page `size` pixels wide and high: its words along the direction most of its text runs.
-fn rows(lines: &[Line], size: (f32, f32)) -> Vec<Vec<Word>> {
-    let words: Vec<Word> = lines.iter().flat_map(words_of).collect();
-    let pixels = |(x, y): (f32, f32)| (x * size.0, y * size.1);
-    let run = words.iter().fold((0.0_f32, 0.0_f32), |sum, word| {
-        let (from, to) = (pixels(word.corners[0]), pixels(word.corners[1]));
-        (sum.0 + to.0 - from.0, sum.1 + to.1 - from.1)
-    });
-    let length = run.0.hypot(run.1);
-    let along = if length > 0.0 {
-        (run.0 / length, run.1 / length)
-    } else {
-        (1.0, 0.0)
-    };
-    // Each word by where it is along the text and across it, and how high it is.
-    let mut placed: Vec<(f32, f32, f32, Word)> = words
-        .into_iter()
-        .map(|word| {
-            let corners = word.corners.map(pixels);
-            let middle = corners.iter().fold((0.0, 0.0), |sum, corner| {
-                (sum.0 + corner.0 / 4.0, sum.1 + corner.1 / 4.0)
-            });
-            let high = (corners[3].0 - corners[0].0).hypot(corners[3].1 - corners[0].1);
-            (
-                middle.0.mul_add(along.0, middle.1 * along.1),
-                middle.1.mul_add(along.0, -(middle.0 * along.1)),
-                high,
-                word,
-            )
-        })
-        .collect();
-    placed.sort_by(|a, b| a.1.total_cmp(&b.1));
-    let mut rows: Vec<Vec<(f32, f32, f32, Word)>> = Vec::new();
-    for word in placed {
-        match rows.last_mut() {
-            // On the row while its middle is within half a word of the word before it.
-            Some(row)
-                if row
-                    .last()
-                    .is_some_and(|last| word.1 - last.1 < 0.5 * last.2.min(word.2)) =>
-            {
-                row.push(word);
-            }
-            _ => rows.push(vec![word]),
-        }
-    }
-    rows.into_iter()
-        .map(|mut row| {
-            row.sort_by(|a, b| a.0.total_cmp(&b.0));
-            row.into_iter().map(|(_, _, _, word)| word).collect()
-        })
-        .collect()
-}
-
 /// `row`'s characters in order, a space between two words.
-fn glyphs(row: &[Word]) -> Vec<Glyph> {
-    let mut glyphs = Vec::new();
-    for (at, word) in row.iter().enumerate() {
-        if at > 0 {
+fn glyphs(row: &Row) -> Vec<Glyph> {
+    let mut glyphs: Vec<Glyph> = Vec::new();
+    for letter in row.letters() {
+        if glyphs
+            .last()
+            .is_some_and(|last| last.word != Some(letter.word))
+        {
             glyphs.push(Glyph {
                 as_read: ' ',
                 as_meant: ' ',
@@ -155,18 +82,12 @@ fn glyphs(row: &[Word]) -> Vec<Glyph> {
                 span: (0.0, 0.0),
             });
         }
-        let whole: f32 = word.text.chars().map(width).sum();
-        let mut from = 0.0;
-        for character in word.text.chars() {
-            let to = from + width(character);
-            glyphs.push(Glyph {
-                as_read: character,
-                as_meant: meant(character),
-                word: Some(at),
-                span: (from / whole, to / whole),
-            });
-            from = to;
-        }
+        glyphs.push(Glyph {
+            as_read: letter.says,
+            as_meant: meant(letter.says),
+            word: Some(letter.word),
+            span: letter.span,
+        });
     }
     glyphs
 }
@@ -327,9 +248,9 @@ fn compact(glyphs: &[Glyph]) -> String {
         .collect()
 }
 
-/// What the page `size` pixels wide and high says of resident registration numbers, by the `lines` read on it.
+/// What a page says of resident registration numbers, by its `rows`.
 #[must_use]
-pub fn look(lines: &[Line], size: (f32, f32)) -> Page {
+pub fn look(rows: &[Row]) -> Page {
     // Literal patterns, which the tests below compile. The first of a pair takes a dash between the two parts, its
     // digits apart or not; the second none, its digits all together or the two parts apart.
     let (Ok(dashed), Ok(plain), Ok(masked), Ok(signs)) = (
@@ -343,14 +264,12 @@ pub fn look(lines: &[Line], size: (f32, f32)) -> Page {
             ..Page::default()
         };
     };
-    let rows = rows(lines, size);
     let texts: Vec<String> = rows
         .iter()
         .map(|row| {
-            row.iter()
-                .flat_map(|word| word.text.chars())
-                .filter(|c| !c.is_whitespace())
-                .map(meant)
+            row.letters()
+                .filter(|letter| !letter.says.is_whitespace())
+                .map(|letter| meant(letter.says))
                 .collect()
         })
         .collect();
@@ -424,28 +343,40 @@ pub fn look(lines: &[Line], size: (f32, f32)) -> Page {
     page
 }
 
-/// `text` with the last six digits of each number of its `page` masked, a doubtful one's too: what a reading keeps says
+/// Masks in `rows` the last six digits of each number of their `page`, a doubtful one's too: what is read of a paper says
 /// no number either.
-#[must_use]
-pub fn masked(text: &str, page: &Page) -> String {
-    let meant: Vec<char> = text.chars().map(meant).collect();
-    let digits: Vec<usize> = (0..meant.len())
-        .filter(|at| meant[*at].is_ascii_digit())
-        .collect();
-    let mut kept: Vec<char> = text.chars().collect();
-    for number in digits.windows(DIGITS) {
-        let front: String = number[..KEPT].iter().map(|at| meant[*at]).collect();
-        let mut found = page.whole.iter().chain(&page.doubtful);
-        if found.any(|found| found.front == front) {
-            number[KEPT..].iter().for_each(|at| kept[*at] = '*');
+pub fn mask(rows: &mut [Row], page: &Page) {
+    for row in rows {
+        let digits: Vec<(usize, usize, char)> = row
+            .words
+            .iter()
+            .enumerate()
+            .flat_map(|(word, placed)| {
+                let letters = placed.word.text.chars().enumerate();
+                letters.map(move |(at, letter)| (word, at, meant(letter)))
+            })
+            .filter(|(_, _, letter)| letter.is_ascii_digit())
+            .collect();
+        for number in digits.windows(DIGITS) {
+            let front: String = number[..KEPT].iter().map(|digit| digit.2).collect();
+            let mut found = page.whole.iter().chain(&page.doubtful);
+            if !found.any(|found| found.front == front) {
+                continue;
+            }
+            for (word, hidden, _) in &number[KEPT..] {
+                let text = &mut row.words[*word].word.text;
+                let letters = text.chars().enumerate();
+                *text = letters
+                    .map(|(at, letter)| if at == *hidden { '*' } else { letter })
+                    .collect();
+            }
         }
     }
-    kept.into_iter().collect()
 }
 
 /// Where `glyph` of `row` is.
-fn middle(row: &[Word], glyph: Glyph) -> (f32, f32) {
-    let Some(word) = glyph.word.map(|word| &row[word]) else {
+fn middle(row: &Row, glyph: Glyph) -> (f32, f32) {
+    let Some(word) = glyph.word.map(|word| &row.words[word].word) else {
         return (0.0, 0.0);
     };
     let [top_left, top_right, bottom_right, bottom_left] = word.corners;
@@ -462,23 +393,23 @@ fn between(a: (f32, f32), b: (f32, f32), at: f32) -> (f32, f32) {
     ((b.0 - a.0).mul_add(at, a.0), (b.1 - a.1).mul_add(at, a.1))
 }
 
-/// Whether the birth date of `found` still reads where it was on the page, by the `lines` read after the covering.
+/// Whether the birth date of `found` still reads where it was on the page, by the `rows` read after the covering.
 ///
 /// A covering in the wrong place (a page upside down whose corners the reader names otherwise) hides it.
 #[must_use]
-pub fn still_dated(lines: &[Line], size: (f32, f32), found: &Found) -> bool {
-    rows(lines, size).iter().any(|row| {
-        let there = row.iter().any(|word| {
+pub fn still_dated(rows: &[Row], found: &Found) -> bool {
+    rows.iter().any(|row| {
+        let there = row.words.iter().any(|placed| {
             let within = |values: [f32; 4], at: f32| {
                 values.iter().any(|value| *value <= at) && values.iter().any(|value| *value >= at)
             };
-            within(word.corners.map(|corner| corner.0), found.at.0)
-                && within(word.corners.map(|corner| corner.1), found.at.1)
+            let corners = placed.word.corners;
+            within(corners.map(|corner| corner.0), found.at.0)
+                && within(corners.map(|corner| corner.1), found.at.1)
         });
         let digits: String = row
-            .iter()
-            .flat_map(|word| word.text.chars())
-            .map(meant)
+            .letters()
+            .map(|letter| meant(letter.says))
             .filter(char::is_ascii_digit)
             .collect();
         there && digits.contains(&found.front[..KEPT - 1])
@@ -486,7 +417,7 @@ pub fn still_dated(lines: &[Line], size: (f32, f32), found: &Found) -> bool {
 }
 
 /// The part of each word of `row` that its glyphs `first` to `last` take, a little wider and higher than they are read.
-fn cover(row: &[Word], glyphs: &[Glyph], first: usize, last: usize) -> Vec<[(f32, f32); 4]> {
+fn cover(row: &Row, glyphs: &[Glyph], first: usize, last: usize) -> Vec<[(f32, f32); 4]> {
     let mut taken: Vec<(usize, f32, f32)> = Vec::new();
     for glyph in &glyphs[first..=last] {
         let Some(word) = glyph.word else { continue };
@@ -498,7 +429,7 @@ fn cover(row: &[Word], glyphs: &[Glyph], first: usize, last: usize) -> Vec<[(f32
     taken
         .into_iter()
         .map(|(word, from, to)| {
-            let word = &row[word];
+            let word = &row.words[word].word;
             let digit = 1.0 / word.text.chars().map(width).sum::<f32>();
             // The first digit is a third covered too: a printed digit is not exactly where its share of the word is.
             let (from, to) = (0.35_f32.mul_add(-digit, from), 0.5_f32.mul_add(digit, to));

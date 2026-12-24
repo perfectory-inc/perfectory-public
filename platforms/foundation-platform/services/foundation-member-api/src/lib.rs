@@ -677,6 +677,8 @@ pub struct AppState {
     pub standing: Option<Arc<dyn nts::BusinessStatus>>,
     /// Opens, reads, paints and keeps members' papers.
     pub papers: Arc<papers::Papers>,
+    /// Looks for the addresses read of them; none without the data API's URL, and they are then not looked for.
+    pub addresses: Option<Arc<document::addresses::AddressBook>>,
     /// The synthetic members' sign-ins, subject to kind (contract `identity.synthetic_members`).
     pub synthetic: Arc<std::collections::HashMap<String, String>>,
     /// The members' sign-in on the product's own screens; none without the login client's token, and those routes
@@ -819,6 +821,9 @@ pub struct MemberApiSettings {
     /// The data.go.kr service key a business claim asks the National Tax Service with; with none it is unavailable.
     #[arg(long = "data-go-kr-service-key", env = "DATA_GO_KR_SERVICE_KEY", hide_env_values = true, value_parser = non_blank)]
     pub data_go_kr_service_key: Option<String>,
+    /// The data API's origin, which finds an address read of a paper.
+    #[arg(long = "data-api-url", env = "FOUNDATION_PLATFORM_MEMBER_API_DATA_API_URL", value_parser = non_blank)]
+    pub data_api_url: Option<String>,
     /// Zitadel's user service by its private name (the identity service's, contract identity.internal), for a sign-in's
     /// logins to move to the member its verification names; with no URL a verified sign-up is unavailable.
     #[arg(long = "zitadel-url", env = foundation_shared_kernel::settings::names::MEMBER_API_ZITADEL_URL, value_parser = non_blank)]
@@ -1003,6 +1008,7 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         .await
         .context("the member store does not connect")?;
     let queries = Arc::new(Queries::from_contract(&schema()?)?);
+    let confidence_floor = queries.certificate_confidence_floor;
     let identities = identities(settings, &pool)?;
     let vault: Arc<dyn Vault> = Arc::new(
         vault::KmsVault::new(
@@ -1055,7 +1061,13 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
             store: Arc::new(papers::S3Papers::new(&settings.papers).await?),
             opener: papers::open::Opener::own()?,
             reader: Arc::new(papers::reader::Textract::new().await),
+            confidence_floor,
         }),
+        addresses: settings
+            .data_api_url
+            .as_deref()
+            .map(|url| document::addresses::AddressBook::new(url).map(Arc::new))
+            .transpose()?,
         synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
         sign_in,
         mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,

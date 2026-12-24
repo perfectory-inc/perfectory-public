@@ -17,7 +17,7 @@
       "per_day": 100,
       "pages": 3,
       "confidence_floor": 90,
-      "confidence_floor_reason": "A field read from a line Textract is less than this sure of (Block Confidence, 0-100) is marked on the claim's form for the member to check against their photo before claiming (its value's `unsure`). One threshold, here: the form and staff's view read it from the reading, never their own. 90: clear print reads 95 and over; a blurred or angled photo's lines fall below.",
+      "confidence_floor_reason": "A field read from a word Textract is less than this sure of (Block Confidence, 0-100) is marked on the claim's form for the member to check against their photo before claiming (its value's `unsure`), and a photo with half its words below it is asked for again. One threshold, here: the form and staff's view read it from the reading, never their own. 90: clear print reads 95 and over; a blurred photo's words fall below.",
       "reason": "A member's registration certificate is read by Amazon Textract as it is uploaded, a paid call a page (0.0015 USD in Seoul), and one more for each time a page showing a resident registration number is painted over and read again: per_day bounds what one member makes in a day (429 past it): more than a person sends by hand, since a page costs less than turning a member away; the same photo sent again is answered with what was read of it and not counted; and pages what one certificate holds (422 past it)."
     },
     "business_documents": {

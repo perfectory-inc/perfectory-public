@@ -275,7 +275,7 @@ class IdentityOnAws(unittest.TestCase):
     def test_each_api_inside_the_vpc_answers_the_contract_s_callers_alone(self) -> None:
         contract = aws_stack.contract()
         self.assertEqual({api: contract[api]["internal"]["callers"] for api in ("data_api", "listing_api", "member_api")},
-                         {"data_api": ["listing_api"], "listing_api": ["gongzzang_app"], "member_api": ["listing_api", "gongzzang_app"]})
+                         {"data_api": ["listing_api", "member_api"], "listing_api": ["gongzzang_app"], "member_api": ["listing_api", "gongzzang_app"]})
         rule = body("aws_vpc_security_group_ingress_rule.internal")
         self.assertEqual((rule["for_each"], rule["security_group_id"], rule["referenced_security_group_id"]),
                          ("${local.internal_calls}", "${local.internal_groups[each.value.api]}", "${local.internal_groups[each.value.caller]}"))

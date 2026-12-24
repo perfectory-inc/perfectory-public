@@ -1253,16 +1253,18 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
     import_offices(&pool, &roster, &registry, &offices, &mut report).await?;
     report.listings = crate::import_listings::import_listings(&pool, &members, &listings).await?;
     let folders = crate::import_documents::DocumentFolders::of(&contract)?;
+    let queries = Queries::from_contract(&crate::schema()?)?;
     let papers = Papers {
         store: Arc::new(S3Papers::new(&settings.papers).await?),
         opener: Opener::own()?,
         reader: Arc::new(Textract::new().await),
+        confidence_floor: queries.certificate_confidence_floor,
     };
     let tools = crate::import_documents::Tools {
         papers: &papers,
         vault: &vault,
         registry: &registry,
-        pages: Queries::from_contract(&crate::schema()?)?.document_pages,
+        pages: queries.document_pages,
     };
     crate::import_documents::import_documents(
         &pool,

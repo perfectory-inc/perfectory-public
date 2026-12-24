@@ -563,9 +563,9 @@ fn fields(kind: Kind, values: Values, floor: f32) -> Vec<FieldRead> {
         .map(|value| FieldRead {
             field: value.field,
             read: true,
+            unsure: value.is_unsure(floor),
             text: Some(value.text),
             confidence: value.confidence,
-            unsure: value.confidence.is_some_and(|sure| sure < floor),
             region: value.region,
             compared: Vec::new(),
         })
@@ -739,7 +739,7 @@ pub struct OwnershipOpened {
     pub title_deed: bool,
     /// 참이면 주민등록번호를 아직 다 가리지 않은 서류가 있어 결정할 수 없다.
     pub unpainted: bool,
-    /// 직원이 연 등기부들에서 읽은 소유자의 수. 토지와 건물의 등기부에 같은 이름이 있으면 한 사람이고, 한 등기부 안의 같은 이름은 두 사람이다. 소유자를 못 읽은 등기부가 있으면 null.
+    /// 직원이 연 등기부들에서 읽은 소유자의 수. 토지와 건물의 등기부에 같은 이름이 있으면 한 사람이고, 한 등기부 안의 같은 이름은 두 사람이다. 소유자를 못 읽었거나 확실하지 않은 등기부가 있으면 null.
     pub owners: Option<usize>,
     /// 직원이 `since` 뒤에 연 위임장들.
     pub powers_of_attorney: Vec<Uuid>,
@@ -747,13 +747,21 @@ pub struct OwnershipOpened {
     pub seal_certificates: Vec<Uuid>,
 }
 
-/// How many people own what `deeds` are of; none when one of them names no owner we read.
-fn owners(deeds: &[Values]) -> Option<usize> {
+/// How many people own what `deeds` are of; none when one of them names no owner we read, or one that is to be checked
+/// (doubtful, or read with less confidence than `floor`): another may be missing beside it.
+fn owners(deeds: &[Values], floor: f32) -> Option<usize> {
     let mut most: BTreeMap<String, usize> = BTreeMap::new();
     for deed in deeds {
         let mut named: BTreeMap<String, usize> = BTreeMap::new();
-        for name in deed.of(Field::Owner) {
-            *named.entry(compact(name)).or_default() += 1;
+        for owner in deed
+            .values
+            .iter()
+            .filter(|value| value.field == Field::Owner)
+        {
+            if owner.is_unsure(floor) {
+                return None;
+            }
+            *named.entry(compact(&owner.text)).or_default() += 1;
         }
         if named.is_empty() {
             return None;
@@ -796,7 +804,7 @@ pub(crate) async fn ownership_opened(
         }
     }
     said.title_deed = !deeds.is_empty();
-    said.owners = owners(&deeds);
+    said.owners = owners(&deeds, state.queries.certificate_confidence_floor);
     Ok(Json(said))
 }
 
@@ -814,18 +822,25 @@ mod tests {
                     field: Field::Owner,
                     text: (*name).to_owned(),
                     confidence: None,
+                    doubtful: false,
                     region: None,
                 })
                 .collect(),
             ..Values::default()
         };
         let land = deed(&["합성 일", "합성이"]);
-        assert_eq!(owners(&[land.clone(), deed(&["합성일"])]), Some(2));
+        assert_eq!(owners(&[land.clone(), deed(&["합성일"])], 90.0), Some(2));
         assert_eq!(
-            owners(&[land.clone(), deed(&["합성일", "합성일"])]),
+            owners(&[land.clone(), deed(&["합성일", "합성일"])], 90.0),
             Some(3)
         );
-        assert_eq!(owners(&[land, deed(&[])]), None);
+        assert_eq!(owners(&[land.clone(), deed(&[])], 90.0), None);
+        let mut lacks_one = land.clone();
+        lacks_one.values[0].doubtful = true;
+        assert_eq!(owners(&[lacks_one], 90.0), None);
+        let mut blurred = land;
+        blurred.values[0].confidence = Some(80.0);
+        assert_eq!(owners(&[blurred], 90.0), None);
     }
 
     #[test]
@@ -834,6 +849,7 @@ mod tests {
             field,
             text: text.to_owned(),
             confidence: Some(if text == "합성이" { 71.0 } else { 99.0 }),
+            doubtful: false,
             region: None,
         };
         let read = Values {

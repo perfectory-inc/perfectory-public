@@ -331,13 +331,13 @@ async fn look(
             .get(area(kept.waits_for.is_some()), member_id, &name)
             .await?
             .context("a page is not kept")?;
-        let Some(lines) = state.papers.reader.lines(&page).await? else {
+        let Some(rows) = state.papers.rows(&page).await? else {
             continue;
         };
         read += 1;
-        let digits: String = lines
+        let digits: String = rows
             .iter()
-            .flat_map(|line| line.text.chars())
+            .flat_map(|row| row.letters().map(|letter| letter.says))
             .filter(char::is_ascii_digit)
             .collect();
         corporation |= paper.corporation.is_some_and(|kept| digits.contains(kept));

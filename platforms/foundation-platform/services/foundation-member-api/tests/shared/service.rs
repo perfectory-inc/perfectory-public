@@ -162,6 +162,7 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
             Arc::new(MemoryPapers::default()),
             Arc::new(NoReader),
         )),
+        addresses: None,
         synthetic: Arc::default(),
         sign_in: Some(Arc::new(SignIn::new(
             Arc::new(ZitadelDirectory::new(api()?)),

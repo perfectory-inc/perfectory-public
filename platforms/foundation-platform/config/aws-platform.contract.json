@@ -3833,7 +3833,7 @@
     "engine_key_source": "FOUNDATION_PLATFORM_SEARCH_INDEX_API_KEY",
     "tunnel": "perfectory-data-api",
     "tunnel_secret": "perfectory-platform/data-api-tunnel",
-    "internal": {"name": "data-api", "callers": ["listing_api"]},
+    "internal": {"name": "data-api", "callers": ["listing_api", "member_api"]},
     "internal_reason": "As listing_api.internal: the listing API asks which place each parcel of a listing is.",
     "hostname": "data-api.perfectory.io",
     "hostname_reason": "The tunnel's hostname (infra/identity-edge data-api-edge.tf), on the platform's domain, behind Cloudflare Access: staff (the console's policy) and the API edge Worker (api_edge, its Access service token) alone reach it. The public reaches the data API through the edge (api.perfectory.io) only, as the listing API, and partners' keys are checked there (config/api-keys.contract.json).",

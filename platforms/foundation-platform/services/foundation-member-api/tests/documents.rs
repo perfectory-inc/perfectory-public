@@ -18,7 +18,7 @@ use foundation_member_api::{
     paper_check,
     papers::{
         open,
-        reader::{Line, TextReader},
+        reader::{TextReader, Word},
         Area, PaperStore,
     },
     schema,
@@ -468,18 +468,13 @@ impl PaperStore for Beyond {
 
 #[async_trait]
 impl TextReader for Beyond {
-    async fn lines(&self, page: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
+    async fn words(&self, page: &[u8]) -> anyhow::Result<Option<Vec<Word>>> {
         anyhow::ensure!(!is(page, NOT_READ), "synthetic");
         self.asked().await?;
-        let line = |text: &str| Line {
-            text: text.to_owned(),
-            confidence: 99.0,
-            ..Line::default()
-        };
-        Ok(Some(vec![
-            line("등록번호 : 999-99-00001"),
-            line("상호 : 합성 상회"),
-        ]))
+        Ok(Some(shared::words(&[
+            "등록번호 : 999-99-00001",
+            "상호 : 합성 상회",
+        ])))
     }
 }
 
@@ -865,22 +860,16 @@ struct ReadsACertificate;
 
 #[async_trait]
 impl TextReader for ReadsACertificate {
-    async fn lines(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Line>>> {
-        let line = |text: &str| Line {
-            text: text.to_owned(),
-            confidence: 99.0,
-            ..Line::default()
-        };
-        let lines = [
+    async fn words(&self, _: &[u8]) -> anyhow::Result<Option<Vec<Word>>> {
+        Ok(Some(shared::words(&[
             "등록번호 : 000-00-00001",
             "법인명(단체명) : 주식회사합성",
             "대표자 : 합성대표",
             "개업연월일 : 2025년 03월 04일",
             "법인등록번호 : 110111-0123456",
             "사업장 소재지 : 예시도 예시시 예시로 1",
-            "사업의 종류 : 업태 제조업 종목 합성부품",
-        ];
-        Ok(Some(lines.map(line).into()))
+            "사업의 종류 : 업태 제조업 종목 합성부품, 합성기계 및 합성장비",
+        ])))
     }
 }
 
@@ -910,10 +899,10 @@ async fn a_start_sends_synthetic_papers_and_a_claim_a_members_way_and_starts_do_
         );
         assert_eq!(reports[0].corporation_reads, Some(true), "{reports:?}");
 
-        let none = Vec::new;
+        // Read whole; its business's number, made up, has no check digit.
         assert_eq!(
             paper_check::read_afresh(&rig.state).await?,
-            (none(), none())
+            (Vec::new(), vec![document::Field::RegistrationNumber])
         );
         // Asked of the number the certificate reads, it does not answer; then it holds no such business.
         office.says("0000000001", None);

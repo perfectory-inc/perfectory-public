@@ -13,6 +13,7 @@
 pub mod numbers;
 pub mod open;
 pub mod reader;
+pub mod rows;
 
 use std::{sync::Arc, time::Duration};
 
@@ -20,9 +21,10 @@ use anyhow::Context as _;
 use async_trait::async_trait;
 use uuid::Uuid;
 
-use crate::document::MaskingWait;
-use open::Opener;
-use reader::{Line, TextReader};
+use crate::document::{MaskingWait, UnreadReason};
+use open::{Opener, Page};
+use reader::TextReader;
+use rows::Row;
 
 /// Where in the bucket a paper is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -208,14 +210,16 @@ impl PaperStore for S3Papers {
 pub struct Masked {
     /// Its pages as they are kept.
     pub pages: Vec<Vec<u8>>,
-    /// What was read before the painting, page by page, each painted number's last six digits masked.
-    pub lines: Vec<Line>,
+    /// The rows read on each page before the painting, each painted number's last six digits masked.
+    pub rows: Vec<Vec<Row>>,
     /// The first seven digits of each number painted.
     pub fronts: Vec<String>,
     /// Why it waits for staff, if it does.
     pub waits_for: Option<MaskingWait>,
-    /// The reader did not take a page.
-    pub refused: bool,
+    /// Why nothing is taken from what was read, if nothing is: no page of it was clear.
+    pub unread: Option<UnreadReason>,
+    /// A page of it was not clear, or not read at all: what it says may be missing from what was read.
+    pub partly_read: bool,
 }
 
 /// How often a page is painted and read again before it is left to staff.
@@ -231,6 +235,8 @@ pub struct Papers {
     pub opener: Opener,
     /// Reads a page (Textract).
     pub reader: Arc<dyn TextReader>,
+    /// The confidence below which a word is blurred (`x-member.certificates.confidence_floor`).
+    pub confidence_floor: f32,
 }
 
 /// The name of page `page` (from 1) of the paper `name`.
@@ -238,39 +244,76 @@ pub(crate) fn page_name(name: &str, page: usize) -> String {
     format!("{name}/{page}.jpg")
 }
 
+/// Whether a page of `rows` was clear to the reader: it has words, most of them read with `floor` or more.
+fn is_clear(rows: &[Row], floor: f32) -> bool {
+    let words = || rows.iter().flat_map(|row| &row.words);
+    let blurred = words()
+        .filter(|placed| placed.word.confidence < floor)
+        .count();
+    let all = words().count();
+    blurred * 2 < all
+}
+
 impl Papers {
+    /// The rows of `page`, read; `None` when the reader refuses it.
+    ///
+    /// # Errors
+    /// The reader does not answer.
+    pub async fn rows(&self, page: &[u8]) -> anyhow::Result<Option<Vec<Row>>> {
+        let words = self.reader.words(page).await?;
+        words
+            .map(|words| Ok(rows::rows(words, size(page)?)))
+            .transpose()
+    }
+
     /// `pages` read and painted. `names_someone`: the paper always shows a number (a seal certificate).
     ///
     /// # Errors
     /// The reader does not answer.
-    pub async fn mask(&self, pages: Vec<Vec<u8>>, names_someone: bool) -> anyhow::Result<Masked> {
+    pub async fn mask(&self, pages: Vec<Page>, names_someone: bool) -> anyhow::Result<Masked> {
         let mut paper = Masked::default();
         let mut numbers = 0;
-        let (mut left, mut unsure) = (None, false);
-        for (at, page) in (1_u32..).zip(pages) {
-            let Some(mut lines) = self.reader.lines(&page).await? else {
-                paper.refused = true;
-                paper.pages.push(page);
+        let (mut still_shown, mut unsure) = (false, false);
+        let (mut refused, mut clear) = (false, 0);
+        for Page { kept, as_sent } in pages {
+            // The first reading is of the page as large as it was sent; what is painted, and read again, is the one kept.
+            let mut rows = match &as_sent {
+                Some(large) => self.rows(large).await?,
+                None => None,
+            };
+            if rows.is_none() {
+                rows = self.rows(&kept).await?;
+            }
+            let Some(mut rows) = rows else {
+                refused = true;
+                paper.pages.push(kept);
+                paper.rows.push(Vec::new());
                 continue;
             };
-            let size = size(&page)?;
-            let read = numbers::look(&lines, size);
-            for line in &mut lines {
-                line.page = at;
-                line.text = numbers::masked(&line.text, &read);
-            }
-            paper.lines.append(&mut lines);
+            clear += usize::from(is_clear(&rows, self.confidence_floor));
+            let read = numbers::look(&rows);
+            numbers::mask(&mut rows, &read);
+            paper.rows.push(rows);
             numbers += read.masked + read.whole.len() + read.doubtful.len();
             unsure |= read.unsure || !read.doubtful.is_empty();
-            let (page, fronts, why) = self.cover(page, size, read.whole).await?;
+            let (page, fronts, why) = self.cover(kept, read.whole).await?;
             paper.pages.push(page);
             paper.fronts.extend(fronts);
-            left = left.or(why);
+            still_shown |= why == Some(MaskingWait::StillShown);
+            unsure |= why == Some(MaskingWait::Unsure);
         }
-        paper.waits_for = if paper.refused || paper.lines.is_empty() {
+        paper.unread = match (clear, refused) {
+            (0, true) => Some(UnreadReason::Refused),
+            (0, false) => Some(UnreadReason::NoText),
+            _ => None,
+        };
+        paper.partly_read = clear < paper.pages.len();
+        // A number that shows first: it is the one reason that sends a paper painted before back to staff. One on a page
+        // out of focus may be read as none.
+        paper.waits_for = if still_shown {
+            Some(MaskingWait::StillShown)
+        } else if paper.partly_read || clear == 0 {
             Some(MaskingWait::Unread)
-        } else if left.is_some() {
-            left
         } else if unsure || (names_someone && numbers == 0) {
             Some(MaskingWait::Unsure)
         } else {
@@ -284,14 +327,13 @@ impl Papers {
     async fn cover(
         &self,
         mut page: Vec<u8>,
-        size: (f32, f32),
         mut found: Vec<numbers::Found>,
     ) -> anyhow::Result<(Vec<u8>, Vec<String>, Option<MaskingWait>)> {
         if found.is_empty() {
             return Ok((page, Vec::new(), None));
         }
         let mut painted: Vec<numbers::Found> = Vec::new();
-        let (mut lines, mut doubtful) = (Vec::new(), false);
+        let (mut rows, mut doubtful) = (Vec::new(), false);
         for _ in 0..ROUNDS {
             let shapes: Vec<_> = found
                 .iter()
@@ -305,12 +347,12 @@ impl Papers {
             })
             .await??;
             // A page read once and refused now would be refused, and paid for, at every try: staff look at it.
-            let Some(read) = self.reader.lines(&page).await? else {
+            let Some(read) = self.rows(&page).await? else {
                 let fronts = painted.into_iter().map(|number| number.front).collect();
                 return Ok((page, fronts, Some(MaskingWait::StillShown)));
             };
-            lines = read;
-            let again = numbers::look(&lines, size);
+            rows = read;
+            let again = numbers::look(&rows);
             // Read otherwise than before, what is left of a number may pass for a corporation's.
             doubtful |= !again.doubtful.is_empty();
             found = again.whole;
@@ -321,7 +363,7 @@ impl Papers {
         let hidden = found.is_empty()
             && painted
                 .iter()
-                .all(|number| numbers::still_dated(&lines, size, number));
+                .all(|number| numbers::still_dated(&rows, number));
         let why = if hidden {
             doubtful.then_some(MaskingWait::Unsure)
         } else {
