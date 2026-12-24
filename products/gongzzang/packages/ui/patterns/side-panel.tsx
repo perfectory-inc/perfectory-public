@@ -15,6 +15,9 @@ function onScreenChange(changed: () => void) {
   return () => screen.removeEventListener("change", changed);
 }
 
+/** The wide panel's element, for a page that must keep something out from under it. */
+export const SIDE_PANEL_ID = "side-panel";
+
 /** Whether the screen is wide; `null` on the server, which cannot know. */
 export function useWideScreen(): boolean | null {
   return useSyncExternalStore(
@@ -53,6 +56,7 @@ export function SidePanel({ wide, name, showing, path, onClose, children }: Side
     return (
       <section
         ref={region}
+        id={SIDE_PANEL_ID}
         aria-label={name}
         tabIndex={-1}
         onKeyDown={(event) => {

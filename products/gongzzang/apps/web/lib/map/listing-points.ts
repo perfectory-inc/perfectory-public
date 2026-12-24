@@ -1,4 +1,4 @@
-import { LISTING_POINT_COLOR } from "@gongzzang/ui/tokens/map";
+import { LISTING_OPENED_COLOR, LISTING_POINT_COLOR } from "@gongzzang/ui/tokens/map";
 
 /**
  * The map's listings: one GeoJSON source the list fills (`/v1/listings?f=geojson&bbox=…&filter=…`),
@@ -34,11 +34,35 @@ export const LISTING_POINT_TOUCH_LAYER = {
   paint: { "circle-radius": 22, "circle-opacity": 0 },
 } as const;
 
+/** The listing whose panel is open: a bigger dot of its own, drawn even when the filters leave the listing out. */
+export const LISTING_OPENED_SOURCE_ID = "listing-opened";
+export const LISTING_OPENED_LAYER = {
+  id: "listing-opened-circle",
+  type: "circle",
+  source: LISTING_OPENED_SOURCE_ID,
+  paint: {
+    "circle-color": LISTING_OPENED_COLOR,
+    "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 10, 14, 12, 18, 15],
+    "circle-stroke-color": "#ffffff",
+    "circle-stroke-width": 3,
+  },
+} as const;
+
 type Pixel = { readonly x: number; readonly y: number };
 type Hit = {
   readonly geometry?: { readonly coordinates?: unknown };
   readonly properties?: Readonly<Record<string, unknown>>;
 };
+
+/** How near an edge a dot may be and still be seen whole. */
+const EDGE = 24;
+
+/** How far a map moves to bring `dot` to the middle of the `width` × `height` of it that is seen; `null` if it is seen. */
+export function moveToSee(dot: Pixel, width: number, height: number): Pixel | null {
+  const seen = (at: number, size: number) => at >= EDGE && at <= size - EDGE;
+  if (seen(dot.x, width) && seen(dot.y, height)) return null;
+  return { x: dot.x - width / 2, y: dot.y - height / 2 };
+}
 
 /** Of the listings whose rings a press landed in, the one whose dot is nearest. */
 export function nearestListing(

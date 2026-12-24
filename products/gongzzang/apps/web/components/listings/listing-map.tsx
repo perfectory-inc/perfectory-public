@@ -1,13 +1,17 @@
 "use client";
-import { LoadFailed } from "@gongzzang/ui";
+import { LoadFailed, SIDE_PANEL_ID } from "@gongzzang/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { toCql2 } from "@/lib/listings/filters";
-import { fetchListingFeatures } from "@/lib/listings/platform";
+import { fetchListingFeature, fetchListingFeatures } from "@/lib/listings/platform";
 import { foundationVectorFillLayerId } from "@/lib/map/foundation-vector-fill-layers";
 import { type MapboxGLLike, setupMapboxRuntime } from "@/lib/map/listing-map-runtime";
-import { LISTING_POINT_SOURCE_ID } from "@/lib/map/listing-points";
+import {
+  LISTING_OPENED_SOURCE_ID,
+  LISTING_POINT_SOURCE_ID,
+  moveToSee,
+} from "@/lib/map/listing-points";
 import { loadNaverMaps } from "@/lib/naver-maps";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useListingsStore } from "@/stores/listings";
@@ -40,7 +44,7 @@ function OneListingMap({
   const [box, setBox] = useState<[number, number, number, number] | null>(null);
   const filters = useListingsStore((state) => state.filters);
   const mapFocus = useListingsStore((state) => state.mapFocus);
-  const { push: pushPanel } = usePanelStack();
+  const { stack, push: pushPanel } = usePanelStack();
   // The map-construction effect must not depend on pushPanel's identity: pushing a panel
   // changes the URL, the URL remakes pushPanel, and an effect keyed on it tears the whole
   // map down on every polygon click. The ref keeps the latest callback reachable while the
@@ -61,11 +65,52 @@ function OneListingMap({
   const [mapError, setMapError] = useState<unknown>(null);
   useEffect(() => {
     if (!mapboxInstance || !points) return;
-    const source = mapboxInstance.getSource?.(LISTING_POINT_SOURCE_ID) as
-      | { setData?: (data: unknown) => void }
-      | undefined;
-    source?.setData?.(points);
+    fill(mapboxInstance, LISTING_POINT_SOURCE_ID, points);
   }, [mapboxInstance, points]);
+
+  // The listing whose panel is open: marked, and brought to where it is seen.
+  const openedId = stack.entries.filter(({ kind }) => kind === "listing").at(-1)?.id;
+  const inBox = points?.features.find(({ properties }) => properties.listing_id === openedId);
+  const elsewhere = useQuery({
+    queryKey: ["platform-listing-feature", openedId],
+    queryFn: ({ signal }) => fetchListingFeature(openedId ?? "", signal),
+    enabled: openedId !== undefined && points !== undefined && !inBox,
+    staleTime: 60_000,
+  });
+  const opened = openedId === undefined ? undefined : (inBox ?? elsewhere.data);
+  const [lon, lat] = opened?.geometry?.coordinates ?? [];
+  const depth = stack.entries.length;
+  useEffect(() => {
+    if (!mapboxInstance) return;
+    const features =
+      lon === undefined
+        ? []
+        : [
+            {
+              type: "Feature",
+              properties: {},
+              geometry: { type: "Point", coordinates: [lon, lat] },
+            },
+          ];
+    fill(mapboxInstance, LISTING_OPENED_SOURCE_ID, { type: "FeatureCollection", features });
+  }, [mapboxInstance, lon, lat]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another panel beside the listing's covers more of the map.
+  useEffect(() => {
+    const map = mapRef.current;
+    const box = containerRef.current?.getBoundingClientRect();
+    if (!mapboxInstance || !map || !box || lon === undefined || lat === undefined) return;
+    const panel = document.getElementById(SIDE_PANEL_ID);
+    const seen = Math.min(box.width, (panel?.offsetLeft ?? box.right) - box.left);
+    const projection = map.getProjection();
+    const move = moveToSee(
+      projection.fromCoordToOffset(new naver.maps.LatLng(lat, lon)),
+      seen,
+      box.height,
+    );
+    if (!move) return;
+    const middle = new naver.maps.Point(box.width / 2 + move.x, box.height / 2 + move.y);
+    map.panTo(projection.fromOffsetToCoord(middle));
+  }, [mapboxInstance, openedId, lon, lat, depth]);
 
   // A search result with no panel of its own (a region) moves the map to it.
   useEffect(() => {
@@ -102,6 +147,10 @@ function OneListingMap({
         disableKineticPan: false,
       } as naver.maps.MapOptions);
       mapRef.current = map;
+      // The program hears of the window's size only: opening the filters over it makes the map's box smaller.
+      const resized = new ResizeObserver(() => map.autoResize());
+      resized.observe(containerRef.current);
+      cleanups.push(() => resized.disconnect());
       const readBox = () => {
         const bounds = map.getBounds();
         const [min, max] = [bounds.getMin(), bounds.getMax()];
@@ -158,4 +207,8 @@ function OneListingMap({
       ) : null}
     </div>
   );
+}
+
+function fill(mb: MapboxGLLike, sourceId: string, data: unknown) {
+  (mb.getSource?.(sourceId) as { setData?: (data: unknown) => void } | undefined)?.setData?.(data);
 }
