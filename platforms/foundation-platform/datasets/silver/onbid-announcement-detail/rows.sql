@@ -1,0 +1,35 @@
+-- 온비드 공고의 본문과 첨부 파일. 열쇠가 없는 줄은 싣지 않는다. 한 저장본이 같은 열쇠를 두 번 답하면 뒤에 온 답이 새 답이다.
+SELECT
+  py_text(item['pbancMngNo']) AS pbanc_mng_no,
+  onbid_whole(item['pbctNo']) AS pbct_no,
+  onbid_whole(item['onbidPbancNo']) AS onbid_pbanc_no,
+  py_text(item['pbancKindCd']) AS pbanc_kind_cd,
+  py_text(item['pbancKindNm']) AS pbanc_kind_nm,
+  py_text(item['prptDivCd']) AS prpt_div_cd,
+  py_text(item['prptDivNm']) AS prpt_div_nm,
+  py_text(item['dspsMthodCd']) AS dsps_mthod_cd,
+  py_text(item['dspsMthodNm']) AS dsps_mthod_nm,
+  py_text(item['onbidPbancNm']) AS onbid_pbanc_nm,
+  py_text(item['pbancOrgNm']) AS pbanc_org_nm,
+  onbid_ymd(item['pbancYmd']) AS pbanc_ymd,
+  py_text(item['bidMthodCd']) AS bid_mthod_cd,
+  py_text(item['bidMthodNm']) AS bid_mthod_nm,
+  py_text(item['cptnMthodCd']) AS cptn_mthod_cd,
+  py_text(item['cptnMthodNm']) AS cptn_mthod_nm,
+  py_text(item['totalamtUnpcDivCd']) AS totalamt_unpc_div_cd,
+  py_text(item['totalamtUnpcDivNm']) AS totalamt_unpc_div_nm,
+  py_text(item['bidDivCd']) AS bid_div_cd,
+  py_text(item['bidDivNm']) AS bid_div_nm,
+  py_text(item['bidAmtRlsYn']) AS bid_amt_rls_yn,
+  py_text(item['pbancNsqNm']) AS pbanc_nsq_nm,
+  py_text(item['pbancRtrcnRsnCont']) AS pbanc_rtrcn_rsn_cont,
+  py_text(item['rltnPbancMngNo']) AS rltn_pbanc_mng_no,
+  py_text(item['rltnPbancNm']) AS rltn_pbanc_nm,
+  onbid_whole(item['ptctCmsn']) AS ptct_cmsn,
+  py_text(item['pbancPtctQlfcCont']) AS pbanc_ptct_qlfc_cont,
+  py_text(item['anncmAlCont']) AS anncm_al_cont,
+  onbid_json_text(item['atchFileList'], []) AS atch_file_list_json,
+  line_number AS source_line_number
+FROM (SELECT line_number, unnest(onbid_items(http_status, body), max_depth := 2) FROM answers)
+WHERE pbanc_mng_no IS NOT NULL AND pbct_no IS NOT NULL
+QUALIFY row_number() OVER (PARTITION BY pbanc_mng_no, pbct_no ORDER BY line_number DESC, ordinal DESC) = 1

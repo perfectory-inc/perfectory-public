@@ -1,7 +1,8 @@
-//! What a folder read from Bronze may say, and the bid results against the rows the stage it replaces reads.
+//! What a folder read from Bronze may say, and the Onbid folders against the rows of the roles they replace.
 
 use std::path::{Path, PathBuf};
 
+use anyhow::Context;
 use chrono::DateTime;
 use serde_json::{json, Value};
 
@@ -91,8 +92,8 @@ fn landed(directory: &Path, lines: &str) -> anyhow::Result<PathBuf> {
     Ok(path)
 }
 
-fn read(stage: &DuckDbParquetStage, path: &Path) -> anyhow::Result<u64> {
-    object("silver/onbid-item-bid-result")?.read(
+fn read(stage: &DuckDbParquetStage, folder: &ObjectDataset, path: &Path) -> anyhow::Result<u64> {
+    folder.read(
         stage.connection(),
         &LandedObject {
             path,
@@ -104,7 +105,7 @@ fn read(stage: &DuckDbParquetStage, path: &Path) -> anyhow::Result<u64> {
 }
 
 #[test]
-fn the_bid_results_are_the_rows_of_the_stage_they_replace() -> anyhow::Result<()> {
+fn the_bid_results_are_the_rows_of_the_role_they_replace() -> anyhow::Result<()> {
     let plain = |number| json!([item(number, &json!({}))]);
     let ok = json!(200);
     let result = json!({"resultCode": "00"});
@@ -159,13 +160,17 @@ fn the_bid_results_are_the_rows_of_the_stage_they_replace() -> anyhow::Result<()
         lines.push_str("\n\n");
         lines.push_str(&answer.to_string());
     }
+    same_rows(Role::ItemBidResult, &lines)
+}
+
+/// The rows of `role`'s folder over `lines` are the rows of the role.
+fn same_rows(role: Role, lines: &str) -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    let path = landed(stage.directory(), &lines)?;
+    let path = landed(stage.directory(), lines)?;
     let source = OnbidSource::compiled()?;
     stage.connection().execute_batch(&source.values_sql()?)?;
-    let folder = object("silver/onbid-item-bid-result")?;
-    let role = Role::ItemBidResult;
+    let folder = object(role.folder().context("a folder")?)?;
     assert_eq!(folder.contract().table_name, role.table());
     assert_eq!(folder.source(), source.source_slug(role)?);
     let before = read_object(
@@ -180,31 +185,65 @@ fn the_bid_results_are_the_rows_of_the_stage_they_replace() -> anyhow::Result<()
         },
         DateTime::UNIX_EPOCH,
     )?;
-    assert_eq!(read(&stage, &path)?, before.rows);
+    assert!(before.rows > 0, "{} reads no row", role.name());
+    assert_eq!(read(&stage, folder, &path)?, before.rows);
     for (of, not_of) in [("onbid_rows", ROWS), (ROWS, "onbid_rows")] {
-        let found = stage
-            .connection()
-            .prepare(&format!(
-                "SELECT cltr_mng_no FROM (FROM {of} EXCEPT ALL FROM {not_of}) ORDER BY ALL"
-            ))?
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        assert!(found.is_empty(), "only in {of}: {found:?}");
+        let found: i64 = stage.connection().query_row(
+            &format!("SELECT count(*) FROM (FROM {of} EXCEPT ALL FROM {not_of})"),
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(found, 0, "{}: rows only in {of}", role.name());
     }
     Ok(())
+}
+
+#[test]
+fn the_bid_information_is_the_rows_of_the_role_it_replaces() -> anyhow::Result<()> {
+    same_rows(
+        Role::ItemBidInfo,
+        include_str!("../onbid_silver_stage/fixtures/item_bid_info.jsonl"),
+    )
+}
+
+#[test]
+fn the_announcements_are_the_rows_of_the_role_they_replace() -> anyhow::Result<()> {
+    same_rows(
+        Role::Announcement,
+        include_str!("../onbid_silver_stage/fixtures/announcement.jsonl"),
+    )
+}
+
+#[test]
+fn the_openings_are_the_rows_of_the_role_they_replace() -> anyhow::Result<()> {
+    same_rows(
+        Role::AnnouncementBidResult,
+        include_str!("../onbid_silver_stage/fixtures/announcement_bid_result.jsonl"),
+    )
+}
+
+#[test]
+fn the_announcement_details_are_the_rows_of_the_role_they_replace() -> anyhow::Result<()> {
+    same_rows(
+        Role::AnnouncementDetail,
+        include_str!("../onbid_silver_stage/fixtures/announcement_detail.jsonl"),
+    )
 }
 
 #[test]
 fn a_row_without_its_key_and_a_line_that_is_no_json_refuse_the_object() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
+    let folder = object("silver/onbid-item-bid-result")?;
     let keyless = answer(&json!(200), &items("00", &json!([{"cltrMngNo": "a"}])));
     for (lines, why) in [
         (keyless.to_string(), "1 lack a part of the key"),
         ("not a line".to_owned(), "over bronze/source=synthetic"),
     ] {
         let path = landed(stage.directory(), &lines)?;
-        let refused = read(&stage, &path).err().map(|error| format!("{error:#}"));
+        let refused = read(&stage, folder, &path)
+            .err()
+            .map(|error| format!("{error:#}"));
         assert!(
             refused.as_ref().is_some_and(|error| error.contains(why)),
             "{refused:?}"
