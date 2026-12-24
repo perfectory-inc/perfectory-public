@@ -176,8 +176,6 @@ resource "aws_ecs_task_definition" "gongzzang" {
       ]
       secrets = concat(local.gongzzang_shared_secrets, [
         { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:api::" },
-        # Its bearer on the member API's sign-in routes (member-api.tf member_sign_in_caller).
-        { name = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
       ])
       # The image is Debian with bash and no curl: the liveness route over bash's own TCP.
       healthCheck      = merge(local.health_check, { command = local.health_commands["gongzzang-api"], startPeriod = 15 })
@@ -191,7 +189,7 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "HOSTNAME", value = "127.0.0.1" },
         { name = "PORT", value = tostring(local.gongzzang_service.web_port) },
         { name = "GONGZZANG_API_URL", value = "http://127.0.0.1:${local.gongzzang_service.api_port}" },
-        # A member's leaving (app/api/auth/withdraw), which ends their sessions here once the member API takes it.
+        # The member service, for its sign-in steps and what the pages read and write (lib/platform/server.ts).
         { name = "FOUNDATION_PLATFORM_MEMBER_API_URL", value = local.internal_urls["member_api"] },
         # node-postgres with libpq's meaning of require (encrypted, the server's certificate not checked), as sqlx's.
         { name = "DATABASE_URL", value = "${local.gongzzang_db_url.web}?sslmode=require&uselibpqcompat=true&application_name=gongzzang-web" },
@@ -204,6 +202,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
       secrets = concat(local.gongzzang_shared_secrets, [
         { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:web::" },
         { name = "SESSION_SECRET", valueFrom = "${local.gongzzang_secret}:session_secret::" },
+        # Its bearer on the member API's sign-in routes (member-api.tf member_sign_in_caller).
+        { name = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
         { name = "ZITADEL_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.gongzzang.client_result}::" },
         # The members' organization the sign-in asks for (contract identity.member_login).
         { name = "ZITADEL_ORGANIZATION_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_org_id::" },

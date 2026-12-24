@@ -1,6 +1,7 @@
+import { actionConsentTerms } from "@perfectory/platform/member";
 import { getTranslations } from "next-intl/server";
-import { signInStep } from "@/lib/auth/sign-in";
 import { parseConsentAction } from "@/lib/members/membership";
+import { openClient } from "@/lib/platform/server";
 import { AccountForm } from "./account-form";
 import { IdentityGate } from "./identity-gate";
 import { Inquiry } from "./inquiry";
@@ -13,8 +14,9 @@ export async function AccountPage({
 }): Promise<React.ReactElement> {
   const t = await getTranslations(joining ? "account.join" : "account.find");
   const tAccount = await getTranslations("account");
-  const answer = await signInStep("terms", {});
-  const terms = answer.status === 200 ? parseConsentAction(answer.body) : null;
+  const terms = await actionConsentTerms({ client: openClient(), path: { action: "membership" } })
+    .then(({ data }) => parseConsentAction(data))
+    .catch(() => null);
   return (
     <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-6 p-8">
       <header>

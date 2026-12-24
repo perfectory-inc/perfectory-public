@@ -18,6 +18,7 @@ describe("env schema (SP6-i extension)", () => {
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
     process.env.INTERNAL_AUTH_SECRET = "production-internal-auth-secret-32-valid";
     process.env.DB_POOL_MAX = "2";
+    vi.stubEnv("FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", "production-sign-in-caller");
   };
 
   beforeEach(() => {
