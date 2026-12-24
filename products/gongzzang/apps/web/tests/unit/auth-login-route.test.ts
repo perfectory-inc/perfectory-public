@@ -27,6 +27,7 @@ vi.mock("@/lib/oidc", async () => {
 });
 
 const { POST } = await import("@/app/api/auth/login/route");
+const { discoverAs } = await import("@/lib/oidc");
 
 async function scopeOfLogin(): Promise<string[]> {
   const response = await POST(
@@ -55,5 +56,20 @@ describe("login route", () => {
   it("asks for no organization when none is set (a local Zitadel)", async () => {
     envMock.ZITADEL_ORGANIZATION_ID = undefined;
     expect(await scopeOfLogin()).toEqual(["openid", "profile", "email", "offline_access"]);
+  });
+
+  it("goes back to the login page saying so when the login server cannot be reached", async () => {
+    vi.mocked(discoverAs).mockRejectedValueOnce(new Error("unreachable"));
+    const body = new FormData();
+    body.set("returnTo", "/listings/new");
+
+    const response = await POST(
+      new NextRequest("http://localhost:3000/api/auth/login", { method: "POST", body }),
+    );
+
+    expect(response.status).toBe(303);
+    expect(response.headers.get("location")).toBe(
+      "/login?error=unavailable&returnTo=%2Flistings%2Fnew",
+    );
   });
 });

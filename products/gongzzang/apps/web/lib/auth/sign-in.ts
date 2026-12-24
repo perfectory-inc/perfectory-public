@@ -46,6 +46,15 @@ export function backToLogin(authRequest: string, error: string): string {
   return `${ROUTES.login}?${query.toString()}`;
 }
 
+/** 로그인을 처음부터 다시 하라는 화면으로: 브라우저가 여는 주소라 오류 문서 대신 화면이 말해요. */
+export function startAgain(error: "gone" | "unavailable", returnTo?: string): Response {
+  const query = new URLSearchParams({ error, ...(returnTo && { returnTo }) });
+  return new Response(null, {
+    status: 303,
+    headers: { Location: `${ROUTES.login}?${query.toString()}` },
+  });
+}
+
 /** 200 이면 Zitadel 의 callback 으로(로그인을 끝내 code 를 우리 `/api/auth/callback` 에 줘요), 아니면 화면으로. */
 export function afterSignIn(authRequest: string, answer: SignInAnswer): Response {
   const location =

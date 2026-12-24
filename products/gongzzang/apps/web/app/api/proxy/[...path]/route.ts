@@ -120,7 +120,7 @@ function sessionRequiredProblem(req: NextRequest, t: (key: string) => string): N
     title: t("sessionRequiredTitle"),
     status: 401,
     detail: t("sessionRequiredDetail"),
-    instance: req.url,
+    instance: req.nextUrl.pathname,
   }).toResponse() as unknown as NextResponse;
 }
 
@@ -130,7 +130,7 @@ function upstreamUnavailableProblem(req: NextRequest, t: (key: string) => string
     title: t("backendUnavailableTitle"),
     status: 502,
     detail: t("retryLaterDetail"),
-    instance: req.url,
+    instance: req.nextUrl.pathname,
   }).toResponse() as unknown as NextResponse;
 }
 
@@ -140,7 +140,7 @@ function insufficientRoleProblem(req: NextRequest, t: (key: string) => string): 
     title: t("insufficientRoleTitle"),
     status: 403,
     detail: t("insufficientRoleDetail"),
-    instance: req.url,
+    instance: req.nextUrl.pathname,
   }).toResponse() as unknown as NextResponse;
 }
 
@@ -154,7 +154,7 @@ function rateLimitedProblem(
     title: t("rateLimitedTitle"),
     status: 429,
     detail: t("retryLaterDetail"),
-    instance: req.url,
+    instance: req.nextUrl.pathname,
   }).toResponse() as unknown as NextResponse;
 }
 
@@ -228,7 +228,7 @@ async function forward(req: NextRequest, params: { path: string[] }): Promise<Ne
       title: t("routeNotAllowedTitle"),
       status: 404,
       detail: t("routeNotAllowedDetail"),
-      instance: req.url,
+      instance: req.nextUrl.pathname,
     }).toResponse() as unknown as NextResponse;
   }
   const exposureGate = await enforceApiProxyExposure(req, routePolicy, t);

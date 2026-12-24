@@ -1,4 +1,5 @@
 import { type NextRequest, NextResponse } from "next/server";
+import { startAgain } from "@/lib/auth/sign-in";
 import { env } from "@/lib/env";
 import { buildAuthorizationUrl, discoverAs, generatePkceParams } from "@/lib/oidc";
 import { AUTH_STATE_TTL_SEC, sealAuthState, setAuthStateCookie } from "@/lib/session/cookie";
@@ -10,7 +11,11 @@ export async function POST(req: NextRequest) {
   const returnTo = sanitizeReturnTo(formData?.get("returnTo") as string | null);
 
   const pkce = await generatePkceParams();
-  const as = await discoverAs(env.ZITADEL_ISSUER);
+  const as = await discoverAs(env.ZITADEL_ISSUER).catch((err: unknown) => {
+    console.error("[auth/login] discovery failed:", err);
+    return null;
+  });
+  if (!as) return startAgain("unavailable", returnTo);
   const authUrl = buildAuthorizationUrl(as, {
     clientId: env.ZITADEL_CLIENT_ID,
     redirectUri: env.ZITADEL_REDIRECT_URI,

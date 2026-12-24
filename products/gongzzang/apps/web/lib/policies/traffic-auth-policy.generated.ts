@@ -20,7 +20,7 @@ export const GENERATED_AUTH_RATE_ROUTE_POLICIES: readonly GeneratedAuthRateRoute
     rate: {
       keyPrefix: "auth:login",
       keyStrategy: "client_ip",
-      limit: 5,
+      limit: 300,
       windowSec: 60,
       problemType: "auth/too-many-requests",
     },
@@ -31,7 +31,7 @@ export const GENERATED_AUTH_RATE_ROUTE_POLICIES: readonly GeneratedAuthRateRoute
     rate: {
       keyPrefix: "auth:callback",
       keyStrategy: "client_ip",
-      limit: 10,
+      limit: 300,
       windowSec: 60,
       problemType: "auth/too-many-requests",
     },
@@ -42,7 +42,7 @@ export const GENERATED_AUTH_RATE_ROUTE_POLICIES: readonly GeneratedAuthRateRoute
     rate: {
       keyPrefix: "auth:refresh",
       keyStrategy: "session_or_anon",
-      limit: 30,
+      limit: 300,
       windowSec: 60,
       problemType: "auth/too-many-requests",
     },
@@ -53,7 +53,7 @@ export const GENERATED_AUTH_RATE_ROUTE_POLICIES: readonly GeneratedAuthRateRoute
     rate: {
       keyPrefix: "auth:logout",
       keyStrategy: "client_ip",
-      limit: 30,
+      limit: 300,
       windowSec: 60,
       problemType: "auth/too-many-requests",
     },
@@ -64,7 +64,7 @@ export const GENERATED_AUTH_RATE_ROUTE_POLICIES: readonly GeneratedAuthRateRoute
     rate: {
       keyPrefix: "auth:sign-in",
       keyStrategy: "client_ip",
-      limit: 10,
+      limit: 30,
       windowSec: 60,
       problemType: "auth/too-many-requests",
     },
@@ -75,7 +75,7 @@ export const GENERATED_AUTH_RATE_ROUTE_POLICIES: readonly GeneratedAuthRateRoute
     rate: {
       keyPrefix: "auth:sign-in-idp",
       keyStrategy: "client_ip",
-      limit: 10,
+      limit: 300,
       windowSec: 60,
       problemType: "auth/too-many-requests",
     },
@@ -86,7 +86,7 @@ export const GENERATED_AUTH_RATE_ROUTE_POLICIES: readonly GeneratedAuthRateRoute
     rate: {
       keyPrefix: "auth:sign-in-idp-done",
       keyStrategy: "client_ip",
-      limit: 10,
+      limit: 300,
       windowSec: 60,
       problemType: "auth/too-many-requests",
     },

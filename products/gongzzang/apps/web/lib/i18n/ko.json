@@ -324,11 +324,6 @@
   },
   "server": {
     "auth": {
-      "callback": {
-        "verifyFailedTitle": "로그인 검증에 실패했어요",
-        "verifyFailedDetail": "보안을 위해 다시 로그인해 주세요.",
-        "idpUnavailableTitle": "로그인 서버에 연결할 수 없어요"
-      },
       "refresh": {
         "expiredTitle": "로그인 세션이 만료되었어요"
       }

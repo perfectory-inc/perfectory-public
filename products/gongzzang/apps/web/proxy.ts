@@ -27,6 +27,7 @@ import { sanitizeReturnTo } from "@/lib/url";
 const PUBLIC_PATHS = [
   ROUTES.login,
   ROUTES.forbidden,
+  ROUTES.busy,
   AUTH_PATH_PREFIX,
   "/fonts",
   "/robots.txt",
@@ -183,13 +184,28 @@ function isPublic(pathname: string): boolean {
   );
 }
 
-function rateLimitedProblem(req: NextRequest, type: string): NextResponse {
+/** Where a person tries again: the address they opened, or the page their form was on (a referrer gives only its path). */
+function tryAgainAt(req: NextRequest): string {
+  if (req.method === "GET") return `${req.nextUrl.pathname}${req.nextUrl.search}`;
+  const referrer = req.headers.get("referer");
+  if (!referrer || !URL.canParse(referrer)) return ROUTES.login;
+  const { pathname, search } = new URL(referrer);
+  return `${pathname}${search}`;
+}
+
+/** Too many requests: a browser tab goes to the page that says so; a script or a crawler gets the 429 itself. */
+function rateLimited(req: NextRequest, type: string): NextResponse {
+  if (req.headers.get("sec-fetch-dest") === "document") {
+    const busy = new URL(ROUTES.busy, req.url);
+    busy.searchParams.set("to", tryAgainAt(req));
+    return NextResponse.redirect(busy, 303);
+  }
   return problem({
     type,
     title: tStatic("server.proxy.rateLimitedTitle"),
     status: 429,
     detail: tStatic("server.proxy.retryLaterDetail"),
-    instance: req.url,
+    instance: req.nextUrl.pathname,
   }).toResponse() as unknown as NextResponse;
 }
 
@@ -205,7 +221,7 @@ async function checkAuthRateLimit(req: NextRequest): Promise<NextResponse | null
   );
   if (r.allowed) return null;
 
-  return rateLimitedProblem(req, policy.rate.problemType);
+  return rateLimited(req, policy.rate.problemType);
 }
 
 function resolveAuthRateKey(req: NextRequest, policy: AuthRateRoutePolicy): string {
@@ -228,7 +244,7 @@ async function checkPublicMapRateLimit(req: NextRequest): Promise<NextResponse |
   );
   if (r.allowed) return null;
 
-  return rateLimitedProblem(req, "map/too-many-public-marker-requests");
+  return rateLimited(req, "map/too-many-public-marker-requests");
 }
 
 // A listing photo is put straight to the photo store (a presigned PUT) and its owner sees it there (a signed GET).

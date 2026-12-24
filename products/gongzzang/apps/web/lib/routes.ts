@@ -19,6 +19,8 @@ export const ROUTES = {
   home: "/",
   login: "/login",
   forbidden: "/forbidden",
+  /** 한 주소에서 요청이 너무 많을 때 (`(public)/busy/page.tsx`, `proxy.ts` 가 보내요). */
+  busy: "/busy",
   /** 가입: 로그인했지만 회원이 아니면 약관에 동의하고 가입해요 (`(onboarding)/sign-up/page.tsx`). */
   signUp: "/sign-up",
   /** 중대한 변경으로 다시 묻는 약관 (`(onboarding)/consents/page.tsx`). */
