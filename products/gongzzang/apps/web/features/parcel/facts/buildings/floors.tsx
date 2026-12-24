@@ -1,18 +1,10 @@
-// apps/web/components/panels/parcel/floors.tsx
 "use client";
 import { useTranslations } from "next-intl";
 import type { FloorsResponse } from "@/lib/api/floors";
-import type { PanelStackEntry } from "@/lib/panel/types";
 
-export function ParcelFloorsCard({
-  entry,
-  data,
-}: {
-  entry: Extract<PanelStackEntry, { kind: "parcel" }>;
-  data: FloorsResponse;
-}) {
+export function ParcelFloorsCard({ data }: { data: FloorsResponse }) {
   const t = useTranslations("panels.parcel.floors");
-  const buildingText = useTranslations("panels.parcel.buildings");
+  const buildingText = useTranslations("parcel.buildings.list");
   if (data.buildings.length === 0) {
     return <div className="p-6 text-center text-muted">{t("none")}</div>;
   }
@@ -35,8 +27,6 @@ export function ParcelFloorsCard({
           </li>
         ))}
       </ul>
-      {/* PNU 는 i18n/telemetry 용도 외 미사용 */}
-      <span className="hidden">{entry.id}</span>
     </div>
   );
 }

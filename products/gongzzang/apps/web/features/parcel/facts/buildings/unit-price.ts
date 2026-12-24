@@ -1,7 +1,11 @@
 import { z } from "zod";
+import {
+  type OfficialPriceHistory,
+  OfficialPriceHistorySchema,
+  PnuSchema,
+} from "@/lib/api/building-edge";
+import { edgeDocument } from "@/lib/api/edge-document";
 import { env } from "@/lib/env";
-import { type OfficialPriceHistory, OfficialPriceHistorySchema, PnuSchema } from "./building-edge";
-import { edgeDocument } from "./edge-document";
 import { UnitPriceByPnuSchema as Generated } from "./unit-price.generated";
 
 // A unit's official price history is its own by-PNU document, apart from the building
@@ -10,7 +14,7 @@ import { UnitPriceByPnuSchema as Generated } from "./unit-price.generated";
 // whole-read bound), keyed by the building's id, or the nil UUID for the units no building
 // holds. The document's shape is the schema registry's, narrowed to what the panel reads; this
 // file only tightens the PNU and the price history to the building document's.
-export const UnitPriceDocumentSchema = Generated.extend({
+export const DocumentSchema = Generated.extend({
   pnu: PnuSchema,
   units: z.array(
     z.object({ id: z.string().uuid(), official_price_history: OfficialPriceHistorySchema }),
@@ -31,7 +35,7 @@ export async function fetchUnitPrices(
   const url = `${env.NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL}/v1/unit-prices/by-pnu/${pnu}/${buildingId}`;
   const body = await edgeDocument("unit price", url, signal);
   if (body === undefined) return new Map();
-  const document = UnitPriceDocumentSchema.parse(body);
+  const document = DocumentSchema.parse(body);
   if (document.pnu !== pnu || document.building_id !== buildingId) {
     throw new Error("unit price edge response PNU or building disagrees with request");
   }

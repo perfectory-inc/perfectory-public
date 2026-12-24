@@ -1,4 +1,3 @@
-// apps/web/components/panels/parcel/queries.ts
 // The parcel views' reads, keyed as `PanelEntryView` keys a view (`["panel", kind, view, id]`), so
 // the panel's own sections and the pushed views share one cache entry per read.
 

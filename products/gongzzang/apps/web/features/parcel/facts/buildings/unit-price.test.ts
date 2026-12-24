@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchUnitPrices, UnitPriceDocumentSchema } from "./unit-price-edge";
+import { DocumentSchema, fetchUnitPrices } from "./unit-price";
 
 vi.mock("@/lib/env", () => ({
   env: { NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: "https://unit-prices.example.test" },
@@ -11,7 +11,7 @@ const { prefix } = JSON.parse(
   readFileSync(
     resolve(
       __dirname,
-      "../../../../../../platforms/foundation-platform/config/r2-connections.contract.json",
+      "../../../../../../../../platforms/foundation-platform/config/r2-connections.contract.json",
     ),
     "utf8",
   ),
@@ -80,7 +80,7 @@ describe("unit price edge", () => {
       { base_date: "20100101", price_won: -1 },
     ]) {
       const bad = { ...document(), units: [{ id: unitId, official_price_history: [price] }] };
-      expect(UnitPriceDocumentSchema.safeParse(bad).success).toBe(false);
+      expect(DocumentSchema.safeParse(bad).success).toBe(false);
     }
     const fetcher = vi
       .fn()

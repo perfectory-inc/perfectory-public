@@ -6,7 +6,7 @@ import { useTranslations } from "next-intl";
 import { useEffect, useId, useRef } from "react";
 import { PlaceName } from "@/components/listings/facilities-fold";
 import { WherePicker } from "@/components/listings/where-picker";
-import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
+import { parcelBuildingsQuery } from "@/features/parcel";
 import type { Asset } from "@/lib/listings/asset-fields";
 import {
   type CreateListingFormValues,

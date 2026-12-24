@@ -4,7 +4,7 @@ import { formatArea } from "@/lib/listings/format";
 
 /** A building in the register's words, to be told from its neighbours: its purpose, and its floors, area and year. */
 export function useBuildingWords(): (building: Building) => { name: string; facts: string[] } {
-  const t = useTranslations("panels.parcel.summary.buildings");
+  const t = useTranslations("panels.parcel.buildings");
   return (b) => ({
     name: [b.name, b.purpose].filter(Boolean).join(" · ") || t("fallbackName"),
     facts: [

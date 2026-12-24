@@ -1,4 +1,3 @@
-// apps/web/components/panels/parcel/buildings.tsx
 "use client";
 import { LoadFailed, type Read } from "@gongzzang/ui";
 import { useQueries } from "@tanstack/react-query";
@@ -7,9 +6,9 @@ import { useState } from "react";
 import type { BuildingUnit } from "@/lib/api/building-units";
 import type { BuildingsResponse } from "@/lib/api/buildings";
 import { unitFloorText } from "@/lib/api/unit-floor";
-import type { UnitPrices } from "@/lib/api/unit-price-edge";
 import type { PanelStackEntry } from "@/lib/panel/types";
-import { NO_BUILDING, unitPricesQuery } from "./unit-prices";
+import { NO_BUILDING, unitPricesQuery } from "./price-query";
+import type { UnitPrices } from "./unit-price";
 
 export function ParcelBuildingsCard({
   entry,
@@ -18,7 +17,7 @@ export function ParcelBuildingsCard({
   entry: Extract<PanelStackEntry, { kind: "parcel" }>;
   data: BuildingsResponse;
 }) {
-  const t = useTranslations("panels.parcel.buildings");
+  const t = useTranslations("parcel.buildings.list");
   const floorText = useTranslations("panels.parcel.floors");
   // Each building's unit prices are its own document, joined to the
   // units by id: one request per building with units (and one for the units no building holds),
@@ -80,8 +79,6 @@ export function ParcelBuildingsCard({
           <UnitList units={data.unlinked_units} price={priceState(NO_BUILDING)} />
         </section>
       )}
-      {/* PNU 의 entry.id 는 i18n 라벨 표시 외 미사용 — 본 view 는 list-only */}
-      <span className="hidden">{entry.id}</span>
     </div>
   );
 }
@@ -89,7 +86,7 @@ export function ParcelBuildingsCard({
 type PriceState = { prices: UnitPrices | undefined; loading: boolean; failed: Read | undefined };
 
 function UnitList({ units, price }: { units: BuildingUnit[]; price: PriceState }) {
-  const t = useTranslations("panels.parcel.buildings");
+  const t = useTranslations("parcel.buildings.list");
   const floorText = useTranslations("panels.parcel.floors");
   const [visibleCount, setVisibleCount] = useState(100);
   // Whatever the lane says wins; until it answers, or when it fails or has no document, a v2

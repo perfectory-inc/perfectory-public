@@ -2,16 +2,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, expect, it, vi } from "vitest";
-import { ParcelBuildingsCard } from "@/components/panels/parcel/buildings";
-import { NO_BUILDING } from "@/components/panels/parcel/unit-prices";
 import type { BuildingsResponse } from "@/lib/api/buildings";
 import koMessages from "@/lib/i18n/ko.json";
+import words from "./ko.json";
+import { NO_BUILDING } from "./price-query";
+import { ParcelBuildingsCard } from "./units";
 
 const PNU = "9999900000100000000";
 const UNIT_ID = "00000000-0000-8000-8000-000000000001";
 const BUILDING_ID = "00000000-0000-8000-8000-000000000003";
 const fetchUnitPrices = vi.hoisted(() => vi.fn());
-vi.mock("@/lib/api/unit-price-edge", () => ({ fetchUnitPrices }));
+vi.mock("./unit-price", () => ({ fetchUnitPrices }));
 
 const unit = {
   id: UNIT_ID,
@@ -47,7 +48,10 @@ function renderCard(data: BuildingsResponse = { buildings: [], unlinked_units: [
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <NextIntlClientProvider locale="ko" messages={koMessages}>
+      <NextIntlClientProvider
+        locale="ko"
+        messages={{ ...koMessages, parcel: { buildings: words } }}
+      >
         <ParcelBuildingsCard entry={{ kind: "parcel", id: PNU, view: "buildings" }} data={data} />
       </NextIntlClientProvider>
     </QueryClientProvider>,

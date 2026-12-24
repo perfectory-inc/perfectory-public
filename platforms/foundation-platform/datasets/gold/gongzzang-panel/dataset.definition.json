@@ -67,7 +67,7 @@
       "relation": "serves",
       "status": "implemented",
       "via": [
-        "products/gongzzang/apps/web/lib/api/unit-price-edge.ts"
+        "products/gongzzang/apps/web/features/parcel/facts/buildings/unit-price.ts"
       ]
     },
     {

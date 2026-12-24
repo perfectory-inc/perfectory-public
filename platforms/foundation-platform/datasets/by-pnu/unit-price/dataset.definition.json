@@ -172,7 +172,7 @@
       "consumers": [
         {
           "name": "web",
-          "at": "products/gongzzang/apps/web/lib/api/unit-price.generated.ts",
+          "at": "products/gongzzang/apps/web/features/parcel/facts/buildings/unit-price.generated.ts",
           "reason": "the building panel's 호 공시가격, joined to the building document by unit id: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
           "reads": [
             {

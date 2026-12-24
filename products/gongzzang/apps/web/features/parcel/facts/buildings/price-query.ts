@@ -1,6 +1,5 @@
-// apps/web/components/panels/parcel/unit-prices.ts
 import { queryOptions } from "@tanstack/react-query";
-import { fetchUnitPrices } from "@/lib/api/unit-price-edge";
+import { fetchUnitPrices } from "./unit-price";
 
 /** The key of the units no building holds: the nil UUID. */
 export const NO_BUILDING = "00000000-0000-0000-0000-000000000000";

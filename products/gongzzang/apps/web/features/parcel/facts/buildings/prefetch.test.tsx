@@ -2,16 +2,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, waitFor } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { expect, it, vi } from "vitest";
-import { NO_BUILDING } from "@/components/panels/parcel/unit-prices";
 import koMessages from "@/lib/i18n/ko.json";
 import { PanelEntryView } from "@/lib/panel/panel-entry-view";
+import { NO_BUILDING } from "./price-query";
 import "@/components/panels/parcel/register";
 
 const PNU = "9999900000100000000";
 const fetchBuildings = vi.hoisted(() => vi.fn());
 const fetchUnitPrices = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api/buildings", () => ({ fetchBuildings }));
-vi.mock("@/lib/api/unit-price-edge", () => ({ fetchUnitPrices }));
+vi.mock("./unit-price", () => ({ fetchUnitPrices }));
 
 const unit = (id: string, buildingId: string | null) => ({
   id,

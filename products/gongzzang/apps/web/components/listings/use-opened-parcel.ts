@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef } from "react";
-import { parcelPlaceQuery } from "@/components/panels/parcel/queries";
+import { parcelPlaceQuery } from "@/features/parcel";
 import { bringToSight } from "@/lib/map/bring-to-sight";
 import { markOpenedParcel } from "@/lib/map/foundation-vector-fill-layers";
 import type { MapboxGLLike } from "@/lib/map/listing-map-runtime";

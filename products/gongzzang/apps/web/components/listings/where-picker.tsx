@@ -7,7 +7,7 @@ import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { NumberInput } from "@/components/listings/asset-options";
 import { Question } from "@/components/listings/question";
 import { Facts } from "@/components/panels/facts";
-import { useBuildingWords } from "@/components/panels/parcel/building-words";
+import { useBuildingWords } from "@/features/parcel";
 import type { BuildingUnit } from "@/lib/api/building-units";
 import type { BuildingsResponse } from "@/lib/api/buildings";
 import type { Asset } from "@/lib/listings/asset-fields";

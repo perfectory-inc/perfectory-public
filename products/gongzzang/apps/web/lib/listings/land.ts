@@ -1,5 +1,5 @@
 import { useQueries } from "@tanstack/react-query";
-import { parcelBuildingSitesQuery } from "@/components/panels/parcel/queries";
+import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { parcelQuery } from "@/lib/api/parcels";
 import type { Listing } from "@/lib/listings/platform";
 import { isLand } from "@/lib/listings/schema";

@@ -5,12 +5,12 @@ import { useQueries, useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { parcelPlaceQuery } from "@/components/panels/parcel/queries";
 import { jibunOf, type ParcelDocument } from "@/lib/api/parcels";
 import { formatAreaM2, formatAreaPyeong } from "@/lib/listings/format";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import type { Section } from "./fact";
 import { FACTS } from "./facts";
+import { parcelPlaceQuery } from "./queries";
 
 /** A category of the bottom bar: 필지정보, which holds every fact without a page of its own, or one fact's page. */
 type Page = { id: string; label: string; count: number | null; sections: Section[] };

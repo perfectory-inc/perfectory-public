@@ -1,17 +1,17 @@
 // Side effect only: importing this file registers the parcel kind once.
 import type { ComponentType } from "react";
 import { FactWords } from "@/features/parcel/fact-words";
+import { ParcelFloorsCard } from "@/features/parcel/facts/buildings/floors";
+import { ParcelBuildingsCard } from "@/features/parcel/facts/buildings/units";
 import { ParcelPanel } from "@/features/parcel/panel";
+import { fetchParcelListings } from "@/features/parcel/queries";
 import { type BuildingsResponse, fetchBuildings } from "@/lib/api/buildings";
 import { type FloorsResponse, fetchFloors } from "@/lib/api/floors";
 import { fetchParcel, type ParcelDocument } from "@/lib/api/parcels";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import type { ListingPage } from "@/lib/listings/platform";
 import { defineKind, defineView } from "@/lib/panel/registry";
-import { ParcelBuildingsCard } from "./buildings";
-import { ParcelFloorsCard } from "./floors";
 import { ParcelListingsCard } from "./listings";
-import { fetchParcelListings } from "./queries";
 
 /** A view that can read the facts' own words. */
 function worded<Props extends object>(View: ComponentType<Props>) {
@@ -35,7 +35,7 @@ defineKind({
       links: [],
     }),
     buildings: defineView<"parcel", BuildingsResponse>({
-      component: ParcelBuildingsCard,
+      component: worded(ParcelBuildingsCard),
       fetcher: (id, signal) => fetchBuildings(id, signal),
       // The units' prices are one document per building, named by the building ids
       // this fetch returns, so the card asks them all at once when it arrives.
@@ -43,7 +43,7 @@ defineKind({
       links: [],
     }),
     floors: defineView<"parcel", FloorsResponse>({
-      component: ParcelFloorsCard,
+      component: worded(ParcelFloorsCard),
       fetcher: (id, signal) => fetchFloors(id, signal),
       staleTime: 5 * 60_000,
       links: [],

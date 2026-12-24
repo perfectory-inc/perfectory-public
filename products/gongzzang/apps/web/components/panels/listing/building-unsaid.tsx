@@ -1,6 +1,6 @@
 import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
+import { parcelBuildingsQuery } from "@/features/parcel";
 import { formatArea } from "@/lib/listings/format";
 
 /** That a factory's or warehouse's listing names no building, beside what the register says stands on its parcels. */

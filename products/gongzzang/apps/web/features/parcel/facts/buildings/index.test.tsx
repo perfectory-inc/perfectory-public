@@ -1,0 +1,69 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { anchors, PNU, parcel, renderParcel } from "@/tests/parcel-panel";
+
+describe("a parcel's buildings", () => {
+  it.each([
+    [404, "건축물대장에서 찾은 건물이 없어요", "다시 시도"],
+    [503, "다시 시도", "건축물대장에서 찾은 건물이 없어요"],
+  ])("tells no building in the register from a failure: %i", async (status, said, unsaid) => {
+    // Only the building document fails: every other read is answered or missing.
+    renderParcel(parcel(), { buildings: undefined }, async (url) => {
+      if (url.includes("/v1/places:lookup")) return Response.json({ current_code: PNU });
+      return new Response(null, { status: url.includes("building") ? status : 404 });
+    });
+    expect(await screen.findByText(said)).toBeTruthy();
+    expect(screen.queryByText(unsaid)).toBeNull();
+  });
+
+  it("does not say a retired number has no building", async () => {
+    const read = vi.fn(async (url: string) =>
+      url.includes("/v1/places:lookup")
+        ? Response.json({ current_code: "9999900001100120003" })
+        : new Response(null, { status: 404 }),
+    );
+    renderParcel(parcel(), { buildings: undefined }, read);
+    await waitFor(() => expect(read.mock.calls.join(" ")).toContain("building"));
+    await act(() => new Promise((answered) => setTimeout(answered, 50)));
+    expect(screen.queryByText("건축물대장에서 찾은 건물이 없어요")).toBeNull();
+  });
+
+  it("adds a 건물 anchor once the parcel's buildings are read", async () => {
+    renderParcel(parcel(), {
+      buildings: {
+        buildings: [
+          {
+            id: "b1",
+            name: "",
+            purpose: "업무시설",
+            structure: "철골철근콘크리트구조",
+            total_area_m2: 1200,
+            stories: 5,
+            below_ground_floors: 1,
+            built_year: 2001,
+            approved_at: null,
+            units: [],
+          },
+          {
+            id: "b2",
+            name: "",
+            purpose: "창고시설",
+            structure: "일반철골구조",
+            total_area_m2: 300,
+            stories: 2,
+            below_ground_floors: 0,
+            built_year: 2001,
+            approved_at: null,
+            units: [],
+          },
+        ],
+        unlinked_units: [],
+      },
+    });
+    await waitFor(() => expect(anchors()).toEqual(["토지", "건물"]));
+    expect(screen.getByText("업무시설")).toBeTruthy();
+    expect(screen.getByText(/지상 5층 \/ 지하 1층/)).toBeTruthy();
+    expect(screen.getByText(/지상 2층/)).toBeTruthy();
+    expect(screen.queryByText(/지하 0층/)).toBeNull();
+  });
+});

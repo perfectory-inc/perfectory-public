@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
+import { parcelBuildingsQuery } from "@/features/parcel";
 import type { Asset } from "@/lib/listings/asset-fields";
 import type { Listing } from "@/lib/listings/platform";
 import { isBuilding, isUnit, scopeOf } from "@/lib/listings/schema";

@@ -8,7 +8,7 @@ import { type Ref, useRef, useState } from "react";
 import { FoldLine } from "@/components/listings/facilities-fold";
 import { SearchBox } from "@/components/listings/search-box";
 import { Facts } from "@/components/panels/facts";
-import { parcelBuildingSitesQuery } from "@/components/panels/parcel/queries";
+import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { formatArea } from "@/lib/listings/format";
 import { countedIn, type Land, type Lot, landOf } from "@/lib/listings/land";
