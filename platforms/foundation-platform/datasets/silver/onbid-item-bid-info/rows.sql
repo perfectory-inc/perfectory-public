@@ -53,6 +53,6 @@ SELECT
   onbid_json_text(item['prcnBidClgList'], []) AS prcn_bid_clg_list_json,
   onbid_json_text(item['cseqBidInfClgList'], []) AS cseq_bid_inf_clg_list_json,
   line_number AS source_line_number
-FROM (SELECT line_number, unnest(onbid_items(http_status, body), max_depth := 2) FROM answers)
+FROM (SELECT line_number, unnest(onbid_items(onbid_answer(http_status, body)), max_depth := 2) FROM answers)
 WHERE cltr_mng_no IS NOT NULL
 QUALIFY row_number() OVER (PARTITION BY cltr_mng_no ORDER BY line_number DESC, ordinal DESC) = 1

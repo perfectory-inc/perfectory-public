@@ -411,7 +411,7 @@ pub const REMOVED: &str = REMOVED_MARKER;
 ///
 /// # Errors
 /// Refuses a table that keeps no versions per key; returns a `DuckDB` failure.
-pub(crate) fn removal_changes_of(
+pub fn removal_changes_of(
     stage: &DuckDbParquetStage,
     contract: &LakehouseTableContract,
     table: Option<&str>,

@@ -21,6 +21,6 @@ SELECT
   py_text(item['bidDivCd']) AS bid_div_cd,
   py_text(item['bidDivNm']) AS bid_div_nm,
   line_number AS source_line_number
-FROM (SELECT line_number, unnest(onbid_items(http_status, body), max_depth := 2) FROM answers)
+FROM (SELECT line_number, unnest(onbid_items(onbid_answer(http_status, body)), max_depth := 2) FROM answers)
 WHERE onbid_pbanc_no IS NOT NULL AND pbct_no IS NOT NULL
 QUALIFY row_number() OVER (PARTITION BY onbid_pbanc_no, pbct_no ORDER BY line_number DESC, ordinal DESC) = 1

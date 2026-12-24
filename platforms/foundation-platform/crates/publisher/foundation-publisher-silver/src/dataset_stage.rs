@@ -105,6 +105,10 @@ pub(crate) struct Definition {
     pub(crate) steps: BTreeMap<String, StepDefinition>,
     /// The file of the statement that returns the table's own columns.
     pub(crate) sql: String,
+    /// The file of the statement that says which part of the table an object read to its end: a key of that part the
+    /// object does not hold has left the source. It returns one row, `whole`, when the object is the whole list, and no
+    /// row when it is not. Only of a table cut by object whose contract names a removal column.
+    pub(crate) removed_when: Option<String>,
     /// The document's fields the provider issues again when a 동 is renumbered
     /// ([`KindVersionsStage::renumbering_reissues`]).
     #[serde(default)]
@@ -447,6 +451,7 @@ impl DatasetStage {
             functions,
             steps,
             sql,
+            removed_when,
             renumbering_reissues,
             pins,
         } = Definition::read(definition)?;
@@ -457,6 +462,10 @@ impl DatasetStage {
                 && key.first().is_some_and(|first| first == "pnu")
                 && own_key.is_some_and(|own| key == own),
             "{table} is split by 시도, so its key begins with the parcel's pnu: not {key:?}, the contract's is {own_key:?}"
+        );
+        ensure!(
+            removed_when.is_none(),
+            "{table} is not read from Bronze objects: no key leaves it by an object"
         );
         let section = section_of(contract)?;
         let file = |wanted: &str| folder_file(&table, files, wanted);

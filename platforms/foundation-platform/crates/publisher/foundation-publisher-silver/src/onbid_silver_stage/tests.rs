@@ -19,10 +19,10 @@ use lakehouse_domain::{
 };
 
 use super::{
-    item_changes, planned_objects, read_object, write, OnbidSource, PlannedObject, Role,
-    PLAN_SCHEMA, ROLES,
+    planned_objects, read_object, write, OnbidSource, PlannedObject, Role, PLAN_SCHEMA, ROLES,
 };
 use crate::duckdb_parquet_stage::{contract_table, DuckDbParquetStage};
+use crate::silver_changes::removal_changes_of;
 use crate::silver_load_pass::PassRows;
 
 fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
@@ -172,7 +172,7 @@ fn a_200_whose_body_is_not_json_is_counted_and_read_as_no_answer() -> anyhow::Re
     let source = OnbidSource::compiled()?;
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    stage.connection().execute_batch(&source.values_sql()?)?;
+    stage.connection().execute_batch(&source.values_sql())?;
     let ingested_at = chrono::DateTime::from_timestamp(4_070_000_000, 0).context("an instant")?;
     let role = Role::AnnouncementDetail;
     let answered = fixture("announcement_detail.jsonl")?;
@@ -228,7 +228,7 @@ fn the_staged_rows_are_the_rows_the_spark_job_built(role: Role) -> anyhow::Resul
     let source = OnbidSource::compiled()?;
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
-    stage.connection().execute_batch(&source.values_sql()?)?;
+    stage.connection().execute_batch(&source.values_sql())?;
     let ingested_at = chrono::DateTime::from_timestamp(4_070_000_000, 0).context("an instant")?;
     let table = role.table();
     let read = read_object(
@@ -359,13 +359,16 @@ fn a_re_listed_item_after_a_removal_in_one_pass_is_appended() -> anyhow::Result<
         &items(&[("99001", "20990101T000000Z")]),
     )?;
     let pass = PassRows::open(&stage, item, Some("head_fixture"))?;
-    let object = |snapshot: &str| PlannedObject {
-        object_key: format!("object-{snapshot}"),
-        role: Role::ItemList,
-        source_snapshot_id: snapshot.to_owned(),
-        path: std::path::PathBuf::new(),
+    let changes = |table: &str, run: &str| {
+        removal_changes_of(
+            &stage,
+            item,
+            Some(table),
+            ("onbid_staged", "onbid_changes"),
+            true,
+            (&format!("object-{run}"), run, 4_070_000_000),
+        )
     };
-    let at = chrono::DateTime::from_timestamp(4_070_000_000, 0).context("an instant")?;
 
     let first = "20990102T000000Z";
     contract_table(
@@ -374,8 +377,7 @@ fn a_re_listed_item_after_a_removal_in_one_pass_is_appended() -> anyhow::Result<
         "onbid_staged",
         &items(&[("99002", first)]),
     )?;
-    let changes = item_changes(&stage, item, pass.current(), &object(first), true, at)?;
-    assert_eq!(changes.removed, 1);
+    assert_eq!(changes(pass.current(), first)?, (2, 1));
     assert_eq!(
         changed_items(&stage)?,
         [("99001".to_owned(), true), ("99002".to_owned(), false)]
@@ -389,15 +391,14 @@ fn a_re_listed_item_after_a_removal_in_one_pass_is_appended() -> anyhow::Result<
         "onbid_staged",
         &items(&[("99001", second), ("99002", second)]),
     )?;
-    let changes = item_changes(&stage, item, pass.current(), &object(second), true, at)?;
-    assert_eq!(changes.removed, 0);
+    assert_eq!(changes(pass.current(), second)?, (1, 0));
     assert_eq!(
         changed_items(&stage)?,
         [("99001".to_owned(), false)],
         "99001 comes back; 99002 is as the first list left it"
     );
 
-    item_changes(&stage, item, "head_fixture", &object(second), true, at)?;
+    changes("head_fixture", second)?;
     assert_eq!(
         changed_items(&stage)?,
         [("99002".to_owned(), false)],

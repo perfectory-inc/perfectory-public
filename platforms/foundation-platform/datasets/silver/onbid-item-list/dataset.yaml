@@ -1,0 +1,19 @@
+# 온비드가 지금 입찰을 받는 부동산 물건의 회차. 목록에서 빠진 회차는 닫힌 것이다.
+table: silver.onbid_real_estate_item
+key: [cltr_mng_no, pbct_cdtn_no]
+split: object
+reads:
+  answers:
+    bronze: datagokr__onbid_real_estate_item
+    columns: [request, http_status, body]
+contracts:
+  onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
+functions:
+  onbid_answer: datasets/functions/onbid_answer.sql
+  onbid_items: datasets/functions/onbid_items.sql
+  onbid_whole: datasets/functions/onbid_whole.sql
+  onbid_decimal: datasets/functions/onbid_decimal.sql
+  onbid_kst: datasets/functions/onbid_kst.sql
+  onbid_pnu: datasets/functions/onbid_pnu.sql
+sql: rows.sql
+removed_when: removed_when.sql
