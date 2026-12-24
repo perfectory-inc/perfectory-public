@@ -27,7 +27,8 @@ are over is erased, every day again. One who asked not to wait is erased by a ru
    from which the listing API purges them from Cloudflare's cache;
 3. Zitadel's DeleteUser for each erased member's subject the first time, or again when the member store lost rows
    again (Zitadel's database is on the same instance, so a restore brings both back), through the state machine that
-   starts a one-off task beside its own Zitadel with its command fixed (infra/aws privacy.tf);
+   starts a one-off task beside its own Zitadel with its command fixed (infra/aws privacy.tf). Zitadel keeps a deleted
+   user's events for good, so it is told nothing of the person: what stays is numbers and password hashes no sign-in reads;
 4. a result per member under the ledger's results prefix when anything was deleted or none was written yet.
 
 The run does the rest and then fails, which tells Slack, for a member whose ledger did not answer (nothing of theirs

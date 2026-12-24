@@ -26,9 +26,11 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use service_shell::{Json, Problem};
 use utoipa::ToSchema;
-use uuid::Uuid;
 
-use crate::{zitadel::numbered_user, Answer, AppState};
+use crate::{
+    zitadel::{new_number, numbered_user},
+    Answer, AppState,
+};
 
 /// An OIDC auth request, as far as a sign-in reads it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -193,11 +195,6 @@ fn an_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-')
-}
-
-/// The number a new user is.
-fn new_number() -> String {
-    Uuid::now_v7().as_u128().to_string()
 }
 
 impl SignIn {

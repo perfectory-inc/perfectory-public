@@ -42,6 +42,13 @@
       "dropped": []
     }
   },
+  "logins": {
+    "$comment": "What the import reads of the old login server's (Keycloak's) database, by its restored copy (src/import_logins.rs): the logins of realms.members that are enabled, each one's password hash and its cost, which Zitadel alone receives. A login is its member's by the user id. The count before it (foundation-outbox-publisher, gongzzang_member_import.rs) reads the e-mail, whether it was confirmed and federated_identity's provider too, and of a hash only its length. Nothing else of that database is read.",
+    "user_entity": ["id", "realm_id", "username", "email", "email_verified", "enabled"],
+    "realm": ["id", "name"],
+    "credential": ["user_id", "type", "credential_data", "secret_data"],
+    "federated_identity": ["user_id", "identity_provider"]
+  },
   "terms_types": {
     "$comment": "The old terms_version types as the profile run read them (2026-12-20, all four effective 2026-05-07). None moves (coordinator 2026-12-20: the four marketing agreements are asked again at the first sign-in, under the new service's terms); a type not named here fails the run.",
     "not_moved": ["LOCATION_SERVICE", "MARKETING", "PRIVACY_POLICY", "TERMS_OF_SERVICE"]
@@ -50,9 +57,6 @@
     "$comment": "users.realm as the profile run read it (2026-12-20): 567 active members, 4 active staff. Only the members' realm moves; a realm named neither way fails the run.",
     "members": "GongzzangPlatform",
     "staff": ["GongzzangAdmin"]
-  },
-  "zitadel": {
-    "metadata_source": "gongzzang-import"
   },
   "documents": {
     "$comment": "The old service's document files (old account 673325085549, SSE-S3; anonymous reads denied). The old bucket's policy lets the import's task role read under url and nothing else; that statement is removed after the final run.",

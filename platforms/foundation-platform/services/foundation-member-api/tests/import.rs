@@ -1,6 +1,6 @@
 //! The old Gongzzang members' import on the migrated schema, with synthetic people in a synthetic copy, run as the
 //! import role: the copy's columns are checked against a contract and its members read with their newest
-//! verification; an active member becomes a Zitadel user and a person with a sealed contact and a CI HMAC, once; one
+//! verification; an active member becomes a person with a sealed contact and a CI HMAC and a Zitadel user, once; one
 //! person (one CI) is one member and a shared e-mail one member's; a second run finds them unchanged, a changed e-mail
 //! is a new contact version, a member the copy no longer holds as active is a leaving written to the ledger first,
 //! once, and nothing of a member who left is written again. Their offices follow without verifying again: a broker
@@ -10,7 +10,10 @@ mod shared;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::Arc,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
 };
 
 use tokio::sync::Mutex;
@@ -31,6 +34,7 @@ use foundation_member_api::{
         self, import_documents, DocumentFolders, ImportedReading, OldDocument, OldFiles, Tools,
     },
     import_listings::{import_listings, read_listings, OldListing, Owners},
+    import_logins::{OldLogin, Password},
     nts::{Asked, BusinessRegistry, BusinessStatus, Registered},
     organization::Kind,
     papers::Area,
@@ -93,15 +97,18 @@ impl Vault for TestVault {
     }
 }
 
-/// Zitadel: takes every user once.
+/// Zitadel: takes every user once, but none while it is down.
 #[derive(Default)]
-struct TestDirectory(Mutex<BTreeSet<String>>);
+struct TestDirectory {
+    users: Mutex<BTreeSet<String>>,
+    down: AtomicBool,
+}
 
 #[async_trait]
 impl Directory for TestDirectory {
-    async fn ensure(&self, user_id: &str, _old: Uuid) -> anyhow::Result<()> {
-        self.0.lock().await.insert(user_id.to_owned());
-        Ok(())
+    async fn ensure(&self, user_id: &str, _hash: Option<&str>) -> anyhow::Result<bool> {
+        anyhow::ensure!(!self.down.load(Ordering::Relaxed), "Zitadel is down");
+        Ok(self.users.lock().await.insert(user_id.to_owned()))
     }
 }
 
@@ -119,6 +126,7 @@ fn person(n: u128, active: bool, email: Option<&str>, ci: u32, day: u32) -> OldM
         )),
         given: Some("{}".to_owned()),
         last_active: Some(Utc.with_ymd_and_hms(2099, 1, day, 0, 0, 0).unwrap()),
+        login: OldLogin::default(),
     }
 }
 
@@ -133,6 +141,7 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
         email_dropped: 1,
         skipped: BTreeMap::new(),
         compared,
+        passwords: 0,
         no_ci: 0,
         brokerages: 0,
         businesses: 0,
@@ -251,6 +260,38 @@ async fn an_email_a_member_proved_here_goes_to_no_other_of_the_copy() -> TestRes
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_member_whose_sign_in_was_not_made_gets_it_from_the_next_run() -> TestResult {
+    run_in_production_database("member_import_sign_in", |admin| async move {
+        let importer = login(&admin, "foundation_member_import").await?;
+        let (vault, directory, ledger) =
+            (TestVault, TestDirectory::default(), MemoryLedger::default());
+        let mut member = person(1, true, Some("one@example.com"), 1, 9);
+        member.login.password = Password::Hash("synthetic".to_owned());
+        let members = [member];
+        directory.down.store(true, Ordering::Relaxed);
+        assert!(
+            import::import(&importer, &vault, &directory, &ledger, &members)
+                .await
+                .is_err()
+        );
+        directory.down.store(false, Ordering::Relaxed);
+        for passwords in [1, 0] {
+            let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
+            assert_eq!((report.imported, report.passwords), (0, passwords));
+        }
+        let sub: String = sqlx::query_scalar(
+            "SELECT zitadel_sub FROM member.member JOIN member.gongzzang_import USING (member_id)",
+        )
+        .fetch_one(&admin)
+        .await?;
+        assert_eq!(*directory.users.lock().await, BTreeSet::from([sub]));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 // One member's whole way through the runs: each step is over what the one before left.
 #[allow(clippy::too_many_lines)]
 async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
@@ -274,21 +315,16 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
 
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
         assert_eq!(report, counted(4, 0, 0, 0, 4));
-        assert_eq!(
-            directory.0.lock().await.iter().map(String::as_str).collect::<Vec<_>>(),
-            ["1", "2", "3", "5"]
-        );
+        // Each signs in by a number of their own, which says nothing of the old service's.
+        let subs: Vec<String> =
+            sqlx::query_scalar("SELECT zitadel_sub FROM member.member JOIN member.gongzzang_import USING (member_id) WHERE NOT merged")
+                .fetch_all(&admin)
+                .await?;
+        assert_eq!(*directory.users.lock().await, subs.iter().cloned().collect());
+        assert!(subs.iter().all(|sub| sub.len() > 30 && sub.bytes().all(|byte| byte.is_ascii_digit())));
         assert_eq!(count(&admin, "SELECT count(*) FROM member.identity_verification").await?, 4);
         assert_eq!(count(&admin, "SELECT count(*) FROM member.identity_record WHERE agency = 'gongzzang'").await?, 4);
         assert_eq!(count(&admin, "SELECT count(*) FROM member.consent").await?, 0, "no consent moves");
-        let sub: String = sqlx::query_scalar(
-            "SELECT m.zitadel_sub FROM member.member m JOIN member.gongzzang_import g USING (member_id) \
-             WHERE g.gongzzang_user_id = $1",
-        )
-        .bind(Uuid::from_u128(1))
-        .fetch_one(&admin)
-        .await?;
-        assert_eq!(sub, "1");
         let merged = "SELECT count(*) FROM member.gongzzang_import a JOIN member.gongzzang_import b USING (member_id) \
                       WHERE a.merged AND a.gongzzang_user_id = '00000000-0000-0000-0000-000000000006' \
                         AND NOT b.merged AND b.gongzzang_user_id = '00000000-0000-0000-0000-000000000001'";
