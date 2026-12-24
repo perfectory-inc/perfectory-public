@@ -389,7 +389,7 @@ class DefinedWithTheMemberService(unittest.TestCase):
         session.client.side_effect = lambda name: {"s3": s3}.get(name, mock.Mock(spec=[]))
         asked = {}
 
-        def erase_members(members, waiting, _url, _days, _keys, papers, given):
+        def erase_members(members, waiting, _url, _days, _keys, _papers_at, papers, given):
             asked["erase"] = (members, waiting, papers, given)
             return {"old": line("old", "1", contact_version=1), "asked": line("asked", "2", contact_version=1),
                     "young": {"member_id": "young", "waiting": True, "left_at_restored": True, "papers": 1}}
