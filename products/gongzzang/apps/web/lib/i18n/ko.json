@@ -458,7 +458,6 @@
         "anchorsLabel": "구획",
         "categories": {
           "parcel": "필지정보",
-          "listings": "매물",
           "publicAuction": "공매",
           "courtAuction": "경매",
           "realTransaction": "실거래"
@@ -488,12 +487,6 @@
           "multi_floor_lower": "{number}층",
           "multi_floor_upper": "{number}층"
         }
-      },
-      "listings": {
-        "title": "이 필지의 매물 ({count})",
-        "none": "이 필지에 등록된 매물이 없어요",
-        "byUnit": "호별 매물",
-        "andMore": "{name} 외 {count}개"
       },
       "realTransaction": {
         "ownSection": "이 필지의 실거래",

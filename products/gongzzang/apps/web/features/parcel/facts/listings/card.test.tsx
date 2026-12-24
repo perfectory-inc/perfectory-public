@@ -2,10 +2,11 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, expect, it, vi } from "vitest";
-import { ParcelListingsCard } from "@/components/panels/parcel/listings";
 import koMessages from "@/lib/i18n/ko.json";
 import listingsMessages from "@/lib/i18n/messages/listings.ko.json";
 import type { Listing } from "@/lib/listings/platform";
+import { ParcelListingsCard } from "./card";
+import words from "./ko.json";
 
 vi.mock("@/lib/panel/use-panel-stack", () => ({ usePanelStack: () => ({ push: () => {} }) }));
 
@@ -80,7 +81,10 @@ it("lists a building's listings by unit, in its order, and the others as cards",
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <NextIntlClientProvider locale="ko" messages={{ ...koMessages, ...listingsMessages }}>
+      <NextIntlClientProvider
+        locale="ko"
+        messages={{ ...koMessages, ...listingsMessages, parcel: { listings: words } }}
+      >
         <ParcelListingsCard data={{ listings, number_matched: 4 } as never} />
       </NextIntlClientProvider>
     </QueryClientProvider>,

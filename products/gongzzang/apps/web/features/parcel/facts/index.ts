@@ -6,6 +6,7 @@ import { demolitions } from "./demolitions";
 import { energy } from "./energy";
 import { factories } from "./factories";
 import { land } from "./land";
+import { listings } from "./listings";
 import { nearby } from "./nearby";
 import { registerMasters } from "./register-masters";
 import { rules } from "./rules";
@@ -16,7 +17,7 @@ import { subParcels } from "./sub-parcels";
  * failures all read this list.
  */
 export const FACTS: readonly ParcelFact[] = [
-  old.listings,
+  listings,
   old.publicAuction,
   old.courtAuction,
   old.realTransaction,

@@ -5,19 +5,12 @@ import { fetchBuildings } from "@/lib/api/buildings";
 import { fetchCourtAuction } from "@/lib/api/court-auction";
 import { fetchPublicAuction } from "@/lib/api/public-auction";
 import { fetchRealTransaction } from "@/lib/api/real-transaction";
-import { fetchListingPage } from "@/lib/listings/platform";
 import { fetchBuildingSites, fetchParcelPlace } from "@/lib/search/data-api";
 
 export const parcelBuildingsQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "buildings", pnu] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildings(pnu, signal),
   staleTime: 5 * 60_000,
-});
-
-export const parcelListingsQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "listings", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchParcelListings(pnu, signal),
-  staleTime: 60_000,
 });
 
 export const parcelPublicAuctionQuery = (pnu: string) => ({
@@ -50,8 +43,3 @@ export const parcelRealTransactionQuery = (pnu: string) => ({
   // The lane's Gold is rebuilt once a day.
   staleTime: 60 * 60_000,
 });
-
-/** The published listings whose representative asset is on the parcel `pnu` (the list's primary_pnu filter). */
-export function fetchParcelListings(pnu: string, signal?: AbortSignal) {
-  return fetchListingPage({ primary_pnu: pnu }, undefined, signal);
-}

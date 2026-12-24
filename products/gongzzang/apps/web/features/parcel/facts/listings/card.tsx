@@ -1,4 +1,3 @@
-// apps/web/components/panels/parcel/listings.tsx
 "use client";
 import { useTranslations } from "next-intl";
 import { ListingCard } from "@/components/listings/listing-card";
@@ -14,7 +13,7 @@ import { usePanelStack } from "@/lib/panel/use-panel-stack";
  * building, by its number, and a card for any other.
  */
 export function ParcelListingsCard({ data }: { data: ListingPage }) {
-  const t = useTranslations("panels.parcel.listings");
+  const t = useTranslations("parcel.listings");
   if (data.listings.length === 0) {
     return <div className="p-6 text-center text-muted">{t("none")}</div>;
   }
@@ -44,7 +43,7 @@ export function ParcelListingsCard({ data }: { data: ListingPage }) {
 
 /** Listings by the unit they offer, in the order of the building: "711호 · 매매 4억 8,000만원", its floor and area. */
 function UnitListings({ listings }: { listings: readonly Listing[] }) {
-  const t = useTranslations("panels.parcel.listings");
+  const t = useTranslations("parcel.listings");
   const tDeal = useTranslations("listings.values.DealType");
   const priceOf = useListingPrice();
   const { push } = usePanelStack();
