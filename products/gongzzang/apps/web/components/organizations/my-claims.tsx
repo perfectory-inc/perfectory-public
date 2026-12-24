@@ -9,7 +9,8 @@ import { useTranslations } from "next-intl";
 import { ClaimRefused } from "@/components/members/claim-refused";
 import { Inquiry } from "@/components/members/inquiry";
 import { useRefusal } from "@/components/members/refused";
-import { PaperUpload } from "@/components/organizations/paper-upload";
+import { type AgentPaper, AgentPapers } from "@/components/organizations/agent-papers";
+import { useNextStepWords } from "@/components/organizations/claim-form";
 import {
   type Claim,
   ORGANIZATIONS_QUERY_KEY,
@@ -35,6 +36,7 @@ export function MyClaims({
 }): React.ReactElement | null {
   const t = useTranslations("organization.claims");
   if (claims.length === 0) return null;
+  const unlisted = (claim: Claim) => claim.state === "checking" && claim.kind === "brokerage";
   return (
     <section aria-labelledby="my-claims">
       <h2 id="my-claims" className="text-lg font-semibold text-ink">
@@ -53,12 +55,17 @@ export function MyClaims({
             {claim.next_step === null ? (
               <>
                 <p role="status" className="text-body">
-                  {t(
-                    claim.state === "checking" && claim.kind === "brokerage"
-                      ? "state.unlisted"
-                      : `state.${claim.state}`,
-                  )}
+                  {t(unlisted(claim) ? "state.unlisted" : `state.${claim.state}`)}
                 </p>
+                {unlisted(claim) && (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    onClick={() => onClaimAgain("brokerage")}
+                  >
+                    {t("fixNumber")}
+                  </Button>
+                )}
                 {claim.state === "refused" && <Inquiry />}
               </>
             ) : (
@@ -100,6 +107,7 @@ function NextStep({
   readonly onClaimAgain: (kind: OrganizationKind) => void;
 }): React.ReactElement {
   const t = useTranslations("organization");
+  const words = useNextStepWords();
   const again = AGAIN[step];
   return (
     <>
@@ -109,7 +117,7 @@ function NextStep({
           {t("claims.state.unclear")}
         </p>
       ) : (
-        <ClaimRefused words={t(`nextStep.${step}`)} verifyAgain={step === "verify_again"} />
+        <ClaimRefused words={words(claim, step)} verifyAgain={step === "verify_again"} />
       )}
       {step === "replace_power_of_attorney" && (
         <ReplacePaper claim={claim} kind="power_of_attorney" />
@@ -136,7 +144,7 @@ function ReplacePaper({
   kind,
 }: {
   readonly claim: Claim;
-  readonly kind: "power_of_attorney" | "seal_certificate";
+  readonly kind: AgentPaper;
 }): React.ReactElement {
   const t = useTranslations("organization");
   const refusal = useRefusal();
@@ -148,13 +156,19 @@ function ReplacePaper({
   });
   return (
     <>
-      <PaperUpload
-        kind={kind}
-        label={t(
-          kind === "power_of_attorney" ? "business.powerOfAttorney" : "business.sealCertificate",
-        )}
-        uploaded={replace.isSuccess}
-        onUploaded={(documentId) => replace.mutate(documentId)}
+      <AgentPapers
+        papers={[
+          {
+            kind,
+            label: t(
+              kind === "power_of_attorney"
+                ? "business.powerOfAttorney"
+                : "business.sealCertificate",
+            ),
+          },
+        ]}
+        uploaded={() => replace.isSuccess}
+        onUploaded={(_, documentId) => replace.mutate(documentId)}
       />
       {replace.isError && (
         <p role="alert" className="text-error">

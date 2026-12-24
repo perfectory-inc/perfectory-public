@@ -813,7 +813,7 @@ pub(crate) async fn options(
     Ok(Json(SignInOptions { idps }))
 }
 
-/// 아이디와 비밀번호로 로그인(임시·시험 회원만, 비밀번호 가입은 없다). 회원 조직 안에서만 찾는다.
+/// 아이디와 비밀번호로 로그인(시험 회원만, 비밀번호 가입은 없다). 회원 조직 안에서만 찾는다.
 #[utoipa::path(
     post,
     path = "/v1/sign-in/password",

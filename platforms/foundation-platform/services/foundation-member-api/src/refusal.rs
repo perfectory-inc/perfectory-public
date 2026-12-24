@@ -94,6 +94,8 @@ pub enum Reason {
     PhotoType,
     /// Not a kind of document we take.
     DocumentKind,
+    /// A 위임장 or an 인감증명서 without its member's word that it is genuine, or another paper with one.
+    PaperStatement,
     /// The document names no listing of the member's.
     DocumentListing,
     /// The member uploaded as many as they may in a day.
@@ -264,6 +266,11 @@ impl Reason {
                 "JPEG·PNG·PDF 만 올릴 수 있습니다.",
             ),
             Self::DocumentKind => (INVALID, "kind", "올릴 수 있는 서류가 아닙니다."),
+            Self::PaperStatement => (
+                INVALID,
+                "paper_statement",
+                "진짜 서류이고 권한이 있음을 확인해야 받을 수 있습니다.",
+            ),
             Self::DocumentListing => (INVALID, "listing", "내 매물이 아닙니다."),
             Self::TooManyUploads => (
                 TOO_MANY,

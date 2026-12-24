@@ -13,8 +13,9 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::{
+    http::Upload,
     read::{most_pages, RULES},
-    sha256, store, Kind,
+    sha256, store, Kind, Statement,
 };
 use crate::{audit, papers::Area, refusal::Reason, Answer, AppState};
 
@@ -74,6 +75,27 @@ async fn attach(
     .map(|_| ())
 }
 
+/// Keeps that `member_id` said `statement` of the paper `document_id` they handed in.
+async fn stated(
+    tx: &mut PgConnection,
+    member_id: Uuid,
+    document_id: Uuid,
+    statement: Option<Statement>,
+) -> sqlx::Result<()> {
+    let Some(words) = statement else {
+        return Ok(());
+    };
+    sqlx::query(
+        "INSERT INTO member.paper_statement (document_id, member_id, words) VALUES ($1, $2, $3)",
+    )
+    .bind(document_id)
+    .bind(member_id)
+    .bind(words)
+    .execute(tx)
+    .await
+    .map(|_| ())
+}
+
 /// The paper `member_id` kept of the file `sha256` as `kind`, read again when other rules read it: the same file is
 /// neither kept twice nor counted twice.
 async fn kept_before(
@@ -128,23 +150,30 @@ async fn has_room(
     Ok(today < per_day)
 }
 
-/// Keeps `file` as `member_id`'s paper of `kind`, for their listing `listing_id` if one: its id, or that of the same file
-/// kept before.
+/// Keeps `file` as `member_id`'s paper `to` says: its id, or that of the same file kept before.
 ///
 /// # Errors
 /// The file is refused, the member uploaded as many as they may in a day, or the store fails.
 pub(crate) async fn upload(
     state: &AppState,
     member_id: Uuid,
-    (kind, listing_id): (Kind, Option<Uuid>),
+    to: Upload,
     headers: &HeaderMap,
     file: &[u8],
 ) -> Answer<Uuid> {
+    let Upload {
+        kind,
+        listing_id,
+        statement,
+    } = to;
     if kind == Kind::Other {
         return Err(Reason::DocumentKind.into());
     }
     if kind == Kind::TitleDeed && listing_id.is_none() {
         return Err(Reason::DocumentListing.into());
+    }
+    if kind.gives_power() != statement.is_some() {
+        return Err(Reason::PaperStatement.into());
     }
     let media_type = media_type(headers)?;
     if file.is_empty() {
@@ -170,6 +199,7 @@ pub(crate) async fn upload(
     }
     if let Some(before) = kept_before(&mut tx, member_id, kind, &sha256).await? {
         attach(&mut tx, before, listing_id).await?;
+        stated(&mut tx, member_id, before, statement).await?;
         tx.commit().await?;
         return Ok(before);
     }
@@ -217,6 +247,7 @@ pub(crate) async fn upload(
         .await?;
     store::ask_to_read(&mut tx, document_id, None).await?;
     attach(&mut tx, document_id, listing_id).await?;
+    stated(&mut tx, member_id, document_id, statement).await?;
     audit(
         &mut tx,
         "document.upload",

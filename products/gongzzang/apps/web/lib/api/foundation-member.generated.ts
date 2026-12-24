@@ -548,7 +548,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 아이디와 비밀번호로 로그인(임시·시험 회원만, 비밀번호 가입은 없다). 회원 조직 안에서만 찾는다. */
+        /** 아이디와 비밀번호로 로그인(시험 회원만, 비밀번호 가입은 없다). 회원 조직 안에서만 찾는다. */
         post: operations["signInWithPassword"];
         delete?: never;
         options?: never;
@@ -2664,6 +2664,8 @@ export interface operations {
                 kind: "business_certificate" | "title_deed" | "power_of_attorney" | "seal_certificate" | "other";
                 /** @description 이 서류를 붙일 나의 매물. */
                 listing_id?: string;
+                /** @description 위임장과 인감증명서에만, 꼭 있다. 회원이 확인하고 누른 글의 판. `2026-12-24`: "진짜 서류이고, 서류에 적힌 분이 맡긴 일이 맞아요. 사실과 다르면 제가 법적 책임을 져요." */
+                statement?: "2026-12-24";
             };
             header?: never;
             path?: never;
@@ -2700,7 +2702,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 파일이 비었거나 쪽이 너무 많거나, 매물이 이 회원의 것이 아니다. */
+            /** @description 파일이 비었거나 쪽이 너무 많거나, 매물이 이 회원의 것이 아니거나, 위임장·인감증명서에 확인이 없다. */
             422: {
                 headers: {
                     [name: string]: unknown;

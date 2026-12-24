@@ -75,6 +75,8 @@ GRANT INSERT ON TABLE member.document, member.document_reading TO foundation_mem
 GRANT UPDATE (stored_at) ON TABLE member.document TO foundation_member;
 GRANT UPDATE (started_at, finished_at, pages, unread_fields, unread_reason, waits_for, rules, held, read_values, address)
     ON TABLE member.document_reading TO foundation_member;
+-- What a member said of a paper as they handed it in.
+GRANT INSERT ON TABLE member.paper_statement TO foundation_member;
 -- An office's invite codes, a version each time its representative remakes one.
 GRANT INSERT ON TABLE member.invite TO foundation_member;
 -- Staff's suspension of a member and its lifting, a version each.
@@ -111,7 +113,8 @@ GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase;
 GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification,
     member.notification_read, member.membership_version, member.identity_verification, member.refused_attempt,
     member.listing_event, member.listing_report_event, member.claim, member.document, member.listing_document,
-    member.member_suspension, member.gongzzang_import TO foundation_member_erase;
+    member.member_suspension, member.gongzzang_import,
+    member.paper_statement TO foundation_member_erase;
 -- It finds the papers nobody needs any more: when staff decided their claim, and which staff were to paint.
 GRANT SELECT ON TABLE member.claim_decision, member.document_reading TO foundation_member_erase;
 -- Before it deletes a verification it keeps the HMAC apart for the rejoin check (rejoin_check).

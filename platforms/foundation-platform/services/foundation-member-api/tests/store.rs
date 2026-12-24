@@ -690,6 +690,11 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         rows::place(&pool, business, leaving, Role::Representative, "nts").await?;
         let paper = rows::paper(&pool, leaving, "title_deed", None).await?;
         rows::attach(&pool, paper, Uuid::now_v7()).await?;
+        sqlx::query("INSERT INTO member.paper_statement (document_id, member_id, words) VALUES ($1, $2, '2026-12-24')")
+            .bind(paper)
+            .bind(leaving)
+            .execute(&pool)
+            .await?;
         sqlx::query(
             "INSERT INTO member.interest_version (member_id, target_kind, target_id, version, active)
              VALUES ($1, 'parcel', '9999910100100010000', 1, true), ($2, 'parcel', '9999910100100010000', 1, true)",
@@ -764,7 +769,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "restored": false, "deleted": {
                     "notification_read": 2, "notification": 2, "interest_version": 1, "listing_event": 0,
                     "listing_report_event": 0, "membership_version": 1, "refused_attempt": 1, "claim": 1,
-                    "listing_document": 1, "document": 1, "member_suspension": 0, "identity_verification": 1,
+                    "listing_document": 1, "document": 1, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
                     "gongzzang_import": 2, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
