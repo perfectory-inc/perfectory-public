@@ -632,6 +632,35 @@ async fn create(
     Ok(())
 }
 
+/// Makes the sign-in of `member`, whom the store holds: Zitadel hears a number only once the store has it, so a run that
+/// stops leaves no user nobody knows.
+async fn make_sign_in(
+    pool: &PgPool,
+    directory: &dyn Directory,
+    member: &OldMember,
+    report: &mut Report,
+) -> anyhow::Result<()> {
+    let sub: String = sqlx::query_scalar(
+        "SELECT zitadel_sub FROM member.member JOIN member.gongzzang_import USING (member_id) \
+         WHERE gongzzang_user_id = $1",
+    )
+    .bind(member.user_id)
+    .fetch_one(pool)
+    .await?;
+    let hash = match &member.login.password {
+        Password::Hash(hash) => Some(hash.as_str()),
+        Password::None | Password::Unread(_) => None,
+    };
+    if directory.ensure(&sub, hash).await? {
+        match &member.login.password {
+            Password::Hash(_) => report.passwords += 1,
+            Password::None => {}
+            Password::Unread(kind) => skip(report, &format!("password:{kind}")),
+        }
+    }
+    Ok(())
+}
+
 /// Imports `members`: makes the new ones, appends what changed, records the leavings, and reads each back.
 ///
 /// # Errors
@@ -696,26 +725,8 @@ pub async fn import(
             report.imported += 1;
             true
         };
-        // Zitadel hears the number only once the store holds it, so a run that stops leaves no user nobody knows.
-        let sub: String = sqlx::query_scalar(
-            "SELECT zitadel_sub FROM member.member JOIN member.gongzzang_import USING (member_id) \
-             WHERE gongzzang_user_id = $1",
-        )
-        .bind(member.user_id)
-        .fetch_one(&mut *tx)
-        .await?;
         tx.commit().await?;
-        let hash = match &member.login.password {
-            Password::Hash(hash) => Some(hash.as_str()),
-            Password::None | Password::Unread(_) => None,
-        };
-        if directory.ensure(&sub, hash).await? {
-            match &member.login.password {
-                Password::Hash(_) => report.passwords += 1,
-                Password::None => {}
-                Password::Unread(kind) => skip(&mut report, &format!("password:{kind}")),
-            }
-        }
+        make_sign_in(pool, directory, member, &mut report).await?;
         tracing::debug!(changed, "an old member imported");
     }
     keep_merged(pool, vault, members).await?;
