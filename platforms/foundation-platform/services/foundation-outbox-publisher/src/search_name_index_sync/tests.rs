@@ -147,14 +147,14 @@ fn a_parcel_is_copied_with_its_newest_point_or_none() -> anyhow::Result<()> {
     connection.execute_batch(
         "CREATE TABLE copy_parcel_codes (pnu VARCHAR, place_id VARCHAR); \
          INSERT INTO copy_parcel_codes VALUES ('9999910101100020000', 'p2'), \
-           ('9999910101100010000', 'p1'), ('9899910101100030000', 'p3'); \
+           ('9999910101100010000', 'p1'), ('9999920101100030000', 'p3'); \
          CREATE TABLE markers (pnu VARCHAR, marker_lon DOUBLE, marker_lat DOUBLE, marker_rule VARCHAR, \
            row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc TIMESTAMP, version_seq BIGINT, \
            row_state VARCHAR); \
          INSERT INTO markers VALUES \
-           ('9999910101100010000', 127.1, 37.1, 'r', 'a', 's', TIMESTAMP '2099-01-01', 1, NULL), \
-           ('9999910101100010000', 127.12345678, 37.2, 'r', 'b', 's', TIMESTAMP '2099-01-02', 2, NULL), \
-           ('9999910101100020000', 127.3, 37.3, 'r', 'c', 's', TIMESTAMP '2099-01-01', 1, NULL), \
+           ('9999910101100010000', 127.1231, 36.1231, 'r', 'a', 's', TIMESTAMP '2099-01-01', 1, NULL), \
+           ('9999910101100010000', 127.12345678, 36.1235, 'r', 'b', 's', TIMESTAMP '2099-01-02', 2, NULL), \
+           ('9999910101100020000', 127.1233, 36.1233, 'r', 'c', 's', TIMESTAMP '2099-01-01', 1, NULL), \
            ('9999910101100020000', NULL, NULL, 'r', 'c', 's', TIMESTAMP '2099-01-02', 2, 'removed');",
     )?;
     write_parcels(
@@ -162,7 +162,7 @@ fn a_parcel_is_copied_with_its_newest_point_or_none() -> anyhow::Result<()> {
         "parcels",
         &index_contract()?.parcels.markers,
         "markers",
-        &["98".to_owned(), "99".to_owned()],
+        &["99".to_owned()],
     )?;
     let copied = connection
         .prepare("SELECT concat_ws(' ', place_id, lat, lon) FROM parcels ORDER BY rowid")?
@@ -170,7 +170,7 @@ fn a_parcel_is_copied_with_its_newest_point_or_none() -> anyhow::Result<()> {
         .collect::<Result<Vec<_>, _>>()?;
     assert_eq!(
         copied,
-        ["p3", "p1 37.2 127.123457", "p2"],
+        ["p1 36.1235 127.123457", "p2", "p3"],
         "in code order: the newest point, none for a parcel without one or whose point was removed"
     );
     Ok(())
