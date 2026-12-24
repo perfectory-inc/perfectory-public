@@ -28,7 +28,7 @@ use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
 };
-use foundation_shared_kernel::settings;
+use foundation_shared_kernel::{pnu::sido_range, settings};
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 use meilisearch_sdk::{
     client::{Client, SwapIndexes},
@@ -94,12 +94,13 @@ pub struct ServingFiles {
     pub parcels: String,
 }
 
-/// Which registry rows the parcel copy holds, and its table.
+/// Which registry rows the parcel copy holds, the table their points are read from, and its table.
 #[derive(Debug, Deserialize)]
 struct ParcelCopy {
     registry: String,
     unit: String,
     status: String,
+    markers: String,
     table: String,
 }
 
@@ -133,14 +134,16 @@ struct RoadCopy {
     table: String,
 }
 
-/// The snapshots the copy is written from: the registry's, the bridge's, the code-current table's
-/// and the road addresses'.
+/// The snapshots the copy is written from: the registry's, the bridge's, the code-current table's,
+/// the road addresses' and the parcels' marker points' (0 in a record from before the copy held them).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CopyHeads {
     registry: i64,
     bridge: i64,
     codes: i64,
     addresses: i64,
+    #[serde(default)]
+    markers: i64,
 }
 
 /// What the copy's record says about it: the parcel codes it holds and the snapshots it was written from.
@@ -477,9 +480,23 @@ fn write_parcel_copy(
     let aside_sql = aside.to_string_lossy().replace('\'', "''");
     // Smaller row groups than DuckDB's 122,880: a search reads the few rows of one prefix, and the whole group they are in.
     connection.execute_batch(&format!(
-        "ATTACH '{aside_sql}' AS parcel_copy (ROW_GROUP_SIZE 16384); \
-         CREATE TABLE parcel_copy.{table} AS SELECT * FROM copy_parcel_codes ORDER BY pnu; \
-         CREATE TABLE parcel_copy.{place_current_table} AS \
+        "ATTACH '{aside_sql}' AS parcel_copy (ROW_GROUP_SIZE 16384);"
+    ))?;
+    let markers_pinned = table_at(
+        &copy.markers,
+        lakehouse_infrastructure::SnapshotPin::head(heads.markers),
+    )?;
+    let markers =
+        with_contract_columns(connection, table_contract(&copy.markers)?, &markers_pinned)?;
+    write_parcels(
+        connection,
+        &format!("parcel_copy.{}", copy.table),
+        &copy.markers,
+        &markers,
+        &parts,
+    )?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE parcel_copy.{place_current_table} AS \
            SELECT * FROM copy_place_current ORDER BY place_id; \
          CREATE TABLE parcel_copy.{versions_table} AS \
            SELECT unit, scope, place_id, version_seq, status, current_code, redirect_to, release_id, \
@@ -487,7 +504,6 @@ fn write_parcel_copy(
                   coalesce(row_state = 'removed', false) AS removed \
            FROM copy_registry ORDER BY place_id, version_seq; \
          DROP TABLE copy_registry; DROP TABLE copy_place_current; DROP TABLE copy_parcel_codes;",
-        table = copy.table,
         place_current_table = contract.places.current_table,
         versions_table = contract.places.versions_table,
     ))?;
@@ -535,6 +551,39 @@ fn write_parcel_copy(
     std::fs::rename(&aside, path)
         .with_context(|| format!("failed to move the parcel copy to {}", path.display()))?;
     Ok(usize::try_from(rows)?)
+}
+
+/// `target`: the current parcel codes (`copy_parcel_codes`) in code order, each with the point its current row of the
+/// table `markers` (read from `source`) gives, none when it has none; one 시도 (`parts`) at a time.
+fn write_parcels(
+    connection: &Connection,
+    target: &str,
+    markers: &str,
+    source: &str,
+    parts: &[String],
+) -> anyhow::Result<()> {
+    let points = table_contract(markers)?
+        .current_rows_sql_template()
+        .with_context(|| format!("{markers} keeps no versions per key"))?
+        .replace(CURRENT_ROWS_COLUMNS, "pnu, marker_lat, marker_lon")
+        .replace(CURRENT_ROWS_SOURCE, source);
+    connection.execute_batch(&format!(
+        "CREATE TABLE {target} (pnu VARCHAR, place_id VARCHAR, lat DOUBLE, lon DOUBLE);"
+    ))?;
+    for part in parts {
+        // A 시도's range skips the table's other files by their bounds.
+        let of_part = sido_range("pnu", part).unwrap_or_else(|| in_part("pnu", part));
+        // Six decimals, a tenth of a metre: whole doubles take twice the room in the copy every task downloads.
+        connection.execute_batch(&format!(
+            "INSERT INTO {target} \
+               SELECT c.pnu, c.place_id, round(m.marker_lat, 6), round(m.marker_lon, 6) \
+               FROM copy_parcel_codes c LEFT JOIN ({points}) m ON m.pnu = c.pnu \
+               WHERE {held} ORDER BY c.pnu;",
+            points = points.replace(CURRENT_ROWS_FILTER, &of_part),
+            held = in_part("c.pnu", part),
+        ))?;
+    }
+    Ok(())
 }
 
 /// The bridge at `head` under the name `place_id_join::place_ids_sql` reads it by
@@ -1090,6 +1139,7 @@ pub async fn run() -> anyhow::Result<()> {
         bridge: copy_pin(&catalog, &contract.places.bridge, "places").await?,
         codes: copy_pin(&catalog, &contract.regions.codes, "region moves").await?,
         addresses: copy_pin(&catalog, &contract.roads.addresses, "road addresses").await?,
+        markers: copy_pin(&catalog, &contract.parcels.markers, "marker points").await?,
     };
     // A new copy when the store's is of other snapshots or a code change asks it whole.
     let copy_path = (whole || record.as_ref().is_none_or(|held| held.about.heads != heads))
@@ -1152,259 +1202,4 @@ pub async fn run() -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_document_id_is_letters_and_digits_and_the_same_for_one_name() {
-        let id = document_id("factory:9999910100100010000:가상공업");
-        assert_eq!(id.len(), 32);
-        assert!(id.bytes().all(|byte| byte.is_ascii_hexdigit()));
-        assert_eq!(id, document_id("factory:9999910100100010000:가상공업"));
-        assert_ne!(id, document_id("factory:9999910100100010000:나상정밀"));
-    }
-
-    /// The bridge's parcel lines (place id, code, valid from, valid to), as the rule reads them.
-    fn bridge(
-        connection: &Connection,
-        lines: &[(&str, &str, &str, Option<&str>)],
-    ) -> anyhow::Result<()> {
-        let rows: Vec<String> = lines
-            .iter()
-            .map(|(id, code, from, to)| {
-                format!(
-                    "('parcel', '99', '{id}', '{code}', '{from}', {}, 'synthetic-release', TIMESTAMP '2099-01-01')",
-                    to.map_or_else(|| "NULL".to_owned(), |to| format!("'{to}'"))
-                )
-            })
-            .collect();
-        connection.execute_batch(&format!(
-            "CREATE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, \
-               code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, release_id VARCHAR, \
-               published_at_utc TIMESTAMP); \
-             INSERT INTO gold_place_id_bridge VALUES {};",
-            rows.join(", ")
-        ))?;
-        Ok(())
-    }
-
-    #[test]
-    fn the_copys_place_of_a_code_is_the_one_rule_and_carries_no_split() -> anyhow::Result<()> {
-        let connection = Connection::open_in_memory()?;
-        bridge(
-            &connection,
-            &[
-                // today's code
-                ("p1", "9999910101100010000", "2020-01-01", None),
-                // a code change: the same land, the same place under both codes
-                (
-                    "p2",
-                    "9999920101100020000",
-                    "2020-01-01",
-                    Some("2024-01-01"),
-                ),
-                ("p2", "9999910101100020000", "2024-01-01", None),
-                // an interim id the official link replaced: the official place holds the code now
-                (
-                    "i3",
-                    "9999910101100030000",
-                    "2024-01-01",
-                    Some("2025-01-01"),
-                ),
-                ("p3", "9999910101100030000", "2025-01-01", None),
-                // a split: the old code keeps its closed place, never the parcels it became
-                (
-                    "p4",
-                    "9999910101100040000",
-                    "2020-01-01",
-                    Some("2025-06-01"),
-                ),
-                ("p5", "9999910101100041000", "2025-06-01", None),
-                ("p6", "9999910101100042000", "2025-06-01", None),
-            ],
-        )?;
-        // Parts of 7 digits, so p2's two codes fall in two parts.
-        write_place_of_code(&connection, "place_of_code", 7)?;
-        let place = |pnu: &str| -> anyhow::Result<Option<(String, Option<String>)>> {
-            let mut statement = connection
-                .prepare("SELECT place_id, place_code_until FROM place_of_code WHERE pnu = ?")?;
-            let mut rows = statement.query_map([pnu], |row| Ok((row.get(0)?, row.get(1)?)))?;
-            Ok(rows.next().transpose()?)
-        };
-        let named = |id: &str, until: Option<&str>| Some((id.to_owned(), until.map(str::to_owned)));
-        assert_eq!(place("9999910101100010000")?, named("p1", None));
-        assert_eq!(
-            place("9999920101100020000")?,
-            named("p2", Some("2024-01-01"))
-        );
-        assert_eq!(place("9999910101100020000")?, named("p2", None));
-        assert_eq!(place("9999910101100030000")?, named("p3", None));
-        assert_eq!(
-            place("9999910101100040000")?,
-            named("p4", Some("2025-06-01"))
-        );
-        assert_eq!(place("9999910101100041000")?, named("p5", None));
-        assert_eq!(place("9999910101100099000")?, None);
-        let codes: i64 =
-            connection.query_row("SELECT count(*) FROM place_of_code", [], |row| row.get(0))?;
-        assert_eq!(codes, 7, "one row per code");
-        let unit_length =
-            foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
-                .unit_prefix_length;
-        let unit: String = connection.query_row(
-            "SELECT place_unit FROM place_of_code WHERE pnu = '9999910101100020000'",
-            [],
-            |row| row.get(0),
-        )?;
-        assert_eq!(
-            unit,
-            "9999920101100020000"[..unit_length],
-            "a place's unit is its birth code's, read from another part"
-        );
-        Ok(())
-    }
-
-    /// 2026-12-22: the first nationwide run took every scope for a 시도 and stopped at the 읍면동 places' `national`.
-    #[test]
-    fn the_registry_is_ranked_in_every_scope_it_holds() -> anyhow::Result<()> {
-        let connection = Connection::open_in_memory()?;
-        connection.execute_batch(
-            "CREATE TABLE copy_registry (unit VARCHAR, scope VARCHAR, place_id VARCHAR, status VARCHAR, \
-               current_code VARCHAR, redirect_to VARCHAR, release_id VARCHAR, published_at_utc TIMESTAMP, \
-               row_digest VARCHAR, version_seq BIGINT, row_state VARCHAR); \
-             INSERT INTO copy_registry VALUES \
-               ('parcel', '99', 'p1', 'current', '9999910101100010000', NULL, 'r1', TIMESTAMP '2099-01-01', 'a', 1, NULL), \
-               ('parcel', '99', 'p1', 'current', '9999910101100020000', NULL, 'r2', TIMESTAMP '2099-01-02', 'b', 2, NULL), \
-               ('parcel', '99', 'p2', 'redirected', NULL, 'p1', 'r2', TIMESTAMP '2099-01-02', 'c', 2, NULL), \
-               ('admin', 'national', 'd1', 'current', '9999910100', NULL, 'r1', TIMESTAMP '2099-01-01', 'd', 1, NULL);",
-        )?;
-        rank_registry(&connection, &index_contract()?.parcels)?;
-        let rows = |sql: &str| -> anyhow::Result<Vec<String>> {
-            Ok(connection
-                .prepare(sql)?
-                .query_map([], |row| row.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()?)
-        };
-        assert_eq!(
-            rows("SELECT pnu || ' ' || place_id FROM copy_parcel_codes")?,
-            ["9999910101100020000 p1"],
-            "the newest code of a current parcel alone, and no 읍면동 place"
-        );
-        assert_eq!(
-            rows("SELECT place_id || ' ' || scope || ' ' || status FROM copy_place_current ORDER BY place_id")?,
-            ["d1 national current", "p1 99 current", "p2 99 redirected"]
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn every_building_number_is_copied_with_its_served_parcel_in_every_part() -> anyhow::Result<()>
-    {
-        let connection = Connection::open_in_memory()?;
-        connection.execute_batch(&format!(
-            "{} CREATE TABLE serving_road_addresses (pnu VARCHAR, sigungu_code VARCHAR, road_name VARCHAR, \
-               building_main_no INTEGER, building_sub_no INTEGER, underground BOOLEAN); \
-             INSERT INTO serving_road_addresses VALUES \
-               ('9999910101100010000', '99999', '가상로', 7, 0, false), \
-               ('9999910101100010000', '99999', '가상로', 7, 0, false), \
-               ('9999910101100010000', '99999', '나상로', 8, 0, false), \
-               ('9999920101100020000', '99999', '가상로', 3, 1, false), \
-               ('9999920101100090000', '99999', '가상로', 9, 0, false), \
-               (NULL, '99999', '가상로', 5, 0, false); \
-             CREATE TABLE served (pnu VARCHAR, place_id VARCHAR); \
-             INSERT INTO served VALUES ('9999910101100010000', 'p1'), ('9999920101100020000', 'p2');",
-            foundation_publisher_silver::search_name_stage::ROADS_SQL
-        ))?;
-        let parts = code_parts(&connection, "served", "pnu", 7)?;
-        assert_eq!(parts, ["9999910", "9999920"]);
-        write_roads(&connection, "roads", "served", &parts)?;
-        let copied = connection
-            .prepare(
-                "SELECT road_name || ' ' || main_no || '-' || sub_no || ' ' || place_id FROM roads ORDER BY rowid",
-            )?
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        assert_eq!(
-            copied,
-            ["가상로 3-1 p2", "가상로 7-0 p1", "나상로 8-0 p1"],
-            "once each, on a served parcel alone, by the road's name over every part"
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn a_part_is_any_first_digits_a_code_has() {
-        assert_eq!(in_part("code", "99"), "starts_with(code, '99')");
-        assert_eq!(in_part("code", "a'b"), "starts_with(code, 'a''b')");
-    }
-
-    #[test]
-    fn a_snapshots_record_from_before_the_said_words_still_reads() -> anyhow::Result<()> {
-        let before = r#"{"version_seq": 1, "snapshot_id": 2, "names": 3}"#;
-        let mut about: NamesAbout = serde_json::from_str(before)?;
-        assert!(about.said.is_empty());
-        about.said = SaidNames::from([("가남".to_owned(), vec!["가라남도".to_owned()])]);
-        let read: NamesAbout = serde_json::from_str(&serde_json::to_string(&about)?)?;
-        assert_eq!(read.said, about.said);
-        Ok(())
-    }
-
-    #[test]
-    fn a_scope_is_sorted_two_digit_sido() -> anyhow::Result<()> {
-        assert_eq!(scope_from(Some(" 99, 98,99 "))?, ["98", "99"]);
-        assert!(scope_from(None)?.is_empty());
-        assert!(scope_from(Some("9a")).is_err());
-        Ok(())
-    }
-
-    #[test]
-    fn the_contract_reads() -> anyhow::Result<()> {
-        let contract: IndexContract = serde_json::from_str(INDEX_CONTRACT)?;
-        assert_eq!(contract.table, "gold.search_name");
-        assert_eq!(contract.roads.addresses, "silver.juso_road_address");
-        assert_ne!(contract.index, contract.next_index);
-        Ok(())
-    }
-
-    #[test]
-    fn a_sync_reads_upserts_and_removals_by_the_contract() -> anyhow::Result<()> {
-        let connection = Connection::open_in_memory()?;
-        connection.execute_batch(
-            "CREATE TABLE search_versions (name_id VARCHAR, kind VARCHAR, name VARCHAR, \
-               display_name VARCHAR, aliases_json VARCHAR, chosung VARCHAR, sido VARCHAR, \
-               sigungu VARCHAR, legal_dong_code VARCHAR, place_id VARCHAR, complex_id VARCHAR, \
-               lon DOUBLE, lat DOUBLE, version_seq BIGINT, row_state VARCHAR); \
-             INSERT INTO search_versions VALUES \
-               ('region:9999910100', 'region', '둘동', '가상도 둘동', '[]', 'ㄷㄷ', '99', '99999', \
-                '9999910100', NULL, NULL, 127.1235, 36.1235, 1, NULL), \
-               ('region:9999910200', 'region', '옛동', '가상도 옛동', '[]', 'ㅇㄷ', '99', '99999', \
-                '9999910200', NULL, NULL, NULL, NULL, 1, NULL), \
-               ('region:9999910200', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, \
-                NULL, NULL, 2, 'removed'), \
-               ('region:9800000000', 'region', '옆도', '옆도', '[]', 'ㅇㄷ', '98', NULL, \
-                '9800000000', NULL, NULL, NULL, NULL, 2, NULL), \
-               ('region:9900000000', 'region', '가상특별자치도', '가상특별자치도', '[\"가상도\"]', 'ㄱㅅ', '97', NULL, \
-                '9900000000', NULL, NULL, NULL, NULL, 2, NULL), \
-               ('region:9999900000', 'region', '새시', '가상특별자치도 새시', '[\"헌군\"]', 'ㅅㅅ', '97', '99999', \
-                '9999900000', NULL, NULL, NULL, NULL, 2, NULL);",
-        )?;
-        let said = said_regions(&connection, &index_contract()?)?;
-        let of = |word: &str| said.get(word).map(|names| names.join(" "));
-        assert_eq!(of("가상도").as_deref(), Some("가상특별자치도"));
-        assert_eq!(of("가상").as_deref(), Some("가상특별자치도"));
-        assert_eq!(of("헌군").as_deref(), Some("새시"));
-        assert_eq!(of("새"), None, "a 시군구 has no short name");
-        let in_scope = scope_filter(&["99".to_owned()]);
-        let touched = format!(
-            "{in_scope} AND name_id IN (SELECT name_id FROM search_versions WHERE version_seq > 1)"
-        );
-        let current = current_rows(&connection, "gold.search_name", &touched)?;
-        assert!(current.is_empty(), "the one touched name of 99 was removed");
-        let gone = removed_keys(&connection, &touched, &BTreeSet::new())?;
-        assert_eq!(gone, [document_id("region:9999910200")]);
-        let whole = current_rows(&connection, "gold.search_name", &in_scope)?;
-        assert_eq!(whole.len(), 1);
-        assert!(whole[0].geo.is_some());
-        Ok(())
-    }
-}
+mod tests;

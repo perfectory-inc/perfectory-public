@@ -44,6 +44,10 @@ pub struct Place {
     pub redirect_to: Option<String>,
     /// The baked document of a current parcel, on the parcel edge.
     pub document: Option<String>,
+    /// A current parcel's latitude (WGS 84): the point inside it a map marker stands on; none when it has none.
+    pub lat: Option<f64>,
+    /// The longitude of that point.
+    pub lon: Option<f64>,
     /// Every version the registry appended, oldest first: its code history.
     pub history: Vec<PlaceVersion>,
 }
@@ -226,13 +230,14 @@ pub fn place_of(
             })
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    let document = (unit == state.parcel_unit.as_ref() && status == state.parcel_status.as_ref())
-        .then(|| {
-            current_code
-                .as_ref()
-                .map(|pnu| format!("{}{pnu}", state.document_base))
-        })
-        .flatten();
+    let parcel = current_code
+        .as_deref()
+        .filter(|_| unit == state.parcel_unit.as_ref() && status == state.parcel_status.as_ref());
+    let document = parcel.map(|pnu| format!("{}{pnu}", state.document_base));
+    let (lat, lon) = match parcel {
+        Some(pnu) => point_of(connection, state, pnu)?,
+        None => (None, None),
+    };
     Ok(Some(Place {
         place_id: place_id.to_owned(),
         unit,
@@ -241,8 +246,37 @@ pub fn place_of(
         current_code,
         redirect_to,
         document,
+        lat,
+        lon,
         history,
     }))
+}
+
+/// The marker point (latitude, longitude) the copy gives the parcel code `pnu`, none when it has none.
+fn point_of(
+    connection: &duckdb::Connection,
+    state: &AppState,
+    pnu: &str,
+) -> anyhow::Result<(Option<f64>, Option<f64>)> {
+    // The service is deployed before the lane writes a copy with the points: until then a parcel has none.
+    let held: bool = connection.query_row(
+        "SELECT count(*) = 2 FROM duckdb_columns() \
+         WHERE database_name = current_database() AND table_name = ? AND column_name IN ('lat', 'lon')",
+        [state.parcel_table.as_ref()],
+        |row| row.get(0),
+    )?;
+    if !held {
+        return Ok((None, None));
+    }
+    Ok(connection
+        .prepare(&format!(
+            "SELECT lat, lon FROM {} WHERE pnu = ?",
+            state.parcel_table
+        ))?
+        .query_map([pnu], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .next()
+        .transpose()?
+        .unwrap_or_default())
 }
 
 /// The place `pnu` names, by the one PNU-to-place rule the copy was written with
