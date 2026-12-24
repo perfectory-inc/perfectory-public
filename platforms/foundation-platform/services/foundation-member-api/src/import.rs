@@ -3,10 +3,10 @@
 //! One-off, run again at will before launch (one-off: 옛 공짱 회원 이전 완료), from the copy of the old database
 //! restored for the run (`config/gongzzang-member-import.contract.json`).
 //!
-//! Each active old member becomes a Zitadel user whose id is the old user id's digits (so a second run finds the same
-//! user, and the erasure run takes it as a subject), and which holds nothing else of them. They sign in by the e-mail the
-//! store holds, once they make a password by the code mailed to it. In the store they become a person with a sealed contact, the HMAC of
-//! their CI and, sealed, everything their verification returned.
+//! Each active old member becomes, in the store, a person with a sealed contact, the HMAC of their CI and, sealed,
+//! everything their verification returned; then a Zitadel user, which is a new number and holds nothing else of them but
+//! the password of their old login (see [`crate::import_logins`]). So they sign in as before, by the e-mail the store
+//! holds, and get no mail. A run that stopped between the two left a member without a sign-in: the next one makes it.
 //! One person (one CI) is one member, their other accounts kept as merged into it; an e-mail is one member's, and another who gave it goes without (see [`settle`]).
 //! Consents are not moved: the sign-up asks again. Their offices follow without verifying again (see
 //! [`import_offices`]), the old listings they wrote become theirs (see [`crate::import_listings`]), and their document
@@ -19,7 +19,6 @@ use std::sync::Arc;
 
 use anyhow::{bail, ensure, Context};
 use async_trait::async_trait;
-use base64::Engine as _;
 use catalog_application::verify_real_estate_broker::BrokerRegister;
 use catalog_domain::real_estate_broker::{name_key, name_keys, BrokerVerifyQuery};
 use chrono::{DateTime, Utc};
@@ -33,13 +32,14 @@ use crate::{
     contact::SealedContact,
     erasure::{self, ErasureLedger},
     identity::SealedRecord,
+    import_logins::{OldLogin, Password},
     membership::Role,
     nts::{BusinessStatus, NtsRegistry, Registered, NTS_VALIDATE_URL},
     organization::{store::named, Kind},
     papers::{open::Opener, reader::Textract, Papers, S3Papers},
     roster::PgRealEstateBrokerRoster,
     vault::{found_by, Vault},
-    zitadel::numbered_user,
+    zitadel::{new_number, numbered_user},
     NewContact, Queries,
 };
 
@@ -68,31 +68,26 @@ pub struct OldMember {
     pub given: Option<String>,
     /// When the old service last changed them: whose record is newest among one person's.
     pub last_active: Option<DateTime<Utc>>,
+    /// Their old login.
+    pub login: OldLogin,
 }
 
 /// Where an old member signs in: a Zitadel user.
 #[async_trait]
 pub trait Directory: Send + Sync {
-    /// Makes the user `user_id` for the old user `old`, unless it is there.
-    async fn ensure(&self, user_id: &str, old: Uuid) -> anyhow::Result<()>;
-}
-
-/// The Zitadel subject of the old user `user_id`: its 128 bits in decimal, digits as Zitadel's own ids are.
-#[must_use]
-pub fn subject(user_id: Uuid) -> String {
-    user_id.as_u128().to_string()
+    /// Makes the user `user_id` with the password `hash`, unless it is there: whether it did. One already there keeps
+    /// the password it has.
+    async fn ensure(&self, user_id: &str, hash: Option<&str>) -> anyhow::Result<bool>;
 }
 
 /// Zitadel's user service, reached as the task's own Zitadel (`ZITADEL_URL`) under the issuer's host.
 pub struct ZitadelDirectory {
     api: crate::zitadel::Api,
     organization: String,
-    source: String,
 }
 
 impl ZitadelDirectory {
-    /// The directory at `url`, found by its issuer `issuer_host`, writing into `organization` with `token`, each user
-    /// marked with the metadata `source`.
+    /// The directory at `url`, found by its issuer `issuer_host`, writing into `organization` with `token`.
     ///
     /// # Errors
     /// The HTTP client cannot be built.
@@ -101,25 +96,21 @@ impl ZitadelDirectory {
         issuer_host: String,
         token: String,
         organization: String,
-        source: String,
     ) -> anyhow::Result<Self> {
         Ok(Self {
             api: crate::zitadel::Api::new(url, issuer_host, token)?,
             organization,
-            source,
         })
     }
 }
 
 #[async_trait]
 impl Directory for ZitadelDirectory {
-    async fn ensure(&self, user_id: &str, old: Uuid) -> anyhow::Result<()> {
-        let encode = |value: &str| base64::engine::general_purpose::STANDARD.encode(value);
+    async fn ensure(&self, user_id: &str, hash: Option<&str>) -> anyhow::Result<bool> {
         let mut body = numbered_user(user_id, &self.organization);
-        body["metadata"] = json!([
-            { "key": "source", "value": encode(&self.source) },
-            { "key": "gongzzang_user", "value": encode(&old.to_string()) },
-        ]);
+        if let Some(hash) = hash {
+            body["hashedPassword"] = json!({ "hash": hash, "changeRequired": false });
+        }
         let response = self
             .api
             .request(reqwest::Method::POST, "/v2/users/human")
@@ -128,7 +119,7 @@ impl Directory for ZitadelDirectory {
             .await
             .context("Zitadel did not answer AddHumanUser")?;
         match response.status().as_u16() {
-            200 | 201 => Ok(()),
+            200 | 201 => Ok(true),
             // Taken: ours from an earlier run, when the id answers.
             409 => {
                 let found = self
@@ -138,9 +129,18 @@ impl Directory for ZitadelDirectory {
                     .await
                     .context("Zitadel did not answer GetUserByID")?;
                 match found.status().as_u16() {
-                    200 => Ok(()),
+                    200 => Ok(false),
                     status => bail!("Zitadel refused GetUserByID: HTTP {status}"),
                 }
+            }
+            400 => {
+                // Every refusal of a hash is Zitadel's crypto package's, whose ids begin so (internal/crypto/passwap.go,
+                // v4.23.2): a verifier or a limit of the login server's own settings.
+                ensure!(
+                    !response.text().await?.contains("CRYPT-"),
+                    "Zitadel does not take an old password's form: its verifiers or their limits (identity.tf)"
+                );
+                bail!("Zitadel refused AddHumanUser: HTTP 400")
             }
             status => bail!("Zitadel refused AddHumanUser: HTTP {status}"),
         }
@@ -167,6 +167,8 @@ pub struct Report {
     pub skipped: BTreeMap<String, u64>,
     /// Members read back and found as the copy holds them.
     pub compared: u64,
+    /// Of the sign-ins made this run, those whose old password came with them.
+    pub passwords: u64,
     /// Members held without a CI (the old service never verified them): they verify once at their next sign-in.
     pub no_ci: u64,
     /// Office memberships of brokers this run added, by the roster.
@@ -191,6 +193,9 @@ pub struct ImportSettings {
     /// The restored copy of the old Gongzzang database (its members' database).
     #[arg(long = "source-database-url", env = "FOUNDATION_PLATFORM_MEMBER_IMPORT_SOURCE_DATABASE_URL", value_parser = non_blank)]
     pub source_database_url: String,
+    /// The restored copy of the old login server's (Keycloak's) database.
+    #[arg(long = "logins-database-url", env = "FOUNDATION_PLATFORM_MEMBER_IMPORT_LOGINS_DATABASE_URL", value_parser = non_blank)]
+    pub logins_database_url: String,
     /// The member store, as the import's role.
     #[arg(long = "database-url", env = "FOUNDATION_PLATFORM_MEMBER_IMPORT_DATABASE_URL", value_parser = non_blank)]
     pub database_url: String,
@@ -360,6 +365,7 @@ pub async fn read_members(source: &PgPool, contract: &Value) -> anyhow::Result<V
                     ci: ci.zip(verified_at),
                     given,
                     last_active,
+                    login: OldLogin::default(),
                 }
             },
         )
@@ -590,19 +596,18 @@ pub(crate) async fn audit(
     Ok(())
 }
 
-/// Makes `member` with the Zitadel subject `sub` and `email`: the member, its import marker, its first contact and
+/// Makes `member` with `email`: the member with the number they sign in as, its import marker, its first contact and
 /// version, its CI, and the audit row.
 async fn create(
     tx: &mut PgConnection,
     vault: &dyn Vault,
     member: &OldMember,
     email: Option<&str>,
-    sub: &str,
 ) -> anyhow::Result<()> {
     let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
         .bind(member_id)
-        .bind(sub)
+        .bind(new_number())
         .execute(&mut *tx)
         .await
         .context("a member could not be made")?;
@@ -654,7 +659,6 @@ pub async fn import(
             report.merged += 1;
             continue;
         }
-        let sub = subject(member.user_id);
         let mut email = member
             .email
             .as_deref()
@@ -665,7 +669,6 @@ pub async fn import(
                 email = None;
             }
         }
-        directory.ensure(&sub, member.user_id).await?;
         let mut tx = pool.begin().await?;
         let changed = if let Some(&member_id) = made.get(&member.user_id) {
             let mut changed = false;
@@ -689,11 +692,30 @@ pub async fn import(
             }
             changed
         } else {
-            create(&mut tx, vault, member, email, &sub).await?;
+            create(&mut tx, vault, member, email).await?;
             report.imported += 1;
             true
         };
+        // Zitadel hears the number only once the store holds it, so a run that stops leaves no user nobody knows.
+        let sub: String = sqlx::query_scalar(
+            "SELECT zitadel_sub FROM member.member JOIN member.gongzzang_import USING (member_id) \
+             WHERE gongzzang_user_id = $1",
+        )
+        .bind(member.user_id)
+        .fetch_one(&mut *tx)
+        .await?;
         tx.commit().await?;
+        let hash = match &member.login.password {
+            Password::Hash(hash) => Some(hash.as_str()),
+            Password::None | Password::Unread(_) => None,
+        };
+        if directory.ensure(&sub, hash).await? {
+            match &member.login.password {
+                Password::Hash(_) => report.passwords += 1,
+                Password::None => {}
+                Password::Unread(kind) => skip(&mut report, &format!("password:{kind}")),
+            }
+        }
         tracing::debug!(changed, "an old member imported");
     }
     keep_merged(pool, vault, members).await?;
@@ -1180,11 +1202,21 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
         .await
         .context("the restored copy does not connect")?;
     check_columns(&source, &contract).await?;
-    let members = read_members(&source, &contract).await?;
+    let mut members = read_members(&source, &contract).await?;
     let offices = read_offices(&source).await?;
     let documents = crate::import_documents::read_documents(&source).await?;
     let listings = crate::import_listings::read_listings(&source).await?;
     source.close().await;
+    let copy = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&settings.logins_database_url)
+        .await
+        .context("the restored copy of the old logins does not connect")?;
+    let mut logins = crate::import_logins::read_logins(&copy, &contract).await?;
+    copy.close().await;
+    for member in &mut members {
+        member.login = logins.remove(&member.user_id).unwrap_or_default();
+    }
     let pool = PgPoolOptions::new()
         // A one-off task's share of the connection budget (database.connection_budget one_off).
         .max_connections(1)
@@ -1202,10 +1234,6 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
         settings.issuer_host.clone(),
         settings.zitadel_token.clone(),
         settings.organization.clone(),
-        contract["zitadel"]["metadata_source"]
-            .as_str()
-            .context("the import contract names no zitadel.metadata_source")?
-            .to_owned(),
     )?;
     let ledger = erasure::S3Ledger::new(&settings.erasure_ledger).await?;
     let mut report = import(&pool, &vault, &directory, &ledger, &members).await?;
@@ -1251,6 +1279,7 @@ mod tests {
             ci: Some((ci.to_owned(), chrono::DateTime::UNIX_EPOCH)),
             given: None,
             last_active: chrono::DateTime::from_timestamp(i64::from(day) * 86_400, 0),
+            login: super::OldLogin::default(),
         }
     }
 
@@ -1292,15 +1321,6 @@ mod tests {
             dropped,
             std::collections::BTreeSet::from([Uuid::from_u128(3)])
         );
-    }
-
-    #[test]
-    fn a_subject_is_the_old_id_in_digits() {
-        let id = Uuid::from_u128(12_345);
-        assert_eq!(super::subject(id), "12345");
-        assert!(super::subject(Uuid::now_v7())
-            .bytes()
-            .all(|byte| byte.is_ascii_digit()));
     }
 
     #[test]

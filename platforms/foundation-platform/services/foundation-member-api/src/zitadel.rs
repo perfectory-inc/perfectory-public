@@ -8,6 +8,12 @@ use serde_json::{json, Value};
 /// The domain of the e-mail Zitadel is given for a member (it requires one): reserved, never delivered (RFC 2606).
 const NO_EMAIL_DOMAIN: &str = "no-email.invalid";
 
+/// The number a new user is.
+#[must_use]
+pub fn new_number() -> String {
+    uuid::Uuid::now_v7().as_u128().to_string()
+}
+
 /// The `AddHumanUser` body of a member in `organization`: the number `id` and nothing of the person.
 ///
 /// Zitadel keeps what it was told for good (its events), and what a member is lives in our store.
