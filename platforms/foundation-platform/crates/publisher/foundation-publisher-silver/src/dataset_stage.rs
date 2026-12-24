@@ -76,7 +76,7 @@ SELECT document.*, @attached@places.place_id, \
   CASE WHEN places.place_id IS NULL THEN sha256(to_json({@content@})::VARCHAR) \
     ELSE sha256(to_json({@content@, 'place_id': places.place_id})::VARCHAR) END AS row_digest, \
   '@source_snapshot_id@' AS source_snapshot_id, '@published_at_utc@' AS published_at_utc \
-FROM document LEFT JOIN @place_ids@ places USING (pnu) WHERE @targets@";
+FROM document LEFT JOIN @place_ids@ places USING (pnu) WHERE @targets@@placed@";
 
 /// `dataset.yaml`. The list of its fields is closed: an unknown one is refused.
 #[derive(Debug, Deserialize)]
@@ -91,6 +91,10 @@ pub(crate) struct Definition {
     /// Each input by the name the SQL reads it under.
     #[serde(default)]
     pub(crate) reads: BTreeMap<String, Read>,
+    /// Each contract file the SQL takes a fact from, by the name it reads it under: one row, whose `document` is the
+    /// file. A fact a contract holds (a code list, a rule's number) is read there and spelled in no SQL.
+    #[serde(default)]
+    pub(crate) contracts: BTreeMap<String, String>,
     /// Each table made once, before the parts are cut, by the name the SQL reads it under.
     #[serde(default)]
     pub(crate) steps: BTreeMap<String, StepDefinition>,
@@ -167,6 +171,8 @@ struct Step {
     view: &'static str,
     /// `(name, table, columns)` of each input.
     inputs: Vec<(String, &'static str, Vec<&'static str>)>,
+    /// The rows of the contract files its SQL may read.
+    contracts: Vec<String>,
     sql: &'static str,
 }
 
@@ -190,13 +196,58 @@ pub struct DatasetStage {
     reads: Vec<RowSet>,
     lookups: Vec<Lookup>,
     steps: Vec<Step>,
-    sql: &'static str,
+    sql: String,
     renumbering_reissues: Vec<&'static str>,
     pins: Vec<&'static str>,
 }
 
 /// The table functions a folder's SQL may call: those that read nothing from outside the statement.
 const PURE_TABLE_FUNCTIONS: [&str; 3] = ["generate_series", "range", "unnest"];
+
+/// The `WITH` entry of each contract file under the name the SQL reads it by: one row, its `document`. `taken` says
+/// whether an input has the name.
+fn contract_rows(
+    contracts: BTreeMap<String, String>,
+    taken: impl Fn(&str) -> bool,
+    file: &impl Fn(&str) -> anyhow::Result<&'static str>,
+) -> anyhow::Result<BTreeMap<String, String>> {
+    contracts
+        .into_iter()
+        .map(|(name, path)| {
+            is_free(&name)?;
+            ensure!(!taken(&name), "{name} is both a contract and an input");
+            // Read and written again: a file that is no JSON is refused here, not by the build that reads it.
+            let held: Value = serde_json::from_str(file(&path)?).with_context(|| path)?;
+            let row = format!(
+                "{name} AS (SELECT CAST('{}' AS JSON) AS document)",
+                held.to_string().replace('\'', "''")
+            );
+            Ok((name, row))
+        })
+        .collect()
+}
+
+/// `sql` with the `WITH` entries `given` beside it.
+fn beside(sql: &str, given: &[String]) -> String {
+    if given.is_empty() {
+        return sql.to_owned();
+    }
+    format!("WITH {} FROM (\n{sql}\n)", given.join(", "))
+}
+
+/// What no row may lack: the document, or the place of a table that holds no document.
+fn section_of(contract: &'static LakehouseTableContract) -> anyhow::Result<&'static str> {
+    content_columns(contract)
+        .into_iter()
+        .find(|column| column.ends_with("_json"))
+        .or_else(|| requires_place(contract).then_some("place_id"))
+        .with_context(|| {
+            format!(
+                "{} has neither a document column (*_json) nor a required place_id",
+                contract.table_name
+            )
+        })
+}
 
 /// Refuses `sql` when it reads anything but `inputs` and its own `WITH` names: a table by its catalog's
 /// name, a file, or a function that opens one. The session it runs in has the lakehouse attached.
@@ -301,6 +352,7 @@ impl DatasetStage {
             key,
             split,
             reads,
+            contracts,
             steps,
             sql,
             renumbering_reissues,
@@ -312,11 +364,10 @@ impl DatasetStage {
             split == Split::Sido && key == ["pnu"] && own_key == Some(&["pnu"]),
             "{table} is split by 시도, so its key is the parcel's [pnu]: not {key:?}, the contract's is {own_key:?}"
         );
-        let section = content_columns(contract)
-            .into_iter()
-            .find(|column| column.ends_with("_json"))
-            .with_context(|| format!("{table} has no document column (*_json)"))?;
+        let section = section_of(contract)?;
         let file = |wanted: &str| folder_file(&table, files, wanted);
+        let taken = |name: &str| reads.contains_key(name) || steps.contains_key(name);
+        let held = contract_rows(contracts, taken, &file)?;
         let (mut parcels, mut rows, mut lookups) = (None, Vec::new(), Vec::new());
         for (name, read) in reads {
             is_free(&name)?;
@@ -351,7 +402,7 @@ impl DatasetStage {
         }
         let mut made = Vec::new();
         for (name, definition) in steps {
-            let (step, set) = step_of(&name, definition, &file).with_context(|| name)?;
+            let (step, set) = step_of(&name, definition, &held, &file).with_context(|| name)?;
             made.push(step);
             rows.push(set);
         }
@@ -373,8 +424,10 @@ impl DatasetStage {
             .map(|set| set.name)
             .chain(lookups.iter().map(|lookup| lookup.name.as_str()))
             .chain(parcels.as_deref())
+            .chain(held.keys().map(String::as_str))
             .collect();
         reads_only(sql, &given).with_context(|| format!("the SQL of {table}"))?;
+        let sql = beside(sql, &held.into_values().collect::<Vec<_>>());
         Ok(Self {
             contract,
             section,
@@ -425,10 +478,19 @@ pub(crate) fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'sta
     Ok((source.table_name.as_str(), columns))
 }
 
-/// The step `name` and the row set the dataset's SQL reads of it.
+/// Whether every row of the table stands on a place.
+fn requires_place(contract: &LakehouseTableContract) -> bool {
+    contract
+        .columns
+        .iter()
+        .any(|column| column.name == "place_id" && column.required)
+}
+
+/// The step `name` and the row set the dataset's SQL reads of it; `contracts` are the rows of the contract files.
 fn step_of(
     name: &str,
     definition: StepDefinition,
+    contracts: &BTreeMap<String, String>,
     file: &impl Fn(&str) -> anyhow::Result<&'static str>,
 ) -> anyhow::Result<(Step, RowSet)> {
     is_free(name)?;
@@ -436,8 +498,8 @@ fn step_of(
     for (name, read) in definition.reads {
         is_free(&name)?;
         ensure!(
-            read.lookup.is_none() && !read.columns.is_empty(),
-            "{name}: a step reads a table's current rows, by the columns it names"
+            read.lookup.is_none() && !read.columns.is_empty() && !contracts.contains_key(&name),
+            "{name}: a step reads a table's current rows, by the columns it names, under a name no contract has"
         );
         let (table, columns) = columns_of(&read)?;
         inputs.push((name, table, columns));
@@ -446,6 +508,7 @@ fn step_of(
     let given = inputs
         .iter()
         .map(|(name, ..)| name.as_str())
+        .chain(contracts.keys().map(String::as_str))
         .chain([RENUMBERING])
         .collect();
     reads_only(sql, &given)?;
@@ -462,7 +525,16 @@ fn step_of(
         distinct: true,
         ..row_set(name.to_owned(), view, columns)
     };
-    Ok((Step { view, inputs, sql }, set))
+    let contracts = contracts.values().cloned().collect();
+    Ok((
+        Step {
+            view,
+            inputs,
+            contracts,
+            sql,
+        },
+        set,
+    ))
 }
 
 /// The current rows of a lookup's table: its newest edition, or its newest row per key.
@@ -570,19 +642,26 @@ impl KindVersionsStage for DatasetStage {
             );
             read_millis.insert((*table).to_owned(), elapsed(at));
         }
-        for Step { view, inputs, sql } in &self.steps {
-            let given = inputs
+        for Step {
+            view,
+            inputs,
+            contracts,
+            sql,
+        } in &self.steps
+        {
+            let mut given = inputs
                 .iter()
                 .map(|(name, table, columns)| {
                     let rows = current_rows_query(connection, source, table, columns, "TRUE")?;
                     Ok(format!("{name} AS ({rows})"))
                 })
                 .collect::<anyhow::Result<Vec<_>>>()?;
+            given.extend(contracts.iter().cloned());
             // A view: its row set's spool reads it, once.
             connection
                 .execute_batch(&format!(
-                    "CREATE OR REPLACE TEMP VIEW {view}{suffix} AS WITH {} FROM (\n{sql}\n);",
-                    given.join(", ")
+                    "CREATE OR REPLACE TEMP VIEW {view}{suffix} AS {};",
+                    beside(sql, &given)
                 ))
                 .with_context(|| format!("the SQL of {view}"))?;
         }
@@ -718,6 +797,15 @@ impl KindVersionsStage for DatasetStage {
                     ("published_at_utc", published_at_utc),
                     ("place_ids", PLACE_IDS),
                     ("targets", targets),
+                    (
+                        "placed",
+                        // A parcel the bridge places nowhere has no row where the table requires the place.
+                        if requires_place(self.contract) {
+                            " AND places.place_id IS NOT NULL"
+                        } else {
+                            ""
+                        },
+                    ),
                     ("parcels", &parcels),
                     (
                         "attached",
@@ -728,7 +816,7 @@ impl KindVersionsStage for DatasetStage {
                         },
                     ),
                     // Last: nothing in the file's text is a placeholder.
-                    ("sql", self.sql),
+                    ("sql", &self.sql),
                 ],
             ))
             .with_context(|| format!("the SQL of {}", self.contract.table_name))?;

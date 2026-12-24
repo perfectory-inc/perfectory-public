@@ -989,12 +989,12 @@ pub(crate) fn current_rows_query(
     let latest = contract
         .current_row_latest()
         .with_context(|| format!("{table} keeps no versions per key"))?;
-    ensure!(
-        latest.keep_ties,
-        "{table} forbids ties on its key; read it as a row set, whose spool checks them"
-    );
     let read = with_contract_columns(connection, contract, &source.current(table)?)?;
-    Ok(latest.current_rows_sql(&read, columns, filter))
+    Ok(if latest.keep_ties {
+        latest.current_rows_sql(&read, columns, filter)
+    } else {
+        latest.untied_rows_sql(&read, columns, filter)
+    })
 }
 
 /// The key columns a row set's spool carries for the tie check (`<column>` as `tie_<n>`).
