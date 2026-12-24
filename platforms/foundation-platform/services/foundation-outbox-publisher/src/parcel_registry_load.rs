@@ -31,10 +31,7 @@ use foundation_shared_kernel::settings;
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::json;
 
-use crate::{
-    onbid_silver_load::{contract, head, input_pin, locked, pinned, seconds},
-    silver_load_lane::TablePass,
-};
+use crate::silver_load_lane::{contract, head, input_pin, locked, pinned, seconds, TablePass};
 
 /// The AWS lane's work directory (`<env_prefix>_OUTPUT_DIR`, collect_lane.py).
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_PARCEL_REGISTRY_OUTPUT_DIR";

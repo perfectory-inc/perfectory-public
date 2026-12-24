@@ -14,6 +14,7 @@ use std::{
     future::Future,
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard},
+    time::Instant,
 };
 
 use anyhow::Context;
@@ -24,10 +25,12 @@ use foundation_publisher_core::lakehouse_data_commit::{
 use foundation_publisher_silver::{
     duckdb_parquet_stage::DuckDbParquetStage,
     row_account_count::{rows_by_group, staged_account},
+    silver_changes::ResultChecks,
     silver_load_pass::{rows_at_head, PassRows},
 };
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::IcebergRestCatalog;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
@@ -37,17 +40,11 @@ pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableCon
         .with_context(|| format!("no contract for {table}"))
 }
 
-/// The snapshot `main` of `table` is at now; `None` for a table with none.
-pub(crate) async fn head(
-    catalog: &IcebergRestCatalog,
-    table: lakehouse_domain::TableName,
-) -> anyhow::Result<Option<i64>> {
-    Ok(catalog
-        .load_main_snapshot_history(table)
-        .await?
-        .with_context(|| format!("{table} does not exist"))?
-        .first()
-        .map(|snapshot| snapshot.snapshot_id))
+pub(crate) use foundation_publisher_silver::place_identity_stage::{head, input_pin, pinned};
+
+/// Seconds since `started`, to a tenth.
+pub(crate) fn seconds(started: Instant) -> f64 {
+    (started.elapsed().as_secs_f64() * 10.0).round() / 10.0
 }
 
 pub(crate) fn locked(
@@ -56,6 +53,96 @@ pub(crate) fn locked(
     stage
         .lock()
         .map_err(|_| anyhow::anyhow!("an earlier step of the load panicked"))
+}
+
+/// The result checks of one table over the run's objects.
+#[derive(Default)]
+pub(crate) struct TableChecks {
+    objects: u64,
+    rows: u64,
+    /// Objects whose commit added another count of records than the rows staged for them: an
+    /// object committed alone, or every unit of a pass whose one commit did.
+    uncommitted: Vec<String>,
+    duplicate_keys: u64,
+    missing_required: u64,
+    /// The units the table's pass took, and the rows they staged: what its one commit must add.
+    passed: Vec<String>,
+    passed_rows: u64,
+}
+
+impl TableChecks {
+    /// One object committed alone: its checks and the records its commit added.
+    pub(crate) fn add(&mut self, object: &str, checks: ResultChecks, added: u64) {
+        self.count(checks);
+        if added != checks.rows {
+            self.uncommitted.push(object.to_owned());
+        }
+    }
+
+    /// One unit of a pass: its checks, and whether the pass took it (a unit the table records
+    /// already is not taken: its rows are at the head).
+    pub(crate) fn staged(&mut self, unit: &str, checks: ResultChecks, taken: bool) {
+        self.count(checks);
+        if taken {
+            self.passed.push(unit.to_owned());
+            self.passed_rows += checks.rows;
+        }
+    }
+
+    /// The pass's one commit added `rows`: unless they are the rows its units staged, every unit
+    /// of the pass is named.
+    pub(crate) fn committed(&mut self, rows: u64) {
+        if rows != self.passed_rows {
+            self.uncommitted.append(&mut self.passed);
+        }
+    }
+
+    /// Whether the table's pass took a unit of this run.
+    pub(crate) const fn took_any(&self) -> bool {
+        !self.passed.is_empty()
+    }
+
+    const fn count(&mut self, checks: ResultChecks) {
+        self.objects += 1;
+        self.rows += checks.rows;
+        self.duplicate_keys += checks.duplicate_keys;
+        self.missing_required += checks.missing_required;
+    }
+
+    /// The Pipes `report_asset_check` lines of the table's three checks.
+    pub(crate) fn pipes_lines(&self, table: &str) -> Vec<Value> {
+        let asset = foundation_publisher_core::pipes::asset_key(table);
+        let line = |check: &str, passed: bool, detail: Value| {
+            foundation_publisher_core::pipes::asset_check(
+                &asset,
+                check,
+                passed,
+                foundation_publisher_core::pipes::Severity::Error,
+                [
+                    ("objects".to_owned(), json!(self.objects)),
+                    ("rows".to_owned(), json!(self.rows)),
+                    ("detail".to_owned(), detail),
+                ],
+            )
+        };
+        vec![
+            line(
+                "silver_load_rows",
+                self.uncommitted.is_empty(),
+                json!(self.uncommitted.join(" ")),
+            ),
+            line(
+                "silver_load_key_unique",
+                self.duplicate_keys == 0,
+                json!(self.duplicate_keys),
+            ),
+            line(
+                "silver_load_required_present",
+                self.missing_required == 0,
+                json!(self.missing_required),
+            ),
+        ]
+    }
 }
 
 /// One table's part of a pass: the head the pass commits on, the objects the table records

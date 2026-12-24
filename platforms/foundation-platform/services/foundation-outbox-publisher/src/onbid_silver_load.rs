@@ -16,7 +16,7 @@
 
 use std::{
     path::Path,
-    sync::{Mutex, MutexGuard},
+    sync::Mutex,
     time::{Duration, Instant},
 };
 
@@ -36,38 +36,15 @@ use foundation_publisher_silver::{
     process_memory,
     silver_changes::removal_changes_of,
 };
-use lakehouse_domain::{
-    industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
-};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::gold_versions_support::served_edition;
-use crate::silver_load_lane::{LanePlan, PlanSource, TablePass};
+use crate::silver_load_lane::{contract, locked, seconds, LanePlan, PlanSource, TablePass};
 use foundation_shared_kernel::settings;
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_ONBID_PLAN_ROOT";
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_ONBID_PUBLIC_AUCTION_SILVER_OUTPUT_DIR";
-
-pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
-    industrial_complex_lakehouse_contract_by_table_name(table)
-        .with_context(|| format!("no contract for {table}"))
-}
-
-pub(crate) use foundation_publisher_silver::place_identity_stage::{head, input_pin, pinned};
-
-/// Seconds since `started`, to a tenth.
-pub(crate) fn seconds(started: Instant) -> f64 {
-    (started.elapsed().as_secs_f64() * 10.0).round() / 10.0
-}
-
-pub(crate) fn locked(
-    stage: &Mutex<DuckDbParquetStage>,
-) -> anyhow::Result<MutexGuard<'_, DuckDbParquetStage>> {
-    stage
-        .lock()
-        .map_err(|_| anyhow::anyhow!("an earlier step of the load panicked"))
-}
 
 /// `place_rows` of the rows `onbid_rows` holds now: their source PNU and the item name (the address
 /// the provider writes first), numbered.
