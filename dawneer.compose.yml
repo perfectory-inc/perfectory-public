@@ -1,0 +1,18 @@
+# The one build of the console's image, here because its web is built from the root workspace. The
+# release build (scripts/deploy/foundation-release-build.py) reads it and puts the image in the signed
+# release; the data host never builds it; the AWS staff task runs that image
+# (platforms/foundation-platform/infra/aws/staff.tf).
+x-log-cap: &log-cap
+  driver: json-file
+  options:
+    max-size: "50m"
+    max-file: "3"
+
+services:
+  dawneer:
+    logging: *log-cap
+    image: dawneer-console:local
+    build:
+      context: .
+      dockerfile: consoles/dawneer/Dockerfile
+    mem_limit: 32m

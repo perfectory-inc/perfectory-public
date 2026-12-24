@@ -47,7 +47,6 @@ pub(crate) fn verify_python_and_node(area: &Area, dir: &Path, log: &mut FailureL
         let locked = plan
             .current_dir
             .ancestors()
-            .take(2)
             .any(|dir| dir.join("pnpm-lock.yaml").is_file());
         if !plan.current_dir.join("package.json").is_file() || !locked {
             log.record(format!(

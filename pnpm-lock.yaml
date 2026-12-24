@@ -10,6 +10,13 @@ importers:
         specifier: 12.21.0
         version: 12.21.0
 
+  consoles/dawneer/web:
+    configDependencies: {}
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.21.0
+        version: 12.21.0
+
 packages:
 
   '@pnpm/exe.android-arm64@12.21.0':
@@ -172,14 +179,27 @@ settings:
   excludeLinksFromLockfile: false
 
 overrides:
+  brace-expansion@>=5.0.0 <6.0.0: ^5.0.12
+  esbuild@>=0.0.0 <0.29.0: ^0.28.1
+  glob@>=13.0.0 <15.0.0: ^14.0.6
   js-yaml@>=4.0.0 <5.0.0: ^4.3.2
+  js-yaml@>=5.0.0 <6.0.0: ^5.4.2
+  katex@>=0.11.0 <0.20.0: ^0.19.0
+  markdown-it@>=14.0.0 <15.0.0: ^14.3.3
+  minimatch@>=10.0.0 <12.0.0: ^11.0.10
   postcss@>=8.0.0 <9.0.0: ^8.5.23
+  semver@>=7.0.0 <8.0.0: ^7.8.6
+  sharp@>=0.0.0 <0.36.0: ^0.35.5
+  smol-toml@>=1.0.0 <2.0.0: ^1.9.0
   source-map-js@>=1.0.0 <2.0.0: ^1.2.2
   vite: 8.4.4
+  ws@>=8.0.0 <9.0.0: ^8.23.0
 
 importers:
 
-  .:
+  .: {}
+
+  consoles/dawneer/web:
     dependencies:
       '@tanstack/react-query':
         specifier: ^5.102.8
@@ -230,6 +250,18 @@ importers:
       vite:
         specifier: 8.4.4
         version: 8.4.4(jiti@2.7.0)(yaml@2.9.1)
+      vitest:
+        specifier: 5.0.5
+        version: 5.0.5(vite@8.4.4(jiti@2.7.0)(yaml@2.9.1))
+
+  packages/korean:
+    devDependencies:
+      '@biomejs/biome':
+        specifier: 2.5.12
+        version: 2.5.12
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
       vitest:
         specifier: 5.0.5
         version: 5.0.5(vite@8.4.4(jiti@2.7.0)(yaml@2.9.1))
@@ -1273,7 +1305,7 @@ packages:
     peerDependencies:
       '@types/node': ^20.19.0 || >=22.12.0
       '@vitejs/devtools': ^0.7.1 || ^0.8.0 || ^0.9.0
-      esbuild: ^0.27.0 || ^0.28.0
+      esbuild: ^0.28.1
       jiti: '>=1.21.0'
       less: ^4.0.0
       sass: ^1.70.0
