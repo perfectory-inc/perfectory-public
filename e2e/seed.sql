@@ -12,6 +12,14 @@ INSERT INTO member.synthetic_member (member_id, kind) VALUES ('00000000-0000-700
 INSERT INTO member.business (business_id, business_no) VALUES ('00000000-0000-7000-8000-000000000003', '0000000000');
 INSERT INTO member.business_membership_version (business_id, member_id, version, active, verified_by)
 VALUES ('00000000-0000-7000-8000-000000000003', '00000000-0000-7000-8000-000000000001', 1, true, 'nts');
+-- One office on the broker roster, no member's: the daily standing run takes an empty roster for a load gone wrong.
+WITH load AS (
+  INSERT INTO member.real_estate_broker_lookup_load
+    (office_snapshot_id, member_snapshot_id, office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load)
+  VALUES (1, 1, '2099-01-01', '2099-01-01', 1, 1, 0, true) RETURNING id)
+INSERT INTO member.real_estate_broker_office
+  (sigungu_code, registration_no, registration_key, office_name, status_code, status_name, loaded_by_load_id)
+SELECT '99999', '99999-2026-00001', '99999202600001', '합성 중개사무소', '1', '영업중', id FROM load;
 -- All but one of the photos the member may upload in a day are asked for: the flow uploads the last.
 INSERT INTO listing.photo_upload (upload_id, member_id)
 SELECT gen_random_uuid(), '00000000-0000-7000-8000-000000000001' FROM generate_series(2, :photos_a_day);

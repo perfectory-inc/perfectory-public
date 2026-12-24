@@ -253,7 +253,7 @@ services:
     <<: *service
     profiles: [once]
     image: e2e-code-location:local
-    command: [sh, -c, 'mkdir "$$DAGSTER_HOME" && exec dagster asset materialize --module-name foundation_dagster.definitions --select "key:\"members/standing\""']
+    command: [sh, -c, 'mkdir "$$DAGSTER_HOME" && echo "telemetry: {enabled: false}" >"$$DAGSTER_HOME/dagster.yaml" && exec dagster asset materialize --module-name foundation_dagster.definitions --select "key:\"members/standing\""']
     environment:
       <<: [*trust, *aws]
       AWS_CA_BUNDLE: /e2e/ca.pem
