@@ -23,7 +23,9 @@ use crate::{
     organization::{store::named, Kind, Organization, Standing},
     refusal::Reason,
     staff::{evidence, is_member, looked, names},
-    standing, Answer, AppState,
+    standing,
+    suspension::{self, Suspension},
+    Answer, AppState,
 };
 
 /// 나의 소속 하나.

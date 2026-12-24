@@ -7,6 +7,8 @@ const isProd = process.env.NODE_ENV === "production";
 // Dev runs on localhost HTTP, so the Secure-only prefixes are disabled there.
 export const SID_COOKIE_NAME = isProd ? "__Host-sid" : "sid";
 export const AUTH_STATE_COOKIE_NAME = isProd ? "__Secure-auth-state" : "auth-state";
+/** 로그인하지 않은 사람의 본인인증을 시작한 브라우저의 값(`lib/auth/account-browser.ts`). */
+export const ACCOUNT_BROWSER_COOKIE_NAME = isProd ? "__Secure-account-browser" : "account-browser";
 
 function buildSidCookie(value: string, maxAgeSec: number): string {
   const parts = [`${SID_COOKIE_NAME}=${value}`];
@@ -78,4 +80,22 @@ export function setAuthStateCookie(payload: string, maxAgeSec: number): string {
 
 export function deleteAuthStateCookie(): string {
   return buildAuthStateCookie("", 0);
+}
+
+/** 본인인증 10분에 이메일과 비밀번호를 정하는 10분(초). 회원 서비스가 두 시간을 따로 재요. */
+const ACCOUNT_BROWSER_TTL_SEC = 1200;
+
+function buildAccountBrowserCookie(value: string, maxAgeSec: number): string {
+  const parts = [`${ACCOUNT_BROWSER_COOKIE_NAME}=${value}`];
+  if (isProd) parts.push("Secure");
+  parts.push("HttpOnly", "SameSite=Strict", "Path=/api/auth/", `Max-Age=${maxAgeSec}`);
+  return parts.join("; ");
+}
+
+export function setAccountBrowserCookie(browser: string): string {
+  return buildAccountBrowserCookie(browser, ACCOUNT_BROWSER_TTL_SEC);
+}
+
+export function deleteAccountBrowserCookie(): string {
+  return buildAccountBrowserCookie("", 0);
 }

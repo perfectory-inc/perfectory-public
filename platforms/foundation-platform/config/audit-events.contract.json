@@ -70,6 +70,7 @@
     { "action": "terms.withdraw", "source": "member" },
     { "action": "member.link", "source": "member" },
     { "action": "member.verify", "source": "member" },
+    { "action": "member.sign_in_set", "source": "member" },
     { "action": "member.staff_suspend", "source": "member" },
     { "action": "member.staff_restore", "source": "member" },
     { "action": "claim.made", "source": "member" },

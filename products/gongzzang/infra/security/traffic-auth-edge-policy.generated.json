@@ -120,6 +120,42 @@
         "window_seconds": 60,
         "problem_type": "auth/too-many-requests"
       }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.sign_in_identity",
+      "path_source": "API.auth.identity",
+      "methods": ["POST"],
+      "rate": {
+        "key_strategy": "client_ip",
+        "key_prefix": "auth:sign-in-identity",
+        "limit": 300,
+        "window_seconds": 60,
+        "problem_type": "auth/too-many-requests"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.sign_in_identity_finish",
+      "path_source": "API.auth.identityFinish",
+      "methods": ["POST"],
+      "rate": {
+        "key_strategy": "client_ip",
+        "key_prefix": "auth:sign-in-identity-finish",
+        "limit": 300,
+        "window_seconds": 60,
+        "problem_type": "auth/too-many-requests"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.auth.sign_in_password_new",
+      "path_source": "API.auth.passwordNew",
+      "methods": ["POST"],
+      "rate": {
+        "key_strategy": "client_ip",
+        "key_prefix": "auth:sign-in-password-new",
+        "limit": 30,
+        "window_seconds": 60,
+        "problem_type": "auth/too-many-requests"
+      }
     }
   ],
   "api_proxy_route_rules": [
@@ -399,6 +435,22 @@
       "source_policy_id": "gongzzang.api_proxy.my_memberships",
       "edge_path": "/api/proxy/me/memberships",
       "target_path": "me/memberships",
+      "target_path_kind": "exact",
+      "methods": ["GET"],
+      "exposure_class": "authenticated_user",
+      "required_roles": [],
+      "rate": {
+        "key_strategy": "session_sub",
+        "key_prefix": "api-proxy:authenticated-read",
+        "limit": 1200,
+        "window_seconds": 60,
+        "problem_type": "proxy/too-many-requests"
+      }
+    },
+    {
+      "source_policy_id": "gongzzang.api_proxy.my_info",
+      "edge_path": "/api/proxy/members/me",
+      "target_path": "members/me",
       "target_path_kind": "exact",
       "methods": ["GET"],
       "exposure_class": "authenticated_user",

@@ -853,8 +853,8 @@ locals {
   } }
 }
 
-# Every provider makes a Zitadel user on its first sign-in and keeps the profile fresh; one may also be linked to an
-# account by its owner. Linking by address is the policy file's, per provider.
+# Every provider makes a Zitadel user on its first sign-in, a number and no profile (foundation-member-api
+# src/zitadel.rs), which is never freshened from the provider's; one may also be linked to an account by its owner. Linking by address is the policy file's, per provider.
 resource "zitadel_org_idp_google" "member" {
   for_each            = local.member_kind.google
   org_id              = zitadel_org.members.id
@@ -865,7 +865,7 @@ resource "zitadel_org_idp_google" "member" {
   is_linking_allowed  = true
   is_creation_allowed = true
   is_auto_creation    = true
-  is_auto_update      = true
+  is_auto_update      = false
   auto_linking        = each.value.auto_linking
 }
 
@@ -881,7 +881,7 @@ resource "zitadel_org_idp_oidc" "member" {
   is_linking_allowed  = true
   is_creation_allowed = true
   is_auto_creation    = true
-  is_auto_update      = true
+  is_auto_update      = false
   auto_linking        = each.value.auto_linking
 }
 
@@ -895,7 +895,7 @@ resource "zitadel_login_policy" "members" {
   force_mfa                     = local.member_login.force_mfa
   force_mfa_local_only          = false
   passwordless_type             = "PASSWORDLESS_TYPE_ALLOWED"
-  hide_password_reset           = false
+  hide_password_reset           = true # The member service's own: Zitadel holds no member's address.
   default_redirect_uri          = "${local.members["gongzzang"].login_base_uri}/"
   allow_domain_discovery        = true
   password_check_lifetime       = "240h0m0s" # gitleaks:allow (a duration, not a password)
@@ -910,6 +910,13 @@ resource "zitadel_login_policy" "members" {
     [for idp in zitadel_org_idp_google.member : idp.id],
     [for idp in zitadel_org_idp_oidc.member : idp.id],
   )
+}
+
+# A member's address in Zitadel is one that receives nothing, and Zitadel mails a changed password even to an address
+# it has not verified: a mail there would only bounce.
+resource "zitadel_notification_policy" "members" {
+  org_id          = zitadel_org.members.id
+  password_change = false
 }
 
 output "results" {
@@ -1134,8 +1141,8 @@ resource "zitadel_personal_access_token" "member_sign_in" {
 }
 
 # Synthetic members (contract identity.synthetic_members): human users of the members' organization, made here alone,
-# never by hand. The load members sign in with one password; the owner's temporary member by the staff owner slot's
-# address, while the slot names one. Their passwords are set as they are made (write-only: in no state). The member
+# never by hand. The load members sign in with one password; the owner's temporary member, made while the staff
+# owner slot names an address, by its name. Their passwords are set as they are made (write-only: in no state). The member
 # link output names each one's id and kind, and the member service marks the member it makes of such a sign-in.
 locals {
   synthetic_members = jsondecode(var.synthetic_members)
@@ -1159,7 +1166,7 @@ resource "zitadel_human_user" "owner_trial" {
   user_name                    = "owner-trial"
   first_name                   = "Owner"
   last_name                    = "Trial"
-  email                        = local.owner_login
+  email                        = "owner-trial@${zitadel_org.members.primary_domain}"
   is_email_verified            = true
   initial_password             = jsondecode(var.owner_trial_credentials).password
   initial_skip_password_change = true

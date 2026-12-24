@@ -11,6 +11,7 @@ use axum::Json;
 
 use super::auth_event::from_the_web;
 use super::members::{client, refused, Members};
+use super::membership::MEMBERSHIP;
 
 /// 핸들러 상태: 회원 서비스와 웹의 shared secret.
 #[derive(Clone)]
@@ -54,7 +55,7 @@ pub async fn options(
     forward("options", &state, &headers, &body).await
 }
 
-/// `POST /internal/sign-in/password` — 아이디·비밀번호 로그인(비밀번호를 가진 시험 회원).
+/// `POST /internal/sign-in/password` — 이메일(아이디)·비밀번호 로그인.
 pub async fn password(
     State(state): State<SignInState>,
     headers: HeaderMap,
@@ -79,4 +80,46 @@ pub async fn idp_finish(
     Json(body): Json<serde_json::Value>,
 ) -> Response {
     forward("idp/finish", &state, &headers, &body).await
+}
+
+/// `POST /internal/sign-in/terms` — 로그인하지 않은 사람에게 보일 가입의 지금 판과, 본인인증을 지금 받을 수 있는지.
+pub async fn terms(State(state): State<SignInState>, headers: HeaderMap) -> Response {
+    if !from_the_web(&headers, &state.internal_auth_secret) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let members = match client(&state.members) {
+        Ok(members) => members,
+        Err(problem) => return problem.into_response(),
+    };
+    match members.action_terms(MEMBERSHIP).await {
+        Ok(terms) => Json(terms).into_response(),
+        Err(error) => refused(&error).into_response(),
+    }
+}
+
+/// `POST /internal/sign-in/identity` — 로그인하지 않은 사람의 본인인증 시작.
+pub async fn identity(
+    State(state): State<SignInState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    forward("identity", &state, &headers, &body).await
+}
+
+/// `POST /internal/sign-in/identity/finish` — 본인인증한 사람의 계정을 찾거나, 동의한 판으로 가입.
+pub async fn identity_finish(
+    State(state): State<SignInState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    forward("identity/finish", &state, &headers, &body).await
+}
+
+/// `POST /internal/sign-in/password/new` — 본인인증한 사람이 로그인할 이메일과 비밀번호.
+pub async fn password_new(
+    State(state): State<SignInState>,
+    headers: HeaderMap,
+    Json(body): Json<serde_json::Value>,
+) -> Response {
+    forward("password/new", &state, &headers, &body).await
 }

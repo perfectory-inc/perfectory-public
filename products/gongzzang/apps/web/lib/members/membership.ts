@@ -55,6 +55,8 @@ const ConsentActionSchema = z.object({
 
 export type ConsentAction = z.infer<typeof ConsentActionSchema>;
 
+export const parseConsentAction = (json: unknown): ConsentAction => ConsentActionSchema.parse(json);
+
 const SuspensionSchema = z.object({
   /** 저절로 풀리는 때. 끝이 정해지지 않았으면 null. */
   until: z.string().nullable(),

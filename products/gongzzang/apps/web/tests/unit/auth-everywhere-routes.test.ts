@@ -30,6 +30,9 @@ vi.mock("@/lib/oidc", async () => {
 });
 
 const { POST } = await import("@/app/api/auth/withdraw/route");
+const { POST: signOut } = await import("@/app/api/auth/logout/everywhere/route");
+const { POST: start } = await import("@/app/api/auth/sign-in/identity/route");
+const { POST: set } = await import("@/app/api/auth/sign-in/password/new/route");
 const { SID_COOKIE_NAME } = await import("@/lib/session/cookie");
 
 const ISSUER = "https://auth.example.test";
@@ -50,6 +53,13 @@ function signedInRequest() {
     headers: { cookie: `${SID_COOKIE_NAME}=sid_1` },
   });
 }
+
+const sending = (body: unknown, cookie?: string) =>
+  new NextRequest("http://localhost:3000/", {
+    method: "POST",
+    body: JSON.stringify(body),
+    ...(cookie && { headers: { cookie } }),
+  });
 
 describe("withdraw route", () => {
   const fetchMock = vi.fn();
@@ -83,8 +93,8 @@ describe("withdraw route", () => {
     expect(takeMemberSessionsMock).toHaveBeenCalledWith("user_1");
     expect(denyTokenMock.mock.calls.map(([jti]) => jti)).toEqual(["jti_1", "jti_2"]);
     expect(revokeMock).toHaveBeenCalledTimes(2);
-    expect(response.status).toBe(302);
-    const location = new URL(String(response.headers.get("location")));
+    expect(response.status).toBe(200);
+    const location = new URL((await response.json()).url);
     expect(location.origin + location.pathname).toBe(`${ISSUER}/discovered/end-session`);
     expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
   });
@@ -116,9 +126,60 @@ describe("withdraw route", () => {
   it("asks for sign-in without a session", async () => {
     getSessionMock.mockResolvedValue(null);
 
-    const response = await POST(signedInRequest());
+    for (const route of [POST, signOut]) {
+      expect((await route(signedInRequest())).status).toBe(401);
+    }
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(takeMemberSessionsMock).not.toHaveBeenCalled();
+  });
 
-    expect(response.status).toBe(401);
+  it("signs a member out of every device and leaves the member as they are", async () => {
+    const response = await signOut(signedInRequest());
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(denyTokenMock.mock.calls.map(([jti]) => jti)).toEqual(["jti_1", "jti_2"]);
+    expect(revokeMock).toHaveBeenCalledTimes(2);
+    expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
+  });
+
+  it.each([
+    [200, { sub: "user_1" }, 204, 2],
+    [422, { code: "password_weak" }, 422, 0],
+  ])(
+    "ends every session once the password is another (%i)",
+    async (status, body, wanted, ended) => {
+      const passed: Record<string, unknown>[] = [];
+      const answers = (answer: unknown, status: number) =>
+        fetchMock.mockImplementationOnce(async (request: Request) => {
+          passed.push(await request.json());
+          return Response.json(answer, { status });
+        });
+      answers({ auth_url: "https://window.test/", handle: "sealed" }, 201);
+      const started = await start(sending({ return_url: "http://localhost:3000/identity-return" }));
+      expect(started.status).toBe(201);
+      const cookie = started.headers.get("set-cookie") ?? "";
+      expect(cookie).toContain("HttpOnly");
+      const browser = String(passed[0]?.browser);
+      expect(browser.length).toBeGreaterThanOrEqual(32);
+
+      answers(body, status);
+      const chosen = { proof: "a-proof", email: "me@example.com", password: "synthetic" };
+      const response = await set(sending(chosen, cookie.split(";")[0]));
+
+      expect(passed[1]).toEqual({ ...chosen, browser });
+      expect(response.status).toBe(wanted);
+      expect(revokeMock).toHaveBeenCalledTimes(ended);
+      // Whose it was stays on the server, and the browser's value goes once it is used.
+      expect(await response.text()).not.toContain("user_1");
+      expect((response.headers.get("set-cookie") ?? "").includes("Max-Age=0")).toBe(status === 200);
+    },
+  );
+
+  it("sets nothing for a browser that verified no one", async () => {
+    const response = await set(sending({ proof: "a-proof", email: "", password: "" }));
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ code: "identity_refused" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

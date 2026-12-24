@@ -22,6 +22,7 @@ use foundation_disposable_database::{
 use foundation_identity_token::IdentityTokenVerifier;
 use foundation_member_api::{
     claim::decide::Decider,
+    email::StoredEmails,
     erasure::{ErasureLedger, Record, Step},
     identity::VerifiedPerson,
     link::{Logins, ZitadelLogins},
@@ -85,6 +86,9 @@ impl Vault for TestVault {
     async fn lookup(&self, contact: &str) -> anyhow::Result<Vec<u8>> {
         Ok(format!("lookup:{}", found_by(contact)).into_bytes())
     }
+    async fn proof(&self, said: &str) -> anyhow::Result<Vec<u8>> {
+        Ok(format!("proof:{said}").into_bytes())
+    }
     // 32 bytes, the stored hash's length, folded from what is hashed.
     async fn identity(&self, hashed: &str) -> anyhow::Result<Vec<u8>> {
         let mut hmac = [0_u8; 32];
@@ -127,6 +131,10 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
         )
     };
     let roster = Arc::new(PgRealEstateBrokerRoster::new(pool.clone()));
+    let emails = Arc::new(StoredEmails {
+        pool: pool.clone(),
+        vault: Arc::new(TestVault),
+    });
     let mut contract = schema()?;
     contract["x-member"]["claims"]["failures_per_day"] = 5.into();
     let queries = Arc::new(Queries::from_contract(&contract)?);
@@ -157,6 +165,7 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
         synthetic: Arc::default(),
         sign_in: Some(Arc::new(SignIn::new(
             Arc::new(ZitadelDirectory::new(api()?)),
+            emails,
             ORGANIZATION.into(),
             Vec::new(),
             Vec::new(),
@@ -296,7 +305,12 @@ impl Rig {
 
     /// The token the staff member `sub` holds, who checks papers.
     pub fn staff(&self, sub: &str) -> TestResult<String> {
-        token(&self.issuer.uri(), STAFF, sub, &["BrokerVerifier"])
+        self.staff_as(sub, "BrokerVerifier")
+    }
+
+    /// The token the staff member `sub` holds with `role`.
+    pub fn staff_as(&self, sub: &str, role: &str) -> TestResult<String> {
+        token(&self.issuer.uri(), STAFF, sub, &[role])
     }
 
     pub async fn get(&self, who: &str, path: &str) -> TestResult<(u16, Value)> {

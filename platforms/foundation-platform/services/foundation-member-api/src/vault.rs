@@ -39,6 +39,8 @@ pub trait Vault: Send + Sync {
     async fn lookup(&self, contact: &str) -> anyhow::Result<Vec<u8>>;
     /// What an identity verification's CI is kept as: its HMAC, 32 bytes, never the CI.
     async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>>;
+    /// The word that this service said `said`: its HMAC, letter for letter.
+    async fn proof(&self, said: &str) -> anyhow::Result<Vec<u8>>;
 }
 
 /// How `contact` is compared: an e-mail (it holds an `@`) in lower case, a phone by its digits. Empty when it is neither.
@@ -341,6 +343,22 @@ impl KeyWrap for KmsVault {
     }
 }
 
+impl KmsVault {
+    /// The HMAC of `message` under the lookup key.
+    async fn mac(&self, message: String) -> anyhow::Result<Vec<u8>> {
+        let mac = self
+            .client
+            .generate_mac()
+            .key_id(&self.lookup_key)
+            .mac_algorithm(MacAlgorithmSpec::HmacSha256)
+            .message(Blob::new(message.into_bytes()))
+            .send()
+            .await
+            .context("KMS did not make an HMAC")?;
+        Ok(mac.mac().context("KMS made no MAC")?.as_ref().to_vec())
+    }
+}
+
 #[async_trait]
 impl Vault for KmsVault {
     // shortcut: every value asks S3 and KMS for its member's key (three values, three asks), until a contact write is
@@ -365,32 +383,17 @@ impl Vault for KmsVault {
         open_with(self, &self.keys, member_id, column, contact_id, sealed).await
     }
 
+    // One key and three kinds of message, none another's: a contact is digits alone or an e-mail, which holds no `:`.
     async fn lookup(&self, contact: &str) -> anyhow::Result<Vec<u8>> {
-        let mac = self
-            .client
-            .generate_mac()
-            .key_id(&self.lookup_key)
-            .mac_algorithm(MacAlgorithmSpec::HmacSha256)
-            .message(Blob::new(found_by(contact).into_bytes()))
-            .send()
-            .await
-            .context("KMS did not make a contact's lookup value")?;
-        Ok(mac.mac().context("KMS made no MAC")?.as_ref().to_vec())
+        self.mac(found_by(contact)).await
     }
 
     async fn identity(&self, ci: &str) -> anyhow::Result<Vec<u8>> {
-        // Under the lookup key, apart from every phone, whose message is digits alone, and e-mail, which holds an `@`: a CI
-        // is base64.
-        let mac = self
-            .client
-            .generate_mac()
-            .key_id(&self.lookup_key)
-            .mac_algorithm(MacAlgorithmSpec::HmacSha256)
-            .message(Blob::new(format!("ci:{ci}").into_bytes()))
-            .send()
-            .await
-            .context("KMS did not make a CI's HMAC")?;
-        Ok(mac.mac().context("KMS made no MAC")?.as_ref().to_vec())
+        self.mac(format!("ci:{ci}")).await
+    }
+
+    async fn proof(&self, said: &str) -> anyhow::Result<Vec<u8>> {
+        self.mac(format!("proof:{said}")).await
     }
 }
 

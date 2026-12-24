@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use foundation_member_api::sign_in::{
-    AuthRequest, Checked, Directory, Idp, Intent, Session, SignIn, Turned,
+    AuthRequest, Checked, Directory, Emails, Idp, Intent, Session, SignIn, Turned,
 };
 use serde_json::{json, Value};
 
@@ -25,6 +25,16 @@ struct Fake {
     intents: HashMap<&'static str, Intent>,
     created: Mutex<Vec<Value>>,
     finished: Mutex<Vec<String>>,
+}
+
+/// The member who confirmed `trial@example.com`.
+struct Confirmed;
+
+#[async_trait]
+impl Emails for Confirmed {
+    async fn sign_in_of(&self, email: &str) -> anyhow::Result<Option<String>> {
+        Ok((email.to_lowercase() == "trial@example.com").then(|| "user-trial".to_owned()))
+    }
 }
 
 #[async_trait]
@@ -108,8 +118,10 @@ impl Directory for Fake {
             .then(|| self.intents.get(intent).cloned())
             .flatten())
     }
-    async fn create_user(&self, organization: &str, request: Value) -> anyhow::Result<String> {
-        assert_eq!(organization, MEMBERS);
+    async fn set_password(&self, _user: &str, _password: &str) -> anyhow::Result<bool> {
+        anyhow::bail!("no password is made here")
+    }
+    async fn create_user(&self, request: Value) -> anyhow::Result<String> {
         self.created
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -125,6 +137,14 @@ fn request(client: &str, organization: &str) -> AuthRequest {
             "openid".to_owned(),
             format!("urn:zitadel:iam:org:id:{organization}"),
         ],
+    }
+}
+
+fn intent(user_id: Option<&str>) -> Intent {
+    Intent {
+        user_id: user_id.map(str::to_owned),
+        idp: "idp-kakao".to_owned(),
+        account: "synthetic-account".to_owned(),
     }
 }
 
@@ -144,36 +164,9 @@ fn fake() -> Fake {
         ],
         locked: vec!["user-locked"],
         intents: HashMap::from([
-            (
-                "linked",
-                Intent {
-                    user_id: Some("user-trial".to_owned()),
-                    new_user: None,
-                },
-            ),
-            (
-                "staff-linked",
-                Intent {
-                    user_id: Some("user-staff".to_owned()),
-                    new_user: None,
-                },
-            ),
-            (
-                "new",
-                Intent {
-                    user_id: None,
-                    new_user: Some(
-                        json!({ "email": { "email": "new@example.invalid" }, "idpLinks": [{ "idpId": "idp-kakao" }] }),
-                    ),
-                },
-            ),
-            (
-                "no-email",
-                Intent {
-                    user_id: None,
-                    new_user: Some(json!({ "email": {} })),
-                },
-            ),
+            ("linked", intent(Some("user-trial"))),
+            ("staff-linked", intent(Some("user-staff"))),
+            ("new", intent(None)),
         ]),
         ..Fake::default()
     }
@@ -182,6 +175,7 @@ fn fake() -> Fake {
 fn sign_in(directory: Arc<Fake>) -> SignIn {
     SignIn::new(
         directory,
+        Arc::new(Confirmed),
         MEMBERS.to_owned(),
         vec![APP.to_owned()],
         vec!["https://app.example.invalid".to_owned()],
@@ -251,6 +245,26 @@ async fn a_password_signs_a_member_in_and_only_a_member() -> anyhow::Result<()> 
     Ok(())
 }
 
+/// Zitadel is asked for the number; an e-mail no one has is answered as a wrong password.
+#[tokio::test]
+async fn an_email_signs_in_the_member_who_confirmed_it() -> anyhow::Result<()> {
+    let sign_in = sign_in(Arc::new(fake()));
+    assert!(matches!(
+        sign_in.password("ours", "Trial@example.com", "right-password").await?,
+        Ok(url) if url.contains("session=session-user-trial")
+    ));
+    for (email, password) in [
+        ("trial@example.com", "wrong"),
+        ("nobody@example.com", "right-password"),
+    ] {
+        assert_eq!(
+            sign_in.password("ours-too", email, password).await?,
+            Err(Turned::Wrong)
+        );
+    }
+    Ok(())
+}
+
 /// A name no one has rests as a member's does, and a right password waits with it.
 #[tokio::test]
 async fn a_name_tried_too_often_rests() -> anyhow::Result<()> {
@@ -305,12 +319,19 @@ async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() ->
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
     assert_eq!(created.len(), 1);
-    assert_eq!(created[0]["organization"], json!({ "orgId": MEMBERS }));
+    // A number and the account it stands for: nothing the provider said of the person.
+    let id = created[0]["userId"].as_str().unwrap_or_default();
+    assert!(id.len() > 30 && id.bytes().all(|byte| byte.is_ascii_digit()));
     assert_eq!(
-        sign_in
-            .finish_idp("ours", "no-email", "intent-token")
-            .await?,
-        Err(Turned::NeedsEmail)
+        created[0],
+        json!({
+            "userId": id,
+            "username": id,
+            "organization": { "orgId": MEMBERS },
+            "profile": { "givenName": "회원", "familyName": "회원", "displayName": "회원" },
+            "email": { "email": format!("{id}@no-email.invalid"), "returnCode": {} },
+            "idpLinks": [{ "idpId": "idp-kakao", "userId": "synthetic-account", "userName": id }],
+        })
     );
     assert_eq!(
         sign_in

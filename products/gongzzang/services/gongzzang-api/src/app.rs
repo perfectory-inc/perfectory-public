@@ -154,6 +154,7 @@ async fn async_main() -> Result<(), StartupError> {
         .merge(
             Router::new()
                 .route("/me/return", post(pass_signed_in))
+                .route("/members/me", get(pass_signed_in))
                 .with_state(member_api),
         )
         .layer(middleware::from_fn_with_state(
@@ -217,6 +218,19 @@ async fn async_main() -> Result<(), StartupError> {
         .route(
             "/internal/sign-in/idp/finish",
             post(routes::sign_in::idp_finish),
+        )
+        .route("/internal/sign-in/terms", post(routes::sign_in::terms))
+        .route(
+            "/internal/sign-in/identity",
+            post(routes::sign_in::identity),
+        )
+        .route(
+            "/internal/sign-in/identity/finish",
+            post(routes::sign_in::identity_finish),
+        )
+        .route(
+            "/internal/sign-in/password/new",
+            post(routes::sign_in::password_new),
         )
         .with_state(sign_in_state);
     let internal: Router<()> = Router::new()

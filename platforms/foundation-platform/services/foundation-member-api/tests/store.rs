@@ -56,7 +56,7 @@ impl Logins for Moved {
 }
 
 /// A sign-up's body; its verification token is the HTTP route's, and the store's call takes the person themselves.
-fn new_person() -> NewMember {
+const fn new_person() -> NewMember {
     NewMember {
         kind: MemberKind::Person,
         identity_token: String::new(),
@@ -65,6 +65,7 @@ fn new_person() -> NewMember {
 }
 
 async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
+    let email = format!("{sub}@example.com");
     let (member_id, contact_id) = (Uuid::now_v7(), Uuid::now_v7());
     sqlx::query("INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $2)")
         .bind(member_id)
@@ -73,13 +74,14 @@ async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
         .await?;
     sqlx::query(
         "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, email_lookup, phone_lookup)
-         VALUES ($1, 1, $2, $3, $4, $5, 'lookup:member@example.com', 'lookup:01000000000')",
+         VALUES ($1, 1, $2, $3, $4, $5, $6, 'lookup:01000000000')",
     )
     .bind(contact_id)
     .bind(member_id)
     .bind(sealed(member_id, "name", contact_id, "합성 회원"))
-    .bind(sealed(member_id, "email", contact_id, "member@example.com"))
+    .bind(sealed(member_id, "email", contact_id, &email))
     .bind(sealed(member_id, "phone", contact_id, "010-0000-0000"))
+    .bind(format!("lookup:{email}").into_bytes())
     .execute(pool)
     .await?;
     sqlx::query(
@@ -130,7 +132,7 @@ async fn a_member_reads_their_own_card_and_each_read_is_audited() -> TestResult 
             .ok_or("no member")?;
         assert_eq!(me["member_id"], member_id.to_string());
         assert_eq!(me["kind"], "person");
-        assert_eq!(me["contact"]["email"], "member@example.com");
+        assert_eq!(me["contact"]["email"], "synthetic-sub-1@example.com");
         assert_eq!(me["contact"]["name"], "합성 회원");
         assert!(queries.member(&pool, &TestVault, "synthetic-sub-left").await?.is_none());
         assert!(queries.member(&pool, &TestVault, "no-such-sub").await?.is_none());
@@ -329,37 +331,6 @@ fn synthetic_terms() -> serde_json::Value {
     ])
 }
 
-/// Publishes `versions` as the console does, each a draft one staff member wrote and another approved; the store
-/// takes an approval of a past day (the service refuses one).
-async fn publish(pool: &PgPool, versions: &serde_json::Value) -> TestResult {
-    for version in versions.as_array().ok_or("no versions")? {
-        let draft_id = Uuid::now_v7();
-        sqlx::query(
-            "INSERT INTO member.consent_terms_draft (draft_id, revision, terms_id, kind, effective_from, body, written_by) \
-             VALUES ($1, 1, $2->>'terms_id', $2->>'kind', ($2->>'effective_from')::date, $2, 'synthetic-writer')",
-        )
-        .bind(draft_id)
-        .bind(version)
-        .execute(pool)
-        .await?;
-        sqlx::query(
-            "INSERT INTO member.consent_terms_decision (draft_id, revision, decision, decided_by) \
-             VALUES ($1, 1, 'approved', 'synthetic-approver')",
-        )
-        .bind(draft_id)
-        .execute(pool)
-        .await?;
-        sqlx::query(
-            "INSERT INTO member.consent_terms (terms_id, kind, effective_from, body) \
-             VALUES ($1->>'terms_id', $1->>'kind', ($1->>'effective_from')::date, $1)",
-        )
-        .bind(version)
-        .execute(pool)
-        .await?;
-    }
-    Ok(())
-}
-
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn an_action_asks_only_its_kinds_until_consented_and_a_minor_version_carries_the_consent(
@@ -371,7 +342,7 @@ async fn an_action_asks_only_its_kinds_until_consented_and_a_minor_version_carri
         )
         .execute(&pool)
         .await?;
-        publish(&pool, &synthetic_terms()).await?;
+        rows::publish(&pool, &synthetic_terms()).await?;
         let queries = Queries::from_contract(&schema()?)?;
         let consenting = member(&pool, "synthetic-sub-consenting", false).await?;
         let old_only = member(&pool, "synthetic-sub-old", false).await?;
@@ -440,7 +411,7 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
         )
         .execute(&pool)
         .await?;
-        publish(&pool, &synthetic_terms()).await?;
+        rows::publish(&pool, &synthetic_terms()).await?;
 
         let queries = Queries::from_contract(&schema()?)?;
         let current = queries.current_terms(&pool).await?;
@@ -545,7 +516,7 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
         .bind(1094)
         .execute(&pool)
         .await?;
-        publish(
+        rows::publish(
             &pool,
             &serde_json::json!([{ "terms_id": "third-party-1", "kind": "third_party", "title": "합성 제3자 제공",
                 "effective_from": "2001-01-01", "major": true, "body": "합성 전문",
@@ -965,7 +936,7 @@ async fn staff_find_a_member_by_their_phone_or_email_and_the_lookup_is_audited()
         let queries = Queries::from_contract(&schema()?)?;
         let here = member(&pool, "synthetic-here", false).await?;
         member(&pool, "synthetic-gone", true).await?;
-        for contact in ["010-0000-0000", "Member@example.com"] {
+        for contact in ["010-0000-0000", "Synthetic-Here@example.com"] {
             let found = queries.staff_lookup(&pool, &TestVault, "staff-1", contact).await?;
             assert_eq!(found, [here], "a member who left is not found");
         }

@@ -3,6 +3,26 @@
 //! Zitadel answers by the instance its `Host` names (the issuer's), and as if the request came over HTTPS: TLS ends at
 //! Cloudflare, so neither the import's own Zitadel nor the service's private name (Cloud Map) carries them.
 
+use serde_json::{json, Value};
+
+/// The domain of the e-mail Zitadel is given for a member (it requires one): reserved, never delivered (RFC 2606).
+const NO_EMAIL_DOMAIN: &str = "no-email.invalid";
+
+/// The `AddHumanUser` body of a member in `organization`: the number `id` and nothing of the person.
+///
+/// Zitadel keeps what it was told for good (its events), and what a member is lives in our store.
+#[must_use]
+pub fn numbered_user(id: &str, organization: &str) -> Value {
+    json!({
+        "userId": id,
+        "username": id,
+        "organization": { "orgId": organization },
+        "profile": { "givenName": "회원", "familyName": "회원", "displayName": "회원" },
+        // The code comes back to us and is dropped: no mail goes out.
+        "email": { "email": format!("{id}@{NO_EMAIL_DOMAIN}"), "returnCode": {} },
+    })
+}
+
 /// One machine user's way to Zitadel's user service.
 pub struct Api {
     client: reqwest::Client,

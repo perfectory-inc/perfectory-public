@@ -20,6 +20,7 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 - 함께하는 사람: 대표가 직위를 정하고 내보냅니다. 명부와 달라도 막지 않고, 누가 언제 했는지 새 판(`member.membership_version`)과 감사 기록에 남습니다.
 - 서류(등록증·위임장·인감증명서·등기부): 올리면 주민번호 뒤 6자리를 칠한 그림만 남깁니다(`src/papers.rs`). 읽은 값은 읽을 때마다 한 줄(`member.document_reading`)에 회원의 열쇠로 잠가 두고, 서류를 지우면 함께 지워집니다. 위임장과 인감증명서는 낸 사람이 진짜라고 확인해야 받고, 그 확인(`member.paper_statement`)은 서류가 지워진 뒤에도 회원이 있는 동안 남습니다.
 - **본인인증은 한 사람에 한 번입니다.** 받은 값은 모두 회원의 열쇠로 잠가 할 때마다 한 줄(`member.identity_record`)로 남기고, 이름과 휴대폰 번호는 회원의 연락처(`member.contact_version`)가 됩니다. 이름이 있는 곳은 거기 하나입니다. 사업자·중개사 신청과 합류는 적은 이름을 그 이름과 견줍니다(`identity::name_is`). 이름이나 번호를 바꿨거나(`name_differs`) 본인인증한 이름이 없는 회원(`not_verified`)만 `POST /v1/members/me/identity` 로 다시 합니다. 사장의 시험 회원(`synthetic_member.kind = temporary`)은 표시가 본인인증을 대신합니다(`load` 는 아닙니다). 국세청·명부·직원 확인은 똑같이 합니다.
+- **로그인할 이메일과 비밀번호는 본인인증한 사람이 정합니다**(`src/account.rs`). 가입, 아이디 찾기, 비밀번호 다시 정하기, 이메일 바꾸기가 한 길입니다: 본인인증(`POST /v1/sign-in/identity`)을 끝내면(`…/finish`) 그 CI 의 회원을 찾거나 동의한 판으로 새로 만들고, 10분짜리 증거로 둘을 정합니다(`POST /v1/sign-in/password/new`). 증거는 시작한 브라우저에서만 쓰입니다. 이메일 하나는 한 회원의 것이고(`member.member.sign_in_email`), 비밀번호는 Zitadel 이 갖습니다. Zitadel 은 회원을 번호로만 압니다. 회원에게 메일은 보내지 않습니다.
 - 거절은 회원마다 하루 상한(계약 `x-member.claims`)에 세고 감사 기록에 남습니다. 본인인증 어댑터가 없으면 가입과 본인인증 다시 하기만 503 입니다.
 - 헬스: `/healthz`
 
@@ -76,4 +77,4 @@ gh workflow run prod-check.yml -R perfectory-inc/perfectory-ops -f check=launch-
 - 보관: 받은 날부터 3년(`config/privacy-retention.contract.json` 의 `dispute_record`). 버킷의 수명 규칙이 지웁니다.
 - 권한: 계약 `x-member.inquiry_staff` 역할만. 목록과 읽기마다 감사 기록(`inquiry.list`·`inquiry.read`)에 메일 id 만 남습니다.
 - 본문은 글자로만, 첨부는 이름과 크기만 보입니다. 바이러스 검사를 통과하지 못했거나 10MB 를 넘는 메일은 내용을 열지 않습니다.
-- 받을 주소는 아직 정하지 않았습니다. `config/aws-platform.contract.json` 의 `member_api.inquiry.address` 를 적기 전에는 아무것도 받지 않아 빈 목록입니다. 그 도메인의 메일은 모두 SES 로 오므로 다른 메일함을 쓰는 도메인은 고르면 안 됩니다. 답장은 아직 없습니다.
+- 받을 주소는 `config/aws-platform.contract.json` 의 `member_api.inquiry.address` 하나입니다. 그 도메인의 메일은 모두 SES 로 오므로 다른 메일함을 쓰는 도메인은 고르면 안 됩니다. 답장은 직원이 회사 메일로 합니다.

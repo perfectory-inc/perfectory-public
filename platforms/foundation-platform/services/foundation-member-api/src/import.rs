@@ -4,8 +4,8 @@
 //! restored for the run (`config/gongzzang-member-import.contract.json`).
 //!
 //! Each active old member becomes a Zitadel user whose id is the old user id's digits (so a second run finds the same
-//! user, and the erasure run takes it as a subject), with no password and an unverified e-mail whose code is not sent:
-//! the first sign-in verifies it. In the store they become a person with a sealed contact, the HMAC of
+//! user, and the erasure run takes it as a subject), and which holds nothing else of them. They sign in by the e-mail the
+//! store holds, once they make a password by the code mailed to it. In the store they become a person with a sealed contact, the HMAC of
 //! their CI and, sealed, everything their verification returned.
 //! One person (one CI) is one member, their other accounts kept as merged into it; an e-mail is one member's, and another who gave it goes without (see [`settle`]).
 //! Consents are not moved: the sign-up asks again. Their offices follow without verifying again (see
@@ -30,6 +30,7 @@ use uuid::Uuid;
 
 use crate::{
     claim::office::roster_role,
+    contact::SealedContact,
     erasure::{self, ErasureLedger},
     identity::SealedRecord,
     membership::Role,
@@ -38,7 +39,8 @@ use crate::{
     papers::{open::Opener, reader::Textract, Papers, S3Papers},
     roster::PgRealEstateBrokerRoster,
     vault::{found_by, Vault},
-    Queries,
+    zitadel::numbered_user,
+    NewContact, Queries,
 };
 
 /// The one definition of what the import reads and what it drops.
@@ -68,40 +70,17 @@ pub struct OldMember {
     pub last_active: Option<DateTime<Utc>>,
 }
 
-/// The domain of the e-mail Zitadel is given for a member made without one (it requires one): reserved, never
-/// delivered (RFC 2606), and unverified; the member confirms their own at their first sign-in.
-pub const NO_EMAIL_DOMAIN: &str = "no-email.invalid";
-
 /// Where an old member signs in: a Zitadel user.
 #[async_trait]
 pub trait Directory: Send + Sync {
-    /// Makes the user `user_id` for `member` with `email`, or with none, unless it is there. `Ok(false)` when Zitadel
-    /// holds the e-mail for another user or refuses it; never for no e-mail.
-    async fn ensure(
-        &self,
-        user_id: &str,
-        member: &OldMember,
-        email: Option<&str>,
-    ) -> anyhow::Result<bool>;
+    /// Makes the user `user_id` for the old user `old`, unless it is there.
+    async fn ensure(&self, user_id: &str, old: Uuid) -> anyhow::Result<()>;
 }
 
 /// The Zitadel subject of the old user `user_id`: its 128 bits in decimal, digits as Zitadel's own ids are.
 #[must_use]
 pub fn subject(user_id: Uuid) -> String {
     user_id.as_u128().to_string()
-}
-
-/// A name as Zitadel's profile takes it: a family and a given name, neither empty (Korean names lead with the family).
-fn profile_names(name: &str) -> (String, String) {
-    let mut chars = name.chars();
-    let family: String = chars.next().map(String::from).unwrap_or_default();
-    let given: String = chars.collect::<String>().trim().to_owned();
-    let given = if given.is_empty() {
-        family.clone()
-    } else {
-        given
-    };
-    (family, given)
 }
 
 /// Zitadel's user service, reached as the task's own Zitadel (`ZITADEL_URL`) under the issuer's host.
@@ -134,37 +113,13 @@ impl ZitadelDirectory {
 
 #[async_trait]
 impl Directory for ZitadelDirectory {
-    async fn ensure(
-        &self,
-        user_id: &str,
-        member: &OldMember,
-        email: Option<&str>,
-    ) -> anyhow::Result<bool> {
-        let name = member.name.clone().unwrap_or_else(|| {
-            email
-                .and_then(|email| email.split('@').next())
-                .unwrap_or("회원")
-                .to_owned()
-        });
-        let (family, given) = profile_names(&name);
-        // Without an e-mail the sign-in name is the id, and the e-mail one that goes nowhere.
-        let (username, address) = email.map_or_else(
-            || (user_id.to_owned(), format!("{user_id}@{NO_EMAIL_DOMAIN}")),
-            |email| (email.to_owned(), email.to_owned()),
-        );
+    async fn ensure(&self, user_id: &str, old: Uuid) -> anyhow::Result<()> {
         let encode = |value: &str| base64::engine::general_purpose::STANDARD.encode(value);
-        let body = json!({
-            "userId": user_id,
-            "username": username,
-            "organization": { "orgId": self.organization },
-            "profile": { "givenName": given, "familyName": family, "displayName": name },
-            // The code comes back to us and is dropped: no mail goes out until the member signs in.
-            "email": { "email": address, "returnCode": {} },
-            "metadata": [
-                { "key": "source", "value": encode(&self.source) },
-                { "key": "gongzzang_user", "value": encode(&member.user_id.to_string()) },
-            ],
-        });
+        let mut body = numbered_user(user_id, &self.organization);
+        body["metadata"] = json!([
+            { "key": "source", "value": encode(&self.source) },
+            { "key": "gongzzang_user", "value": encode(&old.to_string()) },
+        ]);
         let response = self
             .api
             .request(reqwest::Method::POST, "/v2/users/human")
@@ -173,8 +128,8 @@ impl Directory for ZitadelDirectory {
             .await
             .context("Zitadel did not answer AddHumanUser")?;
         match response.status().as_u16() {
-            200 | 201 => Ok(true),
-            // The id or the e-mail is taken: ours from an earlier run when the id answers, else someone else's.
+            200 | 201 => Ok(()),
+            // Taken: ours from an earlier run, when the id answers.
             409 => {
                 let found = self
                     .api
@@ -183,12 +138,10 @@ impl Directory for ZitadelDirectory {
                     .await
                     .context("Zitadel did not answer GetUserByID")?;
                 match found.status().as_u16() {
-                    200 => Ok(true),
-                    404 if email.is_some() => Ok(false),
+                    200 => Ok(()),
                     status => bail!("Zitadel refused GetUserByID: HTTP {status}"),
                 }
             }
-            400 if email.is_some() => Ok(false),
             status => bail!("Zitadel refused AddHumanUser: HTTP {status}"),
         }
     }
@@ -207,8 +160,8 @@ pub struct Report {
     pub left: u64,
     /// Old users who are another's same person by their CI: not made, their record is the newest one's member.
     pub merged: u64,
-    /// Members held without the e-mail the copy gives (another member's, or someone else's in Zitadel): they confirm
-    /// one at their first sign-in.
+    /// Members held without the e-mail the copy gives (another member's): they
+    /// confirm one here.
     pub email_dropped: u64,
     /// Old members not made, by why.
     pub skipped: BTreeMap<String, u64>,
@@ -506,8 +459,7 @@ struct CurrentContact {
 }
 
 impl CurrentContact {
-    /// The contact `member` is to have, with `email`. An email once dropped stays so: the member confirms their own at
-    /// sign-in. A verified name gives way only to one the copy holds a verification of.
+    /// The contact `member` is to have, with `email`. An email once dropped stays so: the member sets their own. A verified name gives way only to one the copy holds a verification of.
     fn wanted(&self, member: &OldMember, email: Option<&str>) -> NewContact {
         let mut wanted = contact_of(member, email.filter(|_| self.values.email.is_some()));
         if self.recorded && member.given.is_none() {
@@ -586,6 +538,22 @@ async fn write_verification(
         }
     }
     Ok(wrote)
+}
+
+/// Whether a member other than `member_id` holds the e-mail `address`.
+async fn anothers(
+    pool: &PgPool,
+    vault: &dyn Vault,
+    address: &str,
+    member_id: Option<&Uuid>,
+) -> anyhow::Result<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM member.member WHERE sign_in_email = $1 AND member_id IS DISTINCT FROM $2)",
+    )
+    .bind(vault.lookup(address).await?)
+    .bind(member_id)
+    .fetch_one(pool)
+    .await?)
 }
 
 /// Whether a member already holds `member`'s CI (one who left and is not erased yet, say).
@@ -673,7 +641,7 @@ pub async fn import(
     let mut report = Report::default();
     let made = made_members(pool).await?;
     let left = left_members(pool).await?;
-    let (kept, merged, mut emailless) = settle(members, &made);
+    let (kept, merged, emailless) = settle(members, &made);
     report.merged = merged;
     for member in kept {
         // A member who left is erased or being erased: nothing of them is written again, not even their Zitadel user.
@@ -691,15 +659,13 @@ pub async fn import(
             .email
             .as_deref()
             .filter(|_| !emailless.contains(&member.user_id));
-        if !directory.ensure(&sub, member, email).await? {
-            // Zitadel holds the e-mail for someone else, or refuses it: the member is made without it.
-            emailless.insert(member.user_id);
-            email = None;
-            ensure!(
-                directory.ensure(&sub, member, None).await?,
-                "Zitadel refused user {sub} without an e-mail"
-            );
+        if let Some(address) = email {
+            // A member proved here since that it is theirs: it is no one else's.
+            if anothers(pool, vault, address, made.get(&member.user_id)).await? {
+                email = None;
+            }
         }
+        directory.ensure(&sub, member.user_id).await?;
         let mut tx = pool.begin().await?;
         let changed = if let Some(&member_id) = made.get(&member.user_id) {
             let mut changed = false;
@@ -1335,18 +1301,6 @@ mod tests {
         assert!(super::subject(Uuid::now_v7())
             .bytes()
             .all(|byte| byte.is_ascii_digit()));
-    }
-
-    #[test]
-    fn a_korean_name_leads_with_its_family_name() {
-        assert_eq!(
-            super::profile_names("홍길동"),
-            ("홍".to_owned(), "길동".to_owned())
-        );
-        assert_eq!(
-            super::profile_names("홍"),
-            ("홍".to_owned(), "홍".to_owned())
-        );
     }
 
     #[test]

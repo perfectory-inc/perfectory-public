@@ -415,6 +415,10 @@ impl Vault for Beyond {
         self.asked().await?;
         TestVault.lookup(contact).await
     }
+    async fn proof(&self, said: &str) -> anyhow::Result<Vec<u8>> {
+        self.asked().await?;
+        TestVault.proof(said).await
+    }
     async fn identity(&self, hashed: &str) -> anyhow::Result<Vec<u8>> {
         self.asked().await?;
         TestVault.identity(hashed).await

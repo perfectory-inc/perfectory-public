@@ -90,6 +90,12 @@ pub enum Reason {
     PlacementInvalid,
     /// The phone number has no digit.
     ContactInvalid,
+    /// Not the shape of an e-mail address.
+    EmailInvalid,
+    /// The new password is not one the members' policy takes.
+    PasswordWeak,
+    /// Another member holds the e-mail.
+    EmailTaken,
     /// The body holds nothing.
     PhotoEmpty,
     /// The reader cannot read the photo.
@@ -278,6 +284,17 @@ impl Reason {
                 "번호와 직위를 다시 확인해 주세요.",
             ),
             Self::ContactInvalid => (INVALID, "contact_invalid", "이메일이나 휴대폰 번호를 적어 주세요."),
+            Self::EmailInvalid => (INVALID, "email_invalid", "이메일을 다시 확인해 주세요."),
+            Self::PasswordWeak => (
+                INVALID,
+                "password_weak",
+                "비밀번호는 8자 이상이고 영문 대문자와 소문자, 숫자, 기호가 모두 있어야 합니다.",
+            ),
+            Self::EmailTaken => (
+                CONFLICT,
+                "email_taken",
+                "이 이메일로 만든 계정이 있습니다. 비밀번호를 알면 로그인하고, 모르면 문의해 주세요. 다른 이메일을 적어도 됩니다.",
+            ),
             Self::PhotoEmpty => (INVALID, "empty", "빈 파일입니다."),
             Self::PhotoUnreadable => (INVALID, "unreadable", "읽을 수 없는 파일입니다."),
             Self::TooManyPages => (INVALID, "too_many_pages", "쪽이 너무 많아요."),
@@ -384,7 +401,7 @@ impl Refused for Turned {
             Self::Gone => StatusCode::NOT_FOUND,
             Self::Refused => StatusCode::FORBIDDEN,
             // Not 401: that is the caller's own secret.
-            Self::Wrong | Self::NeedsEmail => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::Wrong => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Locked => StatusCode::LOCKED,
             Self::Resting => StatusCode::TOO_MANY_REQUESTS,
         }
@@ -397,7 +414,6 @@ impl Refused for Turned {
             Self::Wrong => "wrong",
             Self::Locked => "locked",
             Self::Resting => "resting",
-            Self::NeedsEmail => "needs_email",
         }
     }
 
@@ -408,7 +424,6 @@ impl Refused for Turned {
             Self::Wrong => "로그인을 확인하지 못했습니다.",
             Self::Locked => "관리자가 잠근 계정입니다.",
             Self::Resting => "비밀번호를 여러 번 틀려 잠깐 쉽니다. 1분 뒤 다시 해 주세요.",
-            Self::NeedsEmail => "로그인한 곳이 이메일을 주지 않아 가입할 수 없습니다.",
         }
         .into()
     }

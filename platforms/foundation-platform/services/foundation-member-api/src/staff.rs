@@ -1,4 +1,4 @@
-//! What staff do whoever the member is: find one by phone, and leave a trace of every look and sign-in.
+//! What staff do whoever the member is: find one by e-mail or phone, and leave a trace of every look and sign-in.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -24,8 +24,8 @@ use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StaffMemberLookup {
-    /// The phone number on the documents.
-    pub phone: String,
+    /// The e-mail or the phone number they gave.
+    pub contact: String,
 }
 
 /// The body of a session's note (`StaffSession`).

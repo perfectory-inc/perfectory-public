@@ -16,8 +16,8 @@ pub struct SignInAnswer {
 }
 
 impl MemberApiClient {
-    /// One step of a member's sign-in on our own pages: `step` is `options`, `password`, `idp` or `idp/finish`. No one
-    /// is signed in yet, so the bearer is `caller`, the secret the member API answers these routes for alone; it holds
+    /// One step of a member's sign-in on our own pages: `step` is `options`, `password`, `password/new`, `identity`,
+    /// `identity/finish`, `idp` or `idp/finish`. No one is signed in yet, so the bearer is `caller`, the secret the member API answers these routes for alone; it holds
     /// Zitadel's login client and finishes only a member app's auth request for a member. Sent once: a password or a
     /// provider's token is not tried twice.
     ///

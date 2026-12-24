@@ -3,6 +3,7 @@ import type { Route } from "next";
 import { cookies } from "next/headers";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
+import { Leave, MyInfo, SignOutEverywhere } from "@/components/members/my-info";
 import { API, ROUTES } from "@/lib/routes";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { getSession } from "@/lib/session/store";
@@ -19,6 +20,7 @@ export default async function ProfilePage() {
   return (
     <main className="mx-auto flex min-h-full max-w-2xl flex-col gap-6 p-8">
       <h1 className="text-display-sm font-semibold text-ink">{t("title")}</h1>
+      <MyInfo />
       <Link href={ROUTES.me.brokerage as Route} className="text-sm text-ink underline">
         {t("brokerageLink")}
       </Link>
@@ -31,6 +33,8 @@ export default async function ProfilePage() {
           {t("logoutButton")}
         </Button>
       </form>
+      <SignOutEverywhere />
+      <Leave />
     </main>
   );
 }

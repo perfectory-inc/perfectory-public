@@ -188,13 +188,13 @@ it("맞지 않았던 서류는 그 자리에서 그것만 다시 올려요", asy
   const refused = claimed("refused", "replace_power_of_attorney");
   standing.mockResolvedValue({ memberships: [], claims: [refused] });
   await open(T.nextStep.replace_power_of_attorney);
-  const paper = () =>
-    screen.getByLabelText<HTMLInputElement>(
-      new RegExp(`${T.business.powerOfAttorney}.*${T.paper.upload}`),
-    );
-  expect(paper().disabled).toBe(true);
+  const file = () =>
+    screen.queryByLabelText(new RegExp(`${T.business.powerOfAttorney}.*${T.paper.upload}`), {
+      selector: "input",
+    });
+  expect(file()).toBeNull();
   fireEvent.click(screen.getByLabelText(T.paper.statement));
-  expect(paper().disabled).toBe(false);
+  expect(file()).not.toBeNull();
   expect(button(T.claims.again)).toBeNull();
 });
 
@@ -264,8 +264,14 @@ it("대표를 대신하는 직원은 확인하고 서류 두 장을 올려 신�
   choose(T.business.delegate);
   const paper = (label: string) =>
     screen.getByLabelText<HTMLInputElement>(new RegExp(`^${label}.*${T.paper.upload}`));
-  expect(paper(T.business.powerOfAttorney).disabled).toBe(true);
+  // Pressed before the statement, it says where to go instead of opening nothing.
+  fireEvent.click(
+    screen.getByRole("button", { name: `${T.business.powerOfAttorney} ${T.paper.upload}` }),
+  );
+  expect(screen.getByRole("alert").textContent).toBe(T.paper.stateFirst);
+  expect(window.document.activeElement).toBe(screen.getByLabelText(T.paper.statement));
   fireEvent.click(screen.getByLabelText(T.paper.statement));
+  expect(screen.queryByText(T.paper.stateFirst)).toBeNull();
   upload.mockImplementation((kind: string) => Promise.resolve({ document_id: kind }));
   const file = new File(["%PDF"], "p.pdf", { type: "application/pdf" });
   for (const label of [T.business.powerOfAttorney, T.business.sealCertificate])

@@ -20,18 +20,22 @@ const StartedSchema = z.object({ auth_url: z.string().url(), handle: z.string().
 /** 창이 막혔어요(팝업 차단). */
 export class IdentityWindowBlocked extends Error {}
 
+/** 본인인증을 시작하는 요청: 창이 끝나고 돌아올 화면을 내면 창 주소와 handle 이 와요. */
+type Start = (return_url: string) => Promise<unknown>;
+
+const startSignedIn: Start = (return_url) =>
+  apiProxyClient.identityVerification.postJson<unknown>({ json: { return_url } });
+
 /**
  * 본인인증 창을 열고, 끝나면 결과 토큰을 줘요. 취소했거나 10분 안에 끝나지 않으면 null.
  * 클릭 안에서 불러야 해요: 창은 브라우저가 막지 않도록 먼저 열고, 회원 서비스가 답하면 기관 주소로 보내요.
  */
-export async function verifyIdentity(): Promise<string | null> {
+export async function verifyIdentity(start: Start = startSignedIn): Promise<string | null> {
   const popup = window.open("about:blank", "identity-verification", "width=500,height=800");
   if (!popup) throw new IdentityWindowBlocked("identity verification window blocked");
   const channel = new BroadcastChannel(IDENTITY_RETURN_CHANNEL);
   try {
-    const json = await apiProxyClient.identityVerification.postJson<unknown>({
-      json: { return_url: new URL(ROUTES.identityReturn, window.location.origin).toString() },
-    });
+    const json = await start(new URL(ROUTES.identityReturn, window.location.origin).toString());
     const started = StartedSchema.parse(json);
     popup.location.href = started.auth_url;
     const id = await returned(channel);
