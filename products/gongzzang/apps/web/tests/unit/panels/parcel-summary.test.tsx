@@ -36,6 +36,8 @@ vi.mock("@/components/panels/parcel/queries", async (importOriginal) => ({
   parcelRegulationZonesQuery: (
     await importOriginal<typeof import("@/components/panels/parcel/queries")>()
   ).parcelRegulationZonesQuery,
+  parcelPlaceQuery: (await importOriginal<typeof import("@/components/panels/parcel/queries")>())
+    .parcelPlaceQuery,
   parcelBuildingsQuery: (pnu: string) => ({
     queryKey: ["panel", "parcel", "buildings", pnu],
     queryFn: async () => reads.buildings ?? (await fetchBuildings(pnu)),
@@ -158,9 +160,10 @@ describe("parcel panel sections", () => {
     // Only the building document fails: every other read is answered or missing.
     vi.stubGlobal("fetch", async (input: RequestInfo | URL) => {
       const url = String(input instanceof Request ? input.url : input);
+      if (url.includes("/v1/places:lookup")) return Response.json({ current_code: PNU });
       return new Response(null, { status: url.includes("building") ? status : 404 });
     });
-    renderPanel(parcel({ legal_dong: { name: "가가시 나나구 다다동", lowest_name: "다다동" } }));
+    renderPanel(parcel());
     expect(await screen.findByText(said)).toBeTruthy();
     expect(screen.queryByText(unsaid)).toBeNull();
     reads.buildings = listed;
@@ -169,7 +172,11 @@ describe("parcel panel sections", () => {
   it("does not say a retired number has no building", async () => {
     const listed = reads.buildings;
     reads.buildings = null;
-    const read = vi.fn(async (_: RequestInfo | URL) => new Response(null, { status: 404 }));
+    const read = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes("/v1/places:lookup")
+        ? Response.json({ current_code: "9999900001100120003" })
+        : new Response(null, { status: 404 }),
+    );
     vi.stubGlobal("fetch", read);
     renderPanel(parcel());
     await waitFor(() => expect(read.mock.calls.join(" ")).toContain("building"));

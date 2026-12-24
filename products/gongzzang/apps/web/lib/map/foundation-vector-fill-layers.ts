@@ -1,4 +1,4 @@
-import { MAP_LAYER_COLORS } from "@gongzzang/ui/tokens/map";
+import { LISTING_OPENED_COLOR, MAP_LAYER_COLORS } from "@gongzzang/ui/tokens/map";
 import {
   buildFoundationVectorSource,
   FOUNDATION_VECTOR_LAYER_REGISTRY,
@@ -35,6 +35,8 @@ export type FoundationVectorFillStyle = {
    * trying to see the edge of — needs a width; a unit that is merely tinted background does not.
    */
   outlineWidth?: number;
+  /** Draws a line of this width round the one feature that is open ({@link markOpenedParcel}). */
+  openedWidth?: number;
   /**
    * Layer ids this unit must stay underneath, listed bottom-first.
    *
@@ -48,6 +50,7 @@ export type FoundationVectorFillStyle = {
 
 const FILL_LAYER_SUFFIX = "-fill";
 const OUTLINE_LAYER_SUFFIX = "-outline";
+const OPENED_LAYER_SUFFIX = "-opened";
 
 /**
  * How many tile zooms one source of a unit serves.
@@ -174,6 +177,7 @@ export const FOUNDATION_VECTOR_FILL_STYLES: Record<string, FoundationVectorFillS
     fillColor: MAP_LAYER_COLORS.parcel.fill,
     fillOpacity: 0.1,
     outlineColor: MAP_LAYER_COLORS.parcel.outline,
+    openedWidth: 3,
   },
   admin: {
     fillColor: MAP_LAYER_COLORS.admin.fill,
@@ -292,7 +296,38 @@ export function registerFoundationVectorFillLayers(
     );
     layerIds.push(outlineLayerId);
   }
+  if (style.openedWidth !== undefined) {
+    const openedLayerId = `${banded(unitName, registration.cell)}${OPENED_LAYER_SUFFIX}`;
+    mb.addLayer(
+      {
+        ...shared,
+        id: openedLayerId,
+        type: "line",
+        filter: openedFilter([]),
+        layout: { "line-join": "round" },
+        paint: { "line-color": LISTING_OPENED_COLOR, "line-width": style.openedWidth },
+      },
+      beforeId,
+    );
+    layerIds.push(openedLayerId);
+  }
   return layerIds;
+}
+
+const openedFilter = (pnus: readonly string[]) => ["in", ["get", "pnu"], ["literal", pnus]];
+
+/** Draws the line round the parcel of any of `pnus`, in every zoom band, and round no other. */
+export function markOpenedParcel(
+  mb: {
+    getLayer?: (id: string) => unknown;
+    setFilter?: (layerId: string, filter: unknown[]) => void;
+  },
+  pnus: readonly string[],
+): void {
+  for (const cell of [null, ...ZOOM_BAND_CELLS]) {
+    const id = `${banded("parcels", cell)}${OPENED_LAYER_SUFFIX}`;
+    if (mb.getLayer?.(id)) mb.setFilter?.(id, openedFilter(pnus));
+  }
 }
 
 /**

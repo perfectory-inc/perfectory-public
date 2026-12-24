@@ -42,6 +42,7 @@ import {
 } from "@/lib/map/zoning-families";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
+import type { Place } from "@/lib/search/data-api";
 import { Facts } from "../facts";
 import { useBuildingWords } from "./building-words";
 import { ParcelCourtAuctionCard } from "./court-auction";
@@ -57,6 +58,7 @@ import {
   parcelListingsQuery,
   parcelNearbyQuery,
   parcelOwnershipQuery,
+  parcelPlaceQuery,
   parcelPublicAuctionQuery,
   parcelRealTransactionQuery,
   parcelRegisterMastersQuery,
@@ -393,13 +395,31 @@ function PartsFailed({ parts }: { parts: readonly (readonly [string, Read])[] })
   );
 }
 
-/**
- * Answered with none, not still asked for or failed. A number no legal dong names was retired: its
- * buildings are under the new one.
- */
-function hasNoBuilding(data: ParcelDocument, answer: BuildingsResponse | undefined): boolean {
-  if (!(data.legal_dong && answer)) return false;
+/** Answered with none, not still asked for or failed, under the number the parcel has now: a retired one has none. */
+function hasNoBuilding(
+  pnu: string,
+  place: Place | undefined,
+  answer: BuildingsResponse | undefined,
+): boolean {
+  if (!answer || place?.current_code !== pnu) return false;
   return answer.buildings.length + answer.unlinked_units.length === 0;
+}
+
+function buildingsSections(
+  entry: Entry,
+  data: ParcelDocument,
+  place: Place | undefined,
+  read: BuildingsResponse | undefined,
+  label: string,
+): Section[] {
+  const buildings = read?.buildings ?? [];
+  const landRights = data.land_right_total ?? 0;
+  const none = hasNoBuilding(entry.id, place, read);
+  if (buildings.length === 0 && landRights === 0 && !none) return [];
+  const content = (
+    <BuildingsSection entry={entry} buildings={buildings} none={none} landRights={landRights} />
+  );
+  return [{ id: "buildings", label, content }];
 }
 
 /** 필지정보's sections, each only when the parcel has something to show in it, and the reads behind them by name. */
@@ -408,6 +428,7 @@ function useParcelSections(
   data: ParcelDocument,
 ): { sections: Section[]; reads: (readonly [string, Read])[] } {
   const t = useTranslations("panels.parcel.summary");
+  const place = useQuery(parcelPlaceQuery(entry.id));
   const buildings = useQuery(parcelBuildingsQuery(entry.id));
   const ownership = useQuery(parcelOwnershipQuery(entry.id));
   const subParcels = useQuery(parcelSubParcelsQuery(entry.id));
@@ -425,23 +446,9 @@ function useParcelSections(
     },
   ];
   sections.push(...factoriesSections(factories.data, t("sections.factories")));
-  const buildingList = buildings.data?.buildings ?? [];
-  const landRights = data.land_right_total ?? 0;
-  const noBuilding = hasNoBuilding(data, buildings.data);
-  if (buildingList.length > 0 || landRights > 0 || noBuilding) {
-    sections.push({
-      id: "buildings",
-      label: t("sections.buildings"),
-      content: (
-        <BuildingsSection
-          entry={entry}
-          buildings={buildingList}
-          none={noBuilding}
-          landRights={landRights}
-        />
-      ),
-    });
-  }
+  sections.push(
+    ...buildingsSections(entry, data, place.data, buildings.data, t("sections.buildings")),
+  );
   sections.push(...registerMastersSections(registerMasters.data, t("sections.registerMasters")));
   sections.push(...buildingPermitsSections(buildingPermits.data, t("sections.buildingPermits")));
   sections.push(...nearbySections(nearby.data, t("sections.nearby")));

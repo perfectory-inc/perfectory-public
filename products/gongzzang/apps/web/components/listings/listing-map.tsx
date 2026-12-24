@@ -1,20 +1,18 @@
 "use client";
-import { LoadFailed, SIDE_PANEL_ID } from "@gongzzang/ui";
+import { LoadFailed } from "@gongzzang/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
 import { toCql2 } from "@/lib/listings/filters";
 import { fetchListingFeature, fetchListingFeatures } from "@/lib/listings/platform";
+import { bringToSight } from "@/lib/map/bring-to-sight";
 import { foundationVectorFillLayerId } from "@/lib/map/foundation-vector-fill-layers";
 import { type MapboxGLLike, setupMapboxRuntime } from "@/lib/map/listing-map-runtime";
-import {
-  LISTING_OPENED_SOURCE_ID,
-  LISTING_POINT_SOURCE_ID,
-  moveToSee,
-} from "@/lib/map/listing-points";
+import { LISTING_OPENED_SOURCE_ID, LISTING_POINT_SOURCE_ID } from "@/lib/map/listing-points";
 import { loadNaverMaps } from "@/lib/naver-maps";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useListingsStore } from "@/stores/listings";
+import { useOpenedParcel } from "./use-opened-parcel";
 import { ZoningLayerToggle } from "./zoning-layer-toggle";
 
 /** The map; one that could not be built is built anew, in a box of its own, when the visitor asks. */
@@ -96,21 +94,17 @@ function OneListingMap({
   }, [mapboxInstance, lon, lat]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: another panel beside the listing's covers more of the map.
   useEffect(() => {
-    const map = mapRef.current;
-    const box = containerRef.current?.getBoundingClientRect();
-    if (!mapboxInstance || !map || !box || lon === undefined || lat === undefined) return;
-    const panel = document.getElementById(SIDE_PANEL_ID);
-    const seen = Math.min(box.width, (panel?.offsetLeft ?? box.right) - box.left);
-    const projection = map.getProjection();
-    const move = moveToSee(
-      projection.fromCoordToOffset(new naver.maps.LatLng(lat, lon)),
-      seen,
-      box.height,
-    );
-    if (!move) return;
-    const middle = new naver.maps.Point(box.width / 2 + move.x, box.height / 2 + move.y);
-    map.panTo(projection.fromOffsetToCoord(middle));
+    if (!mapboxInstance || !mapRef.current || !containerRef.current) return;
+    if (lon === undefined || lat === undefined) return;
+    bringToSight(mapRef.current, containerRef.current, { lat, lon });
   }, [mapboxInstance, openedId, lon, lat, depth]);
+
+  const pressedParcel = useOpenedParcel(
+    stack.entries.filter(({ kind }) => kind === "parcel").at(-1)?.id,
+    mapboxInstance,
+    mapRef,
+    containerRef,
+  );
 
   // A search result with no panel of its own (a region) moves the map to it.
   useEffect(() => {
@@ -168,7 +162,10 @@ function OneListingMap({
         map,
         cleanups,
         () => cancelled,
-        (pnu) => pushPanelRef.current({ kind: "parcel", id: pnu, view: "summary" }),
+        (pnu) => {
+          pressedParcel.current = pnu;
+          pushPanelRef.current({ kind: "parcel", id: pnu, view: "summary" });
+        },
         (listingId) => pushPanelRef.current({ kind: "listing", id: listingId, view: "summary" }),
         setMapboxInstance,
         (lakehouseComplexId) =>
@@ -181,8 +178,8 @@ function OneListingMap({
       setMapboxInstance(null);
       for (const fn of cleanups) fn();
     };
-    // Built once: every callback the runtime needs goes through pushPanelRef above.
-  }, [naverMapsClientId]);
+    // Built once: every callback the runtime needs goes through a ref.
+  }, [naverMapsClientId, pressedParcel]);
 
   return (
     // `isolate`: the map's own stacking (the SDK's logo at z-index 100) stays inside the map, so a
