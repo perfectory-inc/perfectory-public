@@ -47,3 +47,8 @@ pub mod source;
 pub mod sources;
 pub mod spec;
 pub mod vworld_credentials;
+
+#[cfg(test)]
+mod old_hub;
+#[cfg(test)]
+mod old_vworld;
