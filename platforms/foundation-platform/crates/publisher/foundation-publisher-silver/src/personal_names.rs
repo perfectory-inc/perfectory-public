@@ -1,14 +1,30 @@
-//! The masking of a person's name in the free text a 법원경매정보 Silver table keeps.
+//! The masking of a person's name in the free text a Silver table keeps.
 //!
-//! The rules are the source contract's `personal_names`; the patterns are the Spark job's
-//! `name_patterns`, which look around a word, so they run on `fancy-regex` (`DuckDB`'s RE2 and the
-//! `regex` crate have no look-around). Bronze keeps the text as received.
+//! The rules, and the columns they hold for, are the source contract's `personal_names`; the patterns are the Spark
+//! job's `name_patterns`, which look around a word, so they run on `fancy-regex` (`DuckDB`'s RE2 and the `regex` crate
+//! have no look-around). Bronze keeps the text as received.
 
-use std::collections::BTreeSet;
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::OnceLock,
+};
 
-use anyhow::Context;
+use anyhow::{ensure, Context};
 use fancy_regex::{Captures, Regex};
+use lakehouse_domain::{
+    industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
+};
 use serde_json::Value;
+
+use crate::duckdb_parquet_stage::DuckDbParquetStage;
+
+/// The version of the text this module makes: raise it in the change that masks another word.
+pub const CODE_VERSION: &str = "1";
+
+/// The one source whose tables keep text that may name a person.
+const SOURCE_CONTRACT: &str = include_str!(
+    "../../../../datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
+);
 
 /// The one-syllable particles a name may be followed by in the site's text.
 const PARTICLES: [char; 10] = ['은', '는', '이', '가', '의', '에', '와', '과', '도', '로'];
@@ -25,6 +41,22 @@ pub struct NameMask {
     not_names: BTreeSet<String>,
     mask: String,
     shortest: usize,
+    /// The columns masked, by their table.
+    columns: BTreeMap<String, Vec<String>>,
+}
+
+/// The mask of the source contract.
+///
+/// # Errors
+/// As [`NameMask::new`].
+pub fn name_mask() -> anyhow::Result<&'static NameMask> {
+    static MASK: OnceLock<NameMask> = OnceLock::new();
+    if let Some(mask) = MASK.get() {
+        return Ok(mask);
+    }
+    let source: Value = serde_json::from_str(SOURCE_CONTRACT)?;
+    let mask = NameMask::new(&source["personal_names"])?;
+    Ok(MASK.get_or_init(|| mask))
 }
 
 fn strings(rules: &Value, name: &str) -> anyhow::Result<Vec<String>> {
@@ -45,7 +77,7 @@ impl NameMask {
     /// The source contract's `personal_names` compiled.
     ///
     /// # Errors
-    /// Refuses rules that are not the contract's shape or a pattern that does not compile.
+    /// Refuses rules that are not the contract's shape, a pattern that does not compile, and a column no table has.
     pub fn new(rules: &Value) -> anyhow::Result<Self> {
         let syllables = rules["name_syllables"]
             .as_array()
@@ -87,7 +119,52 @@ impl NameMask {
                 .context("personal_names.mask is not text")?
                 .to_owned(),
             shortest: low,
+            columns: columns(&rules["columns"])?,
         })
+    }
+
+    /// Masks the names in `rows`, a stage table of rows of `table`: each distinct text masked once, here (the patterns look
+    /// around a word), then written back.
+    ///
+    /// # Errors
+    /// Returns a `DuckDB` failure or the pattern engine's.
+    pub fn mask_rows(
+        &self,
+        stage: &DuckDbParquetStage,
+        table: &LakehouseTableContract,
+        rows: &str,
+    ) -> anyhow::Result<()> {
+        let connection = stage.connection();
+        for column in self
+            .columns
+            .get(table.table_name.as_str())
+            .into_iter()
+            .flatten()
+        {
+            let texts = connection
+                .prepare(&format!(
+                    "SELECT DISTINCT {column} FROM {rows} WHERE {column} IS NOT NULL"
+                ))?
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?;
+            connection.execute_batch(
+                "CREATE OR REPLACE TEMP TABLE name_masks (raw VARCHAR, masked VARCHAR)",
+            )?;
+            {
+                let mut appender = connection.appender("name_masks")?;
+                for text in &texts {
+                    appender.append_row(duckdb::params![text, self.apply(text)?])?;
+                }
+                appender.flush()?;
+            }
+            connection
+                .execute_batch(&format!(
+                    "UPDATE {rows} SET {column} = m.masked FROM name_masks m WHERE {rows}.{column} = m.raw; \
+                     DROP TABLE name_masks;"
+                ))
+                .with_context(|| format!("DuckDB failed to mask {rows}.{column}"))?;
+        }
+        Ok(())
     }
 
     /// The mask of `word`, or the word when it is not a name: a particle it ends in is kept, and the
@@ -124,6 +201,32 @@ impl NameMask {
             ))
         })
     }
+}
+
+/// The columns `rules` name of each table, each of them the table's own text.
+fn columns(rules: &Value) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
+    rules
+        .as_object()
+        .context("personal_names.columns names no table")?
+        .keys()
+        .map(|table| {
+            let own =
+                industrial_complex_lakehouse_contract_by_table_name(table).with_context(|| {
+                    format!("personal_names.columns names {table}, which is no table")
+                })?;
+            let named = strings(rules, table)?;
+            for name in &named {
+                ensure!(
+                    own.columns
+                        .iter()
+                        .any(|column| column.name == name.as_str()
+                            && column.logical_type == "string"),
+                    "personal_names masks {name}, which is no text column of {table}"
+                );
+            }
+            Ok((table.clone(), named))
+        })
+        .collect()
 }
 
 /// Every match of `pattern` in `text` replaced by what `with` makes of it, left to right.

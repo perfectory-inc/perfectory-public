@@ -7,14 +7,15 @@
 //! not hold has left the source, is the folder's to say (`removed_when`).
 //!
 //! A row's parcel is not the SQL's to find: the folder names the columns that tell of it (`parcel`), and the rows go
-//! through the one place-identity resolver before they take the table's columns.
+//! through the one place-identity resolver before they take the table's columns. Nor is a person's name in a text its to
+//! mask: the columns that may hold one are masked in every folder's rows ([`crate::personal_names`]).
 
 use std::path::Path;
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
 use duckdb::Connection;
-use lakehouse_domain::LakehouseTableContract;
+use lakehouse_domain::{LakehouseRowVersions, LakehouseTableContract};
 
 use crate::{
     dataset_stage::{
@@ -24,6 +25,7 @@ use crate::{
     dataset_whole::returned,
     duckdb_parquet_stage::{duckdb_type, sql_path, DuckDbParquetStage, PYTHON_VALUES_SQL},
     kind_versions_stage::is_plain,
+    personal_names::name_mask,
     place_identity_stage,
     silver_changes::{is_load_column, removal_column, table_key},
 };
@@ -40,6 +42,8 @@ const SOURCE_LINE_NUMBER: &str = "source_line_number";
 
 /// The columns the resolver fills, of every table whose folder names a `parcel`.
 const PARCEL_COLUMNS: [&str; 3] = ["pnu", "pnu_basis", "pnu_unresolved_reason"];
+/// Those it fills of a table that has them: how many parcels a row's code or address names, and the 법정동 it names.
+const MORE_PARCEL_COLUMNS: [&str; 2] = ["pnu_candidate_count", "legal_dong_code"];
 
 /// A landed object: where it is, and what the rows read from it are stamped with.
 #[derive(Clone, Copy, Debug)]
@@ -71,6 +75,8 @@ pub struct ObjectRows {
 #[derive(Debug)]
 pub struct ObjectDataset {
     contract: &'static LakehouseTableContract,
+    /// What tells one row of an object from another.
+    key: Vec<String>,
     /// The Bronze source, by its ledger's slug.
     source: String,
     /// The name the SQL reads the lines under.
@@ -93,7 +99,8 @@ impl ObjectDataset {
     ///
     /// # Errors
     /// Refuses what [`crate::dataset_stage::DatasetStage::of`] does of a definition's names, a key other than the
-    /// table's own, any input but the lines of one Bronze source, and a field only another cut has.
+    /// table's own (of a table that appends whole lists: one without the columns a list is of), any input but the lines
+    /// of one Bronze source, and a field only another cut has.
     pub fn of(definition: &str, files: &[(&str, &'static str)]) -> anyhow::Result<Self> {
         let Definition {
             table,
@@ -117,11 +124,23 @@ impl ObjectDataset {
                 && pins.is_empty(),
             "{table} is read from Bronze objects: it names one source and its sql"
         );
-        let own_key = table_key(contract)?;
-        ensure!(
-            key == own_key,
-            "{table}: the key {key:?} is not the contract's {own_key:?}"
-        );
+        if let Some(per) = lists_per(contract) {
+            ensure!(
+                !per.is_empty()
+                    && per.iter().all(|column| key.iter().any(|own| own == column))
+                    && key
+                        .iter()
+                        .all(|name| !is_load_column(contract, name) && has(contract, name)),
+                "{table}: the key {key:?} tells no row of a list of {per:?} from another"
+            );
+        } else {
+            let own_key = table_key(contract)?;
+            ensure!(
+                key == own_key,
+                "{table}: the key {key:?} is not the contract's {own_key:?}"
+            );
+        }
+        name_mask()?;
         ensure!(
             removed_when.is_none() || removal_column(contract).is_some(),
             "{table} keeps no removal markers: its contract names no removal_column"
@@ -158,6 +177,7 @@ impl ObjectDataset {
         }
         Ok(Self {
             contract,
+            key,
             source,
             functions: functions_of(
                 &functions,
@@ -165,7 +185,7 @@ impl ObjectDataset {
                 &given,
                 std::iter::once(sql).chain(removed_when),
                 &file,
-                PYTHON_VALUES_SQL,
+                &readers(),
             )?,
             contracts: contract_rows(&literals).into_values().collect(),
             lines,
@@ -195,8 +215,8 @@ impl ObjectDataset {
     /// asked about reads as absent.
     ///
     /// # Errors
-    /// A line is no JSON object, the SQL fails or returns other columns than the table's, or a row lacks its key or
-    /// repeats another's.
+    /// A line is no JSON object, the SQL fails or returns other columns than the table's, a row lacks its key or
+    /// repeats another's, or a list's rows are of more than one line.
     pub fn read(
         &self,
         stage: &DuckDbParquetStage,
@@ -214,8 +234,8 @@ impl ObjectDataset {
             "{object_key:?} of the run {source_snapshot_id:?} cannot stamp a row"
         );
         connection
-            .execute_batch(PYTHON_VALUES_SQL)
-            .context("the readers of a JSON value")?;
+            .execute_batch(&readers())
+            .context("the readers of a JSON value and of an address")?;
         for function in &self.functions {
             connection.execute_batch(function)?;
         }
@@ -262,6 +282,7 @@ impl ObjectDataset {
                 "CREATE OR REPLACE TEMP TABLE {ROWS} AS SELECT {columns} FROM document; DROP TABLE document;"
             ))
             .with_context(|| format!("the columns of {}", self.contract.table_name))?;
+        name_mask()?.mask_rows(stage, self.contract, ROWS)?;
         let whole = self.removed_when.map_or_else(
             || "false".to_owned(),
             |sql| format!("(SELECT coalesce(bool_and(whole), false) FROM (\n{sql}\n))"),
@@ -299,14 +320,10 @@ impl ObjectDataset {
     /// parcel.
     fn owns(&self, returned: &[String]) -> anyhow::Result<()> {
         for column in returned {
-            let own = self
-                .contract
-                .columns
-                .iter()
-                .any(|own| own.name == column.as_str());
+            let own = has(self.contract, column);
             ensure!(
                 match &self.parcel {
-                    Some(_) if PARCEL_COLUMNS.contains(&column.as_str()) => false,
+                    Some(_) if is_parcel_column(column) => false,
                     Some(parcel) if telling(parcel).any(|named| named == column) => true,
                     _ => own && self.of_sql(column),
                 },
@@ -343,7 +360,7 @@ impl ObjectDataset {
 
     /// The count of [`ROWS`], each with a key of its own, and of the lines they are read from.
     fn checked(&self, connection: &Connection, object_key: &str) -> anyhow::Result<(u64, u64)> {
-        let key = table_key(self.contract)?;
+        let key = &self.key;
         let missing = key
             .iter()
             .map(|column| format!("{column} IS NULL"))
@@ -364,8 +381,45 @@ impl ObjectDataset {
             self.contract.table_name,
             rows - keys
         );
+        // A list is one answer's: rows of two would stand together as a list no answer gave.
+        if let Some(per) = lists_per(self.contract) {
+            let mixed: i64 = connection.query_row(
+                &format!(
+                    "SELECT count(*) FROM (SELECT 1 FROM {ROWS} GROUP BY {} HAVING count(DISTINCT {SOURCE_LINE_NUMBER}) > 1)",
+                    per.join(", ")
+                ),
+                [],
+                |row| row.get(0),
+            )?;
+            ensure!(
+                mixed == 0,
+                "{object_key}: {mixed} lists of {} per {per:?} hold rows of more than one line",
+                self.contract.table_name
+            );
+        }
         Ok((u64::try_from(rows)?, u64::try_from(lines)?))
     }
+}
+
+/// The functions every folder's SQL may call: the readers of a JSON value, and those of an address.
+fn readers() -> String {
+    format!("{PYTHON_VALUES_SQL}\n{}", place_identity_stage::ADDRESS_SQL)
+}
+
+/// What a list is of, of a table that appends a changed list whole; `None`: it keeps its rows by their key.
+const fn lists_per(contract: &LakehouseTableContract) -> Option<&'static [&'static str]> {
+    match contract.row_versions {
+        LakehouseRowVersions::Editions { per, .. } => Some(per),
+        _ => None,
+    }
+}
+
+fn has(contract: &LakehouseTableContract, name: &str) -> bool {
+    contract.columns.iter().any(|own| own.name == name)
+}
+
+fn is_parcel_column(name: &str) -> bool {
+    PARCEL_COLUMNS.contains(&name) || MORE_PARCEL_COLUMNS.contains(&name)
 }
 
 /// The columns `parcel` names, the code first.
@@ -380,22 +434,21 @@ fn named_parcel(
 ) -> anyhow::Result<()> {
     let table = contract.table_name;
     ensure!(
-        PARCEL_COLUMNS
-            .iter()
-            .all(|name| contract.columns.iter().any(|own| own.name == *name)),
+        PARCEL_COLUMNS.iter().all(|name| has(contract, name)),
         "{table} is placed on no parcel: its contract lacks one of {PARCEL_COLUMNS:?}"
     );
     ensure!(
         !parcel.addresses.is_empty()
             && telling(parcel).all(|name| is_plain(name)
-                && !PARCEL_COLUMNS.contains(&name.as_str())
+                && !is_parcel_column(name)
                 && !is_load_column(contract, name)),
         "{table} names the columns of its SQL a row's parcel is found by: {parcel:?}"
     );
     Ok(())
 }
 
-/// Puts the rows of `document` on their parcels: [`PARCEL_COLUMNS`] beside what the SQL returned.
+/// Puts the rows of `document` on their parcels: [`PARCEL_COLUMNS`] and [`MORE_PARCEL_COLUMNS`] beside what the SQL
+/// returned.
 fn placed(stage: &DuckDbParquetStage, parcel: &ParcelDefinition) -> anyhow::Result<()> {
     let connection = stage.connection();
     connection.execute_batch(
@@ -416,8 +469,11 @@ fn placed(stage: &DuckDbParquetStage, parcel: &ParcelDefinition) -> anyhow::Resu
     };
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE document AS \
-         SELECT d.* EXCLUDE (_row), p.pnu, p.pnu_basis, p.{reason} AS pnu_unresolved_reason \
-         FROM object_unplaced d JOIN {found} p USING (_row); \
+         SELECT d.* EXCLUDE (_row), p.pnu, p.pnu_basis, p.{reason} AS pnu_unresolved_reason, \
+                CASE WHEN c.pnu IS NOT NULL THEN 1 ELSE a.candidate_count END AS pnu_candidate_count, \
+                CASE WHEN c.pnu IS NOT NULL THEN left(c.pnu, 10) ELSE o.jibun_code END AS legal_dong_code \
+         FROM object_unplaced d JOIN {found} p USING (_row) JOIN place_code_result c USING (_row) \
+              JOIN place_offers o USING (_row) LEFT JOIN place_address_result a USING (_row); \
          DROP TABLE object_unplaced;"
     ))?;
     Ok(())

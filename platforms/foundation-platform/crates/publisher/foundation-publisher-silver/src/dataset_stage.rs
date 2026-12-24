@@ -295,17 +295,40 @@ pub(crate) fn functions_of(
         .iter()
         .map(|(name, literal)| (name.as_str(), literal.as_str()))
         .collect();
-    functions
+    let texts = functions
         .iter()
-        .map(|(name, path)| {
+        .map(|(name, path)| Ok((name.as_str(), file(path)?)))
+        .collect::<anyhow::Result<BTreeMap<_, _>>>()?;
+    let calls_of = |name: &str, of: &str| texts[name].contains(&format!("{of}("));
+    // DuckDB binds what a function calls when it is made: those it calls go before it.
+    let mut order: Vec<&str> = Vec::new();
+    while order.len() < texts.len() {
+        let next = texts
+            .keys()
+            .find(|name| {
+                !order.contains(name)
+                    && texts
+                        .keys()
+                        .all(|of| of == *name || order.contains(of) || !calls_of(name, of))
+            })
+            .with_context(|| format!("the functions {functions:?} call one another"))?;
+        order.push(next);
+    }
+    order
+        .into_iter()
+        .map(|name| {
+            let path = &functions[name];
             is_free(name)?;
             let (own, all) = known(name)?;
             ensure!(
-                own == 0 && !given.contains(name.as_str()),
+                own == 0 && !given.contains(name),
                 "{name} is a function already, an input or a contract"
             );
-            ensure!(called.contains(name), "no SQL of the folder calls {name}");
-            let text = file(path)?;
+            ensure!(
+                called.contains(name) || texts.keys().any(|by| *by != name && calls_of(by, name)),
+                "no SQL of the folder calls {name}"
+            );
+            let text = texts[name];
             ensure!(
                 !held
                     .keys()

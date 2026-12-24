@@ -6,10 +6,12 @@ use anyhow::Context;
 use chrono::DateTime;
 use serde_json::{json, Value};
 
+mod court;
+
 use super::{LandedObject, ObjectDataset, ObjectRows, ROWS};
 use crate::{
     dataset_folders::object,
-    duckdb_parquet_stage::DuckDbParquetStage,
+    duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL},
     onbid_silver_stage::{read_object, OnbidSource, PlannedObject, Role},
     place_identity_stage,
 };
@@ -238,25 +240,35 @@ fn same_rows(role: Role, lines: &str) -> anyhow::Result<bool> {
     Ok(before.complete)
 }
 
-/// The parcels the rows of `onbid_rows` go on, as the load puts them (`onbid_staged`): every parcel they ask about is
-/// served but one, and one road has a building.
-fn load_places(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
+/// The place-identity reference of the made-up 합성도 (99) with one 법정동 (합성도 가상시 가나동, 9999910100), and the one
+/// building on its road.
+fn load_reference(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
     let reference = place_identity_stage::reference_sql()?;
-    let connection = stage.connection();
-    connection.execute_batch(&format!(
-        "CREATE TABLE place_code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
+    stage.connection().execute_batch(&format!(
+        "{PYTHON_VALUES_SQL}
+         CREATE TABLE place_code_changes (kind VARCHAR, old_code VARCHAR, new_code VARCHAR, level VARCHAR, \
          effective_date VARCHAR, source VARCHAR);
          CREATE TABLE place_dong_names AS SELECT * FROM (VALUES
            ('9900000000', '합성도', '존재'), ('9999910100', '합성도 가상시 가나동', '존재')) t(region_cd, full_name, status);
          {reference}
-         CREATE TEMP TABLE place_rows AS SELECT row_number() OVER () AS _row, pnu, item_name AS address, \
-           cltr_mng_no, pbct_cdtn_no FROM onbid_rows;"
+         CREATE TEMP TABLE place_titles AS SELECT * FROM (VALUES ('9999910100100070000', '합성도 가상시 가나대로 3')) \
+           t(pnu, road_address_raw);"
     ))?;
+    Ok(())
+}
+
+/// The parcels the rows of `onbid_rows` go on, as the load puts them (`onbid_staged`): every parcel they ask about is
+/// served but one.
+fn load_places(stage: &DuckDbParquetStage) -> anyhow::Result<()> {
+    load_reference(stage)?;
+    let connection = stage.connection();
+    connection.execute_batch(
+        "CREATE TEMP TABLE place_rows AS SELECT row_number() OVER () AS _row, pnu, item_name AS address, \
+           cltr_mng_no, pbct_cdtn_no FROM onbid_rows;",
+    )?;
     place_identity_stage::offers(stage)?;
     connection.execute_batch(
-        "CREATE TEMP TABLE place_parcels AS SELECT pnu FROM place_asked WHERE pnu <> '9999910100100090000';
-         CREATE TEMP TABLE place_titles AS SELECT * FROM (VALUES ('9999910100100070000', '합성도 가상시 가나대로 3')) \
-           t(pnu, road_address_raw);",
+        "CREATE TEMP TABLE place_parcels AS SELECT pnu FROM place_asked WHERE pnu <> '9999910100100090000';",
     )?;
     place_identity_stage::place(stage)?;
     connection.execute_batch(

@@ -1,0 +1,13 @@
+# 법원경매 사건의 송달 목록.
+table: silver.court_auction_case_delivery
+key: [court_office_code, case_no, delivery_seq]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__case_filing
+    columns: [request, read_outcome, body]
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+  court_filing: datasets/functions/court_filing.sql
+sql: rows.sql

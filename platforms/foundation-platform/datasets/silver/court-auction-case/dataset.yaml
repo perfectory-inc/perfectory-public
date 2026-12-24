@@ -1,0 +1,13 @@
+# 법원경매 사건의 기본 사항: 사건상세가 답한 것.
+table: silver.court_auction_case
+key: [court_office_code, case_no]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__case_detail
+    columns: [request, read_outcome, body]
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+  court_whole: datasets/functions/court_whole.sql
+sql: rows.sql

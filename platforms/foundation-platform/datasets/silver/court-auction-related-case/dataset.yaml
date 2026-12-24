@@ -1,0 +1,12 @@
+# 법원경매 사건의 관련 사건과 중복·병합 사건.
+table: silver.court_auction_related_case
+key: [court_office_code, case_no, related_seq]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__case_detail
+    columns: [request, read_outcome, body]
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+sql: rows.sql

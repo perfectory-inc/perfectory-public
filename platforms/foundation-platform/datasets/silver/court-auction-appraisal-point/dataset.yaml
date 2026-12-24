@@ -1,0 +1,13 @@
+# 법원경매 사건의 감정평가 요항.
+table: silver.court_auction_appraisal_point
+key: [court_office_code, case_no, point_seq]
+split: object
+reads:
+  answers:
+    bronze: courtauctiongokr__item_detail
+    columns: [request, read_outcome, body]
+functions:
+  court_data: datasets/functions/court_data.sql
+  court_items: datasets/functions/court_items.sql
+  court_whole: datasets/functions/court_whole.sql
+sql: rows.sql
