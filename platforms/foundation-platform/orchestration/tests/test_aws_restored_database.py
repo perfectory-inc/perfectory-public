@@ -1,10 +1,11 @@
-"""A lane's restored database lives exactly as long as its run (restored_database.py).
+"""A lane's restored databases live exactly as long as its run (restored_database.py).
 
 What failing this prevents: a restored copy of another account's database (1 TB of storage, about 0.2
 USD an hour, and personal data) left running after its run failed or was killed; and a password or address in a log.
 """
 
 import datetime
+import json
 import pathlib
 import unittest
 
@@ -13,8 +14,8 @@ from foundation_dagster import restored_database  # noqa: E402
 
 NOW = datetime.datetime(2099, 1, 1, 12, 0, tzinfo=datetime.timezone.utc)
 PLATFORM_CONTRACT = {"database": {"identifier": "platform-db"}, "tags": {"project": "perfectory-platform"}}
-LANE = {"restored_database": {"snapshot": "arn:aws:rds:ap-northeast-2:000000000000:snapshot:synthetic",
-                              "instance_class": "db.t4g.micro", "max_hours": 3}}
+LANE = {"restored_databases": {name: {"snapshot": f"arn:aws:rds:ap-northeast-2:000000000000:snapshot:synthetic-{name}",
+                                      "instance_class": "db.t4g.micro", "max_hours": 3} for name in ("source", "logins")}}
 
 
 class Refused(Exception):
@@ -75,7 +76,7 @@ class FakeRds:
         self.instances[request["DBInstanceIdentifier"]] = {
             "DBInstanceIdentifier": request["DBInstanceIdentifier"], "DBInstanceStatus": "creating",
             "TagList": request["Tags"], "MasterUsername": "old_admin", "DBName": "gongzzang",
-            "Endpoint": {"Address": "restored.internal", "Port": 5432}}
+            "Endpoint": {"Address": f"{request['DBSnapshotIdentifier'].rpartition('-')[2]}.internal", "Port": 5432}}
 
     def modify_db_instance(self, **request):
         self.check("ModifyDBInstance", request)
@@ -96,13 +97,17 @@ def lease(rds, logs):
 
 
 class LeaseTest(unittest.TestCase):
-    def test_the_run_gets_the_restored_copy_and_it_is_deleted_after(self):
+    def test_the_run_gets_each_restored_copy_and_all_are_deleted_after(self):
         rds, logs = FakeRds(), []
-        with lease(rds, logs) as url:
-            self.assertTrue(url.startswith("postgres://old_admin:"))
-            self.assertTrue(url.endswith("@restored.internal:5432/gongzzang?sslmode=require"))
-        restore = dict(rds.calls)["restore"]
-        self.assertEqual(restore["DBSnapshotIdentifier"], LANE["restored_database"]["snapshot"])
+        with lease(rds, logs) as copies:
+            self.assertEqual(list(copies), ["source", "logins"])
+            for name, url in copies.items():
+                self.assertTrue(url.startswith("postgres://old_admin:"))
+                self.assertTrue(url.endswith(f"@{name}.internal:5432/gongzzang?sslmode=require"))
+        # Both are asked for before either is waited for.
+        self.assertEqual([call for call, _ in rds.calls], ["restore", "restore", "modify", "modify", "delete", "delete"])
+        restore = rds.calls[0][1]
+        self.assertEqual(restore["DBSnapshotIdentifier"], LANE["restored_databases"]["source"]["snapshot"])
         self.assertEqual(restore["DBSubnetGroupName"], "platform-subnets")
         self.assertEqual(restore["VpcSecurityGroupIds"], ["sg-database"])
         self.assertFalse(restore["PubliclyAccessible"])
@@ -113,8 +118,8 @@ class LeaseTest(unittest.TestCase):
         self.assertTrue(delete["SkipFinalSnapshot"])
         self.assertTrue(delete["DeleteAutomatedBackups"])
         self.assertEqual(list(rds.instances), ["platform-db"])
-        password = dict(rds.calls)["modify"]["MasterUserPassword"]
-        self.assertFalse(any(password in line or "postgres://" in line for line in logs))
+        for password in (request["MasterUserPassword"] for call, request in rds.calls if call == "modify"):
+            self.assertFalse(any(password in line or "postgres://" in line for line in logs))
 
     def test_a_failed_run_still_deletes_it(self):
         rds = FakeRds()
@@ -126,21 +131,21 @@ class LeaseTest(unittest.TestCase):
         rds = FakeRds(fail_restore_wait=True)
         with self.assertRaises(RuntimeError), lease(rds, []):
             pass
-        self.assertEqual([call for call, _ in rds.calls], ["restore", "delete"])
+        self.assertEqual([call for call, _ in rds.calls], ["restore", "restore", "delete", "delete"])
 
     def test_a_retry_of_the_step_waits_for_the_copy_its_earlier_attempt_restored(self):
-        name = restored_database.identifier("gongzzang_member_import", "0123456789abcdef")
+        name = restored_database.identifier("source", "0123456789abcdef")
         rds = FakeRds({name: {"DBInstanceIdentifier": name, "DBInstanceStatus": "creating", "TagList": [],
                               "MasterUsername": "old_admin", "Endpoint": {"Address": "restored.internal", "Port": 5432}}})
-        with lease(rds, []) as url:
-            self.assertTrue(url.endswith("@restored.internal:5432/postgres?sslmode=require"))
-        self.assertEqual([call for call, _ in rds.calls], ["restore", "modify", "delete"])
+        with lease(rds, []) as copies:
+            self.assertTrue(copies["source"].endswith("@restored.internal:5432/postgres?sslmode=require"))
+        self.assertEqual([call for call, _ in rds.calls], ["restore", "restore", "modify", "modify", "delete", "delete"])
         self.assertEqual(list(rds.instances), ["platform-db"])
 
     def test_a_lane_without_one_gets_none_and_rds_is_not_asked(self):
         rds = FakeRds()
-        with restored_database.lease(rds, PLATFORM_CONTRACT, "other", "run", {}, print) as url:
-            self.assertIsNone(url)
+        with restored_database.lease(rds, PLATFORM_CONTRACT, "other", "run", {}, print) as copies:
+            self.assertEqual(copies, {})
         self.assertEqual(rds.calls, [])
 
 
@@ -165,7 +170,7 @@ class SweepTest(unittest.TestCase):
         self.assertEqual(restored_database.sweep(rds, lambda _line: None, NOW), [])
 
     def test_the_name_fits_rds(self):
-        name = restored_database.identifier("gongzzang_member_import_with_a_very_long_lane_name_indeed", "f" * 36)
+        name = restored_database.identifier("logins", "f" * 36)
         self.assertLessEqual(len(name), 63)
         self.assertRegex(name, r"^[a-z][a-z0-9-]*[a-z0-9]$")
 
@@ -197,7 +202,7 @@ class FakeStates:
 
 HANDOFF_PLATFORM = {"region": "ap-northeast-2", "account": {"id": "000000000000"},
                     "member_import": {"launcher": "import", "source_secret": "source"}}
-HANDOFF_LANE = {"handoff": {"to": "member_import", "database": "gongzzang_db"}}
+HANDOFF_LANE = {"handoff": {"to": "member_import", "databases": {"source": "gongzzang_db", "logins": "keycloak"}}}
 
 
 class HandOffTest(unittest.TestCase):
@@ -205,14 +210,17 @@ class HandOffTest(unittest.TestCase):
         secrets, states = FakeSecrets(), FakeStates(ends)
 
         def run():
-            restored_database.hand_off(HANDOFF_PLATFORM, HANDOFF_LANE, "postgresql://u:p@host:5432/postgres", print,
-                                       secrets, states, sleep=lambda _: None)
+            copies = {"source": "postgresql://u:p@host:5432/postgres", "logins": "postgresql://u:p@login:5432/postgres"}
+            restored_database.hand_off(HANDOFF_PLATFORM, HANDOFF_LANE, copies, print, secrets, states, sleep=lambda _: None)
         return secrets, states, run
 
     def test_the_task_gets_the_copy_of_its_database_and_the_secret_is_emptied_after(self):
         secrets, states, run = self.hand_off("SUCCEEDED")
         run()
-        self.assertEqual(secrets.values, [("source", "postgresql://u:p@host:5432/gongzzang_db"), ("source", "gone")])
+        [(given, addresses), emptied] = secrets.values
+        self.assertEqual((given, emptied), ("source", ("source", "{}")))
+        self.assertEqual(json.loads(addresses), {"source": "postgresql://u:p@host:5432/gongzzang_db",
+                                                 "logins": "postgresql://u:p@login:5432/keycloak"})
         self.assertEqual(states.started,
                          [("arn:aws:states:ap-northeast-2:000000000000:stateMachine:import", "{}")])
 
@@ -221,9 +229,11 @@ class HandOffTest(unittest.TestCase):
         off = {**HANDOFF_PLATFORM, "member_import": {**HANDOFF_PLATFORM["member_import"], "active": False}}
         self.assertFalse(restored_database.hands_off(off, HANDOFF_LANE))
         self.assertFalse(restored_database.hands_off(HANDOFF_PLATFORM, {}))
+        held = {"handoff": {**HANDOFF_LANE["handoff"], "held": "The run counts alone."}}
+        self.assertFalse(restored_database.hands_off(HANDOFF_PLATFORM, held))
 
     def test_a_failed_task_fails_the_run_and_still_empties_the_secret(self):
         secrets, _, run = self.hand_off("FAILED")
         with self.assertRaises(RuntimeError):
             run()
-        self.assertEqual(secrets.values[-1], ("source", "gone"))
+        self.assertEqual(secrets.values[-1], ("source", "{}"))

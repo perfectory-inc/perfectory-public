@@ -423,29 +423,28 @@ data "aws_iam_policy_document" "lane" {
       }
     }
   }
-  # A lane that reads a snapshot restored for its run (restored_database.py): it restores that one
-  # shared snapshot into the platform database's subnet group, and names, tags, re-passwords and deletes only the
+  # A lane that reads snapshots restored for its run (restored_database.py): it restores those
+  # shared snapshots into the platform database's subnet group, and names, tags, re-passwords and deletes only the
   # instances under the restored prefix; it reads the platform instance's network and lists instances to sweep.
   dynamic "statement" {
-    for_each = try(each.value.restored_database, null) == null ? [] : [each.value.restored_database]
+    for_each = try(each.value.restored_databases, null) == null ? [] : [each.value.restored_databases]
     content {
-      sid     = "RestoreItsSnapshot"
+      sid     = "RestoreItsSnapshots"
       actions = ["rds:RestoreDBInstanceFromDBSnapshot"]
-      resources = [
-        statement.value.snapshot,
+      resources = concat([for each in statement.value : each.snapshot], [
         local.restored_instances,
         "${local.rds_arn}:subgrp:${local.database.identifier}",
         "${local.rds_arn}:og:*",
         "${local.rds_arn}:pg:*",
         # The snapshot keeps its own account's option group, which the restore is authorized against (run
         # 30ad69c0 2026-12-18: AccessDenied on <owner>:og:default:postgres-18); groups hold no data.
-        "${join(":", slice(split(":", statement.value.snapshot), 0, 5))}:og:*",
-        "${join(":", slice(split(":", statement.value.snapshot), 0, 5))}:pg:*",
-      ]
+        "${join(":", slice(split(":", statement.value.source.snapshot), 0, 5))}:og:*",
+        "${join(":", slice(split(":", statement.value.source.snapshot), 0, 5))}:pg:*",
+      ])
     }
   }
   dynamic "statement" {
-    for_each = try(each.value.restored_database, null) == null ? [] : [1]
+    for_each = try(each.value.restored_databases, null) == null ? [] : [1]
     content {
       sid       = "ChangeAndDeleteWhatItRestores"
       actions   = ["rds:AddTagsToResource", "rds:DeleteDBInstance", "rds:ModifyDBInstance"]
@@ -453,7 +452,7 @@ data "aws_iam_policy_document" "lane" {
     }
   }
   dynamic "statement" {
-    for_each = try(each.value.restored_database, null) == null ? [] : [1]
+    for_each = try(each.value.restored_databases, null) == null ? [] : [1]
     content {
       sid       = "ListTheDatabases"
       actions   = ["rds:DescribeDBInstances"]
@@ -463,19 +462,19 @@ data "aws_iam_policy_document" "lane" {
   # The snapshot's key, which its owner opened to this account (its key policy); RDS re-encrypts the restored
   # instance under this account's own aws/rds key.
   dynamic "statement" {
-    for_each = try(each.value.restored_database, null) == null ? [] : [each.value.restored_database]
+    for_each = try(each.value.restored_databases, null) == null ? [] : [each.value.restored_databases]
     content {
       sid       = "UseTheSnapshotsKey"
       actions   = ["kms:CreateGrant", "kms:Decrypt", "kms:DescribeKey", "kms:GenerateDataKey*", "kms:ReEncrypt*"]
-      resources = [statement.value.snapshot_key]
+      resources = distinct([for each in statement.value : each.snapshot_key])
     }
   }
-  # A lane that hands its copy on (restored_database.hand_off, contract member_import): it writes the copy's address to
+  # A lane that hands its copies on (restored_database.hand_off, contract member_import): it writes their addresses to
   # that task's source secret and starts and follows its state machine, nothing else of it; only while that task is active.
   dynamic "statement" {
     for_each = try(each.value.handoff, null) == null || !try(local.contract[each.value.handoff.to].active, true) ? [] : [local.contract[each.value.handoff.to]]
     content {
-      sid       = "HandTheCopyOn"
+      sid       = "HandTheCopiesOn"
       actions   = ["secretsmanager:PutSecretValue"]
       resources = ["arn:aws:secretsmanager:${local.contract.region}:${local.contract.account.id}:secret:${statement.value.source_secret}-*"]
     }
@@ -502,7 +501,7 @@ locals {
   rds_arn = "arn:aws:rds:${local.contract.region}:${local.contract.account.id}"
   # The instances a lane may restore and delete (restored_database.PREFIX), and the lanes that restore one.
   restored_instances = "${local.rds_arn}:db:${local.project}-restored-*"
-  restored_lanes     = { for id, lane in local.collect.lanes : id => lane if try(lane.restored_database, null) != null }
+  restored_lanes     = { for id, lane in local.collect.lanes : id => lane if try(lane.restored_databases, null) != null }
 }
 
 resource "aws_iam_role_policy" "lane" {
