@@ -411,15 +411,6 @@ pub struct UnitOfficialPriceResponse {
     pub price_won: i64,
 }
 
-impl From<&catalog_domain::UnitOfficialPrice> for UnitOfficialPriceResponse {
-    fn from(price: &catalog_domain::UnitOfficialPrice) -> Self {
-        Self {
-            base_date: price.base_date.clone(),
-            price_won: price.price_won,
-        }
-    }
-}
-
 /// Canonical 전유부 호 (building unit) response for a parcel.
 #[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
 pub struct UnitResponse {

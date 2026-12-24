@@ -16,16 +16,5 @@
         "catalog.unit_official_price_publication"
       ]
     }
-  ],
-  "dependencies": [
-    {
-      "from": "silver-unit-official-price",
-      "to": "serving-unit-official-price",
-      "relation": "feeds",
-      "status": "implemented",
-      "via": [
-        "load-unit-official-price-projection"
-      ]
-    }
   ]
 }

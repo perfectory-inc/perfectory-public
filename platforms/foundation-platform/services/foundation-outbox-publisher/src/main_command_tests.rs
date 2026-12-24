@@ -20,18 +20,6 @@ fn silver_refresh_takes_its_lane_from_the_environment_not_an_argument() -> anyho
 }
 
 #[test]
-fn unit_official_price_projection_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "load-unit-official-price-projection"
-        ])?,
-        Command::LoadUnitOfficialPriceProjection
-    );
-    Ok(())
-}
-
-#[test]
 fn real_estate_broker_lookup_load_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
         parse_command([

@@ -65,7 +65,6 @@ pub use serving_publication::{
     VectorTileBuildPromotionInput, VectorTileBuildPromotionVerdict, VectorTileBuildStatus,
     VectorTileRuntimeManifest, STATIC_RELEASE_OBJECT_ROOT,
 };
-pub use unit_official_price::UnitOfficialPrice;
 pub use vector_tile::{
     vector_tile_feature_filter_properties, TilesUrlTemplate, TilesUrlTemplateError,
     VectorTileArtifact, VectorTileLineage, ZoomRange, ZoomRangeError,

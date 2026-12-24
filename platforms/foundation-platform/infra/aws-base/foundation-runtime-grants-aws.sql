@@ -205,11 +205,12 @@ REVOKE USAGE ON SCHEMA audit FROM foundation_listing, foundation_listing_eraser,
     foundation_member_erase, foundation_member_import;
 GRANT EXECUTE ON FUNCTION audit.chain_service_events(integer) TO foundation_audit_importer;
 
--- Counts only, for the deploy's log (prod-check logs-query, contains "normalization rows"): what the proposal intake
--- holds and which databases the instance has. Goes with the intake's tables.
-SELECT format('normalization rows: proposal=%s review=%s submission_audit=%s application=%s databases=%s',
+-- Counts only, for the deploy's log (prod-check logs-query, contains "retired rows"): what the tables hold that no
+-- code reads any more. Goes in the commit whose migration drops them.
+SELECT format('retired rows: proposal=%s review=%s submission_audit=%s application=%s unit_price=%s unit_price_publication=%s',
     (SELECT count(*) FROM catalog.normalization_proposal),
     (SELECT count(*) FROM catalog.normalization_proposal_review),
     (SELECT count(*) FROM catalog.normalization_proposal_submission_audit),
     (SELECT count(*) FROM catalog.normalization_application),
-    (SELECT string_agg(datname, ',' ORDER BY datname) FROM pg_database WHERE NOT datistemplate)) AS counted;
+    (SELECT count(*) FROM catalog.unit_official_price),
+    (SELECT count(*) FROM catalog.unit_official_price_publication)) AS counted;
