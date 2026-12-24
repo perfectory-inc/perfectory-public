@@ -29,7 +29,7 @@ use foundation_member_api::{
     roster::PgRealEstateBrokerRoster,
     router, schema,
     sign_in::{SignIn, ZitadelDirectory},
-    vault::{phone_digits, Vault},
+    vault::{found_by, Vault},
     zitadel::Api,
     AppState, Queries, StoredMembers, GONGZZANG, LISTING,
 };
@@ -82,8 +82,8 @@ impl Vault for TestVault {
             .context("sealed to another member, column or id")?;
         Ok(String::from_utf8(value.iter().map(|byte| !byte).collect())?)
     }
-    async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
-        Ok(format!("lookup:{}", phone_digits(phone)).into_bytes())
+    async fn lookup(&self, contact: &str) -> anyhow::Result<Vec<u8>> {
+        Ok(format!("lookup:{}", found_by(contact)).into_bytes())
     }
     // 32 bytes, the stored hash's length, folded from what is hashed.
     async fn identity(&self, hashed: &str) -> anyhow::Result<Vec<u8>> {

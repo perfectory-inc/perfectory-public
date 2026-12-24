@@ -411,9 +411,9 @@ impl Vault for Beyond {
         self.asked().await?;
         TestVault.open(member, column, id, sealed).await
     }
-    async fn lookup(&self, phone: &str) -> anyhow::Result<Vec<u8>> {
+    async fn lookup(&self, contact: &str) -> anyhow::Result<Vec<u8>> {
         self.asked().await?;
-        TestVault.lookup(phone).await
+        TestVault.lookup(contact).await
     }
     async fn identity(&self, hashed: &str) -> anyhow::Result<Vec<u8>> {
         self.asked().await?;

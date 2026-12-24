@@ -95,8 +95,8 @@ async fn member(pool: &PgPool, sub: &str, left: bool) -> TestResult<Uuid> {
         .execute(pool)
         .await?;
     sqlx::query(
-        "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, phone_lookup)
-         VALUES ($1, 1, $2, $3, $4, $5, 'lookup:01000000000')",
+        "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, email_lookup, phone_lookup)
+         VALUES ($1, 1, $2, $3, $4, $5, 'lookup:member@example.com', 'lookup:01000000000')",
     )
     .bind(contact_id)
     .bind(member_id)
@@ -976,8 +976,7 @@ async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> Tes
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
-async fn staff_find_a_member_by_the_phone_on_their_papers_and_the_lookup_is_audited() -> TestResult
-{
+async fn staff_find_a_member_by_their_phone_or_email_and_the_lookup_is_audited() -> TestResult {
     run_in_disposable_database("member_staff_lookup", |pool| async move {
         MIGRATOR.run(&pool).await?;
         sqlx::query(
@@ -988,16 +987,20 @@ async fn staff_find_a_member_by_the_phone_on_their_papers_and_the_lookup_is_audi
         let queries = Queries::from_contract(&schema()?)?;
         let here = member(&pool, "synthetic-here", false).await?;
         member(&pool, "synthetic-gone", true).await?;
-        let found = queries.staff_lookup(&pool, &TestVault, "staff-1", "010-0000-0000").await?;
-        assert_eq!(found, [here], "a member who left is not found");
+        for contact in ["010-0000-0000", "Member@example.com"] {
+            let found = queries.staff_lookup(&pool, &TestVault, "staff-1", contact).await?;
+            assert_eq!(found, [here], "a member who left is not found");
+        }
         let audited: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT action, actor_subject, after::text FROM member.audit_event WHERE source = 'member'",
+            "SELECT action, actor_subject, object_id || after::text FROM member.audit_event WHERE source = 'member'",
         )
         .fetch_all(&pool)
         .await?;
-        assert_eq!(audited.len(), 1);
-        assert_eq!((audited[0].0.as_str(), audited[0].1.as_str()), ("staff.member_lookup", "staff:staff-1"));
-        assert!(!audited[0].2.contains("0000-0000"), "the number looked for is not kept");
+        assert_eq!(audited.len(), 2);
+        for (action, actor, kept) in &audited {
+            assert_eq!((action.as_str(), actor.as_str()), ("staff.member_lookup", "staff:staff-1"));
+            assert!(!kept.contains("0000-0000") && !kept.contains('@'), "what was looked for is not kept");
+        }
         Ok(())
     })
     .await

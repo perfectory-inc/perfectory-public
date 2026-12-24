@@ -17,10 +17,10 @@ use sqlx::PgPool;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::vault::{phone_digits, Vault};
+use crate::vault::{found_by, Vault};
 use crate::{audit, contract, refusal::Reason, Answer, AppState, Queries};
 
-/// The body of a lookup (`StaffMemberLookup`). No `Debug`: it holds a phone number.
+/// The body of a lookup (`StaffMemberLookup`). No `Debug`: it holds an e-mail or a phone number.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StaffMemberLookup {
@@ -64,24 +64,28 @@ pub(crate) async fn is_member(tx: &mut sqlx::PgConnection, member_id: Uuid) -> s
 }
 
 impl Queries {
-    /// The members whose contact holds `phone` now, found by its keyed hash; the read is audited as `staff`'s.
+    /// The members whose contact holds `contact`, an e-mail or a phone, now, found by its keyed hash; the read is audited
+    /// as `staff`'s.
     ///
     /// # Errors
-    /// The vault cannot hash the number, or the store cannot be read or written.
+    /// The vault cannot hash it, or the store cannot be read or written.
     pub async fn staff_lookup(
         &self,
         pool: &PgPool,
         vault: &dyn Vault,
         staff: &str,
-        phone: &str,
+        contact: &str,
     ) -> anyhow::Result<Vec<Uuid>> {
-        let lookup = vault.lookup(phone).await?;
+        let lookup = vault.lookup(contact).await?;
         let mut tx = pool.begin().await?;
         let members: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT v.member_id FROM member.member_current v \
-             JOIN member.contact_current c ON c.contact_id = v.contact_id \
-             WHERE v.left_at IS NULL AND v.member_id <> member.canary_id() AND c.phone_lookup = $1 \
-             ORDER BY v.member_id",
+            "SELECT m.member_id FROM member.contact_version c \
+             JOIN member.member m ON m.member_id = c.member_id AND m.contact_id = c.contact_id \
+             WHERE (c.phone_lookup = $1 OR c.email_lookup = $1) AND m.left_at IS NULL \
+             AND m.member_id <> member.canary_id() \
+             AND NOT EXISTS (SELECT FROM member.contact_version later \
+                             WHERE later.contact_id = c.contact_id AND later.version > c.version) \
+             ORDER BY m.member_id",
         )
         .bind(&lookup)
         .fetch_all(&mut *tx)
@@ -90,7 +94,11 @@ impl Queries {
             &mut tx,
             "staff.member_lookup",
             &format!("staff:{staff}"),
-            "phone",
+            if contact.contains('@') {
+                "email"
+            } else {
+                "phone"
+            },
             &json!({ "member_ids": members }),
         )
         .await?;
@@ -205,15 +213,15 @@ pub struct FoundMember {
     pub member_name: Option<String>,
 }
 
-/// 직원이 서류의 휴대폰 번호로 회원을 찾는다. 번호는 키 해시로만 비교하고, 찾은 것은 감사한다.
+/// 직원이 이메일이나 휴대폰 번호로 회원을 찾는다. 키 해시로만 비교하고, 찾은 것은 감사한다.
 #[utoipa::path(
     post,
     path = "/v1/staff/members/lookup",
     operation_id = "staffMemberLookup",
     request_body = contract::StaffMemberLookup,
     responses(
-        (status = 200, description = "그 번호를 지금 연락처로 가진 회원들.", body = [FoundMember]),
-        (status = 422, description = "번호에 숫자가 없다."),
+        (status = 200, description = "그 이메일이나 번호를 지금 연락처로 가진 회원들.", body = [FoundMember]),
+        (status = 422, description = "이메일도 번호도 아니다."),
     )
 )]
 pub(crate) async fn lookup(
@@ -221,13 +229,13 @@ pub(crate) async fn lookup(
     caller: Caller<Staff>,
     Json(body): Json<StaffMemberLookup>,
 ) -> Answer<Json<Vec<FoundMember>>> {
-    if phone_digits(&body.phone).is_empty() {
-        return Err(Reason::PhoneInvalid.into());
+    if found_by(&body.contact).is_empty() {
+        return Err(Reason::ContactInvalid.into());
     }
     let vault = state.vault.as_ref();
     let found = state
         .queries
-        .staff_lookup(&state.pool, vault, &caller.staff_id, &body.phone)
+        .staff_lookup(&state.pool, vault, &caller.staff_id, &body.contact)
         .await?;
     let names = names(&state.pool, vault, found.iter().copied().collect()).await?;
     let member = |member_id| FoundMember {

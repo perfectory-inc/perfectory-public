@@ -78,12 +78,14 @@ export type StaffClaim = MemberComponents["schemas"]["StaffClaim"];
 export type StaffDecision = MemberComponents["schemas"]["StaffDecision"];
 /** A member's place in an office or a business, an ended one too. */
 export type StaffMembership = MemberComponents["schemas"]["StaffMembership"];
-/** A member's places and the name staff know them by; null when none is kept. */
+/** A member's places, their suspension now, and the name staff know them by; null when there is none. */
 export type StaffMemberships = MemberComponents["schemas"]["StaffMemberships"];
 /** A member found by an e-mail address or a phone number. */
 export type FoundMember = MemberComponents["schemas"]["FoundMember"];
 /** Staff put a member in an office or a business on the documents they checked; `note` is that memo. */
 export type StaffPlacement = MemberComponents["schemas"]["StaffPlacement"];
+/** Staff suspend a member until a time, or with no end; the rule is shown to the member, the memo is not. */
+export type NewSuspension = MemberComponents["schemas"]["NewSuspension"];
 /** A page of customers' mails, newest first; `next_before` asks for the next. */
 export type StaffInquiryPage = MemberComponents["schemas"]["StaffInquiryPage"];
 /** One customer's mail as text, with its attachments' names and sizes. */
@@ -488,11 +490,11 @@ export class DawneerClient {
 		);
 	}
 
-	/** The members whose contact holds the phone number on the documents (the lookup is audited as the staff's). */
-	staffLookupMember(phone: string): Promise<FoundMember[]> {
+	/** The members whose contact holds the e-mail address or phone number (the lookup is audited as the staff's). */
+	staffLookupMember(contact: string): Promise<FoundMember[]> {
 		return this.call(
 			"staff/members/lookup",
-			{ method: "POST", body: JSON.stringify({ phone }) },
+			{ method: "POST", body: JSON.stringify({ contact }) },
 			"member",
 		);
 	}
@@ -526,6 +528,27 @@ export class DawneerClient {
 	): Promise<void> {
 		return this.call(
 			`staff/members/${encodeURIComponent(memberId)}/memberships/${encodeURIComponent(organizationId)}/end`,
+			{ method: "POST", body: JSON.stringify({ note }) },
+			"member",
+		);
+	}
+
+	/** Suspends a member, or changes the end and the rule of one suspended already. */
+	staffSuspendMember(
+		memberId: string,
+		suspension: NewSuspension,
+	): Promise<void> {
+		return this.call(
+			`staff/members/${encodeURIComponent(memberId)}/suspension`,
+			{ method: "POST", body: JSON.stringify(suspension) },
+			"member",
+		);
+	}
+
+	/** Lifts a member's suspension, with the memo of why. */
+	staffEndSuspension(memberId: string, note: string): Promise<void> {
+		return this.call(
+			`staff/members/${encodeURIComponent(memberId)}/suspension/end`,
 			{ method: "POST", body: JSON.stringify({ note }) },
 			"member",
 		);

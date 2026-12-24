@@ -35,7 +35,7 @@ use crate::{
     organization::{store::named, Kind},
     papers::{open::Opener, reader::Textract, Papers, S3Papers},
     roster::PgRealEstateBrokerRoster,
-    vault::{phone_digits, Vault},
+    vault::{found_by, Vault},
     Queries,
 };
 
@@ -389,7 +389,7 @@ pub async fn read_members(source: &PgPool, contract: &Value) -> anyhow::Result<V
                 active,
                 name,
                 email,
-                phone: phone.filter(|phone| !phone_digits(phone).is_empty()),
+                phone: phone.filter(|phone| !found_by(phone).is_empty()),
                 ci: ci.zip(verified_at),
                 last_active,
             },
@@ -397,21 +397,13 @@ pub async fn read_members(source: &PgPool, contract: &Value) -> anyhow::Result<V
         .collect())
 }
 
-/// A contact's values as the store holds them, opened.
-#[derive(PartialEq, Eq)]
-struct Contact {
-    name: Option<String>,
-    email: Option<String>,
-    phone: Option<String>,
-}
-
-impl Contact {
-    fn of(member: &OldMember, email: Option<&str>) -> Self {
-        Self {
-            name: member.name.clone(),
-            email: email.map(str::to_owned),
-            phone: member.phone.clone(),
-        }
+/// The contact `member` has here, with `email`.
+fn contact_of(member: &OldMember, email: Option<&str>) -> NewContact {
+    let text = |value: &str| value.trim().to_owned();
+    NewContact {
+        name: member.name.as_deref().map(text),
+        email: email.map(text),
+        phone: member.phone.as_deref().map(text),
     }
 }
 
@@ -456,21 +448,6 @@ fn settle<'a>(
     (kept, merged, dropped)
 }
 
-async fn seal(
-    vault: &dyn Vault,
-    member_id: Uuid,
-    column: &str,
-    contact_id: Uuid,
-    value: Option<&String>,
-) -> anyhow::Result<Option<Vec<u8>>> {
-    match value {
-        Some(value) => Ok(Some(
-            vault.seal(member_id, column, contact_id, value).await?,
-        )),
-        None => Ok(None),
-    }
-}
-
 async fn open(
     vault: &dyn Vault,
     member_id: Uuid,
@@ -486,60 +463,39 @@ async fn open(
     }
 }
 
-/// Appends version `version` of `contact_id` for `member_id` with `contact`'s values.
-async fn write_contact(
-    tx: &mut PgConnection,
-    vault: &dyn Vault,
-    member_id: Uuid,
-    contact_id: Uuid,
-    version: i32,
-    contact: &Contact,
-) -> anyhow::Result<()> {
-    let lookup = match &contact.phone {
-        Some(phone) => Some(vault.lookup(phone).await?),
-        None => None,
-    };
-    sqlx::query(
-        "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, phone_lookup) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7)",
-    )
-    .bind(contact_id)
-    .bind(version)
-    .bind(member_id)
-    .bind(seal(vault, member_id, "name", contact_id, contact.name.as_ref()).await?)
-    .bind(seal(vault, member_id, "email", contact_id, contact.email.as_ref()).await?)
-    .bind(seal(vault, member_id, "phone", contact_id, contact.phone.as_ref()).await?)
-    .bind(lookup)
-    .execute(&mut *tx)
-    .await?;
-    Ok(())
-}
+/// A contact's id and version, sealed name, email and phone, and whether its email cannot be looked up yet.
+type ContactRow = (
+    Uuid,
+    i32,
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
+    bool,
+);
 
-/// The member's current contact: its id, version and values.
-/// A contact's id, version and sealed name, email and phone.
-type ContactRow = (Uuid, i32, Option<Vec<u8>>, Option<Vec<u8>>, Option<Vec<u8>>);
-
+/// The member's current contact: its id and version, its values, and whether its email cannot be looked up yet.
 async fn current_contact(
     tx: &mut PgConnection,
     vault: &dyn Vault,
     member_id: Uuid,
-) -> anyhow::Result<Option<(Uuid, i32, Contact)>> {
+) -> anyhow::Result<Option<(Uuid, i32, NewContact, bool)>> {
     let row: Option<ContactRow> = sqlx::query_as(
-        "SELECT c.contact_id, c.version, c.name, c.email, c.phone FROM member.member_current v \
+        "SELECT c.contact_id, c.version, c.name, c.email, c.phone, c.email IS NOT NULL AND c.email_lookup IS NULL \
+         FROM member.member_current v \
          JOIN member.contact_current c ON c.contact_id = v.contact_id WHERE v.member_id = $1",
     )
     .bind(member_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((contact_id, version, name, email, phone)) = row else {
+    let Some((contact_id, version, name, email, phone, unfound)) = row else {
         return Ok(None);
     };
-    let contact = Contact {
+    let contact = NewContact {
         name: open(vault, member_id, "name", contact_id, name).await?,
         email: open(vault, member_id, "email", contact_id, email).await?,
         phone: open(vault, member_id, "phone", contact_id, phone).await?,
     };
-    Ok(Some((contact_id, version, contact)))
+    Ok(Some((contact_id, version, contact, unfound)))
 }
 
 /// Writes the CI's HMAC the member lacks; whether it wrote it.
@@ -622,15 +578,10 @@ async fn create(
     .bind(member_id)
     .execute(&mut *tx)
     .await?;
-    write_contact(
-        tx,
-        vault,
-        member_id,
-        contact_id,
-        1,
-        &Contact::of(member, email),
-    )
-    .await?;
+    SealedContact::of(vault, member_id, contact_id, &contact_of(member, email))
+        .await?
+        .append(tx, 1)
+        .await?;
     sqlx::query("INSERT INTO member.member_version (member_id, version, kind, contact_id) VALUES ($1, 1, 'person', $2)")
             .bind(member_id)
             .bind(contact_id)
@@ -685,13 +636,15 @@ pub async fn import(
         let mut tx = pool.begin().await?;
         let changed = if let Some(&member_id) = made.get(&member.user_id) {
             let mut changed = false;
-            if let Some((contact_id, version, contact)) =
+            if let Some((contact_id, version, contact, unfound)) =
                 current_contact(&mut tx, vault, member_id).await?
             {
                 // An e-mail once dropped stays so: the member confirms their own at sign-in.
-                let wanted = Contact::of(member, email.filter(|_| contact.email.is_some()));
-                if contact != wanted {
-                    write_contact(&mut tx, vault, member_id, contact_id, version + 1, &wanted)
+                let wanted = contact_of(member, email.filter(|_| contact.email.is_some()));
+                if unfound || contact != wanted {
+                    SealedContact::of(vault, member_id, contact_id, &wanted)
+                        .await?
+                        .append(&mut tx, version + 1)
                         .await?;
                     changed = true;
                 }
@@ -828,13 +781,13 @@ async fn compare(
         if left.contains(&member.user_id) {
             continue;
         }
-        let (_, _, contact) = current_contact(&mut conn, vault, member_id)
+        let (_, _, contact, _) = current_contact(&mut conn, vault, member_id)
             .await?
             .with_context(|| format!("member {member_id} has no contact"))?;
         // Held with the copy's e-mail, or with none where it was dropped.
         let email = member.email.as_deref().filter(|_| contact.email.is_some());
         ensure!(
-            contact == Contact::of(member, email),
+            contact == contact_of(member, email),
             "member {member_id}'s contact reads back otherwise than the copy"
         );
         if email.is_none() && member.email.is_some() {

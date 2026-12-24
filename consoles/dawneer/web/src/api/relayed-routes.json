@@ -167,6 +167,16 @@
 			"path": "staff/members/00000000-0000-5000-8000-000000000001/memberships/00000000-0000-5000-8000-000000000001/end"
 		},
 		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/members/00000000-0000-5000-8000-000000000001/suspension"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/members/00000000-0000-5000-8000-000000000001/suspension/end"
+		},
+		{
 			"method": "GET",
 			"api": "member",
 			"path": "staff/members/00000000-0000-5000-8000-000000000001/documents"

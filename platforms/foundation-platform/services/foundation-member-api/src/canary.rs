@@ -8,7 +8,11 @@ use foundation_shared_kernel::settings::non_blank;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use uuid::Uuid;
 
-use crate::vault::{KmsVault, Vault};
+use crate::{
+    contact::SealedContact,
+    vault::{KmsVault, Vault},
+    NewContact,
+};
 
 /// What the canary's sign-in subject is: no token's, as Zitadel's subjects are numbers.
 pub const SUBJECT: &str = "canary:restore-check";
@@ -48,23 +52,15 @@ pub async fn make(pool: &PgPool, vault: &dyn Vault) -> anyhow::Result<()> {
         return Ok(());
     }
     let contact_id = Uuid::now_v7();
-    let mut sealed = Vec::with_capacity(CONTACT.len());
-    for (column, value) in CONTACT {
-        sealed.push(vault.seal(member_id, column, contact_id, value).await?);
-    }
-    let [name, email, phone] = <[Vec<u8>; 3]>::try_from(sealed)
-        .map_err(|_| anyhow::anyhow!("the canary's contact is three values"))?;
-    sqlx::query(
-        "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, phone_lookup) \
-         VALUES ($1, 1, $2, $3, $4, $5, $6)",
+    let [name, email, phone] = CONTACT.map(|(_, value)| Some(value.to_owned()));
+    SealedContact::of(
+        vault,
+        member_id,
+        contact_id,
+        &NewContact { name, email, phone },
     )
-    .bind(contact_id)
-    .bind(member_id)
-    .bind(name)
-    .bind(email)
-    .bind(phone)
-    .bind(vault.lookup(CONTACT[2].1).await?)
-    .execute(&mut *tx)
+    .await?
+    .append(&mut tx, 1)
     .await?;
     sqlx::query(
         "INSERT INTO member.member_version (member_id, version, kind, contact_id) VALUES ($1, 1, 'person', $2)",
