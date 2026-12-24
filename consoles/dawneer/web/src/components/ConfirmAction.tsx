@@ -5,7 +5,8 @@ import { type ReactNode, useState } from "react";
 
 /**
  * A button whose act staff cannot take back. Its dialog shows how things stand now and what the press does, takes the
- * act's own memo when it needs one, and stays open with the refusal when the act fails.
+ * act's own memo when it needs one, and stays open with the refusal when the act fails. When what staff decide on
+ * changes under the open dialog, the act waits until they have closed it and seen the change.
  */
 export function ConfirmAction({
   label,
@@ -20,6 +21,7 @@ export function ConfirmAction({
   size = "m",
   disabled = false,
   incomplete = false,
+  seen,
   onConfirm,
   refusal,
   children,
@@ -39,6 +41,8 @@ export function ConfirmAction({
   disabled?: boolean;
   /** Something the act needs besides the memo is not chosen yet. */
   incomplete?: boolean;
+  /** Names the state staff decide on, such as its version. */
+  seen?: string | number | undefined;
   onConfirm: (memo: string) => Promise<unknown>;
   /** What a failure means to staff. */
   refusal: (error: Error) => string;
@@ -46,6 +50,7 @@ export function ConfirmAction({
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
+  const [openedOn, setOpenedOn] = useState(seen);
   // Kept when the act fails or the dialog closes.
   const [written, setWritten] = useState("");
   const act = useMutation({
@@ -55,6 +60,8 @@ export function ConfirmAction({
       setWritten("");
     },
   });
+  // The act itself may bring the new state in just before it ends.
+  const moved = open && !act.isPending && openedOn !== seen;
   return (
     <>
       <Button
@@ -64,6 +71,7 @@ export function ConfirmAction({
         disabled={disabled}
         onPress={() => {
           act.reset();
+          setOpenedOn(seen);
           setOpen(true);
         }}
       >
@@ -76,8 +84,14 @@ export function ConfirmAction({
         confirm={label}
         danger={danger}
         loading={act.isPending}
-        error={act.error ? refusal(act.error) : undefined}
-        incomplete={incomplete || (memo !== undefined && !memoOptional && !written.trim())}
+        error={
+          moved
+            ? "창을 연 뒤에 내용이 바뀌었습니다. 창을 닫고 바뀐 내용을 확인한 뒤 다시 누르세요."
+            : act.error
+              ? refusal(act.error)
+              : undefined
+        }
+        incomplete={moved || incomplete || (memo !== undefined && !memoOptional && !written.trim())}
         onConfirm={() => act.mutate()}
       >
         <Stack gap="16">

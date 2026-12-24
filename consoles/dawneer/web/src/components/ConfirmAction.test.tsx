@@ -41,3 +41,30 @@ it("keeps the dialog and the memo when the act fails, and closes when it is done
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   expect(act).toHaveBeenCalledTimes(2);
 });
+
+it("does not act on a state that changed under the open dialog until it is opened again", async () => {
+  const user = userEvent.setup({ delay: null });
+  const act = vi.fn().mockResolvedValue(undefined);
+  const queries = new QueryClient();
+  const at = (version: number) => (
+    <I18nProvider locale="ko-KR">
+      <QueryClientProvider client={queries}>
+        <ConfirmAction label="게시" title="게시할까요?" effects={[]} seen={version} onConfirm={act} refusal={String} />
+      </QueryClientProvider>
+    </I18nProvider>
+  );
+  const { rerender } = render(at(1));
+  const press = (name: string) =>
+    user.click(within(screen.getByRole("alertdialog")).getByRole("button", { name }));
+  await user.click(screen.getByRole("button", { name: "게시" }));
+  rerender(at(2));
+  expect(screen.getByRole("alert").textContent).toContain("내용이 바뀌었습니다");
+  await press("게시");
+  expect(act).not.toHaveBeenCalled();
+
+  await press("취소");
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  await user.click(screen.getByRole("button", { name: "게시" }));
+  await press("게시");
+  expect(act).toHaveBeenCalledOnce();
+});
