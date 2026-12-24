@@ -85,14 +85,15 @@ https://lambda.{$REGION}.amazonaws.com {
 	respond `{"account_id":"e2e","bucket":"{$R2_BUCKET}","writer":{"access_key_id":"e2e","secret_access_key":"e2e","session_token":"e2e","expiration":"2099-01-01T00:00:00Z"}}`
 }
 
-https://kms.{$REGION}.amazonaws.com, https://sqs.{$REGION}.amazonaws.com, https://textract.{$REGION}.amazonaws.com, https://s3.{$REGION}.amazonaws.com, https://{$MEMBER_KEYS_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$LEDGER_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$MEMBER_PAPERS_BUCKET}.s3.{$REGION}.amazonaws.com {
+https://kms.{$REGION}.amazonaws.com, https://secretsmanager.{$REGION}.amazonaws.com, https://sqs.{$REGION}.amazonaws.com, https://textract.{$REGION}.amazonaws.com, https://s3.{$REGION}.amazonaws.com, https://{$MEMBER_KEYS_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$LEDGER_BUCKET}.s3.{$REGION}.amazonaws.com, https://{$MEMBER_PAPERS_BUCKET}.s3.{$REGION}.amazonaws.com {
 	import tls
 	reverse_proxy aws:5000
 }
 
-# The tax office's 상태조회: the business is open.
+# The tax office's 상태조회 of the one business here, by the code run.sh last put in its place (01 open, 02 suspended,
+# 03 closed, none for a number it does not know).
 https://api.odcloud.kr {
 	import tls
 	header Content-Type application/json
-	respond `{"status_code":"OK","data":[{"b_no":"0000000000","b_stt_cd":"01"}]}`
+	respond `{"status_code":"OK","data":[{"b_no":"0000000000","b_stt_cd":"{file./e2e/tax/code}"}]}`
 }
