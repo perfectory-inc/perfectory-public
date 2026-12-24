@@ -15,6 +15,9 @@ use crate::stage::{OTHER_PNU, PNU};
 
 const THE_MOVE: i64 = 20_261_231_200_000;
 
+/// A listing, its publication and revision, why it is closed, and the version that is out.
+type Moved = (Uuid, String, String, Option<String>, Option<i32>);
+
 /// The migrations of this repository up to `last`.
 async fn migrations_up_to(last: i64) -> TestResult<Migrator> {
     let mut all =
@@ -100,7 +103,7 @@ async fn an_old_status_is_two_words_and_is_shown_as_it_was() -> TestResult {
             expected.insert(listing, (now.0.to_owned(), now.1.to_owned(), ended.map(str::to_owned), out));
         }
         migrations_up_to(THE_MOVE).await?.run(&pool).await?;
-        let moved: Vec<(Uuid, String, String, Option<String>, Option<i32>)> = sqlx::query_as(
+        let moved: Vec<Moved> = sqlx::query_as(
             "SELECT listing_id, publication, revision, closed_reason, published_version FROM listing.listing",
         )
         .fetch_all(&pool)

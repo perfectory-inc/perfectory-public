@@ -647,7 +647,7 @@ mod tests {
         );
         let unsaid = together(&[plain.clone(), parcel(None, Some(1.0))], true, true);
         assert_eq!((unsaid.area_m2, unsaid.price_per_m2), (None, None));
-        let missing = together(&[plain.clone()], false, true);
+        let missing = together(std::slice::from_ref(&plain), false, true);
         assert_eq!((missing.area_m2, missing.price_per_m2), (None, None));
         let room = together(&[plain], true, false);
         assert_eq!((room.area_m2, room.price_per_m2), (None, Some(1000.0)));
