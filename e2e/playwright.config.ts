@@ -1,7 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
-  testMatch: ["listing.spec.ts", "member.spec.ts"],
+  // Those run on the web's build alone (screens.config.ts).
+  testIgnore: "screens.spec.ts",
   forbidOnly: true,
   fullyParallel: true,
   workers: 3,

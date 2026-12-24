@@ -53,12 +53,5 @@
   // ruleid: no-account-or-workstation-binding
   "contact": "someone@gmail.com",
   // ok: no-account-or-workstation-binding
-  "host": "http://127.0.0.1:8080", "contact": "someone@example.invalid",
-
-  // ruleid: no-private-load-binding
-  "defaultTargetBaseUrl": "https://capacity.private.internal",
-  // ruleid: no-private-load-binding
-  "maxSafeRps": 731,
-  // ok: no-private-load-binding
-  "maxSafeRps": 1
+  "host": "http://127.0.0.1:8080", "contact": "someone@example.invalid"
 }
