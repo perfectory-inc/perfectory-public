@@ -313,6 +313,8 @@ async fn a_member_lists_what_they_answer_for_and_what_their_organizations_have()
 }
 
 /// The land's own values and point are read from the public documents, and the list and the map find a listing by them.
+// One story: the same two listings are found by every way there is.
+#[allow(clippy::too_many_lines)]
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_on_the_map(
