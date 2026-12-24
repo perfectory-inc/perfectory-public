@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unittest
 
 from pipeline_graph import reconcile_inputs, GRAPH, ROOT, load_json
 
@@ -19,7 +20,12 @@ def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
 
 
-def main() -> None:
+class EveryNodeIsConnected(unittest.TestCase):
+    def test_every_planted_fault_is_refused(self) -> None:
+        plant_faults()
+
+
+def plant_faults() -> None:
     baseline = load_json(ROOT / GRAPH)
     with tempfile.TemporaryDirectory(prefix="pipeline-graph-connectivity-") as temporary:
         root = Path(temporary)
@@ -77,4 +83,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    unittest.main()

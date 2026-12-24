@@ -13,14 +13,11 @@ import sys
 import unittest
 from unittest import mock
 
+import duckdb
+
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 
 from foundation_dagster import contract_judge  # noqa: E402
-
-try:
-    import duckdb
-except ImportError:  # pragma: no cover - the CI image has it
-    duckdb = None
 
 TABLE = "silver.example"
 CHANGES = "silver.legal_dong_code_change"
@@ -43,7 +40,6 @@ PLACED = {"type": "custom", "engine": "foundation",
           "implementation": {"check": "resolution", "identity": "place_id", "estimated": "method_kind", "group": "source"}}
 
 
-@unittest.skipIf(duckdb is None, "DuckDB runs the checks' SQL")
 class TheTableChecks(unittest.TestCase):
     def run_checks(self, rows, rules, previous=None, snapshot=7, changes=(), template=FLAT, account=None, held=None):
         """One check_table_health run: `rows` (pnu, place_id, method_kind, source, row_state) as the table at

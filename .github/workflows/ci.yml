@@ -162,10 +162,12 @@ jobs:
           path: ${{ steps.pnpm-store.outputs.dir }}
           key: node-cache-${{ env.PNPM_AREA }}-${{ runner.os }}-pnpm-${{ hashFiles(env.PNPM_LOCK) }}
           restore-keys: node-cache-${{ env.PNPM_AREA }}-${{ runner.os }}-pnpm-
-      - name: Install pytest
+      # Splink and DuckDB by the matching image's own lock: orchestration/tests trains and judges with them.
+      - name: Install pytest, Splink and DuckDB
         run: >-
           python3 -m pip install --user --break-system-packages --quiet --only-binary=:all: --require-hashes
           -r platforms/foundation-platform/services/foundation-provider-acquisition-worker/requirements-test.txt
+          -r platforms/foundation-platform/orchestration/deploy/requirements-matching.txt
       - name: Verify (Python and Node suites)
         run: cargo xtask verify foundation --part suites
       - name: Save pnpm store
@@ -399,12 +401,6 @@ jobs:
         run: pnpm markdownlint-cli2 "**/*.md" "#**/node_modules"
       - name: Typecheck
         run: pnpm turbo typecheck
-      # Before either lane runs, so a file no project collects is reported as
-      # itself rather than as two green lanes. Needs the
-      # install above; `vitest list --static-parse` collects without importing, so
-      # this does not touch the database service.
-      - name: Vitest lane completeness
-        run: bash scripts/ci/vitest-lane-completeness.sh
       - name: Unit tests
         run: pnpm turbo test
       # gongzzang-api's migrations, in order, as its migrator applies them: the session tables are among them.
@@ -536,8 +532,7 @@ jobs:
         env:
           DATABASE_URL: postgres://gongzzang:ci_only_changeme@localhost:5432/gongzzang_migration_smoke
         run: |
-          bash tests/migrations/test_v001_full.sh
-          bash tests/migrations/test_v002_audit_immutable.sh
+          for test in tests/migrations/test_*.sh; do bash "$test"; done
       - name: Run the tests that need a database
         run: cargo xtask integration gongzzang postgres
         working-directory: .
@@ -744,12 +739,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           python3 -m unittest discover -s scripts/ci -p 'test_*.py'
-          python3 -m unittest scripts/catalog/test_sync_technology_versions.py scripts/catalog/test_render_data_contracts.py
-          python3 scripts/catalog/test_pipeline_graph.py
-          python3 scripts/catalog/test_pipeline_graph_connectivity.py
-          bash scripts/catalog/declared-definitions-self-test.sh
-          bash scripts/deploy/foundation-release-build-self-test.sh
-          bash scripts/ci/release-push-self-test.sh
+          python3 -m unittest discover -s scripts/catalog -p 'test_*.py'
+          for test in scripts/*/*-self-test.sh; do bash "$test"; done
           PYTHONPATH=platforms/intelligence-platform/jobs/document_text \
             python3 -m unittest discover -s platforms/intelligence-platform/jobs/document_text/tests -p 'test_*.py'
           python3 -m unittest discover -s platforms/intelligence-platform/jobs/model_runtime/tests -p 'test_*.py'

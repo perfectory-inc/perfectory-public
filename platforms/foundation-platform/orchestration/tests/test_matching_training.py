@@ -1,6 +1,6 @@
 """The masked-lot training program (orchestration/deploy/matching/train_masked_lots.py): the band
 arithmetic, the 시도's fits combined into national weights and their counts added, and both passes over a synthetic
-export (PNU 99999…, never real data) where Splink is installed."""
+export (PNU 99999…, never real data)."""
 
 import importlib.util
 import json
@@ -15,14 +15,6 @@ CONTRACT = PLATFORM / "datasets/sources/rt-molit/rt-molit-real-transaction.contr
 spec = importlib.util.spec_from_file_location("train_masked_lots", PROGRAM)
 train = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(train)
-
-try:
-    import duckdb  # noqa: F401
-    import splink  # noqa: F401
-
-    TRAINS = True
-except ImportError:
-    TRAINS = False
 
 
 class Bands(unittest.TestCase):
@@ -122,7 +114,6 @@ def synthetic_export(directory, deals=400):
     (pathlib.Path(directory) / "place_inference.json").write_text(json.dumps(inference, ensure_ascii=False), encoding="utf-8")
 
 
-@unittest.skipUnless(TRAINS, "Splink and DuckDB are the matching image's, not this runner's")
 class Training(unittest.TestCase):
     def test_each_dataset_with_pairs_gets_a_model_and_its_top_band_is_right(self):
         inference = json.loads(CONTRACT.read_text(encoding="utf-8"))["place_inference"]
