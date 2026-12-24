@@ -41,12 +41,10 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
         deal(industrial, "2099-06-01", false, SCORED_GRADE, Some(LINKED)),
         deal(industrial, "2099-08-01", false, SCORED_GRADE, Some(CANDIDATE)),
     ]});
+    let places = crate::place_id_join::test_places(&[P1, P2, UNPLACED], &[]);
     connection.execute_batch(&format!(
         r#"
-CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, source_snapshot_id VARCHAR,
-  valid_to_utc TIMESTAMP);
-INSERT INTO silver_parcel_boundary VALUES ('{P1}', NULL, '{EDITION}', NULL), ('{P2}', NULL, '{EDITION}', NULL),
-  ('{UNPLACED}', NULL, '{EDITION}', NULL);
+{places}
 CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, new_code VARCHAR,
   level VARCHAR, effective_date VARCHAR, source VARCHAR);
 CREATE OR REPLACE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR,

@@ -42,7 +42,7 @@ use duckdb::Connection;
 
 use crate::kind_versions_stage::{
     current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE, PLACE_IDS,
+    PLACES_SOURCE, PLACE_IDS,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
@@ -359,7 +359,7 @@ impl KindVersionsStage for PermitKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         let mut inputs = vec![
-            PARCEL_SOURCE.as_str(),
+            PLACES_SOURCE.as_str(),
             PERMIT_SOURCE.as_str(),
             PARKING_SOURCE.as_str(),
         ];

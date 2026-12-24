@@ -116,6 +116,7 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "gold.place_id_bridge"
+      - "gold.place_id_registry"
       - "silver.legal_dong_code_change"
       - "silver.legal_dong_code_current"
       - "silver.onbid_announcement"
@@ -126,7 +127,6 @@ customProperties:
       - "silver.onbid_real_estate_item"
       - "silver.onbid_real_estate_item_detail"
       - "silver.onbid_real_estate_item_photo"
-      - "silver.parcel_boundary"
       - "silver.parcel_lineage"
       - "silver.parcel_lineage_run"
   - property: "currentRowsSql"

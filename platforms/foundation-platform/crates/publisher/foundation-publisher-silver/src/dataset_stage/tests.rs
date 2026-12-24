@@ -285,8 +285,8 @@ fn a_lookup_is_refused_without_a_key_the_parcels_rows_hold_or_under_a_taken_name
         ("sql: zone_anchors.sql", "sql: other.sql"),
         ("zone_anchors:\n", "source:\n"),
         (
-            "table: silver.parcel_boundary",
-            "table: silver.parcel_boundary\n    columns: [pnu]",
+            "table: gold.place_id_registry",
+            "table: gold.place_id_registry\n    columns: [current_code]",
         ),
     ] {
         assert!(definition.contains(from), "{from}");

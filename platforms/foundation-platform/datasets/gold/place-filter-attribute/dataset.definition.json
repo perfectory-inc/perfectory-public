@@ -9,7 +9,7 @@
       "started_by": "inputs",
       "description": "The places' filter attributes the place list and count read (publisher build-place-filter-attribute-versions through run-gold-versions): gold.place_filter_attribute, one row per served parcel the place-id bridge places, its columns the filter catalog's places (config/filter-catalog.contract.json x-filter.column): 지목, area, the lowest included 용도지역, the newest 개별공시지가 from the parcel profile, whether the building profile names a title on it, and the newest contract month of its 실거래 deals placed at or above the 실거래 contract's precision_bar. DuckDB inside the publisher builds it one 시도 at a time (place_filter_attribute_stage::PLACE_FILTER_ATTRIBUTES) and the shared driver appends the parcels whose digest moved and a removal marker for one that left, a commit per 시도. Paused until its first build, the January national run.",
       "pipeline_graph_edges": [
-        "silver-parcel-boundary-to-gold-place-filter-attribute",
+        "gold-place-id-registry-to-gold-place-filter-attribute",
         "gold-parcel-profile-to-gold-place-filter-attribute",
         "gold-building-profile-to-gold-place-filter-attribute",
         "gold-parcel-real-transaction-to-gold-place-filter-attribute",
@@ -41,14 +41,14 @@
   ],
   "dependencies": [
     {
-      "from": "silver-parcel-boundary",
+      "from": "gold-place-id-registry",
       "to": "gold-place-filter-attribute",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_filter_attribute_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
       ],
-      "description": "서빙 필지와 그 시도를 읽어 줄을 시도마다 나눈다."
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
     },
     {
       "from": "gold-parcel-profile",

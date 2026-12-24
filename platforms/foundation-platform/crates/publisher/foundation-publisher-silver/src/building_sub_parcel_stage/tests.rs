@@ -33,12 +33,10 @@ fn row(site: Option<&str>, sub: Option<&str>, key: &str, sub_bon: &str, vintage:
 
 fn load(connection: &Connection, rows: &[String]) -> anyhow::Result<()> {
     connection.execute_batch(crate::place_id_join::TEST_BRIDGE)?;
+    let (site, annex, unserved) = (pnu(1), pnu(2), pnu(3));
+    let places = crate::place_id_join::test_places(&[&site, &annex, MOVED], &[&unserved]);
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, \
-           source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \
-         INSERT INTO silver_parcel_boundary VALUES \
-           ('{site}', NULL, '{EDITION}', NULL), ('{annex}', NULL, '{EDITION}', NULL), \
-           ('{MOVED}', NULL, '{EDITION}', NULL), ('{unserved}', NULL, 'synthetic__parcel-209903', NULL); \
+        "{places} \
          CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
            new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
          INSERT INTO silver_legal_dong_code_change VALUES \
@@ -50,9 +48,6 @@ fn load(connection: &Connection, rows: &[String]) -> anyhow::Result<()> {
            sub_pnu VARCHAR, vintage VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR); \
          INSERT INTO silver_building_register_sub_parcel VALUES {};",
         rows.join(", "),
-        site = pnu(1),
-        annex = pnu(2),
-        unserved = pnu(3),
     ))?;
     Ok(())
 }

@@ -32,7 +32,6 @@ use foundation_publisher_silver::{
     },
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
-    vworld_parcel_source_contract::served_edition_view,
 };
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
@@ -40,13 +39,12 @@ use lakehouse_domain::{
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
+use crate::gold_versions_support::served_edition;
 use crate::silver_load_lane::{LanePlan, PlanSource, TablePass};
 use foundation_shared_kernel::settings;
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_ONBID_PLAN_ROOT";
 const LANE_OUTPUT_ENV: &str = "FOUNDATION_PLATFORM_ONBID_PUBLIC_AUCTION_SILVER_OUTPUT_DIR";
-pub(crate) const PARCEL_SOURCE: &str =
-    include_str!("../../../datasets/silver/parcel-boundary/vworld-parcel-source-objects.json");
 
 pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contract_by_table_name(table)
@@ -54,19 +52,6 @@ pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableCon
 }
 
 pub(crate) use foundation_publisher_silver::place_identity_stage::{head, input_pin, pinned};
-
-/// The `silver.parcel_boundary.source_snapshot_id` of the edition the map serves.
-pub(crate) fn served_snapshot_id() -> anyhow::Result<String> {
-    let contract: Value = serde_json::from_str(PARCEL_SOURCE)?;
-    let prefix = contract["snapshot_id_prefix"]
-        .as_str()
-        .context("the parcel source contract names no snapshot_id_prefix")?;
-    let view = served_edition_view(PARCEL_SOURCE)?;
-    let edition = view["edition"]
-        .as_str()
-        .context("the served edition has no name")?;
-    Ok(format!("{prefix}{edition}"))
-}
 
 /// Seconds since `started`, to a tenth.
 pub(crate) fn seconds(started: Instant) -> f64 {
@@ -271,7 +256,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     if objects.iter().any(|object| object.role == Role::ItemList) {
         // The code becomes the current pnu here; the inputs are read once a run,
         // the parcels cut to the PNUs these objects can ask about.
-        let pins = PlacePins::pin(&run.catalog, served_snapshot_id()?).await?;
+        let pins = PlacePins::pin(&run.catalog, served_edition(&run.catalog).await?).await?;
         let stage = &*locked(&stage)?;
         // Each input is read once a run; how long each took is in the summary.
         let step = Instant::now();

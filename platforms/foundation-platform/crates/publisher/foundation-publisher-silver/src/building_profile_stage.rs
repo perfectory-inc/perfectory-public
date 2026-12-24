@@ -42,7 +42,7 @@ use crate::building_unit_placement::{
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, spool_by_sido, KindVersionsStage, NationalCheck, RowSet,
-    CODE_CHANGE_SOURCE, PARCEL_SOURCE, PLACE_IDS,
+    CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
@@ -697,7 +697,7 @@ impl KindVersionsStage for BuildingProfile {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE.as_str(),
+            PLACES_SOURCE.as_str(),
             TITLE_SOURCE.as_str(),
             FLOOR_SOURCE.as_str(),
             UNIT_SOURCE.as_str(),

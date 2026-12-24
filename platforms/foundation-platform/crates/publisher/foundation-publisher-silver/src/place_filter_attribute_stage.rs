@@ -23,7 +23,7 @@ use lakehouse_domain::GOLD_PLACE_FILTER_ATTRIBUTE;
 use serde_json::Value;
 
 use crate::kind_versions_stage::{
-    elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PARCEL_SOURCE,
+    elapsed, fill, is_plain, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE, PLACES_SOURCE,
     PLACE_IDS,
 };
 use crate::parcel_nearby_stage::Source;
@@ -235,7 +235,7 @@ impl KindVersionsStage for PlaceFilterAttributes {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE.as_str(),
+            PLACES_SOURCE.as_str(),
             PROFILE_SOURCE,
             BUILDING_SOURCE,
             TRADE_SOURCE,

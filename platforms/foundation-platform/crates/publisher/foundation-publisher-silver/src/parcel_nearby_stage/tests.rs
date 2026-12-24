@@ -51,8 +51,14 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
         "CREATE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \
          INSERT INTO silver_parcel_boundary VALUES {}, \
            ('9999910100100030000', ST_AsWKB(ST_GeomFromText('POINT(127.1235 37.1)')), 'synthetic__parcel-209903', NULL), \
-           ('9999910100100040000', ST_AsWKB(ST_GeomFromText('POINT(127.1235 37.2)')), '{EDITION}', TIMESTAMP '2099-01-01');",
-        parcels.join(", ")
+           ('9999910100100040000', ST_AsWKB(ST_GeomFromText('POINT(127.1235 37.2)')), '{EDITION}', TIMESTAMP '2099-01-01'); \
+         ALTER TABLE silver_parcel_boundary ADD COLUMN geometry_checksum_sha256 VARCHAR DEFAULT 'synthetic'; \
+         {places}",
+        parcels.join(", "),
+        places = crate::place_id_join::test_places(
+            &[FIRST, "9999910100100020000", "9999910300100010000"],
+            &["9999910100100030000", "9999910100100040000"],
+        )
     ))?;
     let file = |table: &str, rows: &[String]| -> anyhow::Result<()> {
         connection.execute_batch(&format!(
@@ -177,7 +183,8 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
          CREATE TABLE gold_place_id_bridge (unit VARCHAR, scope VARCHAR, place_id VARCHAR, code VARCHAR, valid_from VARCHAR, valid_to VARCHAR); \
          INSERT INTO gold_place_id_bridge VALUES \
            ('parcel', '99', 'p-old', '9999910100100010000', '2099-01-01', '2099-02-01'), \
-           ('parcel', '99', 'p-open', '9999910100100010000', '2099-02-01', NULL);",
+           ('parcel', '99', 'p-open', '9999910100100010000', '2099-02-01', NULL); \
+         ALTER TABLE gold_place_id_bridge ADD COLUMN version_seq BIGINT DEFAULT 1;",
     )?;
     Ok(())
 }
@@ -220,7 +227,7 @@ fn every_served_parcel_gets_its_nearest_facilities_stores_and_highways() -> anyh
         "",
         dir.path(),
     )?;
-    // The other edition's parcel and the closed one are not served.
+    // The parcels that no longer stand are not served.
     assert_eq!(spooled.served_parcels, 3);
     assert_eq!(spooled.sidos, BTreeSet::from(["99".to_owned()]));
     assert_eq!(held(&connection, "SELECT count(*) FROM renumbering")?, 1);

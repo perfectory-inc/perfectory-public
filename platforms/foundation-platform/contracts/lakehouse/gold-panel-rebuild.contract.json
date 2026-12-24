@@ -29,11 +29,8 @@
       },
       "fields": {
         "vworld-parcel-source-objects.json": {
-          "readiness.max_row_loss_fraction": "The readiness gate's row-loss bound: parcel_edition_readiness.py, which no Gold producer reaches, refuses to promote an edition past it; validate_promotions only checks it is a share. Which edition is served is the contract's served entry, which is hashed.",
-          "readiness.max_report_age_hours": "How old a readiness report may be before it is measured again: read by parcel_edition_readiness.py only.",
-          "readiness.max_served_lag_days": "How long a new edition may wait unserved before an alert pages: read by parcel_edition_readiness.py only.",
-          "new_edition_bounds.max_sido_set_difference": "How far a proposed edition's 시도 may differ before the proposal is refused: read by vworld_parcel_editions.check_not_partial, which no Gold producer reaches.",
-          "new_edition_bounds.max_sigungu_count_change_share": "How far a proposed edition's 시군구 count may move before the proposal is refused: read by vworld_parcel_editions.check_not_partial only."
+          "new_edition_bounds.max_sido_set_difference": "How far a proposed edition's 시도 may differ before the proposal is refused: read by vworld_parcel_editions::check_not_partial, which no Gold producer reaches.",
+          "new_edition_bounds.max_sigungu_count_change_share": "How far a proposed edition's 시군구 count may move before the proposal is refused: read by vworld_parcel_editions::check_not_partial only."
         }
       }
     }

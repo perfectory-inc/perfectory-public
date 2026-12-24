@@ -107,17 +107,6 @@ struct HubBound {
     rows: u64,
 }
 
-#[derive(Deserialize)]
-struct ParcelSource {
-    objects: Vec<ParcelSourceObject>,
-}
-
-#[derive(Deserialize)]
-struct ParcelSourceObject {
-    region_code: String,
-    granularity: String,
-}
-
 /// The declared table the pairing lane writes each build of the crosswalk to.
 pub const CROSSWALK_TABLE: lakehouse_domain::TableName = SILVER_SIGUNGU_CROSSWALK.table_name;
 /// The code.go.kr full tables, the newest of which a current build was made from.
@@ -615,24 +604,15 @@ impl SidoTally {
         parcel_source: &str,
     ) -> anyhow::Result<Self> {
         let hub_feed = parse_hub_feed(hub_feed)?;
-        // The served edition's coverage: the 시도 the map carries.
-        let parcel_source: ParcelSource = serde_json::from_value(
-            crate::vworld_parcel_source_contract::served_edition_view(parcel_source)?,
-        )
-        .context("vworld-parcel-source-objects.json does not list its served edition's objects")?;
-        let region_prefixes = |granularity: &str| {
-            parcel_source
-                .objects
-                .iter()
-                .filter(|object| object.granularity == granularity)
-                .map(|object| object.region_code.get(..2).unwrap_or_default().to_owned())
-                .collect::<BTreeSet<_>>()
-        };
-        let cadastral_sido = region_prefixes("sido");
+        let cadastral_sido: BTreeSet<String> = cadastral_sido(
+            &serde_json::from_str(parcel_source)
+                .context("vworld-parcel-source-objects.json is not valid JSON")?,
+        )?
+        .into_iter()
+        .collect();
         ensure!(
-            !cadastral_sido.is_empty() && cadastral_sido == region_prefixes("sigungu"),
-            "vworld-parcel-source-objects.json must list its sido objects and cover the same \
-             sido with its sigungu objects"
+            !cadastral_sido.is_empty(),
+            "vworld-parcel-source-objects.json lists no sido object of its first edition"
         );
         for superseded in crosswalk.superseded_codes() {
             let sido = superseded.get(..2).unwrap_or(superseded);
@@ -723,7 +703,7 @@ mod tests {
 
     /// A synthetic cadastral parcel set over 시도 97 and 98.
     const PARCEL_SOURCE: &str = r#"{"schema_version":2,"load_granularity":"sigungu",
-        "handoff_suffix":".jsonl.gz","served_edition":"209906","editions":{"209906":{
+        "handoff_suffix":".jsonl.gz","editions":{"209906":{
         "handoff_prefix":"h","granularity_counts":{"sido":2,"sigungu":2},"objects":[
         {"region_code":"97","granularity":"sido"},{"region_code":"98","granularity":"sido"},
         {"region_code":"97110","granularity":"sigungu"},{"region_code":"98110","granularity":"sigungu"}]}}}"#;
@@ -1142,14 +1122,11 @@ mod tests {
     #[test]
     fn a_crosswalk_onto_a_sido_the_cadastre_dropped_is_refused() -> anyhow::Result<()> {
         // 지적도가 시도 98 을 더 이상 싣지 않으면, 99 → 98 짝은 거짓이 된다.
-        // 9월 판에는 98 이 남아 있어도 지도가 싣는 판(served_edition)이 기준이다.
-        let parcel_source = r#"{"schema_version":2,"load_granularity":"sigungu",
-            "handoff_suffix":".jsonl.gz","served_edition":"209909","editions":{
-            "209906":{"handoff_prefix":"a","granularity_counts":{"sido":2,"sigungu":2},"objects":[
-              {"region_code":"97","granularity":"sido"},{"region_code":"98","granularity":"sido"},
-              {"region_code":"97110","granularity":"sigungu"},{"region_code":"98110","granularity":"sigungu"}]},
-            "209909":{"handoff_prefix":"b","granularity_counts":{"sido":1,"sigungu":1},"objects":[
-              {"region_code":"97","granularity":"sido"},{"region_code":"97110","granularity":"sigungu"}]}}}"#;
+        // 기준은 첫 판이다. 나중 판에 98 이 있어도 첫 판에 없으면 거짓이다.
+        let parcel_source = r#"{"editions":{
+            "209906":{"objects":[{"region_code":"97","granularity":"sido"}]},
+            "209909":{"objects":[{"region_code":"97","granularity":"sido"},
+              {"region_code":"98","granularity":"sido"}]}}}"#;
         let error = SidoTally::from_contracts(
             &parse_crosswalk(BASELINE, HUB_FEED)?,
             HUB_FEED,
@@ -1162,10 +1139,7 @@ mod tests {
         assert!(SidoTally::from_contracts(
             &parse_crosswalk(BASELINE, HUB_FEED)?,
             HUB_FEED,
-            &parcel_source.replace(
-                r#""served_edition":"209909""#,
-                r#""served_edition":"209906""#
-            ),
+            PARCEL_SOURCE,
         )
         .is_ok());
         assert!(HUB_FEED_JSON.contains("absent_sido_row_bound"));

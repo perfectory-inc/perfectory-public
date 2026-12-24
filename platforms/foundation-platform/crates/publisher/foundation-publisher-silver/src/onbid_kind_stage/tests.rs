@@ -67,10 +67,9 @@ const ROUND_COLUMNS: &str =
     item_name, onbid_pbanc_no, pbct_no, source_snapshot_id, cltr_usg_lcls_ctgr_nm";
 
 fn setup(connection: &Connection, rounds: &[String]) -> anyhow::Result<()> {
+    let places = crate::place_id_join::test_places(&[PNU], &[]);
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB, \
-           source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP); \
-         INSERT INTO silver_parcel_boundary VALUES ('{PNU}', NULL, '{EDITION}', NULL); \
+        "{places} \
          CREATE OR REPLACE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR, \
            new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR); \
          CREATE OR REPLACE TABLE silver_legal_dong_code_current (code VARCHAR, level VARCHAR, \

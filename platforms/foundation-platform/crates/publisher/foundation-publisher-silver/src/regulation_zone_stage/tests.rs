@@ -73,7 +73,7 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
             )?;
         }
     }
-    // Another edition's parcel is not served.
+    // A parcel only another edition holds, and that no longer stands, is not served.
     connection.execute(
         "INSERT INTO silver_parcel_boundary VALUES (?, ST_AsWKB(ST_GeomFromText(?)), 'other', NULL)",
         duckdb::params![
@@ -81,6 +81,15 @@ fn load(connection: &Connection) -> anyhow::Result<()> {
             square(5.0, 10.0, 35.0, 40.0)
         ],
     )?;
+    connection.execute_batch(
+        "ALTER TABLE silver_parcel_boundary ADD COLUMN geometry_checksum_sha256 VARCHAR DEFAULT 'synthetic';",
+    )?;
+    let standing: Vec<String> = (0..9).map(|at| pnu(at / 3, at % 3)).collect();
+    let standing: Vec<&str> = standing.iter().map(String::as_str).collect();
+    connection.execute_batch(&crate::parcel_shape::test_places_with_codes(
+        &standing,
+        &["9999910100190000000"],
+    ))?;
     // A: the whole first column. B: shares the grid's eastern edge only. C: a quarter of the four
     // parcels around the grid's centre, in two tied rows of one key (the smaller name is listed).
     // D: covered the corner parcel until its newest row removed it.

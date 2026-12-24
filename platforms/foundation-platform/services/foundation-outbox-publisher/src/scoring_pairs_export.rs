@@ -139,6 +139,8 @@ async fn export(
         Err(unbuilt) => bail!("{unbuilt}: a history is not read in its place"),
     }
 
+    let edition = served_edition(&catalog).await?;
+
     // DuckDB's own files beside the export, not in it.
     let work = output
         .parent()
@@ -155,7 +157,6 @@ async fn export(
     // shortcut: [scale-ledger S45] every deal of the nation is read (a deal names no PNU before it is placed); a deal
     // outside the 시도 meets no candidate. Narrow by its address's code if the read outgrows the task.
     placement::deal_rows_into(connection, &source, "deals_raw")?;
-    let edition = served_edition()?;
     for (at, (sido, rows)) in ranges.iter().enumerate() {
         for (input, table) in placement::PNU_INPUTS {
             placement::pnu_rows_into(connection, &source, input, table, &edition, rows)?;

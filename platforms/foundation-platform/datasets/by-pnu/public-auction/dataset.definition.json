@@ -17,7 +17,7 @@
         "silver-onbid-announcement-to-gold-parcel-public-auction",
         "silver-onbid-announcement-bid-result-to-gold-parcel-public-auction",
         "silver-onbid-announcement-detail-to-gold-parcel-public-auction",
-        "silver-parcel-boundary-to-gold-parcel-public-auction",
+        "gold-place-id-registry-to-gold-parcel-public-auction",
         "silver-parcel-lineage-to-gold-parcel-public-auction",
         "silver-parcel-lineage-run-to-gold-parcel-public-auction",
         "silver-legal-dong-code-change-to-gold-parcel-public-auction",
@@ -37,7 +37,8 @@
       "description": "Reflect each new Gold snapshot of gold.parcel_public_auction (the own-producer public-auction kind) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-public-auction), as section packs: a change set decides a create-only patch, a reflect-only manifest or a full new generation, exactly as the panel bake does per lane. Its own job so it bakes concurrently with the panel/parcel bake instead of waiting behind it in `by_pnu_serving_bake all`: a slow national parcel re-bake no longer holds public-auction serving for hours (2026-10-28). Own-producer because its servability is resolved at Gold: servable() keeps only the PNUs the served parcel edition carries, which the Gold build reads from Silver; the bake reads no parcel lane state, so a PNU of a parcel edition not served yet may 404 until the parcel lane catches up (accepted). Started when gold_public_auction_rebuild commits a new snapshot, and at 10:45 as the fallback, apart from the panel bake's 10:15 so the two clock starts do not crowd the host at once; each run's containers are its own one-offs (tools/semgrep/rules/batch-containers.yml). It does not take turns: one slot for at most two hours, which the folds run beside and FLOOR waits out (that bound was removed). One slot and MemoryMax=5G, so it runs beside the panel bake inside the host memory budget.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
-        "gold-parcel-public-auction-to-parcel-public-auction-by-pnu-section-packs"
+        "gold-parcel-public-auction-to-parcel-public-auction-by-pnu-section-packs",
+        "gold-place-id-registry-to-parcel-public-auction-by-pnu-section-packs"
       ],
       "commits": "as_it_goes",
       "expected_outcome": {
@@ -158,14 +159,14 @@
       "description": "공고 상세: 첨부 목록, 본문(20,000 자를 넘으면 싣지 않고 그렇다고 적는다)."
     },
     {
-      "from": "silver-parcel-boundary",
+      "from": "gold-place-id-registry",
       "to": "gold-parcel-public-auction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/onbid_kind_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
       ],
-      "description": "서빙 필지판의 PNU: 회차가 그 PNU 에 있으면 그 PNU 에 싣는다."
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
     },
     {
       "from": "silver-parcel-lineage",
@@ -226,6 +227,16 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
       ],
       "description": "레인의 굽기가 이 표의 현재 행을 읽는다(넘겨받기). 넘겨받은 뒤 첫 굽기는 전량 세대다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "parcel-public-auction-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+      ],
+      "description": "굽기는 자기 Gold 가 지금 서빙하는 장소 등록(또는 그 뒤 것)으로 지어졌는지 이 표의 스냅숏 이력과 맞춰 본 뒤에만 굽는다. 줄은 읽지 않고, 새 등록이 굽기를 깨우지도 않는다. 깨우는 것은 다시 지어진 자기 Gold 다."
     }
   ],
   "by_pnu_lanes": {

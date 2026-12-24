@@ -27,9 +27,9 @@ pub(crate) const CHECK: &str = "check-settings";
 /// The settings of a command that says them, as a command to describe (never parsed).
 fn described(command: &str) -> Option<clap::Command> {
     match command {
-        "probe-parcel-registry" | "load-parcel-registry" => Some(
-            crate::parcel_registry_load::settings(clap::Command::new(command.to_owned())),
-        ),
+        "run-parcel-registry" => Some(crate::parcel_registry_load::settings(clap::Command::new(
+            command.to_owned(),
+        ))),
         _ => None,
     }
 }
@@ -122,9 +122,9 @@ mod tests {
     }
 
     #[test]
-    fn the_registry_commands_say_the_writer_keys_the_unit_did_not_load() {
-        let found = asked(&["probe-parcel-registry", "load-parcel-registry"]);
-        for command in ["probe-parcel-registry", "load-parcel-registry"] {
+    fn the_registry_command_says_the_writer_keys_the_unit_did_not_load() {
+        let found = asked(&["run-parcel-registry"]);
+        for command in ["run-parcel-registry"] {
             assert_eq!(found[command]["status"], "described");
             let lines: Vec<&str> = found[command]["requirements"]
                 .as_array()

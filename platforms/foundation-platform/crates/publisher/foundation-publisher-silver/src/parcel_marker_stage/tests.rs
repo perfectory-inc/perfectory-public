@@ -69,17 +69,24 @@ fn a_changed_definition_takes_a_new_name() {
 
 /// The digest is the served boundary's, so the two tables' rows are compared by it.
 #[test]
-fn every_open_row_of_the_edition_is_built_with_the_boundary_s_digest_and_no_point_yet(
+fn every_parcel_that_stands_is_built_with_the_boundary_s_digest_and_no_point_yet(
 ) -> anyhow::Result<()> {
     let connection = spatial()?;
+    connection.execute_batch(&crate::parcel_shape::test_places_with_codes(
+        &["9999910100100010000"],
+        &["9999910100100020000", "9999920200100020000"],
+    ))?;
     connection.execute_batch(
         "CREATE TABLE silver_parcel_boundary (pnu VARCHAR, geometry_wkb BLOB,
            geometry_checksum_sha256 VARCHAR, source_snapshot_id VARCHAR, valid_to_utc TIMESTAMP);
          INSERT INTO silver_parcel_boundary VALUES
            ('9999910100100010000', '\\x01'::BLOB, 'aa', 'edition-b', NULL),
            ('9999910100100020000', '\\x02'::BLOB, 'bb', 'edition-b', TIMESTAMP '2099-01-01'),
-           ('9999920200100020000', '\\x04'::BLOB, 'dd', 'edition-a', NULL);",
+           ('9999920200100020000', '\\x04'::BLOB, 'dd', 'edition-a', NULL);
+         CREATE TABLE silver_legal_dong_code_change (kind VARCHAR, old_code VARCHAR,
+           new_code VARCHAR, level VARCHAR, effective_date VARCHAR, source VARCHAR);",
     )?;
+    crate::kind_versions_stage::read_for_test(&PARCEL_MARKERS, &connection, "edition-b", "")?;
     load_ranged(
         &PARCEL_MARKERS,
         &connection,
@@ -87,7 +94,6 @@ fn every_open_row_of_the_edition_is_built_with_the_boundary_s_digest_and_no_poin
         "edition-b",
         "(pnu >= '99')",
     )?;
-    PARCEL_MARKERS.create_built(&connection)?;
     crate::kind_versions_parts::build_in_parts(
         &PARCEL_MARKERS,
         &connection,

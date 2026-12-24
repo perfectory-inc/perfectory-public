@@ -10,7 +10,7 @@
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-real-transaction-to-gold-parcel-real-transaction",
-        "silver-parcel-boundary-to-gold-parcel-real-transaction",
+        "gold-place-id-registry-to-gold-parcel-real-transaction",
         "silver-land-characteristic-to-gold-parcel-real-transaction",
         "silver-building-register-title-to-gold-parcel-real-transaction",
         "silver-land-ownership-to-gold-parcel-real-transaction",
@@ -37,7 +37,8 @@
       "description": "Reflect each new Gold snapshot of gold.parcel_real_transaction (the own-producer 실거래 kind) in R2 by-PNU serving (scripts/ops/by-pnu-serving-bake.sh parcel-real-transaction), as section packs: a change set decides a create-only patch, a reflect-only manifest or a full new generation, exactly as the panel bake does per lane. Its own job, as every own-producer kind's: a slow national parcel re-bake in by_pnu_serving_bake never holds it. Nothing to do until the operator's first pack-only publish of the lane. Started when gold_parcel_real_transaction_rebuild commits a new snapshot, and at 10:50 as the fallback; each run's containers are its own one-offs (scripts/guard/batch-containers-are-run-scoped.sh). Two slots and MemoryMax=5G, the public-auction bake's bound: a scheduled run patches the parcels of the 법정동s a day's deals changed, and the lane's whole generation is the operator's cut-over bake, not this job's. Two slots, as the ownership bake, so it never runs beside both the panel bake and another 5G bake.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
-        "gold-parcel-real-transaction-to-parcel-real-transaction-by-pnu-section-packs"
+        "gold-parcel-real-transaction-to-parcel-real-transaction-by-pnu-section-packs",
+        "gold-place-id-registry-to-parcel-real-transaction-by-pnu-section-packs"
       ],
       "commits": "as_it_goes",
       "expected_outcome": {
@@ -112,15 +113,14 @@
       "description": "the 실거래 Silver's current rows, read whole once (history_coverage is defined over all of it)"
     },
     {
-      "from": "silver-parcel-boundary",
+      "from": "gold-place-id-registry",
       "to": "gold-parcel-real-transaction",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
       ],
-      "description": "the served edition's parcels, the PNUs a deal is placed on"
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
     },
     {
       "from": "silver-land-characteristic",
@@ -263,6 +263,16 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
       ],
       "description": "레인의 넘겨받기 PR 이 종류 줄의 gold_table 을 이 표로 바꾸면(판정 equal 뒤) 레인의 굽기가 이 표의 현재 행을 읽는다. 그때까지 아무도 읽지 않는 그림자다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "parcel-real-transaction-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+      ],
+      "description": "굽기는 자기 Gold 가 지금 서빙하는 장소 등록(또는 그 뒤 것)으로 지어졌는지 이 표의 스냅숏 이력과 맞춰 본 뒤에만 굽는다. 줄은 읽지 않고, 새 등록이 굽기를 깨우지도 않는다. 깨우는 것은 다시 지어진 자기 Gold 다."
     }
   ],
   "by_pnu_lanes": {

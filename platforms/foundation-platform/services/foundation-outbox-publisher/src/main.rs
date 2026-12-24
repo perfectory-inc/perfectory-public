@@ -243,10 +243,6 @@ enum Command {
     LoadDataGoKrFileDataSilver,
     #[command(name = "load-legal-dong-code-snapshot")]
     LoadLegalDongCodeSnapshot,
-    #[command(name = "probe-parcel-registry")]
-    ProbeParcelRegistry,
-    #[command(name = "load-parcel-registry")]
-    LoadParcelRegistry,
     #[command(name = "export-legal-dong-pairing-inputs")]
     ExportLegalDongPairingInputs,
     #[command(name = "append-legal-dong-code-changes")]
@@ -800,8 +796,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(data_go_kr_file_data_silver_load::run())
         }
         Command::LoadLegalDongCodeSnapshot => Box::pin(legal_dong_code_snapshot_load::run()),
-        Command::ProbeParcelRegistry => Box::pin(parcel_registry_load::probe()),
-        Command::LoadParcelRegistry => Box::pin(parcel_registry_load::run()),
         Command::ExportLegalDongPairingInputs => Box::pin(legal_dong_pairing_load::export()),
         Command::AppendLegalDongCodeChanges => Box::pin(legal_dong_pairing_load::append_changes()),
         Command::IntelligenceDocuments => Box::pin(intelligence_documents_load::run()),

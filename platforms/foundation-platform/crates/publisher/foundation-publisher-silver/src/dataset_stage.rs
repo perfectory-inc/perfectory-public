@@ -19,7 +19,7 @@ use crate::{
     duckdb_parquet_stage::{duckdb_type, with_contract_columns},
     kind_versions_stage::{
         current_rows_query, elapsed, fill, is_plain, KindVersionsStage, RowSet, BASE_SUFFIX,
-        CODE_CHANGE_SOURCE, PARCEL_SOURCE, PLACE_IDS,
+        CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS,
     },
     parcel_nearby_stage::Source,
     place_id_join::{official_pnus_sql, BRIDGE_SOURCE},
@@ -279,7 +279,7 @@ impl DatasetStage {
                     key,
                     sql,
                 });
-            } else if source == PARCEL_SOURCE.as_str() {
+            } else if source == PLACES_SOURCE.as_str() {
                 ensure!(
                     columns.is_empty() && parcels.is_none(),
                     "{name}: the served parcels are read once, by their pnu alone"
@@ -388,7 +388,7 @@ impl KindVersionsStage for DatasetStage {
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        let mut inputs = vec![PARCEL_SOURCE.as_str()];
+        let mut inputs = vec![PLACES_SOURCE.as_str()];
         inputs.extend(self.reads.iter().map(|read| read.source));
         inputs.extend(self.lookups.iter().map(|lookup| lookup.source));
         inputs.extend([CODE_CHANGE_SOURCE.as_str(), BRIDGE_SOURCE.as_str()]);

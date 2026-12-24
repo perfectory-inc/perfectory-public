@@ -107,6 +107,8 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
+      - "gold.place_id_bridge"
+      - "gold.place_id_registry"
       - "silver.land_use_zone_area"
       - "silver.legal_dong_code_change"
       - "silver.parcel_boundary"

@@ -98,8 +98,8 @@
       "engine": "foundation",
       "dimension": "consistency",
       "severity": "error",
-      "description": "Of a Gold versions table's current rows (the whole table, or one 시도 of a by-PNU kind), the share of keys one commit changes, when neither the code nor the served edition moved and the kind declares no explanation.",
-      "businessImpact": "The build stops before anything is appended; a moved code version, a moved served edition or a declared explanation is recorded instead and explains a change of any size.",
+      "description": "Of a Gold versions table's current rows (the whole table, or one 시도 of a by-PNU kind), the share of keys one commit changes, when the code did not move and the kind declares no explanation.",
+      "businessImpact": "The build stops before anything is appended; a moved code version or a declared explanation is recorded instead and explains a change of any size.",
       "authoritativeDefinitions": [
         {
           "type": "decision",

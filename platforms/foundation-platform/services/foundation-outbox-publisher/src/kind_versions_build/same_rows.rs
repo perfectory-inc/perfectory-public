@@ -31,7 +31,7 @@ pub(super) async fn same_rows(
     Ok(vec![result])
 }
 
-/// Of the 시도 `ours` and `theirs` built from the same parcels, how many there are and those whose
+/// Of the 시도 `ours` and `theirs` built from the same places and edition, how many there are and those whose
 /// rows or digest sums differ. A 시도 only one of them has built from those parcels says nothing.
 pub(super) fn compare_rows(
     ours: &versions::PartitionStates,
@@ -40,7 +40,7 @@ pub(super) fn compare_rows(
     let parcels = |states: &versions::PartitionStates, sido: &str| {
         let from = states.built_from(sido)?;
         Some((
-            *from.pins.get(PARCEL_SOURCE.as_str())?,
+            *from.pins.get(PLACES_SOURCE.as_str())?,
             from.served_edition.clone(),
         ))
     };

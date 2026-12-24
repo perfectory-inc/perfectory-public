@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "필지 경계 Silver 한 판을 원천 그대로 판을 쌓는 표로(필지 도형은 편집하지 않는다): 옛 gold.parcel_boundary_served 의 칸에 row_digest·version_seq·row_state 를 더해 내용(PNU·기하 체크섬·좌표계·출처)이 바뀐 필지의 행만 덧붙인다. 발행기 안의 DuckDB 가 시도마다 계산하고 시도마다 커밋한다. 필지 타일 굽기가 이 표를 읽는다."
+  purpose: "지금 서 있는 필지마다 필지 경계 Silver 의 도형을 원천 그대로(고른 판에 없는 필지는 그 필지를 담은 마지막 판의 것) 판을 쌓는 표로(필지 도형은 편집하지 않는다): 옛 gold.parcel_boundary_served 의 칸에 row_digest·version_seq·row_state 를 더해 내용(PNU·기하 체크섬·좌표계·출처)이 바뀐 필지의 행만 덧붙인다. 발행기 안의 DuckDB 가 시도마다 계산하고 시도마다 커밋한다. 필지 타일 굽기가 이 표를 읽는다."
 team:
   name: "foundation-platform"
 servers:
@@ -118,6 +118,8 @@ customProperties:
       - "pnu"
   - property: "upstreamDatasets"
     value:
+      - "gold.place_id_bridge"
+      - "gold.place_id_registry"
       - "silver.legal_dong_code_change"
       - "silver.parcel_boundary"
   - property: "currentRowsSql"

@@ -12,7 +12,8 @@
       "pipeline_graph_edges": [
         "gold-unit-official-price-to-unit-price-by-pnu-section-packs",
         "gold-building-profile-to-unit-price-by-pnu-section-packs",
-        "gold-unit-price-to-unit-price-by-pnu-section-packs"
+        "gold-unit-price-to-unit-price-by-pnu-section-packs",
+        "gold-place-id-registry-to-unit-price-by-pnu-section-packs"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -55,6 +56,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/takeover.rs"
       ],
       "description": "호 공시가격 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.unit_price 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다. 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "unit-price-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+      ],
+      "description": "굽기는 자기 Gold 가 지금 서빙하는 장소 등록(또는 그 뒤 것)으로 지어졌는지 이 표의 스냅숏 이력과 맞춰 본 뒤에만 굽는다. 줄은 읽지 않고, 새 등록이 굽기를 깨우지도 않는다. 깨우는 것은 다시 지어진 자기 Gold 다."
     }
   ],
   "by_pnu_lanes": {

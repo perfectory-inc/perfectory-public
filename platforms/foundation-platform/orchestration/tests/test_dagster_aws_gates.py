@@ -252,7 +252,6 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
         findings = module.findings
         bake = command_source(findings.COMMAND).read_text(encoding="utf-8")
         versions = command_source(findings.VERSIONS_COMMAND).read_text(encoding="utf-8")
-        edition = command_source(findings.EDITION_COMMAND).read_text(encoding="utf-8")
         profiles = (PUBLISHER / "industrial_complex_gold_profile_export.rs").read_text(encoding="utf-8")
         builds = (PUBLISHER / "kind_versions_build.rs").read_text(encoding="utf-8")
         passes = (PUBLISHER / "silver_load_lane.rs").read_text(encoding="utf-8")
@@ -297,14 +296,11 @@ class EveryCheckALaneDeclaresHasItsReporter(unittest.TestCase):
                         and lane["command"] == module.sido_partitions.VERSIONS_COMMAND and '"sidos": sidos' in builds:
                     # The collector judges it from the build's summary `sidos` (sido_partitions.results).
                     continue
-                elif spec.name == findings.SERVED_EDITION_CURRENT and lane["command"] == findings.EDITION_COMMAND \
-                        and "edition_lag: Some(" in edition and "pipes::outcome(outcome.word(), Some(" in edition:
-                    continue
                 unreported.add((job_id, spec.name))
         self.assertIn("legal_dong_pairing_land_polygons", declared)
         self.assertIn(findings.SERVED_CURRENT, declared)
         self.assertIn(findings.BASE_PINS_HELD, declared)
-        self.assertIn(findings.SERVED_EDITION_CURRENT, declared)
+        self.assertIn("newest_edition_served", declared)
         self.assertEqual(unreported, set())
 
     def test_the_pairing_s_gate_is_relayed_to_the_command_that_starts_its_rules(self):

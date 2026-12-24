@@ -30,7 +30,7 @@ use serde_json::Value;
 use crate::auction_placement_stage as placement;
 use crate::kind_versions_stage::{
     elapsed, fill, input_pnus_check, is_plain, KindVersionsStage, ResultCheck, RowSet,
-    CODE_CHANGE_SOURCE, PARCEL_SOURCE, PLACE_IDS, SPOOL_SQL,
+    CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS, SPOOL_SQL,
 };
 use crate::onbid_kind_stage::{column_type, contract, load_current, value};
 use crate::parcel_nearby_stage::Source;
@@ -649,7 +649,7 @@ impl KindVersionsStage for CourtAuctionKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         let mut inputs = vec![
-            PARCEL_SOURCE.as_str(),
+            PLACES_SOURCE.as_str(),
             ITEM_SOURCE.as_str(),
             SALE_RESULT_SOURCE.as_str(),
             CODE_CHANGE_SOURCE.as_str(),

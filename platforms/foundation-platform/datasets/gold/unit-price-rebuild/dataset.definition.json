@@ -9,7 +9,7 @@
       "description": "Unit price Gold as a table of appended row versions (publisher build-unit-price-versions): gold.unit_official_price, keyed by (pnu, building_id), computed by DuckDB inside the publisher on the shared Gold versions driver (kind_versions_build UNIT_PRICE_BUILD; unit_price_stage: the registers placed once by the building panel's evidence rule, the unit prices' current rows (each (unit, reference date)'s newest vintage) spooled by the 시도 of the PNU each unit is served under, each 시도 built a 시군구 at a time) and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. Since B5 of the Basin move (W136) it is built on AWS, never a shadow (Serves::Table): the prices and the parcels at their heads, the registers pinned to the build of the building profile (gold.building_profile), whose newest commit records the register snapshots it read (pins_from: both documents place a unit under one PNU); its first build there holds every key, and the verdict is the T17 compare (one 시도) against the Spark gold.unit_price left in Basin. Nothing to do when its inputs and code are the base commit's; otherwise every row is built (the reading is the cost) and only the changed keys are appended. A new price vintage (the newest composition id among the current prices, recorded with each commit) explains a change of any size; a build in which more than max_price_history_shrink_fraction of the current units would keep fewer price records is refused before anything is appended. It starts no Spark session. The unit-price lane's AWS bake (by_pnu_unit_price_bake) reads this table, once the building lane it follows serves a building profile built from the same register snapshots (W129).",
       "started_by": "inputs",
       "pipeline_graph_edges": [
-        "silver-parcel-boundary-to-gold-unit-official-price",
+        "gold-place-id-registry-to-gold-unit-official-price",
         "silver-building-register-title-to-gold-unit-official-price",
         "silver-building-register-unit-to-gold-unit-official-price",
         "silver-unit-official-price-to-gold-unit-official-price",
@@ -84,14 +84,14 @@
       "description": "가장 새 vintage 의 배치 하나를 읽는다; 한 vintage 에 배치가 여럿이면 표가 붙인 순서(적재 원장·스냅숏 시각)의 마지막이다. 기준일 최신 순으로 호마다 접는다."
     },
     {
-      "from": "silver-parcel-boundary",
+      "from": "gold-place-id-registry",
       "to": "gold-unit-official-price",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/unit_price_stage.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_join.rs"
       ],
-      "description": "서빙 필지와 그 시도를 읽어 호를 그 PNU 의 시도마다 나눈다."
+      "description": "지금 있는 필지의 번호가 문서의 전체 집합이다. 들고 나거나 번호가 바뀐 필지만 다시 짓는다."
     },
     {
       "from": "silver-legal-dong-code-change",

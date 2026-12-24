@@ -12,7 +12,8 @@
         "source-vworld-dataset-to-silver-administrative-boundary",
         "silver-legal-dong-code-change-to-silver-administrative-boundary",
         "silver-legal-dong-code-to-silver-administrative-boundary",
-        "silver-parcel-boundary-to-silver-administrative-boundary"
+        "silver-parcel-boundary-to-silver-administrative-boundary",
+        "gold-place-id-registry-to-silver-administrative-boundary"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -26,6 +27,8 @@
       "description": "The place-id release as two tables of appended row versions (scripts/ops/gold-versions-build.sh place-id → publisher build-place-id-versions): gold.place_id_registry and gold.place_id_bridge, the parcel unit from silver.parcel_registry as of the served edition (read once, each region in turn: an id's region is the 시도 of its first row) and the admin unit from the snapshots of silver.administrative_boundary, both with the legal-dong code crosswalk read from silver.legal_dong_code_current (SSOT item 1), computed by DuckDB inside the publisher and appended as the keys whose digest changed, one commit a table. A unit is rebuilt when one of its inputs, the served edition (parcel) or the code moved; nothing to do otherwise. The tables took the replaced Golds' names, gold.place_id_registry and gold.place_id_bridge, in the Lakekeeper catalog: the build is no shadow and reads its inputs at their heads; an input with no snapshot yet makes the run wait. The changelog stays with the Spark release: only the Spark Golds' place_id_join.py reads it, and they retire with their versions tables' moves.",
       "pipeline_graph_edges": [
         "silver-parcel-registry-to-gold-place-id-registry",
+        "silver-parcel-boundary-to-gold-place-id-registry",
+        "silver-parcel-boundary-to-gold-place-id-bridge",
         "silver-administrative-boundary-to-gold-place-id-registry",
         "silver-legal-dong-code-current-to-gold-place-id-registry",
         "silver-parcel-registry-to-gold-place-id-bridge",
@@ -135,6 +138,16 @@
       "description": "합쳐진 읍면동의 id 는 제공 판에서 지번을 가장 많이 가졌던 옛 코드가 잇는다(변경표는 지번 수를 적지 않는다)."
     },
     {
+      "from": "gold-place-id-registry",
+      "to": "silver-administrative-boundary",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/gold_versions_support.rs"
+      ],
+      "description": "어느 필지 판으로 자리를 찾을지 장소 표의 머리에서 읽는다. 줄은 읽지 않으므로 이 표가 바뀌어도 다시 돌지 않는다."
+    },
+    {
       "from": "silver-administrative-boundary",
       "to": "gold-place-id-changelog",
       "relation": "feeds",
@@ -152,7 +165,27 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
       ],
-      "description": "서빙 에디션까지의 원장 행을 한 번 읽어 지역(처음 등록된 PNU 의 시도)마다 필지 unit 을 짓는다(DuckDB). 원장이 움직였거나 서빙 에디션이 바뀌었을 때만 필지 unit 을 다시 짓는다."
+      "description": "고른 판까지의 원장 행을 한 번 읽어 지역(처음 등록된 PNU 의 시도)마다 필지 unit 을 짓는다(DuckDB). 원장이나 필지 판이 움직였을 때만 필지 unit 을 다시 짓는다."
+    },
+    {
+      "from": "silver-parcel-boundary",
+      "to": "gold-place-id-registry",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs"
+      ],
+      "description": "받아 둔 판 가운데 쓸 판을 고른다: 시도마다 전부 등록됐고, 앞 판에 있던 필지가 정한 몫보다 많이 빠지지 않은 가장 새 판이다."
+    },
+    {
+      "from": "silver-parcel-boundary",
+      "to": "gold-place-id-bridge",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/parcel_registry_stage.rs"
+      ],
+      "description": "받아 둔 판 가운데 쓸 판을 고른다: 시도마다 전부 등록됐고, 앞 판에 있던 필지가 정한 몫보다 많이 빠지지 않은 가장 새 판이다."
     },
     {
       "from": "silver-administrative-boundary",
@@ -182,7 +215,7 @@
       "via": [
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_id_release_stage.rs"
       ],
-      "description": "서빙 에디션까지의 원장 행을 한 번 읽어 지역(처음 등록된 PNU 의 시도)마다 필지 unit 을 짓는다(DuckDB). 원장이 움직였거나 서빙 에디션이 바뀌었을 때만 필지 unit 을 다시 짓는다."
+      "description": "고른 판까지의 원장 행을 한 번 읽어 지역(처음 등록된 PNU 의 시도)마다 필지 unit 을 짓는다(DuckDB). 원장이나 필지 판이 움직였을 때만 필지 unit 을 다시 짓는다."
     },
     {
       "from": "silver-administrative-boundary",

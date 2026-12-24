@@ -1051,7 +1051,7 @@ class LoadsAfterLoads(unittest.TestCase):
 
     def test_the_real_lanes_have_no_cycle_and_a_gold_build_follows_its_silver_loads(self):
         self.assertIsNone(collect_lane.load_cycle())
-        self.assertLessEqual({"silver_refresh_land_ownership", "parcel_boundaries_silver"},
+        self.assertLessEqual({"silver_refresh_land_ownership", "gold_place_id_versions_build"},
                              set(collect_lane.producers("gold_parcel_ownership_versions_build")))
 
     def test_an_anchors_edge_is_a_pinned_read_of_the_lane_that_carries_it(self):

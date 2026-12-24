@@ -39,7 +39,7 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     kind_versions_stage::ensure_no_commit_tables,
     parcel_nearby_stage::{NearbyPins, Source},
-    parcel_registry_stage::snapshot_ids_through,
+    parcel_registry_stage::{self as registry_stage, BOUNDARY_TABLE},
     place_id_release_stage::{
         self as release, ADMIN_SOURCE, ADMIN_UNIT, CODE_CURRENT_SOURCE, PARCEL_UNIT,
         REGISTRY_SOURCE,
@@ -57,8 +57,7 @@ use crate::{
         CURRENT_RECORDS_PROPERTY, FINGERPRINT_PROPERTY, KEYS_CHANGED_PROPERTY,
         SERVED_EDITION_PROPERTY, SOURCE_SNAPSHOTS_PROPERTY, VERSION_SEQ_PROPERTY,
     },
-    gold_versions_support::{contract, held, write_summary},
-    onbid_silver_load::{served_snapshot_id, PARCEL_SOURCE},
+    gold_versions_support::{contract, held, max_row_loss_fraction_of, write_summary},
 };
 use foundation_shared_kernel::settings;
 
@@ -131,12 +130,11 @@ impl Table {
 }
 
 /// The units a table rebuilds against its base: every unit on a first build or a new code, else the
-/// units one of whose inputs (or, for the parcel unit, the served edition) moved.
+/// units one of whose inputs moved. The parcel unit reads the parcels for the edition it serves.
 fn units_to_rebuild(
     base: Option<&Base>,
     pins: &BTreeMap<String, i64>,
     code: &str,
-    served: &str,
 ) -> BTreeSet<&'static str> {
     let every = BTreeSet::from([PARCEL_UNIT, ADMIN_UNIT]);
     let Some(base) = base else {
@@ -150,7 +148,7 @@ fn units_to_rebuild(
     if moved.contains(CODE_CURRENT_SOURCE.as_str()) {
         return every;
     }
-    if moved.contains(REGISTRY_SOURCE.as_str()) || base.served_edition.as_deref() != Some(served) {
+    if moved.contains(REGISTRY_SOURCE.as_str()) || moved.contains(BOUNDARY_TABLE.as_str()) {
         units.insert(PARCEL_UNIT);
     }
     if moved.contains(ADMIN_SOURCE.as_str()) {
@@ -180,6 +178,30 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     }
 }
 
+/// The edition this release serves, from the one the last served on
+/// ([`registry_stage::served`]): the one place it is chosen. Every reader takes it from the
+/// release's commit (`gold_versions_support::served_edition`).
+fn choose_edition(
+    connection: &duckdb::Connection,
+    source: &Source<'_>,
+    from: Option<&str>,
+) -> anyhow::Result<registry_stage::Served> {
+    let boundaries = source.of(BOUNDARY_TABLE.as_str())?;
+    let registry = source.of(REGISTRY_SOURCE.as_str())?;
+    let rules = registry_stage::read_rules_version(
+        connection,
+        &registry,
+        &registry_stage::editions(connection, &boundaries)?,
+    )?;
+    registry_stage::served(
+        connection,
+        &format!("(SELECT * FROM {registry} WHERE id_rules_version = '{rules}')"),
+        &boundaries,
+        from,
+        max_row_loss_fraction_of(REGISTRY.as_str())?,
+    )
+}
+
 #[allow(clippy::too_many_lines)]
 async fn build() -> anyhow::Result<()> {
     let started = Instant::now();
@@ -191,17 +213,18 @@ async fn build() -> anyhow::Result<()> {
     let committer = LakehouseDataCommitter::from_env().await?;
 
     // Plan: the inputs at their heads.
-    let served = served_snapshot_id()?;
     let versions::Planned { pins, .. } = versions::planned_inputs(
         &catalog,
         REGISTRY.as_str(),
         REGISTRY.as_str(),
         &[
             REGISTRY_SOURCE.as_str(),
+            BOUNDARY_TABLE.as_str(),
             ADMIN_SOURCE.as_str(),
             CODE_CURRENT_SOURCE.as_str(),
         ],
-        served.clone(),
+        // No replaced table to shadow, so no edition to name: this build chooses it below.
+        String::new(),
     )
     .await?;
     let currents = match versions::current_pins(&catalog, &pins).await? {
@@ -238,7 +261,7 @@ async fn build() -> anyhow::Result<()> {
         if let Some(base) = &base {
             versions::pin(&catalog, name, base.snapshot_id, &base.pins).await?;
         }
-        units.extend(units_to_rebuild(base.as_ref(), &pins, &code, &served));
+        units.extend(units_to_rebuild(base.as_ref(), &pins, &code));
         shapes.push(committer.table_shape(name).await?);
         tables.push(Table {
             versions: versions_contract,
@@ -258,13 +281,17 @@ async fn build() -> anyhow::Result<()> {
             files: Vec::new(),
         });
     }
+    let base_served = tables[0]
+        .base
+        .as_ref()
+        .and_then(|base| base.served_edition.clone());
     if units.is_empty() {
         write_summary(
             &summary_path,
             &json!({
                 "job": JOB, "engine": "duckdb", "table": REGISTRY, "tables": [REGISTRY, BRIDGE],
                 "outcome": "unchanged",
-                "pins": pins, "served_edition": served,
+                "pins": pins, "served_edition": base_served,
                 "seconds": started.elapsed().as_secs_f64(),
             }),
         )?;
@@ -288,6 +315,26 @@ async fn build() -> anyhow::Result<()> {
     };
     release::load_remap(connection, &source)?;
     let (remap, ambiguous) = release::remap_of(connection)?;
+    // Neither the registry nor the parcels moved for the admin unit alone: the edition stands, and
+    // so does what the last release found of each later one.
+    let chosen = match base_served {
+        Some(edition) if !units.contains(PARCEL_UNIT) => registry_stage::Served {
+            passed_over: registry_stage::editions(
+                connection,
+                &source.of(BOUNDARY_TABLE.as_str())?,
+            )?
+            .into_iter()
+            .filter(|later| *later > edition)
+            .map(|later| (later, "the last release passed it over".to_owned()))
+            .collect(),
+            edition,
+        },
+        from => choose_edition(connection, &source, from.as_deref())?,
+    };
+    for (edition, why) in &chosen.passed_over {
+        println!("gold-versions {REGISTRY} passes over the edition {edition}: {why}");
+    }
+    let served = chosen.edition.clone();
     let runs: Vec<String> = tables
         .iter()
         .map(|table| versions::run_id(table.versions.table_name, &pins, &code, &served))
@@ -296,7 +343,10 @@ async fn build() -> anyhow::Result<()> {
     let spool = tempfile::tempdir_in(work).context("no spool directory for the registry")?;
     let mut regions = BTreeMap::new();
     if units.contains(PARCEL_UNIT) {
-        let through = snapshot_ids_through(PARCEL_SOURCE, &served)?;
+        let through = registry_stage::editions_through(
+            &registry_stage::editions(connection, &source.of(BOUNDARY_TABLE.as_str())?)?,
+            &served,
+        );
         regions = release::load_parcel_rows(connection, &source, &through, spool.path())?;
         ensure!(
             !regions.is_empty(),
@@ -434,6 +484,9 @@ async fn build() -> anyhow::Result<()> {
             "job": JOB, "engine": "duckdb", "table": REGISTRY, "tables": [REGISTRY, BRIDGE],
             "outcome": "committed", "created_tables": created,
             "units": units, "pins": pins, "served_edition": served,
+            "editions_passed_over": chosen.passed_over,
+            // The lane's newest_edition_served check (config/aws-platform.contract.json).
+            "editions_waiting": chosen.passed_over.len(),
             "code_version": code, "code_pairs": remap.len(), "code_pairs_ambiguous": ambiguous.len(),
             "regions": regions, "admin_snapshots": snapshots_read, "built": built,
             "committed": committed, "duckdb_memory_limit_bytes": memory_limit,

@@ -116,6 +116,7 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "gold.place_id_bridge"
+      - "gold.place_id_registry"
       - "silver.airport"
       - "silver.commercial_district"
       - "silver.highway_access_point"

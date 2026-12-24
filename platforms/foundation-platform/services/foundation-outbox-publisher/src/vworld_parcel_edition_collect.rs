@@ -7,8 +7,7 @@
 //!    `inventory-vworld-dataset-files` over the endpoint catalog cut to that one dataset) and take
 //!    its newest base month.
 //! 2. When the contract (with its accepted editions) holds that edition, stop: `unchanged`. A held
-//!    edition's files the provider updated since are named; an accepted edition that is not
-//!    served is collected again, as the host's job collects again an unserved edition.
+//!    edition's files the provider updated since are named; an accepted edition is collected again.
 //! 3. Otherwise collect the edition's directly downloadable files into Bronze
 //!    (`ingest-vworld-dataset-files`, content-addressed keys), read each ZIP's central directory
 //!    by ranged request (`bronze_object_members::measure`) and propose the contract entry.
@@ -27,13 +26,12 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{bail, ensure, Context};
 use async_trait::async_trait;
-use chrono::{DateTime, NaiveDate, SecondsFormat, Utc};
+use chrono::{DateTime, SecondsFormat, Utc};
 use foundation_outbox::object_storage::{
     ObjectWriteMode, PutObjectRequest, R2InventoryRequest, R2ObjectStorage, R2ObjectStorageConfig,
 };
 use foundation_outbox::{ObjectStorageService, PublishError};
 use foundation_publisher_collection::bronze_object_members::{self, ObjectRanges};
-use foundation_publisher_core::pipes::{EditionLag, Findings};
 use foundation_publisher_silver::vworld_parcel_editions::{
     accepted_object, accepted_prefix, endpoint_catalog, held_reuploads, inventory_summary_csv,
     names, propose, provider_edition, select_inventory, with_accepted, Measured, CONTRACT_JSON,
@@ -163,21 +161,15 @@ pub(crate) async fn cycle(
         .inventory(&cut, &inventory_summary_csv(&contract, catalog)?)
         .await?;
     let (edition, held) = provider_edition(&contract, &inventory)?;
-    let findings = serde_json::to_value(Findings {
-        edition_lag: Some(edition_lag(&contract, now)?),
-        ..Findings::default()
-    })?;
     let mut summary = json!({"provider_edition": edition, "held": held,
-        "editions": names(&contract)?, "served": contract["served_edition"], "findings": findings});
+        "editions": names(&contract)?});
     if held {
         let reuploads = held_reuploads(&contract, &inventory, &edition)?;
         extend(&mut summary, json!({"reuploads": reuploads}));
-        // An accepted edition that nobody serves is collected again when the provider re-uploaded
-        // it; an edition of the contract file, or the served one, only warns (its entry is moved
-        // by a reviewed change or a promotion).
+        // An accepted edition is collected again when the provider re-uploaded it; an edition of the
+        // contract file only warns (its entry is moved by a reviewed change).
         let accepted_only = base["editions"].get(&edition).is_none();
-        if reuploads.is_empty() || !accepted_only || contract["served_edition"] == edition.as_str()
-        {
+        if reuploads.is_empty() || !accepted_only {
             if !reuploads.is_empty() {
                 tracing::warn!(edition = %edition, files = reuploads.len(), "the provider re-uploaded files of a held edition");
             }
@@ -228,41 +220,6 @@ pub(crate) async fn cycle(
         if written { "changed" } else { "unchanged" },
         summary,
     ))
-}
-
-/// The served edition against the newest one the contract and its accepted objects hold, for the
-/// `served_edition_current` check (orchestration/foundation_dagster/findings.py): the host's readiness job raised it as
-/// `FoundationParcelServedEditionBehind` until the host retired (2026-12-17). The wait counts from the newest edition's
-/// `extracted_on.latest`, the day the provider finished it; the bound is `readiness.max_served_lag_days`.
-pub(crate) fn edition_lag(contract: &Value, now: DateTime<Utc>) -> anyhow::Result<EditionLag> {
-    let served = contract["served_edition"]
-        .as_str()
-        .context("the contract names no served_edition")?;
-    let newest = names(contract)?
-        .into_iter()
-        .max()
-        .context("the contract holds no edition")?;
-    let unserved_days = if newest.as_str() > served {
-        let latest = contract["editions"][&newest]["extracted_on"]["latest"]
-            .as_str()
-            .with_context(|| format!("edition {newest} has no extracted_on.latest"))?;
-        let finished = NaiveDate::parse_from_str(latest, "%Y-%m-%d").with_context(|| {
-            format!("edition {newest}'s extracted_on.latest {latest:?} is not a date")
-        })?;
-        (now.date_naive() - finished).num_days().max(0)
-    } else {
-        0
-    };
-    let max_unserved_days = contract
-        .pointer("/readiness/max_served_lag_days")
-        .and_then(Value::as_i64)
-        .context("the contract names no readiness.max_served_lag_days")?;
-    Ok(EditionLag {
-        served: served.to_owned(),
-        newest,
-        unserved_days,
-        max_unserved_days,
-    })
 }
 
 fn extend(summary: &mut Value, more: Value) {

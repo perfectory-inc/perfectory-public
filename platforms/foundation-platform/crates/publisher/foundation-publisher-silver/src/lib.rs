@@ -11,7 +11,6 @@ pub mod sigungu_crosswalk;
 pub mod code_go_kr_legal_dong_contract;
 
 /// The served edition of the parcel source contract.
-pub mod vworld_parcel_source_contract;
 
 /// The parcel source contract's editions, proposed and accepted by rule.
 pub mod vworld_parcel_editions;
@@ -188,6 +187,7 @@ pub mod parcel_nearby_stage;
 /// The parcel panel's Gold in `DuckDB`.
 pub mod parcel_panel_stage;
 pub mod parcel_registry_stage;
+pub mod parcel_shape;
 /// The places' filter attributes in `DuckDB`.
 pub mod place_filter_attribute_stage;
 /// The parcel place ids every kind row carries, by one rule.

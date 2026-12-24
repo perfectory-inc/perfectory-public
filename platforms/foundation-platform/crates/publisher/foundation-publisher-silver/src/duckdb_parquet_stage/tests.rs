@@ -992,7 +992,7 @@ async fn a_load_makes_the_table_no_load_has_made_yet() -> anyhow::Result<()> {
 }
 
 /// The parcel registry's first step into its empty table, as
-/// `load-parcel-registry` appends it: a commit that records the run's id.
+/// `build-parcel-registry` appends it: a commit that records the run's id.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_parcel_registry_step_is_the_first_append_into_the_empty_table() -> anyhow::Result<()> {
     let table = contract("silver.parcel_registry")?;

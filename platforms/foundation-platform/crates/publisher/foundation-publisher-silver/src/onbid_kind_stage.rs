@@ -34,7 +34,7 @@ use crate::auction_placement_stage as placement;
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     elapsed, fill, input_pnus_check, is_plain, KindVersionsStage, ResultCheck, RowSet,
-    CODE_CHANGE_SOURCE, PARCEL_SOURCE, PLACE_IDS, SPOOL_SQL,
+    CODE_CHANGE_SOURCE, PLACES_SOURCE, PLACE_IDS, SPOOL_SQL,
 };
 use crate::parcel_nearby_stage::Source;
 use crate::place_id_join::BRIDGE_SOURCE;
@@ -626,7 +626,7 @@ impl KindVersionsStage for PublicAuctionKind {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
-            PARCEL_SOURCE.as_str(),
+            PLACES_SOURCE.as_str(),
             ITEM_SOURCE.as_str(),
             CODE_CHANGE_SOURCE.as_str(),
             placement::CODE_CURRENT_SOURCE.as_str(),

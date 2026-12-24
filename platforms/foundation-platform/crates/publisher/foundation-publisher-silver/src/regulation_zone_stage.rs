@@ -42,15 +42,17 @@ use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableCon
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     elapsed, fill, is_plain, spool_by_sido, KindVersionsStage, RowSet, CODE_CHANGE_SOURCE,
-    PARCEL_SOURCE, PART_DIGITS,
+    PART_DIGITS, PLACES_SOURCE,
 };
-use crate::parcel_nearby_stage::Source;
+use crate::parcel_nearby_stage::{Source, PARCEL_SOURCE};
+use crate::parcel_shape;
+use crate::place_id_join::BRIDGE_SOURCE;
 
 /// The version of the rows this module shapes.
 ///
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
 /// The zone polygons.
 pub const ZONE_SOURCE: lakehouse_domain::TableName =
@@ -78,11 +80,10 @@ const ZONES: &str = "rz_zones";
 /// The new read's zones cut into pieces, national.
 const PIECES: &str = "rz_zone_pieces";
 
-/// The served parcels of an edition with their boxes: the [`PARCELS`] spool's rows.
+/// The parcels' shapes with their boxes: the [`PARCELS`] spool's rows.
 const PARCELS_SQL: &str = "SELECT pnu, geometry_wkb, ST_XMin(g) AS xmin, ST_YMin(g) AS ymin, \
     ST_XMax(g) AS xmax, ST_YMax(g) AS ymax \
-    FROM (SELECT pnu, geometry_wkb, ST_GeomFromWKB(geometry_wkb) AS g FROM @parcels@ \
-          WHERE source_snapshot_id = '@edition@' AND (@predicate@) AND geometry_wkb IS NOT NULL) \
+    FROM (SELECT pnu, geometry_wkb, ST_GeomFromWKB(geometry_wkb) AS g FROM (@shapes@)) \
     WHERE NOT ST_IsEmpty(g)";
 
 /// A read's zones, one row a key (`rz_zones<suffix>`) from its current rows: a key may hold several
@@ -276,6 +277,8 @@ impl KindVersionsStage for RegulationZones {
 
     fn inputs(&self) -> Vec<&'static str> {
         vec![
+            PLACES_SOURCE.as_str(),
+            BRIDGE_SOURCE.as_str(),
             PARCEL_SOURCE.as_str(),
             ZONE_SOURCE.as_str(),
             CODE_CHANGE_SOURCE.as_str(),
@@ -288,7 +291,7 @@ impl KindVersionsStage for RegulationZones {
         Vec::new()
     }
 
-    // The parcels are read by the served edition and the zones are polygons no PNU keys: no Silver is
+    // The parcels are read by their shapes (`parcel_shape`) and the zones are polygons no PNU keys: no Silver is
     // a row set of it.
     fn row_sets(&self) -> Vec<RowSet> {
         Vec::new()
@@ -302,28 +305,18 @@ impl KindVersionsStage for RegulationZones {
         suffix: &str,
         dir_text: &str,
     ) -> anyhow::Result<BTreeMap<String, u64>> {
-        ensure!(
-            is_plain(edition),
-            "the edition {edition:?} is not a plain snapshot id"
-        );
-        let predicate = contract(PARCEL_SOURCE.as_str())?
-            .current_row_predicate
-            .context("silver.parcel_boundary names its current rows by a predicate")?;
         let at = Instant::now();
         let name = format!("{PARCELS}{suffix}");
-        spool_by_sido(
-            connection,
-            &fill(
-                PARCELS_SQL,
-                &[
-                    ("parcels", &source.of(PARCEL_SOURCE.as_str())?),
-                    ("edition", edition),
-                    ("predicate", predicate),
-                ],
-            ),
-            dir_text,
-            &name,
-        )?;
+        for sido in parcel_shape::leave_elsewhere(connection, source, edition, suffix, dir_text)? {
+            let shapes =
+                parcel_shape::shapes_of_sido_sql(source, edition, suffix, dir_text, &sido)?;
+            spool_by_sido(
+                connection,
+                &fill(PARCELS_SQL, &[("shapes", &shapes)]),
+                dir_text,
+                &name,
+            )?;
+        }
         let parcels_read = elapsed(at);
         let zones_read = read_zones(connection, source, suffix)?;
         Ok(BTreeMap::from([

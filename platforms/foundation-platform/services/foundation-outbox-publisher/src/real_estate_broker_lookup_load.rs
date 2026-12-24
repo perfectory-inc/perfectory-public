@@ -53,9 +53,9 @@ use serde::Deserialize;
 use serde_json::json;
 use sqlx::{Connection, PgConnection, Row};
 
+use crate::gold_versions_support::served_edition;
 use crate::handoff_object_support::copy_text_escape;
 use crate::lakehouse_reader::{self, LakehouseReader};
-use crate::onbid_silver_load::served_snapshot_id;
 use foundation_shared_kernel::settings;
 
 /// Where the `DuckDB` the load reads with keeps its database and spill (the job's state root).
@@ -333,7 +333,7 @@ async fn placed_rows<T: serde::de::DeserializeOwned>(
     input: &str,
     cells: &[String],
 ) -> anyhow::Result<Vec<T>> {
-    let pins = PlacePins::pin(reader.catalog(), served_snapshot_id()?).await?;
+    let pins = PlacePins::pin(reader.catalog(), served_edition(reader.catalog()).await?).await?;
     let bridge = place_identity_stage::pinned(reader.catalog(), BRIDGE_SOURCE).await?;
     reader.with_stage(|stage| {
         place_identity_stage::load_reference(stage, &pins)?;

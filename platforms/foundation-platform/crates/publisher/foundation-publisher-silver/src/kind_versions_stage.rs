@@ -1,8 +1,8 @@
 //! What every parcel kind Gold built as a table of appended row versions shares.
 //!
 //! A kind's stage declares its row sets (its Silver, the columns it keeps) and folds one 시도's rows into `built`. The reading is
-//! shared and regional (rules.txt "DuckDB ports are regional, one pass"): [`spool`] reads each input at its pin once, the served
-//! parcel edition's PNUs and every row set re-keyed under the served code (a code a reorganization renumbered), into local
+//! shared and regional (rules.txt "DuckDB ports are regional, one pass"): [`spool`] reads each input at its pin once, the
+//! parcels that stand today (`place_id_join::leave_current_places`) and every row set re-keyed under the served code (a code a reorganization renumbered), into local
 //! Parquet split by the served PNU's 시도; [`load_region`] then loads one 시도 of them, the build folds it, and the next 시도 replaces
 //! it. The nation is never one table. The publisher's one build command (`kind_versions_build`) plans, diffs and appends
 //! whatever stage it is handed, so a new lane is a stage, a kind line and a job: no build command of its own ("레인마다 다른 것은 자기 단계와
@@ -20,7 +20,7 @@ use lakehouse_infrastructure::IngestCommitLog;
 use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::legal_dong_code_change_stage::{PAIR_ROWS_SQL, RENUMBERED_INTO_SQL};
 use crate::parcel_nearby_stage::Source;
-use crate::place_id_join::{place_ids_sql, BRIDGE_SOURCE};
+use crate::place_id_join::{leave_current_places, place_ids_sql, BRIDGE_SOURCE};
 
 pub use crate::kind_versions_parts::{build_in_parts, BUILD_PART, PART_DIGITS};
 
@@ -29,10 +29,10 @@ pub use crate::kind_versions_parts::{build_in_parts, BUILD_PART, PART_DIGITS};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
-/// The parcels; the served edition's are every kind's universe.
-pub const PARCEL_SOURCE: lakehouse_domain::TableName = crate::parcel_nearby_stage::PARCEL_SOURCE;
+/// The parcel places; those that stand today are every kind's universe.
+pub use crate::place_id_join::PLACES_SOURCE;
 /// The code change table a renumbering is read from.
 pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
     crate::parcel_nearby_stage::CODE_CHANGE_SOURCE;
@@ -41,9 +41,9 @@ pub const CODE_CHANGE_SOURCE: lakehouse_domain::TableName =
 /// time.
 #[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
 pub struct Spooled {
-    /// PNUs of the served edition.
+    /// The parcels that stand today.
     pub served_parcels: u64,
-    /// The 시도 (two-digit PNU prefixes) the served edition holds.
+    /// The 시도 (two-digit PNU prefixes) they lie in.
     pub sidos: BTreeSet<String>,
     /// Milliseconds each input took to read, by table name.
     pub read_millis: BTreeMap<String, u64>,
@@ -200,8 +200,9 @@ pub struct RangedRead {
     /// The input it reads.
     pub input: &'static str,
     /// The `SELECT` of its rows: `@table@` is the input at its pin, `@edition@` the served edition and
-    /// `@range@` the predicate on `pnu` the load gives.
-    pub query: &'static str,
+    /// `@range@` the predicate on `pnu` the load gives. It may read the 시도's `served` and what the
+    /// stage's `spool_more` left on the connection.
+    pub query: fn() -> anyhow::Result<String>,
 }
 
 /// Loads `stage`'s ranged reads of the PNUs `range` names (a predicate on `pnu`) from `source`, each
@@ -229,7 +230,7 @@ pub fn load_ranged(
             read.name
         );
         let query = fill(
-            read.query,
+            &(read.query)()?,
             &[
                 ("table", &source.of(read.input)?),
                 ("edition", edition),
@@ -251,7 +252,7 @@ pub fn load_ranged(
     Ok(rows)
 }
 
-/// What explains a change of any size when neither the code nor the served edition moved.
+/// What explains a change of any size when the code did not move.
 ///
 /// A rule the kind's own inputs give, judged over every 시도's diff
 /// before anything is appended. The commit records it, as it records a moved code version, and
@@ -444,7 +445,7 @@ pub trait KindVersionsStage: Sync {
     fn batch_input(&self) -> Option<BatchInput> {
         None
     }
-    /// What explains a change of the kind's documents beyond a moved code version or edition.
+    /// What explains a change of the kind's documents beyond a moved code version.
     /// `None` by default.
     fn change_explanation(&self) -> Option<ChangeExplanation> {
         None
@@ -578,7 +579,7 @@ pub fn spool_by_sido(
 ///
 /// # Errors
 /// Returns an error when the edition or suffix is not plain, an input cannot be read or ties where
-/// its contract forbids it, or the edition holds no served parcel.
+/// its contract forbids it, or no parcel stands today.
 pub fn spool(
     stage: &dyn KindVersionsStage,
     connection: &Connection,
@@ -590,6 +591,23 @@ pub fn spool(
     crate::duckdb_parquet_stage::in_any_order(connection, || {
         spool_in_any_order(stage, connection, source, edition, suffix, dir)
     })
+}
+
+/// Spools the parcels that stand today at `source` as `served<suffix>` under `dir_text`.
+pub(crate) fn spool_current_places(
+    connection: &Connection,
+    source: &Source<'_>,
+    suffix: &str,
+    dir_text: &str,
+) -> anyhow::Result<()> {
+    leave_current_places(connection, source, "current_places")?;
+    spool_by_sido(
+        connection,
+        "SELECT DISTINCT pnu FROM current_places",
+        dir_text,
+        &format!("served{suffix}"),
+    )?;
+    Ok(connection.execute_batch("DROP TABLE current_places;")?)
 }
 
 /// [`spool`]'s read, on a session in any order.
@@ -617,33 +635,18 @@ fn spool_in_any_order(
 
     // The served parcels, once.
     let at = Instant::now();
-    let parcels = contract(PARCEL_SOURCE.as_str())?;
-    let predicate = parcels
-        .current_row_predicate
-        .context("silver.parcel_boundary names its current rows by a predicate")?;
-    connection.execute_batch(&fill(
-        SPOOL_SQL,
-        &[
-            (
-                "query",
-                &format!(
-                    "SELECT DISTINCT pnu FROM {table} WHERE source_snapshot_id = '{edition}' \
-                     AND ({predicate}) AND pnu IS NOT NULL",
-                    table = source.of(PARCEL_SOURCE.as_str())?
-                ),
-            ),
-            ("dir", &dir_text),
-            ("name", &format!("served{suffix}")),
-        ],
-    ))?;
-    read_millis.insert(PARCEL_SOURCE.to_string(), elapsed(at));
+    spool_current_places(connection, source, suffix, &dir_text)?;
+    read_millis.insert(PLACES_SOURCE.to_string(), elapsed(at));
     let served_glob = format!("'{dir_text}/served{suffix}/*/*.parquet'");
     let served: i64 = connection.query_row(
         &format!("SELECT count(*) FROM read_parquet({served_glob})"),
         [],
         |row| row.get(0),
     )?;
-    ensure!(served > 0, "edition {edition} holds no served parcel");
+    ensure!(
+        served > 0,
+        "{PLACES_SOURCE} holds no parcel that stands today"
+    );
     let sidos = connection
         .prepare(&format!(
             "SELECT DISTINCT substr(pnu, 1, 2) FROM read_parquet({served_glob}) ORDER BY 1"
@@ -651,7 +654,7 @@ fn spool_in_any_order(
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<BTreeSet<_>, _>>()?;
 
-    // The code change table's pairs in force, and the codes the served edition holds of them.
+    // The code change table's pairs in force, and the codes of them a parcel stands under.
     let at = Instant::now();
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE code_changes AS \
@@ -727,7 +730,7 @@ fn spool_in_any_order(
 pub struct BaseSpool {
     /// The spools read at both pins (`<name>` and `<name>_old`): the only ones that can differ.
     pub compared: Vec<String>,
-    /// The 시도 the base's served edition holds, when its served parcels were read again.
+    /// The 시도 the base's parcels lie in, when they were read again.
     pub sidos: BTreeSet<String>,
     /// Milliseconds each input took to read, by table name.
     pub read_millis: BTreeMap<String, u64>,

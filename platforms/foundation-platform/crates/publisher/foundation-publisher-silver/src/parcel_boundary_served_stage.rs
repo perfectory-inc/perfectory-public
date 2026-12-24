@@ -2,20 +2,22 @@
 //!
 //! It runs on the shared Gold versions driver.
 //!
-//! One cadastral edition of `silver.parcel_boundary` as the source holds it ([`ServedBoundaries`]):
-//! parcel geometry takes no staff edits, so every served row is the edition's.
+//! The shape of each parcel that stands today ([`ServedBoundaries`], `parcel_shape`): parcel geometry
+//! takes no staff edits, so every row is an edition's, as the source holds it.
 //! It was the Spark job `parcel_boundary_served_gold.py`. This module also holds the bake handoff's
 //! line and the row digest.
 
-use std::fmt::Write as _;
+use std::{collections::BTreeMap, fmt::Write as _, time::Instant};
 
 use anyhow::ensure;
 use duckdb::Connection;
 use sha2::{Digest, Sha256};
 
 use crate::kind_versions_stage::{
-    fill, is_plain, KindVersionsStage, RangedRead, RowSet, CODE_CHANGE_SOURCE,
+    elapsed, fill, is_plain, KindVersionsStage, RangedRead, RowSet, CODE_CHANGE_SOURCE,
 };
+use crate::parcel_nearby_stage::Source;
+use crate::parcel_shape;
 
 /// The unit the tiles serve the parcels as.
 pub const UNIT: &str = "parcels";
@@ -59,14 +61,9 @@ pub const ROW_DIGEST_SQL: &str = "sha256(pnu || chr(31) || geometry_checksum_sha
      CAST(geometry_srid AS VARCHAR) || chr(31) || origin || chr(31))";
 
 /// The cadastral editions the boundaries are served from.
-pub const PARCEL_SOURCE: &str = crate::kind_versions_stage::PARCEL_SOURCE.as_str();
-/// A 시도's open rows of the edition, read by its ranges (never spooled: 39,861,511 geometries).
+pub const PARCEL_SOURCE: &str = crate::parcel_nearby_stage::PARCEL_SOURCE.as_str();
+/// A 시도's shapes, read by its ranges (never spooled: 39,861,511 geometries).
 const EDITION_ROWS: &str = "edition_rows";
-
-/// The edition's open rows in the ranges a 시도's load reads ([`RangedRead`]).
-const EDITION_ROWS_SQL: &str = "SELECT pnu, geometry_wkb, geometry_checksum_sha256, \
-    CAST(source_snapshot_id AS VARCHAR) AS source_snapshot_id FROM @table@ \
-    WHERE source_snapshot_id = '@edition@' AND valid_to_utc IS NULL AND (@range@)";
 
 /// `built`: the versions table's content columns.
 const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, geometry_wkb BLOB, \
@@ -74,7 +71,7 @@ const BUILT_TABLE: &str = "CREATE OR REPLACE TABLE built (pnu VARCHAR, geometry_
     source_snapshot_id VARCHAR, silver_iceberg_snapshot_id VARCHAR, \
     edits_through_change_seq BIGINT, published_at_utc TIMESTAMP, row_digest VARCHAR);";
 
-/// The served rows of the loaded part into `built`: the edition's rows, each from the source and no
+/// The served rows of the loaded part into `built`: the parcels' shapes, each from the source and no
 /// edit through (`edits_through_change_seq` 0).
 const BUILD_SQL: &str = "INSERT INTO built \
     SELECT pnu, geometry_wkb, geometry_srid, geometry_checksum_sha256, origin, source_snapshot_id, \
@@ -87,9 +84,9 @@ const BUILD_SQL: &str = "INSERT INTO built \
 
 /// The served parcel boundaries as the shared driver builds them.
 ///
-/// `kind_versions_build` `BOUNDARY_SERVED_BUILD`: the edition's rows read a 시도 at
-/// a time by its key ranges, and each 시군구 built from them. A moved edition or parcels pin builds
-/// every PNU.
+/// `kind_versions_build` `BOUNDARY_SERVED_BUILD`: the shapes read a 시도 at a time by its key ranges,
+/// and each 시군구 built from them. A moved edition or parcels pin builds every PNU, a moved place
+/// table the parcels it moved.
 #[derive(Clone, Copy, Debug)]
 pub struct ServedBoundaries;
 
@@ -102,11 +99,13 @@ impl KindVersionsStage for ServedBoundaries {
     }
 
     fn inputs(&self) -> Vec<&'static str> {
-        vec![PARCEL_SOURCE, CODE_CHANGE_SOURCE.as_str()]
+        let mut inputs: Vec<_> = parcel_shape::INPUTS.map(|table| table.as_str()).to_vec();
+        inputs.push(CODE_CHANGE_SOURCE.as_str());
+        inputs
     }
 
     // The edition is read by its ranges, not compared: any move of it builds every PNU. A moved
-    // code change table moves no boundary (the edition's PNUs are the served codes).
+    // code change table moves no boundary: the place table names the codes.
     fn whole_table_inputs(&self) -> Vec<&'static str> {
         vec![PARCEL_SOURCE]
     }
@@ -119,8 +118,25 @@ impl KindVersionsStage for ServedBoundaries {
         vec![RangedRead {
             name: EDITION_ROWS,
             input: PARCEL_SOURCE,
-            query: EDITION_ROWS_SQL,
+            query: || parcel_shape::shapes_template("served", ""),
         }]
+    }
+
+    // The base side is compared by its places alone: a shape has no spool to compare.
+    fn spool_more(
+        &self,
+        connection: &Connection,
+        source: &Source<'_>,
+        edition: &str,
+        suffix: &str,
+        dir_text: &str,
+    ) -> anyhow::Result<BTreeMap<String, u64>> {
+        if !suffix.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let at = Instant::now();
+        parcel_shape::leave_elsewhere(connection, source, edition, suffix, dir_text)?;
+        Ok(BTreeMap::from([(PARCEL_SOURCE.to_owned(), elapsed(at))]))
     }
 
     // The Spark job tags no build and records no edition: its source rows carry it.

@@ -1811,7 +1811,13 @@
         },
         "work_dirs": [],
         "write_prefixes": [],
-        "read_prefixes": []
+        "read_prefixes": [],
+        "summary_checks": {
+          "newest_edition_served": {
+            "field": "editions_waiting",
+            "description": "The release serves the newest parcel edition Silver holds. Fails while a later edition is passed over: a 시도 of it is not registered, or lacks more of the served places than the acceptance gate admits (the run's log names which and why)."
+          }
+        }
       },
       "gold_place_link_versions_build": {
         "role": "gold-place-link-versions",

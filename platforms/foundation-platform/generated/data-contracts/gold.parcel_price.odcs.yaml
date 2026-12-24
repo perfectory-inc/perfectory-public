@@ -116,8 +116,8 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "gold.place_id_bridge"
+      - "gold.place_id_registry"
       - "silver.land_individual_price"
       - "silver.legal_dong_code_change"
-      - "silver.parcel_boundary"
   - property: "currentRowsSql"
     value: "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY pnu ORDER BY version_seq DESC NULLS LAST) AS foundation_current_rank FROM {source} WHERE {filter}) WHERE foundation_current_rank = 1 AND (row_state IS NULL OR row_state <> 'removed')"
