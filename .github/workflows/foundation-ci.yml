@@ -99,6 +99,7 @@ jobs:
           if [ "$AFFECTED" = true ]; then
             python3 scripts/ci/test_foundation_ci_scope.py
             python3 scripts/ci/test_dagster_defs_diff.py
+            python3 scripts/ci/test_dagster_only_tests.py
             python3 scripts/ci/test_foundation_postgres_production_shape.py
             python3 scripts/ci/test_production_shape_fetch.py
             python3 scripts/ci/test_lakekeeper_migration_check.py
@@ -690,7 +691,7 @@ jobs:
         run: |
           python3 scripts/ci/foundation_ci_scope.py --gate dagster-aws --event-name "$FOUNDATION_CI_EVENT_NAME" --base "$FOUNDATION_CI_BASE" --head "$FOUNDATION_CI_HEAD" --repository "$FOUNDATION_CI_REPOSITORY" --github-env "$GITHUB_ENV"
 
-      # orchestration/tests/test_dagster_*.py skip on the default runner, which has no Dagster. Here they
+      # The orchestration tests that load Dagster skip on the default runner, which has none. Here they
       # run with the AWS code location's lock, and a test that still skips for want of it fails the job.
       - name: Run the AWS Dagster tests with its lock
         working-directory: ${{ github.workspace }}
