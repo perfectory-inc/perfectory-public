@@ -133,7 +133,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(member.getByAltText("매물 사진 2")).toHaveCount(0);
     // Nothing here is refused for its business, so one refusal stands in: its reason is what the screen says.
     await member.route(
-      "**/api/proxy/listings",
+      (url) => url.pathname === "/api/proxy/listings",
       (route) => route.fulfill({ status: 409, json: { reason: "business_closed" } }),
       { times: 1 },
     );
