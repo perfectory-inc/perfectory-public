@@ -182,7 +182,7 @@ fn an_edit_of_a_published_direct_listing_is_reviewed_again_only_for_what_review_
 ) -> Result<(), Box<dyn Error>> {
     let lifecycle = Lifecycle::from_contract(&schema()?)?;
     let before = json!({
-        "primary_pnu": "9999910100100010000", "place_id": "p", "sale_price_krw": 1,
+        "primary_pnu": "9999910100100010000", "place_id": "p", "sale_price_krw": 1, "scope": "all",
         "assets": [{ "pnu": "9999910100100010000" }, { "pnu": "9999910100100020000", "building_register_key": "k" }]
     });
     let changed = |path: &[&str], to: Value| {
@@ -245,6 +245,66 @@ fn an_edit_of_a_published_direct_listing_is_reviewed_again_only_for_what_review_
             .find("edit", Some("published"), "direct")
             .map(|t| t.to.as_str()),
         Some("published")
+    );
+    Ok(())
+}
+
+/// A listing imported from before the question answers it without a review; anything more than the answer is reviewed.
+#[test]
+fn the_first_answer_to_what_is_offered_is_not_reviewed_again() -> Result<(), Box<dyn Error>> {
+    const HERE: &str = "9999910100100010000";
+    let lifecycle = Lifecycle::from_contract(&schema()?)?;
+    let offers = |scope: Value, assets: Value| json!({ "primary_pnu": HERE, "place_id": "p", "scope": scope, "assets": assets });
+    let building =
+        |key: &str| json!({ "asset_type": "building", "pnu": HERE, "building_register_key": key });
+    let land = |pnu: &str| json!({ "asset_type": "land", "pnu": pnu, "place_id": "p" });
+    let unit = |id: Value| json!({ "asset_type": "unit", "pnu": HERE, "building_register_key": "k", "unit_id": id });
+    let blank = offers(Value::Null, json!([building("k"), land(HERE)]));
+    let reviewed = |before: &Value, after: &Value| lifecycle.reviews_again(before, after);
+
+    for (scope, assets) in [
+        ("all", json!([building("k"), building("k2")])),
+        ("building_only", json!([building("k")])),
+        ("part", json!([unit(json!("u"))])),
+    ] {
+        assert!(!reviewed(&blank, &offers(json!(scope), assets)), "{scope}");
+    }
+    let mut never_there = blank.clone();
+    never_there
+        .as_object_mut()
+        .ok_or("no object")?
+        .remove("scope");
+    assert!(!reviewed(
+        &never_there,
+        &offers(json!("all"), json!([building("k")]))
+    ));
+
+    let moved = offers(
+        json!("all"),
+        json!([building("k"), land("9999910100100020000")]),
+    );
+    assert!(reviewed(&blank, &moved), "another parcel with the answer");
+    let still_blank = offers(Value::Null, json!([building("k2"), land(HERE)]));
+    assert!(reviewed(&blank, &still_blank), "a change without an answer");
+    let answered = offers(json!("building_only"), json!([building("k")]));
+    assert!(
+        reviewed(&answered, &offers(json!("all"), json!([building("k")]))),
+        "a second answer"
+    );
+
+    let room = offers(Value::Null, json!([unit(Value::Null)]));
+    assert!(!reviewed(
+        &room,
+        &offers(json!("part"), json!([unit(json!("u"))]))
+    ));
+    assert!(
+        reviewed(&room, &offers(json!("all"), json!([building("k")]))),
+        "a room is not the building"
+    );
+    let named = offers(Value::Null, json!([unit(json!("u"))]));
+    assert!(
+        reviewed(&named, &offers(json!("part"), json!([unit(json!("u2"))]))),
+        "another room"
     );
     Ok(())
 }

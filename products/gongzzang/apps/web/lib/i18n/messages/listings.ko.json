@@ -274,7 +274,7 @@
       "buildingOnly": "건물만 · 땅 제외",
       "landToo": "땅 포함",
       "allOfBuilding": "건물 전부",
-      "landUnsaid": "땅 포함 여부 적지 않음",
+      "landUnsaid": "땅 포함 여부 확인 필요",
       "areaUnsaid": "넓이 적지 않음"
     }
   }
