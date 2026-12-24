@@ -4,10 +4,13 @@
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
+!packages/platform
+!platforms/foundation-platform/generated/openapi/member.v1.json
 !products/gongzzang/tsconfig.base.json
 !products/gongzzang/packages
 !products/gongzzang/apps/web
 **/node_modules
+packages/platform/generated
 **/.next
 **/coverage
 **/test-results

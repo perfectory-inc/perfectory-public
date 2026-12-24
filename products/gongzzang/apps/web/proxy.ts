@@ -363,5 +363,6 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // `/api/platform` guards itself (its route.ts): run here, Next.js would hold each uploaded file once more.
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|api/platform/).*)"],
 };
