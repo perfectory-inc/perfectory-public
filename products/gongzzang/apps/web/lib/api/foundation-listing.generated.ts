@@ -1479,7 +1479,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 하루 신고 한도(10)를 넘었다. */
+            /** @description 하루 신고 한도(100)를 넘었다. */
             429: {
                 headers: {
                     [name: string]: unknown;

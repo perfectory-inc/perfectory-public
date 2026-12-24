@@ -292,7 +292,7 @@ describe("api proxy route", () => {
     });
     expect(checkRateMock).toHaveBeenCalledWith(
       "api-proxy:authenticated-read:user_1",
-      240,
+      1200,
       60,
       expect.any(Headers),
     );
