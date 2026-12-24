@@ -6,6 +6,7 @@ use super::DatasetStage;
 
 mod auctions;
 mod building_permits;
+mod building_profile;
 mod energy;
 mod factories;
 mod filter_attributes;
@@ -164,6 +165,63 @@ fn a_contract_file_is_read_under_its_name_and_refused_when_it_is_no_json_or_miss
         );
     }
     Ok(())
+}
+
+#[test]
+fn a_function_file_makes_the_one_function_it_is_named_and_the_sql_calls_it() {
+    let given = |functions: &str| {
+        DEFINITION.replacen(
+            "reads:",
+            &format!("contracts:\n  rule: config/rule.json\nfunctions:\n{functions}reads:"),
+            1,
+        )
+    };
+    let of = |definition: &str, sql: &'static str, made: &'static str| {
+        DatasetStage::of(
+            definition,
+            &[
+                ("document.sql", sql),
+                ("config/rule.json", "{\"least\": 3}"),
+                ("datasets/functions/enough.sql", made),
+            ],
+        )
+    };
+    let enough = "  enough: datasets/functions/enough.sql\n";
+    let sql = "SELECT * FROM registers WHERE enough(1)";
+    let made = "CREATE TEMP MACRO enough(v) AS v >= CAST(@rule@ ->> 'least' AS INTEGER);";
+    let stage = of(&given(enough), sql, made);
+    assert!(stage.is_ok(), "{stage:?}");
+    for (functions, sql, made) in [
+        (enough, "SELECT * FROM registers", made),
+        (enough, sql, "SELECT 1;"),
+        (enough, sql, "CREATE TEMP MACRO other(v) AS v;"),
+        (
+            enough,
+            sql,
+            "CREATE TEMP MACRO enough(v) AS v; CREATE TEMP MACRO other(v) AS v;",
+        ),
+        (
+            enough,
+            sql,
+            "CREATE TEMP MACRO enough(v) AS v >= @no_such@;",
+        ),
+        ("  enough: datasets/functions/other.sql\n", sql, made),
+        (
+            "  rule: datasets/functions/enough.sql\n",
+            "SELECT * FROM registers WHERE rule(1)",
+            "CREATE TEMP MACRO rule(v) AS v;",
+        ),
+        (
+            "  trim: datasets/functions/enough.sql\n",
+            "SELECT * FROM registers WHERE trim('')",
+            "CREATE OR REPLACE TEMP MACRO trim(v) AS v;",
+        ),
+    ] {
+        assert!(
+            of(&given(functions), sql, made).is_err(),
+            "{functions}{sql}: {made}"
+        );
+    }
 }
 
 /// Every field path of a JSON value under `at`, as `a.b` and `a[].b`.
