@@ -112,7 +112,6 @@ fn published_manifest(
         schema_version: 2,
         current_version: VectorTileRuntimeManifestId::new(Uuid::now_v7()),
         manifest_generation: ManifestGeneration::new(1).map_err(invalid)?,
-        refresh_after_seconds: 4,
         published_at: chrono::Utc::now(),
         publication_units: BTreeMap::from([(command.unit_key.clone(), unit)]),
     };
@@ -161,7 +160,6 @@ fn promoted_manifest(
         schema_version: 2,
         current_version: VectorTileRuntimeManifestId::new(Uuid::now_v7()),
         manifest_generation: ManifestGeneration::new(2).map_err(invalid)?,
-        refresh_after_seconds: 4,
         published_at: chrono::Utc::now(),
         publication_units: BTreeMap::from([(command.unit_key.clone(), unit)]),
     };

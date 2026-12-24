@@ -442,7 +442,6 @@ pub(crate) async fn load_vector_tile_runtime_manifest_by_id(
         schema_version: 2,
         current_version: manifest_id,
         manifest_generation,
-        refresh_after_seconds: 4,
         published_at: manifest_row.try_get("published_at").map_err(map_sqlx)?,
         publication_units,
     };

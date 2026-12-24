@@ -473,8 +473,6 @@ pub struct VectorTileRuntimeManifestResponse {
     pub current_version: Uuid,
     /// Global JavaScript-safe poll generation.
     pub manifest_generation: u64,
-    /// Required bounded polling interval.
-    pub refresh_after_seconds: u16,
     /// UTC publication timestamp.
     pub published_at: DateTime<Utc>,
     /// Non-empty atomically switched publication units.
@@ -700,7 +698,6 @@ impl From<catalog_domain::VectorTileRuntimeManifest> for VectorTileRuntimeManife
             schema_version: 2,
             current_version: manifest.current_version.as_uuid(),
             manifest_generation: manifest.manifest_generation.value(),
-            refresh_after_seconds: manifest.refresh_after_seconds,
             published_at: manifest.published_at,
             publication_units,
         }

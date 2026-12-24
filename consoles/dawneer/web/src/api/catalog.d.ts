@@ -759,11 +759,6 @@ export interface components {
             published_at: string;
             /**
              * Format: int32
-             * @description Required bounded polling interval.
-             */
-            refresh_after_seconds: number;
-            /**
-             * Format: int32
              * @description Exact manifest schema version. Always `2`.
              */
             schema_version: number;
