@@ -89,7 +89,7 @@
       "none": "중개사무소 소속이나 사업자 인증이 있어야 매물을 올릴 수 있어요.",
       "loadFailed": "매물을 낼 수 있는 자격을 불러오지 못했어요"
     },
-    "submitSuccess": "매물이 등록되었어요",
+    "submitSuccess": "저장했어요. 아직 올라가지 않았어요",
     "submitErrorFallback": "등록 중 오류가 발생했어요",
     "refused": {
       "taken_down": "신고를 확인해 내린 매물이라 다시 올릴 수 없어요",
