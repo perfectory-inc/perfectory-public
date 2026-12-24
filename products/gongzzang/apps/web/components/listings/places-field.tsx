@@ -9,8 +9,11 @@ import { AssetOptions } from "@/components/listings/asset-options";
 import { SearchBox } from "@/components/listings/search-box";
 import { Facts } from "@/components/panels/facts";
 import { useBuildingWords } from "@/components/panels/parcel/building-words";
-import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
-import { BuildingNotServedError } from "@/lib/api/building-edge";
+import {
+  askedOnce,
+  parcelBuildingsQuery,
+  registeredBuildings,
+} from "@/components/panels/parcel/queries";
 import type { Building } from "@/lib/api/buildings";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { type Asset, type AssetType, optionsOf, withOptions } from "@/lib/listings/asset-fields";
@@ -189,12 +192,8 @@ function Buildings({
   const t = useTranslations("listingForm.parcels.buildings");
   const words = useBuildingWords();
   const { pnu, assets } = place;
-  const read = useQuery({
-    ...parcelBuildingsQuery(pnu),
-    retry: (failed, error) => failed < 1 && !(error instanceof BuildingNotServedError),
-  });
-  const registered =
-    read.data?.buildings ?? (read.error instanceof BuildingNotServedError ? NONE : undefined);
+  const read = useQuery({ ...parcelBuildingsQuery(pnu), retry: askedOnce });
+  const registered = registeredBuildings(read);
   // What was written of a building taken off, for when it is put back.
   const taken = useRef(new Map<string, Asset>());
 
@@ -305,8 +304,6 @@ function Buildings({
     </div>
   );
 }
-
-const NONE: Building[] = [];
 
 const swapped = (assets: readonly Asset[], from: Asset, to: Asset) =>
   assets.map((asset) => (asset === from ? to : asset));
