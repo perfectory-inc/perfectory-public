@@ -66,7 +66,7 @@ locals {
   } }
 }
 
-# The task's execution role: write its log, nothing else (its image is public in GHCR, pulled anonymously).
+# The task's execution role: write its log, and pull its image (image-pull.tf).
 resource "aws_iam_role" "task_lane_execution" {
   for_each             = local.task_lanes
   name                 = "${local.project}-${each.value.role}-execution"

@@ -215,7 +215,7 @@ resource "aws_iam_role" "run_default" {
 }
 
 # What ECS needs to start a run task: write its log stream and inject the database role's password, which
-# the run's worker writes its events with. Nothing else, no registry: the images are public on GHCR.
+# the run's worker writes its events with. Its image is pulled with image-pull.tf.
 resource "aws_iam_role" "run_execution" {
   name                 = "${local.project}-run-execution"
   path                 = local.contract.ecs.run_role_path
