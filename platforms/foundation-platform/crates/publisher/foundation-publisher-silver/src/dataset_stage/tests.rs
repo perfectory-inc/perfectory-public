@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use super::DatasetStage;
 
+mod building_permits;
 mod energy;
 mod factories;
 mod ownership;
