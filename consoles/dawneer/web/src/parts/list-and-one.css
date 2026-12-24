@@ -1,13 +1,32 @@
 .list-and-one__one {
-  display: flex;
   min-width: 0;
-  flex-direction: column;
-  gap: 16px;
 }
 
 .list-and-one__list,
-.list-and-one__close {
+.one__close {
   display: none;
+}
+
+.one__head {
+  display: flex;
+  min-height: var(--control-m);
+  align-items: center;
+  gap: 4px;
+}
+
+/* 단추의 누르는 자리는 넓고, 그림은 아래 카드의 끝에 맞는다. */
+.one__back {
+  margin-left: -10px;
+}
+
+.one__close {
+  margin-right: -10px;
+}
+
+.one__title {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
 }
 
 @media (min-width: 1100px) {
@@ -30,11 +49,11 @@
     overflow-y: auto;
   }
 
-  .list-and-one__back {
+  .one__back {
     display: none;
   }
 
-  .list-and-one__close {
+  .one__close {
     display: inline;
   }
 }

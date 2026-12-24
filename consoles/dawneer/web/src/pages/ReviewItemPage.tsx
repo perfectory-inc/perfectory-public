@@ -150,7 +150,9 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
         <Text as="h1" typography="title">
           {[formatCode(data.kind, data.subject_code), data.legal_dong?.name].filter(Boolean).join(" ")}
         </Text>
-        <Badge>{KIND_LABEL[data.kind]}</Badge>
+        <Text typography="body-small" color="secondary">
+          {KIND_LABEL[data.kind]}
+        </Text>
         <Badge color="yellow">{STATUS_LABEL[data.status]}</Badge>
       </Stack>
       {outcome && (
