@@ -198,7 +198,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
                     ]}
                     seen={listing?.version}
                     effects={decisionEffects(decision, days, listing?.status)}
-                    memo="메모"
+                    memo="그렇게 처리하는 이유"
                     memoHelp="직원만 봅니다. 신고한 회원과 매물을 올린 회원에게는 보이지 않습니다."
                     memoOptional={decision === "dismiss"}
                     danger={decision === "take_down" || decision === "restrict"}
@@ -236,7 +236,7 @@ function Decided({ decision }: { decision: NonNullable<ListingReport["decision"]
         decision.restrict_until && ["제한이 끝나는 때", formatTime(decision.restrict_until)],
         ["결정한 때", formatTime(decision.decided_at)],
         ["결정한 직원", <Text key="staff" title={decision.decided_by}>{shortId(decision.decided_by)}</Text>],
-        ["메모", decision.note],
+        ["처리한 이유", decision.note],
       ]}
     />
   );

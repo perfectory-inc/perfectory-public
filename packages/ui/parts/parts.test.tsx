@@ -416,7 +416,7 @@ test("ConfirmDialog 는 빠진 것이 있으면 그 칸으로 가서 말하고, 
   expect(confirm).not.toHaveBeenCalled();
   const why = screen.getByRole("textbox", { name: "이유" });
   expect(document.activeElement).toBe(why);
-  expect(screen.getByText("적어 주세요.")).toBeTruthy();
+  expect(screen.getByText("이유를 적어 주세요.")).toBeTruthy();
   await userEvent.type(why, "다른 서류{Enter}");
   expect(confirm).not.toHaveBeenCalled();
   await userEvent.click(screen.getByRole("button", { name: "거절" }));
@@ -716,18 +716,18 @@ test("글칸의 고칠 말은 다 고친 순간 사라지고, 다시 틀려도 �
     const [memo, setMemo] = useState("");
     return (
       <Form onSubmit={noop}>
-        <TextField label="메모" required value={memo} onChange={setMemo} />
+        <TextField label="쓰는 곳" required value={memo} onChange={setMemo} />
         <Button type="submit">저장</Button>
       </Form>
     );
   }
   show(<Memo />);
   await userEvent.click(screen.getByRole("button", { name: "저장" }));
-  expect(screen.getByText("적어 주세요.")).toBeTruthy();
+  expect(screen.getByText("쓰는 곳을 적어 주세요.")).toBeTruthy();
   await userEvent.keyboard("가");
-  expect(screen.queryByText("적어 주세요.")).toBeNull();
+  expect(screen.queryByText("쓰는 곳을 적어 주세요.")).toBeNull();
   await userEvent.keyboard("{Backspace}");
-  expect(screen.queryByText("적어 주세요.")).toBeNull();
+  expect(screen.queryByText("쓰는 곳을 적어 주세요.")).toBeNull();
 });
 
 test("Form 이 받은 서버의 거절은 그 칸에 보이고, 고치면 사라진다", async () => {

@@ -167,7 +167,7 @@ describe("a parcel item's page", () => {
     await userEvent.click(screen.getByRole("option", { name: "기타" }));
     await userEvent.click(dialog().getByRole("button", { name: "원래 번호 없음" }));
     expect(decide).not.toHaveBeenCalled();
-    await userEvent.type(dialog().getByRole("textbox", { name: "메모" }), "옛 도면");
+    await userEvent.type(dialog().getByRole("textbox", { name: "그렇게 정한 근거" }), "옛 도면");
     await userEvent.click(dialog().getByRole("button", { name: "원래 번호 없음" }));
     expect(decide.mock.calls[0]?.[1]).toMatchObject({ outcome: "not_a_link", reason_code: "other", note: "옛 도면" });
   });
