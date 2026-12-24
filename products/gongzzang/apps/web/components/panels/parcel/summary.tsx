@@ -15,7 +15,7 @@ import {
   type PermitDetailRecord,
   permitDetail,
 } from "@/lib/api/building-permits";
-import type { Building } from "@/lib/api/buildings";
+import type { Building, BuildingsResponse } from "@/lib/api/buildings";
 import { courtAuctionTotal } from "@/lib/api/court-auction";
 import { type Demolitions, dayLabel, reportDates } from "@/lib/api/demolitions";
 import { chronological, type Energy, electricityPeak, monthLabel } from "@/lib/api/energy";
@@ -393,6 +393,15 @@ function PartsFailed({ parts }: { parts: readonly (readonly [string, Read])[] })
   );
 }
 
+/**
+ * Answered with none, not still asked for or failed. A number no legal dong names was retired: its
+ * buildings are under the new one.
+ */
+function hasNoBuilding(data: ParcelDocument, answer: BuildingsResponse | undefined): boolean {
+  if (!(data.legal_dong && answer)) return false;
+  return answer.buildings.length + answer.unlinked_units.length === 0;
+}
+
 /** 필지정보's sections, each only when the parcel has something to show in it, and the reads behind them by name. */
 function useParcelSections(
   entry: Entry,
@@ -418,10 +427,7 @@ function useParcelSections(
   sections.push(...factoriesSections(factories.data, t("sections.factories")));
   const buildingList = buildings.data?.buildings ?? [];
   const landRights = data.land_right_total ?? 0;
-  // Answered with none, not still asked for or failed.
-  const noBuilding =
-    buildings.data !== undefined &&
-    buildingList.length + buildings.data.unlinked_units.length === 0;
+  const noBuilding = hasNoBuilding(data, buildings.data);
   if (buildingList.length > 0 || landRights > 0 || noBuilding) {
     sections.push({
       id: "buildings",
