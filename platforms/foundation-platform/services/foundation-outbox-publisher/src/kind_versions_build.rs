@@ -28,9 +28,8 @@ use foundation_publisher_silver::{
     building_permit_stage::BUILDING_PERMITS,
     building_profile_stage::BUILDING_PROFILE,
     building_sub_parcel_stage::SUB_PARCELS,
-    complex_catalog_stage,
     court_kind_stage::COURT_AUCTION,
-    dataset_folders,
+    dataset_folders::{self, Dataset},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     industrial_complex_boundary_served_stage,
     kind_versions_spool_store::{self, Exported, Manifest, SpoolStore},
@@ -49,7 +48,6 @@ use foundation_publisher_silver::{
     place_filter_attribute_stage, process_memory,
     real_transaction_versions_stage::REAL_TRANSACTION,
     regulation_zone_stage::REGULATION_ZONES,
-    search_name_stage,
     unit_price_stage::UNIT_PRICE,
     whole_table_stage::WholeTableStage,
 };
@@ -117,7 +115,7 @@ pub(crate) struct KindBuild {
 
 /// How a lane's table is cut into the parts that carry state.
 pub(crate) enum Partitioning {
-    /// By 시도, each its own commit, as the dataset folder of this path under `datasets/` says.
+    /// As the dataset folder of this path under `datasets/` says: by 시도, each its own commit, or whole.
     Folder(&'static str),
     /// By 시도: a table keyed by PNU, built a 시군구 at a time.
     Sido {
@@ -145,7 +143,10 @@ impl KindBuild {
         &self,
     ) -> anyhow::Result<Option<&'static (dyn KindVersionsStage + Sync)>> {
         Ok(match self.partitioning {
-            Partitioning::Folder(path) => Some(dataset_folders::stage(path)?),
+            Partitioning::Folder(path) => match dataset_folders::dataset(path)? {
+                Dataset::Sido(stage) => Some(stage),
+                Dataset::Whole(_) => None,
+            },
             Partitioning::Sido { stage, .. } => Some(stage),
             Partitioning::Whole { .. } => None,
         })
@@ -157,7 +158,7 @@ impl KindBuild {
     /// The lane's dataset folder is refused.
     pub(crate) fn inputs(&self) -> anyhow::Result<Vec<&'static str>> {
         Ok(match self.partitioning {
-            Partitioning::Folder(path) => dataset_folders::stage(path)?.inputs(),
+            Partitioning::Folder(path) => dataset_folders::dataset(path)?.inputs(),
             Partitioning::Sido { stage, .. } => stage.inputs(),
             Partitioning::Whole { stage, .. } => stage.inputs(),
         })
@@ -169,7 +170,7 @@ impl KindBuild {
     /// The lane's dataset folder is refused.
     pub(crate) fn result_checks(&self) -> anyhow::Result<Vec<ResultCheck>> {
         Ok(match self.partitioning {
-            Partitioning::Folder(path) => dataset_folders::stage(path)?.result_checks(),
+            Partitioning::Folder(path) => dataset_folders::dataset(path)?.result_checks(),
             Partitioning::Sido { stage, .. } => stage.result_checks(),
             Partitioning::Whole { stage, .. } => stage.result_checks(),
         })
@@ -206,7 +207,10 @@ pub(crate) async fn run(kind: &KindBuild) -> anyhow::Result<()> {
         return comparison::run(kind, waits).await;
     }
     let built = match kind.partitioning {
-        Partitioning::Folder(path) => run_by_sido(kind, dataset_folders::stage(path)?, true).await,
+        Partitioning::Folder(path) => match dataset_folders::dataset(path)? {
+            Dataset::Sido(stage) => run_by_sido(kind, stage, true).await,
+            Dataset::Whole(stage) => whole::run(kind, stage).await,
+        },
         Partitioning::Sido {
             stage,
             per_sido_commits,

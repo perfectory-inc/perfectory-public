@@ -152,13 +152,13 @@ pub mod building_sub_parcel_stage;
 /// Where a building register unit is served: its building's PNU with evidence, else its own.
 pub mod building_unit_placement;
 /// The industrial-complex catalog in `DuckDB`.
-pub mod complex_catalog_stage;
 /// The connected groups of a graph by its edges (petgraph's union-find).
 pub mod connected_groups;
 /// The dataset folders built into the publisher.
 pub mod dataset_folders;
 /// A dataset folder (`dataset.yaml` and its SQL) as a stage of the parcel kinds' driver.
 pub mod dataset_stage;
+pub mod dataset_whole;
 pub mod intelligence_documents_stage;
 /// The build of one 시도 in parts held by their rows, for every such kind.
 pub mod kind_versions_parts;
@@ -192,7 +192,6 @@ pub mod place_link_stage;
 pub mod record_kind_stage;
 pub mod regulation_zone_stage;
 /// The names text search serves.
-pub mod search_name_stage;
 /// One vintage's unit prices in `DuckDB`, the Spark join they replace.
 pub mod unit_official_price_stage;
 /// The unit price Gold in `DuckDB`.

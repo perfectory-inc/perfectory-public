@@ -246,8 +246,8 @@ fn a_copy_from_before_the_points_is_written_again() -> anyhow::Result<()> {
 #[test]
 fn every_building_number_is_copied_with_its_served_parcel_in_every_part() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
-    connection.execute_batch(&format!(
-        "{} CREATE TABLE serving_road_addresses (pnu VARCHAR, sigungu_code VARCHAR, road_name VARCHAR, \
+    connection.execute_batch(
+        "CREATE TABLE serving_road_addresses (pnu VARCHAR, sigungu_code VARCHAR, road_name VARCHAR, \
            building_main_no INTEGER, building_sub_no INTEGER, underground BOOLEAN); \
          INSERT INTO serving_road_addresses VALUES \
            ('9999910101100010000', '99999', '가상로', 7, 0, false), \
@@ -258,8 +258,7 @@ fn every_building_number_is_copied_with_its_served_parcel_in_every_part() -> any
            (NULL, '99999', '가상로', 5, 0, false); \
          CREATE TABLE served (pnu VARCHAR, place_id VARCHAR); \
          INSERT INTO served VALUES ('9999910101100010000', 'p1'), ('9999920101100020000', 'p2');",
-        foundation_publisher_silver::search_name_stage::ROADS_SQL
-    ))?;
+    )?;
     let parts = code_parts(&connection, "served", "pnu", 7)?;
     assert_eq!(parts, ["9999910", "9999920"]);
     write_roads(&connection, "roads", "served", &parts)?;

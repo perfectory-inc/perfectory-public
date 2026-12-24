@@ -293,11 +293,9 @@ pub(crate) const COURT_AUCTION_BUILD: KindBuild = KindBuild {
 pub(crate) const COMPLEX_CATALOG_BUILD: KindBuild = KindBuild {
     table: "gold.industrial_complex_profile",
     lane: Serves::Table("gold.industrial_complex_profile"),
-    replaced: complex_catalog_stage::REPLACED.as_str(),
+    replaced: "gold.complex_catalog",
     job: "build-complex-catalog-versions",
-    partitioning: Partitioning::Whole {
-        stage: &complex_catalog_stage::CATALOG,
-    },
+    partitioning: Partitioning::Folder("national/industrial-complexes"),
 };
 
 /// The served administrative boundaries: one partition,
@@ -328,13 +326,11 @@ pub(crate) const COMPLEX_BOUNDARY_BUILD: KindBuild = KindBuild {
 /// The names text search serves: one partition, keyed by the name. The search
 /// index's sync reads its appended rows; nothing is replaced, so no takeover compares it.
 pub(crate) const SEARCH_NAME_BUILD: KindBuild = KindBuild {
-    table: search_name_stage::TABLE.as_str(),
-    lane: Serves::Table(search_name_stage::TABLE.as_str()),
-    replaced: search_name_stage::TABLE.as_str(),
+    table: "gold.search_name",
+    lane: Serves::Table("gold.search_name"),
+    replaced: "gold.search_name",
     job: "build-search-name-versions",
-    partitioning: Partitioning::Whole {
-        stage: &search_name_stage::SEARCH_NAMES,
-    },
+    partitioning: Partitioning::Folder("national/search-names"),
 };
 
 /// The places' filter attributes the place list and count read, keyed and cut

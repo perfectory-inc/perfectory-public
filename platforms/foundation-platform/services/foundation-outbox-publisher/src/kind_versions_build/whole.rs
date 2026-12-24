@@ -3,19 +3,20 @@
 //!
 //! The run is the shared one without the 시도: the same plan ([`plan`]: the inputs' pins, a shadow's
 //! replaced build, the base commit), the stage's one-pass build into `built`, the shared diff over the
-//! whole table, the shared result checks and bounds, one file and one commit, the build's tags. A
-//! whole-table lane is not rehearsed: it serves no tiles.
+//! whole table, the shared result checks and bounds, one file and one commit, the build's tags. Its
+//! rehearsal stops at the diff and says which columns it moves.
 
 use std::{path::Path, time::Instant};
 
-use anyhow::{ensure, Context};
+use anyhow::ensure;
 use foundation_publisher_core::code_change;
 use foundation_publisher_silver::{
+    duckdb::Connection,
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     process_memory,
     whole_table_stage::WholeTableStage,
 };
-use serde_json::json;
+use serde_json::{json, Value};
 
 use super::{
     checks::{declared, run_result_checks},
@@ -58,16 +59,11 @@ pub(super) async fn run(
                 ..
             },
     } = plan(kind).await?;
-    ensure!(
-        !rehearsal,
-        "{table} is built whole and serves no tiles: there is no rehearsal of it"
-    );
-    let committer = committer.context("a run that is no rehearsal commits")?;
     let shadow_build = shadow
         .as_ref()
         .map(|shadow| json!({"table": shadow.replaced, "build": shadow.build}));
     let code = crate::gold_versions_commit::code_version()?;
-    if let Some(base) = &base {
+    if let (Some(base), false) = (&base, rehearsal) {
         versions::pin(&catalog, table, base.snapshot_id, &base.pins).await?;
     }
     let moved = base
@@ -75,9 +71,12 @@ pub(super) async fn run(
         .map_or_else(std::collections::BTreeSet::new, |base| {
             versions::moved(base, &pins)
         });
-    if base.as_ref().is_some_and(|base| {
-        moved.is_empty() && !code_change::moved(Some(&base.code_version), &code)
-    }) {
+    if let (Some(committer), true) = (
+        &committer,
+        base.as_ref().is_some_and(|base| {
+            moved.is_empty() && !code_change::moved(Some(&base.code_version), &code)
+        }),
+    ) {
         // A run whose commit stood but whose current table did not follow it: this one brings it.
         committer.follow_current_of(versions_contract).await?;
         write_summary(
@@ -96,7 +95,7 @@ pub(super) async fn run(
     let currents = match currents {
         Ok(currents) => currents,
         Err(why) => {
-            let committer = Some(&committer);
+            let committer = committer.as_ref();
             return held(committer, &[table], &summary_path, kind.job, table, &why).await;
         }
     };
@@ -105,7 +104,10 @@ pub(super) async fn run(
 
     // Compute: the whole table in one pass.
     // Asked before the DuckDB session opens: the session is not `Send` across an await.
-    let shape = committer.table_shape(table).await?;
+    let shape = match &committer {
+        Some(committer) => Some(committer.table_shape(table).await?),
+        None => None,
+    };
     let work = Path::new(&summary_path)
         .parent()
         .filter(|parent| !parent.as_os_str().is_empty())
@@ -146,6 +148,22 @@ pub(super) async fn run(
         refused.is_empty(),
         "{table} breaks the blocking checks {refused:?}: nothing was appended"
     );
+    // A rehearsal stops here: nothing is appended or tagged.
+    let Some((committer, shape)) = committer.zip(shape) else {
+        write_summary(
+            &summary_path,
+            &json!({
+                "job": kind.job, "engine": "duckdb", "table": table, "outcome": "rehearsed",
+                "pins": pins, "code_version": code, "moved_inputs": moved, "rows": built.rows,
+                "diff": diff, "columns_moved": columns_moved(connection, &commit)?,
+                "checks": checks, "duckdb_memory_limit_bytes": memory_limit,
+                "memory_peak_bytes": process_memory::cgroup_peak_bytes(),
+                "seconds": started.elapsed().as_secs_f64(),
+            }),
+        )?;
+        println!("rehearsed {table}: nothing committed");
+        return Ok(());
+    };
     let digests = versions::digests(connection, &commit)?;
     // One file: the table has no partition, and its key names no 시도.
     let files = if diff.keys() > 0 {
@@ -216,4 +234,59 @@ pub(super) async fn run(
         started.elapsed().as_secs_f64()
     );
     Ok(())
+}
+
+/// Of the keys both the build and the head hold, how many differ in each column.
+fn columns_moved(connection: &Connection, commit: &Commit<'_>) -> anyhow::Result<Value> {
+    let key = commit.key()?;
+    let counts = commit
+        .content_columns
+        .iter()
+        .filter(|column| !key.contains(column))
+        .map(|column| {
+            format!("'{column}': count(*) FILTER (WHERE b.{column} IS DISTINCT FROM c.{column})")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let counted: String = connection.query_row(
+        &format!(
+            "SELECT to_json({{{counts}}})::VARCHAR FROM built b JOIN current_rows c USING ({})",
+            key.join(", ")
+        ),
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(serde_json::from_str(&counted)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_rehearsal_names_the_columns_the_build_moves() -> anyhow::Result<()> {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE built AS FROM (VALUES ('a', 'new', 'same'), ('b', NULL, 'same'), \
+               ('added', 'x', 'x')) t(name_id, name, kind); \
+             CREATE TABLE current_rows AS FROM (VALUES ('a', 'old', 'same'), ('b', 'old', 'same'), \
+               ('removed', 'x', 'x')) t(name_id, name, kind);",
+        )?;
+        let commit = Commit {
+            table: lakehouse_domain::GOLD_SEARCH_NAME.table_name,
+            versions: contract("gold.search_name")?,
+            content_columns: vec!["name_id", "name", "kind"],
+            head: Some(1),
+            base: None,
+            version_seq: 2,
+            source_snapshot_id: "1".to_owned(),
+            published_at_utc: "2099-01-01T00:00:00Z".to_owned(),
+            appended_columns: None,
+        };
+        assert_eq!(
+            columns_moved(&connection, &commit)?,
+            json!({"name": 2, "kind": 0})
+        );
+        Ok(())
+    }
 }

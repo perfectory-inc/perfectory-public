@@ -81,54 +81,64 @@ FROM document LEFT JOIN @place_ids@ places USING (pnu) WHERE @targets@";
 /// `dataset.yaml`. The list of its fields is closed: an unknown one is refused.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Definition {
+pub(crate) struct Definition {
     /// The table the dataset writes.
-    table: String,
+    pub(crate) table: String,
     /// The table's row key.
-    key: Vec<String>,
+    pub(crate) key: Vec<String>,
     /// How a run is cut into the parts that carry state.
-    split: Split,
+    pub(crate) split: Split,
     /// Each input by the name the SQL reads it under.
     #[serde(default)]
-    reads: BTreeMap<String, Read>,
+    pub(crate) reads: BTreeMap<String, Read>,
     /// Each table made once, before the parts are cut, by the name the SQL reads it under.
     #[serde(default)]
-    steps: BTreeMap<String, StepDefinition>,
+    pub(crate) steps: BTreeMap<String, StepDefinition>,
     /// The file of the statement that returns the table's own columns.
-    sql: String,
+    pub(crate) sql: String,
     /// The document's fields the provider issues again when a 동 is renumbered
     /// ([`KindVersionsStage::renumbering_reissues`]).
     #[serde(default)]
-    renumbering_reissues: Vec<String>,
+    pub(crate) renumbering_reissues: Vec<String>,
     /// Tables the SQL does not read: the lane's bake does, at the snapshot this table's commit pins, so that what it
     /// bakes together is of one release.
     #[serde(default)]
-    pins: Vec<String>,
+    pub(crate) pins: Vec<String>,
+}
+
+impl Definition {
+    /// # Errors
+    /// The text is no definition, or names a field that is none.
+    pub(crate) fn read(text: &str) -> anyhow::Result<Self> {
+        serde_saphyr::from_str(text).context("dataset.yaml")
+    }
 }
 
 /// The cuts a run knows.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(rename_all = "snake_case")]
-enum Split {
+pub(crate) enum Split {
     /// By 시도, the first two digits of the PNU.
     Sido,
+    /// Not cut: a table no PNU keys, built in one pass ([`crate::dataset_whole`]).
+    Whole,
 }
 
 /// One input: a table's current rows, and the columns the SQL reads of them beside `pnu`. The parcels
 /// are the served ones, by their `pnu` alone.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Read {
+pub(crate) struct Read {
     table: String,
     #[serde(default)]
-    columns: Vec<String>,
+    pub(crate) columns: Vec<String>,
     /// How a table of no parcel (a code list) becomes the one the SQL reads.
-    lookup: Option<LookupDefinition>,
+    pub(crate) lookup: Option<LookupDefinition>,
 }
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct LookupDefinition {
+pub(crate) struct LookupDefinition {
     /// Its key, by the name the parcels' rows also give it, or `parcels` itself ([`LEGAL_DONG_KEY`]): a key whose row
     /// changed names the parcels to build again.
     key: String,
@@ -140,7 +150,7 @@ struct LookupDefinition {
 /// another table. It holds a row once.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct StepDefinition {
+pub(crate) struct StepDefinition {
     /// Each input by the name the step's SQL reads it under: the `columns` named here of a table's current rows, the
     /// whole nation's.
     reads: BTreeMap<String, Read>,
@@ -190,7 +200,7 @@ const PURE_TABLE_FUNCTIONS: [&str; 3] = ["generate_series", "range", "unnest"];
 
 /// Refuses `sql` when it reads anything but `inputs` and its own `WITH` names: a table by its catalog's
 /// name, a file, or a function that opens one. The session it runs in has the lakehouse attached.
-fn reads_only(sql: &str, inputs: &BTreeSet<&str>) -> anyhow::Result<()> {
+pub(crate) fn reads_only(sql: &str, inputs: &BTreeSet<&str>) -> anyhow::Result<()> {
     let parsed: String = open_engine(None, None)?.query_row(
         "SELECT CAST(json_serialize_sql(CAST(? AS VARCHAR)) AS VARCHAR)",
         [sql],
@@ -248,7 +258,7 @@ fn names_in(node: &Value, read: &mut BTreeSet<String>, own: &mut BTreeSet<String
 }
 
 /// Refuses an input name that SQL cannot read as it is or that the driver gives another table.
-fn is_free(name: &str) -> anyhow::Result<()> {
+pub(crate) fn is_free(name: &str) -> anyhow::Result<()> {
     ensure!(
         name.bytes()
             .all(|byte| byte.is_ascii_lowercase() || byte == b'_')
@@ -259,9 +269,22 @@ fn is_free(name: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
+pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableContract> {
     industrial_complex_lakehouse_contract_by_table_name(table)
         .with_context(|| format!("no lakehouse contract for {table}"))
+}
+
+/// The text of the folder's SQL file `wanted`.
+pub(crate) fn folder_file(
+    table: &str,
+    files: &[(&str, &'static str)],
+    wanted: &str,
+) -> anyhow::Result<&'static str> {
+    files
+        .iter()
+        .find(|(file, _)| *file == wanted)
+        .map(|(_, text)| *text)
+        .with_context(|| format!("{table}: the folder has no {wanted}"))
 }
 
 impl DatasetStage {
@@ -276,30 +299,24 @@ impl DatasetStage {
         let Definition {
             table,
             key,
-            split: Split::Sido,
+            split,
             reads,
             steps,
             sql,
             renumbering_reissues,
             pins,
-        } = serde_saphyr::from_str(definition).context("dataset.yaml")?;
+        } = Definition::read(definition)?;
         let contract = contract(&table)?;
         let own_key = contract.current_row_latest().map(|latest| latest.key);
         ensure!(
-            key == ["pnu"] && own_key == Some(&["pnu"]),
+            split == Split::Sido && key == ["pnu"] && own_key == Some(&["pnu"]),
             "{table} is split by 시도, so its key is the parcel's [pnu]: not {key:?}, the contract's is {own_key:?}"
         );
         let section = content_columns(contract)
             .into_iter()
             .find(|column| column.ends_with("_json"))
             .with_context(|| format!("{table} has no document column (*_json)"))?;
-        let file = |wanted: &str| {
-            files
-                .iter()
-                .find(|(file, _)| *file == wanted)
-                .map(|(_, text)| *text)
-                .with_context(|| format!("{table}: the folder has no {wanted}"))
-        };
+        let file = |wanted: &str| folder_file(&table, files, wanted);
         let (mut parcels, mut rows, mut lookups) = (None, Vec::new(), Vec::new());
         for (name, read) in reads {
             is_free(&name)?;
@@ -391,7 +408,7 @@ impl DatasetStage {
 }
 
 /// The table `read` names and the columns it reads, each held by its contract.
-fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'static str>)> {
+pub(crate) fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'static str>)> {
     let source = contract(&read.table)?;
     let columns = read
         .columns
