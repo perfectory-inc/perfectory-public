@@ -985,7 +985,7 @@ pub async fn create(
         };
     match held {
         Ok(Some(false)) => {}
-        // A suspended (휴업) office or business keeps its listings and lists nothing new until it opens again.
+        // A suspended (휴업, an office's 업무정지 too) office or business keeps its listings and lists nothing new until it opens again.
         Ok(Some(true)) => {
             return status(StatusCode::FORBIDDEN, "the office or business is suspended")
         }

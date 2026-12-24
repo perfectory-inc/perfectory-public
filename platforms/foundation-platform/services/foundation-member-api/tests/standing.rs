@@ -1,5 +1,5 @@
 //! The daily standing run on the migrated schema, as the member service's role with its grants, over a synthetic
-//! roster and a fake tax office: an office the roster dropped or holds as 업무정지 ends its memberships, a person the
+//! roster and a fake tax office: an office the roster dropped or holds as 폐업 ends its memberships, one it holds as 휴업 or 업무정지 keeps them, a person the
 //! roster no longer holds at their office ends theirs, an office the roster never held and a reloaded row stay; a
 //! closed business's memberships end, a suspended office or business stays and its membership answer says so, an
 //! unknown number is only counted; a business joined under a broker office's trade name at an open roster office's
@@ -258,7 +258,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         let stays = member(&admin).await?;
         office_member(&admin, "99999-2026-00001", stays, Some(left), "broker").await?;
         office_member(&admin, "99999-2026-00001", m[2], None, "broker").await?;
-        office_member(&admin, "99999-2026-00002", m[3], Some(stopped), "broker").await?;
+        let stopped_office = office_member(&admin, "99999-2026-00002", m[3], Some(stopped), "broker").await?;
         office_member(&admin, "99999-2026-00003", m[4], Some(closed), "broker").await?;
         office_member(&admin, "99999-2026-00004", m[5], None, "broker").await?;
         let resting_office = office_member(&admin, "99999-2026-00005", m[6], Some(resting), "broker").await?;
@@ -294,7 +294,6 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         let ended = BTreeMap::from([
             ("office_closed".to_owned(), 1),
             ("office_gone".to_owned(), 1),
-            ("office_stopped".to_owned(), 1),
         ]);
         assert_eq!(
             report,
@@ -316,18 +315,19 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         .fetch_all(&admin)
         .await?;
         // The representative the roster dropped (m[1]) stays too: the roster is only counted for them.
-        let mut expected = vec![m[0], m[1], m[2], m[5], m[6], m[7], m[8], m[11], stays];
+        let mut expected = vec![m[0], m[1], m[2], m[3], m[5], m[6], m[7], m[8], m[11], stays];
         expected.sort();
         assert_eq!(held, expected);
         assert_eq!(
             count(&admin, "SELECT count(*) FROM member.audit_event WHERE source = 'member' \
                           AND action IN ('brokerage.standing_end', 'business.standing_end')").await?,
-            6
+            5
         );
 
         // A suspended office or business keeps its members, and the membership answer says it is suspended.
         let suspended_of = |answer: Option<serde_json::Value>| answer.and_then(|a| a["suspended"].as_bool());
         assert_eq!(suspended_of(queries.membership(&admin, resting_office, m[6]).await?), Some(true));
+        assert_eq!(suspended_of(queries.membership(&admin, stopped_office, m[3]).await?), Some(true));
         assert_eq!(suspended_of(queries.membership(&admin, open_office, m[0]).await?), Some(false));
         assert_eq!(suspended_of(queries.business_membership(&admin, suspended, m[8]).await?), Some(true));
         assert_eq!(suspended_of(queries.business_membership(&admin, open, m[7]).await?), Some(false));
@@ -354,7 +354,7 @@ async fn the_roster_and_the_tax_office_end_the_memberships_they_no_longer_bear_o
         assert!(check(&runner, &TestTaxOffice, &queries).await.is_err());
         assert_eq!(
             count(&admin, "SELECT count(*) FROM member.brokerage_membership_current WHERE active").await?,
-            6
+            7
         );
         Ok(())
     })
@@ -445,6 +445,16 @@ async fn a_listing_asks_the_tax_office_now_and_goes_on_the_last_standing_when_it
     .await
 }
 
+/// Records what the tax office last answered about a business.
+async fn business_stands(admin: &PgPool, business_id: Uuid, standing: &str) -> TestResult {
+    sqlx::query("INSERT INTO member.business_standing (business_id, standing) VALUES ($1, $2)")
+        .bind(business_id)
+        .bind(standing)
+        .execute(admin)
+        .await?;
+    Ok(())
+}
+
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_members_bear_it_out(
@@ -457,11 +467,12 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
             ("99999-2026-00002", "휴업연장"),
             ("99999-2026-00003", "폐업"),
             ("99999-2026-00005", "영업중"),
+            ("99999-2026-00006", "업무정지"),
         ] {
             roster_office(&admin, first, office, status).await?;
         }
         let mut offices = Vec::new();
-        for office in ["99999-2026-00001", "99999-2026-00002", "99999-2026-00003", "99999-2026-00004", "99999-2026-00005"] {
+        for office in ["99999-2026-00001", "99999-2026-00002", "99999-2026-00003", "99999-2026-00004", "99999-2026-00005", "99999-2026-00006"] {
             offices.push(office_member(&admin, office, member(&admin).await?, None, "broker").await?);
         }
         // Office 5's only member left.
@@ -476,32 +487,31 @@ async fn a_lister_is_open_only_while_the_roster_or_the_tax_office_and_its_member
         .await?;
         let open = business_member(&admin, "9999900001", member(&admin).await?, "nts").await?;
         let suspended = business_member(&admin, "9999900002", member(&admin).await?, "nts").await?;
-        sqlx::query("INSERT INTO member.business_standing (business_id, standing) VALUES ($1, 'suspended')")
-            .bind(suspended)
-            .execute(&admin)
-            .await?;
+        business_stands(&admin, suspended, "suspended").await?;
         let unknown = Uuid::now_v7();
 
         let answer = lister_standing(&runner, &[offices.clone(), vec![unknown]].concat(), &[open, suspended, unknown]).await?;
         let of = |kind: &str, id: Uuid| answer[kind][id.to_string()].as_str().map(str::to_owned);
         let stopped = Some("stopped".to_owned());
         assert_eq!(of("brokerages", offices[0]), Some("open".to_owned()));
-        for id in [offices[1], offices[3], offices[4], unknown] {
+        for id in [offices[1], offices[3], offices[4], offices[5], unknown] {
             assert_eq!(of("brokerages", id), stopped);
         }
         assert_eq!(of("brokerages", offices[2]), Some("closed".to_owned()));
         assert_eq!(of("businesses", open), Some("open".to_owned()));
         assert_eq!(of("businesses", suspended), stopped);
         assert_eq!(of("businesses", unknown), stopped);
-        sqlx::query("INSERT INTO member.business_standing (business_id, standing) VALUES ($1, 'closed')")
-            .bind(suspended)
-            .execute(&admin)
-            .await?;
+        business_stands(&admin, suspended, "closed").await?;
         let answer = lister_standing(&runner, &[], &[suspended]).await?;
         assert_eq!(answer["businesses"][suspended.to_string()], "closed");
         // An office one load left out is stopped, two in a row closed; one held under another district now is not closed.
         let of_first = |answer: serde_json::Value| answer["brokerages"][offices[0].to_string()].clone();
         let second = load(&admin).await?;
+        // The 업무정지 over, the office is open again with the members it had.
+        retire(&admin, "real_estate_broker_office", "99999-2026-00006", second).await?;
+        roster_office(&admin, second, "99999-2026-00006", "영업중").await?;
+        let reopened = lister_standing(&runner, &[offices[5]], &[]).await?;
+        assert_eq!(reopened["brokerages"][offices[5].to_string()], "open");
         retire(&admin, "real_estate_broker_office", "99999-2026-00001", second).await?;
         assert_eq!(of_first(lister_standing(&runner, &offices, &[]).await?), "stopped");
         let third = load(&admin).await?;

@@ -324,6 +324,15 @@ async fn a_listing_is_drafted_by_its_owner_published_by_a_reviewer_and_every_wri
             .await;
         let resting = format!("/v1/listings?business_id={resting}");
         assert_eq!(ask(&app, Method::POST, &resting, owner_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
+        // Nor does an office the roster holds suspended (휴업, 업무정지), whose members stay.
+        let halted = Uuid::now_v7();
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/brokerages/{halted}/members/{owner}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "brokerage_id": halted, "role": "broker", "suspended": true })))
+            .mount(&members)
+            .await;
+        let halted = format!("/v1/listings?brokerage_id={halted}");
+        assert_eq!(ask(&app, Method::POST, &halted, owner_t, None, Some(&fields())).await?.0, StatusCode::FORBIDDEN);
         // A business the daily run last held open but the tax office, asked as it lists, holds closed lists nothing.
         let shut = Uuid::now_v7();
         represents(&members, shut, owner).await;
