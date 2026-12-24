@@ -226,4 +226,14 @@ impl Month {
 }
 
 #[cfg(test)]
+pub fn with_key(
+    spec: &Spec,
+    dataset: &Dataset,
+    regions: &Regions,
+    key: &str,
+) -> anyhow::Result<Box<dyn Source>> {
+    Ok(Box::new(Kind::of(spec, dataset, regions, key)?))
+}
+
+#[cfg(test)]
 mod tests;
