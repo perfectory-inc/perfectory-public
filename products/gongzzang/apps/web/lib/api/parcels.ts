@@ -81,19 +81,14 @@ export function parcelAddress(pnu: string, dong: string | undefined, mountain: s
   return dong ? `${dong} ${jibun}` : jibun;
 }
 
-/** Raised when the current serving generation holds no document for this parcel. */
-export class ParcelNotServedError extends Error {
-  constructor(pnu: string) {
-    super(`parcel ${pnu} is not in the current serving generation`);
-    this.name = "ParcelNotServedError";
-  }
-}
-
-export async function fetchParcel(pnu: string, signal?: AbortSignal): Promise<ParcelDocument> {
+/** A parcel with no document yet is null: an answer, not a failure. */
+export async function fetchParcel(
+  pnu: string,
+  signal?: AbortSignal,
+): Promise<ParcelDocument | null> {
   const url = `${env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL}/v1/parcels/by-pnu/${encodeURIComponent(pnu)}`;
   const body = await edgeDocument("parcel", url, signal);
-  if (body === undefined) throw new ParcelNotServedError(pnu);
-  return parseParcelDocument(body);
+  return body === undefined ? null : parseParcelDocument(body);
 }
 
 /** The parcel panel's summary read, under its key: one fetch for every screen that shows the parcel. */

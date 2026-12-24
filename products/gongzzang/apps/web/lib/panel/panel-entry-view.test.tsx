@@ -1,9 +1,11 @@
 // apps/web/lib/panel/panel-entry-view.test.tsx
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
+import ky from "ky";
 import { NextIntlClientProvider } from "next-intl";
 import type React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fetchParcel } from "@/lib/api/parcels";
 import messages from "@/lib/i18n/ko.json";
 import { PanelEntryView } from "./panel-entry-view";
 import { _resetRegistryForTests, defineKind, defineView } from "./registry";
@@ -23,6 +25,7 @@ afterEach(() => {
   _resetRegistryForTests();
   vi.clearAllMocks();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const ThrowingComponent = () => {
@@ -123,5 +126,37 @@ describe("PanelEntryView error handling", () => {
     // The error's own words are ours, not the reader's.
     expect(screen.queryByText(/panel fetch failed/)).not.toBeInTheDocument();
     expect(screen.queryByText("registry view rendered")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [404, "status", messages.panels.parcel.empty, 0],
+    [503, "alert", messages.queryState.server, 1],
+  ])(
+    "tells a parcel that has no document from a failure: %i",
+    async (status, role, said, again) => {
+      vi.stubGlobal("fetch", async () => new Response(null, { status }));
+      makeRegistry({ summaryFetcher: fetchParcel as never });
+      renderWithQuery(
+        <PanelEntryView entry={{ kind: "parcel", id: "9999900501107370000", view: "summary" }} />,
+      );
+      await waitFor(() => expect(screen.getByRole(role)).toHaveTextContent(said));
+      expect(screen.queryAllByRole("button", { name: messages.queryState.again })).toHaveLength(
+        again,
+      );
+    },
+  );
+
+  it("does not offer to ask again for what our server says is not there", async () => {
+    vi.stubGlobal("fetch", async () => new Response(null, { status: 404 }));
+    makeRegistry({
+      summaryFetcher: () => ky.get("https://api.example.test/", { retry: 0 }).json(),
+    });
+    renderWithQuery(
+      <PanelEntryView entry={{ kind: "parcel", id: "9999900501107370000", view: "summary" }} />,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent(messages.queryState.missing),
+    );
+    expect(screen.queryByRole("button")).toBeNull();
   });
 });

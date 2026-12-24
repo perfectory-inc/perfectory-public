@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
-  BuildingNotServedError,
   BuildingWithheldError,
   EdgeBuildingProfileSchema,
   EdgeUnitSchema,
@@ -138,13 +137,13 @@ describe("building edge transport", () => {
     );
   });
 
-  it("turns 404 into a typed not-served error and propagates outages", async () => {
+  it("reads 404 as no building and propagates outages", async () => {
     const fetcher = vi
       .fn()
       .mockResolvedValueOnce(new Response(null, { status: 404 }))
       .mockResolvedValueOnce(new Response(null, { status: 503 }));
     vi.stubGlobal("fetch", fetcher);
-    await expect(fetchBuildingProfile(pnu)).rejects.toBeInstanceOf(BuildingNotServedError);
+    expect(await fetchBuildingProfile(pnu)).toEqual({ buildings: [], unlinked_units: [] });
     await expect(fetchBuildingProfile(pnu)).rejects.toThrow("503");
   });
 

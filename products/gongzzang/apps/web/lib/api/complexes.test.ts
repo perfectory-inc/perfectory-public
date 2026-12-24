@@ -56,17 +56,15 @@ describe("fetchComplex", () => {
       "https://profiles.example.test/v1/industrial-complexes/index/current.json",
       "https://profiles.example.test/v1/industrial-complexes/profile/0196e7e0-3c20-5000-9000-000000000001.json",
     ]);
-    expect(info.lakehouse_complex_id).toBe(ID);
-    expect(info.area_m2).toBe(297_986);
-    expect(info.development_progress_percent).toBe("0.00");
-    expect(info.management_agency_name).toBeNull();
+    expect(info?.lakehouse_complex_id).toBe(ID);
+    expect(info?.area_m2).toBe(297_986);
+    expect(info?.development_progress_percent).toBe("0.00");
+    expect(info?.management_agency_name).toBeNull();
   });
 
-  it("fails for a complex the index does not list", async () => {
+  it("reads a complex the index does not list as none", async () => {
     vi.stubGlobal("fetch", async () => Response.json(index));
-    await expect(fetchComplex("0196e7e0-3c20-5000-8000-000000000009")).rejects.toThrow(
-      "not in the index",
-    );
+    expect(await fetchComplex("0196e7e0-3c20-5000-8000-000000000009")).toBeNull();
   });
 });
 

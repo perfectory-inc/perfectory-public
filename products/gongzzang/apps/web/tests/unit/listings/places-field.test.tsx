@@ -87,7 +87,9 @@ async function choose(buildings: () => Response): Promise<HTMLInputElement> {
     return found ? Response.json(found[1]) : new Response(null, { status: 404 });
   });
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
       <NextIntlClientProvider locale="ko" messages={{ ...koMessages, ...listings }}>
         <Form />
       </NextIntlClientProvider>

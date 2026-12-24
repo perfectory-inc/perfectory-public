@@ -9,11 +9,7 @@ import { AssetOptions } from "@/components/listings/asset-options";
 import { SearchBox } from "@/components/listings/search-box";
 import { Facts } from "@/components/panels/facts";
 import { useBuildingWords } from "@/components/panels/parcel/building-words";
-import {
-  askedOnce,
-  parcelBuildingsQuery,
-  registeredBuildings,
-} from "@/components/panels/parcel/queries";
+import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
 import type { Building } from "@/lib/api/buildings";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { type Asset, type AssetType, optionsOf, withOptions } from "@/lib/listings/asset-fields";
@@ -118,6 +114,7 @@ function ChosenPlace({
   const parcel = useQuery(parcelQuery(pnu));
   const dong = parcel.data?.legal_dong;
   const address = dong ? parcelAddress(pnu, dong.name, mountain) : label;
+  const state = parcel.isPending ? "loading" : parcel.isError ? "unread" : "missing";
   const land = parcel.data?.characteristics;
   const facts = [land?.area_m2 ? formatArea(land.area_m2) : null, land?.land_category].filter(
     (fact) => typeof fact === "string",
@@ -126,16 +123,10 @@ function ChosenPlace({
     <li className="flex flex-col gap-3 rounded-md border border-hairline bg-surface-soft p-3.5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 text-body-sm">
-          <p className="font-medium text-ink">
-            {address ?? t(parcel.isPending ? "loading" : "unread")}
-          </p>
+          <p className="font-medium text-ink">{address ?? t(state)}</p>
           {address && (
             <p className="text-muted">
-              {facts.length > 0 ? (
-                <Facts of={facts} />
-              ) : (
-                t(parcel.isPending ? "loadingFacts" : "noFacts")
-              )}
+              {facts.length > 0 ? <Facts of={facts} /> : t(`${state}Facts`)}
             </p>
           )}
           {main && <p className="text-muted">{t("main")}</p>}
@@ -150,7 +141,7 @@ function ChosenPlace({
           variant="ghost"
           size="icon"
           className="shrink-0"
-          aria-label={t("remove", { address: address ?? t("unread") })}
+          aria-label={t("remove", { address: address ?? t(state) })}
           onClick={onRemove}
         >
           <X className="size-4" aria-hidden="true" />
@@ -192,8 +183,8 @@ function Buildings({
   const t = useTranslations("listingForm.parcels.buildings");
   const words = useBuildingWords();
   const { pnu, assets } = place;
-  const read = useQuery({ ...parcelBuildingsQuery(pnu), retry: askedOnce });
-  const registered = registeredBuildings(read);
+  const read = useQuery(parcelBuildingsQuery(pnu));
+  const registered = read.data?.buildings;
   // What was written of a building taken off, for when it is put back.
   const taken = useRef(new Map<string, Asset>());
 

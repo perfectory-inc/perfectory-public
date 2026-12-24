@@ -97,13 +97,8 @@ export const EdgeBuildingPageSchema = z.object({
 
 export type EdgeBuildingPage = z.infer<typeof EdgeBuildingPageSchema>;
 
-/** A valid parcel can have no building object in the currently published generation. */
-export class BuildingNotServedError extends Error {
-  constructor(readonly pnu: string) {
-    super(`buildings for parcel ${pnu} are not in the current serving generation`);
-    this.name = "BuildingNotServedError";
-  }
-}
+/** What a parcel's building document says stands on it. */
+export type ParcelBuildings = Pick<EdgeBuildingProfile, "buildings" | "unlinked_units">;
 
 /** The parcel's building document is too large to serve; the bake named why. */
 export class BuildingWithheldError extends Error {
@@ -116,12 +111,10 @@ export class BuildingWithheldError extends Error {
   }
 }
 
-async function fetchEdge(pnu: string, page: number, signal?: AbortSignal): Promise<unknown> {
+function fetchEdge(pnu: string, page: number, signal?: AbortSignal): Promise<unknown> {
   const path = page === 1 ? pnu : `${pnu}/${page}`;
   const url = `${env.NEXT_PUBLIC_BUILDING_EDGE_BASE_URL}/v1/buildings/by-pnu/${path}?schema=2`;
-  const body = await edgeDocument("building", url, signal);
-  if (body === undefined) throw new BuildingNotServedError(pnu);
-  return body;
+  return edgeDocument("building", url, signal);
 }
 
 /**
@@ -169,12 +162,14 @@ export function joinBuildingPages(pnu: string, pages: EdgeBuildingPage[]): EdgeB
   };
 }
 
+/** A parcel the register names no building on has no document: none, not a failure. */
 export async function fetchBuildingProfile(
   pnu: string,
   signal?: AbortSignal,
-): Promise<EdgeBuildingProfile> {
+): Promise<ParcelBuildings> {
   PnuSchema.parse(pnu);
   const body = await fetchEdge(pnu, 1, signal);
+  if (body === undefined) return { buildings: [], unlinked_units: [] };
   const paged =
     (body as { schema_version?: unknown } | null)?.schema_version === PAGE_SCHEMA_VERSION;
   if (!paged) {

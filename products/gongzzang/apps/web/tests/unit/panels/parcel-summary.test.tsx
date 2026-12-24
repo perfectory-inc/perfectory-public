@@ -135,10 +135,11 @@ describe("parcel panel header", () => {
     expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("다다동 12-3");
   });
 
-  it("shows the legal dong code, never an invented name, until the document names it", () => {
+  it("leaves out the dong the document does not name, and never shows its code", () => {
     renderPanel(parcel());
-    expect(screen.getByText("법정동코드 9999900000")).toBeTruthy();
-    expect(screen.getByRole("heading", { level: 2 }).textContent).toBe("12-3");
+    const heading = screen.getByRole("heading", { level: 2 });
+    expect(heading.textContent).toBe("12-3");
+    expect(heading.parentElement?.textContent).toBe("12-3");
   });
 });
 
