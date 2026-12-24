@@ -81,6 +81,7 @@ services:
     image: e2e-zitadel:local
     command: [start, --masterkeyFromEnv, --tlsMode, external]
     environment: *zitadel
+    env_file: ["${RUN}/hasher.env"]
     healthcheck: { test: [CMD, /app/zitadel, ready], interval: 3s, retries: 60 }
   zitadel-init:
     <<: *service
@@ -123,6 +124,7 @@ services:
         tofu apply -input=false -no-color -auto-approve -target=zitadel_org.members
         tofu apply -input=false -no-color -auto-approve -exclude=terraform_data.console_sign_in_proof -exclude=terraform_data.smtp_test
         tofu output -json results > /results/results.json; tofu output -json member_link > /results/member_link.json
+        tofu output -json member_import > /results/member_import.json
 
   login:
     <<: *service
@@ -229,6 +231,28 @@ services:
       FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CLIENTS: ${SIGN_IN_CLIENTS:-}
       FOUNDATION_PLATFORM_MEMBER_API_SIGN_IN_CALLER: ${SECRET}
       FOUNDATION_PLATFORM_MEMBER_API_SYNTHETIC: ${SYNTHETIC:-}
+      DATA_GO_KR_SERVICE_KEY: ${SECRET:?run.sh sets it}
+  # The old members' import (infra/aws/member-import.tf), over the old databases run.sh makes.
+  member-import:
+    <<: *service
+    profiles: [once]
+    image: e2e-code-location:local
+    command: [/opt/foundation-platform/release/foundation-member-api, import-gongzzang]
+    environment:
+      <<: [*trust, *aws]
+      ZITADEL_URL: http://zitadel:8080
+      ISSUER_HOST: ${ISSUER_HOST}
+      ZITADEL_TOKEN: ${MEMBER_IMPORT_TOKEN:?run.sh sets it}
+      ZITADEL_ORGANIZATION: ${MEMBER_ORG_ID:-}
+      FOUNDATION_PLATFORM_MEMBER_IMPORT_SOURCE_DATABASE_URL: postgres://${DB_ADMIN}:${SECRET}@db:5432/old_service?sslmode=require
+      FOUNDATION_PLATFORM_MEMBER_IMPORT_LOGINS_DATABASE_URL: postgres://${DB_ADMIN}:${SECRET}@db:5432/old_logins?sslmode=require
+      FOUNDATION_PLATFORM_MEMBER_IMPORT_DATABASE_URL: postgres://foundation_member_import@db:5432/foundation?sslmode=require
+      PGPASSWORD: ${SECRET:?run.sh sets it}
+      FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEY: ${CONTACT_KEY:?run.sh sets it}
+      FOUNDATION_PLATFORM_MEMBER_API_LOOKUP_KEY: ${LOOKUP_KEY:?run.sh sets it}
+      FOUNDATION_PLATFORM_MEMBER_API_CONTACT_KEYS: s3://${MEMBER_KEYS_BUCKET}/members/
+      FOUNDATION_PLATFORM_MEMBER_API_PAPERS: s3://${MEMBER_PAPERS_BUCKET}/papers/
+      FOUNDATION_PLATFORM_MEMBER_API_ERASURE_LEDGER: s3://${LEDGER_BUCKET}/erasure/
       DATA_GO_KR_SERVICE_KEY: ${SECRET:?run.sh sets it}
   listing-api:
     <<: *service

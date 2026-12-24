@@ -4,8 +4,9 @@
 //! restored for the run (`config/gongzzang-member-import.contract.json`).
 //!
 //! Each active old member becomes a Zitadel user whose id is the old user id's digits (so a second run finds the same
-//! user, and the erasure run takes it as a subject), with no password and an unverified e-mail whose code is not sent:
-//! the first sign-in verifies it. In the store they become a person with a sealed contact and the HMAC of their CI.
+//! user, and the erasure run takes it as a subject), with the password and the confirmed e-mail of their old login (see
+//! [`crate::import_logins`]), so they sign in as before and get no mail; an e-mail the old login never confirmed is
+//! confirmed at the first sign-in. A user already there keeps the password they have. In the store they become a person with a sealed contact and the HMAC of their CI.
 //! One person (one CI) is one member, their other accounts kept as merged into it; an e-mail is one member's, and another who gave it goes without (see [`settle`]).
 //! Consents are not moved: the sign-up asks again. Their offices follow without verifying again (see
 //! [`import_offices`]), the old listings they wrote become theirs (see [`crate::import_listings`]), and their document
@@ -30,6 +31,7 @@ use uuid::Uuid;
 use crate::{
     business::{self, BusinessStatus, NtsRegistry, Registered, NTS_VALIDATE_URL},
     erasure::{self, ErasureLedger},
+    import_logins::{OldLogin, Password},
     office::{ineligible, role},
     papers::{open::Opener, Papers, S3Papers},
     roster::PgRealEstateBrokerRoster,
@@ -56,6 +58,8 @@ pub struct OldMember {
     pub ci: Option<(String, DateTime<Utc>)>,
     /// When the old service last changed them: whose record is newest among one person's.
     pub last_active: Option<DateTime<Utc>>,
+    /// Their old login.
+    pub login: OldLogin,
 }
 
 /// The domain of the e-mail Zitadel is given for a member made without one (it requires one): reserved, never
@@ -143,18 +147,28 @@ impl Directory for ZitadelDirectory {
             |email| (email.to_owned(), email.to_owned()),
         );
         let encode = |value: &str| base64::engine::general_purpose::STANDARD.encode(value);
-        let body = json!({
+        let confirmed =
+            email.is_some() && email.map(str::to_lowercase) == member.login.confirmed_email;
+        let mut body = json!({
             "userId": user_id,
             "username": username,
             "organization": { "orgId": self.organization },
             "profile": { "givenName": given, "familyName": family, "displayName": name },
-            // The code comes back to us and is dropped: no mail goes out until the member signs in.
-            "email": { "email": address, "returnCode": {} },
+            "email": { "email": address },
             "metadata": [
                 { "key": "source", "value": encode(&self.source) },
                 { "key": "gongzzang_user", "value": encode(&member.user_id.to_string()) },
             ],
         });
+        if confirmed {
+            body["email"]["isVerified"] = json!(true);
+        } else {
+            // The code comes back to us and is dropped: no mail goes out until the member signs in.
+            body["email"]["returnCode"] = json!({});
+        }
+        if let Password::Hash(hash) = &member.login.password {
+            body["hashedPassword"] = json!({ "hash": hash, "changeRequired": false });
+        }
         let response = self
             .api
             .request(reqwest::Method::POST, "/v2/users/human")
@@ -178,7 +192,16 @@ impl Directory for ZitadelDirectory {
                     status => bail!("Zitadel refused GetUserByID: HTTP {status}"),
                 }
             }
-            400 if email.is_some() => Ok(false),
+            400 => {
+                // Every refusal of a hash is Zitadel's crypto package's, whose ids begin so (internal/crypto/passwap.go,
+                // v4.23.2): a verifier or a limit of the login server's own settings, which the next member would meet too.
+                ensure!(
+                    !response.text().await?.contains("CRYPT-"),
+                    "Zitadel does not take an old password's form: its verifiers or their limits (identity.tf)"
+                );
+                ensure!(email.is_some(), "Zitadel refused AddHumanUser: HTTP 400");
+                Ok(false)
+            }
             status => bail!("Zitadel refused AddHumanUser: HTTP {status}"),
         }
     }
@@ -204,6 +227,8 @@ pub struct Report {
     pub skipped: BTreeMap<String, u64>,
     /// Members read back and found as the copy holds them.
     pub compared: u64,
+    /// Of the members made this run, those whose old password came with them.
+    pub passwords: u64,
     /// Members held without a CI (the old service never verified them): they verify once at their next sign-in.
     pub no_ci: u64,
     /// Office memberships of brokers this run added, by the roster.
@@ -228,6 +253,9 @@ pub struct ImportSettings {
     /// The restored copy of the old Gongzzang database (its members' database).
     #[arg(long = "source-database-url", env = "FOUNDATION_PLATFORM_MEMBER_IMPORT_SOURCE_DATABASE_URL", value_parser = non_blank)]
     pub source_database_url: String,
+    /// The restored copy of the old login server's (Keycloak's) database.
+    #[arg(long = "logins-database-url", env = "FOUNDATION_PLATFORM_MEMBER_IMPORT_LOGINS_DATABASE_URL", value_parser = non_blank)]
+    pub logins_database_url: String,
     /// The member store, as the import's role.
     #[arg(long = "database-url", env = "FOUNDATION_PLATFORM_MEMBER_IMPORT_DATABASE_URL", value_parser = non_blank)]
     pub database_url: String,
@@ -390,6 +418,7 @@ pub async fn read_members(source: &PgPool, contract: &Value) -> anyhow::Result<V
                 phone: phone.filter(|phone| !phone_digits(phone).is_empty()),
                 ci: ci.zip(verified_at),
                 last_active,
+                login: OldLogin::default(),
             },
         )
         .collect())
@@ -705,6 +734,11 @@ pub async fn import(
         } else {
             create(&mut tx, vault, member, email, &sub).await?;
             report.imported += 1;
+            match &member.login.password {
+                Password::Hash(_) => report.passwords += 1,
+                Password::None => {}
+                Password::Unread(kind) => skip(&mut report, &format!("password:{kind}")),
+            }
             true
         };
         tx.commit().await?;
@@ -1200,11 +1234,21 @@ pub async fn run(settings: &ImportSettings) -> anyhow::Result<Report> {
         .await
         .context("the restored copy does not connect")?;
     check_columns(&source, &contract).await?;
-    let members = read_members(&source, &contract).await?;
+    let mut members = read_members(&source, &contract).await?;
     let offices = read_offices(&source).await?;
     let documents = crate::import_documents::read_documents(&source).await?;
     let listings = crate::import_listings::read_listings(&source).await?;
     source.close().await;
+    let copy = PgPoolOptions::new()
+        .max_connections(1)
+        .connect(&settings.logins_database_url)
+        .await
+        .context("the restored copy of the old logins does not connect")?;
+    let mut logins = crate::import_logins::read_logins(&copy, &contract).await?;
+    copy.close().await;
+    for member in &mut members {
+        member.login = logins.remove(&member.user_id).unwrap_or_default();
+    }
     let pool = PgPoolOptions::new()
         // A one-off task's share of the connection budget (database.connection_budget one_off).
         .max_connections(1)
@@ -1270,6 +1314,7 @@ mod tests {
             phone: None,
             ci: Some((ci.to_owned(), chrono::DateTime::UNIX_EPOCH)),
             last_active: chrono::DateTime::from_timestamp(i64::from(day) * 86_400, 0),
+            login: super::OldLogin::default(),
         }
     }
 

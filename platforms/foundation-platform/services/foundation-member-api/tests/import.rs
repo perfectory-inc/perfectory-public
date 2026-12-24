@@ -30,6 +30,7 @@ use foundation_member_api::{
     import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
     import_documents::{self, import_documents, DocumentFolders, OldDocument, OldFiles, Tools},
     import_listings::{import_listings, read_listings, OldListing, Owners},
+    import_logins::OldLogin,
     papers::Area,
     vault::{phone_digits, Vault},
 };
@@ -114,6 +115,7 @@ fn person(n: u128, active: bool, email: Option<&str>, ci: u32, day: u32) -> OldM
             Utc.with_ymd_and_hms(2099, 1, 1, 0, 0, 0).unwrap(),
         )),
         last_active: Some(Utc.with_ymd_and_hms(2099, 1, day, 0, 0, 0).unwrap()),
+        login: OldLogin::default(),
     }
 }
 
@@ -128,6 +130,7 @@ const fn counted(imported: u64, changed: u64, unchanged: u64, left: u64, compare
         email_dropped: 2,
         skipped: BTreeMap::new(),
         compared,
+        passwords: 0,
         no_ci: 0,
         brokerages: 0,
         businesses: 0,

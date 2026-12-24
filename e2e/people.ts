@@ -28,11 +28,16 @@ export const test = base.extend<{ policy: undefined }>({
 });
 
 /** Signs the member in through the site's own screen, which then opens `returnTo`. */
-export async function signIn(page: Page, returnTo: string): Promise<void> {
+export async function signIn(
+  page: Page,
+  returnTo: string,
+  login = setting("MEMBER_LOGIN"),
+  password = setting("PASSWORD"),
+): Promise<void> {
   await page.goto(`/login?returnTo=${returnTo}`);
   await page.getByRole("button", { name: "로그인" }).click();
-  await page.locator("#login-name").fill(setting("MEMBER_LOGIN"));
-  await page.locator("#login-password").fill(setting("PASSWORD"));
+  await page.locator("#login-name").fill(login);
+  await page.locator("#login-password").fill(password);
   await page.locator("form", { has: page.locator("#login-password") }).getByRole("button").click();
   await page.waitForURL((url) => url.pathname === returnTo);
 }
