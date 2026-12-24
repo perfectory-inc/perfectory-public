@@ -151,19 +151,15 @@
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
-      "source_policy_id": "gongzzang.api_proxy.listing_newest",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
       "source_policy_id": "gongzzang.api_proxy.listings_collection_read",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
-      "source_policy_id": "gongzzang.api_proxy.listing_read",
+      "source_policy_id": "gongzzang.api_proxy.listing_tile",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
-      "source_policy_id": "gongzzang.api_proxy.listing_shown_photos",
+      "source_policy_id": "gongzzang.api_proxy.listing_read",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {
@@ -176,10 +172,6 @@
     },
     {
       "source_policy_id": "gongzzang.api_proxy.listing_photo_confirm",
-      "reason": "key_strategy_not_representable_in_wafv2"
-    },
-    {
-      "source_policy_id": "gongzzang.api_proxy.listing_mine",
       "reason": "key_strategy_not_representable_in_wafv2"
     },
     {

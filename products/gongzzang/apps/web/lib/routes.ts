@@ -89,6 +89,7 @@ export const API = {
   },
   proxy: {
     base: API_PROXY_BASE,
+    listings: `${API_PROXY_BASE}/listings`,
   },
 } as const;
 

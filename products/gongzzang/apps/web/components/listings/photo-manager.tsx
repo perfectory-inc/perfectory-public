@@ -13,13 +13,9 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
 
-import { refusalOf } from "@/lib/api/refusal";
+import { refusalDetail } from "@/lib/api/refusal";
 import { uploadPhoto } from "@/lib/listings/photos";
 import { usePhotoAccept, withoutHeic } from "@/lib/media/heic";
-
-/** The platform's reasons a photo is not taken, each said in our words (`listingForm.photos.refused`). */
-const REFUSED = ["photo_type", "photo_size", "photos_a_day"] as const;
-const MEGABYTE = 1024 * 1024;
 
 export interface ListingPhoto {
   key: string;
@@ -63,13 +59,8 @@ export function PhotoManager({
           added.push({ key, src: URL.createObjectURL(photo) });
         }
       } catch (error) {
-        const said = refusalOf(error);
-        const reason = REFUSED.find((known) => known === said.reason);
-        const most = Number(said.most);
         toast.error(t("uploadError", { name: file.name }), {
-          description:
-            reason &&
-            t(`refused.${reason}`, { most: reason === "photo_size" ? most / MEGABYTE : most }),
+          description: refusalDetail(error, "") || undefined,
         });
       }
       setUploading((left) => left - 1);

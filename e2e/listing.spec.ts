@@ -78,19 +78,18 @@ async function picture(page: Page): Promise<{ name: string; mimeType: string; bu
   return { name: "photo.jpg", mimeType: "image/jpeg", buffer: await page.screenshot({ type: "jpeg" }) };
 }
 
-/** Picks `file` as the listing's photo, which the listing service refuses with `status` and `why`. */
+/** Picks `file` as the listing's photo, which the listing service refuses with `status`, in words the screen shows. */
 async function refusedPhoto(
   page: Page,
   file: Parameters<ReturnType<Page["locator"]>["setInputFiles"]>[0],
   status: number,
-  why: string,
   says: string,
 ): Promise<void> {
   const answered = page.waitForResponse((response) => response.url().endsWith("/listings/photos"));
   await page.locator('input[type="file"]').setInputFiles(file);
   const answer = await answered;
   expect(answer.status()).toBe(status);
-  expect((await answer.json()).detail).toBe(why);
+  expect((await answer.json()).detail).toContain(says);
   await expect(page.getByText("올리지 못했어요").last()).toBeVisible();
   await expect(page.getByText(says).last()).toBeVisible();
 }
@@ -144,27 +143,21 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     const file = openSync(tooLarge, "w");
     ftruncateSync(file, most + 1);
     closeSync(file);
-    await refusedPhoto(member, tooLarge, 422, `a photo is 1 to ${most} bytes`, `${most / 1024 / 1024}MB까지`);
+    await refusedPhoto(member, tooLarge, 422, `${most / 1024 / 1024}MB까지`);
     await member.locator('input[type="file"]').setInputFiles(await picture(member));
     await expect(member.getByAltText("매물 사진 1")).toBeVisible();
     // The seed left the member one upload for the day, and that was it.
-    const aDay = setting("PHOTOS_A_DAY");
-    await refusedPhoto(
-      member,
-      await picture(member),
-      429,
-      `a member uploads at most ${aDay} photos a day`,
-      `${Number(aDay).toLocaleString("ko-KR")}장까지`,
-    );
+    await refusedPhoto(member, await picture(member), 429, `${setting("PHOTOS_A_DAY")}장까지`);
     await expect(member.getByAltText("매물 사진 2")).toHaveCount(0);
-    // Nothing here is refused for its business, so one refusal stands in: its reason is what the screen says.
+    // Nothing here is refused for its business, so one refusal stands in: its words are what the screen says.
+    const closed = "사무소나 사업자가 영업 중이 아니어서 매물을 올릴 수 없습니다.";
     await member.route(
       (url) => url.pathname === "/api/proxy/listings",
-      (route) => route.fulfill({ status: 409, json: { reason: "business_closed" } }),
+      (route) => route.fulfill({ status: 409, json: { code: "organization_not_open", detail: closed } }),
       { times: 1 },
     );
     await member.getByRole("button", { name: "매물 등록" }).click();
-    await expect(member.getByText("국세청에 폐업으로 나와 매물을 올릴 수 없어요")).toBeVisible();
+    await expect(member.getByText(closed)).toBeVisible();
     await member.getByRole("button", { name: "매물 등록" }).click();
     // A direct listing asks for its deed as soon as it is saved, and is saved even when that waits.
     await member.getByRole("dialog").getByRole("button", { name: "나중에" }).first().click();

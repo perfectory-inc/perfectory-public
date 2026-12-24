@@ -1,12 +1,10 @@
 "use client";
 
 /**
- * What a member does with a listing besides editing it: an office's draft is published at once (the broker answers for
- * it), a direct one goes to review with its title deed (and each other owner's power of attorney and seal
- * certificate) for staff to check ownership, and one in any other status but closed is closed: taken off the public list, or
- * given up before it ever was on it. The platform's lifecycle decides which applies (its transitions `publish`, `submit`
- * and `close`); a rejection is edited into a draft first. After a
- * transition the owner's reads are fetched again.
+ * What a member does with a listing besides editing it: an office's change goes out at once (the broker answers for
+ * it), a direct one goes to review with its title deed (and each other owner's power of attorney and seal certificate)
+ * for staff to check ownership. A change can be called back from review or given up, and a listing that is out is
+ * closed, for a reason. After a step the owner's reads are fetched again.
  */
 
 import {
@@ -17,73 +15,79 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
+  RadioChip,
+  RadioChips,
 } from "@gongzzang/ui";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { isHTTPError } from "ky";
 import { useTranslations } from "next-intl";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { toast } from "sonner";
 
-import { listingRefusal } from "@/components/listings/listing-form";
 import { type AgentPaper, AgentPapers } from "@/components/organizations/agent-papers";
 import { PaperUpload } from "@/components/organizations/paper-upload";
+import { refusalDetail } from "@/lib/api/refusal";
 import {
   actOnListing,
+  type CloseReason,
+  type ListingState,
   type MemberAction,
   MY_LISTINGS_KEY,
+  type MyListing,
   newestListingKey,
 } from "@/lib/listings/mutations";
-import type { Listing } from "@/lib/listings/platform";
 
-/** What a draft does next. */
-function nextOf(listing: Listing): "publish" | "submit" | null {
-  if (listing.status !== "draft") return null;
+/** What a change does next. */
+function nextOf({ listing, state }: MyListing): "publish" | "submit" | null {
+  if (state.revision !== "draft") return null;
   return listing.transaction_method === "brokerage" ? "publish" : "submit";
 }
 
-/** The words of a close: off the public list, or, for one never published, its review called off or its draft given up. */
-function closeOf(listing: Listing): "close" | "withdraw" | "discard" | null {
-  if (listing.status === "closed") return null;
-  if (listing.published_at) return "close";
-  return listing.status === "in_review" ? "withdraw" : "discard";
+/** How a change is taken back, in its words: from its review, or given up — `revert` when a version before it stays. */
+function undoOf({ publication, revision }: ListingState): "withdraw" | "discard" | "revert" | null {
+  if (revision === "none") return null;
+  if (revision === "in_review") return "withdraw";
+  return publication === "unpublished" ? "discard" : "revert";
 }
 
+const CLOSE_REASONS = ["sold", "withdrawn"] as const satisfies readonly CloseReason[];
+
 export function ListingActions({
-  listing,
+  of,
   submitting = false,
 }: {
-  listing: Listing;
+  of: MyListing;
   /** Its review request starts open. */
   submitting?: boolean;
 }): React.ReactElement | null {
   const t = useTranslations("listingForm.actions");
-  const refused = useTranslations("listingForm.refused");
   const queryClient = useQueryClient();
-  const next = nextOf(listing);
-  const close = closeOf(listing);
+  const { listing, state } = of;
+  const next = nextOf(of);
+  const undo = undoOf(state);
   const act = useMutation({
     mutationFn: (to: MemberAction) => actOnListing(listing, to),
-    onSuccess(_, to) {
-      toast.success(t(to === "close" ? `${close ?? "close"}Done` : `${to}Done`));
+    onSuccess(_, { step }) {
+      toast.success(t(`${step === "discard" && undo === "revert" ? "revert" : step}Done`));
     },
     onError(error) {
       if (isHTTPError(error) && error.response.status === 412) toast.error(t("moved"));
-      else toast.error(listingRefusal(error, t("error"), refused));
+      else toast.error(refusalDetail(error, t("error")));
     },
     onSettled() {
       void queryClient.invalidateQueries({ queryKey: MY_LISTINGS_KEY });
       void queryClient.invalidateQueries({ queryKey: newestListingKey(listing.listing_id) });
     },
   });
-  if (!close) return null;
+  if (!undo && state.publication !== "published") return null;
   return (
-    <div className="flex gap-2">
+    <div className="flex flex-wrap gap-2">
       {next === "submit" ? (
         <SubmitWithDeed
           listingId={listing.listing_id}
           asked={submitting}
           busy={act.isPending}
-          onSubmit={() => act.mutate("submit")}
+          onSubmit={() => act.mutate({ step: "submit" })}
         />
       ) : null}
       {next === "publish" ? (
@@ -92,25 +96,75 @@ export function ListingActions({
           variant="primary"
           size="sm"
           disabled={act.isPending}
-          onClick={() => act.mutate("publish")}
+          onClick={() => act.mutate({ step: "publish" })}
         >
           {t("publish")}
         </Button>
       ) : null}
-      <CloseListing words={close} busy={act.isPending} onClose={() => act.mutate("close")} />
+      {undo && (
+        <Confirmed
+          words={undo}
+          busy={act.isPending}
+          onConfirm={() => act.mutate({ step: undo === "withdraw" ? "withdraw" : "discard" })}
+        />
+      )}
+      {state.publication === "published" && (
+        <CloseListing
+          busy={act.isPending}
+          onClose={(reason) => act.mutate({ step: "close", reason })}
+        />
+      )}
     </div>
   );
 }
 
-/** A close, asked once more: it takes effect at once. */
+/** A listing that is out taken down, once its owner says why. */
 function CloseListing({
-  words,
   busy,
   onClose,
 }: {
-  words: "close" | "withdraw" | "discard";
   busy: boolean;
-  onClose: () => void;
+  onClose: (reason: CloseReason) => void;
+}): React.ReactElement {
+  const t = useTranslations("listingForm.actions.confirm");
+  const name = useId();
+  const [reason, setReason] = useState<CloseReason>();
+  return (
+    <Confirmed
+      words="close"
+      busy={busy}
+      ready={!!reason}
+      onConfirm={() => reason && onClose(reason)}
+    >
+      <RadioChips legend={t("close.reason")}>
+        {CLOSE_REASONS.map((value) => (
+          <RadioChip
+            key={value}
+            name={name}
+            checked={reason === value}
+            onChange={() => setReason(value)}
+          >
+            {t(`close.reasons.${value}`)}
+          </RadioChip>
+        ))}
+      </RadioChips>
+    </Confirmed>
+  );
+}
+
+/** A step that takes something back, asked once more: it takes effect at once. */
+function Confirmed({
+  words,
+  busy,
+  ready = true,
+  onConfirm,
+  children,
+}: {
+  words: "close" | "withdraw" | "discard" | "revert";
+  busy: boolean;
+  ready?: boolean;
+  onConfirm: () => void;
+  children?: React.ReactNode;
 }): React.ReactElement {
   const t = useTranslations("listingForm.actions");
   const [confirming, setConfirming] = useState(false);
@@ -125,27 +179,26 @@ function CloseListing({
       >
         {t(words)}
       </Button>
-      <DialogContent closeLabel={t("confirmClose.cancel")}>
-        <DialogTitle className="text-lg font-semibold">
-          {t(`confirmClose.${words}.title`)}
-        </DialogTitle>
+      <DialogContent closeLabel={t("confirm.cancel")}>
+        <DialogTitle className="text-lg font-semibold">{t(`confirm.${words}.title`)}</DialogTitle>
         <DialogDescription className="text-sm text-muted">
-          {t(`confirmClose.${words}.description`)}
+          {t(`confirm.${words}.description`)}
         </DialogDescription>
+        {children}
         <div className="flex justify-end gap-2">
           <DialogClose asChild>
             <Button type="button" variant="ghost" size="sm">
-              {t("confirmClose.cancel")}
+              {t("confirm.cancel")}
             </Button>
           </DialogClose>
           <Button
             type="button"
             variant="destructive"
             size="sm"
-            disabled={busy}
+            disabled={busy || !ready}
             onClick={() => {
               setConfirming(false);
-              onClose();
+              onConfirm();
             }}
           >
             {t(words)}
@@ -264,36 +317,49 @@ function SubmitWithDeed({
   );
 }
 
-/** Why review sent a listing back, this time or the last. */
-export function RejectionReason({
-  listing,
-  reason,
-}: {
-  listing: Listing;
-  reason: string | null;
-}): React.ReactElement | null {
+/** Where a listing stands, in one of the kinds a member's list has (`statusValues`). */
+export type Standing = "draft" | "rejected" | "in_review" | "published" | "paused" | "closed";
+
+export function standingOf({ publication, revision, hidden }: ListingState): Standing {
+  if (publication === "published") return hidden ? "paused" : "published";
+  // One closed and being changed is where its change is: its owner is putting it out again.
+  return revision === "none" ? "closed" : revision;
+}
+
+/** What else is to be said of where it stands: why it is not seen or over, what waits beside it, why review sent it back. */
+export function StandingNotes({ state }: { state: ListingState }): React.ReactElement | null {
   const t = useTranslations("listingForm.editPage");
-  if (!reason) return null;
+  const { publication, revision, hidden, closed_reason, rejection_reason } = state;
+  const notes = [
+    hidden && t(`hidden.${hidden}`),
+    closed_reason && revision === "none" && t(`closedReason.${closed_reason}`),
+    publication === "published" && revision !== "none" && t(`beside.${revision}`),
+  ].filter((note) => typeof note === "string");
   return (
-    <p className="text-sm text-error">
-      {t(listing.status === "rejected" ? "rejectionReason" : "previousRejectionReason", { reason })}
-    </p>
+    <>
+      {notes.map((note) => (
+        <p key={note} className="text-sm text-muted">
+          {note}
+        </p>
+      ))}
+      {rejection_reason && (
+        <p className="text-sm text-error">
+          {t(revision === "rejected" ? "rejectionReason" : "previousRejectionReason", {
+            reason: rejection_reason,
+          })}
+        </p>
+      )}
+    </>
   );
 }
 
-/** Where a listing stands, with the reviewer's reason when review sent it back. */
-export function ListingStatus({
-  listing,
-  rejectionReason,
-}: {
-  listing: Listing;
-  rejectionReason: string | null;
-}): React.ReactElement {
+/** Where a listing stands, and what is to be said of it. */
+export function ListingStatus({ state }: { state: ListingState }): React.ReactElement {
   const t = useTranslations("listingForm.editPage.statusValues");
   return (
     <div className="space-y-1">
-      <p className="font-medium text-ink text-sm">{t(listing.status)}</p>
-      <RejectionReason listing={listing} reason={rejectionReason} />
+      <p className="font-medium text-ink text-sm">{t(standingOf(state))}</p>
+      <StandingNotes state={state} />
     </div>
   );
 }

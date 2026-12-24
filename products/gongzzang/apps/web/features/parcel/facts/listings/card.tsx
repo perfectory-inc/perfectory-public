@@ -5,7 +5,7 @@ import { Facts } from "@/components/panels/facts";
 import { useOfferedParts } from "@/lib/listings/offered";
 import type { Listing, ListingPage } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
-import { isUnit } from "@/lib/listings/schema";
+import { isPart, isUnit } from "@/lib/listings/schema";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 
 /**
@@ -14,22 +14,22 @@ import { usePanelStack } from "@/lib/panel/use-panel-stack";
  */
 export function ParcelListingsCard({ data }: { data: ListingPage }) {
   const t = useTranslations("parcel.listings");
-  if (data.listings.length === 0) {
+  const listings = data.items.map(({ listing }) => listing);
+  if (listings.length === 0) {
     return <div className="p-6 text-center text-muted">{t("none")}</div>;
   }
-  const partial = ({ assets }: Listing) =>
-    (assets ?? []).some((asset) => isUnit(asset) || asset.part);
-  const rows = data.listings.filter(partial);
+  const partial = ({ spaces }: Listing) => spaces.some((space) => isUnit(space) || isPart(space));
+  const rows = listings.filter(partial);
   return (
     <div className="flex flex-col gap-3 p-6">
       <header>
         <h2 className="text-title-md font-semibold">
-          {t("title", { count: data.number_matched })}
+          {t(data.next_page_token ? "titleMore" : "title", { count: listings.length })}
         </h2>
       </header>
       {rows.length > 0 && <UnitListings listings={rows} />}
       <ul className="flex flex-col gap-2">
-        {data.listings
+        {listings
           .filter((listing) => !partial(listing))
           .map((listing) => (
             <li key={listing.listing_id}>
@@ -47,14 +47,14 @@ function UnitListings({ listings }: { listings: readonly Listing[] }) {
   const tDeal = useTranslations("listings.values.DealType");
   const priceOf = useListingPrice();
   const { push } = usePanelStack();
-  const assets = listings.flatMap((listing) => listing.assets);
-  const partsOf = useOfferedParts(assets);
-  const inOrder = partsOf(assets).flatMap((part) => part.assets);
+  const spaces = listings.flatMap((listing) => listing.spaces);
+  const partsOf = useOfferedParts(spaces);
+  const inOrder = partsOf(spaces).flatMap((part) => part.spaces);
   const placeOf = (listing: Listing) =>
-    inOrder.findIndex((asset) => listing.assets.includes(asset));
+    inOrder.findIndex((space) => listing.spaces.includes(space));
   const rows = [...listings]
     .sort((a, b) => placeOf(a) - placeOf(b))
-    .map((listing) => ({ listing, of: partsOf(listing.assets) }));
+    .map((listing) => ({ listing, of: partsOf(listing.spaces) }));
   return (
     <ul aria-label={t("byUnit")} className="divide-y divide-hairline border-hairline border-y">
       {rows.map(({ listing, of }) => {

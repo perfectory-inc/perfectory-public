@@ -2,12 +2,12 @@ import { useTranslations } from "next-intl";
 import type { BuildingUnit } from "@/lib/api/building-units";
 import type { Building, BuildingsResponse } from "@/lib/api/buildings";
 import { compareHoName, unitFloorRank, unitFloorText } from "@/lib/api/unit-floor";
-import type { Asset } from "@/lib/listings/asset-fields";
 import { formatArea } from "@/lib/listings/format";
+import type { Space } from "@/lib/listings/platform";
 import type { FloorText, UnitGroup } from "@/lib/listings/where";
 
 /** A floor of a building offered in part, in the building document's words. */
-export type OfferedFloor = NonNullable<NonNullable<Asset["part"]>["floors"]>[number];
+export type OfferedFloor = NonNullable<Space["floors"]>[number];
 
 const OFFERED_KINDS = [
   "above_ground",
@@ -56,7 +56,7 @@ export interface UnitWords {
 /** A unit as the register names it, or a part of a building as its seller wrote it. */
 export function useUnitWords(): {
   unit: (unit: BuildingUnit) => UnitWords;
-  part: (part: NonNullable<Asset["part"]>) => UnitWords;
+  part: (part: Space) => UnitWords;
   floorText: FloorText;
   /** One unit, or all of a floor's: "2층 전부(12호)", its units' area together. */
   group: (group: UnitGroup) => UnitWords;
@@ -92,9 +92,9 @@ export function useUnitWords(): {
       return { ...said, facts: said.area ? [t("sum", { area: said.area })] : [] };
     },
     floorText: (floor) => unitFloorText(floor, tFloor),
-    part: ({ unit_name, floors, area_m2 }) => {
+    part: ({ name, floors, area_m2 }) => {
       const said = floors?.map((floor) => unitFloorText(floor, tFloor)).join(", ") || null;
-      return words(unit_name ? named(unit_name) : t("part"), said, area_m2 ?? null);
+      return words(name ? named(name) : t("part"), said, area_m2 ?? null);
     },
   };
 }

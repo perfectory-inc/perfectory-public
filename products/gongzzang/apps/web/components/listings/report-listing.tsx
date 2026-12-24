@@ -2,8 +2,7 @@
 
 /**
  * A member reports someone's published listing: one of the contract's reasons and an optional memo. The platform
- * refuses the owner's own listing (403), a second report while the first waits for its decision (409) and more than
- * the day's reports (429); each refusal is said in its own words.
+ * refuses the owner's own listing, a second report while the first waits for its decision and more than the day's.
  */
 
 import {
@@ -23,12 +22,12 @@ import {
   Textarea,
 } from "@gongzzang/ui";
 import { useMutation } from "@tanstack/react-query";
-import { isHTTPError } from "ky";
 import { Flag } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { toast } from "sonner";
 
+import { refusalDetail } from "@/lib/api/refusal";
 import {
   REPORT_MEMO_MAX,
   REPORT_REASONS,
@@ -36,12 +35,6 @@ import {
   reportListing,
 } from "@/lib/listings/report";
 import { useSignedIn } from "@/lib/session/signed-in";
-
-const REFUSAL: Partial<Record<number, "own" | "already" | "limit">> = {
-  403: "own",
-  409: "already",
-  429: "limit",
-};
 
 /** 남의 게시된 매물을 신고하는 깃발. 로그인하지 않았으면 그리지 않아요. */
 export function ReportListingButton({ listingId }: { listingId: string }) {
@@ -65,8 +58,7 @@ function ReportDialog({ listingId }: { listingId: string }) {
       setMemo("");
     },
     onError(error) {
-      const refusal = isHTTPError(error) ? REFUSAL[error.response.status] : undefined;
-      toast.error(t(refusal ? `refused.${refusal}` : "error"));
+      toast.error(refusalDetail(error, t("error")));
     },
   });
   return (

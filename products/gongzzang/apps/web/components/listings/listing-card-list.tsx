@@ -29,7 +29,7 @@ export function ListingCardList() {
       read={query}
       failed={t("errors.fetchFailed")}
       empty={t("empty")}
-      isEmpty={({ pages }) => pages.every((page) => page.listings.length === 0)}
+      isEmpty={({ pages }) => pages.every((page) => page.items.length === 0)}
       loading={
         <div className="flex flex-col gap-4">
           {SKELETON_KEYS.map((k) => (
@@ -42,8 +42,8 @@ export function ListingCardList() {
       {({ pages }) => (
         <div className="flex flex-col gap-4 p-5">
           {pages
-            .flatMap((page) => page.listings)
-            .map((listing) => (
+            .flatMap((page) => page.items)
+            .map(({ listing }) => (
               <ListingCard key={listing.listing_id} data={listing} />
             ))}
           <div ref={sentinelRef} className="h-8" />

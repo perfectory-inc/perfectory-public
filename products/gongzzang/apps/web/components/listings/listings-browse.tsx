@@ -5,7 +5,6 @@ import { useState } from "react";
 import { FilterBar } from "@/components/listings/filter-bar";
 import { ListingCardList } from "@/components/listings/listing-card-list";
 import { ListingMap } from "@/components/listings/listing-map";
-import { useListingCount } from "@/lib/listings/use-listings-query";
 import { useListingsStore } from "@/stores/listings";
 
 const VIEWS = ["map", "list", "filters"] as const;
@@ -17,9 +16,8 @@ const VIEWS = ["map", "list", "filters"] as const;
 export function ListingsBrowse({ naverMapsClientId }: { naverMapsClientId: string }) {
   const t = useTranslations("listings.page.views");
   const [view, setView] = useState<(typeof VIEWS)[number]>("map");
-  const listed = useListingCount();
   const filtered = useListingsStore((state) => Object.keys(state.filters).length);
-  const counts = { map: undefined, list: listed, filters: filtered || undefined };
+  const counts = { map: undefined, list: undefined, filters: filtered || undefined };
   const over = (name: (typeof VIEWS)[number]) =>
     `overflow-y-auto bg-canvas max-md:z-10 max-md:[grid-area:1/1] ${view === name ? "" : "max-md:hidden"}`;
   return (

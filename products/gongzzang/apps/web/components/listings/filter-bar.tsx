@@ -27,14 +27,16 @@ import {
   type RangeValue,
 } from "@/lib/listings/filters";
 import { formatAreaM2, formatPriceKrw } from "@/lib/listings/format";
-import { useListingCount } from "@/lib/listings/use-listings-query";
 import { useListingsStore } from "@/stores/listings";
 
 const CONTROLS = filterControls();
 /** The filters most visitors use, always shown; every other one is behind "더 보기". */
-const FIRST = ["category", "deal_type", "sale_price_krw", "area_m2"];
+const AREAS = ["floor_area_m2", "area_m2"];
+const FIRST = ["category", "deal_type", "sale_price_krw", ...AREAS];
 /** Of someone looking for a lease alone: its amounts in the sale price's place. */
-const FIRST_OF_LEASE = ["category", "deal_type", "deposit_krw", "monthly_rent_krw", "area_m2"];
+const FIRST_OF_LEASE = ["category", "deal_type", "deposit_krw", "monthly_rent_krw", ...AREAS];
+/** What only a building has: not asked of someone looking for land alone. */
+const OF_BUILDINGS = ["form", "floor_area_m2"];
 const ANY = "__any__";
 
 /** How a slider unit the contract names reads on screen. */
@@ -53,13 +55,17 @@ export function FilterBar({ onShow }: { onShow: () => void }) {
   const filters = useListingsStore((s) => s.filters);
   const patch = useListingsStore((s) => s.patchFilters);
   const setFilters = useListingsStore((s) => s.setFilters);
-  const count = useListingCount();
   const [open, setOpen] = useState(false);
   const restId = useId();
 
   const names = String(filters.deal_type) === "lease" ? FIRST_OF_LEASE : FIRST;
-  const first = CONTROLS.filter(({ name }) => names.includes(name));
-  const rest = CONTROLS.filter(({ name }) => !names.includes(name));
+  // One that is set stays in sight: it is what keeps the list short.
+  const controls = CONTROLS.filter(
+    ({ name }) =>
+      String(filters.category) !== "land" || !OF_BUILDINGS.includes(name) || name in filters,
+  );
+  const first = controls.filter(({ name }) => names.includes(name));
+  const rest = controls.filter(({ name }) => !names.includes(name));
   const restOn = rest.filter(({ name }) => name in filters).length;
 
   const labelClass = "text-overline font-medium uppercase text-muted whitespace-nowrap";
@@ -105,9 +111,6 @@ export function FilterBar({ onShow }: { onShow: () => void }) {
         {rest.map(draw)}
       </div>
       <div className="flex items-center gap-3 bg-canvas md:ml-auto md:self-center max-md:sticky max-md:bottom-0 max-md:-mx-4 max-md:w-[calc(100%+2rem)] max-md:border-t max-md:border-hairline max-md:px-4 max-md:py-3">
-        <span role="status" className="text-body-sm text-ink max-md:sr-only">
-          {count === undefined ? "" : t("filter.count", { count })}
-        </span>
         <Button
           variant="secondary"
           size="sm"
@@ -118,7 +121,7 @@ export function FilterBar({ onShow }: { onShow: () => void }) {
           {t("filter.clear")}
         </Button>
         <Button className="h-11 flex-1 md:hidden" onClick={onShow}>
-          {count === undefined ? t("filter.show") : t("filter.showCount", { count })}
+          {t("filter.show")}
         </Button>
       </div>
     </div>

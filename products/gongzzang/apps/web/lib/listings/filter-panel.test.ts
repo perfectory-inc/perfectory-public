@@ -19,11 +19,18 @@ describe("filterControls", () => {
     const controls = filterControls();
     expect(controls.map((c) => `${c.kind}:${c.name}`)).toEqual([
       "in:category",
+      "in:transaction_method",
       "in:deal_type",
       "range:sale_price_krw",
       "range:deposit_krw",
       "range:monthly_rent_krw",
       "eq:price_negotiable",
+      "in:form",
+      "range:floor_area_m2",
+      "in:jimok",
+      "range:area_m2",
+      "range:price_per_m2",
+      "eq:has_building",
     ]);
     // A place attribute's values carry the source's names.
     expect(filterControls(LISTING_FILTERS).find((c) => c.name === "jimok")).toMatchObject({

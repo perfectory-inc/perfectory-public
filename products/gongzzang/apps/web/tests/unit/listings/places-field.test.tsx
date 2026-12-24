@@ -8,7 +8,7 @@ import { OfferedField } from "@/components/listings/offered-field";
 import { PlacesField } from "@/components/listings/places-field";
 import koMessages from "@/lib/i18n/ko.json";
 import listings from "@/lib/i18n/messages/listings.ko.json";
-import type { CreateListingFormValues, Place } from "@/lib/listings/schema";
+import { type CreateListingFormValues, isPart, type Place } from "@/lib/listings/schema";
 
 const PNU = "9999900101100120003";
 const LOT = "9999900101100130000";
@@ -131,7 +131,7 @@ function Form({ deal, asked, held }: { deal: Deal; asked: Scope; held: Place[] }
           setScope(said);
         }}
       />
-      <FacilitiesFold places={value} onChange={setValue} />
+      <FacilitiesFold category="factory" places={value} onChange={setValue} />
       <button type="button" onClick={() => setRefused(true)}>
         거절
       </button>
@@ -173,7 +173,8 @@ async function choose(
 }
 
 const ABOVE = (floor_number: number) => ({ floor_kind: "above_ground", floor_number });
-const keys = () => places[0]?.assets?.map((asset) => asset.building_register_key);
+const spaces = () => places[0]?.spaces;
+const keys = () => spaces()?.map((space) => space.building_register_key);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -187,7 +188,6 @@ const line = (text: string) => (_: string, element: Element | null) =>
 const factory = () => Response.json(register(building("99999-1", 100)));
 const answer = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
 const refuse = () => fireEvent.click(screen.getByRole("button", { name: "거절" }));
-const kinds = () => places[0]?.assets?.map(({ asset_type }) => asset_type);
 
 describe("PlacesField", () => {
   it("finds a parcel by its address and takes it off again", async () => {
@@ -257,7 +257,7 @@ describe("OfferedField", () => {
       ["건물만", false],
       ["호실·일부", false],
     ]);
-    expect(places[0]?.assets).toBeNull();
+    expect(spaces()).toBeNull();
     refuse();
     expect(screen.getByText("골라 주세요")).toBeDefined();
     cleanup();
@@ -277,7 +277,7 @@ describe("OfferedField", () => {
     cleanup();
     await choose(() => Response.json({ ...register(), unlinked_units: [unit(701, 7)] }));
     answer("건물만");
-    await waitFor(() => expect(kinds()).toEqual(["building"]));
+    await waitFor(() => expect(spaces()).toEqual([{ pnu: PNU }]));
     expect(screen.queryByRole("group", { name: "어디를 파나요?" })).toBeNull();
   });
 
@@ -289,7 +289,7 @@ describe("OfferedField", () => {
     await choose(() => Response.json({ ...register(), unlinked_units: units }));
     answer("호실·일부");
     let find = await screen.findByRole("searchbox", { name: "호 번호로 찾기" });
-    expect(places[0]?.assets).toEqual([]);
+    expect(spaces()).toEqual([]);
     refuse();
     expect(screen.getByText("어디인지 골라 주세요")).toBeDefined();
     const box = (name: string | RegExp) =>
@@ -308,20 +308,16 @@ describe("OfferedField", () => {
     expect(document.activeElement).toBe(more());
     fireEvent.click(more());
     for (const ho of [201, 202]) fireEvent.click(box(new RegExp(`^${ho}호`)));
-    const oneByOne = places[0]?.assets;
+    const oneByOne = spaces();
     expect(box("2층").checked).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "2층 전부(3호) 빼기" }));
-    expect(places[0]?.assets).toEqual([]);
+    expect(spaces()).toEqual([]);
     fireEvent.click(box("2층"));
     fireEvent.click(more());
     fireEvent.click(screen.getByRole("button", { name: "2층의 호 3개 고르기" }));
     // The same units, however they were picked, are the same lines.
-    expect(places[0]?.assets).toEqual(oneByOne);
-    expect(places[0]?.assets?.map(({ unit_id }) => unit_id?.slice(-3))).toEqual([
-      "201",
-      "202",
-      "203",
-    ]);
+    expect(spaces()).toEqual(oneByOne);
+    expect(spaces()?.map(({ unit_id }) => unit_id?.slice(-3))).toEqual(["201", "202", "203"]);
     fireEvent.click(box(/^202호/));
     expect([box("2층").checked, box("2층").indeterminate]).toEqual([false, true]);
 
@@ -330,11 +326,7 @@ describe("OfferedField", () => {
     expect(screen.getByText(/^10개가 더 있어요/)).toBeDefined();
     fireEvent.change(find, { target: { value: "740" } });
     fireEvent.click(box(/^740호.*7층 · 84㎡/));
-    expect(places[0]?.assets?.map(({ unit_id }) => unit_id?.slice(-3))).toEqual([
-      "201",
-      "203",
-      "740",
-    ]);
+    expect(spaces()?.map(({ unit_id }) => unit_id?.slice(-3))).toEqual(["201", "203", "740"]);
     expect(screen.queryByText("어디인지 골라 주세요")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "목록 접기" }));
     expect(where.queryByRole("checkbox")).toBeNull();
@@ -352,24 +344,22 @@ describe("OfferedField", () => {
     // All of it: nothing is missing, and no part is written.
     refuse();
     expect(screen.queryByText("층·넓이·호 번호 가운데 하나는 알려 주세요")).toBeNull();
-    expect(places[0]?.assets?.[0]).not.toHaveProperty("part");
-    const whole = places[0]?.assets;
+    const whole = spaces();
+    expect(whole).toEqual([{ pnu: PNU, building_register_key: "99999-2" }]);
 
     fireEvent.click(screen.getAllByRole("button", { name: /층 고르기$/ })[1] as HTMLElement);
     fireEvent.click(screen.getByRole("checkbox", { name: "2층" }));
     expect(box(200).indeterminate).toBe(true);
-    expect(places[0]?.assets?.[0]?.part).toEqual({
-      floors: [{ floor_kind: "basement", floor_number: 1 }, ABOVE(1)],
-    });
+    expect(spaces()?.[0]?.floors).toEqual([{ floor_kind: "basement", floor_number: 1 }, ABOVE(1)]);
     fireEvent.click(screen.getByRole("checkbox", { name: "2층" }));
-    expect(places[0]?.assets).toEqual(whole);
+    expect(spaces()).toEqual(whole);
 
     fireEvent.change(screen.getByLabelText("넓이 (㎡)"), { target: { value: "50" } });
-    expect(places[0]?.assets?.[0]?.part).toMatchObject({ area_m2: 50 });
+    expect(spaces()?.[0]).toMatchObject({ area_m2: 50 });
     // An area is said of one building alone.
     fireEvent.click(box(100));
     expect(keys()).toEqual(["99999-1", "99999-2"]);
-    expect(places[0]?.assets?.some(({ part }) => part)).toBe(false);
+    expect(spaces()?.some(isPart)).toBe(false);
     expect(screen.queryByLabelText("넓이 (㎡)")).toBeNull();
   });
 
@@ -388,17 +378,19 @@ describe("OfferedField", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "지하 1층" }));
     fireEvent.change(screen.getByLabelText("넓이 (㎡)"), { target: { value: "120.5" } });
     const basement = { floor_kind: "basement", floor_number: 1 };
-    expect(places[0]?.assets).toMatchObject([
+    expect(spaces()).toMatchObject([
       {
         building_register_key: "99999-1",
-        part: { floors: [basement, ABOVE(2)], area_m2: 120.5, unit_name: "305" },
+        floors: [basement, ABOVE(2)],
+        area_m2: 120.5,
+        name: "305",
       },
     ]);
     fireEvent.click(screen.getByRole("checkbox", { name: "지하 1층" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "2층" }));
-    expect(places[0]?.assets?.[0]?.part).not.toHaveProperty("floors");
+    expect(spaces()?.[0]).not.toHaveProperty("floors");
     answer("건물만");
-    await waitFor(() => expect(places[0]?.assets?.[0]).not.toHaveProperty("part"));
+    await waitFor(() => expect(spaces()).toEqual([{ pnu: PNU, building_register_key: "99999-1" }]));
   });
 
   it("has the floor written of a building the register does not name", async () => {
@@ -407,11 +399,9 @@ describe("OfferedField", () => {
     const number = await screen.findByLabelText("층수");
     fireEvent.change(screen.getByLabelText("지상·지하"), { target: { value: "basement" } });
     fireEvent.change(number, { target: { value: "2" } });
-    expect(places[0]?.assets?.[0]?.part).toEqual({
-      floors: [{ floor_kind: "basement", floor_number: 2 }],
-    });
+    expect(spaces()?.[0]?.floors).toEqual([{ floor_kind: "basement", floor_number: 2 }]);
     fireEvent.change(number, { target: { value: "" } });
-    expect(places[0]?.assets?.[0]?.part).toEqual({});
+    expect(spaces()).toEqual([{ pnu: PNU, unsaid: true }]);
   });
 
   it("says the register could not be read and offers nothing by itself", async () => {
@@ -423,29 +413,27 @@ describe("OfferedField", () => {
       { timeout: 4_000 },
     );
     expect(screen.getByText("건축물대장을 불러오지 못했어요")).toBeDefined();
-    expect(places[0]?.assets).toBeNull();
+    expect(spaces()).toBeNull();
     fireEvent.click(without);
     expect(keys()).toEqual([undefined]);
   });
 
   it("leaves an imported listing as it is until its question is answered", async () => {
-    const line = { is_primary: false, order_number: 0, pnu: PNU };
-    const water = { water_connected: true };
-    const written = { ...line, asset_type: "building", building_register_key: "99999-1" } as const;
-    const options = { building_options: { floor_height_m: 8.5 } };
-    const land = { ...line, asset_type: "land", land_options: water } as const;
-    const held = [{ pnu: PNU, assets: [{ ...written, ...options }, land] }];
+    const written = {
+      pnu: PNU,
+      building_register_key: "99999-1",
+      facilities: { floor_height_m: 8.5 },
+    };
+    const held = [{ pnu: PNU, utilities: { water_available: true }, spaces: [written] }];
     await choose(factory, { scope: "unsaid", held });
     expect(screen.getAllByRole("radio", { checked: false })).toHaveLength(3);
     expect(places).toBe(held);
     answer("땅과 건물 전부");
     // What was written of the same building and of its land stays.
-    await waitFor(() =>
-      expect(places[0]?.assets).toMatchObject([options, { land_options: water }]),
-    );
+    await waitFor(() => expect(places).not.toBe(held));
+    await waitFor(() => expect(places).toEqual(held));
     answer("건물만");
-    await waitFor(() => expect(kinds()).toEqual(["building"]));
-    expect(places[0]?.assets).toMatchObject([options]);
+    await waitFor(() => expect(spaces()).toEqual([written]));
   });
 });
 
@@ -457,16 +445,14 @@ describe("the folds", () => {
     fireEvent.change(height, { target: { value: "8.5" } });
     fireEvent.click(screen.getAllByRole("button", { name: "더하기" })[0] as HTMLElement);
     fireEvent.change(screen.getByLabelText("1번째 정격 하중 (톤)"), { target: { value: "5" } });
-    expect(places[0]?.assets?.[0]).toMatchObject({
-      building_options: {
-        floor_height_m: 8.5,
-        hoist_cranes: [{ lifting_type: "hoist", capacity_ton: 5 }],
-      },
+    expect(spaces()?.[0]?.facilities).toEqual({
+      floor_height_m: 8.5,
+      hoist_cranes: [{ lifting_type: "hoist", capacity_ton: 5 }],
     });
     fireEvent.click(screen.getByRole("button", { name: "앞 건물과 같게" }));
-    expect(places[0]?.assets?.[1]).toMatchObject({
+    expect(spaces()?.[1]).toMatchObject({
       building_register_key: "99999-2",
-      building_options: { floor_height_m: 8.5 },
+      facilities: { floor_height_m: 8.5 },
     });
   });
 
@@ -477,8 +463,8 @@ describe("the folds", () => {
     fireEvent.change(height, { target: { value: "8.5" } });
     answer("호실·일부");
     fireEvent.click(await screen.findByRole("checkbox", { name: /연면적 100㎡/ }));
-    expect(places[0]?.assets).toMatchObject([
-      { building_register_key: "99999-1", building_options: { floor_height_m: 8.5 } },
+    expect(spaces()).toMatchObject([
+      { building_register_key: "99999-1", facilities: { floor_height_m: 8.5 } },
     ]);
   });
 });

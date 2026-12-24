@@ -121,16 +121,16 @@
       "service": "listing_api",
       "kind": "listing",
       "page_limit": 20,
-      "bbox_degrees": 0.25,
-      "details_per_list": 2,
+      "tile_zooms": [6, 14],
+      "details_per_list": 1,
       "setup_requests": 0,
       "max_requests_per_iteration": 3,
       "mean_requests_per_iteration": 3,
       "steps": {
-        "list": "listing list (bbox)",
+        "list": "listing list and map tile",
         "detail": "listing details"
       },
-      "reason": "Round 2 (coordinator 2026-12-19: listings are read only here; their writes are the listing API's own functional test, thread 3 slice 4). A look lists the published listings in a box of bbox_degrees a side drawn inside the country's sampling box (load.sampling.bbox), page_limit a page, then opens up to details_per_list of the listings it got, through the API edge (aws-platform api_edge) with the load test's token, so the edge does not count the run. Nothing is written here: the box is drawn at run time and the ids are the answer's. A bound of 1 + details_per_list; the mean is the bound (an empty box asks less)."
+      "reason": "Round 2 (coordinator 2026-12-19: listings are read only here; their writes are the listing API's own functional test, thread 3 slice 4). A look lists the newest published listings, page_limit a page, and asks at once for one tile of the map's listings at a zoom of tile_zooms (the site's map asks for none deeper) over a point drawn inside the country's sampling box (load.sampling.bbox), then opens up to details_per_list of the listings it got, through the API edge (aws-platform api_edge) with the load test's token, so the edge does not count the run. Nothing is written here: the point is drawn at run time and the ids are the answer's. A bound of 2 + details_per_list; the mean is the bound."
     },
     "data_read": {
       "script": "services.js",
@@ -211,10 +211,10 @@
       "app_from": "gongzzang_app.client_result",
       "member_page": "/profile",
       "member_read": "/api/proxy/me/notifications",
-      "member_list": "/api/proxy/listings?limit=1",
+      "member_list": "/api/proxy/listings?page_size=1",
       "member_photos": "/api/proxy/listings/photos",
-      "member_new_listing": "/api/proxy/listings?business_id=",
-      "new_listing_refusal": "the caller is not of the office or business",
+      "member_new_listing": "/api/proxy/listings?organization_id=",
+      "new_listing_refusal": "not_their_organization",
       "required_terms": [
         "terms_of_service",
         "privacy_policy"
@@ -228,7 +228,7 @@
         "page": "gongzzang member page",
         "reads": "gongzzang member reads"
       },
-      "reason": "Round 3 (coordinator 2026-12-21): the Gongzzang site signed in, as a member walks it. The setup signs each load member (aws-platform identity.synthetic_members.load, made in code alone) in as a member signs in: the site's own sign-in start (its state cookie), the issuer's authorize, the site's login form with the member's name and password (the member service checks them), and the site's callback, which sets the session cookie (setup_sign_in_requests each); then answers the current terms as a member does at the first sign-in, the required kinds given and the rest refused (one read of the terms through the API edge for all), and reads the listings as that member (member_list), which must hold one: on 2026-12-22 every signed-in member's token was refused and the site showed no listing while every health check passed. The first member then lists as far as a load member can (setup_listing_requests): one photo put in the store and confirmed, the same file each run, and one new listing, which must be refused because the member does not represent the business (new_listing_refusal; no load member has one), so the way from the site through the listing service to the member service is walked and no listing is written. gongzzang_smoke is that setup and a few looks; gongzzang_long keeps those sessions for eight minutes at one look in two seconds, past the access token's five minutes, so a session that is not renewed answers 401 to member_read. Every site request carries the site's Access service token (gongzzang_app.load_access_secret: the site is behind Access until launch) and the site's load token (checks.load.load_tokens.gongzzang_app), so neither Access nor a rate limit counts the run. A look is the member's own page (member_page, rendered on the server: the member service's id read, the terms and the API) and one read through the site's API proxy (member_read), with one member's session per virtual user."
+      "reason": "Round 3 (coordinator 2026-12-21): the Gongzzang site signed in, as a member walks it. The setup signs each load member (aws-platform identity.synthetic_members.load, made in code alone) in as a member signs in: the site's own sign-in start (its state cookie), the issuer's authorize, the site's login form with the member's name and password (the member service checks them), and the site's callback, which sets the session cookie (setup_sign_in_requests each); then answers the current terms as a member does at the first sign-in, the required kinds given and the rest refused (one read of the terms through the API edge for all), and reads the listings as that member (member_list), which must hold one: on 2026-12-22 every signed-in member's token was refused and the site showed no listing while every health check passed. The first member then lists as far as a load member can (setup_listing_requests): one photo put in the store and confirmed, the same file each run, and one new listing, which must be refused because the member has no seat in the business (new_listing_refusal, the answer's code; no load member has one), so the way from the site through the listing service to the member service is walked and no listing is written. gongzzang_smoke is that setup and a few looks; gongzzang_long keeps those sessions for eight minutes at one look in two seconds, past the access token's five minutes, so a session that is not renewed answers 401 to member_read. Every site request carries the site's Access service token (gongzzang_app.load_access_secret: the site is behind Access until launch) and the site's load token (checks.load.load_tokens.gongzzang_app), so neither Access nor a rate limit counts the run. A look is the member's own page (member_page, rendered on the server: the member service's id read, the terms and the API) and one read through the site's API proxy (member_read), with one member's session per virtual user."
     }
   },
   "slo": {

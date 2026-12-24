@@ -1,42 +1,62 @@
 import { LISTING_OPENED_COLOR, LISTING_POINT_COLOR } from "@gongzzang/ui/tokens/map";
+import type { MapboxGLLike } from "@/lib/map/listing-map-runtime";
 
 /**
- * The map's listings: one GeoJSON source the list fills (`/v1/listings?f=geojson&bbox=…&filter=…`),
- * so the map and the list ask one question. Each feature is a listing at its parcel's centre.
+ * The map's listings: the platform's vector tiles of them (`/v1/listings/tiles/{z}/{x}/{y}?filter=…`), so the map
+ * and the list ask one question. A tile's layer `listings` holds a point per cell, or per parcel from zoom 14: how
+ * many listings it stands for (`count`), the one it is (`listing_id`) and the one parcel they are on (`pnu`).
  */
 export const LISTING_POINT_SOURCE_ID = "listing-points";
 export const LISTING_POINT_LAYER_ID = "listing-points-circle";
-
-export const EMPTY_LISTING_POINTS = { type: "FeatureCollection", features: [] } as const;
-
 /** The unseen ring round each dot that a finger may land on. */
 export const LISTING_POINT_TOUCH_LAYER_ID = "listing-points-touch";
+export const COUNT_IMAGE_PREFIX = "listing-count-";
 
-/** The source (empty until the first answer) and its circle layer. */
-export const LISTING_POINT_SOURCE = { type: "geojson", data: EMPTY_LISTING_POINTS } as const;
-export const LISTING_POINT_LAYER = {
+/** From this zoom a tile holds each parcel by itself: closer in, the map draws these tiles and asks for no more. */
+const DEEPEST_TILE_ZOOM = 14;
+
+const OF_THE_TILES = { source: LISTING_POINT_SOURCE_ID, "source-layer": "listings" };
+
+/** A dot's radius: `one` for a single listing, larger the more it stands for. */
+const radius = (one: number) => ["step", ["get", "count"], one, 2, 12, 10, 15, 100, 19];
+
+const LISTING_POINT_LAYER = {
+  ...OF_THE_TILES,
   id: LISTING_POINT_LAYER_ID,
   type: "circle",
-  source: LISTING_POINT_SOURCE_ID,
   paint: {
     "circle-color": LISTING_POINT_COLOR,
     "circle-opacity": 0.96,
-    "circle-radius": ["interpolate", ["linear"], ["zoom"], 8, 6, 14, 8, 18, 11],
+    "circle-radius": [
+      "interpolate",
+      ["linear"],
+      ["zoom"],
+      8,
+      radius(6),
+      14,
+      radius(8),
+      18,
+      radius(11),
+    ],
     "circle-stroke-color": "#ffffff",
     "circle-stroke-opacity": 0.96,
     "circle-stroke-width": 2,
   },
-} as const;
-export const LISTING_POINT_TOUCH_LAYER = {
+};
+const LISTING_POINT_TOUCH_LAYER = {
+  ...OF_THE_TILES,
   id: LISTING_POINT_TOUCH_LAYER_ID,
   type: "circle",
-  source: LISTING_POINT_SOURCE_ID,
   paint: { "circle-radius": 22, "circle-opacity": 0 },
-} as const;
+};
 
 /** The listing whose panel is open: a bigger dot of its own, drawn even when the filters leave the listing out. */
 export const LISTING_OPENED_SOURCE_ID = "listing-opened";
-export const LISTING_OPENED_LAYER = {
+const LISTING_OPENED_SOURCE = {
+  type: "geojson",
+  data: { type: "FeatureCollection", features: [] },
+};
+const LISTING_OPENED_LAYER = {
   id: "listing-opened-circle",
   type: "circle",
   source: LISTING_OPENED_SOURCE_ID,
@@ -46,7 +66,73 @@ export const LISTING_OPENED_LAYER = {
     "circle-stroke-color": "#ffffff",
     "circle-stroke-width": 3,
   },
-} as const;
+};
+
+/** The count on a point of several, as an image: Naver's map style has no glyphs, so it draws no text of ours. */
+const LISTING_COUNT_LAYER = {
+  ...OF_THE_TILES,
+  id: "listing-points-count",
+  type: "symbol",
+  filter: [">", ["get", "count"], 1],
+  layout: {
+    "icon-image": ["concat", COUNT_IMAGE_PREFIX, ["to-string", ["get", "count"]]],
+    "icon-allow-overlap": true,
+    "icon-ignore-placement": true,
+  },
+};
+
+/** The map's own images, and its events that name no layer. */
+type ImageBridge = {
+  on?: (event: string, handler: (e: { id: string }) => void) => void;
+  hasImage?: (id: string) => boolean;
+  addImage?: (id: string, image: ImageData, options: { pixelRatio: number }) => void;
+};
+
+/** Draws the listings of the tiles at `tilesUrl`, in place of the ones drawn before, under the opened one's dot. */
+export function drawListings(mb: MapboxGLLike, tilesUrl: string): void {
+  const drawn = mb.getSource?.(LISTING_POINT_SOURCE_ID) as
+    | { setTiles?: (tiles: string[]) => void }
+    | undefined;
+  if (drawn) {
+    drawn.setTiles?.([tilesUrl]);
+    return;
+  }
+  const images = mb as unknown as ImageBridge;
+  images.on?.("styleimagemissing", ({ id }) => {
+    if (!id.startsWith(COUNT_IMAGE_PREFIX) || images.hasImage?.(id)) return;
+    const image = countImage(Number(id.slice(COUNT_IMAGE_PREFIX.length)));
+    if (image) images.addImage?.(id, image, { pixelRatio: COUNT_IMAGE_RATIO });
+  });
+  mb.addSource?.(LISTING_POINT_SOURCE_ID, {
+    type: "vector",
+    tiles: [tilesUrl],
+    minzoom: 0,
+    maxzoom: DEEPEST_TILE_ZOOM,
+  });
+  mb.addLayer?.(LISTING_POINT_TOUCH_LAYER);
+  mb.addLayer?.(LISTING_POINT_LAYER);
+  mb.addLayer?.(LISTING_COUNT_LAYER);
+  mb.addSource?.(LISTING_OPENED_SOURCE_ID, LISTING_OPENED_SOURCE);
+  mb.addLayer?.(LISTING_OPENED_LAYER);
+}
+
+const COUNT_IMAGE_RATIO = 2;
+
+/** `count` in white, as its circle holds it: 12, 1.2천. */
+function countImage(count: number): ImageData | null {
+  const [width, height] = [40 * COUNT_IMAGE_RATIO, 16 * COUNT_IMAGE_RATIO];
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height] = [width, height];
+  const context = canvas.getContext("2d");
+  if (!context) return null;
+  context.font = `600 ${11 * COUNT_IMAGE_RATIO}px sans-serif`;
+  context.fillStyle = "#ffffff";
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  const label = new Intl.NumberFormat("ko", { notation: "compact" }).format(count);
+  context.fillText(label, width / 2, height / 2);
+  return context.getImageData(0, 0, width, height);
+}
 
 type Pixel = { readonly x: number; readonly y: number };
 type Hit = {
@@ -64,18 +150,28 @@ export function moveToSee(dot: Pixel, width: number, height: number): Pixel | nu
   return { x: dot.x - width / 2, y: dot.y - height / 2 };
 }
 
-/** Of the listings whose rings a press landed in, the one whose dot is nearest. */
+/** What a dot stands for: one listing, or several on one parcel, or neither (a cell of several parcels). */
+export interface ListingPoint {
+  readonly listingId?: string;
+  readonly pnu?: string;
+}
+
+/** Of the dots whose rings a press landed in, what the nearest stands for. */
 export function nearestListing(
   hits: readonly Hit[],
   press: Pixel | undefined,
   project: ((at: unknown) => Pixel) | undefined,
-): string | undefined {
+): ListingPoint | undefined {
   const far = (hit: Hit) => {
     if (!press || !project || !hit.geometry?.coordinates) return 0;
     const at = project(hit.geometry.coordinates);
     return (at.x - press.x) ** 2 + (at.y - press.y) ** 2;
   };
   const [nearest] = [...hits].sort((a, b) => far(a) - far(b));
-  const id = nearest?.properties?.listing_id;
-  return typeof id === "string" && id !== "" ? id : undefined;
+  if (!nearest) return undefined;
+  const said = (name: string) => {
+    const value = nearest.properties?.[name];
+    return typeof value === "string" && value !== "" ? value : undefined;
+  };
+  return { listingId: said("listing_id"), pnu: said("pnu") };
 }

@@ -3,12 +3,11 @@ import { LoadFailed } from "@gongzzang/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useEffect, useRef, useState } from "react";
-import { toCql2 } from "@/lib/listings/filters";
-import { fetchListingFeature, fetchListingFeatures } from "@/lib/listings/platform";
+import { fetchListing, listingPanelKey, listingTilesUrl } from "@/lib/listings/platform";
 import { bringToSight } from "@/lib/map/bring-to-sight";
 import { foundationVectorFillLayerId } from "@/lib/map/foundation-vector-fill-layers";
 import { type MapboxGLLike, setupMapboxRuntime } from "@/lib/map/listing-map-runtime";
-import { LISTING_OPENED_SOURCE_ID, LISTING_POINT_SOURCE_ID } from "@/lib/map/listing-points";
+import { drawListings, LISTING_OPENED_SOURCE_ID } from "@/lib/map/listing-points";
 import { loadNaverMaps } from "@/lib/naver-maps";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 import { useListingsStore } from "@/stores/listings";
@@ -38,8 +37,6 @@ function OneListingMap({
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<naver.maps.Map | null>(null);
   const [mapboxInstance, setMapboxInstance] = useState<MapboxGLLike | null>(null);
-  // The map's box `[west, south, east, north]`, set each time the map comes to rest.
-  const [box, setBox] = useState<[number, number, number, number] | null>(null);
   const filters = useListingsStore((state) => state.filters);
   const mapFocus = useListingsStore((state) => state.mapFocus);
   const { stack, push: pushPanel } = usePanelStack();
@@ -52,31 +49,22 @@ function OneListingMap({
     pushPanelRef.current = pushPanel;
   }, [pushPanel]);
 
-  // The listings the filter bar keeps, in the box: the list's own question, as GeoJSON. Keyed on
-  // values: the map comes to rest again and again on the same box, and each must not refetch.
-  const listings = useQuery({
-    queryKey: ["platform-listing-features", toCql2(filters) ?? "", box?.join(",") ?? ""],
-    queryFn: ({ signal }) => fetchListingFeatures(filters, box ?? [0, 0, 0, 0], signal),
-    enabled: box !== null,
-  });
-  const points = listings.data;
-  const [mapError, setMapError] = useState<unknown>(null);
+  // The listings the filter bar keeps: the list's own question, as the map's tiles.
+  const tilesUrl = listingTilesUrl(filters);
   useEffect(() => {
-    if (!mapboxInstance || !points) return;
-    fill(mapboxInstance, LISTING_POINT_SOURCE_ID, points);
-  }, [mapboxInstance, points]);
+    if (mapboxInstance) drawListings(mapboxInstance, tilesUrl);
+  }, [mapboxInstance, tilesUrl]);
+  const [mapError, setMapError] = useState<unknown>(null);
 
-  // The listing whose panel is open: marked, and brought to where it is seen.
+  // The listing whose panel is open: marked, and brought to where it is seen. Its panel's own read.
   const openedId = stack.entries.filter(({ kind }) => kind === "listing").at(-1)?.id;
-  const inBox = points?.features.find(({ properties }) => properties.listing_id === openedId);
-  const elsewhere = useQuery({
-    queryKey: ["platform-listing-feature", openedId],
-    queryFn: ({ signal }) => fetchListingFeature(openedId ?? "", signal),
-    enabled: openedId !== undefined && points !== undefined && !inBox,
+  const opened = useQuery({
+    queryKey: listingPanelKey(openedId ?? ""),
+    queryFn: ({ signal }) => fetchListing(openedId ?? "", signal),
+    enabled: openedId !== undefined,
     staleTime: 60_000,
-  });
-  const opened = openedId === undefined ? undefined : (inBox ?? elsewhere.data);
-  const [lon, lat] = opened?.geometry?.coordinates ?? [];
+  }).data;
+  const [lon, lat] = opened?.point ?? [];
   const depth = stack.entries.length;
   useEffect(() => {
     if (!mapboxInstance) return;
@@ -145,14 +133,6 @@ function OneListingMap({
       const resized = new ResizeObserver(() => map.autoResize());
       resized.observe(containerRef.current);
       cleanups.push(() => resized.disconnect());
-      const readBox = () => {
-        const bounds = map.getBounds();
-        const [min, max] = [bounds.getMin(), bounds.getMax()];
-        setBox([min.x, min.y, max.x, max.y]);
-      };
-      const idle = naverNs.maps.Event.addListener(map, "idle", readBox);
-      cleanups.push(() => naverNs.maps.Event.removeListener(idle));
-      readBox();
 
       if (process.env.NODE_ENV !== "production") {
         (window as unknown as Record<string, unknown>).__listingMap = map;
@@ -166,7 +146,12 @@ function OneListingMap({
           pressedParcel.current = pnu;
           pushPanelRef.current({ kind: "parcel", id: pnu, view: "summary" });
         },
-        (listingId) => pushPanelRef.current({ kind: "listing", id: listingId, view: "summary" }),
+        ({ listingId, pnu }, at) => {
+          if (listingId) pushPanelRef.current({ kind: "listing", id: listingId, view: "summary" });
+          else if (pnu) pushPanelRef.current({ kind: "parcel", id: pnu, view: "listings" });
+          // Several parcels' listings in one dot: closer, they come apart.
+          else if (at) map.morph(new naverNs.maps.LatLng(at.lat, at.lng), map.getZoom() + 2);
+        },
         setMapboxInstance,
         (lakehouseComplexId) =>
           pushPanelRef.current({ kind: "complex", id: lakehouseComplexId, view: "summary" }),
@@ -189,17 +174,9 @@ function OneListingMap({
       {mapboxInstance?.getLayer?.(foundationVectorFillLayerId("zoning")) ? (
         <ZoningLayerToggle mapbox={mapboxInstance} />
       ) : null}
-      {mapError !== null || listings.isLoadingError ? (
+      {mapError !== null ? (
         <div className="absolute inset-x-4 bottom-4 z-10 mx-auto max-w-md">
-          {mapError !== null ? (
-            <LoadFailed what={t("mapFailed")} error={mapError} retry={again} />
-          ) : (
-            <LoadFailed
-              what={t("listingsFailed")}
-              error={listings.error}
-              retry={listings.refetch}
-            />
-          )}
+          <LoadFailed what={t("mapFailed")} error={mapError} retry={again} />
         </div>
       ) : null}
     </div>

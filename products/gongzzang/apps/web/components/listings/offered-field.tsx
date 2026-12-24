@@ -7,7 +7,6 @@ import { useEffect, useId, useRef } from "react";
 import { PlaceName } from "@/components/listings/facilities-fold";
 import { WherePicker } from "@/components/listings/where-picker";
 import { parcelBuildingsQuery } from "@/features/parcel";
-import type { Asset } from "@/lib/listings/asset-fields";
 import {
   type CreateListingFormValues,
   isUnit,
@@ -15,6 +14,7 @@ import {
   type Place,
   SCOPES,
   type Scope,
+  type Space,
 } from "@/lib/listings/schema";
 import { unitsOf } from "@/lib/listings/units";
 
@@ -41,20 +41,18 @@ export function OfferedField({
   const t = useTranslations(`listingForm.scope.${deal}`);
   const name = useId();
   // What was written of each address, for when another answer or another building brings it back.
-  const written = useRef(new Map<string, Asset>());
-  const was = (pnu: string) => [...written.current.values()].filter((asset) => asset.pnu === pnu);
+  const written = useRef(new Map<string, Space>());
+  const was = (pnu: string) => [...written.current.values()].filter((space) => space.pnu === pnu);
   const keep = () => {
-    for (const { pnu, assets } of places) {
-      for (const asset of assets ?? []) {
-        const key = [pnu, asset.asset_type, asset.building_register_key ?? asset.unit_id];
-        written.current.set(key.join(), { ...asset, pnu });
-      }
+    for (const space of places.flatMap(({ spaces }) => spaces ?? [])) {
+      const { pnu, unit_id, building_register_key } = space;
+      written.current.set([pnu, unit_id, building_register_key].join(), space);
     }
   };
   const answer = (said: Scope) => {
     keep();
     onChange(
-      places.map(({ pnu }) => ({ pnu, assets: null })),
+      places.map((place) => ({ ...place, spaces: null })),
       said,
     );
   };
@@ -82,10 +80,10 @@ export function OfferedField({
             named={places.length > 1}
             missing={missing}
             was={was}
-            onChange={(assets) => {
+            onChange={(spaces) => {
               keep();
               onChange(
-                places.map((other) => (other.pnu === place.pnu ? { ...other, assets } : other)),
+                places.map((other) => (other.pnu === place.pnu ? { ...other, spaces } : other)),
                 scope,
               );
             }}
@@ -109,31 +107,31 @@ function OfferedAt({
   deal: CreateListingFormValues["deal_type"];
   named: boolean;
   missing: boolean;
-  was: (pnu: string) => Asset[];
-  onChange: (assets: Asset[]) => void;
+  was: (pnu: string) => Space[];
+  onChange: (spaces: Space[]) => void;
 }): React.ReactElement | null {
-  const { pnu, assets } = place;
+  const { pnu, spaces } = place;
   const read = useQuery(parcelBuildingsQuery(pnu));
   const register = read.data;
   useEffect(() => {
-    if (assets !== null || !register) return;
+    if (spaces !== null || !register) return;
     const keys = register.buildings.map(({ register_pk }) => register_pk);
     onChange(offeredAt(pnu, scope, { keys, divided: unitsOf(register).length > 0 }, was(pnu)));
-  }, [assets, register, onChange, pnu, scope, was]);
+  }, [spaces, register, onChange, pnu, scope, was]);
 
-  if (assets !== null && scope !== "part") return null;
+  if (spaces !== null && scope !== "part") return null;
   // What is picked needs the register to be read; a building gone on without it does not.
   const unread =
-    !register && !assets?.some((asset) => !asset.building_register_key && !isUnit(asset));
+    !register && !spaces?.some((space) => !space.building_register_key && !isUnit(space));
   return (
     <div className="flex flex-col gap-5 rounded-md border border-hairline p-3.5">
       {named && <PlaceName pnu={pnu} />}
-      {unread || assets === null ? (
+      {unread || spaces === null ? (
         <Unread
           read={read}
           missing={missing}
           onWithout={
-            assets === null
+            spaces === null
               ? () => onChange(offeredAt(pnu, scope, { keys: [], divided: false }, was(pnu)))
               : undefined
           }
@@ -143,7 +141,7 @@ function OfferedAt({
           pnu={pnu}
           deal={deal}
           register={register}
-          assets={assets}
+          spaces={spaces}
           missing={missing}
           was={was}
           onChange={onChange}

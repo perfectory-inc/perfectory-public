@@ -5,12 +5,17 @@ import { useQuery } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
-import { AssetFields } from "@/components/listings/asset-options";
+import { FacilityFields } from "@/components/listings/facility-fields";
 import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
-import { type Asset, optionsOf, withOptions } from "@/lib/listings/asset-fields";
+import { FIELDS, facilitiesOf, type Options, withFacilities } from "@/lib/listings/facilities";
 import { useOfferedParts } from "@/lib/listings/offered";
-import { isLand, isUnit, type Place } from "@/lib/listings/schema";
+import {
+  type CreateListingFormValues,
+  isUnit,
+  type Place,
+  type Space,
+} from "@/lib/listings/schema";
 
 /** A fold's own line, with where it stands. */
 export function FoldLine({
@@ -42,22 +47,26 @@ export function PlaceName({ pnu }: { pnu: string }): React.ReactElement | null {
   ) : null;
 }
 
-/** What the lines facilities are written of: not the land that goes with a building, unless something is said of it. */
-const described = (assets: readonly Asset[]) =>
-  assets.filter(
-    (asset) => !isLand(asset) || assets.every(isLand) || Object.keys(optionsOf(asset)).length > 0,
-  );
+const written = (options: object) => Object.keys(options).length;
+
+/** Whether a parcel's own utilities are asked: of land, and of what already says some. */
+const asksUtilities = (category: CreateListingFormValues["category"], { utilities }: Place) =>
+  category === "land" || written(utilities) > 0;
 
 /** The facilities of everything offered (floor height, power, cranes…): none of it asked for. */
 export function FacilitiesFold({
+  category,
   places,
   onChange,
 }: {
+  category: CreateListingFormValues["category"];
   places: readonly Place[];
   onChange: (places: Place[]) => void;
 }): React.ReactElement | null {
   const t = useTranslations("listingForm.options");
-  const count = places.flatMap(({ assets }) => described(assets ?? [])).length;
+  const count = places
+    .map((place) => (place.spaces?.length ?? 0) + (asksUtilities(category, place) ? 1 : 0))
+    .reduce((all, one) => all + one, 0);
   if (count === 0) return null;
   return (
     <details className="border-hairline border-t pt-4">
@@ -69,10 +78,9 @@ export function FacilitiesFold({
             place={place}
             named={places.length > 1}
             alone={count === 1}
-            onChange={(assets) =>
-              onChange(
-                places.map((other) => (other.pnu === place.pnu ? { ...other, assets } : other)),
-              )
+            utilities={asksUtilities(category, place)}
+            onChange={(to) =>
+              onChange(places.map((other) => (other.pnu === place.pnu ? to : other)))
             }
           />
         ))}
@@ -85,54 +93,62 @@ function PlaceFacilities({
   place,
   named,
   alone,
+  utilities,
   onChange,
 }: {
   place: Place;
   named: boolean;
   /** The listing's only line: its fields need no name and no fold of their own. */
   alone: boolean;
-  onChange: (assets: Asset[]) => void;
+  utilities: boolean;
+  onChange: (place: Place) => void;
 }): React.ReactElement | null {
   const t = useTranslations("listingForm.options");
-  const assets = place.assets ?? [];
-  const lines = useLines(place);
-  const write = (line: Line, to: Asset) =>
-    onChange(
-      assets.map((asset) =>
-        line.assets.includes(asset) ? withOptions(asset, optionsOf(to)) : asset,
-      ),
+  const ofSpaces = useSpaceLines(place, (spaces) => onChange({ ...place, spaces }));
+  const lines: Line[] = [
+    ...ofSpaces,
+    ...(utilities
+      ? [
+          {
+            kind: "land" as const,
+            name: t("names.land"),
+            options: place.utilities as Options,
+            write: (to: Options) => onChange({ ...place, utilities: to }),
+          },
+        ]
+      : []),
+  ];
+  const [only] = lines;
+  if (!only) return null;
+  if (alone) {
+    return (
+      <FacilityFields fields={FIELDS[only.kind]} options={only.options} onChange={only.write} />
     );
-  if (lines.length === 0) return null;
-  if (alone && lines[0]) {
-    const [only] = lines;
-    return <AssetFields asset={only.first} onChange={(to) => write(only, to)} />;
   }
   return (
     <div className="flex flex-col gap-2">
       {named && <PlaceName pnu={place.pnu} />}
-      {lines.map((line, at) => {
-        const { first: asset, name } = line;
-        const before = lines[at - 1]?.first;
-        const written = Object.keys(optionsOf(asset)).length;
-        const same =
-          before?.asset_type === asset.asset_type && written === 0 ? optionsOf(before) : {};
+      {lines.map(({ kind, name, options, write }, at) => {
+        const before = lines[at - 1];
+        const count = written(options);
+        const same = before?.kind === kind && count === 0 ? before.options : {};
         return (
           <div
-            // biome-ignore lint/suspicious/noArrayIndexKey: an asset has no id of its own; its order is its identity.
+            // biome-ignore lint/suspicious/noArrayIndexKey: a line has no id of its own; its order is its identity.
             key={at}
             className="flex flex-col rounded-md border border-hairline px-3 py-2"
           >
             <details>
-              <FoldLine>{written > 0 ? t("written", { name, count: written }) : name}</FoldLine>
-              <AssetFields asset={asset} onChange={(to) => write(line, to)} />
+              <FoldLine>{count > 0 ? t("written", { name, count }) : name}</FoldLine>
+              <FacilityFields fields={FIELDS[kind]} options={options} onChange={write} />
             </details>
-            {Object.keys(same).length > 0 && (
+            {written(same) > 0 && (
               <Button
                 type="button"
                 variant="link"
                 size="sm"
                 className="self-start px-0"
-                onClick={() => write(line, withOptions(asset, same))}
+                onClick={() => write(same)}
               >
                 {t("sameAsBefore")}
               </Button>
@@ -144,42 +160,51 @@ function PlaceFacilities({
   );
 }
 
-/** What facilities are written of at once: a unit, a building, or a floor offered whole while its units are alike. */
+/** What facilities are written of at once: a parcel, a unit, a building, or a floor offered whole while its units are alike. */
 interface Line {
-  readonly assets: readonly Asset[];
-  readonly first: Asset;
+  readonly kind: keyof typeof FIELDS;
   readonly name: string;
+  readonly options: Options;
+  readonly write: (options: Options) => void;
 }
 
-/** The lines of a place, each as the register names it, or by its kind and number. */
-function useLines(place: Place): Line[] {
+/** The buildings and units of a place, each as the register names it, or by its kind and number. */
+function useSpaceLines(place: Place, onChange: (spaces: Space[]) => void): Line[] {
   const t = useTranslations("listingForm.options.names");
   const buildingWords = useBuildingWords();
-  const lines = described(place.assets ?? []);
+  const spaces = place.spaces ?? [];
   const register = useQuery({
     ...parcelBuildingsQuery(place.pnu),
-    enabled: lines.some((asset) => !isLand(asset)),
+    enabled: spaces.length > 0,
   }).data;
-  const units = lines.filter(isUnit);
+  const units = spaces.filter(isUnit);
   const partsOf = useOfferedParts(units);
-  const nameOf = (asset: Asset, at: number) => {
+  const nameOf = (space: Space, at: number) => {
     const building = register?.buildings.find(
-      ({ register_pk }) => register_pk === asset.building_register_key,
+      ({ register_pk }) => register_pk === space.building_register_key,
     );
-    if (!building) return t(asset.asset_type, { n: at + 1 });
+    if (!building) return t("building", { n: at + 1 });
     const { name, facts } = buildingWords(building);
     return [name, ...facts].join(" · ");
   };
-  const alike = (assets: readonly Asset[]) =>
-    new Set(assets.map((asset) => JSON.stringify(optionsOf(asset)))).size === 1;
+  const alike = (some: readonly Space[]) =>
+    new Set(some.map((space) => JSON.stringify(facilitiesOf(space)))).size === 1;
+  const line = (kind: "building" | "unit", name: string, of: readonly Space[]): Line[] =>
+    of.slice(0, 1).map((first) => ({
+      kind,
+      name,
+      options: facilitiesOf(first),
+      write: (to) =>
+        onChange(spaces.map((space) => (of.includes(space) ? withFacilities(space, to) : space))),
+    }));
   return [
     ...partsOf(units)
       .flatMap((part) =>
-        alike(part.assets) ? [part] : part.assets.flatMap((asset) => partsOf([asset])),
+        alike(part.spaces) ? [part] : part.spaces.flatMap((unit) => partsOf([unit])),
       )
-      .flatMap(({ assets, name }) => (assets[0] ? [{ assets, first: assets[0], name }] : [])),
-    ...lines
-      .filter((asset) => !isUnit(asset))
-      .map((asset, at) => ({ assets: [asset], first: asset, name: nameOf(asset, at) })),
+      .flatMap((part) => line("unit", part.name, part.spaces)),
+    ...spaces
+      .filter((space) => !isUnit(space))
+      .flatMap((space, at) => line("building", nameOf(space, at), [space])),
   ];
 }

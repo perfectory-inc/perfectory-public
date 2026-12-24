@@ -4,10 +4,10 @@
  */
 
 import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
-import type { operations } from "@/lib/api/foundation-listing.generated";
+import type { components } from "@/lib/api/foundation-listing.generated";
 import vocabulary from "./listing-report.json";
 
-export type ReportBody = operations["reportListing"]["requestBody"]["content"]["application/json"];
+export type ReportBody = components["schemas"]["NewReport"];
 export type ReportReason = ReportBody["reason"];
 
 /** The contract's reasons in its order, each with the words the form shows (generated from `x-listing.report`). */

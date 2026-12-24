@@ -1,7 +1,37 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
-import { descriptionText } from "@/lib/listings/platform";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { applyFiltersPatch, DEFAULT_LISTING_FILTERS, toCql2 } from "@/lib/listings/filters";
+import { descriptionText, listingTilesUrl } from "@/lib/listings/platform";
 import { storedPhoto } from "@/lib/media/photo-src";
+
+const FILTERED = applyFiltersPatch(DEFAULT_LISTING_FILTERS, { deal_type: ["sale"] });
+const signedIn = vi.hoisted(() => vi.fn(() => false));
+vi.mock("@/lib/session/signed-in", () => ({ isSignedIn: signedIn }));
+
+describe("listingTilesUrl", () => {
+  afterEach(() => {
+    signedIn.mockReturnValue(false);
+    vi.unstubAllGlobals();
+  });
+
+  it("asks the platform for anyone, and Gongzzang's own address for a member", () => {
+    expect(listingTilesUrl(DEFAULT_LISTING_FILTERS)).toMatch(
+      /^https?:.*\/v1\/listings\/tiles\/\{z\}\/\{x\}\/\{y\}$/,
+    );
+    signedIn.mockReturnValue(true);
+    vi.stubGlobal("window", { location: { origin: "https://site.example.test" } });
+    expect(listingTilesUrl(DEFAULT_LISTING_FILTERS)).toBe(
+      "https://site.example.test/api/proxy/listings/tiles/{z}/{x}/{y}",
+    );
+  });
+
+  it("carries the list's filter, with no brace the map would read as a part of the address", () => {
+    const [path, query] = listingTilesUrl(FILTERED).split("?");
+    expect(path?.endsWith("/tiles/{z}/{x}/{y}")).toBe(true);
+    expect(query).not.toMatch(/[{}]/);
+    expect(new URLSearchParams(query).get("filter")).toBe(toCql2(FILTERED));
+  });
+});
 
 describe("descriptionText", () => {
   it("joins a ProseMirror document's text, block by block", () => {

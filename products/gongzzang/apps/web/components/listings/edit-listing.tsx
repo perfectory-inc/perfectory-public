@@ -32,8 +32,8 @@ export function EditListing({
       {(held) => (
         <>
           <div className="mb-4 flex items-start justify-between gap-4">
-            <ListingStatus listing={held.listing} rejectionReason={held.rejection_reason} />
-            <ListingActions listing={held.listing} submitting={submitting} />
+            <ListingStatus state={held.state} />
+            <ListingActions of={held} submitting={submitting} />
           </div>
           <ListingForm key={held.listing.version} held={held} />
         </>

@@ -21,10 +21,10 @@ vi.mock("@/lib/listings/mutations", async (original) => ({
 vi.mock("@/components/listings/listing-card", () => ({
   ListingCard: ({ data }: { data: { listing_id: string } }) => <p>{data.listing_id}</p>,
 }));
-vi.mock("@/components/listings/listing-actions", () => ({
-  ListingActions: () => null,
-  RejectionReason: ({ listing }: { listing: { listing_id: string } }) => (
-    <p>{listing.listing_id}</p>
+vi.mock("@/components/listings/listing-actions", async (original) => ({
+  ...(await original<typeof import("@/components/listings/listing-actions")>()),
+  ListingActions: ({ of }: { of: { listing: { listing_id: string } } }) => (
+    <p>{of.listing.listing_id}</p>
   ),
 }));
 
@@ -51,8 +51,16 @@ const renderScreen = (ui: React.ReactNode) =>
     </NextIntlClientProvider>,
   );
 
-const listing = (listing_id: string) =>
-  ({ listing_id, status: "published", asset_type: "factory", deal_type: "sale" }) as never;
+const page = (listing_id: string, next_page_token: string | null) =>
+  ({
+    items: [
+      {
+        listing: { listing_id, category: "land", deal_type: "sale", parcels: [], spaces: [] },
+        state: { publication: "published", revision: "none" },
+      },
+    ],
+    next_page_token,
+  }) as never;
 
 describe("the next page of a list did not come", () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -60,9 +68,9 @@ describe("the next page of a list did not come", () => {
   it("keeps the listings read, asks no more by itself, and asks again on 다시 시도", async () => {
     vi.stubGlobal("IntersectionObserver", InView);
     vi.mocked(fetchListingPage)
-      .mockResolvedValueOnce({ listings: [listing("first")], next: "second" } as never)
+      .mockResolvedValueOnce(page("first", "second"))
       .mockRejectedValueOnce(new Error("503"))
-      .mockResolvedValueOnce({ listings: [listing("later")], next: null } as never);
+      .mockResolvedValueOnce(page("later", null));
     renderScreen(<ListingCardList />);
     expect((await screen.findByRole("alert")).textContent).toContain(
       "다음 매물을 불러오지 못했어요",
@@ -77,15 +85,9 @@ describe("the next page of a list did not come", () => {
 
   it("keeps a member's own listings the same way", async () => {
     vi.mocked(fetchMyListings)
-      .mockResolvedValueOnce({
-        listings: [{ listing: listing("mine") }],
-        next_cursor: "second",
-      } as never)
+      .mockResolvedValueOnce(page("mine", "second"))
       .mockRejectedValueOnce(new Error("503"))
-      .mockResolvedValueOnce({
-        listings: [{ listing: listing("older") }],
-        next_cursor: null,
-      } as never);
+      .mockResolvedValueOnce(page("older", null));
     renderScreen(<MyListings />);
     fireEvent.click(await screen.findByRole("button", { name: "더 보기" }));
     await screen.findByRole("alert");
