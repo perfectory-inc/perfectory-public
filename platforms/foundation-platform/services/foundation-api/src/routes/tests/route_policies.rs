@@ -1,7 +1,6 @@
 //! The route policy contract is exactly the policies the routes ask Identity for.
 
-use super::super::{IdentityRoutePolicy, ROUTE_POLICIES};
-use crate::identity_authorization::RequiredPrincipalKind;
+use super::super::ROUTE_POLICIES;
 use std::collections::BTreeSet;
 use std::error::Error;
 use std::path::Path;
@@ -10,25 +9,12 @@ const CONTRACT: &str = "../../config/identity-route-policies.contract.json";
 const SCHEMA_VERSION: &str = "foundation.identity-route-policies.v1";
 const ROUTES_SOURCE: &str = "src/routes/mod.rs";
 
-type Policy = (String, String, String);
-
-fn kind(policy: &IdentityRoutePolicy) -> &'static str {
-    match policy.required_principal_kind {
-        RequiredPrincipalKind::Staff => "staff",
-        RequiredPrincipalKind::Service => "service",
-    }
-}
+type Policy = (String, String);
 
 fn from_routes() -> BTreeSet<Policy> {
     ROUTE_POLICIES
         .iter()
-        .map(|policy| {
-            (
-                kind(policy).to_owned(),
-                policy.resource.to_owned(),
-                policy.action.to_owned(),
-            )
-        })
+        .map(|policy| (policy.resource.to_owned(), policy.action.to_owned()))
         .collect()
 }
 
@@ -52,11 +38,7 @@ fn from_contract() -> Result<BTreeSet<Policy>, Box<dyn Error>> {
                 .to_owned())
         };
         assert!(
-            set.insert((
-                field("principal_kind")?,
-                field("resource")?,
-                field("action")?
-            )),
+            set.insert((field("resource")?, field("action")?)),
             "contract lists a policy twice"
         );
     }

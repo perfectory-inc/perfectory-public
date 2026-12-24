@@ -2811,9 +2811,6 @@ dependencies = [
  "foundation-contracts",
  "foundation-disposable-database",
  "foundation-identity-token",
- "foundation-normalization-application",
- "foundation-normalization-domain",
- "foundation-normalization-infrastructure",
  "foundation-outbox",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
@@ -3016,46 +3013,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "foundation-normalization-application"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "foundation-normalization-domain",
- "foundation-shared-kernel",
- "foundation-workspace-hack",
- "serde_json",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "foundation-normalization-domain"
 version = "0.1.0"
 dependencies = [
  "foundation-workspace-hack",
  "serde",
- "serde_json",
- "sha2 0.10.9",
- "thiserror 1.0.69",
-]
-
-[[package]]
-name = "foundation-normalization-infrastructure"
-version = "0.1.0"
-dependencies = [
- "async-trait",
- "catalog-application",
- "catalog-domain",
- "catalog-infrastructure",
- "chrono",
- "foundation-normalization-application",
- "foundation-normalization-domain",
- "foundation-shared-kernel",
- "foundation-workspace-hack",
- "serde_json",
- "sqlx",
- "tokio",
- "uuid",
 ]
 
 [[package]]
@@ -3111,9 +3073,7 @@ dependencies = [
  "foundation-disposable-database",
  "foundation-listing-api",
  "foundation-media-originals",
- "foundation-normalization-application",
  "foundation-normalization-domain",
- "foundation-normalization-infrastructure",
  "foundation-outbox",
  "foundation-publisher-by-pnu",
  "foundation-publisher-collection",
@@ -3241,9 +3201,6 @@ dependencies = [
  "clap",
  "collection-domain",
  "flate2",
- "foundation-normalization-application",
- "foundation-normalization-domain",
- "foundation-normalization-infrastructure",
  "foundation-outbox",
  "foundation-shared-kernel",
  "foundation-workspace-hack",
@@ -3251,7 +3208,6 @@ dependencies = [
  "iceberg-catalog-rest",
  "iceberg-storage-opendal",
  "jsonschema",
- "lakehouse-application",
  "lakehouse-domain",
  "lakehouse-infrastructure",
  "parquet 60.2.0",
@@ -3425,7 +3381,9 @@ dependencies = [
  "num-integer",
  "num-traits",
  "percent-encoding",
+ "proc-macro2",
  "quick-xml 0.42.0",
+ "quote",
  "regex",
  "regex-automata",
  "regex-syntax",

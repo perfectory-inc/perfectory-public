@@ -2,12 +2,12 @@
 status: current
 owner: foundation-platform
 doc_type: README
-last_reviewed: 2026-11-05
+last_reviewed: 2026-12-25
 ---
 
 # Foundation 정규화
 
-Intelligence가 제출한 정규화 제안을 Foundation 원장에 검토·승인·적용하는 경계다.
-Intelligence는 제안만 하고 이 영역이 canonical write를 소유합니다.
+건축물대장의 층·호실 표기를 정해진 규칙으로 읽어 층 번호·호 번호와 그 까닭으로 바꾸는 순수 규칙이다.
+DB·HTTP·모델을 쓰지 않는다. 규칙이 못 정한 행은 `proposal_required` 와 까닭을 달고 그대로 둔다.
 
 - 검증: `cargo test -p foundation-normalization-domain`

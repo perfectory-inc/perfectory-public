@@ -139,10 +139,6 @@ pub(in crate::remote_lakehouse_job) fn export_environment(
                     parent.file_name().to_owned(),
                 );
             }
-            if contract.kind == ExportKind::Unit {
-                // Staff-approved unit overrides are part of the derivation.
-                set(prefix, "APPLY_APPROVED_OVERRIDES", "1".to_owned());
-            }
         }
         ExportKind::HubParts { env_prefix } => {
             let object = release.object("source")?;

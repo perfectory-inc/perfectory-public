@@ -17,15 +17,12 @@ impl IdentityAuthorization for AuditReader {
     async fn authorize(
         &self,
         _bearer: &str,
-        required_principal_kind: RequiredPrincipalKind,
         resource: &str,
         action: &str,
         _resource_id: Option<&str>,
         trace_id: &str,
     ) -> Result<AuthorizedPrincipal, IdentityAuthorizationError> {
-        if required_principal_kind == RequiredPrincipalKind::Staff
-            && (resource, action) == ("foundation.operations", "audit_read")
-        {
+        if (resource, action) == ("foundation.operations", "audit_read") {
             return Ok(AuthorizedPrincipal {
                 principal_id: uuid::Uuid::parse_str(STAFF)
                     .map_err(|_| IdentityAuthorizationError::Forbidden)?,
@@ -44,7 +41,6 @@ impl IdentityAuthorization for OperatorOnly {
     async fn authorize(
         &self,
         _bearer: &str,
-        _required_principal_kind: RequiredPrincipalKind,
         resource: &str,
         action: &str,
         _resource_id: Option<&str>,

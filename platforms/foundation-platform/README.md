@@ -20,7 +20,7 @@ foundation-platform/
 ├── crates/collection/       공공데이터 수집·Bronze
 ├── crates/catalog/          카탈로그 원장·계약
 ├── crates/lakehouse/        Silver/Gold 처리 경계
-├── crates/normalization/    Foundation 검토·적용
+├── crates/normalization/    건축물대장 층·호실 표기 규칙
 ├── crates/stewardship/      자동 도출이 못 정한 검토 항목의 steward 결정
 ├── crates/publisher/        outbox-publisher 레인 라이브러리
 ├── services/foundation-api  published HTTP API

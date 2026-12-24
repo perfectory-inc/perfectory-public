@@ -16,23 +16,6 @@ pub struct AuthorizedPrincipal {
     pub trace_id: String,
 }
 
-/// Principal kind a Foundation route accepts before consulting Identity policy.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum RequiredPrincipalKind {
-    Staff,
-    Service,
-}
-
-impl RequiredPrincipalKind {
-    const fn accepts(self, verified: VerifiedPrincipalKind) -> bool {
-        matches!(
-            (self, verified),
-            (Self::Staff, VerifiedPrincipalKind::Staff)
-                | (Self::Service, VerifiedPrincipalKind::Service)
-        )
-    }
-}
-
 /// Fail-closed authorization outcomes exposed to Foundation routes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum IdentityAuthorizationError {
@@ -53,13 +36,12 @@ impl std::fmt::Display for IdentityAuthorizationError {
 
 impl std::error::Error for IdentityAuthorizationError {}
 
-/// Sole Foundation port for staff and service authorization.
+/// Sole Foundation port for staff authorization: no route admits a service.
 #[async_trait]
 pub trait IdentityAuthorization: Send + Sync {
     async fn authorize(
         &self,
         bearer: &str,
-        required_principal_kind: RequiredPrincipalKind,
         resource: &str,
         action: &str,
         resource_id: Option<&str>,
@@ -94,7 +76,6 @@ impl IdentityAuthorization for HttpIdentityAuthorization {
     async fn authorize(
         &self,
         bearer: &str,
-        required_principal_kind: RequiredPrincipalKind,
         resource: &str,
         action: &str,
         resource_id: Option<&str>,
@@ -114,7 +95,7 @@ impl IdentityAuthorization for HttpIdentityAuthorization {
                             IdentityAuthorizationError::Unavailable
                         }
                     })?;
-            if !required_principal_kind.accepts(verified_principal_kind) {
+            if verified_principal_kind != VerifiedPrincipalKind::Staff {
                 return Err(IdentityAuthorizationError::Forbidden);
             }
 
