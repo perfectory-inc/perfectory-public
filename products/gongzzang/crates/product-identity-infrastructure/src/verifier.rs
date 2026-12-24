@@ -231,9 +231,6 @@ impl Verifier {
         }
         Ok(Claims {
             sub: sub.to_owned(),
-            email: Some(format!("{sub}@dev.local")),
-            name: Some(sub.to_owned()),
-            preferred_username: None,
             jti: format!("dev-{sub}"),
             exp: i64::MAX, // dev 모드는 만료 안 함
             nbf: None,
@@ -255,8 +252,6 @@ mod verifier_enum_tests {
         let v = Verifier::Dev;
         let claims = v.verify("DEV.test-user-1").await.expect("ok");
         assert_eq!(claims.sub, "test-user-1");
-        assert_eq!(claims.email.as_deref(), Some("test-user-1@dev.local"));
-        assert_eq!(claims.name.as_deref(), Some("test-user-1"));
     }
 
     #[tokio::test]

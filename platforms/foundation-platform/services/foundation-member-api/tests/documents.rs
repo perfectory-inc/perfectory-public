@@ -23,12 +23,12 @@ use foundation_member_api::{
     },
     schema,
     vault::Vault,
-    MemberKind, NewContact, NewMember,
+    MemberKind, NewMember, Proof,
 };
 use serde_json::{json, Value};
 use shared::{
     rows,
-    service::{left, member, send, verified, Rig, TaxOffice, TestVault, LISTING_SECRET},
+    service::{left, member, person, send, verified, Rig, TaxOffice, TestVault, LISTING_SECRET},
     MemoryPapers, Sheet,
 };
 use sqlx::{postgres::PgPoolOptions, PgPool};
@@ -481,18 +481,16 @@ async fn on_one_connection(admin: PgPool) -> TestResult<(Rig, String, Uuid)> {
     .await?;
     let new = NewMember {
         kind: MemberKind::Person,
-        contact: NewContact {
-            name: Some("합성 회원".to_owned()),
-            email: Some("member@example.invalid".to_owned()),
-            phone: Some("01000000000".to_owned()),
-        },
         identity_token: String::new(),
         consents: Vec::new(),
     };
     let state = &rig.state;
+    let person = person("synthetic-ci", "합성 회원");
+    let ci_hmac = state.vault.identity(&person.ci).await?;
+    let proof = Proof::Verified(&ci_hmac, &person);
     let joined = state
         .queries
-        .sign_up(&state.pool, state.vault.as_ref(), "sub-1", &new, None)
+        .sign_up(&state.pool, state.vault.as_ref(), "sub-1", &new, proof)
         .await?
         .ok_or("no member")?;
     let member_id = joined["member_id"]

@@ -83,9 +83,9 @@ GRANT INSERT ON TABLE member.invite TO foundation_member;
 GRANT INSERT ON TABLE member.member_suspension TO foundation_member;
 -- The listing a paper is for, and each look staff took at it.
 GRANT INSERT ON TABLE member.listing_document, member.listing_document_look TO foundation_member;
--- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member), and verifying
--- again the name it gave.
-GRANT INSERT ON TABLE member.identity_verification, member.verified_name TO foundation_member;
+-- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member), and each
+-- verification everything it gave, sealed.
+GRANT INSERT ON TABLE member.identity_verification, member.identity_record TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
 GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
@@ -127,13 +127,13 @@ GRANT EXECUTE ON FUNCTION
     TO foundation_member_erase;
 
 -- The old Gongzzang members' import (config/gongzzang-member-import.contract.json, one-off): it makes a member, its
--- version, contact and CI HMAC for each old member it maps, records which member it made, and on a
+-- version, contact, CI HMAC and sealed verification for each old member it maps, records which member it made, and on a
 -- later run appends what changed or a leaving. It only adds rows, and a trigger holds it to the members it made
 -- (member.import_writes_only_its_members); one audit event of source member_import a member it made or changed.
 GRANT USAGE ON SCHEMA member TO foundation_member_import;
 GRANT SELECT ON TABLE member.member_current, member.contact_current TO foundation_member_import;
 GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version,
-    member.identity_verification, member.gongzzang_import TO foundation_member_import;
+    member.identity_verification, member.identity_record, member.gongzzang_import TO foundation_member_import;
 -- With them, their offices (owner 2026-12-21: no verifying again): it reads the roster to find a broker at the old
 -- office's registration number, and adds the office and an active membership version of a member it made
 -- (verified_through import); the same trigger holds it to those members.

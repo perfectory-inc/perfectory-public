@@ -76,9 +76,6 @@ mod tests {
     fn test_auth(roles: Vec<UserRole>) -> AuthenticatedUser {
         let claims = Claims {
             sub: "sub-role-1".to_owned(),
-            email: Some("role@example.com".to_owned()),
-            name: Some("role-user".to_owned()),
-            preferred_username: None,
             jti: "jti-role".to_owned(),
             exp: 4_102_444_800,
             nbf: None,

@@ -18,12 +18,11 @@ use foundation_disposable_database::{
 };
 use foundation_member_api::{
     identity::{IdentityError, IdentityVerifier, Started, VerifiedPerson},
-    link::Logins,
     openapi_document, router,
 };
 use serde_json::{json, Value};
 use shared::{
-    service::{ask, member, parts, verified, GONGZZANG_SECRET, MEMBERS, STAFF},
+    service::{ask, member, parts, person, verified, NoLogins, GONGZZANG_SECRET, MEMBERS, STAFF},
     MemoryLedger,
 };
 use sqlx::PgPool;
@@ -210,16 +209,6 @@ async fn every_route_but_the_few_public_ones_refuses_a_caller_who_names_no_one()
     Ok(())
 }
 
-/// A sign-in directory no request here reaches.
-struct NoLogins;
-
-#[async_trait]
-impl Logins for NoLogins {
-    async fn move_to(&self, _: &str, _: &str) -> anyhow::Result<()> {
-        anyhow::bail!("no sign-in moves here")
-    }
-}
-
 /// An agency whose token is the CI of the person it names.
 struct Agency;
 
@@ -229,10 +218,7 @@ impl IdentityVerifier for Agency {
         Err(IdentityError::Refused)
     }
     async fn verify(&self, _: &str, token: &str) -> Result<VerifiedPerson, IdentityError> {
-        Ok(VerifiedPerson {
-            ci: token.to_owned(),
-            name: "합성 회원".to_owned(),
-        })
+        Ok(person(token, "합성 회원"))
     }
 }
 

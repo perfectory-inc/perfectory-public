@@ -25,6 +25,7 @@ use foundation_disposable_database::{
 use foundation_member_api::{
     canary,
     erasure::{come_back, Step},
+    identity::{self, Recorded},
     import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
     import_documents::{
         self, import_documents, DocumentFolders, ImportedReading, OldDocument, OldFiles, Tools,
@@ -39,6 +40,7 @@ use serde_json::json;
 use shared::{
     papers,
     rows::{load, organization, roster_office},
+    service::{person as verified_person, NoLogins},
     MemoryLedger, MemoryPapers, Reads, Sheet,
 };
 use sqlx::PgPool;
@@ -119,6 +121,7 @@ fn person(n: u128, active: bool, email: Option<&str>, ci: u32, day: u32) -> OldM
             format!("synthetic-ci-{ci:04}"),
             Utc.with_ymd_and_hms(2099, 1, 1, 0, 0, 0).unwrap(),
         )),
+        given: Some("{}".to_owned()),
         last_active: Some(Utc.with_ymd_and_hms(2099, 1, day, 0, 0, 0).unwrap()),
     }
 }
@@ -212,6 +215,8 @@ async fn count(pool: &PgPool, query: &str) -> sqlx::Result<i64> {
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+// One member's whole way through the runs: each step is over what the one before left.
+#[allow(clippy::too_many_lines)]
 async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
     run_in_production_database("member_import", |admin| async move {
         let importer = login(&admin, "foundation_member_import").await?;
@@ -238,6 +243,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
             ["1", "2", "3", "5"]
         );
         assert_eq!(count(&admin, "SELECT count(*) FROM member.identity_verification").await?, 4);
+        assert_eq!(count(&admin, "SELECT count(*) FROM member.identity_record WHERE agency = 'gongzzang'").await?, 4);
         assert_eq!(count(&admin, "SELECT count(*) FROM member.consent").await?, 0, "no consent moves");
         let sub: String = sqlx::query_scalar(
             "SELECT m.zitadel_sub FROM member.member m JOIN member.gongzzang_import g USING (member_id) \
@@ -260,11 +266,31 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
         assert_eq!(report, counted(0, 0, 4, 0, 4), "a second run finds them as they were");
 
+        // Member 2 verified again here under another name: it is theirs, and the copy's name does not take its place.
+        let two: Uuid = sqlx::query_scalar("SELECT member_id FROM member.gongzzang_import WHERE gongzzang_user_id = $1")
+            .bind(Uuid::from_u128(2))
+            .fetch_one(&admin)
+            .await?;
+        let service = login(&admin, "foundation_member").await?;
+        let beyond = (&NoLogins as _, &ledger as _);
+        let ci = vault.identity("synthetic-ci-0002").await?;
+        let renamed = verified_person("synthetic-ci-0002", "합성 새이름");
+        let recorded = identity::record(&service, &vault, beyond, two, "2", (&ci, &renamed)).await?;
+        assert_eq!(recorded, Recorded::Verified);
+        let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
+        assert_eq!(report, counted(0, 0, 4, 0, 4));
+
+        // The copy no longer holds member 5's verification and writes another name: the verified one stays.
+        members[4].given = None;
+        members[4].name = Some("합성 다른이름".to_owned());
+        let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
+        assert_eq!(report, counted(0, 0, 4, 0, 4));
+
         // Member 1 moves away from the shared e-mail; member 5 stays without one until they confirm theirs.
         members[0].email = Some("moved@example.com".to_owned());
         let report = import::import(&importer, &vault, &directory, &ledger, &members).await?;
         assert_eq!(report, counted(0, 1, 3, 0, 4));
-        assert_eq!(count(&admin, "SELECT count(*) FROM member.contact_version").await?, 6, "a new version for one, beside the canary's");
+        assert_eq!(count(&admin, "SELECT count(*) FROM member.contact_version").await?, 7, "a new version for two, beside the canary's");
 
         // The account member 1 was made for closes and their other one stays: they stay, and no one is made again.
         members[0].active = false;
@@ -296,7 +322,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         let mut skipped_left = counted(0, 0, 3, 0, 3);
         skipped_left.skipped.insert("left".to_owned(), 1);
         assert_eq!(report, skipped_left);
-        assert_eq!(count(&admin, "SELECT count(*) FROM member.contact_version").await?, 6, "none for who left");
+        assert_eq!(count(&admin, "SELECT count(*) FROM member.contact_version").await?, 7, "none for who left");
         let refused = sqlx::query("INSERT INTO member.contact_version (contact_id, version, member_id) VALUES ($1, 1, $2)")
             .bind(Uuid::now_v7())
             .bind(member_id)
@@ -700,7 +726,8 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
              CREATE TABLE gz_core.users (id uuid, active boolean, first_name text, last_name text, email_address text,
                  realm text, last_modified_at timestamptz);
              CREATE TABLE gz_core.user_pass_verification (user_id uuid, version integer, ci text, verified_name text,
-                 phone_number text, verified_at timestamptz);
+                 phone_number text, verified_at timestamptz, di text, birth_date date, gender text, mobile_carrier text,
+                 nationality text, nice_response_no text);
              CREATE TABLE gz_core.terms_version (id uuid, type text);
              CREATE TABLE gz_core.user_terms_agreement (user_id uuid, terms_version_id uuid, agreed_at timestamptz);
              CREATE TABLE gz_core.broker_office (id uuid, broker_registration_number text);
@@ -731,8 +758,10 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
                  ('00000000-0000-0000-0000-000000000002', false, NULL, NULL, NULL, 'Members', NULL),
                  ('00000000-0000-0000-0000-000000000003', true, NULL, NULL, 'staff@example.com', 'Staff', NULL);
              INSERT INTO gz_core.user_pass_verification VALUES
-                 ('00000000-0000-0000-0000-000000000001', 1, 'old-ci', '홍길동', '010-0000-0000', '2099-01-01'),
-                 ('00000000-0000-0000-0000-000000000001', 2, 'synthetic-ci', '홍길동', '010-0000-0000', '2099-01-02');
+                 ('00000000-0000-0000-0000-000000000001', 1, 'old-ci', '홍길동', '010-0000-0000', '2099-01-01',
+                  NULL, NULL, NULL, NULL, NULL, NULL),
+                 ('00000000-0000-0000-0000-000000000001', 2, 'synthetic-ci', '홍길동', '010-0000-0000', '2099-01-02',
+                  'synthetic-di', '2000-01-01', 'M', 'X', 'KR', 'n-1');
              INSERT INTO gz_core.terms_version VALUES
                  ('00000000-0000-0000-0000-0000000000a1', 'MARKETING'), ('00000000-0000-0000-0000-0000000000a2', 'SERVICE');
              INSERT INTO gz_core.user_terms_agreement VALUES
@@ -747,7 +776,8 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
                     "mapped": ["id", "active", "first_name", "last_name", "email_address", "realm", "last_modified_at"],
                     "dropped": [] },
                 "gz_core.user_pass_verification": {
-                    "mapped": ["user_id", "version", "ci", "verified_name", "phone_number"], "dropped": ["verified_at"] },
+                    "mapped": ["user_id", "version", "ci", "verified_name", "phone_number", "di", "birth_date", "gender",
+                        "mobile_carrier", "nationality", "nice_response_no"], "dropped": ["verified_at"] },
                 "gz_core.terms_version": { "mapped": ["id", "type"], "dropped": [] },
                 "gz_core.user_terms_agreement": { "mapped": ["user_id", "terms_version_id", "agreed_at"], "dropped": [] }
             },
@@ -771,6 +801,8 @@ async fn the_copy_is_read_as_the_contract_says_or_not_at_all() -> TestResult {
         assert_eq!(member.email.as_deref(), Some("member@example.com"));
         assert_eq!(member.phone.as_deref(), Some("010-0000-0000"));
         assert_eq!(member.ci.as_ref().map(|(ci, _)| ci.as_str()), Some("synthetic-ci"), "the newest verification");
+        let given: serde_json::Value = serde_json::from_str(member.given.as_deref().ok_or("nothing given")?)?;
+        assert_eq!((&given["di"], &given["birth_date"]), (&json!("synthetic-di"), &json!("2000-01-01")));
         assert_eq!(member.last_active, Some(Utc.with_ymd_and_hms(2099, 1, 5, 0, 0, 0).unwrap()));
         assert!(!members[1].active && members[1].email.is_none(), "the staff's realm is not read");
 

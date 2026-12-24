@@ -341,7 +341,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름을 바꿨거나 이름이 남아 있지 않은 회원이 다시 한다(그 이름이 이제 이 회원의 이름이다). 한 사람은 한 회원: 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴한다(중복). */
+        /** 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름이나 휴대폰 번호를 바꿨거나 본인인증한 이름이 없는 회원이 다시 한다(그 이름과 번호가 이제 이 회원의 것이다). 한 사람은 한 회원: 다른 회원이 그 본인인증을 가졌으면 이 로그인 수단을 그 회원에 붙이고 이 회원은 탈퇴한다(중복). */
         post: operations["recordIdentityVerification"];
         delete?: never;
         options?: never;
@@ -1117,9 +1117,9 @@ export interface components {
              * @description 이 연락처의 회원. 회원이 아니면 null.
              */
             member_id: string | null;
-            /** @description 이름. */
+            /** @description 이름. 회원이면 본인인증한 이름이다(옛 공짱에서 본인인증 없이 온 회원은 스스로 적은 이름). */
             name: string | null;
-            /** @description 연락용 전화번호. */
+            /** @description 휴대폰 번호. 회원이면 본인인증한 번호다. */
             phone: string | null;
         };
         /** @description 대표를 대신하는 직원의 서류. */
@@ -1206,9 +1206,9 @@ export interface components {
             /** @description 회원의 이름. 회원 정보에 이름이 없으면 null. */
             member_name: string | null;
         };
-        /** @description 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름을 바꿨거나 이름이 남아 있지 않은 회원이 다시 한다. */
+        /** @description 본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름이나 휴대폰 번호를 바꿨거나 본인인증한 이름이 없는 회원이 다시 한다. */
         IdentityRecord: {
-            /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>". 회원 서비스가 CI 와 이름을 받고 그 HMAC 만 남긴다. */
+            /** @description 본인인증 결과 토큰 "<handle>.<web_transaction_id>". 받은 값은 모두 회원의 열쇠로 잠가 두고, 이름과 휴대폰 번호는 이 회원의 연락처가 된다. */
             identity_token: string;
         };
         /** @description 시작한 본인인증: 브라우저가 여는 본인인증 기관(NICE)의 창과, 이 로그인에 봉인된 handle. 서버에 남는 것은 없다(handle 이 상태를 싣는다). */
@@ -1476,25 +1476,11 @@ export interface components {
             /** @description 판 id. */
             terms_id: string;
         };
-        /** @description 새 연락처의 값. Contact 의 속성을 같은 표시로 쓴다. */
-        NewContact: {
-            /**
-             * Format: email
-             * @description 연락용 이메일. 로그인 이메일은 Zitadel 의 것이다.
-             */
-            email?: string | null;
-            /** @description 이름. */
-            name?: string | null;
-            /** @description 연락용 전화번호. */
-            phone?: string | null;
-        };
         /** @description 가입: 로그인 토큰의 사람을 회원으로 만든다. */
         NewMember: {
             /** @description 동의한 지금의 판 id: 가입(x-member.consents.membership)의 필수 판 전부와, 고른 선택 판. 가입과 같은 트랜잭션에 동의로 남는다. 필수 판이 빠지면 403 consent_required. */
             consents: string[];
-            /** @description 회원 자신의 연락처. */
-            contact: components["schemas"]["NewContact"];
-            /** @description 본인인증 결과 토큰(필수, 한 사람은 한 회원) "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 를 받고 그 HMAC 만 남긴다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다. */
+            /** @description 본인인증 결과 토큰(필수, 한 사람은 한 회원) "<handle>.<web_transaction_id>": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 받은 값은 모두 회원의 열쇠로 잠가 두고, 이름과 휴대폰 번호는 이 회원의 연락처가 된다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다. */
             identity_token: string;
             /**
              * @description 회원 종류: 개인 또는 법인.
@@ -3237,7 +3223,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 이 회원이 그 본인인증을 가졌다(이미 같은 사람의 것을 가졌으면 이름만 새로 남는다). */
+            /** @description 이 회원이 그 본인인증을 가졌다(이미 같은 사람의 것을 가졌으면 이름과 휴대폰 번호가 새것이 된다). */
             204: {
                 headers: {
                     [name: string]: unknown;

@@ -23,8 +23,8 @@ use foundation_identity_token::IdentityTokenVerifier;
 use foundation_member_api::{
     claim::decide::Decider,
     erasure::{ErasureLedger, Record, Step},
-    identity::name_hash,
-    link::ZitadelLogins,
+    identity::VerifiedPerson,
+    link::{Logins, ZitadelLogins},
     nts::{Asked, BusinessRegistry, BusinessStatus, Registered},
     roster::PgRealEstateBrokerRoster,
     router, schema,
@@ -393,18 +393,66 @@ pub async fn left(pool: &PgPool, member_id: Uuid) -> TestResult {
     Ok(())
 }
 
-/// The member's identity verification on record, its name `name` when it kept one.
+/// A sign-in directory no request here reaches.
+pub struct NoLogins;
+
+#[async_trait]
+impl Logins for NoLogins {
+    async fn move_to(&self, _: &str, _: &str) -> anyhow::Result<()> {
+        anyhow::bail!("no sign-in moves here")
+    }
+}
+
+/// The person whose CI is `ci`, as an agency gives them.
+pub fn person(ci: &str, name: &str) -> VerifiedPerson {
+    VerifiedPerson {
+        agency: "synthetic",
+        ci: ci.to_owned(),
+        name: name.to_owned(),
+        phone: Some("01000000000".to_owned()),
+        given: format!(r#"{{"ci":"{ci}","name":"{name}"}}"#),
+    }
+}
+
+/// The member's identity verification on record; `name` is theirs from it when it gave one.
 pub async fn verified(pool: &PgPool, member_id: Uuid, name: Option<&str>) -> TestResult {
-    let name_hash = match name {
-        Some(name) => Some(name_hash(&TestVault, name).await?),
-        None => None,
-    };
+    verified_as(pool, member_id, &member_id.to_string(), name).await
+}
+
+/// [`verified`], of the person whose CI is `ci`.
+pub async fn verified_as(
+    pool: &PgPool,
+    member_id: Uuid,
+    ci: &str,
+    name: Option<&str>,
+) -> TestResult {
     sqlx::query(
-        "INSERT INTO member.identity_verification (member_id, ci_hmac, name_hash, verified_at) VALUES ($1, $2, $3, now())",
+        "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, now())",
     )
     .bind(member_id)
-    .bind(TestVault.identity(&member_id.to_string()).await?)
-    .bind(name_hash)
+    .bind(TestVault.identity(ci).await?)
+    .execute(pool)
+    .await?;
+    let Some(name) = name else { return Ok(()) };
+    let contact_id: Uuid =
+        sqlx::query_scalar("SELECT contact_id FROM member.member WHERE member_id = $1")
+            .bind(member_id)
+            .fetch_one(pool)
+            .await?;
+    sqlx::query(
+        "INSERT INTO member.contact_version (contact_id, version, member_id, name, email, phone, email_lookup, phone_lookup) \
+         SELECT contact_id, version + 1, member_id, $2, email, phone, email_lookup, phone_lookup \
+         FROM member.contact_current WHERE contact_id = $1",
+    )
+    .bind(contact_id)
+    .bind(sealed(member_id, "name", contact_id, name))
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO member.identity_record (record_id, member_id, agency, given) VALUES ($1, $2, 'synthetic', 'sealed')",
+    )
+    .bind(Uuid::now_v7())
+    .bind(member_id)
     .execute(pool)
     .await?;
     Ok(())

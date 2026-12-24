@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use crate::{
     document::{read, sha256, values::Values, Field, Kind},
-    identity::compact,
+    identity::{compact, verified_name},
     import::{audit, left_members, made_members, skip, Report},
     nts::{Asked, BusinessRegistry, Registered},
     papers::{Masked, Papers},
@@ -450,7 +450,7 @@ async fn raise(
     let Some(organization_id) = imported else {
         return Ok(Err("not_an_imported_business"));
     };
-    let Some(verified) = verified_name(pool, tools.vault, member_id).await? else {
+    let Some(verified) = verified_name(pool, tools.vault, member_id).await?.flatten() else {
         return Ok(Err("no_identity"));
     };
     let key = compact(&verified);
@@ -506,31 +506,6 @@ async fn raise(
     .await?;
     tx.commit().await?;
     Ok(Ok(()))
-}
-
-/// The name `member_id`'s identity verification returned; none when they have none (a name they gave themselves is
-/// no verified name).
-///
-/// # Errors
-/// A read fails, or their key is gone.
-async fn verified_name(
-    pool: &PgPool,
-    vault: &dyn Vault,
-    member_id: Uuid,
-) -> anyhow::Result<Option<String>> {
-    let contact: Option<(Uuid, Option<Vec<u8>>, bool)> = sqlx::query_as(
-        "SELECT c.contact_id, c.name, EXISTS (SELECT FROM member.identity_verification i WHERE i.member_id = v.member_id) \
-         FROM member.member_current v JOIN member.contact_current c ON c.contact_id = v.contact_id \
-         WHERE v.member_id = $1",
-    )
-    .bind(member_id)
-    .fetch_optional(pool)
-    .await?;
-    let Some((contact_id, Some(sealed), true)) = contact else {
-        return Ok(None);
-    };
-    let name = vault.open(member_id, "name", contact_id, &sealed).await?;
-    Ok(Some(name.trim().to_owned()))
 }
 
 #[cfg(test)]

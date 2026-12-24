@@ -313,9 +313,6 @@ mod tests {
     fn test_auth(sub: &str) -> AuthenticatedUser {
         let claims = Claims {
             sub: sub.to_owned(),
-            email: Some("rate@example.com".to_owned()),
-            name: Some("rate-user".to_owned()),
-            preferred_username: None,
             jti: "jti-rate".to_owned(),
             exp: 4_102_444_800,
             nbf: None,

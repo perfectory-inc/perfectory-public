@@ -5,7 +5,8 @@
 //!
 //! Each active old member becomes a Zitadel user whose id is the old user id's digits (so a second run finds the same
 //! user, and the erasure run takes it as a subject), with no password and an unverified e-mail whose code is not sent:
-//! the first sign-in verifies it. In the store they become a person with a sealed contact and the HMAC of their CI.
+//! the first sign-in verifies it. In the store they become a person with a sealed contact, the HMAC of
+//! their CI and, sealed, everything their verification returned.
 //! One person (one CI) is one member, their other accounts kept as merged into it; an e-mail is one member's, and another who gave it goes without (see [`settle`]).
 //! Consents are not moved: the sign-up asks again. Their offices follow without verifying again (see
 //! [`import_offices`]), the old listings they wrote become theirs (see [`crate::import_listings`]), and their document
@@ -30,6 +31,7 @@ use uuid::Uuid;
 use crate::{
     claim::office::roster_role,
     erasure::{self, ErasureLedger},
+    identity::SealedRecord,
     membership::Role,
     nts::{BusinessStatus, NtsRegistry, Registered, NTS_VALIDATE_URL},
     organization::{store::named, Kind},
@@ -41,6 +43,9 @@ use crate::{
 
 /// The one definition of what the import reads and what it drops.
 pub const CONTRACT: &str = include_str!("../../../config/gongzzang-member-import.contract.json");
+
+/// Whose verification an old member's is, as `member.identity_record` names it.
+const AGENCY: &str = "gongzzang";
 
 /// One old member, as the copy holds them. No `Debug`: the values are personal.
 pub struct OldMember {
@@ -56,6 +61,9 @@ pub struct OldMember {
     pub phone: Option<String>,
     /// The CI their identity verification returned, and when.
     pub ci: Option<(String, DateTime<Utc>)>,
+    /// Everything that verification returned, as JSON; none when it returned no name: the one they gave themselves is
+    /// no verified name.
+    pub given: Option<String>,
     /// When the old service last changed them: whose record is newest among one person's.
     pub last_active: Option<DateTime<Utc>>,
 }
@@ -320,7 +328,7 @@ pub async fn check_columns(source: &PgPool, contract: &Value) -> anyhow::Result<
     Ok(())
 }
 
-/// An old user's id, whether active, name, email, phone, CI, when verified and when they last agreed to marketing.
+/// An old user's id, whether active, name, email, phone, CI, when verified, all it returned and when last changed.
 type OldRow = (
     Uuid,
     bool,
@@ -329,6 +337,7 @@ type OldRow = (
     Option<String>,
     Option<String>,
     Option<DateTime<Utc>>,
+    Option<String>,
     Option<DateTime<Utc>>,
 );
 
@@ -371,7 +380,11 @@ pub async fn read_members(source: &PgPool, contract: &Value) -> anyhow::Result<V
             "SELECT u.id, u.active, coalesce(nullif(btrim(v.verified_name), ''), \
                     nullif(btrim(coalesce(u.last_name, '') || coalesce(u.first_name, '')), '')), \
                     nullif(btrim(u.email_address), ''), nullif(btrim(v.phone_number), ''), nullif(btrim(v.ci), ''), \
-                    v.verified_at, u.last_modified_at \
+                    v.verified_at, CASE WHEN nullif(btrim(v.verified_name), '') IS NOT NULL THEN jsonb_build_object( \
+                        'ci', v.ci, 'di', v.di, 'name', v.verified_name, 'phone_number', v.phone_number, \
+                        'mobile_carrier', v.mobile_carrier, 'birth_date', v.birth_date, 'gender', v.gender, \
+                        'nationality', v.nationality, 'nice_response_no', v.nice_response_no)::text END, \
+                    u.last_modified_at \
              FROM gz_core.users u \
              LEFT JOIN LATERAL (SELECT * FROM gz_core.user_pass_verification p WHERE p.user_id = u.id \
                                 ORDER BY p.version DESC LIMIT 1) v ON true \
@@ -384,14 +397,17 @@ pub async fn read_members(source: &PgPool, contract: &Value) -> anyhow::Result<V
     Ok(rows
         .into_iter()
         .map(
-            |(user_id, active, name, email, phone, ci, verified_at, last_active)| OldMember {
-                user_id,
-                active,
-                name,
-                email,
-                phone: phone.filter(|phone| !found_by(phone).is_empty()),
-                ci: ci.zip(verified_at),
-                last_active,
+            |(user_id, active, name, email, phone, ci, verified_at, given, last_active)| {
+                OldMember {
+                    user_id,
+                    active,
+                    name,
+                    email,
+                    phone: phone.filter(|phone| !found_by(phone).is_empty()),
+                    ci: ci.zip(verified_at),
+                    given,
+                    last_active,
+                }
             },
         )
         .collect())
@@ -463,7 +479,8 @@ async fn open(
     }
 }
 
-/// A contact's id and version, sealed name, email and phone, and whether its email cannot be looked up yet.
+/// A contact's id and version, sealed name, email and phone, whether its email cannot be looked up yet, whether the
+/// import wrote it, and whether a verification's record is kept of its member.
 type ContactRow = (
     Uuid,
     i32,
@@ -471,34 +488,69 @@ type ContactRow = (
     Option<Vec<u8>>,
     Option<Vec<u8>>,
     bool,
+    bool,
+    bool,
 );
 
-/// The member's current contact: its id and version, its values, and whether its email cannot be looked up yet.
+/// A member's contact as the import finds it.
+struct CurrentContact {
+    contact_id: Uuid,
+    version: i32,
+    values: NewContact,
+    /// Its email cannot be looked up yet.
+    unfound: bool,
+    /// The import wrote it. Else the member verified or changed it here since, and it is theirs, not the copy's.
+    by_import: bool,
+    /// A verification's record is kept of the member, so their name counts as verified.
+    recorded: bool,
+}
+
+impl CurrentContact {
+    /// The contact `member` is to have, with `email`. An email once dropped stays so: the member confirms their own at
+    /// sign-in. A verified name gives way only to one the copy holds a verification of.
+    fn wanted(&self, member: &OldMember, email: Option<&str>) -> NewContact {
+        let mut wanted = contact_of(member, email.filter(|_| self.values.email.is_some()));
+        if self.recorded && member.given.is_none() {
+            wanted.name.clone_from(&self.values.name);
+        }
+        wanted
+    }
+}
+
+/// The member's current contact.
 async fn current_contact(
     tx: &mut PgConnection,
     vault: &dyn Vault,
     member_id: Uuid,
-) -> anyhow::Result<Option<(Uuid, i32, NewContact, bool)>> {
+) -> anyhow::Result<Option<CurrentContact>> {
     let row: Option<ContactRow> = sqlx::query_as(
-        "SELECT c.contact_id, c.version, c.name, c.email, c.phone, c.email IS NOT NULL AND c.email_lookup IS NULL \
+        "SELECT c.contact_id, c.version, c.name, c.email, c.phone, c.email IS NOT NULL AND c.email_lookup IS NULL, \
+                c.by_import, EXISTS (SELECT FROM member.identity_record r WHERE r.member_id = v.member_id) \
          FROM member.member_current v \
          JOIN member.contact_current c ON c.contact_id = v.contact_id WHERE v.member_id = $1",
     )
     .bind(member_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((contact_id, version, name, email, phone, unfound)) = row else {
+    let Some((contact_id, version, name, email, phone, unfound, by_import, recorded)) = row else {
         return Ok(None);
     };
-    let contact = NewContact {
+    let values = NewContact {
         name: open(vault, member_id, "name", contact_id, name).await?,
         email: open(vault, member_id, "email", contact_id, email).await?,
         phone: open(vault, member_id, "phone", contact_id, phone).await?,
     };
-    Ok(Some((contact_id, version, contact, unfound)))
+    Ok(Some(CurrentContact {
+        contact_id,
+        version,
+        values,
+        unfound,
+        by_import,
+        recorded,
+    }))
 }
 
-/// Writes the CI's HMAC the member lacks; whether it wrote it.
+/// Writes the CI's HMAC and the sealed whole of the verification the member lacks; whether it wrote either.
 async fn write_verification(
     tx: &mut PgConnection,
     vault: &dyn Vault,
@@ -508,17 +560,32 @@ async fn write_verification(
     let Some((ci, verified_at)) = &member.ci else {
         return Ok(false);
     };
-    Ok(sqlx::query(
-            "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, $3) \
-             ON CONFLICT (member_id) DO NOTHING",
+    let mut wrote = sqlx::query(
+        "INSERT INTO member.identity_verification (member_id, ci_hmac, verified_at) VALUES ($1, $2, $3) \
+         ON CONFLICT (member_id) DO NOTHING",
+    )
+    .bind(member_id)
+    .bind(vault.identity(ci).await?)
+    .bind(verified_at)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        > 0;
+    if let Some(given) = &member.given {
+        let kept: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM member.identity_record WHERE member_id = $1 AND agency = $2)",
         )
         .bind(member_id)
-        .bind(vault.identity(ci).await?)
-        .bind(verified_at)
-        .execute(&mut *tx)
-        .await?
-        .rows_affected()
-        > 0)
+        .bind(AGENCY)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !kept {
+            let given = SealedRecord::of(vault, member_id, AGENCY, given).await?;
+            given.append(&mut *tx).await?;
+            wrote = true;
+        }
+    }
+    Ok(wrote)
 }
 
 /// Whether a member already holds `member`'s CI (one who left and is not erased yet, say).
@@ -636,15 +703,13 @@ pub async fn import(
         let mut tx = pool.begin().await?;
         let changed = if let Some(&member_id) = made.get(&member.user_id) {
             let mut changed = false;
-            if let Some((contact_id, version, contact, unfound)) =
-                current_contact(&mut tx, vault, member_id).await?
-            {
-                // An e-mail once dropped stays so: the member confirms their own at sign-in.
-                let wanted = contact_of(member, email.filter(|_| contact.email.is_some()));
-                if unfound || contact != wanted {
-                    SealedContact::of(vault, member_id, contact_id, &wanted)
+            let current = current_contact(&mut tx, vault, member_id).await?;
+            if let Some(current) = current.filter(|current| current.by_import) {
+                let wanted = current.wanted(member, email);
+                if current.unfound || current.values != wanted {
+                    SealedContact::of(vault, member_id, current.contact_id, &wanted)
                         .await?
-                        .append(&mut tx, version + 1)
+                        .append(&mut tx, current.version + 1)
                         .await?;
                     changed = true;
                 }
@@ -781,13 +846,16 @@ async fn compare(
         if left.contains(&member.user_id) {
             continue;
         }
-        let (_, _, contact, _) = current_contact(&mut conn, vault, member_id)
+        let current = current_contact(&mut conn, vault, member_id)
             .await?
             .with_context(|| format!("member {member_id} has no contact"))?;
         // Held with the copy's e-mail, or with none where it was dropped.
-        let email = member.email.as_deref().filter(|_| contact.email.is_some());
+        let email = member
+            .email
+            .as_deref()
+            .filter(|_| current.values.email.is_some());
         ensure!(
-            contact == contact_of(member, email),
+            !current.by_import || current.values == current.wanted(member, email),
             "member {member_id}'s contact reads back otherwise than the copy"
         );
         if email.is_none() && member.email.is_some() {
@@ -1215,6 +1283,7 @@ mod tests {
             email: Some(email.to_owned()),
             phone: None,
             ci: Some((ci.to_owned(), chrono::DateTime::UNIX_EPOCH)),
+            given: None,
             last_active: chrono::DateTime::from_timestamp(i64::from(day) * 86_400, 0),
         }
     }

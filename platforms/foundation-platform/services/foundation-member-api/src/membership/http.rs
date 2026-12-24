@@ -19,7 +19,7 @@ use super::{
 use crate::{
     audit,
     claim::{attempt, file::digits, office::roster_role},
-    identity::{name_hash, name_is, NameIs},
+    identity::{name_is, NameIs},
     organization::{store::named, Kind, Organization, Standing},
     refusal::Reason,
     staff::{evidence, is_member, looked, names},
@@ -235,8 +235,8 @@ fn email_hint(email: &str) -> Option<String> {
     Some(format!("{}***@{}***.{tld}", first(local)?, first(domain)?))
 }
 
-/// The people of `organization_id`, or `whose` alone, for its representative `member_id`: opening their emails is one
-/// audited read.
+/// The people of `organization_id`, or `whose` alone, for its representative `member_id`: opening their names and
+/// emails is one audited read.
 async fn shown(
     state: &AppState,
     member_id: Uuid,
@@ -246,25 +246,25 @@ async fn shown(
     let mut reads = state.pool.acquire().await?;
     represents(&mut reads, organization_id, member_id).await?;
     let people = store::people(&mut reads, organization_id, whose).await?;
-    // Each email is opened with its member's key, a call each: no connection waits with them.
+    // Each value is opened with its member's key, a call each: no connection waits with them.
     drop(reads);
     let mut shown = Vec::with_capacity(people.len());
     for person in people {
-        let contact_hint = match &person.email {
-            Some(sealed) => email_hint(
-                &state
-                    .vault
-                    .open(person.member_id, "email", person.contact_id, sealed)
-                    .await?,
-            ),
-            None => None,
+        let (of, vault) = ((person.member_id, person.contact_id), state.vault.as_ref());
+        let open = |column: &'static str, sealed: Option<Vec<u8>>| async move {
+            match sealed {
+                Some(sealed) => vault.open(of.0, column, of.1, &sealed).await.map(Some),
+                None => Ok(None),
+            }
         };
+        let name = open("name", person.name).await?;
+        let contact_hint = open("email", person.email).await?;
         shown.push(OrganizationMember {
             member_id: person.member_id,
             role: person.role,
             joined_at: person.joined_at,
-            name: None,
-            contact_hint,
+            name,
+            contact_hint: contact_hint.as_deref().and_then(email_hint),
         });
     }
     let ids: Vec<Uuid> = shown.iter().map(|person| person.member_id).collect();
@@ -274,7 +274,7 @@ async fn shown(
         "organization.members_read",
         &format!("member:{member_id}"),
         &organization_id.to_string(),
-        &json!({ "attributes": ["contact_hint"], "member_ids": ids }),
+        &json!({ "attributes": ["name", "contact_hint"], "member_ids": ids }),
     )
     .await?;
     tx.commit().await?;
@@ -516,8 +516,7 @@ pub(crate) async fn join(
     let name = join.name.trim();
     let query = BrokerVerifyQuery::parse(name, None, Some(&office.registration_number))
         .map_err(|_| Reason::ValuesInvalid)?;
-    let hash = name_hash(state.vault.as_ref(), name).await?;
-    match name_is(&state.pool, member_id, &hash).await? {
+    match name_is(&state.pool, state.vault.as_ref(), member_id, name).await? {
         NameIs::Theirs => {}
         NameIs::Another => return refused(&state, member_id, Reason::NameDiffers).await,
         NameIs::Unknown | NameIs::Unverified => return Err(Reason::NotVerified.into()),

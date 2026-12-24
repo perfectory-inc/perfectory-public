@@ -49,7 +49,7 @@ IMPORT_GRANTS = {
     "GRANT USAGE ON SCHEMA member TO foundation_member_import",
     "GRANT SELECT ON TABLE member.member_current, member.contact_current TO foundation_member_import",
     "GRANT SELECT, INSERT ON TABLE member.member, member.member_version, member.contact_version, "
-    "member.identity_verification, member.gongzzang_import TO foundation_member_import",
+    "member.identity_verification, member.identity_record, member.gongzzang_import TO foundation_member_import",
     # Their offices (owner 2026-12-21): the roster read, an office or business and a membership version added.
     "GRANT SELECT ON TABLE member.real_estate_broker_member, member.real_estate_broker_office, "
     "member.membership_current TO foundation_member_import",

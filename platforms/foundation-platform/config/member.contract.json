@@ -82,9 +82,9 @@
       "properties": {
         "contact_id": { "description": "연락처 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "member_id": { "description": "이 연락처의 회원. 회원이 아니면 null.", "type": ["string", "null"], "format": "uuid", "x-member": { "pii": "none" } },
-        "name": { "description": "이름.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
+        "name": { "description": "이름. 회원이면 본인인증한 이름이다(옛 공짱에서 본인인증 없이 온 회원은 스스로 적은 이름).", "type": ["string", "null"], "x-member": { "pii": "contact" } },
         "email": { "description": "연락용 이메일. 로그인 이메일은 Zitadel 의 것이다.", "type": ["string", "null"], "format": "email", "x-member": { "pii": "contact" } },
-        "phone": { "description": "연락용 전화번호.", "type": ["string", "null"], "x-member": { "pii": "contact" } }
+        "phone": { "description": "휴대폰 번호. 회원이면 본인인증한 번호다.", "type": ["string", "null"], "x-member": { "pii": "contact" } }
       }
     },
     "IdentityVerificationStart": {
@@ -98,13 +98,13 @@
       }
     },
     "IdentityRecord": {
-      "description": "본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름을 바꿨거나 이름이 남아 있지 않은 회원이 다시 한다.",
+      "description": "본인인증이 없는 회원(옛 공짱에서 CI 없이 가져온 회원)이 한 번 본인인증하거나, 이름이나 휴대폰 번호를 바꿨거나 본인인증한 이름이 없는 회원이 다시 한다.",
       "type": "object",
       "additionalProperties": false,
       "required": ["identity_token"],
       "x-member": { "request": true },
       "properties": {
-        "identity_token": { "description": "본인인증 결과 토큰 \"<handle>.<web_transaction_id>\". 회원 서비스가 CI 와 이름을 받고 그 HMAC 만 남긴다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
+        "identity_token": { "description": "본인인증 결과 토큰 \"<handle>.<web_transaction_id>\". 받은 값은 모두 회원의 열쇠로 잠가 두고, 이름과 휴대폰 번호는 이 회원의 연락처가 된다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
       }
     },
     "IdentityVerification": {
@@ -131,24 +131,12 @@
       "description": "가입: 로그인 토큰의 사람을 회원으로 만든다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["kind", "contact", "identity_token", "consents"],
+      "required": ["kind", "identity_token", "consents"],
       "x-member": { "request": true },
       "properties": {
         "kind": { "description": "회원 종류: 개인 또는 법인.", "enum": ["person", "company"], "x-member": { "pii": "none" } },
         "consents": { "description": "동의한 지금의 판 id: 가입(x-member.consents.membership)의 필수 판 전부와, 고른 선택 판. 가입과 같은 트랜잭션에 동의로 남는다. 필수 판이 빠지면 403 consent_required.", "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 63 }, "maxItems": 16, "x-member": { "pii": "none" } },
-        "contact": { "description": "회원 자신의 연락처.", "$ref": "#/$defs/NewContact", "x-member": { "pii": "none", "pii_reason": "The reference itself names no one; the NewContact it holds carries its own marks." } },
-        "identity_token": { "description": "본인인증 결과 토큰(필수, 한 사람은 한 회원) \"<handle>.<web_transaction_id>\": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 CI 를 받고 그 HMAC 만 남긴다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
-      }
-    },
-    "NewContact": {
-      "description": "새 연락처의 값. Contact 의 속성을 같은 표시로 쓴다.",
-      "type": "object",
-      "additionalProperties": false,
-      "x-member": { "request": true },
-      "properties": {
-        "name": { "description": "이름.", "type": ["string", "null"], "x-member": { "pii": "contact" } },
-        "email": { "description": "연락용 이메일. 로그인 이메일은 Zitadel 의 것이다.", "type": ["string", "null"], "format": "email", "x-member": { "pii": "contact" } },
-        "phone": { "description": "연락용 전화번호.", "type": ["string", "null"], "x-member": { "pii": "contact" } }
+        "identity_token": { "description": "본인인증 결과 토큰(필수, 한 사람은 한 회원) \"<handle>.<web_transaction_id>\": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 받은 값은 모두 회원의 열쇠로 잠가 두고, 이름과 휴대폰 번호는 이 회원의 연락처가 된다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
       }
     },
     "Interest": {
