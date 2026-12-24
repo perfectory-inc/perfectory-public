@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { NextIntlClientProvider } from "next-intl";
 import type React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -160,10 +160,22 @@ describe("parcel panel sections", () => {
       const url = String(input instanceof Request ? input.url : input);
       return new Response(null, { status: url.includes("building") ? status : 404 });
     });
-    renderPanel(parcel());
+    renderPanel(parcel({ legal_dong: { name: "가가시 나나구 다다동", lowest_name: "다다동" } }));
     expect(await screen.findByText(said)).toBeTruthy();
     expect(screen.queryByText(unsaid)).toBeNull();
     reads.buildings = listed;
+  });
+
+  it("does not say a retired number has no building", async () => {
+    const listed = reads.buildings;
+    reads.buildings = null;
+    const read = vi.fn(async (_: RequestInfo | URL) => new Response(null, { status: 404 }));
+    vi.stubGlobal("fetch", read);
+    renderPanel(parcel());
+    await waitFor(() => expect(read.mock.calls.join(" ")).toContain("building"));
+    await act(() => new Promise((answered) => setTimeout(answered, 50)));
+    reads.buildings = listed;
+    expect(screen.queryByText("건축물대장에서 찾은 건물이 없어요")).toBeNull();
   });
 
   it("shows the source's zone names with 포함/저촉, and a 규제 anchor for them", async () => {
@@ -177,7 +189,7 @@ describe("parcel panel sections", () => {
     );
     expect(screen.getAllByText("제2종일반주거지역").length).toBeGreaterThan(0);
     expect(screen.getByText("저촉")).toBeTruthy();
-    await waitFor(() => expect(anchors()).toEqual(["토지", "건물", "규제"]));
+    await waitFor(() => expect(anchors()).toEqual(["토지", "규제"]));
   });
 
   it("lists the lane's zones for a parcel no map ever loaded, by family, with the layers not collected", async () => {
@@ -214,7 +226,7 @@ describe("parcel panel sections", () => {
     );
     vi.stubGlobal("fetch", fetcher);
     renderPanel(parcel());
-    await waitFor(() => expect(anchors()).toEqual(["토지", "건물", "규제"]));
+    await waitFor(() => expect(anchors()).toEqual(["토지", "규제"]));
     expect(screen.getByText("지도 규제 구역")).toBeTruthy();
     expect(screen.getByText("기준일 2026-10-09")).toBeTruthy();
     expect(screen.getByRole("heading", { level: 4, name: "개발제한구역" })).toBeTruthy();
@@ -227,7 +239,7 @@ describe("parcel panel sections", () => {
 
   it("leaves the map zones out when the lane has no document for the parcel", async () => {
     renderPanel(parcel({ zonings: [{ zone_code: "UQA122", zone_name: "제2종일반주거지역" }] }));
-    await waitFor(() => expect(anchors()).toEqual(["토지", "건물", "규제"]));
+    await waitFor(() => expect(anchors()).toEqual(["토지", "규제"]));
     expect(screen.queryByText("지도 규제 구역")).toBeNull();
   });
 
