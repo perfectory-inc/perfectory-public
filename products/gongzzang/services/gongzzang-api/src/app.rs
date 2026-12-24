@@ -295,17 +295,12 @@ fn listing_routes() -> Router<Platform> {
     Router::new()
         // As the signed-in member, so the platform shows what their visibility allows.
         .route("/listings", get(pass_to_platform).post(pass_to_platform))
-        .route("/listings/mine", get(pass_to_platform))
-        // A transition, `{id}:{action}` (submit, close): one segment, as the platform's.
-        .route(
-            "/listings/{id}",
-            get(pass_to_platform)
-                .put(pass_to_platform)
-                .post(pass_to_platform),
-        )
-        .route("/listings/{id}/newest", get(pass_to_platform))
-        .route("/listings/{id}/photos", get(pass_to_platform))
+        .route("/listings/{id}", get(pass_to_platform).put(pass_to_platform))
+        // submit, publish, withdraw, discard, close: which there are, the platform says.
+        .route("/listings/{id}/{step}", post(pass_to_platform))
         .route("/listings/{id}/reports", post(pass_to_platform))
+        // The map's tiles of the same listings, under the same filters.
+        .route("/listings/tiles/{z}/{x}/{y}", get(pass_to_platform))
         .route("/listings/photos", post(pass_to_platform))
         .route("/listings/photos/{upload_id}", post(pass_to_platform))
 }

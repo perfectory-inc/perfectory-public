@@ -14,7 +14,7 @@ export const listings: ParcelFact<ListingPage> = {
     queryFn: ({ signal }) => fetchParcelListings(pnu, signal),
     staleTime: 60_000,
   }),
-  count: (answer) => answer.number_matched || null,
+  count: (answer) => answer.items.length || null,
   sections: (answer) =>
     answer
       ? [

@@ -1,6 +1,6 @@
 import { fetchListingPage } from "@/lib/listings/platform";
 
-/** The published listings whose representative asset is on the parcel `pnu` (the list's primary_pnu filter). */
+/** The published listings on the parcel `pnu`, as many as one page holds. */
 export function fetchParcelListings(pnu: string, signal?: AbortSignal) {
-  return fetchListingPage({ primary_pnu: pnu }, undefined, signal);
+  return fetchListingPage({}, { pnu, page_size: 50 }, signal);
 }

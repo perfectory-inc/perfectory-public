@@ -11,12 +11,11 @@ import {
   createListingSchema,
   editListingBody,
   listingFormValues,
-  newAsset,
   newPlace,
   offeredAt,
   type Place,
   placesFor,
-  scopeOf,
+  type Space,
 } from "@/lib/listings/schema";
 
 const PARCEL = "9999900101100010000";
@@ -25,11 +24,12 @@ const OTHER = "9999900101100020000";
 /** A parcel whose register names two buildings, both offered. */
 const factory: Place = {
   pnu: PARCEL,
-  assets: offeredAt(PARCEL, "all", { keys: ["99999-1", "99999-2"], divided: false }),
+  utilities: {},
+  spaces: offeredAt(PARCEL, "all", { keys: ["99999-1", "99999-2"], divided: false }),
 };
 
 const sale = {
-  places: [{ ...factory, assets: [newAsset("building", PARCEL)] }],
+  places: [{ ...factory, spaces: [{ pnu: PARCEL }] }],
   category: "factory",
   deal_type: "sale",
   scope: "all",
@@ -82,30 +82,28 @@ describe("createListingSchema", () => {
   });
 
   it("refuses an address whose buildings are not read yet, or with nothing picked of its part", () => {
-    const at = (assets: Place["assets"]) => ({
+    const at = (spaces: Place["spaces"]) => ({
       ...sale,
       scope: "part",
-      places: [factory, { pnu: OTHER, assets }],
+      places: [factory, { pnu: OTHER, utilities: {}, spaces }],
     });
-    const only = (part: object) => [{ ...newAsset("building", OTHER), part }];
     expect(failedFields(at(null))).toEqual(["places"]);
     expect(failedFields(at([]))).toEqual(["places"]);
-    expect(failedFields(at(only({})))).toEqual(["places"]);
-    expect(failedFields(at(only({ unit_name: "305" })))).toEqual([]);
+    expect(failedFields(at([{ pnu: OTHER, unsaid: true }]))).toEqual(["places"]);
+    expect(failedFields(at([{ pnu: OTHER, name: "305" }]))).toEqual([]);
   });
 });
 
 describe("createListingBody", () => {
-  it("sends the contract's fields, the parcel as the one primary asset, the description as a document", () => {
+  it("sends the contract's fields, the parcels and what is offered on them, the description as a document", () => {
     const body = createListingBody({ ...sale, deposit_krw: 1 });
     expect(body).toMatchObject({
       category: "factory",
-      asset_type: "building",
       deal_type: "sale",
       visibility: "public",
       sale_price_krw: 500_000_000,
-      primary_pnu: PARCEL,
-      assets: [{ asset_type: "building", is_primary: true, order_number: 0, pnu: PARCEL }],
+      parcels: [{ pnu: PARCEL }],
+      spaces: [{ pnu: PARCEL }],
       description: {
         type: "doc",
         content: [{ type: "paragraph", content: [{ type: "text", text: "합성 설명" }] }],
@@ -117,70 +115,49 @@ describe("createListingBody", () => {
     expect(body).not.toHaveProperty("transaction_method");
   });
 
-  it("sends every building of a parcel by its register number, and no asset for the land they stand on", () => {
+  it("sends every building of a parcel by its register number", () => {
     const body = createListingBody({ ...sale, places: [factory] });
-    expect(body).toMatchObject({ asset_type: "building", primary_pnu: PARCEL });
-    expect(body.assets).toEqual([
-      {
-        asset_type: "building",
-        is_primary: true,
-        order_number: 0,
-        pnu: PARCEL,
-        building_register_key: "99999-1",
-      },
-      {
-        asset_type: "building",
-        is_primary: false,
-        order_number: 1,
-        pnu: PARCEL,
-        building_register_key: "99999-2",
-      },
+    expect(body.parcels).toEqual([{ pnu: PARCEL }]);
+    expect(body.spaces).toEqual([
+      { pnu: PARCEL, building_register_key: "99999-1" },
+      { pnu: PARCEL, building_register_key: "99999-2" },
     ]);
   });
 
-  it("sends the answer, and as land an address without a building beside one with them", () => {
-    const bare = newAsset("building", OTHER);
-    const sent = (scope: CreateListingFormValues["scope"], other = bare) => {
-      const places = [factory, { pnu: OTHER, assets: [other] }];
+  it("sends the answer, and as land alone an address without a building beside one with them", () => {
+    const sent = (scope: CreateListingFormValues["scope"], other: Space = { pnu: OTHER }) => {
+      const places = [factory, { pnu: OTHER, utilities: {}, spaces: [other] }];
       const body = createListingBody({ ...sale, scope, places });
-      return [body.scope, (body.assets as Listing["assets"]).at(-1)?.asset_type];
+      expect(body.parcels).toEqual([{ pnu: PARCEL }, { pnu: OTHER }]);
+      return [body.scope, (body.spaces as Space[]).some(({ pnu }) => pnu === OTHER)];
     };
-    expect(sent("all")).toEqual(["all", "land"]);
-    expect(sent("building_only")).toEqual(["building_only", "building"]);
-    expect(sent("all", { ...bare, building_options: { floor_height_m: 8 } })[1]).toBe("building");
+    expect(sent("all")).toEqual(["all", false]);
+    expect(sent("building_only")).toEqual(["building_only", true]);
+    expect(sent("all", { pnu: OTHER, facilities: { floor_height_m: 8 } })).toEqual(["all", true]);
     // The only address keeps the building its register does not name.
-    expect(createListingBody(sale).assets).toMatchObject([{ asset_type: "building" }]);
+    expect(createListingBody(sale).spaces).toEqual([{ pnu: PARCEL }]);
     expect(createListingBody({ ...sale, scope: "unsaid" })).not.toHaveProperty("scope");
     const land = { places: [newPlace(PARCEL, true)], category: "land" as const, scope: null };
-    expect(createListingBody({ ...sale, ...land }).scope).toBe("all");
+    expect(createListingBody({ ...sale, ...land })).toMatchObject({ scope: "all", spaces: [] });
   });
 
   it("sends the units chosen by their ids, and a part of a building as it was written", () => {
-    const unit = newAsset("unit", PARCEL, { unit_id: "00000000-0000-8000-8000-000000000711" });
+    const unit = { pnu: PARCEL, unit_id: "00000000-0000-8000-8000-000000000711" };
     const part = {
-      ...newAsset("building", OTHER),
-      part: { floors: [{ floor_kind: "basement" as const, floor_number: 1 }], area_m2: 33.5 },
+      pnu: OTHER,
+      floors: [{ floor_kind: "basement" as const, floor_number: 1 }],
+      area_m2: 33.5,
     };
     expect(
       createListingBody({
         ...sale,
         scope: "part",
         places: [
-          { pnu: PARCEL, assets: [unit] },
-          { pnu: OTHER, assets: [part] },
+          { pnu: PARCEL, utilities: {}, spaces: [unit] },
+          { pnu: OTHER, utilities: {}, spaces: [part] },
         ],
-      }),
-    ).toMatchObject({
-      asset_type: "unit",
-      assets: [
-        { asset_type: "unit", unit_id: unit.unit_id, pnu: PARCEL },
-        {
-          asset_type: "building",
-          part: { floors: [{ floor_kind: "basement", floor_number: 1 }], area_m2: 33.5 },
-          pnu: OTHER,
-        },
-      ],
-    });
+      }).spaces,
+    ).toEqual([unit, part]);
   });
 
   it("sends the parcels kept only where the land goes with the buildings", () => {
@@ -192,7 +169,11 @@ describe("createListingBody", () => {
     expect(sent({ scope: "part" })).toBeUndefined();
     const land = { places: [newPlace(PARCEL, true)], category: "land" as const, scope: null };
     expect(sent(land)).toBeUndefined();
-    const held = { excluded_place_ids: ["p_2"], assets: [] } as unknown as Listing;
+    const held = {
+      excluded_place_ids: ["p_2"],
+      parcels: [],
+      spaces: [],
+    } as unknown as Listing;
     expect(editListingBody(held, sale, [])).not.toHaveProperty("excluded_place_ids");
   });
 
@@ -209,18 +190,19 @@ describe("editListingBody", () => {
     ...createListingBody({ ...sale, description: "첫 줄\n둘째 줄" }),
     listing_id: "00000000-0000-7000-8000-000000000001",
     version: 3,
-    status: "draft",
     transaction_method: "brokerage",
     listing_source: "import",
-    assets: [{ asset_type: "building", is_primary: true, order_number: 0, place_id: "p_1" }],
+    parcels: [{ pnu: PARCEL, place_id: "p_1", water_available: true }],
+    spaces: [{ space_id: "00000000-0000-8000-8000-000000000001", pnu: PARCEL }],
   } as unknown as Listing;
 
   it("reads the listing back as the form's values", () => {
     expect(listingFormValues(listing)).toEqual({
       ...sale,
-      places: [{ pnu: PARCEL, assets: listing.assets }],
+      places: [{ pnu: PARCEL, utilities: { water_available: true }, spaces: listing.spaces }],
       description: "첫 줄\n둘째 줄",
     });
+    expect(listingFormValues({ ...listing, scope: undefined }).scope).toBe("unsaid");
   });
 
   it("keeps what the form cannot show and sends the photos in their order", () => {
@@ -228,15 +210,16 @@ describe("editListingBody", () => {
     expect(body).toMatchObject({
       transaction_method: "brokerage",
       listing_source: "import",
-      assets: listing.assets,
+      parcels: listing.parcels,
+      spaces: listing.spaces,
       description: listing.description,
       photos: ["b", "a"],
     });
   });
 
-  it("drops the amounts a changed deal no longer names and the assets of a changed parcel", () => {
+  it("drops the amounts a changed deal no longer names and the lines of a changed parcel", () => {
     const body = editListingBody(
-      listing,
+      { ...listing, whole_company: true },
       {
         ...listingFormValues(listing),
         places: [newPlace(OTHER, true)],
@@ -247,66 +230,38 @@ describe("editListingBody", () => {
       [],
     );
     expect(body).not.toHaveProperty("sale_price_krw");
-    expect(body).toMatchObject({
-      asset_type: "land",
-      primary_pnu: OTHER,
-      assets: [{ asset_type: "land", is_primary: true, order_number: 0, pnu: OTHER }],
-    });
+    expect(body).not.toHaveProperty("whole_company");
+    expect(body).toMatchObject({ parcels: [{ pnu: OTHER }], spaces: [] });
   });
 
-  it("shows every asset of an imported listing, and an edit of one leaves the others as they were", () => {
-    const land = { asset_type: "land", is_primary: true, order_number: 1, pnu: PARCEL };
+  it("shows every line of an imported listing, and an edit of one leaves the others as they were", () => {
+    const [here] = listing.parcels;
     const first = {
-      asset_type: "building",
-      is_primary: false,
-      order_number: 0,
+      space_id: "00000000-0000-8000-8000-000000000001",
       pnu: PARCEL,
       building_register_key: "99999-1",
-      building_options: { floor_height_m: 8, industry_codes: ["99"] },
+      floor_height_m: 8,
+      industry_codes: ["99"],
     };
-    const second = { ...first, order_number: 2, pnu: OTHER, building_register_key: "99999-2" };
-    const listed = { ...listing, asset_type: "land", assets: [first, land, second] } as Listing;
+    const second = { ...first, pnu: OTHER, building_register_key: "99999-2" };
+    const listed = {
+      ...listing,
+      parcels: [here, { pnu: OTHER, place_unresolved_reason: "pending" }],
+      spaces: [second, first],
+    } as Listing;
     const values = listingFormValues(listed);
     expect(values.places).toEqual([
-      { pnu: PARCEL, assets: [land, first] },
-      { pnu: OTHER, assets: [second] },
+      { pnu: PARCEL, utilities: { water_available: true }, spaces: [first] },
+      { pnu: OTHER, utilities: {}, spaces: [second] },
     ]);
-    // Nothing changed: the assets go back as they came, their order and numbers too.
+    // Nothing changed: the lines go back as they came, in their order.
     expect(editListingBody(listed, values, [])).toMatchObject({
-      asset_type: "land",
-      assets: [first, land, second],
+      parcels: listed.parcels,
+      spaces: [second, first],
     });
     expect(
-      editListingBody(listed, { ...values, places: values.places.slice(0, 1) }, []).assets,
-    ).toEqual([
-      { ...land, order_number: 0 },
-      { ...first, order_number: 1 },
-    ]);
-  });
-});
-
-describe("scopeOf", () => {
-  const at = (asset_type: string, pnu: string, more = {}) => ({ asset_type, pnu, ...more });
-  const of = (assets: object[], more = {}) =>
-    ({ category: "factory", deal_type: "sale", primary_pnu: PARCEL, assets, ...more }) as Listing;
-  const both = [at("land", PARCEL), at("building", PARCEL)];
-
-  it("reads an unanswered sale as all of it only when it lists land under every building", () => {
-    expect(scopeOf(of(both))).toBe("all");
-    expect(scopeOf(of([at("building", PARCEL)]))).toBeUndefined();
-    expect(scopeOf(of([...both, at("building", OTHER)]))).toBeUndefined();
-    expect(scopeOf(of([...both, at("unit", PARCEL)]))).toBeUndefined();
-    expect(scopeOf(of([at("land", PARCEL)]))).toBeUndefined();
-    expect(scopeOf(of(both, { deal_type: "lease" }))).toBeUndefined();
-    expect(scopeOf(of(both, { scope: "building_only" }))).toBe("building_only");
-  });
-
-  it("starts the edit with that answer, and saving it changes nothing else offered", () => {
-    const listing = of(both);
-    const values = listingFormValues(listing);
-    expect(values.scope).toBe("all");
-    expect(editListingBody(listing, values, [])).toMatchObject({ scope: "all", assets: both });
-    expect(listingFormValues(of([at("building", PARCEL)])).scope).toBe("unsaid");
+      editListingBody(listed, { ...values, places: values.places.slice(0, 1) }, []),
+    ).toMatchObject({ parcels: [{ pnu: PARCEL, water_available: true }], spaces: [first] });
   });
 });
 

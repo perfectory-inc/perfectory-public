@@ -1,8 +1,7 @@
 import type { BuildingUnit } from "@/lib/api/building-units";
 import type { Building, BuildingsResponse } from "@/lib/api/buildings";
 import { compareHoName, unitFloorRank } from "@/lib/api/unit-floor";
-import type { Asset } from "@/lib/listings/asset-fields";
-import { isBuilding, newAsset } from "@/lib/listings/schema";
+import { isPart, isUnit, type Space, wholeBuilding } from "@/lib/listings/schema";
 import { floorsOf, type OfferedFloor, sameFloor } from "@/lib/listings/units";
 
 /**
@@ -88,14 +87,15 @@ export interface Picked {
 
 const registeredOf = (line: BuildingLine) => line.floors.flatMap(({ floor }) => floor ?? []);
 
-/** What the lines `assets` of a listing offer. */
-export function pickedOf(lines: readonly BuildingLine[], assets: readonly Asset[]): Picked {
-  const units = new Set(assets.flatMap(({ unit_id }) => unit_id ?? []));
+/** What the lines `spaces` of a listing offer. */
+export function pickedOf(lines: readonly BuildingLine[], spaces: readonly Space[]): Picked {
+  const units = new Set(spaces.flatMap(({ unit_id }) => unit_id ?? []));
   const floors = new Map<string, readonly OfferedFloor[]>();
-  for (const { building_register_key, part } of assets.filter(isBuilding)) {
-    const line = lines.find((other) => keyOf(other) === (building_register_key ?? ""));
+  for (const space of spaces.filter((one) => !isUnit(one))) {
+    const line = lines.find((other) => keyOf(other) === (space.building_register_key ?? ""));
     if (line?.divided) for (const { id } of unitsIn(line)) units.add(id);
-    else if (line) floors.set(keyOf(line), part ? (part.floors ?? []) : registeredOf(line));
+    else if (line)
+      floors.set(keyOf(line), isPart(space) ? (space.floors ?? []) : registeredOf(line));
   }
   return { units, floors };
 }
@@ -155,37 +155,37 @@ export function pressBuilding(picked: Picked, line: BuildingLine): Picked {
 }
 
 /** What a seller writes of a building the register does not divide, when it is the only thing offered. */
-export type Said = Pick<NonNullable<Asset["part"]>, "area_m2" | "unit_name">;
+export type Said = Pick<Space, "area_m2" | "name">;
 
 /**
  * The listing's lines for what is picked, in the register's order. One of several buildings with all its floors is that
  * building whole; of the only one, what is said is always a part. What `was` written of the same unit or building stays.
  */
-export function assetsFor(
+export function spacesFor(
   lines: readonly BuildingLine[],
   picked: Picked,
-  { area_m2, unit_name }: Said,
+  { area_m2, name }: Said,
   pnu: string,
-  was: readonly Asset[],
-): Asset[] {
+  was: readonly Space[],
+): Space[] {
   const only = lines.length === 1;
-  const unit = (unit_id: string) =>
-    was.find((asset) => asset.unit_id === unit_id) ?? newAsset("unit", pnu, { unit_id });
+  const unit = (unit_id: string): Space =>
+    was.find((space) => space.unit_id === unit_id) ?? { pnu, unit_id };
   const alone =
     picked.units.size === 0 &&
     (only || lines.filter((line) => picked.floors.has(keyOf(line))).length === 1);
-  const said = alone ? { ...(area_m2 && { area_m2 }), ...(unit_name && { unit_name }) } : {};
-  const building = (line: BuildingLine): Asset => {
+  const said = alone ? { ...(area_m2 && { area_m2 }), ...(name && { name }) } : {};
+  const building = (line: BuildingLine): Space => {
     const key = keyOf(line);
-    const on = picked.floors.get(key) ?? [];
-    const { part: _before, ...whole } =
-      was.find((asset) => isBuilding(asset) && (asset.building_register_key ?? "") === key) ??
-      newAsset("building", pnu, key ? { building_register_key: key } : {});
+    const whole = wholeBuilding(pnu, key || undefined, was);
     const isWhole = buildingState(picked, line) === "all" && Object.keys(said).length === 0;
     if (!only && isWhole) return whole;
     // One picked before the register changed stays.
-    const floors = [...on].sort((a, b) => unitFloorRank(a) - unitFloorRank(b));
-    return { ...whole, part: { ...(floors.length > 0 && { floors }), ...said } };
+    const floors = [...(picked.floors.get(key) ?? [])].sort(
+      (a, b) => unitFloorRank(a) - unitFloorRank(b),
+    );
+    const part = { ...(floors.length > 0 && { floors }), ...said };
+    return { ...whole, ...(Object.keys(part).length > 0 ? part : { unsaid: true as const }) };
   };
   const registered = lines.flatMap(unitsIn).map(({ id }) => id);
   const gone = [...picked.units].filter((id) => !registered.includes(id));

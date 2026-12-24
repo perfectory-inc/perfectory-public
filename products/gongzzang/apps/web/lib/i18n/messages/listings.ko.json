@@ -25,25 +25,25 @@
     },
     "filter": {
       "category": "매물 분류",
-      "asset_type": "자산 종류",
       "deal_type": "거래 종류",
+      "transaction_method": "올린 사람",
       "sale_price_krw": "매매가",
       "deposit_krw": "보증금",
       "monthly_rent_krw": "월세",
       "price_negotiable": "가격 협의",
+      "form": "형태",
       "jimok": "지목",
-      "area_m2": "면적",
+      "floor_area_m2": "건물 면적",
+      "area_m2": "토지 면적",
       "zone_code": "용도지역",
       "price_per_m2": "공시지가",
       "has_building": "건물",
       "any": "전체",
-      "count": "매물 {count, number}건",
       "more": "필터 더 보기",
       "less": "필터 접기",
       "on": "{count, number}개 켬",
       "clear": "모두 지우기",
       "show": "매물 보기",
-      "showCount": "매물 {count, number}건 보기",
       "minValueAria": "최소값",
       "maxValueAria": "최대값"
     },
@@ -62,6 +62,10 @@
         "sale": "매매",
         "lease": "임대"
       },
+      "Form": {
+        "whole_building": "건물 통째",
+        "unit_or_part": "호실·일부"
+      },
       "Visibility": {
         "public": "전체 공개",
         "verified_business": "인증 사업자만",
@@ -79,7 +83,7 @@
         "direct": "직거래",
         "brokerage": "중개"
       },
-      "OccupancyStatus": {
+      "OccupancyKind": {
         "owner_occupied": "자가 사용",
         "tenant_occupied": "임차인 사용",
         "vacant": "공실"
@@ -162,7 +166,6 @@
     },
     "empty": "조건에 맞는 매물이 없어요",
     "loading": "매물을 불러오는 중이에요",
-    "clearPnuFilter": "필지 필터 해제",
     "errors": {
       "fetchFailed": "매물을 불러오지 못했어요",
       "moreFailed": "다음 매물을 불러오지 못했어요"
@@ -214,7 +217,6 @@
       "gas_connected": "가스 인입",
       "water_available": "상수도 공급 가능",
       "water_connected": "상수도 인입",
-      "is_knowledge_center": "지식산업센터",
       "elevator_count": "엘리베이터 (대)",
       "has_freight_elevator": "화물용 엘리베이터",
       "has_drive_in": "드라이브인",
@@ -232,7 +234,7 @@
       "offered": "내놓는 것",
       "managementFee": "관리비 (월)",
       "transactionMethod": "거래 방식",
-      "occupancyStatus": "현재 사용",
+      "occupancy": "현재 사용",
       "moveIn": "입주",
       "moveInNegotiable": "{moveIn} · 협의 가능",
       "area": "토지 면적",
@@ -243,9 +245,7 @@
       "areaKept": "빠지는 땅",
       "publishedAt": "게시",
       "updatedAt": "수정",
-      "openParcel": "필지 정보 보기",
-      "asset": "{kind} {n}",
-      "photosFailed": "사진을 불러오지 못했어요"
+      "openParcel": "필지 정보 보기"
     },
     "report": {
       "open": "매물 신고",
@@ -257,12 +257,7 @@
       "cancel": "취소",
       "send": "신고하기",
       "done": "신고를 받았어요. 결과를 알려 드릴게요",
-      "error": "신고하지 못했어요. 잠시 뒤 다시 해 주세요",
-      "refused": {
-        "own": "내 매물은 신고할 수 없어요",
-        "already": "이미 신고한 매물이에요. 결과를 기다려 주세요",
-        "limit": "오늘은 더 신고할 수 없어요"
-      }
+      "error": "신고하지 못했어요. 잠시 뒤 다시 해 주세요"
     },
     "offered": {
       "ho": "{ho}호",

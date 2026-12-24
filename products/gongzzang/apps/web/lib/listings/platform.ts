@@ -1,130 +1,96 @@
 import { isHTTPError } from "ky";
 import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
-import type { components, operations } from "@/lib/api/foundation-listing.generated";
+import type { components } from "@/lib/api/foundation-listing.generated";
 import { env } from "@/lib/env";
 import { type ListingFilters, toCql2 } from "@/lib/listings/filters";
+import { API } from "@/lib/routes";
 import { isSignedIn } from "@/lib/session/signed-in";
 
 // The platform's listings, typed from its OpenAPI document (pnpm api:generate).
-export type Listing = components["schemas"]["Listing"];
-export type ListingPage = components["schemas"]["ListingPage"];
-export type ListingFeatureCollection = components["schemas"]["ListingFeatureCollection"];
-
-const PAGE_SIZE = 20;
-/** The most a page holds (the list's `limit` maximum). */
-const MAP_PAGE_SIZE = 100;
-
-/** The list's query: the filters as its CQL2 `filter`. */
-function listQuery(
-  filters: ListingFilters,
-  limit: number,
-  after: string | undefined,
-): URLSearchParams {
-  const query = new URLSearchParams({ limit: String(limit) });
-  if (after) query.set("after", after);
-  const filter = toCql2(filters);
-  if (filter) query.set("filter", filter);
-  return query;
-}
+type Schemas = components["schemas"];
+export type Listing = Schemas["Listing"];
+export type Parcel = Listing["parcels"][number];
+/** A building, a unit or some floors it offers. */
+export type Space = Listing["spaces"][number];
+/** A listing with what the platform reckons of it: its point, address, area and photos' addresses. */
+export type ListingView = Schemas["ListingView"];
+export type ListingPage = Schemas["Page_ListingView"];
 
 /**
- * A page of the list, in the form `accept` asks for. Anyone reads the platform itself, which shows them the listings
- * whose visibility is public; a signed-in member reads through Gongzzang's API with their token, and the platform
- * shows them what their visibility allows (a verified business also the listings for verified businesses).
+ * One page of the published listings the filters keep, newest first; `next_page_token` of one asks for the next, and
+ * `pnu` for those on that parcel. Anyone reads the platform itself, which shows them the listings whose visibility is
+ * public; a signed-in member reads through Gongzzang's API with their token, and the platform shows them what their
+ * visibility allows (a verified business also the listings for verified businesses).
  */
-async function listPage<T>(
-  query: URLSearchParams,
-  accept: string,
+export async function fetchListingPage(
+  filters: ListingFilters,
+  { pnu, page_size, page_token }: { pnu?: string; page_size?: number; page_token?: string } = {},
   signal?: AbortSignal,
-): Promise<T> {
-  const headers = { accept };
+): Promise<ListingPage> {
+  const filter = toCql2(filters);
+  const query = new URLSearchParams({
+    ...(page_size && { page_size: String(page_size) }),
+    ...(page_token && { page_token }),
+    ...(pnu && { pnu }),
+    ...(filter && { filter }),
+  });
   if (isSignedIn()) {
-    return apiProxyClient.listingsCollectionRead.getJson<T>({
+    return apiProxyClient.listingsCollectionRead.getJson<ListingPage>({
       searchParams: query,
-      headers,
       signal,
     });
   }
   const url = `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL}/v1/listings?${query}`;
-  const response = await fetch(url, { signal, headers });
+  const response = await fetch(url, { signal });
   if (!response.ok) throw new Error(`listing list failed: ${response.status}`);
-  return (await response.json()) as T;
-}
-
-/** One page of the published listings the filters keep, newest first, after the listing id `after`. */
-export function fetchListingPage(
-  filters: ListingFilters,
-  after: string | undefined,
-  signal?: AbortSignal,
-): Promise<ListingPage> {
-  return listPage(listQuery(filters, PAGE_SIZE, after), "application/json", signal);
+  return (await response.json()) as ListingPage;
 }
 
 /**
- * The map's listings: the same list, as GeoJSON, in the box `[west, south, east, north]`, every page of it.
- * shortcut: [scale-ledger S37] every page in the box, while listings are few; when they grow the platform serves the same filter as
- * tiles (coordinator decision A) and this becomes a tile source.
+ * The address of the map's listing tiles: the listings the list shows this reader under the same filters, a member's
+ * through Gongzzang's API as well. Absolute, since the map asks for them from a worker.
  */
-export async function fetchListingFeatures(
-  filters: ListingFilters,
-  box: readonly [number, number, number, number],
-  signal?: AbortSignal,
-): Promise<ListingFeatureCollection> {
-  const features: ListingFeatureCollection["features"] = [];
-  let after: string | undefined;
-  for (;;) {
-    const query = listQuery(filters, MAP_PAGE_SIZE, after);
-    query.set("f", "geojson");
-    query.set("bbox", box.join(","));
-    const page = await listPage<ListingFeatureCollection>(query, "application/geo+json", signal);
-    features.push(...page.features);
-    if (!page.next) return { ...page, features, numberReturned: features.length };
-    after = page.next;
-  }
+export function listingTilesUrl(filters: ListingFilters): string {
+  const filter = toCql2(filters);
+  const query = filter ? `?${new URLSearchParams({ filter })}` : "";
+  const base = isSignedIn()
+    ? `${window.location.origin}${API.proxy.listings}`
+    : `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL}/v1/listings`;
+  return `${base}/tiles/{z}/{x}/{y}${query}`;
 }
 
-/** Where one listing is on the map, for one outside the box or the filters; `null` for one its reader may not see. */
-export async function fetchListingFeature(
-  id: string,
-  signal?: AbortSignal,
-): Promise<ListingFeatureCollection["features"][number] | null> {
-  const listing = await fetchListing(id, signal);
-  if (!listing?.primary_pnu) return null;
-  const query = listQuery({ primary_pnu: listing.primary_pnu }, MAP_PAGE_SIZE, undefined);
-  query.set("f", "geojson");
-  const page = await listPage<ListingFeatureCollection>(query, "application/geo+json", signal);
-  return page.features.find(({ properties }) => properties.listing_id === id) ?? null;
-}
+/** The key of a listing's read, the one its panel's view has: whoever reads it shares the answer. */
+export const listingPanelKey = (id: string) => ["panel", "listing", "summary", id] as const;
 
 /**
  * One published listing as its reader sees it (as the list); one that is not published (or never was), or that the
  * reader may not see, is `null`, the panel's "not found".
  */
-export async function fetchListing(id: string, signal?: AbortSignal): Promise<Listing | null> {
+export async function fetchListing(id: string, signal?: AbortSignal): Promise<ListingView | null> {
   if (isSignedIn()) {
     try {
-      return await apiProxyClient.listingRead.getJson<Listing>({ id }, { signal });
+      return await apiProxyClient.listingRead.getJson<ListingView>({ id }, { signal });
     } catch (error) {
       if (isHTTPError(error) && error.response.status === 404) return null;
       throw error;
     }
   }
   const base = env.NEXT_PUBLIC_PLATFORM_API_BASE_URL;
-  const response = await fetch(`${base}/v1/listings/${encodeURIComponent(id)}`, {
-    signal,
-    headers: { accept: "application/json" },
-  });
+  const response = await fetch(`${base}/v1/listings/${encodeURIComponent(id)}`, { signal });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`listing read failed: ${response.status}`);
-  return (await response.json()) as Listing;
+  return (await response.json()) as ListingView;
 }
 
-/** Whether a factory's or warehouse's listing names no building or unit: said on it as a fact, its land being all it names. */
-export function lacksBuilding({ category, assets }: Pick<Listing, "category" | "assets">): boolean {
-  return (
-    (category === "factory" || category === "warehouse") &&
-    !assets.some(({ asset_type }) => asset_type !== "land")
-  );
+/** Whether a factory's or warehouse's listing names no building or unit: said on it as a fact. */
+export const lacksBuilding = ({ category, spaces }: Pick<Listing, "category" | "spaces">) =>
+  (category === "factory" || category === "warehouse") && spaces.length === 0;
+
+/** The words of what it is (`listings.values`): its category, or of one imported without one what it offers. */
+export function kindOf({ category, spaces }: Pick<Listing, "category" | "spaces">) {
+  if (category) return `Category.${category}` as const;
+  if (spaces.length === 0) return "AssetType.land";
+  return spaces.every(({ unit_id }) => unit_id) ? "AssetType.unit" : "AssetType.building";
 }
 
 type ProseNode = { text?: unknown; content?: unknown };
@@ -140,12 +106,4 @@ export function descriptionText(doc: unknown): string {
     .map(descriptionText)
     .filter((t) => t !== "")
     .join(inline ? "" : " ");
-}
-
-export type ShownPhotos =
-  operations["shownListingPhotos"]["responses"]["200"]["content"]["application/json"];
-
-/** Signed GETs of the photos of a listing the signed-in member sees that the edge does not serve (it is not public). */
-export function fetchShownPhotos(id: string, signal?: AbortSignal): Promise<ShownPhotos> {
-  return apiProxyClient.listingShownPhotos.getJson<ShownPhotos>({ id }, { signal });
 }

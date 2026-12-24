@@ -1,27 +1,29 @@
 "use client";
-import { Badge, QueryState, ReadsFailed, Skeleton, WIDE_SCREEN } from "@gongzzang/ui";
+import { Badge, ReadsFailed, WIDE_SCREEN } from "@gongzzang/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { BookmarkButton } from "@/components/bookmarks/bookmark-button";
+import { PlaceName } from "@/components/listings/facilities-fold";
 import { ReportListingButton } from "@/components/listings/report-listing";
 import { PhotoGrid, PhotoTile } from "@/components/media/photo-grid";
 import { Facts } from "@/components/panels/facts";
 import { BuildingUnsaid } from "@/components/panels/listing/building-unsaid";
 import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
-import { optionsOf } from "@/lib/listings/asset-fields";
+import { facilitiesOf, type Options } from "@/lib/listings/facilities";
 import { formatAreaM2, formatAreaPyeong, formatPriceKrw } from "@/lib/listings/format";
 import { type Lot, useListingLand } from "@/lib/listings/land";
 import { useLandWords, useOfferedBadges, useOfferedParts } from "@/lib/listings/offered";
 import { optionRows } from "@/lib/listings/options";
 import {
   descriptionText,
-  fetchShownPhotos,
+  kindOf,
   type Listing,
+  type ListingView,
   lacksBuilding,
 } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
-import { isBuilding, isLand, isUnit, scopeOf } from "@/lib/listings/schema";
+import { isPart, isUnit, type Space } from "@/lib/listings/schema";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { type StoredFile, storedPhoto } from "@/lib/media/photo-src";
 import type { PanelStackEntry } from "@/lib/panel/types";
@@ -34,29 +36,28 @@ type Row = readonly [string, React.ReactNode];
 
 /**
  * The platform's listing: its photos from the shared media store, kind, deal, price,
- * where it is (the parcel's address and area, the parcel panel's own read), its terms, each asset's options, the
- * description and tags.
+ * where it is (the parcel's address and area, the parcel panel's own read), its terms, what each building, unit and
+ * parcel offered has, the description and tags.
  */
 export function ListingSummaryCard({
-  data,
+  data: view,
 }: {
   entry: Extract<PanelStackEntry, { kind: "listing" }>;
-  data: Listing | null;
+  data: ListingView | null;
 }) {
+  const data = view?.listing ?? null;
   const t = useTranslations("listings.detail");
   const tListings = useTranslations("listings");
   const tParcel = useTranslations("panels.parcel.summary");
   const tPanels = useTranslations("panels");
   const priceOf = useListingPrice();
   const landWords = useLandWords();
-  const pnu = data?.primary_pnu ?? null;
+  const pnu = data?.parcels[0]?.pnu ?? null;
   const parcel = useQuery({ ...parcelQuery(pnu ?? ""), enabled: pnu !== null });
   const landRows = useLandRows(data);
   // The panel renders "empty" for a null listing before it reaches here.
   if (!data) return null;
-  const kind = data.category
-    ? tListings(`values.Category.${data.category}`)
-    : tListings(`values.AssetType.${data.asset_type}`);
+  const kind = tListings(`values.${kindOf(data)}`);
   const price = priceOf(data);
   const tags = data.tags ?? [];
   const address = pnu
@@ -70,15 +71,15 @@ export function ListingSummaryCard({
     (key, values) => t(key, values),
     (key) => tListings(key),
   );
-  const assets = [...(data.assets ?? [])].sort((a, b) => a.order_number - b.order_number);
-  const units = assets.filter(isUnit);
+  const { parcels, spaces } = data;
+  const units = spaces.filter(isUnit);
 
   return (
     <div className="flex flex-col gap-4 p-6">
-      {data.visibility === "public" ? (
-        <ListingPhotos keys={data.photos ?? []} alt={kind} />
+      {view?.photos ? (
+        <SignedListingPhotos photos={view.photos.items} alt={kind} />
       ) : (
-        <SignedListingPhotos id={data.listing_id} alt={kind} />
+        <ListingPhotos keys={data.photos ?? []} alt={kind} />
       )}
       <ListingHeader data={data} kind={kind} price={price} address={address} />
       <ReadsFailed what={tPanels("parcel.errors.loadFailed")} reads={landRows.reads} />
@@ -89,22 +90,21 @@ export function ListingSummaryCard({
                 ...terms,
                 [
                   tListings("filter.has_building"),
-                  <BuildingUnsaid
-                    key="building"
-                    pnus={[...new Set(assets.flatMap(({ pnu }) => pnu ?? []))]}
-                  />,
+                  <BuildingUnsaid key="building" pnus={parcels.map((parcel) => parcel.pnu)} />,
                 ],
               ]
             : terms
         }
       />
       {units.length > 1 && <OfferedUnits units={units} />}
-      {assets
-        .filter((asset) => units.length < 2 || !isUnit(asset))
-        .map((asset, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: an asset has no id of its own; its order is its identity.
-          <AssetOptions key={index} asset={asset} />
+      {spaces
+        .filter((space) => units.length < 2 || !isUnit(space))
+        .map((space) => (
+          <OfferedSpace key={space.space_id} space={space} />
         ))}
+      {parcels.map(({ pnu: at, place_id: _place, place_unresolved_reason: _reason, ...has }) => (
+        <ParcelUtilities key={at} pnu={parcels.length > 1 ? at : null} options={has} />
+      ))}
       <p className="whitespace-pre-wrap border-t border-hairline pt-4 text-body-sm text-muted">
         {descriptionText(data.description)}
       </p>
@@ -154,34 +154,25 @@ function ListingPhotos({ keys, alt }: { keys: readonly string[]; alt: string }) 
  * The photos of a listing not everyone sees: the edge serves only the public listings' photos, so the platform signs
  * a short-lived GET of each for the member who sees this one.
  */
-function SignedListingPhotos({ id, alt }: { id: string; alt: string }) {
-  const t = useTranslations("listings.detail");
-  const photos = useQuery({
-    queryKey: ["panel", "listing", "photos", id],
-    queryFn: ({ signal }) => fetchShownPhotos(id, signal),
-    staleTime: 5 * 60_000,
-  });
+function SignedListingPhotos({
+  photos,
+  alt,
+}: {
+  photos: NonNullable<ListingView["photos"]>["items"];
+  alt: string;
+}) {
   return (
-    <QueryState
-      read={photos}
-      failed={t("photosFailed")}
-      empty={null}
-      loading={<Skeleton className="aspect-[4/3] w-full" />}
-    >
-      {({ photos: signed }) => (
-        <div className="grid grid-cols-2 gap-2">
-          {signed.map((photo) => (
-            // biome-ignore lint/performance/noImgElement: a signed address, which the Next optimizer cannot fetch.
-            <img
-              key={photo.key}
-              src={photo.url}
-              alt={alt}
-              className="aspect-[4/3] w-full rounded-md object-cover"
-            />
-          ))}
-        </div>
-      )}
-    </QueryState>
+    <div className="grid grid-cols-2 gap-2">
+      {photos.map((photo) => (
+        // biome-ignore lint/performance/noImgElement: a signed address, which the Next optimizer cannot fetch.
+        <img
+          key={photo.key}
+          src={photo.url}
+          alt={alt}
+          className="aspect-[4/3] w-full rounded-md object-cover"
+        />
+      ))}
+    </div>
   );
 }
 
@@ -201,7 +192,7 @@ function ListingHeader({
   const tListings = useTranslations("listings");
   const offered = useOfferedBadges(data);
   const { push } = usePanelStack();
-  const pnu = data.primary_pnu;
+  const pnu = data.parcels[0]?.pnu;
   return (
     <header className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2">
@@ -233,14 +224,12 @@ function ListingHeader({
   );
 }
 
-type Asset = NonNullable<Listing["assets"]>[number];
-
 /** Several units offered together: where they are, then what is said of those alike. */
-function OfferedUnits({ units }: { units: readonly Asset[] }) {
+function OfferedUnits({ units }: { units: readonly Space[] }) {
   const t = useTranslations("listings");
   const partsOf = useOfferedParts(units);
   const rowsOf = useOptionRows();
-  const said = (unit: Asset) => JSON.stringify(optionsOf(unit));
+  const said = (unit: Space) => JSON.stringify(facilitiesOf(unit));
   const each = [...new Set(units.map(said))];
   return (
     <section className="flex flex-col gap-2 border-t border-hairline pt-4">
@@ -248,15 +237,15 @@ function OfferedUnits({ units }: { units: readonly Asset[] }) {
         {t("offered.units", { count: units.length })}
       </h3>
       <ul className="text-body-sm text-muted">
-        {partsOf(units).map(({ assets, name, facts }) => (
-          <li key={assets[0]?.unit_id}>
+        {partsOf(units).map(({ spaces, name, facts }) => (
+          <li key={spaces[0]?.unit_id}>
             <Facts of={[name, ...facts]} />
           </li>
         ))}
       </ul>
       {each.map((options) => {
         const those = units.filter((unit) => said(unit) === options);
-        const rows = those[0] ? rowsOf(those[0]) : [];
+        const rows = those[0] ? rowsOf(facilitiesOf(those[0])) : [];
         if (rows.length === 0) return null;
         return (
           <div key={options} className="flex flex-col gap-2">
@@ -275,49 +264,56 @@ function OfferedUnits({ units }: { units: readonly Asset[] }) {
   );
 }
 
-/** The options written of an asset, each with its words. */
-function useOptionRows(): (asset: Asset) => Row[] {
+/** What is written of a building, a unit or a parcel, each with its words. */
+function useOptionRows(): (options: Options) => Row[] {
   const t = useTranslations("listings");
   const label = (key: string) => (t.has(key) ? t(key) : null);
-  return (asset) =>
-    [asset.building_options, asset.land_options, asset.unit_options].flatMap((options) =>
-      optionRows(options as Record<string, unknown> | null, label, t("detail.yes")),
-    );
+  return (options) => optionRows(options, label, t("detail.yes"));
 }
 
-/** One asset's filled options, headed by its kind and facility; a building also by what the register says it is. */
-function AssetOptions({ asset }: { asset: Asset }) {
+/** What one building or unit has, headed by its kind and facility; a building also by what the register says it is. */
+function OfferedSpace({ space }: { space: Space }) {
   const t = useTranslations("listings");
-  const rows = useOptionRows()(asset);
-  const key = asset.asset_type === "building" ? asset.building_register_key : null;
+  const rows = useOptionRows()(facilitiesOf(space));
+  const { pnu, building_register_key: key, facility_type } = space;
   const words = useBuildingWords();
-  const register = useQuery({
-    ...parcelBuildingsQuery(asset.pnu ?? ""),
-    enabled: Boolean(key && asset.pnu),
-  });
+  const register = useQuery({ ...parcelBuildingsQuery(pnu), enabled: key !== undefined });
   const building = register.data?.buildings.find(({ register_pk }) => register_pk === key);
   // A unit's own number, floor and area, or those of the part of the building.
-  const [part] = useOfferedParts([asset])([asset]);
+  const [said] = useOfferedParts([space])([space]);
+  const part = isPart(space);
   const facts = [
     // The register's floors and area are the whole building's: beside a part they would read as what is offered.
-    ...(building ? [words(building).name, ...(asset.part ? [] : words(building).facts)] : []),
-    ...(part && (asset.unit_id || asset.part) ? [part.name, ...part.facts] : []),
-    ...(asset.part && asset.part.area_m2 === undefined ? [t("offered.areaUnsaid")] : []),
+    ...(building ? [words(building).name, ...(part ? [] : words(building).facts)] : []),
+    ...(said ? [said.name, ...said.facts] : []),
+    ...(part && space.area_m2 === undefined ? [t("offered.areaUnsaid")] : []),
   ];
   if (rows.length === 0 && facts.length === 0) return null;
-  const kind = t(`values.AssetType.${asset.asset_type}`);
+  const kind = t(`values.AssetType.${isUnit(space) ? "unit" : "building"}`);
   return (
     <section className="flex flex-col gap-2 border-t border-hairline pt-4">
       <h3 className="text-body-md font-semibold text-ink">
-        {asset.facility_type
-          ? `${kind} · ${t(`values.FacilityType.${asset.facility_type}`)}`
-          : kind}
+        {facility_type ? `${kind} · ${t(`values.FacilityType.${facility_type}`)}` : kind}
       </h3>
       {facts.length > 0 && (
         <p className="text-body-sm text-muted">
           <Facts of={facts} />
         </p>
       )}
+      <Rows rows={rows} />
+    </section>
+  );
+}
+
+/** The electricity, gas and water of a parcel, by its address where the listing has more than one. */
+function ParcelUtilities({ pnu, options }: { pnu: string | null; options: Options }) {
+  const t = useTranslations("listings.values.AssetType");
+  const rows = useOptionRows()(options);
+  if (rows.length === 0) return null;
+  return (
+    <section className="flex flex-col gap-2 border-t border-hairline pt-4">
+      <h3 className="text-body-md font-semibold text-ink">{t("land")}</h3>
+      {pnu && <PlaceName pnu={pnu} />}
       <Rows rows={rows} />
     </section>
   );
@@ -333,10 +329,10 @@ function useLandRows(
   const t = useTranslations("listings.detail");
   const { land, parcels, reads, unread } = useListingLand(data);
   if (!data || land?.named_m2 == null) return { reads, rows: [] };
-  const scope = scopeOf(data);
+  const { scope, spaces } = data;
   const offered =
     scope === "all" ||
-    (!scope && data.assets.some((asset) => isLand(asset) || (isBuilding(asset) && !asset.part)));
+    (!scope && (spaces.length === 0 || spaces.some((space) => !isUnit(space) && !isPart(space))));
   const words = (m2: number) => `${formatAreaM2(m2)} · ${formatAreaPyeong(m2)}`;
   const others = land.others.length;
   const count = parcels + others;
@@ -401,8 +397,8 @@ function listingTerms(
       tListings(`values.TransactionMethod.${data.transaction_method}`),
     ]);
   }
-  if (data.occupancy_status) {
-    rows.push([t("occupancyStatus"), tListings(`values.OccupancyStatus.${data.occupancy_status}`)]);
+  if (data.occupancy) {
+    rows.push([t("occupancy"), tListings(`values.OccupancyKind.${data.occupancy.kind}`)]);
   }
   if (data.move_in_type) {
     const moveIn =
@@ -420,7 +416,7 @@ function Rows({ rows }: { rows: readonly Row[] }) {
   return (
     <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-body-sm">
       {rows.map(([name, value], index) => (
-        // biome-ignore lint/suspicious/noArrayIndexKey: one asset's building and unit options may share a name.
+        // biome-ignore lint/suspicious/noArrayIndexKey: two rows may share a name.
         <div key={`${name}-${index}`} className="contents">
           <dt className="text-muted">{name}</dt>
           <dd>{value}</dd>

@@ -61,18 +61,6 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "GET",
-        path: "/listings/{id}/newest",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:authenticated-read",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 1200,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
-        method: "GET",
         path: "/listings",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
@@ -85,11 +73,11 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "GET",
-        path: "/listings/{id}",
+        path: "/listings/tiles/{z}/{x}/{y}",
         rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:authenticated-read",
+            key_prefix: "api-proxy:map-tile-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 1200,
+            limit: 720,
             window_seconds: 60,
             problem_type: "proxy/too-many-requests",
         }),
@@ -97,7 +85,7 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
     },
     BackendRoutePolicy {
         method: "GET",
-        path: "/listings/{id}/photos",
+        path: "/listings/{id}",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:authenticated-read",
             key_strategy: BackendRateKeyStrategy::SessionSub,
@@ -144,20 +132,8 @@ pub const BACKEND_ROUTE_POLICIES: &[BackendRoutePolicy] = &[
         required_roles: &[],
     },
     BackendRoutePolicy {
-        method: "GET",
-        path: "/listings/mine",
-        rate: Some(BackendRateRule {
-            key_prefix: "api-proxy:authenticated-read",
-            key_strategy: BackendRateKeyStrategy::SessionSub,
-            limit: 1200,
-            window_seconds: 60,
-            problem_type: "proxy/too-many-requests",
-        }),
-        required_roles: &[],
-    },
-    BackendRoutePolicy {
         method: "POST",
-        path: "/listings/{id}",
+        path: "/listings/{id}/{step}",
         rate: Some(BackendRateRule {
             key_prefix: "api-proxy:privileged-write",
             key_strategy: BackendRateKeyStrategy::SessionSub,

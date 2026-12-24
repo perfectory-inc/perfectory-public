@@ -31,13 +31,12 @@ import { FacilitiesFold } from "@/components/listings/facilities-fold";
 import { OfferedField } from "@/components/listings/offered-field";
 import { type ListingPhoto, PhotoManager } from "@/components/listings/photo-manager";
 import { PlacesField } from "@/components/listings/places-field";
-import { refusalOf } from "@/lib/api/refusal";
+import { refusalDetail } from "@/lib/api/refusal";
 import { formatPriceKrw } from "@/lib/listings/format";
 import {
   createListing,
   editListing,
-  type Lister,
-  type NewestListing,
+  type MyListing,
   newestListingKey,
 } from "@/lib/listings/mutations";
 import {
@@ -55,6 +54,7 @@ import {
 import {
   fetchMyMemberships,
   MEMBERSHIPS_QUERY_KEY,
+  type Organization,
   organizationName,
 } from "@/lib/members/organizations";
 import { ROUTES } from "@/lib/routes";
@@ -62,31 +62,7 @@ import { ROUTES } from "@/lib/routes";
 /** The first control of a field that says why it was refused. */
 const REFUSED_FIELD = "[aria-invalid=true], [data-invalid] :is(input, button)";
 
-/** The platform's reasons a listing may not be put up, each said in our words (`listingForm.refused`). */
-const REFUSED = [
-  "taken_down",
-  "posting_restricted",
-  "office_suspended",
-  "office_closed",
-  "business_suspended",
-  "business_closed",
-] as const;
-const UNTIL_DAY = new Intl.DateTimeFormat("ko-KR", { dateStyle: "long", timeZone: "Asia/Seoul" });
-
-/** Why the platform refused a listing's write, in our words; `fallback` for any reason we have none for. */
-export function listingRefusal(
-  error: unknown,
-  fallback: string,
-  refused: ReturnType<typeof useTranslations<"listingForm.refused">>,
-): string {
-  const said = refusalOf(error);
-  const reason = REFUSED.find((known) => known === said.reason);
-  // Any other reason is written for us, in English.
-  if (!reason) return fallback;
-  return refused(reason, {
-    until: typeof said.until === "string" ? UNTIL_DAY.format(new Date(said.until)) : "",
-  });
-}
+type Lister = Pick<Organization, "kind" | "organization_id">;
 
 /** One of a few, all in sight. */
 function ChoiceField({
@@ -126,7 +102,7 @@ function ListerField({
   loaded,
 }: {
   readonly listers: readonly { lister: Lister; label: string }[];
-  readonly listerKey: string;
+  readonly listerKey: string | undefined;
   readonly onChange: (key: string) => void;
   readonly loaded: boolean;
 }): React.ReactElement | null {
@@ -147,7 +123,7 @@ function ListerField({
           onChange={(event) => onChange(event.target.value)}
         >
           {listers.map(({ lister: option, label }) => (
-            <option key={`${option.kind}:${option.id}`} value={`${option.kind}:${option.id}`}>
+            <option key={option.organization_id} value={option.organization_id}>
               {label}
             </option>
           ))}
@@ -167,25 +143,27 @@ function useListers(enabled: boolean) {
   });
   const listers: { lister: Lister; label: string }[] = (memberships.data ?? []).map(
     ({ organization }) => ({
-      lister: { kind: organization.kind, id: organization.organization_id },
+      lister: organization,
       label: t(`lister.${organization.kind}`, { name: organizationName(organization) }),
     }),
   );
-  const [listerKey, setListerKey] = useState("");
-  const firstLister = listers[0] ? `${listers[0].lister.kind}:${listers[0].lister.id}` : "";
-  useEffect(() => {
-    if (listerKey === "" && firstLister !== "") setListerKey(firstLister);
-  }, [listerKey, firstLister]);
-  const lister = listers.find(
-    ({ lister: option }) => `${option.kind}:${option.id}` === listerKey,
-  )?.lister;
+  const [chosen, setListerKey] = useState<string>();
+  const { lister } =
+    listers.find(({ lister: option }) => option.organization_id === chosen) ?? listers[0] ?? {};
   const loaded = enabled && memberships.isSuccess;
-  return { listers, listerKey, setListerKey, lister, loaded, reads: [memberships] };
+  return {
+    listers,
+    listerKey: lister?.organization_id,
+    setListerKey,
+    lister,
+    loaded,
+    reads: [memberships],
+  };
 }
 
 interface ListingFormProps {
   /** The listing to edit, as its owner reads it; none for a new draft. */
-  held?: NewestListing;
+  held?: MyListing;
 }
 
 export function ListingForm({ held }: ListingFormProps): React.ReactElement {
@@ -227,7 +205,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
     shouldFocusError: false,
   });
   const [photos, setPhotos] = useState<ListingPhoto[]>(
-    () => held?.photos.map(({ key, url }) => ({ key, src: url })) ?? [],
+    () => held?.photos?.items.map(({ key, url }) => ({ key, src: url })) ?? [],
   );
   const [uploading, setUploading] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
@@ -256,26 +234,29 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
     refused?.scrollIntoView({ block: "center" });
   }, [submitCount]);
 
-  const refused = useTranslations("listingForm.refused");
+  // What was sent last: the same sent again (its answer never came) makes no second listing.
+  const sent = useRef({ what: "", key: "" });
   const mutation = useMutation({
     mutationFn: (values: CreateListingFormValues) => {
       const keys = photos.map((photo) => photo.key);
       if (held) return editListing(held.listing, values, keys);
       if (!lister) throw new Error("no lister");
-      return createListing(values, keys, lister);
+      const what = JSON.stringify([lister.organization_id, values, keys]);
+      if (sent.current.what !== what) sent.current = { what, key: crypto.randomUUID() };
+      return createListing(values, keys, lister.organization_id, sent.current.key);
     },
-    onSuccess(data) {
+    onSuccess({ listing: { listing_id } }) {
       toast.success(t(held ? "editSuccess" : "submitSuccess"));
       // The edit page reads the newest version again, its photos' signed addresses fresh.
-      void queryClient.invalidateQueries({ queryKey: newestListingKey(data.listing_id) });
+      void queryClient.invalidateQueries({ queryKey: newestListingKey(listing_id) });
       // A direct listing goes up on its deed: its review is asked for next.
       const next =
         !held && lister?.kind === "business" ? ROUTES.listings.submit : ROUTES.listings.edit;
-      router.push(next(data.listing_id) as Route);
+      router.push(next(listing_id) as Route);
     },
     onMutate: () => setRefusal(null),
     onError(error) {
-      setRefusal(listingRefusal(error, t("submitErrorFallback"), refused));
+      setRefusal(refusalDetail(error, t("submitErrorFallback")));
     },
   });
 
@@ -403,7 +384,7 @@ export function ListingForm({ held }: ListingFormProps): React.ReactElement {
         error={tErr(errors.visibility?.message)}
       />
 
-      <FacilitiesFold places={places} onChange={setPlaces} />
+      <FacilitiesFold category={category} places={places} onChange={setPlaces} />
 
       {refusal ? (
         <p role="alert" className="text-body-sm text-error">

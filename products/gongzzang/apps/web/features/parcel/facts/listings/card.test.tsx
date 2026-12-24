@@ -4,7 +4,6 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, expect, it, vi } from "vitest";
 import koMessages from "@/lib/i18n/ko.json";
 import listingsMessages from "@/lib/i18n/messages/listings.ko.json";
-import type { Listing } from "@/lib/listings/platform";
 import { ParcelListingsCard } from "./card";
 import words from "./ko.json";
 
@@ -27,21 +26,18 @@ const unit = (ho: number, floor_number: number) => ({
   structure_name: "",
 });
 
-const listing = (n: number, assets: object[]) =>
-  ({
+const listing = (n: number, spaces: object[], beside = {}) => ({
+  listing: {
     listing_id: `00000000-0000-7000-8000-00000000000${n}`,
     category: "factory",
-    asset_type: "building",
     deal_type: "sale",
     sale_price_krw: 480_000_000,
-    primary_pnu: PNU,
-    assets: assets.map((asset, order_number) => ({
-      is_primary: order_number === 0,
-      order_number,
-      pnu: PNU,
-      ...asset,
-    })),
-  }) as unknown as Listing;
+    parcels: [{ pnu: PNU }],
+    spaces: spaces.map((space) => ({ pnu: PNU, ...space })),
+    ...beside,
+  },
+});
+const units = (...hos: number[]) => hos.map((ho) => ({ unit_id: unitId(ho) }));
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -59,23 +55,12 @@ it("lists a building's listings by unit, in its order, and the others as cards",
       ],
     }),
   );
-  const listings = [
-    listing(1, [{ asset_type: "unit", unit_id: unitId(711) }]),
-    { ...listing(2, [{ asset_type: "building" }]), scope: "building_only" } as Listing,
-    listing(
-      3,
-      [203, 204].map((ho) => ({ asset_type: "unit", unit_id: unitId(ho) })),
-    ),
-    listing(
-      5,
-      [301, 302].map((ho) => ({ asset_type: "unit", unit_id: unitId(ho) })),
-    ),
-    listing(4, [
-      {
-        asset_type: "building",
-        part: { floors: [{ floor_kind: "basement", floor_number: 1 }], area_m2: 33 },
-      },
-    ]),
+  const items = [
+    listing(1, units(711)),
+    listing(2, [{}], { scope: "building_only" }),
+    listing(3, units(203, 204)),
+    listing(5, units(301, 302)),
+    listing(4, [{ floors: [{ floor_kind: "basement", floor_number: 1 }], area_m2: 33 }]),
   ];
   render(
     <QueryClientProvider
@@ -85,7 +70,7 @@ it("lists a building's listings by unit, in its order, and the others as cards",
         locale="ko"
         messages={{ ...koMessages, ...listingsMessages, parcel: { listings: words } }}
       >
-        <ParcelListingsCard data={{ listings, number_matched: 4 } as never} />
+        <ParcelListingsCard data={{ items, next_page_token: null } as never} />
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );

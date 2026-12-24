@@ -1,6 +1,7 @@
 {
   "name": "매물",
   "title": "이 필지의 매물 ({count})",
+  "titleMore": "이 필지의 매물 (최근 {count}건)",
   "none": "이 필지에 등록된 매물이 없어요",
   "byUnit": "호별 매물",
   "andMore": "{name} 외 {count}개"

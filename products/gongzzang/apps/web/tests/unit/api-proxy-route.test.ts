@@ -137,7 +137,7 @@ describe("api proxy route", () => {
     );
   });
 
-  it("forwards a write's If-Match", async () => {
+  it("forwards a write's If-Match and Idempotency-Key", async () => {
     getSessionMock.mockResolvedValueOnce(session());
     apiMock.mockResolvedValueOnce(
       new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
@@ -146,7 +146,12 @@ describe("api proxy route", () => {
     const response = await PUT(
       new NextRequest("http://localhost:3000/api/proxy/listings/l_1", {
         method: "PUT",
-        headers: { cookie: "sid=sid_1", "if-match": '"3"', "content-type": "application/json" },
+        headers: {
+          cookie: "sid=sid_1",
+          "if-match": '"3"',
+          "idempotency-key": "one",
+          "content-type": "application/json",
+        },
         body: "{}",
       }),
       { params: Promise.resolve({ path: ["listings", "l_1"] }) },
@@ -157,7 +162,7 @@ describe("api proxy route", () => {
       "listings/l_1",
       expect.objectContaining({
         method: "PUT",
-        headers: expect.objectContaining({ "If-Match": '"3"' }),
+        headers: expect.objectContaining({ "If-Match": '"3"', "Idempotency-Key": "one" }),
       }),
     );
   });
@@ -210,6 +215,27 @@ describe("api proxy route", () => {
     expect(sent.headers["content-type"]).toBe("application/pdf");
     expect(sent.searchParams).toEqual({ kind: "title_deed" });
     expect(sent.timeout).toBeGreaterThan(25_000);
+  });
+
+  it("passes a member's map tile on as bytes, for that member's browser alone", async () => {
+    getSessionMock.mockResolvedValue(session());
+    const bytes = new Uint8Array([0x1a, 0xff, 0x00, 0x80]);
+    apiMock.mockResolvedValue(
+      new Response(bytes, { headers: { "content-type": "application/vnd.mapbox-vector-tile" } }),
+    );
+    const response = await GET(
+      new NextRequest("http://localhost:3000/api/proxy/listings/tiles/14/1/2?filter=x", {
+        headers: { cookie: "sid=sid_1" },
+      }),
+      { params: Promise.resolve({ path: ["listings", "tiles", "14", "1", "2"] }) },
+    );
+    expect(response.status).toBe(200);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
+    expect(response.headers.get("cache-control")).toBe("private, no-store");
+    expect(apiMock).toHaveBeenCalledWith(
+      "listings/tiles/14/1/2",
+      expect.objectContaining({ searchParams: { filter: "x" } }),
+    );
   });
 
   it("preserves binary responses as bytes", async () => {

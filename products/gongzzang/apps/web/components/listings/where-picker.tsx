@@ -4,22 +4,15 @@ import { Button, Checkbox, Field, Input, NativeSelect } from "@gongzzang/ui";
 import { ChevronDown, X } from "lucide-react";
 import { useTranslations } from "next-intl";
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { NumberInput } from "@/components/listings/asset-options";
+import { NumberInput } from "@/components/listings/facility-fields";
 import { Question } from "@/components/listings/question";
 import { Facts } from "@/components/panels/facts";
 import { useBuildingWords } from "@/features/parcel";
 import type { BuildingUnit } from "@/lib/api/building-units";
 import type { BuildingsResponse } from "@/lib/api/buildings";
-import type { Asset } from "@/lib/listings/asset-fields";
-import {
-  type CreateListingFormValues,
-  isBuilding,
-  isUnit,
-  partUnsaid,
-} from "@/lib/listings/schema";
+import { type CreateListingFormValues, isUnit, type Space } from "@/lib/listings/schema";
 import { type OfferedFloor, useUnitWords } from "@/lib/listings/units";
 import {
-  assetsFor,
   type BuildingLine,
   buildingState,
   type FloorLine,
@@ -32,6 +25,7 @@ import {
   pressUnits,
   type Said,
   type State,
+  spacesFor,
   unitGroups,
   unitsIn,
   withFloors,
@@ -51,7 +45,7 @@ export function WherePicker({
   pnu,
   deal,
   register = NOTHING,
-  assets,
+  spaces,
   missing,
   was,
   onChange,
@@ -59,19 +53,19 @@ export function WherePicker({
   pnu: string;
   deal: CreateListingFormValues["deal_type"];
   register: BuildingsResponse | undefined;
-  assets: readonly Asset[];
+  spaces: readonly Space[];
   /** The form was refused: what is not said yet is told here. */
   missing: boolean;
-  was: (pnu: string) => Asset[];
-  onChange: (assets: Asset[]) => void;
+  was: (pnu: string) => Space[];
+  onChange: (spaces: Space[]) => void;
 }): React.ReactElement {
   const t = useTranslations("listingForm.where");
   const tError = useTranslations("listingForm.errors");
   const { floorText } = useUnitWords();
   const lines = linesOf(register, floorText);
-  const picked = pickedOf(lines, assets);
-  const [only] = assets.length === 1 ? assets : [];
-  const said = only?.part ?? {};
+  const picked = pickedOf(lines, spaces);
+  const [only] = spaces.length === 1 ? spaces : [];
+  const said: Said = { area_m2: only?.area_m2, name: only?.name };
   const [folded, setFolded] = useState(true);
   // The floors picked of a building not divided are said by the list alone.
   const folds = ({ units, floors }: Picked) => units.size > 0 && floors.size === 0;
@@ -89,10 +83,10 @@ export function WherePicker({
       setFolded(true);
       setJustFolded(true);
     }
-    onChange(assetsFor(lines, to, written, pnu, [...assets, ...was(pnu)]));
+    onChange(spacesFor(lines, to, written, pnu, [...spaces, ...was(pnu)]));
   };
   const [line] = lines;
-  const unsaid = missing ? unsaidOf(assets) : undefined;
+  const unsaid = missing ? unsaidOf(spaces) : undefined;
   const single = lines.length === 1 && line ? line : undefined;
   return (
     <Question
@@ -100,7 +94,7 @@ export function WherePicker({
       hint={single && !single.divided ? t("either") : undefined}
       error={unsaid && tError(unsaid)}
     >
-      <PickedUnits lines={lines} picked={picked} assets={assets} onChange={say} />
+      <PickedUnits lines={lines} picked={picked} spaces={spaces} onChange={say} />
       {folds(picked) && (
         <Button
           ref={more}
@@ -115,7 +109,7 @@ export function WherePicker({
         </Button>
       )}
       {!(folded && folds(picked)) && <Everything lines={lines} picked={picked} onChange={say} />}
-      {only && isBuilding(only) && !single?.divided && (
+      {only && !isUnit(only) && !single?.divided && (
         <PartFields
           said={said}
           hint={single ? undefined : t("some")}
@@ -179,9 +173,9 @@ function Everything({
 }
 
 /** What is still to be said of a part: where it is, or of the only building which floor, area or number. */
-function unsaidOf(assets: readonly Asset[]): "whereUnsaid" | "partUnsaid" | undefined {
-  if (assets.length === 0) return "whereUnsaid";
-  return assets.some(partUnsaid) ? "partUnsaid" : undefined;
+function unsaidOf(spaces: readonly Space[]): "whereUnsaid" | "partUnsaid" | undefined {
+  if (spaces.length === 0) return "whereUnsaid";
+  return spaces.some(({ unsaid }) => unsaid) ? "partUnsaid" : undefined;
 }
 
 /** A line of the list: picked by itself, and opened to what is under it. */
@@ -425,12 +419,12 @@ function Found({
 function PickedUnits({
   lines,
   picked,
-  assets,
+  spaces,
   onChange,
 }: {
   lines: readonly BuildingLine[];
   picked: Picked;
-  assets: readonly Asset[];
+  spaces: readonly Space[];
   onChange: (picked: Picked) => void;
 }): React.ReactElement | null {
   const t = useTranslations("listingForm.where");
@@ -441,7 +435,7 @@ function PickedUnits({
   });
   const named = new Set(groups.flatMap(({ ids }) => ids));
   // One the register no longer names.
-  const gone = assets
+  const gone = spaces
     .filter(isUnit)
     .flatMap(({ unit_id }) => (unit_id && !named.has(unit_id) ? [unit_id] : []))
     .map((id, at) => ({ ids: [id], name: t("unnamed", { n: at + 1 }), facts: [] }));
@@ -475,7 +469,7 @@ function PickedUnits({
 
 /** The area and the number of what is offered of a building the register does not divide. */
 function PartFields({
-  said: { area_m2, unit_name },
+  said: { area_m2, name },
   hint,
   onChange,
 }: {
@@ -505,8 +499,8 @@ function PartFields({
               {...control}
               maxLength={30}
               placeholder={t("unitNamePlaceholder")}
-              value={unit_name ?? ""}
-              onChange={(event) => onChange({ unit_name: event.target.value })}
+              value={name ?? ""}
+              onChange={(event) => onChange({ name: event.target.value })}
             />
           )}
         </Field>

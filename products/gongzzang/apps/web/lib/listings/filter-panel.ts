@@ -23,9 +23,6 @@ export type ListingFilterSpec = {
 /** The listing filters, in the contract's order: the ones the platform's list takes in a CQL2 filter. */
 export const LISTING_FILTERS = catalog.filters as readonly ListingFilterSpec[];
 
-/** Place attributes the listing service holds no value of yet: a filter on one keeps no listing, so none is offered. */
-const NO_VALUES_YET = new Set(["jimok", "area_m2", "price_per_m2", "has_building"]);
-
 /** One control of the filter bar, read from the contract (SSOT item 4). */
 export type FilterControl =
   | {
@@ -44,17 +41,13 @@ const schemaName = (name: string) =>
 
 /**
  * The bar's controls in the contract's order: `in` → chips over the values, `range` → one slider, `eq` over values →
- * one select. An `eq` with no value list (the parcel's PNU) has no control: the parcel panel sets it. Nor has the
- * primary asset's type: a visitor looks for a factory, a warehouse or land, which the category says.
+ * one select. One with neither a slider nor a value list has no control.
  */
 export function filterControls(
-  filters: readonly ListingFilterSpec[] = LISTING_FILTERS.filter(
-    ({ name }) => !NO_VALUES_YET.has(name),
-  ),
+  filters: readonly ListingFilterSpec[] = LISTING_FILTERS,
 ): FilterControl[] {
   return filters.flatMap((filter): FilterControl[] => {
     const { name, op, description } = filter;
-    if (name === "asset_type") return [];
     if (op === "range" && filter.slider)
       return [
         {

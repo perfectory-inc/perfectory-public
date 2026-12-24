@@ -21,19 +21,11 @@ function refusal(status: number, data: unknown): HTTPError {
 
 describe("a photo that is not taken", () => {
   it.each([
-    [
-      422,
-      { reason: "photo_type", most: 52428800 },
-      "JPEG, PNG, WebP, HEIC 사진만 올릴 수 있어요. JPG로 저장해서 올려 주세요",
-    ],
-    [422, { reason: "photo_size", most: 52428800 }, "사진 한 장은 50MB까지 올릴 수 있어요"],
-    [
-      429,
-      { reason: "photos_a_day", most: 5000 },
-      "하루에 5,000장까지 올릴 수 있어요. 내일 다시 올려 주세요",
-    ],
-  ])("says why (%s %o)", async (status, data, says) => {
-    uploadPhoto.mockRejectedValueOnce(refusal(status, data));
+    [{ code: "photo_type", detail: "합성 까닭: 사진 형식" }, "합성 까닭: 사진 형식", "a.jpg"],
+    // One no service said why of.
+    [{}, "b.jpg 을(를) 올리지 못했어요", "b.jpg"],
+  ])("says why in the platform's words (%o)", async (data, says, name) => {
+    uploadPhoto.mockRejectedValueOnce(refusal(422, data));
     const { container } = render(
       <NextIntlClientProvider locale="ko" messages={messages}>
         <PhotoManager photos={[]} onChange={() => {}} onBusyChange={() => {}} />
@@ -42,7 +34,7 @@ describe("a photo that is not taken", () => {
     );
 
     fireEvent.change(container.querySelector('input[type="file"]') as HTMLInputElement, {
-      target: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] },
+      target: { files: [new File(["x"], name, { type: "image/jpeg" })] },
     });
 
     await waitFor(() => expect(screen.getByText(says)).toBeVisible());

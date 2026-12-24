@@ -2,7 +2,6 @@ import { useQueries } from "@tanstack/react-query";
 import { parcelBuildingSitesQuery } from "@/features/parcel";
 import { parcelQuery } from "@/lib/api/parcels";
 import type { Listing } from "@/lib/listings/platform";
-import { isLand } from "@/lib/listings/schema";
 import type { BuildingSites } from "@/lib/search/data-api";
 
 /** A parcel a listing names: its area, and the land of the buildings on it (none of an address offered as land). */
@@ -95,12 +94,10 @@ function sum(areas: readonly (number | null)[]): number | null {
 
 /** The land of a listing's parcels and the reads it is made of: `land` is null until they all answered. */
 export function useListingLand(listing: Listing | null) {
-  const primary = listing?.primary_pnu;
-  const on = (listing?.assets ?? []).map((asset) => ({ pnu: asset.pnu ?? primary, asset }));
-  const pnus = [...new Set([primary, ...on.map(({ pnu }) => pnu)].flatMap((pnu) => pnu ?? []))];
+  const pnus = (listing?.parcels ?? []).map(({ pnu }) => pnu);
   const parcels = useQueries({ queries: pnus.map(parcelQuery) });
   // Land is offered as it is written: only a building or a unit brings the rest of its land.
-  const built = pnus.filter((at) => on.some(({ pnu, asset }) => pnu === at && !isLand(asset)));
+  const built = pnus.filter((at) => listing?.spaces.some(({ pnu }) => pnu === at));
   const sites = useQueries({ queries: built.map(parcelBuildingSitesQuery) });
   const reads = [...parcels, ...sites];
   return {

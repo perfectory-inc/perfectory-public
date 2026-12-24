@@ -38,24 +38,19 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "listings/:id",
     methods: ["PUT"],
   },
-  listingNewest: {
-    sourcePolicyId: "gongzzang.api_proxy.listing_newest",
-    targetPath: "listings/:id/newest",
-    methods: ["GET"],
-  },
   listingsCollectionRead: {
     sourcePolicyId: "gongzzang.api_proxy.listings_collection_read",
     targetPath: "listings",
     methods: ["GET"],
   },
+  listingTile: {
+    sourcePolicyId: "gongzzang.api_proxy.listing_tile",
+    targetPath: "listings/tiles/:z/:x/:y",
+    methods: ["GET"],
+  },
   listingRead: {
     sourcePolicyId: "gongzzang.api_proxy.listing_read",
     targetPath: "listings/:id",
-    methods: ["GET"],
-  },
-  listingShownPhotos: {
-    sourcePolicyId: "gongzzang.api_proxy.listing_shown_photos",
-    targetPath: "listings/:id/photos",
     methods: ["GET"],
   },
   listingReport: {
@@ -73,14 +68,9 @@ export const API_PROXY_CLIENT_OPERATIONS = {
     targetPath: "listings/photos/:upload_id",
     methods: ["POST"],
   },
-  listingMine: {
-    sourcePolicyId: "gongzzang.api_proxy.listing_mine",
-    targetPath: "listings/mine",
-    methods: ["GET"],
-  },
   listingAct: {
     sourcePolicyId: "gongzzang.api_proxy.listing_act",
-    targetPath: "listings/:id",
+    targetPath: "listings/:id/:step",
     methods: ["POST"],
   },
   listingBookmark: {
@@ -233,27 +223,35 @@ export const apiProxyClient = {
     putJson: <T>(params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
       api.put(`listings/${encodePathParam(params.id)}`, toJsonRequestOptions(options)).json<T>(),
   },
-  listingNewest: {
-    get: (params: { readonly id: string }, options?: ApiProxyRequestOptions) =>
-      api.get(`listings/${encodePathParam(params.id)}/newest`, options),
-    getJson: <T>(params: { readonly id: string }, options?: ApiProxyRequestOptions) =>
-      api.get(`listings/${encodePathParam(params.id)}/newest`, options).json<T>(),
-  },
   listingsCollectionRead: {
     get: (options?: ApiProxyRequestOptions) => api.get("listings", options),
     getJson: <T>(options?: ApiProxyRequestOptions) => api.get("listings", options).json<T>(),
+  },
+  listingTile: {
+    get: (
+      params: { readonly z: string; readonly x: string; readonly y: string },
+      options?: ApiProxyRequestOptions,
+    ) =>
+      api.get(
+        `listings/tiles/${encodePathParam(params.z)}/${encodePathParam(params.x)}/${encodePathParam(params.y)}`,
+        options,
+      ),
+    getJson: <T>(
+      params: { readonly z: string; readonly x: string; readonly y: string },
+      options?: ApiProxyRequestOptions,
+    ) =>
+      api
+        .get(
+          `listings/tiles/${encodePathParam(params.z)}/${encodePathParam(params.x)}/${encodePathParam(params.y)}`,
+          options,
+        )
+        .json<T>(),
   },
   listingRead: {
     get: (params: { readonly id: string }, options?: ApiProxyRequestOptions) =>
       api.get(`listings/${encodePathParam(params.id)}`, options),
     getJson: <T>(params: { readonly id: string }, options?: ApiProxyRequestOptions) =>
       api.get(`listings/${encodePathParam(params.id)}`, options).json<T>(),
-  },
-  listingShownPhotos: {
-    get: (params: { readonly id: string }, options?: ApiProxyRequestOptions) =>
-      api.get(`listings/${encodePathParam(params.id)}/photos`, options),
-    getJson: <T>(params: { readonly id: string }, options?: ApiProxyRequestOptions) =>
-      api.get(`listings/${encodePathParam(params.id)}/photos`, options).json<T>(),
   },
   listingReport: {
     post: (params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
@@ -280,15 +278,25 @@ export const apiProxyClient = {
         .post(`listings/photos/${encodePathParam(params.upload_id)}`, toJsonRequestOptions(options))
         .json<T>(),
   },
-  listingMine: {
-    get: (options?: ApiProxyRequestOptions) => api.get("listings/mine", options),
-    getJson: <T>(options?: ApiProxyRequestOptions) => api.get("listings/mine", options).json<T>(),
-  },
   listingAct: {
-    post: (params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
-      api.post(`listings/${encodePathParam(params.id)}`, toJsonRequestOptions(options)),
-    postJson: <T>(params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>
-      api.post(`listings/${encodePathParam(params.id)}`, toJsonRequestOptions(options)).json<T>(),
+    post: (
+      params: { readonly id: string; readonly step: string },
+      options?: ApiProxyJsonRequestOptions,
+    ) =>
+      api.post(
+        `listings/${encodePathParam(params.id)}/${encodePathParam(params.step)}`,
+        toJsonRequestOptions(options),
+      ),
+    postJson: <T>(
+      params: { readonly id: string; readonly step: string },
+      options?: ApiProxyJsonRequestOptions,
+    ) =>
+      api
+        .post(
+          `listings/${encodePathParam(params.id)}/${encodePathParam(params.step)}`,
+          toJsonRequestOptions(options),
+        )
+        .json<T>(),
   },
   listingBookmark: {
     post: (params: { readonly id: string }, options?: ApiProxyJsonRequestOptions) =>

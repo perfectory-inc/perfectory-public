@@ -91,14 +91,6 @@
     },
     "submitSuccess": "저장했어요. 아직 올라가지 않았어요",
     "submitErrorFallback": "등록 중 오류가 발생했어요",
-    "refused": {
-      "taken_down": "신고를 확인해 내린 매물이라 다시 올릴 수 없어요",
-      "posting_restricted": "신고를 확인해 {until}까지 매물을 올릴 수 없어요",
-      "office_suspended": "사무소가 휴업이나 업무정지 중이라 매물을 올릴 수 없어요",
-      "office_closed": "폐업한 사무소로 나와 매물을 올릴 수 없어요",
-      "business_suspended": "국세청에 휴업으로 나와 매물을 올릴 수 없어요",
-      "business_closed": "국세청에 폐업으로 나와 매물을 올릴 수 없어요"
-    },
     "errors": {
       "parcelRequired": "주소를 찾아 골라 주세요",
       "required": "골라 주세요",
@@ -159,8 +151,26 @@
         "in_review": "검토하고 있어요",
         "rejected": "검토에서 돌려보냈어요",
         "published": "올라가 있어요",
-        "paused": "사무소·사업자가 멈춰서 잠시 내려가 있어요",
+        "paused": "올렸지만 지금은 안 보여요",
         "closed": "닫았어요"
+      },
+      "hidden": {
+        "organization_paused": "사무소·사업자가 휴업이나 업무정지 중이라 잠시 내려가 있어요",
+        "organization_closed": "폐업한 사무소·사업자로 나와 내려가 있어요",
+        "nobody_acting": "사무소·사업자에 매물을 맡을 수 있는 회원이 없어 내려가 있어요"
+      },
+      "closedReason": {
+        "sold": "거래된 매물이에요",
+        "withdrawn": "그만 내놓은 매물이에요",
+        "reported": "신고를 확인해 내린 매물이라 다시 올릴 수 없어요",
+        "member_left": "맡은 회원이 탈퇴해 닫혔어요",
+        "organization_closed": "사무소·사업자가 폐업했거나 아무도 남지 않아 닫혔어요",
+        "discarded": "올리기 전에 지운 매물이에요"
+      },
+      "beside": {
+        "draft": "고친 내용은 아직 안 올렸어요. 지금은 고치기 전 내용이 보여요",
+        "in_review": "고친 내용을 검토하고 있어요. 지금은 고치기 전 내용이 보여요",
+        "rejected": "고친 내용을 검토에서 돌려보냈어요. 지금은 고치기 전 내용이 보여요"
       },
       "notFound": "매물을 찾을 수 없어요. 내 매물이 맞는지 확인해 주세요."
     },
@@ -193,6 +203,7 @@
       "close": "닫기",
       "withdraw": "검토 거두기",
       "discard": "지우기",
+      "revert": "고친 내용 버리기",
       "submitDone": "검토를 요청했어요",
       "confirmSubmit": {
         "title": "소유 확인 서류를 올려 주세요",
@@ -210,21 +221,31 @@
       "closeDone": "매물을 닫았어요",
       "withdrawDone": "검토를 거뒀어요",
       "discardDone": "매물을 지웠어요",
+      "revertDone": "고친 내용을 버렸어요",
       "moved": "그사이 매물이 바뀌었어요. 새로 불러왔으니 다시 해 주세요.",
-      "confirmClose": {
+      "confirm": {
         "close": {
           "title": "매물을 닫을까요?",
-          "description": "닫으면 매물 목록과 지도에서 바로 내려가요. 다시 올리려면 고친 뒤 다시 올려요."
+          "description": "닫으면 매물 목록과 지도에서 바로 내려가요. 다시 올리려면 고친 뒤 다시 올려요.",
+          "reason": "왜 닫나요?",
+          "reasons": {
+            "sold": "거래됐어요",
+            "withdrawn": "그만 내놓아요"
+          }
         },
         "withdraw": {
           "title": "검토를 거둘까요?",
-          "description": "검토를 멈추고 올리지 않아요. 고치면 다시 검토를 요청할 수 있어요."
+          "description": "검토를 멈춰요. 고친 내용은 그대로 남고, 다시 검토를 요청할 수 있어요."
         },
         "discard": {
           "title": "매물을 지울까요?",
           "description": "아직 올리지 않은 매물이에요. 지워도 내 매물 맨 아래에 남고, 고치면 다시 올릴 수 있어요."
         },
-        "cancel": "그대로 두기"
+        "cancel": "그대로 두기",
+        "revert": {
+          "title": "고친 내용을 버릴까요?",
+          "description": "고치기 전 내용은 그대로 두고, 고친 내용만 버려요."
+        }
       },
       "error": "처리하지 못했어요"
     },
@@ -233,11 +254,6 @@
       "hint": "여러 장을 한 번에 고를 수 있어요. 첫 장이 대표 사진이에요. JPEG, PNG, WebP, HEIC 파일을 올릴 수 있어요.",
       "add": "사진 추가",
       "uploading": "{count}장 올리는 중...",
-      "refused": {
-        "photo_type": "JPEG, PNG, WebP, HEIC 사진만 올릴 수 있어요. JPG로 저장해서 올려 주세요",
-        "photo_size": "사진 한 장은 {most, number}MB까지 올릴 수 있어요",
-        "photos_a_day": "하루에 {most, number}장까지 올릴 수 있어요. 내일 다시 올려 주세요"
-      },
       "uploadError": "{name} 을(를) 올리지 못했어요",
       "alt": "매물 사진 {index}",
       "cover": "대표 사진",
@@ -896,7 +912,7 @@
     "leave": {
       "open": "탈퇴하기",
       "title": "공짱에서 탈퇴할까요?",
-      "description": "내 매물이 닫히고 모든 기기에서 로그아웃돼요. 30일 안에는 다시 로그인해 본인인증하고 돌아올 수 있어요. 닫힌 매물은 돌아오지 않아요.",
+      "description": "모든 기기에서 로그아웃돼요. 사무소·사업자의 매물은 남은 사람이 있으면 그대로 있고, 아무도 없으면 바로 안 보여요. 30일 안에 다시 로그인해 본인인증하면 매물까지 그대로 돌아와요.",
       "submit": "탈퇴",
       "cancel": "취소",
       "error": "탈퇴하지 못했어요. 잠시 후 다시 해 주세요."
@@ -916,7 +932,7 @@
     "comeBack": {
       "title": "탈퇴한 계정이에요",
       "until": "{day}까지 돌아올 수 있어요.",
-      "description": "탈퇴할 때와 같은 분인지 본인인증으로 확인해요. 동의한 약관과 소속, 관심 매물은 그대로예요. 닫힌 매물은 돌아오지 않아요."
+      "description": "탈퇴할 때와 같은 분인지 본인인증으로 확인해요. 동의한 약관과 소속, 매물, 관심 매물은 그대로예요."
     },
     "suspended": {
       "title": "이용이 정지된 계정이에요",
