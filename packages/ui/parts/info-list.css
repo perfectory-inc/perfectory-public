@@ -26,3 +26,26 @@
   color: var(--fg-primary);
   white-space: pre-line;
 }
+
+.info-list--look-lines {
+  gap: 0;
+}
+
+.info-list__row--look-lines {
+  box-sizing: border-box;
+  min-height: var(--control-l);
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line-hairline);
+}
+
+.info-list__name--look-lines {
+  width: auto;
+}
+
+.info-list__value--look-lines {
+  font-weight: 600;
+  text-align: end;
+}

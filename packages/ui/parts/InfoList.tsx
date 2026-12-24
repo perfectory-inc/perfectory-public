@@ -1,20 +1,23 @@
 import type { ReactNode } from "react";
+import { cls } from "../cls";
 
 export type InfoListProps = {
   /** 이름과 값. 줄 자리에 값이 없으면 그 줄은 없다. */
   rows: ([name: string, value: ReactNode] | false | "" | null | undefined)[];
+  /** `lines` 는 값이 오른쪽 끝에 있고 줄마다 선이 있다: 좁은 판의 자료. */
+  look?: "lines";
 };
 
 /** 이름 왼쪽, 값 오른쪽으로 늘어놓는다. 값이 비면 「없음」. */
-export function InfoList({ rows }: InfoListProps) {
+export function InfoList({ rows, look }: InfoListProps) {
   return (
-    <dl className="info-list">
+    <dl className={cls("info-list", { look })}>
       {rows.map(
         (row) =>
           row && (
-            <div key={row[0]} className="info-list__row">
-              <dt className="info-list__name">{row[0]}</dt>
-              <dd className="info-list__value">{row[1] || "없음"}</dd>
+            <div key={row[0]} className={cls("info-list__row", { look })}>
+              <dt className={cls("info-list__name", { look })}>{row[0]}</dt>
+              <dd className={cls("info-list__value", { look })}>{row[1] || "없음"}</dd>
             </div>
           ),
       )}

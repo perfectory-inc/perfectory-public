@@ -1,0 +1,59 @@
+.range-slider {
+  display: flex;
+  flex-direction: column;
+}
+
+.range-slider__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--fg-secondary);
+  font-size: var(--text-body-small-size);
+  line-height: var(--text-body-small-line);
+}
+
+.range-slider__value {
+  color: var(--fg-primary);
+  font-weight: 600;
+}
+
+/* 손잡이의 한가운데가 줄의 양 끝에 온다. */
+.range-slider__track {
+  position: relative;
+  height: 40px;
+  margin: 0 12px;
+}
+
+.range-slider__line {
+  position: absolute;
+  top: 18px;
+  right: -12px;
+  left: -12px;
+  height: 5px;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-neutral-strong);
+}
+
+/* 높이는 자리 전체다(부품이 정한다). 색은 줄이 있는 가운데에만 칠한다. */
+.range-slider__fill {
+  box-sizing: border-box;
+  padding: 18px 0 17px;
+  background-clip: content-box;
+  background-color: var(--line-brand);
+}
+
+.range-slider__fill--all {
+  background-color: transparent;
+}
+
+.range-slider__thumb {
+  top: 20px;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line-field);
+  border-radius: var(--radius-full);
+  background-color: var(--bg-surface);
+  box-shadow: var(--shadow-pill);
+}
