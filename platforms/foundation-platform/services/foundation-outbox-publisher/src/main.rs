@@ -60,6 +60,9 @@ mod computed_current_lane;
 #[cfg(unix)]
 mod courtauction_go_kr_collect;
 mod courtauction_silver_load;
+#[cfg(test)]
+#[allow(warnings, clippy::all, clippy::pedantic, clippy::nursery)]
+mod data_go_kr_file_data_collect;
 mod data_go_kr_file_data_silver_load;
 mod data_go_kr_onbid_collect;
 mod data_go_kr_rtms_collect;

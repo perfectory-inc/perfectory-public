@@ -1,0 +1,1381 @@
+//! data.go.kr file data (파일 데이터), Bronze collection.
+//!
+//! `data-go-kr-file-data.contract.json` lists the files; a run collects the ones its job names
+//! (`..._DATASETS`). For each, the dataset's page names the edition the portal shows now
+//! (`dataset_page`), that edition's metadata answer names its file (`atchFileId`), and the file itself
+//! is fetched by that id. A page that names no edition fails the file: an edition kept from before
+//! would answer "unchanged" forever. A run fetches the file only when its id differs from the last one
+//! landed (`<dataset_slug>/accepted.json` in the state directory), so one file is fetched once, and a
+//! new edition is a new object; one whose base day is before the landed one's is refused. The file lands in
+//! Bronze as received, under its own source (`datagokr__<dataset_slug>`), keyed by its bytes
+//! (`<dataset-slug>--sha256-<hex>.<ext>`; the portal's file id is the ledger row's provenance), so
+//! the same bytes filed again under a new id are one object. The Silver loads open it and check its
+//! rows. Nothing here reads the CSV.
+//!
+//! The three 표준데이터 (`format: standard_pages`) have no portal file id: their rows come through the
+//! dataset page's own keyless download (`standard_download`). A run asks the current
+//! table and its column list, then every page of one pass; the pass is a new edition only when its
+//! rows (their SHA-256, sorted) differ from the last pass landed, and it lands as every answer's raw
+//! line in one gzip JSON-lines object (the Onbid collector's Bronze shape). When the platform's
+//! service key is set, a landed pass is cross-checked against the `OpenAPI`'s total; that check is
+//! recorded in the manifest and never fails the file.
+//!
+//! A file that lists `past_editions` has its earlier editions walked too: the dataset
+//! page's 주기성 과거 데이터 list (`past_editions.path`, asked with the current edition's keys) names
+//! each by its own `publicDataDetailPk`, and the same metadata ask with that key names its file. A run
+//! lands at most `max_per_run` of the editions not yet asked, oldest registered first, and records each
+//! in `<dataset_slug>/past.json` as it goes; an edition whose file is already landed is recorded
+//! without a download. An earlier edition may arrive as another format than the current one (a CSV
+//! among zips): it lands as what it is.
+//!
+//! One file's failure does not stop the others (each commits on its own); the run fails at the end
+//! naming every file that failed. A run writes `..._OUTPUT_DIR/manifest.json` and a local copy of
+//! each file it fetched; its last stdout line says whether it landed a new file.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use anyhow::{bail, ensure, Context};
+use chrono::{DateTime, NaiveDate, Utc};
+use collection_application::ports::BronzeIngestUnitOfWork;
+use collection_application::{
+    plan_public_data_bulk_file, PublicDataBulkFileIdentity, PublicDataBulkFilePlan,
+    PublicDataBulkFilePlanInput,
+};
+use collection_domain::{
+    build_bronze_content_object_key, source_slug, IngestionTrigger, SourceAuthKind,
+    SourceCatalogEntry, SourcePayloadFormat,
+};
+use foundation_outbox::ObjectStorageService;
+use foundation_publisher_collection::recording_ledger::RecordingLedger;
+use foundation_publisher_core::ledger_pool;
+use foundation_shared_kernel::ids::{IngestionRunId, SourceCatalogId};
+use outbound_http_infrastructure::{
+    execute_paced, redact_transport_error, slow_down_in_chain, slow_down_of_transport,
+    AttemptError, ProviderRate, RateEvidence, ResilienceAudit, ResilienceCtx, SlowDown,
+    DATA_GO_KR_FILE,
+};
+use scraper::{Html, Selector};
+use serde::Deserialize;
+use serde_json::{json, Value as JsonValue};
+use uuid::Uuid;
+
+use crate::bronze_file_landing::{land_file, write_local_copy, Landing, ProviderFile};
+use crate::bronze_line_objects::{JsonLinesWriter, LineObjects, Target};
+use crate::bronze_object_storage::{
+    live_write_bronze_object_storage_from_env, live_write_target_preflight,
+};
+use crate::data_go_kr_onbid_collect::{call_gateway, read_answer, Answer, ResultCodes};
+use crate::public_data_control_support::write_json_file;
+use foundation_shared_kernel::settings;
+
+/// `datasets/sources/data-go-kr-file-data/data-go-kr-file-data.contract.json`, as compiled in.
+pub(crate) const CONTRACT_JSON: &str =
+    include_str!("data_go_kr_file_data_collect/old.contract.json");
+const PROVIDER: &str = "data.go.kr";
+const PREFIX: &str = "FOUNDATION_PLATFORM_DATA_GO_KR_FILE_DATA";
+const MANIFEST_SCHEMA: &str = "foundation-platform.data_go_kr_file_data_collect.v1";
+const ZIP_MAGIC: &[u8] = b"PK\x03\x04";
+const SERVICE_KEY_ENV: &str = "DATA_GO_KR_SERVICE_KEY";
+
+/// The dataset's page, and the element whose `value` is the current edition's `publicDataDetailPk`.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct DatasetPage {
+    pub(crate) path: String,
+    pub(crate) current_edition: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct Metadata {
+    pub(crate) path: String,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct Download {
+    pub(crate) path: String,
+    pub(crate) query: BTreeMap<String, String>,
+}
+
+/// How a file arrives: a zip archive, one CSV as it is, or the pages of a 표준데이터 download pass.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum FileFormat {
+    Zip,
+    Csv,
+    StandardPages,
+}
+
+/// The dataset page's keyless 표준데이터 download.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct StandardDownload {
+    pub(crate) columns_path: String,
+    pub(crate) columns_query: BTreeMap<String, String>,
+    pub(crate) rows_path: String,
+    pub(crate) page_size: u64,
+}
+
+/// One `standard_pages` file's dataset and its per-run cap.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct StandardFile {
+    pub(crate) public_data_pk: String,
+    pub(crate) max_pages: u64,
+}
+
+/// The 표준데이터 `OpenAPI` a landed `standard_pages` pass is cross-checked against.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct Openapi {
+    pub(crate) base_url: String,
+    pub(crate) query: BTreeMap<String, String>,
+    pub(crate) result_codes: ResultCodes,
+}
+
+/// One `standard_pages` file's `OpenAPI` operation.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct OpenapiFile {
+    pub(crate) path: String,
+}
+
+/// The dataset page's list of a file's earlier editions.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct PastEditionList {
+    pub(crate) path: String,
+}
+
+/// How many earlier editions of a file one run may land.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct PastEditionsFile {
+    pub(crate) max_per_run: usize,
+}
+
+/// One file of the contract. The Silver-side fields (header, bounds, keys) are not read here.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct ContractFile {
+    /// The key it is listed under: the catalog's `dataset_slug`.
+    #[serde(skip)]
+    pub(crate) dataset_slug: String,
+    pub(crate) operation: String,
+    pub(crate) name_ko: String,
+    pub(crate) published: String,
+    /// The portal metadata ask, less the edition's key (`edition_query`); a `standard_pages` file has
+    /// none.
+    #[serde(default)]
+    pub(crate) metadata_query: BTreeMap<String, String>,
+    pub(crate) format: FileFormat,
+    pub(crate) standard: Option<StandardFile>,
+    pub(crate) openapi: Option<OpenapiFile>,
+    /// A file too large for the contract-wide timeout states its own.
+    pub(crate) request_timeout_seconds: Option<u64>,
+    /// Its earlier editions are walked too.
+    pub(crate) past_editions: Option<PastEditionsFile>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct SourceContract {
+    pub(crate) base_url: String,
+    pub(crate) user_agent: String,
+    pub(crate) request_timeout_seconds: u64,
+    pub(crate) dataset_page: DatasetPage,
+    pub(crate) metadata: Metadata,
+    pub(crate) download: Download,
+    pub(crate) standard_download: StandardDownload,
+    pub(crate) openapi: Openapi,
+    pub(crate) past_editions: PastEditionList,
+    pub(crate) files: BTreeMap<String, ContractFile>,
+}
+
+pub(crate) fn source_contract() -> anyhow::Result<SourceContract> {
+    let mut contract: SourceContract = serde_json::from_str(CONTRACT_JSON)
+        .context("data-go-kr-file-data.contract.json is not valid")?;
+    for (slug, file) in &mut contract.files {
+        file.dataset_slug.clone_from(slug);
+    }
+    Ok(contract)
+}
+
+/// The contract's files a job names, in the job's order; an unknown or repeated name refuses.
+pub(crate) fn selected<'c>(
+    contract: &'c SourceContract,
+    names: &str,
+) -> anyhow::Result<Vec<&'c ContractFile>> {
+    let mut picked: Vec<&ContractFile> = Vec::new();
+    for name in names
+        .split(',')
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+    {
+        let file = contract
+            .files
+            .get(name)
+            .with_context(|| format!("the file-data contract has no file {name:?}"))?;
+        ensure!(
+            !picked.iter().any(|seen| seen.dataset_slug == name),
+            "{PREFIX}_DATASETS names {name:?} twice"
+        );
+        picked.push(file);
+    }
+    ensure!(!picked.is_empty(), "{PREFIX}_DATASETS names no file");
+    Ok(picked)
+}
+
+/// The file the metadata answer names.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct Announced {
+    pub(crate) attach_file_id: String,
+    pub(crate) updated_at: Option<String>,
+    /// The day the edition's data stands for (데이터 기준일자).
+    pub(crate) base_day: Option<NaiveDate>,
+}
+
+/// Reads the metadata answer: `atchFileId` names the current file.
+pub(crate) fn read_metadata(body: &str) -> anyhow::Result<Announced> {
+    let value: JsonValue =
+        serde_json::from_str(body).context("the file metadata answer is not JSON")?;
+    let attach_file_id = value["atchFileId"]
+        .as_str()
+        .map(str::trim)
+        .filter(|id| !id.is_empty())
+        .context("the file metadata answer names no atchFileId")?;
+    ensure!(
+        attach_file_id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_'),
+        "the file metadata answer names an unexpected atchFileId {attach_file_id:?}"
+    );
+    Ok(Announced {
+        attach_file_id: attach_file_id.to_owned(),
+        updated_at: value["dataSetFileDetailInfo"]["updtDt"]
+            .as_str()
+            .map(str::to_owned),
+        base_day: value["dataSetFileDetailInfo"]["stdrDe"]
+            .as_str()
+            .filter(|day| !day.is_empty())
+            .map(|day| {
+                NaiveDate::parse_from_str(day, "%m/%d/%Y")
+                    .with_context(|| format!("the file metadata names an unexpected day {day:?}"))
+            })
+            .transpose()?,
+    })
+}
+
+/// The Bronze leaf of a file: its dataset and portal id, lowercased into the key's alphabet.
+pub(crate) fn provider_file_id(file: &ContractFile, announced: &Announced) -> String {
+    format!(
+        "{}-{}",
+        file.dataset_slug.replace('_', "-"),
+        announced
+            .attach_file_id
+            .to_ascii_lowercase()
+            .replace('_', "-")
+    )
+}
+
+/// What a portal file arrived as: a zip opens with its magic, and anything else is read as the CSV
+/// (an earlier edition may differ from the current one).
+fn arrived(file: &ContractFile, bytes: &[u8]) -> FileFormat {
+    match file.format {
+        FileFormat::StandardPages => FileFormat::StandardPages,
+        FileFormat::Zip | FileFormat::Csv if bytes.starts_with(ZIP_MAGIC) => FileFormat::Zip,
+        FileFormat::Zip | FileFormat::Csv => FileFormat::Csv,
+    }
+}
+
+fn extension(format: FileFormat) -> &'static str {
+    match format {
+        FileFormat::Zip => "zip",
+        FileFormat::Csv => "csv",
+        FileFormat::StandardPages => "gz",
+    }
+}
+
+fn state_path(state_dir: &Path, file: &ContractFile) -> PathBuf {
+    state_dir.join(&file.dataset_slug).join("accepted.json")
+}
+
+fn past_path(state_dir: &Path, file: &ContractFile) -> PathBuf {
+    state_dir.join(&file.dataset_slug).join("past.json")
+}
+
+/// The earlier editions already asked: each one's `publicDataDetailPk` and the file it named.
+fn past_asked(state_dir: &Path, file: &ContractFile) -> anyhow::Result<BTreeMap<String, String>> {
+    let path = past_path(state_dir, file);
+    if !path.exists() {
+        return Ok(BTreeMap::new());
+    }
+    let value: JsonValue = serde_json::from_slice(
+        &std::fs::read(&path).with_context(|| format!("failed to read {}", path.display()))?,
+    )
+    .with_context(|| format!("{} is not JSON", path.display()))?;
+    serde_json::from_value(value["editions"].clone())
+        .with_context(|| format!("{} lists no editions", path.display()))
+}
+
+/// The last landed edition of a file. `base_day` is none for one landed before 2026-12-22, when the
+/// state began to keep it.
+#[derive(Clone, Debug, Deserialize)]
+pub(crate) struct Accepted {
+    pub(crate) attach_file_id: String,
+    pub(crate) base_day: Option<NaiveDate>,
+}
+
+fn last_accepted(state_dir: &Path, file: &ContractFile) -> anyhow::Result<Option<Accepted>> {
+    let path = state_path(state_dir, file);
+    if !path.exists() {
+        return Ok(None);
+    }
+    serde_json::from_slice(
+        &std::fs::read(&path).with_context(|| format!("failed to read {}", path.display()))?,
+    )
+    .map(Some)
+    .with_context(|| format!("{} names no landed edition", path.display()))
+}
+
+/// The portal's and the `OpenAPI`'s adaptive rates for one run: no fixed spacing.
+pub(crate) struct Rates {
+    pub(crate) portal: ProviderRate,
+    pub(crate) openapi: ProviderRate,
+}
+
+impl Default for Rates {
+    fn default() -> Self {
+        Self {
+            portal: ProviderRate::new("data.go.kr file portal"),
+            openapi: ProviderRate::new("data.go.kr OpenAPI"),
+        }
+    }
+}
+
+impl Rates {
+    fn evidence(&self) -> [RateEvidence; 2] {
+        [self.portal.evidence(), self.openapi.evidence()]
+    }
+}
+
+/// A portal failure's slow-down: a timeout or a lost connection somewhere in its chain.
+fn slow_down_of(error: &anyhow::Error) -> Option<SlowDown> {
+    slow_down_in_chain(error.chain())
+}
+
+struct Config {
+    base_uri: String,
+    openapi_base_uri: String,
+    service_key: Option<String>,
+    rates: Rates,
+    live_write: bool,
+    output_dir: PathBuf,
+    state_dir: PathBuf,
+    datasets: String,
+}
+
+impl Config {
+    fn from_env(contract: &SourceContract) -> anyhow::Result<Self> {
+        Ok(Self {
+            base_uri: settings::one(&format!("{PREFIX}_BASE_URI"))?
+                .unwrap_or_else(|| contract.base_url.clone())
+                .trim_end_matches('/')
+                .to_owned(),
+            openapi_base_uri: settings::one(&format!("{PREFIX}_OPENAPI_BASE_URI"))?
+                .unwrap_or_else(|| contract.openapi.base_url.clone())
+                .trim_end_matches('/')
+                .to_owned(),
+            service_key: settings::one(SERVICE_KEY_ENV)?.filter(|key| !key.trim().is_empty()),
+            rates: Rates::default(),
+            live_write: matches!(
+                settings::one(&format!("{PREFIX}_LIVE_WRITE"))?
+                    .map(|value| value.trim().to_ascii_lowercase())
+                    .as_deref(),
+                Some("1" | "true" | "yes")
+            ),
+            output_dir: PathBuf::from(settings::required(&format!("{PREFIX}_OUTPUT_DIR"))?),
+            state_dir: PathBuf::from(settings::required(&format!("{PREFIX}_STATE_DIR"))?),
+            datasets: settings::required(&format!("{PREFIX}_DATASETS"))?,
+        })
+    }
+}
+
+/// Refuses a download that is not the file: a zip must open as one, and a CSV is never markup
+/// (the portal answers a login or notice page with HTTP 200).
+fn check_download(file: &ContractFile, format: FileFormat, bytes: &[u8]) -> anyhow::Result<()> {
+    match format {
+        FileFormat::Zip => ensure!(
+            bytes.starts_with(ZIP_MAGIC),
+            "the {} download is not a zip ({} bytes)",
+            file.dataset_slug,
+            bytes.len()
+        ),
+        // Read page by page in `fetch_standard`.
+        FileFormat::StandardPages => {}
+        FileFormat::Csv => {
+            let head = bytes.trim_ascii_start();
+            ensure!(
+                !head.is_empty() && !head.starts_with(b"<") && !head.starts_with(ZIP_MAGIC),
+                "the {} download is not a CSV ({} bytes)",
+                file.dataset_slug,
+                bytes.len()
+            );
+        }
+    }
+    Ok(())
+}
+
+/// The edition id of a pass: the start of the SHA-256 of its rows, sorted, so a pass the provider
+/// merely reorders is the same edition.
+pub(crate) fn pass_id(items: &[JsonValue]) -> String {
+    use sha2::{Digest, Sha256};
+    let mut rows = items.iter().map(JsonValue::to_string).collect::<Vec<_>>();
+    rows.sort_unstable();
+    let mut digest = Sha256::new();
+    for row in &rows {
+        digest.update(row.as_bytes());
+        digest.update(b"\n");
+    }
+    let hex = format!("{:x}", digest.finalize());
+    format!("rows_{}", &hex[..16])
+}
+
+fn http_client(contract: &SourceContract, timeout_seconds: u64) -> anyhow::Result<reqwest::Client> {
+    reqwest::Client::builder()
+        .user_agent(contract.user_agent.clone())
+        .timeout(Duration::from_secs(timeout_seconds))
+        .build()
+        .context("failed to build the data.go.kr HTTP client")
+}
+
+/// The current table the column-list answer names: its service table, the column list the rows are
+/// asked by, and the row count.
+pub(crate) fn read_columns(body: &str) -> anyhow::Result<(String, Vec<String>, u64)> {
+    let value: JsonValue =
+        serde_json::from_str(body).context("the 표준데이터 column list is not JSON")?;
+    let table = value["tableVO"]["svcTableNm"]
+        .as_str()
+        .filter(|name| {
+            !name.is_empty()
+                && name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+        })
+        .context("the 표준데이터 column list names no service table")?;
+    let columns = value["tableVO"]["colNmList"]
+        .as_array()
+        .and_then(|list| {
+            list.iter()
+                .map(|column| column.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
+        })
+        .filter(|columns| !columns.is_empty())
+        .context("the 표준데이터 column list has no colNmList of names")?;
+    let total = value["totalCount"]
+        .as_u64()
+        .context("the 표준데이터 column list has no totalCount")?;
+    Ok((table.to_owned(), columns, total))
+}
+
+/// Asks one download answer and keeps its raw Bronze line: what was asked, when, and the body.
+async fn ask_standard(
+    http: &reqwest::Client,
+    file: &ContractFile,
+    url: String,
+    kind: &str,
+    query: Vec<(String, String)>,
+    lines: &mut Vec<String>,
+) -> anyhow::Result<String> {
+    let response = http
+        .get(url)
+        .query(&query)
+        .send()
+        .await
+        .with_context(|| format!("the {} {kind} request failed", file.dataset_slug))?;
+    let status = response.status().as_u16();
+    let body = response.text().await?;
+    ensure!(
+        (200..300).contains(&status),
+        "the {} {kind} request answered HTTP {status}",
+        file.dataset_slug
+    );
+    lines.push(serde_json::to_string(&json!({
+        "operation": file.operation,
+        "kind": kind,
+        "request": query,
+        "requested_at_utc": Utc::now().to_rfc3339(),
+        "http_status": status,
+        "body": body,
+    }))?);
+    Ok(body)
+}
+
+/// Asks the current table of one `standard_pages` file and every page of its rows. `None` when its
+/// rows are the last landed pass's; otherwise the pass, its row count and every answer's raw line.
+pub(crate) async fn fetch_standard(
+    contract: &SourceContract,
+    file: &ContractFile,
+    base_uri: &str,
+    rates: &Rates,
+    requests: &mut usize,
+    last: Option<&str>,
+) -> anyhow::Result<Option<(Announced, usize, Vec<String>)>> {
+    let slug = &file.dataset_slug;
+    let standard = file
+        .standard
+        .as_ref()
+        .with_context(|| format!("{slug} is standard_pages without a standard entry"))?;
+    let download = &contract.standard_download;
+    let http = http_client(contract, contract.request_timeout_seconds)?;
+    let mut lines = Vec::new();
+    let mut query = vec![("pk".to_owned(), standard.public_data_pk.clone())];
+    query.extend(download.columns_query.clone());
+    *requests += 1;
+    let body = rates
+        .portal
+        .ask(
+            ask_standard(
+                &http,
+                file,
+                format!("{base_uri}{}", download.columns_path),
+                "columns",
+                query,
+                &mut lines,
+            ),
+            slow_down_of,
+        )
+        .await?;
+    let (table, columns, total) = read_columns(&body).with_context(|| slug.clone())?;
+    let pages = total.div_ceil(download.page_size);
+    ensure!(
+        pages <= standard.max_pages,
+        "{slug} reports {total} rows, {pages} pages, more than its {} (the per-run cap)",
+        standard.max_pages
+    );
+    let mut items = Vec::new();
+    for page in 1..=pages {
+        let mut query = vec![
+            ("publicDataPk".to_owned(), standard.public_data_pk.clone()),
+            ("totalCount".to_owned(), total.to_string()),
+            ("svcTableNm".to_owned(), table.clone()),
+            ("perPage".to_owned(), download.page_size.to_string()),
+            ("page".to_owned(), page.to_string()),
+        ];
+        query.extend(
+            columns
+                .iter()
+                .map(|column| ("colNmList".to_owned(), column.clone())),
+        );
+        *requests += 1;
+        let body = rates
+            .portal
+            .ask(
+                ask_standard(
+                    &http,
+                    file,
+                    format!("{base_uri}{}", download.rows_path),
+                    "rows",
+                    query,
+                    &mut lines,
+                ),
+                slow_down_of,
+            )
+            .await?;
+        let rows: Vec<JsonValue> = serde_json::from_str(&body)
+            .with_context(|| format!("{slug} page {page} is not a JSON array"))?;
+        ensure!(
+            rows.iter().all(JsonValue::is_object),
+            "{slug} page {page} holds a row that is not an object"
+        );
+        items.extend(rows);
+    }
+    ensure!(
+        items.len() as u64 == total,
+        "{slug} answered {} rows of the {total} its column list reports",
+        items.len()
+    );
+    ensure!(!items.is_empty(), "{slug} answered no rows");
+    let id = pass_id(&items);
+    if last == Some(id.as_str()) {
+        return Ok(None);
+    }
+    Ok(Some((
+        Announced {
+            attach_file_id: id,
+            updated_at: None,
+            base_day: None,
+        },
+        items.len(),
+        lines,
+    )))
+}
+
+/// The `OpenAPI` cross-check of a landed pass of `rows` rows: one row asked, and whether the total
+/// the gateway reports is the pass's. Never an error: no key, or a key the gateway refuses, is
+/// recorded as such.
+pub(crate) async fn openapi_check(
+    contract: &SourceContract,
+    file: &ContractFile,
+    base_uri: &str,
+    service_key: Option<&str>,
+    rates: &Rates,
+    requests: &mut usize,
+    rows: usize,
+) -> JsonValue {
+    let (Some(key), Some(api)) = (service_key, file.openapi.as_ref()) else {
+        return json!({"status": "skipped", "reason": "no service key"});
+    };
+    let asked = async {
+        let http = http_client(contract, contract.request_timeout_seconds)?;
+        let mut params = contract.openapi.query.clone();
+        params.insert("pageNo".to_owned(), "1".to_owned());
+        params.insert("numOfRows".to_owned(), "1".to_owned());
+        let mut query = vec![("serviceKey", key.to_owned())];
+        query.extend(
+            params
+                .iter()
+                .map(|(name, value)| (name.as_str(), value.clone())),
+        );
+        let call = call_gateway(
+            &http,
+            &rates.openapi,
+            "the OpenAPI",
+            &format!("{base_uri}{}", api.path),
+            &query,
+        )
+        .await;
+        *requests += usize::try_from(call.attempts).unwrap_or(usize::MAX);
+        let (status, body) = call.answer?;
+        read_answer(&contract.openapi.result_codes, status, &body)
+    };
+    match asked.await {
+        Ok(Answer::Rows { total, .. }) => {
+            let matches = total == rows as u64;
+            if !matches {
+                tracing::warn!(dataset = %file.dataset_slug, openapi_total = total, rows, "the OpenAPI total is not the landed pass's");
+            }
+            json!({"status": if matches { "matches" } else { "differs" }, "openapi_total": total, "rows": rows})
+        }
+        Ok(Answer::NoData) => json!({"status": "differs", "openapi_total": 0, "rows": rows}),
+        Ok(Answer::QuotaRefused) => {
+            json!({"status": "skipped", "reason": "the daily quota is spent"})
+        }
+        Err(error) => json!({"status": "skipped", "reason": format!("{error:#}")}),
+    }
+}
+
+fn file_client(contract: &SourceContract, file: &ContractFile) -> anyhow::Result<reqwest::Client> {
+    http_client(
+        contract,
+        file.request_timeout_seconds
+            .unwrap_or(contract.request_timeout_seconds),
+    )
+}
+
+/// Whether `key` has the shape of an edition's `publicDataDetailPk`.
+fn is_edition_key(key: &str) -> bool {
+    key.starts_with("uddi:")
+        && key
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'))
+}
+
+/// Reads the dataset page: the `publicDataDetailPk` of the edition the portal shows now. A page
+/// without it (a notice, a changed page) refuses.
+pub(crate) fn read_current_edition(page: &DatasetPage, body: &str) -> anyhow::Result<String> {
+    let key = Html::parse_document(body)
+        .select(&selector(&page.current_edition)?)
+        .next()
+        .and_then(|input| input.value().attr("value"))
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    ensure!(
+        is_edition_key(&key),
+        "the dataset page names no current edition ({key:?})"
+    );
+    Ok(key)
+}
+
+/// The metadata ask of the edition the portal shows now: the file's own ask with the key its dataset
+/// page carries.
+async fn current_query(
+    contract: &SourceContract,
+    http: &reqwest::Client,
+    base_uri: &str,
+    file: &ContractFile,
+    rates: &Rates,
+    requests: &mut usize,
+) -> anyhow::Result<BTreeMap<String, String>> {
+    let mut query = file.metadata_query.clone();
+    let pk = query
+        .get("publicDataPk")
+        .with_context(|| format!("{} has no publicDataPk to ask by", file.dataset_slug))?;
+    let path = contract.dataset_page.path.replace("{publicDataPk}", pk);
+    *requests += 1;
+    let response = rates
+        .portal
+        .ask(
+            http.get(format!("{base_uri}{path}")).send(),
+            slow_down_of_transport,
+        )
+        .await
+        .context("the dataset page request failed")?;
+    ensure!(
+        response.status().is_success(),
+        "the dataset page answered HTTP {}",
+        response.status()
+    );
+    let key = read_current_edition(&contract.dataset_page, &response.text().await?)?;
+    query.insert("publicDataDetailPk".to_owned(), key);
+    Ok(query)
+}
+
+/// Asks the metadata of one edition: `query` is the current edition's ask, or an earlier one's.
+async fn announce(
+    contract: &SourceContract,
+    http: &reqwest::Client,
+    base_uri: &str,
+    query: &BTreeMap<String, String>,
+    rates: &Rates,
+    requests: &mut usize,
+) -> anyhow::Result<Announced> {
+    *requests += 1;
+    let response = rates
+        .portal
+        .ask(
+            http.get(format!("{base_uri}{}", contract.metadata.path))
+                .query(query)
+                .send(),
+            slow_down_of_transport,
+        )
+        .await
+        .context("the file metadata request failed")?;
+    ensure!(
+        response.status().is_success(),
+        "the file metadata answered HTTP {}",
+        response.status()
+    );
+    read_metadata(&response.text().await?)
+}
+
+/// The provider name the download's retries are recorded under.
+const FILE_PROVIDER: &str = "data.go.kr file";
+
+/// The download's retry policy; the unit tests wait milliseconds, not the portal's half minute.
+#[cfg(not(test))]
+const FILE_POLICY: outbound_http_infrastructure::ResiliencePolicy = DATA_GO_KR_FILE;
+#[cfg(test)]
+const FILE_POLICY: outbound_http_infrastructure::ResiliencePolicy =
+    outbound_http_infrastructure::ResiliencePolicy {
+        initial_backoff: Duration::from_millis(1),
+        max_backoff: Duration::from_millis(2),
+        ..DATA_GO_KR_FILE
+    };
+
+/// Downloads the file a metadata answer named. One attempt is the request, its status and its whole
+/// body (`execute_paced` at the portal's adaptive rate, policy `DATA_GO_KR_FILE`): a body the portal
+/// cuts mid-transfer, a 5xx or a 429 is asked again after a backoff (a 429, 503, 504, timeout or cut
+/// connection also slows the portal down); any other status is not. 2026-11-26 13:07Z one cut body
+/// of the pension workplace's sixteenth earlier edition failed the whole run.
+async fn download(
+    contract: &SourceContract,
+    http: &reqwest::Client,
+    base_uri: &str,
+    announced: &Announced,
+    rates: &Rates,
+    requests: &mut usize,
+) -> anyhow::Result<Vec<u8>> {
+    let mut query = contract.download.query.clone();
+    query.insert("atchFileId".to_owned(), announced.attach_file_id.clone());
+    let url = format!("{base_uri}{}", contract.download.path);
+    let attempts = std::sync::atomic::AtomicUsize::new(0);
+    let audit = ResilienceAudit::new(FILE_PROVIDER);
+    let ctx = ResilienceCtx {
+        breaker: None,
+        policy: &FILE_POLICY,
+        audit: &audit,
+    };
+    let bytes = execute_paced(&ctx, &rates.portal, || async {
+        attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        download_once(http, &url, &query).await
+    })
+    .await;
+    *requests += attempts.load(std::sync::atomic::Ordering::Relaxed);
+    Ok(bytes?)
+}
+
+/// One attempt of [`download`].
+async fn download_once(
+    http: &reqwest::Client,
+    url: &str,
+    query: &BTreeMap<String, String>,
+) -> Result<Vec<u8>, AttemptError> {
+    let response = http.get(url).query(query).send().await.map_err(|error| {
+        AttemptError::transport(
+            format!(
+                "the file download failed: {}",
+                redact_transport_error(&error)
+            ),
+            &error,
+        )
+    })?;
+    let status = response.status();
+    if !status.is_success() {
+        return Err(AttemptError::status(
+            format!("the file download answered HTTP {status}"),
+            status,
+            response.headers(),
+        ));
+    }
+    response.bytes().await.map(Vec::from).map_err(|error| {
+        AttemptError::transport(
+            format!("the file body was cut: {}", redact_transport_error(&error)),
+            &error,
+        )
+    })
+}
+
+/// Asks the current edition of one file, and the file when it is new. `None` when the last landed file
+/// is current; an edition of an earlier base day than the landed one's is refused, so an old edition
+/// the portal shows again is a failure a person reads, never a new one. `requests` counts this run's
+/// requests.
+pub(crate) async fn fetch(
+    contract: &SourceContract,
+    file: &ContractFile,
+    base_uri: &str,
+    rates: &Rates,
+    requests: &mut usize,
+    last: Option<&Accepted>,
+) -> anyhow::Result<Option<(Announced, Vec<u8>)>> {
+    let http = file_client(contract, file)?;
+    let query = current_query(contract, &http, base_uri, file, rates, requests).await?;
+    let announced = announce(contract, &http, base_uri, &query, rates, requests).await?;
+    if let Some(last) = last {
+        if last.attach_file_id == announced.attach_file_id {
+            return Ok(None);
+        }
+        if let (Some(landed), Some(shown)) = (last.base_day, announced.base_day) {
+            ensure!(
+                shown >= landed,
+                "the portal shows an edition of {shown}, before the landed one's {landed}"
+            );
+        }
+    }
+    let bytes = download(contract, &http, base_uri, &announced, rates, requests).await?;
+    check_download(file, file.format, &bytes)?;
+    Ok(Some((announced, bytes)))
+}
+
+/// One earlier edition the dataset page lists: its own metadata key and the day it was registered.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PastEdition {
+    pub(crate) detail_pk: String,
+    pub(crate) registered: String,
+}
+
+fn selector(text: &str) -> anyhow::Result<Selector> {
+    Selector::parse(text).map_err(|error| anyhow::anyhow!("selector {text:?}: {error:?}"))
+}
+
+/// Reads the dataset page's list of earlier editions, oldest registered first. A list with no
+/// edition, or an edition without its key or day, refuses: the page is not the list.
+pub(crate) fn read_past_editions(body: &str) -> anyhow::Result<Vec<PastEdition>> {
+    let page = Html::parse_document(body);
+    let (row, link, cell) = (
+        selector("tr")?,
+        selector("a.openFileDetailPopup")?,
+        selector("td")?,
+    );
+    let mut editions = Vec::new();
+    for tr in page.select(&row) {
+        let Some(anchor) = tr.select(&link).next() else {
+            continue;
+        };
+        let detail_pk = anchor
+            .value()
+            .attr("data-public-pk")
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        ensure!(
+            is_edition_key(&detail_pk),
+            "the past-edition list names an unexpected key {detail_pk:?}"
+        );
+        let registered = tr
+            .select(&cell)
+            .nth(1)
+            .map(|td| td.text().collect::<String>().trim().to_owned())
+            .unwrap_or_default();
+        ensure!(
+            NaiveDate::parse_from_str(&registered, "%Y-%m-%d").is_ok(),
+            "the past edition {detail_pk} names no registration day ({registered:?})"
+        );
+        editions.push(PastEdition {
+            detail_pk,
+            registered,
+        });
+    }
+    ensure!(
+        !editions.is_empty(),
+        "the past-edition list names no edition"
+    );
+    editions.sort_by(|a, b| {
+        a.registered
+            .cmp(&b.registered)
+            .then_with(|| a.detail_pk.cmp(&b.detail_pk))
+    });
+    editions.dedup_by(|a, b| a.detail_pk == b.detail_pk);
+    Ok(editions)
+}
+
+/// Asks the dataset page for a file's earlier editions, with the current edition's keys.
+async fn list_past(
+    contract: &SourceContract,
+    http: &reqwest::Client,
+    base_uri: &str,
+    file: &ContractFile,
+    rates: &Rates,
+    requests: &mut usize,
+) -> anyhow::Result<Vec<PastEdition>> {
+    let query = current_query(contract, http, base_uri, file, rates, requests).await?;
+    let form = ["publicDataPk", "publicDataDetailPk"].map(|key| (key, &query[key]));
+    *requests += 1;
+    let response = rates
+        .portal
+        .ask(
+            http.post(format!("{base_uri}{}", contract.past_editions.path))
+                .form(&form)
+                .send(),
+            slow_down_of_transport,
+        )
+        .await
+        .context("the past-edition list request failed")?;
+    ensure!(
+        response.status().is_success(),
+        "the past-edition list answered HTTP {}",
+        response.status()
+    );
+    read_past_editions(&response.text().await?)
+}
+
+/// The earlier editions a run asks: those not yet asked, oldest first, at most `max_per_run`.
+pub(crate) fn owed_past<'l>(
+    listed: &'l [PastEdition],
+    asked: &BTreeMap<String, String>,
+    max_per_run: usize,
+) -> Vec<&'l PastEdition> {
+    listed
+        .iter()
+        .filter(|edition| !asked.contains_key(&edition.detail_pk))
+        .take(max_per_run)
+        .collect()
+}
+
+/// Asks one earlier edition's metadata, and its file unless that file is one already landed
+/// (`landed`): the bytes are `None` then.
+pub(crate) async fn fetch_past(
+    contract: &SourceContract,
+    file: &ContractFile,
+    edition: &PastEdition,
+    base_uri: &str,
+    rates: &Rates,
+    requests: &mut usize,
+    landed: &BTreeSet<String>,
+) -> anyhow::Result<(Announced, Option<Vec<u8>>)> {
+    let http = file_client(contract, file)?;
+    let mut query = file.metadata_query.clone();
+    query.insert("publicDataDetailPk".to_owned(), edition.detail_pk.clone());
+    let announced = announce(contract, &http, base_uri, &query, rates, requests).await?;
+    if landed.contains(&announced.attach_file_id) {
+        return Ok((announced, None));
+    }
+    let bytes = download(contract, &http, base_uri, &announced, rates, requests).await?;
+    check_download(file, arrived(file, &bytes), &bytes)
+        .with_context(|| format!("the past edition {}", edition.detail_pk))?;
+    Ok((announced, Some(bytes)))
+}
+
+/// Plans one file's Bronze object. The key names the dataset and the bytes
+/// (`<dataset>--sha256-<hex>.<ext>`), not the portal's file id, so a file the portal files again under
+/// a new id is the same object; the id stays in the ledger row (`provider_file_id`) as provenance.
+pub(crate) fn plan(
+    file: &ContractFile,
+    bytes: Vec<u8>,
+    run_id: IngestionRunId,
+    at: DateTime<Utc>,
+) -> anyhow::Result<PublicDataBulkFilePlan> {
+    let leaf = file.dataset_slug.replace('_', "-");
+    let format = arrived(file, &bytes);
+    let mut plan = plan_public_data_bulk_file(PublicDataBulkFilePlanInput {
+        source_slug: &source_slug(PROVIDER, &file.dataset_slug)?,
+        ingest_date: at.date_naive(),
+        ingestion_run_id: run_id,
+        identity: PublicDataBulkFileIdentity {
+            operation: file.operation.clone(),
+            provider_file_period: None,
+            provider_snapshot_date: Some(at.date_naive()),
+            provider_file_name: format!("{leaf}.{}", extension(format)),
+            provider_file_id: leaf,
+            provider_updated_at: None,
+        },
+        raw_payload: bytes,
+        content_type: content_type(format).to_owned(),
+    })
+    .with_context(|| format!("failed to plan the Bronze object for {}", file.dataset_slug))?;
+    plan.object_key = build_bronze_content_object_key(&plan.object_key, &plan.checksum_sha256)
+        .with_context(|| format!("failed to content-qualify {}", plan.object_key.as_str()))?;
+    Ok(plan)
+}
+
+fn content_type(format: FileFormat) -> &'static str {
+    match format {
+        FileFormat::Zip => "application/zip",
+        FileFormat::Csv => "text/csv",
+        FileFormat::StandardPages => "application/gzip",
+    }
+}
+
+/// Commits one file ([`land_file`]). Returns the object key, checksum and the local copy's path relative to `output_dir`.
+#[allow(clippy::too_many_arguments)] // the registered-factory commit's seven, plus which file
+pub(crate) async fn persist<Uow, Storage>(
+    contract: &SourceContract,
+    file: &ContractFile,
+    output_dir: &Path,
+    announced: &Announced,
+    bytes: Vec<u8>,
+    at: DateTime<Utc>,
+    uow: &Uow,
+    storage: &Storage,
+) -> anyhow::Result<(String, String, String)>
+where
+    Uow: BronzeIngestUnitOfWork + ?Sized,
+    Storage: ObjectStorageService + ?Sized,
+{
+    let file_id = provider_file_id(file, announced);
+    let landing = Landing {
+        source: &source_catalog_entry(contract, file, at)?,
+        trigger: IngestionTrigger::Scheduled,
+        run_params: json!({"operation": file.operation, "objects": 1}),
+        records: None,
+        // The portal's file id, and the extension of what arrived (the key's).
+        provider_file: Some(ProviderFile {
+            name: format!("{file_id}.{}", extension(arrived(file, &bytes))),
+            id: file_id,
+        }),
+        at,
+    };
+    let mut local = String::new();
+    let landed = land_file(uow, storage, landing, |run| {
+        let plan = plan(file, bytes, run, at)?;
+        local = write_local_copy(output_dir, &plan)?;
+        Ok(plan)
+    })
+    .await?;
+    Ok((landed.object_key, landed.checksum_sha256, local))
+}
+
+fn source_catalog_entry(
+    contract: &SourceContract,
+    file: &ContractFile,
+    now: DateTime<Utc>,
+) -> anyhow::Result<SourceCatalogEntry> {
+    Ok(SourceCatalogEntry {
+        id: SourceCatalogId::new(Uuid::new_v4()),
+        slug: source_slug(PROVIDER, &file.dataset_slug)?,
+        name: file.name_ko.clone(),
+        provider: PROVIDER.to_owned(),
+        dataset_name: file.dataset_slug.clone(),
+        base_url: Some(contract.base_url.clone()),
+        auth_kind: SourceAuthKind::NoAuth,
+        payload_format: match file.format {
+            FileFormat::Zip => SourcePayloadFormat::Zip,
+            FileFormat::Csv => SourcePayloadFormat::Csv,
+            FileFormat::StandardPages => SourcePayloadFormat::Json,
+        },
+        license_name: None,
+        license_url: None,
+        terms_url: None,
+        collection_frequency: Some(format!("checked daily, published {}", file.published)),
+        is_active: true,
+        created_at: now,
+        updated_at: now,
+        version: 1,
+    })
+}
+
+struct Live {
+    uow: RecordingLedger,
+    storage: Box<dyn ObjectStorageService>,
+}
+
+/// Lands one file when it is new; `None` when the landed one is current.
+async fn collect_one(
+    contract: &SourceContract,
+    file: &ContractFile,
+    config: &Config,
+    live: Option<&Live>,
+    requests: &mut usize,
+    now: DateTime<Utc>,
+) -> anyhow::Result<Option<JsonValue>> {
+    let last = last_accepted(&config.state_dir, file)?;
+    let (mut entry, announced, openapi) = if file.format == FileFormat::StandardPages {
+        let Some((announced, rows, lines)) = fetch_standard(
+            contract,
+            file,
+            &config.base_uri,
+            &config.rates,
+            requests,
+            last.as_ref().map(|last| last.attach_file_id.as_str()),
+        )
+        .await?
+        else {
+            return Ok(None);
+        };
+        let check = openapi_check(
+            contract,
+            file,
+            &config.openapi_base_uri,
+            config.service_key.as_deref(),
+            &config.rates,
+            requests,
+            rows,
+        )
+        .await;
+        let entry = land_pass(contract, file, config, live, &announced, &lines, now).await?;
+        (entry, announced, Some(check))
+    } else {
+        let Some((announced, bytes)) = fetch(
+            contract,
+            file,
+            &config.base_uri,
+            &config.rates,
+            requests,
+            last.as_ref(),
+        )
+        .await?
+        else {
+            return Ok(None);
+        };
+        let entry = land(contract, file, config, live, &announced, bytes, now).await?;
+        (entry, announced, None)
+    };
+    if live.is_some() {
+        let state = state_path(&config.state_dir, file);
+        std::fs::create_dir_all(state.parent().context("a state file has a directory")?)?;
+        write_json_file(
+            &state,
+            &json!({"attach_file_id": announced.attach_file_id, "base_day": announced.base_day, "accepted_at_utc": now.to_rfc3339()}),
+        )?;
+    }
+    entry["openapi_check"] = json!(openapi);
+    Ok(Some(entry))
+}
+
+/// Lands the earlier editions of a file not yet asked, at most `max_per_run`, oldest first; each
+/// one asked is recorded as it goes, so a run that stops keeps what it asked. An
+/// edition that fails (after its download's own retries) is not recorded and does not stop the
+/// editions after it: the run ends failed and names how many, and the next run asks only those again.
+#[allow(clippy::too_many_arguments)] // `collect_one`'s six, plus the cap and the manifest it adds to
+async fn collect_past(
+    contract: &SourceContract,
+    file: &ContractFile,
+    past: &PastEditionsFile,
+    config: &Config,
+    live: Option<&Live>,
+    requests: &mut usize,
+    now: DateTime<Utc>,
+    landed: &mut Vec<JsonValue>,
+) -> anyhow::Result<()> {
+    let http = file_client(contract, file)?;
+    let listed = list_past(
+        contract,
+        &http,
+        &config.base_uri,
+        file,
+        &config.rates,
+        requests,
+    )
+    .await?;
+    let mut asked = past_asked(&config.state_dir, file)?;
+    let current = last_accepted(&config.state_dir, file)?.map(|last| last.attach_file_id);
+    let mut failed = Vec::new();
+    for edition in owed_past(&listed, &asked, past.max_per_run) {
+        // Last month's current file comes back in the list under a key of its own: known by its file
+        // id, it is not fetched again; under a new id it is, and its bytes name the same object.
+        let known = asked
+            .values()
+            .cloned()
+            .chain(current.clone())
+            .collect::<BTreeSet<_>>();
+        let fetched = fetch_past(
+            contract,
+            file,
+            edition,
+            &config.base_uri,
+            &config.rates,
+            requests,
+            &known,
+        )
+        .await;
+        let announced = match fetched {
+            Ok((announced, None)) => announced,
+            Ok((announced, Some(bytes))) => {
+                match land(contract, file, config, live, &announced, bytes, now).await {
+                    Ok(mut entry) => {
+                        entry["past_edition"] = json!({"detail_pk": edition.detail_pk, "registered": edition.registered});
+                        landed.push(entry);
+                        announced
+                    }
+                    Err(error) => {
+                        failed.push(past_failure(file, edition, &error));
+                        continue;
+                    }
+                }
+            }
+            Err(error) => {
+                failed.push(past_failure(file, edition, &error));
+                continue;
+            }
+        };
+        if live.is_some() {
+            asked.insert(edition.detail_pk.clone(), announced.attach_file_id);
+            let state = past_path(&config.state_dir, file);
+            std::fs::create_dir_all(state.parent().context("a state file has a directory")?)?;
+            write_json_file(&state, &json!({"editions": asked}))?;
+        }
+    }
+    if !failed.is_empty() {
+        bail!(
+            "{} of its earlier editions failed and are asked again next run: {}",
+            failed.len(),
+            failed.join("; ")
+        );
+    }
+    Ok(())
+}
+
+/// One earlier edition that failed, logged as it fails and named in the run's error.
+fn past_failure(file: &ContractFile, edition: &PastEdition, error: &anyhow::Error) -> String {
+    tracing::error!(dataset = %file.dataset_slug, detail_pk = %edition.detail_pk, error = %format!("{error:#}"),
+        "data.go.kr file collection: an earlier edition failed; the next run asks it again");
+    format!("{}: {error:#}", edition.detail_pk)
+}
+
+/// The objects of one `standard_pages` pass, written through the one Bronze line writer under the
+/// file's content-qualified key: the same rows again are the same object.
+pub(crate) fn pass_objects<'a, Uow, Storage>(
+    contract: &SourceContract,
+    file: &'a ContractFile,
+    announced: &Announced,
+    now: DateTime<Utc>,
+    output_dir: &'a Path,
+    live: Option<(&'a Uow, &'a Storage)>,
+) -> anyhow::Result<JsonLinesWriter<'a, Uow, Storage>>
+where
+    Uow: BronzeIngestUnitOfWork + ?Sized,
+    Storage: ObjectStorageService + ?Sized,
+{
+    let leaf = file.dataset_slug.replace('_', "-");
+    let pass = provider_file_id(file, announced);
+    JsonLinesWriter::new(
+        LineObjects {
+            source: source_catalog_entry(contract, file, now)?,
+            operation: &file.operation,
+            collected_at: now,
+            file_id: Box::new(move |_| leaf.clone()),
+            content_qualified: true,
+            params: Box::new(move || json!({ "pass": pass })),
+        },
+        Target::of(live, output_dir),
+    )
+}
+
+/// Lands one `standard_pages` pass: its answers' lines as one object (a pass is one group, never
+/// split), committed when the run writes, else written only.
+async fn land_pass(
+    contract: &SourceContract,
+    file: &ContractFile,
+    config: &Config,
+    live: Option<&Live>,
+    announced: &Announced,
+    lines: &[String],
+    now: DateTime<Utc>,
+) -> anyhow::Result<JsonValue> {
+    let mut objects = pass_objects(
+        contract,
+        file,
+        announced,
+        now,
+        &config.output_dir,
+        live.map(|live| (&live.uow, live.storage.as_ref())),
+    )?;
+    objects.push_group(lines).await?;
+    let landed = objects.finish().await?;
+    let [object] = landed.as_slice() else {
+        bail!(
+            "{} landed as {} objects: one pass is one object",
+            file.dataset_slug,
+            landed.len()
+        );
+    };
+    tracing::info!(
+        live_write = config.live_write,
+        dataset = %file.dataset_slug,
+        attach_file_id = %announced.attach_file_id,
+        "data.go.kr file collection landed a new edition"
+    );
+    Ok(json!({
+        "dataset_slug": file.dataset_slug,
+        "attach_file_id": announced.attach_file_id,
+        "provider_updated_at": announced.updated_at,
+        "size_bytes": object.size_bytes,
+        "object": {
+            "object_key": object.object_key,
+            "checksum_sha256": object.checksum_sha256,
+            "local_path": object.local_path,
+            "written": object.written,
+        },
+    }))
+}
+
+/// Lands one fetched file: committed to Bronze when the run writes, else planned and copied only.
+async fn land(
+    contract: &SourceContract,
+    file: &ContractFile,
+    config: &Config,
+    live: Option<&Live>,
+    announced: &Announced,
+    bytes: Vec<u8>,
+    now: DateTime<Utc>,
+) -> anyhow::Result<JsonValue> {
+    let size = bytes.len();
+    let object = if let Some(live) = live {
+        let (key, checksum, local) = persist(
+            contract,
+            file,
+            &config.output_dir,
+            announced,
+            bytes,
+            now,
+            &live.uow,
+            live.storage.as_ref(),
+        )
+        .await?;
+        json!({"object_key": key, "checksum_sha256": checksum, "local_path": local, "written": true})
+    } else {
+        let plan = plan(file, bytes, IngestionRunId::new(Uuid::new_v4()), now)?;
+        let local = write_local_copy(&config.output_dir, &plan)?;
+        json!({"object_key": plan.object_key.as_str(), "checksum_sha256": plan.checksum_sha256, "local_path": local, "written": false})
+    };
+    tracing::info!(
+        live_write = config.live_write,
+        dataset = %file.dataset_slug,
+        attach_file_id = %announced.attach_file_id,
+        "data.go.kr file collection landed a new edition"
+    );
+    Ok(json!({
+        "dataset_slug": file.dataset_slug,
+        "attach_file_id": announced.attach_file_id,
+        "provider_updated_at": announced.updated_at,
+        "size_bytes": size,
+        "object": object,
+    }))
+}
+
+mod same;
