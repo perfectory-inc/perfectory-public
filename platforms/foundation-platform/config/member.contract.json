@@ -809,12 +809,13 @@
       "description": "한 행동(x-member.consents)의 지금 판: 동의해야 하는 판(required)과 같이 내놓는 선택 판(offered). 회원에게 물으면 아직 동의하지 않은 판만 담는다. published 가 false 면 필수 종류 가운데 지금의 판이 없는 것이 있어 그 행동은 닫혀 있다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["action", "published", "required", "offered"],
+      "required": ["action", "published", "required", "offered", "identity_ready"],
       "properties": {
         "action": { "description": "행동.", "type": "string", "x-member": { "pii": "none" } },
         "published": { "description": "필수 종류마다 지금의 판이 있으면 true.", "type": "boolean", "x-member": { "pii": "none" } },
         "required": { "description": "동의해야 그 행동을 하는 판.", "type": "array", "items": { "$ref": "#/$defs/ConsentTerms" }, "x-member": { "pii": "none" } },
-        "offered": { "description": "같이 묻는 선택 판(기본 해제).", "type": "array", "items": { "$ref": "#/$defs/ConsentTerms" }, "x-member": { "pii": "none" } }
+        "offered": { "description": "같이 묻는 선택 판(기본 해제).", "type": "array", "items": { "$ref": "#/$defs/ConsentTerms" }, "x-member": { "pii": "none" } },
+        "identity_ready": { "description": "지금 본인인증을 받을 수 있나. false 면 본인인증 기관이 아직 이어지지 않아 본인인증 시작이 503 이다: 가입과 신청 화면이 처음부터 준비 중이라고 말한다.", "type": "boolean", "x-member": { "pii": "none" } }
       }
     },
     "NewConsent": {
