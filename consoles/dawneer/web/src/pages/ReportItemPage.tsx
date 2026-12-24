@@ -151,7 +151,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
                 ["회원", report.owner_member_id && <Member key="owner" id={report.owner_member_id} />],
                 report.brokerage_id && ["중개사무소", shortId(report.brokerage_id)],
                 report.business_id && ["사업자", shortId(report.business_id)],
-                ["게시 제한", restricted],
+                ["올리기 제한", restricted],
               ]}
             />
           </Card>
@@ -194,7 +194,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
                     now={[
                       ["신고 이유", REPORT_REASON_LABEL[report.reason]],
                       ["매물", listing && status ? `${listingTitle(listing)} (${status[1]})` : "지워짐"],
-                      ["게시 제한", restricted],
+                      ["올리기 제한", restricted],
                     ]}
                     seen={listing?.version}
                     effects={decisionEffects(decision, days, listing?.status)}
@@ -208,7 +208,7 @@ export function ReportItemPage({ client, reportId }: { client: DawneerClient; re
                     {decision === "restrict" && (
                       <Stack row>
                         <SegmentedControl
-                          label="게시 제한 기간"
+                          label="올리기 제한 기간"
                           size="m"
                           value={String(days)}
                           items={RESTRICT_DAYS.map((d) => ({ value: String(d), label: `${d}일` }))}

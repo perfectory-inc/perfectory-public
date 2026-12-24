@@ -17,8 +17,8 @@ type Kind = StaffClaimRow["kind"];
 export const CLAIM_STATE: Record<StaffClaimRow["state"], [Tone, string]> = {
 	waiting: ["warn", "직원 확인"],
 	checking: ["idle", "저절로 확인 중"],
-	joined: ["ok", "받음"],
-	refused: ["bad", "받지 않음"],
+	joined: ["ok", "인증됨"],
+	refused: ["bad", "거절됨"],
 };
 
 /** Why a claim waits for staff: a few words for the list, and what happened for the claim itself. */
@@ -32,7 +32,7 @@ export const WAITS_FOR: Record<
 	],
 	co_representative: [
 		"공동대표 확인",
-		"국세청은 등록증의 다른 대표 이름으로 맞다고 했습니다. 신청한 회원의 이름도 등록증의 대표자 칸에 있는지 보세요.",
+		"국세청은 등록증의 다른 대표 이름으로 맞다고 했습니다. 인증을 낸 회원의 이름도 등록증의 대표자 칸에 있는지 보세요.",
 	],
 	delegated: [
 		"대표를 대신하는 직원",
@@ -44,7 +44,7 @@ export const WAITS_FOR: Record<
 	],
 	named_in_building: [
 		"같은 건물 중개사무소의 대표",
-		"같은 건물에 있는 중개사무소의 명부 대표가 신청한 회원과 이름이 같습니다.",
+		"같은 건물에 있는 중개사무소의 명부 대표가 인증을 낸 회원과 이름이 같습니다.",
 	],
 	unconfirmed: [
 		"등록증을 읽지 못함",
@@ -75,12 +75,12 @@ export const NEXT_STEP_LABEL: Record<Choice["next_step"], string> = {
 	use_its_certificate: "이 사업자의 등록증을 올려 달라고 합니다.",
 	replace_power_of_attorney: "위임장만 다시 올려 달라고 합니다.",
 	replace_seal_certificate: "인감증명서만 다시 올려 달라고 합니다.",
-	claim_brokerage: "중개사무소로 신청해 달라고 합니다.",
+	claim_brokerage: "중개사무소로 인증해 달라고 합니다.",
 	check_values: "적은 값을 등록증과 맞춰 봐 달라고 합니다.",
 	show_all_representatives:
 		"대표 이름이 모두 나온 등록증을 올려 달라고 합니다.",
 	ask_for_invite: "사무소의 대표에게 초대 링크를 받으라고 합니다.",
-	wait_until_open: "영업을 다시 시작한 뒤에 신청해 달라고 합니다.",
+	wait_until_open: "영업을 다시 시작한 뒤에 인증해 달라고 합니다.",
 	verify_again: "이름을 맞춰 보고, 바꿨으면 본인인증을 다시 하라고 합니다.",
 	leave_first: "지금 있는 소속에서 먼저 나가라고 합니다.",
 	contact_us: "이유는 말하지 않고 고객센터로 문의해 달라고만 합니다.",
@@ -180,6 +180,6 @@ export function staffRefusal(
 	if (!(error instanceof ApiError))
 		return error instanceof Error ? error.message : String(error);
 	if (error.status === 403)
-		return "회원과 신청을 볼 권한이 없습니다. 관리자에게 권한을 받아 주세요.";
+		return "회원과 인증을 볼 권한이 없습니다. 관리자에게 권한을 받아 주세요.";
 	return error.message;
 }

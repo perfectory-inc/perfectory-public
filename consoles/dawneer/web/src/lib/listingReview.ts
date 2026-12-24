@@ -7,8 +7,8 @@ import { ApiError, type Listing, type PlaceParcel } from "../api/client";
 export const LISTING_STATUS: Record<Listing["status"], [BadgeColor, string]> = {
   draft: ["grey", "쓰는 중"],
   in_review: ["yellow", "검토 대기"],
-  rejected: ["red", "반려"],
-  published: ["green", "게시 중"],
+  rejected: ["red", "돌려보냄"],
+  published: ["green", "공개 중"],
   paused: ["yellow", "멈춤"],
   closed: ["grey", "내림"],
 };
@@ -18,7 +18,7 @@ const CATEGORY_LABEL: Record<string, string> = {
   warehouse: "창고",
   land: "토지",
 };
-export const ASSET_TYPE_LABEL: Record<Listing["asset_type"], string> = {
+const ASSET_TYPE_LABEL: Record<Listing["asset_type"], string> = {
   building: "건물",
   land: "토지",
   unit: "호실",
@@ -35,14 +35,13 @@ const SCOPE_LABEL: Record<Listing["deal_type"], Record<NonNullable<Listing["scop
   lease: { all: "건물 전부", building_only: "건물만", part: "호실·일부" },
 };
 
+/** The lister's answer in a few words: "호실·일부". */
+export const scopeText = ({ scope, category, deal_type }: Pick<Listing, "scope" | "category" | "deal_type">): string =>
+  category === "land" ? ASSET_TYPE_LABEL.land : scope ? SCOPE_LABEL[deal_type][scope] : "답 없음";
+
 /** What the listing offers: the lister's answer, then asset by asset: "호실·일부: 건물 일부 2층 84㎡ 203호". */
-export function offeredText({
-  scope,
-  category,
-  deal_type,
-  assets,
-}: Pick<Listing, "scope" | "category" | "deal_type" | "assets">): string {
-  const lines = assets.map(({ asset_type, part }) => {
+export function offeredText(listing: Pick<Listing, "scope" | "category" | "deal_type" | "assets">): string {
+  const lines = listing.assets.map(({ asset_type, part }) => {
     const floors = part?.floors
       ?.map(({ floor_kind, floor_number }) =>
         floor_kind === "rooftop" ? "옥탑" : `${floor_kind === "basement" ? "지하 " : ""}${floor_number}층`,
@@ -57,8 +56,8 @@ export function offeredText({
     const count = lines.filter((other) => other === line).length;
     return count > 1 ? `${line} ${count}개` : line;
   });
-  if (category === "land") return each.join(", ");
-  return `${scope ? SCOPE_LABEL[deal_type][scope] : "답 없음"}: ${each.join(", ")}`;
+  if (listing.category === "land") return each.join(", ");
+  return `${scopeText(listing)}: ${each.join(", ")}`;
 }
 
 /** A parcel under the listing's buildings that it leaves out: its number and area, to hold against the deed. */
@@ -96,12 +95,12 @@ export function descriptionText(doc: unknown): string {
 
 /** Why a listing may not be published now, by the listing API's reason: its lister's standing, not the reviewer's. */
 const LISTER_REFUSAL: Record<string, string> = {
-  posting_restricted: "이 매물을 낸 회원이나 사무소·사업자가 게시 제한 중이라 게시할 수 없습니다.",
-  office_suspended: "이 매물을 낸 사무소가 휴업이나 업무정지 중이라 게시할 수 없습니다.",
-  office_closed: "이 매물을 낸 사무소가 폐업해 게시할 수 없습니다.",
-  business_suspended: "이 매물을 낸 사업자가 휴업 중이라 게시할 수 없습니다.",
-  business_closed: "이 매물을 낸 사업자가 폐업해 게시할 수 없습니다.",
-  lister_left: "이 매물을 낸 회원이 지금 그 사무소나 사업자의 소속이 아니라 게시할 수 없습니다.",
+  posting_restricted: "이 매물을 낸 회원이나 사무소·사업자가 올리기 제한 중이라 공개할 수 없습니다.",
+  office_suspended: "이 매물을 낸 사무소가 휴업이나 업무정지 중이라 공개할 수 없습니다.",
+  office_closed: "이 매물을 낸 사무소가 폐업해 공개할 수 없습니다.",
+  business_suspended: "이 매물을 낸 사업자가 휴업 중이라 공개할 수 없습니다.",
+  business_closed: "이 매물을 낸 사업자가 폐업해 공개할 수 없습니다.",
+  lister_left: "이 매물을 낸 회원이 지금 그 사무소나 사업자의 소속이 아니라 공개할 수 없습니다.",
 };
 
 /** What a refused transition means to the reviewer, by the listing API's reason or else its status. */
@@ -125,7 +124,7 @@ export function listingRefusal(error: Error): string {
     case 412:
       return "그 사이 매물이 바뀌었습니다. 바뀐 내용을 보고 다시 결정해 주세요.";
     case 422:
-      return "반려하는 이유를 적어 주세요.";
+      return "돌려보내는 이유를 적어 주세요.";
     case 503:
       return "매물 서비스가 답하지 않았습니다. 잠시 뒤 다시 해 주세요.";
     default:
