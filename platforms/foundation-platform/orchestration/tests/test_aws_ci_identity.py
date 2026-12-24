@@ -1316,12 +1316,13 @@ class TheEdgeRoles(unittest.TestCase):
         access = statements["ReadTheAccessClient"]
         self.assertEqual(access["actions"], ["secretsmanager:GetSecretValue"])
         self.assertEqual(access["resources"], ceiling()["NoWorkloadData"]["not_resources"][1:])
-        # W130c: the identity provider's mail domain, Gongzzang's members' and the inquiry address's, these SES identities only.
+        # W130c: the identity provider's mail domain, Gongzzang's members' and our zones', which the inquiry address is of
+        # (the edge stacks apply beside this one, so a domain is granted before a release uses it); these SES identities only.
         mail = statements["KeepTheMailDomain"]
         self.assertEqual(mail["resources"], '${[for domain in local.mail_domains : "arn:aws:ses:${local.region}:${local.account}:identity/${domain}"]}')
         domains = aws_stack.stack(CI_STACK)["locals"]["mail_domains"]
         self.assertEqual(sorted(re.findall(r"local\.contract\.([a-z_.]+)", domains)),
-                         ["gongzzang_app.mail.domain", "identity.smtp.domain", "member_api.inquiry.address"])
+                         ["ci.cloudflare.zones", "gongzzang_app.mail.domain", "gongzzang_app.mail.zone", "identity.smtp.domain"])
         self.assertTrue(all(action.startswith("ses:") and "*" not in action and "Send" not in action for action in mail["actions"]))
         self.assertEqual(set(statements), {"EncryptTheEdgeStacksState", "AskTheVendorForTheSmokesReadGrant", "TellTheAlarmTopic",
                                            "KeepTheTunnelSecrets", "ValidateThePlansPolicies", "MintTheSlotsItSets",

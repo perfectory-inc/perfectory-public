@@ -21,9 +21,10 @@ locals {
     ], [
     "arn:aws:secretsmanager:${local.region}:${local.account}:secret:${local.contract.tags.project}/source/${local.contract.staff.map_edit_write_slot}-*"
   ]))
-  # The identity provider's (contract identity.smtp), Gongzzang's members' (gongzzang_app.mail) and the inquiry address's,
-  # once there is one (member_api.inquiry).
-  mail_domains = distinct(compact([local.contract.identity.smtp.domain, local.contract.gongzzang_app.mail.domain, try(split("@", local.contract.member_api.inquiry.address)[1], "")]))
+  # The identity provider's (contract identity.smtp), Gongzzang's members' (gongzzang_app.mail) and any zone of ours, which
+  # the inquiry address (member_api.inquiry) may be of. Named before one is used: a release's edge stacks apply beside this
+  # one, so a domain named in the same release would be asked for before the role may make it.
+  mail_domains = distinct(concat(keys(local.contract.ci.cloudflare.zones), [local.contract.gongzzang_app.mail.zone, local.contract.gongzzang_app.mail.domain, local.contract.identity.smtp.domain]))
 }
 
 # The front door's apply policy, as the IAM user had it.
