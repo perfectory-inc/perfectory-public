@@ -209,18 +209,19 @@ impl Run {
                 }
             };
             // After the load's own rows are placed: the folder's go through the same tables of the resolver.
-            if let Some(folder) = object.role.folder() {
-                let own = if object.role == Role::ItemList {
-                    "onbid_staged"
-                } else {
-                    "onbid_rows"
-                };
-                line["folder"] = match against_folder(stage, folder, own, object, self.ingested_at)
-                {
+            let own = match object.role {
+                Role::ItemList => "onbid_staged",
+                // The role keeps a file once per round it was asked through; the later line is the current one.
+                Role::ItemPhoto => {
+                    "(FROM onbid_rows QUALIFY row_number() OVER (PARTITION BY cltr_mng_no, sha256 ORDER BY source_line_number DESC) = 1)"
+                }
+                _ => "onbid_rows",
+            };
+            line["folder"] =
+                match against_folder(stage, object.role.folder(), own, object, self.ingested_at) {
                     Ok(found) => found,
                     Err(error) => json!({"refused": format!("{error:#}")}),
                 };
-            }
             (line, staged)
         };
         // Recorded with the pass even when it holds no row; an object the table records already

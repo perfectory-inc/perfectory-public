@@ -1,0 +1,17 @@
+# 온비드 물건 상세에서 사진을 뺀 나머지: 면적, 감정평가, 임대차, 등기, 배분요구, 점유 목록과 물건 설명.
+table: silver.onbid_real_estate_item_detail
+key: [cltr_mng_no]
+split: object
+reads:
+  answers:
+    bronze: datagokr__onbid_real_estate_item_detail
+    columns: [http_status, body]
+contracts:
+  onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
+  onbid_fields: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.fields.json
+functions:
+  onbid_answer: datasets/functions/onbid_answer.sql
+  onbid_items: datasets/functions/onbid_items.sql
+  onbid_whole: datasets/functions/onbid_whole.sql
+  onbid_json_text: datasets/functions/onbid_json_text.sql
+sql: rows.sql

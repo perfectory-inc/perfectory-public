@@ -188,7 +188,7 @@ fn same_rows(role: Role, lines: &str) -> anyhow::Result<bool> {
     let path = landed(stage.directory(), lines)?;
     let source = OnbidSource::compiled()?;
     stage.connection().execute_batch(&source.values_sql())?;
-    let folder = object(role.folder().context("a folder")?)?;
+    let folder = object(role.folder())?;
     assert_eq!(folder.contract().table_name, role.table());
     assert_eq!(folder.source(), source.source_slug(role)?);
     let before = read_object(
@@ -204,21 +204,26 @@ fn same_rows(role: Role, lines: &str) -> anyhow::Result<bool> {
         DateTime::UNIX_EPOCH,
     )?;
     assert!(before.rows > 0, "{} reads no row", role.name());
-    let own = if role == Role::ItemList {
-        load_places(&stage)?;
-        "onbid_staged"
-    } else {
-        "onbid_rows"
+    let own = match role {
+        Role::ItemList => {
+            load_places(&stage)?;
+            "onbid_staged"
+        }
+        // The role keeps a file once per round it was asked through; the later line is the current one.
+        Role::ItemPhoto => {
+            "(FROM onbid_rows QUALIFY row_number() OVER (PARTITION BY cltr_mng_no, sha256 ORDER BY source_line_number DESC) = 1)"
+        }
+        _ => "onbid_rows",
     };
-    let lines_with_rows: i64 = stage.connection().query_row(
-        "SELECT count(DISTINCT source_line_number) FROM onbid_rows",
+    let (rows, lines_with_rows): (i64, i64) = stage.connection().query_row(
+        &format!("SELECT count(*), count(DISTINCT source_line_number) FROM {own}"),
         [],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     let expected = ObjectRows {
         lines: u64::try_from(lines.lines().filter(|line| !line.trim().is_empty()).count())?,
         lines_with_rows: u64::try_from(lines_with_rows)?,
-        rows: before.rows,
+        rows: u64::try_from(rows)?,
         whole: before.complete,
     };
     assert_eq!(read(&stage, folder, &path)?, expected);
@@ -473,6 +478,59 @@ fn the_bid_information_is_the_rows_of_the_role_it_replaces() -> anyhow::Result<(
         Role::ItemBidInfo,
         include_str!("../onbid_silver_stage/fixtures/item_bid_info.jsonl"),
     )?;
+    Ok(())
+}
+
+/// The media of the item detail, and one file named again: by a later field of its item, on a later line, and through
+/// another round.
+#[test]
+fn the_photos_are_the_rows_of_the_role_they_replace() -> anyhow::Result<()> {
+    let fixture = include_str!("../onbid_silver_stage/fixtures/item_photo.jsonl");
+    same_rows(Role::ItemPhoto, fixture)?;
+    let file = |hash: &str| json!([{"sha256": hash, "media_format": "png", "size_bytes": 1}]);
+    let line =
+        |more: Value| answer(&json!(200), &items("00", &json!([item("a", &more)]))).to_string();
+    let lines = [
+        line(
+            json!({"potoUrlList": file("one"), "apslEvlClgList": file("one"), "vdoUrlAdrListMedia": file("two")}),
+        ),
+        line(json!({"pbctCdtnNo": 2, "atchFileList": file("two")})),
+    ];
+    same_rows(Role::ItemPhoto, &lines.join("\n"))?;
+    Ok(())
+}
+
+/// Everything else of the item detail, less the names of people, whichever field and depth hold them.
+#[test]
+fn the_details_are_the_rows_of_the_role_they_replace_and_name_no_one() -> anyhow::Result<()> {
+    let fixture = include_str!("../onbid_silver_stage/fixtures/item_detail.jsonl");
+    same_rows(Role::ItemDetail, fixture)?;
+    let named = json!([item(
+        "a",
+        &json!({
+            "leasInfList": [{"cltrInprNm": "아무개", "b": 1}],
+            "ocpyRelList": [{"a": {"acpmPrptOcpyIrpsFlnm": "아무개", "b": 2}}],
+            "sqmsList": [{"acpmPrptBondDclFlnm": "아무개"}],
+        })
+    )]);
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let lines = answer(&json!(200), &items("00", &named)).to_string();
+    let path = landed(stage.directory(), &lines)?;
+    read(&stage, object("silver/onbid-item-detail")?, &path)?;
+    let kept: (String, String, String) = stage.connection().query_row(
+        &format!("SELECT leas_inf_list_json, ocpy_rel_list_json, sqms_list_json FROM {ROWS}"),
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    assert_eq!(
+        kept,
+        (
+            r#"[{"b":1}]"#.to_owned(),
+            r#"[{"a":{"b":2}}]"#.to_owned(),
+            "[{}]".to_owned()
+        )
+    );
     Ok(())
 }
 
