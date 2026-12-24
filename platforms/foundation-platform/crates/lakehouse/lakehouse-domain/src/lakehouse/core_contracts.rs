@@ -5,7 +5,6 @@ use super::building_and_gold_columns::{
     GOLD_COMPLEX_CATALOG_COLUMNS, GOLD_COMPLEX_SPATIAL_LOCATOR_COLUMNS,
     SILVER_BUILDING_REGISTER_FLOORS_COLUMNS, SILVER_BUILDING_REGISTER_TITLES_COLUMNS,
     SILVER_BUILDING_REGISTER_UNITS_COLUMNS, SILVER_BUILDING_REGISTER_UNIT_AREAS_COLUMNS,
-    SILVER_COMPLEX_PARCEL_MEMBERSHIPS_COLUMNS,
 };
 use super::{
     LakehouseCurrentRowLatest, LakehouseEditionRead, LakehouseLayer, LakehouseLoadUnit,
@@ -416,34 +415,6 @@ pub const SILVER_BUILDING_REGISTER_UNIT_AREAS: LakehouseTableContract = Lakehous
     // whose Spark step alone took 7,246s on 2026-10-20.
     load: LakehouseLoadUnit::Object {
         column: "source_part_id",
-        object_prefix: None,
-        object_suffix_separator: None,
-    },
-};
-
-/// Canonical Silver table for industrial complex to parcel membership.
-pub const SILVER_COMPLEX_PARCEL_MEMBERSHIPS: LakehouseTableContract = LakehouseTableContract {
-    table_name: crate::TableName::new("silver.complex_parcel_memberships"),
-    layer: LakehouseLayer::Silver,
-    physical_format: LakehousePhysicalFormat::Parquet,
-    serving_role: LakehouseServingRole::Canonical,
-    current_row_predicate: None,
-    row_versions: LakehouseRowVersions::Unwritten {
-        reason: "planned: the dated membership fact; no production writer yet",
-    },
-    columns: SILVER_COMPLEX_PARCEL_MEMBERSHIPS_COLUMNS,
-    partition_spec: &["sigungu_code", "bucket(256, pnu)"],
-    sort_order: &["complex_id", "pnu", "membership_kind"],
-    write_distribution: LakehouseWriteDistribution::Hash,
-    quality_gates: &[
-        "pnu passes shared PNU validation",
-        "one active inside or intersects membership per complex_id and pnu",
-        "overlap_ratio is between 0 and 1 when present",
-        "excluded rows include source method and lineage",
-    ],
-    // 2026-09-01 실측: 표가 아직 없어 실물로 확인하지 못했다. 계약이 source_record_id 를 요구한다.
-    load: LakehouseLoadUnit::Object {
-        column: "source_record_id",
         object_prefix: None,
         object_suffix_separator: None,
     },

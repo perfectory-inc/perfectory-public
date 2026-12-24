@@ -54,10 +54,10 @@ def plant_faults() -> None:
         def sever(graph: dict, node: dict, key: str) -> None:
             graph["edges"] = [e for e in graph["edges"] if e[key] != node["id"]]
 
-        # The baseline must hold both original islands: contract_only is the only sanctioned
+        # The baseline must hold an original island: contract_only is the only sanctioned
         # disconnection. Others may join it (the Onbid tables wait for a consumer).
         islands = [n for n in baseline["nodes"] if n["status"] == "contract_only"]
-        assert {"silver.complex_parcel_memberships", "gold.complex_spatial_locator"} <= {n["table_name"] for n in islands}, islands
+        assert "gold.complex_spatial_locator" in {n["table_name"] for n in islands}, islands
         cases = [
             ("producer-less dataset", "dataset has no producer edge",
              lambda g: sever(g, dataset(g, "producer"), "to")),

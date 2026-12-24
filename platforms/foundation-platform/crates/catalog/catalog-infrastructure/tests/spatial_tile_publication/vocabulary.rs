@@ -111,19 +111,12 @@ async fn a_database_vocabulary_is_spelled_the_same_way_in_both_languages() -> Te
     run_in_production_database("database_vocabulary", |admin| async move {
         let pool = login(&admin, PUBLISHER).await?;
 
-        let vocabularies: [(&str, Vec<&str>); 5] = [
+        let vocabularies: [(&str, Vec<&str>); 4] = [
             (
                 "catalog_mutation_idempotency_command_kind_check",
                 CatalogMutationKind::ALL
                     .into_iter()
                     .map(CatalogMutationKind::as_str)
-                    .collect(),
-            ),
-            (
-                "parcel_complex_membership_asserted_by_check",
-                MembershipAssertedBy::ALL
-                    .into_iter()
-                    .map(MembershipAssertedBy::as_str)
                     .collect(),
             ),
             (

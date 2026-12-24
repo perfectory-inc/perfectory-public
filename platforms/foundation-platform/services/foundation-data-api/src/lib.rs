@@ -61,6 +61,7 @@ struct IndexContract {
     places: PlaceCopy,
     regions: RegionCopy,
     roads: RoadCopy,
+    complexes: ComplexCopy,
 }
 
 impl IndexContract {
@@ -76,6 +77,12 @@ impl IndexContract {
             &self.roads.table,
         ]
     }
+}
+
+/// The copy's table of the edges of the industrial complexes' boundaries.
+#[derive(Debug, Deserialize)]
+struct ComplexCopy {
+    table: String,
 }
 
 /// The roads the index names and the copy's table of their building numbers.
@@ -182,6 +189,7 @@ pub struct AppState {
     parcel_table: Arc<str>,
     road_kind: Arc<str>,
     road_table: Arc<str>,
+    complex_table: Arc<str>,
     parcel_unit: Arc<str>,
     parcel_status: Arc<str>,
     places: Arc<PlaceCopy>,
@@ -245,6 +253,7 @@ impl AppState {
             parcel_table: contract.parcels.table.into(),
             road_kind: contract.roads.kind.into(),
             road_table: contract.roads.table.into(),
+            complex_table: contract.complexes.table.into(),
             parcel_unit: contract.parcels.unit.into(),
             parcel_status: contract.parcels.status.into(),
             places: Arc::new(contract.places),

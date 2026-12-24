@@ -96,7 +96,13 @@ fn write_copy(path: &std::path::Path, more: &str) -> Outcome {
     copy.execute_batch(
         "CREATE TABLE road_addresses AS SELECT * FROM (VALUES \
            ('99999', '가상로', 1, 0, false, '9999910101100010000', 'p1')) \
-           AS t(sigungu, road_name, main_no, sub_no, underground, pnu, place_id);",
+           AS t(sigungu, road_name, main_no, sub_no, underground, pnu, place_id); \
+         CREATE TABLE complex_edges AS SELECT * FROM (VALUES \
+           ('c1', 127.1234::DOUBLE, 36.1234::DOUBLE, 127.1234::DOUBLE, 36.1236::DOUBLE), \
+           ('c1', 127.1236::DOUBLE, 36.1234::DOUBLE, 127.1236::DOUBLE, 36.1236::DOUBLE), \
+           ('c2', 127.1236::DOUBLE, 36.1234::DOUBLE, 127.1236::DOUBLE, 36.1236::DOUBLE), \
+           ('c2', 127.1238::DOUBLE, 36.1234::DOUBLE, 127.1238::DOUBLE, 36.1236::DOUBLE)) \
+           AS t(complex_id, x1, y1, x2, y2);",
     )?;
     copy.execute_batch(more)?;
     Ok(())
@@ -154,6 +160,31 @@ async fn a_place_answers_with_its_code_history_and_its_document() -> Outcome {
     assert!(redirected["document"].is_null());
     assert!(redirected["lat"].is_null());
     assert_eq!(get(&app, "/v1/places/none").await?.0, StatusCode::NOT_FOUND);
+    Ok(())
+}
+
+/// `p2` stands inside c1; c2 lies beside it. `more` changes the copy.
+async fn complex_of_p2(more: &str) -> Result<serde_json::Value, Box<dyn Error>> {
+    let (app, _dir) = service_with(more)?;
+    let (status, _, place) = get(&app, "/v1/places/p2").await?;
+    assert_eq!(status, StatusCode::OK);
+    Ok(place["enclosing_complex_id"].clone())
+}
+
+#[tokio::test]
+async fn a_place_names_the_one_complex_its_point_lies_in() -> Outcome {
+    let none = serde_json::Value::Null;
+    assert_eq!(complex_of_p2("").await?, "c1");
+    let on_the_shared_line = "UPDATE parcel_codes SET lon = 127.1236 WHERE place_id = 'p2';";
+    assert_eq!(complex_of_p2(on_the_shared_line).await?, "c2");
+    let in_neither = "UPDATE parcel_codes SET lon = 127.1239 WHERE place_id = 'p2';";
+    assert_eq!(complex_of_p2(in_neither).await?, none);
+    let in_two = "INSERT INTO complex_edges SELECT 'c3', x1, y1, x2, y2 FROM complex_edges WHERE complex_id = 'c1';";
+    assert_eq!(complex_of_p2(in_two).await?, none);
+    let without_a_point = "UPDATE parcel_codes SET lat = NULL, lon = NULL;";
+    assert_eq!(complex_of_p2(without_a_point).await?, none);
+    // The service is deployed before the copy is written with the edges.
+    assert_eq!(complex_of_p2("DROP TABLE complex_edges;").await?, none);
     Ok(())
 }
 

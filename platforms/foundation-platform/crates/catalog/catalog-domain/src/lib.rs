@@ -33,9 +33,6 @@ pub mod real_estate_broker;
 /// Reference-date official prices for registered units.
 pub mod unit_official_price;
 
-/// Effective-dated membership of a parcel in an industrial complex.
-pub mod parcel_complex_membership;
-
 /// Static vector tile manifest model.
 pub mod vector_tile;
 
@@ -57,7 +54,6 @@ pub use mutation_idempotency::{
     CATALOG_MUTATION_FINGERPRINT_SCHEMA_VERSION,
 };
 pub use parcel::{parcel_id_for_pnu, Parcel, ParcelKind, ParseParcelKindError};
-pub use parcel_complex_membership::MembershipAssertedBy;
 pub use serving_publication::{
     is_publication_unit_key, static_file_asset_id_for_build, static_release_id_for_build,
     static_release_martin_source_id, static_release_pmtiles_object_key, validate_build_promotion,
