@@ -223,6 +223,12 @@ export interface components {
             current_code?: string | null;
             /** @description The baked document of a current parcel, on the parcel edge. */
             document?: string | null;
+            /**
+             * @description The industrial complex whose boundary that point lies in, by its id, or the part of one drawn by its parts:
+             *     where the parcel stands, not a record that it belongs to the complex. None when the point lies in none or in
+             *     more than one.
+             */
+            enclosing_complex_id?: string | null;
             /** @description Every version the registry appended, oldest first: its code history. */
             history: components["schemas"]["PlaceVersion"][];
             /**

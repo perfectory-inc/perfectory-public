@@ -48,6 +48,10 @@ pub struct Place {
     pub lat: Option<f64>,
     /// The longitude of that point.
     pub lon: Option<f64>,
+    /// The industrial complex whose boundary that point lies in, by its id, or the part of one drawn by its parts:
+    /// where the parcel stands, not a record that it belongs to the complex. None when the point lies in none or in
+    /// more than one.
+    pub enclosing_complex_id: Option<String>,
     /// Every version the registry appended, oldest first: its code history.
     pub history: Vec<PlaceVersion>,
 }
@@ -238,6 +242,10 @@ pub fn place_of(
         Some(pnu) => point_of(connection, state, pnu)?,
         None => (None, None),
     };
+    let enclosing_complex_id = match lon.zip(lat) {
+        Some(point) => complex_of(connection, state, point)?,
+        None => None,
+    };
     Ok(Some(Place {
         place_id: place_id.to_owned(),
         unit,
@@ -248,6 +256,7 @@ pub fn place_of(
         document,
         lat,
         lon,
+        enclosing_complex_id,
         history,
     }))
 }
@@ -277,6 +286,35 @@ fn point_of(
         .next()
         .transpose()?
         .unwrap_or_default())
+}
+
+/// The one complex the point `(lon, lat)` lies in, by the even-odd rule over the boundaries' edges: a line east from
+/// it crosses the boundary it is inside of an odd number of times. An edge holds its south end and not its north, so a
+/// point on the line two complexes share is never in both.
+fn complex_of(
+    connection: &duckdb::Connection,
+    state: &AppState,
+    (lon, lat): (f64, f64),
+) -> anyhow::Result<Option<String>> {
+    // The service is deployed before the lane writes a copy with the edges: until then no complex is known.
+    let held: bool = connection.query_row(
+        "SELECT count(*) = 1 FROM duckdb_tables() WHERE database_name = current_database() AND table_name = ?",
+        [state.complex_table.as_ref()],
+        |row| row.get(0),
+    )?;
+    if !held {
+        return Ok(None);
+    }
+    let mut inside = connection
+        .prepare(&format!(
+            "SELECT complex_id FROM {} \
+             WHERE y1 <= ?2 AND y2 > ?2 AND x1 + (?2 - y1) / (y2 - y1) * (x2 - x1) > ?1 \
+             GROUP BY complex_id HAVING count(*) % 2 = 1 LIMIT 2",
+            state.complex_table
+        ))?
+        .query_map(duckdb::params![lon, lat], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    Ok(inside.pop().filter(|_| inside.is_empty()))
 }
 
 /// The place `pnu` names, by the one PNU-to-place rule the copy was written with

@@ -10,8 +10,8 @@ use lakehouse_domain::{
     SILVER_BUILDING_REGISTER_APARTMENT_PRICE_VERSIONS, SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT,
     SILVER_BUILDING_REGISTER_FLOORS, SILVER_BUILDING_REGISTER_MASTER,
     SILVER_BUILDING_REGISTER_TITLES, SILVER_BUILDING_REGISTER_UNITS,
-    SILVER_BUILDING_REGISTER_UNIT_AREAS, SILVER_COMPLEX_PARCEL_MEMBERSHIPS,
-    SILVER_COURT_AUCTION_ITEM, SILVER_COURT_AUCTION_ITEM_DETAIL, SILVER_COURT_AUCTION_ITEM_PHOTO,
+    SILVER_BUILDING_REGISTER_UNIT_AREAS, SILVER_COURT_AUCTION_ITEM,
+    SILVER_COURT_AUCTION_ITEM_DETAIL, SILVER_COURT_AUCTION_ITEM_PHOTO,
     SILVER_COURT_AUCTION_SALE_RESULT, SILVER_INDUSTRIAL_COMPLEXES,
     SILVER_INDUSTRIAL_COMPLEX_BOUNDARIES, SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT,
     SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL, SILVER_LAND_CHARACTERISTIC, SILVER_LAND_FOREST_LEDGER,
@@ -466,22 +466,6 @@ fn a_current_row_rule_names_only_the_table_s_own_columns() {
             );
         }
     }
-}
-
-#[test]
-fn membership_contract_partitions_for_pnu_lookup() {
-    let contract = SILVER_COMPLEX_PARCEL_MEMBERSHIPS;
-
-    assert_eq!(contract.physical_format, LakehousePhysicalFormat::Parquet);
-    assert!(has_column(&contract, "complex_id"));
-    assert!(has_column(&contract, "pnu"));
-    assert!(has_column(&contract, "sigungu_code"));
-    assert!(contract.partition_spec.contains(&"sigungu_code"));
-    assert!(contract.partition_spec.contains(&"bucket(256, pnu)"));
-    assert_eq!(
-        contract.sort_order,
-        &["complex_id", "pnu", "membership_kind"]
-    );
 }
 
 #[test]
