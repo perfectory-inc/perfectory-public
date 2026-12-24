@@ -1,0 +1,17 @@
+# @perfectory/platform
+
+The platform services as a web calls them: types, one function an operation and its TanStack Query options, made from
+the services' OpenAPI documents. `generated/` is not committed; every script here, and those of a web that uses this
+package, write it first.
+
+| Import | What it is |
+|---|---|
+| `@perfectory/platform/member` | the member service's functions and types (`myStanding()`) |
+| `@perfectory/platform/member/query` | the same for TanStack Query (`myStandingOptions()`, `takeInterestMutation()`) |
+| `@perfectory/platform` | `PlatformError` (every refusal is thrown as one), `clientFor` (a server's client) |
+| `@perfectory/platform/relay` | what a web's relay passes on: the operations a member's token opens |
+
+In a browser a call goes to the web's own `/api/platform`, which puts the member's token on it. On a server a call names
+its client, made for that one request.
+
+Another service: its name in `SERVICES` (`generate.mjs`) and its two entries in `package.json` `exports`.

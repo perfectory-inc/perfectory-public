@@ -59,3 +59,6 @@ docs/superpowers/
 /platforms/foundation-platform/docs/catalog/pipeline-graph.v1.example.json
 /docs/data-pipeline-map.md
 /platforms/foundation-platform/config/by-pnu-lane-index.v1.json
+
+# Written from the services' OpenAPI documents by its generate.mjs.
+/packages/platform/generated/

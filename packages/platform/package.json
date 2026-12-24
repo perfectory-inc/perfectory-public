@@ -1,0 +1,33 @@
+{
+  "name": "@perfectory/platform",
+  "version": "0.1.0",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./index.ts",
+    "./member": "./generated/member/index.ts",
+    "./member/query": "./generated/member/@tanstack/react-query.gen.ts",
+    "./relay": "./generated/relay.ts"
+  },
+  "scripts": {
+    "generate": "node generate.mjs",
+    "lint": "biome check .",
+    "pretypecheck": "node generate.mjs",
+    "typecheck": "tsc --noEmit",
+    "pretest": "node generate.mjs",
+    "test": "vitest run"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.102.8"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.5.12",
+    "@hey-api/openapi-ts": "0.99.0",
+    "@tanstack/react-query": "5.102.8",
+    "@types/node": "^24.0.0",
+    "typescript": "5.9.3",
+    "vitest": "5.0.5"
+  }
+}
