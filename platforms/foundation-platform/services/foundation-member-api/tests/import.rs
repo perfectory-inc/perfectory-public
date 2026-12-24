@@ -26,7 +26,7 @@ use foundation_member_api::{
     business::{Asked, BusinessRegistry, BusinessStatus, Registered},
     canary,
     certificate::ImportedReading,
-    erasure::ErasureLedger,
+    erasure::{come_back, Step},
     import::{self, Directory, OldBroker, OldBusiness, OldMember, OldOffices, Report},
     import_documents::{self, import_documents, DocumentFolders, OldDocument, OldFiles, Tools},
     import_listings::{import_listings, read_listings, OldListing, Owners},
@@ -34,7 +34,7 @@ use foundation_member_api::{
     vault::{phone_digits, Vault},
 };
 use serde_json::json;
-use shared::{papers, MemoryPapers, Reads, Sheet};
+use shared::{papers, MemoryLedger, MemoryPapers, Reads, Sheet};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -98,17 +98,6 @@ impl Directory for TestDirectory {
         }
         self.0.lock().await.insert(user_id.to_owned());
         Ok(true)
-    }
-}
-
-#[derive(Default)]
-struct TestLedger(Mutex<Vec<Uuid>>);
-
-#[async_trait]
-impl ErasureLedger for TestLedger {
-    async fn request(&self, member_id: Uuid) -> anyhow::Result<()> {
-        self.0.lock().await.push(member_id);
-        Ok(())
     }
 }
 
@@ -221,7 +210,7 @@ async fn count(pool: &PgPool, query: &str) -> sqlx::Result<i64> {
 async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
     run_in_production_database("member_import", |admin| async move {
         let importer = login(&admin, "foundation_member_import").await?;
-        let (vault, directory, ledger) = (TestVault, TestDirectory::default(), TestLedger::default());
+        let (vault, directory, ledger) = (TestVault, TestDirectory::default(), MemoryLedger::default());
         // The canary is in the store, as the service makes it at its start: the import neither counts nor touches it.
         canary::make(&login(&admin, "foundation_member").await?, &vault).await?;
         let mut members = vec![
@@ -285,7 +274,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
         let member_id: Uuid = sqlx::query_scalar("SELECT member_id FROM member.member_current WHERE left_at IS NOT NULL")
             .fetch_one(&admin)
             .await?;
-        assert_eq!(*ledger.0.lock().await, [member_id], "the ledger first, once");
+        assert_eq!(ledger.steps(member_id), [Step::Left], "the ledger first, once");
         let events: Vec<String> = sqlx::query_scalar(
             "SELECT operation FROM member.audit_event WHERE source = 'member_import' AND object_id = $1 ORDER BY event_id",
         )
@@ -309,6 +298,13 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
             .execute(&importer)
             .await;
         assert!(refused.is_err(), "the import role writes nothing of a member who left");
+
+        // They came back: a copy that holds them no longer does not make them leave again.
+        members[0].active = false;
+        members[5].active = false;
+        assert!(come_back(&login(&admin, "foundation_member").await?, &ledger, member_id).await?);
+        assert_eq!(import::import(&importer, &vault, &directory, &ledger, &members).await?.left, 0);
+        assert_eq!(ledger.steps(member_id), [Step::Left, Step::Returned]);
         Ok(())
     })
     .await
@@ -319,7 +315,7 @@ async fn an_old_member_is_imported_once_and_follows_the_copy() -> TestResult {
 async fn an_old_office_follows_its_member_without_verifying_again() -> TestResult {
     run_in_production_database("member_import_offices", |admin| async move {
         let importer = login(&admin, "foundation_member_import").await?;
-        let (vault, directory, ledger) = (TestVault, TestDirectory::default(), TestLedger::default());
+        let (vault, directory, ledger) = (TestVault, TestDirectory::default(), MemoryLedger::default());
         let members = [
             person(1, true, Some("one@example.com"), 1, 9),
             person(2, true, Some("two@example.com"), 2, 9),
@@ -414,7 +410,7 @@ async fn an_old_members_documents_are_kept_painted_once() -> TestResult {
     run_in_production_database("member_import_documents", |admin| async move {
         let importer = login(&admin, "foundation_member_import").await?;
         let members = [person(1, true, Some("one@example.com"), 1, 9)];
-        import::import(&importer, &TestVault, &TestDirectory::default(), &TestLedger::default(), &members).await?;
+        import::import(&importer, &TestVault, &TestDirectory::default(), &MemoryLedger::default(), &members).await?;
         // One shows its member's number whole, as old certificates do.
         let certificate = Sheet::new(900, &["등록번호 : 999-99-00001", "주민등록번호 : 700101-1234567"]);
         let license = Sheet::new(901, &["중개사무소 등록증"]);
@@ -562,7 +558,7 @@ async fn an_imported_certificate_raises_its_membership_only_when_the_tax_office_
             &importer,
             &TestVault,
             &TestDirectory::default(),
-            &TestLedger::default(),
+            &MemoryLedger::default(),
             &members,
         )
         .await?;
@@ -815,7 +811,7 @@ async fn an_old_listing_becomes_its_authors_by_the_old_ids_alone() -> TestResult
             // Member 1's other account.
             person(6, true, Some("other@example.com"), 1, 1),
         ];
-        import::import(&importer, &TestVault, &TestDirectory::default(), &TestLedger::default(), &members).await?;
+        import::import(&importer, &TestVault, &TestDirectory::default(), &MemoryLedger::default(), &members).await?;
         let offices = OldOffices {
             brokers: vec![OldBroker {
                 user_id: Uuid::from_u128(1),
