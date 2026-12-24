@@ -346,9 +346,7 @@ function ParcelHeader({ pnu, data }: { pnu: string; data: ParcelDocument }) {
   ].filter((chip): chip is string => Boolean(chip));
   return (
     <header className="flex flex-col gap-1.5 border-b border-hairline px-5 pt-5 pb-3">
-      <div className="text-caption text-muted">
-        {dong ? dong.name : t("legalDongCode", { code: pnu.slice(0, 10) })}
-      </div>
+      {dong && <div className="text-caption text-muted">{dong.name}</div>}
       <h2 className="text-title-lg font-semibold text-ink">
         {dong?.lowest_name ? `${dong.lowest_name} ${jibun}` : jibun}
       </h2>

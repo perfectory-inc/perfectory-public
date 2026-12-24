@@ -84,7 +84,7 @@ export function LoadFailed({
           <p className="font-semibold text-error">{what}</p>
           <p className="text-muted">{t(why)}</p>
         </div>
-        {why !== "forbidden" && (
+        {why !== "forbidden" && why !== "missing" && (
           <Button type="button" variant="secondary" size="sm" onClick={() => void retry()}>
             {t("again")}
           </Button>
@@ -114,10 +114,11 @@ export function ReadsFailed({
 }
 
 /** Never the server's own words: those are for us, and not in Korean. */
-function reason(error: unknown): "network" | "signedOut" | "forbidden" | "server" {
+function reason(error: unknown): "network" | "signedOut" | "forbidden" | "missing" | "server" {
   // A `fetch` that never reached the server rejects with a TypeError.
   if (isNetworkError(error) || error instanceof TypeError) return "network";
   if (isHTTPError(error) && error.response.status === 401) return "signedOut";
   if (isHTTPError(error) && error.response.status === 403) return "forbidden";
+  if (isHTTPError(error) && error.response.status === 404) return "missing";
   return "server";
 }

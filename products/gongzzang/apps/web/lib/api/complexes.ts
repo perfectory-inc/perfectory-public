@@ -97,16 +97,16 @@ export const ComplexInfoSchema = z.object({
 export type ComplexInfo = z.infer<typeof ComplexInfoSchema>;
 
 /**
- * One complex's summary: its index entry names its current profile, which carries the Gold row
- *. A complex the index does not list is an error, as an unknown id was before.
+ * One complex's summary: its index entry names its current profile, which carries the Gold row.
+ * A complex the index does not list is null: an answer, not a failure.
  */
 export async function fetchComplex(
   lakehouseComplexId: string,
   signal?: AbortSignal,
-): Promise<ComplexInfo> {
+): Promise<ComplexInfo | null> {
   const index = await fetchComplexIndex(signal);
   const entry = index.complexes.find((complex) => complex.complex_id === lakehouseComplexId);
-  if (entry === undefined) throw new Error(`complex ${lakehouseComplexId} is not in the index`);
+  if (entry === undefined) return null;
   const profile = IndustrialComplexGoldProfileSchema.parse(
     await edgeJson(entry.profile_object_key, signal),
   );

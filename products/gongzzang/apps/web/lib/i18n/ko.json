@@ -21,6 +21,7 @@
     "server": "서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요",
     "signedOut": "로그인이 끝났어요. 다시 로그인해 주세요",
     "forbidden": "이 내용을 볼 권한이 없어요",
+    "missing": "찾는 내용이 없어요",
     "again": "다시 시도"
   },
   "sidePanel": {
@@ -122,7 +123,9 @@
       "loading": "주소를 불러오는 중…",
       "loadingFacts": "면적을 불러오는 중…",
       "unread": "주소를 불러오지 못했어요",
-      "noFacts": "면적 정보를 불러오지 못했어요",
+      "missing": "이 주소의 정보가 아직 없어요",
+      "missingFacts": "면적 정보가 아직 없어요",
+      "unreadFacts": "면적 정보를 불러오지 못했어요",
       "remove": "{address} 빼기",
       "main": "대표 주소",
       "makeMain": "대표 주소로",
@@ -403,7 +406,7 @@
   },
   "panels": {
     "parcel": {
-      "empty": "필지 정보가 없어요",
+      "empty": "이 주소의 정보가 아직 없어요",
       "errors": {
         "loadFailed": "필지 정보를 불러오지 못했어요"
       },
@@ -557,7 +560,6 @@
           "more": "최근 {shown}건만 보임 · 전체 {total}건"
         },
         "mountain": "산",
-        "legalDongCode": "법정동코드 {code}",
         "priceLine": "개별공시지가 {value}원/㎡ · {year}년 {month}월 기준",
         "none": "-",
         "land": {
