@@ -106,6 +106,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/regions:lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The regions many codes stand for today.
+         * @description # Errors
+         *     No code, too many, or one that is not 10 digits (400), or the copy did not answer (503).
+         */
+        get: operations["region_lookup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/search": {
         parameters: {
             query?: never;
@@ -168,6 +189,12 @@ export interface components {
             pnu: string;
             /** @description One a building register that stands on this parcel and others; empty when none does. */
             sites: components["schemas"]["BuildingSite"][];
+        };
+        /** @description What one code stands for today. */
+        FoundRegion: {
+            /** @description The code as asked for. */
+            asked: string;
+            region?: null | components["schemas"]["Region"];
         };
         /** @description A parcel a lot number or a road address names. */
         LotHit: {
@@ -294,6 +321,11 @@ export interface components {
             lon?: number | null;
             /** @description The name. */
             name: string;
+        };
+        /** @description The regions asked for by code. */
+        RegionLookupResponse: {
+            /** @description One for each code asked for, in the order first asked. */
+            found: components["schemas"]["FoundRegion"][];
         };
         /** @description The children of a region. */
         RegionsResponse: {
@@ -516,6 +548,43 @@ export interface operations {
             };
             /** @description No such region, or it split into several */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The registry copy is missing or did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    region_lookup: {
+        parameters: {
+            query: {
+                /** @description 10-digit legal-dong codes separated by commas, at most 200; a PNU starts with its own. */
+                codes: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The region in force each code stands for, if one does */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegionLookupResponse"];
+                };
+            };
+            /** @description Not 1 to 200 legal-dong codes of 10 digits separated by commas */
+            400: {
                 headers: {
                     [name: string]: unknown;
                 };

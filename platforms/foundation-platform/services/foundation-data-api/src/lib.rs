@@ -38,7 +38,7 @@ use utoipa::OpenApi;
 
 pub use building_sites::{BuildingSite, BuildingSites, SiteLot};
 pub use places::{Place, PlaceVersion, NO_PLACE_ID, SIDO_NOT_COVERED};
-pub use regions::{Level, Region, RegionsResponse};
+pub use regions::{FoundRegion, Level, Region, RegionLookupResponse, RegionsResponse};
 pub use search::{LotHit, NameHit, SearchGroup, SearchParams, SearchResponse};
 
 /// The index's one declaration, shared with the sync that fills it.
@@ -309,6 +309,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/places:lookup", get(places::lookup))
         .route("/v1/queryables", get(queryables::queryables))
         .route("/v1/regions", get(regions::regions))
+        .route("/v1/regions:lookup", get(regions::region_lookup))
         .with_state(state)
         .layer(TimeoutLayer::with_status_code(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -336,7 +337,8 @@ pub fn router(state: AppState) -> Router {
         places::lookup,
         building_sites::building_sites,
         queryables::queryables,
-        regions::regions
+        regions::regions,
+        regions::region_lookup
     ),
     components(schemas(
         SearchResponse,
@@ -349,6 +351,8 @@ pub fn router(state: AppState) -> Router {
         BuildingSite,
         SiteLot,
         RegionsResponse,
+        RegionLookupResponse,
+        FoundRegion,
         Region
     ))
 )]

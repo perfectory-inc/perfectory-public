@@ -340,6 +340,47 @@ async fn regions_list_children_and_follow_a_renumbered_parent() -> Outcome {
     Ok(())
 }
 
+#[tokio::test]
+async fn a_code_answers_with_the_region_it_stands_for_today() -> Outcome {
+    let (app, _dir) = service()?;
+    let (status, _, answer) = get(
+        &app,
+        "/v1/regions:lookup?codes=9999920000,9999910001,9999930000,9899910000,9999910001",
+    )
+    .await?;
+    assert_eq!(status, StatusCode::OK);
+    let found = answer["found"].as_array().ok_or("no list")?;
+    assert_eq!(found.len(), 4, "a code asked for twice is answered once");
+    assert_eq!(found[0]["asked"], "9999920000");
+    assert_eq!(found[0]["region"]["legal_dong_code"], "9999910000");
+    assert_eq!(found[0]["region"]["full_name"], "가상도 가상시 가동");
+    assert_eq!(found[0]["region"]["level"], "legal_dong");
+    assert_eq!(found[1]["region"]["level"], "ri");
+    assert!(
+        found[2]["region"].is_null(),
+        "it split: no one region is it"
+    );
+    assert!(found[3]["region"].is_null(), "no region has the code");
+    let many = vec!["9999910000"; 201].join(",");
+    assert_eq!(
+        get(&app, &format!("/v1/regions:lookup?codes={many}"))
+            .await?
+            .0,
+        StatusCode::OK,
+        "one code, however often"
+    );
+    let many: Vec<String> = (0..201).map(|n| format!("99999{n:05}")).collect();
+    for refused in ["", "99999", "9999910000,", "99999100ab", &many.join(",")] {
+        assert_eq!(
+            get(&app, &format!("/v1/regions:lookup?codes={refused}"))
+                .await?
+                .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    Ok(())
+}
+
 /// 2026-12-22: 세종 has a 시군구 row alone, so the 시도 list left it out and its dongs could not be reached.
 #[tokio::test]
 async fn a_single_tier_city_is_a_sido_and_its_one_sigungu() -> Outcome {

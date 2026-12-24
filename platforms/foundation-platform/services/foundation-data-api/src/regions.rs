@@ -1,5 +1,5 @@
 //! `GET /v1/regions?parent=`: the 시도, a 시도's 시군구, a 시군구's 읍면동 or an 읍면동's 리, with their
-//! names.
+//! names. `GET /v1/regions:lookup?codes=`: the regions many codes stand for today.
 //!
 //! The copy holds the index table's region names nationwide, less every code the code-current read
 //! model (SSOT item 1, `silver.legal_dong_code_current`) says moved, and those moves: a parent asked
@@ -53,6 +53,34 @@ pub struct Region {
     pub lon: Option<f64>,
 }
 
+/// The query of a lookup.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RegionLookupParams {
+    /// 10-digit legal-dong codes separated by commas, at most 200; a PNU starts with its own.
+    pub codes: String,
+}
+
+/// The regions asked for by code.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct RegionLookupResponse {
+    /// One for each code asked for, in the order first asked.
+    pub found: Vec<FoundRegion>,
+}
+
+/// What one code stands for today.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct FoundRegion {
+    /// The code as asked for.
+    pub asked: String,
+    /// The region in force: the one the code was renumbered into, when it was. None when no region
+    /// has the code or it split into several.
+    pub region: Option<Region>,
+}
+
+/// How many codes one lookup takes.
+const LOOKUP_CODES: usize = 200;
+
 /// A level of the legal-dong codes: how long its codes are as a prefix, and the rows of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
@@ -76,6 +104,20 @@ impl Level {
             8 => Some(Self::LegalDong),
             10 => Some(Self::Ri),
             _ => None,
+        }
+    }
+
+    /// The level a 10-digit code is of: the zeros it ends in.
+    #[must_use]
+    pub fn of_code(code: &str) -> Self {
+        if code.ends_with("00000000") {
+            Self::Sido
+        } else if code.ends_with("00000") {
+            Self::Sigungu
+        } else if code.ends_with("00") {
+            Self::LegalDong
+        } else {
+            Self::Ri
         }
     }
 
@@ -262,23 +304,97 @@ pub fn children(
         state.regions.table,
     ))?;
     let regions = statement
-        .query_map([&prefix], |row| {
-            let legal_dong_code: String = row.get(0)?;
-            Ok(Region {
-                code: legal_dong_code
-                    .chars()
-                    .take(child.prefix_length())
-                    .collect(),
-                legal_dong_code,
-                level: child.name().to_owned(),
-                name: row.get(1)?,
-                full_name: row.get(2)?,
-                lat: row.get(3)?,
-                lon: row.get(4)?,
-            })
-        })?
+        .query_map([&prefix], |row| region(row, child))?
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Some((resolved, regions)))
+}
+
+/// The region of `level` in a row of (code, name, full name, lat, lon).
+fn region(row: &duckdb::Row<'_>, level: Level) -> duckdb::Result<Region> {
+    let legal_dong_code: String = row.get(0)?;
+    Ok(Region {
+        code: legal_dong_code
+            .chars()
+            .take(level.prefix_length())
+            .collect(),
+        legal_dong_code,
+        level: level.name().to_owned(),
+        name: row.get(1)?,
+        full_name: row.get(2)?,
+        lat: row.get(3)?,
+        lon: row.get(4)?,
+    })
+}
+
+/// The regions many codes stand for today.
+///
+/// # Errors
+/// No code, too many, or one that is not 10 digits (400), or the copy did not answer (503).
+#[utoipa::path(
+    get,
+    path = "/v1/regions:lookup",
+    security(()),
+    params(RegionLookupParams),
+    responses(
+        (status = 200, description = "The region in force each code stands for, if one does", body = RegionLookupResponse),
+        (status = 400, description = "Not 1 to 200 legal-dong codes of 10 digits separated by commas"),
+        (status = 503, description = "The registry copy is missing or did not answer")
+    )
+)]
+pub async fn region_lookup(
+    State(state): State<AppState>,
+    Query(params): Query<RegionLookupParams>,
+) -> Result<Json<RegionLookupResponse>, Refusal> {
+    let mut codes: Vec<String> = Vec::new();
+    for code in params.codes.split(',') {
+        if !codes.iter().any(|seen| seen == code) {
+            codes.push(code.to_owned());
+        }
+    }
+    let legal_dong = |code: &String| code.len() == 10 && code.bytes().all(|b| b.is_ascii_digit());
+    if codes.len() > LOOKUP_CODES || !codes.iter().all(legal_dong) {
+        return Err(Refusal(
+            StatusCode::BAD_REQUEST,
+            format!("codes must be 1 to {LOOKUP_CODES} legal-dong codes of 10 digits, separated by commas"),
+        ));
+    }
+    let found = with_copy(&state, move |state, connection| {
+        in_force(connection, state, codes)
+    })
+    .await?;
+    Ok(Json(RegionLookupResponse { found }))
+}
+
+/// The region in force each of `codes` stands for.
+///
+/// # Errors
+/// The copy cannot be read.
+pub fn in_force(
+    connection: &duckdb::Connection,
+    state: &AppState,
+    codes: Vec<String>,
+) -> anyhow::Result<Vec<FoundRegion>> {
+    let mut statement = connection.prepare(&format!(
+        "SELECT r.code, r.name, r.full_name, r.lat, r.lon FROM {regions} r \
+         WHERE r.code = coalesce( \
+           (SELECT CASE WHEN m.status = $2 THEN m.current_code ELSE '' END \
+              FROM {moves} m WHERE m.code = $1), $1)",
+        regions = state.regions.table,
+        moves = state.regions.moves_table,
+    ))?;
+    codes
+        .into_iter()
+        .map(|asked| {
+            let region = statement
+                .query_map([&asked, &state.regions.current_status], |row| {
+                    let code: String = row.get(0)?;
+                    region(row, Level::of_code(&code))
+                })?
+                .next()
+                .transpose()?;
+            Ok(FoundRegion { asked, region })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -295,6 +411,10 @@ mod tests {
         assert_eq!(Level::of_prefix(8).and_then(Level::child), Some(Level::Ri));
         assert_eq!(Level::of_prefix(10).and_then(Level::child), None);
         assert_eq!(Level::of_prefix(3), None);
+        assert_eq!(Level::of_code("9900000000"), Level::Sido);
+        assert_eq!(Level::of_code("9999900000"), Level::Sigungu);
+        assert_eq!(Level::of_code("9999910100"), Level::LegalDong);
+        assert_eq!(Level::of_code("9999910121"), Level::Ri);
         assert_eq!(padded("99"), "9900000000");
         assert_eq!(padded("99999101"), "9999910100");
     }
