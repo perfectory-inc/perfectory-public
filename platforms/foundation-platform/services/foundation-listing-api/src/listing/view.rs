@@ -187,7 +187,8 @@ const REJECTION: &str = "CASE WHEN l.revision IN ('draft', 'rejected') THEN \
 /// Adds the columns of a [`PublicRow`] of `l`: the version that is out.
 pub fn select_public(sql: &mut QueryBuilder<'_, Postgres>) {
     sql.push(
-        "SELECT l.listing_id, l.published_version AS version, l.published_at, l.visibility, l.body, ",
+        "SELECT l.listing_id, l.published_version AS version, l.published_at, l.visibility, l.body, \
+         l.price_krw, l.main_area_m2, ",
     )
     .push(PLACED)
     .push(
@@ -204,7 +205,12 @@ pub struct PublicRow {
     pub listing_id: Uuid,
     /// The version that is out.
     pub version: i32,
-    published_at: Option<DateTime<Utc>>,
+    /// When it was put out.
+    pub published_at: Option<DateTime<Utc>>,
+    /// What the lists go by, with [`Self::unit_price_krw`].
+    pub price_krw: Option<f64>,
+    /// The area told first.
+    pub main_area_m2: Option<f64>,
     updated_at: DateTime<Utc>,
     visibility: Option<String>,
     body: Stored<Fields>,
@@ -213,6 +219,12 @@ pub struct PublicRow {
 }
 
 impl PublicRow {
+    /// The price of a square metre.
+    #[must_use]
+    pub const fn unit_price_krw(&self) -> Option<f64> {
+        self.placed.unit_price_krw
+    }
+
     /// Its answer; at most `most` of its photos signed for the one who asked, when the edge serves them to no one.
     ///
     /// # Errors
@@ -258,7 +270,8 @@ pub struct OwnRow {
     /// Its newest version.
     pub version: i32,
     published_at: Option<DateTime<Utc>>,
-    updated_at: DateTime<Utc>,
+    /// When it was last changed.
+    pub updated_at: DateTime<Utc>,
     body: Stored<Fields>,
     #[sqlx(flatten)]
     placed: Placed,

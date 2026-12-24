@@ -227,7 +227,7 @@ CREATE TABLE listing.listing (
     CONSTRAINT unpublished_is_being_made CHECK (NOT (publication = 'unpublished' AND revision = 'none')),
     CONSTRAINT closed_says_why CHECK ((publication = 'closed') = (closed_reason IS NOT NULL)),
     CONSTRAINT published_names_its_version CHECK ((publication = 'published') = (published_version IS NOT NULL)),
-    CONSTRAINT made_once UNIQUE (owner_member_id, idempotency_key)
+    CONSTRAINT made_once UNIQUE (organization_id, owner_member_id, idempotency_key)
 );
 CREATE INDEX listing_published ON listing.listing (published_at DESC, listing_id DESC) WHERE publication = 'published';
 CREATE INDEX listing_published_by_price ON listing.listing (coalesce(price_krw, 'Infinity'::double precision), listing_id)

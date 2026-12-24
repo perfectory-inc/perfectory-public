@@ -1,10 +1,10 @@
 //! What an office or a business did with its listings: every version, who wrote it and as what, for its representative
 //! alone.
 
-use axum::{extract::State as Shared, http::StatusCode};
+use axum::extract::State as Shared;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use service_shell::{Caller, Json, Member, Page, PageQuery, Path, Problem, Query};
+use service_shell::{Caller, Json, Member, Page, PageQuery, Path, Query};
 use sqlx::QueryBuilder;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -60,19 +60,7 @@ pub async fn activity(
     Path(organization_id): Path<Uuid>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<ListingActivity>>> {
-    let start = page
-        .page_token
-        .as_deref()
-        .map(|token| {
-            after(token).ok_or_else(|| {
-                Problem::new(
-                    StatusCode::BAD_REQUEST,
-                    "bad_page_token",
-                    "앞 쪽이 준 page_token 이 아닙니다.",
-                )
-            })
-        })
-        .transpose()?;
+    let start = page.after_as(after)?;
     let mut reads = state.pool.acquire().await?;
     let seat = Seat::of(&mut reads, caller.member_id, organization_id).await?;
     if seat.is_none_or(|seat| seat.role != "representative") {
@@ -85,7 +73,9 @@ pub async fn activity(
     sql.push_bind(organization_id);
     if let Some((listing_id, version)) = start {
         sql.push(" AND (recorded_at, listing_id, version) < (SELECT t.recorded_at, t.listing_id, t.version \
-                  FROM listing.listing_version t WHERE t.listing_id = ")
+                  FROM listing.listing_version t WHERE t.organization_id = ")
+            .push_bind(organization_id)
+            .push(" AND t.listing_id = ")
             .push_bind(listing_id)
             .push(" AND t.version = ")
             .push_bind(version)
@@ -94,10 +84,7 @@ pub async fn activity(
     sql.push(" ORDER BY recorded_at DESC, listing_id DESC, version DESC LIMIT ")
         .push_bind(page.read());
     let rows: Vec<ListingActivity> = sql.build_query_as().fetch_all(&mut *reads).await?;
-    let mut page = page.page(rows, |row| row.listing_id);
-    page.next_page_token = page
-        .next_page_token
-        .and_then(|_| page.items.last())
-        .map(|row| format!("{}.{}", row.listing_id, row.version));
-    Ok(Json(page))
+    Ok(Json(page.page(rows, |row| {
+        format!("{}.{}", row.listing_id, row.version)
+    })))
 }
