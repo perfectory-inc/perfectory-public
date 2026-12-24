@@ -23,6 +23,8 @@ export type ChatBubble = {
   read?: boolean;
   /** 아직 가지 않은 내 글. 보낸 글에는 없다. */
   state?: "sending" | "failed" | undefined;
+  /** 다시 보내도 안 되는 까닭(`failed` 일 때). 있으면 「다시 보내기」가 없다. */
+  why?: string | undefined;
   /** 이 글부터 새 날이다: 「12월 24일」 */
   day?: string;
 };
@@ -143,29 +145,8 @@ export function ChatBubbles({ who, items, onResend, earlier, about, none }: Chat
       ) : null}
       <div ref={log} role="log" aria-label={`${who} 대화`} tabIndex={-1} className="chat__log">
         {items.length === 0 && none ? <p className="chat__none">{none}</p> : null}
-        {items.map(({ id, text, when, mine, read, state, day }) => (
-          <div key={id} className="chat__item">
-            {day ? <p className="chat__day">{day}</p> : null}
-            <div className={cls("chat__line", { mine })}>
-              <p className={cls("chat__bubble", { mine })}>
-                <span className="visually-hidden">{mine ? "나" : who}: </span>
-                {text}
-              </p>
-              {state === "failed" ? null : (
-                <span className="chat__when">
-                  {state ? "보내는 중" : read ? `읽음 · ${when}` : when}
-                </span>
-              )}
-            </div>
-            {state === "failed" ? (
-              <div className="chat__failed">
-                못 보냈어요
-                <Button size="s" color="neutral" variant="weak" onPress={() => onResend(id)}>
-                  다시 보내기
-                </Button>
-              </div>
-            ) : null}
-          </div>
+        {items.map((said) => (
+          <Said key={said.id} {...said} who={who} onResend={onResend} />
         ))}
       </div>
       {fresh ? (
@@ -184,6 +165,45 @@ export function ChatBubbles({ who, items, onResend, earlier, about, none }: Chat
               새 글 보기
             </Button>
           </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function Said({
+  id,
+  text,
+  when,
+  mine,
+  read,
+  state,
+  why,
+  day,
+  who,
+  onResend,
+}: ChatBubble & Pick<ChatBubblesProps, "who" | "onResend">) {
+  const failed = state === "failed";
+  return (
+    <div className="chat__item">
+      {day ? <p className="chat__day">{day}</p> : null}
+      <div className={cls("chat__line", { mine })}>
+        <p className={cls("chat__bubble", { mine })}>
+          <span className="visually-hidden">{mine ? "나" : who}: </span>
+          {text}
+        </p>
+        {failed ? null : (
+          <span className="chat__when">{state ? "보내는 중" : read ? `읽음 · ${when}` : when}</span>
+        )}
+      </div>
+      {failed ? (
+        <div className="chat__failed">
+          {why ?? "못 보냈어요"}
+          {why ? null : (
+            <Button size="s" color="neutral" variant="weak" onPress={() => onResend(id)}>
+              다시 보내기
+            </Button>
+          )}
         </div>
       ) : null}
     </div>
