@@ -960,10 +960,8 @@ pub async fn create(
     let Some(member) = caller.member else {
         return status(StatusCode::FORBIDDEN, "only a member lists");
     };
-    let Some(transition) = writes
-        .lifecycle
-        .find("create", None, method_of(params.brokerage_id))
-    else {
+    let method = method_of(params.brokerage_id);
+    let Some(transition) = writes.lifecycle.find("create", None, method) else {
         return StatusCode::INTERNAL_SERVER_ERROR.into_response();
     };
     let (held, refused, owner, part) =
@@ -1008,10 +1006,14 @@ pub async fn create(
         Ok(fields) => fields,
         Err(refusal) => return refusal,
     };
-    document.insert(
-        "transaction_method".to_owned(),
-        json!(method_of(params.brokerage_id)),
-    );
+    // The contract leaves it out for the imported listings, whose sellers were never asked.
+    if document.get("scope").is_none() {
+        return status(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "a new listing says what it offers (scope)",
+        );
+    }
+    document.insert("transaction_method".to_owned(), json!(method));
     let listing_id = Uuid::now_v7();
     document.insert("listing_id".to_owned(), json!(listing_id));
     document.insert("version".to_owned(), json!(1));

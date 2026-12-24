@@ -12,6 +12,7 @@ import { parcelBuildingsQuery } from "@/components/panels/parcel/queries";
 import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { parcelMediaStore } from "@/lib/api/public-auction";
 import { formatAreaM2, formatAreaPyeong, formatPriceKrw } from "@/lib/listings/format";
+import { useLandWords, useOfferedBadges, useOfferedParts } from "@/lib/listings/offered";
 import { optionRows } from "@/lib/listings/options";
 import {
   descriptionText,
@@ -19,6 +20,7 @@ import {
   type Listing,
   lacksBuilding,
 } from "@/lib/listings/platform";
+import { useListingPrice } from "@/lib/listings/price";
 import { type StoredFile, storedPhoto } from "@/lib/media/photo-src";
 import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -43,6 +45,8 @@ export function ListingSummaryCard({
   const tListings = useTranslations("listings");
   const tParcel = useTranslations("panels.parcel.summary");
   const tPanels = useTranslations("panels");
+  const priceOf = useListingPrice();
+  const landWords = useLandWords();
   const pnu = data?.primary_pnu ?? null;
   const parcel = useQuery({ ...parcelQuery(pnu ?? ""), enabled: pnu !== null });
   // The panel renders "empty" for a null listing before it reaches here.
@@ -50,13 +54,7 @@ export function ListingSummaryCard({
   const kind = data.category
     ? tListings(`values.Category.${data.category}`)
     : tListings(`values.AssetType.${data.asset_type}`);
-  const price =
-    data.deal_type === "sale"
-      ? formatPriceKrw(data.sale_price_krw ?? 0)
-      : tListings("card.leasePrice", {
-          deposit: formatPriceKrw(data.deposit_krw ?? 0),
-          rent: formatPriceKrw(data.monthly_rent_krw ?? 0),
-        });
+  const price = priceOf(data);
   const tags = data.tags ?? [];
   const address = pnu
     ? parcelAddress(pnu, parcel.data?.legal_dong?.name, tParcel("mountain"))
@@ -66,11 +64,14 @@ export function ListingSummaryCard({
   const terms = listingTerms(
     data,
     price,
+    landWords(data),
     area,
     (key, values) => t(key, values),
     (key) => tListings(key),
   );
   const assets = [...(data.assets ?? [])].sort((a, b) => a.order_number - b.order_number);
+  // Of one building only a part, or all of it: its seller may have left out which.
+  const partly = data.scope === "part" && assets.length === 1;
 
   return (
     <div className="flex flex-col gap-4 p-6">
@@ -99,7 +100,7 @@ export function ListingSummaryCard({
       />
       {assets.map((asset, index) => (
         // biome-ignore lint/suspicious/noArrayIndexKey: an asset has no id of its own; its order is its identity.
-        <AssetOptions key={index} asset={asset} />
+        <AssetOptions key={index} asset={asset} partly={partly} />
       ))}
       <p className="whitespace-pre-wrap border-t border-hairline pt-4 text-body-sm text-muted">
         {descriptionText(data.description)}
@@ -195,6 +196,7 @@ function ListingHeader({
 }) {
   const t = useTranslations("listings.detail");
   const tListings = useTranslations("listings");
+  const offered = useOfferedBadges(data);
   const { push } = usePanelStack();
   const pnu = data.primary_pnu;
   return (
@@ -202,6 +204,11 @@ function ListingHeader({
       <div className="flex flex-wrap items-center gap-2">
         <Badge>{kind}</Badge>
         <Badge variant="outline">{tListings(`values.DealType.${data.deal_type}`)}</Badge>
+        {offered.map((badge) => (
+          <Badge key={badge} variant="outline">
+            {badge}
+          </Badge>
+        ))}
         {data.price_negotiable && <Badge variant="outline">{tListings("card.negotiable")}</Badge>}
         <div className="ml-auto flex items-center">
           <BookmarkButton listingId={data.listing_id} />
@@ -225,8 +232,14 @@ function ListingHeader({
 
 type Asset = NonNullable<Listing["assets"]>[number];
 
+/** What a seller left out of the part of a building they offer: its area, or with nothing said its floor too. */
+function unsaidOf({ asset_type, part }: Asset, partly: boolean): ("areaUnsaid" | "partUnsaid")[] {
+  if (part) return part.area_m2 === undefined ? ["areaUnsaid"] : [];
+  return partly && asset_type === "building" ? ["partUnsaid"] : [];
+}
+
 /** One asset's filled options, headed by its kind and facility; a building also by what the register says it is. */
-function AssetOptions({ asset }: { asset: Asset }) {
+function AssetOptions({ asset, partly }: { asset: Asset; partly: boolean }) {
   const t = useTranslations("listings");
   const label = (key: string) => (t.has(key) ? t(key) : null);
   const yes = t("detail.yes");
@@ -242,7 +255,15 @@ function AssetOptions({ asset }: { asset: Asset }) {
     enabled: Boolean(key && asset.pnu),
   });
   const building = register.data?.buildings.find(({ register_pk }) => register_pk === key);
-  if (rows.length === 0 && !building) return null;
+  // A unit's own number, floor and area, or those of the part of the building.
+  const [part] = useOfferedParts([asset]);
+  const facts = [
+    // The register's floors and area are the whole building's: beside a part they would read as what is offered.
+    ...(building ? [words(building).name, ...(partly ? [] : words(building).facts)] : []),
+    ...(part && (asset.unit_id || asset.part) ? [part.name, ...part.facts] : []),
+    ...unsaidOf(asset, partly).map((unsaid) => t(`offered.${unsaid}`)),
+  ];
+  if (rows.length === 0 && facts.length === 0) return null;
   const kind = t(`values.AssetType.${asset.asset_type}`);
   return (
     <section className="flex flex-col gap-2 border-t border-hairline pt-4">
@@ -251,9 +272,9 @@ function AssetOptions({ asset }: { asset: Asset }) {
           ? `${kind} · ${t(`values.FacilityType.${asset.facility_type}`)}`
           : kind}
       </h3>
-      {building && (
+      {facts.length > 0 && (
         <p className="text-body-sm text-muted">
-          <Facts of={[words(building).name, ...words(building).facts]} />
+          <Facts of={facts} />
         </p>
       )}
       <Rows rows={rows} />
@@ -263,15 +284,17 @@ function AssetOptions({ asset }: { asset: Asset }) {
 
 type Translate = (key: string, values?: Record<string, string>) => string;
 
-/** The listing's terms: price, fee, the parcel's area, how it is dealt, who uses it now, move-in, when it was posted. */
+/** The listing's terms: price, whether the land goes too, fee, the parcel's area, how it is dealt, who uses it now, move-in, when it was posted. */
 function listingTerms(
   data: Listing,
   price: string,
+  offered: string | null,
   area: number | null | undefined,
   t: Translate,
   tListings: Translate,
 ): Row[] {
   const rows: Row[] = [[t("price"), price]];
+  if (offered) rows.push([t("offered"), offered]);
   if (data.management_fee_krw) {
     rows.push([t("managementFee"), formatPriceKrw(data.management_fee_krw)]);
   }

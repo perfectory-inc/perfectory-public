@@ -47,7 +47,13 @@ async function standInParcel(page: Page): Promise<void> {
     has_rooftop: false,
     rooftop_usage: [],
     built_year: 2001,
-    floors: [],
+    // The second floor has two uses: a line for each.
+    floors: [1, 2, 2].map((floor, at) => ({
+      floor_row_id: `${n}-${at}`,
+      floor_kind: "above_ground",
+      floor_number: floor,
+      floor_index: floor,
+    })),
     units: [],
   });
   await page.route(`**/v1/buildings/by-pnu/${pnu}?*`, (route) =>
@@ -104,20 +110,25 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
   await test.step("회원이 사진과 함께 매물을 등록한다", async () => {
     await expect(member.locator("#lister")).toContainText("직거래");
     await standInParcel(member);
+    await member.getByText("공장", { exact: true }).click();
+    await member.getByText("매매", { exact: true }).click();
     await member.getByLabel("매물 주소").fill("가상동 1");
     await member.getByRole("button", { name: "가상도 가상시 가상동 1", exact: true }).click();
     await expect(member.getByText("330.5㎡ (100.0평) · 공장용지")).toBeVisible();
-    // Every building the register names is offered; the one that is not is taken off.
-    await expect(member.getByText("내놓는 것: 건물 3동")).toBeVisible();
-    await member.getByRole("checkbox", { name: /연면적 20㎡/ }).uncheck();
-    await expect(member.getByText("내놓는 것: 건물 2동")).toBeVisible();
-    await member.getByText("시설 정보 적기 (선택)").first().click();
+    // What is offered has no answer chosen for it, and the listing does not go up without one.
+    const offered = member.getByRole("group", { name: "무엇을 파나요?" });
+    await expect(offered.getByRole("radio", { checked: true })).toHaveCount(0);
+    await member.locator("#sale_price_krw").fill("1");
+    await member.getByRole("button", { name: "매물 등록" }).click();
+    await expect(offered.getByText("골라 주세요")).toBeVisible();
+    await expect(offered.getByRole("radio", { name: "땅과 건물 전부" })).toBeFocused();
+    await offered.getByText("호실·일부", { exact: true }).click();
+    await member.getByRole("checkbox", { name: /연면적 1,200㎡/ }).check();
+    await member.getByRole("checkbox", { name: "2층", exact: true }).check();
+    await member.getByText("시설 정보 (선택)").click();
     await member.getByLabel("층고 (m)").first().fill("8.5");
-    await member.locator("#category").selectOption("factory");
-    await member.locator("#deal_type").selectOption("sale");
     await member.locator("#sale_price_krw").fill("1234567000");
     await expect(member.getByText("12억 3,456만 7,000원")).toBeVisible();
-    await member.locator("#visibility").selectOption("public");
     await member.locator("#description").fill(words);
     const most = Number(setting("PHOTO_MAX_BYTES"));
     const tooLarge = test.info().outputPath("too-large.jpg");
@@ -141,10 +152,13 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(member.getByText("국세청에 폐업으로 나와 매물을 올릴 수 없어요")).toBeVisible();
     await member.getByRole("button", { name: "매물 등록" }).click();
     await expect(member.getByRole("heading", { name: "매물 고치기" })).toBeVisible();
-    await expect(member.getByText("내놓는 것: 건물 2동")).toBeVisible();
+    await expect(offered.getByRole("radio", { name: "호실·일부" })).toBeChecked();
+    await expect(member.getByRole("checkbox", { name: /연면적 1,200㎡/ })).toBeChecked();
     await expect(member.getByRole("checkbox", { name: /연면적 20㎡/ })).not.toBeChecked();
-    await expect(member.getByText("시설 정보 1개 적음")).toBeVisible();
-    await shows(member, member.locator("fieldset"));
+    await expect(member.getByRole("checkbox", { name: "2층", exact: true })).toBeChecked();
+    await member.getByText("시설 정보 (선택)").click();
+    await expect(member.getByLabel("층고 (m)")).toHaveValue("8.5");
+    await shows(member, member.getByRole("group", { name: "사진" }));
   });
 
   await test.step("등기부를 붙여 검토를 요청한다", async () => {
@@ -180,6 +194,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await staff.goto(`${consoleUrl}/#/listings`);
     await staff.locator("tbody a").first().click();
     await expect(staff.getByText(words)).toBeVisible();
+    await expect(staff.getByText("호실·일부: 건물 일부 2층")).toBeVisible();
     // The stand-in reader finds no words, so the deed waits for staff to paint it, and no decision is taken before.
     const paint = staff.getByRole("button", { name: "번호 가리기" });
     await expect(async () => {
@@ -209,6 +224,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
       await expect(card).toHaveCount(1, { timeout: 5_000 });
     }).toPass({ timeout: 60_000 });
     await shows(visitor, card);
+    await expect(card.getByText("건물 일부 · 2층")).toBeVisible();
   });
 
   await test.step("아이폰 사파리에서 매물을 눌러 자세히 본다", async () => {

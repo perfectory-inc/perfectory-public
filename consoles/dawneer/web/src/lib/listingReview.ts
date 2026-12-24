@@ -21,6 +21,33 @@ export const ASSET_TYPE_LABEL: Record<Listing["asset_type"], string> = {
   unit: "호실",
 };
 
+/** What the lister answered they offer, in the form's words. */
+const SCOPE_LABEL: Record<Listing["deal_type"], Record<NonNullable<Listing["scope"]>, string>> = {
+  sale: { all: "땅과 건물 전부", building_only: "건물만 (땅 제외)", part: "호실·일부" },
+  lease: { all: "건물 전부", building_only: "건물만", part: "호실·일부" },
+};
+
+/** What the listing offers: the lister's answer, then asset by asset: "호실·일부: 건물 일부 2층 84㎡ 203호". */
+export function offeredText({
+  scope,
+  category,
+  deal_type,
+  assets,
+}: Pick<Listing, "scope" | "category" | "deal_type" | "assets">): string {
+  const lines = assets.map(({ asset_type, part }) => {
+    const floors = part?.floors
+      ?.map(({ floor_kind, floor_number }) =>
+        floor_kind === "rooftop" ? "옥탑" : `${floor_kind === "basement" ? "지하 " : ""}${floor_number}층`,
+      )
+      .join("·");
+    const area = part?.area_m2 ? `${part.area_m2.toLocaleString("ko-KR")}㎡` : null;
+    const said = [ASSET_TYPE_LABEL[asset_type], part && "일부", floors, area, part?.unit_name];
+    return said.filter(Boolean).join(" ");
+  });
+  if (category === "land") return lines.join(", ");
+  return `${scope ? SCOPE_LABEL[deal_type][scope] : "답 없음"}: ${lines.join(", ")}`;
+}
+
 const won = (value: number | undefined) => (value === undefined ? "—" : `${value.toLocaleString("ko-KR")}원`);
 
 /** The asking price: the sale price, or deposit and monthly rent. */

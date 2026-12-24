@@ -229,6 +229,7 @@
       "buildingUnsaidRegistered": "대장에 건물 {found}. 매물에 드는지는 등록한 분이 적지 않았어요",
       "buildingCount": "{count}동",
       "price": "가격",
+      "offered": "내놓는 것",
       "managementFee": "관리비 (월)",
       "transactionMethod": "거래 방식",
       "occupancyStatus": "현재 사용",
@@ -257,6 +258,18 @@
         "already": "이미 신고한 매물이에요. 결과를 기다려 주세요",
         "limit": "오늘은 더 신고할 수 없어요"
       }
+    },
+    "offered": {
+      "ho": "{ho}호",
+      "unnamed": "호실",
+      "part": "건물 일부",
+      "units": "호실 {count}개",
+      "buildingOnly": "건물만 · 땅 제외",
+      "landToo": "땅 포함",
+      "allOfBuilding": "건물 전부",
+      "landUnsaid": "땅 포함 여부 적지 않음",
+      "partUnsaid": "층·넓이 적지 않음",
+      "areaUnsaid": "넓이 적지 않음"
     }
   }
 }

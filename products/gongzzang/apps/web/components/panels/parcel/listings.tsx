@@ -2,10 +2,18 @@
 "use client";
 import { useTranslations } from "next-intl";
 import { ListingCard } from "@/components/listings/listing-card";
-import type { ListingPage } from "@/lib/listings/platform";
+import { Facts } from "@/components/panels/facts";
+import { useOfferedParts } from "@/lib/listings/offered";
+import type { Listing, ListingPage } from "@/lib/listings/platform";
+import { useListingPrice } from "@/lib/listings/price";
+import { isUnit } from "@/lib/listings/schema";
 import type { PanelStackEntry } from "@/lib/panel/types";
+import { usePanelStack } from "@/lib/panel/use-panel-stack";
 
-/** The parcel's published listings (its first page): a card each, which opens the listing's panel. */
+/**
+ * The parcel's published listings (its first page), each opening its panel: a row for one of units or of a part of a
+ * building, by its number, and a card for any other.
+ */
 export function ParcelListingsCard({
   data,
 }: {
@@ -16,6 +24,9 @@ export function ParcelListingsCard({
   if (data.listings.length === 0) {
     return <div className="p-6 text-center text-muted">{t("none")}</div>;
   }
+  const partial = ({ assets }: Listing) =>
+    (assets ?? []).some((asset) => isUnit(asset) || asset.part);
+  const rows = data.listings.filter(partial);
   return (
     <div className="flex flex-col gap-3 p-6">
       <header>
@@ -23,13 +34,64 @@ export function ParcelListingsCard({
           {t("title", { count: data.number_matched })}
         </h2>
       </header>
+      {rows.length > 0 && <UnitListings listings={rows} />}
       <ul className="flex flex-col gap-2">
-        {data.listings.map((listing) => (
-          <li key={listing.listing_id}>
-            <ListingCard data={listing} />
-          </li>
-        ))}
+        {data.listings
+          .filter((listing) => !partial(listing))
+          .map((listing) => (
+            <li key={listing.listing_id}>
+              <ListingCard data={listing} />
+            </li>
+          ))}
       </ul>
     </div>
+  );
+}
+
+/** Listings by the unit they offer, in the order of the building: "711호 · 매매 4억 8,000만원", its floor and area. */
+function UnitListings({ listings }: { listings: readonly Listing[] }) {
+  const t = useTranslations("panels.parcel.listings");
+  const tDeal = useTranslations("listings.values.DealType");
+  const priceOf = useListingPrice();
+  const { push } = usePanelStack();
+  const parts = useOfferedParts(listings.flatMap(({ assets }) => assets ?? []));
+  const rows = listings
+    .map((listing) => ({
+      listing,
+      of: parts.filter(({ asset }) => listing.assets.includes(asset)),
+    }))
+    .sort((a, b) =>
+      (a.of[0]?.name ?? "").localeCompare(b.of[0]?.name ?? "", "ko", { numeric: true }),
+    );
+  return (
+    <ul aria-label={t("byUnit")} className="divide-y divide-hairline border-hairline border-y">
+      {rows.map(({ listing, of }) => {
+        const [first, ...others] = of;
+        const name = first?.name ?? "";
+        return (
+          <li key={listing.listing_id}>
+            <button
+              type="button"
+              className="flex w-full flex-col gap-0.5 py-3 text-left hover:bg-surface-soft focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              onClick={() => push({ kind: "listing", id: listing.listing_id, view: "summary" })}
+            >
+              <span className="flex w-full items-baseline justify-between gap-3 text-body-sm">
+                <span className="font-medium text-ink">
+                  {others.length > 0 ? t("andMore", { name, count: others.length }) : name}
+                </span>
+                <span className="text-right font-medium text-ink">
+                  {tDeal(listing.deal_type)} {priceOf(listing)}
+                </span>
+              </span>
+              {others.length === 0 && first && (
+                <span className="text-body-sm text-muted">
+                  <Facts of={first.facts} />
+                </span>
+              )}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

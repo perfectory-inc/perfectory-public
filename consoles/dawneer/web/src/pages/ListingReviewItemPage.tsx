@@ -8,6 +8,7 @@ import {
 	CATEGORY_LABEL,
 	descriptionText,
 	LISTING_STATUS_LABEL,
+	offeredText,
 	priceText,
 	refusalMessage,
 } from "../lib/listingReview";
@@ -98,14 +99,14 @@ export function ListingReviewItemPage({
 				<dd className="font-mono">{data.place_id ?? "아직 해석되지 않음"}</dd>
 				<dt className="text-slate-500">거래 방식</dt>
 				<dd>{data.transaction_method === "direct" ? "직거래" : "중개"}</dd>
-				<dt className="text-slate-500">자산 수</dt>
-				<dd>{data.assets.length}</dd>
 				<dt className="text-slate-500">사진</dt>
 				<dd>{data.photos?.length ?? 0}장</dd>
 				<dt className="text-slate-500">태그</dt>
 				<dd>{data.tags?.length ? data.tags.join(", ") : "—"}</dd>
 				<dt className="text-slate-500">설명</dt>
 				<dd className="whitespace-pre-line">{description || "—"}</dd>
+				<dt className="text-slate-500">내놓는 것</dt>
+				<dd>{offeredText(data)}</dd>
 			</dl>
 
 			{data.transaction_method === "direct" && (

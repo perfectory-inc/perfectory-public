@@ -116,6 +116,57 @@ fn the_contract_takes_a_listing_and_refuses_a_person_a_bad_id_or_a_lease_without
     Ok(())
 }
 
+/// A unit is named by its id, and only a building has a part, whose floors, area or number is said.
+#[test]
+fn an_asset_says_only_what_its_kind_can() -> Result<(), Box<dyn Error>> {
+    let contract = Contract::load()?;
+    let taken = |asset_type: &str, field: &str, said: Value| {
+        let mut offered = listing();
+        offered["assets"][0]["asset_type"] = json!(asset_type);
+        offered["assets"][0][field] = said;
+        contract.violations(&offered).is_empty()
+    };
+    let unit = json!("00000000-0000-8000-8000-000000000711");
+    assert!(taken("unit", "unit_id", unit.clone()));
+    assert!(!taken("building", "unit_id", unit));
+    let floors = json!([{ "floor_kind": "basement", "floor_number": 1 }, { "floor_kind": "above_ground", "floor_number": 1 }]);
+    let part = json!({ "floors": floors, "area_m2": 84.5, "unit_name": "203" });
+    assert!(taken("building", "part", part.clone()));
+    assert!(!taken("building", "part", json!({})));
+    assert!(taken("building", "part", json!({ "unit_name": "203" })));
+    assert!(!taken("building", "part", json!({ "floors": [] })));
+    let twice = json!([floors[0], floors[0]]);
+    assert!(!taken("building", "part", json!({ "floors": twice })));
+    assert!(!taken("unit", "part", part));
+    assert!(!taken("building", "part", json!({ "area_m2": 0 })));
+    Ok(())
+}
+
+/// What a listing offers fits its deal and its category, and all of it names no unit and no part.
+#[test]
+fn what_is_offered_fits_the_deal_the_category_and_the_assets() -> Result<(), Box<dyn Error>> {
+    let contract = Contract::load()?;
+    let taken = |changes: Value| {
+        let mut offered = listing();
+        for (field, value) in changes.as_object().into_iter().flatten() {
+            offered[field] = value.clone();
+        }
+        contract.violations(&offered).is_empty()
+    };
+    let unit = json!([{ "asset_type": "unit", "is_primary": true, "order_number": 0, "unit_id": "00000000-0000-8000-8000-000000000711" }]);
+    let lease = |scope: &str| json!({ "deal_type": "lease", "deposit_krw": 1, "monthly_rent_krw": 1, "scope": scope });
+    assert!(taken(json!({})), "an imported listing was never asked");
+    assert!(taken(json!({ "scope": "building_only" })));
+    assert!(!taken(json!({ "scope": "land" })));
+    assert!(taken(lease("all")));
+    assert!(!taken(lease("building_only")));
+    assert!(taken(json!({ "category": "land", "scope": "all" })));
+    assert!(!taken(json!({ "category": "land", "scope": "part" })));
+    assert!(taken(json!({ "assets": unit, "scope": "part" })));
+    assert!(!taken(json!({ "assets": unit, "scope": "all" })));
+    Ok(())
+}
+
 /// A published direct listing goes back to review only for a change to what review checked (x-listing.review_again_on).
 #[test]
 fn an_edit_of_a_published_direct_listing_is_reviewed_again_only_for_what_review_checked(
@@ -157,6 +208,15 @@ fn an_edit_of_a_published_direct_listing_is_reviewed_again_only_for_what_review_
     assert!(changed(
         &["assets", "0", "pnu"],
         json!("9999910100100030000")
+    ));
+    assert!(changed(&["scope"], json!("building_only")));
+    assert!(changed(
+        &["assets", "0", "unit_id"],
+        json!("00000000-0000-8000-8000-000000000711")
+    ));
+    assert!(changed(
+        &["assets", "1", "part"],
+        json!({ "area_m2": 84.0 })
     ));
     let to = |method, changes| {
         lifecycle

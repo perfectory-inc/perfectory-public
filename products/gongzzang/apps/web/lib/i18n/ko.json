@@ -103,8 +103,9 @@
       "required": "골라 주세요",
       "amountMin": "금액은 0 보다 커야 해요",
       "amountRequired": "이 거래 종류는 이 금액이 필요해요",
-      "buildingsUnread": "건물을 아직 불러오지 못했어요. 위에서 다시 불러와 주세요",
-      "nothingOffered": "내놓는 건물을 하나는 골라 주세요"
+      "unitUnsaid": "어느 호인지 골라 주세요",
+      "buildingUnsaid": "어느 동인지 골라 주세요",
+      "partUnsaid": "층·넓이·호 번호 가운데 하나는 알려 주세요"
     },
     "labels": {
       "negotiable": "가격을 협의할 수 있어요",
@@ -115,7 +116,7 @@
     },
     "parcels": {
       "label": "매물 주소",
-      "hint": "주소를 고르면 그곳의 건물을 보여 드려요. 건물에 딸린 땅은 따로 고르지 않아도 돼요. 다른 주소도 함께 내놓으면 더 고르세요.",
+      "hint": "다른 주소도 함께 내놓으면 더 고르세요.",
       "placeholder": "지번이나 도로명주소로 찾기",
       "addAnother": "주소 더 고르기",
       "empty": "주소를 찾지 못했어요. 동과 번지, 또는 도로명과 건물번호까지 적어 주세요.",
@@ -128,29 +129,7 @@
       "unreadFacts": "면적 정보를 불러오지 못했어요",
       "remove": "{address} 빼기",
       "main": "대표 주소",
-      "makeMain": "대표 주소로",
-      "offers": "이 주소에서 내놓는 것",
-      "offered": {
-        "building": "건물",
-        "land": "땅만",
-        "unit": "건물 안의 호실"
-      },
-      "other": {
-        "building": "건물 {n}",
-        "unlisted": "대장에서 찾지 못한 건물 {n}",
-        "land": "땅",
-        "unit": "호실 {n}"
-      },
-      "removeOther": "{what} 빼기",
-      "addUnit": "호실 더하기",
-      "buildings": {
-        "list": "이 주소의 건물",
-        "choose": "내놓지 않는 건물은 꺼 주세요",
-        "loading": "건물을 불러오는 중…",
-        "none": "건축물대장에서 이 주소의 건물을 찾지 못했어요. 대장에 없는 건물로 올라가요.",
-        "unread": "건축물대장을 불러오지 못했어요",
-        "without": "건물을 고르지 않고 적기"
-      }
+      "makeMain": "대표 주소로"
     },
     "submit": {
       "idle": "매물 등록",
@@ -160,7 +139,7 @@
     "editSuccess": "고친 내용을 저장했어요",
     "editPage": {
       "title": "매물 고치기",
-      "description": "사진 순서의 첫 장이 대표 사진이에요. 공개된 직거래 매물은 바로 바뀌고, 매물 주소를 바꾸면 다시 검토를 받아요.",
+      "description": "사진 순서의 첫 장이 대표 사진이에요. 공개된 직거래 매물은 바로 바뀌고, 매물 주소나 내놓는 것을 바꾸면 다시 검토를 받아요.",
       "loadError": "매물을 불러오지 못했어요",
       "status": "상태 {status}",
       "rejectionReason": "반려 사유: {reason}",
@@ -247,15 +226,14 @@
       "remove": "{index}번째 사진 빼기",
       "removeShort": "빼기"
     },
-    "offering": "내놓는 것: {what}",
-    "counted": {
-      "building": "건물 {count}동",
-      "land": "땅 {count}곳",
-      "unit": "호실 {count}칸"
-    },
     "options": {
-      "open": "시설 정보 적기 (선택)",
-      "written": "시설 정보 {count}개 적음",
+      "fold": "시설 정보 (선택)",
+      "written": "{name} · {count}개 적음",
+      "names": {
+        "building": "건물 {n}",
+        "land": "토지",
+        "unit": "호실 {n}"
+      },
       "more": "더 적기",
       "sameAsBefore": "앞 건물과 같게",
       "cranes": {
@@ -264,6 +242,49 @@
         "capacity": "정격 하중 (톤)",
         "nth": "{n}번째 {what}",
         "remove": "{n}번째 빼기"
+      }
+    },
+    "units": {
+      "which": "어느 호를 내놓나요?",
+      "find": "호 번호로 찾기",
+      "list": "이 주소의 호",
+      "chosen": "고른 호",
+      "remove": "{name} 빼기",
+      "none": "그 번호의 호를 찾지 못했어요",
+      "rest": "{count, number}개가 더 있어요. 번호를 적으면 찾아 드려요.",
+      "unnamed": "호실 {n}"
+    },
+    "part": {
+      "which": "어느 부분을 내놓나요?",
+      "either": "층·넓이·호 번호 가운데 하나는 알려 주세요.",
+      "whichOfOne": "이 동의 일부만 내놓나요?",
+      "optional": "한 층이나 일부만 내놓으면 알려 주세요.",
+      "floor": "층",
+      "area": "넓이 (㎡)",
+      "unitName": "호 번호 (있으면)",
+      "unitNamePlaceholder": "예: 203호",
+      "floorKind": "지상·지하",
+      "aboveGround": "지상",
+      "basement": "지하",
+      "floorNumber": "층수"
+    },
+    "buildings": {
+      "loading": "건물을 불러오는 중…",
+      "unread": "건축물대장을 불러오지 못했어요",
+      "without": "불러오지 않고 계속 적기",
+      "which": "어느 동을 내놓나요?"
+    },
+    "scope": {
+      "sale": {
+        "question": "무엇을 파나요?",
+        "all": "땅과 건물 전부",
+        "building_only": "건물만",
+        "part": "호실·일부"
+      },
+      "lease": {
+        "question": "무엇을 빌려주나요?",
+        "all": "건물 전부",
+        "part": "호실·일부"
       }
     }
   },
@@ -674,7 +695,9 @@
       },
       "listings": {
         "title": "이 필지의 매물 ({count})",
-        "none": "이 필지에 등록된 매물이 없어요"
+        "none": "이 필지에 등록된 매물이 없어요",
+        "byUnit": "호별 매물",
+        "andMore": "{name} 외 {count}개"
       },
       "realTransaction": {
         "ownSection": "이 필지의 실거래",
