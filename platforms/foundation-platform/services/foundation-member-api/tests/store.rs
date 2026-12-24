@@ -20,12 +20,14 @@ use foundation_member_api::sign_in::Members;
 use foundation_member_api::staff::StaffBrokeragePlacement;
 use foundation_member_api::title_deed::name_hash;
 use foundation_member_api::{
-    canary, erasure, schema,
-    vault::{phone_digits, MemberKeys, Vault},
+    canary,
+    erasure::{self, ErasureLedger, Step, Stores, Terms},
+    schema,
+    vault::{phone_digits, Vault},
     Changed, Claim, Consented, Invited, MemberKind, NewConsent, NewContact, NewMember,
     PersonalReadError, Proof, Queries, Refusal, SignUp,
 };
-use shared::MemoryPapers;
+use shared::{MemoryLedger, MemoryPapers, Shredded};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -78,34 +80,6 @@ impl Vault for TestVault {
             hmac[at % 32] ^= byte;
         }
         Ok(hmac.to_vec())
-    }
-}
-
-/// The members' keys the erasure deleted, in order.
-#[derive(Default)]
-struct Shredded(std::sync::Mutex<Vec<Uuid>>);
-
-impl Shredded {
-    fn taken(&self) -> Vec<Uuid> {
-        let mut asked = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        std::mem::take(&mut *asked)
-    }
-}
-
-#[async_trait]
-impl MemberKeys for Shredded {
-    async fn get(&self, _: Uuid) -> anyhow::Result<Option<Vec<u8>>> {
-        Ok(None)
-    }
-    async fn create(&self, _: Uuid, _: &[u8]) -> anyhow::Result<bool> {
-        Ok(true)
-    }
-    async fn shred(&self, member_id: Uuid) -> anyhow::Result<()> {
-        self.0
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .push(member_id);
-        Ok(())
     }
 }
 
@@ -1052,6 +1026,7 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
         let old = member(&pool, "sub-old", false).await?;
         let recent = member(&pool, "sub-recent", false).await?;
         let staying = member(&pool, "sub-staying", false).await?;
+        let returned = member(&pool, "sub-returned", false).await?;
         sqlx::query(
             "INSERT INTO member.member_version (member_id, version, kind, contact_id, left_at)
              SELECT member_id, 2, kind, contact_id, now() - make_interval(days => $3)
@@ -1080,14 +1055,21 @@ async fn a_leaving_members_consents_end_after_their_period() -> TestResult {
         )
         .execute(&pool)
         .await?;
-        assert!(erasure::erase(&pool, &Shredded::default(), &MemoryPapers::default(), &[], &keep())
-            .await?
-            .is_empty());
+        // They left as long ago as the first, and came back.
+        sqlx::query(
+            "INSERT INTO member.member_version (member_id, version, kind, contact_id, left_at)
+             SELECT member_id, 2 + n, kind, contact_id, CASE n WHEN 0 THEN now() - make_interval(days => 1096) END
+             FROM member.member_version, generate_series(0, 1) n WHERE member_id = $1 AND version = 1",
+        )
+        .bind(returned)
+        .execute(&pool)
+        .await?;
+        erasure::end_past(&pool, &MemoryPapers::default(), &keep()).await?;
         let mut kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.consent")
             .fetch_all(&pool)
             .await?;
         kept.sort();
-        let mut want = vec![recent, staying];
+        let mut want = vec![recent, staying, returned];
         want.sort();
         assert_eq!(
             kept, want,
@@ -1115,15 +1097,7 @@ async fn a_rejoin_check_ends_after_its_period() -> TestResult {
         .execute(&pool)
         .await?;
         // The run ends old checks even on a day no one is erased.
-        assert!(erasure::erase(
-            &pool,
-            &Shredded::default(),
-            &MemoryPapers::default(),
-            &[],
-            &keep()
-        )
-        .await?
-        .is_empty());
+        erasure::end_past(&pool, &MemoryPapers::default(), &keep()).await?;
         let kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.left_identity")
             .fetch_all(&pool)
             .await?;
@@ -1145,7 +1119,7 @@ async fn a_sign_in_is_a_leavers_once_its_member_left() -> TestResult {
         .await?;
         let leaving = member(&pool, "sub-leaving", false).await?;
         assert!(!Members::left(&pool, "sub-leaving").await?);
-        erasure::left(&pool, leaving).await?;
+        erasure::left(&pool, &MemoryLedger::default(), leaving).await?;
         assert!(Members::left(&pool, "sub-leaving").await?);
         assert!(!Members::left(&pool, "sub-unknown").await?);
         Ok(())
@@ -1228,8 +1202,10 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .execute(&pool)
         .await?;
 
-        erasure::left(&pool, leaving).await?;
-        erasure::left(&pool, leaving).await?;
+        let (keys, papers, ledger) = (Shredded::default(), MemoryPapers::default(), MemoryLedger::default());
+        erasure::left(&pool, &ledger, leaving).await?;
+        erasure::left(&pool, &ledger, leaving).await?;
+        assert_eq!(ledger.steps(leaving), [Step::Left], "a second leaving records nothing");
         let versions: Vec<(i32, bool)> = sqlx::query_as(
             "SELECT version, left_at IS NOT NULL FROM member.member_version WHERE member_id = $1 ORDER BY version",
         )
@@ -1238,13 +1214,19 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .await?;
         assert_eq!(versions, [(1, false), (2, true)], "a second leaving appends nothing");
 
-        let (unknown, the_canary, keys, papers) = (Uuid::now_v7(), canary::id(&pool).await?, Shredded::default(), MemoryPapers::default());
-        let lines = erasure::erase(&pool, &keys, &papers, &[leaving, unknown, the_canary, leaving], &keep()).await?;
+        let (unknown, the_canary) = (Uuid::now_v7(), canary::id(&pool).await?);
+        ledger.append(unknown, 1, Step::Left).await?;
+        for left in [leaving, unknown] {
+            ledger.age(left, 30);
+        }
+        let stores = Stores { pool: &pool, ledger: &ledger, keys: &keys, papers: &papers };
+        let terms = Terms { after_leave_days: 30, at_once: &[], order: None };
+        let lines = erasure::settle(&stores, &[leaving, unknown, the_canary, leaving], &terms).await?;
         assert_eq!((keys.taken(), papers.deleted()), (vec![leaving, unknown], vec![(leaving, None), (unknown, None)]), "never the canary's");
         assert_eq!(
             lines,
             [
-                serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "deleted": {
+                serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "restored": false, "deleted": {
                     "notification_read": 2, "notification": 2, "interest_version": 1,
                     "listing_event": 0, "listing_report_event": 0, "brokerage_membership_version": 1, "brokerage_claim_failure": 0,
                     "identity_verification": 1, "business_claim_place": 0, "business_claim_decision": 0, "business_claim_review": 0, "business_claim": 1, "business_certificate": 0, "business_certificate_attempt": 0, "title_deed_place": 0, "title_deed_reading": 0, "listing_document": 0, "broker_document": 0, "member_suspension": 0, "business_membership_version": 1, "gongzzang_import": 2, "contact_version": 1 } }),
@@ -1278,9 +1260,10 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             .bind(leaving)
             .execute(&pool)
             .await?;
-        let lines = erasure::erase(&pool, &keys, &papers, &[leaving], &keep()).await?;
+        let lines = erasure::settle(&stores, &[leaving], &terms).await?;
+        assert_eq!(ledger.steps(leaving), [Step::Left, Step::Erasing], "its erasing is recorded once");
         assert_eq!(keys.taken(), [leaving], "a key a restore could not bring back is deleted again all the same");
-        assert_eq!(lines[0]["left_at_restored"], serde_json::json!(true));
+        assert_eq!(lines[0]["restored"], serde_json::json!(true));
         assert!(lines[0]["deleted"]
             .as_object()
             .is_some_and(|deleted| deleted.values().all(|rows| rows == 0)));

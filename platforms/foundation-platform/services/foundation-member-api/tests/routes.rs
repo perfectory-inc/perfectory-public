@@ -21,7 +21,7 @@ use foundation_disposable_database::{
 use foundation_identity_token::IdentityTokenVerifier;
 use foundation_member_api::{
     certificate::{Line, TextReader},
-    erasure::ErasureLedger,
+    erasure::{ErasureLedger, Record, Step},
     link::ZitadelLogins,
     openapi_document,
     papers::{self, open, Area, PaperStore},
@@ -85,7 +85,10 @@ impl Vault for Unused {
 
 #[async_trait]
 impl ErasureLedger for Unused {
-    async fn request(&self, _: Uuid) -> anyhow::Result<()> {
+    async fn newest(&self, _: Uuid) -> anyhow::Result<Option<Record>> {
+        anyhow::bail!("unused")
+    }
+    async fn append(&self, _: Uuid, _: u32, _: Step) -> anyhow::Result<()> {
         anyhow::bail!("unused")
     }
 }

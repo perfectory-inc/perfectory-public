@@ -723,7 +723,7 @@ def launch_run(args, context):
         raise Refused(f"{lane} is launched here only to verify a 시도 (verify_sido), which bakes nothing: a by-PNU "
                       "lane's first publish is the operator's cutover")
     try:
-        back_config = by_pnu_rollback.run_config(lane, args, back is not None) | privacy.run_config(lane, args, context.contract)
+        back_config = by_pnu_rollback.run_config(lane, args, back is not None) | privacy.run_config(lane, args)
     except ValueError as error:
         raise Refused(str(error)) from None
     jobs = {name: f"{lane}_{name}" for name in entry.get("jobs", ["job"])}
