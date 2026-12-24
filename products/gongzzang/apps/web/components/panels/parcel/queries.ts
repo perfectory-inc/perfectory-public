@@ -7,7 +7,6 @@ import { fetchCourtAuction } from "@/lib/api/court-auction";
 import { fetchOwnership } from "@/lib/api/ownership";
 import { fetchPublicAuction } from "@/lib/api/public-auction";
 import { fetchRealTransaction } from "@/lib/api/real-transaction";
-import { fetchRegulationZones } from "@/lib/api/regulation-zones";
 import { fetchListingPage } from "@/lib/listings/platform";
 import { fetchBuildingSites, fetchParcelPlace } from "@/lib/search/data-api";
 
@@ -45,13 +44,6 @@ export const parcelPlaceQuery = (pnu: string) => ({
 export const parcelBuildingSitesQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "building-sites", pnu] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildingSites(pnu, signal),
-  staleTime: 60 * 60_000,
-});
-
-export const parcelRegulationZonesQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "regulation-zones", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchRegulationZones(pnu, signal),
-  // The lane changes when a 용도지역지구 release does, once a month.
   staleTime: 60 * 60_000,
 });
 

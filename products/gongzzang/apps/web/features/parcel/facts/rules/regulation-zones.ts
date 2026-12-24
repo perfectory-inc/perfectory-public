@@ -1,6 +1,6 @@
 import type { z } from "zod";
-import { PnuSchema } from "./building-edge";
-import { parcelLaneDocument } from "./edge-document";
+import { PnuSchema } from "@/lib/api/building-edge";
+import { parcelLaneDocument } from "@/lib/api/edge-document";
 import { ParcelRegulationZonesByPnuSchema as Generated } from "./regulation-zones.generated";
 
 // A parcel's regulation zones are their own by-PNU document on the parcel edge
@@ -8,11 +8,9 @@ import { ParcelRegulationZonesByPnuSchema as Generated } from "./regulation-zone
 // the parcel's, computed by the Foundation from the zone polygons, so the panel answers without the
 // map or its tiles. Every word is the provider's. The document's shape is the
 // schema registry's, narrowed to what the panel reads; this file only extends it.
-export const RegulationZonesDocumentSchema = Generated.extend({ pnu: PnuSchema });
+export const DocumentSchema = Generated.extend({ pnu: PnuSchema });
 
-export type RegulationZone = z.infer<
-  typeof RegulationZonesDocumentSchema
->["regulation_zones"]["zones"][number];
+export type RegulationZone = z.infer<typeof DocumentSchema>["regulation_zones"]["zones"][number];
 
 export type RegulationZones = { zones: RegulationZone[]; zoneTotal: number };
 
@@ -21,12 +19,7 @@ export async function fetchRegulationZones(
   pnu: string,
   signal?: AbortSignal,
 ): Promise<RegulationZones | null> {
-  const document = await parcelLaneDocument(
-    "regulation-zones",
-    RegulationZonesDocumentSchema,
-    pnu,
-    signal,
-  );
+  const document = await parcelLaneDocument("regulation-zones", DocumentSchema, pnu, signal);
   if (document === null) return null;
   const { zones } = document.regulation_zones;
   return { zones, zoneTotal: document.zone_total ?? zones.length };

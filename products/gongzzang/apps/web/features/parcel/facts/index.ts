@@ -6,7 +6,7 @@ import { energy } from "./energy";
 import { factories } from "./factories";
 import { nearby } from "./nearby";
 import { registerMasters } from "./register-masters";
-
+import { rules } from "./rules";
 import { subParcels } from "./sub-parcels";
 
 /**
@@ -27,5 +27,5 @@ export const FACTS: readonly ParcelFact[] = [
   subParcels,
   energy,
   demolitions,
-  old.rules,
+  rules,
 ];

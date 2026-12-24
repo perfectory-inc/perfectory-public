@@ -185,7 +185,7 @@
       "consumers": [
         {
           "name": "web",
-          "at": "products/gongzzang/apps/web/lib/api/regulation-zones.generated.ts",
+          "at": "products/gongzzang/apps/web/features/parcel/facts/rules/regulation-zones.generated.ts",
           "reason": "the parcel panel's 지도 규제 구역 list: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
           "reads": [
             {
