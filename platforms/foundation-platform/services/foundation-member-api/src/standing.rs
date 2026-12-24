@@ -10,15 +10,10 @@
 //!   as an office). What staff decided stands.
 //! - A representative the roster proved and no longer holds at that office is only counted: the roster is not the last
 //!   word on an office's people.
-//!
-//! `lister-standing` answers the listing service's daily closing of stopped listers from what is kept, asking no one.
-
-use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Context as _;
 use foundation_shared_kernel::settings::non_blank;
 use serde::Serialize;
-use serde_json::{json, Value};
 use sqlx::{
     postgres::{PgConnectOptions, PgPoolOptions},
     PgConnection, PgPool,
@@ -44,70 +39,6 @@ pub struct StandingSettings {
     /// The data.go.kr service key the tax office's standing is asked with.
     #[arg(long = "data-go-kr-service-key", env = "DATA_GO_KR_SERVICE_KEY", hide_env_values = true, value_parser = non_blank)]
     pub data_go_kr_service_key: String,
-}
-
-/// The settings of a lister standing answer.
-#[derive(clap::Args)]
-pub struct ListerStandingSettings {
-    /// The `foundation` database as the member service's role (`foundation_member`).
-    #[arg(long = "database-url", env = foundation_shared_kernel::settings::names::MEMBER_API_DATABASE_URL, value_parser = non_blank)]
-    pub database_url: String,
-    /// The offices asked of.
-    #[arg(long, num_args = 0..)]
-    pub brokerages: Vec<Uuid>,
-    /// The businesses asked of.
-    #[arg(long, num_args = 0..)]
-    pub businesses: Vec<Uuid>,
-}
-
-/// Answers whether each office and business `settings` names may still list, on the store it names.
-///
-/// # Errors
-/// The store failed.
-pub async fn run_lister_standing(settings: &ListerStandingSettings) -> anyhow::Result<Value> {
-    let pool = PgPoolOptions::new()
-        .max_connections(1)
-        .connect(&settings.database_url)
-        .await
-        .context("the member store does not connect")?;
-    Ok(json!({
-        "brokerages": lister_standing(&pool, &settings.brokerages).await?,
-        "businesses": lister_standing(&pool, &settings.businesses).await?,
-    }))
-}
-
-/// Whether each of `organizations` may still list, from what is kept: `open` (`member.organization_open`), `closed` for
-/// good, as its listings close, or `stopped`, one there is no such organization of too.
-///
-/// # Errors
-/// The store failed.
-pub async fn lister_standing(
-    pool: &PgPool,
-    organizations: &[Uuid],
-) -> sqlx::Result<BTreeMap<Uuid, &'static str>> {
-    let found: Vec<(Uuid, Standing, bool)> = sqlx::query_as(
-        "SELECT s.organization_id, s.standing, p.organization_id IS NOT NULL \
-         FROM member.organization_standing s LEFT JOIN member.organization_open p USING (organization_id) \
-         WHERE s.organization_id = ANY ($1)",
-    )
-    .bind(organizations)
-    .fetch_all(pool)
-    .await?;
-    let found: HashMap<Uuid, (Standing, bool)> = found
-        .into_iter()
-        .map(|(id, standing, lists)| (id, (standing, lists)))
-        .collect();
-    Ok(organizations
-        .iter()
-        .map(|id| {
-            let answer = match found.get(id) {
-                Some((_, true)) => "open",
-                Some((Standing::Closed, false)) => "closed",
-                Some((Standing::Open | Standing::Paused, false)) | None => "stopped",
-            };
-            (*id, answer)
-        })
-        .collect())
 }
 
 /// What a run did, as its one JSON line says it.

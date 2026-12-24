@@ -41,15 +41,14 @@ fn media_type(headers: &HeaderMap) -> Result<&'static str, Reason> {
         .ok_or(Reason::PhotoType)
 }
 
-/// Whether the newest event of `listing_id` names `member_id` its owner.
+/// Whether `listing_id` is a listing of `member_id`'s.
 async fn is_theirs(
     reads: &mut PgConnection,
     member_id: Uuid,
     listing_id: Uuid,
 ) -> sqlx::Result<bool> {
     sqlx::query_scalar(
-        "SELECT coalesce((SELECT owner_member_id = $2 FROM member.listing_event WHERE listing_id = $1::text \
-         ORDER BY version DESC LIMIT 1), false)",
+        "SELECT EXISTS (SELECT FROM listing.listing_of WHERE listing_id = $1 AND owner_member_id = $2)",
     )
     .bind(listing_id)
     .bind(member_id)

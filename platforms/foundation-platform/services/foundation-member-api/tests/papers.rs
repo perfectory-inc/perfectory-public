@@ -25,7 +25,7 @@ use foundation_member_api::{
         Area, Masked, PaperStore as _,
     },
 };
-use shared::{papers, words, MemoryPapers, NoReader, Reads, Sheet};
+use shared::{papers, rows::listing as listed, words, MemoryPapers, NoReader, Reads, Sheet};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -498,27 +498,20 @@ async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult
         }
         let kept = MemoryPapers::default();
         let (shown, closed) = (Uuid::now_v7(), Uuid::now_v7());
-        for (listing, status) in [(shown, "published"), (closed, "closed")] {
-            sqlx::query(
-                "INSERT INTO member.listing_event (event_id, listing_id, version, status, owner_member_id, occurred_at) \
-                 VALUES ($1, $2::text, 1, $3, $4, now())",
-            )
-            .bind(Uuid::now_v7())
-            .bind(listing)
-            .bind(status)
-            .bind(stays)
-            .execute(&admin)
-            .await?;
+        for (listing, state) in [(shown, "published"), (closed, "closed")] {
+            listed(&admin, listing, (1, state, "none"), (stays, None), 0).await?;
         }
         let mut needed = Vec::new();
         for (listing, days) in [(Some(shown), 2), (Some(closed), 2), (None, 2), (None, 0)] {
             let document_id = waiting(&admin, &kept, stays, "title_deed", days).await?;
             if let Some(listing) = listing {
-                sqlx::query("INSERT INTO member.listing_document (document_id, listing_id) VALUES ($1, $2)")
-                    .bind(document_id)
-                    .bind(listing)
-                    .execute(&admin)
-                    .await?;
+                sqlx::query(
+                    "INSERT INTO member.listing_document (document_id, listing_id) VALUES ($1, $2)",
+                )
+                .bind(document_id)
+                .bind(listing)
+                .execute(&admin)
+                .await?;
             }
             if listing == Some(shown) || days == 0 {
                 needed.push(document_id);
@@ -527,8 +520,13 @@ async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult
         // What an old member held is painted however long that takes; what a member who left held is not.
         needed.push(waiting(&admin, &kept, stays, "license", 9).await?);
         waiting(&admin, &kept, left, "license", 0).await?;
-        let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30), ("access_record", 730)]
-            .map(|(kind, days)| (kind.to_owned(), days));
+        let keep = [
+            ("consent_record", 1095),
+            ("rejoin_check", 365),
+            ("ownership_document", 30),
+            ("access_record", 730),
+        ]
+        .map(|(kind, days)| (kind.to_owned(), days));
         erasure::end_past(&eraser, &kept, &keep).await?;
         let mut want: Vec<(Uuid, String)> = needed
             .iter()

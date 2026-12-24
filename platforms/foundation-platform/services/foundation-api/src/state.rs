@@ -616,11 +616,6 @@ impl AppState {
         probe_schema(&self.database_pool).await
     }
 
-    /// The service's pool, for its background work (the listing outbox's relay).
-    pub fn database_pool(&self) -> sqlx::PgPool {
-        self.database_pool.clone()
-    }
-
     pub async fn latest_ingestion_run_metrics(&self) -> Vec<IngestionRunMetric> {
         let query = sqlx::query_as::<_, IngestionRunMetricRow>(INGESTION_RUN_METRICS_SQL)
             .fetch_all(&self.database_pool);
@@ -676,7 +671,7 @@ pub const INGESTION_RUN_METRICS_SQL: &str = "SELECT DISTINCT ON (source.slug)
              WHERE run.finished_at IS NOT NULL
              ORDER BY source.slug ASC, run.finished_at DESC, run.started_at DESC, run.id DESC";
 
-pub const OUTBOX_QUEUE_METRICS_SQL: &str = "SELECT scope,
+pub const OUTBOX_QUEUE_METRICS_SQL: &str = "SELECT 'catalog' AS scope,
                     COUNT(*) FILTER (WHERE published_at IS NULL)::BIGINT AS pending_event_count,
                     COUNT(*) FILTER (
                         WHERE published_at IS NULL
@@ -688,15 +683,7 @@ pub const OUTBOX_QUEUE_METRICS_SQL: &str = "SELECT scope,
                         ))::BIGINT,
                         0
                     ) AS oldest_pending_age_seconds
-             FROM (
-                 SELECT 'catalog' AS scope, published_at, retry_count, occurred_at
-                 FROM catalog.outbox_event
-                 UNION ALL
-                 SELECT 'listing' AS scope, published_at, retry_count, occurred_at
-                 FROM listing.outbox_event
-             ) outbox
-             GROUP BY scope
-             ORDER BY scope ASC";
+             FROM catalog.outbox_event";
 
 /// Every metric query by name, for the schema test.
 pub const METRICS_QUERIES: [(&str, &str); 2] = [
