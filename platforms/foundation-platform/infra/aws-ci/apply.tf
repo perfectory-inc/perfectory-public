@@ -351,6 +351,14 @@ data "aws_iam_policy_document" "apply_watch" {
     }
   }
 
+  # Its tag calls do not match the Region above (refused 2026-12-24 with that grant alone), so they are held to the one
+  # configuration by its name.
+  statement {
+    sid       = "TagTheAlarmChannel"
+    actions   = ["chatbot:TagResource", "chatbot:UntagResource"]
+    resources = ["arn:aws:chatbot::${local.account}:chat-configuration/slack-channel/${local.contract.alarms.chatbot.configuration_name}"]
+  }
+
   # The one rule outside the account's Region: it carries the alarms of us-east-1 (CloudFront's metrics are there alone)
   # to this Region's bus (infra/aws-base alarm-channel.tf alarm_state_global).
   statement {

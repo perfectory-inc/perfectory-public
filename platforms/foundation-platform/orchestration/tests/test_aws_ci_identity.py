@@ -682,6 +682,13 @@ class TheNatInstanceIsHeldToTheProject(unittest.TestCase):
                 regions = [condition for condition in statement["condition"] if condition["variable"] == "aws:RequestedRegion"]
                 self.assertEqual([condition["test"] for condition in regions], ["StringEquals"], statement.get("sid"))
 
+    def test_the_alarm_channel_s_tags_are_set_by_its_name_in_any_region(self) -> None:
+        """The base's default tags reach the channel, and its tag calls do not match the Region its other calls are held to."""
+        statement = role_statements("base")["TagTheAlarmChannel"]
+        self.assertEqual(statement["actions"], ["chatbot:TagResource", "chatbot:UntagResource"])
+        self.assertTrue(statement["resources"][0].endswith("chat-configuration/slack-channel/${local.contract.alarms.chatbot.configuration_name}"))
+        self.assertNotIn("condition", statement)
+
     def test_no_instance_is_stopped_or_terminated_and_every_launch_is_from_the_project_s_template(self) -> None:
         base, apply = role_statements("base"), role_statements("apply")
         # The NAT is the base's: no other deploy role launches an instance or changes the group.
