@@ -445,7 +445,7 @@ mod tests {
     fn old() -> Map<String, Value> {
         let value = json!({
             "id": "019e244b-3bcb-72f3-9b1e-d7ee187fed7f", "version": 3, "active": true,
-            "reviewStatus": "APPROVED", "createdAt": "2026-05-14T02:22:50.891518Z",
+            "reviewStatus": "APPROVED", "realOwnershipVerified": true, "createdAt": "2026-05-14T02:22:50.891518Z",
             "lastModifiedAt": "2026-05-14T05:27:44.568777Z", "contactPhone": "010-0000-0000",
             "createdBy": { "id": "x", "nickname": "y" }, "assetType": "LAND", "category": null,
             "transactionMethod": "DIRECT", "deposit": 1000, "monthlyRent": 10, "isPriceNegotiable": true,
@@ -503,6 +503,8 @@ mod tests {
             "created_by",
             "category",
             "active",
+            // Only a review of ours says it: staff opened the 등기부.
+            "real_ownership_verified",
         ] {
             assert!(listing.get(gone).is_none(), "{gone} was carried");
         }
