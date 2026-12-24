@@ -1,0 +1,81 @@
+# 차세대 온비드(KAMCO) OpenAPI 일곱: 무엇을 받는가. 무엇을 다시 묻는지는 crates/collect/src/sources/onbid.rs 에, 받은 것을
+# 표로 읽는 법과 두 쪽이 같이 읽는 것(재산 구분, 수의계약 여부, 응답 코드, 사진 칸)은 옆의 data-go-kr-onbid.contract.json 에 있다.
+# 레인은 목록을 먼저, 그 목록으로 묻는 것을 뒤에 적는다.
+provider: data.go.kr
+base_url: https://apis.data.go.kr/B010003
+user_agent: foundation-platform-onbid-collector/1
+request_timeout_seconds: 60
+media:
+  host: www.onbid.co.kr
+  timeout_seconds: 20
+  # 원본 사진 가운데 63MB 까지 있었다. 50MB 로 두었을 때 여덟 장이 빠졌다.
+  max_file_bytes: 134217728
+  at_once: 6
+datasets:
+  onbid_real_estate_item:
+    name_ko: 온비드 부동산 물건목록
+    institution_ko: 한국자산관리공사
+    published: continuously
+    mode:
+      answers:
+        path: /OnbidRlstListSrvc2/getRlstCltrList2
+        file: item-list
+        page_rows: 1000
+  onbid_item_bid_result:
+    name_ko: 온비드 물건 입찰결과상세
+    institution_ko: 한국자산관리공사
+    published: continuously
+    mode:
+      answers:
+        path: /OnbidCltrBidRsltDtlSrvc2/getCltrBidRsltDtl2
+        file: item-bid-result
+        asked_of: onbid_real_estate_item
+  onbid_real_estate_item_detail:
+    name_ko: 온비드 부동산 물건상세
+    institution_ko: 한국자산관리공사
+    published: continuously
+    mode:
+      answers:
+        path: /OnbidRlstDtlSrvc2/getRlstDtlInf2
+        file: item-detail
+        asked_of: onbid_real_estate_item
+  onbid_item_bid_info:
+    name_ko: 온비드 물건 입찰정보
+    institution_ko: 한국자산관리공사
+    published: continuously
+    mode:
+      answers:
+        path: /OnbidCltrBidDtlSrvc2/getCltrBidInf2
+        file: item-bid-info
+        asked_of: onbid_real_estate_item
+  onbid_announcement:
+    name_ko: 온비드 공고목록
+    institution_ko: 한국자산관리공사
+    published: continuously
+    mode:
+      answers:
+        path: /OnbidPbancListSrvc2/getPbancList2
+        file: announcement-list
+        page_rows: 1000
+        # 개찰일. 수집이 쉬었으면 마지막으로 읽은 날부터 묻는다.
+        opened: { days_before: 3, days_after: 60 }
+  onbid_announcement_detail:
+    name_ko: 온비드 공고상세
+    institution_ko: 한국자산관리공사
+    published: continuously
+    mode:
+      answers:
+        # 원천의 표기가 Inf 가 아니라 lnf 다.
+        path: /OnbidPbancDtlnfSrvc2/getPbancDtlInf2
+        file: announcement-detail
+        asked_of: onbid_announcement
+  onbid_announcement_bid_result:
+    name_ko: 온비드 공고 입찰결과목록
+    institution_ko: 한국자산관리공사
+    published: continuously
+    mode:
+      answers:
+        path: /OnbidPbancBidRsltListSrvc2/getPbancBidRsltList2
+        file: announcement-bid-result-list
+        page_rows: 1000
+        opened: { days_before: 3, days_after: 0 }

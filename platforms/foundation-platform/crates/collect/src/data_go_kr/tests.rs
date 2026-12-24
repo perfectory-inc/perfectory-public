@@ -211,6 +211,30 @@ async fn an_ask_is_whole_only_when_its_pages_hold_the_count_the_provider_gave() 
 }
 
 #[tokio::test]
+async fn a_list_whose_count_moved_is_read_again_from_its_first_page() -> anyhow::Result<()> {
+    let server = MockServer::start().await;
+    // The first page of the first pass, then a list that holds still.
+    for (page, count, total, times) in [("1", 2, 4, Some(1)), ("1", 2, 3, None), ("2", 1, 3, None)]
+    {
+        let answer = ResponseTemplate::new(200).set_body_json(json!({"response": {
+            "header": {"resultCode": "00", "resultMsg": "OK"},
+            "body": {"items": {"item": vec![json!({}); count]}, "totalCount": total}}}));
+        let mock = Mock::given(method("GET"))
+            .and(query_param("pageNo", page))
+            .respond_with(answer);
+        match times {
+            Some(times) => mock.up_to_n_times(times).mount(&server).await,
+            None => mock.mount(&server).await,
+        }
+    }
+    let (lines, came) = asked(&api(), &server).await;
+    came?;
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].contains("\\\"totalCount\\\":3"));
+    Ok(())
+}
+
+#[tokio::test]
 async fn a_429_is_waited_out_past_the_backoff_and_the_quota_answer_stops_the_source() {
     // 2026-12-03 run f3b55462 failed whole on an HTTP 429 `TooManyRequests`: the key's limit of a second, shared with
     // whoever else asks with it. It is waited out for as long as it lasts.

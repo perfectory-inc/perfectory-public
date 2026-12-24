@@ -15,7 +15,7 @@ use serde_json::{json, Value as JsonValue};
 use super::{
     contract_date, Detail, DetailRead, Downloaded, FileRef, FileRequest, ListPage, Listed,
 };
-use crate::media_store::spool_response;
+use collect::media_store::spool_response;
 use foundation_shared_kernel::settings;
 
 #[derive(Clone, Debug, Deserialize)]

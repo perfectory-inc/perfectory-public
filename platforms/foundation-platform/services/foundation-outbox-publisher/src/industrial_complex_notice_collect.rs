@@ -41,7 +41,7 @@ use crate::bronze_object_storage::{
     live_write_bronze_object_storage_from_env, live_write_bronze_streaming_object_storage_from_env,
     live_write_target_preflight,
 };
-use crate::media_store::{spool_response, store_spooled, MediaStore, Spooled, Stored};
+use collect::media_store::{spool_response, store_spooled, MediaStore, Spooled, Stored};
 use foundation_shared_kernel::settings;
 
 /// `datasets/silver/industrial-complex-notice/industryland-or-kr.contract.json`, as compiled in.
@@ -113,7 +113,7 @@ pub(crate) fn media_prefix(object_prefix_from: &str) -> anyhow::Result<ObjectKey
         file == "data-go-kr-onbid.contract.json",
         "attachments.object_prefix_from names {file}; the store's writer contract is data-go-kr-onbid.contract.json"
     );
-    let onbid: JsonValue = serde_json::from_str(crate::data_go_kr_onbid_collect::CONTRACT_JSON)
+    let onbid: JsonValue = serde_json::from_str(collect::sources::onbid::CONTRACT)
         .context("data-go-kr-onbid.contract.json is not valid")?;
     let prefix = onbid
         .pointer(pointer)

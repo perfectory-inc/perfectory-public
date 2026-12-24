@@ -14,7 +14,7 @@ use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
 use super::{Detail, DetailRead, Downloaded, FileRef, FileRequest, ListPage, Listed};
-use crate::media_store::spool_response;
+use collect::media_store::spool_response;
 
 #[derive(Clone, Debug, Deserialize)]
 pub(crate) struct List {

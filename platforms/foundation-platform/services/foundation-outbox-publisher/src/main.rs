@@ -55,7 +55,6 @@ mod computed_current_lane;
 mod courtauction_go_kr_collect;
 mod courtauction_silver_load;
 mod data_go_kr_file_data_silver_load;
-mod data_go_kr_onbid_collect;
 mod dbase_table;
 mod describe_checks;
 mod industrial_complex_address_resolution_build;
@@ -95,8 +94,6 @@ mod customer_photo_copy;
 #[cfg(test)]
 mod main_tests;
 mod media_reconcile;
-mod media_store;
-mod onbid_media;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export;
 use foundation_publisher_by_pnu::by_pnu_serving_state;
 use foundation_publisher_core::by_pnu_gateway_contract;
@@ -175,8 +172,6 @@ type CommandFuture = Pin<Box<dyn Future<Output = anyhow::Result<()>> + Send>>;
 enum Command {
     #[command(name = "build-industrial-complex-address-resolution")]
     BuildIndustrialComplexAddressResolution,
-    #[command(name = "collect-data-go-kr-onbid")]
-    CollectDataGoKrOnbid,
     #[command(name = "collect-vworld-parcel-edition")]
     CollectVWorldParcelEdition,
     #[command(name = "collect-vworld-raon-archives")]
@@ -578,7 +573,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::BuildIndustrialComplexAddressResolution => {
             Box::pin(async { industrial_complex_address_resolution_build::run() })
         }
-        Command::CollectDataGoKrOnbid => Box::pin(data_go_kr_onbid_collect::run()),
         Command::CollectVWorldParcelEdition => Box::pin(vworld_parcel_edition_collect::run()),
         Command::CollectVWorldRaonArchives => Box::pin(vworld_raon_archives_collect::run()),
         Command::LoadDataGoKrOnbidSilver => Box::pin(onbid_silver_load::run()),

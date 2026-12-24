@@ -24,9 +24,10 @@ use crate::{
         content_named_payload, land_file, land_stream, Landed, Landing, ProviderFile,
         StreamLanding, StreamPayload,
     },
-    bronze_line_objects::{JsonLinesWriter, LineObjects, Target},
+    bronze_line_objects::{JsonLinesWriter, LineObject, LineObjects, Target},
     bulk_streaming_bronze::BronzeStreamingObjectStorageWriter,
     content_spool::spool_payload,
+    media_store::MediaStore,
     mode::releases::{Body, Listed, Spool},
     seen::Seen,
     source::Whole,
@@ -79,6 +80,8 @@ pub struct Bronze<'a> {
     dataset: &'a Dataset,
     ledger: &'a dyn BronzeIngestUnitOfWork,
     storage: &'a dyn ObjectStorageService,
+    /// Where the files its answers name are kept, for a source whose answers name some.
+    pub media: Option<MediaStore<'a>>,
     landed: usize,
 }
 
@@ -99,6 +102,7 @@ impl<'a> Bronze<'a> {
             dataset,
             ledger,
             storage,
+            media: None,
             landed: 0,
         }
     }
@@ -249,7 +253,8 @@ impl<'a> Bronze<'a> {
     pub async fn pass(&mut self, id: &str, lines: &[String], _whole: Whole) -> anyhow::Result<()> {
         let item = self.dataset.edition_id(id);
         let params = json!({ "pass": item });
-        self.lines(&item, self.dataset.leaf(), params, lines).await
+        let object = self.lines(self.dataset.leaf(), params, lines).await?;
+        self.saw_lines(&item, &object).await
     }
 
     /// Lands every answer's line of one month (`YYYYMM`) in one gzip JSON Lines object, named by the dataset and the month.
@@ -263,17 +268,30 @@ impl<'a> Bronze<'a> {
         _whole: Whole,
     ) -> anyhow::Result<()> {
         let item = self.dataset.edition_id(month);
-        self.lines(&item, item.clone(), json!({ "deal_ymd": month }), lines)
-            .await
+        let params = json!({ "deal_ymd": month });
+        let object = self.lines(item.clone(), params, lines).await?;
+        self.saw_lines(&item, &object).await
+    }
+
+    /// Lands the lines of answers that each stand alone in one gzip JSON Lines object, named by the dataset. What they
+    /// tell is counted by the next [`Seen::load_answers`].
+    ///
+    /// # Errors
+    /// As [`Self::pass`].
+    pub async fn answers(&mut self, lines: &[String], _whole: Whole) -> anyhow::Result<()> {
+        let object = self
+            .lines(self.dataset.leaf(), JsonValue::Null, lines)
+            .await?;
+        self.landed += usize::from(object.new);
+        Ok(())
     }
 
     async fn lines(
-        &mut self,
-        item: &str,
+        &self,
         file_id: String,
         params: JsonValue,
         lines: &[String],
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<LineObject> {
         let operation = self.dataset.operation();
         let mut objects = JsonLinesWriter::new(
             LineObjects {
@@ -290,10 +308,14 @@ impl<'a> Bronze<'a> {
             },
         )?;
         objects.push_group(lines).await?;
-        let landed = objects.finish().await?;
-        let [object] = landed.as_slice() else {
-            bail!("{item} landed as {} objects: it is one", landed.len());
-        };
+        let mut landed = objects.finish().await?;
+        match (landed.pop(), landed.len()) {
+            (Some(object), 0) => Ok(object),
+            (_, others) => bail!("{file_id} landed as {} objects: it is one", others + 1),
+        }
+    }
+
+    async fn saw_lines(&mut self, item: &str, object: &LineObject) -> anyhow::Result<()> {
         let run = object.run_id.context("a live object names its run")?;
         self.saw(item, &object.checksum_sha256, run, object.new)
             .await

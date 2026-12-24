@@ -193,7 +193,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
 /// As `run_passes`.
 pub(crate) async fn run_lane() -> anyhow::Result<()> {
     let (window_days, max_objects) = crate::silver_load_lane::silver_load_settings(
-        crate::data_go_kr_onbid_collect::CONTRACT_JSON,
+        collect::sources::onbid::CONTRACT,
         "data-go-kr-onbid.contract.json",
     )?;
     let source = OnbidSource::compiled()?;

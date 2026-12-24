@@ -27,7 +27,7 @@ use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;
 
 use super::{Asking, Search, Stop};
-use crate::media_store::{spool_response, store_spooled_document, MediaStore, Stored};
+use collect::media_store::{spool_response, store_spooled_document, MediaStore, Stored};
 
 /// When the screen opens a specification: `date_field` less `days_before`, for one bid kind.
 #[derive(Clone, Debug, Deserialize)]

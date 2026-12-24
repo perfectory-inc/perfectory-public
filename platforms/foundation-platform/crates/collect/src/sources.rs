@@ -1,23 +1,37 @@
 //! The sources: each one's `source.yaml`, and the code only it needs.
 
 use anyhow::bail;
+use chrono::{DateTime, Utc};
 
 use crate::{
     mode::releases::Catalogue,
+    seen::{Seen, Told},
     source::Source,
     sources::code_go_kr::Regions,
-    spec::{Dataset, Spec},
+    spec::{Answers, Dataset, Spec},
 };
 
 pub mod building_hub;
 pub mod code_go_kr;
 pub mod data_go_kr_file_data;
+pub mod onbid;
 pub mod real_transaction;
 pub mod vworld_dataset;
+
+type MakeAnswers = fn(
+    &Spec,
+    &Dataset,
+    &Seen,
+    Option<&Seen>,
+    DateTime<Utc>,
+) -> anyhow::Result<Vec<Box<dyn Source>>>;
 
 /// What makes a source's side of the engine.
 #[derive(Clone, Copy)]
 pub enum Make {
+    /// The [`Source`]s of a dataset of answers, given what it and the list it is asked of told, as of now; and how the
+    /// landed objects of one are read back.
+    Answers(MakeAnswers, fn(&Answers) -> anyhow::Result<Told>),
     /// The [`Source`]s of a dataset, in the order they run.
     Sources(fn(&Dataset) -> anyhow::Result<Vec<Box<dyn Source>>>),
     /// The [`Source`]s of a dataset that is asked region by region.
@@ -34,7 +48,9 @@ impl Make {
     pub fn catalogue(self, spec: &Spec) -> anyhow::Result<Box<dyn Catalogue>> {
         match self {
             Self::Catalogue(make) => make(spec),
-            Self::Sources(_) | Self::Regions(_) => bail!("{} lists no releases", spec.provider),
+            Self::Answers(..) | Self::Sources(_) | Self::Regions(_) => {
+                bail!("{} lists no releases", spec.provider)
+            }
         }
     }
 }
@@ -54,6 +70,7 @@ pub fn named(name: &str) -> anyhow::Result<(Spec, Make)> {
             data_go_kr_file_data::SOURCE,
             Make::Sources(data_go_kr_file_data::of_dataset),
         ),
+        "data-go-kr-onbid" => (onbid::SOURCE, Make::Answers(onbid::of_dataset, onbid::told)),
         "real-transaction-open-api" => (
             real_transaction::SOURCE,
             Make::Regions(real_transaction::of_dataset),
