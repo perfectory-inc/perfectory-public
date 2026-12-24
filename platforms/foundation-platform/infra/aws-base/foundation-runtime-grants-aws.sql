@@ -55,11 +55,11 @@ GRANT EXECUTE ON FUNCTION
 
 -- The member service reads a member, an office and a membership, and an office's name and standing from its copy of
 -- the broker roster (its _office and _member), which the roster lane loads into the schema member.
--- It signs a member up, records a membership, keeps an interest and a notification and marks one read
+-- It signs a member up, records a membership, keeps an interest and a notification
 -- by adding rows and versions, keeps a terms draft's revisions and decisions, publishes an approved version and records
 -- a consent or a withdrawal the same way, and never rewrites one (the terms tables' triggers refuse it besides). What it
 -- does write again is named by column: how a claim stands (each move is a row of claim_decision), when a paper's file
--- was stored, and a reading's start and finish.
+-- was stored, when a notification was read, and a reading's start and finish.
 GRANT USAGE ON SCHEMA member TO foundation_member;
 GRANT SELECT ON ALL TABLES IN SCHEMA member TO foundation_member;
 GRANT INSERT ON TABLE member.member, member.member_version, member.contact_version, member.organization,
@@ -86,6 +86,8 @@ GRANT INSERT ON TABLE member.listing_document, member.listing_document_look TO f
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member), and each
 -- verification everything it gave, sealed.
 GRANT INSERT ON TABLE member.identity_verification, member.identity_record TO foundation_member;
+-- When a member read a notification.
+GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
 GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;

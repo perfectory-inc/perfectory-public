@@ -124,27 +124,27 @@
 		{
 			"method": "GET",
 			"api": "member",
-			"path": "consents/terms/versions"
+			"path": "terms/versions"
 		},
 		{
 			"method": "GET",
 			"api": "member",
-			"path": "consents/terms/drafts"
+			"path": "staff/terms"
 		},
 		{
 			"method": "POST",
 			"api": "member",
-			"path": "consents/terms/drafts"
+			"path": "staff/terms"
 		},
 		{
 			"method": "POST",
 			"api": "member",
-			"path": "consents/terms/drafts/00000000-0000-5000-8000-000000000001/revisions"
+			"path": "staff/terms/00000000-0000-5000-8000-000000000001/revisions"
 		},
 		{
 			"method": "POST",
 			"api": "member",
-			"path": "consents/terms/drafts/00000000-0000-5000-8000-000000000001/decision"
+			"path": "staff/terms/00000000-0000-5000-8000-000000000001/decision"
 		},
 		{
 			"method": "POST",

@@ -421,12 +421,12 @@ export class DawneerClient {
 
 	/** Every terms version the member service published, the latest effective date first (announced ones too). */
 	termsVersions(): Promise<ConsentTerms[]> {
-		return this.call("consents/terms/versions", {}, "member");
+		return this.call("terms/versions", {}, "member");
 	}
 
 	/** Every terms draft, newest first, with its latest revision and decision. */
 	termsDrafts(): Promise<TermsDraft[]> {
-		return this.call("consents/terms/drafts", {}, "member");
+		return this.call("staff/terms", {}, "member");
 	}
 
 	/** Members' reports waiting for a decision, oldest first. */
@@ -460,7 +460,7 @@ export class DawneerClient {
 	/** Starts a draft with its first revision. */
 	newTermsDraft(version: ConsentTerms): Promise<TermsDraft> {
 		return this.call(
-			"consents/terms/drafts",
+			"staff/terms",
 			{ method: "POST", body: JSON.stringify(version) },
 			"member",
 		);
@@ -472,7 +472,7 @@ export class DawneerClient {
 		version: ConsentTerms,
 	): Promise<TermsDraft> {
 		return this.call(
-			`consents/terms/drafts/${encodeURIComponent(draftId)}/revisions`,
+			`staff/terms/${encodeURIComponent(draftId)}/revisions`,
 			{ method: "POST", body: JSON.stringify(version) },
 			"member",
 		);
@@ -484,7 +484,7 @@ export class DawneerClient {
 		decision: TermsDecision,
 	): Promise<TermsDraft> {
 		return this.call(
-			`consents/terms/drafts/${encodeURIComponent(draftId)}/decision`,
+			`staff/terms/${encodeURIComponent(draftId)}/decision`,
 			{ method: "POST", body: JSON.stringify(decision) },
 			"member",
 		);

@@ -56,7 +56,7 @@ async fn members(tokens: &[(&str, Uuid)], office: Uuid, brokers: &[Uuid]) -> Moc
     title_deeds(&server, (true, false), 5).await;
     for (token, member) in tokens {
         Mock::given(method("GET"))
-            .and(path("/v1/members/me/id"))
+            .and(path("/v1/me/id"))
             .and(with_header(
                 "authorization",
                 format!("Bearer {token}").as_str(),
@@ -259,13 +259,13 @@ async fn a_member_suspended_between_two_writes_is_refused_the_second() -> TestRe
         // The member service names them once; from then on they are suspended.
         let members = members(&[], office, &[broker]).await;
         Mock::given(method("GET"))
-            .and(path("/v1/members/me/id"))
+            .and(path("/v1/me/id"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({ "member_id": broker })))
             .up_to_n_times(1)
             .mount(&members)
             .await;
         Mock::given(method("GET"))
-            .and(path("/v1/members/me/id"))
+            .and(path("/v1/me/id"))
             .respond_with(ResponseTemplate::new(403).set_body_json(json!({ "code": "suspended" })))
             .mount(&members)
             .await;

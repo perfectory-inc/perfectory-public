@@ -453,6 +453,7 @@ async fn staff_decide_a_claim_once_and_end_an_earlier_representative_only_with_a
         .await?;
         let approved = "business_claim_approved".to_owned();
         assert_eq!(heard, [(first_id, approved.clone()), (trial, approved), (first_id, "business_claim_refused".to_owned())]);
+        assert!(rows::told_in_other_words(&rig.admin).await?.is_empty());
         // The audit names who decided, never the note.
         let noted: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM member.audit_event WHERE coalesce(after::text, '') LIKE '%합성%'",
@@ -763,6 +764,7 @@ async fn an_office_the_roster_does_not_have_yet_is_claimed_by_waiting_for_it() -
             .await?;
             assert_eq!(told, [(news.to_owned(), "roster".to_owned())]);
         }
+        assert!(rows::told_in_other_words(&rig.admin).await?.is_empty());
         assert_eq!(holders(&rig.admin, number).await?, [owner_id]);
         assert_eq!(holders(&rig.admin, theirs).await?, Vec::<Uuid>::new());
         // An office the roster has, under another name, is refused at once.

@@ -47,7 +47,7 @@
       "deal_request": {
         "required": ["third_party"],
         "offered": [],
-        "reason": "매수·매도 의뢰는 중개법인이나 새날로 넘긴다(받는 자는 판의 recipients). 의뢰 API 는 처리 첫 줄에 GET /v1/members/me/consents/actions/deal_request 로 남은 판을 묻고, 남았으면 그 답 그대로 403 consent_required 로 거절한다."
+        "reason": "매수·매도 의뢰는 중개법인이나 새날로 넘긴다(받는 자는 판의 recipients). 의뢰 API 는 처리 첫 줄에 GET /v1/me/consents/actions/deal_request 로 남은 판을 묻고, 남았으면 그 답 그대로 403 consent_required 로 거절한다."
       },
       "reason": "행동마다 동의해야 하는 약관 종류(required)와 같이 내놓는 선택 종류(offered): 한 곳. 회원 서비스가 이 지도로 막고, 화면은 회원 서비스에 행동의 판을 묻는다. 어느 행동에도 없는 종류는 동의 관리에서만 받는다."
     },
@@ -124,7 +124,7 @@
       "required": ["member_id", "identity_verified"],
       "properties": {
         "member_id": { "description": "회원 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
-        "identity_verified": { "description": "본인인증을 가졌나. false 면 옛 공짱에서 CI 없이 가져온 회원이고, 웹이 다음 로그인 때 본인인증(POST /v1/members/me/identity)을 한 번 받는다.", "type": "boolean", "x-member": { "pii": "none" } }
+        "identity_verified": { "description": "본인인증을 가졌나. false 면 옛 공짱에서 CI 없이 가져온 회원이고, 웹이 다음 로그인 때 본인인증(POST /v1/me/identity)을 한 번 받는다.", "type": "boolean", "x-member": { "pii": "none" } }
       }
     },
     "NewMember": {
@@ -136,7 +136,7 @@
       "properties": {
         "kind": { "description": "회원 종류: 개인 또는 법인.", "enum": ["person", "company"], "x-member": { "pii": "none" } },
         "consents": { "description": "동의한 지금의 판 id: 가입(x-member.consents.membership)의 필수 판 전부와, 고른 선택 판. 가입과 같은 트랜잭션에 동의로 남는다. 필수 판이 빠지면 403 consent_required.", "type": "array", "items": { "type": "string", "minLength": 1, "maxLength": 63 }, "maxItems": 16, "x-member": { "pii": "none" } },
-        "identity_token": { "description": "본인인증 결과 토큰(필수, 한 사람은 한 회원) \"<handle>.<web_transaction_id>\": 본인인증 시작(POST /v1/members/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 받은 값은 모두 회원의 열쇠로 잠가 두고, 이름과 휴대폰 번호는 이 회원의 연락처가 된다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
+        "identity_token": { "description": "본인인증 결과 토큰(필수, 한 사람은 한 회원) \"<handle>.<web_transaction_id>\": 본인인증 시작(POST /v1/me/identity-verifications)이 준 handle 과 본인인증 창이 돌려준 web_transaction_id. 회원 서비스가 본인인증 기관(NICE)에 서버끼리 물어 받은 값은 모두 회원의 열쇠로 잠가 두고, 이름과 휴대폰 번호는 이 회원의 연락처가 된다. 한 사람은 한 회원: 그 본인인증의 회원이 이미 있으면 새 회원을 만들지 않고 이 로그인 수단을 그 회원에 붙인다.", "type": "string", "minLength": 1, "maxLength": 4096, "x-member": { "pii": "identity" } }
       }
     },
     "Interest": {
@@ -146,7 +146,7 @@
       "required": ["target_kind", "target_id", "since"],
       "properties": {
         "target_kind": { "description": "대상 종류: 매물, 필지, 경매, 제조업체, 산업단지.", "enum": ["listing", "parcel", "court_auction", "manufacturer", "industrial_complex"], "x-member": { "pii": "none" } },
-        "target_id": { "description": "대상 id: 매물은 listing_id, 필지는 PNU 처럼 대상 도메인의 id. 64자까지.", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
+        "target_id": { "description": "대상 id: 매물은 listing_id, 필지는 place_id(PNU 는 지번이 바뀌면 달라져 받지 않는다)처럼 대상 도메인의 id. 64자까지.", "type": "string", "minLength": 1, "maxLength": 64, "x-member": { "pii": "none" } },
         "since": { "description": "관심을 둔 때.", "type": "string", "format": "date-time", "x-member": { "pii": "none" } }
       }
     },

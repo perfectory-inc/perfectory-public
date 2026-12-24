@@ -44,7 +44,7 @@ https://{$API_HOST} {
 		header Location /v1/places/e2e-place
 		respond 303
 	}
-	@member path /v1/me/* /v1/members* /v1/organizations* /v1/invites* /v1/consents* /v1/sign-in* /v1/staff*
+	@member path /v1/me /v1/me/* /v1/members* /v1/organizations* /v1/invites* /v1/terms* /v1/sign-in* /v1/staff*
 	handle @member {
 		reverse_proxy member-api:8080
 	}

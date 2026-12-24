@@ -7,7 +7,7 @@ last_reviewed: 2026-12-22
 
 # foundation-member-api
 
-API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는 로그인한 회원 자신 `GET /v1/members/me`, 그 사람의 소속 `GET /v1/me/memberships` 입니다. 경로마다 문(누가 부르나)이 `src/routes.rs` 한 표에 있고, 문·오류·기록은 공통 껍데기(`crates/technical/service-shell`)가 합니다. 거절은 모두 `application/problem+json` 이고 `code` 로 가릅니다(`src/refusal.rs`). 매물 서비스만 묻는 소속·사업자 상태 경로는 그 서비스의 비밀(`..._LISTING_CALLER`)로만 열리고 공개 문서에는 없습니다.
+API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는 로그인한 회원 자신 `GET /v1/me`, 그 사람의 소속 `GET /v1/me/memberships` 입니다. 경로마다 문(누가 부르나)이 `src/routes.rs` 한 표에 있고, 문·오류·기록은 공통 껍데기(`crates/technical/service-shell`)가 합니다. 거절은 모두 `application/problem+json` 이고 `code` 로 가릅니다(`src/refusal.rs`). 매물 서비스만 묻는 소속·사업자 상태 경로는 그 서비스의 비밀(`..._LISTING_CALLER`)로만 열리고 공개 문서에는 없습니다.
 
 - 자원 정본: [`config/member.contract.json`](../../config/member.contract.json) — 속성마다 개인정보 등급(`x-member.pii`)이 있고, 개인정보는 `Contact` 에만 있습니다.
 - 계약 문서: [`generated/openapi/member.v1.json`](../../generated/openapi/member.v1.json) — `cargo run -p foundation-member-api --bin export-member-openapi -- generated/openapi/member.v1.json`
@@ -19,7 +19,7 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 - 초대 코드(8자, `x-member.invites.days` 동안): 대표가 만들고, 코드를 가진 사람이 바로 들어옵니다. 명부에 그 이름이 있으면 명부의 직위로, 없으면 중개보조원으로 시작합니다. 틀린 코드도 실패에 셉니다.
 - 함께하는 사람: 대표가 직위를 정하고 내보냅니다. 명부와 달라도 막지 않고, 누가 언제 했는지 새 판(`member.membership_version`)과 감사 기록에 남습니다.
 - 서류(등록증·위임장·인감증명서·등기부): 올리면 주민번호 뒤 6자리를 칠한 그림만 남깁니다(`src/papers.rs`). 읽은 값은 읽을 때마다 한 줄(`member.document_reading`)에 회원의 열쇠로 잠가 두고, 서류를 지우면 함께 지워집니다. 위임장과 인감증명서는 낸 사람이 진짜라고 확인해야 받고, 그 확인(`member.paper_statement`)은 서류가 지워진 뒤에도 회원이 있는 동안 남습니다.
-- **본인인증은 한 사람에 한 번입니다.** 받은 값은 모두 회원의 열쇠로 잠가 할 때마다 한 줄(`member.identity_record`)로 남기고, 이름과 휴대폰 번호는 회원의 연락처(`member.contact_version`)가 됩니다. 이름이 있는 곳은 거기 하나입니다. 사업자·중개사 신청과 합류는 적은 이름을 그 이름과 견줍니다(`identity::name_is`). 이름이나 번호를 바꿨거나(`name_differs`) 본인인증한 이름이 없는 회원(`not_verified`)만 `POST /v1/members/me/identity` 로 다시 합니다. 사장의 시험 회원(`synthetic_member.kind = temporary`)은 표시가 본인인증을 대신합니다(`load` 는 아닙니다). 국세청·명부·직원 확인은 똑같이 합니다.
+- **본인인증은 한 사람에 한 번입니다.** 받은 값은 모두 회원의 열쇠로 잠가 할 때마다 한 줄(`member.identity_record`)로 남기고, 이름과 휴대폰 번호는 회원의 연락처(`member.contact_version`)가 됩니다. 이름이 있는 곳은 거기 하나입니다. 사업자·중개사 신청과 합류는 적은 이름을 그 이름과 견줍니다(`identity::name_is`). 이름이나 번호를 바꿨거나(`name_differs`) 본인인증한 이름이 없는 회원(`not_verified`)만 `POST /v1/me/identity` 로 다시 합니다. 사장의 시험 회원(`synthetic_member.kind = temporary`)은 표시가 본인인증을 대신합니다(`load` 는 아닙니다). 국세청·명부·직원 확인은 똑같이 합니다.
 - **로그인할 이메일과 비밀번호는 본인인증한 사람이 정합니다**(`src/account.rs`). 가입, 아이디 찾기, 비밀번호 다시 정하기, 이메일 바꾸기가 한 길입니다: 본인인증(`POST /v1/sign-in/identity`)을 끝내면(`…/finish`) 그 CI 의 회원을 찾거나 동의한 판으로 새로 만들고, 10분짜리 증거로 둘을 정합니다(`POST /v1/sign-in/password/new`). 증거는 시작한 브라우저에서만 쓰입니다. 이메일 하나는 한 회원의 것이고(`member.member.sign_in_email`), 비밀번호는 Zitadel 이 갖습니다. Zitadel 은 회원을 번호로만 압니다. 회원에게 메일은 보내지 않습니다.
 - 거절은 회원마다 하루 상한(계약 `x-member.claims`)에 세고 감사 기록에 남습니다. 본인인증 어댑터가 없으면 가입과 본인인증 다시 하기만 503 입니다.
 - 헬스: `/healthz`
@@ -30,12 +30,12 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 
 | 단계 | 하는 곳 |
 | :--- | :--- |
-| 새 판 작성 | 더니어에서 직원이 초안을 씁니다(`POST /v1/consents/terms/drafts`). 고칠 때마다 개정이 하나씩 쌓이고 앞 개정은 남습니다(`…/revisions`) |
+| 새 판 작성 | 더니어에서 직원이 초안을 씁니다(`POST /v1/staff/terms`). 고칠 때마다 개정이 하나씩 쌓이고 앞 개정은 남습니다(`…/revisions`) |
 | 검토·승인 | 직원이 승인합니다(`…/decision`). 직원이 한 명이라 그 개정을 쓴 사람도 승인합니다(사장 12-21). `【확인 필요】`·법률 검토 전 표시가 남은 판은 승인되지 않습니다. 철회하면 초안이 끝납니다 |
-| 시행일 예약 | 판의 `effective_from`(오늘 이후만). 승인 즉시 게시되어 시행일 전에는 `GET /v1/consents/terms/versions` 에 예정 판으로 보입니다(변경 공지: 7일 전, 중대한 변경은 30일 전) |
-| 게시 | 시행일이 되면 그 종류의 지금 판(`GET /v1/consents/terms`). 게시된 판·개정·결정은 고치거나 지울 수 없습니다(DB 트리거가 거절), 바꾸려면 새 초안과 새 `terms_id` |
-| 동의 | 회원의 동의·철회는 판 id 에 쌓입니다(`member.consent`, 덧붙이기만). 필수 종류는 탈퇴로만 끝납니다 |
-| 다시 묻기 | `major: true` 판은 옛 판의 동의를 잇지 않아 `GET /v1/members/me/consents/pending` 이 다음 로그인 때 묻습니다. 가벼운 변경은 바로 앞 판의 답을 잇습니다. 제3자 제공 판은 언제나 중대한 변경입니다 |
+| 시행일 예약 | 판의 `effective_from`(오늘 이후만). 승인 즉시 게시되어 시행일 전에는 `GET /v1/terms/versions` 에 예정 판으로 보입니다(변경 공지: 7일 전, 중대한 변경은 30일 전) |
+| 게시 | 시행일이 되면 그 종류의 지금 판(`GET /v1/terms`). 게시된 판·개정·결정은 고치거나 지울 수 없습니다(DB 트리거가 거절), 바꾸려면 새 초안과 새 `terms_id` |
+| 동의 | 회원의 동의·철회는 판 id 에 쌓이고(`member.consent`, 덧붙이기만), 지금의 답은 한 줄(`member.consent_answer`)입니다. 필수 종류는 탈퇴로만 끝납니다 |
+| 다시 묻기 | `major: true` 판은 옛 판의 동의를 잇지 않아 `GET /v1/me/consents/actions/membership` 이 다음 로그인 때 묻습니다. 가벼운 변경은 바로 앞 판의 답을 잇습니다. 제3자 제공 판은 언제나 중대한 변경입니다 |
 | 기록 | 초안·개정·승인·철회는 감사 기록(`terms.draft`·`terms.revise`·`terms.approve`·`terms.withdraw`)에 남습니다 |
 
 - 권한: 직원 프로젝트의 토큰(`FOUNDATION_PLATFORM_MEMBER_API_STAFF_AUDIENCE`, 회원 토큰과 따로 검증)이 계약 `x-member.terms_staff` 역할을 가질 때만. 더니어가 직원 세션의 토큰을 API 엣지로 옮깁니다.
@@ -54,7 +54,7 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 
 ## 탈퇴
 
-`DELETE /v1/members/me` 가 지우기 원장(감사 버킷)에 탈퇴를, `member.member_version` 에 탈퇴 판을 남기면 그 회원은 바로 없는 사람입니다. 정보는 `config/privacy-retention.contract.json` 의 `after_leave_days` 동안 두었다가 매일 도는 지우기 실행(`orchestration/foundation_dagster/privacy.py`)이 지웁니다.
+`DELETE /v1/me` 가 지우기 원장(감사 버킷)에 탈퇴를, `member.member_version` 에 탈퇴 판을 남기면 그 회원은 바로 없는 사람입니다. 정보는 `config/privacy-retention.contract.json` 의 `after_leave_days` 동안 두었다가 매일 도는 지우기 실행(`orchestration/foundation_dagster/privacy.py`)이 지웁니다.
 
 - 두는 동안은 손님 화면과 직원 화면 어디에도 보이지 않아야 합니다. 새 조회는 `member.acting_member` 를 쓰거나 `left_at IS NULL` 을 겁니다. 소속은 `…_membership_current` 뷰가 이미 뺍니다.
 - 그동안 같은 사람은 새 회원으로 가입하지 못합니다(`409` `leaving`). 본인인증과 로그인이 아직 그 회원의 것입니다. 로그인은 그대로 되고, 언제까지 돌아올 수 있는지(`GET /v1/me/standing`)를 듣습니다. 본인확인을 하고 돌아오는 길은 `POST /v1/me/return` 하나이고, 지우기가 시작된 뒤에는 `409` `erasing` 입니다. 닫힌 매물과 지운 인감증명서는 돌아오지 않고, 정지는 그대로 이어집니다.

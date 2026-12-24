@@ -34,12 +34,12 @@ use wiremock::MockServer;
 const PUBLIC: [(&str, &str); 4] = [
     ("/healthz", "the load balancer's and the deployment's check"),
     (
-        "/v1/consents/actions/{action}",
+        "/v1/terms/actions/{action}",
         "the terms a sign-up shows before there is a member",
     ),
-    ("/v1/consents/terms", "the terms in force, published by law"),
+    ("/v1/terms", "the terms in force, published by law"),
     (
-        "/v1/consents/terms/versions",
+        "/v1/terms/versions",
         "the terms' earlier versions, published by law",
     ),
 ];
@@ -247,7 +247,7 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
         let staff = token(&issuer.uri(), STAFF, "staff-sub", &["Operator"])?;
         // The same staff member's token once the role was taken: Zitadel's next one names none.
         let former = token(&issuer.uri(), STAFF, "staff-sub", &[])?;
-        let (me, standing) = ("/v1/members/me/id", "/v1/me/standing");
+        let (me, standing) = ("/v1/me/id", "/v1/me/standing");
         let suspension = format!("/v1/staff/members/{member_id}/suspension");
         let end = format!("{suspension}/end");
         let until = "2126-01-01T00:00:00Z";
@@ -256,7 +256,7 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
 
         assert_eq!(ask(&app, Method::GET, me, &theirs, None).await?.0, 200);
         // No agency is set up here, and a screen hears so before anyone starts: signed up or not.
-        for terms in ["/v1/consents/actions/membership", "/v1/members/me/consents/actions/membership"] {
+        for terms in ["/v1/terms/actions/membership", "/v1/me/consents/actions/membership"] {
             let (status, terms) = ask(&app, Method::GET, terms, &theirs, None).await?;
             assert_eq!((status, &terms["identity_ready"]), (200, &json!(false)));
         }
@@ -277,14 +277,14 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
         let memberships = format!("/v1/staff/members/{member_id}/memberships");
         let (_, seen) = ask(&app, Method::GET, &memberships, &office, None).await?;
         assert_eq!(seen["suspension"], theirs_now, "staff see it on the member's page");
-        for path in [me, "/v1/me/memberships", "/v1/me/claims", "/v1/members/me/notifications/unread"] {
+        for path in [me, "/v1/me/memberships", "/v1/me/claims", "/v1/me/notifications/unread"] {
             let (status, refused) = ask(&app, Method::GET, path, &theirs, None).await?;
             assert_eq!((status, &refused["code"]), (403, &json!("suspended")), "{path}");
         }
         // They see why and until when, never the note, and what is theirs to see and to end.
         let (_, hears) = ask(&app, Method::GET, standing, &theirs, None).await?;
         assert_eq!(hears, json!({ "state": "suspended", "identity_verified": false, "suspension": theirs_now, "may_return_until": null }));
-        for path in ["/v1/members/me", "/v1/members/me/consents"] {
+        for path in ["/v1/me", "/v1/me/consents"] {
             assert_eq!(ask(&app, Method::GET, path, &theirs, None).await?.0, 200, "{path}");
         }
 
@@ -333,7 +333,7 @@ async fn who_left_signs_in_hears_until_when_and_comes_back_as_the_same_person_al
         let (app, member_id, theirs) = service(&admin, &issuer, Some(Arc::new(Agency))).await?;
         verified(&admin, member_id, None).await?;
         let stranger = token(&issuer.uri(), MEMBERS, "stranger-sub", &[])?;
-        let (me, standing) = ("/v1/members/me", "/v1/me/standing");
+        let (me, standing) = ("/v1/me", "/v1/me/standing");
         let state = |who: String| {
             let app = app.clone();
             async move {
@@ -363,7 +363,7 @@ async fn who_left_signs_in_hears_until_when_and_comes_back_as_the_same_person_al
 
         assert_eq!(ask(&app, Method::DELETE, me, &theirs, None).await?.0, 202);
         assert_eq!(state(theirs.clone()).await?, (json!("left"), true));
-        for path in [me, "/v1/members/me/id", "/v1/members/me/interests"] {
+        for path in [me, "/v1/me/id", "/v1/me/interests"] {
             let (status, refused) = ask(&app, Method::GET, path, &theirs, None).await?;
             assert_eq!((status, &refused["code"]), (403, &json!("left")), "{path}");
         }

@@ -449,8 +449,8 @@
     },
     {
       "source_policy_id": "gongzzang.api_proxy.my_info",
-      "edge_path": "/api/proxy/members/me",
-      "target_path": "members/me",
+      "edge_path": "/api/proxy/me",
+      "target_path": "me",
       "target_path_kind": "exact",
       "methods": ["GET"],
       "exposure_class": "authenticated_user",

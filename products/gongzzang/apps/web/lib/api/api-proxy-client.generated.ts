@@ -120,7 +120,7 @@ export const API_PROXY_CLIENT_OPERATIONS = {
   },
   myInfo: {
     sourcePolicyId: "gongzzang.api_proxy.my_info",
-    targetPath: "members/me",
+    targetPath: "me",
     methods: ["GET"],
   },
   myClaims: {
@@ -338,8 +338,8 @@ export const apiProxyClient = {
     getJson: <T>(options?: ApiProxyRequestOptions) => api.get("me/memberships", options).json<T>(),
   },
   myInfo: {
-    get: (options?: ApiProxyRequestOptions) => api.get("members/me", options),
-    getJson: <T>(options?: ApiProxyRequestOptions) => api.get("members/me", options).json<T>(),
+    get: (options?: ApiProxyRequestOptions) => api.get("me", options),
+    getJson: <T>(options?: ApiProxyRequestOptions) => api.get("me", options).json<T>(),
   },
   myClaims: {
     get: (options?: ApiProxyRequestOptions) => api.get("me/claims", options),

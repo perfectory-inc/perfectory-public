@@ -11,7 +11,7 @@
 //! Consents are not moved: the sign-up asks again. Their offices follow without verifying again (see
 //! [`import_offices`]), the old listings they wrote become theirs (see [`crate::import_listings`]), and their document
 //! photos come too (see [`crate::import_documents`]). A later run appends what changed, and records a leaving
-//! (in the erasure ledger first, as `DELETE /v1/members/me` does) for a member the old service no longer holds as
+//! (in the erasure ledger first, as `DELETE /v1/me` does) for a member the old service no longer holds as
 //! active. Then every member is read back and compared with the copy. Only counts leave the command.
 
 use std::collections::{BTreeMap, BTreeSet};

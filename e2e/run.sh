@@ -191,7 +191,7 @@ while read -r host path; do
 done <<EOF
 $ISSUER_HOST /.well-known/openid-configuration
 $ISSUER_HOST /ui/v2/login/ready
-$API_HOST /v1/consents/terms
+$API_HOST /v1/terms
 $API_HOST /v1/listings/queryables
 $WEB_HOST /login
 $CONSOLE_HOST /

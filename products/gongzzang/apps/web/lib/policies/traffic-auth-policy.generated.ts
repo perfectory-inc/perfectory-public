@@ -455,7 +455,7 @@ export const GENERATED_API_PROXY_ROUTE_POLICIES: readonly GeneratedApiProxyRoute
   },
   {
     kind: "exact",
-    targetPath: "members/me",
+    targetPath: "me",
     methods: ["GET"],
     exposureClass: "authenticated_user",
     requiredRoles: [],

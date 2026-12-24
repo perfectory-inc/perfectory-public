@@ -11,7 +11,7 @@ export const MY_CONTACT_KEY = ["members", "me", "contact"] as const;
 
 const NO_CONTACT: MyContact = { name: null, phone: null, email: null };
 
-/** `GET /members/me` 가운데 화면이 보여 주는 연락처. */
+/** `GET /me` 가운데 화면이 보여 주는 연락처. */
 export async function fetchMyContact(): Promise<MyContact> {
   return (await apiProxyClient.myInfo.getJson<Schemas["Member"]>()).contact ?? NO_CONTACT;
 }

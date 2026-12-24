@@ -154,7 +154,7 @@ async fn async_main() -> Result<(), StartupError> {
         .merge(
             Router::new()
                 .route("/me/return", post(pass_signed_in))
-                .route("/members/me", get(pass_signed_in))
+                .route("/me", get(pass_signed_in))
                 .with_state(member_api),
         )
         .layer(middleware::from_fn_with_state(

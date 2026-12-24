@@ -120,24 +120,14 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
 /// which staff check and decide; and customers' mail to the inquiry address, read alone. The member
 /// API checks the staff roles and the two-person rule; this list only narrows what a signed-in browser can ask for.
 const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
-    (
-        Method::GET,
-        &[Literal("consents"), Literal("terms"), Literal("versions")],
-    ),
-    (
-        Method::GET,
-        &[Literal("consents"), Literal("terms"), Literal("drafts")],
-    ),
-    (
-        Method::POST,
-        &[Literal("consents"), Literal("terms"), Literal("drafts")],
-    ),
+    (Method::GET, &[Literal("terms"), Literal("versions")]),
+    (Method::GET, &[Literal("staff"), Literal("terms")]),
+    (Method::POST, &[Literal("staff"), Literal("terms")]),
     (
         Method::POST,
         &[
-            Literal("consents"),
+            Literal("staff"),
             Literal("terms"),
-            Literal("drafts"),
             Uuid,
             OneOf(&["revisions", "decision"]),
         ],
@@ -462,22 +452,22 @@ mod tests {
     /// DW-2: the cut-over tab called a route this list did not hold, and the relay answered 404.
     #[test]
     fn staff_read_versions_and_write_drafts() {
-        assert!(member_allowed(&Method::GET, "consents/terms/versions"));
-        assert!(member_allowed(&Method::GET, "consents/terms/drafts"));
-        assert!(member_allowed(&Method::POST, "consents/terms/drafts"));
-        let draft = "consents/terms/drafts/01937c00-0000-7000-8000-000000000001";
+        assert!(member_allowed(&Method::GET, "terms/versions"));
+        assert!(member_allowed(&Method::GET, "staff/terms"));
+        assert!(member_allowed(&Method::POST, "staff/terms"));
+        let draft = "staff/terms/01937c00-0000-7000-8000-000000000001";
         assert!(member_allowed(&Method::POST, &format!("{draft}/revisions")));
         assert!(member_allowed(&Method::POST, &format!("{draft}/decision")));
         assert!(
-            !member_allowed(&Method::POST, "consents/terms/versions"),
+            !member_allowed(&Method::POST, "terms/versions"),
             "versions are published only by approving a draft"
         );
         assert!(
-            !member_allowed(&Method::POST, "consents/terms/drafts/not-a-uuid/decision"),
+            !member_allowed(&Method::POST, "staff/terms/not-a-uuid/decision"),
             "a draft is named by its id"
         );
         assert!(
-            !member_allowed(&Method::GET, "members/me"),
+            !member_allowed(&Method::GET, "me"),
             "a member's own routes are not the console's"
         );
         let member = "00000000-0000-5000-8000-000000000001";

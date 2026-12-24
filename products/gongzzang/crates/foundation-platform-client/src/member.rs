@@ -332,7 +332,7 @@ impl MemberApiClient {
             .send(Call {
                 operation: "member_id",
                 method: Method::GET,
-                path: "v1/members/me/id",
+                path: "v1/me/id",
                 query: &[],
                 token,
                 body: None,
@@ -384,7 +384,7 @@ impl MemberApiClient {
             .send(Call {
                 operation: "record_identity",
                 method: Method::POST,
-                path: "v1/members/me/identity",
+                path: "v1/me/identity",
                 query: &[],
                 token,
                 body: Some(&body),
@@ -421,7 +421,7 @@ impl MemberApiClient {
             .send(Call {
                 operation: "start_identity_verification",
                 method: Method::POST,
-                path: "v1/members/me/identity-verifications",
+                path: "v1/me/identity-verifications",
                 query: &[],
                 token,
                 body: Some(&body),
@@ -461,7 +461,7 @@ impl MemberApiClient {
             .send(Call {
                 operation: "sign_up",
                 method: Method::POST,
-                path: "v1/members/me",
+                path: "v1/me",
                 query: &[],
                 token,
                 body: Some(&body),
@@ -498,7 +498,7 @@ impl MemberApiClient {
             .send(Call {
                 operation: "interests",
                 method: Method::GET,
-                path: "v1/members/me/interests",
+                path: "v1/me/interests",
                 query: &query,
                 token,
                 body: None,
@@ -509,7 +509,7 @@ impl MemberApiClient {
     }
 
     fn interest_path(target_kind: &str, target_id: &str) -> Result<String, MemberApiError> {
-        let mut url = reqwest::Url::parse("http://member.invalid/v1/members/me/interests/")
+        let mut url = reqwest::Url::parse("http://member.invalid/v1/me/interests/")
             .map_err(|error| MemberApiError::Decode(error.to_string()))?;
         url.path_segments_mut()
             .map_err(|()| MemberApiError::Decode("no path".to_owned()))?
@@ -591,7 +591,7 @@ impl MemberApiClient {
             .send(Call {
                 operation: "notifications",
                 method: Method::GET,
-                path: "v1/members/me/notifications",
+                path: "v1/me/notifications",
                 query: &query,
                 token,
                 body: None,
@@ -614,7 +614,7 @@ impl MemberApiClient {
             .send(Call {
                 operation: "unread",
                 method: Method::GET,
-                path: "v1/members/me/notifications/unread",
+                path: "v1/me/notifications/unread",
                 query: &[],
                 token,
                 body: None,
@@ -630,7 +630,7 @@ impl MemberApiClient {
     /// The call failed or was refused.
     pub async fn read(&self, token: &str, notification_id: &str) -> Result<bool, MemberApiError> {
         let id = uuid_segment(notification_id)?;
-        let path = format!("v1/members/me/notifications/{id}/read");
+        let path = format!("v1/me/notifications/{id}/read");
         let response = self
             .send(Call {
                 operation: "read",
@@ -666,7 +666,7 @@ impl MemberApiClient {
             .send(Call {
                 operation: "read_all",
                 method: Method::POST,
-                path: "v1/members/me/notifications/read",
+                path: "v1/me/notifications/read",
                 query: &query,
                 token,
                 body: None,
@@ -727,7 +727,7 @@ mod tests {
             MemberApiClient::interest_path("listing", "a/b?c")
                 .ok()
                 .as_deref(),
-            Some("v1/members/me/interests/listing/a%2Fb%3Fc")
+            Some("v1/me/interests/listing/a%2Fb%3Fc")
         );
         assert!(uuid_segment("0193b8e0-0000-7000-8000-000000000001").is_ok());
         assert!(uuid_segment("../me").is_err());
