@@ -316,6 +316,7 @@ fn table_contract(snake: &str, named: &[&str]) -> LakehouseTableContract {
             key: &["mgmt_key"],
             newest_first: &["vintage", "ingested_at_utc"],
             removal_column: Some(REMOVAL),
+            not_content: &[],
             keep_ties: true,
         }),
         columns: Box::leak(columns.into_boxed_slice()),

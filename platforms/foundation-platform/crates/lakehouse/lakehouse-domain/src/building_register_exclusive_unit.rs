@@ -120,6 +120,7 @@ pub const SILVER_BUILDING_REGISTER_EXCLUSIVE_UNIT: LakehouseTableContract =
             key: &["mgmt_key"],
             newest_first: &["vintage", "ingested_at_utc"],
             removal_column: Some("row_state"),
+            not_content: &[],
             keep_ties: true,
         }),
         columns: COLUMNS,

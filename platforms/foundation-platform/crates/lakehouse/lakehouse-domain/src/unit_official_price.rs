@@ -37,6 +37,7 @@ pub const SILVER_UNIT_OFFICIAL_PRICE_VERSIONS: LakehouseTableContract = Lakehous
         key: &["mgm_bldrgst_pk", "base_date"],
         newest_first: &["vintage", "ingested_at_utc"],
         removal_column: Some("row_state"),
+        not_content: &[],
         keep_ties: false,
     }),
     columns: &[

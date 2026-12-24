@@ -78,21 +78,21 @@ pub fn table_key(contract: &LakehouseTableContract) -> anyhow::Result<Vec<&'stat
         .to_vec())
 }
 
-/// Every column but the key, the load's own and `excluded`: what a change is.
+/// Every column but the key, the load's own and those the contract names as `not_content`: what a change is.
 ///
 /// # Errors
 /// Refuses a table that keeps no versions per key.
-pub fn content_columns(
-    contract: &LakehouseTableContract,
-    excluded: &[&str],
-) -> anyhow::Result<Vec<&'static str>> {
+pub fn content_columns(contract: &LakehouseTableContract) -> anyhow::Result<Vec<&'static str>> {
     let key = table_key(contract)?;
+    let not_content = contract
+        .current_row_latest()
+        .map_or(&[][..], |latest| latest.not_content);
     Ok(contract
         .columns
         .iter()
         .map(|column| column.name)
         .filter(|name| {
-            !key.contains(name) && !is_load_column(contract, name) && !excluded.contains(name)
+            !key.contains(name) && !is_load_column(contract, name) && !not_content.contains(name)
         })
         .collect())
 }
@@ -497,7 +497,7 @@ fn removal_changes_in(
                 )
                 .replace("{key}", &key.join(", "))
                 .replace("{key_matches}", &same(&key))
-                .replace("{content_matches}", &same(&content_columns(contract, &[])?))
+                .replace("{content_matches}", &same(&content_columns(contract)?))
                 .replace("{complete}", if complete { "true" } else { "false" })
                 .replace("{columns}", &columns.join(", "))
                 .replace("{marker_columns}", &markers),

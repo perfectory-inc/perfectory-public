@@ -53,6 +53,7 @@ pub const SILVER_INDUSTRIAL_COMPLEX_NOTICE_DETAIL: LakehouseTableContract =
             key: DETAIL_KEY,
             newest_first: LATEST,
             removal_column: None,
+            not_content: &[],
             keep_ties: false,
         }),
         columns: with_load_columns!(
@@ -99,6 +100,7 @@ pub const SILVER_INDUSTRIAL_COMPLEX_NOTICE_ATTACHMENT: LakehouseTableContract =
             key: ATTACHMENT_KEY,
             newest_first: LATEST,
             removal_column: None,
+            not_content: &[],
             keep_ties: false,
         }),
         columns: with_load_columns!(
