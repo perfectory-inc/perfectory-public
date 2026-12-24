@@ -1,0 +1,323 @@
+//! Where a listing is: each parcel it names asked of the data API's `GET /v1/places:lookup`, the one lookup of the place
+//! registry, and written with it as its `place_id`.
+//!
+//! A write asks once, briefly ([`ON_WRITE`]): a parcel no place had is written with the reason `no_place_id`, and one
+//! not answered in time with `pending`. [`ask_again`] asks in the background for every listing whose newest version
+//! waits, and writes what it learns as its next version (`place`, by the service itself), what is out and what is being
+//! changed as they were. The resolution is the data API's: nothing here guesses a place.
+
+pub mod values;
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::{Duration, Instant},
+};
+
+use anyhow::Context as _;
+use foundation_shared_kernel::pnu::is_pnu;
+use futures_util::future::join_all;
+use reqwest::{header::LOCATION, redirect::Policy, StatusCode};
+use serde::{de::DeserializeOwned, Deserialize};
+use serde_json::{json, Value};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use crate::{
+    audit::Actor,
+    fields::{lines, lines_mut, Contract, Fields},
+    listing::store::{self, commit_in, Write},
+};
+
+/// How long a write waits: a lookup takes milliseconds, and a save does not wait on a slow one; the background asks again.
+const ON_WRITE: Duration = Duration::from_millis(300);
+/// How long the background waits for one answer.
+const IN_BACKGROUND: Duration = Duration::from_secs(5);
+/// How often a parcel no place had is asked for again: the registry grows.
+const NO_PLACE_AGAIN: Duration = Duration::from_hours(24);
+/// The most parcels one listing asks for at once; the others wait for a later round.
+const MOST_PARCELS: usize = 20;
+/// The most listings one background round asks for.
+const MOST_A_ROUND: usize = 100;
+/// The data API did not answer yet.
+const PENDING: &str = "pending";
+/// No place ever had the number.
+const NO_PLACE: &str = "no_place_id";
+
+/// The hosts and paths of the parcels' served documents.
+const CONNECTIONS: &str = include_str!("../../../config/r2-connections.contract.json");
+
+/// What the data API and the served documents say of a place.
+pub struct Places {
+    client: reqwest::Client,
+    data_api: String,
+    parcels: String,
+    buildings: String,
+}
+
+/// What the lookup answered for one parcel number.
+#[derive(Debug, Eq, PartialEq)]
+enum Found {
+    Place(String),
+    NoPlace,
+    NotNow,
+}
+
+impl Places {
+    /// The data API at `data_api`, and the served documents at `documents` (the edge contract's hosts when `None`).
+    ///
+    /// # Errors
+    /// The edge contract names no such gateway, or the HTTP client cannot be built.
+    pub fn new(data_api: &str, documents: Option<&str>) -> anyhow::Result<Self> {
+        #[derive(Deserialize)]
+        struct Connections {
+            parcel_by_pnu_gateway: Gateway,
+            building_by_pnu_gateway: Gateway,
+        }
+        #[derive(Deserialize)]
+        struct Gateway {
+            public_hostname: String,
+            request_path: RequestPath,
+        }
+        #[derive(Deserialize)]
+        struct RequestPath {
+            prefix: String,
+        }
+        let Connections {
+            parcel_by_pnu_gateway,
+            building_by_pnu_gateway,
+        } = serde_json::from_str(CONNECTIONS)
+            .context("config/r2-connections.contract.json names no by-PNU gateways")?;
+        let under = |gateway: Gateway| {
+            let host = documents.map_or_else(
+                || format!("https://{}", gateway.public_hostname),
+                |documents| documents.trim_end_matches('/').to_owned(),
+            );
+            format!("{host}{}", gateway.request_path.prefix)
+        };
+        Ok(Self {
+            // The lookup answers 303 with the place in Location: read, not followed.
+            client: reqwest::Client::builder()
+                .redirect(Policy::none())
+                .timeout(IN_BACKGROUND)
+                .user_agent("perfectory-listing-api")
+                .build()
+                .context("the places' client")?,
+            data_api: data_api.trim_end_matches('/').to_owned(),
+            parcels: under(parcel_by_pnu_gateway),
+            buildings: under(building_by_pnu_gateway),
+        })
+    }
+
+    async fn look_up(&self, pnu: &str, within: Duration) -> Found {
+        let asked = self
+            .client
+            .get(format!("{}/v1/places:lookup", self.data_api))
+            .query(&[("pnu", pnu)])
+            .timeout(within)
+            .send()
+            .await;
+        let response = match asked {
+            Ok(response) => response,
+            Err(error) => {
+                tracing::info!(%error, "the data API did not answer a place lookup in time");
+                return Found::NotNow;
+            }
+        };
+        match response.status() {
+            StatusCode::SEE_OTHER => response
+                .headers()
+                .get(LOCATION)
+                .and_then(|location| location.to_str().ok())
+                .and_then(|location| location.strip_prefix("/v1/places/"))
+                .filter(|place| !place.is_empty() && !place.contains('/'))
+                .map_or(Found::NotNow, |place| Found::Place(place.to_owned())),
+            StatusCode::NOT_FOUND => Found::NoPlace,
+            status => {
+                tracing::info!(%status, "the data API refused a place lookup");
+                Found::NotNow
+            }
+        }
+    }
+
+    /// The document at `url`; none when there is none (404).
+    async fn read<T: DeserializeOwned>(&self, url: &str) -> anyhow::Result<Option<T>> {
+        let answer = self.client.get(url).send().await?;
+        if answer.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        Ok(Some(answer.error_for_status()?.json().await?))
+    }
+}
+
+/// Writes the place of each parcel of `fields`, the one `before` gave it kept: an edit that moves nothing changes none.
+/// Without `places` every other waits for the background.
+pub async fn on_write(places: Option<&Places>, fields: &mut Fields, before: Option<&Fields>) {
+    place(places, ON_WRITE, fields, before).await;
+}
+
+async fn place(
+    places: Option<&Places>,
+    within: Duration,
+    fields: &mut Fields,
+    before: Option<&Fields>,
+) {
+    let mut known: BTreeMap<String, String> = before
+        .into_iter()
+        .flat_map(|before| lines(before, "parcels"))
+        .filter_map(|parcel| {
+            let text = |name: &str| parcel.get(name)?.as_str().map(str::to_owned);
+            Some((text("pnu")?, text("place_id")?))
+        })
+        .collect();
+    let unplaced: BTreeSet<String> = lines(fields, "parcels")
+        .filter_map(|parcel| parcel.get("pnu")?.as_str())
+        .filter(|pnu| is_pnu(pnu) && !known.contains_key(*pnu))
+        .map(str::to_owned)
+        .collect();
+    let mut nowhere = BTreeSet::new();
+    if let Some(places) = places {
+        let asked = unplaced.into_iter().take(MOST_PARCELS).map(|pnu| async {
+            let found = places.look_up(&pnu, within).await;
+            (pnu, found)
+        });
+        for (pnu, found) in join_all(asked).await {
+            match found {
+                Found::Place(place) => {
+                    known.insert(pnu, place);
+                }
+                Found::NoPlace => {
+                    nowhere.insert(pnu);
+                }
+                Found::NotNow => {}
+            }
+        }
+    }
+    for parcel in lines_mut(fields, "parcels") {
+        let pnu = parcel
+            .get("pnu")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        let (name, said) = match known.get(pnu) {
+            Some(place) => ("place_id", json!(place)),
+            None if nowhere.contains(pnu) => ("place_unresolved_reason", json!(NO_PLACE)),
+            None => ("place_unresolved_reason", json!(PENDING)),
+        };
+        parcel.remove("place_unresolved_reason");
+        parcel.insert(name.to_owned(), said);
+    }
+}
+
+/// Whether a parcel of `fields` is to be asked for now, last asked at `asked`.
+fn waits(fields: &Fields, asked: Option<Instant>) -> bool {
+    lines(fields, "parcels").any(|parcel| {
+        !parcel.contains_key("place_id")
+            && (parcel
+                .get("place_unresolved_reason")
+                .is_none_or(|reason| reason != NO_PLACE)
+                || asked.is_none_or(|at| at.elapsed() >= NO_PLACE_AGAIN))
+    })
+}
+
+/// Asks again for the listings whose newest version waits for a place, and writes what it learns.
+///
+/// The longest unasked go first. `asked` holds when each was last asked, across rounds. Answers how many got a new version.
+///
+/// # Errors
+/// The store refuses a read or a write.
+pub async fn ask_again(
+    pool: &PgPool,
+    contract: &Contract,
+    places: &Places,
+    asked: &mut BTreeMap<Uuid, Instant>,
+) -> anyhow::Result<usize> {
+    let mut waiting: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT l.listing_id FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) \
+         WHERE NOT (l.publication = 'closed' AND l.revision = 'none') \
+           AND v.body->'parcels' @? '$[*] ? (!exists(@.place_id))' ORDER BY l.listing_id",
+    )
+    .fetch_all(pool)
+    .await?;
+    waiting.sort_by_key(|listing_id| asked.get(listing_id).copied());
+    let (mut round, mut written) = (0, 0);
+    for listing_id in waiting {
+        if round == MOST_A_ROUND {
+            break;
+        }
+        let mut reads = pool.acquire().await?;
+        let listing = store::load(&mut reads, listing_id).await?;
+        drop(reads);
+        let Some(listing) =
+            listing.filter(|listing| waits(&listing.body, asked.get(&listing_id).copied()))
+        else {
+            continue;
+        };
+        round += 1;
+        asked.insert(listing_id, Instant::now());
+        let mut body = listing.body.clone();
+        place(Some(places), IN_BACKGROUND, &mut body, Some(&listing.body)).await;
+        if body == listing.body {
+            continue;
+        }
+        let mut tx = pool.begin().await?;
+        // Another write meanwhile placed it or moved it: the next round sees that version.
+        if store::load_to_write(&mut tx, listing_id).await?.as_ref() != Some(&listing) {
+            continue;
+        }
+        // Who reads a listing is told when a person changed it, so its `updated_at` stays.
+        let next = listing.next((listing.state.publication, listing.state.revision), body);
+        let write = Write {
+            action: "place",
+            actor: Some(Actor::System),
+            member: None,
+            written_as: "system",
+            reason: None,
+            beside: None,
+        };
+        commit_in(&mut tx, contract, Some(&listing), &next, None, &write).await?;
+        tx.commit().await?;
+        written += 1;
+    }
+    Ok(written)
+}
+
+/// [`ask_again`] every five minutes.
+pub(crate) async fn keep(state: crate::AppState) {
+    let Some(places) = state.places.clone() else {
+        return;
+    };
+    let mut every = tokio::time::interval(Duration::from_secs(300));
+    let mut asked = BTreeMap::new();
+    loop {
+        every.tick().await;
+        match ask_again(&state.pool, &state.contract, &places, &mut asked).await {
+            Ok(0) => {}
+            Ok(written) => tracing::info!(written, "waiting listings were placed"),
+            Err(error) => tracing::error!(
+                error = format!("{error:#}"),
+                "the waiting listings were not asked for again"
+            ),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Instant;
+
+    use serde_json::{json, Value};
+
+    use super::{waits, Fields};
+
+    #[test]
+    fn a_listing_waits_while_a_parcel_has_no_place_and_no_place_is_asked_daily() {
+        let fields = |parcels: Value| Fields::from_iter([("parcels".to_owned(), parcels)]);
+        let placed = fields(json!([{ "pnu": "1", "place_id": "p" }]));
+        assert!(!waits(&placed, None));
+        let pending = fields(json!([{ "pnu": "1", "place_id": "p" },
+            { "pnu": "2", "place_unresolved_reason": "pending" }]));
+        assert!(waits(&pending, Some(Instant::now())));
+        let nowhere = fields(json!([{ "pnu": "1", "place_unresolved_reason": "no_place_id" }]));
+        assert!(waits(&nowhere, None), "never asked in this process");
+        assert!(!waits(&nowhere, Some(Instant::now())), "asked today");
+    }
+}

@@ -8,32 +8,39 @@
 //! erasure run deletes a photo. The service's keys are the R2 credential vendor's, on the photo prefixes alone
 //! (`listing_api.photos` of the AWS contract), minted for an hour and asked again before they expire.
 
-// A refusal is the response itself, as the writes' (write.rs); the key forms are the naming contract's words, not
-// formatting arguments.
-#![allow(clippy::result_large_err, clippy::literal_string_with_formatting_args)]
+// The key forms are the naming contract's words, not formatting arguments.
+#![allow(clippy::literal_string_with_formatting_args)]
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use anyhow::{anyhow, bail, Context};
 use aws_credential_types::provider::{error::CredentialsError, future, ProvideCredentials};
 use aws_sdk_s3::{
     config::Credentials,
+    error::DisplayErrorContext,
+    operation::head_object::HeadObjectError,
     presigning::{PresignedRequest, PresigningConfig},
 };
-use axum::{
-    extract::{Path, State},
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    Json,
-};
+use axum::{extract::State as Shared, http::StatusCode};
+use chrono::{DateTime, Utc};
 use foundation_outbox::R2ObjectStorage;
 use foundation_shared_kernel::{MediaFormat, Sha256Hex};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use sqlx::PgPool;
+use service_shell::{Caller, Json, Member, Path, Problem};
+use sqlx::{PgConnection, PgPool};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::{write, AppState};
+use crate::{
+    fields::{schema, Fields},
+    refusal::Reason,
+    visible, Answer, AppState,
+};
 
 const NAMING: &str = include_str!("../../../config/naming.contract.json");
 /// The user metadata the PUT signs the hash in, which the confirm reads back.
@@ -93,9 +100,8 @@ impl Photos {
         endpoint: &str,
         credentials: impl ProvideCredentials + 'static,
     ) -> anyhow::Result<Self> {
-        let rules: Rules =
-            serde_json::from_value(crate::schema()?["x-listing"]["photo_upload"].clone())
-                .context("config/listing.contract.json has no x-listing.photo_upload")?;
+        let rules: Rules = serde_json::from_value(schema()?["x-listing"]["photo_upload"].clone())
+            .context("config/listing.contract.json has no x-listing.photo_upload")?;
         let naming: Value =
             serde_json::from_str(NAMING).context("config/naming.contract.json is not JSON")?;
         let form = |name: &str| {
@@ -263,13 +269,56 @@ impl ProvideCredentials for Vendor {
     }
 }
 
-/// `POST /v1/listings/photos`: what the file is.
-#[derive(Debug, Deserialize)]
+/// 올릴 사진 파일.
+#[derive(Debug, Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewUpload {
+    /// 파일 바이트의 SHA-256 (소문자 hex).
+    #[schema(pattern = "^[0-9a-f]{64}$")]
     sha256: String,
+    /// 파일 형식 (매물 계약의 `x-listing.photo_upload.media_types`).
     media_type: String,
+    /// 파일의 바이트 수. 매물 계약의 `x-listing.photo_upload.max_bytes` 까지.
+    #[schema(minimum = 1)]
     size_bytes: i64,
+}
+
+/// 사진 한 장을 올릴 곳.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PhotoUpload {
+    /// 올린 뒤 확인에 쓰는 번호.
+    upload_id: Uuid,
+    /// PUT 할 주소.
+    url: String,
+    /// PUT 에 그대로 실을 머리글.
+    headers: BTreeMap<String, String>,
+    /// `url` 이 끝나는 때.
+    expires_at: DateTime<Utc>,
+}
+
+/// 올린 사진.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct Photo {
+    /// 사진의 키. 매물의 `photos` 에 적는다.
+    key: String,
+}
+
+/// 부른 사람만 쓰는 사진 주소.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct SignedPhotos {
+    /// 매물의 `photos` 차례대로.
+    pub items: Vec<SignedPhoto>,
+    /// 주소가 끝나는 때.
+    pub expires_at: DateTime<Utc>,
+}
+
+/// 사진 하나의 주소.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct SignedPhoto {
+    /// 사진의 키.
+    pub key: String,
+    /// 받을 주소.
+    pub url: String,
 }
 
 /// Counts `upload_id` as one of `member`'s uploads of the day; `false`, counting nothing, once they asked for `most`.
@@ -307,307 +356,271 @@ pub async fn counted(
     Ok(true)
 }
 
-fn status(code: StatusCode, detail: &str) -> Response {
-    (code, Json(json!({ "detail": detail }))).into_response()
-}
-
-/// A photo the rules refuse: `reason` for the screen to say in its own words, `most` the rule's own number.
-fn refused(code: StatusCode, reason: &str, most: i64, detail: &str) -> Response {
-    let said = json!({ "detail": detail, "reason": reason, "most": most });
-    (code, Json(said)).into_response()
-}
-
-/// The photo store and the member calling, or the answer that ends the request.
-async fn member_call<'s>(
-    state: &'s AppState,
-    headers: &HeaderMap,
-) -> Result<(&'s Photos, Uuid), Response> {
-    let Some(photos) = state.photos.as_deref() else {
-        return Err(status(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "this service takes no photos",
-        ));
-    };
-    let Some(member) = write::member(state, headers).await? else {
-        return Err(status(StatusCode::FORBIDDEN, "only a member puts photos"));
-    };
-    Ok((photos, member))
-}
-
-fn failed(error: &impl std::fmt::Display, what: &str) -> Response {
-    tracing::error!(what, error = %error, "the photo store failed");
-    status(
-        StatusCode::SERVICE_UNAVAILABLE,
-        "the photo store did not answer",
-    )
-}
-
 /// A key form's fixed head, up to its first placeholder.
 fn head(form: &str) -> &str {
     form.split('{').next().unwrap_or(form)
 }
 
-/// The photos among `keys` (all when `None`) that the parcel edge may serve.
-///
-/// Those a version anyone sees names. The rule of what anyone sees is the store's one ([`crate::shown`], [`crate::Audience::Anyone`]); a
-/// listing seen by fewer has its photos signed for each who sees it (`GET /v1/listings/{id}/photos`).
+/// The photo store, or the answer when this service was given none.
+fn store(state: &AppState) -> Answer<&Photos> {
+    state
+        .photos
+        .as_deref()
+        .ok_or_else(|| Problem::unavailable(anyhow!("this service was given no photo store")))
+}
+
+/// The photo store did not do `what`.
+fn failed(what: &str, error: impl std::error::Error) -> Problem {
+    Problem::unavailable(anyhow!("{what}: {}", DisplayErrorContext(error)))
+}
+
+/// The photos among `keys` (all when `None`) that the parcel edge may serve: those a listing anyone sees names
+/// ([`visible::PUBLIC`]). A listing seen by fewer has its photos signed for each who sees it ([`signed`]).
 ///
 /// # Errors
 /// The store refuses the read.
 pub async fn shown_photos(
-    pool: &PgPool,
+    reads: &mut PgConnection,
     keys: Option<&[String]>,
-) -> anyhow::Result<BTreeSet<String>> {
-    let query = format!(
-        "SELECT DISTINCT photo FROM ({}) AS shown, \
-         jsonb_array_elements_text(coalesce(shown.attributes->'photos', '[]')) AS photo \
-         WHERE shown.attributes->>'visibility' = ANY($2) AND ($1::text[] IS NULL OR photo = ANY($1))",
-        crate::shown("listing.listing_version", "")
-    );
-    Ok(sqlx::query_scalar::<_, String>(&query)
-        .bind(keys)
-        .bind(crate::Audience::Anyone.visibilities())
-        .fetch_all(pool)
-        .await?
-        .into_iter()
-        .collect())
+) -> sqlx::Result<BTreeSet<String>> {
+    let shown: Vec<String> = sqlx::query_scalar(&format!(
+        "SELECT DISTINCT photo FROM listing.listing l, \
+         jsonb_array_elements_text(coalesce(l.body->'photos', '[]')) AS photo \
+         WHERE {} AND ($1::text[] IS NULL OR photo = ANY($1))",
+        visible::PUBLIC
+    ))
+    .bind(keys)
+    .fetch_all(reads)
+    .await?;
+    Ok(shown.into_iter().collect())
 }
 
-/// Puts the marker of each of `keys` a shown version names and deletes the marker of each other.
+/// The version of `l` whose photos the edge should serve now: the one that is out, while anyone sees it.
+fn served_version() -> String {
+    format!("CASE WHEN {} THEN l.published_version END", visible::PUBLIC)
+}
+
+/// The photos of some version of `listing_id`, or of all of them.
+async fn named(
+    reads: &mut PgConnection,
+    listing_id: Uuid,
+    version: Option<i32>,
+) -> sqlx::Result<BTreeSet<String>> {
+    let named: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT photo FROM listing.listing_version v, \
+         jsonb_array_elements_text(coalesce(v.body->'photos', '[]')) AS photo \
+         WHERE v.listing_id = $1 AND ($2::integer IS NULL OR v.version = $2)",
+    )
+    .bind(listing_id)
+    .bind(version)
+    .fetch_all(reads)
+    .await?;
+    Ok(named.into_iter().collect())
+}
+
+/// Makes the markers of `listing_id`'s photos what the edge should serve, when they are not.
 ///
-/// After a write that may change what the public sees of a listing, over every photo any of its versions names. The
-/// photos whose markers it deletes are sent to be purged first.
+/// It writes down for which version they are. The listing is kept while it does, so of two that mark it the later one marks the later state.
 ///
 /// # Errors
-/// The store refuses the read, the purge queue a send, or the photo store a put or a delete.
-pub async fn mark(photos: &Photos, pool: &PgPool, keys: &[String]) -> anyhow::Result<()> {
-    let shown = shown_photos(pool, Some(keys)).await?;
-    let (shown_keys, hidden): (Vec<&String>, Vec<&String>) =
-        keys.iter().partition(|key| shown.contains(*key));
-    let hidden: Vec<String> = hidden
-        .into_iter()
+/// The store refuses a read or the write, the purge queue a send, or the photo store a put or a delete.
+pub async fn mark(photos: &Photos, pool: &PgPool, listing_id: Uuid) -> anyhow::Result<()> {
+    let mut tx = pool.begin().await?;
+    let versions: Option<(Option<i32>, Option<i32>)> = sqlx::query_as(&format!(
+        "SELECT {}, l.photos_marked_version FROM listing.listing l WHERE l.listing_id = $1 \
+         FOR UPDATE OF l SKIP LOCKED",
+        served_version()
+    ))
+    .bind(listing_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let Some((served, marked)) = versions.filter(|(served, marked)| served != marked) else {
+        return Ok(());
+    };
+    let every = named(&mut tx, listing_id, None).await?;
+    // Those there are markers of already; 0 is a listing moved here, whose markers are not known.
+    let had = match marked {
+        None => BTreeSet::new(),
+        Some(0) => every.clone(),
+        Some(version) => named(&mut tx, listing_id, Some(version)).await?,
+    };
+    let keys: Vec<String> = every.iter().cloned().collect();
+    let shown = shown_photos(&mut tx, Some(&keys)).await?;
+    let hidden: Vec<String> = had
+        .difference(&shown)
         .filter(|key| photos.marker_key(key).is_some())
         .cloned()
         .collect();
     photos.purge(&hidden).await?;
     let bucket = photos.storage.bucket_name();
-    for key in shown_keys {
+    let client = photos.storage.client();
+    for key in &shown {
+        if marked != Some(0) && had.contains(key) {
+            continue;
+        }
         if let Some(marker) = photos.marker_key(key) {
-            photos
-                .storage
-                .client()
+            client
                 .put_object()
                 .bucket(bucket)
-                .key(&marker)
+                .key(marker)
                 .send()
                 .await?;
         }
     }
     for key in &hidden {
         if let Some(marker) = photos.marker_key(key) {
-            photos
-                .storage
-                .client()
+            client
                 .delete_object()
-                .bucket(bucket)
-                .key(&marker)
-                .send()
-                .await?;
-        }
-    }
-    Ok(())
-}
-
-/// After a publish or a close of `listing_id` (its new `status`): marks every photo its versions name.
-///
-/// Only those writes change what the public sees of it. A failure is logged, not answered: the write stands, and the
-/// next start's [`reconcile`] (and the erasure run's sweep of stale markers) makes the markers right.
-pub async fn marked_after(state: &AppState, listing_id: Uuid, status: &str) {
-    let Some(photos) = state.photos.as_deref() else {
-        return;
-    };
-    if !matches!(status, "published" | "closed") {
-        return;
-    }
-    let named = sqlx::query_scalar::<_, String>(
-        "SELECT DISTINCT photo FROM listing.listing_version, \
-         jsonb_array_elements_text(coalesce(attributes->'photos', '[]')) AS photo WHERE listing_id = $1",
-    )
-    .bind(listing_id)
-    .fetch_all(&state.pool)
-    .await;
-    let marked = match named {
-        Ok(named) => mark(photos, &state.pool, &named).await,
-        Err(error) => Err(error.into()),
-    };
-    if let Err(error) = marked {
-        tracing::error!(%listing_id, error = format!("{error:#}"), "the photo markers were not made");
-    }
-}
-
-/// Makes the markers what the store says: a marker for every shown photo, none for any other.
-///
-/// Run at the service's start, so a mark a write failed to make (and the photos of listings written before markers)
-/// is made then.
-///
-/// # Errors
-/// The store refuses the read, the purge queue a send, or the photo store a list, a put or a delete.
-pub async fn reconcile(photos: &Photos, pool: &PgPool) -> anyhow::Result<(usize, usize)> {
-    let bucket = photos.storage.bucket_name();
-    let (photo_head, marker_head) = (head(&photos.photo_form), head(&photos.marker_form));
-    // Listed before the store is read: a marker a publish puts meanwhile is not listed, so it is never deleted here.
-    let mut listed = Vec::new();
-    let mut pages = photos
-        .storage
-        .client()
-        .list_objects_v2()
-        .bucket(bucket)
-        .prefix(marker_head)
-        .into_paginator()
-        .send();
-    while let Some(page) = pages.next().await {
-        listed.extend(
-            page?
-                .contents()
-                .iter()
-                .filter_map(|object| object.key().map(str::to_owned)),
-        );
-    }
-    let shown = shown_photos(pool, None).await?;
-    let (kept, stale): (Vec<_>, Vec<_>) = listed
-        .into_iter()
-        .map(|marker| {
-            (
-                format!("{photo_head}{}", &marker[marker_head.len()..]),
-                marker,
-            )
-        })
-        .partition(|(photo, _)| shown.contains(photo));
-    let kept: BTreeSet<String> = kept.into_iter().map(|(photo, _)| photo).collect();
-    let stale_photos: Vec<String> = stale.iter().map(|(photo, _)| photo.clone()).collect();
-    photos.purge(&stale_photos).await?;
-    for (_, marker) in &stale {
-        photos
-            .storage
-            .client()
-            .delete_object()
-            .bucket(bucket)
-            .key(marker)
-            .send()
-            .await?;
-    }
-    let deleted = stale.len();
-    let mut put = 0;
-    for photo in shown.difference(&kept) {
-        if let Some(marker) = photos.marker_key(photo) {
-            photos
-                .storage
-                .client()
-                .put_object()
                 .bucket(bucket)
                 .key(marker)
                 .send()
                 .await?;
-            put += 1;
         }
     }
-    Ok((put, deleted))
+    sqlx::query("UPDATE listing.listing SET photos_marked_version = $2 WHERE listing_id = $1")
+        .bind(listing_id)
+        .bind(served)
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
-/// Presigned GETs of `keys`, each `{ key, url }` in their order, and when they end: how a listing's parties see its
-/// photos before (or without) the public address a published listing's photos have.
+/// [`mark`] right after a write of `listing_id`. A failure is logged, not answered: the write stands, and [`keep`]
+/// marks it again within a minute.
+pub async fn mark_one(state: &AppState, listing_id: Uuid) {
+    let Some(photos) = state.photos.as_deref() else {
+        return;
+    };
+    if let Err(error) = mark(photos, &state.pool, listing_id).await {
+        tracing::error!(%listing_id, error = format!("{error:#}"), "the photos were not marked");
+    }
+}
+
+/// Every minute, [`mark`]s the listings whose photos are not marked as they are seen now: what a write failed to mark,
+/// and those of an office that stopped or opened again, which no write tells.
+pub async fn keep(photos: Arc<Photos>, pool: PgPool) {
+    let mut every = tokio::time::interval(Duration::from_secs(60));
+    loop {
+        every.tick().await;
+        let waiting: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(&format!(
+            "SELECT l.listing_id FROM listing.listing l WHERE l.photos_marked_version IS DISTINCT FROM ({}) LIMIT 500",
+            served_version()
+        ))
+        .fetch_all(&pool)
+        .await;
+        match waiting {
+            Ok(waiting) => {
+                for listing_id in waiting {
+                    if let Err(error) = mark(&photos, &pool, listing_id).await {
+                        tracing::error!(%listing_id, error = format!("{error:#}"), "the photos were not marked");
+                    }
+                }
+            }
+            Err(error) => tracing::error!(%error, "the photos to mark were not read"),
+        }
+    }
+}
+
+/// Presigned GETs of the first `most` photos of `fields`, none when it has none: how one who sees a listing the edge
+/// serves to no one sees its photos.
 ///
 /// # Errors
-/// The photo store's keys cannot be had or a GET cannot be signed.
+/// The photo store's keys cannot be had.
 pub async fn signed(
-    photos: &Photos,
-    keys: &[&str],
-) -> anyhow::Result<(Vec<Value>, chrono::DateTime<chrono::Utc>)> {
+    state: &AppState,
+    fields: &Fields,
+    most: usize,
+) -> Answer<Option<SignedPhotos>> {
+    let keys: Vec<&str> = fields
+        .get("photos")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .take(most)
+        .collect();
+    let (false, Some(photos)) = (keys.is_empty(), state.photos.as_deref()) else {
+        return Ok(None);
+    };
     let expires = Duration::from_secs(photos.rules.url_seconds);
-    let mut signed = Vec::with_capacity(keys.len());
+    let mut items = Vec::with_capacity(keys.len());
     for key in keys {
         let presigned = photos
             .storage
             .client()
             .get_object()
             .bucket(photos.storage.bucket_name())
-            .key(*key)
-            .presigned(PresigningConfig::expires_in(expires)?)
+            .key(key)
+            .presigned(PresigningConfig::expires_in(expires).map_err(anyhow::Error::from)?)
             .await
-            .map_err(|error| anyhow!("{}", aws_sdk_s3::error::DisplayErrorContext(error)))?;
-        signed.push(json!({ "key": key, "url": presigned.uri() }));
+            .map_err(|error| failed("signing a photo", error))?;
+        items.push(SignedPhoto {
+            key: key.to_owned(),
+            url: presigned.uri().to_owned(),
+        });
     }
-    Ok((signed, chrono::Utc::now() + expires))
+    Ok(Some(SignedPhotos {
+        items,
+        expires_at: Utc::now() + expires,
+    }))
 }
 
-/// `POST /v1/listings/photos`: a presigned PUT for one file.
-pub async fn upload(
-    State(state): State<AppState>,
-    headers: HeaderMap,
+/// 사진 한 장을 올릴 미리 서명된 PUT. 파일의 SHA-256 과 크기, 형식이 서명에 들어가, 다른 바이트는 저장소가 받지 않는다.
+#[utoipa::path(
+    post,
+    path = "/v1/listings/photos",
+    operation_id = "uploadListingPhoto",
+    request_body = NewUpload,
+    responses((status = 201, description = "올릴 곳. `url` 에 `headers` 를 그대로 실어 올린다.", body = PhotoUpload))
+)]
+pub(crate) async fn upload(
+    Shared(state): Shared<AppState>,
+    caller: Caller<Member>,
     Json(new): Json<NewUpload>,
-) -> Response {
-    let (photos, member) = match member_call(&state, &headers).await {
-        Ok(called) => called,
-        Err(refusal) => return refusal,
-    };
-    let Ok(hash) = Sha256Hex::parse(&new.sha256) else {
-        return status(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "sha256 is no lowercase hex digest",
-        );
-    };
-    let largest = photos.rules.max_bytes;
+) -> Answer<(StatusCode, Json<PhotoUpload>)> {
+    let photos = store(&state)?;
+    let hash = Sha256Hex::parse(&new.sha256).map_err(|_| {
+        Reason::BadPhoto(
+            "photo_hash",
+            "파일의 SHA-256 값이 맞지 않습니다.".to_owned(),
+        )
+    })?;
     if photos.format(&new.media_type).is_none() {
-        return refused(
-            StatusCode::UNPROCESSABLE_ENTITY,
+        return Err(Reason::BadPhoto(
             "photo_type",
-            largest,
-            "the type is not taken",
-        );
+            "사진은 JPG, PNG, WebP 만 올릴 수 있습니다.".to_owned(),
+        )
+        .into());
     }
+    let largest = photos.rules.max_bytes;
     if !(1..=largest).contains(&new.size_bytes) {
-        return refused(
-            StatusCode::UNPROCESSABLE_ENTITY,
+        return Err(Reason::BadPhoto(
             "photo_size",
-            largest,
-            &format!("a photo is 1 to {largest} bytes"),
-        );
+            format!("사진 한 장은 {}MB까지 올릴 수 있습니다.", largest >> 20),
+        )
+        .into());
     }
     let upload_id = Uuid::now_v7();
     let most = photos.rules.per_member_per_day;
-    match counted(&state.pool, member, upload_id, most).await {
-        Ok(true) => {}
-        Ok(false) => {
-            return refused(
-                StatusCode::TOO_MANY_REQUESTS,
-                "photos_a_day",
-                most,
-                &format!("a member uploads at most {most} photos a day"),
-            )
-        }
-        Err(error) => {
-            tracing::error!(
-                error = format!("{error:#}"),
-                "a photo upload could not be counted"
-            );
-            return StatusCode::SERVICE_UNAVAILABLE.into_response();
-        }
+    if !counted(&state.pool, caller.member_id, upload_id, most).await? {
+        return Err(Reason::TooManyPhotos(most).into());
     }
     let expires = Duration::from_secs(photos.rules.url_seconds);
-    let presigned = match photos.put_url(upload_id, &new, &hash, expires).await {
-        Ok(presigned) => presigned,
-        Err(error) => return failed(&format!("{error:#}"), "presigning"),
+    let put = photos
+        .put_url(upload_id, &new, &hash, expires)
+        .await
+        .map_err(Problem::unavailable)?;
+    let upload = PhotoUpload {
+        upload_id,
+        url: put.uri().to_owned(),
+        headers: put
+            .headers()
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .collect(),
+        expires_at: Utc::now() + expires,
     };
-    let headers: serde_json::Map<String, Value> = presigned
-        .headers()
-        .map(|(name, value)| (name.to_owned(), json!(value)))
-        .collect();
-    let expires_at = chrono::Utc::now() + expires;
-    (
-        StatusCode::CREATED,
-        Json(json!({ "upload_id": upload_id, "url": presigned.uri(), "headers": headers, "expires_at": expires_at })),
-    )
-        .into_response()
+    Ok((StatusCode::CREATED, Json(upload)))
 }
 
 /// The `x-amz-checksum-sha256` value of `hash`: its 32 bytes in base64.
@@ -619,44 +632,38 @@ fn checksum(hash: &Sha256Hex) -> String {
     base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes)
 }
 
-/// `POST /v1/listings/photos/{upload_id}`: the put file copied to the key of its bytes, which it answers.
-pub async fn confirm(
-    State(state): State<AppState>,
-    headers: HeaderMap,
+/// 올린 파일을 그 바이트의 키로 옮겨 적고 그 키를 답한다. 같은 파일은 한 번만 남는다.
+#[utoipa::path(
+    post,
+    path = "/v1/listings/photos/{upload_id}",
+    operation_id = "confirmListingPhoto",
+    params(("upload_id" = Uuid, Path, description = "올리기.")),
+    responses((status = 200, description = "사진의 키.", body = Photo))
+)]
+pub(crate) async fn confirm(
+    Shared(state): Shared<AppState>,
+    _caller: Caller<Member>,
     Path(upload_id): Path<Uuid>,
-) -> Response {
-    let photos = match member_call(&state, &headers).await {
-        Ok((photos, _)) => photos,
-        Err(refusal) => return refusal,
-    };
+) -> Answer<Json<Photo>> {
+    let photos = store(&state)?;
+    let (client, bucket) = (photos.storage.client(), photos.storage.bucket_name());
     let upload = photos.upload_key(upload_id);
-    let head = match photos
-        .storage
-        .client()
+    let head = client
         .head_object()
-        .bucket(photos.storage.bucket_name())
+        .bucket(bucket)
         .key(&upload)
         .send()
         .await
-    {
-        Ok(head) => head,
-        Err(error)
+        .map_err(|error| {
             if error
                 .as_service_error()
-                .is_some_and(aws_sdk_s3::operation::head_object::HeadObjectError::is_not_found) =>
-        {
-            return status(
-                StatusCode::NOT_FOUND,
-                "no file was put at this upload, or it expired",
-            );
-        }
-        Err(error) => {
-            return failed(
-                &aws_sdk_s3::error::DisplayErrorContext(error),
-                "reading the upload",
-            )
-        }
-    };
+                .is_some_and(HeadObjectError::is_not_found)
+            {
+                Reason::NoSuchUpload.into()
+            } else {
+                failed("reading an upload", error)
+            }
+        })?;
     let hash = head
         .metadata()
         .and_then(|metadata| metadata.get(SHA256_METADATA))
@@ -664,117 +671,33 @@ pub async fn confirm(
     let format = head
         .content_type()
         .and_then(|media_type| photos.format(media_type));
-    let (Some(hash), Some(format)) = (hash, format) else {
-        return status(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "the upload was not put with its presigned headers",
-        );
-    };
-    if !head
+    let fits = head
         .content_length()
-        .is_some_and(|size| (1..=photos.rules.max_bytes).contains(&size))
-    {
-        return status(
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "the file is empty or larger than the contract takes",
-        );
-    }
+        .is_some_and(|size| (1..=photos.rules.max_bytes).contains(&size));
+    let (Some(hash), Some(format), true) = (hash, format, fits) else {
+        return Err(Reason::UploadUnlike.into());
+    };
     let key = photos.photo_key(&hash, format);
     // The key is its bytes': one already there is this file, and a copy racing this one writes the same bytes.
-    let existing = photos
-        .storage
-        .client()
-        .head_object()
-        .bucket(photos.storage.bucket_name())
-        .key(&key)
-        .send()
-        .await;
-    match existing {
+    match client.head_object().bucket(bucket).key(&key).send().await {
         Ok(_) => {}
         Err(error)
             if error
                 .as_service_error()
-                .is_some_and(aws_sdk_s3::operation::head_object::HeadObjectError::is_not_found) =>
+                .is_some_and(HeadObjectError::is_not_found) =>
         {
-            let copied = photos
-                .storage
-                .client()
+            client
                 .copy_object()
-                .bucket(photos.storage.bucket_name())
+                .bucket(bucket)
                 .key(&key)
-                .copy_source(format!("{}/{upload}", photos.storage.bucket_name()))
+                .copy_source(format!("{bucket}/{upload}"))
                 .send()
-                .await;
-            if let Err(error) = copied {
-                return failed(
-                    &aws_sdk_s3::error::DisplayErrorContext(error),
-                    "copying the upload",
-                );
-            }
+                .await
+                .map_err(|error| failed("copying an upload", error))?;
         }
-        Err(error) => {
-            return failed(
-                &aws_sdk_s3::error::DisplayErrorContext(error),
-                "reading the photo key",
-            )
-        }
+        Err(error) => return Err(failed("reading a photo's key", error)),
     }
-    Json(json!({ "key": key })).into_response()
-}
-
-/// The `OpenAPI` operations of the photo upload.
-pub fn operations(document: &mut Value) {
-    let refused = json!({
-        "401": { "description": "로그인 토큰이 없거나 맞지 않다." },
-        "403": { "description": "회원이 아니다." },
-        "503": { "description": "토큰 발급자·회원 서비스·사진 저장소가 답하지 않았다." }
-    });
-    let mut upload = refused.clone();
-    upload["201"] = json!({ "description": "미리 서명된 PUT: url 에 headers 를 그대로 실어 파일을 올린다.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PhotoUpload" } } } });
-    upload["422"] = json!({ "description": "sha256 이 소문자 hex 다이제스트가 아니거나, 받지 않는 형식이거나, 비었거나 계약보다 크다." });
-    upload["429"] = json!({ "description": "하루에 올릴 수 있는 장수를 넘었다." });
-    let mut confirmed = refused;
-    confirmed["200"] = json!({ "description": "사진의 키: 매물의 photos 에 적는다.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Photo" } } } });
-    confirmed["404"] =
-        json!({ "description": "이 올리기에 올린 파일이 없거나, 하루가 지나 지워졌다." });
-    confirmed["422"] =
-        json!({ "description": "미리 서명된 헤더 없이 올렸거나, 비었거나 계약보다 크다." });
-    document["paths"]["/v1/listings/photos"]["post"] = json!({
-        "operationId": "uploadListingPhoto",
-        "summary": "사진 한 장을 올릴 미리 서명된 PUT. 파일의 SHA-256 과 크기, 형식이 서명에 들어가, 다른 바이트는 저장소가 받지 않는다.",
-        "security": [{ "member": [] }],
-        "requestBody": { "required": true, "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewPhotoUpload" } } } },
-        "responses": upload
-    });
-    document["paths"]["/v1/listings/photos/{upload_id}"]["post"] = json!({
-        "operationId": "confirmListingPhoto",
-        "summary": "올린 파일을 그 바이트의 키로 옮겨 적고 그 키를 답한다. 같은 파일은 한 번만 남는다.",
-        "security": [{ "member": [] }],
-        "parameters": [{ "name": "upload_id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
-        "responses": confirmed
-    });
-    let schemas = &mut document["components"]["schemas"];
-    schemas["NewPhotoUpload"] = json!({
-        "type": "object", "additionalProperties": false, "required": ["sha256", "media_type", "size_bytes"],
-        "properties": {
-            "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "파일 바이트의 SHA-256 (소문자 hex)." },
-            "media_type": { "type": "string", "description": "파일 형식 (계약 x-listing.photo_upload.media_types)." },
-            "size_bytes": { "type": "integer", "format": "int64", "minimum": 1, "description": "파일의 바이트 수, 계약 x-listing.photo_upload.max_bytes 까지." }
-        }
-    });
-    schemas["PhotoUpload"] = json!({
-        "type": "object", "additionalProperties": false, "required": ["upload_id", "url", "headers", "expires_at"],
-        "properties": {
-            "upload_id": { "type": "string", "format": "uuid", "description": "올리기 id: 올린 뒤 확인에 쓴다." },
-            "url": { "type": "string", "format": "uri", "description": "PUT 할 주소." },
-            "headers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "PUT 에 그대로 실을 헤더." },
-            "expires_at": { "type": "string", "format": "date-time", "description": "url 이 끝나는 때." }
-        }
-    });
-    schemas["Photo"] = json!({
-        "type": "object", "additionalProperties": false, "required": ["key"],
-        "properties": { "key": { "type": "string", "description": "사진의 키 (매물 photos 의 한 항목)." } }
-    });
+    Ok(Json(Photo { key }))
 }
 
 #[cfg(test)]

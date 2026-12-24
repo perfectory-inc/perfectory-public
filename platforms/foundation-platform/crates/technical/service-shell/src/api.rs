@@ -206,12 +206,12 @@ impl<S: Clone + Send + Sync + 'static> Api<S> {
 
 /// `operation` as its door makes it: the security it asks, why it is public, and the shape of its refusals.
 fn describe<D: Door>(operation: &mut Operation, door: &D) {
-    // The empty requirement is met by a caller who names no one.
-    operation.security = Some(vec![door
+    let asked = door
         .security()
-        .map_or_else(SecurityRequirement::default, |(scheme, roles)| {
-            SecurityRequirement::new(scheme, roles)
-        })]);
+        .map(|(scheme, roles)| SecurityRequirement::new(scheme, roles));
+    // The empty requirement is met by a caller who names no one.
+    let no_one = (asked.is_none() || door.or_no_one()).then(SecurityRequirement::default);
+    operation.security = Some(no_one.into_iter().chain(asked).collect());
     if let Some(because) = door.because() {
         operation
             .extensions

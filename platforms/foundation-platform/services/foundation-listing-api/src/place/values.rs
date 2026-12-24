@@ -1,0 +1,680 @@
+//! What a published listing is found by beside its own fields: its point, its address and what the public documents say of
+//! its land and of the building it offers.
+//!
+//! The land is the parcels the listing names and, when it names a building, every parcel that building stands on, as the
+//! data API gathers them (`GET /v1/places/{place_id}/building-sites`). Each parcel's values are its served documents'.
+//! They are read when the listing is written and once a day after. A value one parcel does not tell is left out, never
+//! guessed from the others; a document that did not answer leaves the listing's values as they were, to be read again.
+
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, LazyLock},
+    time::Duration,
+};
+
+use anyhow::Context as _;
+use futures_util::{stream, StreamExt as _, TryStreamExt as _};
+use serde::Deserialize;
+use serde_json::Value;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+use super::Places;
+use crate::{
+    fields::{lines, Fields},
+    AppState,
+};
+
+/// The parcels read at once.
+const AT_ONCE: usize = 4;
+/// The most listings one round reads.
+const MOST_A_ROUND: i64 = 100;
+/// The one table of 지목: a category's legal name and its code.
+const LAND_CATEGORIES: &str = include_str!("../../../../config/land-categories.contract.json");
+/// The grade a deal of a masked lot has, which counts only when the scoring linked it (`place_tier`).
+const SCORED: &str = "inferred_score";
+const LINKED: &str = "linked";
+
+/// The code of each 지목 by its legal name.
+static CATEGORY: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
+    #[derive(Deserialize)]
+    struct Table {
+        categories: Vec<Category>,
+    }
+    #[derive(Deserialize)]
+    struct Category {
+        code: String,
+        name: String,
+    }
+    serde_json::from_str::<Table>(LAND_CATEGORIES)
+        .map(|table| {
+            let named = table.categories.into_iter();
+            named.map(|one| (one.name, one.code)).collect()
+        })
+        .unwrap_or_default()
+});
+
+#[derive(Deserialize)]
+struct Place {
+    current_code: Option<String>,
+    document: Option<String>,
+    lat: Option<f64>,
+    lon: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct BuildingSites {
+    sites: Vec<Site>,
+}
+
+#[derive(Deserialize)]
+struct Site {
+    lots: Vec<Lot>,
+    land_area_unknown_reason: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Lot {
+    pnu: String,
+    place_id: Option<String>,
+    state: String,
+}
+
+#[derive(Default, Deserialize)]
+struct ParcelDocument {
+    legal_dong: Option<LegalDong>,
+    characteristics: Option<Ledger>,
+    forest_ledger: Option<Ledger>,
+    #[serde(default)]
+    zonings: Option<Vec<Zoning>>,
+    price: Option<Price>,
+}
+
+#[derive(Deserialize)]
+struct Ledger {
+    land_category: Option<String>,
+    area_m2: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct Zoning {
+    zone_code: Option<String>,
+    inclusion_code: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Price {
+    price_per_m2: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct LegalDong {
+    name: Option<String>,
+}
+
+/// A parcel's buildings, or the first page of one too large for one answer; page `n` is at `<pnu>/<n>`.
+#[derive(Deserialize)]
+struct BuildingDocument {
+    #[serde(default)]
+    buildings: Vec<Building>,
+    #[serde(default)]
+    unlinked_units: Vec<Unit>,
+    /// Too many buildings to serve: there are some.
+    withheld: Option<String>,
+    page: Option<Page>,
+    source: Option<Source>,
+}
+
+#[derive(Deserialize)]
+struct Page {
+    count: u32,
+}
+
+#[derive(Deserialize, Eq, PartialEq)]
+struct Source {
+    iceberg_snapshot_id: String,
+}
+
+#[derive(Deserialize)]
+struct Building {
+    register_pk: String,
+    floor_area_m2: Option<f64>,
+    #[serde(default)]
+    units: Vec<Unit>,
+}
+
+#[derive(Deserialize)]
+struct Unit {
+    id: String,
+    exclusive_area_m2: Option<f64>,
+}
+
+#[derive(Deserialize)]
+struct TradesDocument {
+    real_transaction: Option<Trades>,
+}
+
+#[derive(Deserialize)]
+struct Trades {
+    #[serde(default)]
+    transactions: Vec<Deal>,
+}
+
+#[derive(Deserialize)]
+struct Deal {
+    #[serde(rename = "deal_date")]
+    date: Option<String>,
+    #[serde(default)]
+    cancelled: Option<bool>,
+    place_identity_grade: Option<String>,
+    place_tier: Option<String>,
+}
+
+/// What one parcel's documents say.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Parcel {
+    address: Option<String>,
+    land_category_code: Option<String>,
+    area_m2: Option<f64>,
+    zone_codes: Vec<String>,
+    price_per_m2: Option<f64>,
+    last_trade_month: Option<i32>,
+    has_building: bool,
+    /// The floor area of each building by its register number, and of each unit by its id; read of a listing that names one.
+    floors: BTreeMap<String, f64>,
+}
+
+/// What a listing is found by.
+#[derive(Debug, Default, PartialEq)]
+struct Values {
+    land_category_codes: Option<Vec<String>>,
+    area_m2: Option<f64>,
+    zone_codes: Option<Vec<String>>,
+    price_per_m2: Option<f64>,
+    last_trade_month: Option<i32>,
+    has_building: Option<bool>,
+}
+
+/// A listing's land, by today's numbers.
+#[derive(Debug, Default)]
+struct Land {
+    pnus: BTreeSet<String>,
+    /// Whether these are all of it: no parcel it may have is missing.
+    whole: bool,
+    /// The first parcel's number today and its point.
+    first: Option<(String, Option<[f64; 2]>)>,
+}
+
+/// The address of the parcel `pnu` of the legal dong named `dong`: its lot number as its register writes it, a parcel of
+/// the forest register's (임야대장, an 11th digit of 2) after a 산.
+fn address(dong: &str, pnu: &str) -> Option<String> {
+    let number = |at: std::ops::Range<usize>| pnu.get(at)?.parse::<u16>().ok();
+    let (main, sub) = (number(11..15)?, number(15..19)?);
+    let mountain = if pnu.as_bytes().get(10) == Some(&b'2') {
+        "산 "
+    } else {
+        ""
+    };
+    let sub = if sub == 0 {
+        String::new()
+    } else {
+        format!("-{sub}")
+    };
+    Some(format!("{dong} {mountain}{main}{sub}"))
+}
+
+/// The floor area a listing that says `fields` offers: a whole building's, a unit's own, and what the lister wrote of a
+/// part no register tells. None when one of them is not known.
+fn floor_area(fields: &Fields, floors: &BTreeMap<String, f64>) -> Option<f64> {
+    let whole = fields.get("scope").is_none_or(|scope| scope != "part");
+    let areas: Option<Vec<f64>> = lines(fields, "spaces")
+        .map(|space| {
+            let named = |name: &str| floors.get(space.get(name)?.as_str()?).copied();
+            if space.contains_key("area_m2") {
+                space.get("area_m2")?.as_f64()
+            } else if space.contains_key("unit_id") {
+                named("unit_id")
+            } else if whole && !space.contains_key("name") && !space.contains_key("floors") {
+                named("building_register_key")
+            } else {
+                None
+            }
+        })
+        .collect();
+    areas
+        .filter(|areas| !areas.is_empty())
+        .map(|areas| areas.iter().sum())
+}
+
+/// The newest confirmed, uncancelled deal's month, `YYYYMM`.
+fn last_trade_month(deals: &[Deal]) -> Option<i32> {
+    deals
+        .iter()
+        .filter(|deal| deal.cancelled != Some(true))
+        .filter(|deal| {
+            deal.place_identity_grade
+                .as_deref()
+                .is_some_and(|grade| grade != SCORED)
+                || deal.place_tier.as_deref() == Some(LINKED)
+        })
+        .filter_map(|deal| {
+            deal.date
+                .as_deref()?
+                .get(..7)?
+                .replace('-', "")
+                .parse()
+                .ok()
+        })
+        .max()
+}
+
+/// `parcels`' values together. `land_offered` is whether the land itself is offered: a room's listing has none.
+fn together(parcels: &[Parcel], whole: bool, land_offered: bool) -> Values {
+    let codes = |of: &dyn Fn(&Parcel) -> Vec<String>| {
+        let codes: BTreeSet<String> = parcels.iter().flat_map(of).collect();
+        (!codes.is_empty()).then(|| codes.into_iter().collect())
+    };
+    let areas: Option<Vec<f64>> = parcels.iter().map(|parcel| parcel.area_m2).collect();
+    let area = areas
+        .filter(|areas| whole && !areas.is_empty())
+        .map(|areas| areas.iter().sum::<f64>());
+    let price = match parcels {
+        [only] if whole => only.price_per_m2,
+        _ => parcels
+            .iter()
+            .map(|parcel| Some(parcel.price_per_m2? * parcel.area_m2?))
+            .sum::<Option<f64>>()
+            .zip(area)
+            .map(|(worth, area)| worth / area),
+    };
+    Values {
+        land_category_codes: codes(&|parcel| parcel.land_category_code.iter().cloned().collect()),
+        area_m2: area.filter(|_| land_offered),
+        zone_codes: codes(&|parcel| parcel.zone_codes.clone()),
+        price_per_m2: price,
+        last_trade_month: parcels
+            .iter()
+            .filter_map(|parcel| parcel.last_trade_month)
+            .max(),
+        has_building: (!parcels.is_empty())
+            .then(|| parcels.iter().any(|parcel| parcel.has_building)),
+    }
+}
+
+impl Places {
+    /// The land of a listing that says `fields`.
+    async fn land(&self, fields: &Fields) -> anyhow::Result<Land> {
+        let mut land = Land {
+            whole: true,
+            ..Land::default()
+        };
+        let text =
+            |line: &Fields, name: &str| line.get(name).and_then(Value::as_str).map(str::to_owned);
+        let builds = lines(fields, "spaces").next().is_some();
+        let excluded: BTreeSet<&str> = fields
+            .get("excluded_place_ids")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect();
+        for (at, parcel) in lines(fields, "parcels").enumerate() {
+            let Some(place_id) = text(parcel, "place_id") else {
+                land.whole = false;
+                continue;
+            };
+            let url = format!("{}/v1/places/{place_id}", self.data_api);
+            // `document` is there for a parcel standing today alone.
+            let place = self.read::<Place>(&url).await?;
+            let Some((pnu, point)) = place.and_then(|place| {
+                let point = place.lon.zip(place.lat).map(<[f64; 2]>::from);
+                Some((place.document.and(place.current_code)?, point))
+            }) else {
+                land.whole = false;
+                continue;
+            };
+            if at == 0 {
+                land.first = Some((pnu.clone(), point));
+            }
+            land.pnus.insert(pnu);
+            if !builds {
+                continue;
+            }
+            let Some(sites) = self
+                .read::<BuildingSites>(&format!("{url}/building-sites"))
+                .await?
+            else {
+                land.whole = false;
+                continue;
+            };
+            for site in sites.sites {
+                // One without an area is told by its own document; the other reasons hide a parcel.
+                land.whole &= site
+                    .land_area_unknown_reason
+                    .is_none_or(|reason| reason == "lot_without_area");
+                for lot in site.lots {
+                    let left_out = lot
+                        .place_id
+                        .as_deref()
+                        .is_some_and(|place| excluded.contains(place));
+                    if lot.state == "live" && !left_out {
+                        land.pnus.insert(lot.pnu);
+                    }
+                }
+            }
+        }
+        Ok(land)
+    }
+
+    /// The floor areas `first`, the building document at `url`, tells with its other pages.
+    async fn floors(
+        &self,
+        url: &str,
+        first: &BuildingDocument,
+    ) -> anyhow::Result<BTreeMap<String, f64>> {
+        fn told(page: &BuildingDocument, floors: &mut BTreeMap<String, f64>) {
+            let of = &page.buildings;
+            let units = of.iter().flat_map(|building| &building.units);
+            let units = units.chain(&page.unlinked_units);
+            floors.extend(
+                of.iter()
+                    .map(|building| (&building.register_pk, building.floor_area_m2))
+                    .chain(units.map(|unit| (&unit.id, unit.exclusive_area_m2)))
+                    .filter_map(|(id, area)| Some((id.clone(), area.filter(|area| *area > 0.0)?))),
+            );
+        }
+        let mut floors = BTreeMap::new();
+        told(first, &mut floors);
+        for at in 2..=first.page.as_ref().map_or(1, |page| page.count) {
+            let page = self
+                .read::<BuildingDocument>(&format!("{url}/{at}"))
+                .await?;
+            let page = page
+                .filter(|page| page.source == first.source)
+                .context("a building document was published between two of its pages")?;
+            told(&page, &mut floors);
+        }
+        Ok(floors)
+    }
+
+    /// What the documents of the parcel `pnu` say, its buildings' and units' areas when the listing `builds`.
+    async fn parcel(&self, pnu: &str, builds: bool) -> anyhow::Result<Parcel> {
+        let trades = self
+            .parcels
+            .replace("/by-pnu/", "/real-transaction/by-pnu/");
+        let [document, buildings, trades] =
+            [&self.parcels, &self.buildings, &trades].map(|under| format!("{under}{pnu}"));
+        let (document, building, trades) = tokio::try_join!(
+            self.read::<ParcelDocument>(&document),
+            self.read::<BuildingDocument>(&buildings),
+            self.read::<TradesDocument>(&trades),
+        )?;
+        let floors = match &building {
+            Some(first) if builds => self.floors(&buildings, first).await?,
+            _ => BTreeMap::new(),
+        };
+        let document = document.unwrap_or_default();
+        let area_m2 = [&document.characteristics, &document.forest_ledger]
+            .into_iter()
+            .flatten()
+            .find_map(|ledger| ledger.area_m2.filter(|area| *area > 0.0));
+        Ok(Parcel {
+            address: document
+                .legal_dong
+                .and_then(|dong| address(&dong.name?, pnu)),
+            land_category_code: document
+                .characteristics
+                .as_ref()
+                .and_then(|land| CATEGORY.get(land.land_category.as_deref()?.trim()).cloned()),
+            area_m2,
+            zone_codes: document
+                .zonings
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|zoning| zoning.inclusion_code.as_deref() == Some("1"))
+                .filter_map(|zoning| zoning.zone_code)
+                .collect(),
+            price_per_m2: document.price.and_then(|price| price.price_per_m2),
+            last_trade_month: trades
+                .and_then(|trades| trades.real_transaction)
+                .and_then(|trades| last_trade_month(&trades.transactions)),
+            has_building: building.is_some_and(|document| {
+                !document.buildings.is_empty() || document.withheld.is_some()
+            }),
+            floors,
+        })
+    }
+}
+
+/// Reads the values of the published listing `listing_id` and writes them on its row, unless it changed meanwhile.
+///
+/// # Errors
+/// The data API or a document did not answer, or the store refuses the read or the write.
+pub async fn read(places: &Places, pool: &PgPool, listing_id: Uuid) -> anyhow::Result<()> {
+    let row: Option<(i32, sqlx::types::Json<Fields>)> = sqlx::query_as(
+        "SELECT version, body FROM listing.listing WHERE listing_id = $1 AND publication = 'published'",
+    )
+    .bind(listing_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some((version, sqlx::types::Json(fields))) = row else {
+        return Ok(());
+    };
+    let land = places.land(&fields).await?;
+    let builds = lines(&fields, "spaces").next().is_some();
+    let mut read: BTreeMap<String, Parcel> = stream::iter(land.pnus)
+        .map(|pnu| async move {
+            let parcel = places.parcel(&pnu, builds).await?;
+            anyhow::Ok((pnu, parcel))
+        })
+        .buffer_unordered(AT_ONCE)
+        .try_collect()
+        .await?;
+    let address = land
+        .first
+        .as_ref()
+        .and_then(|(pnu, _)| read.get_mut(pnu)?.address.take());
+    let mut parcels: Vec<Parcel> = read.into_values().collect();
+    let floors = parcels
+        .iter_mut()
+        .flat_map(|parcel| std::mem::take(&mut parcel.floors))
+        .collect();
+    let floor_area = floor_area(&fields, &floors);
+    // One that never said is read as offering its land.
+    let land_offered = fields.get("scope").is_none_or(|scope| scope == "all");
+    let values = together(&parcels, land.whole, land_offered);
+    let (pnu, point) = land.first.unzip();
+    let point = point.flatten();
+    sqlx::query(
+        "UPDATE listing.listing SET pnu = coalesce($3, pnu), \
+             point = coalesce(public.ST_SetSRID(public.ST_MakePoint($4, $5), 4326), point), land_category_codes = $6, \
+             area_m2 = $7, zone_codes = $8, price_per_m2 = $9, last_trade_month = $10, has_building = $11, \
+             address = coalesce($12, address), floor_area_m2 = $13, place_read_at = now() \
+         WHERE listing_id = $1 AND version = $2",
+    )
+    .bind(listing_id)
+    .bind(version)
+    .bind(pnu)
+    .bind(point.map(|[lon, _]| lon))
+    .bind(point.map(|[_, lat]| lat))
+    .bind(values.land_category_codes)
+    .bind(values.area_m2)
+    .bind(values.zone_codes)
+    .bind(values.price_per_m2)
+    .bind(values.last_trade_month)
+    .bind(values.has_building)
+    .bind(address)
+    .bind(floor_area)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// [`read`] in the background, right after a write of `listing_id`, when its land's values are not there.
+pub(crate) fn read_soon(state: &AppState, listing_id: Uuid) {
+    let (Some(places), pool) = (state.places.clone(), state.pool.clone()) else {
+        return;
+    };
+    tokio::spawn(async move {
+        let missing: sqlx::Result<bool> = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM listing.listing WHERE listing_id = $1 AND place_read_at IS NULL)",
+        )
+        .bind(listing_id)
+        .fetch_one(&pool)
+        .await;
+        if missing.unwrap_or(false) {
+            read_or_say(&places, &pool, listing_id).await;
+        }
+    });
+}
+
+async fn read_or_say(places: &Places, pool: &PgPool, listing_id: Uuid) {
+    if let Err(error) = read(places, pool, listing_id).await {
+        tracing::warn!(%listing_id, error = format!("{error:#}"), "a listing's land was not read");
+    }
+}
+
+/// Every minute, [`read`]s the published listings whose values were never read or are a day old; one whose place has no
+/// point yet is asked for again every hour.
+pub(crate) async fn keep(places: Arc<Places>, pool: PgPool) {
+    let mut every = tokio::time::interval(Duration::from_secs(60));
+    loop {
+        every.tick().await;
+        let old: sqlx::Result<Vec<Uuid>> = sqlx::query_scalar(
+            "SELECT listing_id FROM listing.listing WHERE publication = 'published' \
+               AND body->'parcels' @? '$[*] ? (exists(@.place_id))' AND (place_read_at IS NULL \
+                 OR place_read_at < now() - CASE WHEN point IS NULL THEN interval '1 hour' ELSE interval '1 day' END) \
+             ORDER BY place_read_at NULLS FIRST, listing_id LIMIT $1",
+        )
+        .bind(MOST_A_ROUND)
+        .fetch_all(&pool)
+        .await;
+        match old {
+            Ok(old) => {
+                for listing_id in old {
+                    read_or_say(&places, &pool, listing_id).await;
+                }
+            }
+            Err(error) => tracing::error!(%error, "the listings to place were not read"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use serde_json::json;
+
+    use super::{
+        address, floor_area, last_trade_month, together, Deal, Fields, Parcel, Values, CATEGORY,
+    };
+
+    fn parcel(area_m2: Option<f64>, price_per_m2: Option<f64>) -> Parcel {
+        Parcel {
+            land_category_code: Some("08".to_owned()),
+            area_m2,
+            zone_codes: vec!["UQA430".to_owned()],
+            price_per_m2,
+            last_trade_month: Some(202_601),
+            has_building: false,
+            ..Parcel::default()
+        }
+    }
+
+    #[test]
+    fn an_address_is_the_dong_and_the_lot_as_its_register_writes_it() {
+        for (pnu, said) in [
+            ("9999910100100010000", "가동 1"),
+            ("9999910100101230045", "가동 123-45"),
+            ("9999910100200010002", "가동 산 1-2"),
+        ] {
+            assert_eq!(address("가동", pnu).as_deref(), Some(said));
+        }
+        assert_eq!(address("가동", "99999"), None);
+    }
+
+    #[test]
+    fn the_floor_offered_is_summed_and_one_not_known_leaves_it_out() {
+        let floors = BTreeMap::from([("b".to_owned(), 900.0), ("u".to_owned(), 84.5)]);
+        let building = json!({ "building_register_key": "b" });
+        let unit = json!({ "unit_id": "u", "building_register_key": "b" });
+        for (scope, spaces, area) in [
+            (json!("all"), json!([building]), Some(900.0)),
+            (serde_json::Value::Null, json!([building]), Some(900.0)),
+            (json!("part"), json!([building]), None),
+            (json!("part"), json!([unit]), Some(84.5)),
+            (
+                json!("part"),
+                json!([unit, { "name": "2", "area_m2": 15.5 }]),
+                Some(100.0),
+            ),
+            (json!("part"), json!([unit, { "name": "2" }]), None),
+            (
+                json!("all"),
+                json!([{ "building_register_key": "c" }]),
+                None,
+            ),
+            (json!("all"), json!([]), None),
+        ] {
+            let fields = Fields::from_iter([
+                ("scope".to_owned(), scope.clone()),
+                ("spaces".to_owned(), spaces.clone()),
+            ]);
+            assert_eq!(floor_area(&fields, &floors), area, "{scope} {spaces}");
+        }
+    }
+
+    #[test]
+    fn parcels_are_summed_and_a_value_one_does_not_tell_is_left_out() {
+        let built = Parcel {
+            land_category_code: Some("09".to_owned()),
+            last_trade_month: Some(202_605),
+            has_building: true,
+            ..parcel(Some(300.0), Some(200.0))
+        };
+        let plain = parcel(Some(100.0), Some(1000.0));
+        assert_eq!(
+            together(&[plain.clone(), built], true, true),
+            Values {
+                land_category_codes: Some(vec!["08".to_owned(), "09".to_owned()]),
+                area_m2: Some(400.0),
+                zone_codes: Some(vec!["UQA430".to_owned()]),
+                price_per_m2: Some(400.0),
+                last_trade_month: Some(202_605),
+                has_building: Some(true),
+            }
+        );
+        let unsaid = together(&[plain.clone(), parcel(None, Some(1.0))], true, true);
+        assert_eq!((unsaid.area_m2, unsaid.price_per_m2), (None, None));
+        let missing = together(&[plain.clone()], false, true);
+        assert_eq!((missing.area_m2, missing.price_per_m2), (None, None));
+        let room = together(&[plain], true, false);
+        assert_eq!((room.area_m2, room.price_per_m2), (None, Some(1000.0)));
+        assert_eq!(together(&[], false, true), Values::default());
+    }
+
+    #[test]
+    fn a_trade_counts_when_it_stands_and_is_known_to_be_the_parcels() {
+        let deal = |date: &str, cancelled, grade: &str, tier: Option<&str>| Deal {
+            date: Some(date.to_owned()),
+            cancelled: Some(cancelled),
+            place_identity_grade: Some(grade.to_owned()),
+            place_tier: tier.map(str::to_owned),
+        };
+        let deals = [
+            deal("2026-09-01", true, "exact", None),
+            deal("2026-08-01", false, "inferred_score", Some("candidate")),
+            deal("2026-07-01", false, "inferred_score", Some("linked")),
+            deal("2025-01-01", false, "exact", None),
+        ];
+        assert_eq!(last_trade_month(&deals), Some(202_607));
+        assert_eq!(last_trade_month(&[]), None);
+    }
+
+    #[test]
+    fn a_land_category_has_its_code() {
+        assert_eq!(CATEGORY.get("전").map(String::as_str), Some("01"));
+        assert_eq!(CATEGORY.len(), 28);
+    }
+}

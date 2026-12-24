@@ -4,13 +4,13 @@
 use std::collections::BTreeSet;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::members::OwnershipPapers;
+use crate::{members::OwnershipPapers, refusal::Reason};
 
-/// How one owner of the title deed agrees, as the reviewer says.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+/// 등기부의 소유자 한 분이 어떻게 동의했나: 매물을 낸 본인(사업자의 매물이면 그 사업자)이면 `self`, 아니면 그가 준 서류.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ToSchema)]
 #[serde(untagged)]
 pub enum Owner {
     /// It is the member, or the business, that lists.
@@ -19,49 +19,32 @@ pub enum Owner {
     Papers(Papers),
 }
 
-/// The word for the lister.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+/// 매물을 낸 본인.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ToSchema)]
 pub enum Lister {
+    /// 본인.
     #[serde(rename = "self")]
     Itself,
 }
 
-/// An owner's papers.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+/// 다른 소유자가 맡긴 서류. 둘 다 이 매물의 것이다.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Papers {
+    /// 위임장의 서류 번호. 한 장에 여러 소유자가 맡겼으면 같은 번호를 다시 쓴다.
     power_of_attorney: Uuid,
+    /// 인감증명서의 서류 번호. 소유자마다 다르다.
     seal_certificate: Uuid,
 }
 
-/// The schema of a publish's `owners`.
-pub fn schema() -> Value {
-    let paper = |what: &str| json!({ "type": "string", "format": "uuid", "description": what });
-    json!({
-        "type": "array", "minItems": 1, "maxItems": 100,
-        "description": "직거래 매물을 심사해 게시할 때 꼭 있다. 등기부의 소유자마다 하나: 매물을 낸 본인(사업자의 매물이면 그 사업자)이면 self, 다른 소유자면 그가 준 위임장과 인감증명서.",
-        "items": { "oneOf": [
-            { "type": "string", "enum": ["self"] },
-            { "type": "object", "additionalProperties": false, "required": ["power_of_attorney", "seal_certificate"],
-              "properties": {
-                  "power_of_attorney": paper("이 매물에 붙은 위임장의 서류 id. 한 장에 여러 소유자가 맡겼으면 같은 id 를 다시 쓴다."),
-                  "seal_certificate": paper("이 매물에 붙은 인감증명서의 서류 id. 소유자마다 다르다.") } }
-        ] }
-    })
-}
-
-/// Why a listing is not published on `owners` (its reason and that in words), if it is not: staff opened no title deed of it in this review, or an owner
+/// Why a listing is not published on `owners`, if it is not.
+///
+/// Staff opened no title deed of it in this review, or an owner
 /// is left without their word. A reviewer who names fewer than were read, or whose deed was not read, says why (`corrected`).
-pub fn refused(
-    owners: &[Owner],
-    papers: &OwnershipPapers,
-    corrected: bool,
-) -> Option<(&'static str, &'static str)> {
+#[must_use]
+pub fn refused(owners: &[Owner], papers: &OwnershipPapers, corrected: bool) -> Option<Reason> {
     if !papers.title_deed {
-        return Some((
-            "title_deed_unopened",
-            "no title deed of the listing was opened in this review",
-        ));
+        return Some(Reason::TitleDeedUnopened);
     }
     let mut listers = 0;
     let mut certificates = BTreeSet::new();
@@ -78,10 +61,7 @@ pub fn refused(
     });
     let read = papers.owners.is_some_and(|read| owners.len() >= read);
     let everyone = !owners.is_empty() && (read || corrected);
-    (!each_agrees || !everyone).then_some((
-        "owner_uncovered",
-        "an owner of the title deed is neither the lister nor by papers of their own opened in this review",
-    ))
+    (!each_agrees || !everyone).then_some(Reason::OwnerUncovered)
 }
 
 #[cfg(test)]

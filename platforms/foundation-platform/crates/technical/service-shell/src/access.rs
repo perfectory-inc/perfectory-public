@@ -106,6 +106,11 @@ pub trait Door: sealed::Sealed + Clone + Send + Sync + 'static {
     /// The security scheme of the published document and the roles of it, `None` for a door open to all.
     fn security(&self) -> Option<(&'static str, Vec<String>)>;
 
+    /// Whether a caller without [`Self::security`]'s token comes in too.
+    fn or_no_one(&self) -> bool {
+        false
+    }
+
     /// Why the route is anyone's, for a door open to all.
     fn because(&self) -> Option<&'static str> {
         None
@@ -317,6 +322,56 @@ impl Door for MemberEvenSuspended {
 
     fn name(who: &ActingMember) -> Option<String> {
         Member::name(who)
+    }
+}
+
+/// Anyone, and which member they are when they are one who may act.
+///
+/// For what the public reads, and a member reads more of. One who signed in and is no member yet, or may not act, is a
+/// guest: they see what anyone sees. A token that does not verify is refused, so that a member whose sign-in ended is
+/// told so, not shown less.
+#[derive(Clone, Copy, Debug)]
+pub struct GuestOrMember;
+
+/// The caller behind [`GuestOrMember`].
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Visitor {
+    /// The member, none for a guest.
+    pub member: Option<ActingMember>,
+}
+
+impl sealed::Sealed for GuestOrMember {}
+
+impl Door for GuestOrMember {
+    type Who = Visitor;
+
+    async fn admit(&self, request: &Parts, identities: &Identities) -> Result<Visitor, Problem> {
+        if !request.headers.contains_key(AUTHORIZATION) {
+            return Ok(Visitor { member: None });
+        }
+        let Subject { subject } = SignedIn.admit(request, identities).await?;
+        let members = identities.members.as_ref().ok_or_else(unready)?;
+        let member = match members.known(&subject).await? {
+            Some((member_id, Standing::Acting)) => Some(ActingMember { member_id, subject }),
+            _ => None,
+        };
+        Ok(Visitor { member })
+    }
+
+    fn ready(&self, identities: &Identities) -> anyhow::Result<()> {
+        Member.ready(identities)
+    }
+
+    fn security(&self) -> Option<(&'static str, Vec<String>)> {
+        SignedIn.security()
+    }
+
+    fn or_no_one(&self) -> bool {
+        true
+    }
+
+    fn name(who: &Visitor) -> Option<String> {
+        who.member.as_ref().and_then(Member::name)
     }
 }
 

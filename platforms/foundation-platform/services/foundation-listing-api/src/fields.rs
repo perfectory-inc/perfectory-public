@@ -1,0 +1,563 @@
+//! A listing's fields: the contract that checks them, what the service writes of them itself, and what is read off them.
+//!
+//! No field is declared here. `config/listing.contract.json` declares them, every member's write is checked with it, and
+//! a listing's fields are kept as they are in its shape. The rules JSON Schema has no word for (the same building twice,
+//! a building at a parcel the listing does not name) are here once.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use anyhow::{anyhow, Context as _};
+use serde_json::{json, Map, Value};
+use service_shell::Violation;
+use uuid::Uuid;
+
+use crate::{listing::state::Way, report::rules::Reporting};
+
+/// The one definition of a listing's fields.
+pub const CONTRACT: &str = include_str!("../../../config/listing.contract.json");
+
+/// A listing's fields, as the contract shapes them.
+pub type Fields = Map<String, Value>;
+
+/// The fields of a listing that its row says beside them.
+pub const OF_THE_ROW: [&str; 4] = ["listing_id", "version", "published_at", "updated_at"];
+
+/// The contract as JSON.
+///
+/// # Errors
+/// The contract is not JSON.
+pub fn schema() -> anyhow::Result<Value> {
+    serde_json::from_str(CONTRACT).context("config/listing.contract.json is not JSON")
+}
+
+/// The contract, ready to check a write.
+#[derive(Debug)]
+pub struct Contract {
+    /// The contract's `$id`, which every version records.
+    pub id: String,
+    /// What a report may say and how a reviewer decides it.
+    pub report: Reporting,
+    /// The role keys a reviewer's token holds one of.
+    pub reviewers: BTreeSet<String>,
+    validator: jsonschema::Validator,
+    /// The service's own fields: what a member sends of them is left out.
+    set_by_service: BTreeSet<String>,
+    /// The fields a filter reads.
+    filterable: BTreeSet<String>,
+    /// The fields a review checks: `a/*/b`, `*` every one of a list.
+    review_again_on: Vec<Vec<String>>,
+}
+
+impl Contract {
+    /// The contract, its formats (`uuid`, `date`) asserted.
+    ///
+    /// # Errors
+    /// The contract is not JSON, not a schema, or lacks what the service reads of it.
+    pub fn load() -> anyhow::Result<Self> {
+        let mut schema = schema()?;
+        let declared = schema["x-listing"].take();
+        let properties = schema["properties"]
+            .as_object()
+            .context("config/listing.contract.json has no properties")?;
+        let marked = |key: &str| {
+            properties
+                .iter()
+                .filter(|(_, property)| !property["x-listing"][key].is_null())
+                .map(|(name, _)| name.clone())
+                .collect::<BTreeSet<_>>()
+        };
+        let (set_by_service, filterable) = (marked("set_by"), marked("filter"));
+        let id = schema["$id"]
+            .as_str()
+            .context("config/listing.contract.json has no $id")?
+            .to_owned();
+        // What the row says is no part of the fields.
+        schema["required"]
+            .as_array_mut()
+            .context("config/listing.contract.json has no required")?
+            .retain(|name| !OF_THE_ROW.iter().any(|row| name == row));
+        let read = |name: &str| format!("config/listing.contract.json x-listing.{name}");
+        let review_again_on: Vec<String> =
+            serde_json::from_value(declared["review_again_on"].clone())
+                .with_context(|| read("review_again_on"))?;
+        Ok(Self {
+            id,
+            report: serde_json::from_value(declared["report"].clone())
+                .with_context(|| read("report"))?,
+            reviewers: serde_json::from_value(declared["reviewers"].clone())
+                .with_context(|| read("reviewers"))?,
+            validator: jsonschema::options()
+                .should_validate_formats(true)
+                .build(&schema)
+                .map_err(|error| {
+                    anyhow!("config/listing.contract.json is not a schema: {error}")
+                })?,
+            set_by_service,
+            filterable,
+            review_again_on: review_again_on
+                .iter()
+                .map(|path| path.split('/').map(str::to_owned).collect())
+                .collect(),
+        })
+    }
+
+    /// What `sent` writes of a listing sold by `way` that said `before`: the service's own fields left out, and each space
+    /// with its id, the one it had when the member sends it back.
+    #[must_use]
+    pub fn written(&self, mut sent: Fields, before: Option<&Fields>, way: Way) -> Fields {
+        sent.retain(|name, _| !self.set_by_service.contains(name));
+        if let Some(kept) = before.and_then(|before| before.get("listing_source")) {
+            sent.insert("listing_source".to_owned(), kept.clone());
+        }
+        sent.insert(
+            "transaction_method".to_owned(),
+            json!(match way {
+                Way::Direct => "direct",
+                Way::Brokered => "brokerage",
+            }),
+        );
+        for parcel in lines_mut(&mut sent, "parcels") {
+            parcel.remove("place_id");
+            parcel.remove("place_unresolved_reason");
+        }
+        let mut had: BTreeSet<String> = before
+            .into_iter()
+            .flat_map(|before| lines(before, "spaces"))
+            .filter_map(|space| Some(space.get("space_id")?.as_str()?.to_owned()))
+            .collect();
+        for space in lines_mut(&mut sent, "spaces") {
+            let kept = space
+                .get("space_id")
+                .and_then(Value::as_str)
+                .is_some_and(|id| had.remove(id));
+            if !kept {
+                space.insert("space_id".to_owned(), json!(Uuid::now_v7()));
+            }
+        }
+        sent
+    }
+
+    /// Every way `fields` are not a listing's.
+    #[must_use]
+    pub fn violations(&self, fields: &Fields) -> Vec<Violation> {
+        let mut found: Vec<Violation> = self
+            .validator
+            .iter_errors(&Value::Object(fields.clone()))
+            .map(|error| Violation {
+                field: field_at(&error),
+                detail: "값이 맞지 않습니다.".to_owned(),
+            })
+            .collect();
+        found.extend(twice(fields));
+        found.dedup();
+        found
+    }
+
+    /// The values the filters read, and the form ([`form`]).
+    #[must_use]
+    pub fn filterable(&self, fields: &Fields) -> Value {
+        let mut read: Fields = fields
+            .iter()
+            .filter(|(name, _)| self.filterable.contains(*name))
+            .map(|(name, value)| (name.clone(), value.clone()))
+            .collect();
+        if let Some(form) = form(fields) {
+            read.insert("form".to_owned(), json!(form));
+        }
+        Value::Object(read)
+    }
+
+    /// Whether `after` changes what a review checked of `before`: where the property is, or how much of it is offered.
+    /// The lines of a list are compared as a set: put in another order they are the same.
+    #[must_use]
+    pub fn reviews_again(&self, before: &Fields, after: &Fields) -> bool {
+        if first_says_what_it_offers(before, after) {
+            return false;
+        }
+        self.review_again_on
+            .iter()
+            .any(|path| at(before, path) != at(after, path))
+    }
+}
+
+/// The field an error of the contract is about, `a.b[0]`.
+fn field_at(error: &jsonschema::ValidationError<'_>) -> String {
+    use jsonschema::error::ValidationErrorKind;
+    let mut field = String::new();
+    for part in error.instance_path().as_str().split('/').skip(1) {
+        if part.bytes().all(|byte| byte.is_ascii_digit()) {
+            field.push('[');
+            field.push_str(part);
+            field.push(']');
+        } else {
+            if !field.is_empty() {
+                field.push('.');
+            }
+            field.push_str(part);
+        }
+    }
+    // One that is missing is named by what lacks it.
+    if let ValidationErrorKind::Required { property } = error.kind() {
+        if let Some(name) = property.as_str() {
+            if !field.is_empty() {
+                field.push('.');
+            }
+            field.push_str(name);
+        }
+    }
+    field
+}
+
+/// The lines of the list `name`.
+pub fn lines<'a>(fields: &'a Fields, name: &str) -> impl Iterator<Item = &'a Fields> {
+    fields
+        .get(name)
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object)
+}
+
+/// The lines of the list `name`, to be written.
+pub fn lines_mut<'a>(fields: &'a mut Fields, name: &str) -> impl Iterator<Item = &'a mut Fields> {
+    fields
+        .get_mut(name)
+        .and_then(Value::as_array_mut)
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_object_mut)
+}
+
+/// What is said twice, or of a parcel the listing does not name.
+fn twice(fields: &Fields) -> Vec<Violation> {
+    let mut found = Vec::new();
+    let mut say = |field: String, detail: &str| {
+        found.push(Violation {
+            field,
+            detail: detail.to_owned(),
+        });
+    };
+    let mut parcels = BTreeSet::new();
+    let mut places = BTreeSet::new();
+    for (at, parcel) in lines(fields, "parcels").enumerate() {
+        let new = parcel
+            .get("pnu")
+            .and_then(Value::as_str)
+            .is_none_or(|pnu| parcels.insert(pnu));
+        let elsewhere = parcel
+            .get("place_id")
+            .and_then(Value::as_str)
+            .is_none_or(|place| places.insert(place));
+        if !new || !elsewhere {
+            say(format!("parcels[{at}].pnu"), "같은 필지가 두 번 있습니다.");
+        }
+    }
+    let mut spaces = BTreeSet::new();
+    for (at, space) in lines(fields, "spaces").enumerate() {
+        let text = |name: &str| space.get(name).and_then(Value::as_str);
+        if text("pnu").is_some_and(|pnu| !parcels.contains(pnu)) {
+            say(format!("spaces[{at}].pnu"), "매물에 적은 필지가 아닙니다.");
+        }
+        let (building, unit) = (text("building_register_key"), text("unit_id"));
+        // One the register does not name may be there more than once, and so may parts of one building.
+        let named = building.is_some() || unit.is_some();
+        let part = ["name", "floors", "area_m2"].map(|name| space.get(name).map(Value::to_string));
+        if named && !spaces.insert((building, unit, part)) {
+            say(
+                format!("spaces[{at}].building_register_key"),
+                "같은 건물이나 호가 두 번 있습니다.",
+            );
+        }
+    }
+    found
+}
+
+/// What a listing must say though the contract lets it be left out: one imported before the question was asked has no
+/// answer, and stays so until its lister gives one.
+#[must_use]
+pub fn unsaid(before: Option<&Fields>, fields: &Fields) -> Vec<Violation> {
+    ["category", "scope"]
+        .into_iter()
+        .filter(|name| before.is_none_or(|before| before.contains_key(*name)))
+        .filter(|name| !fields.contains_key(*name))
+        .map(|name| Violation {
+            field: name.to_owned(),
+            detail: "골라 주세요.".to_owned(),
+        })
+        .collect()
+}
+
+/// Whether a building is offered whole or a unit or a part of it, none when the listing names no building.
+fn form(fields: &Fields) -> Option<&'static str> {
+    let a_part = |space: &Fields| {
+        ["unit_id", "floors", "area_m2", "name"]
+            .iter()
+            .any(|name| space.contains_key(*name))
+    };
+    if fields.get("scope").is_some_and(|scope| scope == "part")
+        || lines(fields, "spaces").any(a_part)
+    {
+        Some("unit_or_part")
+    } else {
+        lines(fields, "spaces").next().map(|_| "whole_building")
+    }
+}
+
+/// The values at `path`, sorted.
+fn at(fields: &Fields, path: &[String]) -> Vec<String> {
+    fn read(value: &Value, path: &[String], found: &mut Vec<String>) {
+        match path.split_first() {
+            None => found.push(value.to_string()),
+            Some((every, rest)) if every == "*" => {
+                for each in value.as_array().into_iter().flatten() {
+                    read(each, rest, found);
+                }
+            }
+            Some((name, rest)) => {
+                if let Some(value) = value.get(name) {
+                    read(value, rest, found);
+                }
+            }
+        }
+    }
+    let mut found = Vec::new();
+    if let Some((name, rest)) = path.split_first() {
+        if let Some(value) = fields.get(name) {
+            read(value, rest, &mut found);
+        }
+    }
+    found.sort_unstable();
+    found
+}
+
+/// Whether `after` answers for the first time what is offered (`scope`) of a listing that never said, at the parcels it
+/// already named: an answer to a blank, no move. A unit or a part it named stays as it was, so that a room is not turned
+/// into the building without a review.
+fn first_says_what_it_offers(before: &Fields, after: &Fields) -> bool {
+    let parcels = |fields: &Fields| -> BTreeSet<String> {
+        lines(fields, "parcels")
+            .filter_map(|parcel| Some(parcel.get("pnu")?.to_string()))
+            .collect()
+    };
+    let parts = |fields: &Fields| -> BTreeMap<String, usize> {
+        let mut said = BTreeMap::new();
+        for space in lines(fields, "spaces") {
+            let part = ["unit_id", "name", "floors", "area_m2"].map(|name| space.get(name));
+            if part.iter().any(Option::is_some) {
+                *said.entry(json!(part).to_string()).or_default() += 1;
+            }
+        }
+        said
+    };
+    let named = parts(before);
+    !before.contains_key("scope")
+        && after.contains_key("scope")
+        && parcels(before) == parcels(after)
+        && (named.is_empty() || (after["scope"] == "part" && named == parts(after)))
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::indexing_slicing)]
+mod tests {
+    use serde_json::{json, Value};
+
+    use super::{Contract, Fields};
+    use crate::listing::state::Way;
+
+    const PNU: &str = "9999900101100010000";
+    const OTHER: &str = "9999900101100020000";
+
+    fn fields(changed: &Value) -> Fields {
+        let mut fields = json!({
+            "category": "factory", "transaction_method": "direct", "deal_type": "sale", "sale_price_krw": 1,
+            "visibility": "public", "scope": "all", "parcels": [{ "pnu": PNU }],
+            "spaces": [{ "pnu": PNU, "building_register_key": "9" }],
+        });
+        for (name, value) in changed.as_object().into_iter().flatten() {
+            if value.is_null() {
+                fields.as_object_mut().expect("an object").remove(name);
+            } else {
+                fields[name] = value.clone();
+            }
+        }
+        fields.as_object().expect("an object").clone()
+    }
+
+    #[test]
+    fn what_a_listing_may_not_say_is_named_at_its_field() -> anyhow::Result<()> {
+        let contract = Contract::load()?;
+        let space = json!({ "pnu": PNU, "building_register_key": "9" });
+        for (changed, at) in [
+            (json!({}), None),
+            (json!({ "sale_price_krw": null }), Some("sale_price_krw")),
+            (json!({ "parcels": [] }), Some("parcels")),
+            (
+                json!({ "parcels": [{ "pnu": PNU }, { "pnu": PNU }] }),
+                Some("parcels[1].pnu"),
+            ),
+            (
+                json!({ "spaces": [space, space] }),
+                Some("spaces[1].building_register_key"),
+            ),
+            (json!({ "spaces": [{ "pnu": PNU }, { "pnu": PNU }] }), None),
+            (
+                json!({ "spaces": [{ "pnu": OTHER }] }),
+                Some("spaces[0].pnu"),
+            ),
+            (json!({ "category": "land" }), Some("spaces")),
+            (json!({ "category": "land", "spaces": [] }), None),
+            (
+                json!({ "category": "land", "spaces": [], "scope": "building_only" }),
+                Some("scope"),
+            ),
+            (
+                json!({ "spaces": [{ "pnu": PNU, "area_m2": 3.5 }] }),
+                Some("spaces[0]"),
+            ),
+            (
+                json!({ "spaces": [{ "pnu": PNU, "area_m2": 3.5 }], "scope": "part" }),
+                None,
+            ),
+            (
+                json!({ "scope": "part", "excluded_place_ids": ["x"] }),
+                Some("excluded_place_ids"),
+            ),
+            (
+                json!({ "occupancy": { "kind": "vacant", "deposit_krw": 1 } }),
+                Some("occupancy.deposit_krw"),
+            ),
+            (
+                json!({ "occupancy": { "kind": "tenant_occupied", "deposit_krw": 1 } }),
+                None,
+            ),
+            (
+                json!({ "leaseback": { "months": 12 }, "whole_company": true }),
+                None,
+            ),
+            (
+                json!({ "deal_type": "lease", "deposit_krw": 1, "monthly_rent_krw": 1, "whole_company": true }),
+                Some("whole_company"),
+            ),
+            (
+                json!({ "deal_type": "lease", "deposit_krw": 1, "monthly_rent_krw": 1, "scope": "building_only" }),
+                Some("scope"),
+            ),
+            // One imported before the question was asked.
+            (json!({ "scope": null, "category": null }), None),
+        ] {
+            let found = contract.violations(&fields(&changed));
+            let named: Vec<&str> = found.iter().map(|one| one.field.as_str()).collect();
+            let as_said = at.map_or(named.is_empty(), |at| named.contains(&at));
+            assert!(as_said, "{changed} {named:?}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn only_one_that_never_said_may_leave_the_question_open() {
+        let (said, blank) = (fields(&json!({})), fields(&json!({ "scope": null })));
+        let open = |before: Option<&Fields>, after: &Fields| super::unsaid(before, after).len();
+        assert_eq!(open(None, &said), 0);
+        assert_eq!(open(None, &blank), 1);
+        assert_eq!(open(Some(&said), &blank), 1);
+        assert_eq!(open(Some(&blank), &blank), 0);
+    }
+
+    #[test]
+    fn a_member_writes_none_of_the_services_fields_and_a_space_keeps_its_id() -> anyhow::Result<()>
+    {
+        let contract = Contract::load()?;
+        let mut sent = fields(&json!({
+            "listing_id": "x", "version": 9, "real_ownership_verified": true, "listing_source": "admin",
+            "transaction_method": "brokerage", "parcels": [{ "pnu": PNU, "place_id": "p" }],
+        }));
+        let first = contract.written(sent.clone(), None, Way::Direct);
+        for name in [
+            "listing_id",
+            "version",
+            "real_ownership_verified",
+            "listing_source",
+        ] {
+            assert!(!first.contains_key(name), "{name}");
+        }
+        assert_eq!(first["transaction_method"], "direct");
+        assert_eq!(first["parcels"], json!([{ "pnu": PNU }]));
+        let id = first["spaces"][0]["space_id"].clone();
+        assert!(id.is_string());
+        let line = json!({ "pnu": PNU, "space_id": id, "building_register_key": "9" });
+        // The same id twice is one line and a new one; an id the listing never had is a new one.
+        sent.insert("spaces".to_owned(), json!([line, line]));
+        let second = contract.written(sent.clone(), Some(&first), Way::Direct);
+        assert_eq!(second["spaces"][0]["space_id"], id);
+        assert_ne!(second["spaces"][1]["space_id"], id);
+        let other = contract.written(sent, None, Way::Direct);
+        assert_ne!(other["spaces"][0]["space_id"], id);
+        Ok(())
+    }
+
+    #[test]
+    fn only_what_a_review_checked_sends_a_listing_back() -> anyhow::Result<()> {
+        let contract = Contract::load()?;
+        let (a, b) = (
+            json!({ "pnu": PNU, "building_register_key": "9" }),
+            json!({ "pnu": PNU, "building_register_key": "8" }),
+        );
+        let unit = json!({ "pnu": PNU, "unit_id": "00000000-0000-4000-8000-000000000001" });
+        let unsaid = json!({ "scope": null });
+        for (was, is, again) in [
+            (
+                json!({}),
+                json!({ "sale_price_krw": 2, "tags": ["x"] }),
+                false,
+            ),
+            (
+                json!({}),
+                json!({ "spaces": [{ "pnu": PNU, "building_register_key": "9", "facility_type": "other" }] }),
+                false,
+            ),
+            (
+                json!({ "spaces": [a, b] }),
+                json!({ "spaces": [b, a] }),
+                false,
+            ),
+            (json!({}), json!({ "spaces": [b] }), true),
+            (json!({}), json!({ "parcels": [{ "pnu": OTHER }] }), true),
+            (json!({}), json!({ "excluded_place_ids": ["x"] }), true),
+            (json!({}), json!({ "scope": "building_only" }), true),
+            (unsaid.clone(), json!({ "scope": "building_only" }), false),
+            (unsaid, json!({ "parcels": [{ "pnu": OTHER }] }), true),
+            (
+                json!({ "scope": null, "spaces": [unit] }),
+                json!({ "scope": "part", "spaces": [unit] }),
+                false,
+            ),
+            (
+                json!({ "scope": null, "spaces": [unit] }),
+                json!({ "scope": "all" }),
+                true,
+            ),
+        ] {
+            let said = contract.reviews_again(&fields(&was), &fields(&is));
+            assert_eq!(said, again, "{was} -> {is}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn the_filters_read_the_contracts_own_and_the_form() -> anyhow::Result<()> {
+        let contract = Contract::load()?;
+        let form = |changed: Value| contract.filterable(&fields(&changed))["form"].clone();
+        assert_eq!(
+            contract.filterable(&fields(&json!({ "tags": ["x"] }))),
+            json!({ "category": "factory", "transaction_method": "direct", "deal_type": "sale", "sale_price_krw": 1,
+                    "form": "whole_building" })
+        );
+        assert_eq!(form(json!({ "scope": "part" })), "unit_or_part");
+        assert_eq!(
+            form(json!({ "spaces": [{ "pnu": PNU, "name": "101" }] })),
+            "unit_or_part"
+        );
+        assert_eq!(form(json!({ "spaces": [] })), Value::Null);
+        Ok(())
+    }
+}

@@ -17,6 +17,7 @@ use axum::{
     routing::get,
     Router,
 };
+use foundation_shared_kernel::staff_address;
 use tokio::sync::Semaphore;
 use tower_http::catch_panic::CatchPanicLayer;
 
@@ -78,11 +79,19 @@ pub(crate) fn wrapped(routes: Router, limits: Limits) -> Router {
                 next.run(request).await
             }
         }))
+        .layer(from_fn(from_staff_address))
         .layer(from_fn(logged));
     // The load balancer's look counts against no limit and has no line.
     Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .merge(served)
+}
+
+/// Keeps the address the staff console sent, for the request's staff events.
+async fn from_staff_address(request: Request, next: Next) -> Response {
+    let sent = request.headers().get(staff_address::HEADER).cloned();
+    let sent = sent.as_ref().and_then(|value| value.to_str().ok());
+    staff_address::within(sent, next.run(request)).await
 }
 
 /// The answer to a handler that panicked.

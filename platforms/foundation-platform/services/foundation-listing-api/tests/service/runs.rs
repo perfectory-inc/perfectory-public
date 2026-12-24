@@ -1,0 +1,264 @@
+//! The daily runs, each as its own login, and what no login of the listing side may do.
+
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
+use foundation_listing_api::{
+    erase::{erase_owners, photos_past_retention, Erased, EXPIRES, REPORTS_EXPIRE},
+    fields::Contract,
+    wind_up::{wind_up, WoundUp},
+};
+use serde_json::{json, Value};
+use uuid::Uuid;
+
+use crate::stage::{land, land_but, As, Stage, ERASER, HOLDER, LISTING, OTHER_PNU};
+
+/// The erasure run's `--keep`: the retention contract's days.
+fn keep() -> Vec<(String, u16)> {
+    vec![(EXPIRES.to_owned(), 183), (REPORTS_EXPIRE.to_owned(), 1095)]
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_closed_past_its_period_leaves_whole() -> TestResult {
+    run_in_production_database("listing_past_retention", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let pool = login(&stage.admin, ERASER).await?;
+        let contract = Contract::load()?;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let photo = |hex: char| format!("media/listing-photo/sha256/{}.jpg", hex.to_string().repeat(64));
+        // Only the first is past its period: closed long ago. The second, closed today, keeps the photo they share; the
+        // third is out, and the fourth, closed long ago, is being changed to be put out again.
+        let mut ids = Vec::new();
+        for (closed, long_ago, changing, photos) in [
+            (true, true, false, vec![photo('a'), photo('b')]),
+            (true, false, false, vec![photo('b')]),
+            (false, true, false, vec![]),
+            (true, true, true, vec![]),
+        ] {
+            let fields = land_but(&json!({ "photos": photos }));
+            let listing = stage.shown(broker, office, &fields).await?;
+            if closed {
+                stage.step(broker, listing, "close", Some(&json!({ "reason": "sold" }))).await?.ok()?;
+            }
+            if changing {
+                stage.edit(broker, listing, &fields).await?.ok()?;
+            }
+            if long_ago {
+                sqlx::query("UPDATE listing.listing_version SET recorded_at = now() - interval '200 days' WHERE listing_id = $1")
+                    .bind(listing)
+                    .execute(&stage.admin)
+                    .await?;
+            }
+            ids.push(listing);
+        }
+        assert_eq!(photos_past_retention(&pool, &keep()).await?, [photo('a')], "the shared photo stays");
+        let ended = Erased { listings_expired: 1, ..Erased::default() };
+        assert_eq!(erase_owners(&pool, &contract, &[], &keep()).await?, ended);
+        assert_eq!(erase_owners(&pool, &contract, &[], &keep()).await?, Erased::default());
+        assert_eq!(photos_past_retention(&pool, &keep()).await?, Vec::<String>::new());
+        for table in ["listing", "listing_version"] {
+            let left: Vec<Uuid> =
+                sqlx::query_scalar(&format!("SELECT DISTINCT listing_id FROM listing.{table} ORDER BY listing_id"))
+                    .fetch_all(&stage.admin)
+                    .await?;
+            assert_eq!(left, ids[1..], "{table}");
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// What an office or business closed for good had ends with it, once; one that only paused is left as it is.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn the_listings_of_a_closed_organization_end_with_it() -> TestResult {
+    run_in_production_database("listing_wind_up", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let pool = login(&stage.admin, HOLDER).await?;
+        let contract = Contract::load()?;
+        let (owner, broker) = (stage.member().await?, stage.member().await?);
+        let firm = stage.business(&[owner]).await?;
+        let (office, resting) = (
+            stage.office(&[(broker, "broker")]).await?,
+            stage.office(&[(broker, "broker")]).await?,
+        );
+        let shown = stage.shown(owner, firm, &land()).await?;
+        let moving = stage.shown(owner, firm, &land()).await?;
+        let moved = land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }));
+        stage.edit(owner, moving, &moved).await?.ok()?;
+        let draft = stage.draft(broker, office, &land()).await?;
+        let sold = stage.shown(broker, office, &land()).await?;
+        stage.step(broker, sold, "close", Some(&json!({ "reason": "sold" }))).await?.ok()?;
+        let rests = stage.shown(broker, resting, &land()).await?;
+        assert_eq!(wind_up(&pool, &contract).await?, WoundUp::default());
+
+        stage.stands(resting, "paused").await?;
+        for closed in [firm, office] {
+            stage.stands(closed, "closed").await?;
+        }
+        assert_eq!(wind_up(&pool, &contract).await?, WoundUp { closed: 3 });
+        assert_eq!(wind_up(&pool, &contract).await?, WoundUp::default());
+        for ended in [shown, moving, draft] {
+            let (publication, revision, reason) = stage.state(ended).await?;
+            assert_eq!((publication.as_str(), revision.as_str()), ("closed", "none"));
+            assert_eq!(reason.as_deref(), Some("organization_closed"));
+        }
+        assert_eq!(stage.state(sold).await?.2.as_deref(), Some("sold"), "it ended before");
+        assert_eq!(stage.state(rests).await?.0, "published");
+        // What the move under review said was never out, and ends as the version that was.
+        let last: Value = sqlx::query_scalar("SELECT body FROM listing.listing_version WHERE listing_id = $1 ORDER BY version DESC LIMIT 1")
+            .bind(moving)
+            .fetch_one(&stage.admin)
+            .await?;
+        assert_ne!(last["parcels"][0]["pnu"], OTHER_PNU);
+        let actions = stage.audited().await?;
+        assert_eq!(actions[actions.len() - 3..], ["listing.wind_up"; 3]);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn erasure_ends_a_leaving_members_listings_and_lets_their_office_have_its_own() -> TestResult
+{
+    run_in_production_database("listing_erase_owner", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let pool = login(&stage.admin, ERASER).await?;
+        let contract = Contract::load()?;
+        let (leaving, staying) = (stage.member().await?, stage.member().await?);
+        let firm = stage.business(&[leaving, staying]).await?;
+        let office = stage.office(&[(leaving, "broker"), (staying, "representative")]).await?;
+        let draft = stage.draft(leaving, firm, &land()).await?;
+        let shown = stage.shown(leaving, firm, &land()).await?;
+        let sold = stage.shown(leaving, firm, &land()).await?;
+        stage.step(leaving, sold, "close", Some(&json!({ "reason": "sold" }))).await?.ok()?;
+        let others = stage.draft(staying, firm, &land()).await?;
+        let offices = stage.shown(leaving, office, &land()).await?;
+        // Written under an older contract: the program's version keeps it.
+        let older = format!("{}#older", contract.id);
+        sqlx::query("UPDATE listing.listing_version SET contract = $1").bind(&older).execute(&stage.admin).await?;
+
+        let first = Erased { owners: 1, listings_closed: 2, listings_handed_over: 1, already_closed: 1, ..Erased::default() };
+        assert_eq!(erase_owners(&pool, &contract, &[leaving, leaving], &keep()).await?, first);
+        let again = Erased { owners: 1, already_closed: 3, ..Erased::default() };
+        assert_eq!(erase_owners(&pool, &contract, &[leaving], &keep()).await?, again);
+        for (listing, publication, reason) in [
+            (draft, "closed", Some("member_left")),
+            (shown, "closed", Some("member_left")),
+            (sold, "closed", Some("sold")),
+            (others, "unpublished", None),
+            (offices, "published", None),
+        ] {
+            let now = stage.state(listing).await?;
+            assert_eq!((now.0.as_str(), now.2.as_deref()), (publication, reason));
+        }
+        let owner: Option<Uuid> = sqlx::query_scalar("SELECT owner_member_id FROM listing.listing WHERE listing_id = $1")
+            .bind(offices)
+            .fetch_one(&stage.admin)
+            .await?;
+        assert_eq!(owner, None);
+        assert!(stage.sees(As::Guest, offices).await?);
+        let kept: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM listing.listing_version WHERE action IN ('erase', 'hand_over') AND contract = $1",
+        )
+        .bind(&older)
+        .fetch_one(&stage.admin)
+        .await?;
+        assert_eq!(kept, 3);
+
+        // On record by ids and words of ours alone, and by no member.
+        let events: Vec<(String, String, Value)> = sqlx::query_as(
+            "SELECT action, actor_kind, after FROM listing.audit_event WHERE source = 'erasure' ORDER BY event_id",
+        )
+        .fetch_all(&stage.admin)
+        .await?;
+        assert_eq!(events.len(), 3);
+        for (action, kind, after) in events {
+            assert!(["listing.erase", "listing.hand_over"].contains(&action.as_str()), "{action}");
+            assert_eq!(kind, "system");
+            let said: Vec<&String> = after.as_object().ok_or("no object")?.keys().collect();
+            assert_eq!(
+                said,
+                ["closed_reason", "organization_id", "publication", "revision", "version", "written_as", "written_by"]
+            );
+            assert_eq!((&after["written_by"], &after["written_as"]), (&Value::Null, &json!("system")));
+        }
+        Ok(())
+    })
+    .await
+}
+
+/// A program's login writes a listing's end for its own reason, or an office's listing let go, and nothing else.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_programs_login_writes_nothing_but_its_own_end() -> TestResult {
+    run_in_production_database("listing_programs", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let owner = stage.member().await?;
+        let firm = stage.business(&[owner]).await?;
+        let listing = stage.shown(owner, firm, &land()).await?;
+        let next = |publication: &str, reason: Option<&str>, price: Option<i64>| {
+            let sql = "INSERT INTO listing.listing_version (listing_id, version, publication, revision, closed_reason, \
+                     organization_id, organization_kind, owner_member_id, contract, body, published_at, updated_at, written_as, action) \
+                 SELECT listing_id, version + 1, $2, 'none', $3, organization_id, organization_kind, owner_member_id, contract, \
+                        CASE WHEN $4::bigint IS NULL THEN body ELSE jsonb_set(body, '{sale_price_krw}', to_jsonb($4::bigint)) END, \
+                        published_at, now(), 'system', 'x' \
+                   FROM listing.listing_version WHERE listing_id = $1 ORDER BY version DESC LIMIT 1";
+            sqlx::query(sql).bind(listing).bind(publication.to_owned()).bind(reason.map(str::to_owned)).bind(price)
+        };
+        for (role, own) in [(ERASER, "member_left"), (HOLDER, "organization_closed")] {
+            let pool = login(&stage.admin, role).await?;
+            for refused in [
+                next("published", None, None),
+                next("published", None, Some(1)),
+                next("closed", Some("sold"), None),
+                next("closed", Some(own), Some(1)),
+            ] {
+                assert_eq!(code(&refused.execute(&pool).await.map(drop)).as_deref(), Some("42501"), "{role}");
+            }
+            let mut tx = pool.begin().await?;
+            next("closed", Some(own), None).execute(&mut *tx).await?;
+            tx.rollback().await?;
+        }
+        Ok(())
+    })
+    .await
+}
+
+fn code(answer: &sqlx::Result<()>) -> Option<String> {
+    let refused = answer.as_ref().err()?.as_database_error()?;
+    refused.code().map(Into::into)
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn no_listing_role_rewrites_or_deletes_a_version_or_reads_a_person() -> TestResult {
+    run_in_production_database("listing_refused", |admin| async move {
+        for role in [LISTING, ERASER, HOLDER] {
+            let pool = login(&admin, role).await?;
+            for statement in [
+                "UPDATE listing.listing_version SET revision = 'draft'",
+                "DELETE FROM listing.listing_version",
+                "DELETE FROM listing.listing",
+                "DELETE FROM listing.audit_event",
+                "DELETE FROM listing.listing_report",
+                "UPDATE listing.photo_upload SET asked_at = now()",
+                "DELETE FROM listing.photo_upload",
+                "SELECT FROM member.contact_version",
+                "SELECT FROM member.identity_verification",
+                "SELECT registration_number FROM member.organization",
+                "SELECT said FROM member.organization_standing",
+            ] {
+                let refused = sqlx::query(statement).execute(&pool).await.map(drop);
+                assert_eq!(
+                    code(&refused).as_deref(),
+                    Some("42501"),
+                    "{role}: {statement}: {refused:?}"
+                );
+            }
+        }
+        Ok(())
+    })
+    .await
+}

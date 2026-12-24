@@ -1,26 +1,24 @@
 //! Closing the listings of members who left (config/privacy-retention.contract.json): the daily erasure run's step
 //! for the listing store.
 //!
-//! Each listing a leaving member owns gets one more version, the newest's copy (its fields, places and contract), with
-//! its outbox event and one audit event of source `erasure`, in one transaction: an office's listing is the office's
-//! (12-02 notifications brief 12.1), so it is handed over, its status kept and its owner emptied (the contract's
-//! `hand_over`), and its office's members hold it; any other whose newest version is not closed is closed (`erase`).
-//! Both by `system`. A handed-over listing names the member no more and a closed one is left as it is, so a second run
-//! changes nothing.
+//! An office's listing is the office's, so a leaving member's is handed over: one more version, the newest's copy with no
+//! owner, and its office's members hold it. Any other of theirs ends (`erase`). Both are written by `system` with one
+//! audit event of source `erasure`, in one transaction. A handed-over listing names the member no more and an ended one
+//! is left as it is, so a second run changes nothing.
 //!
 //! Then, whoever left, every listing whose newest version was closed longer ago than the store's kept kind's days
-//! (`listing_advertisement`) leaves whole through `listing.listings_past_retention`: its versions and their outbox
-//! events (the lakehouse copy follows them). Before it, the erasure run asks `erase-owner --photos` for the photo keys
+//! (`listing_advertisement`) leaves whole through `listing.listings_past_retention`, its versions with it. Before it, the erasure run asks `erase-owner --photos` for the photo keys
 //! only those listings name (`listing.photos_past_retention`, which changes nothing) and deletes them from the photo
 //! store and its copy, so a run that fails between leaves the listings for the next run.
 //!
 //! Last, every report decided longer ago than the reports' kept kind's days (`dispute_record`) leaves with its
-//! decision and its events through `listing.listing_reports_past_retention`, and so does every report still waiting
+//! decision through `listing.listing_reports_past_retention`, and so does every report still waiting
 //! that was filed as long ago.
 
 use std::collections::BTreeSet;
 
 use anyhow::{bail, Context};
+use chrono::Utc;
 use foundation_shared_kernel::settings::non_blank;
 use serde::Serialize;
 use serde_json::json;
@@ -29,9 +27,13 @@ use uuid::Uuid;
 
 use crate::{
     audit::Actor,
-    held,
-    write::{commit, Lifecycle, Write},
-    Contract, Held,
+    fields::Contract,
+    listing::{
+        state::Step,
+        store::{commit_in, load_to_write, Listing, Write},
+        write::ended_by_program,
+    },
+    members::OrganizationKind,
 };
 
 /// `erase-owner`'s settings.
@@ -110,18 +112,46 @@ pub struct Erased {
     pub reports_expired: usize,
 }
 
-/// Hands the members' office listings over and closes the rest, then ends what is past its period.
+/// Hands the listing `listing_id` of an office over to it: no member owns it any more. `false` when no one did.
+async fn handed_over(pool: &PgPool, contract: &Contract, listing_id: Uuid) -> anyhow::Result<bool> {
+    let mut tx = pool.begin().await?;
+    let Some(listing) = load_to_write(&mut tx, listing_id)
+        .await?
+        .filter(|listing| listing.owner.is_some())
+    else {
+        return Ok(false);
+    };
+    let as_it_was = (listing.state.publication, listing.state.revision);
+    let next = Listing {
+        owner: None,
+        updated_at: Utc::now(),
+        ..listing.next(as_it_was, listing.body.clone())
+    };
+    let write = Write {
+        action: "hand_over",
+        actor: Some(Actor::Erasure),
+        member: None,
+        written_as: "system",
+        reason: None,
+        beside: None,
+    };
+    commit_in(&mut tx, contract, Some(&listing), &next, None, &write).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+/// Hands the members' office listings over and ends the rest, then ends what is past its period.
 ///
-/// Hands every office's listing `members` own over to its office and closes every other, then deletes every listing closed longer ago than [`EXPIRES`]' days in `keep`
-/// and every report decided, or filed and never decided, longer ago than [`REPORTS_EXPIRE`]' days, and the members' photo upload counts.
+/// Past it is every listing closed
+/// longer ago than [`EXPIRES`]' days in `keep`, every report decided, or filed and never decided, longer ago than
+/// [`REPORTS_EXPIRE`]' days, and the members' photo upload counts.
 ///
 /// # Errors
-/// `keep` does not name both kinds once and nothing else, the store refuses a read or a write, a listing's status has no `erase` in the
-/// contract, or another write changed a listing while it was closed (a second run finishes it).
+/// `keep` does not name both kinds once and nothing else, or the store refuses a read or a write (a second run finishes
+/// what is left).
 pub async fn erase_owners(
     pool: &PgPool,
     contract: &Contract,
-    lifecycle: &Lifecycle,
     members: &[Uuid],
     keep: &[(String, u16)],
 ) -> anyhow::Result<Erased> {
@@ -137,64 +167,29 @@ pub async fn erase_owners(
         owners: members.len(),
         ..Erased::default()
     };
-    let listings: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT listing_id FROM listing.listing_current WHERE owner_member_id = ANY($1) ORDER BY listing_id",
+    let listings: Vec<(Uuid, Option<OrganizationKind>)> = sqlx::query_as(
+        "SELECT listing_id, organization_kind FROM listing.listing WHERE owner_member_id = ANY($1) ORDER BY listing_id",
     )
     .bind(&members)
     .fetch_all(pool)
     .await?;
-    for listing_id in listings {
-        let Some(Held {
-            document,
-            owner,
-            brokerage,
-            business,
-            contract: recorded,
-        }) = held(pool, listing_id).await?
-        else {
-            continue;
-        };
-        let from = document["status"].as_str().unwrap_or_default().to_owned();
-        let method = crate::write::method_of(brokerage);
-        let action = if brokerage.is_some() {
-            "hand_over"
-        } else if from == "closed" {
-            erased.already_closed += 1;
-            continue;
-        } else {
-            "erase"
-        };
-        let transition = lifecycle
-            .find(action, Some(&from), method)
-            .with_context(|| format!("the contract has no {action} of a {from} listing"))?;
-        let version = document["version"].as_i64().unwrap_or_default();
-        let serde_json::Value::Object(mut closed) = document else {
-            bail!("listing {listing_id} is not an object");
-        };
-        closed.insert("version".to_owned(), json!(version + 1));
-        closed.insert("status".to_owned(), json!(transition.to));
-        closed.insert("updated_at".to_owned(), json!(chrono::Utc::now()));
-        let write = Write {
-            action: &transition.action,
-            actor: Actor::Erasure,
-            member: None,
-            part: "system",
-            document: closed.into(),
-            owner,
-            brokerage,
-            business,
-            before: Some(json!({ "version": version, "status": from })),
-            reason: None,
-            owners: None,
-            recorded: Some(&recorded),
-        };
-        if !commit(pool, contract, &write).await? {
-            bail!("listing {listing_id} changed while the erasure wrote it; run again");
-        }
-        if brokerage.is_some() {
-            erased.listings_handed_over += 1;
-        } else {
+    for (listing_id, kind) in listings {
+        if kind == Some(OrganizationKind::Brokerage) {
+            if handed_over(pool, contract, listing_id).await? {
+                erased.listings_handed_over += 1;
+            }
+        } else if ended_by_program(
+            pool,
+            contract,
+            listing_id,
+            (Step::Erase, "erase"),
+            Actor::Erasure,
+        )
+        .await?
+        {
             erased.listings_closed += 1;
+        } else {
+            erased.already_closed += 1;
         }
     }
     sqlx::query("SELECT listing.photo_uploads_ended($1)")
@@ -246,16 +241,10 @@ pub async fn run(settings: &EraseSettings) -> anyhow::Result<serde_json::Value> 
         return Ok(json!(photos_past_retention(&pool, &settings.keep).await?));
     }
     if settings.shown_photos {
-        return Ok(json!(crate::photo::shown_photos(&pool, None).await?));
+        let mut reads = pool.acquire().await?;
+        return Ok(json!(crate::photo::shown_photos(&mut reads, None).await?));
     }
-    let erased = erase_owners(
-        &pool,
-        &Contract::load()?,
-        &Lifecycle::from_contract(&crate::schema()?)?,
-        &settings.members,
-        &settings.keep,
-    )
-    .await?;
+    let erased = erase_owners(&pool, &Contract::load()?, &settings.members, &settings.keep).await?;
     Ok(serde_json::to_value(erased)?)
 }
 

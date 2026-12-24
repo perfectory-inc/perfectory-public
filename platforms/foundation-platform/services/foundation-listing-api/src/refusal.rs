@@ -1,0 +1,268 @@
+//! Why the service refuses: the code a caller tells it by, and what the person is told.
+
+use std::borrow::Cow;
+
+use axum::http::StatusCode;
+use chrono::{DateTime, FixedOffset, Utc};
+use service_shell::{Refused, Violation};
+
+use crate::listing::rules;
+
+/// Why a request is refused.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Reason {
+    /// There is no such listing, or it is not one the caller sees.
+    NoSuchListing,
+    /// There is no such report, or it has its decision.
+    NoSuchReport,
+    /// What is a member's alone was asked by one who is none, or may not act.
+    NotAMember,
+    /// The caller is not of the organization they name.
+    NotTheirOrganization,
+    /// The fields are not a listing's, and where.
+    BadFields(Vec<Violation>),
+    /// A maker's name for a new listing that is empty or too long.
+    BadIdempotencyKey,
+    /// A write that names no version.
+    VersionUnnamed,
+    /// The version it names is no longer the newest.
+    VersionChanged,
+    /// What staff decide on changed since they read it.
+    CaseChanged,
+    /// [`rules`]' word.
+    Rule(rules::Refusal),
+    /// Staff opened no title deed of the listing in this review.
+    TitleDeedUnopened,
+    /// An owner of the title deed is neither the lister nor by papers of their own.
+    OwnerUncovered,
+    /// A paper of the listing is not painted yet.
+    PaperUnpainted,
+    /// A decision without the reason or the note it needs, or with one too long; and which.
+    BadDecision(&'static str),
+    /// A report the contract has no such reason or decision for.
+    BadReport(&'static str),
+    /// A member's report of their own listing.
+    OwnListing,
+    /// The member's report of the listing still waits.
+    ReportWaits,
+    /// More reports than one member files in a day.
+    TooManyReports,
+    /// A filter that does not read, and why.
+    BadFilter(String),
+    /// A tile outside the map.
+    NoSuchTile,
+    /// A photo's type or size the contract does not take; what it takes.
+    BadPhoto(&'static str, String),
+    /// More photos than one member uploads in a day.
+    TooManyPhotos(i64),
+    /// The upload was not put, or is gone.
+    NoSuchUpload,
+    /// The upload is not what its PUT signed.
+    UploadUnlike,
+}
+
+impl From<rules::Refusal> for Reason {
+    fn from(refusal: rules::Refusal) -> Self {
+        Self::Rule(refusal)
+    }
+}
+
+impl From<rules::Refusal> for service_shell::Problem {
+    fn from(refusal: rules::Refusal) -> Self {
+        Reason::Rule(refusal).into()
+    }
+}
+
+impl Reason {
+    #[allow(clippy::too_many_lines)] // One table of codes and words.
+    fn told(&self) -> (StatusCode, &'static str, Cow<'static, str>) {
+        use StatusCode as S;
+        let (status, code, detail) = match self {
+            Self::NoSuchListing => (
+                S::NOT_FOUND,
+                "no_such_listing",
+                "매물이 없거나 볼 수 없습니다.",
+            ),
+            Self::NoSuchReport => (
+                S::NOT_FOUND,
+                "no_such_report",
+                "신고가 없거나 이미 결정했습니다.",
+            ),
+            Self::NotAMember => (
+                S::FORBIDDEN,
+                "not_a_member",
+                "가입한 회원만 할 수 있습니다.",
+            ),
+            Self::NotTheirOrganization => (
+                S::FORBIDDEN,
+                "not_their_organization",
+                "이 사무소나 사업자에 속해 있지 않습니다.",
+            ),
+            Self::BadFields(_) => (
+                S::UNPROCESSABLE_ENTITY,
+                "bad_fields",
+                "매물에 적은 값을 확인해 주세요.",
+            ),
+            Self::BadIdempotencyKey => (
+                S::BAD_REQUEST,
+                "bad_idempotency_key",
+                "Idempotency-Key 는 1자에서 200자까지입니다.",
+            ),
+            Self::VersionUnnamed => (
+                S::PRECONDITION_REQUIRED,
+                "version_unnamed",
+                "어느 판을 고치는지 적지 않았습니다.",
+            ),
+            Self::VersionChanged => (
+                S::PRECONDITION_FAILED,
+                "version_changed",
+                "그 사이 매물이 바뀌었습니다. 다시 열어 확인해 주세요.",
+            ),
+            Self::CaseChanged => (
+                S::CONFLICT,
+                "case_changed",
+                "보고 있는 동안 내용이 바뀌었습니다. 다시 열어 확인해 주세요.",
+            ),
+            Self::Rule(refusal) => return ruled(*refusal),
+            Self::TitleDeedUnopened => (
+                S::CONFLICT,
+                "title_deed_unopened",
+                "이번 심사에서 등기부를 열어 보지 않았습니다.",
+            ),
+            Self::OwnerUncovered => (
+                S::CONFLICT,
+                "owner_uncovered",
+                "등기부의 소유자마다 본인이거나 위임장과 인감증명서가 있어야 합니다.",
+            ),
+            Self::PaperUnpainted => (
+                S::CONFLICT,
+                "paper_unpainted",
+                "아직 가리지 않은 서류가 있습니다.",
+            ),
+            Self::BadDecision(detail) => (S::UNPROCESSABLE_ENTITY, "bad_decision", *detail),
+            Self::BadReport(detail) => (S::UNPROCESSABLE_ENTITY, "bad_report", *detail),
+            Self::OwnListing => (S::FORBIDDEN, "own_listing", "내 매물은 신고할 수 없습니다."),
+            Self::ReportWaits => (
+                S::CONFLICT,
+                "report_waits",
+                "이 매물에 낸 신고를 아직 확인하고 있습니다.",
+            ),
+            Self::TooManyReports => (
+                S::TOO_MANY_REQUESTS,
+                "too_many_reports",
+                "오늘은 신고를 더 받을 수 없습니다. 내일 다시 해 주세요.",
+            ),
+            Self::BadFilter(detail) => {
+                return (S::BAD_REQUEST, "bad_filter", detail.clone().into())
+            }
+            Self::NoSuchTile => (S::NOT_FOUND, "no_such_tile", "그런 지도 칸이 없습니다."),
+            Self::BadPhoto(code, detail) => {
+                return (S::UNPROCESSABLE_ENTITY, *code, detail.clone().into())
+            }
+            Self::TooManyPhotos(most) => {
+                return (
+                    S::TOO_MANY_REQUESTS,
+                    "photos_a_day",
+                    format!("사진은 하루에 {most}장까지 올릴 수 있습니다.").into(),
+                )
+            }
+            Self::NoSuchUpload => (
+                S::NOT_FOUND,
+                "no_such_upload",
+                "올린 사진을 찾지 못했습니다. 다시 올려 주세요.",
+            ),
+            Self::UploadUnlike => (
+                S::UNPROCESSABLE_ENTITY,
+                "upload_unlike",
+                "올린 사진이 처음 고른 파일과 다릅니다. 다시 올려 주세요.",
+            ),
+        };
+        (status, code, detail.into())
+    }
+}
+
+fn ruled(refusal: rules::Refusal) -> (StatusCode, &'static str, Cow<'static, str>) {
+    use rules::Refusal;
+    use StatusCode as S;
+    let (status, code, detail) = match refusal {
+        Refusal::NotTheirs => (S::FORBIDDEN, "not_theirs", "이 일을 할 수 없는 분입니다."),
+        Refusal::TakenDown => (S::CONFLICT, "taken_down", "신고로 내려간 매물입니다."),
+        Refusal::NoSuchStep(..) => (
+            S::CONFLICT,
+            "no_such_step",
+            "지금 이 매물에는 할 수 없는 일입니다. 다시 열어 확인해 주세요.",
+        ),
+        Refusal::OrganizationNotOpen => (
+            S::FORBIDDEN,
+            "organization_not_open",
+            "사무소나 사업자가 영업 중이 아니어서 매물을 올릴 수 없습니다.",
+        ),
+        Refusal::ListerSuspended => (
+            S::FORBIDDEN,
+            "lister_suspended",
+            "매물을 올린 분의 이용이 정지되어 있습니다.",
+        ),
+        Refusal::Restricted(until) => {
+            return (
+                S::FORBIDDEN,
+                "posting_restricted",
+                format!("{}까지 매물을 올릴 수 없습니다.", korean_time(until)).into(),
+            )
+        }
+    };
+    (status, code, detail.into())
+}
+
+/// `at` as a person in Korea reads it.
+fn korean_time(at: DateTime<Utc>) -> String {
+    let korea = FixedOffset::east_opt(9 * 3600).map(|korea| at.with_timezone(&korea).naive_local());
+    korea
+        .unwrap_or_else(|| at.naive_utc())
+        .format("%Y년 %-m월 %-d일 %-H시")
+        .to_string()
+}
+
+impl Refused for Reason {
+    fn code(&self) -> &'static str {
+        self.told().1
+    }
+
+    fn status(&self) -> StatusCode {
+        self.told().0
+    }
+
+    fn detail(&self) -> Cow<'static, str> {
+        self.told().2
+    }
+
+    fn violations(&self) -> Vec<Violation> {
+        match self {
+            Self::BadFields(violations) => violations.clone(),
+            _ => Vec::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use chrono::{TimeZone as _, Utc};
+    use service_shell::Refused as _;
+
+    use super::Reason;
+    use crate::listing::rules::Refusal;
+
+    #[test]
+    fn a_restriction_says_until_when_in_korea() -> Result<(), &'static str> {
+        let until = Utc
+            .with_ymd_and_hms(2026, 12, 31, 15, 30, 0)
+            .single()
+            .ok_or("no such time")?;
+        let refused = Reason::Rule(Refusal::Restricted(until));
+        assert_eq!(refused.code(), "posting_restricted");
+        assert_eq!(
+            refused.detail(),
+            "2027년 1월 1일 0시까지 매물을 올릴 수 없습니다."
+        );
+        Ok(())
+    }
+}
