@@ -57,6 +57,8 @@ JOB_SENSORS = {"audit_import_automation", "audit_digest_automation", "customer_p
                "member_standing_automation", "privacy_erasure_automation"}
 # The collectors whose source deletes what it showed (contract source_forgets): the pause leaves them running too.
 FORGOTTEN = {"court_auction_collect_automation", "onbid_public_auction_collect_automation"}
+# The loads of the tables they read what they have read from (collect_lane.loads_forgetful_read).
+READ_BY_FORGOTTEN = {"court_auction_silver_automation"}
 # A failing step here runs once: the lanes' retry waits minutes (collect.step_retry); a test of the retry asks for it.
 ONE_ATTEMPT = {"max_retries": 0, "delay_seconds": 0, "backoff": "EXPONENTIAL", "jitter": "PLUS_MINUS"}
 RETRY_AT_ONCE = {"max_retries": 1, "delay_seconds": 0, "backoff": "EXPONENTIAL", "jitter": "PLUS_MINUS"}
