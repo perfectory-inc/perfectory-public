@@ -307,7 +307,7 @@ jobs:
       RUST_BACKTRACE: 1
       SQLX_OFFLINE: "true"
       PNPM_AREA: gongzzang
-      PNPM_LOCK: products/gongzzang/pnpm-lock.yaml
+      PNPM_LOCK: pnpm-lock.yaml
     steps:
       - *checkout
       - *generate
@@ -335,7 +335,7 @@ jobs:
       - *node
       - *pnpm-store
       - *pnpm-restore
-      - run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile --filter gongzzang
       - name: Regenerate traffic/auth policy artifacts
         run: cargo run -p gongzzang-api --bin generate-traffic-auth-policy
       - name: Fail if generated policy artifacts drifted
@@ -384,7 +384,7 @@ jobs:
       INTERNAL_AUTH_SECRET: ci-internal-auth-secret-32-valid-pad
       NEXT_TELEMETRY_DISABLED: "1"
       PNPM_AREA: gongzzang
-      PNPM_LOCK: products/gongzzang/pnpm-lock.yaml
+      PNPM_LOCK: pnpm-lock.yaml
     steps:
       - *checkout
       - *generate
@@ -392,8 +392,8 @@ jobs:
       - *node
       - *pnpm-store
       - *pnpm-restore
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - name: Install this web and what it uses
+        run: pnpm install --frozen-lockfile --filter gongzzang --filter "@gongzzang/web..."
       # knip: no file, export or package nothing uses (knip.jsonc).
       - name: Biome check and unused code
         run: pnpm lint
@@ -401,9 +401,9 @@ jobs:
       - name: Markdown lint
         run: pnpm markdownlint-cli2 "**/*.md" "#**/node_modules"
       - name: Typecheck
-        run: pnpm turbo typecheck
+        run: pnpm run typecheck
       - name: Unit tests
-        run: pnpm turbo test
+        run: pnpm run test
       # gongzzang-api's migrations, in order, as its migrator applies them: the session tables are among them.
       - name: Migrate the test database
         shell: bash
@@ -415,7 +415,7 @@ jobs:
       - name: Database-backed integration tests
         run: pnpm --filter=@gongzzang/web run test:integration
       - name: Build
-        run: pnpm turbo build
+        run: pnpm run build
         env:
           # next build runs in production mode; lib/env.ts requires a non-loopback
           # postgres URL with an sslmode there. The job-level loopback DATABASE_URL is for
@@ -443,8 +443,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          cp -r apps/web/.next/static apps/web/.next/standalone/apps/web/.next/static
-          cp -r apps/web/public apps/web/.next/standalone/apps/web/public
+          cp -r apps/web/.next/static apps/web/.next/standalone/products/gongzzang/apps/web/.next/static
+          cp -r apps/web/public apps/web/.next/standalone/products/gongzzang/apps/web/public
           # A production build takes no loopback database (lib/env.ts): the service, by a name of its own.
           sudo tee --append /etc/hosts >/dev/null <<<"127.0.0.1 db.gongzzang.invalid"
           pnpm --dir "$GITHUB_WORKSPACE/e2e" run test:screens
