@@ -59,7 +59,6 @@
       "products/gongzzang/biome.json",
       "products/gongzzang/**/*.ts",
       "products/gongzzang/**/*.tsx",
-      "products/gongzzang/**/*.js",
       "products/gongzzang/**/*.mjs",
       "products/gongzzang/**/*.json",
       "products/gongzzang/**/*.jsonc",
