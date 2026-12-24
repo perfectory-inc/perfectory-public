@@ -109,6 +109,8 @@ pub(crate) struct Definition {
     /// object does not hold has left the source. It returns one row, `whole`, when the object is the whole list, and no
     /// row when it is not. Only of a table cut by object whose contract names a removal column.
     pub(crate) removed_when: Option<String>,
+    /// What the SQL returns that names a row's parcel. Only of a table cut by object.
+    pub(crate) parcel: Option<ParcelDefinition>,
     /// The document's fields the provider issues again when a 동 is renumbered
     /// ([`KindVersionsStage::renumbering_reissues`]).
     #[serde(default)]
@@ -125,6 +127,17 @@ impl Definition {
     pub(crate) fn read(text: &str) -> anyhow::Result<Self> {
         serde_saphyr::from_str(text).context("dataset.yaml")
     }
+}
+
+/// The columns of a folder's SQL a row's parcel is found by, through the one resolver ([`crate::place_identity_stage`]).
+/// The table keeps those it has; the engine fills its parcel columns ([`crate::dataset_object`]).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ParcelDefinition {
+    /// The PNU the source gives, which goes first; `None` for a source that gives none.
+    pub(crate) code: Option<String>,
+    /// Its addresses, the first asked first.
+    pub(crate) addresses: Vec<String>,
 }
 
 /// The cuts a run knows.
@@ -452,6 +465,7 @@ impl DatasetStage {
             steps,
             sql,
             removed_when,
+            parcel,
             renumbering_reissues,
             pins,
         } = Definition::read(definition)?;
@@ -464,8 +478,8 @@ impl DatasetStage {
             "{table} is split by 시도, so its key begins with the parcel's pnu: not {key:?}, the contract's is {own_key:?}"
         );
         ensure!(
-            removed_when.is_none(),
-            "{table} is not read from Bronze objects: no key leaves it by an object"
+            removed_when.is_none() && parcel.is_none(),
+            "{table} is not read from Bronze objects: no key leaves it by an object, and its parcels are its key"
         );
         let section = section_of(contract)?;
         let file = |wanted: &str| folder_file(&table, files, wanted);
