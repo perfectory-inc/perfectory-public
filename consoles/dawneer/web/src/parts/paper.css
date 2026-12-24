@@ -38,9 +38,9 @@
   padding: 0 4px;
   background-color: var(--bg-danger);
   color: var(--fg-inverse);
-  font-size: 12px;
+  font-size: var(--text-caption-small-size);
   font-weight: 600;
-  line-height: 18px;
+  line-height: var(--text-caption-small-line);
   text-align: center;
 }
 

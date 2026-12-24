@@ -2,7 +2,7 @@
 
 import { Checkbox as Base } from "react-aria-components/Checkbox";
 import { cls } from "../cls";
-import { Check } from "./icons";
+import { Icon } from "./Icon";
 
 export type CheckboxProps = {
   label: string;
@@ -25,7 +25,7 @@ export function Checkbox({ label, checked, onChange, disabled = false }: Checkbo
           <span
             className={`${cls("pressable", { size: "small" }, state)} ${cls("checkbox__box", {}, state)}`}
           >
-            {state.isSelected ? <Check /> : null}
+            {state.isSelected ? <Icon name="check" size={16} /> : null}
           </span>
           {label}
         </>

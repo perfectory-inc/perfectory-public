@@ -3,8 +3,8 @@
   flex-direction: column;
   gap: 8px;
   margin: 0;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--text-body-small-size);
+  line-height: var(--text-body-small-line);
 }
 
 .info-list__row {

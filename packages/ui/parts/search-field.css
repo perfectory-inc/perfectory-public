@@ -7,7 +7,7 @@
   background: none;
   color: var(--fg-primary);
   font-family: inherit;
-  font-size: 14px;
+  font-size: var(--text-body-small-size);
 }
 
 .search-field__clear {
@@ -15,7 +15,7 @@
   margin: 0 -4px 0 0;
   padding: 4px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-xs);
   background: none;
   color: var(--fg-tertiary);
 }

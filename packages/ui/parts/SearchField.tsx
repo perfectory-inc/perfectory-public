@@ -7,7 +7,7 @@ import { Input } from "react-aria-components/Input";
 import { Label } from "react-aria-components/Label";
 import { SearchField as Base } from "react-aria-components/SearchField";
 import { cls } from "../cls";
-import { Close, Magnifier } from "./icons";
+import { Icon } from "./Icon";
 
 export type SearchFieldProps = {
   /** 칸 안에 흐리게 보이는 이름: 무엇으로 찾는지. */
@@ -40,7 +40,7 @@ export function SearchField({ label, value, onSearch }: SearchFieldProps) {
       {({ isEmpty }) => (
         <Group className={(state) => cls("field", { size: "s" }, state)}>
           <span className="field__mark">
-            <Magnifier />
+            <Icon name="search" size={16} />
           </span>
           <Label className="field__label">{label}</Label>
           <Input className="search-field__input" />
@@ -51,7 +51,7 @@ export function SearchField({ label, value, onSearch }: SearchFieldProps) {
                 `${cls("pressable", { size: "small" })} ${cls("search-field__clear", {}, state)}`
               }
             >
-              <Close />
+              <Icon name="close" size={16} />
             </Button>
           )}
         </Group>

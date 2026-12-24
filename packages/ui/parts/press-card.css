@@ -1,0 +1,51 @@
+.press-card {
+  position: relative;
+  box-sizing: border-box;
+  padding: 16px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-card);
+  background-color: var(--bg-surface);
+  transition:
+    transform var(--motion-quick),
+    background-color var(--motion-quick),
+    border-color var(--motion-quick);
+}
+
+.press-card--current {
+  border-color: var(--line-brand);
+}
+
+/* 흰 판 안의 줄. 올렸을 때의 바탕만 양옆으로 나온다. */
+.press-card--flat {
+  margin: 0 -12px;
+  padding: 12px;
+}
+
+.press-card__hit {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: inherit;
+  background-color: transparent;
+}
+
+.press-card__content {
+  position: relative;
+  pointer-events: none;
+}
+
+.press-card__side {
+  position: absolute;
+  top: 20px;
+  right: 20px;
+}
+
+.press-card__side--flat {
+  top: 16px;
+  right: 16px;
+}

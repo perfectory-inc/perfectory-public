@@ -26,6 +26,16 @@ body {
   cursor: default;
 }
 
+/* React Aria 는 연 것이 닫힐 때까지 버튼을 누른 것으로 친다. 손을 떼면 제 크기로 돌아온다. */
+.pressable[aria-expanded="true"]:not(:active) {
+  transform: none;
+}
+
+.chip[aria-expanded="true"]:not(.is-selected) {
+  border-color: var(--line-brand);
+  color: var(--fg-brand);
+}
+
 /* 초점은 아래 한 모양뿐이다. 마우스로 연 목록에 브라우저의 테두리가 뜨지 않는다. */
 .pressable,
 .text-field__box,
@@ -89,10 +99,43 @@ body {
 
 .select__list:focus-visible,
 .date-picker__body:focus-visible,
+.popover__in:focus-visible,
 .dialog__body:focus-visible {
   outline: none;
 }
 
-.stack {
+.stack,
+.side-nav__items,
+.panel__list {
   list-style: none;
+}
+
+/* 막대는 부품이 내용 위에 그린다. 브라우저의 막대는 내용의 폭을 줄인다. */
+.scroll__box {
+  scrollbar-width: none;
+  overscroll-behavior: contain;
+  outline: none;
+}
+
+.scroll__box:focus-visible {
+  outline: 2px solid var(--line-brand);
+  outline-offset: -2px;
+}
+
+.scroll__thumb {
+  touch-action: none;
+}
+
+.scroll__thumb:hover,
+.scroll__thumb:active {
+  background-color: var(--fg-tertiary);
+}
+
+/* 카드 위에 덮인 단추가 카드의 모습을 정한다. */
+.press-card:has(> .press-card__hit.is-hovered) {
+  background-color: var(--bg-hover);
+}
+
+.press-card:has(> .press-card__hit.is-pressed) {
+  transform: scale(var(--press-wide));
 }

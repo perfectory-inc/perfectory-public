@@ -15,15 +15,15 @@
 .field--size-s {
   height: var(--control-s);
   padding: 0 10px;
-  border-radius: 8px;
-  font-size: 14px;
+  border-radius: var(--radius-s);
+  font-size: var(--text-body-small-size);
 }
 
 .field--size-m {
   height: var(--control-m);
   padding: 0 12px;
-  border-radius: 10px;
-  font-size: 15px;
+  border-radius: var(--radius-m);
+  font-size: var(--text-body-size);
 }
 
 .field.is-hovered {

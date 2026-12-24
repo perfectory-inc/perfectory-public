@@ -29,7 +29,7 @@
   max-width: 100%;
   max-height: 100%;
   padding: 24px 20px 20px;
-  border-radius: 20px;
+  border-radius: var(--radius-panel);
   background-color: var(--bg-surface);
   box-shadow: var(--shadow-dialog);
   transition: transform var(--motion-small);
@@ -51,9 +51,9 @@
 
 .dialog__title {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--text-title-small-size);
   font-weight: 700;
-  line-height: 30px;
+  line-height: var(--text-title-small-line);
 }
 
 .dialog__actions {

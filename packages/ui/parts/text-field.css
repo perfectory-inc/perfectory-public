@@ -6,9 +6,9 @@
 
 .text-field__label {
   color: var(--fg-secondary);
-  font-size: 14px;
+  font-size: var(--text-body-small-size);
   font-weight: 500;
-  line-height: 20px;
+  line-height: var(--text-body-small-line);
 }
 
 .text-field__box {
@@ -17,12 +17,12 @@
   margin: 0;
   padding: 0 12px;
   border: 1px solid var(--line-field);
-  border-radius: 10px;
+  border-radius: var(--radius-m);
   background-color: var(--bg-surface);
   color: var(--fg-primary);
   font-family: inherit;
-  font-size: 15px;
-  line-height: 22px;
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
 }
 
 .text-field__box--size-m {
@@ -55,6 +55,6 @@
 
 .text-field__help {
   color: var(--fg-tertiary);
-  font-size: 13px;
-  line-height: 18px;
+  font-size: var(--text-caption-size);
+  line-height: var(--text-caption-line);
 }

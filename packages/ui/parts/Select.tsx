@@ -5,7 +5,7 @@ import { ListBox, ListBoxItem } from "react-aria-components/ListBox";
 import { Popover } from "react-aria-components/Popover";
 import { Select as Base, SelectValue } from "react-aria-components/Select";
 import { cls } from "../cls";
-import { Check, ChevronDown } from "./icons";
+import { Icon } from "./Icon";
 
 const NONE = "-none";
 
@@ -49,7 +49,7 @@ export function Select<Value extends string>({
         </span>
         <SelectValue>{({ selectedText }) => selectedText}</SelectValue>
         <span className="field__mark">
-          <ChevronDown />
+          <Icon name="down" size={16} />
         </span>
       </Button>
       <Popover offset={6} className={(state) => cls("popover", { menu: true }, state)}>
@@ -65,7 +65,7 @@ export function Select<Value extends string>({
               {({ isSelected }) => (
                 <>
                   {item.label}
-                  {isSelected ? <Check /> : null}
+                  {isSelected ? <Icon name="check" size={16} /> : null}
                 </>
               )}
             </ListBoxItem>

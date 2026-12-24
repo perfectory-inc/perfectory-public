@@ -8,13 +8,13 @@
 .segmented--size-s {
   height: var(--control-s);
   padding: 2px;
-  border-radius: 8px;
+  border-radius: var(--radius-s);
 }
 
 .segmented--size-m {
   height: var(--control-m);
   padding: 3px;
-  border-radius: 10px;
+  border-radius: var(--radius-m);
 }
 
 .segmented__item {
@@ -30,13 +30,24 @@
 }
 
 .segmented__item--size-s {
-  border-radius: 6px;
-  font-size: 13px;
+  border-radius: var(--radius-xs);
+  font-size: var(--text-caption-size);
 }
 
 .segmented__item--size-m {
-  border-radius: 8px;
-  font-size: 15px;
+  border-radius: var(--radius-s);
+  font-size: var(--text-body-size);
+}
+
+/* 바탕 없이 글만: 정렬. */
+.segmented--look-text {
+  gap: 12px;
+  background-color: transparent;
+}
+
+.segmented__item--look-text {
+  padding: 0;
+  font-size: var(--text-caption-size);
 }
 
 .segmented__item.is-hovered {
@@ -58,6 +69,10 @@
   border-radius: inherit;
   background-color: var(--bg-surface);
   box-shadow: var(--shadow-pill);
+}
+
+.segmented__item--look-text.is-selected {
+  font-weight: 700;
 }
 
 .segmented__label {

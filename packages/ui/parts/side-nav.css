@@ -1,0 +1,111 @@
+.side-nav {
+  display: flex;
+  box-sizing: border-box;
+  width: var(--width-side-nav);
+  height: 100%;
+  flex-direction: column;
+  border-right: 1px solid var(--line-hairline);
+  background-color: var(--bg-surface);
+}
+
+.side-nav__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 12px;
+}
+
+.side-nav__group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.side-nav__title {
+  margin: 0;
+  padding: 0 8px 4px;
+  color: var(--fg-tertiary);
+  font-size: var(--text-caption-small-size);
+  font-weight: 400;
+  line-height: var(--text-caption-small-line);
+}
+
+.side-nav__items {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+}
+
+.side-nav__item {
+  display: flex;
+  box-sizing: border-box;
+  min-height: var(--control-m);
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: var(--radius-m);
+  color: var(--fg-secondary);
+  font-size: var(--text-body-small-size);
+  font-weight: 600;
+  line-height: var(--text-body-small-line);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.side-nav__item.is-hovered {
+  background-color: var(--bg-hover);
+}
+
+.side-nav__item--current,
+.side-nav__item--current.is-hovered {
+  background-color: var(--bg-neutral);
+  color: var(--fg-primary);
+}
+
+.side-nav__item--note {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  padding: 6px 8px;
+}
+
+.side-nav__mark {
+  display: inline-flex;
+}
+
+.side-nav__mark--current {
+  color: var(--line-brand);
+}
+
+.side-nav__label {
+  overflow: hidden;
+  max-width: 100%;
+  flex: 1;
+  text-overflow: ellipsis;
+}
+
+.side-nav__label--small {
+  flex: none;
+  font-size: var(--text-caption-small-size);
+  font-weight: 500;
+  line-height: var(--text-caption-small-line);
+}
+
+.side-nav__label--strong {
+  color: var(--fg-primary);
+  font-weight: 600;
+}
+
+.side-nav__count {
+  box-sizing: border-box;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-full);
+  background-color: var(--bg-danger);
+  color: var(--fg-inverse);
+  font-size: var(--text-caption-small-size);
+  line-height: 18px;
+  text-align: center;
+}

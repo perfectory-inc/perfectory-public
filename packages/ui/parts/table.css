@@ -5,8 +5,8 @@
 
 .table {
   width: 100%;
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--text-body-small-size);
+  line-height: var(--text-body-small-line);
 }
 
 .table--fit {
@@ -28,7 +28,7 @@
 
 .table__cell--head {
   color: var(--fg-tertiary);
-  font-size: 13px;
+  font-size: var(--text-caption-size);
   font-weight: 500;
 }
 
