@@ -381,9 +381,18 @@ async fn a_run_asks_at_most_its_cap_of_earlier_editions() -> anyhow::Result<()> 
     bench.list(&rows).await;
     let mut seen = nothing(slug);
     seen.note(&keys[5], FILE_ID, Utc::now()).await?;
-    let sources = of_dataset(&bench.spec.datasets[slug])?;
+    let dataset = &bench.spec.datasets[slug];
+    let held = Bronze::new(
+        &bench.spec,
+        dataset,
+        seen,
+        &bench.ledger,
+        &bench.storage,
+        Utc::now(),
+    );
+    let sources = of_dataset(dataset)?;
     let http = Http::new(&bench.spec, &bench.portal.uri())?;
-    let owed = sources[1].plan(&seen, &http).await?;
+    let owed = sources[1].plan(&held, &http).await?;
     let owed: Vec<&str> = owed.iter().map(|task| task.0.as_str()).collect();
     assert_eq!(owed, [&*keys[4], &*keys[3], &*keys[2], &*keys[1]]);
     Ok(())

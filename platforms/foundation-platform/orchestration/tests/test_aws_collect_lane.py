@@ -166,7 +166,7 @@ sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 
 class Run(unittest.TestCase):
     # A lane that keeps its state in an object of its own.
-    LANE = "data_go_kr_rtms_collect"
+    LANE = "onbid_public_auction_collect"
 
     def setUp(self):
         self.scratch = tempfile.TemporaryDirectory()
@@ -231,25 +231,24 @@ class Run(unittest.TestCase):
         self.assertEqual(result["state_read"], f"{self.prefix}aws/20261127T000000Z-r0.tar.gz")
 
     def test_a_lane_with_no_host_copy_runs_here_and_starts_from_nothing(self):
-        lane = LANES["data_go_kr_rtms_collect"]
+        lane = LANES[self.LANE]
         self.assertEqual(lane["handover"], collect_lane.NONE)
         unpaused = {**CONTRACT, "collect": {**CONTRACT["collect"], "lanes": {
-            **LANES, "data_go_kr_rtms_collect": {**lane, "paused": False}}}}
-        self.assertIn("data_go_kr_rtms_collect", collect_lane.lanes_here(unpaused))
-        prefix = collect_lane.state_prefix(CONTRACT, "data_go_kr_rtms_collect")
+            **LANES, self.LANE: {**lane, "paused": False}}}}
+        self.assertIn(self.LANE, collect_lane.lanes_here(unpaused))
+        prefix = collect_lane.state_prefix(CONTRACT, self.LANE)
         with tempfile.TemporaryDirectory() as into:
             self.assertEqual(collect_lane.restore(Store(), "b", prefix, pathlib.Path(into), collect_lane.NONE),
                              (None, "empty"))
         with self.assertRaises(collect_lane.NotReady), tempfile.TemporaryDirectory() as into:
             collect_lane.restore(Store(), "b", prefix, pathlib.Path(into), collect_lane.OVERLAP)
-        self.assertTrue(collect_lane.description("data_go_kr_rtms_collect", lane))
+        self.assertTrue(collect_lane.description(self.LANE, lane))
 
-    def test_the_rtms_lane_writes_its_contract_s_kinds_and_reads_the_legal_dong_table(self):
-        rtms = json.loads((collect_lane.PLATFORM_ROOT / "datasets/sources/real-transaction-open-api/data-go-kr-rtms.contract.json").read_text(encoding="utf-8"))
+    def test_the_rtms_lane_writes_its_datasets_and_reads_the_legal_dong_table(self):
         lane = LANES["data_go_kr_rtms_collect"]
-        self.assertEqual(sorted(lane["write_prefixes"]),
-                         sorted(f"bronze/source=datagokr__{name}/" for name in rtms["kinds"]))
-        self.assertEqual(lane["read_prefixes"], [rtms["districts"]["source_prefix"]])
+        self.assertEqual(lane["write_prefixes"], sorted(
+            f"bronze/source=datagokr__{name}/" for name in lane["environment"]["DATASETS"].split(",")))
+        self.assertEqual(lane["read_prefixes"], LANES["legal_dong_code_changes"]["write_prefixes"])
         self.assertEqual(lane["secrets"], ["DATA_GO_KR_SERVICE_KEY"])
 
     def test_a_lane_with_read_prefixes_gets_the_read_keys_and_others_none(self):
