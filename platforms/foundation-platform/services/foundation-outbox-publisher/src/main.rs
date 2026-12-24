@@ -169,7 +169,6 @@ mod served_handoff;
 mod serving_source_lineage_register;
 mod shapefile_polygon_reader;
 mod tile_assets;
-mod unit_official_price_projection_load;
 mod unit_official_price_versions_build;
 mod zoning_handoff_export;
 use foundation_publisher_collection::vworld_cadastral_silver_shard_export;
@@ -358,8 +357,6 @@ enum Command {
     /// A tile lane's asset step (`tile_assets`).
     #[command(name = "run-tile-step")]
     RunTileStep,
-    #[command(name = "load-unit-official-price-projection")]
-    LoadUnitOfficialPriceProjection,
     #[command(name = "load-real-estate-broker-lookup")]
     LoadRealEstateBrokerLookup,
     /// One-off: the old Gongzzang's published listings into the listing store.
@@ -840,9 +837,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::RunMapEditFold => Box::pin(map_edit_fold_lane::run()),
         Command::BakeLakehouseTiles => Box::pin(lakehouse_tile_bake::run()),
         Command::RunTileStep => Box::pin(tile_assets::run_step()),
-        Command::LoadUnitOfficialPriceProjection => {
-            Box::pin(unit_official_price_projection_load::run())
-        }
         Command::LoadRealEstateBrokerLookup => Box::pin(real_estate_broker_lookup_load::run()),
         Command::ImportGongzzangListings => Box::pin(gongzzang_listing_import::run()),
         Command::ImportGongzzangMembers => Box::pin(gongzzang_member_import::run()),
