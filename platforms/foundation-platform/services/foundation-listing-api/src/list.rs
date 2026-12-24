@@ -118,7 +118,7 @@ pub(crate) struct Asked {
     #[param(inline)]
     view: Option<Whose>,
     /// 이 네모 안의 매물, `서,남,동,북` 의 경도와 위도.
-    #[param(example = "126.8,37.4,127.2,37.7")]
+    #[param(example = "127.1231,36.1231,127.1239,36.1239")]
     bbox: Option<String>,
     /// 공개된 매물의 차례. 없으면 `newest`. `view` 와 같이 쓰지 않는다.
     #[param(inline)]
@@ -299,8 +299,8 @@ mod tests {
     #[test]
     fn a_box_is_four_numbers_from_the_south_west_to_the_north_east() {
         assert_eq!(
-            corners("126.8,37.4, 127.2,37.7"),
-            Some([126.8, 37.4, 127.2, 37.7])
+            corners("127.1231,36.1231, 127.1239,36.1239"),
+            Some([127.1231, 36.1231, 127.1239, 36.1239])
         );
         for text in [
             "",
