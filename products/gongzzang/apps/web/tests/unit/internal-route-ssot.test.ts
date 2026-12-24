@@ -9,6 +9,7 @@ const WEB_ROOT = join(process.cwd());
 const SCAN_ENTRIES = [
   join(WEB_ROOT, "app"),
   join(WEB_ROOT, "components"),
+  join(WEB_ROOT, "features"),
   join(WEB_ROOT, "lib"),
   join(WEB_ROOT, "proxy.ts"),
 ];

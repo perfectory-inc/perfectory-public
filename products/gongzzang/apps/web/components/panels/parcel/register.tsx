@@ -1,7 +1,7 @@
-// apps/web/components/panels/parcel/register.ts
-// Side-effect-only module: importing this file triggers defineKind('parcel') once.
-// No exports. T6 imports it from app/listings/page.tsx for registration.
-
+// Side effect only: importing this file registers the parcel kind once.
+import type { ComponentType } from "react";
+import { FactWords } from "@/features/parcel/fact-words";
+import { ParcelPanel } from "@/features/parcel/panel";
 import { type BuildingsResponse, fetchBuildings } from "@/lib/api/buildings";
 import { type FloorsResponse, fetchFloors } from "@/lib/api/floors";
 import { fetchParcel, type ParcelDocument } from "@/lib/api/parcels";
@@ -12,14 +12,24 @@ import { ParcelBuildingsCard } from "./buildings";
 import { ParcelFloorsCard } from "./floors";
 import { ParcelListingsCard } from "./listings";
 import { fetchParcelListings } from "./queries";
-import { ParcelSummaryCard } from "./summary";
+
+/** A view that can read the facts' own words. */
+function worded<Props extends object>(View: ComponentType<Props>) {
+  return function Worded(props: Props) {
+    return (
+      <FactWords>
+        <View {...props} />
+      </FactWords>
+    );
+  };
+}
 
 defineKind({
   kind: "parcel",
   idPattern: PNU_PATTERN,
   views: {
     summary: defineView<"parcel", ParcelDocument>({
-      component: ParcelSummaryCard,
+      component: worded(ParcelPanel),
       fetcher: (id, signal) => fetchParcel(id, signal),
       staleTime: 5 * 60_000,
       links: [],
@@ -39,7 +49,7 @@ defineKind({
       links: [],
     }),
     listings: defineView<"parcel", ListingPage>({
-      component: ParcelListingsCard,
+      component: worded(ParcelListingsCard),
       fetcher: (id, signal) => fetchParcelListings(id, signal),
       staleTime: 60_000,
       links: [],

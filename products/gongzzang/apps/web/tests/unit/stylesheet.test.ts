@@ -23,7 +23,7 @@ describe("the stylesheet", () => {
 
   it("makes every named colour, size, corner and shadow a screen asks for", () => {
     const unknown = globSync(
-      ["app/**/*.tsx", "components/**/*.tsx", "lib/**/*.tsx", "../../packages/ui/**/*.tsx"],
+      ["{app,components,features,lib}/**/*.tsx", "../../packages/ui/**/*.tsx"],
       {
         exclude: ["**/node_modules/**", "**/*.test.tsx"],
       },

@@ -470,8 +470,6 @@
           "registerMasters": "총괄표제부",
           "buildingPermits": "인허가 이력",
           "subParcels": "부속지번",
-          "energy": "에너지",
-          "utility": "인입 가능성",
           "demolitions": "멸실 건물",
           "rules": "규제",
           "nearby": "주변"
@@ -482,22 +480,6 @@
           "source": "건축물대장 부속지번",
           "open": "필지 보기",
           "more": "{shown}건만 보임 · 전체 {total}건"
-        },
-        "energy": {
-          "title": "건물 에너지 사용량",
-          "source": "건축HUB 건물에너지 · {month} 사용분까지",
-          "sourceUndated": "건축HUB 건물에너지",
-          "month": "사용년월",
-          "electricity": "전기 사용량({unit})",
-          "gas": "가스 사용량",
-          "exclusions": "제공처 기준: 산업·수송·발전·열병합·충전용 사용과 단독주택·200세대 미만 공동주택은 집계에서 빠진다."
-        },
-        "utility": {
-          "title": "인입 가능성",
-          "gas": "도시가스",
-          "gasUsed": "사용 실적 있음 · {month} 사용분",
-          "roadContact": "도로접면",
-          "caveat": "공개 자료에서 찾은 신호입니다. 실제 인입 가능 여부는 공급 기관에 신청한 뒤 정해집니다."
         },
         "factories": {
           "title": "등록공장 {count}곳",

@@ -217,7 +217,7 @@
         },
         {
           "name": "web",
-          "at": "products/gongzzang/apps/web/lib/api/energy.generated.ts",
+          "at": "products/gongzzang/apps/web/features/parcel/facts/energy/energy.generated.ts",
           "reason": "the parcel panel's 에너지 사용량 group: generated from this list and the subject's current revision (pnpm gen:schemas), so the web parses exactly what it reads",
           "reads": [
             {

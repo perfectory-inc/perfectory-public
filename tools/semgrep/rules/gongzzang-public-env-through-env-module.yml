@@ -20,6 +20,7 @@ rules:
       include:
         - "/products/gongzzang/apps/web/app/**"
         - "/products/gongzzang/apps/web/components/**"
+        - "/products/gongzzang/apps/web/features/**"
         - "/products/gongzzang/apps/web/lib/**"
         - "/products/gongzzang/apps/web/stores/**"
         - "/products/gongzzang/apps/web/*.ts"

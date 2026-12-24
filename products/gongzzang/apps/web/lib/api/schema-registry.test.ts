@@ -7,7 +7,6 @@ import { generate } from "../../codegen/gen-schemas.mjs";
 import { BuildingPermitsDocumentSchema } from "./building-permits";
 import { CourtAuctionDocumentSchema } from "./court-auction";
 import { DemolitionsDocumentSchema } from "./demolitions";
-import { EnergyDocumentSchema } from "./energy";
 import { FactoriesDocumentSchema } from "./factories";
 import { NearbyDocumentSchema } from "./nearby";
 import { OwnershipDocumentSchema } from "./ownership";
@@ -61,6 +60,20 @@ describe("the web parses what the schema registry says", () => {
     }
   });
 
+  // A fact of the parcel panel parses its document with the `DocumentSchema` of the file beside the generated one.
+  const facts = registry.subjects.flatMap(({ subject, consumers }) =>
+    consumers
+      .filter(({ at }) => at.startsWith("products/gongzzang/apps/web/features/"))
+      .map(({ at, reads }) => ({ subject, at, reads: reads.map(({ path }) => path) })),
+  );
+  it.each(facts)("reads exactly the $subject paths its pact lists", async ({ at, reads }) => {
+    const { DocumentSchema } = await import(
+      resolve(REPOSITORY, at.replace(".generated.ts", ".ts"))
+    );
+    const read = paths(z.toJSONSchema(DocumentSchema, { io: "input" }));
+    expect([...new Set(read)].sort()).toEqual(reads.sort());
+  });
+
   it.each([
     ["parcel-public-auction", "public-auction", PublicAuctionDocumentSchema],
     ["parcel-court-auction", "court-auction", CourtAuctionDocumentSchema],
@@ -95,14 +108,6 @@ describe("the web parses what the schema registry says", () => {
     const pact = entry?.consumers.find((consumer) => consumer.name === "web");
     expect(pact?.at).toBe("products/gongzzang/apps/web/lib/api/sub-parcels.generated.ts");
     const read = paths(z.toJSONSchema(SubParcelsDocumentSchema, { io: "input" }));
-    expect([...new Set(read)].sort()).toEqual(pact?.reads.map((r) => r.path).sort());
-  });
-
-  it("reads exactly the energy paths its pact lists", () => {
-    const entry = registry.subjects.find((subject) => subject.owner.lane === "parcel-energy");
-    const pact = entry?.consumers.find((consumer) => consumer.name === "web");
-    expect(pact?.at).toBe("products/gongzzang/apps/web/lib/api/energy.generated.ts");
-    const read = paths(z.toJSONSchema(EnergyDocumentSchema, { io: "input" }));
     expect([...new Set(read)].sort()).toEqual(pact?.reads.map((r) => r.path).sort());
   });
 

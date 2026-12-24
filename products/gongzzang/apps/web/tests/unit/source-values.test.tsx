@@ -1,7 +1,7 @@
 import { createTranslator } from "next-intl";
 import { describe, expect, it } from "vitest";
+import { gasConnection } from "@/features/parcel/facts/energy/energy";
 import { accuracyPercent } from "@/lib/api/real-transaction";
-import { gasConnection } from "@/lib/api/utility";
 import { developmentStageLabel } from "@/lib/complexes/wire-values";
 import koMessages from "@/lib/i18n/ko.json";
 import { formatAreaM2, formatPriceKrw } from "@/lib/listings/format";

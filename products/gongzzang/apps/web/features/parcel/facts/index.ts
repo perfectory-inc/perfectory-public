@@ -1,0 +1,24 @@
+import { OLD_FACTS as old } from "@/components/panels/parcel/summary";
+import type { ParcelFact } from "../fact";
+import { energy } from "./energy";
+
+/**
+ * What the panel says of a parcel, in its order. A fact is added here and nowhere else: the panel, its words and its
+ * failures all read this list.
+ */
+export const FACTS: readonly ParcelFact[] = [
+  old.listings,
+  old.publicAuction,
+  old.courtAuction,
+  old.realTransaction,
+  old.land,
+  old.factories,
+  old.buildings,
+  old.registerMasters,
+  old.buildingPermits,
+  old.nearby,
+  old.subParcels,
+  energy,
+  old.demolitions,
+  old.rules,
+];

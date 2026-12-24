@@ -81,10 +81,7 @@ it("lists a building's listings by unit, in its order, and the others as cards",
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <NextIntlClientProvider locale="ko" messages={{ ...koMessages, ...listingsMessages }}>
-        <ParcelListingsCard
-          entry={{ kind: "parcel", id: PNU, view: "listings" } as never}
-          data={{ listings, number_matched: 4 } as never}
-        />
+        <ParcelListingsCard data={{ listings, number_matched: 4 } as never} />
       </NextIntlClientProvider>
     </QueryClientProvider>,
   );

@@ -1,11 +1,9 @@
 // apps/web/components/panels/parcel/summary.tsx
 "use client";
-import { type Read, ReadsFailed } from "@gongzzang/ui";
-import { useQuery } from "@tanstack/react-query";
 import { groupBy } from "es-toolkit";
-import { ChevronRight } from "lucide-react";
 import { useTranslations } from "next-intl";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import { Group, type Parcel, type ParcelFact, Rows } from "@/features/parcel/fact";
 import {
   type BuildingPermits,
   hasPermitContent,
@@ -16,33 +14,26 @@ import {
   permitDetail,
 } from "@/lib/api/building-permits";
 import type { Building, BuildingsResponse } from "@/lib/api/buildings";
-import { courtAuctionTotal } from "@/lib/api/court-auction";
+import { type CourtAuction, courtAuctionTotal } from "@/lib/api/court-auction";
 import { type Demolitions, dayLabel, reportDates } from "@/lib/api/demolitions";
-import { chronological, type Energy, electricityPeak, monthLabel } from "@/lib/api/energy";
 import type { Factories } from "@/lib/api/factories";
 import { distanceLabel, NEAREST, type Nearby } from "@/lib/api/nearby";
 import { latestChange, type Ownership, ownerKinds } from "@/lib/api/ownership";
-import { jibunOf, type ParcelDocument } from "@/lib/api/parcels";
+import type { ParcelDocument } from "@/lib/api/parcels";
+import type { PublicAuctionRound } from "@/lib/api/public-auction";
 import type { RealTransaction } from "@/lib/api/real-transaction";
 import { filled, type RegisterMasters } from "@/lib/api/register-masters";
 import type { RegulationZone, RegulationZones } from "@/lib/api/regulation-zones";
 import { jibunLabel, type SubParcelLink, type SubParcels } from "@/lib/api/sub-parcels";
-import { gasConnection } from "@/lib/api/utility";
-import {
-  formatArea,
-  formatAreaM2,
-  formatAreaPyeong,
-  formatPriceKrw,
-  UNITS,
-} from "@/lib/listings/format";
+import ko from "@/lib/i18n/ko.json";
+import { formatArea, formatPriceKrw, UNITS } from "@/lib/listings/format";
+import type { ListingPage } from "@/lib/listings/platform";
 import {
   ZONING_FAMILIES,
   ZONING_PENDING_LAYER_CODES,
   zoningFamilyOf,
 } from "@/lib/map/zoning-families";
-import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
-import type { Place } from "@/lib/search/data-api";
 import { Facts } from "../facts";
 import { useBuildingWords } from "./building-words";
 import { ParcelCourtAuctionCard } from "./court-auction";
@@ -53,12 +44,10 @@ import {
   parcelBuildingsQuery,
   parcelCourtAuctionQuery,
   parcelDemolitionsQuery,
-  parcelEnergyQuery,
   parcelFactoriesQuery,
   parcelListingsQuery,
   parcelNearbyQuery,
   parcelOwnershipQuery,
-  parcelPlaceQuery,
   parcelPublicAuctionQuery,
   parcelRealTransactionQuery,
   parcelRegisterMastersQuery,
@@ -67,464 +56,230 @@ import {
 } from "./queries";
 import { ParcelComparablesCard, ParcelRealTransactionsCard } from "./real-transaction";
 
-type Entry = Extract<PanelStackEntry, { kind: "parcel" }>;
+const words = ko.panels.parcel.summary;
 
-/** A section of a category's page: its anchor tab and its content, shown only when it has any. */
-type Section = { id: string; label: string; content: ReactNode };
+const land: ParcelFact<Ownership | null> = {
+  id: "land",
+  text: { name: words.land.ownership },
+  query: parcelOwnershipQuery,
+  sections(answer, { data }) {
+    const content = <LandSection data={data} ownership={answer ?? null} />;
+    return [{ id: "land", label: words.sections.land, content }];
+  },
+};
 
-/**
- * The parcel panel (owner decision 2026-10-19): a bottom bar of categories (필지정보 always, 매물
- * when the parcel has listings; 경매·공매·공장 join when Foundation publishes their by-PNU lanes)
- * and, inside a category, one scrolling page whose sections a row of anchor tabs
- * follows and jumps to.
- */
-export function ParcelSummaryCard({ entry, data }: { entry: Entry; data: ParcelDocument }) {
-  const t = useTranslations("panels.parcel.summary");
-  const realTransactionText = useTranslations("panels.parcel.realTransaction");
-  const [category, setCategory] = useState<
-    "parcel" | "listings" | "publicAuction" | "courtAuction" | "realTransaction"
-  >("parcel");
-  const listings = useQuery(parcelListingsQuery(entry.id));
-  const listingCount = listings.data?.number_matched ?? 0;
-  const publicAuction = useQuery(parcelPublicAuctionQuery(entry.id));
-  const publicAuctionCount = publicAuction.data?.length ?? 0;
-  // A parcel the 실거래 lane has no document for has no 실거래 category.
-  const realTransaction = useQuery(parcelRealTransactionQuery(entry.id));
-  const courtAuction = useQuery(parcelCourtAuctionQuery(entry.id));
-  const courtAuctionCount = courtAuction.data ? courtAuctionTotal(courtAuction.data) : 0;
-  const categories = [
-    { key: "parcel" as const, label: t("categories.parcel"), count: null },
-    ...(listingCount > 0
-      ? [{ key: "listings" as const, label: t("categories.listings"), count: listingCount }]
-      : []),
-    ...(publicAuctionCount > 0
-      ? [
-          {
-            key: "publicAuction" as const,
-            label: t("categories.publicAuction"),
-            count: publicAuctionCount,
-          },
-        ]
-      : []),
-    ...(courtAuctionCount > 0
-      ? [
-          {
-            key: "courtAuction" as const,
-            label: t("categories.courtAuction"),
-            count: courtAuctionCount,
-          },
-        ]
-      : []),
-    ...(realTransaction.data
-      ? [
-          {
-            key: "realTransaction" as const,
-            label: t("categories.realTransaction"),
-            count: realTransaction.data.transactionTotal,
-          },
-        ]
-      : []),
-  ];
-  const { sections: parcelSections, reads } = useParcelSections(entry, data);
-  // Each category's page once its read has data; 필지정보 otherwise.
-  const pages: Record<typeof category, Section[] | null | undefined> = {
-    parcel: parcelSections,
-    listings: listings.data && [
+const factories: ParcelFact<Factories | null> = {
+  id: "factories",
+  text: { name: words.sections.factories },
+  query: parcelFactoriesQuery,
+  sections(answer) {
+    if (!(answer && answer.records.length > 0)) return [];
+    return [
       {
-        id: "listings",
-        label: t("categories.listings"),
-        content: <ParcelListingsCard entry={entry} data={listings.data} />,
+        id: "factories",
+        label: words.sections.factories,
+        content: <FactoriesSection factories={answer} />,
       },
-    ],
-    publicAuction: publicAuction.data && [
-      {
-        id: "publicAuction",
-        label: t("categories.publicAuction"),
-        content: <ParcelPublicAuctionCard rounds={publicAuction.data} />,
-      },
-    ],
-    courtAuction: courtAuction.data && [
-      {
-        id: "courtAuction",
-        label: t("categories.courtAuction"),
-        content: <ParcelCourtAuctionCard data={courtAuction.data} />,
-      },
-    ],
-    realTransaction:
-      realTransaction.data && realTransactionSections(realTransactionText, realTransaction.data),
-  };
-  const sections: Section[] = pages[category] ?? parcelSections;
-
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const active = useScrollSpy(scrollRef, sections.map((s) => s.id).join(","));
-  const jump = useCallback((id: string) => {
-    const scroller = scrollRef.current;
-    const target = scroller?.querySelector<HTMLElement>(`[data-section="${id}"]`);
-    if (scroller && target) scroller.scrollTo({ top: target.offsetTop });
-  }, []);
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col" data-testid="parcel-panel">
-      <ParcelHeader pnu={entry.id} data={data} />
-      <PartsFailed
-        parts={[
-          [t("categories.listings"), listings],
-          [t("categories.publicAuction"), publicAuction],
-          [t("categories.courtAuction"), courtAuction],
-          [t("categories.realTransaction"), realTransaction],
-          ...reads,
-        ]}
-      />
-      {sections.length > 1 && (
-        <SectionTabs label={t("anchorsLabel")} sections={sections} active={active} onPick={jump} />
-      )}
-      <div ref={scrollRef} className="relative min-h-0 flex-1 overflow-y-auto">
-        {sections.map((section) => (
-          <section
-            key={section.id}
-            data-section={section.id}
-            aria-label={section.label}
-            className="border-b-8 border-surface-soft"
-          >
-            {section.content}
-          </section>
-        ))}
-        {category === "parcel" && <ParcelFooter pnu={entry.id} />}
-      </div>
-      {categories.length > 1 && (
-        <nav
-          aria-label={t("categoriesLabel")}
-          className="grid border-t border-hairline bg-canvas"
-          style={{ gridTemplateColumns: `repeat(${categories.length}, minmax(0, 1fr))` }}
-        >
-          {categories.map((c) => (
-            <button
-              key={c.key}
-              type="button"
-              aria-pressed={category === c.key}
-              onClick={() => {
-                setCategory(c.key);
-                scrollRef.current?.scrollTo({ top: 0 });
-              }}
-              className={`min-h-11 border-t-2 text-caption ${
-                category === c.key
-                  ? "border-ink font-semibold text-ink"
-                  : "border-transparent text-muted"
-              }`}
-            >
-              {c.label}
-              {c.count != null && ` ${c.count.toLocaleString("ko-KR")}`}
-            </button>
-          ))}
-        </nav>
-      )}
-    </div>
-  );
-}
-
-/** The sections' tabs in one row that slides: the one being read comes to the middle, and an arrow says there are more. */
-function SectionTabs({
-  label,
-  sections,
-  active,
-  onPick,
-}: {
-  label: string;
-  sections: readonly Section[];
-  active: string | null;
-  onPick: (id: string) => void;
-}) {
-  const row = useRef<HTMLDivElement>(null);
-  const [more, setMore] = useState(false);
-  const look = () => {
-    const el = row.current;
-    if (el) setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 2);
-  };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `active` and the tabs are what move the row; the effect reads them from the DOM.
-  useEffect(() => {
-    look();
-    const tab = row.current?.querySelector<HTMLElement>("[aria-current]");
-    if (!row.current || !tab) return;
-    row.current.scrollTo({
-      left: tab.offsetLeft - (row.current.clientWidth - tab.offsetWidth) / 2,
-    });
-  }, [active, sections.length]);
-  return (
-    <nav aria-label={label} className="relative shrink-0 border-b border-hairline">
-      <div
-        ref={row}
-        onScroll={look}
-        className="relative flex gap-1 overflow-x-auto px-3 [scrollbar-width:none]"
-      >
-        {sections.map((section) => (
-          <button
-            key={section.id}
-            type="button"
-            aria-current={active === section.id ? "true" : undefined}
-            onClick={() => onPick(section.id)}
-            className={`min-h-11 whitespace-nowrap border-b-2 px-3 text-body-sm ${
-              active === section.id
-                ? "border-ink font-semibold text-ink"
-                : "border-transparent text-muted"
-            }`}
-          >
-            {section.label}
-          </button>
-        ))}
-      </div>
-      {more && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-y-0 right-0 flex w-14 items-center justify-end bg-linear-to-r from-transparent to-60% to-canvas pr-2 text-muted"
-        >
-          <ChevronRight className="h-5 w-5" />
-        </span>
-      )}
-    </nav>
-  );
-}
-
-/** The 실거래 category's page: the parcel's own deals, then its 법정동's 공장·창고 deals when it carries them. */
-function realTransactionSections(
-  t: ReturnType<typeof useTranslations>,
-  data: RealTransaction,
-): Section[] {
-  return [
-    {
-      id: "realTransactionOwn",
-      label: t("ownSection"),
-      content: <ParcelRealTransactionsCard data={data} />,
-    },
-    ...(data.comparables.length > 0
-      ? [
-          {
-            id: "realTransactionComparables",
-            label: t("comparablesSection"),
-            content: <ParcelComparablesCard data={data} />,
-          },
-        ]
-      : []),
-  ];
-}
-
-/** The section the reader is in: the last one whose top has passed the scroller's top. */
-function useScrollSpy(ref: React.RefObject<HTMLDivElement | null>, ids: string): string | null {
-  const [active, setActive] = useState<string | null>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `ids` re-arms the spy when a category's sections change; the effect reads them from the DOM.
-  useEffect(() => {
-    const scroller = ref.current;
-    if (!scroller) return;
-    const update = () => {
-      const nodes = [...scroller.querySelectorAll<HTMLElement>("[data-section]")];
-      if (nodes.length === 0) return setActive(null);
-      const top = scroller.scrollTop + 8;
-      let current = nodes[0];
-      // The scroller is the sections' offset parent (`relative`): offsetTop is measured from its top.
-      for (const node of nodes) if (node.offsetTop <= top) current = node;
-      const scrolls = scroller.scrollHeight > scroller.clientHeight;
-      if (scrolls && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 2) {
-        current = nodes.at(-1);
-      }
-      setActive(current?.dataset.section ?? null);
-    };
-    update();
-    scroller.addEventListener("scroll", update, { passive: true });
-    return () => scroller.removeEventListener("scroll", update);
-  }, [ref, ids]);
-  return active;
-}
-
-function ParcelHeader({ pnu, data }: { pnu: string; data: ParcelDocument }) {
-  const t = useTranslations("panels.parcel.summary");
-  const jibun = jibunOf(pnu, t("mountain"));
-  const dong = data.legal_dong;
-  const area = data.characteristics?.area_m2;
-  const zone = data.zonings?.find((z) => z.inclusion_code !== "2") ?? data.zonings?.[0];
-  const chips = [
-    zone?.zone_name,
-    data.characteristics?.land_category,
-    area != null ? `${formatAreaM2(area)} · ${formatAreaPyeong(area)}` : null,
-    data.characteristics?.land_use_situation,
-  ].filter((chip): chip is string => Boolean(chip));
-  return (
-    <header className="flex flex-col gap-1.5 border-b border-hairline px-5 pt-5 pb-3">
-      {dong && <div className="text-caption text-muted">{dong.name}</div>}
-      <h2 className="text-title-lg font-semibold text-ink">
-        {dong?.lowest_name ? `${dong.lowest_name} ${jibun}` : jibun}
-      </h2>
-      {chips.length > 0 && (
-        <ul className="flex flex-wrap gap-1.5">
-          {chips.map((chip, i) => (
-            <li
-              key={chip}
-              className={`rounded-full border px-2.5 py-0.5 text-caption ${
-                i === 0 && zone?.zone_name === chip
-                  ? "border-primary text-primary-active"
-                  : "border-hairline text-body"
-              }`}
-            >
-              {chip}
-            </li>
-          ))}
-        </ul>
-      )}
-      {data.price && (
-        <div className="text-caption text-muted">
-          {t("priceLine", {
-            value: data.price.price_per_m2.toLocaleString("ko-KR"),
-            year: data.price.base_year,
-            month: data.price.base_month,
-          })}
-        </div>
-      )}
-    </header>
-  );
-}
-
-/** The parts of the panel whose read failed, by name: left out, each would read as if the parcel had none. */
-function PartsFailed({ parts }: { parts: readonly (readonly [string, Read])[] }) {
-  const t = useTranslations("panels.parcel.summary");
-  const names = parts.filter(([, read]) => read.isLoadingError).map(([name]) => name);
-  return (
-    <div className="px-5 pb-3 empty:hidden">
-      <ReadsFailed
-        what={t("partsFailed", { parts: names.join(" · ") })}
-        reads={parts.map(([, read]) => read)}
-      />
-    </div>
-  );
-}
+    ];
+  },
+};
 
 /** Answered with none, not still asked for or failed, under the number the parcel has now: a retired one has none. */
-function hasNoBuilding(
-  pnu: string,
-  place: Place | undefined,
-  answer: BuildingsResponse | undefined,
-): boolean {
+function hasNoBuilding({ pnu, place }: Parcel, answer: BuildingsResponse | undefined): boolean {
   if (!answer || place?.current_code !== pnu) return false;
   return answer.buildings.length + answer.unlinked_units.length === 0;
 }
 
-function buildingsSections(
-  entry: Entry,
-  data: ParcelDocument,
-  place: Place | undefined,
-  read: BuildingsResponse | undefined,
-  label: string,
-): Section[] {
-  const buildings = read?.buildings ?? [];
-  const landRights = data.land_right_total ?? 0;
-  const none = hasNoBuilding(entry.id, place, read);
-  if (buildings.length === 0 && landRights === 0 && !none) return [];
-  const content = (
-    <BuildingsSection entry={entry} buildings={buildings} none={none} landRights={landRights} />
-  );
-  return [{ id: "buildings", label, content }];
-}
+const buildings: ParcelFact<BuildingsResponse> = {
+  id: "buildings",
+  text: { name: words.sections.buildings },
+  query: parcelBuildingsQuery,
+  sections(answer, parcel) {
+    const listed = answer?.buildings ?? [];
+    const landRights = parcel.data.land_right_total ?? 0;
+    const none = hasNoBuilding(parcel, answer);
+    if (listed.length === 0 && landRights === 0 && !none) return [];
+    const content = (
+      <BuildingsSection pnu={parcel.pnu} buildings={listed} none={none} landRights={landRights} />
+    );
+    return [{ id: "buildings", label: words.sections.buildings, content }];
+  },
+};
 
-/** 필지정보's sections, each only when the parcel has something to show in it, and the reads behind them by name. */
-function useParcelSections(
-  entry: Entry,
-  data: ParcelDocument,
-): { sections: Section[]; reads: (readonly [string, Read])[] } {
-  const t = useTranslations("panels.parcel.summary");
-  const place = useQuery(parcelPlaceQuery(entry.id));
-  const buildings = useQuery(parcelBuildingsQuery(entry.id));
-  const ownership = useQuery(parcelOwnershipQuery(entry.id));
-  const subParcels = useQuery(parcelSubParcelsQuery(entry.id));
-  const energy = useQuery(parcelEnergyQuery(entry.id));
-  const demolitions = useQuery(parcelDemolitionsQuery(entry.id));
-  const factories = useQuery(parcelFactoriesQuery(entry.id));
-  const registerMasters = useQuery(parcelRegisterMastersQuery(entry.id));
-  const buildingPermits = useQuery(parcelBuildingPermitsQuery(entry.id));
-  const nearby = useQuery(parcelNearbyQuery(entry.id));
-  const sections: Section[] = [
-    {
-      id: "land",
-      label: t("sections.land"),
-      content: <LandSection data={data} ownership={ownership.data ?? null} />,
-    },
-  ];
-  sections.push(...factoriesSections(factories.data, t("sections.factories")));
-  sections.push(
-    ...buildingsSections(entry, data, place.data, buildings.data, t("sections.buildings")),
-  );
-  sections.push(...registerMastersSections(registerMasters.data, t("sections.registerMasters")));
-  sections.push(...buildingPermitsSections(buildingPermits.data, t("sections.buildingPermits")));
-  sections.push(...nearbySections(nearby.data, t("sections.nearby")));
-  const links = subParcels.data;
-  if (links && links.on_other_total + links.from_other_total > 0) {
-    sections.push({
-      id: "subParcels",
-      label: t("sections.subParcels"),
-      content: <SubParcelsSection links={links} />,
-    });
-  }
-  const zones = useQuery(parcelRegulationZonesQuery(entry.id));
-  const mapZones = zones.data ?? null;
-  if (energy.data && energy.data.months.length > 0) {
-    sections.push({
-      id: "energy",
-      label: t("sections.energy"),
-      content: <EnergySection energy={energy.data} />,
-    });
-  }
-  sections.push(...utilitySections(data, energy.data, t("sections.utility")));
-  if (demolitions.data && demolitions.data.records.length > 0) {
-    sections.push({
-      id: "demolitions",
-      label: t("sections.demolitions"),
-      content: <DemolitionsSection demolitions={demolitions.data} />,
-    });
-  }
-  if ((data.zonings?.length ?? 0) > 0 || mapZones !== null) {
-    sections.push({
-      id: "rules",
-      label: t("sections.rules"),
-      content: <RulesSection data={data} mapZones={mapZones} />,
-    });
-  }
-  return {
-    sections,
-    reads: [
-      [t("sections.buildings"), buildings],
-      [t("land.ownership"), ownership],
-      [t("sections.subParcels"), subParcels],
-      [t("sections.energy"), energy],
-      [t("sections.demolitions"), demolitions],
-      [t("sections.factories"), factories],
-      [t("sections.registerMasters"), registerMasters],
-      [t("sections.buildingPermits"), buildingPermits],
-      [t("sections.nearby"), nearby],
-      [t("sections.rules"), zones],
-    ],
-  };
-}
+const registerMasters: ParcelFact<RegisterMasters | null> = {
+  id: "registerMasters",
+  text: { name: words.sections.registerMasters },
+  query: parcelRegisterMastersQuery,
+  sections(answer) {
+    if (!(answer && answer.records.length > 0)) return [];
+    return [
+      {
+        id: "registerMasters",
+        label: words.sections.registerMasters,
+        content: <RegisterMastersSection masters={answer} />,
+      },
+    ];
+  },
+};
 
-function Group({ title, note, children }: { title: string; note?: string; children: ReactNode }) {
-  return (
-    <div className="flex flex-col gap-2 px-5 py-4">
-      <h3 className="flex items-baseline justify-between gap-2 text-body-sm font-semibold text-ink">
-        {title}
-        {note && <span className="font-normal text-caption text-muted">{note}</span>}
-      </h3>
-      {children}
-    </div>
-  );
-}
+const buildingPermits: ParcelFact<BuildingPermits | null> = {
+  id: "buildingPermits",
+  text: { name: words.sections.buildingPermits },
+  query: parcelBuildingPermitsQuery,
+  sections(answer) {
+    if (!(answer && hasPermitContent(answer))) return [];
+    return [
+      {
+        id: "buildingPermits",
+        label: words.sections.buildingPermits,
+        content: <BuildingPermitsSection permits={answer} />,
+      },
+    ];
+  },
+};
 
-function Rows({ rows }: { rows: [string, ReactNode][] }) {
-  return (
-    <dl className="grid grid-cols-[7.5em_1fr] gap-x-3 gap-y-1.5 text-body-sm">
-      {rows.map(([label, value]) => (
-        <div key={label} className="contents">
-          <dt className="text-muted">{label}</dt>
-          <dd className="text-ink tabular-nums">{value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
+const nearby: ParcelFact<Nearby | null> = {
+  id: "nearby",
+  text: { name: words.sections.nearby },
+  query: parcelNearbyQuery,
+  sections(answer) {
+    if (!answer) return [];
+    return [
+      { id: "nearby", label: words.sections.nearby, content: <NearbySection nearby={answer} /> },
+    ];
+  },
+};
+
+const subParcels: ParcelFact<SubParcels | null> = {
+  id: "subParcels",
+  text: { name: words.sections.subParcels },
+  query: parcelSubParcelsQuery,
+  sections(answer) {
+    if (!(answer && answer.on_other_total + answer.from_other_total > 0)) return [];
+    return [
+      {
+        id: "subParcels",
+        label: words.sections.subParcels,
+        content: <SubParcelsSection links={answer} />,
+      },
+    ];
+  },
+};
+
+const demolitions: ParcelFact<Demolitions | null> = {
+  id: "demolitions",
+  text: { name: words.sections.demolitions },
+  query: parcelDemolitionsQuery,
+  sections(answer) {
+    if (!(answer && answer.records.length > 0)) return [];
+    return [
+      {
+        id: "demolitions",
+        label: words.sections.demolitions,
+        content: <DemolitionsSection demolitions={answer} />,
+      },
+    ];
+  },
+};
+
+const rules: ParcelFact<RegulationZones | null> = {
+  id: "rules",
+  text: { name: words.sections.rules },
+  query: parcelRegulationZonesQuery,
+  sections(answer, { data }) {
+    if ((data.zonings?.length ?? 0) === 0 && !answer) return [];
+    const content = <RulesSection data={data} mapZones={answer ?? null} />;
+    return [{ id: "rules", label: words.sections.rules, content }];
+  },
+};
+
+const listings: ParcelFact<ListingPage> = {
+  id: "listings",
+  text: { name: words.categories.listings },
+  query: parcelListingsQuery,
+  count: (answer) => answer.number_matched || null,
+  sections: (answer) =>
+    answer
+      ? [
+          {
+            id: "listings",
+            label: words.categories.listings,
+            content: <ParcelListingsCard data={answer} />,
+          },
+        ]
+      : [],
+};
+
+const publicAuction: ParcelFact<PublicAuctionRound[]> = {
+  id: "publicAuction",
+  text: { name: words.categories.publicAuction },
+  query: parcelPublicAuctionQuery,
+  count: (answer) => answer.length || null,
+  sections: (answer) =>
+    answer
+      ? [
+          {
+            id: "publicAuction",
+            label: words.categories.publicAuction,
+            content: <ParcelPublicAuctionCard rounds={answer} />,
+          },
+        ]
+      : [],
+};
+
+const courtAuction: ParcelFact<CourtAuction | null> = {
+  id: "courtAuction",
+  text: { name: words.categories.courtAuction },
+  query: parcelCourtAuctionQuery,
+  count: (answer) => (answer && courtAuctionTotal(answer)) || null,
+  sections: (answer) =>
+    answer
+      ? [
+          {
+            id: "courtAuction",
+            label: words.categories.courtAuction,
+            content: <ParcelCourtAuctionCard data={answer} />,
+          },
+        ]
+      : [],
+};
+
+/** The parcel's own deals, then its 법정동's 공장·창고 deals when the document carries them. */
+const realTransaction: ParcelFact<RealTransaction | null> = {
+  id: "realTransaction",
+  text: { name: words.categories.realTransaction },
+  query: parcelRealTransactionQuery,
+  count: (answer) => answer?.transactionTotal ?? null,
+  sections(answer) {
+    if (!answer) return [];
+    const { ownSection, comparablesSection } = ko.panels.parcel.realTransaction;
+    const own = {
+      id: "realTransactionOwn",
+      label: ownSection,
+      content: <ParcelRealTransactionsCard data={answer} />,
+    };
+    if (answer.comparables.length === 0) return [own];
+    const content = <ParcelComparablesCard data={answer} />;
+    return [own, { id: "realTransactionComparables", label: comparablesSection, content }];
+  },
+};
+
+/** The facts still here; each moves to a folder of its own under `features/parcel/facts`. */
+export const OLD_FACTS = {
+  land,
+  factories,
+  buildings,
+  registerMasters,
+  buildingPermits,
+  nearby,
+  subParcels,
+  demolitions,
+  rules,
+  listings,
+  publicAuction,
+  courtAuction,
+  realTransaction,
+};
 
 type Translate = ReturnType<typeof useTranslations<"panels.parcel.summary">>;
 
@@ -682,12 +437,12 @@ function LandSection({ data, ownership }: { data: ParcelDocument; ownership: Own
 }
 
 function BuildingsSection({
-  entry,
+  pnu,
   buildings,
   none,
   landRights,
 }: {
-  entry: Entry;
+  pnu: string;
   buildings: Building[];
   /** The register names no building here. */
   none: boolean;
@@ -725,14 +480,14 @@ function BuildingsSection({
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => push({ kind: "parcel", id: entry.id, view: "buildings" })}
+              onClick={() => push({ kind: "parcel", id: pnu, view: "buildings" })}
               className="rounded-md border border-hairline px-3 py-1.5 text-caption hover:bg-surface-cream-strong"
             >
               {t("buildings.units")} ›
             </button>
             <button
               type="button"
-              onClick={() => push({ kind: "parcel", id: entry.id, view: "floors" })}
+              onClick={() => push({ kind: "parcel", id: pnu, view: "floors" })}
               className="rounded-md border border-hairline px-3 py-1.5 text-caption hover:bg-surface-cream-strong"
             >
               {t("buildings.floors")} ›
@@ -812,112 +567,6 @@ function SubParcelsSection({ links }: { links: SubParcels }) {
 }
 
 /**
- * 건물 에너지 from the 월별 전기·가스 lane: the 지번's newest twelve months, oldest
- * first, 전기 in the provider's kWh with a bar against the window's largest month and 가스 as the
- * source's 사용량 (no unit is stated). A month without a row of an energy is "-", never 0. The
- * provider's own exclusions (산업·수송·발전 uses, houses) are said beside the numbers: a factory's
- * 산업용 meter is not in these files.
- */
-function EnergySection({ energy }: { energy: Energy }) {
-  const t = useTranslations("panels.parcel.summary");
-  const dash = t("none");
-  const peak = electricityPeak(energy);
-  const number = (value: number | null | undefined) =>
-    value == null ? dash : value.toLocaleString("ko-KR", { maximumFractionDigits: 3 });
-  return (
-    <Group
-      title={t("energy.title")}
-      note={
-        energy.latest_use_ym
-          ? t("energy.source", { month: monthLabel(energy.latest_use_ym) })
-          : t("energy.sourceUndated")
-      }
-    >
-      <table className="w-full text-body-sm tabular-nums">
-        <thead className="text-muted">
-          <tr>
-            <th scope="col" className="text-left font-normal">
-              {t("energy.month")}
-            </th>
-            <th scope="col" className="text-right font-normal">
-              {t("energy.electricity", { unit: energy.electricity_unit })}
-            </th>
-            <th scope="col" className="text-right font-normal">
-              {t("energy.gas")}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {chronological(energy).map((month) => (
-            <tr key={month.use_ym}>
-              <th scope="row" className="text-left font-normal text-muted">
-                {monthLabel(month.use_ym)}
-              </th>
-              <td className="text-right text-ink">
-                <span className="inline-flex items-center justify-end gap-2">
-                  {peak > 0 && month.electricity_usage != null && (
-                    <span
-                      aria-hidden="true"
-                      className="inline-block h-1.5 rounded-sm bg-ink opacity-40"
-                      style={{ width: `${Math.max(2, (month.electricity_usage / peak) * 48)}px` }}
-                    />
-                  )}
-                  {number(month.electricity_usage)}
-                </span>
-              </td>
-              <td className="text-right text-ink">{number(month.gas_usage)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p className="text-caption text-muted">{t("energy.exclusions")}</p>
-    </Group>
-  );
-}
-
-/**
- * 인입 가능성: the public signals that a parcel is reached by city gas and a road, each from a
- * document the panel already reads (lib/api/utility.ts). Only the signals the parcel has are shown,
- * in the sources' words, with no source note; the caveat says they are evidence, not a ruling.
- */
-function utilitySections(
-  data: ParcelDocument,
-  energy: Energy | null | undefined,
-  label: string,
-): Section[] {
-  const gas = gasConnection(energy);
-  const road = data.characteristics?.road_contact ?? null;
-  if (!gas && !road) return [];
-  return [{ id: "utility", label, content: <UtilitySection gas={gas} road={road} /> }];
-}
-
-function UtilitySection({
-  gas,
-  road,
-}: {
-  gas: { latestUseYm: string } | null;
-  road: string | null;
-}) {
-  const t = useTranslations("panels.parcel.summary");
-  const rows: [string, ReactNode][] = [];
-  if (gas)
-    rows.push([t("utility.gas"), t("utility.gasUsed", { month: monthLabel(gas.latestUseYm) })]);
-  if (road) rows.push([t("utility.roadContact"), road]);
-  return (
-    <Group title={t("utility.title")}>
-      <Rows rows={rows} />
-      <p className="text-caption text-muted">{t("utility.caveat")}</p>
-    </Group>
-  );
-}
-
-/** The 등록공장 section, only for a parcel with a registered factory. */
-function factoriesSections(factories: Factories | null | undefined, label: string): Section[] {
-  if (!factories || factories.records.length === 0) return [];
-  return [{ id: "factories", label, content: <FactoriesSection factories={factories} /> }];
-}
-
-/**
  * 등록공장 from the registered-factory lane: the factories whose 공장주소 is this parcel,
  * each in the provider's words (회사명, 단지명, 생산품). A value the source leaves out is not shown.
  */
@@ -950,15 +599,6 @@ function FactoriesSection({ factories }: { factories: Factories }) {
       )}
     </Group>
   );
-}
-
-/** The 총괄표제부 section, only for a parcel with a site of several buildings. */
-function registerMastersSections(
-  masters: RegisterMasters | null | undefined,
-  label: string,
-): Section[] {
-  if (!masters || masters.records.length === 0) return [];
-  return [{ id: "registerMasters", label, content: <RegisterMastersSection masters={masters} /> }];
 }
 
 /**
@@ -1035,12 +675,6 @@ function RegisterMastersSection({ masters }: { masters: RegisterMasters }) {
   );
 }
 
-/** The 주변 section, only for a parcel the nearby lane has a document for. */
-function nearbySections(nearby: Nearby | null | undefined, label: string): Section[] {
-  if (!nearby) return [];
-  return [{ id: "nearby", label, content: <NearbySection nearby={nearby} /> }];
-}
-
 /**
  * 주변 from the nearby lane: the nearest 공항·철도역·도시철도역·초중등학교·대학 in the
  * providers' words with the distance from the parcel's centroid, the 상가 around it and the 고속도로
@@ -1084,15 +718,6 @@ function NearbySection({ nearby }: { nearby: Nearby }) {
       )}
     </Group>
   );
-}
-
-/** The 건축인허가 section, only for a parcel with a building permit or a row of another permit file. */
-function buildingPermitsSections(
-  permits: BuildingPermits | null | undefined,
-  label: string,
-): Section[] {
-  if (!permits || !hasPermitContent(permits)) return [];
-  return [{ id: "buildingPermits", label, content: <BuildingPermitsSection permits={permits} /> }];
 }
 
 /**
@@ -1371,30 +996,5 @@ function MapZonesGroup({ zones }: { zones: RegulationZones }) {
       {more > 0 && <p className="text-caption text-muted">{t("mapZonesMore", { count: more })}</p>}
       <p className="text-caption text-muted">{t("pendingNote", { layers: pending })}</p>
     </Group>
-  );
-}
-
-function ParcelFooter({ pnu }: { pnu: string }) {
-  const t = useTranslations("panels.parcel.summary");
-  const [copied, setCopied] = useState(false);
-  return (
-    <footer className="flex flex-col gap-1 bg-surface-soft px-5 py-4 text-caption text-muted">
-      <div className="flex items-center gap-2">
-        <span>{t("parcelNumber", { pnu })}</span>
-        <button
-          type="button"
-          onClick={() => {
-            navigator.clipboard
-              ?.writeText(pnu)
-              .then(() => setCopied(true))
-              .catch(() => undefined);
-          }}
-          className="rounded border border-hairline px-1.5 pointer-coarse:min-h-11 pointer-coarse:px-3 hover:bg-surface-cream-strong"
-        >
-          {copied ? t("copied") : t("copy")}
-        </button>
-      </div>
-      <div>{t("notice")}</div>
-    </footer>
   );
 }

@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chronological, electricityPeak, fetchEnergy, monthLabel } from "./energy";
+import {
+  chronological,
+  type Energy,
+  electricityPeak,
+  fetchEnergy,
+  gasConnection,
+  monthLabel,
+} from "./energy";
 
 vi.mock("@/lib/env", () => ({
   env: { NEXT_PUBLIC_PARCEL_EDGE_BASE_URL: "https://catalog.example.test" },
@@ -73,5 +80,28 @@ describe("energy helpers", () => {
     if (!energy) throw new Error("expected a document");
     expect(chronological(energy).map((m) => monthLabel(m.use_ym))).toEqual(["2099.07", "2099.08"]);
     expect(electricityPeak(energy)).toBe(350.5);
+  });
+});
+
+const month = (use_ym: string, gas_usage: number) => ({
+  use_ym,
+  electricity_usage: null,
+  electricity_rows: 0,
+  gas_usage,
+  gas_rows: 1,
+});
+const energy = (months: Energy["months"]): Energy => ({ months, electricity_unit: "kWh" });
+
+describe("gasConnection", () => {
+  it("is the newest month with a 가스 사용량 above 0", () => {
+    expect(
+      gasConnection(energy([month("209906", 1), month("209908", 0), month("209907", 2)])),
+    ).toEqual({ latestUseYm: "209907" });
+  });
+
+  it("says nothing without a used month: the provider leaves houses and 산업용 out", () => {
+    expect(gasConnection(energy([month("209908", 0)]))).toBeNull();
+    expect(gasConnection(null)).toBeNull();
+    expect(gasConnection(undefined)).toBeNull();
   });
 });

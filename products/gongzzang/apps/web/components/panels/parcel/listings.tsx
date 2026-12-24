@@ -7,19 +7,13 @@ import { useOfferedParts } from "@/lib/listings/offered";
 import type { Listing, ListingPage } from "@/lib/listings/platform";
 import { useListingPrice } from "@/lib/listings/price";
 import { isUnit } from "@/lib/listings/schema";
-import type { PanelStackEntry } from "@/lib/panel/types";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
 
 /**
  * The parcel's published listings (its first page), each opening its panel: a row for one of units or of a part of a
  * building, by its number, and a card for any other.
  */
-export function ParcelListingsCard({
-  data,
-}: {
-  entry: Extract<PanelStackEntry, { kind: "parcel" }>;
-  data: ListingPage;
-}) {
+export function ParcelListingsCard({ data }: { data: ListingPage }) {
   const t = useTranslations("panels.parcel.listings");
   if (data.listings.length === 0) {
     return <div className="p-6 text-center text-muted">{t("none")}</div>;

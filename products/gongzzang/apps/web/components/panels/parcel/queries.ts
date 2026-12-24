@@ -6,7 +6,6 @@ import { fetchBuildingPermits } from "@/lib/api/building-permits";
 import { fetchBuildings } from "@/lib/api/buildings";
 import { fetchCourtAuction } from "@/lib/api/court-auction";
 import { fetchDemolitions } from "@/lib/api/demolitions";
-import { fetchEnergy } from "@/lib/api/energy";
 import { fetchFactories } from "@/lib/api/factories";
 import { fetchNearby } from "@/lib/api/nearby";
 import { fetchOwnership } from "@/lib/api/ownership";
@@ -59,13 +58,6 @@ export const parcelPlaceQuery = (pnu: string) => ({
 export const parcelBuildingSitesQuery = (pnu: string) => ({
   queryKey: ["panel", "parcel", "building-sites", pnu] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => fetchBuildingSites(pnu, signal),
-  staleTime: 60 * 60_000,
-});
-
-export const parcelEnergyQuery = (pnu: string) => ({
-  queryKey: ["panel", "parcel", "energy", pnu] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => fetchEnergy(pnu, signal),
-  // The lane changes when a month's 전기·가스 file lands, about monthly.
   staleTime: 60 * 60_000,
 });
 
