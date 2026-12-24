@@ -538,6 +538,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/sign-out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 로그아웃을 접속 기록에 남긴다. 세션을 쥔 공짱 웹 서버가 세션을 끝낸 뒤 부른다(로그아웃, 탈퇴). 로그인은 끝날 때 저절로 남는다. */
+        post: operations["recordSignOut"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/broker-offices": {
         parameters: {
             query?: never;
@@ -1980,6 +1997,11 @@ export interface components {
          * @enum {string}
          */
         SignInState: "none" | "member" | "suspended" | "left";
+        /** @description 로그아웃한 사람. */
+        SignedOut: {
+            /** @description 로그아웃한 로그인(Zitadel 사용자 번호, 토큰의 `sub`). */
+            sub: string;
+        };
         /** @description 직원이 연 신청 하나: 결정에 필요한 것 전부. 볼 때마다 감사 기록 하나를 남긴다. */
         StaffClaim: components["schemas"]["StaffClaimRow"] & {
             confirmed: null | components["schemas"]["ConfirmedBusiness"];
@@ -3979,6 +4001,44 @@ export interface operations {
             };
             /** @description code identity_refused: 증거가 이 브라우저의 것이 아니거나 10분이 지났다. code email_invalid: 이메일의 모양이 아니다. code password_weak: 영문과 숫자를 섞은 8자 이상이 아니다. code password_common: 흔히 쓰이는 비밀번호다(둘 다 같은 증거로 다시 낼 수 있다). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    recordSignOut: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignedOut"];
+            };
+        };
+        responses: {
+            /** @description 남겼다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description code refused: 로그인 번호가 아니다. */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };

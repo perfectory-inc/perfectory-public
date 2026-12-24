@@ -122,6 +122,13 @@ pub trait Emails: Send + Sync {
     async fn sign_in_of(&self, email: &str) -> anyhow::Result<Option<String>>;
 }
 
+/// Where a sign-in is recorded.
+#[async_trait]
+pub trait Records: Send + Sync {
+    /// Records that `user` signed in now.
+    async fn signed_in(&self, user: &str) -> anyhow::Result<()>;
+}
+
 /// Why no one is signed in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Turned {
@@ -182,6 +189,7 @@ impl WrongPasswords {
 pub struct SignIn {
     directory: Arc<dyn Directory>,
     emails: Arc<dyn Emails>,
+    records: Arc<dyn Records>,
     organization: String,
     clients: Vec<String>,
     origins: Vec<String>,
@@ -190,7 +198,7 @@ pub struct SignIn {
 
 /// Whether `value` may be one Zitadel id in a path: letters, digits, `_` and `-` (`V2_<number>` for an auth request,
 /// a number for an intent), so no id reaches another of Zitadel's paths.
-fn an_id(value: &str) -> bool {
+pub(crate) fn an_id(value: &str) -> bool {
     (1..=200).contains(&value.len())
         && value
             .bytes()
@@ -198,12 +206,13 @@ fn an_id(value: &str) -> bool {
 }
 
 impl SignIn {
-    /// Sign-ins to `organization` through `directory`, an e-mail found by `emails`, for the member apps `clients`, sending a person back only to
-    /// `origins` (the browser origins).
+    /// Sign-ins to `organization` through `directory`, an e-mail found by `emails` and each kept in `records`, for the
+    /// member apps `clients`, sending a person back only to `origins` (the browser origins).
     #[must_use]
     pub fn new(
         directory: Arc<dyn Directory>,
         emails: Arc<dyn Emails>,
+        records: Arc<dyn Records>,
         organization: String,
         clients: Vec<String>,
         origins: Vec<String>,
@@ -211,6 +220,7 @@ impl SignIn {
         Self {
             directory,
             emails,
+            records,
             organization,
             clients,
             origins,
@@ -238,22 +248,27 @@ impl SignIn {
             == Some(self.organization.as_str()))
     }
 
-    /// Finishes `request` with what a check of a member's user answered. One suspended or who left signs in too: the
+    /// Finishes `request` with what a check of the member's user `user` answered, and records it. One suspended or who left signs in too: the
     /// web asks what they are (`/v1/me/standing`).
     async fn finish(
         &self,
         request: &str,
+        user: &str,
         checked: Checked,
     ) -> anyhow::Result<Result<String, Turned>> {
-        Ok(match checked {
-            Checked::Session(session) => self
-                .directory
-                .callback(request, &session)
-                .await?
-                .ok_or(Turned::Gone),
-            Checked::Wrong => Err(Turned::Wrong),
-            Checked::Locked => Err(Turned::Locked),
-        })
+        let session = match checked {
+            Checked::Session(session) => session,
+            Checked::Wrong => return Ok(Err(Turned::Wrong)),
+            Checked::Locked => return Ok(Err(Turned::Locked)),
+        };
+        let Some(url) = self.directory.callback(request, &session).await? else {
+            return Ok(Err(Turned::Gone));
+        };
+        // The person is in already: a record that fails keeps no one out.
+        if let Err(error) = self.records.signed_in(user).await {
+            tracing::warn!(error = %error, "a sign-in was not recorded");
+        }
+        Ok(Ok(url))
     }
 
     /// The providers a member may sign in with for `request`: `Err(turned)` when the request is gone or not ours.
@@ -319,7 +334,7 @@ impl SignIn {
             return Ok(Err(Turned::Refused));
         }
         let checked = self.directory.password_session(&user, password).await?;
-        self.finish(request, checked).await
+        self.finish(request, &user, checked).await
     }
 
     /// A new user of the members' organization, a number with no way in yet: its id.
@@ -414,7 +429,7 @@ impl SignIn {
             self.directory.create_user(new_user).await?
         };
         let checked = self.directory.intent_session(&user, intent, token).await?;
-        self.finish(request, checked).await
+        self.finish(request, &user, checked).await
     }
 }
 

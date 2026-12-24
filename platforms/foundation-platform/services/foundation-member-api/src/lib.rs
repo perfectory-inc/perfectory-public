@@ -20,6 +20,7 @@ use service_shell::{Caller, Identities, Json, MemberEvenSuspended, Problem, Sign
 use sqlx::{postgres::PgPoolOptions, PgConnection, PgPool};
 use uuid::Uuid;
 
+mod access;
 mod account;
 pub mod canary;
 pub mod claim;
@@ -960,9 +961,11 @@ fn members_sign_in(
         .and_then(|issuer| issuer.host_str().map(str::to_owned))
         .context("the issuer names no host")?;
     let api = zitadel::Api::new(url.clone(), issuer_host, token.clone())?;
+    let records = Arc::new(emails.pool.clone());
     Ok(Some(Arc::new(sign_in::SignIn::new(
         Arc::new(sign_in::ZitadelDirectory::new(api)),
         Arc::new(emails),
+        records,
         organization,
         clients,
         listed(settings.identity_return_origins.as_deref()),

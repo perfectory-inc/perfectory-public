@@ -381,11 +381,12 @@ pub struct EraseSettings {
 /// The kinds this store ends by their days, by their retention contract name, and what ends each.
 ///
 /// Each ends once its days (`$1`) are past: the rejoin checks by when the member left, the consents of a member who is
-/// gone once their leaving is that old (one who came back keeps theirs), and the papers
+/// gone once their leaving is that old (one who came back keeps theirs), the sign-ins and sign-outs by their own time,
+/// whoever left, and the papers
 /// ([`PAPERS`]: what this statement names, each with its file) of listings and business claims once every listing they
 /// are on has been closed that long and every claim naming them was decided that long ago (the claim and its decisions
 /// stay, naming the paper by id).
-pub const EXPIRIES: [(&str, &str); 3] = [
+pub const EXPIRIES: [(&str, &str); 4] = [
     (
         "rejoin_check",
         "DELETE FROM member.left_identity WHERE left_at < now() - make_interval(days => $1)",
@@ -410,6 +411,10 @@ pub const EXPIRIES: [(&str, &str); 3] = [
              WHERE d.document_id IN (c.power_of_attorney_id, c.seal_certificate_id) \
              AND (c.state NOT IN ('joined', 'refused') OR EXISTS (SELECT 1 FROM member.claim_decision r \
                  WHERE r.claim_id = c.claim_id AND r.recorded_at >= now() - make_interval(days => $1))))",
+    ),
+    (
+        "access_record",
+        "DELETE FROM member.access_record WHERE recorded_at < now() - make_interval(days => $1)",
     ),
 ];
 
@@ -888,6 +893,7 @@ mod tests {
             ("consent_record", 1095),
             ("rejoin_check", 365),
             ("ownership_document", 30),
+            ("access_record", 730),
         ]));
         assert_eq!(
             given.ok().map(|all| all
@@ -897,7 +903,8 @@ mod tests {
             Some(vec![
                 ("rejoin_check", 365),
                 ("consent_record", 1095),
-                ("ownership_document", 30)
+                ("ownership_document", 30),
+                ("access_record", 730)
             ])
         );
         assert!(

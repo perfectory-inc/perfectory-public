@@ -14,8 +14,8 @@ use sqlx::PgPool;
 use uuid::Uuid;
 
 use crate::{
-    account, claim, consent, contract, document, enumerated, erasure, identity, inbox, inquiry, me,
-    membership, schema, sign_in, staff, suspension, AppState,
+    access, account, claim, consent, contract, document, enumerated, erasure, identity, inbox,
+    inquiry, me, membership, schema, sign_in, staff, suspension, AppState,
 };
 
 /// The product's API, which signs members in on its own screens.
@@ -229,6 +229,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route_within(ASKS_OTHERS, Service(GONGZZANG), routes!(account::set))
         .route_within(ASKS_OTHERS, Service(GONGZZANG), routes!(sign_in::start))
         .route_within(ASKS_OTHERS, Service(GONGZZANG), routes!(sign_in::finish))
+        .route(Service(GONGZZANG), routes!(access::signed_out))
         .route_within(
             ASKS_OTHERS,
             Service(LISTING),

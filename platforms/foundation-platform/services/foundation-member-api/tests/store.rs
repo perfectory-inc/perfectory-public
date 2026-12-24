@@ -490,6 +490,7 @@ fn keep() -> Vec<(String, u16)> {
         ("rejoin_check".to_owned(), 365),
         ("consent_record".to_owned(), 1095),
         ("ownership_document".to_owned(), 30),
+        ("access_record".to_owned(), 730),
     ]
 }
 
@@ -575,12 +576,26 @@ async fn a_rejoin_check_ends_after_its_period() -> TestResult {
         .bind(recent)
         .execute(&pool)
         .await?;
+        // An access record goes by its age alone, whoever's it is.
+        sqlx::query(
+            "INSERT INTO member.access_record (access_id, kind, zitadel_sub, recorded_at)
+             SELECT gen_random_uuid(), 'login', 'sub-old', now() - make_interval(days => days)
+             FROM unnest(ARRAY[729, 731]) days",
+        )
+        .execute(&pool)
+        .await?;
         // The run ends old checks even on a day no one is erased.
         erasure::end_past(&pool, &MemoryPapers::default(), &keep()).await?;
         let kept: Vec<Uuid> = sqlx::query_scalar("SELECT member_id FROM member.left_identity")
             .fetch_all(&pool)
             .await?;
         assert_eq!(kept, [recent]);
+        let records: Vec<bool> = sqlx::query_scalar(
+            "SELECT recorded_at > now() - interval '730 days' FROM member.access_record",
+        )
+        .fetch_all(&pool)
+        .await?;
+        assert_eq!(records, [true]);
         Ok(())
     })
     .await
@@ -607,7 +622,8 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
              VALUES ('{0}', '{leaving}', 'business', '9999900001', 'checking', '2020-01-01', '합성 상호', '예시도');
              INSERT INTO member.claim_decision (claim_id, step, state, state_reason)
              VALUES ('{0}', 1, 'waiting', 'address_unchecked');
-             INSERT INTO member.refused_attempt (member_id) VALUES ('{leaving}');",
+             INSERT INTO member.refused_attempt (member_id) VALUES ('{leaving}');
+             INSERT INTO member.access_record (access_id, kind, zitadel_sub) VALUES ('{0}', 'login', 'sub-leaving');",
             Uuid::now_v7()
         ))
         .execute(&pool)
@@ -710,11 +726,11 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         assert_eq!(accounts, [(false, 2), (true, 1)], "every account merged into who left goes, the staying one's stay");
         let left: i64 = sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM member.contact_version) + (SELECT count(*) FROM member.interest_version)
-                  + (SELECT count(*) FROM member.identity_verification)",
+                  + (SELECT count(*) FROM member.identity_verification) + (SELECT count(*) FROM member.access_record)",
         )
         .fetch_one(&pool)
         .await?;
-        assert_eq!(left, 3, "the staying member keeps their contact, interest and verification");
+        assert_eq!(left, 4, "the staying member keeps their contact, interest and verification, the law the access record");
         let went_with: i64 = sqlx::query_scalar(
             "SELECT (SELECT count(*) FROM member.membership) + (SELECT count(*) FROM member.claim_decision)
                   + (SELECT count(*) FROM member.document_reading)

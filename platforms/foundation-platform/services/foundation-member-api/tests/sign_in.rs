@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
 use foundation_member_api::sign_in::{
-    AuthRequest, Checked, Directory, Emails, Idp, Intent, Session, SignIn, Turned,
+    AuthRequest, Checked, Directory, Emails, Idp, Intent, Records, Session, SignIn, Turned,
 };
 use serde_json::{json, Value};
 
@@ -25,6 +25,29 @@ struct Fake {
     intents: HashMap<&'static str, Intent>,
     created: Mutex<Vec<Value>>,
     finished: Mutex<Vec<String>>,
+    recorded: Mutex<Vec<String>>,
+}
+
+impl Fake {
+    fn recorded(&self) -> Vec<String> {
+        self.recorded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+}
+
+/// The store refuses the record of `user-another`.
+#[async_trait]
+impl Records for Fake {
+    async fn signed_in(&self, user: &str) -> anyhow::Result<()> {
+        anyhow::ensure!(user != "user-another", "the store is out of reach");
+        self.recorded
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(user.to_owned());
+        Ok(())
+    }
 }
 
 /// The member who confirmed `trial@example.com`.
@@ -174,8 +197,9 @@ fn fake() -> Fake {
 
 fn sign_in(directory: Arc<Fake>) -> SignIn {
     SignIn::new(
-        directory,
+        directory.clone(),
         Arc::new(Confirmed),
+        directory,
         MEMBERS.to_owned(),
         vec![APP.to_owned()],
         vec!["https://app.example.invalid".to_owned()],
@@ -203,7 +227,8 @@ async fn no_id_reaches_another_path() -> anyhow::Result<()> {
 
 #[tokio::test]
 async fn a_password_signs_a_member_in_and_only_a_member() -> anyhow::Result<()> {
-    let sign_in = sign_in(Arc::new(fake()));
+    let directory = Arc::new(fake());
+    let sign_in = sign_in(directory.clone());
     assert!(matches!(
         sign_in.password("ours", "trial", "right-password").await?,
         Ok(url) if url.contains("session=session-user-trial")
@@ -242,6 +267,7 @@ async fn a_password_signs_a_member_in_and_only_a_member() -> anyhow::Result<()> 
         sign_in.password("gone", "trial", "right-password").await?,
         Err(Turned::Gone)
     );
+    assert_eq!(directory.recorded(), ["user-trial"], "who signed in alone");
     Ok(())
 }
 
@@ -265,7 +291,8 @@ async fn an_email_signs_in_the_member_who_confirmed_it() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// A name no one has rests as a member's does, and a right password waits with it.
+/// A name no one has rests as a member's does, and a right password waits with it. A sign-in the store does not record
+/// is one still.
 #[tokio::test]
 async fn a_name_tried_too_often_rests() -> anyhow::Result<()> {
     let sign_in = sign_in(Arc::new(fake()));
@@ -313,6 +340,7 @@ async fn a_provider_signs_in_its_member_or_makes_one_and_never_a_staff_user() ->
         .finish_idp("ours-too", "new", "intent-token")
         .await?
         .is_ok());
+    assert_eq!(directory.recorded(), ["user-trial", "user-new"]);
     let created = directory
         .created
         .lock()

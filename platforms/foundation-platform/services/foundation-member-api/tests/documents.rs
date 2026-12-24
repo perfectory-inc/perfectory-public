@@ -820,7 +820,7 @@ async fn a_paper_goes_with_all_that_was_read_once_what_it_was_for_is_over_its_da
             .await?;
             broken.push(document_id);
         }
-        let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30)]
+        let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30), ("access_record", 730)]
             .map(|(kind, days)| (kind.to_owned(), days));
         let papers = MemoryPapers::default();
         erasure::end_past(&eraser, &papers, &keep).await?;

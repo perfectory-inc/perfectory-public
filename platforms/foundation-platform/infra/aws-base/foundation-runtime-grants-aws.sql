@@ -86,6 +86,8 @@ GRANT INSERT ON TABLE member.listing_document, member.listing_document_look TO f
 -- A verified sign-up keeps the HMAC of the person's CI with the new member (one person, one member), and each
 -- verification everything it gave, sealed.
 GRANT INSERT ON TABLE member.identity_verification, member.identity_record TO foundation_member;
+-- When an account signed in or out.
+GRANT INSERT ON TABLE member.access_record TO foundation_member;
 -- When a member read a notification.
 GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
@@ -116,7 +118,7 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.membership_version, member.identity_verification, member.refused_attempt,
     member.listing_event, member.listing_report_event, member.claim, member.document, member.listing_document,
     member.member_suspension, member.gongzzang_import,
-    member.paper_statement TO foundation_member_erase;
+    member.paper_statement, member.access_record TO foundation_member_erase;
 -- It finds the papers nobody needs any more: when staff decided their claim, and which staff were to paint.
 GRANT SELECT ON TABLE member.claim_decision, member.document_reading TO foundation_member_erase;
 -- Before it deletes a verification it keeps the HMAC apart for the rejoin check (rejoin_check).

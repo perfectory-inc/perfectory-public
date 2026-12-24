@@ -527,7 +527,7 @@ async fn a_paper_left_to_staff_goes_once_nobody_needs_it_painted() -> TestResult
         // What an old member held is painted however long that takes; what a member who left held is not.
         needed.push(waiting(&admin, &kept, stays, "license", 9).await?);
         waiting(&admin, &kept, left, "license", 0).await?;
-        let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30)]
+        let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30), ("access_record", 730)]
             .map(|(kind, days)| (kind.to_owned(), days));
         erasure::end_past(&eraser, &kept, &keep).await?;
         let mut want: Vec<(Uuid, String)> = needed

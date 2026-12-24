@@ -148,6 +148,7 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
         ]
         .into(),
     };
+    let records = Arc::new(pool.clone());
     let state = AppState {
         pool,
         queries,
@@ -167,6 +168,7 @@ pub fn parts(pool: PgPool, issuer: &str, zitadel: &str) -> TestResult<(AppState,
         sign_in: Some(Arc::new(SignIn::new(
             Arc::new(ZitadelDirectory::new(api()?)),
             emails,
+            records,
             ORGANIZATION.into(),
             Vec::new(),
             Vec::new(),

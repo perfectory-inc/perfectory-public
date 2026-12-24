@@ -133,6 +133,7 @@ fn sign_in(state: &AppState, zitadel: &MockServer) -> TestResult<SignIn> {
             pool: state.pool.clone(),
             vault: state.vault.clone(),
         }),
+        Arc::new(state.pool.clone()),
         ORGANIZATION.into(),
         vec!["app".into()],
         Vec::new(),
@@ -226,6 +227,16 @@ async fn a_person_joins_by_a_verification_and_signs_in_by_the_email_they_set() -
             assert_eq!(told(&rig.post(web, password, enter(email, typed)).await?), (422, "wrong"));
             assert!(asked.elapsed() >= Duration::from_secs(1));
         }
+        // The one sign-in of these is recorded, and the sign-out the web tells of.
+        let out = |sub: &str| rig.post(web, "/v1/sign-out", json!({ "sub": sub }));
+        assert_eq!(out("sub-new").await?.0, 204);
+        assert_eq!(told(&out("sub/new").await?), (403, "refused"));
+        let recorded: Vec<(String, String)> =
+            sqlx::query_as("SELECT kind, zitadel_sub FROM member.access_record ORDER BY recorded_at")
+                .fetch_all(&rig.admin)
+                .await?;
+        let of = |kind: &str| (kind.to_owned(), "sub-new".to_owned());
+        assert_eq!(recorded, [of("login"), of("logout")]);
         // The same person again, joining or not, is the member they are; no second Zitadel user is made (`zitadel`).
         for consents in [None, Some(agreed)] {
             let (_, found) = rig.post(web, FINISH, finish("ci-new", consents)).await?;

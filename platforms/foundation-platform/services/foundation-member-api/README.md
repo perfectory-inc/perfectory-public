@@ -22,6 +22,7 @@ API 플랫폼 도메인 3(회원과 고객)의 서비스입니다. 첫 경로는
 - 서류를 읽는 법: 읽는 엔진에서는 낱말의 글자·자리·확신도만 받고, 행은 저희가 낱말의 기울기로 만듭니다(`src/papers/rows.rs`). 값은 이름표의 오른쪽부터 다음 이름표까지이고, 서류마다 다른 것은 표 하나(`src/document/forms.rs`)입니다. 읽은 값이 아는 사실(검증 자리, 날짜, 주소 찾기, 업태 이름, 지분의 합)과 어긋나면 고치거나 막지 않고 "확인해 주세요"로 표시합니다. 규칙을 바꾸면 저장해 둔 답(`tests/reading/answers.json`)으로 `tests/reading.rs` 가 다시 잽니다. 주소는 데이터 API 에 묻습니다(`FOUNDATION_PLATFORM_MEMBER_API_DATA_API_URL`, 없으면 묻지 않음).
 - **본인인증은 한 사람에 한 번입니다.** 받은 값은 모두 회원의 열쇠로 잠가 할 때마다 한 줄(`member.identity_record`)로 남기고, 이름과 휴대폰 번호는 회원의 연락처(`member.contact_version`)가 됩니다. 이름이 있는 곳은 거기 하나입니다. 사업자·중개사 신청과 합류는 적은 이름을 그 이름과 견줍니다(`identity::name_is`). 이름이나 번호를 바꿨거나(`name_differs`) 본인인증한 이름이 없는 회원(`not_verified`)만 `POST /v1/me/identity` 로 다시 합니다. 사장의 시험 회원(`synthetic_member.kind = temporary`)은 표시가 본인인증을 대신합니다(`load` 는 아닙니다). 국세청·명부·직원 확인은 똑같이 합니다.
 - **로그인할 이메일과 비밀번호는 본인인증한 사람이 정합니다**(`src/account.rs`). 가입, 아이디 찾기, 비밀번호 다시 정하기, 이메일 바꾸기가 한 길입니다: 본인인증(`POST /v1/sign-in/identity`)을 끝내면(`…/finish`) 그 CI 의 회원을 찾거나 동의한 판으로 새로 만들고, 10분짜리 증거로 둘을 정합니다(`POST /v1/sign-in/password/new`). 증거는 시작한 브라우저에서만 쓰입니다. 이메일 하나는 한 회원의 것이고(`member.member.sign_in_email`), 비밀번호는 Zitadel 이 갖습니다. Zitadel 은 회원을 번호로만 압니다. 회원에게 메일은 보내지 않습니다.
+- 접속 기록(`member.access_record`): 로그인은 끝날 때 저절로, 로그아웃은 웹이 알려 줄 때(`POST /v1/sign-out`) 한 줄씩 쌓입니다. 때와 로그인 번호만 남기고, 탈퇴와 상관없이 2년 뒤에 지웁니다. 남기지 못해도 로그인은 됩니다.
 - 거절은 회원마다 하루 상한(계약 `x-member.claims`)에 세고 감사 기록에 남습니다. 본인인증 어댑터가 없으면 가입과 본인인증 다시 하기만 503 입니다.
 - 헬스: `/healthz`
 
