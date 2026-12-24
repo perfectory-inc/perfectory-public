@@ -13,6 +13,10 @@
   width: auto;
 }
 
+.table__row--current {
+  background-color: var(--bg-brand-weak);
+}
+
 .table__cell {
   padding: 8px;
   border-bottom: 1px solid var(--line-hairline);

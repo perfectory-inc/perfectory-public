@@ -322,7 +322,7 @@ function ParcelCandidates({ item, decide }: { item: ReviewItem; decide: Decide }
                 </Stack>
               ),
             },
-            { title: "바뀐 까닭", nowrap: true, cell: (one) => relationLabel(one.relation) },
+            { title: "바뀐 이유", nowrap: true, cell: (one) => relationLabel(one.relation) },
             { title: "근거", cell: (one) => `${evidenceLabel(one.evidence_kind)} (${gradeLabel(one.grade)})` },
             {
               title: "결정",
@@ -347,7 +347,7 @@ export function PlaceReferencePanel({ item }: { item: ReviewItem }) {
       <InfoList
         rows={[
           ["자료", placeSourceLabel(evidence.source)],
-          ["못 찾은 까닭", placeReferenceReasonLabel(evidence.reason)],
+          ["못 찾은 이유", placeReferenceReasonLabel(evidence.reason)],
           ["법정동 코드", evidence.legal_dong_code],
           ["건수", `${formatNumber(evidence.rows)}건`],
           ["보기 몇 건의 번호", evidence.sample_row_keys.join(", ")],
@@ -366,12 +366,12 @@ export function LegalDongPanel({ item, decide }: { item: ReviewItem; decide: Dec
   const mayPair = staffMayPair(item);
   return (
     <Card gap="16">
-      <CardTitle>없어진 법정동 코드</CardTitle>
+      <CardTitle>폐지된 법정동 코드</CardTitle>
       <InfoList
         rows={[
           ["옛 코드", `${item.subject_code} ${evidence.name}`],
           ["단위", levelLabel(evidence.level)],
-          ["없어진 날", codeTableDay(evidence.abolished_date)],
+          ["폐지일", codeTableDay(evidence.abolished_date)],
           ["이름으로 맞춘 결과", legalDongRuleLabel(evidence.rule)],
           ["지번으로 맞춘 결과", lotsSeen(evidence.jibun)],
           ["필지 번호 변동 공식 기록", officialHistoryLabel(evidence.official_history)],
@@ -398,7 +398,7 @@ export function LegalDongPanel({ item, decide }: { item: ReviewItem; decide: Dec
           columns={[
             { title: "새 코드", rowHeader: true, nowrap: true, cell: (one) => one.code },
             { title: "이름", cell: (one) => one.name },
-            { title: "생긴 날", nowrap: true, cell: (one) => codeTableDay(one.created_date) },
+            { title: "생성일", nowrap: true, cell: (one) => codeTableDay(one.created_date) },
             ...(mayPair
               ? [{ title: "결정", untitled: true, nowrap: true, cell: (one: { code: string }) => decide("link", one.code) }]
               : []),

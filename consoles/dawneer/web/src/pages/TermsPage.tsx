@@ -92,7 +92,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
 
   const decide = async (draft: TermsDraft, decision: "approved" | "withdrawn") => {
     await client.decideTermsDraft(draft.draft_id, { revision: draft.revision, decision });
-    settled(`「${draft.version.title}」 초안을 ${decision === "approved" ? "승인했습니다." : "거두었습니다."}`);
+    settled(`「${draft.version.title}」 초안을 ${decision === "approved" ? "승인했습니다." : "철회했습니다."}`);
   };
   const decisions = (draft: TermsDraft) => {
     const { version } = draft;
@@ -134,8 +134,8 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
         />
         <ConfirmAction
           {...same}
-          label="거두기"
-          title={`${TERMS_KIND_LABEL[version.kind]} 초안을 거둘까요?`}
+          label="철회"
+          title={`${TERMS_KIND_LABEL[version.kind]} 초안을 철회할까요?`}
           effects={["이 초안은 끝나고 되살릴 수 없습니다. 다시 하려면 새 초안을 씁니다.", "회원에게 보이는 판은 바뀌지 않습니다."]}
           danger
           onConfirm={() => decide(draft, "withdrawn")}
@@ -208,7 +208,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
                 cell: ({ decision, decided_by: by }) =>
                   decision ? (
                     <Badge color={decision === "approved" ? "green" : "grey"}>
-                      {`${decision === "approved" ? "승인함" : "거둠"}${by ? ` · ${who(by)}` : ""}`}
+                      {`${decision === "approved" ? "승인함" : "철회함"}${by ? ` · ${who(by)}` : ""}`}
                     </Badge>
                   ) : (
                     <Badge color="yellow">승인 기다림</Badge>
@@ -262,14 +262,14 @@ function TermsText({ of: version }: { of: ConsentTerms }) {
       </Text>
       {version.recipients.length > 0 && (
         <Table
-          label="받는 자"
+          label="제공받는 자"
           rows={version.recipients}
           rowKey={(one) => one.recipient_id}
           columns={[
-            { title: "받는 자", rowHeader: true, cell: (one) => one.name },
-            { title: "쓰는 목적", cell: (one) => one.purpose },
-            { title: "받는 것", cell: (one) => one.items.join(", ") },
-            { title: "가지고 있는 기간", cell: (one) => one.retention },
+            { title: "제공받는 자", rowHeader: true, cell: (one) => one.name },
+            { title: "이용 목적", cell: (one) => one.purpose },
+            { title: "제공 항목", cell: (one) => one.items.join(", ") },
+            { title: "보유·이용 기간", cell: (one) => one.retention },
           ]}
         />
       )}
@@ -352,9 +352,9 @@ function DraftForm({
       )}
       <MultilineTextField label="전문" required tall maxLength={200_000} value={version.body} onChange={(body) => set({ body })} />
       <Grid min="480">
-        <MultilineTextField label="동의하지 않을 권리" value={version.refusal_right} onChange={(refusal_right) => set({ refusal_right })} />
+        <MultilineTextField label="동의를 거부할 권리" value={version.refusal_right} onChange={(refusal_right) => set({ refusal_right })} />
         <MultilineTextField
-          label="동의하지 않으면 생기는 일"
+          label="거부할 때의 불이익"
           value={version.refusal_consequence}
           onChange={(refusal_consequence) => set({ refusal_consequence })}
         />
@@ -387,11 +387,11 @@ function Recipients({ list, onChange }: { list: Recipient[]; onChange: (list: Re
           <Stack key={at} gap="8">
             <Stack row between>
               <Text as="h3" typography="body-small" strong>
-                받는 자 {at + 1}
+                제공받는 자 {at + 1}
               </Text>
               {list.length > 1 && (
                 <TextButton size="body-small" color="neutral" onPress={() => onChange(list.toSpliced(at, 1))}>
-                  받는 자 {at + 1} 빼기
+                  제공받는 자 {at + 1} 빼기
                 </TextButton>
               )}
             </Stack>
@@ -404,10 +404,10 @@ function Recipients({ list, onChange }: { list: Recipient[]; onChange: (list: Re
                 value={one.recipient_id}
                 onChange={(recipient_id) => set({ recipient_id })}
               />
-              <TextField label="쓰는 목적" required value={one.purpose} onChange={(purpose) => set({ purpose })} />
-              <TextField label="가지고 있는 기간" required value={one.retention} onChange={(retention) => set({ retention })} />
+              <TextField label="이용 목적" required value={one.purpose} onChange={(purpose) => set({ purpose })} />
+              <TextField label="보유·이용 기간" required value={one.retention} onChange={(retention) => set({ retention })} />
               <MultilineTextField
-                label="받는 것"
+                label="제공 항목"
                 help="한 줄에 하나씩 적습니다."
                 required
                 value={one.items.join("\n")}
@@ -419,7 +419,7 @@ function Recipients({ list, onChange }: { list: Recipient[]; onChange: (list: Re
       })}
       <Stack row>
         <Button size="s" color="neutral" variant="weak" onPress={() => onChange([...list, NOBODY])}>
-          받는 자 더하기
+          제공받는 자 더하기
         </Button>
       </Stack>
     </Stack>
