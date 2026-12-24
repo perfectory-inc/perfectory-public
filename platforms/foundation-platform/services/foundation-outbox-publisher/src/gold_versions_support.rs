@@ -83,7 +83,7 @@ pub(crate) fn judge(
         || table.to_owned(),
         |sido| format!("시도 {sido} of {table}"),
     );
-    let floor = (1.0 - max_loss) * rows_before as f64;
+    let floor = fewest_rows(rows_before, max_loss);
     let kept = rows_after as f64 >= floor;
     pipes::gate_verdict(
         ROW_LOSS_GATE,
@@ -140,6 +140,12 @@ pub(crate) fn contract(table: &str) -> anyhow::Result<&'static LakehouseTableCon
         .iter()
         .find(|contract| contract.table_name == table)
         .with_context(|| format!("no lakehouse contract for {table}"))
+}
+
+/// The fewest rows that may take the place of `rows_before` when `max_loss` of them may go.
+#[allow(clippy::cast_precision_loss)] // row counts far below 2^52
+pub(crate) fn fewest_rows(rows_before: u64, max_loss: f64) -> f64 {
+    (1.0 - max_loss) * rows_before as f64
 }
 
 /// The share of its rows `replaced`'s versions table may lose: the acceptance gate [`ROW_LOSS_GATE`]'s

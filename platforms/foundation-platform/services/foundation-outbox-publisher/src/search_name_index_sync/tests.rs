@@ -276,6 +276,38 @@ fn every_building_number_is_copied_with_its_served_parcel_in_every_part() -> any
     Ok(())
 }
 
+/// A file may lose what the gate lets its table lose and no more, whichever of its counts it is; a count the last file
+/// did not record stops nothing, and is shown as compared with nothing.
+#[test]
+fn the_files_keep_the_rows_the_last_ones_had() -> anyhow::Result<()> {
+    let of = |names, parcels, places: (usize, Option<usize>)| {
+        beside_the_last(&[
+            ("names", "gold.search_name", names, Some(1000)),
+            ("parcels", "gold.place_id_registry", parcels, Some(1000)),
+            ("places", "gold.place_id_registry", places.0, places.1),
+        ])
+    };
+    assert!(of(990, 990, (990, Some(1000))).is_ok());
+    for (lost, held) in [
+        ("names", of(989, 1000, (1000, Some(1000)))),
+        ("parcels", of(1000, 989, (1000, Some(1000)))),
+        ("places", of(1000, 1000, (989, Some(1000)))),
+    ] {
+        let refused = held.err().context(lost)?.to_string();
+        assert!(refused.contains(&format!("989 {lost}")), "{refused}");
+    }
+    let shown = of(1000, 1000, (1, None))?;
+    assert_eq!(
+        (&shown["places"]["before"], &shown["places"]["after"]),
+        (&json!(null), &json!(1))
+    );
+    let before: CopyAbout = serde_json::from_str(
+        r#"{"parcels": 3, "heads": {"registry": 1, "bridge": 2, "codes": 3, "addresses": 4}}"#,
+    )?;
+    assert_eq!(before.places, None);
+    Ok(())
+}
+
 #[test]
 fn a_part_is_any_first_digits_a_code_has() {
     assert_eq!(in_part("code", "99"), "starts_with(code, '99')");

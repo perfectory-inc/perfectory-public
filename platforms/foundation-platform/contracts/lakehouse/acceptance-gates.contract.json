@@ -161,7 +161,7 @@
       "engine": "foundation",
       "dimension": "completeness",
       "severity": "error",
-      "description": "A rebuild of a Gold table (a by-PNU panel, the unit price panel, a data kind's table, and the table of appended row versions that replaces one) may hold at most this share fewer current rows than the served Gold. The Spark planner turns it into the producer's minimum row count (gold_rebuild.load_contract, minimum_row_count); the publisher's versions builds refuse a commit below it.",
+      "description": "A rebuild of a Gold table (a by-PNU panel, the unit price panel, a data kind's table, and the table of appended row versions that replaces one) may hold at most this share fewer current rows than the served Gold. The Spark planner turns it into the producer's minimum row count (gold_rebuild.load_contract, minimum_row_count); the publisher's versions builds refuse a commit below it. The search's served files (the names' snapshot, and the copy's parcels and places) are held to the bound of the table each is read from, against the file they would replace.",
       "businessImpact": "A rebuild past it is refused before it writes, and the served Gold stays: an input that lost a region or a broken join never reaches the bake.",
       "authoritativeDefinitions": [
         {

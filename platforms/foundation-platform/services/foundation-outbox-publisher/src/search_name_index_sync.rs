@@ -9,6 +9,9 @@
 //! regions (`search_said_names`), applied with every change. A run whose index then holds another count than the
 //! table's current rows fails.
 //!
+//! Neither file takes the last one's place with fewer names, parcels or places than the acceptance gate of a table's
+//! lost rows admits ([`beside_the_last`]).
+//!
 //! It leaves the data API's task two files in the work store, one of each per scope: the engine's snapshot, and the
 //! service's `DuckDB` copy (`write_parcel_copy`) when the snapshots it is written from moved or a code change asks it
 //! whole: written once here, not by every start of the task (`search_serving_init`).
@@ -38,11 +41,13 @@ use meilisearch_sdk::{
     task_info::TaskInfo,
 };
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::{
-    gold_versions_support::contract as table_contract,
+    gold_versions_support::{
+        contract as table_contract, fewest_rows, max_row_loss_fraction_of, ROW_LOSS_GATE,
+    },
     search_engine::OwnEngine,
     search_said_names::{said_names, Region, SaidNames},
 };
@@ -157,11 +162,21 @@ pub struct CopyHeads {
     complexes: i64,
 }
 
-/// What the copy's record says about it: the parcel codes it holds and the snapshots it was written from.
+/// What the copy's record says about it: the parcel codes and the places it holds (no place count in a record written
+/// before the lane counted them) and the snapshots it was written from.
 #[derive(Clone, Copy, Debug, Deserialize, Serialize)]
 pub struct CopyAbout {
     pub parcels: usize,
+    #[serde(default)]
+    places: Option<usize>,
     heads: CopyHeads,
+}
+
+/// The rows of a copy just written: its parcel codes and its places.
+#[derive(Clone, Copy, Debug)]
+pub struct CopyRows {
+    parcels: usize,
+    places: usize,
 }
 
 /// What the names' snapshot says about itself: the table's commit it holds, how many names, and the words said for
@@ -445,7 +460,7 @@ fn write_parcel_copy(
     heads: CopyHeads,
     scope: &[String],
     path: &Path,
-) -> anyhow::Result<usize> {
+) -> anyhow::Result<CopyRows> {
     let copy = &contract.parcels;
     let pinned = table_at(
         &copy.registry,
@@ -560,15 +575,23 @@ fn write_parcel_copy(
         moves_table = regions.moves_table,
         regions_table = regions.table,
     ))?;
-    let rows: i64 = {
+    let (parcels, places): (i64, i64) = {
         let check = Connection::open(&aside)?;
-        check.query_row(&format!("SELECT count(*) FROM {}", copy.table), [], |row| {
-            row.get(0)
-        })?
+        check.query_row(
+            &format!(
+                "SELECT (SELECT count(*) FROM {}), (SELECT count(*) FROM {})",
+                copy.table, contract.places.current_table
+            ),
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?
     };
     std::fs::rename(&aside, path)
         .with_context(|| format!("failed to move the parcel copy to {}", path.display()))?;
-    Ok(usize::try_from(rows)?)
+    Ok(CopyRows {
+        parcels: usize::try_from(parcels)?,
+        places: usize::try_from(places)?,
+    })
 }
 
 /// `target`: the current parcel codes (`copy_parcel_codes`) in code order, each with the point its current row of the
@@ -850,8 +873,8 @@ struct Reading {
     names: usize,
     /// The words said for the regions, of the whole nation.
     said: SaidNames,
-    /// The parcel codes of the copy, when one was written.
-    parcels: Option<usize>,
+    /// The rows of the copy, when one was written.
+    copied: Option<CopyRows>,
 }
 
 /// The words said for the 시도 and 시군구 `search_versions` holds.
@@ -939,7 +962,7 @@ fn plan(
         },
     };
     let said = said_regions(connection, contract)?;
-    let parcels = parcel_copy
+    let copied = parcel_copy
         .map(|(path, heads)| write_parcel_copy(connection, contract, heads, scope, path))
         .transpose()?;
     Ok(Reading {
@@ -947,7 +970,7 @@ fn plan(
         plan,
         names: expected,
         said,
-        parcels,
+        copied,
     })
 }
 
@@ -1017,7 +1040,7 @@ pub async fn table_head(
 
 /// Brings the engine's index of `scope` from `held` to the table at `head`, and writes the parcel copy on the way when
 /// one is asked (its path and the snapshots it is written from): the rows are read once for both. Returns what the
-/// index holds and the copy's parcel codes.
+/// index holds and the copy's rows.
 ///
 /// # Errors
 /// The table or the engine cannot be read or written, or the index then holds another count than the table's
@@ -1030,13 +1053,13 @@ pub async fn fill(
     held: Option<&SyncState>,
     work: &Path,
     parcel_copy: Option<(&Path, CopyHeads)>,
-) -> anyhow::Result<(Filled, Option<usize>)> {
+) -> anyhow::Result<(Filled, Option<CopyRows>)> {
     let Reading {
         version_seq,
         plan,
         names: expected,
         said,
-        parcels,
+        copied,
     } = plan(contract, head, scope, held, work, parcel_copy)?;
     let settings = settings_saying(contract, said);
     let index = client.index(&contract.index);
@@ -1084,7 +1107,41 @@ pub async fn fill(
         names,
         version_seq,
     };
-    Ok((filled, parcels))
+    Ok((filled, copied))
+}
+
+/// Each of `counts` (what is counted, the table it is read from, how many this run holds and how many the scope's last
+/// file recorded) beside the last one: refused when the table's bound of the gate [`ROW_LOSS_GATE`] does not admit the
+/// loss, so what holds a Gold table to its rows holds the files made of it. A count no last file recorded is compared with
+/// nothing, and the summary shows it so (`before` null).
+///
+/// # Errors
+/// A count is past its bound, or the gate's bound is unreadable.
+#[allow(clippy::cast_precision_loss)] // counts far below 2^52
+fn beside_the_last(counts: &[(&str, &str, usize, Option<usize>)]) -> anyhow::Result<Value> {
+    let mut shown = serde_json::Map::new();
+    let mut lost = Vec::new();
+    for (what, table, after, before) in counts {
+        let max_loss = max_row_loss_fraction_of(table)?;
+        if let Some(before) = before {
+            let floor = fewest_rows(u64::try_from(*before)?, max_loss);
+            if (*after as f64) < floor {
+                lost.push(format!(
+                    "{after} {what}, fewer than the {floor:.0} the last file's {before} allow"
+                ));
+            }
+        }
+        shown.insert(
+            (*what).to_owned(),
+            json!({"before": before, "after": after, "max_loss": max_loss}),
+        );
+    }
+    ensure!(
+        lost.is_empty(),
+        "the search files would hold {} (the acceptance gate {ROW_LOSS_GATE}): neither was left, the last ones serve",
+        lost.join("; ")
+    );
+    Ok(Value::Object(shown))
 }
 
 /// `config/search-index.contract.json` as the index's writers read it.
@@ -1162,7 +1219,7 @@ pub async fn run() -> anyhow::Result<()> {
     // A new copy when the store's is of other snapshots or a code change asks it whole.
     let copy_path = (whole || record.as_ref().is_none_or(|held| held.about.heads != heads))
         .then(|| work.join(&contract.serving_files.parcels));
-    let (filled, parcels) = fill(
+    let (filled, copied) = fill(
         &client,
         &contract,
         &scope,
@@ -1172,10 +1229,42 @@ pub async fn run() -> anyhow::Result<()> {
         copy_path.as_deref().map(|path| (path, heads)),
     )
     .await?;
-    let copy = match (&copy_path, parcels) {
-        (Some(path), Some(parcels)) => Some(
+    let (last_names, last_copy) = (last.as_ref(), record.as_ref());
+    let mut counts = vec![(
+        "names",
+        contract.table.as_str(),
+        filled.names,
+        last_names.map(|last| last.about.names),
+    )];
+    if let Some(copied) = copied {
+        let registry = contract.parcels.registry.as_str();
+        counts.push((
+            "parcels",
+            registry,
+            copied.parcels,
+            last_copy.map(|last| last.about.parcels),
+        ));
+        counts.push((
+            "places",
+            registry,
+            copied.places,
+            last_copy.and_then(|last| last.about.places),
+        ));
+    }
+    // Before either file is left: the data API starts from the newest it finds.
+    let beside = beside_the_last(&counts)?;
+    let copy = match (&copy_path, copied) {
+        (Some(path), Some(CopyRows { parcels, places })) => Some(
             store
-                .publish(path, CopyAbout { parcels, heads }, record)
+                .publish(
+                    path,
+                    CopyAbout {
+                        parcels,
+                        places: Some(places),
+                        heads,
+                    },
+                    record,
+                )
                 .await?,
         ),
         _ => None,
@@ -1204,7 +1293,7 @@ pub async fn run() -> anyhow::Result<()> {
     let summary = json!({
         "table": contract.table, "snapshot_id": head, "version_seq": filled.version_seq, "scope": scope,
         "mode": filled.mode, "upserted": filled.upserted, "deleted": filled.deleted, "names": filled.names,
-        "parcels": parcels, "copy": copy, "snapshot": snapshot,
+        "parcels": copied.map(|copied| copied.parcels), "beside_the_last": beside, "copy": copy, "snapshot": snapshot,
     });
     println!("search-sync {summary}");
     // Changed names start the data API's new deployment (lane redeploys); a new copy each task takes itself.
