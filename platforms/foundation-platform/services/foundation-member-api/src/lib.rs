@@ -76,9 +76,13 @@ pub const CONTACT_COLUMNS: [&str; 5] = ["contact_id", "member_id", "name", "emai
 /// The contact columns that hold a person's values, sealed by the vault.
 pub const SEALED_COLUMNS: [&str; 3] = ["name", "email", "phone"];
 
-/// The roster holds the office `o` as 휴업 or 업무정지: the membership answer's `suspended`, and a stopped office to the
-/// listings. Its members stay (owner 2026-12-24).
-const ROSTER_SUSPENDED: &str = "coalesce(o.status_name IN ('휴업', '휴업연장', '업무정지'), false)";
+/// The roster holds the office `b` as 휴업 or 업무정지 (its row now, `o`), or held it and leaves it out now.
+///
+/// The membership answer's `suspended`, and a stopped office to the listings. Its members stay (owner 2026-12-24).
+const ROSTER_SUSPENDED: &str = "CASE WHEN o.registration_no IS NULL \
+    THEN EXISTS (SELECT FROM member.real_estate_broker_office r \
+                 WHERE r.sigungu_code = b.sigungu_code AND r.registration_no = b.registration_no) \
+    ELSE coalesce(o.status_name IN ('휴업', '휴업연장', '업무정지'), false) END";
 
 /// The contract.
 ///
@@ -214,7 +218,7 @@ impl Queries {
                  WHERE b.brokerage_id = $1",
                 held("s", "s.brokerage_id = b.brokerage_id")
             ),
-            // `suspended`: the roster holds the office as 휴업 or 업무정지, and the listing service takes no new listing from it;
+            // `suspended`: the roster holds the office as 휴업 or 업무정지 or leaves it out, and the listing service takes no new listing from it;
             // `representative_member_id`: whose an 중개보조원's listing is (its 담당자 is the office's 대표).
             membership: format!(
                 "SELECT {} || jsonb_build_object('suspended', {ROSTER_SUSPENDED}, 'representative_member_id', \
