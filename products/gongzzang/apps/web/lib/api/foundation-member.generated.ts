@@ -2035,10 +2035,10 @@ export interface components {
         /** @description 직원 콘솔이 알리는 직원의 로그인이나 로그아웃. 누구인지는 토큰이 말한다. */
         StaffSession: {
             /**
-             * @description sign_in 로그인, sign_out 스스로 누른 로그아웃, sign_out_idle 30분 동안 쓰지 않아 끊김. 끊긴 것은 그 브라우저가 다음에 콘솔을 부를 때 알게 되므로, 화면을 닫아 두었으면 끊긴 때보다 늦게 남거나 남지 않는다.
+             * @description sign_in 로그인, sign_out 스스로 누른 로그아웃.
              * @enum {unknown}
              */
-            event: "sign_in" | "sign_out" | "sign_out_idle";
+            event: "sign_in" | "sign_out";
         };
         /**
          * @description 앞 대표가 여전히 대표인지 국세청에 다시 물은 답.

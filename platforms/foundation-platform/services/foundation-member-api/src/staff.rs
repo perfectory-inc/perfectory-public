@@ -44,8 +44,6 @@ pub enum SessionEvent {
     SignIn,
     /// Signed out.
     SignOut,
-    /// Left the session unused until it ended.
-    SignOutIdle,
 }
 
 /// The memo, trimmed, when the contract takes it (1 to 2000 characters).
@@ -191,7 +189,6 @@ pub(crate) async fn session(
     let action = match session.event {
         SessionEvent::SignIn => "staff.sign_in",
         SessionEvent::SignOut => "staff.sign_out",
-        SessionEvent::SignOutIdle => "staff.sign_out_idle",
     };
     let staff = &caller.staff_id;
     looked(&state.pool, staff, action, staff, &json!({})).await?;
