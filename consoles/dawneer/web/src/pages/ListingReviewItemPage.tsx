@@ -1,198 +1,213 @@
-import {
-	useMutation,
-	useQueries,
-	useQuery,
-	useQueryClient,
-} from "@tanstack/react-query";
+/** @jsxImportSource @perfectory/ui */
+import { formatPnu, formatTime } from "@perfectory/korean";
+import { Badge, Button, Card, Grid, InfoList, Skeleton, Stack, Text, TextButton } from "@perfectory/ui";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { DawneerClient, Listing, ReviewedListing } from "../api/client";
-import { ApiError } from "../api/client";
+import { ApiError, type DawneerClient, type Listing, type ReviewedListing } from "../api/client";
+import { ConfirmAction } from "../components/ConfirmAction";
+import { documentRefusal } from "../lib/documents";
 import {
-	ASSET_TYPE_LABEL,
-	CATEGORY_LABEL,
-	descriptionText,
-	leftOutText,
-	LISTING_STATUS_LABEL,
-	offeredText,
-	priceText,
-	refusalMessage,
+  ASSET_TYPE_LABEL,
+  descriptionText,
+  leftOutText,
+  LISTING_STATUS,
+  listingRefusal,
+  listingTitle,
+  offeredText,
+  PLACE_UNRESOLVED_LABEL,
 } from "../lib/listingReview";
-import { OwnershipEvidence } from "./OwnershipEvidence";
-
-const message = (error: unknown) =>
-	error instanceof ApiError
-		? refusalMessage(error.status, error.message, error.reason, error.until)
-		: String((error as Error)?.message ?? error);
+import { Failed } from "../parts/Failed";
+import { DocumentCard } from "./DocumentCard";
 
 /** The parcels under the buildings that the seller keeps, each by its number and area. */
-function LeftOut({
-	client,
-	places,
-}: {
-	client: DawneerClient;
-	places: readonly string[];
-}) {
-	const reads = useQueries({
-		queries: places.map((place) => ({
-			queryKey: ["place-parcel", place],
-			queryFn: () => client.parcelOfPlace(place),
-		})),
-	});
-	return (
-		<ul>
-			{places.map((place, at) => (
-				<li key={place}>
-					{reads[at]?.data
-						? leftOutText(reads[at].data)
-						: reads[at]?.isError
-							? `지번을 불러오지 못했습니다 (장소 ${place})`
-							: "불러오는 중…"}
-				</li>
-			))}
-		</ul>
-	);
+function LeftOut({ client, places }: { client: DawneerClient; places: readonly string[] }) {
+  const reads = useQueries({
+    queries: places.map((place) => ({
+      queryKey: ["place-parcel", place],
+      queryFn: () => client.parcelOfPlace(place),
+    })),
+  });
+  return (
+    <Stack as="ul" gap="4">
+      {places.map((place, at) => (
+        <li key={place}>
+          {reads[at]?.data ? (
+            leftOutText(reads[at].data)
+          ) : reads[at]?.isError ? (
+            <Text color="danger">지번을 불러오지 못했습니다.</Text>
+          ) : (
+            <Skeleton />
+          )}
+        </li>
+      ))}
+    </Stack>
+  );
 }
 
 /** One listing's newest version: what the seller wrote, and publish or reject at exactly that version. */
-export function ListingReviewItemPage({
-	client,
-	listingId,
-}: {
-	client: DawneerClient;
-	listingId: string;
-}) {
-	const queries = useQueryClient();
-	const listing = useQuery({
-		queryKey: ["review-listing", listingId],
-		queryFn: () => client.reviewListing(listingId),
-	});
-	const [reason, setReason] = useState("");
-	const [notice, setNotice] = useState<string | null>(null);
+export function ListingReviewItemPage({ client, listingId }: { client: DawneerClient; listingId: string }) {
+  const queries = useQueryClient();
+  const view = useQuery({
+    queryKey: ["review-listing", listingId],
+    queryFn: () => client.reviewListing(listingId),
+  });
+  // Asked for only when staff open them: each look is audited, and opening the title deed here is what lets the
+  // listing be published.
+  const deeds = useMutation({ mutationFn: () => client.staffListingOwnership(listingId) });
+  const [outcome, setOutcome] = useState<string | null>(null);
 
-	const settled = (next: Listing) => {
-		queries.setQueryData<ReviewedListing>(
-			["review-listing", listingId],
-			(read) => (read ? { ...read, listing: next } : read),
-		);
-		void queries.invalidateQueries({ queryKey: ["review-listings"] });
-		setNotice(
-			`${LISTING_STATUS_LABEL[next.status]}(으)로 기록했습니다 — 판 ${next.version}.`,
-		);
-		setReason("");
-	};
-	const publish = useMutation({
-		mutationFn: (version: number) => client.publishListing(listingId, version),
-		onSuccess: settled,
-		onError: (e) => setNotice(message(e)),
-	});
-	const reject = useMutation({
-		mutationFn: (version: number) =>
-			client.rejectListing(listingId, version, reason.trim()),
-		onSuccess: settled,
-		onError: (e) => setNotice(message(e)),
-	});
+  const back = (
+    <Text typography="body-small">
+      <TextButton href="#/listings" back color="neutral">
+        매물 검토
+      </TextButton>
+    </Text>
+  );
+  if (view.isError)
+    return (
+      <Stack as="section" gap="16">
+        {back}
+        <Failed title="매물을 불러오지 못했습니다" why={listingRefusal(view.error)} query={view} />
+      </Stack>
+    );
+  if (view.isPending)
+    return (
+      <Stack as="section" gap="16">
+        {back}
+        <div aria-busy="true" aria-label="매물을 불러오는 중">
+          <Skeleton size="block" />
+        </div>
+      </Stack>
+    );
 
-	if (listing.isPending) return <p className="text-slate-500">불러오는 중…</p>;
-	if (listing.isError)
-		return <p className="text-red-700">{message(listing.error)}</p>;
-	const data = listing.data.listing;
-	const reviewable = data.status === "in_review";
-	const busy = publish.isPending || reject.isPending;
-	const description = descriptionText(data.description);
+  const { listing } = view.data;
+  const direct = listing.transaction_method === "direct";
+  const [color, status] = LISTING_STATUS[listing.status];
+  const decide = async (decision: () => Promise<Listing>, said: string) => {
+    try {
+      const next = await decision();
+      setOutcome(said);
+      queries.setQueryData<ReviewedListing>(["review-listing", listingId], (read) => read && { ...read, listing: next });
+      void queries.invalidateQueries({ queryKey: ["review-listings"] });
+    } catch (error) {
+      // What was seen is no longer how it stands: it is read again under the refusal.
+      if (error instanceof ApiError && (error.status === 409 || error.status === 412))
+        void queries.invalidateQueries({ queryKey: ["review-listing", listingId] });
+      throw error;
+    }
+  };
 
-	return (
-		<section className="space-y-6">
-			<div>
-				<a href="#/listings" className="text-sm text-blue-700 hover:underline">
-					← 매물 검토
-				</a>
-				<h1 className="mt-2 text-xl font-semibold">
-					{(data.category && CATEGORY_LABEL[data.category]) ?? "매물"} ·{" "}
-					{priceText(data)}
-				</h1>
-				<p className="text-sm text-slate-600">
-					{LISTING_STATUS_LABEL[data.status]} · 판 {data.version} ·{" "}
-					{new Date(data.updated_at).toLocaleString("ko-KR")}
-				</p>
-			</div>
-
-			<dl className="grid grid-cols-[10rem_1fr] gap-x-4 gap-y-2 rounded-lg bg-white p-4 text-sm shadow-sm">
-				<dt className="text-slate-500">대표 자산</dt>
-				<dd>{ASSET_TYPE_LABEL[data.asset_type]}</dd>
-				<dt className="text-slate-500">필지(PNU)</dt>
-				<dd className="font-mono">{data.primary_pnu ?? "—"}</dd>
-				<dt className="text-slate-500">장소</dt>
-				<dd className="font-mono">{data.place_id ?? "아직 해석되지 않음"}</dd>
-				<dt className="text-slate-500">거래 방식</dt>
-				<dd>{data.transaction_method === "direct" ? "직거래" : "중개"}</dd>
-				<dt className="text-slate-500">사진</dt>
-				<dd>{data.photos?.length ?? 0}장</dd>
-				<dt className="text-slate-500">태그</dt>
-				<dd>{data.tags?.length ? data.tags.join(", ") : "—"}</dd>
-				<dt className="text-slate-500">설명</dt>
-				<dd className="whitespace-pre-line">{description || "—"}</dd>
-				<dt className="text-slate-500">내놓는 것</dt>
-				<dd>{offeredText(data)}</dd>
-				{data.excluded_place_ids && (
-					<>
-						<dt className="text-slate-500">빼고 파는 땅</dt>
-						<dd>
-							<LeftOut client={client} places={data.excluded_place_ids} />
-						</dd>
-					</>
-				)}
-			</dl>
-
-			{data.transaction_method === "direct" && (
-				<OwnershipEvidence client={client} listingId={listingId} />
-			)}
-
-			<div className="space-y-3 rounded-lg bg-white p-4 shadow-sm">
-				<h2 className="font-semibold">결정</h2>
-				{!reviewable && (
-					<p className="text-sm text-amber-700">
-						검토 대기 중인 판이 아니라 결정할 수 없습니다.
-					</p>
-				)}
-				<label className="block text-sm">
-					<span className="text-slate-500">
-						반려 사유 (반려할 때 필수, 감사 기록에 남습니다)
-					</span>
-					<textarea
-						className="mt-1 w-full rounded border border-slate-300 p-2"
-						rows={3}
-						maxLength={2000}
-						value={reason}
-						onChange={(e) => setReason(e.target.value)}
-					/>
-				</label>
-				<div className="flex gap-2">
-					<button
-						type="button"
-						disabled={!reviewable || busy}
-						onClick={() => {
-							setNotice(null);
-							publish.mutate(data.version);
-						}}
-						className="rounded bg-slate-900 px-4 py-1.5 text-sm text-white disabled:opacity-40"
-					>
-						게시
-					</button>
-					<button
-						type="button"
-						disabled={!reviewable || busy || !reason.trim()}
-						onClick={() => {
-							setNotice(null);
-							reject.mutate(data.version);
-						}}
-						className="rounded border border-red-300 px-4 py-1.5 text-sm text-red-700 disabled:opacity-40"
-					>
-						반려
-					</button>
-				</div>
-				{notice && <p className="text-sm">{notice}</p>}
-			</div>
-		</section>
-	);
+  return (
+    <Stack as="section" gap="16">
+      {back}
+      <Stack row wrap gap="8">
+        <Text as="h1" typography="title">
+          {listingTitle(listing)}
+        </Text>
+        <Badge color={color}>{status}</Badge>
+        <Text typography="body-small" color="tertiary">
+          {formatTime(listing.updated_at)}
+        </Text>
+      </Stack>
+      <Grid min="480">
+        <Card>
+          <Text as="h2" typography="body" strong>
+            매물의 내용
+          </Text>
+          <InfoList
+            rows={[
+              ["내놓는 것", offeredText(listing)],
+              listing.excluded_place_ids && [
+                "빼고 파는 땅",
+                <LeftOut key="left-out" client={client} places={listing.excluded_place_ids} />,
+              ],
+              ["대표 자산", ASSET_TYPE_LABEL[listing.asset_type]],
+              ["필지", listing.primary_pnu && formatPnu(listing.primary_pnu)],
+              listing.place_unresolved_reason && [
+                "지도의 자리",
+                <Text key="place" color="warning">
+                  {PLACE_UNRESOLVED_LABEL[listing.place_unresolved_reason]}
+                </Text>,
+              ],
+              ["거래 방식", direct ? "직거래" : "중개"],
+              ["사진", listing.photos?.length ? `${listing.photos.length}장` : ""],
+              ["태그", listing.tags?.join(", ")],
+              ["설명", descriptionText(listing.description)],
+            ]}
+          />
+        </Card>
+        <Stack gap="16">
+          {direct && (
+            <Card>
+              <Text as="h2" typography="body" strong>
+                소유 확인
+              </Text>
+              <Text as="p" typography="body-small" color="tertiary">
+                게시하기 전에 이 매물에 올린 등기부를 열어 확인하세요. 열 때마다 누가 보았는지 기록이 남습니다.
+              </Text>
+              <Stack row>
+                <Button size="s" color="neutral" variant="weak" loading={deeds.isPending} onPress={() => deeds.mutate()}>
+                  {deeds.data ? "등기부 다시 보기" : "등기부 보기"}
+                </Button>
+              </Stack>
+              {deeds.isError && (
+                <Text as="p" typography="body-small" color="danger" role="alert">
+                  등기부를 열지 못했습니다: {documentRefusal(deeds.error)}
+                </Text>
+              )}
+              {deeds.data?.length === 0 && (
+                <Text as="p" typography="body-small" color="warning" role="status">
+                  올린 등기부가 없습니다.
+                </Text>
+              )}
+            </Card>
+          )}
+          <Card>
+            <Text as="h2" typography="body" strong>
+              결정
+            </Text>
+            {outcome && (
+              <Text as="p" typography="body-small" color="positive" role="status">
+                {outcome}
+              </Text>
+            )}
+            {listing.status === "in_review" ? (
+              <Stack row wrap gap="8">
+                <ConfirmAction
+                  main
+                  label="게시"
+                  title="이 매물을 게시할까요?"
+                  now={[["매물", listingTitle(listing)]]}
+                  effects={["손님에게 바로 보입니다.", "게시한 뒤에는 이 화면에서 되돌릴 수 없습니다."]}
+                  onConfirm={() => decide(() => client.publishListing(listingId, listing.version), "게시했습니다.")}
+                  refusal={listingRefusal}
+                />
+                <ConfirmAction
+                  danger
+                  label="반려"
+                  title="이 매물을 반려할까요?"
+                  now={[["매물", listingTitle(listing)]]}
+                  effects={["손님에게 보이지 않습니다.", "매물을 올린 회원이 고쳐서 다시 낼 수 있습니다."]}
+                  memo="반려하는 이유"
+                  memoHelp="매물을 올린 회원이 이 글을 그대로 봅니다."
+                  onConfirm={(reason) => decide(() => client.rejectListing(listingId, listing.version, reason), "반려했습니다.")}
+                  refusal={listingRefusal}
+                />
+              </Stack>
+            ) : (
+              !outcome && (
+                <Text as="p" typography="body-small" color="tertiary">
+                  지금은 검토를 기다리는 매물이 아니라서 결정할 것이 없습니다.
+                </Text>
+              )
+            )}
+          </Card>
+        </Stack>
+      </Grid>
+      {deeds.data?.map((document) => (
+        <DocumentCard key={document.document_id} client={client} document={document} onAgain={() => deeds.mutate()} />
+      ))}
+    </Stack>
+  );
 }

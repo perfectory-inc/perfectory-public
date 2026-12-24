@@ -1,0 +1,28 @@
+.info-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.info-list__row {
+  display: flex;
+  gap: 16px;
+}
+
+.info-list__name {
+  flex: none;
+  width: 112px;
+  color: var(--fg-tertiary);
+}
+
+/* 회원이 적은 글은 적은 줄 그대로 보인다. */
+.info-list__value {
+  min-width: 0;
+  flex: 1;
+  margin: 0;
+  color: var(--fg-primary);
+  white-space: pre-line;
+}

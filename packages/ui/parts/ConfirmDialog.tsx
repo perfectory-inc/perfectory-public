@@ -14,10 +14,14 @@ export type ConfirmDialogProps = {
   onClose: () => void;
   title: string;
   /** 무엇이 바뀌고 무엇을 되돌릴 수 없는지. */
-  description: ReactNode;
+  description?: ReactNode;
+  /** 글 한 줄로 모자란 것: 지금의 값, 적거나 고를 것. 주면 창이 넓어진다. */
+  children?: ReactNode;
   /** 할 일의 이름. */
   confirm: string;
   onConfirm: () => void;
+  /** 적거나 고를 것이 남았다. */
+  incomplete?: boolean;
   /** 되돌릴 수 없는 일은 붉게. */
   danger?: boolean;
   loading?: boolean;
@@ -31,8 +35,10 @@ export function ConfirmDialog({
   onClose,
   title,
   description,
+  children,
   confirm,
   onConfirm,
+  incomplete = false,
   danger,
   loading = false,
   error,
@@ -45,15 +51,20 @@ export function ConfirmDialog({
       className={({ isEntering, isExiting }) => cls("dialog-scrim", {}, { isEntering, isExiting })}
     >
       <Modal
-        className={({ isEntering, isExiting }) => cls("dialog", {}, { isEntering, isExiting })}
+        className={({ isEntering, isExiting }) =>
+          cls("dialog", { wide: Boolean(children) }, { isEntering, isExiting })
+        }
       >
         <Dialog role="alertdialog" className="dialog__body">
           <Heading slot="title" className="dialog__title">
             {title}
           </Heading>
-          <Text as="p" typography="body-small" color="tertiary">
-            {description}
-          </Text>
+          {description ? (
+            <Text as="p" typography="body-small" color="tertiary">
+              {description}
+            </Text>
+          ) : null}
+          {children}
           {error ? (
             <Text as="p" typography="body-small" color="danger" role="alert">
               {error}
@@ -78,6 +89,7 @@ export function ConfirmDialog({
                 color={danger ? "danger" : "brand"}
                 size="l"
                 loading={loading}
+                disabled={incomplete}
                 onPress={onConfirm}
               >
                 {confirm}

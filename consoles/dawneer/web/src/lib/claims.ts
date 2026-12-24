@@ -1,4 +1,6 @@
 // Words for a claim to an office or a business, and for the places members hold in them.
+import { formatBusinessNo } from "@perfectory/korean";
+
 import {
 	ApiError,
 	type NewSuspension,
@@ -81,7 +83,7 @@ export const NEXT_STEP_LABEL: Record<Choice["next_step"], string> = {
 	wait_until_open: "영업을 다시 시작한 뒤에 신청해 달라고 합니다.",
 	verify_again: "이름을 맞춰 보고, 바꿨으면 본인인증을 다시 하라고 합니다.",
 	leave_first: "지금 있는 소속에서 먼저 나가라고 합니다.",
-	contact_us: "까닭은 말하지 않고 고객센터로 문의해 달라고만 합니다.",
+	contact_us: "이유는 말하지 않고 고객센터로 문의해 달라고만 합니다.",
 };
 
 /** What the tax office said when it was asked whether an earlier representative still is one. */
@@ -120,9 +122,7 @@ export const KIND_LABEL: Record<Kind, string> = {
 
 /** 123-45-67890; an office's number as the roster writes it. */
 export function registrationNumber(kind: Kind, number: string): string {
-	return kind === "business" && number.length === 10
-		? `${number.slice(0, 3)}-${number.slice(3, 5)}-${number.slice(5)}`
-		: number;
+	return kind === "business" ? formatBusinessNo(number) : number;
 }
 
 export const ROLE_LABEL: Record<StaffMembership["role"], string> = {
@@ -179,6 +179,7 @@ export function staffRefusal(
 ): string {
 	if (!(error instanceof ApiError))
 		return error instanceof Error ? error.message : String(error);
-	if (error.status === 403) return `${needs}이 없습니다.`;
+	if (error.status === 403)
+		return "회원과 신청을 볼 권한이 없습니다. 관리자에게 권한을 받아 주세요.";
 	return error.message;
 }
