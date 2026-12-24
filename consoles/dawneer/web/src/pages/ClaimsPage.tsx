@@ -373,6 +373,7 @@ function Decide({ client, claim }: { client: DawneerClient; claim: StaffClaim })
       ["신청", name],
       ["앞에 있는 대표", earlier > 0 && `${earlier}명`],
     ] as [string, string | false][],
+    seen: fingerprint,
     disabled: blocked,
     refusal: staffRefusal,
   };
