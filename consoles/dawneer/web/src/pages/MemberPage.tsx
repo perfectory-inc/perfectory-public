@@ -36,7 +36,7 @@ import { Failed } from "../parts/Failed";
 import { DocumentCard, MemberLink } from "./DocumentCard";
 import { MemberTabs } from "./MemberTabs";
 
-const MEMO = { memo: "메모", memoHelp: "확인한 서류와 이유를 적습니다. 직원만 봅니다. 개인정보는 적지 마세요." };
+const MEMO = { memo: "확인한 서류와 이유", memoHelp: "직원만 봅니다. 개인정보는 적지 마세요." };
 
 /** A member found by e-mail or phone: their places in offices and businesses, which staff end, put back and add on the
  * documents they checked, and their suspension. */
@@ -212,7 +212,7 @@ function Suspension({
   const stands = suspension && [until, suspension.rule && RULE_LABEL[suspension.rule]].filter(Boolean).join(" · ");
   const shared = {
     size: "s",
-    memo: "메모",
+    memoHelp: "직원만 봅니다. 개인정보는 적지 마세요.",
     now: [
       ["회원", member_name ?? "이름 모름"],
       ["정지", stands ?? "정지되지 않음"],
@@ -234,7 +234,7 @@ function Suspension({
           "회원에게 어긴 약관과 끝나는 날이 보입니다.",
           "끝나는 날이 지나면 저절로 풀립니다.",
         ]}
-        memoHelp="무엇을 보고 정했는지 적습니다. 직원만 봅니다. 개인정보는 적지 마세요."
+        memo="정지하는 근거"
         onConfirm={async (note) =>
           rule &&
           // The whole of that day here.
@@ -267,7 +267,7 @@ function Suspension({
           label="정지 풀기"
           title="회원의 정지를 풀까요?"
           effects={["회원이 바로 전처럼 쓸 수 있습니다."]}
-          memoHelp="푸는 이유를 적습니다. 직원만 봅니다. 개인정보는 적지 마세요."
+          memo="정지를 푸는 이유"
           onConfirm={onLift}
         />
       )}
@@ -418,7 +418,8 @@ function NewPlace({
           )}
           {find.data?.length === 0 && (
             <Text as="p" typography="body-small" color="tertiary" role="status">
-              명부에 없는 번호입니다. 새로 연 사무소는 명부에 오른 뒤에 넣을 수 있습니다.
+              명부에 없는 번호입니다. 새로 연 사무소는 명부에 오른 뒤에 넣을 수 있습니다. 그 사무소의 대표가 공짱에서 중개사 인증을 신청하면
+              먼저 접수되고, 명부에 오르는 대로 저절로 이어집니다.
             </Text>
           )}
           {find.data && find.data.length > 0 && (

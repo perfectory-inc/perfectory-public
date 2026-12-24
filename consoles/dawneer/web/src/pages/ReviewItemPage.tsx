@@ -269,8 +269,8 @@ function DecideAction({
         ...effectsOf(item, outcome),
         <Approval key="approval" client={client} item={item} body={decisionRequest(item, outcome, chosen, undefined, "")} />,
       ]}
-      memo="메모"
-      memoHelp={reason === "other" ? "무엇을 보고 정했는지 적으세요. 직원만 봅니다." : "직원만 봅니다."}
+      memo={reason === "other" ? "그렇게 정한 근거" : "메모"}
+      memoHelp="직원만 봅니다."
       memoOptional={reason !== "other"}
       size="s"
       disabled={disabled}

@@ -339,7 +339,7 @@ function Papers({ client, claimId }: { client: DawneerClient; claimId: string })
   );
 }
 
-const MEMO = { memo: "메모", memoHelp: "확인한 서류와 방법을 적습니다. 직원만 봅니다. 개인정보는 적지 마세요." };
+const MEMO = { memo: "확인한 서류와 방법", memoHelp: "직원만 봅니다. 개인정보는 적지 마세요." };
 
 /** What staff may do with a claim that waits. Ending the earlier representatives stands beside keeping them only when
  * the tax office denied every one; otherwise asking it again comes first, and ending them needs a reason. */

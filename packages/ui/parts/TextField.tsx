@@ -100,6 +100,13 @@ export function MultilineTextField({
   );
 }
 
+/** 「매매가를」, 「지번을」. 한글로 끝나지 않는 이름은 조사를 가릴 수 없다. */
+function objectOf(label: string) {
+  const last = label.charCodeAt(label.length - 1) - 0xac00;
+  if (!(last >= 0 && last < 11172)) return `${label} 칸을`;
+  return label + (last % 28 ? "을" : "를");
+}
+
 export function FieldBox({
   size,
   row,
@@ -138,7 +145,8 @@ export function Field({
   autoComplete?: string;
   children: ReactNode;
 }) {
-  const wrong = check ?? (required && !value.trim() ? "적어 주세요." : undefined);
+  const wrong =
+    check ?? (required && !value.trim() ? `${objectOf(label)} 적어 주세요.` : undefined);
   const box = useRef<HTMLDivElement>(null);
   const was = useRef(wrong);
   // 고치는 순간 말이 사라진다. React Aria 는 칸을 떠날 때의 `change` 에서야 다시 본다.
