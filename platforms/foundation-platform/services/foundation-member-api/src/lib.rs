@@ -30,6 +30,7 @@ pub mod identity;
 pub mod import;
 pub mod import_documents;
 pub mod import_listings;
+pub mod import_logins;
 mod inbox;
 pub mod inquiry;
 pub mod link;
