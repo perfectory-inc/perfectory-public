@@ -65,7 +65,6 @@ fn fixture(label: &str, basis_rows: Vec<String>) -> anyhow::Result<UnitExportCon
         max_rows: None,
         output_format: OutputFormat::Jsonl,
         chunk_rows: None,
-        active_overrides: Vec::new(),
     })
 }
 
@@ -275,53 +274,6 @@ fn only_building_on_a_parcel_is_not_parent_evidence() -> anyhow::Result<()> {
     assert_eq!(row["building_link_reason"], "basis_parent_key_missing");
     assert_eq!(row["unit_name_raw"], "101");
     fs::remove_dir_all(config.bronze_local_object_root)?;
-    Ok(())
-}
-
-#[test]
-fn approved_parent_or_null_clears_previous_automatic_parent_evidence_and_attributes(
-) -> anyhow::Result<()> {
-    for parent in [Some("building-a"), None] {
-        let mut config = fixture("foundation-parent-key-override", valid_basis())?;
-        let before = exported_row(&config)?;
-        config.active_overrides = vec![BuildingRegisterUnitSilverOverride {
-            target_unit_row_id: before["unit_row_id"].as_str().expect("row id").to_owned(),
-            target_mgm_bldrgst_pk: before["mgm_bldrgst_pk"]
-                .as_str()
-                .expect("unit pk")
-                .to_owned(),
-            application_id: Some("approved-application".to_owned()),
-            unit_number: Some(101),
-            unit_label_ko: None,
-            building_mgm_bldrgst_pk: parent.map(str::to_owned),
-            building_link_method: if parent.is_some() {
-                "canonical_dong"
-            } else {
-                "unresolved"
-            }
-            .to_owned(),
-            normalization_status: "accepted".to_owned(),
-            normalization_reason: "accepted_numeric_unit".to_owned(),
-        }];
-        let after = exported_row(&config)?;
-        assert_eq!(after["building_mgm_bldrgst_pk"], serde_json::json!(parent));
-        assert_eq!(
-            after["normalization_application_id"],
-            "approved-application"
-        );
-        for key in [
-            "building_link_source_record_id",
-            "building_link_input_sha256",
-            "building_link_reason",
-            "building_main_or_annex",
-            "building_title_unit_count",
-        ] {
-            assert!(after[key].is_null(), "{key}");
-        }
-        assert_eq!(before["unit_row_id"], after["unit_row_id"]);
-        assert_ne!(before["row_checksum_sha256"], after["row_checksum_sha256"]);
-        fs::remove_dir_all(config.bronze_local_object_root)?;
-    }
     Ok(())
 }
 

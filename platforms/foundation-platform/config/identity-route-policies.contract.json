@@ -1,14 +1,12 @@
 {
-  "$comment": "Every Identity policy decision a foundation-api route asks for. Owned by Foundation: it is ROUTE_POLICIES in services/foundation-api/src/routes/mod.rs as data, and routes::tests::route_policies refuses any difference. Identity reads this file: its staff role matrix must grant every staff policy here to some role and grant no foundation.* policy that is not here; its workload policy must give every service policy here to some principal and no foundation.* capability that is not here.",
+  "$comment": "Every Identity policy decision a foundation-api route asks for. Owned by Foundation: it is ROUTE_POLICIES in services/foundation-api/src/routes/mod.rs as data, and routes::tests::route_policies refuses any difference. Identity reads this file: its staff role matrix must grant every staff policy here to some role and grant no foundation.* policy that is not here. Every route is for staff: Identity's workload policy must give no principal a foundation.* capability.",
   "schema_version": "foundation.identity-route-policies.v1",
   "policies": [
-    { "principal_kind": "service", "resource": "foundation.normalization", "action": "propose" },
-    { "principal_kind": "staff", "resource": "foundation.catalog", "action": "write" },
-    { "principal_kind": "staff", "resource": "foundation.lineage", "action": "adjudicate" },
-    { "principal_kind": "staff", "resource": "foundation.lineage", "action": "review" },
-    { "principal_kind": "staff", "resource": "foundation.metadata", "action": "read" },
-    { "principal_kind": "staff", "resource": "foundation.operations", "action": "audit_read" },
-    { "principal_kind": "staff", "resource": "foundation.operations", "action": "operate" },
-    { "principal_kind": "staff", "resource": "foundation.spatial", "action": "map_edit" }
+    { "resource": "foundation.lineage", "action": "adjudicate" },
+    { "resource": "foundation.lineage", "action": "review" },
+    { "resource": "foundation.metadata", "action": "read" },
+    { "resource": "foundation.operations", "action": "audit_read" },
+    { "resource": "foundation.operations", "action": "operate" },
+    { "resource": "foundation.spatial", "action": "map_edit" }
   ]
 }

@@ -39,7 +39,6 @@ impl IdentityAuthorization for StewardAuthorization {
     async fn authorize(
         &self,
         bearer: &str,
-        required_principal_kind: RequiredPrincipalKind,
         resource: &str,
         action: &str,
         resource_id: Option<&str>,
@@ -55,9 +54,7 @@ impl IdentityAuthorization for StewardAuthorization {
             (ADJUDICATOR_TOKEN, "review" | "adjudicate") => adjudicator(),
             _ => return Err(IdentityAuthorizationError::Forbidden),
         };
-        if required_principal_kind != RequiredPrincipalKind::Staff
-            || resource != "foundation.lineage"
-        {
+        if resource != "foundation.lineage" {
             return Err(IdentityAuthorizationError::Forbidden);
         }
         Ok(AuthorizedPrincipal {

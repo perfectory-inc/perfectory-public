@@ -33,18 +33,6 @@ fn only_master_admin_can_grant_staff_roles() -> Result<(), Box<dyn std::error::E
 }
 
 #[test]
-fn catalog_admin_can_write_catalog() -> Result<(), Box<dyn std::error::Error>> {
-    let input = PolicyInput::resource_action(
-        vec![RoleCode::parse("CATALOG_ADMIN")?],
-        "foundation.catalog",
-        "write",
-    );
-
-    assert!(evaluate_policy(&input).is_allowed());
-    Ok(())
-}
-
-#[test]
 fn vector_tile_admin_can_edit_the_map() -> Result<(), Box<dyn std::error::Error>> {
     let input = PolicyInput::resource_action(
         vec![RoleCode::parse("VECTOR_TILE_ADMIN")?],
@@ -163,8 +151,8 @@ fn every_data_role_reads_the_data_catalog_and_nothing_else_does(
     // Reading the catalog grants nothing else.
     assert!(!evaluate_policy(&PolicyInput::resource_action(
         vec![RoleCode::parse("DATA_CATALOG_READER")?],
-        "foundation.catalog",
-        "write",
+        "foundation.spatial",
+        "map_edit",
     ))
     .is_allowed());
     Ok(())
@@ -174,8 +162,8 @@ fn every_data_role_reads_the_data_catalog_and_nothing_else_does(
 fn unrelated_role_is_denied_capability_access() -> Result<(), Box<dyn std::error::Error>> {
     let input = PolicyInput::resource_action(
         vec![RoleCode::parse("COMPLEX_EDITOR")?],
-        "foundation.catalog",
-        "write",
+        "foundation.spatial",
+        "map_edit",
     );
 
     assert_eq!(
@@ -198,15 +186,15 @@ fn role_capability_boundaries_expose_decision_and_reason_code(
         ),
         (
             "LAKEHOUSE_ADMIN",
-            "foundation.catalog",
-            "write",
+            "foundation.spatial",
+            "map_edit",
             ResourceAction::Deny,
             "missing_capability",
         ),
         (
             "VECTOR_TILE_ADMIN",
-            "foundation.catalog",
-            "write",
+            "foundation.lineage",
+            "review",
             ResourceAction::Deny,
             "missing_capability",
         ),

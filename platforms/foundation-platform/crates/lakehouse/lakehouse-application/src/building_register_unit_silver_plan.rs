@@ -3,11 +3,10 @@
 use crate::building_register_row_identity::{
     natural_key_occurrences, natural_row_identity, NaturalKeyRank,
 };
-use std::collections::BTreeMap;
 
 use foundation_normalization_domain::{
-    building_register_unit_parent_binding, normalize_building_register_unit,
-    NormalizedBuildingRegisterUnit, RawBuildingRegisterFloor, RawBuildingRegisterUnit,
+    normalize_building_register_unit, NormalizedBuildingRegisterUnit, RawBuildingRegisterFloor,
+    RawBuildingRegisterUnit,
 };
 
 use crate::building_register_basis::{BuildingRegisterBasisIndex, BuildingRegisterUnitParent};
@@ -135,7 +134,7 @@ pub struct BuildingRegisterUnitSilverRow {
     pub normalization_status: String,
     /// Normalization reason wire value.
     pub normalization_reason: String,
-    /// Active staff-approved normalization application id, when this row was overridden.
+    /// Always null: the staff override that filled it is gone, the table's column is not.
     pub normalization_application_id: Option<String>,
     /// Stable row-level source lineage id.
     pub source_record_id: String,
@@ -151,95 +150,6 @@ pub struct BuildingRegisterUnitSilverRow {
     pub ingested_at_utc: DateTime<Utc>,
     /// Lowercase SHA-256 checksum of the row payload excluding this checksum field.
     pub row_checksum_sha256: String,
-}
-
-/// Staff-approved unit normalization override consumed by the Silver handoff pipeline.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BuildingRegisterUnitSilverOverride {
-    /// Target Silver row id, equal to `BuildingRegisterUnitSilverRow.unit_row_id`.
-    pub target_unit_row_id: String,
-    /// Source unit management key explicitly bound by the approved record.
-    pub target_mgm_bldrgst_pk: String,
-    /// Staff-approved application id that produced this override.
-    pub application_id: Option<String>,
-    /// Approved unit number.
-    pub unit_number: Option<u32>,
-    /// Approved non-numeric unit label.
-    pub unit_label_ko: Option<String>,
-    /// Approved parent building management key, when known.
-    pub building_mgm_bldrgst_pk: Option<String>,
-    /// Approved building-link method.
-    pub building_link_method: String,
-    /// Approved normalization status.
-    pub normalization_status: String,
-    /// Approved normalization reason.
-    pub normalization_reason: String,
-}
-
-/// Prevalidated index of active unit overrides keyed by Silver row id.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BuildingRegisterUnitSilverOverrideIndex {
-    overrides_by_row: BTreeMap<String, BuildingRegisterUnitSilverOverride>,
-}
-
-impl BuildingRegisterUnitSilverOverrideIndex {
-    /// Builds an override index and rejects duplicate target rows.
-    ///
-    /// # Errors
-    /// Returns `BuildingRegisterUnitSilverPlanError` when an override is invalid or duplicated.
-    pub fn new(
-        overrides: &[BuildingRegisterUnitSilverOverride],
-    ) -> Result<Self, BuildingRegisterUnitSilverPlanError> {
-        let mut overrides_by_row = BTreeMap::new();
-        for override_record in overrides {
-            validate_unit_override(override_record)?;
-            if overrides_by_row
-                .insert(
-                    override_record.target_unit_row_id.clone(),
-                    override_record.clone(),
-                )
-                .is_some()
-            {
-                return Err(BuildingRegisterUnitSilverPlanError::InvalidInput(format!(
-                    "duplicate building-register unit override for {}",
-                    override_record.target_unit_row_id
-                )));
-            }
-        }
-        Ok(Self { overrides_by_row })
-    }
-
-    /// Applies a matching override to a single Silver row.
-    ///
-    /// # Errors
-    /// Returns `BuildingRegisterUnitSilverPlanError` when checksum recomputation fails.
-    pub fn apply_to_row(
-        &self,
-        row: &mut BuildingRegisterUnitSilverRow,
-    ) -> Result<bool, BuildingRegisterUnitSilverPlanError> {
-        let Some(override_record) = self.overrides_by_row.get(row.unit_row_id.as_str()) else {
-            return Ok(false);
-        };
-        if override_record.target_mgm_bldrgst_pk != row.mgm_bldrgst_pk {
-            return Err(BuildingRegisterUnitSilverPlanError::InvalidInput(
-                "approved target mgm_bldrgst_pk disagrees with the source unit".to_owned(),
-            ));
-        }
-        row.unit_number = override_record.unit_number;
-        row.unit_label_ko = override_record.unit_label_ko.clone();
-        row.building_mgm_bldrgst_pk = override_record.building_mgm_bldrgst_pk.clone();
-        row.building_link_method = override_record.building_link_method.clone();
-        row.building_link_source_record_id = None;
-        row.building_link_input_sha256 = None;
-        row.building_link_reason = None;
-        row.building_main_or_annex = None;
-        row.building_title_unit_count = None;
-        row.normalization_status = override_record.normalization_status.clone();
-        row.normalization_reason = override_record.normalization_reason.clone();
-        row.normalization_application_id = override_record.application_id.clone();
-        row.row_checksum_sha256 = row_checksum(row)?;
-        Ok(true)
-    }
 }
 
 /// Error returned while normalizing building-register units into Silver rows.
@@ -442,155 +352,6 @@ pub fn normalize_building_register_unit_silver_rows_with_parent_keys(
         row.row_checksum_sha256 = row_checksum(row)?;
     }
     Ok(rows)
-}
-
-/// Applies active staff-approved unit overrides to Silver rows and recomputes row checksums.
-///
-/// # Errors
-/// Returns `BuildingRegisterUnitSilverPlanError` when override identity or machine fields are
-/// invalid, duplicate, or cannot be serialized for checksum recomputation.
-pub fn apply_building_register_unit_silver_overrides(
-    rows: &mut [BuildingRegisterUnitSilverRow],
-    overrides: &[BuildingRegisterUnitSilverOverride],
-) -> Result<usize, BuildingRegisterUnitSilverPlanError> {
-    let index = BuildingRegisterUnitSilverOverrideIndex::new(overrides)?;
-    let mut applied = 0usize;
-    for row in rows {
-        if index.apply_to_row(row)? {
-            applied += 1;
-        }
-    }
-    Ok(applied)
-}
-
-/// Parses one active `normalization_application.after_snapshot` into a Silver unit override.
-///
-/// # Errors
-/// Returns `BuildingRegisterUnitSilverPlanError` when required identity or proposed fields are
-/// missing or invalid.
-pub fn building_register_unit_silver_override_from_application_snapshot(
-    snapshot: &JsonValue,
-) -> Result<BuildingRegisterUnitSilverOverride, BuildingRegisterUnitSilverPlanError> {
-    let target_identity = snapshot
-        .get("target_identity")
-        .and_then(JsonValue::as_object)
-        .ok_or_else(|| {
-            BuildingRegisterUnitSilverPlanError::InvalidInput(
-                "application after_snapshot.target_identity must be an object".to_owned(),
-            )
-        })?;
-    let target_unit_row_id = target_identity
-        .get("raw_record_id")
-        .and_then(JsonValue::as_str)
-        .or_else(|| {
-            target_identity
-                .get("silver_row_id")
-                .and_then(JsonValue::as_str)
-        })
-        .map(str::to_owned)
-        .ok_or_else(|| {
-            BuildingRegisterUnitSilverPlanError::InvalidInput(
-                "application target_identity.raw_record_id or silver_row_id must be a string"
-                    .to_owned(),
-            )
-        })?;
-    let proposed_record = snapshot
-        .get("proposed_record")
-        .and_then(JsonValue::as_object)
-        .ok_or_else(|| {
-            BuildingRegisterUnitSilverPlanError::InvalidInput(
-                "application after_snapshot.proposed_record must be an object".to_owned(),
-            )
-        })?;
-    let unit_number = proposed_record
-        .get("unit_number")
-        .and_then(JsonValue::as_u64)
-        .map(u32::try_from)
-        .transpose()
-        .map_err(|_| {
-            BuildingRegisterUnitSilverPlanError::InvalidInput(
-                "proposed_record.unit_number exceeds u32".to_owned(),
-            )
-        })?;
-    let (target_mgm_bldrgst_pk, building_mgm_bldrgst_pk) =
-        building_register_unit_parent_binding(proposed_record).map_err(|error| {
-            BuildingRegisterUnitSilverPlanError::InvalidInput(error.to_string())
-        })?;
-    let unit_label_ko = proposed_record
-        .get("unit_label_ko")
-        .and_then(JsonValue::as_str)
-        .map(str::to_owned);
-    let override_record = BuildingRegisterUnitSilverOverride {
-        target_unit_row_id,
-        target_mgm_bldrgst_pk: target_mgm_bldrgst_pk.to_owned(),
-        application_id: None,
-        unit_number,
-        unit_label_ko,
-        building_mgm_bldrgst_pk: building_mgm_bldrgst_pk.map(str::to_owned),
-        building_link_method: required_proposed_text(proposed_record, "building_link_method")?,
-        normalization_status: required_proposed_text(proposed_record, "normalization_status")?,
-        normalization_reason: required_proposed_text(proposed_record, "normalization_reason")?,
-    };
-    validate_unit_override(&override_record)?;
-    Ok(override_record)
-}
-
-fn required_proposed_text(
-    proposed_record: &JsonMap<String, JsonValue>,
-    field: &str,
-) -> Result<String, BuildingRegisterUnitSilverPlanError> {
-    proposed_record
-        .get(field)
-        .and_then(JsonValue::as_str)
-        .map(str::to_owned)
-        .ok_or_else(|| {
-            BuildingRegisterUnitSilverPlanError::InvalidInput(format!(
-                "proposed_record.{field} must be a string"
-            ))
-        })
-}
-
-fn validate_unit_override(
-    override_record: &BuildingRegisterUnitSilverOverride,
-) -> Result<(), BuildingRegisterUnitSilverPlanError> {
-    validate_non_empty("target_unit_row_id", &override_record.target_unit_row_id)?;
-    validate_non_empty(
-        "target_mgm_bldrgst_pk",
-        &override_record.target_mgm_bldrgst_pk,
-    )?;
-    validate_non_empty(
-        "building_link_method",
-        &override_record.building_link_method,
-    )?;
-    validate_non_empty(
-        "normalization_status",
-        &override_record.normalization_status,
-    )?;
-    validate_non_empty(
-        "normalization_reason",
-        &override_record.normalization_reason,
-    )?;
-    if let Some(application_id) = &override_record.application_id {
-        validate_non_empty("application_id", application_id)?;
-    }
-    if !matches!(
-        override_record.normalization_status.as_str(),
-        "accepted" | "proposal_required"
-    ) {
-        return Err(BuildingRegisterUnitSilverPlanError::InvalidInput(
-            "normalization_status must be accepted or proposal_required".to_owned(),
-        ));
-    }
-    Ok(())
-}
-
-fn validate_non_empty(field: &str, value: &str) -> Result<(), BuildingRegisterUnitSilverPlanError> {
-    if value.trim().is_empty() {
-        return Err(BuildingRegisterUnitSilverPlanError::InvalidInput(format!(
-            "{field} must not be empty"
-        )));
-    }
-    Ok(())
 }
 
 fn build_silver_row(
@@ -1115,117 +876,6 @@ mod tests {
     }
 
     #[test]
-    fn approved_unit_identity_cannot_be_transplanted_to_another_register_key(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let mut row = normalize_one(&line("", "101호", "20", "above", "1"))?;
-        let original = row.clone();
-        let snapshot = serde_json::json!({
-            "target_identity": {"raw_record_id": row.unit_row_id},
-            "proposed_record": {
-                "mgm_bldrgst_pk": "DIFFERENT-UNIT",
-                "building_mgm_bldrgst_pk": "APPROVED-PARENT",
-                "building_link_method": "parent_key",
-                "normalization_status": "accepted",
-                "normalization_reason": "accepted_numeric_unit"
-            }
-        });
-        let approved = building_register_unit_silver_override_from_application_snapshot(&snapshot)?;
-        let index = BuildingRegisterUnitSilverOverrideIndex::new(&[approved])?;
-        assert!(index.apply_to_row(&mut row).is_err());
-        assert_eq!(
-            row, original,
-            "mismatched approval must not mutate any field"
-        );
-        let mut missing = snapshot;
-        missing["proposed_record"]
-            .as_object_mut()
-            .ok_or("snapshot proposed_record must be an object")?
-            .remove("mgm_bldrgst_pk");
-        assert!(
-            building_register_unit_silver_override_from_application_snapshot(&missing).is_err()
-        );
-        Ok(())
-    }
-
-    #[test]
-    fn snapshot_parent_wire_shape_cannot_invent_a_withdrawal(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let valid = serde_json::json!({"target_identity":{"raw_record_id":"UNIT-ROW"},
-            "proposed_record":{"mgm_bldrgst_pk":"UNIT-1", "building_mgm_bldrgst_pk":null,
-                "building_link_method":"unresolved", "normalization_status":"accepted",
-                "normalization_reason":"reviewed withdrawal"}});
-        assert_eq!(
-            building_register_unit_silver_override_from_application_snapshot(&valid)?
-                .building_mgm_bldrgst_pk,
-            None
-        );
-        for key in ["mgm_bldrgst_pk", "building_mgm_bldrgst_pk"] {
-            for value in [
-                None,
-                Some(serde_json::json!(7)),
-                Some(serde_json::json!(false)),
-                Some(serde_json::json!("")),
-                Some(serde_json::json!(" PADDED")),
-                Some(serde_json::json!("PADDED ")),
-            ] {
-                let mut invalid = valid.clone();
-                match value {
-                    Some(value) => invalid["proposed_record"][key] = value,
-                    None => {
-                        invalid["proposed_record"]
-                            .as_object_mut()
-                            .ok_or("record")?
-                            .remove(key);
-                    }
-                }
-                assert!(
-                    building_register_unit_silver_override_from_application_snapshot(&invalid)
-                        .is_err(),
-                    "{key}"
-                );
-            }
-        }
-        Ok(())
-    }
-
-    fn assert_approved_building_override(
-        rows: &mut [BuildingRegisterUnitSilverRow],
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        // The exporter applies this same override index after automatic linking.
-        let original_rows = rows.to_vec();
-        let approved = BuildingRegisterUnitSilverOverride {
-            target_unit_row_id: rows[0].unit_row_id.clone(),
-            target_mgm_bldrgst_pk: rows[0].mgm_bldrgst_pk.clone(),
-            application_id: Some("normalization-application-approved-1".to_owned()),
-            unit_number: Some(624),
-            unit_label_ko: None,
-            building_mgm_bldrgst_pk: Some("approved-building".to_owned()),
-            building_link_method: "canonical_dong".to_owned(),
-            normalization_status: "accepted".to_owned(),
-            normalization_reason: "accepted_numeric_unit".to_owned(),
-        };
-        let overrides = BuildingRegisterUnitSilverOverrideIndex::new(&[approved])?;
-        for (i, row) in rows.iter_mut().enumerate() {
-            assert_eq!(overrides.apply_to_row(row)?, i == 0);
-        }
-        assert_eq!(
-            rows[0].building_mgm_bldrgst_pk.as_deref(),
-            Some("approved-building")
-        );
-        assert_eq!(rows[0].building_link_method, "canonical_dong");
-        assert_eq!(
-            rows[0].normalization_application_id.as_deref(),
-            Some("normalization-application-approved-1")
-        );
-        assert_ne!(
-            rows[0].row_checksum_sha256,
-            original_rows[0].row_checksum_sha256
-        );
-        assert_eq!(&rows[1..], &original_rows[1..]);
-        Ok(())
-    }
-
-    #[test]
     fn unresolved_building_links_preserve_silver_rows_and_source_lineage(
     ) -> Result<(), Box<dyn std::error::Error>> {
         use crate::building_register_title::BuildingTitleLinkEntry;
@@ -1270,7 +920,7 @@ mod tests {
                 valid_from_utc,
                 ingested_at_utc,
             };
-            let mut rows = normalize_building_register_unit_silver_rows_with_parent_keys(
+            let rows = normalize_building_register_unit_silver_rows_with_parent_keys(
                 &input,
                 &index,
                 &empty_basis()?,
@@ -1310,8 +960,6 @@ mod tests {
                 assert_eq!(json["building_mgm_bldrgst_pk"], JsonValue::Null);
                 assert_eq!(json["building_link_method"], "unresolved");
             }
-
-            assert_approved_building_override(&mut rows)?;
         }
         Ok(())
     }
@@ -1374,107 +1022,6 @@ mod tests {
                 assert_eq!(row.normalization_status, "accepted");
             }
         }
-        Ok(())
-    }
-
-    #[test]
-    fn active_unit_override_updates_silver_row_and_recomputes_checksum(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let mut row = normalize_one(&line("A", "unit", "20", "above", "1"))?;
-        let original_checksum = row.row_checksum_sha256.clone();
-        let override_record = BuildingRegisterUnitSilverOverride {
-            target_unit_row_id: row.unit_row_id.clone(),
-            target_mgm_bldrgst_pk: row.mgm_bldrgst_pk.clone(),
-            application_id: Some("normalization-application-approved-1".to_owned()),
-            unit_number: Some(101),
-            unit_label_ko: None,
-            building_mgm_bldrgst_pk: Some("building-pk-approved".to_owned()),
-            building_link_method: "canonical_dong".to_owned(),
-            normalization_status: "accepted".to_owned(),
-            normalization_reason: "accepted_numeric_unit".to_owned(),
-        };
-
-        let applied = apply_building_register_unit_silver_overrides(
-            std::slice::from_mut(&mut row),
-            std::slice::from_ref(&override_record),
-        )?;
-
-        assert_eq!(applied, 1);
-        assert_eq!(row.unit_number, Some(101));
-        assert_eq!(
-            row.building_mgm_bldrgst_pk.as_deref(),
-            Some("building-pk-approved")
-        );
-        assert_eq!(row.building_link_method, "canonical_dong");
-        assert_eq!(row.normalization_status, "accepted");
-        assert_eq!(row.normalization_reason, "accepted_numeric_unit");
-        assert_ne!(row.row_checksum_sha256, original_checksum);
-        Ok(())
-    }
-
-    #[test]
-    fn parses_application_snapshot_into_unit_override() -> Result<(), Box<dyn std::error::Error>> {
-        let snapshot = serde_json::json!({
-            "target_identity": {
-                "raw_record_id": "building-register-unit:bronze/source=x.zip#line-000001"
-            },
-            "proposed_record": {
-                "unit_number": 101,
-                "mgm_bldrgst_pk": "SYNTHETIC-UNIT-PK-0001",
-                "building_mgm_bldrgst_pk": "building-pk-approved",
-                "building_link_method": "canonical_dong",
-                "normalization_status": "accepted",
-                "normalization_reason": "accepted_numeric_unit"
-            }
-        });
-
-        let override_record =
-            building_register_unit_silver_override_from_application_snapshot(&snapshot)?;
-
-        assert_eq!(
-            override_record.target_unit_row_id,
-            "building-register-unit:bronze/source=x.zip#line-000001"
-        );
-        assert_eq!(override_record.unit_number, Some(101));
-        assert_eq!(
-            override_record.building_mgm_bldrgst_pk.as_deref(),
-            Some("building-pk-approved")
-        );
-        assert_eq!(override_record.building_link_method, "canonical_dong");
-        Ok(())
-    }
-
-    #[test]
-    fn parses_application_snapshot_with_silver_row_id_into_unit_override(
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        let snapshot = serde_json::json!({
-            "target_identity": {
-                "silver_row_id": "building-register-unit:bronze/source=synthetic-fixture.zip#line-000001",
-                "source_line_number": 1
-            },
-            "proposed_record": {
-                "unit_number": null,
-                "mgm_bldrgst_pk": "SYNTHETIC-UNIT-PK-0001",
-                "building_mgm_bldrgst_pk": "SYNTHETIC-BUILDING-PK-0001",
-                "building_link_method": "canonical_dong",
-                "normalization_status": "proposal_required",
-                "normalization_reason": "manual review required"
-            }
-        });
-
-        let override_record =
-            building_register_unit_silver_override_from_application_snapshot(&snapshot)?;
-
-        assert_eq!(
-            override_record.target_unit_row_id,
-            "building-register-unit:bronze/source=synthetic-fixture.zip#line-000001"
-        );
-        assert_eq!(override_record.unit_number, None);
-        assert_eq!(
-            override_record.building_mgm_bldrgst_pk.as_deref(),
-            Some("SYNTHETIC-BUILDING-PK-0001")
-        );
-        assert_eq!(override_record.normalization_status, "proposal_required");
         Ok(())
     }
 

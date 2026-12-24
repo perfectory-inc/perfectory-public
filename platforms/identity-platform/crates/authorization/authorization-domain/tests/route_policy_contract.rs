@@ -2,8 +2,8 @@
 //!
 //! Foundation owns the list of policy decisions its routes request
 //! (`config/identity-route-policies.contract.json`, checked there against the routes). Identity owns
-//! who may get them: the staff role matrix and the workload principal policy. A route no role can
-//! reach, or a grant for a route that no longer exists, fails here.
+//! who may get them: the staff role matrix. A route no role can reach, or a grant for a route that
+//! no longer exists, fails here; so does a workload principal with a `foundation.*` capability.
 
 use authorization_domain::{evaluate_policy, PolicyInput, RoleCode, STAFF_ROLE_GRANTS};
 use std::collections::BTreeSet;
@@ -19,7 +19,7 @@ fn read_json(relative: &str) -> Result<serde_json::Value, Box<dyn Error>> {
     Ok(serde_json::from_str(&raw)?)
 }
 
-fn route_policies(kind: &str) -> Result<BTreeSet<(String, String)>, Box<dyn Error>> {
+fn route_policies() -> Result<BTreeSet<(String, String)>, Box<dyn Error>> {
     let document = read_json(FOUNDATION_ROUTE_POLICIES)?;
     assert_eq!(
         document["schema_version"],
@@ -27,24 +27,19 @@ fn route_policies(kind: &str) -> Result<BTreeSet<(String, String)>, Box<dyn Erro
     );
     let mut set = BTreeSet::new();
     for policy in document["policies"].as_array().ok_or("no policies")? {
-        if policy["principal_kind"] == kind {
-            set.insert((
-                policy["resource"].as_str().ok_or("resource")?.to_owned(),
-                policy["action"].as_str().ok_or("action")?.to_owned(),
-            ));
-        }
+        set.insert((
+            policy["resource"].as_str().ok_or("resource")?.to_owned(),
+            policy["action"].as_str().ok_or("action")?.to_owned(),
+        ));
     }
-    assert!(
-        !set.is_empty(),
-        "no {kind} policies in the Foundation contract"
-    );
+    assert!(!set.is_empty(), "no policies in the Foundation contract");
     Ok(set)
 }
 
 #[test]
 fn the_staff_role_matrix_grants_exactly_the_foundation_staff_routes() -> Result<(), Box<dyn Error>>
 {
-    let routes = route_policies("staff")?;
+    let routes = route_policies()?;
     let granted: BTreeSet<(String, String)> = STAFF_ROLE_GRANTS
         .iter()
         .filter(|grant| grant.resource.starts_with("foundation."))
@@ -66,34 +61,25 @@ fn the_staff_role_matrix_grants_exactly_the_foundation_staff_routes() -> Result<
     }
     let nobody = PolicyInput::resource_action(
         vec![RoleCode::parse("DATA_CATALOG_READER")?],
-        "foundation.catalog",
-        "write",
+        "foundation.spatial",
+        "map_edit",
     );
     assert!(!evaluate_policy(&nobody).is_allowed());
     Ok(())
 }
 
+/// Every Foundation route is for staff.
 #[test]
-fn the_workload_policy_grants_exactly_the_foundation_service_routes() -> Result<(), Box<dyn Error>>
-{
-    let routes = route_policies("service")?;
+fn no_workload_holds_a_foundation_capability() -> Result<(), Box<dyn Error>> {
     let policy = read_json(WORKLOAD_POLICY)?;
-    let mut granted = BTreeSet::new();
     for principal in policy["principals"].as_array().ok_or("no principals")? {
         for capability in principal["capabilities"]
             .as_array()
             .ok_or("no capabilities")?
         {
             let capability = capability.as_str().ok_or("capability")?;
-            let (resource, action) = capability.split_once(':').ok_or("capability form")?;
-            if resource.starts_with("foundation.") {
-                granted.insert((resource.to_owned(), action.to_owned()));
-            }
+            assert!(!capability.starts_with("foundation."), "{capability}");
         }
     }
-    assert_eq!(
-        granted, routes,
-        "a Foundation service route no workload may call, or a capability for no route"
-    );
     Ok(())
 }

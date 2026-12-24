@@ -14,11 +14,7 @@ pub fn fixture_document() -> anyhow::Result<BuildingByPnuDocument> {
         metadata_location: "s3://fixture/metadata.json".to_owned(),
         manifest_list_location: "s3://fixture/manifest.avro".to_owned(),
     };
-    super::super::super::building_document::document_with_approvals(
-        &provenance,
-        &row,
-        &crate::building_link_evidence::ApprovedBuildingLinks::default(),
-    )
+    super::super::super::building_document::document(&provenance, &row)
 }
 
 fn pack_document(document: &BuildingByPnuDocument) -> anyhow::Result<PackDocument> {

@@ -12,9 +12,6 @@ pub mod catalog;
 /// Shared Foundation Platform HTTP error envelopes.
 pub mod error;
 
-/// Normalization proposal, review, application, and rollback DTOs.
-pub mod normalization;
-
 /// Independently baked public buildings, floors and units.
 pub mod building_panel;
 

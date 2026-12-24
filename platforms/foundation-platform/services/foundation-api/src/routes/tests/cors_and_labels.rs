@@ -89,32 +89,4 @@ fn canonical_route_label_bounds_dynamic_metric_cardinality() {
         super::canonical_route_label("/catalog/v1/parcels/by-pnu/9999900101100090000"),
         "/catalog/v1/parcels/by-pnu/{pnu}"
     );
-    assert_eq!(
-        super::canonical_route_label("/internal/normalization/proposals"),
-        "/internal/normalization/proposals"
-    );
-    assert_eq!(
-        super::canonical_route_label(
-            "/catalog/v1/normalization/proposals/018f7c6a-0000-7000-8000-000000000001/approve"
-        ),
-        "/catalog/v1/normalization/proposals/{id}/{action}"
-    );
-    assert_eq!(
-        super::canonical_route_label(
-            "/catalog/v1/normalization/proposals/018f7c6a-0000-7000-8000-000000000001/reject"
-        ),
-        "/catalog/v1/normalization/proposals/{id}/{action}"
-    );
-    assert_eq!(
-        super::canonical_route_label(
-            "/catalog/v1/normalization/proposals/018f7c6a-0000-7000-8000-000000000001/apply"
-        ),
-        "/catalog/v1/normalization/proposals/{id}/{action}"
-    );
-    assert_eq!(
-        super::canonical_route_label(
-            "/catalog/v1/normalization/applications/018f7c6a-0000-7000-8000-000000000001/rollback"
-        ),
-        "/catalog/v1/normalization/applications/{id}/{action}"
-    );
 }

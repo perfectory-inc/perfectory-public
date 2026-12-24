@@ -73,13 +73,10 @@ pub use building_register_unit_area_silver_plan::{
     BuildingRegisterUnitAreaSourceRow,
 };
 pub use building_register_unit_silver_plan::{
-    apply_building_register_unit_silver_overrides,
-    building_register_unit_silver_override_from_application_snapshot,
     building_register_unit_silver_row_to_jsonl, normalize_building_register_unit_silver_rows,
     normalize_building_register_unit_silver_rows_with_parent_keys,
     parse_building_register_unit_source_row_from_hub_bulk_text_line,
     parse_building_register_unit_source_row_from_hub_bulk_text_line_via, unit_key_rank,
-    BuildingRegisterUnitSilverOverride, BuildingRegisterUnitSilverOverrideIndex,
     BuildingRegisterUnitSilverPlanError, BuildingRegisterUnitSilverRow,
     BuildingRegisterUnitSilverRowsInput, BuildingRegisterUnitSourceRow,
 };

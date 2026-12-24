@@ -11,7 +11,7 @@
       "service_slug": "intelligence-normalization",
       "principal_id": "018f7c6a-0000-7000-8000-000000000104",
       "display_name": "Intelligence Normalization",
-      "capabilities": ["foundation.normalization:propose"]
+      "capabilities": []
     }
   ]
 }

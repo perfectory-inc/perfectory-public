@@ -17,7 +17,6 @@ impl IdentityAuthorization for StaffMapEditAuthorization {
     async fn authorize(
         &self,
         _bearer: &str,
-        required_principal_kind: RequiredPrincipalKind,
         resource: &str,
         action: &str,
         resource_id: Option<&str>,
@@ -28,9 +27,7 @@ impl IdentityAuthorization for StaffMapEditAuthorization {
             action.to_owned(),
             resource_id.map(ToOwned::to_owned),
         ));
-        if required_principal_kind == RequiredPrincipalKind::Staff
-            && (resource, action) == ("foundation.spatial", "map_edit")
-        {
+        if (resource, action) == ("foundation.spatial", "map_edit") {
             return Ok(AuthorizedPrincipal {
                 principal_id: uuid::Uuid::nil(),
                 trace_id: trace_id.to_owned(),

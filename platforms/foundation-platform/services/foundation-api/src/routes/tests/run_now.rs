@@ -17,7 +17,6 @@ impl IdentityAuthorization for StaffJobOperatorAuthorization {
     async fn authorize(
         &self,
         _bearer: &str,
-        required_principal_kind: RequiredPrincipalKind,
         resource: &str,
         action: &str,
         resource_id: Option<&str>,
@@ -28,9 +27,7 @@ impl IdentityAuthorization for StaffJobOperatorAuthorization {
             action.to_owned(),
             resource_id.map(ToOwned::to_owned),
         ));
-        if required_principal_kind == RequiredPrincipalKind::Staff
-            && (resource, action) == ("foundation.operations", "operate")
-        {
+        if (resource, action) == ("foundation.operations", "operate") {
             return Ok(AuthorizedPrincipal {
                 principal_id: uuid::Uuid::nil(),
                 trace_id: trace_id.to_owned(),
@@ -48,7 +45,6 @@ impl IdentityAuthorization for StaffWithoutOperate {
     async fn authorize(
         &self,
         _bearer: &str,
-        _required_principal_kind: RequiredPrincipalKind,
         _resource: &str,
         _action: &str,
         _resource_id: Option<&str>,
