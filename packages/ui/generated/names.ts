@@ -101,6 +101,7 @@ export type MotionName =
   | "basic";
 
 export type ClassName =
+  | "accordion__body"
   | "accordion__head"
   | "accordion__heading"
   | "accordion__item"
