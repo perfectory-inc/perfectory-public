@@ -1,0 +1,16 @@
+# 온비드 물건의 입찰 방법·제한·제출 서류와 회차 일정.
+table: silver.onbid_item_bid_info
+key: [cltr_mng_no]
+split: object
+reads:
+  answers:
+    bronze: datagokr__onbid_item_bid_info
+    columns: [http_status, body]
+contracts:
+  onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
+functions:
+  onbid_items: datasets/functions/onbid_items.sql
+  onbid_whole: datasets/functions/onbid_whole.sql
+  onbid_decimal: datasets/functions/onbid_decimal.sql
+  onbid_json_text: datasets/functions/onbid_json_text.sql
+sql: rows.sql

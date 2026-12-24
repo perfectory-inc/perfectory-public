@@ -1,0 +1,15 @@
+# 온비드 부동산 공고의 목록.
+table: silver.onbid_announcement
+key: [onbid_pbanc_no, pbct_no]
+split: object
+reads:
+  answers:
+    bronze: datagokr__onbid_announcement
+    columns: [http_status, body]
+contracts:
+  onbid: datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json
+functions:
+  onbid_items: datasets/functions/onbid_items.sql
+  onbid_whole: datasets/functions/onbid_whole.sql
+  onbid_kst: datasets/functions/onbid_kst.sql
+sql: rows.sql
