@@ -1,13 +1,13 @@
 /** @jsxImportSource @perfectory/ui */
 import { formatArea, formatDay, formatNumber, formatTime } from "@perfectory/korean";
-import { Badge, Card, InfoList, Result, SearchField, Select, Skeleton, Stack, Table, Text, TextButton } from "@perfectory/ui";
+import { Card, InfoList, Result, SearchField, Select, Skeleton, Stack, Table, Text, TextButton } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
 import { ApiError, type ComplexFilter, type DawneerClient } from "../api/client";
 import { COMPLEX_KIND_LABEL, DEVELOPMENT_STAGE_LABEL, LOT_SALES_LABEL, sourceWord } from "../lib/catalogLabels";
 import { Failed } from "../parts/Failed";
-import { ListAndOne } from "../parts/ListAndOne";
+import { ListAndOne, One } from "../parts/ListAndOne";
 import { PageButtons } from "../parts/PageButtons";
 
 const PAGE_SIZE = 50;
@@ -21,8 +21,6 @@ const day = (date: string | null | undefined) => date && formatDay(date);
 export function ComplexesPage({ client, complexId }: { client: DawneerClient; complexId: string | null }) {
   return (
     <ListAndOne
-      name="산업단지"
-      href="#/complexes"
       list={<ComplexList client={client} openedId={complexId} />}
       one={complexId && <ComplexView key={complexId} client={client} complexId={complexId} />}
     />
@@ -115,7 +113,7 @@ function ComplexView({ client, complexId }: { client: DawneerClient; complexId: 
   const complex = useQuery({ queryKey: ["complex", complexId], queryFn: () => client.getComplex(complexId) });
   const one = complex.data;
   return (
-    <Stack as="section" gap="16">
+    <One title={one?.name} href="/complexes">
       {complex.isError ? (
         <Failed title="산업단지를 불러오지 못했습니다" why={refusal(complex.error)} query={complex} />
       ) : !one ? (
@@ -124,19 +122,14 @@ function ComplexView({ client, complexId }: { client: DawneerClient; complexId: 
         </div>
       ) : (
         <>
-          <Stack row wrap gap="8">
-            <Text as="h1" typography="title">
-              {one.name}
-            </Text>
-            <Badge>{sourceWord(one.kind_raw, COMPLEX_KIND_LABEL, one.kind)}</Badge>
-            <Text typography="body-small" color="tertiary">
-              {formatTime(one.updated_at)}에 바뀜
-            </Text>
-          </Stack>
+          <Text typography="body-small" color="tertiary">
+            {formatTime(one.updated_at)}에 바뀜
+          </Text>
           <Card>
             <InfoList
               rows={[
                 ["단지 번호", one.official_complex_code],
+                ["유형", sourceWord(one.kind_raw, COMPLEX_KIND_LABEL, one.kind)],
                 ["주소", one.address_text],
                 ["면적", formatArea(one.area_m2)],
                 ["조성 단계", sourceWord(one.status_raw, DEVELOPMENT_STAGE_LABEL, one.development_stage)],
@@ -157,7 +150,7 @@ function ComplexView({ client, complexId }: { client: DawneerClient; complexId: 
           </Card>
         </>
       )}
-    </Stack>
+    </One>
   );
 }
 
