@@ -101,6 +101,12 @@
     "minutes": 5,
     "reason": "A public address that answers 5xx is told in five minutes, not at the next quarter-hour probe, and by what visitors met rather than what the probe asked (scale-ledger S62). CloudFront's own 5xxErrorRate of each front, over five one-minute periods running (AWS's recommended alarm; it leaves the percentage to us). A minute with no request has no datapoint and breaks the run, so with few visitors a single failed read never alarms: it takes a failure in each of five minutes. No burn rate against an SLO: one copy of each service cannot hold 99.9%. The metric is free, in us-east-1 alone, and the alarm is 0.10 USD a front a month; infra/aws dagster.tf alarm_state_global carries it to the account's one way to Slack."
   },
+  "cost_alarm": {
+    "usd_a_day": 5,
+    "usd_per_million_requests": 1.2,
+    "usd_per_gb": 0.12,
+    "reason": "An hour of traffic that would cost usd_a_day if it went on all day is told within the hour; the budget below hears of the bill up to a day later. The visitor limits bound no money: an answer CloudFront holds is never counted, and costs nearly what a counted one does. So the alarm counts every request and byte each front answers, at the list prices of the Korean edges (HTTPS requests, and the first paid tier of bytes out), as if the free tier were spent. Raise usd_a_day when ordinary visitors reach it."
+  },
   "budget": {
     "name": "perfectory-cdn-free-tier",
     "limit_usd": "1.00",

@@ -427,6 +427,36 @@ resource "aws_cloudwatch_metric_alarm" "front_errors" {
   treat_missing_data  = "notBreaching"
 }
 
+# Traffic that would cost too much if it went on (contract cost_alarm), told as the errors above are.
+resource "aws_cloudwatch_metric_alarm" "front_cost" {
+  for_each            = local.fronts
+  alarm_name          = "perfectory-front-${each.key}-cost"
+  alarm_description   = "What ${each.value.public_hostname} answered in an hour costs over ${local.contract.cost_alarm.usd_a_day} USD a day if it goes on, the free tier aside. Cloudflare's analytics name the paths and the visitors."
+  threshold           = local.contract.cost_alarm.usd_a_day
+  comparison_operator = "GreaterThanThreshold"
+  evaluation_periods  = 1
+  treat_missing_data  = "notBreaching"
+  metric_query {
+    id          = "usd"
+    label       = "USD a day"
+    expression  = "24 * (requests * ${local.contract.cost_alarm.usd_per_million_requests} / 1000000 + bytes * ${local.contract.cost_alarm.usd_per_gb} / 1000000000)"
+    return_data = true
+  }
+  dynamic "metric_query" {
+    for_each = { requests = "Requests", bytes = "BytesDownloaded" }
+    content {
+      id = metric_query.key
+      metric {
+        namespace   = "AWS/CloudFront"
+        metric_name = metric_query.value
+        dimensions  = { DistributionId = aws_cloudfront_distribution.front[each.key].id, Region = "Global" }
+        stat        = "Sum"
+        period      = 3600
+      }
+    }
+  }
+}
+
 resource "aws_budgets_budget" "free_tier" {
   name         = local.contract.budget.name
   budget_type  = "COST"
