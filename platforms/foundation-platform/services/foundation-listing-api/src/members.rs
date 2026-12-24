@@ -1,88 +1,164 @@
-//! The member service the listing service asks: who a member is, and which organizations they are in.
+//! What the listing service knows of members: who may act, who holds a listing, and whether a listing's lister may have
+//! it out.
+//!
+//! It reads the few columns the member service's schema lets it ([`Seat`], [`facts`]), so a member taken into an office
+//! or a suspension counts at the next request. Two things it asks over HTTP ([`MemberService`]): that the tax office be
+//! asked about a business now, and which of a listing's papers staff opened.
 
-use anyhow::Context;
+use anyhow::{bail, Context as _};
+use async_trait::async_trait;
 use chrono::{DateTime, SecondsFormat, Utc};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use service_shell::{Members, Standing};
+use sqlx::{PgConnection, PgPool};
+use utoipa::ToSchema;
 use uuid::Uuid;
 
-/// Why the member service gave no answer.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum MemberError {
-    /// It refused the caller's token.
-    Unauthorized,
-    /// It could not be reached or failed.
-    Unavailable,
-}
+use crate::listing::rules::Facts;
 
-/// What staff may decide a listing on ([`Members::ownership_papers`]).
-#[derive(Clone, Debug, Deserialize)]
-pub struct OwnershipPapers {
-    /// They opened its title deed.
-    pub title_deed: bool,
-    /// One of its papers is not painted yet.
-    pub unpainted: bool,
-    /// How many owners were read off the title deeds they opened; none when one of them was not read.
-    pub owners: Option<usize>,
-    /// The 위임장 they opened.
-    pub powers_of_attorney: Vec<Uuid>,
-    /// The 인감증명서 they opened.
-    pub seal_certificates: Vec<Uuid>,
-}
-
-/// What kind of organization a member is in.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+/// 매물을 올린 조직의 갈래.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
-pub enum Kind {
-    /// An office: its listings are brokered.
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum OrganizationKind {
+    /// 중개사무소. 그 매물은 중개다.
     Brokerage,
-    /// A business: it lists its own property.
+    /// 사업자. 자기 것을 직접 판다.
     Business,
 }
 
-/// Whether an organization may list now.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum Standing {
-    /// It may.
-    Open,
-    /// Not until it opens again (휴업, an office's 업무정지 too).
-    Paused,
-    /// Never again.
-    Closed,
+/// The members of the store.
+pub struct StoredMembers(pub PgPool);
+
+#[async_trait]
+impl Members for StoredMembers {
+    async fn known(&self, subject: &str) -> anyhow::Result<Option<(Uuid, Standing)>> {
+        let found: Option<(Uuid, bool, bool)> = sqlx::query_as(
+            "SELECT member_id, left_at IS NOT NULL, coalesce(suspended_until > now(), false) \
+             FROM member.member WHERE zitadel_sub = $1 AND version IS NOT NULL",
+        )
+        .bind(subject)
+        .fetch_optional(&self.0)
+        .await?;
+        Ok(found.map(|(member_id, left, suspended)| {
+            let standing = match (left, suspended) {
+                (true, _) => Standing::Left,
+                (false, true) => Standing::Suspended,
+                (false, false) => Standing::Acting,
+            };
+            (member_id, standing)
+        }))
+    }
 }
 
-/// A member's place in an organization now, and how the organization stands: a business as the tax office says as it is
-/// asked, or said last when it does not answer.
-#[derive(Clone, Debug, Deserialize)]
-pub struct Membership {
+/// A member's place in an organization now.
+#[derive(Clone, Debug, Eq, PartialEq, sqlx::FromRow)]
+pub struct Seat {
     /// The organization's kind.
-    pub kind: Kind,
-    /// The member's role there (`representative`, `broker` or `assistant`).
+    pub kind: OrganizationKind,
+    /// Their role there: `representative`, `broker` or `assistant`.
     pub role: String,
-    /// How the organization stands.
-    pub standing: Standing,
-    /// Who represent it, the longest first.
-    pub representative_member_ids: Vec<Uuid>,
 }
 
-/// The organizations a member is in now.
-#[derive(Clone, Debug, Default)]
-pub struct Places {
-    /// The offices.
-    pub offices: Vec<Uuid>,
-    /// The businesses they represent.
-    pub businesses: Vec<Uuid>,
+impl Seat {
+    /// `member`'s place in `organization` now, if any.
+    ///
+    /// # Errors
+    /// The store refuses the read.
+    pub async fn of(
+        reads: &mut PgConnection,
+        member: Uuid,
+        organization: Uuid,
+    ) -> sqlx::Result<Option<Self>> {
+        sqlx::query_as(
+            "SELECT kind, role FROM member.membership_current WHERE member_id = $1 AND organization_id = $2",
+        )
+        .bind(member)
+        .bind(organization)
+        .fetch_optional(reads)
+        .await
+    }
+
+    /// What a version says its writer wrote it as.
+    #[must_use]
+    pub fn written_as(&self) -> &str {
+        match self.kind {
+            OrganizationKind::Brokerage => &self.role,
+            OrganizationKind::Business => BUSINESS,
+        }
+    }
 }
 
-/// The member service, which alone reaches the schema member.
-pub struct Members {
+/// What a version says of who wrote it when they sell what is theirs.
+pub const BUSINESS: &str = "business";
+
+/// Who answers for a listing an assistant (중개보조원, no one's 담당자 by law) writes: the representative of `office` who
+/// has been one the longest, or no one.
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn representative(reads: &mut PgConnection, office: Uuid) -> sqlx::Result<Option<Uuid>> {
+    sqlx::query_scalar(
+        "SELECT member_id FROM member.membership_current WHERE organization_id = $1 AND role = 'representative' \
+         ORDER BY joined_at, member_id LIMIT 1",
+    )
+    .bind(office)
+    .fetch_optional(reads)
+    .await
+}
+
+/// What must be known of the lister of a listing of `organization` and `owner` before it goes out by `writer`.
+///
+/// # Errors
+/// The store refuses the read.
+pub async fn facts(
+    reads: &mut PgConnection,
+    organization: Option<Uuid>,
+    owner: Option<Uuid>,
+    writer: Option<Uuid>,
+) -> sqlx::Result<Facts> {
+    let (organization_open, lister_suspended, restricted_until) = sqlx::query_as(
+        "SELECT EXISTS (SELECT FROM member.organization_open WHERE organization_id = $1), \
+                coalesce((SELECT suspended_until > now() FROM member.member WHERE member_id = $2), false), \
+                (SELECT max(until) FROM listing.posting_restriction \
+                  WHERE until > now() AND (owner_member_id = ANY (ARRAY[$2, $3]) OR organization_id = $1))",
+    )
+    .bind(organization)
+    .bind(owner)
+    .bind(writer)
+    .fetch_one(reads)
+    .await?;
+    Ok(Facts {
+        organization_open,
+        lister_suspended,
+        restricted_until,
+    })
+}
+
+/// 이번 심사에서 직원이 열어 본 서류.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize, ToSchema)]
+pub struct OwnershipPapers {
+    /// 등기부를 열어 봤다.
+    pub title_deed: bool,
+    /// 아직 가리지 않은 서류가 있다.
+    pub unpainted: bool,
+    /// 열어 본 등기부에서 읽은 소유자 수. 하나라도 읽지 못했으면 null.
+    #[schema(required = true)]
+    pub owners: Option<usize>,
+    /// 열어 본 위임장의 서류 번호.
+    pub powers_of_attorney: Vec<Uuid>,
+    /// 열어 본 인감증명서의 서류 번호.
+    pub seal_certificates: Vec<Uuid>,
+}
+
+/// The member service's routes for this service alone.
+pub struct MemberService {
     client: reqwest::Client,
     origin: reqwest::Url,
-    /// Our bearer on the routes only this service asks.
     secret: String,
 }
 
-impl Members {
+impl MemberService {
     /// The member service at `origin`, which knows this service by `secret`.
     ///
     /// # Errors
@@ -99,90 +175,33 @@ impl Members {
         })
     }
 
-    async fn get(&self, path: &str, bearer: &str) -> Result<reqwest::Response, MemberError> {
-        let url = self
-            .origin
-            .join(path)
-            .map_err(|_| MemberError::Unavailable)?;
-        self.client
-            .get(url)
-            .bearer_auth(bearer)
+    async fn get(&self, path: &str) -> anyhow::Result<reqwest::Response> {
+        let response = self
+            .client
+            .get(self.origin.join(path)?)
+            .bearer_auth(&self.secret)
             .send()
             .await
-            .map_err(|error| {
-                tracing::error!(%error, "the member service did not answer");
-                MemberError::Unavailable
-            })
+            .context("the member service did not answer")?;
+        if response.status() != reqwest::StatusCode::OK {
+            bail!("the member service answered {}", response.status());
+        }
+        Ok(response)
     }
 
-    /// The member the sign-in token `bearer` names (`GET /v1/me/id`); `None` when its person is no member who may act.
-    ///
-    /// # Errors
-    /// The member service refused the token, or did not answer.
-    pub async fn member_id(&self, bearer: &str) -> Result<Option<Uuid>, MemberError> {
-        #[derive(Deserialize)]
-        struct MemberRef {
-            member_id: Uuid,
-        }
-        let response = self.get("/v1/me/id", bearer).await?;
-        match response.status() {
-            reqwest::StatusCode::OK => response
-                .json::<MemberRef>()
-                .await
-                .map(|member| Some(member.member_id))
-                .map_err(|_| MemberError::Unavailable),
-            // Suspended, or left.
-            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::FORBIDDEN => Ok(None),
-            reqwest::StatusCode::UNAUTHORIZED => Err(MemberError::Unauthorized),
-            status => {
-                tracing::error!(%status, "the member service refused the member id");
-                Err(MemberError::Unavailable)
-            }
+    /// Has the tax office asked now whether the business `organization` of `member` trades. What it says is kept by the
+    /// member service, where [`facts`] reads it; when no one answers, what it said last stands.
+    pub async fn ask_the_tax_office(&self, member: Uuid, organization: Uuid) {
+        let path = format!("/v1/members/{member}/memberships/{organization}");
+        if let Err(error) = self.get(&path).await {
+            tracing::warn!(
+                error = format!("{error:#}"),
+                "a business was not asked about"
+            );
         }
     }
 
-    /// The organizations the sign-in token `bearer`'s member is in now (`GET /v1/me/memberships`); none when its person
-    /// is no member.
-    ///
-    /// # Errors
-    /// The member service refused the token, or did not answer.
-    pub async fn places(&self, bearer: &str) -> Result<Places, MemberError> {
-        #[derive(Deserialize)]
-        struct Organization {
-            organization_id: Uuid,
-            kind: Kind,
-        }
-        #[derive(Deserialize)]
-        struct Mine {
-            organization: Organization,
-        }
-        let response = self.get("/v1/me/memberships", bearer).await?;
-        let held = match response.status() {
-            reqwest::StatusCode::OK => response
-                .json::<Vec<Mine>>()
-                .await
-                .map_err(|_| MemberError::Unavailable)?,
-            reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::FORBIDDEN => {
-                return Ok(Places::default())
-            }
-            reqwest::StatusCode::UNAUTHORIZED => return Err(MemberError::Unauthorized),
-            status => {
-                tracing::error!(%status, "the member service refused the member's memberships");
-                return Err(MemberError::Unavailable);
-            }
-        };
-        let mut places = Places::default();
-        for Mine { organization } in held {
-            match organization.kind {
-                Kind::Brokerage => places.offices.push(organization.organization_id),
-                Kind::Business => places.businesses.push(organization.organization_id),
-            }
-        }
-        Ok(places)
-    }
-
-    /// What staff may decide `listing` on: which of its papers they opened since `since`, and whether one is not painted
-    /// yet (`GET /v1/listings/{l}/ownership/opened`).
+    /// Which papers of `listing` staff opened since `since`, and whether one is not painted yet.
     ///
     /// # Errors
     /// The member service did not answer.
@@ -190,45 +209,9 @@ impl Members {
         &self,
         listing: Uuid,
         since: DateTime<Utc>,
-    ) -> Result<OwnershipPapers, MemberError> {
+    ) -> anyhow::Result<OwnershipPapers> {
         let since = since.to_rfc3339_opts(SecondsFormat::Micros, true);
-        let response = self
-            .get(
-                &format!("/v1/listings/{listing}/ownership/opened?since={since}"),
-                &self.secret,
-            )
-            .await?;
-        if response.status() != reqwest::StatusCode::OK {
-            tracing::error!(status = %response.status(), "the member service did not say whether a title deed was opened");
-            return Err(MemberError::Unavailable);
-        }
-        response.json().await.map_err(|_| MemberError::Unavailable)
-    }
-
-    /// `member`'s place in the organization `organization` of kind `kind` now
-    /// (`GET /v1/members/{m}/memberships/{o}`), or `None`.
-    ///
-    /// # Errors
-    /// The member service did not answer.
-    pub async fn membership(
-        &self,
-        member: Uuid,
-        organization: Uuid,
-        kind: Kind,
-    ) -> Result<Option<Membership>, MemberError> {
-        let path = format!("/v1/members/{member}/memberships/{organization}");
-        let response = self.get(&path, &self.secret).await?;
-        match response.status() {
-            reqwest::StatusCode::OK => response
-                .json::<Membership>()
-                .await
-                .map(|membership| Some(membership).filter(|held| held.kind == kind))
-                .map_err(|_| MemberError::Unavailable),
-            reqwest::StatusCode::NOT_FOUND => Ok(None),
-            status => {
-                tracing::error!(%status, "the member service refused a membership");
-                Err(MemberError::Unavailable)
-            }
-        }
+        let path = format!("/v1/listings/{listing}/ownership/opened?since={since}");
+        Ok(self.get(&path).await?.json().await?)
     }
 }

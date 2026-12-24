@@ -1,5 +1,5 @@
 //! One-off (one-off: 옛 공짱 매물 이전 완료): the old Gongzzang's published listings into
-//! the listing store, and each read back through the listing API's own read and compared.
+//! the listing store, and each read back as the listing service reads it and compared.
 //!
 //! It reads the old public API and nothing else (owner 2026-12-17: read-only, the old account's settings and
 //! deployments untouched): the markers name the parcels with a public listing, and one request a parcel
@@ -8,7 +8,7 @@
 //! spelled here, and no official fact is copied (an asset keeps its PNU for the resolver; its place joins
 //! the official values). A mapped listing the contract refuses fails the run, so an old field nothing names never
 //! passes unseen. A listing the store holds unchanged is not written again; a changed one is its next
-//! version. Its result is the run's outcome (`changed` when it wrote a version, else `unchanged`) with the
+//! version, but not one a member has written since it came: that one is theirs. Its result is the run's outcome (`changed` when it wrote a version, else `unchanged`) with the
 //! counts as its summary; a listing the store serves otherwise than it was written fails the run.
 //!
 //! Its photos are the old site's public files (the declaration's `photos`): each is fetched and stored once, as
@@ -20,8 +20,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Duration;
 
 use anyhow::{bail, ensure, Context};
-use chrono::DateTime;
-use foundation_listing_api::{append, newest, published, Contract};
+use catalog_domain::building_unit_id_for_register_pk;
+use chrono::{DateTime, Utc};
+use foundation_listing_api::{
+    fields::{lines, lines_mut, Contract, Fields},
+    listing::{
+        state::{Publication, Revision, State},
+        store::{commit_in, load, load_to_write, Listing, Write},
+    },
+    place,
+};
 use foundation_outbox::ObjectStorageService;
 use foundation_publisher_core::code_change;
 use foundation_shared_kernel::{settings, MediaFormat, ObjectKey, Sha256Hex};
@@ -147,7 +155,7 @@ async fn carry_photos(
     photos: &Photos,
     form: &str,
     storage: &dyn ObjectStorageService,
-    listing: &mut Value,
+    listing: &mut Fields,
     missing: &mut u64,
 ) -> anyhow::Result<()> {
     let Some(old) = listing.get("photos").and_then(Value::as_array).cloned() else {
@@ -176,8 +184,124 @@ async fn carry_photos(
             None => *missing += 1,
         }
     }
-    listing["photos"] = json!(keys);
+    listing.insert("photos".to_owned(), json!(keys));
     Ok(())
+}
+
+/// An old listing, read.
+#[derive(Debug)]
+struct Old {
+    listing_id: Uuid,
+    published_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    fields: Fields,
+}
+
+/// Says the old listing's `assets` as the contract does: a line of land is its parcel's, a building's or a unit's a space,
+/// the first the old listing's own. Whether the land goes with the buildings is said when a sale has a line of land
+/// wherever a building stands, that it is a part when units are all it has, and otherwise is its lister's to say.
+fn says_what_it_offers(listing: &mut Fields) {
+    let Some(Value::Array(assets)) = listing.remove("assets") else {
+        return;
+    };
+    let mut assets: Vec<Fields> = assets
+        .into_iter()
+        .filter_map(|asset| match asset {
+            Value::Object(asset) => Some(asset),
+            _ => None,
+        })
+        .collect();
+    assets.sort_by_key(|asset| {
+        let first = asset.get("is_primary") == Some(&Value::Bool(true));
+        (!first, asset.get("order_number").and_then(Value::as_i64))
+    });
+    let is = |asset: &Fields, kind: &str| asset.get("asset_type").is_some_and(|is| is == kind);
+    let mut parcels: Vec<Fields> = Vec::new();
+    let mut spaces: Vec<Fields> = Vec::new();
+    for mut asset in assets.clone() {
+        let Some(pnu) = asset.remove("pnu") else {
+            continue;
+        };
+        let at = parcels.iter().position(|parcel| parcel["pnu"] == pnu);
+        let at = at.unwrap_or_else(|| {
+            parcels.push(Fields::from_iter([("pnu".to_owned(), pnu.clone())]));
+            parcels.len() - 1
+        });
+        if is(&asset, "land") {
+            if let Some(Value::Object(utilities)) = asset.remove("land_options") {
+                parcels[at].extend(utilities);
+            }
+            continue;
+        }
+        let mut space = Fields::from_iter([("pnu".to_owned(), pnu)]);
+        for name in ["building_register_key", "facility_type"] {
+            if let Some(said) = asset.remove(name) {
+                space.insert(name.to_owned(), said);
+            }
+        }
+        if is(&asset, "unit") {
+            if let Some(key) = space.get("building_register_key").and_then(Value::as_str) {
+                let unit = json!(building_unit_id_for_register_pk(key));
+                space.insert("unit_id".to_owned(), unit);
+            }
+        }
+        let mut facilities = Fields::new();
+        for options in ["building_options", "unit_options"] {
+            if let Some(Value::Object(options)) = asset.remove(options) {
+                facilities.extend(options);
+            }
+        }
+        facilities.remove("is_knowledge_center");
+        if !facilities.is_empty() {
+            space.insert("facilities".to_owned(), Value::Object(facilities));
+        }
+        spaces.push(space);
+    }
+    let land_at = |pnu: &Value| {
+        assets
+            .iter()
+            .any(|asset| is(asset, "land") && asset.get("pnu") == Some(pnu))
+    };
+    let land_only = spaces.is_empty() || listing.get("category").is_some_and(|is| is == "land");
+    let scope = if land_only {
+        None
+    } else if spaces.iter().all(|space| space.contains_key("unit_id")) {
+        Some("part")
+    } else if listing["deal_type"] == "sale"
+        && spaces
+            .iter()
+            .all(|space| !space.contains_key("unit_id") && land_at(&space["pnu"]))
+    {
+        Some("all")
+    } else {
+        None
+    };
+    if let Some(scope) = scope {
+        listing.insert("scope".to_owned(), json!(scope));
+    }
+    listing.insert("parcels".to_owned(), json!(parcels));
+    listing.insert("spaces".to_owned(), json!(spaces));
+}
+
+/// `fields` as they are written over `before`: each parcel's place and each space's id the ones it had.
+async fn as_written(mut fields: Fields, before: Option<&Listing>) -> Fields {
+    let before = before.map(|before| &before.standing);
+    place::on_write(None, &mut fields, before).await;
+    let mut had: Vec<Fields> = before
+        .into_iter()
+        .flat_map(|before| lines(before, "spaces").cloned())
+        .collect();
+    for space in lines_mut(&mut fields, "spaces") {
+        let same = had.iter().position(|had| {
+            let mut had = had.clone();
+            had.remove("space_id");
+            had == *space
+        });
+        let id = same.and_then(|at| had.swap_remove(at).remove("space_id"));
+        let id = id.unwrap_or_else(|| json!(Uuid::now_v7()));
+        space.insert("space_id".to_owned(), id);
+    }
+    fields
 }
 
 impl Import {
@@ -186,14 +310,14 @@ impl Import {
             .context("config/gongzzang-listing-import.contract.json is not the import's shape")
     }
 
-    /// `old` in the listing contract's shape, at version 1; `None` for a listing that is not published.
-    fn to_contract(&self, old: Map<String, Value>) -> Option<Value> {
+    /// `old` in the listing contract's shape; `None` for a listing that is not published.
+    fn to_contract(&self, old: Map<String, Value>) -> anyhow::Result<Option<Old>> {
         if self
             .published_when
             .iter()
             .any(|(key, value)| old.get(key) != Some(value))
         {
-            return None;
+            return Ok(None);
         }
         let mut listing = Map::new();
         let visibility = if old.get(&self.visibility.from) == Some(&Value::Bool(true)) {
@@ -238,18 +362,27 @@ impl Import {
         } else {
             "sale"
         };
-        let primary_pnu = listing
-            .get("assets")
-            .and_then(Value::as_array)
-            .and_then(|assets| assets.iter().find(|asset| asset["is_primary"] == true))
-            .and_then(|asset| asset.get("pnu").cloned());
-        listing.insert("status".to_owned(), json!("published"));
         listing.insert("deal_type".to_owned(), json!(deal));
-        listing.insert("version".to_owned(), json!(1));
-        if let Some(pnu) = primary_pnu {
-            listing.insert("primary_pnu".to_owned(), pnu);
+        listing.remove("asset_type");
+        if let Some(kind) = listing.remove("occupancy_status") {
+            listing.insert("occupancy".to_owned(), json!({ "kind": kind }));
         }
-        Some(Value::Object(listing))
+        says_what_it_offers(&mut listing);
+        let mut row = |name: &str| {
+            let said = listing
+                .remove(name)
+                .with_context(|| format!("an old listing says no {name}"))?;
+            anyhow::Ok(said)
+        };
+        Ok(Some(Old {
+            listing_id: serde_json::from_value(row("listing_id")?)
+                .context("an old listing's id is not a UUID")?,
+            published_at: serde_json::from_value(row("published_at")?)
+                .context("an old listing's day is no time")?,
+            updated_at: serde_json::from_value(row("updated_at")?)
+                .context("an old listing's last change is no time")?,
+            fields: listing,
+        }))
     }
 
     /// A value by the generic rule: nulls and nested ids dropped, names in snake case, codes in lower case.
@@ -294,36 +427,51 @@ fn snake(name: &str) -> String {
     }
 }
 
-/// The top-level fields where `served` differs from `written`: an absent field is a null, two times are
-/// the same instant, and the version is the store's.
-fn differences(served: &Value, written: &Value) -> Vec<String> {
-    let empty = Map::new();
-    let served = served.as_object().unwrap_or(&empty);
-    let written = written.as_object().unwrap_or(&empty);
+/// The fields where `served` differs from `written`.
+fn differences(served: &Fields, written: &Fields) -> Vec<String> {
     served
         .keys()
         .chain(written.keys())
         .collect::<BTreeSet<_>>()
         .into_iter()
-        .filter(|key| key.as_str() != "version")
-        .filter(|key| {
-            let (left, right) = (
-                served.get(*key).unwrap_or(&Value::Null),
-                written.get(*key).unwrap_or(&Value::Null),
-            );
-            left != right && !same_instant(left, right)
-        })
+        .filter(|key| served.get(*key) != written.get(*key))
         .cloned()
         .collect()
 }
 
-fn same_instant(left: &Value, right: &Value) -> bool {
-    match (left.as_str(), right.as_str()) {
-        (Some(left), Some(right)) => matches!(
-            (DateTime::parse_from_rfc3339(left), DateTime::parse_from_rfc3339(right)),
-            (Ok(left), Ok(right)) if left == right
-        ),
-        _ => false,
+/// Whether a member wrote a version of the listing: it is theirs from then on.
+async fn a_members(pool: &sqlx::PgPool, listing_id: Uuid) -> sqlx::Result<bool> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM listing.listing_version WHERE listing_id = $1 AND written_by IS NOT NULL)",
+    )
+    .bind(listing_id)
+    .fetch_one(pool)
+    .await
+}
+
+/// The listing `old` is now, over `before` when the store has it.
+fn listed(old: &Old, fields: Fields, before: Option<&Listing>, contract: &Contract) -> Listing {
+    let out = (Publication::Published, Revision::None);
+    let now = before.map_or_else(
+        || Listing {
+            listing_id: old.listing_id,
+            version: 1,
+            state: State::MADE.after(1, out.0, out.1),
+            organization: None,
+            owner: None,
+            standing: fields.clone(),
+            body: fields.clone(),
+            contract: contract.id.clone(),
+            published_at: None,
+            updated_at: old.updated_at,
+        },
+        |before| before.next(out, fields.clone()),
+    );
+    Listing {
+        contract: contract.id.clone(),
+        published_at: Some(old.published_at),
+        updated_at: old.updated_at,
+        ..now
     }
 }
 
@@ -338,7 +486,7 @@ async fn get(http: &reqwest::Client, url: &str) -> anyhow::Result<Value> {
         .with_context(|| format!("GET {url} is not JSON"))
 }
 
-/// Imports the old published listings and compares what the listing API serves with what was written.
+/// Imports the old published listings and compares what the listing service reads with what was written.
 ///
 /// # Errors
 /// Refuses a declaration or contract that does not read, a failed request, a listing the contract
@@ -372,6 +520,7 @@ pub async fn run() -> anyhow::Result<()> {
         .collect();
     let (mut read, mut skipped, mut written, mut unchanged, mut photos_missing) =
         (0_u64, 0_u64, 0_u64, 0_u64, 0_u64);
+    let mut held = 0_u64;
     let mut differing: BTreeMap<String, u64> = BTreeMap::new();
     for pnu in &parcels {
         let path = import.listings_at_parcel_path.replace("{pnu}", pnu);
@@ -380,56 +529,75 @@ pub async fn run() -> anyhow::Result<()> {
             .with_context(|| format!("{path} is not a list of listings"))?;
         for old in olds {
             read += 1;
-            let Some(mut listing) = import.to_contract(old) else {
+            let Some(mut old) = import.to_contract(old)? else {
                 skipped += 1;
                 continue;
             };
-            let id: Uuid = serde_json::from_value(listing["listing_id"].clone())
-                .context("an old listing's id is not a UUID")?;
+            let id = old.listing_id;
+            if a_members(&pool, id).await? {
+                held += 1;
+                continue;
+            }
             carry_photos(
                 &http,
                 &import.photos,
                 &form,
                 storage.as_ref(),
-                &mut listing,
+                &mut old.fields,
                 &mut photos_missing,
             )
             .await
             .with_context(|| format!("listing {id}'s photos"))?;
-            let current = newest(&pool, id).await?;
-            if current
-                .as_ref()
-                .is_some_and(|current| differences(current, &listing).is_empty())
-            {
+            let mut tx = pool.begin().await?;
+            let before = load_to_write(&mut tx, id).await?;
+            let fields = as_written(old.fields.clone(), before.as_ref()).await;
+            let same = before.as_ref().is_some_and(|before| {
+                before.standing == fields
+                    && before.published_at == Some(old.published_at)
+                    && before.updated_at == old.updated_at
+            });
+            if same {
                 unchanged += 1;
             } else {
-                let next = current
-                    .as_ref()
-                    .and_then(|current| current["version"].as_i64())
-                    .map_or(1, |version| version + 1);
-                listing["version"] = json!(next);
-                append(&pool, &contract, &listing)
+                let violations = contract.violations(&fields);
+                ensure!(
+                    violations.is_empty(),
+                    "listing {id} breaks the contract: {violations:?}"
+                );
+                let now = listed(&old, fields.clone(), before.as_ref(), &contract);
+                let write = Write {
+                    action: "import",
+                    actor: None,
+                    member: None,
+                    written_as: "system",
+                    reason: None,
+                    beside: None,
+                };
+                commit_in(&mut tx, &contract, before.as_ref(), &now, None, &write)
                     .await
                     .with_context(|| format!("listing {id}"))?;
                 written += 1;
             }
-            let served = published(&pool, id)
+            tx.commit().await?;
+            let served = load(&mut *pool.acquire().await?, id)
                 .await?
-                .with_context(|| format!("listing {id} is not served after its write"))?;
-            for field in differences(&served, &listing) {
+                .filter(|served| served.state.publication == Publication::Published)
+                .with_context(|| format!("listing {id} is not out after its write"))?
+                .standing;
+            for field in differences(&served, &fields) {
                 *differing.entry(field).or_default() += 1;
             }
         }
     }
     let summary = json!({
         "parcels": parcels.len(), "read": read, "not_published": skipped,
-        "written": written, "unchanged": unchanged, "photos_missing": photos_missing,
+        "written": written, "unchanged": unchanged, "a_members": held, "photos_missing": photos_missing,
         "differing_fields": differing,
         // Every run reads every listing, so one under a new code version rebuilt what it owes.
         code_change::REBUILT_UNDER: code_change::rebuild()?,
     });
     if !differing.is_empty() {
-        bail!("the listing API serves listings otherwise than they were written: {summary}");
+        bail!("the listing store reads back otherwise than it was written: {summary}");
     }
     foundation_publisher_core::pipes::outcome(
         if written > 0 { "changed" } else { "unchanged" },
@@ -462,36 +630,33 @@ mod tests {
 
     #[test]
     fn an_old_listing_becomes_the_contracts_shape_without_its_person() -> anyhow::Result<()> {
-        let listing = Import::declared()?
-            .to_contract(old())
-            .context("published")?;
-        assert_eq!(Contract::load()?.violations(&listing), Vec::<String>::new());
+        let read = |old| anyhow::Ok(Import::declared()?.to_contract(old)?.context("published")?);
+        let Old {
+            listing_id,
+            fields: listing,
+            ..
+        } = read(old())?;
+        assert_eq!(Contract::load()?.violations(&listing), []);
         assert_eq!(
-            listing["listing_id"],
+            listing_id.to_string(),
             "019e244b-3bcb-72f3-9b1e-d7ee187fed7f"
         );
-        assert_eq!(listing["version"], 1);
         assert_eq!(listing["deal_type"], "lease");
         assert_eq!(listing["visibility"], "public");
         let mut members_only = old();
         members_only.insert("businessMemberOnly".to_owned(), json!(true));
-        let members_only = Import::declared()?
-            .to_contract(members_only)
-            .context("published")?;
+        let members_only = read(members_only)?.fields;
         assert_eq!(members_only["visibility"], "verified_business");
         assert!(members_only.get("business_member_only").is_none());
         assert_eq!(listing["deposit_krw"], 1000);
-        assert_eq!(listing["primary_pnu"], "9999910100100010000");
-        assert!(
-            listing["assets"][0].get("area_m2").is_none(),
-            "an official area was copied"
-        );
         assert_eq!(
-            listing["assets"][0]["land_options"]["water_available"],
-            true
+            (&listing["parcels"], &listing["spaces"]),
+            (
+                &json!([{ "pnu": "9999910100100010000", "water_available": true }]),
+                &json!([])
+            ),
+            "no official area, no id of the old site's"
         );
-        assert_eq!(listing["assets"][0]["asset_type"], "land");
-        assert!(listing["assets"][0].get("id").is_none());
         assert_eq!(
             listing["description"]["content"][0]["attrs"]["textAlign"],
             "left"
@@ -503,6 +668,9 @@ mod tests {
             "created_by",
             "category",
             "active",
+            "assets",
+            "asset_type",
+            "version",
             // Only a review of ours says it: staff opened the 등기부.
             "real_ownership_verified",
         ] {
@@ -515,7 +683,7 @@ mod tests {
     fn a_listing_not_approved_is_not_imported() -> anyhow::Result<()> {
         let mut pending = old();
         pending.insert("reviewStatus".to_owned(), json!("PENDING"));
-        assert!(Import::declared()?.to_contract(pending).is_none());
+        assert!(Import::declared()?.to_contract(pending)?.is_none());
         Ok(())
     }
 
@@ -555,10 +723,58 @@ mod tests {
     }
 
     #[test]
-    fn served_and_written_differ_only_by_value_not_by_null_or_time_spelling() {
-        let written =
-            json!({ "updated_at": "2026-05-14T05:27:44.568777Z", "version": 1, "tags": ["a"] });
-        let served = json!({ "updated_at": "2026-05-14T05:27:44.568777+00:00", "version": 2, "place_id": null, "tags": ["b"] });
-        assert_eq!(differences(&served, &written), vec!["tags".to_owned()]);
+    fn an_old_sale_of_buildings_says_the_land_goes_when_its_land_was_a_line_of_its_own() {
+        let line = |kind: &str, pnu: &str| json!({ "asset_type": kind, "pnu": pnu, "building_register_key": "7" });
+        for (deal, assets, scope, parcels, spaces) in [
+            (
+                "sale",
+                json!([line("building", "1"), line("land", "1")]),
+                Some("all"),
+                1,
+                1,
+            ),
+            (
+                "sale",
+                json!([line("building", "1"), line("land", "2")]),
+                None,
+                2,
+                1,
+            ),
+            (
+                "lease",
+                json!([line("building", "1"), line("land", "1")]),
+                None,
+                1,
+                1,
+            ),
+            (
+                "sale",
+                json!([line("unit", "1"), line("unit", "1")]),
+                Some("part"),
+                1,
+                2,
+            ),
+            ("sale", json!([line("land", "1")]), None, 1, 0),
+        ] {
+            let mut listing = Fields::from_iter([
+                ("deal_type".to_owned(), json!(deal)),
+                ("assets".to_owned(), assets.clone()),
+            ]);
+            says_what_it_offers(&mut listing);
+            assert_eq!(
+                listing.get("scope").and_then(Value::as_str),
+                scope,
+                "{assets}"
+            );
+            let said = |name: &str| lines(&listing, name).count();
+            assert_eq!((said("parcels"), said("spaces")), (parcels, spaces));
+        }
+    }
+
+    #[test]
+    fn served_and_written_differ_by_field() {
+        let said = |tag: &str| Fields::from_iter([("tags".to_owned(), json!([tag]))]);
+        assert_eq!(differences(&said("a"), &said("b")), ["tags"]);
+        assert_eq!(differences(&said("a"), &said("a")), Vec::<String>::new());
     }
 }

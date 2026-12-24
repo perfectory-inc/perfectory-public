@@ -1,55 +1,17 @@
 {
-  "$comment": "The one definition of a listing's fields. A JSON Schema 2020-12 document: generated/openapi/listing.v1.json publishes it as components.schemas.Listing with every x- key left out, the service validates every write with it, and the listing filters are generated from the properties that carry x-listing.filter. x-listing.filter makes a property a filter of the list, map and count (op: in | range | eq; a range's slider: scale linear | log, min, max, steps, unit; the slider's ends mean unbounded): GET /v1/listings/queryables publishes them with the place attributes of config/filter-catalog.contract.json's places section (read from the listing's place, x-listing.place_attributes; a name is a listing filter or a place attribute, never both) and a CQL2 filter may name no other property, and the web's filter bar is drawn from them (scripts/catalog/declared_definitions.py LISTING_FILTERS: in -> chips over the values, range -> one slider, eq over values -> one select; an eq with no value list, primary_pnu, has no control and is the parcel panel's). x-listing.store names where a property lives: column (a fixed column of listing.listing_version, the few that no field redesign touches) or attributes (the jsonb object, the default when x-listing says nothing). A listing holds no person: names, phones and e-mails live in the members-and-customers domain (domain 3), which a listing names by id only; the contract test refuses a property that looks like one. Nor does a listing copy an official fact (a parcel's area, land category or zoning, an address, a legal-dong name, a building register's areas and floors): an asset names its place by place_id, the one link of a location (its pnu is only the resolver's input), and a reader joins the newest official values through it. Only what is the listing's own (prices, the deal, the description, the facilities the seller states) is declared here.",
+  "$comment": "The one definition of a listing's fields. A JSON Schema 2020-12 document: generated/openapi/listing.v1.json publishes it as components.schemas.Listing with every x- key left out, the service checks every member's write with it, and the listing filters are generated from the properties that carry x-listing.filter and from x-listing.computed. x-listing.filter makes a property a filter of the list and the map (op: in | range | eq; a range's slider: scale linear | log, min, max, steps, unit, or its stops; the slider's ends mean unbounded): GET /v1/listings/queryables publishes them with the place attributes of config/filter-catalog.contract.json's places section (a name is a listing filter or a place attribute, never both) and a CQL2 filter may name no other property, and the web's filter bar is drawn from them (scripts/catalog/declared_definitions.py LISTING_FILTERS: in -> chips over the values, range -> one slider, eq over values -> one select). x-listing.set_by names who sets a property when it is not the lister: service. A field is absent when nothing is said of it, never null. A listing holds no person: names, phones and e-mails live in the members-and-customers domain, which a listing names by id only; the contract test refuses a property that looks like one. Nor does a listing copy an official fact (a parcel's area, land category or zoning, an address, a legal-dong name, a building register's areas and floors): a parcel names its place by place_id, the one link of a location (its pnu is only the resolver's input), and a reader joins the newest official values through it. Only what is the listing's own (prices, the deal, the description, what the seller states of the building) is declared here. What a step of a listing's life is, is not declared here but written once in src/listing/state.rs.",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://api.perfectory.io/schemas/listing.v1.json",
   "x-listing": {
     "place_registry": "gold.place_id_registry",
     "place_markers": "gold.parcel_marker",
-    "place_attributes": "gold.place_filter_attribute",
-    "transitions": [
-      { "action": "create", "from": null, "to": "draft", "by": ["owner"] },
-      { "action": "edit", "from": "draft", "to": "draft", "by": ["owner", "broker", "business"] },
-      { "action": "edit", "from": "rejected", "to": "draft", "by": ["owner", "broker", "business"] },
-      { "action": "edit", "from": "published", "to": "published", "by": ["owner", "broker", "business"] },
-      { "action": "edit", "from": "published", "to": "in_review", "by": ["owner", "business"], "method": "direct", "when": "review_again_on" },
-      { "action": "edit", "from": "closed", "to": "draft", "by": ["owner", "broker", "business"] },
-      { "action": "submit", "from": "draft", "to": "in_review", "by": ["owner", "business"], "method": "direct" },
-      { "action": "publish", "from": "draft", "to": "published", "by": ["owner", "broker"], "method": "brokerage" },
-      { "action": "publish", "from": "in_review", "to": "published", "by": ["reviewer"] },
-      { "action": "reject", "from": "in_review", "to": "rejected", "by": ["reviewer"] },
-      { "action": "close", "from": "draft", "to": "closed", "by": ["owner", "broker", "business", "reviewer"] },
-      { "action": "close", "from": "in_review", "to": "closed", "by": ["owner", "broker", "business", "reviewer"] },
-      { "action": "close", "from": "rejected", "to": "closed", "by": ["owner", "broker", "business", "reviewer"] },
-      { "action": "close", "from": "published", "to": "closed", "by": ["owner", "broker", "business", "reviewer"] },
-      { "action": "close", "from": "paused", "to": "closed", "by": ["owner", "broker", "business", "reviewer"] },
-      { "action": "pause", "from": "published", "to": "paused", "by": ["system"] },
-      { "action": "resume", "from": "paused", "to": "published", "by": ["system"] },
-      { "action": "wind_up", "from": "draft", "to": "closed", "by": ["system"] },
-      { "action": "wind_up", "from": "in_review", "to": "closed", "by": ["system"] },
-      { "action": "wind_up", "from": "rejected", "to": "closed", "by": ["system"] },
-      { "action": "wind_up", "from": "published", "to": "closed", "by": ["system"] },
-      { "action": "wind_up", "from": "paused", "to": "closed", "by": ["system"] },
-      { "action": "erase", "from": "draft", "to": "closed", "by": ["system"] },
-      { "action": "erase", "from": "in_review", "to": "closed", "by": ["system"] },
-      { "action": "erase", "from": "rejected", "to": "closed", "by": ["system"] },
-      { "action": "erase", "from": "published", "to": "closed", "by": ["system"] },
-      { "action": "erase", "from": "paused", "to": "closed", "by": ["system"] },
-      { "action": "hand_over", "from": "draft", "to": "draft", "by": ["system"], "method": "brokerage" },
-      { "action": "hand_over", "from": "in_review", "to": "in_review", "by": ["system"], "method": "brokerage" },
-      { "action": "hand_over", "from": "rejected", "to": "rejected", "by": ["system"], "method": "brokerage" },
-      { "action": "hand_over", "from": "published", "to": "published", "by": ["system"], "method": "brokerage" },
-      { "action": "hand_over", "from": "paused", "to": "paused", "by": ["system"], "method": "brokerage" },
-      { "action": "hand_over", "from": "closed", "to": "closed", "by": ["system"], "method": "brokerage" },
-      { "action": "place", "from": "draft", "to": "draft", "by": ["system"] },
-      { "action": "place", "from": "in_review", "to": "in_review", "by": ["system"] },
-      { "action": "place", "from": "rejected", "to": "rejected", "by": ["system"] },
-      { "action": "place", "from": "published", "to": "published", "by": ["system"] },
-      { "action": "place", "from": "paused", "to": "paused", "by": ["system"] }
-    ],
     "reviewers": ["Operator", "Admin"],
-    "review_again_on": ["primary_pnu", "place_id", "assets/*/pnu", "assets/*/place_id", "assets/*/building_register_key", "scope", "excluded_place_ids/*", "assets/*/unit_id", "assets/*/part"],
-    "review_again_on_reason": "What a reviewer checked when they published a direct listing (12-02 ecosystem brief E20, E21; the 등기부 they read for it, 12-21): where the property is. An edit of a published direct listing that changes any of these (a field, or a field of each asset: `*` is every one, compared as a set) goes back to review (the edit transition `when` review_again_on; the first answer to `scope` on a listing that never said, at the same parcels, is no change of it: Lifecycle::reviews_again) and loses real_ownership_verified until a reviewer publishes it again with its 등기부 opened in that review; any other edit (price, description, photos) stays published at once and keeps it. The business a listing names is a column set when it is made, which no edit changes; the ownership papers are the member service's, read again by review only when one of these sends it back. An office's listing has no review: its edits stay published.",
-    "transitions_reason": "A listing's life: every write is one of these, appending one version of the status `to` when the listing's newest is `from` (null: no listing yet) and the caller is one of `by`. owner: the member the newest version names its owner; broker: a member of the office it names (the member service's membership answers); business: a representative of the business it names, the 대표 the tax office confirmed (직거래; no ownership check, as the registry may not be read: review and fake-listing reports stop a false one); reviewer: a token holding one of `reviewers`, the platform project's role keys (identity-platform config/member-applications.v1.json); system: never a route. The daily erasure run (`foundation-listing-api erase-owner`, config/privacy-retention.contract.json, its audit source erasure) closes a leaving member's listings, but hands an office's over to the office: `hand_over` keeps the status and empties the owner, and the office's members hold it (the office's listings are the office's, 12-02 notifications brief 12.1). The daily standing run (`foundation-listing-api hold`, its audit source listing) pauses the published listings of an office or business the member service holds stopped (suspended, or with no member left) and resumes them when it is open again; a paused listing is shown to none, as a closed one. One closed for good (폐업) does not come back: `wind_up` closes its listings from every status but closed, so the days their papers are kept for start. `close` is from every status but closed: an older version of a listing in review again, rejected or drafted again may still be shown, and one never published is given up the same way. `method`, when given, is the one way of the deal (transaction_method) the transition is for: an office's listing is published by its broker at once, the law holding the broker to it (공인중개사법 18조의2, 25조); a direct one goes to review, where the owner's papers are checked (12-02 ecosystem brief E20, E21). `when`, when given, makes the transition the one taken only when the write changes a field its list names (review_again_on): a published direct listing goes back to review only for a change to what review checked; every other edit of a published listing keeps it published. `create` makes its caller the owner and names one office or one business the caller is of; the way of the deal (transaction_method) follows it. The listing service's routes, its audit actions (listing.<action>, config/audit-events.contract.json) and its OpenAPI operations are these; a test holds them to the status enum and the role list.",
+    "review_again_on": ["scope", "excluded_place_ids/*", "parcels/*/pnu", "spaces/*/pnu", "spaces/*/building_register_key", "spaces/*/unit_id", "spaces/*/name", "spaces/*/floors", "spaces/*/area_m2"],
+    "review_again_on_reason": "What a reviewer checked when they let a direct listing out: where the property is and how much of it is offered, against the 등기부 they read for it. An edit of a published direct listing that changes any of these (a field, or a field of each line: `*` is every one, compared as a set) waits for a review, the published version staying out, and loses real_ownership_verified; any other edit (price, description, photos) is out at once and keeps it. The first answer to `scope` on a listing that never said, at the same parcels, is no change of it. An office's listing has no review: its edits are out at once.",
+    "computed": {
+      "form": { "description": "형태: 건물을 통째로 내놓나(whole_building), 호실이나 건물 일부인가(unit_or_part). 내놓은 줄에서 셈한다. 건물을 적지 않은 매물에는 없다.", "enum": ["whole_building", "unit_or_part"], "x-listing": { "filter": { "op": "in" } } },
+      "floor_area_m2": { "description": "건물 면적 (㎡): 통째로 내놓은 건물은 대장의 연면적, 호실은 대장의 전용면적, 대장이 나누지 않은 일부는 적은 넓이의 합. 하나라도 모르면 없다.", "type": "number", "x-listing": { "filter": { "op": "range", "slider": { "stops": [0, 100, 200, 300, 500, 700, 1000, 1500, 2000, 3000, 5000, 7000, 10000, 20000, 30000, 50000, 100000], "unit": "m2" } } } }
+    },
     "photo_upload": { "media_types": ["image/jpeg", "image/png", "image/webp"], "max_bytes": 52428800, "url_seconds": 600, "per_member_per_day": 5000 },
     "photo_upload_reason": "What a member may upload as a listing photo (the listing API's photo upload, src/photo.rs): the types every screen shows, a file of at most max_bytes (the old listings' import takes the same, gongzzang-listing-import.contract.json max_file_bytes), and a presigned PUT good for url_seconds, well inside the hour of the vendor's keys it is signed with. The PUT signs the file's size with its hash, so the store takes no other length, and one member asks for at most per_member_per_day of them in 24 hours (listing.photo_upload): an office entering dozens of listings of ten photos stays inside it. A listing names only the keys the confirm answers (photos' pattern: the naming contract's listing_photo form).",
     "report": {
@@ -74,88 +36,106 @@
       ]
     },
     "report_reason": "A member's report of a published listing (the listing service's src/report.rs) and a reviewer's one decision on it. reasons are the codes a report gives (the generated OpenAPI's enum) and the words every screen shows for them, here alone (scripts/catalog/declared_definitions.py writes this block for Gongzzang's report form and Dawneer's queue); disguised_broker is a broker listing as a business directly (직거래); memo is the reporter's free text of at most memo_max_chars; a member reports a listing once while that report waits for its decision, and at most per_member_per_day reports in 24 hours. A decision is one of decisions: dismiss changes nothing; take_down closes the listing unless it is closed already (the reviewer's close, in the decision's transaction); warn tells the owner; restrict also refuses the owner's, and the listing's office's or business's (every 대표 of it), new listings and submits, and a reviewer's publish of theirs, for one of days. The reporter hears the decision and the owner hears every one but dismiss and a take_down that closed nothing (the member service's notifications). Reports and decisions are kept as dispute records (config/privacy-retention.contract.json dispute_record).",
-    "places_reason": "Where a listing is: its place_id's current code in the place registry, and the centre of that parcel's boundary. The list reads the registry at its head and the boundaries through their current table at theirs to answer bbox and f=geojson, and each place's current row of the place attributes table to judge the place queryables (the filter catalog's places section); the service's catalog principal is granted select on them (listing_api.reads)."
+    "places_reason": "Where a listing is on the map: its first parcel's place_id's current code in the place registry, and the marker point of that parcel. The service reads both once for a place it has not placed yet and keeps the point with the listing; its catalog principal is granted select on them (listing_api.reads)."
   },
   "title": "Listing",
-  "description": "매물 하나의 게시된 판.",
+  "description": "매물 하나의 글. 매물이 지금 공개되어 있는지, 고치는 중인지는 여기 없고 내 매물 보기가 말한다.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["listing_id", "status", "version", "updated_at", "asset_type", "transaction_method", "deal_type", "visibility", "assets"],
+  "required": ["listing_id", "version", "updated_at", "transaction_method", "deal_type", "visibility", "parcels", "spaces"],
   "allOf": [
     { "if": { "properties": { "deal_type": { "const": "sale" } } }, "then": { "required": ["sale_price_krw"] } },
-    { "if": { "properties": { "deal_type": { "const": "lease" } } }, "then": { "required": ["deposit_krw", "monthly_rent_krw"], "properties": { "scope": { "enum": ["all", "part"] } } } },
-    { "if": { "required": ["category"], "properties": { "category": { "const": "land" } } }, "then": { "properties": { "scope": { "const": "all" }, "excluded_place_ids": false } } },
+    { "if": { "properties": { "deal_type": { "const": "lease" } } }, "then": { "required": ["deposit_krw", "monthly_rent_krw"], "properties": { "scope": { "enum": ["all", "part"] }, "whole_company": false, "leaseback": false } } },
+    { "if": { "required": ["category"], "properties": { "category": { "const": "land" } } }, "then": { "properties": { "scope": { "const": "all" }, "excluded_place_ids": false, "spaces": { "maxItems": 0 } } } },
     { "if": { "required": ["scope"], "properties": { "scope": { "enum": ["building_only", "part"] } } }, "then": { "properties": { "excluded_place_ids": false } } },
-    { "if": { "required": ["scope"], "properties": { "scope": { "enum": ["all", "building_only"] } } }, "then": { "properties": { "assets": { "items": { "not": { "anyOf": [{ "required": ["unit_id"] }, { "required": ["part"] }] } } } } } }
+    { "if": { "required": ["scope"], "properties": { "scope": { "enum": ["all", "building_only"] } } }, "then": { "properties": { "spaces": { "items": { "not": { "anyOf": [{ "required": ["unit_id"] }, { "required": ["name"] }, { "required": ["floors"] }, { "required": ["area_m2"] }] } } } } } }
   ],
   "properties": {
-    "listing_id": { "description": "매물 id (UUID v7).", "type": "string", "format": "uuid", "x-listing": { "store": "column" } },
-    "status": { "description": "이 판의 생애 단계. 공개 읽기는 published·paused·closed 인 가장 새 판이 published 일 때 그 판을 낸다. paused 는 사무소·사업자가 멈춘 동안(폐업·휴업·업무정지·사람 0명) 매일 확인이 내린 것이다.", "enum": ["draft", "in_review", "rejected", "published", "paused", "closed"], "x-listing": { "store": "column" } },
-    "version": { "description": "판 번호. 바뀔 때마다 1 씩 는다.", "type": "integer", "minimum": 1, "x-listing": { "store": "column" } },
-    "published_at": { "description": "게시된 때.", "type": ["string", "null"], "format": "date-time", "x-listing": { "store": "column" } },
-    "updated_at": { "description": "이 매물이 마지막으로 바뀐 때(장소만 이은 판은 앞 판의 때를 그대로 둔다).", "type": "string", "format": "date-time", "x-listing": { "store": "column" } },
-    "primary_pnu": { "description": "대표 자산의 PNU (19자리).", "type": ["string", "null"], "pattern": "^[0-9]{19}$", "x-listing": { "store": "column", "filter": { "op": "eq" } } },
-    "place_id": { "description": "대표 자산의 장소 id. 쓸 때 데이터 API 의 장소 조회(GET /v1/places:lookup)가 정하고, 그 전에는 null.", "type": ["string", "null"], "x-listing": { "store": "column" } },
-    "place_unresolved_reason": { "description": "place_id 가 없는 까닭: pending(데이터 API 장소 조회의 답을 아직 못 받음, 서비스가 몇 분마다 다시 묻는다) 또는 no_place_id(그 PNU 를 가진 장소가 없음, 하루에 한 번 다시 묻는다). 장소가 있거나 PNU 가 없으면 null. 서비스가 정한다.", "type": ["string", "null"], "enum": ["pending", "no_place_id", null] },
-    "category": { "description": "매물 분류.", "enum": ["factory", "warehouse", "land", null], "x-listing": { "filter": { "op": "in" } } },
-    "asset_type": { "description": "대표 자산의 종류.", "$ref": "#/$defs/AssetType", "x-listing": { "filter": { "op": "in" } } },
-    "transaction_method": { "description": "직거래인가 중개인가.", "enum": ["direct", "brokerage"] },
-    "listing_source": { "description": "누가 올렸나.", "enum": ["member", "admin", "crm", "import"] },
+    "listing_id": { "description": "매물 id (UUID v7).", "type": "string", "format": "uuid", "x-listing": { "set_by": "service" } },
+    "version": { "description": "판 번호. 바뀔 때마다 1 씩 는다.", "type": "integer", "minimum": 1, "x-listing": { "set_by": "service" } },
+    "published_at": { "description": "마지막으로 공개를 시작한 때. 공개된 적이 없으면 없다.", "type": "string", "format": "date-time", "x-listing": { "set_by": "service" } },
+    "updated_at": { "description": "올린 사람이나 직원이 마지막으로 바꾼 때.", "type": "string", "format": "date-time", "x-listing": { "set_by": "service" } },
+    "category": { "description": "매물 분류. 새 매물에는 꼭 있다.", "enum": ["factory", "warehouse", "land"], "x-listing": { "filter": { "op": "in" } } },
+    "transaction_method": { "description": "직거래인가 중개인가. 올린 조직의 갈래가 정한다.", "enum": ["direct", "brokerage"], "x-listing": { "set_by": "service", "filter": { "op": "in" } } },
+    "listing_source": { "description": "어디서 왔나.", "enum": ["member", "admin", "crm", "import"], "x-listing": { "set_by": "service" } },
     "deal_type": { "description": "거래 종류: sale 은 매매가, lease 는 보증금과 월세.", "enum": ["sale", "lease"], "x-listing": { "filter": { "op": "in" } } },
     "sale_price_krw": { "description": "매매가 (원).", "type": "integer", "minimum": 0, "x-listing": { "filter": { "op": "range", "slider": { "stops": [0, 100000000, 200000000, 300000000, 500000000, 700000000, 1000000000, 1500000000, 2000000000, 3000000000, 5000000000, 7000000000, 10000000000, 15000000000, 20000000000], "unit": "krw" } } } },
     "deposit_krw": { "description": "보증금 (원).", "type": "integer", "minimum": 0, "x-listing": { "filter": { "op": "range", "slider": { "stops": [0, 5000000, 10000000, 20000000, 30000000, 50000000, 70000000, 100000000, 200000000, 300000000, 500000000, 700000000, 1000000000, 2000000000, 3000000000, 5000000000, 10000000000], "unit": "krw" } } } },
     "monthly_rent_krw": { "description": "월세 (원).", "type": "integer", "minimum": 0, "x-listing": { "filter": { "op": "range", "slider": { "stops": [0, 500000, 1000000, 1500000, 2000000, 3000000, 5000000, 7000000, 10000000, 15000000, 20000000, 30000000, 50000000, 70000000, 100000000], "unit": "krw" } } } },
     "price_negotiable": { "description": "가격 협의 가능.", "type": "boolean", "x-listing": { "filter": { "op": "eq" } } },
-    "management_fee_krw": { "description": "관리비 (원/월).", "type": ["integer", "null"], "minimum": 0 },
-    "occupancy_status": { "description": "지금 누가 쓰고 있나.", "enum": ["owner_occupied", "tenant_occupied", "vacant", null] },
-    "move_in_type": { "description": "입주 시기의 종류.", "enum": ["immediate", "date_specified", null] },
-    "available_from": { "description": "입주 가능한 날.", "type": ["string", "null"], "format": "date" },
+    "management_fee_krw": { "description": "관리비 (원/월).", "type": "integer", "minimum": 0 },
+    "occupancy": { "$ref": "#/$defs/Occupancy" },
+    "move_in_type": { "description": "입주 시기의 종류.", "enum": ["immediate", "date_specified"] },
+    "available_from": { "description": "입주 가능한 날.", "type": "string", "format": "date" },
     "move_in_negotiable": { "description": "입주 시기 협의 가능.", "type": "boolean" },
-    "visibility": { "description": "누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표, 중개사무소 소속만으로는 아님), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다. 끝난 매물은 status 가 closed.", "enum": ["private", "verified_business", "public"] },
-    "real_ownership_verified": { "description": "실소유 확인됨: 직원이 이 매물에 올린 등기부를 심사에서 열어 보고 게시했다.", "type": "boolean" },
+    "visibility": { "description": "누가 보나: public 은 누구나(로그인 없이도), verified_business 는 인증 사업자(국세청 확인 사업자의 대표, 중개사무소 소속만으로는 아님), private 는 아무도. 소유자와 그 사무소·사업자는 어느 것이든 자기 매물을 본다.", "enum": ["private", "verified_business", "public"] },
+    "real_ownership_verified": { "description": "실소유 확인됨: 직원이 이 매물에 올린 등기부를 심사에서 열어 보고 공개했다.", "type": "boolean", "x-listing": { "set_by": "service" } },
     "description": { "description": "설명 (서식 있는 문서, ProseMirror JSON).", "type": "object" },
     "photos": { "description": "사진 객체 키, 보이는 순서대로: 사진 올리기(POST /v1/listings/photos 와 그 확인)가 답한 키.", "type": "array", "items": { "type": "string", "pattern": "^media/listing-photo/sha256/[0-9a-f]{64}\\.[a-z0-9]+$" } },
     "tags": { "description": "태그.", "type": "array", "items": { "type": "string" } },
     "scope": { "description": "무엇을 내놓나, 올린 사람의 답: all 은 전부(매매면 땅과 건물, 임대면 건물), building_only 는 땅을 뺀 건물, part 는 호실이나 건물 일부. 토지 매물은 all. 새 매물에는 꼭 있고, 답을 받은 적 없는 옮겨 온 매물에는 없다.", "enum": ["all", "building_only", "part"] },
-    "excluded_place_ids": { "description": "건물이 함께 서 있는 필지(GET /v1/places/{place_id}/building-sites 의 lots) 가운데 내놓지 않는 것의 장소 id. 없으면 그 필지를 모두 함께 내놓는다. assets 가 적은 필지는 여기 있어도 내놓은 것이다.", "type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 100 } },
-    "assets": { "description": "이 매물에 든 자산 (건물·토지·호실), 대표 자산이 하나.", "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/Asset" } }
+    "excluded_place_ids": { "description": "건물이 함께 서 있는 필지(GET /v1/places/{place_id}/building-sites 의 lots) 가운데 내놓지 않는 것의 장소 id. 없으면 그 필지를 모두 함께 내놓는다. parcels 가 적은 필지는 여기 있어도 내놓은 것이다.", "type": "array", "minItems": 1, "maxItems": 100, "uniqueItems": true, "items": { "type": "string", "minLength": 1, "maxLength": 100 } },
+    "equipment_included": { "description": "기계·설비가 값에 들어 있다. 무엇인지는 설명에 적는다.", "type": "boolean" },
+    "whole_company": { "description": "회사째 넘긴다. 매매만.", "type": "boolean" },
+    "leaseback": { "$ref": "#/$defs/Leaseback" },
+    "parcels": { "description": "매물이 있는 필지들. 맨 앞이 지도의 점과 주소다. 여기 있다고 땅을 판다는 뜻이 아니고, 그것은 scope 가 말한다.", "type": "array", "minItems": 1, "maxItems": 100, "items": { "$ref": "#/$defs/Parcel" } },
+    "spaces": { "description": "내놓은 건물·호·층. 토지 매물이면 비고, 건물을 적지 않은 옮겨 온 매물도 비어 있을 수 있다.", "type": "array", "maxItems": 300, "items": { "$ref": "#/$defs/Space" } }
   },
   "$defs": {
-    "AssetType": { "enum": ["building", "land", "unit"] },
     "Direction": { "enum": ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"] },
-    "Asset": {
+    "Occupancy": {
+      "description": "지금 누가 쓰고 있나. 보증금·월세·끝나는 날은 세입자가 있을 때만 적는다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["asset_type", "is_primary", "order_number"],
-      "allOf": [
-        { "if": { "required": ["unit_id"] }, "then": { "properties": { "asset_type": { "const": "unit" } } } },
-        { "if": { "required": ["part"] }, "then": { "properties": { "asset_type": { "const": "building" } } } }
-      ],
+      "required": ["kind"],
+      "if": { "properties": { "kind": { "enum": ["owner_occupied", "vacant"] } } },
+      "then": { "properties": { "deposit_krw": false, "monthly_rent_krw": false, "ends_on": false } },
       "properties": {
-        "asset_type": { "$ref": "#/$defs/AssetType" },
-        "is_primary": { "description": "대표 자산.", "type": "boolean" },
-        "order_number": { "description": "보이는 순서.", "type": "integer", "minimum": 0 },
-        "facility_type": { "description": "시설 종류.", "enum": ["manufacturing", "warehouse", "other", null] },
-        "pnu": { "description": "자산이 놓인 필지의 PNU, 입력된 그대로. 장소 해석기의 입력일 뿐 조인에는 쓰지 않는다.", "type": ["string", "null"], "pattern": "^[0-9]{19}$" },
-        "place_id": { "description": "자산이 놓인 장소의 id: 위치의 유일한 연결. 면적·지목·용도지역·주소·법정동 이름 같은 공식 사실은 매물에 없고 이것으로 조인한다. 해석되기 전에는 null.", "type": ["string", "null"] },
-        "place_unresolved_reason": { "description": "place_id 가 없는 까닭: pending(데이터 API 장소 조회의 답을 아직 못 받음, 서비스가 몇 분마다 다시 묻는다) 또는 no_place_id(그 PNU 를 가진 장소가 없음, 하루에 한 번 다시 묻는다). 장소가 있거나 PNU 가 없으면 null. 서비스가 정한다.", "type": ["string", "null"], "enum": ["pending", "no_place_id", null] },
-        "building_register_key": { "description": "건축물대장 키.", "type": ["string", "null"] },
-        "building_register_type": { "description": "대장 종류.", "enum": ["main", "master", null] },
-        "unit_id": { "description": "호실의 id: 필지의 공개 건물 문서(GET /v1/buildings/by-pnu/{pnu})가 그 호에 단 id. 호 이름·층·전용면적은 거기서 읽는다.", "type": "string", "format": "uuid" },
-        "part": { "$ref": "#/$defs/BuildingPart" },
-        "building_options": { "$ref": "#/$defs/BuildingOptions" },
-        "land_options": { "$ref": "#/$defs/LandOptions" },
-        "unit_options": { "$ref": "#/$defs/UnitOptions" }
+        "kind": { "description": "직접 사용·비어 있음·세입자 있음.", "enum": ["owner_occupied", "tenant_occupied", "vacant"] },
+        "deposit_krw": { "description": "세입자의 보증금 (원).", "type": "integer", "minimum": 0 },
+        "monthly_rent_krw": { "description": "세입자의 월세 (원).", "type": "integer", "minimum": 0 },
+        "ends_on": { "description": "임대차가 끝나는 날.", "type": "string", "format": "date" }
       }
     },
-    "BuildingPart": {
-      "description": "건물의 일부만 내놓을 때 올린 사람이 적은 것: 대장이 호로 나누지 않은 건물이라 공개 문서에 없다. 층·넓이·호 번호 가운데 하나는 있다.",
+    "Leaseback": {
+      "description": "판 사람이 팔고 나서도 계속 빌려 쓴다. 매매만.",
       "type": "object",
       "additionalProperties": false,
-      "minProperties": 1,
       "properties": {
+        "months": { "description": "빌려 쓰는 개월.", "type": "integer", "minimum": 1 },
+        "deposit_krw": { "description": "맡길 보증금 (원).", "type": "integer", "minimum": 0 },
+        "monthly_rent_krw": { "description": "낼 월세 (원).", "type": "integer", "minimum": 0 }
+      }
+    },
+    "Parcel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pnu"],
+      "properties": {
+        "pnu": { "description": "필지의 PNU (19자리), 입력된 그대로. 장소 해석기의 입력일 뿐 조인에는 쓰지 않는다.", "type": "string", "pattern": "^[0-9]{19}$" },
+        "place_id": { "description": "필지의 장소 id: 위치의 유일한 연결. 면적·지목·용도지역·주소·법정동 이름 같은 공식 사실은 매물에 없고 이것으로 조인한다. 쓸 때 데이터 API 의 장소 조회(GET /v1/places:lookup)가 정하고, 그 전에는 없다.", "type": "string", "x-listing": { "set_by": "service" } },
+        "place_unresolved_reason": { "description": "place_id 가 없는 까닭: pending(장소 조회의 답을 아직 못 받음, 서비스가 몇 분마다 다시 묻는다) 또는 no_place_id(그 PNU 를 가진 장소가 없음, 하루에 한 번 다시 묻는다). 장소가 있으면 없다.", "enum": ["pending", "no_place_id"], "x-listing": { "set_by": "service" } },
+        "electricity_available": { "description": "전기를 끌 수 있다.", "type": "boolean" },
+        "electricity_connected": { "description": "전기가 들어와 있다.", "type": "boolean" },
+        "gas_available": { "description": "가스를 끌 수 있다.", "type": "boolean" },
+        "gas_connected": { "description": "가스가 들어와 있다.", "type": "boolean" },
+        "water_available": { "description": "수도를 끌 수 있다.", "type": "boolean" },
+        "water_connected": { "description": "수도가 들어와 있다.", "type": "boolean" }
+      }
+    },
+    "Space": {
+      "description": "내놓은 건물·호·층 하나.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pnu"],
+      "properties": {
+        "space_id": { "description": "이 줄의 id. 서비스가 만든다. 고칠 때 되돌려 보내면 같은 줄이다.", "type": "string", "format": "uuid" },
+        "pnu": { "description": "어느 필지의 것인가. parcels 에 있는 필지다.", "type": "string", "pattern": "^[0-9]{19}$" },
+        "building_register_key": { "description": "건축물대장 키. 대장에 없는 건물에는 없다.", "type": "string" },
+        "unit_id": { "description": "호실의 id: 필지의 공개 건물 문서(GET /v1/buildings/by-pnu/{pnu})가 그 호에 단 id. 호 이름·층·전용면적은 거기서 읽는다.", "type": "string", "format": "uuid" },
+        "name": { "description": "대장에 없는 호의 번호, 적은 그대로.", "type": "string", "minLength": 1, "maxLength": 30 },
         "floors": {
-          "description": "내놓은 층들, 공개 건물 문서의 층(floors)과 같은 말로.",
+          "description": "건물의 일부일 때 내놓은 층들, 공개 건물 문서의 층(floors)과 같은 말로.",
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
@@ -169,8 +149,9 @@
             }
           }
         },
-        "area_m2": { "description": "넓이 (㎡).", "type": "number", "exclusiveMinimum": 0 },
-        "unit_name": { "description": "호 번호, 적은 그대로.", "type": "string", "minLength": 1, "maxLength": 30 }
+        "area_m2": { "description": "대장이 호로 나누지 않은 일부의 넓이 (㎡), 적은 그대로.", "type": "number", "exclusiveMinimum": 0 },
+        "facility_type": { "description": "시설 종류.", "enum": ["manufacturing", "warehouse", "other"] },
+        "facilities": { "$ref": "#/$defs/Facilities" }
       }
     },
     "HoistCrane": {
@@ -186,8 +167,8 @@
         "lifting_height_m": { "description": "양정 (m).", "type": "number", "minimum": 0 }
       }
     },
-    "BuildingOptions": {
-      "description": "건물 자산의 설비. 모르면 비운다.",
+    "Facilities": {
+      "description": "건물이나 호의 시설. 모르는 것은 적지 않는다.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -230,44 +211,13 @@
         "wastewater_treatment_outsourced": { "type": "boolean" },
         "wastewater_treatment_outsourced_capacity_ton": { "type": "number", "minimum": 0 },
         "wastewater_treatment_self": { "type": "boolean" },
-        "wastewater_treatment_self_capacity_ton": { "type": "number", "minimum": 0 }
-      }
-    },
-    "LandOptions": {
-      "description": "토지 자산의 기반 시설.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "electricity_available": { "type": "boolean" },
-        "electricity_connected": { "type": "boolean" },
-        "gas_available": { "type": "boolean" },
-        "gas_connected": { "type": "boolean" },
-        "water_available": { "type": "boolean" },
-        "water_connected": { "type": "boolean" }
-      }
-    },
-    "UnitOptions": {
-      "description": "호실 자산(지식산업센터 등)의 설비.",
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "is_knowledge_center": { "type": "boolean" },
-        "directions": { "type": "array", "items": { "$ref": "#/$defs/Direction" } },
-        "industry_codes": { "type": "array", "items": { "type": "string" } },
-        "has_floor_height": { "type": "boolean" },
-        "floor_height_m": { "type": "number", "minimum": 0 },
-        "has_floor_load": { "type": "boolean" },
-        "floor_load_kg_m2": { "type": "number", "minimum": 0 },
-        "elevator_count": { "type": "integer", "minimum": 0 },
-        "has_freight_elevator": { "type": "boolean" },
-        "has_parking": { "type": "boolean" },
-        "has_drive_in": { "type": "boolean" },
+        "wastewater_treatment_self_capacity_ton": { "type": "number", "minimum": 0 },
+        "elevator_count": { "description": "승강기 수.", "type": "integer", "minimum": 0 },
+        "has_freight_elevator": { "description": "화물 승강기가 있다.", "type": "boolean" },
+        "has_drive_in": { "description": "차가 호 앞까지 들어온다.", "type": "boolean" },
         "drive_in_structure": { "enum": ["ramp", "lift"] },
         "drive_in_vehicle_type": { "enum": ["ton_1", "ton_5", "ton_11", "ton_25"] },
-        "hoist_cranes": { "type": "array", "items": { "$ref": "#/$defs/HoistCrane" } },
-        "contract_power_kw": { "type": "number", "minimum": 0 },
-        "power_rate_type": { "enum": ["industrial", "general"] },
-        "power_expansion_possible": { "type": "boolean" }
+        "power_rate_type": { "description": "전기 요금의 종류.", "enum": ["industrial", "general"] }
       }
     }
   }

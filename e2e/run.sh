@@ -201,7 +201,7 @@ done <<EOF
 $ISSUER_HOST /.well-known/openid-configuration
 $ISSUER_HOST /ui/v2/login/ready
 $API_HOST /v1/terms
-$API_HOST /v1/listings/queryables
+$API_HOST /v1/listings
 $WEB_HOST /login
 $CONSOLE_HOST /
 EOF

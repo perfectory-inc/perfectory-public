@@ -1,9 +1,7 @@
 # The domain-2 listing API (contract listing_api): one always-on task of two containers, after
 # the data API's shape (data-api.tf):
-#   api          foundation-listing-api on api_port, from the release's code-location image, which carries
-#                its DuckDB build and extensions. Listings it reads from the store as its own database role; the places
-#                they stand on from the lakehouse, as its own catalog principal (select on the tables its contract
-#                names; infra/aws-lakekeeper identity.tf services).
+#   api          foundation-listing-api on api_port, from the release's code-location image. Listings it reads from the
+#                store as its own database role; the places they stand on from the data API and the served documents.
 #   cloudflared  the tunnel infra/identity-edge makes, healthy only while connected.
 # The tunnel is the public's one way in; the contract's internal callers reach the port (internal-apis.tf).
 
@@ -38,12 +36,6 @@ locals {
       awslogs-stream-prefix = local.listing_api_service.log_prefix
     }
   }
-  # The listing API principal's catalog client (infra/aws-lakekeeper parameters.tf), under the names the publisher's
-  # catalog settings read, as the data API's (data-api.tf data_api_catalog).
-  listing_api_catalog = merge(
-    { for field, name in { client_id = "CLIENT_ID", client_secret = "CLIENT_SECRET" } : "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_${name}" => "${local.lakekeeper_parameters}/principal/${local.listing_api.catalog_principal}/${field}" },
-    { for field, name in { token_uri = "CATALOG_CLIENT_TOKEN_URI", scope = "CATALOG_CLIENT_SCOPE", catalog_uri = "CATALOG_URI", warehouse = "WAREHOUSE" } : "FOUNDATION_PLATFORM_LAKEHOUSE_${name}" => "${local.lakekeeper_parameters}/catalog/${field}" },
-  )
 }
 
 # The tunnel's token, in the secret
@@ -98,8 +90,8 @@ resource "aws_cloudwatch_log_group" "listing_api" {
   retention_in_days = local.contract.logs.retention_days
 }
 
-# Execution: pull, write its log, inject its database password, the tunnel token, its catalog client, the platform
-# project's id (the audience of a member's token) and the photo purge token.
+# Execution: pull, write its log, inject its database password, the tunnel token, the two projects'
+# ids (the audiences of a member's token and of a staff member's) and the photo purge token.
 resource "aws_iam_role" "listing_api_execution" {
   name                 = local.contract.listing_api.task.execution_role
   assume_role_policy   = data.aws_iam_policy_document.ecs_tasks_assume.json
@@ -117,11 +109,6 @@ data "aws_iam_policy_document" "listing_api_execution" {
     actions = ["secretsmanager:GetSecretValue"]
     resources = [data.aws_secretsmanager_secret.foundation_listing.arn, data.aws_secretsmanager_secret.listing_api_edge.arn,
     aws_secretsmanager_secret.identity_results.arn, data.aws_secretsmanager_secret.listing_photo_purge.arn]
-  }
-  statement {
-    sid       = "InjectItsCatalogClient"
-    actions   = ["ssm:GetParameters"]
-    resources = values(local.listing_api_catalog)
   }
   statement {
     sid       = "InjectItsSecretForTheMemberApi"
@@ -209,7 +196,6 @@ resource "aws_ecs_task_definition" "listing_api" {
         { name = "FOUNDATION_PLATFORM_LISTING_API_LISTEN", value = "0.0.0.0:${local.listing_api_service.api_port}" },
         { name = "FOUNDATION_PLATFORM_LISTING_API_DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.listing_api.per_task) },
         { name = "FOUNDATION_PLATFORM_LISTING_API_DATABASE_URL", value = "postgres://${local.foundation.listing_username}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.foundation.name}?sslmode=require&application_name=foundation-listing-api" },
-        { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },
         # Writes: a member's token is verified against the public issuer, and the member API answers who they are and
         # which offices they hold, as the member task verifies (member-api.tf).
         { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_ISSUER", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
@@ -224,16 +210,15 @@ resource "aws_ecs_task_definition" "listing_api" {
         { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_ZONE", value = local.contract.ci.cloudflare.zones["perfectory.io"] },
         { name = "FOUNDATION_PLATFORM_LISTING_API_PHOTO_PURGE_PREFIXES", value = jsonencode(local.listing_photo_purge_prefixes) },
       ]
-      secrets = concat(
-        [{ name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_listing.arn}:password::" }],
-        [for name, parameter in local.listing_api_catalog : { name = name, valueFrom = parameter }],
-        [
-          # Its bearer on the member API's routes only it asks (member-api.tf member_listing_caller).
-          { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER", valueFrom = aws_ssm_parameter.member_listing_caller.arn },
-          { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
-          { name = "FOUNDATION_PLATFORM_EDGE_CACHE_WRITER_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_photo_purge.arn },
-        ],
-      )
+      secrets = [
+        { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_listing.arn}:password::" },
+        # Its bearer on the member API's routes only it asks (member-api.tf member_listing_caller).
+        { name = "FOUNDATION_PLATFORM_LISTING_API_MEMBER_CALLER", valueFrom = aws_ssm_parameter.member_listing_caller.arn },
+        { name = "FOUNDATION_PLATFORM_LISTING_API_OIDC_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:listing_api_audience::" },
+        # The staff project, for the console's staff routes alone (contract identity.audiences).
+        { name = "FOUNDATION_PLATFORM_LISTING_API_STAFF_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:project_id::" },
+        { name = "FOUNDATION_PLATFORM_EDGE_CACHE_WRITER_TOKEN", valueFrom = data.aws_secretsmanager_secret.listing_photo_purge.arn },
+      ]
       # The health route, which reads nothing.
       healthCheck      = merge(local.health_check, { command = local.health_commands["listing-api"], startPeriod = 15 })
       logConfiguration = local.listing_api_logs

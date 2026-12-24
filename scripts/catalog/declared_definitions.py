@@ -754,12 +754,12 @@ def sido_lanes(aws, jobs):
 
 def listing_filters(contract, catalog, platform_root):
     """The listing filters (LISTING_FILTERS): the listing contract's, in its order (each property with x-listing.filter,
-    its op, its value type, its values (its enum or its $defs entry's, null left out; a boolean's two) and its
+    then what the service computes, x-listing.computed: its op, its value type, its values (its enum or its $defs entry's, null left out; a boolean's two) and its
     slider), then the filter catalog's place attributes, in its order (its x-filter op, its values: a boolean's two,
     or the codes of the contract its x-filter.values names with their names as labels, and its slider). A name in
     both is refused: each filter has one owner."""
     filters = []
-    for name, schema in contract["properties"].items():
+    for name, schema in [*contract["properties"].items(), *contract["x-listing"].get("computed", {}).items()]:
         rule = schema.get("x-listing", {}).get("filter")
         if rule is None:
             continue

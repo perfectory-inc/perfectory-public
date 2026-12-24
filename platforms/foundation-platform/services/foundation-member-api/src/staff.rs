@@ -2,13 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use axum::{
-    extract::{Request, State},
-    http::StatusCode,
-    middleware::Next,
-    response::Response,
-};
-use foundation_shared_kernel::staff_address;
+use axum::{extract::State, http::StatusCode};
 use futures_util::{stream, StreamExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -151,13 +145,6 @@ pub async fn names(
         .collect()
         .await;
     Ok(opened.into_iter().flatten().collect())
-}
-
-/// Keeps the address the staff console sent for the request's staff events.
-pub async fn from_address(request: Request, next: Next) -> Response {
-    let sent = request.headers().get(staff_address::HEADER).cloned();
-    let sent = sent.as_ref().and_then(|value| value.to_str().ok());
-    staff_address::within(sent, next.run(request)).await
 }
 
 /// Audits `staff`'s look at `object_id` (what they saw in `after`): a look that cannot be recorded is not answered.

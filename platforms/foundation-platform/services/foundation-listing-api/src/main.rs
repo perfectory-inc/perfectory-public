@@ -1,6 +1,5 @@
-//! `foundation-listing-api`: the listings domain's server, and with `erase-owner
-//! <member_id…>` the erasure run's closing of those members' listings, with `listers` and `hold` the standing run's
-//! pausing of a stopped office's or business's listings.
+//! `foundation-listing-api`: the listings domain's server, and with `erase-owner <member_id…>` the erasure run's step,
+//! and with `wind-up` the standing run's.
 
 use std::io::Write as _;
 
@@ -12,56 +11,43 @@ use clap::Parser as _;
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
+    /// Asks the service in this container whether it is healthy.
+    #[arg(long)]
+    healthcheck: bool,
 }
 
 #[derive(clap::Subcommand)]
 enum Command {
-    /// Closes every listing of the members who left and deletes the listings past their period, prints one JSON line
-    /// of what it did; with `--photos`, only the photo keys those listings alone name; with `--shown-photos`, only the
-    /// photo keys a version the public sees names.
+    /// Ends the listings of the members who left and deletes what is past its period, prints one JSON line of what it
+    /// did; with `--photos`, only the photo keys those listings alone name; with `--shown-photos`, only the photo keys
+    /// the public sees.
     EraseOwner(foundation_listing_api::erase::EraseSettings),
-    /// Prints the offices and businesses with a listing not closed, as one JSON line; changes nothing.
-    Listers(foundation_listing_api::hold::HoldSettings),
-    /// Pauses the published listings of `--stopped` offices and businesses and publishes again the paused listings of
-    /// `--open` ones, prints one JSON line of what it did.
-    Hold(foundation_listing_api::hold::HoldSettings),
-    /// Prints, as one JSON line of counts, what the move of the versions to their new columns would find; changes nothing.
-    CountForMove(foundation_listing_api::hold::HoldSettings),
+    /// Ends the listings of the offices and businesses closed for good, prints one JSON line of what it did.
+    WindUp(foundation_listing_api::wind_up::WindUpSettings),
 }
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    // On stderr: a command's one JSON line on stdout is its answer (orchestration/foundation_dagster/member_standing.py).
-    tracing_subscriber::fmt()
-        .json()
-        .with_writer(std::io::stderr)
-        .init();
-    match Cli::parse().command {
+    use foundation_shared_kernel::settings::load;
+
+    let cli = Cli::parse();
+    if cli.healthcheck {
+        let at = load::<foundation_listing_api::Listen>()?;
+        return service_shell::healthy(&at.listen);
+    }
+    service_shell::log();
+    let answer = match cli.command {
         Some(Command::EraseOwner(settings)) => {
-            let answer = foundation_listing_api::erase::run(&settings).await?;
-            writeln!(std::io::stdout().lock(), "{answer}")?;
-            Ok(())
+            foundation_listing_api::erase::run(&settings).await?
         }
-        Some(Command::Listers(settings)) => {
-            let answer = foundation_listing_api::hold::run(&settings, true).await?;
-            writeln!(std::io::stdout().lock(), "{answer}")?;
-            Ok(())
-        }
-        Some(Command::Hold(settings)) => {
-            let answer = foundation_listing_api::hold::run(&settings, false).await?;
-            writeln!(std::io::stdout().lock(), "{answer}")?;
-            Ok(())
-        }
-        Some(Command::CountForMove(settings)) => {
-            let answer = foundation_listing_api::hold::run_count(&settings).await?;
-            writeln!(std::io::stdout().lock(), "{answer}")?;
-            Ok(())
+        Some(Command::WindUp(settings)) => {
+            serde_json::to_value(foundation_listing_api::wind_up::run(&settings).await?)?
         }
         None => {
-            let settings = foundation_shared_kernel::settings::load::<
-                foundation_listing_api::ListingApiSettings,
-            >()?;
-            foundation_listing_api::serve(&settings).await
+            let settings = load::<foundation_listing_api::ListingApiSettings>()?;
+            return foundation_listing_api::serve(&settings).await;
         }
-    }
+    };
+    writeln!(std::io::stdout().lock(), "{answer}")?;
+    Ok(())
 }

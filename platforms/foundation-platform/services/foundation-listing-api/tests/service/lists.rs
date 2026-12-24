@@ -1,0 +1,402 @@
+//! Who sees which listings: one by one, in a list and on the map, each by the same rule.
+
+use axum::http::{header, StatusCode};
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
+use foundation_listing_api::{
+    photo::shown_photos,
+    place::{values, Places},
+};
+use serde_json::{json, Value};
+use uuid::Uuid;
+use wiremock::{
+    matchers::{method, path},
+    Mock, ResponseTemplate,
+};
+
+use crate::stage::{land, land_but, As, Stage, ERASER, OTHER_PNU, PNU};
+
+/// A listing and its photo are out while its office or business is open and someone acts for it, from the next read on
+/// and with nothing written.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_is_seen_while_its_organization_is_open_and_someone_acts_for_it() -> TestResult {
+    run_in_production_database("listing_hidden", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let eraser = login(&stage.admin, ERASER).await?;
+        let (owner, broker, colleague) = (
+            stage.member().await?,
+            stage.member().await?,
+            stage.member().await?,
+        );
+        let firm = stage.business(&[owner]).await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let shared = stage
+            .office(&[(colleague, "representative"), (broker, "broker")])
+            .await?;
+        let photo = |at: usize| format!("media/listing-photo/sha256/{at:064}.webp");
+        let mut ids = Vec::new();
+        for (at, (by, of)) in [(owner, firm), (broker, office), (broker, shared)]
+            .into_iter()
+            .enumerate()
+        {
+            ids.push(
+                stage
+                    .shown(by, of, &land_but(&json!({ "photos": [photo(at)] })))
+                    .await?,
+            );
+        }
+        // The list, the one read and the photos answer alike.
+        let shown = || async {
+            let listed = stage.get(As::Guest, "/v1/listings").await?.listed();
+            let photos = shown_photos(&mut *eraser.acquire().await?, None).await?;
+            let mut shown = Vec::new();
+            for (at, id) in ids.iter().enumerate() {
+                let one = stage.sees(As::Guest, *id).await?;
+                assert_eq!(
+                    (one, photos.contains(&photo(at))),
+                    (listed.contains(id), listed.contains(id)),
+                    "{at}"
+                );
+                if one {
+                    shown.push(at);
+                }
+            }
+            TestResult::Ok(shown)
+        };
+        assert_eq!(shown().await?, [0, 1, 2]);
+        let versions = "SELECT count(*) FROM listing.listing_version";
+        let before: i64 = sqlx::query_scalar(versions).fetch_one(&stage.admin).await?;
+
+        for standing in ["paused", "closed"] {
+            stage.stands(firm, standing).await?;
+            stage.stands(shared, standing).await?;
+            assert_eq!(shown().await?, [1], "{standing}");
+            let mine = stage
+                .get(
+                    As::Member(owner),
+                    &format!("/v1/listings/{}?view=mine", ids[0]),
+                )
+                .await?
+                .ok()?;
+            assert_eq!(
+                mine["state"]["hidden"],
+                format!("organization_{standing}"),
+                "its lister is told why"
+            );
+        }
+        stage.stands(firm, "open").await?;
+        stage.stands(shared, "open").await?;
+        assert_eq!(shown().await?, [0, 1, 2]);
+
+        stage.suspend(owner, true).await?;
+        stage.suspend(broker, true).await?;
+        assert_eq!(
+            shown().await?,
+            [2],
+            "an office with someone else to act for it keeps its listings"
+        );
+        stage.suspend(owner, false).await?;
+        stage.suspend(broker, false).await?;
+        assert_eq!(shown().await?, [0, 1, 2]);
+        stage.leaves(owner).await?;
+        assert_eq!(shown().await?, [1, 2]);
+        let after: i64 = sqlx::query_scalar(versions).fetch_one(&stage.admin).await?;
+        assert_eq!(after, before);
+        Ok(())
+    })
+    .await
+}
+
+/// An old listing no one said whose it is: read as its owner's or as anyone's, ended, and never put out anew.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_old_listing_of_no_organization_is_read_and_ended_and_not_put_out_anew() -> TestResult {
+    run_in_production_database("listing_old", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let owner = stage.member().await?;
+        let mut ids = Vec::new();
+        for owner in [Some(owner), None] {
+            let id = Uuid::now_v7();
+            let mut body = land();
+            // From before the question was asked.
+            body.as_object_mut().ok_or("no object")?.retain(|name, _| name != "scope" && name != "category");
+            for sql in [
+                "INSERT INTO listing.listing_version (listing_id, version, publication, revision, owner_member_id, contract, \
+                     body, published_at, updated_at, written_as, action) \
+                 VALUES ($1, 1, 'published', 'none', $2, 'old', $3, now(), now(), 'system', 'import')",
+                "INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, owner_member_id, \
+                     visibility, pnu, filterable, body, published_at, updated_at) \
+                 VALUES ($1, 1, 'published', 'none', 1, $2, 'public', $3->'parcels'->0->>'pnu', '{}', $3, now(), now())",
+            ] {
+                sqlx::query(sql).bind(id).bind(owner).bind(&body).execute(&stage.admin).await?;
+            }
+            ids.push(id);
+        }
+        let (theirs, no_ones) = (ids[0], ids[1]);
+        assert!(stage.sees(As::Guest, theirs).await? && stage.sees(As::Guest, no_ones).await?);
+        assert_eq!(stage.edit(owner, no_ones, &land()).await?.status, StatusCode::NOT_FOUND);
+        assert_eq!(stage.edit(owner, theirs, &land()).await?.refused(), (403, "organization_not_open"));
+        stage.suspend(owner, true).await?;
+        assert!(!stage.sees(As::Guest, theirs).await?);
+        stage.suspend(owner, false).await?;
+        stage.step(owner, theirs, "close", Some(&json!({ "reason": "sold" }))).await?.ok()?;
+        assert!(!stage.sees(As::Guest, theirs).await?);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_for_businesses_is_seen_by_them_and_by_its_own_alone() -> TestResult {
+    run_in_production_database("listing_visibility", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let mut members = Vec::new();
+        for _ in 0..4 {
+            members.push(stage.member().await?);
+        }
+        let [owner, buyer, rival, nobody] = members[..] else {
+            return Err("four members".into());
+        };
+        let firm = stage.business(&[owner]).await?;
+        stage.business(&[buyer]).await?;
+        // A broker of another office: that alone is no verified business.
+        stage.office(&[(rival, "representative")]).await?;
+        let quiet = land_but(&json!({ "visibility": "verified_business" }));
+        let hidden = land_but(&json!({ "visibility": "private" }));
+        let (quiet, hidden) = (
+            stage.shown(owner, firm, &quiet).await?,
+            stage.shown(owner, firm, &hidden).await?,
+        );
+        for (who, sees) in [
+            (As::Guest, [false, false]),
+            (As::Member(rival), [false, false]),
+            (As::Member(nobody), [false, false]),
+            (As::Member(buyer), [true, false]),
+            (As::Member(owner), [true, true]),
+        ] {
+            assert_eq!(
+                [
+                    stage.sees(who, quiet).await?,
+                    stage.sees(who, hidden).await?
+                ],
+                sees,
+                "{who:?}"
+            );
+            let listed = stage.get(who, "/v1/listings").await?.listed();
+            assert_eq!(
+                [listed.contains(&quiet), listed.contains(&hidden)],
+                sees,
+                "{who:?}"
+            );
+        }
+        // Said to be no one, a caller whose sign-in ended is told so.
+        let expired = [(header::AUTHORIZATION, "Bearer not-a-token")];
+        let answer = stage
+            .send(
+                As::Guest,
+                axum::http::Method::GET,
+                "/v1/listings",
+                &expired,
+                None,
+            )
+            .await?;
+        assert_eq!(answer.status, StatusCode::UNAUTHORIZED);
+        // The edge keeps what is anyone's, and nothing of one who said who they are.
+        let anyones = stage.get(As::Guest, "/v1/listings").await?;
+        assert!(anyones.headers.contains_key(header::ETAG));
+        let theirs = stage.get(As::Member(buyer), "/v1/listings").await?;
+        assert_eq!(theirs.headers[header::CACHE_CONTROL], "private, no-store");
+        Ok(())
+    })
+    .await
+}
+
+/// A member's own listings and their organizations', whatever they wait for, the last changed first.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_member_lists_what_they_answer_for_and_what_their_organizations_have() -> TestResult {
+    run_in_production_database("listing_mine", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        let (broker, colleague) = (stage.member().await?, stage.member().await?);
+        let office = stage
+            .office(&[(broker, "broker"), (colleague, "representative")])
+            .await?;
+        let first = stage.draft(broker, office, &land()).await?;
+        let second = stage
+            .shown(
+                broker,
+                office,
+                &land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] })),
+            )
+            .await?;
+        let theirs = stage.draft(colleague, office, &land()).await?;
+        let listed = |who: Uuid, query: &str| {
+            let (stage, uri) = (&stage, format!("/v1/listings?{query}"));
+            async move { TestResult::Ok(stage.get(As::Member(who), &uri).await?.listed()) }
+        };
+        assert_eq!(listed(broker, "view=mine").await?, [second, first]);
+        assert_eq!(
+            listed(broker, "view=organization").await?,
+            [theirs, second, first]
+        );
+        assert_eq!(
+            listed(broker, "view=organization&pnu=9999910100100020000").await?,
+            [second]
+        );
+        stage.edit(broker, first, &land()).await?.ok()?;
+        assert_eq!(listed(broker, "view=mine").await?, [first, second]);
+        assert_eq!(listed(broker, "").await?, [second]);
+        assert_eq!(
+            stage
+                .get(As::Guest, "/v1/listings?view=mine")
+                .await?
+                .refused(),
+            (403, "not_a_member")
+        );
+
+        let page = stage
+            .get(As::Member(broker), "/v1/listings?view=mine&page_size=1")
+            .await?;
+        assert_eq!(page.listed(), [first]);
+        let token = page.body["next_page_token"]
+            .as_str()
+            .ok_or("no next page")?;
+        let next = stage
+            .get(
+                As::Member(broker),
+                &format!("/v1/listings?view=mine&page_size=1&page_token={token}"),
+            )
+            .await?;
+        assert_eq!(
+            (next.listed(), &next.body["next_page_token"]),
+            (vec![second], &Value::Null)
+        );
+
+        // The newest is the last put out, whenever its draft was made.
+        stage.step(broker, first, "publish", None).await?.ok()?;
+        assert_eq!(listed(broker, "").await?, [first, second]);
+        assert_eq!(
+            listed(broker, &format!("page_token={first}")).await?,
+            [second]
+        );
+
+        stage.resigns(broker, office).await?;
+        assert_eq!(listed(broker, "view=mine").await?, Vec::<Uuid>::new());
+        assert_eq!(
+            listed(broker, "view=organization").await?,
+            Vec::<Uuid>::new()
+        );
+        Ok(())
+    })
+    .await
+}
+
+/// The land's own values and point are read from the public documents, and the list and the map find a listing by them.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_on_the_map(
+) -> TestResult {
+    run_in_production_database("listing_found", |admin| async move {
+        let stage = Stage::new(admin).await?;
+        for (pnu, place, lon) in [(PNU, "p1", 127.0), (OTHER_PNU, "p2", 127.5)] {
+            stage.placed(pnu, place).await;
+            Mock::given(method("GET"))
+                .and(path(format!("/v1/places/{place}")))
+                .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                    "place_id": place, "status": "current", "current_code": pnu, "document": "there",
+                    "lon": lon, "lat": 37.5 })))
+                .mount(&stage.others)
+                .await;
+        }
+        // The second's land alone has an area.
+        Mock::given(method("GET"))
+            .and(path(format!("/v1/parcels/by-pnu/{OTHER_PNU}")))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "legal_dong": { "name": "가동" }, "characteristics": { "land_category": "대", "area_m2": 500.0 } })))
+            .mount(&stage.others)
+            .await;
+        let broker = stage.member().await?;
+        let office = stage.office(&[(broker, "broker")]).await?;
+        let cheap = stage.shown(broker, office, &land_but(&json!({ "sale_price_krw": 100 }))).await?;
+        let dear = stage.shown(broker, office, &land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }))).await?;
+        let places = Places::new(&stage.others.uri(), Some(&stage.others.uri()))?;
+        for listing in [cheap, dear] {
+            values::read(&places, &stage.pool, listing).await?;
+        }
+        let find = |filter: Value| {
+            let stage = &stage;
+            async move {
+                let uri = format!("/v1/listings?filter={}", in_a_query(&filter));
+                TestResult::Ok(stage.get(As::Guest, &uri).await?.listed())
+            }
+        };
+        let compare = |op: &str, property: &str, value: Value| json!({ "op": op, "args": [{ "property": property }, value] });
+        assert_eq!(find(compare("<=", "sale_price_krw", json!(100))).await?, [cheap]);
+        assert_eq!(find(compare(">=", "area_m2", json!(100))).await?, [dear], "one whose area is not known is not found by it");
+        assert_eq!(find(compare("like", "admin_code", json!("99999%"))).await?, [dear, cheap]);
+        let refused = stage.get(As::Guest, "/v1/listings?filter=%7B%7D").await?;
+        assert_eq!(refused.refused(), (400, "bad_filter"));
+        let at = stage.get(As::Guest, &format!("/v1/listings?pnu={PNU}")).await?;
+        assert_eq!((at.listed(), &at.body["items"][0]["point"]), (vec![cheap], &json!([127.0, 37.5])));
+
+        // In every order; one that does not say what it goes by is last, and a page goes on where the one before ended.
+        for (sort, order) in [
+            ("newest", [dear, cheap]),
+            ("price_asc", [cheap, dear]),
+            ("price_desc", [dear, cheap]),
+            ("area_desc", [dear, cheap]),
+            ("unit_price_asc", [dear, cheap]),
+        ] {
+            let page = stage.get(As::Guest, &format!("/v1/listings?sort={sort}&page_size=1")).await?;
+            assert_eq!(page.listed(), [order[0]], "{sort}");
+            let after = page.body["next_page_token"].as_str().ok_or("no next page")?;
+            let next = stage.get(As::Guest, &format!("/v1/listings?sort={sort}&page_size=1&page_token={after}")).await?;
+            assert_eq!((next.listed(), &next.body["next_page_token"]), (vec![order[1]], &Value::Null), "{sort}");
+        }
+        let within = stage.get(As::Guest, "/v1/listings?bbox=127.4,37,127.6,38").await?;
+        assert_eq!(within.listed(), [dear]);
+        let said = &within.body["items"][0];
+        let price = said["listing"]["sale_price_krw"].as_f64().ok_or("no price")?;
+        assert_eq!(
+            (&said["address"], &said["area"], &said["unit_price"]),
+            (
+                &json!("가동 2"),
+                &json!({ "land_m2": 500.0, "floor_m2": null, "main": "land" }),
+                &json!({ "krw_per_m2": price / 500.0, "by": "land" }),
+            )
+        );
+        for wrong in ["bbox=1,2,3", "view=mine&sort=newest"] {
+            let answer = stage.get(As::Member(broker), &format!("/v1/listings?{wrong}")).await?;
+            assert_eq!(answer.refused(), (400, "bad_filter"), "{wrong}");
+        }
+
+        // Far out the two are one point that names neither; the filter leaves one, named.
+        let named = |tile: &[u8], listing: Uuid| {
+            let id = listing.to_string();
+            tile.windows(id.len()).any(|bytes| bytes == id.as_bytes())
+        };
+        let far = stage.get(As::Guest, "/v1/listings/tiles/5/27/12").await?;
+        assert_eq!((far.status, far.bytes.is_empty()), (StatusCode::OK, false));
+        assert!(!named(&far.bytes, cheap) && !named(&far.bytes, dear));
+        assert!(!far.bytes.windows(9).any(|bytes| bytes == b"deal_type"), "it is no one listing's");
+        // Close by, a parcel's point tells the price of the newest there.
+        let near = stage.get(As::Guest, "/v1/listings/tiles/14/13971/6348").await?;
+        assert!(near.bytes.windows(14).any(|bytes| bytes == b"sale_price_krw"));
+        let filter = in_a_query(&compare("<=", "sale_price_krw", json!(100)));
+        let one = stage.get(As::Guest, &format!("/v1/listings/tiles/5/27/12?filter={filter}")).await?;
+        assert!(named(&one.bytes, cheap) && !named(&one.bytes, dear));
+        assert_eq!(stage.get(As::Guest, "/v1/listings/tiles/5/32/12").await?.refused(), (404, "no_such_tile"));
+        stage.suspend(broker, true).await?;
+        let none = stage.get(As::Guest, "/v1/listings/tiles/5/27/12").await?;
+        assert_eq!((none.status, none.bytes.is_empty()), (StatusCode::OK, true), "the map shows no more than the list");
+        Ok(())
+    })
+    .await
+}
+
+/// `filter` as a query's value.
+fn in_a_query(filter: &Value) -> String {
+    let text = filter.to_string();
+    text.bytes().map(|byte| format!("%{byte:02X}")).collect()
+}

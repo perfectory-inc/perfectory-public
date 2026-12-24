@@ -1,0 +1,389 @@
+//! What is read of a listing: the public's, and its lister's own with where it stands.
+
+use axum::{
+    extract::State as Shared,
+    http::{
+        header::{CACHE_CONTROL, ETAG},
+        HeaderValue,
+    },
+    response::{IntoResponse, Response},
+};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use service_shell::{Caller, GuestOrMember, Json, Path, Query};
+use sqlx::{types::Json as Stored, PgPool, Postgres, QueryBuilder};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::{
+    state::{ClosedReason, PublicationWord, Revision},
+    store::document,
+};
+use crate::{
+    fields::Fields, members::OrganizationKind, openapi, photo, refusal::Reason, visible, Answer,
+    AppState,
+};
+
+/// 매물 하나.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ListingView {
+    /// 매물에 적힌 것.
+    #[schema(value_type = openapi::Listing)]
+    pub listing: Value,
+    /// 맨 앞 필지의 점, `[경도, 위도]`. 아직 찾는 중이거나 점이 없는 필지면 null.
+    #[schema(required = true)]
+    pub point: Option<[f64; 2]>,
+    /// 맨 앞 필지의 주소, 법정동 이름과 지번. 아직 읽지 않았으면 null.
+    #[schema(required = true)]
+    pub address: Option<String>,
+    /// 매물의 면적.
+    pub area: Area,
+    /// ㎡당 값. 나눌 면적을 모르거나 값이 0원이거나 공개된 판이 아니면 null.
+    #[schema(required = true)]
+    pub unit_price: Option<UnitPrice>,
+    /// 누구나 보는 매물이 아니면, 부른 사람만 쓰는 사진 주소.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub photos: Option<photo::SignedPhotos>,
+    /// 지금 어디까지 왔나. 올린 쪽과 직원에게만 있다.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(required = false)]
+    pub state: Option<ListingState>,
+}
+
+/// 땅인가 건물인가.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum AreaOf {
+    /// 토지 면적.
+    Land,
+    /// 건물 면적: 통째면 연면적, 호실은 전용면적, 일부는 적은 넓이.
+    Floor,
+}
+
+/// 매물의 면적 (㎡). 모르면 null.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct Area {
+    /// 토지 면적. 호실이나 건물 일부에는 없다.
+    #[schema(required = true)]
+    pub land_m2: Option<f64>,
+    /// 건물 면적.
+    #[schema(required = true)]
+    pub floor_m2: Option<f64>,
+    /// 둘 가운데 먼저 보일 것: 건물을 내놓았으면 `floor`, 아니면 `land`. 넓은 차례도 이것으로 선다.
+    pub main: AreaOf,
+}
+
+/// ㎡당 값: 매매가나 월세를 면적으로 나눈 것. ㎡당 값의 차례가 이것으로 선다.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct UnitPrice {
+    /// 1㎡ 의 값 (원).
+    pub krw_per_m2: f64,
+    /// 무엇으로 나눴나: 땅을 같이 파는 매매와 토지는 `land`, 임대·호실·일부와 땅을 뺀 건물은 `floor`.
+    pub by: AreaOf,
+}
+
+/// The columns of a [`Placed`] of `l`.
+const PLACED: &str = "public.ST_X(l.point) AS lon, public.ST_Y(l.point) AS lat, l.address, l.area_m2 AS land_m2, \
+     l.floor_area_m2 AS floor_m2, CASE WHEN l.filterable ? 'form' THEN 'floor' ELSE 'land' END AS main, \
+     l.unit_price_krw, listing.priced_by(l.filterable, l.body) AS priced_by";
+
+/// What is read of a listing's land and building.
+#[derive(sqlx::FromRow)]
+struct Placed {
+    lon: Option<f64>,
+    lat: Option<f64>,
+    address: Option<String>,
+    land_m2: Option<f64>,
+    floor_m2: Option<f64>,
+    main: AreaOf,
+    unit_price_krw: Option<f64>,
+    priced_by: AreaOf,
+}
+
+impl Placed {
+    /// The answer of the listing that says `listing` there; `out` is whether that is the version that is out, whose price
+    /// the unit price is.
+    fn view(self, listing: Value, photos: Option<photo::SignedPhotos>, out: bool) -> ListingView {
+        ListingView {
+            listing,
+            point: self.lon.zip(self.lat).map(Into::into),
+            address: self.address,
+            area: Area {
+                land_m2: self.land_m2,
+                floor_m2: self.floor_m2,
+                main: self.main,
+            },
+            unit_price: self
+                .unit_price_krw
+                .filter(|_| out)
+                .map(|krw_per_m2| UnitPrice {
+                    krw_per_m2,
+                    by: self.priced_by,
+                }),
+            photos,
+            state: None,
+        }
+    }
+}
+
+/// 매물이 지금 어디까지 왔나.
+#[derive(Clone, Debug, Serialize, ToSchema)]
+pub struct ListingState {
+    /// 밖에 나와 있나.
+    pub publication: PublicationWord,
+    /// 고치는 중인 것.
+    pub revision: Revision,
+    /// 끝난 까닭. 끝났을 때만.
+    #[schema(required = true)]
+    pub closed_reason: Option<ClosedReason>,
+    /// 지금 공개된 판. 공개되었을 때만. 고치는 중이면 `listing.version` 보다 작다.
+    #[schema(required = true)]
+    pub published_version: Option<i32>,
+    /// 공개했는데 지금 보이지 않는 까닭. 보이면 null.
+    #[schema(required = true)]
+    pub hidden: Option<Hidden>,
+    /// 심사가 마지막으로 돌려보낸 까닭. 다시 맡기기 전까지 있다.
+    #[schema(required = true)]
+    pub rejection_reason: Option<String>,
+    /// 올린 사무소나 사업자. 옛 공짱에서 온 매물은 없을 수 있다.
+    #[schema(required = true)]
+    pub organization_id: Option<Uuid>,
+    /// 그 갈래.
+    #[schema(required = true)]
+    pub organization_kind: Option<OrganizationKind>,
+    /// 담당하는 회원.
+    #[schema(required = true)]
+    pub owner_member_id: Option<Uuid>,
+}
+
+/// 공개한 매물이 지금 보이지 않는 까닭.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum Hidden {
+    /// 사무소나 사업자가 휴업 중이거나 업무가 정지되었다. 다시 열면 보인다.
+    OrganizationPaused,
+    /// 사무소나 사업자가 폐업했다.
+    OrganizationClosed,
+    /// 그 사무소나 사업자에 지금 일할 수 있는 회원이 없다.
+    NobodyActing,
+}
+
+/// Why a published listing `l` is not out, as [`Hidden`].
+const HIDDEN: &str = "CASE WHEN l.publication = 'published' THEN coalesce( \
+     (SELECT 'organization_' || s.standing FROM member.organization_standing s \
+       WHERE s.organization_id = l.organization_id AND s.standing <> 'open'), 'nobody_acting') END";
+
+/// The reason of the latest rejection of `l` while it has not gone back to a reviewer since.
+const REJECTION: &str = "CASE WHEN l.revision IN ('draft', 'rejected') THEN \
+     (SELECT r.reason FROM listing.rejection_reason r WHERE r.listing_id = l.listing_id::text \
+       AND NOT EXISTS (SELECT FROM listing.listing_version later WHERE later.listing_id = l.listing_id \
+                       AND later.version > r.version AND later.revision <> 'draft') \
+       ORDER BY r.version DESC LIMIT 1) END";
+
+/// Adds the columns of a [`PublicRow`] of `l`: the version that is out.
+pub fn select_public(sql: &mut QueryBuilder<'_, Postgres>) {
+    sql.push(
+        "SELECT l.listing_id, l.published_version AS version, l.published_at, l.visibility, l.body, ",
+    )
+    .push(PLACED)
+    .push(
+        ", (SELECT v.updated_at FROM listing.listing_version v \
+           WHERE v.listing_id = l.listing_id AND v.version = l.published_version) AS updated_at \
+         FROM listing.listing l ",
+    );
+}
+
+/// A listing as the public has it.
+#[derive(sqlx::FromRow)]
+pub struct PublicRow {
+    /// Its id.
+    pub listing_id: Uuid,
+    /// The version that is out.
+    pub version: i32,
+    published_at: Option<DateTime<Utc>>,
+    updated_at: DateTime<Utc>,
+    visibility: Option<String>,
+    body: Stored<Fields>,
+    #[sqlx(flatten)]
+    placed: Placed,
+}
+
+impl PublicRow {
+    /// Its answer; at most `most` of its photos signed for the one who asked, when the edge serves them to no one.
+    ///
+    /// # Errors
+    /// The photo store's keys cannot be had.
+    pub async fn view(self, state: &AppState, most: usize) -> Answer<ListingView> {
+        let photos = if self.visibility.as_deref() == Some("public") {
+            None
+        } else {
+            photo::signed(state, &self.body.0, most).await?
+        };
+        let listing = document(
+            self.listing_id,
+            self.version,
+            self.published_at,
+            self.updated_at,
+            self.body.0,
+        );
+        Ok(self.placed.view(listing, photos, true))
+    }
+}
+
+/// Adds the columns of an [`OwnRow`] of `l`: its newest version, and where it stands.
+pub fn select_own(sql: &mut QueryBuilder<'_, Postgres>) {
+    sql.push(
+        "SELECT l.listing_id, l.version, l.published_at, l.updated_at, v.body, l.publication, l.revision, \
+         l.closed_reason, l.published_version, l.organization_id, l.organization_kind, l.owner_member_id, ",
+    )
+    .push(PLACED)
+    .push(", ")
+    .push(REJECTION)
+    .push(" AS rejection_reason, CASE WHEN NOT (")
+    .push(visible::LISTED_BY_SOMEONE)
+    .push(") THEN ")
+    .push(HIDDEN)
+    .push(" END AS hidden FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) ");
+}
+
+/// A listing as its lister and staff have it.
+#[derive(sqlx::FromRow)]
+pub struct OwnRow {
+    /// Its id.
+    pub listing_id: Uuid,
+    /// Its newest version.
+    pub version: i32,
+    published_at: Option<DateTime<Utc>>,
+    updated_at: DateTime<Utc>,
+    body: Stored<Fields>,
+    #[sqlx(flatten)]
+    placed: Placed,
+    publication: PublicationWord,
+    revision: Revision,
+    closed_reason: Option<ClosedReason>,
+    published_version: Option<i32>,
+    organization_id: Option<Uuid>,
+    organization_kind: Option<OrganizationKind>,
+    owner_member_id: Option<Uuid>,
+    rejection_reason: Option<String>,
+    hidden: Option<Hidden>,
+}
+
+impl OwnRow {
+    /// Its answer, at most `most` of its photos signed: a draft's are nowhere else to be seen.
+    ///
+    /// # Errors
+    /// The photo store's keys cannot be had.
+    pub async fn view(self, state: &AppState, most: usize) -> Answer<ListingView> {
+        let photos = photo::signed(state, &self.body.0, most).await?;
+        let listing = document(
+            self.listing_id,
+            self.version,
+            self.published_at,
+            self.updated_at,
+            self.body.0,
+        );
+        let out = self.published_version == Some(self.version);
+        Ok(ListingView {
+            state: Some(ListingState {
+                publication: self.publication,
+                revision: self.revision,
+                closed_reason: self.closed_reason,
+                published_version: self.published_version,
+                hidden: self.hidden,
+                rejection_reason: self.rejection_reason,
+                organization_id: self.organization_id,
+                organization_kind: self.organization_kind,
+                owner_member_id: self.owner_member_id,
+            }),
+            ..self.placed.view(listing, photos, out)
+        })
+    }
+}
+
+/// `listing_id` as its lister has it, for `member` who holds it or for staff (`None`).
+///
+/// # Errors
+/// There is none, or the store refuses the read.
+pub async fn own(pool: &PgPool, listing_id: Uuid, member: Option<Uuid>) -> Answer<OwnRow> {
+    let mut sql = QueryBuilder::new("");
+    select_own(&mut sql);
+    sql.push("WHERE l.listing_id = ").push_bind(listing_id);
+    if let Some(member) = member {
+        sql.push(" AND ");
+        visible::held_by(member, &mut sql);
+    }
+    let row: Option<OwnRow> = sql.build_query_as().fetch_optional(pool).await?;
+    Ok(row.ok_or(Reason::NoSuchListing)?)
+}
+
+/// `listing_id` as the public has it, when `reader` sees it.
+///
+/// # Errors
+/// They do not, or the store refuses the read.
+pub async fn public(pool: &PgPool, listing_id: Uuid, reader: Option<Uuid>) -> Answer<PublicRow> {
+    let mut sql = QueryBuilder::new("");
+    select_public(&mut sql);
+    sql.push("WHERE l.listing_id = ")
+        .push_bind(listing_id)
+        .push(" AND ");
+    visible::to(reader, visible::OUT, &mut sql);
+    let row: Option<PublicRow> = sql.build_query_as().fetch_optional(pool).await?;
+    Ok(row.ok_or(Reason::NoSuchListing)?)
+}
+
+/// 무엇으로 볼까.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum View {
+    /// 내 매물로: 고치는 중인 것과 지금 어디까지 왔는지까지.
+    Mine,
+}
+
+/// 매물 하나를 어떻게 볼까.
+#[derive(Clone, Copy, Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct Viewed {
+    /// 없으면 공개된 것. `mine` 이면 내가(내 사무소나 사업자가) 올린 매물의 가장 새 판.
+    #[param(inline)]
+    view: Option<View>,
+}
+
+/// An answer of the listing's newest version, which a write names back in `If-Match`.
+pub(crate) fn tagged(version: i32, view: ListingView) -> Response {
+    let mut response = Json(view).into_response();
+    let headers = response.headers_mut();
+    if let Ok(tag) = HeaderValue::from_str(&format!("\"{version}\"")) {
+        headers.insert(ETAG, tag);
+    }
+    headers.insert(CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    response
+}
+
+/// 매물 하나. 부른 사람이 볼 수 있는 것만 답하고, 나머지는 없는 것과 같다.
+#[utoipa::path(
+    get,
+    path = "/v1/listings/{listing_id}",
+    operation_id = "listing",
+    params(("listing_id" = Uuid, Path, description = "매물."), Viewed),
+    responses((status = 200, description = "매물. `view=mine` 의 `ETag` 를 고칠 때 `If-Match` 로 보낸다.", body = ListingView))
+)]
+pub(crate) async fn one(
+    Shared(state): Shared<AppState>,
+    caller: Caller<GuestOrMember>,
+    Path(listing_id): Path<Uuid>,
+    Query(Viewed { view }): Query<Viewed>,
+) -> Answer<Response> {
+    let reader = caller.member.as_ref().map(|member| member.member_id);
+    if view == Some(View::Mine) {
+        let member = reader.ok_or(Reason::NotAMember)?;
+        let row = own(&state.pool, listing_id, Some(member)).await?;
+        return Ok(tagged(row.version, row.view(&state, usize::MAX).await?));
+    }
+    let row = public(&state.pool, listing_id, reader).await?;
+    Ok(Json(row.view(&state, usize::MAX).await?).into_response())
+}
