@@ -54,21 +54,20 @@ export function decisionRequest(item: ReviewItem, outcome: Outcome, chosen: stri
 }
 
 /** What a decision does, in the words of the item's kind. */
-function effectsOf(item: ReviewItem, outcome: Outcome, chosen: string): string[] {
-  const subject = formatCode(item.kind, item.subject_code);
+function effectsOf(item: ReviewItem, outcome: Outcome): string[] {
   const again = "다시 결정하면 나중 것을 따릅니다. 앞의 결정도 기록에 남습니다.";
   if (outcome === "unsure") return ["모르겠다고 적습니다. 이어진 번호는 바뀌지 않습니다.", again];
   if (outcome === "escalate") return ["조정자가 정하도록 넘깁니다. 이어진 번호는 바뀌지 않습니다.", again];
   if (item.kind === "legal_dong")
     return [
       outcome === "link"
-        ? `옛 코드 ${subject}의 새 코드를 ${chosen}(으)로 정합니다. 그 동의 필지 번호가 함께 이어집니다.`
+        ? "위의 새 코드를 이 옛 코드의 짝으로 정합니다. 그 동의 필지 번호가 함께 이어집니다."
         : "후보 가운데 새 코드가 없다고 적습니다.",
       again,
     ];
   return [
     outcome === "link"
-      ? `이 땅의 옛 번호를 ${formatCode("parcel", chosen)}(으)로 적습니다. 옛 번호의 자료가 이 땅의 이력으로 이어집니다.`
+      ? "위의 옛 번호를 이 땅의 것으로 적습니다. 옛 번호의 자료가 이 땅의 이력으로 이어집니다."
       : "이 땅에는 옛 번호가 없다고 적습니다.",
     again,
   ];
@@ -259,13 +258,13 @@ function DecideAction({
   return (
     <ConfirmAction
       label={label}
-      title={`「${label}」(으)로 적을까요?`}
+      title={`「${label}」, 이대로 적을까요?`}
       now={[
         ["대상", [formatCode(item.kind, item.subject_code), item.legal_dong?.name].filter(Boolean).join(" ")],
         outcome === "link" && [item.kind === "legal_dong" ? "새 코드" : "옛 번호", formatCode(item.kind, chosen)],
       ]}
       effects={[
-        ...effectsOf(item, outcome, chosen),
+        ...effectsOf(item, outcome),
         <Approval key="approval" client={client} item={item} body={decisionRequest(item, outcome, chosen, undefined, "")} />,
       ]}
       memo="메모"

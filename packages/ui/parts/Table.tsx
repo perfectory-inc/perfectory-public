@@ -88,7 +88,7 @@ export function Table<Row>({ label, columns, rows, rowKey, opened, fit }: TableP
                           colSpan={columns.length}
                           className={cls("table__cell", { first: true, below: true })}
                         >
-                          {below}
+                          <div className="table__below">{below}</div>
                         </td>
                       </tr>
                     ) : null}
