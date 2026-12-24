@@ -134,9 +134,6 @@ export function DocumentListPage({ client, query }: { client: DawneerClient; que
             rows={page.data?.items}
             rowKey={(row) => row.document_id}
             columns={[
-              { title: "올린 때", nowrap: true, cell: (row) => formatTime(row.recorded_at) },
-              { title: "올린 회원", nowrap: true, cell: (row) => <MemberLink of={row} /> },
-              { title: "서류 종류", nowrap: true, cell: (row) => KIND_LABEL[row.kind] },
               {
                 title: "상태",
                 cell: (row) => {
@@ -144,6 +141,9 @@ export function DocumentListPage({ client, query }: { client: DawneerClient; que
                   return <Badge color={TONE_COLOR[tone]}>{label}</Badge>;
                 },
               },
+              { title: "올린 때", nowrap: true, cell: (row) => formatTime(row.recorded_at) },
+              { title: "올린 회원", nowrap: true, cell: (row) => <MemberLink of={row} /> },
+              { title: "서류 종류", nowrap: true, cell: (row) => KIND_LABEL[row.kind] },
               { title: "이유", wide: true, cell: whyUnread },
               {
                 title: "주민등록번호",
