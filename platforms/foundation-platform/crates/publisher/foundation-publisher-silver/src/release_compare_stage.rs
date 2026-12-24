@@ -14,7 +14,9 @@ use std::path::Path;
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
+use foundation_publisher_core::{acceptance_gates, pipes};
 use lakehouse_domain::LakehouseTableContract;
+use serde_json::json;
 
 use crate::{
     data_go_kr_file_data_stage::{column_names, epoch, literal},
@@ -29,6 +31,8 @@ use crate::{
 /// lane's fixture output without raising it.
 pub const CODE_VERSION: &str = "1";
 
+/// The gate that holds a table whose units only gain records to them.
+pub const HISTORY_GATE: &str = "silver_history_shrink";
 const COMPARE_SQL: &str = include_str!("release_compare_stage/compare.sql");
 /// Written by the load, never by the source: comparing them would make every row look changed.
 const LOAD_COLUMNS: [&str; 3] = ["source_record_id", "source_snapshot_id", "ingested_at_utc"];
@@ -415,6 +419,93 @@ pub fn compare_bucket(
         changed_keys: u64::try_from(changed)?,
         removed_keys: u64::try_from(removed)?,
     })
+}
+
+/// What a release does to the records a table's units already hold (the unit: the row key's first
+/// column, which every bucket is cut by, so the buckets' counts add up to the table's).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, serde::Serialize)]
+pub struct HistoryChange {
+    /// Units with current rows.
+    pub units: u64,
+    /// Those the release would leave with fewer records than they hold, or none.
+    pub shrunk_units: u64,
+    /// Current keys.
+    pub records: u64,
+    /// Those the release gives another content.
+    pub rewritten_records: u64,
+}
+
+impl HistoryChange {
+    /// Adds what the bucket [`compare_bucket`] just compared does.
+    ///
+    /// # Errors
+    /// `DuckDB` fails.
+    pub fn add_bucket(
+        &mut self,
+        stage: &DuckDbParquetStage,
+        rule: &CompareRule,
+    ) -> anyhow::Result<()> {
+        let (unit, key) = (rule.key[0], rule.key.join(", "));
+        let counted: [i64; 4] = stage.connection().query_row(
+            &format!(
+                "SELECT count(*), count(*) FILTER (WHERE coalesce(s.records, 0) < c.records), \
+                 CAST(coalesce(sum(c.records), 0) AS BIGINT), \
+                 (SELECT count(*) FROM (SELECT {key} FROM rc_changed INTERSECT SELECT {key} FROM rc_current)) \
+                 FROM (SELECT {unit} AS unit, count(*) AS records FROM rc_current GROUP BY {unit}) c \
+                 LEFT JOIN (SELECT {unit} AS unit, count(*) AS records FROM rc_staged GROUP BY {unit}) s \
+                 ON s.unit IS NOT DISTINCT FROM c.unit"
+            ),
+            [],
+            |row| Ok([row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?]),
+        )?;
+        self.units += u64::try_from(counted[0])?;
+        self.shrunk_units += u64::try_from(counted[1])?;
+        self.records += u64::try_from(counted[2])?;
+        self.rewritten_records += u64::try_from(counted[3])?;
+        Ok(())
+    }
+
+    /// Refuses a release that would leave more of `table`'s units with fewer records than the gate
+    /// admits, and reports the verdict with every count as the table's check. The rewritten records
+    /// are shown, not judged.
+    ///
+    /// # Errors
+    /// The share is past the gate's bound, or the list names no bound for the table.
+    #[allow(clippy::cast_precision_loss)] // counts far below 2^52
+    pub fn check(&self, table: &str) -> anyhow::Result<()> {
+        let bound = acceptance_gates::threshold_for(HISTORY_GATE, table)?;
+        let share = |part: u64, whole: u64| part as f64 / whole.max(1) as f64;
+        let shrunk = share(self.shrunk_units, self.units);
+        let kept = bound.admits(shrunk);
+        pipes::gate_verdict(
+            HISTORY_GATE,
+            table,
+            kept,
+            [
+                ("units".to_owned(), json!(self.units)),
+                ("shrunk_units".to_owned(), json!(self.shrunk_units)),
+                ("shrunk_share".to_owned(), json!(shrunk)),
+                ("bound".to_owned(), json!(bound.to_string())),
+                ("records".to_owned(), json!(self.records)),
+                (
+                    "rewritten_records".to_owned(),
+                    json!(self.rewritten_records),
+                ),
+                (
+                    "rewritten_share".to_owned(),
+                    json!(share(self.rewritten_records, self.records)),
+                ),
+            ],
+        )?;
+        ensure!(
+            kept,
+            "refusing the release of {table}: it would leave {} of {} units with fewer records than \
+             they hold (the acceptance gate {HISTORY_GATE} admits a share {bound})",
+            self.shrunk_units,
+            self.units
+        );
+        Ok(())
+    }
 }
 
 /// A lane's `compare.geometry_tolerance`: a key whose only differing content is the geometry's

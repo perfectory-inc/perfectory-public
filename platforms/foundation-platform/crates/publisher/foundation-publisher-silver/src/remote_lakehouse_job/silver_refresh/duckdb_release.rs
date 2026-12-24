@@ -22,10 +22,10 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
-use foundation_publisher_core::code_change;
 use foundation_publisher_core::lakehouse_data_commit::{
     AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile, Unkept,
 };
+use foundation_publisher_core::{acceptance_gates, code_change};
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
 };
@@ -41,7 +41,8 @@ use crate::{
     },
     release_compare_stage::{
         buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text,
-        release_relation, tolerate, BucketChanges, CompareRule, GeometryTolerance, Stamp,
+        release_relation, tolerate, BucketChanges, CompareRule, GeometryTolerance, HistoryChange,
+        Stamp, HISTORY_GATE,
     },
     row_account_count::{release_account, Replaces},
 };
@@ -78,6 +79,8 @@ pub struct ReleaseAppend {
     pub removed_keys: u64,
     /// Changed keys the lane's geometry tolerance kept unchanged.
     pub tolerated_keys: u64,
+    /// What the release does to the records the table's units hold, for a table [`HISTORY_GATE`] names.
+    pub history: Option<HistoryChange>,
     /// The files the commit added.
     pub staged_files: usize,
     /// Their bytes.
@@ -417,6 +420,7 @@ pub async fn append_release(
         changed_key_rows: 0,
         removed_keys: 0,
         tolerated_keys: 0,
+        history: None,
         staged_files: 0,
         staged_bytes: 0,
         copy_seconds: 0.0,
@@ -558,6 +562,8 @@ pub async fn append_release(
         .transpose()?;
     let hash_buckets = key_buckets(table_contract, &rule);
     let mut gathered = false;
+    let mut history_change =
+        acceptance_gates::judges(HISTORY_GATE, table.as_str())?.then(HistoryChange::default);
     for (index, bucket) in every.iter().enumerate() {
         let in_bucket = bucket.predicate(rule.key[0], length);
         let found = compare_bucket(
@@ -569,6 +575,9 @@ pub async fn append_release(
             &in_bucket,
             stamp,
         )?;
+        if let Some(change) = &mut history_change {
+            change.add_bucket(&stage, &rule)?;
+        }
         let tolerated = match &tolerance {
             Some(tolerance) => tolerate(
                 &stage,
@@ -614,6 +623,10 @@ pub async fn append_release(
         )?;
         files.extend(staged);
     }
+    if let Some(change) = &history_change {
+        change.check(table.as_str())?;
+    }
+    report.history = history_change;
     if let (Some(buckets), true) = (hash_buckets, gathered) {
         files = stage.write_bucketed(
             &shape,
