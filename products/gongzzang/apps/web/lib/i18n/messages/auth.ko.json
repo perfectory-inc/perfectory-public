@@ -33,6 +33,11 @@
       "brokerageLink": "중개사 인증",
       "consentsLink": "동의 관리"
     },
+    "busy": {
+      "title": "잠시 뒤 다시 해 주세요",
+      "description": "짧은 시간에 요청이 많이 들어왔어요. 1분쯤 뒤에 다시 하면 돼요.",
+      "retry": "다시 하기"
+    },
     "forbidden": {
       "title": "접근 권한이 없어요",
       "description": "이 페이지를 보려면 권한이 필요해요. 관리자에게 문의해 주세요."

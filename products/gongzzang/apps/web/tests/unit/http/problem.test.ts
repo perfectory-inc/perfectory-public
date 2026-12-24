@@ -24,6 +24,6 @@ describe("ProblemDetails (RFC 7807)", () => {
     const p = problem({ type: "auth/x", title: "t", status: 401 });
     const r = p.toResponse();
     expect(r.status).toBe(401);
-    expect(r.headers.get("content-type")).toBe("application/problem+json");
+    expect(r.headers.get("content-type")).toBe("application/problem+json; charset=utf-8");
   });
 });

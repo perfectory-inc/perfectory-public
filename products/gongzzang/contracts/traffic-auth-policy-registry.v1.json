@@ -115,7 +115,7 @@
       "rate_policy": {
         "key_prefix": "auth:login",
         "key_strategy": "client_ip",
-        "limit": 5,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "auth/too-many-requests"
       }
@@ -128,7 +128,7 @@
       "rate_policy": {
         "key_prefix": "auth:callback",
         "key_strategy": "client_ip",
-        "limit": 10,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "auth/too-many-requests"
       }
@@ -141,7 +141,7 @@
       "rate_policy": {
         "key_prefix": "auth:refresh",
         "key_strategy": "session_or_anon",
-        "limit": 30,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "auth/too-many-requests"
       }
@@ -154,7 +154,7 @@
       "rate_policy": {
         "key_prefix": "auth:logout",
         "key_strategy": "client_ip",
-        "limit": 30,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "auth/too-many-requests"
       }
@@ -167,7 +167,7 @@
       "rate_policy": {
         "key_prefix": "auth:sign-in",
         "key_strategy": "client_ip",
-        "limit": 10,
+        "limit": 30,
         "window_seconds": 60,
         "problem_type": "auth/too-many-requests"
       }
@@ -180,7 +180,7 @@
       "rate_policy": {
         "key_prefix": "auth:sign-in-idp",
         "key_strategy": "client_ip",
-        "limit": 10,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "auth/too-many-requests"
       }
@@ -193,7 +193,7 @@
       "rate_policy": {
         "key_prefix": "auth:sign-in-idp-done",
         "key_strategy": "client_ip",
-        "limit": 10,
+        "limit": 300,
         "window_seconds": 60,
         "problem_type": "auth/too-many-requests"
       }

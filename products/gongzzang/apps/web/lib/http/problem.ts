@@ -37,7 +37,7 @@ export class ProblemDetails {
   toResponse(): Response {
     return new Response(JSON.stringify(this.toJSON()), {
       status: this.status,
-      headers: { "content-type": "application/problem+json" },
+      headers: { "content-type": "application/problem+json; charset=utf-8" },
     });
   }
 }

@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
       type: "auth/session-expired",
       title: t("expiredTitle"),
       status: 401,
-      instance: req.url,
+      instance: req.nextUrl.pathname,
     }).toResponse();
   }
   return NextResponse.json({ ok: true });

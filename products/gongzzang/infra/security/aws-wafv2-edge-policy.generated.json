@@ -31,7 +31,7 @@
       "source_policy_id": "gongzzang.auth.login",
       "priority": 1020,
       "aggregate_key_type": "IP",
-      "limit_per_5m": 25,
+      "limit_per_5m": 1500,
       "match": {
         "path_match": "EXACT",
         "methods": ["POST"],
@@ -43,7 +43,7 @@
       "source_policy_id": "gongzzang.auth.callback",
       "priority": 1030,
       "aggregate_key_type": "IP",
-      "limit_per_5m": 50,
+      "limit_per_5m": 1500,
       "match": {
         "path_match": "EXACT",
         "methods": ["GET"],
@@ -55,7 +55,7 @@
       "source_policy_id": "gongzzang.auth.logout",
       "priority": 1040,
       "aggregate_key_type": "IP",
-      "limit_per_5m": 150,
+      "limit_per_5m": 1500,
       "match": {
         "path_match": "EXACT",
         "methods": ["POST", "GET"],
@@ -67,7 +67,7 @@
       "source_policy_id": "gongzzang.auth.sign_in",
       "priority": 1050,
       "aggregate_key_type": "IP",
-      "limit_per_5m": 50,
+      "limit_per_5m": 150,
       "match": {
         "path_match": "EXACT",
         "methods": ["POST"],
@@ -79,7 +79,7 @@
       "source_policy_id": "gongzzang.auth.sign_in_idp",
       "priority": 1060,
       "aggregate_key_type": "IP",
-      "limit_per_5m": 50,
+      "limit_per_5m": 1500,
       "match": {
         "path_match": "EXACT",
         "methods": ["POST"],
@@ -91,7 +91,7 @@
       "source_policy_id": "gongzzang.auth.sign_in_idp_done",
       "priority": 1070,
       "aggregate_key_type": "IP",
-      "limit_per_5m": 50,
+      "limit_per_5m": 1500,
       "match": {
         "path_match": "EXACT",
         "methods": ["GET"],

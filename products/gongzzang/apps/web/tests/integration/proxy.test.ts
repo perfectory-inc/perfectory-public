@@ -2,6 +2,7 @@
 
 import { NextRequest } from "next/server";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { GENERATED_AUTH_RATE_ROUTE_POLICIES } from "@/lib/policies/traffic-auth-policy.generated";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { __resetDbForTest } from "@/lib/session/db";
 import { createSession } from "@/lib/session/store";
@@ -75,19 +76,16 @@ describe("proxy", () => {
   });
 
   it("rate limits /api/auth/login", async () => {
-    for (let i = 0; i < 5; i++) {
-      const req = new NextRequest("http://localhost:3000/api/auth/login", {
-        method: "POST",
-        headers: { "x-forwarded-for": "1.2.3.4" },
-      });
-      const r = await proxy(req);
-      expect(r.status).not.toBe(429);
-    }
-    const req = new NextRequest("http://localhost:3000/api/auth/login", {
-      method: "POST",
-      headers: { "x-forwarded-for": "1.2.3.4" },
-    });
-    const r = await proxy(req);
-    expect(r.status).toBe(429);
+    const limit = GENERATED_AUTH_RATE_ROUTE_POLICIES.find((p) => p.pathSource === "API.auth.login")
+      ?.rate.limit;
+    const post = () =>
+      proxy(
+        new NextRequest("http://localhost:3000/api/auth/login", {
+          method: "POST",
+          headers: { "x-forwarded-for": "1.2.3.4" },
+        }),
+      );
+    for (let i = 0; i < Number(limit); i++) expect((await post()).status).not.toBe(429);
+    expect((await post()).status).toBe(429);
   });
 });
