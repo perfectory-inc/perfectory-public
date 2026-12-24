@@ -1,6 +1,6 @@
 // What the report screens say: the listing contract's reasons and decisions (x-listing.report) in its words, as
 // scripts/catalog/declared_definitions.py writes them into listing-report.json.
-import type { ListingReport, ReportDecision, ReviewReport } from "../api/client";
+import { ApiError, type ListingReport, type ReportDecision, type ReviewReport } from "../api/client";
 import vocabulary from "./listing-report.json";
 
 type Restrict = (typeof vocabulary.decisions)[number] & { days?: number[] };
@@ -34,16 +34,11 @@ export function decisionRequest(
   };
 }
 
-/** Whether the reviewer has written what `decision` needs: every decision but dismiss needs a note. */
-export function decisionReady(decision: ReportDecision["decision"], note: string): boolean {
-  return decision === "dismiss" || note.trim() !== "";
-}
-
 /** What a refused report call means to the reviewer, by the listing API's status. */
-export function reportRefusal(status: number, fallback: string): string {
-  switch (status) {
+export function reportRefusal(error: Error): string {
+  switch (error instanceof ApiError ? error.status : 0) {
     case 403:
-      return "검토자 역할(Operator·Admin)이 없습니다.";
+      return "신고를 처리할 권한이 없습니다. 관리자에게 권한을 받아 주세요.";
     case 404:
       return "신고가 없습니다.";
     case 409:
@@ -51,9 +46,9 @@ export function reportRefusal(status: number, fallback: string): string {
     case 422:
       return "결정에 필요한 메모나 기간이 빠졌습니다.";
     case 503:
-      return "매물 API 가 저장소에 닿지 못했습니다. 잠시 뒤 다시 해 주세요.";
+      return "매물 서비스가 답하지 않았습니다. 잠시 뒤 다시 해 주세요.";
     default:
-      return fallback;
+      return error.message;
   }
 }
 
@@ -76,18 +71,18 @@ export function decisionEffects(
 ): string[] {
   const once = "결정은 한 번만 하고 바꿀 수 없습니다.";
   if (decision === "dismiss")
-    return ["매물과 소유자에게 바뀌는 것이 없습니다.", "신고한 회원에게만 처리됐다는 알림이 갑니다.", once];
+    return ["매물과 매물을 올린 회원에게 바뀌는 것이 없습니다.", "신고한 회원에게만 처리됐다는 알림이 갑니다.", once];
   const what = {
     take_down: takeDown(status),
     warn: "매물은 그대로 보입니다.",
-    restrict: `소유자와, 이 매물을 올린 사무소나 사업자가 ${days}일 동안 새 매물을 올리지 못합니다. 이미 올린 매물은 그대로 보입니다.`,
+    restrict: `매물을 올린 회원과, 그 사무소나 사업자가 ${days}일 동안 새 매물을 올리지 못합니다. 이미 올린 매물은 그대로 보입니다.`,
   }[decision];
   const told = {
     take_down: "매물이 내려갔다",
     warn: "경고를 받았다",
     restrict: "게시가 제한됐다",
   }[decision];
-  return [what, `신고한 회원에게 처리됐다는 알림이, 소유자에게 ${told}는 알림이 갑니다.`, once];
+  return [what, `신고한 회원에게 처리됐다는 알림이, 매물을 올린 회원에게 ${told}는 알림이 갑니다.`, once];
 }
 
 /** What a decision came to, read from the service's answer: a take-down that closed nothing says so. */

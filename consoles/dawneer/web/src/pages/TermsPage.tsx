@@ -75,7 +75,6 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
         decision,
       }),
     onSuccess: settled,
-    onError: (e) => setNotice(message(e)),
   });
   const statuses = versions.data ? termsStatuses(versions.data, koreaToday()) : new Map<string, TermsStatus>();
   const inEffect = (kind: ConsentTerms["kind"]) =>
@@ -190,9 +189,10 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
                               "승인한 판은 고치거나 거둘 수 없습니다. 바꾸려면 새 초안을 씁니다.",
                               <Changes key="changes" before={inEffect(draft.version.kind)} after={draft.version} />,
                             ]}
-                            className="text-green-700 hover:underline disabled:opacity-50"
+                            size="s"
+                            refusal={message}
                             disabled={busy || !versions.data}
-                            onConfirm={() => decide.mutate({ draft, decision: "approved" })}
+                            onConfirm={() => decide.mutateAsync({ draft, decision: "approved" })}
                           />
                           <ConfirmAction
                             label="철회"
@@ -202,9 +202,11 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
                               "이 초안이 끝나고 되돌릴 수 없습니다. 다시 하려면 새 초안을 씁니다.",
                               "회원에게 보이는 판은 바뀌지 않습니다.",
                             ]}
-                            className="text-red-700 hover:underline disabled:opacity-50"
+                            size="s"
+                            danger
+                            refusal={message}
                             disabled={busy}
-                            onConfirm={() => decide.mutate({ draft, decision: "withdrawn" })}
+                            onConfirm={() => decide.mutateAsync({ draft, decision: "withdrawn" })}
                           />
                         </>
                       )}

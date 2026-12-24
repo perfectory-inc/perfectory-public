@@ -1,445 +1,341 @@
+/** @jsxImportSource @perfectory/ui */
+import { formatTime } from "@perfectory/korean";
+import {
+  Badge,
+  Button,
+  Card,
+  SegmentedControl,
+  Skeleton,
+  Stack,
+  Table,
+  Text,
+  TextField,
+} from "@perfectory/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type {
-	DawneerClient,
-	StaffMembership,
-	StaffPlacement,
-} from "../api/client";
+import type { DawneerClient, StaffMembership, StaffPlacement } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { Badge, When } from "../components/OperationsTables";
 import {
-	ENDED_LABEL,
-	KIND_LABEL,
-	ROLE_LABEL,
-	registrationNumber,
-	STANDING,
-	staffRefusal,
-	VERIFIED_LABEL,
+  ENDED_LABEL,
+  KIND_LABEL,
+  ROLE_LABEL,
+  registrationNumber,
+  STANDING,
+  staffRefusal,
+  VERIFIED_LABEL,
 } from "../lib/claims";
+import { shortId, TONE_COLOR } from "../lib/documents";
+import { Failed } from "../parts/Failed";
 import { DocumentCard, MemberLink } from "./DocumentCard";
 import { MemberTabs } from "./MemberTabs";
 
-const CARD = "space-y-3 rounded-lg bg-white p-4 text-sm shadow-sm";
-const INPUT = "mt-1 block w-full rounded border border-slate-300 p-1.5";
-const TD = "py-2 pr-3 align-top";
-const MEMO = "메모 (필수, 확인한 서류와 이유. 개인정보는 적지 마세요)";
+const MEMO = { memo: "메모", memoHelp: "확인한 서류와 이유를 적습니다. 직원만 봅니다. 개인정보는 적지 마세요." };
 
 /** A member's places in offices and businesses, which staff end, put back and add on the documents they checked. */
 export function MemberPage({
-	client,
-	opened,
+  client,
+  opened,
 }: {
-	client: DawneerClient;
-	/** The member a link names. */
-	opened: string | null;
+  client: DawneerClient;
+  /** The member a link names. */
+  opened: string | null;
 }) {
-	const [phone, setPhone] = useState("");
-	const lookup = useMutation({
-		mutationFn: () => client.staffLookupMember(phone.trim()),
-		onSuccess: (found) => {
-			const [only, ...others] = found;
-			if (only && others.length === 0)
-				window.location.hash = `/members/${only.member_id}`;
-		},
-	});
-	return (
-		<section className="space-y-4">
-			<MemberTabs current="members" />
-			<form
-				className="flex flex-wrap items-end gap-2 rounded-lg bg-white p-4 text-sm shadow-sm"
-				onSubmit={(event) => {
-					event.preventDefault();
-					lookup.mutate();
-				}}
-			>
-				<label className="block">
-					<span className="text-slate-500">회원의 휴대전화 번호</span>
-					<input
-						className="mt-1 block rounded border border-slate-300 p-1.5"
-						inputMode="tel"
-						value={phone}
-						onChange={(event) => setPhone(event.target.value)}
-					/>
-				</label>
-				<button
-					type="submit"
-					disabled={!phone.trim() || lookup.isPending}
-					className="rounded bg-slate-900 px-4 py-1.5 text-white disabled:opacity-40"
-				>
-					회원 찾기
-				</button>
-				{lookup.isError && (
-					<p role="alert" className="text-red-700">
-						{staffRefusal(lookup.error)}
-					</p>
-				)}
-				{lookup.data?.length === 0 && (
-					<p className="text-slate-500">그 번호의 회원이 없습니다.</p>
-				)}
-				{lookup.data && lookup.data.length > 1 && (
-					<ul className="flex flex-wrap gap-2">
-						{lookup.data.map((found) => (
-							<li key={found.member_id}>
-								<MemberLink of={found} />
-							</li>
-						))}
-					</ul>
-				)}
-			</form>
-			{opened && <OneMember key={opened} client={client} memberId={opened} />}
-		</section>
-	);
+  const [phone, setPhone] = useState("");
+  const lookup = useMutation({
+    mutationFn: () => client.staffLookupMember(phone.trim()),
+    onSuccess: (found) => {
+      const [only, ...others] = found;
+      if (only && others.length === 0) window.location.hash = `/members/${only.member_id}`;
+    },
+  });
+  return (
+    <Stack as="section" gap="16">
+      <MemberTabs current="members" />
+      <Card>
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            lookup.mutate();
+          }}
+        >
+          <Stack row wrap gap="8" align="end">
+            <TextField label="회원의 휴대전화 번호" inputMode="tel" value={phone} onChange={setPhone} />
+            <Button type="submit" disabled={!phone.trim()} loading={lookup.isPending}>
+              회원 찾기
+            </Button>
+          </Stack>
+        </form>
+        {lookup.isError && (
+          <Text as="p" typography="body-small" color="danger" role="alert">
+            {staffRefusal(lookup.error)}
+          </Text>
+        )}
+        {lookup.data?.length === 0 && (
+          <Text as="p" typography="body-small" color="tertiary" role="status">
+            그 번호의 회원이 없습니다.
+          </Text>
+        )}
+        {lookup.data && lookup.data.length > 1 && (
+          <Text typography="body-small">
+            <Stack as="ul" row wrap gap="12">
+              {lookup.data.map((found) => (
+                <li key={found.member_id}>
+                  <MemberLink of={found} />
+                </li>
+              ))}
+            </Stack>
+          </Text>
+        )}
+      </Card>
+      {opened && <OneMember key={opened} client={client} memberId={opened} />}
+    </Stack>
+  );
 }
 
-function OneMember({
-	client,
-	memberId,
-}: {
-	client: DawneerClient;
-	memberId: string;
-}) {
-	const queries = useQueryClient();
-	const [done, setDone] = useState<string | null>(null);
-	const key = ["staff-memberships", memberId];
-	const places = useQuery({
-		queryKey: key,
-		queryFn: () => client.staffMemberships(memberId),
-		// Every read is one audit event.
-		refetchOnReconnect: false,
-		gcTime: 0,
-	});
-	const settled = {
-		onMutate: () => setDone(null),
-		onSettled: () => void queries.invalidateQueries({ queryKey: key }),
-	};
-	const place = useMutation({
-		...settled,
-		mutationFn: (placement: StaffPlacement) =>
-			client.staffPlaceMember(memberId, placement),
-		onSuccess: () => setDone("소속으로 넣었습니다."),
-	});
-	const end = useMutation({
-		...settled,
-		mutationFn: (ended: { organizationId: string; note: string }) =>
-			client.staffEndMembership(memberId, ended.organizationId, ended.note),
-		onSuccess: () => setDone("소속을 끝냈습니다."),
-	});
-	const busy = place.isPending || end.isPending;
-	const failed = place.error ?? end.error;
-	return (
-		<>
-			<div className={CARD}>
-				<h2 className="font-semibold">
-					{places.data ? (places.data.member_name ?? "이름 모름") : "회원"}{" "}
-					<span className="font-mono text-xs font-normal text-slate-500">
-						{memberId}
-					</span>
-				</h2>
-				{places.isPending && <p className="text-slate-500">불러오는 중…</p>}
-				{places.isError && (
-					<p role="alert" className="text-red-700">
-						{staffRefusal(places.error)}
-					</p>
-				)}
-				{places.data?.memberships.length === 0 && (
-					<p className="text-slate-500">소속된 곳이 없습니다.</p>
-				)}
-				{places.data && places.data.memberships.length > 0 && (
-					<table className="w-full text-left">
-						<thead className="text-slate-500">
-							<tr>
-								<th className={`${TD} font-medium`}>곳</th>
-								<th className={`${TD} font-medium`}>역할</th>
-								<th className={`${TD} font-medium`}>확인</th>
-								<th className={`${TD} font-medium`}>들어온 때</th>
-								<th className={`${TD} font-medium`}>끝난 때</th>
-								<th className={TD} />
-							</tr>
-						</thead>
-						<tbody>
-							{places.data.memberships.map((one) => (
-								<Place
-									key={`${one.organization.organization_id}-${one.joined_at}`}
-									of={one}
-									busy={busy}
-									onEnd={(note) =>
-										end.mutate({
-											organizationId: one.organization.organization_id,
-											note,
-										})
-									}
-									onReturn={(note) =>
-										place.mutate({
-											kind: one.organization.kind,
-											sigungu_code: one.organization.sigungu_code,
-											registration_number: one.organization.registration_number,
-											role: one.role,
-											note,
-										})
-									}
-								/>
-							))}
-						</tbody>
-					</table>
-				)}
-				{done && <p role="status">{done}</p>}
-				{failed && !busy && !done && (
-					<p role="alert" className="text-red-700">
-						{staffRefusal(failed)}
-					</p>
-				)}
-			</div>
-			<NewPlace busy={busy} onPlace={(placement) => place.mutate(placement)} />
-			<MemberDocuments client={client} memberId={memberId} />
-		</>
-	);
+function OneMember({ client, memberId }: { client: DawneerClient; memberId: string }) {
+  const queries = useQueryClient();
+  const [done, setDone] = useState<string | null>(null);
+  const key = ["staff-memberships", memberId];
+  const places = useQuery({
+    queryKey: key,
+    queryFn: () => client.staffMemberships(memberId),
+    // Every read is one audit event.
+    refetchOnReconnect: false,
+    gcTime: 0,
+  });
+  /** Does the act and reads the places again, whether it was taken or refused: a refusal says they moved. */
+  const act = async (moved: Promise<unknown>, said: string) => {
+    setDone(null);
+    try {
+      await moved;
+      setDone(said);
+    } finally {
+      void queries.invalidateQueries({ queryKey: key });
+    }
+  };
+  const place = (placement: StaffPlacement) => act(client.staffPlaceMember(memberId, placement), "소속으로 넣었습니다.");
+  const end = (organizationId: string, note: string) =>
+    act(client.staffEndMembership(memberId, organizationId, note), "소속을 끝냈습니다.");
+  if (places.isError)
+    return <Failed title="회원의 소속을 불러오지 못했습니다" why={staffRefusal(places.error)} query={places} />;
+  return (
+    <>
+      <Card>
+        <Stack row wrap between gap="8">
+          <Text as="h2" typography="title-small" title={memberId}>
+            {places.data ? (places.data.member_name ?? "이름 모름") : <Skeleton />}{" "}
+            <Text typography="caption" color="tertiary">
+              {shortId(memberId)}
+            </Text>
+          </Text>
+          <NewPlace onPlace={place} />
+        </Stack>
+        {done && (
+          <Text as="p" typography="body-small" color="positive" role="status">
+            {done}
+          </Text>
+        )}
+        {places.data?.memberships.length === 0 ? (
+          <Text as="p" typography="body-small" color="tertiary">
+            소속된 곳이 없습니다.
+          </Text>
+        ) : (
+          <Table
+            label="회원의 소속"
+            rows={places.data?.memberships}
+            rowKey={(one) => `${one.organization.organization_id}-${one.joined_at}`}
+            columns={[
+              {
+                title: "소속",
+                cell: (one) =>
+                  one.active ? (
+                    <Badge color="green">지금 소속</Badge>
+                  ) : (
+                    <Stack gap="4" align="start">
+                      <Badge>끝남</Badge>
+                      {one.ended_reason && <Text color="tertiary">{ENDED_LABEL[one.ended_reason]}</Text>}
+                    </Stack>
+                  ),
+              },
+              { title: "이름", rowHeader: true, wide: true, cell: (one) => <Organization of={one.organization} /> },
+              { title: "역할", nowrap: true, cell: (one) => ROLE_LABEL[one.role] },
+              { title: "확인한 방법", nowrap: true, cell: (one) => VERIFIED_LABEL[one.verified_through] },
+              { title: "들어온 때", nowrap: true, cell: (one) => formatTime(one.joined_at) },
+              { title: "끝난 때", nowrap: true, cell: (one) => one.ended_at && formatTime(one.ended_at) },
+              {
+                title: "할 일",
+                untitled: true,
+                nowrap: true,
+                cell: (one) => <EndOrReturn of={one} onEnd={end} onReturn={place} />,
+              },
+            ]}
+          />
+        )}
+      </Card>
+      <MemberDocuments client={client} memberId={memberId} />
+    </>
+  );
 }
 
-function Place({
-	of: { organization, role, active, ended_at, ended_reason, ...place },
-	busy,
-	onEnd,
-	onReturn,
+function Organization({ of }: { of: StaffMembership["organization"] }) {
+  const [tone, standing] = STANDING[of.standing];
+  return (
+    <Stack gap="4">
+      <Stack row wrap gap="4">
+        {of.name ?? "이름 모름"}
+        <Badge color={TONE_COLOR[tone]}>{standing}</Badge>
+      </Stack>
+      <Text color="tertiary">
+        {KIND_LABEL[of.kind]}
+        {of.sigungu_code && ` ${of.sigungu_code}`} · {registrationNumber(of.kind, of.registration_number)}
+      </Text>
+    </Stack>
+  );
+}
+
+function EndOrReturn({
+  of: { organization, role, active },
+  onEnd,
+  onReturn,
 }: {
-	of: StaffMembership;
-	busy: boolean;
-	onEnd: (note: string) => void;
-	onReturn: (note: string) => void;
+  of: StaffMembership;
+  onEnd: (organizationId: string, note: string) => Promise<void>;
+  onReturn: (placement: StaffPlacement) => Promise<void>;
 }) {
-	const number = registrationNumber(
-		organization.kind,
-		organization.registration_number,
-	);
-	const name = organization.name ?? KIND_LABEL[organization.kind];
-	const [tone, standing] = STANDING[organization.standing];
-	const now: [string, string][] = [
-		["곳", `${name} · ${number}`],
-		["역할", ROLE_LABEL[role]],
-	];
-	return (
-		<tr className="border-t border-slate-100">
-			<td className={TD}>
-				{name} <Badge tone={tone}>{standing}</Badge>
-				<span className="block font-mono text-slate-500">
-					{KIND_LABEL[organization.kind]}
-					{organization.sigungu_code && ` ${organization.sigungu_code}`} ·{" "}
-					{number}
-				</span>
-			</td>
-			<td className={TD}>{ROLE_LABEL[role]}</td>
-			<td className={TD}>{VERIFIED_LABEL[place.verified_through]}</td>
-			<td className={TD}>
-				<When iso={place.joined_at} />
-			</td>
-			<td className={TD}>
-				{active ? (
-					<Badge tone="ok">지금 소속</Badge>
-				) : (
-					<>
-						<When iso={ended_at} />
-						{ended_reason && (
-							<span className="block text-slate-500">
-								{ENDED_LABEL[ended_reason]}
-							</span>
-						)}
-					</>
-				)}
-			</td>
-			<td className={`${TD} text-right`}>
-				{active ? (
-					<ConfirmAction
-						label="끝내기"
-						title="소속 끝내기"
-						now={now}
-						effects={[
-							"이곳의 매물과 문의를 다루는 일을 바로 못 하게 됩니다.",
-							"이 회원이 올린 매물은 내려가지 않고 이곳에 남습니다.",
-							"되돌리려면 이 줄에서 되돌리기를 누릅니다.",
-						]}
-						memo={MEMO}
-						disabled={busy}
-						onConfirm={onEnd}
-						className="rounded border border-red-300 px-2 py-0.5 text-red-700 disabled:opacity-40"
-					/>
-				) : (
-					<ConfirmAction
-						label="되돌리기"
-						title="끝난 소속 되돌리기"
-						now={now}
-						effects={[
-							"회원이 같은 역할로 다시 소속됩니다.",
-							"그 사이 들어온 다른 대표는 그대로입니다.",
-						]}
-						memo={MEMO}
-						disabled={busy}
-						onConfirm={onReturn}
-						className="rounded border border-slate-300 px-2 py-0.5 disabled:opacity-40"
-					/>
-				)}
-			</td>
-		</tr>
-	);
+  const { kind, sigungu_code, registration_number } = organization;
+  const shared = {
+    ...MEMO,
+    size: "s",
+    now: [
+      ["소속", `${organization.name ?? KIND_LABEL[kind]} · ${registrationNumber(kind, registration_number)}`],
+      ["역할", ROLE_LABEL[role]],
+    ] as [string, string][],
+    refusal: staffRefusal,
+  } as const;
+  return active ? (
+    <ConfirmAction
+      key="end"
+      {...shared}
+      danger
+      label="끝내기"
+      title="이 소속을 끝낼까요?"
+      effects={[
+        "이곳의 매물과 문의를 다루는 일을 바로 못 하게 됩니다.",
+        "이 회원이 올린 매물은 내려가지 않고 이곳에 남습니다.",
+        "되돌리려면 이 줄에서 되돌리기를 누릅니다.",
+      ]}
+      onConfirm={(note) => onEnd(organization.organization_id, note)}
+    />
+  ) : (
+    <ConfirmAction
+      key="return"
+      {...shared}
+      label="되돌리기"
+      title="끝난 소속을 되돌릴까요?"
+      effects={["회원이 같은 역할로 다시 소속됩니다.", "그 사이 들어온 다른 대표는 그대로입니다."]}
+      onConfirm={(note) => onReturn({ kind, sigungu_code, registration_number, role, note })}
+    />
+  );
 }
 
 const DIGITS = /[^0-9]/g;
+const choices = <Value extends string>(labels: Record<Value, string>) =>
+  (Object.keys(labels) as Value[]).map((value) => ({ value, label: labels[value] }));
 
-/** Puts the member in an office or a business that is not in the list above. */
-function NewPlace({
-	busy,
-	onPlace,
-}: {
-	busy: boolean;
-	onPlace: (placement: StaffPlacement) => void;
-}) {
-	const [kind, setKind] = useState<StaffPlacement["kind"]>("brokerage");
-	const [sigungu, setSigungu] = useState("");
-	const [number, setNumber] = useState("");
-	const [role, setRole] = useState<StaffPlacement["role"]>("broker");
-	const [note, setNote] = useState("");
-	const office = kind === "brokerage";
-	const written = office ? number.trim() : number.replace(DIGITS, "");
-	const named = office
-		? /^[0-9]{5}$/.test(sigungu.trim()) && written !== ""
-		: written.length === 10;
-	return (
-		<form
-			className={CARD}
-			onSubmit={(event) => {
-				event.preventDefault();
-				onPlace({
-					kind,
-					sigungu_code: office ? sigungu.trim() : null,
-					registration_number: written,
-					role: office ? role : "representative",
-					note: note.trim(),
-				});
-			}}
-		>
-			<h3 className="font-semibold">소속에 넣기</h3>
-			<p className="text-slate-500">
-				신청으로 확인되지 않는 회원을, 서류를 직접 확인하고 넣습니다.
-			</p>
-			<div className="grid gap-2 sm:grid-cols-4">
-				<label className="block">
-					<span className="text-slate-500">갈래</span>
-					<select
-						className={INPUT}
-						value={kind}
-						onChange={(event) =>
-							setKind(event.target.value as StaffPlacement["kind"])
-						}
-					>
-						{Object.entries(KIND_LABEL).map(([id, label]) => (
-							<option key={id} value={id}>
-								{label}
-							</option>
-						))}
-					</select>
-				</label>
-				{office && (
-					<label className="block">
-						<span className="text-slate-500">시군구 코드 (5자리)</span>
-						<input
-							className={`${INPUT} font-mono`}
-							inputMode="numeric"
-							maxLength={5}
-							value={sigungu}
-							onChange={(event) => setSigungu(event.target.value)}
-						/>
-					</label>
-				)}
-				<label className="block">
-					<span className="text-slate-500">
-						{office ? "중개사무소 등록번호" : "사업자등록번호 (10자리)"}
-					</span>
-					<input
-						className={`${INPUT} font-mono`}
-						maxLength={64}
-						value={number}
-						onChange={(event) => setNumber(event.target.value)}
-					/>
-				</label>
-				{office && (
-					<label className="block">
-						<span className="text-slate-500">역할</span>
-						<select
-							className={INPUT}
-							value={role}
-							onChange={(event) =>
-								setRole(event.target.value as StaffPlacement["role"])
-							}
-						>
-							{Object.entries(ROLE_LABEL).map(([id, label]) => (
-								<option key={id} value={id}>
-									{label}
-								</option>
-							))}
-						</select>
-					</label>
-				)}
-			</div>
-			<label className="block">
-				<span className="text-slate-500">{MEMO}</span>
-				<textarea
-					className={INPUT}
-					rows={3}
-					maxLength={2000}
-					value={note}
-					onChange={(event) => setNote(event.target.value)}
-				/>
-			</label>
-			<button
-				type="submit"
-				disabled={busy || !named || note.trim() === ""}
-				className="rounded bg-slate-900 px-4 py-1.5 text-white disabled:opacity-40"
-			>
-				소속으로 넣기
-			</button>
-		</form>
-	);
+/** Puts the member in an office or a business that is not in the list yet. */
+function NewPlace({ onPlace }: { onPlace: (placement: StaffPlacement) => Promise<void> }) {
+  const [kind, setKind] = useState<StaffPlacement["kind"]>("brokerage");
+  const [sigungu, setSigungu] = useState("");
+  const [number, setNumber] = useState("");
+  const [role, setRole] = useState<StaffPlacement["role"]>("broker");
+  const office = kind === "brokerage";
+  const written = office ? number.trim() : number.replace(DIGITS, "");
+  const named = office ? /^[0-9]{5}$/.test(sigungu.trim()) && written !== "" : written.length === 10;
+  return (
+    <ConfirmAction
+      {...MEMO}
+      size="s"
+      label="소속에 넣기"
+      title="회원을 소속에 넣기"
+      effects={[
+        "신청으로 확인되지 않는 회원을, 서류를 직접 확인하고 넣는 일입니다.",
+        "회원이 바로 이곳의 매물과 문의를 다룰 수 있습니다.",
+      ]}
+      incomplete={!named}
+      refusal={staffRefusal}
+      onConfirm={(note) =>
+        onPlace({
+          kind,
+          sigungu_code: office ? sigungu.trim() : null,
+          registration_number: written,
+          role: office ? role : "representative",
+          note,
+        })
+      }
+    >
+      <Stack row>
+        <SegmentedControl label="넣을 곳" value={kind} items={choices(KIND_LABEL)} onChange={setKind} />
+      </Stack>
+      {office && (
+        <>
+          <Stack row>
+            <SegmentedControl label="역할" value={role} items={choices(ROLE_LABEL)} onChange={setRole} />
+          </Stack>
+          <TextField
+            label="시군구 코드"
+            help="법정동 코드의 앞 다섯 자리"
+            inputMode="numeric"
+            required
+            maxLength={5}
+            value={sigungu}
+            onChange={setSigungu}
+          />
+        </>
+      )}
+      <TextField
+        label={office ? "중개사무소 등록번호" : "사업자등록번호"}
+        {...(office ? {} : { help: "숫자 열 자리" })}
+        required
+        maxLength={64}
+        value={number}
+        onChange={setNumber}
+      />
+    </ConfirmAction>
+  );
 }
 
 /** The member's documents, asked for only when staff open them: each look is audited and its links last minutes. */
-function MemberDocuments({
-	client,
-	memberId,
-}: {
-	client: DawneerClient;
-	memberId: string;
-}) {
-	const documents = useMutation({
-		mutationFn: () => client.staffMemberDocuments(memberId),
-	});
-	return (
-		<div className="space-y-4 text-sm">
-			<div className={CARD}>
-				<h3 className="font-semibold">올린 서류</h3>
-				<button
-					type="button"
-					disabled={documents.isPending}
-					onClick={() => documents.mutate()}
-					className="self-start underline disabled:opacity-40"
-				>
-					{documents.data ? "다시 보기" : "서류 보기"}
-				</button>
-				{documents.data?.length === 0 && (
-					<p className="text-slate-500">올린 서류가 없습니다.</p>
-				)}
-				{documents.isError && (
-					<p role="alert" className="text-red-700">
-						{staffRefusal(documents.error)}
-					</p>
-				)}
-			</div>
-			{documents.data?.map((document) => (
-				<DocumentCard
-					key={document.document_id}
-					client={client}
-					document={document}
-					onAgain={() => documents.mutate()}
-				/>
-			))}
-		</div>
-	);
+function MemberDocuments({ client, memberId }: { client: DawneerClient; memberId: string }) {
+  const documents = useMutation({ mutationFn: () => client.staffMemberDocuments(memberId) });
+  return (
+    <>
+      <Card>
+        <Text as="h2" typography="body" strong>
+          올린 서류
+        </Text>
+        <Stack row wrap gap="8">
+          <Button size="s" color="neutral" variant="weak" loading={documents.isPending} onPress={() => documents.mutate()}>
+            {documents.data ? "다시 보기" : "서류 보기"}
+          </Button>
+          <Text typography="caption" color="tertiary">
+            {documents.data?.length === 0 ? "올린 서류가 없습니다." : "열 때마다 누가 보았는지 기록이 남습니다."}
+          </Text>
+        </Stack>
+        {documents.isError && (
+          <Text as="p" typography="body-small" color="danger" role="alert">
+            {staffRefusal(documents.error)}
+          </Text>
+        )}
+      </Card>
+      {documents.data?.map((document) => (
+        <DocumentCard
+          key={document.document_id}
+          client={client}
+          document={document}
+          onAgain={() => documents.mutate()}
+        />
+      ))}
+    </>
+  );
 }
