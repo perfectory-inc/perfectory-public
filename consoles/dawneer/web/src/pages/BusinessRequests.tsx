@@ -29,6 +29,7 @@ type Evidence = StaffBusinessCertificate["evidence"][number];
 const FIELD_LABEL: Record<Evidence["field"], string> = {
 	business_no: "등록번호",
 	trade_name: "상호",
+	corp_no: "법인등록번호",
 	start_date: "개업일",
 	address: "소재지",
 	sectors: "업태",

@@ -308,7 +308,7 @@
       "additionalProperties": false,
       "required": ["field", "text", "confidence", "page", "left", "top", "width", "height"],
       "properties": {
-        "field": { "description": "칸: business_no 등록번호, trade_name 상호, start_date 개업연월일, address 소재지, sectors 업태 하나, items 종목 하나.", "enum": ["business_no", "trade_name", "start_date", "address", "sectors", "items"], "x-member": { "pii": "none" } },
+        "field": { "description": "칸: business_no 등록번호, trade_name 상호, corp_no 법인등록번호, start_date 개업연월일, address 소재지, sectors 업태 하나, items 종목 하나.", "enum": ["business_no", "trade_name", "corp_no", "start_date", "address", "sectors", "items"], "x-member": { "pii": "none" } },
         "text": { "description": "그 칸에 읽어 남긴 값(개업연월일은 YYYY-MM-DD).", "type": "string", "x-member": { "pii": "none" } },
         "confidence": { "description": "Textract 가 그 줄을 읽은 신뢰도, 0~100.", "type": "number", "minimum": 0, "maximum": 100, "x-member": { "pii": "none" } },
         "page": { "description": "쪽, 1부터.", "type": "integer", "minimum": 1, "x-member": { "pii": "none" } },
@@ -322,17 +322,18 @@
       "description": "회원이 올린 사업자등록증 사진 하나와 Amazon Textract 로 한 번 읽은 것. 사업자 인증 신청 칸을 채우는 데 쓰고, 업태·종목은 국세청 API 에 없어 공장 정보로 남긴다. 대표자 생년월일·주민번호와 사진의 글은 남기지 않는다. 사진은 회원의 데이터 키 옆(DB 백업 밖)에 두고 탈퇴하면 지운다.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["certificate_id", "business_no", "unread_reason", "trade_name", "start_date", "address", "sectors", "items", "unsure"],
+      "required": ["certificate_id", "business_no", "unread_reason", "trade_name", "corp_no", "start_date", "address", "sectors", "items", "unsure"],
       "properties": {
         "certificate_id": { "description": "등록증 id (UUID v7).", "type": "string", "format": "uuid", "x-member": { "pii": "none" } },
         "business_no": { "description": "읽은 등록번호 10자리. 못 읽었으면 null.", "type": ["string", "null"], "pattern": "^[0-9]{10}$", "x-member": { "pii": "none" } },
         "unread_reason": { "description": "등록번호를 못 읽은 까닭: no_text 글자를 찾지 못함, no_number 등록번호가 없음. 읽었으면 null.", "enum": ["no_text", "no_number", null], "x-member": { "pii": "none" } },
         "trade_name": { "description": "상호(법인은 법인명). 못 읽었으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
+        "corp_no": { "description": "법인등록번호 13자리(하이픈 없이). 개인사업자이거나 못 읽었으면 null.", "type": ["string", "null"], "pattern": "^[0-9]{13}$", "x-member": { "pii": "none" } },
         "start_date": { "description": "개업연월일. 못 읽었으면 null.", "type": ["string", "null"], "format": "date", "x-member": { "pii": "none" } },
         "address": { "description": "사업장 소재지. 못 읽었으면 null.", "type": ["string", "null"], "x-member": { "pii": "none" } },
         "sectors": { "description": "업태, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } },
         "items": { "description": "종목, 적힌 그대로.", "type": "array", "items": { "type": "string" }, "x-member": { "pii": "none" } },
-        "unsure": { "description": "신뢰도가 x-member.certificates.confidence_floor 보다 낮은 줄에서 읽은 칸(업태·종목은 첫 줄): 회원이 사진과 맞춰 확인한다.", "type": "array", "items": { "enum": ["business_no", "trade_name", "start_date", "address", "sectors", "items"] }, "x-member": { "pii": "none" } }
+        "unsure": { "description": "신뢰도가 x-member.certificates.confidence_floor 보다 낮은 줄에서 읽은 칸(업태·종목은 첫 줄): 회원이 사진과 맞춰 확인한다.", "type": "array", "items": { "enum": ["business_no", "trade_name", "corp_no", "start_date", "address", "sectors", "items"] }, "x-member": { "pii": "none" } }
       }
     },
     "StaffBusinessCertificate": {

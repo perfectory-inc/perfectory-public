@@ -116,6 +116,7 @@ describe("사업자등록증 읽기", () => {
       business_no: "9999900001",
       unread_reason: null,
       trade_name: "합성 상회",
+      corp_no: null,
       start_date: "2020-01-01",
       address: "예시도 예시시 예시로 99",
       sectors: ["제조업"],
