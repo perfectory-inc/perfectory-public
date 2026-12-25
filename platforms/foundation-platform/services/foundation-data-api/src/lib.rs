@@ -40,7 +40,7 @@ use utoipa::OpenApi;
 
 pub use building_sites::{BuildingSite, BuildingSites, SiteLot};
 pub use factory_deals::{DealRegion, DealYear, FactoryDeal, FactoryDealsResponse};
-pub use nearby::{HighwayAccessPoint, HighwayAccessPoints, Nearby, NearestFacility};
+pub use nearby::{HighwayAccessPoint, HighwayAccessPoints, Nearby, NearestFacility, StoresWithin};
 pub use places::{Place, PlaceVersion, NO_PLACE_ID, SIDO_NOT_COVERED};
 pub use regions::{FoundRegion, Level, Region, RegionLookupResponse, RegionsResponse};
 pub use search::{LotHit, NameHit, SearchGroup, SearchParams, SearchResponse};

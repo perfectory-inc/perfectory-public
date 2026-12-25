@@ -10,7 +10,7 @@ use axum::{
     Json,
 };
 use foundation_publisher_silver::nearby_facilities::{
-    POINT_FILES, RECORD_BOUND, STORE_REACH_METRES, UNIVERSITY,
+    POINT_FILES, RECORD_BOUND, STORE_REACHES_METRES, UNIVERSITY,
 };
 use geo::{Distance as _, Geodesic, Point};
 use serde::{Deserialize, Serialize};
@@ -41,15 +41,13 @@ impl NearbyCopy {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Nearby {
     /// Whether the parcel's point is known. False: where the parcel is, is not known yet, which does not say there is
-    /// nothing near it; `nearest` is empty and `store_count` null.
+    /// nothing near it; `nearest` and `stores` are empty.
     pub located: bool,
     /// The nearest facility of each kind, in the order `airport`, `railway_station`, `subway_station`, `school`,
     /// `university`.
     pub nearest: Vec<NearestFacility>,
-    /// The stores (상가) within `store_reach_m` of the parcel's point.
-    pub store_count: Option<i64>,
-    /// How far from the parcel's point the stores are counted, in metres.
-    pub store_reach_m: u32,
+    /// The stores (상가) around the parcel's point, within each reach a visitor may pick, the nearest reach first.
+    pub stores: Vec<StoresWithin>,
     /// The highway access points (고속도로 출입시설) of the parcel's 시군구, whether or not its point is known.
     pub highway_access_points: HighwayAccessPoints,
 }
@@ -65,6 +63,15 @@ pub struct NearestFacility {
     pub detail: Option<String>,
     /// The distance on the WGS 84 spheroid in metres.
     pub distance_m: i64,
+}
+
+/// How many stores lie within one reach of the parcel.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct StoresWithin {
+    /// How far from the parcel's point they are counted, in metres.
+    pub reach_m: u32,
+    /// How many there are.
+    pub count: i64,
 }
 
 /// The highway access points of a 시군구.
@@ -123,12 +130,12 @@ fn near(
     pnu: &str,
     point: Option<(f64, f64)>,
 ) -> anyhow::Result<Nearby> {
-    let (nearest, store_count) = match point {
+    let (nearest, stores) = match point {
         Some(point) => (
             nearest_of(connection, &tables.facilities, point)?,
-            Some(stores_around(connection, &tables.stores, point)?),
+            stores_around(connection, &tables.stores, point)?,
         ),
-        None => (Vec::new(), None),
+        None => (Vec::new(), Vec::new()),
     };
     // The file and a parcel's current code both say the 시군구 by the code in force.
     let mut records = connection
@@ -148,8 +155,7 @@ fn near(
     Ok(Nearby {
         located: point.is_some(),
         nearest,
-        store_count,
-        store_reach_m: STORE_REACH_METRES,
+        stores,
         highway_access_points: HighwayAccessPoints { total, records },
     })
 }
@@ -210,37 +216,56 @@ fn nearest_of(
         .collect())
 }
 
-/// The stores within [`STORE_REACH_METRES`] of (`lat`, `lon`).
+/// The stores within each of [`STORE_REACHES_METRES`] of (`lat`, `lon`), read once for the farthest.
 ///
-/// Over so short a reach the spheroid is flat to a few centimetres: what a degree is worth here is measured on it, and
-/// the points are told apart on that plane.
+/// Over so short a reach the spheroid is flat to about a metre at three kilometres and a few centimetres at 500 m: what a
+/// degree is worth here is measured on it, and the points are told apart on that plane.
 fn stores_around(
     connection: &duckdb::Connection,
     table: &str,
     (lat, lon): (f64, f64),
-) -> anyhow::Result<i64> {
+) -> anyhow::Result<Vec<StoresWithin>> {
     const STEP: f64 = 0.001;
     let here = Point::new(lon, lat);
     let north = Geodesic.distance(here, Point::new(lon, lat + STEP)) / STEP;
     let east = Geodesic.distance(here, Point::new(lon + STEP, lat)) / STEP;
-    let reach = f64::from(STORE_REACH_METRES);
+    let reaches = STORE_REACHES_METRES.map(f64::from);
+    let farthest = reaches.into_iter().fold(0.0, f64::max);
+    let counts = reaches
+        .map(|reach| {
+            format!(
+                "CAST(coalesce(sum(stores) FILTER (squared <= {}), 0) AS BIGINT)",
+                reach * reach
+            )
+        })
+        .join(", ");
     Ok(connection.query_row(
         &format!(
-            "SELECT CAST(coalesce(sum(stores), 0) AS BIGINT) FROM {table} \
-             WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ? \
-               AND pow((lat - ?) * ?, 2) + pow((lon - ?) * ?, 2) <= pow(?, 2)"
+            "SELECT {counts} FROM ( \
+               SELECT stores, pow((lat - ?) * ?, 2) + pow((lon - ?) * ?, 2) AS squared FROM {table} \
+               WHERE lat BETWEEN ? AND ? AND lon BETWEEN ? AND ?)"
         ),
         duckdb::params![
-            lat - reach / north,
-            lat + reach / north,
-            lon - reach / east,
-            lon + reach / east,
             lat,
             north,
             lon,
             east,
-            reach
+            lat - farthest / north,
+            lat + farthest / north,
+            lon - farthest / east,
+            lon + farthest / east
         ],
-        |row| row.get(0),
+        |row| {
+            STORE_REACHES_METRES
+                .into_iter()
+                .enumerate()
+                .map(|(at, reach_m)| {
+                    Ok(StoresWithin {
+                        reach_m,
+                        count: row.get(at)?,
+                    })
+                })
+                .collect()
+        },
     )?)
 }
