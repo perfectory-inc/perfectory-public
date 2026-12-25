@@ -209,8 +209,8 @@ function signInMember(member, answers) {
   if (!callback.startsWith(gongzzang.site + "/")) throw new Error("the sign-in was refused: " + ((/[?&]error=([a-z_]+)/.exec(callback) || [])[1] || "no callback"));
   signInStep("GET", callback, null, siteHeaders, jar, "setup callback");
   const cookies = Object.entries(jar.cookiesForURL(gongzzang.site)).map(([name, values]) => name + "=" + values[0]).join("; ");
-  const answered = Object.assign({ "Content-Type": "application/json" }, siteHeaders);
-  signInStep("POST", gongzzang.site + "/api/proxy/me/consents", JSON.stringify({ answers }), answered, jar, "setup consents");
+  const answered = Object.assign({ "Content-Type": "application/json", Origin: gongzzang.site }, siteHeaders);
+  signInStep("POST", gongzzang.site + "/api/platform/v1/me/consents", JSON.stringify({ answers }), answered, jar, "setup consents");
   const list = signInStep("GET", gongzzang.site + flow.member_list, null, Object.assign({ Accept: "application/json" }, siteHeaders), jar, "setup member list");
   if (!(JSON.parse(list.body).items.length > 0)) throw new Error("a signed-in member's list holds no listing");
   return cookies;
@@ -312,7 +312,8 @@ export function login_page() {
 // What a member does to list, up to the save: a photo put in the store through its signed address and confirmed, and a
 // new listing refused for the one reason a load member has, a business it has no seat in. No listing is written.
 function listAsMember(cookies) {
-  const headers = Object.assign({ "Content-Type": "application/json", Cookie: cookies }, siteHeaders);
+  // The site's relay takes a write from its own pages alone.
+  const headers = Object.assign({ "Content-Type": "application/json", Cookie: cookies, Origin: gongzzang.site }, siteHeaders);
   const jar = new http.CookieJar();
   const photos = gongzzang.site + flow.member_photos;
   const file = JSON.stringify({ sha256: crypto.sha256(PHOTO, "hex"), media_type: "image/png", size_bytes: PHOTO.byteLength });

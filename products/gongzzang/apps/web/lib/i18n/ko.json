@@ -50,9 +50,7 @@
       "bodyTooSlowTitle": "인터넷이 느려 올리지 못했어요",
       "bodyTooSlowDetail": "와이파이에 연결한 뒤 다시 올려 주세요.",
       "sessionRequiredTitle": "로그인이 필요해요",
-      "sessionRequiredDetail": "로그인 후 다시 시도해 주세요.",
-      "insufficientRoleTitle": "권한이 부족해요",
-      "insufficientRoleDetail": "이 작업을 수행할 권한이 있는 계정으로 다시 시도해 주세요."
+      "sessionRequiredDetail": "로그인 후 다시 시도해 주세요."
     }
   },
   "panels": {
