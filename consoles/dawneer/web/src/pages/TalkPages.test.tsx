@@ -171,16 +171,18 @@ it("takes back one's own message of the last day after asking, and shows what ot
   expect(log()).toContain("동료의 글");
 });
 
-it("offers nobody who only watches to take a message back, and says a visit's message in words", async () => {
+it("offers nobody who only watches to take a message back, and says in words a message with none of its own", async () => {
   const visit = { number: 1, starts_at: "2026-12-28T05:00:00Z" };
   const conversationMessages = async () =>
     page([
       { ...message(1, "합성: 정문 앞", true), sent_at: new Date().toISOString(), visit: { ...visit, step: "proposed" } },
       { ...message(2, ""), visit: { ...visit, step: "agreed" } },
+      { ...message(3, ""), listing: { listing_id: id(2), address: null, category: "factory", photo: null, published: false } },
     ]);
   talk({ conversationMessages }, false);
   await waitFor(() => expect(log()).toContain("방문 약속 제안: 2026. 12. 28. 오후 2:00 · 합성: 정문 앞"));
   expect(log()).toContain("방문 약속 수락: 2026. 12. 28. 오후 2:00");
+  expect(log()).toContain("매물: 주소 모름 공장");
   expect(screen.queryByRole("button", { name: /이 글에서 할 일/ })).toBeNull();
 });
 

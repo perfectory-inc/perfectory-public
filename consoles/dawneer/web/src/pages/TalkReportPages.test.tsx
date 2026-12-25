@@ -31,6 +31,8 @@ const said = (number: number, text: string, more: Partial<ConversationMessage> =
   photos: [],
   unsent: false,
   visit: null,
+  listing: null,
+  reply_to: null,
   sent_at: "2026-12-24T01:02:00Z",
   ...more,
 });

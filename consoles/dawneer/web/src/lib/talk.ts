@@ -44,8 +44,10 @@ export const authorText = ({ name, division }: NonNullable<ConversationMessage["
 const VISIT = { proposed: "방문 약속 제안", agreed: "방문 약속 수락", cancelled: "방문 약속 취소" } as const;
 
 /** What a message says. One about a visit says what it did: only a proposal has words of its own, the place. */
-export const saidText = ({ text, visit }: Pick<ConversationMessage, "text" | "visit">): string =>
-  visit ? [`${VISIT[visit.step]}: ${formatTime(visit.starts_at)}`, text].filter(Boolean).join(" · ") : text;
+export const saidText = ({ text, visit, listing }: Pick<ConversationMessage, "text" | "visit" | "listing">): string =>
+  [visit && `${VISIT[visit.step]}: ${formatTime(visit.starts_at)}`, listing && `매물: ${listingName(listing)}`, text]
+    .filter(Boolean)
+    .join(" · ");
 
 /** Where a photo is, small in the bubble and large when it is opened. */
 export type PhotoAt = (photo: string, size: "small" | "large") => string;
@@ -96,9 +98,9 @@ export function bubbles(
 }
 
 /** What was said last, for a line of a list; null while the member has yet to agree again. */
-export function lastText({ text, visit, photos, unsent, mine }: NonNullable<Conversation["last_message"]>): string | null {
+export function lastText({ text, visit, listing, photos, unsent, mine }: NonNullable<Conversation["last_message"]>): string | null {
   if (text === null) return null;
-  const said = unsent ? "지운 글" : [saidText({ text, visit }), photos > 0 && `사진 ${photos}장`].filter(Boolean).join(" · ");
+  const said = unsent ? "지운 글" : [saidText({ text, visit, listing: null }), listing && "매물", photos > 0 && `사진 ${photos}장`].filter(Boolean).join(" · ");
   return `${mine ? "보낸 글: " : ""}${said.length > 80 ? `${said.slice(0, 80)}…` : said}`;
 }
 
