@@ -54,7 +54,7 @@ MEMBER_REWRITES = {
     "GRANT UPDATE (stored_at) ON TABLE member.document TO foundation_member",
     "GRANT UPDATE (started_at, finished_at, pages, unread_fields, unread_reason, waits_for, rules, held, read_values, address) "
     "ON TABLE member.document_reading TO foundation_member",
-    "GRANT UPDATE (version, purpose, conditions, status, end_reason, assigned_to, next_contact_on, worked_at, ended_at, "
+    "GRANT UPDATE (version, purpose, conditions, listing_id, status, end_reason, assigned_to, next_contact_on, settle_on, worked_at, ended_at, "
     "notice_version, terms_id) ON TABLE member.deal_request TO foundation_member",
     "GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at, by_member) ON TABLE member.deal_offer TO foundation_member",
     "GRANT UPDATE (holder_organization_id, seeker_organization_id, last_number, seeker_read, holder_read, closed_by, blocked_by_seeker, "
@@ -97,7 +97,7 @@ RESTORE_CHECK_GRANTS = {
 # it, and no listing itself.
 OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer, "
            "listing.contactable, listing.spoken_of, listing.seller_to_call, "
-           "listing.direct_only, listing.put_in_charge"}
+           "listing.direct_only, listing.put_in_charge, listing.to_entrust"}
 RUNTIME_ROLE = "foundation_api"
 # The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
 # and reads no address.

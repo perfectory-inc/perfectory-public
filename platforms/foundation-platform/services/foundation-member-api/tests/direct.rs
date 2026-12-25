@@ -1,5 +1,6 @@
 //! A listing its owner lists themselves, on the migrated store as production's own logins: a buyer leaves it to the
-//! brokerage or writes to the owner, and what the brokerage's agent may then do with the owner.
+//! brokerage or writes to the owner, what the brokerage's agent may then do with the owner, and how the owner has the
+//! brokerage sell it, or a place they never listed.
 
 mod shared;
 
@@ -27,6 +28,7 @@ const OFFICE: &str = "99999-2099-00001";
 /// The service with its brokerage open and its terms published, a buyer who agreed to them, and who lists a listing.
 struct Direct {
     rig: Rig,
+    brokerage: Uuid,
     firm: Uuid,
     buyer_id: Uuid,
     seller_id: Uuid,
@@ -64,6 +66,7 @@ impl Direct {
         }
         let direct = Self {
             listing_id: listed(store, firm, seller_id).await?,
+            brokerage,
             firm,
             buyer_id,
             seller_id,
@@ -118,6 +121,27 @@ impl Direct {
         self.rig
             .post(&self.buyer, &format!("{MINE}/{request_id}/answers"), said)
             .await
+    }
+
+    /// `who` asks for what `new` says.
+    async fn asks(&self, who: &str, new: &Value) -> TestResult<(u16, Value)> {
+        let write = (Method::POST, MINE, None, Some(Uuid::now_v7()));
+        written(&self.rig, who, write, new).await
+    }
+
+    /// `who` writes down `what` they did for the request, from its newest version.
+    async fn step(&self, who: &str, request_id: Uuid, what: Value) -> TestResult<(u16, Value)> {
+        let version = self.staff(request_id).await?["version"].to_string();
+        let path = format!("{STAFF}/{request_id}/steps");
+        let key = Some(Uuid::now_v7());
+        let write = (Method::POST, path.as_str(), Some(version.as_str()), key);
+        written(
+            &self.rig,
+            who,
+            write,
+            &json!({ "what": what, "memo": null }),
+        )
+        .await
     }
 
     /// `who` looks at the number of who lists `listing_id`.
@@ -211,8 +235,21 @@ async fn listed(store: &PgPool, firm: Uuid, owner: Uuid) -> TestResult<Uuid> {
 
 /// Gives `listing_id` to `owner` to answer for, its next version.
 async fn give(store: &PgPool, listing_id: Uuid, owner: Uuid) -> TestResult {
+    pass(store, listing_id, None, owner).await
+}
+
+/// Gives `listing_id` to `owner` to answer for, in the organization `to` of that kind when it is another's now.
+async fn pass(
+    store: &PgPool,
+    listing_id: Uuid,
+    to: Option<(Uuid, &str)>,
+    owner: Uuid,
+) -> TestResult {
+    let (organization, kind) = to.unzip();
     sqlx::query(
-        "WITH now AS (UPDATE listing.listing SET version = version + 1, owner_member_id = $2 WHERE listing_id = $1 RETURNING *) \
+        "WITH now AS (UPDATE listing.listing SET version = version + 1, owner_member_id = $2, \
+                 organization_id = coalesce($3, organization_id), organization_kind = coalesce($4, organization_kind) \
+             WHERE listing_id = $1 RETURNING *) \
          INSERT INTO listing.listing_version (listing_id, version, publication, revision, organization_id, \
              organization_kind, owner_member_id, contract, body, updated_at) \
          SELECT listing_id, version, publication, revision, organization_id, organization_kind, owner_member_id, \
@@ -220,9 +257,203 @@ async fn give(store: &PgPool, listing_id: Uuid, owner: Uuid) -> TestResult {
     )
     .bind(listing_id)
     .bind(owner)
+    .bind(organization)
+    .bind(kind)
     .execute(store)
     .await?;
     Ok(())
+}
+
+/// A request to sell `listing_id`, or, with none, the place `conditions` name.
+fn to_sell(listing_id: Option<Uuid>, conditions: &Value) -> Value {
+    json!({ "purpose": "plain", "conditions": conditions, "note": null, "notice_version": 1, "listing_id": listing_id })
+}
+
+/// A place no listing is of.
+fn place() -> Value {
+    json!({ "site": { "place_ids": ["place-1"], "address": "예시도 예시시 예시동 2", "category": "factory", "price_krw": null } })
+}
+
+/// The id of the request `asked` made.
+fn made(asked: &(u16, Value)) -> TestResult<Uuid> {
+    assert_eq!(asked.0, 201, "{}", asked.1);
+    Ok(serde_json::from_value(
+        asked.1["request"]["request_id"].clone(),
+    )?)
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
+async fn an_owner_has_their_listing_sold_by_one_request() -> TestResult {
+    run_in_production_database("direct_sold", |admin| async move {
+        let direct = Direct::new(admin).await?;
+        let (rig, store) = (&direct.rig, &direct.rig.admin);
+        let (seller, agent) = (direct.seller.as_str(), direct.agent.as_str());
+        let sell = to_sell(Some(direct.listing_id), &json!({}));
+        assert_eq!(code(&direct.asks(seller, &sell).await?), (403, "consent_required"));
+        direct.consent(seller, "third-party-now", true).await?;
+
+        // Only one of its business has it sold, once it is out, and says nothing of what a buyer looks for.
+        assert_eq!(code(&direct.asks(&direct.buyer, &sell).await?), (404, "no_such_listing"));
+        let draft = Uuid::now_v7();
+        let whose = (direct.seller_id, Some(direct.firm));
+        rows::listing(store, draft, (1, "unpublished", "draft"), whose, 0).await?;
+        sqlx::query("UPDATE listing.listing SET filterable = '{\"deal_type\": \"sale\"}' WHERE listing_id = $1")
+            .bind(draft)
+            .execute(store)
+            .await?;
+        let early = to_sell(Some(draft), &json!({}));
+        assert_eq!(code(&direct.asks(seller, &early).await?), (409, "not_published"));
+        for wrong in [
+            to_sell(Some(direct.listing_id), &place()),
+            to_sell(Some(direct.listing_id), &json!({ "regions": ["99999"] })),
+            to_sell(Some(direct.listing_id), &json!({ "leaseback": {} })),
+            to_sell(None, &json!({})),
+        ] {
+            assert_eq!(code(&direct.asks(seller, &wrong).await?), (422, "values_invalid"), "{wrong}");
+        }
+
+        // One request sells it, whoever of the business presses, two of them at once too.
+        let partner_id = member(store, "sub-partner", "합성 동업자").await?;
+        rows::place(store, direct.firm, partner_id, Role::Representative, "nts").await?;
+        verified(store, partner_id, None).await?;
+        let partner = rig.member("sub-partner")?;
+        direct.consent(&partner, "third-party-now", true).await?;
+        let (one, other) = tokio::join!(direct.asks(seller, &sell), direct.asks(&partner, &sell));
+        let mut answers = [(one?, seller), (other?, partner.as_str())];
+        answers.sort_by_key(|(answer, _)| answer.0);
+        let [(asked, theirs), (refused, _)] = &answers;
+        assert_eq!(code(refused), (409, "already_entrusted"));
+        let request_id = made(asked)?;
+        let request = &asked.1["request"];
+        assert_eq!(
+            (&request["side"], &request["listing_id"], &request["status"]),
+            (&json!("sell"), &json!(direct.listing_id), &json!("received"))
+        );
+        let again = direct.asks(theirs, &sell).await?;
+        assert_eq!((again.0, &again.1["request"]["request_id"]), (200, &json!(request_id)));
+
+        // It becomes no buyer's, and a listing found to buy goes to another.
+        let path = format!("{MINE}/{request_id}");
+        let change = json!({ "purpose": "own_use", "conditions": {}, "note": null });
+        let write = (Method::PUT, path.as_str(), Some("1"), None);
+        assert_eq!(written(rig, theirs, write, &change).await?.0, 422);
+        assert_eq!(direct.leave(direct.listing_id, Uuid::now_v7()).await?.0, 201);
+
+        // Staff list it by its side and where the listing is, see its card, and send it nothing.
+        for (query, how_many) in [
+            ("side=sell", 1),
+            ("side=buy", 1),
+            ("side=sell&region=99999", 1),
+            ("side=sell&region=11111", 0),
+        ] {
+            let (_, page) = rig.get(agent, &format!("{STAFF}?{query}")).await?;
+            assert_eq!(page["items"].as_array().map(Vec::len), Some(how_many), "{query}: {page}");
+        }
+        let seen = direct.staff(request_id).await?;
+        assert_eq!(
+            (&seen["side"], &seen["listing"]["handled_by"], &seen["settle_on"]),
+            (&json!("sell"), &json!("direct"), &Value::Null)
+        );
+        assert_eq!(rig.get(agent, &format!("{STAFF}/{request_id}/listings")).await?.0, 422);
+        let sends = format!("{STAFF}/{request_id}/sends");
+        let write = (Method::POST, sends.as_str(), None, Some(Uuid::now_v7()));
+        let send = json!({ "listing_id": direct.listing_id });
+        assert_eq!(written(rig, agent, write, &send).await?.0, 422);
+
+        // A sale signed waits for its balance, whoever takes the request then, and broken off it is worked on again.
+        let signed = |listing_id: Uuid, settle_on: &str| {
+            json!({ "kind": "sale_signed", "listing_id": listing_id, "signed_on": "2001-01-02", "settle_on": settle_on })
+        };
+        let sold = signed(direct.listing_id, "2999-01-01");
+        assert_eq!(code(&direct.step(agent, request_id, sold.clone()).await?), (409, "wrong_stage"));
+        assert_eq!(direct.step(agent, request_id, json!({ "kind": "assigned" })).await?.0, 200);
+        assert_eq!(code(&direct.step(agent, request_id, signed(draft, "2999-01-01")).await?), (409, "not_offered"));
+        let backwards = signed(direct.listing_id, "2001-01-01");
+        assert_eq!(direct.step(agent, request_id, backwards).await?.0, 422);
+        let (status, settling) = direct.step(agent, request_id, sold).await?;
+        assert_eq!(
+            (status, &settling["status"], &settling["settle_on"]),
+            (200, &json!("settling"), &json!("2999-01-01"))
+        );
+        let colleague = rig.staff_as("agent-2", "DealAgent")?;
+        let (_, taken) = direct.step(&colleague, request_id, json!({ "kind": "assigned" })).await?;
+        assert_eq!((&taken["status"], &taken["assigned_to"]), (&json!("settling"), &json!("agent-2")));
+        let broken = json!({ "kind": "sale_broken" });
+        let (_, working) = direct.step(agent, request_id, broken.clone()).await?;
+        assert_eq!((&working["status"], &working["settle_on"]), (&json!("working"), &Value::Null));
+        assert_eq!(code(&direct.step(agent, request_id, broken).await?), (409, "wrong_stage"));
+        let contract = json!({ "kind": "contracted", "starts_on": "2001-01-01", "ends_on": "2001-02-01" });
+        assert_eq!(direct.step(agent, request_id, contract).await?.0, 422, "a seller's is on the listing");
+
+        // Ended, the listing may be sold by another.
+        assert_eq!(rig.post(theirs, &format!("{path}/end"), json!({})).await?.0, 200);
+        made(&direct.asks(&partner, &sell).await?)?;
+        assert!(rows::told_in_other_words(store).await?.is_empty());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_place_never_listed_is_sold_as_the_listing_its_agent_made_of_it() -> TestResult {
+    run_in_production_database("direct_site", |admin| async move {
+        let direct = Direct::new(admin).await?;
+        let store = &direct.rig.admin;
+        let agent = direct.agent.as_str();
+        // One of no business sells so too, and as many places as they have.
+        let mut asked = Vec::new();
+        for _ in 0..2 {
+            asked.push(made(
+                &direct.asks(&direct.buyer, &to_sell(None, &place())).await?,
+            )?);
+        }
+        let region = format!("{STAFF}?side=sell&region=11111");
+        let (_, page) = direct.rig.get(agent, &region).await?;
+        assert_eq!(
+            page["items"].as_array().map(Vec::len),
+            Some(2),
+            "where they are is not known"
+        );
+
+        let brokerages = (direct.brokerage, "brokerage");
+        let listing_id = rows::out(store, brokerages, "private", ("factory", 1)).await?;
+        let listed = |listing_id: Uuid| json!({ "kind": "listed", "listing_id": listing_id });
+        let owners = direct
+            .step(agent, asked[0], listed(direct.listing_id))
+            .await?;
+        assert_eq!(code(&owners), (409, "not_offered"));
+        let (status, seen) = direct.step(agent, asked[0], listed(listing_id)).await?;
+        assert_eq!(
+            (status, &seen["listing_id"], &seen["listing"]["handled_by"]),
+            (200, &json!(listing_id), &json!("platform_brokerage")),
+            "{seen}"
+        );
+        let other = direct.step(agent, asked[1], listed(listing_id)).await?;
+        assert_eq!(code(&other), (409, "already_entrusted"));
+
+        // Its member sees which it is, and still says where the place is when they change something.
+        let path = format!("{MINE}/{}", asked[0]);
+        let (_, mine) = direct.rig.get(&direct.buyer, &path).await?;
+        assert_eq!(mine["request"]["listing_id"], json!(listing_id));
+        for (conditions, status) in [(json!({}), 422), (place(), 200)] {
+            let change = json!({ "purpose": "leaseback", "conditions": conditions, "note": null });
+            let write = (Method::PUT, path.as_str(), Some("1"), None);
+            let answer = written(&direct.rig, &direct.buyer, write, &change).await?;
+            assert_eq!(answer.0, status, "{}", answer.1);
+        }
+
+        // A buyer's request sells nothing.
+        let buys = direct.left().await?;
+        assert_eq!(direct.step(agent, buys, listed(listing_id)).await?.0, 422);
+        let contract =
+            json!({ "kind": "contracted", "starts_on": "2001-01-01", "ends_on": "2001-02-01" });
+        assert_eq!(direct.step(agent, buys, contract).await?.0, 200);
+        Ok(())
+    })
+    .await
 }
 
 #[tokio::test]
@@ -902,6 +1133,82 @@ async fn what_is_written_to_a_listing_goes_to_who_listed_it_and_to_the_represent
         assert_eq!(written(rig, &direct.buyer, write, &new).await?.0, 200);
         let (broker, assistant) = (rig.member("sub-broker")?, rig.member("sub-assistant")?);
         assert_eq!((told(broker).await?, told(assistant).await?), (1, 0));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn what_a_buyer_and_an_owner_wrote_stays_theirs_while_the_brokerage_has_the_listing(
+) -> TestResult {
+    run_in_production_database("direct_passed", |admin| async move {
+        let direct = Direct::new(admin).await?;
+        let (rig, store) = (&direct.rig, &direct.rig.admin);
+        let broker_id: Uuid = sqlx::query_scalar(
+            "SELECT member_id FROM member.member WHERE zitadel_sub = 'sub-broker'",
+        )
+        .fetch_one(store)
+        .await?;
+        let broker = rig.member("sub-broker")?;
+        let new = json!({ "listing_id": direct.listing_id, "text": "합성 물음" });
+        let write = || async {
+            let write = (Method::POST, TALKS, None, Some(Uuid::now_v7()));
+            let (status, begun) = written(rig, &direct.buyer, write, &new).await?;
+            assert_eq!(status, 200, "{begun}");
+            let id = begun["conversation_id"].as_str().ok_or("no id")?;
+            TestResult::Ok(id.to_owned())
+        };
+        let theirs = write().await?;
+
+        // The brokerage has it now: who writes about it writes to the brokerage, which reads nothing from before.
+        let brokerages = Some((direct.brokerage, "brokerage"));
+        pass(store, direct.listing_id, brokerages, broker_id).await?;
+        let new_one = write().await?;
+        assert_ne!(new_one, theirs);
+        assert_eq!(write().await?, new_one);
+        let old = format!("{TALKS}/{theirs}/messages");
+        let none = rig.get(&broker, &old).await?;
+        assert_eq!(code(&none), (404, "no_such_conversation"));
+        let other = rig
+            .get(&direct.seller, &format!("{TALKS}/{new_one}"))
+            .await?;
+        assert_eq!(code(&other), (404, "no_such_conversation"));
+
+        // The buyer and the owner go on, neither told that another answers now, and the owner hears of it.
+        let one = rig
+            .get(&direct.buyer, &format!("{TALKS}/{theirs}"))
+            .await?
+            .1;
+        assert_eq!(
+            (
+                &one["state"],
+                &one["other"]["kind"],
+                &one["other"]["changed_at"]
+            ),
+            (&json!("open"), &json!("business"), &Value::Null),
+            "{one}"
+        );
+        let seller = direct.seller.as_str();
+        assert_eq!(rig.get(seller, &old).await?.0, 200);
+        assert_eq!(direct.say(&direct.buyer, &old, "합성 둘째").await?.0, 200);
+        assert_eq!(direct.say(seller, &old, "합성 답").await?.0, 200);
+        let (_, told) = rig.get(seller, "/v1/me/notifications").await?;
+        assert!(told.to_string().contains(&theirs), "{told}");
+
+        // Given back, it is the owner's again, and so is what they wrote before; what the brokerage was written is not.
+        let back = Some((direct.firm, "business"));
+        pass(store, direct.listing_id, back, direct.seller_id).await?;
+        assert_eq!(write().await?, theirs);
+        let one = rig
+            .get(&direct.buyer, &format!("{TALKS}/{theirs}"))
+            .await?
+            .1;
+        assert_eq!(one["other"]["changed_at"], Value::Null, "{one}");
+        assert_eq!(
+            rig.get(&broker, &format!("{TALKS}/{new_one}")).await?.0,
+            200
+        );
         Ok(())
     })
     .await

@@ -10,7 +10,9 @@ use sqlx::{types::Json, FromRow, PgConnection, PgPool};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use super::{Actor, Again, Card, Conditions, EndReason, HandledBy, Purpose, Said, Status, Words};
+use super::{
+    Actor, Again, Card, Conditions, EndReason, HandledBy, Purpose, Said, Side, Status, Words,
+};
 pub(crate) use crate::erasure::lock;
 use crate::{
     conversation,
@@ -121,6 +123,8 @@ pub struct Row {
     pub purpose: Purpose,
     /// On what conditions.
     pub conditions: Json<Conditions>,
+    /// The listing it sells.
+    pub listing_id: Option<Uuid>,
     /// Where it stands.
     pub status: Status,
     /// Why it ended.
@@ -137,6 +141,8 @@ pub struct Row {
     pub assigned_to: Option<String>,
     /// The day its agent means to be in touch.
     pub next_contact_on: Option<NaiveDate>,
+    /// The day the balance of its signed sale is due.
+    pub settle_on: Option<NaiveDate>,
     /// How many listings its member has not seen.
     pub new_listings: i64,
     /// Whether its member is suspended.
@@ -180,8 +186,9 @@ impl Row {
 
 /// The columns of a [`Row`]. A member who left has none: their requests ended with them, and a restored store may not know.
 const ROW: &str = "SELECT r.request_id, r.number, r.member_id, r.version, said.version AS asked_version, r.purpose, r.conditions, \
-     r.status, r.end_reason, n.fee_percent::float8 AS fee_percent, (SELECT a.why FROM member.deal_again a WHERE a.request_id = r.request_id) AS again, \
+     r.listing_id, r.status, r.end_reason, n.fee_percent::float8 AS fee_percent, (SELECT a.why FROM member.deal_again a WHERE a.request_id = r.request_id) AS again, \
      EXISTS (SELECT FROM member.deal_taken_back b WHERE b.request_id = r.request_id) AS taken_back, r.assigned_to, r.next_contact_on, \
+     CASE WHEN r.status = 'settling' THEN r.settle_on END AS settle_on, \
      talk.conversation_id, \
      (SELECT count(*) FROM member.deal_offer o JOIN listing.offer f USING (listing_id) \
        WHERE o.request_id = r.request_id AND o.sent AND o.seen_at IS NULL AND r.status <> 'ended') AS new_listings, \
@@ -260,16 +267,66 @@ pub async fn asked(
     .await
 }
 
-/// The newest open request of `member_id`.
+/// The newest request of `member_id` that still looks for a place to buy.
 ///
 /// # Errors
 /// The store cannot be read.
-pub async fn newest_open(reads: &mut PgConnection, member_id: Uuid) -> sqlx::Result<Option<Row>> {
+pub async fn newest_looking(
+    reads: &mut PgConnection,
+    member_id: Uuid,
+) -> sqlx::Result<Option<Row>> {
     sqlx::query_as(&format!(
-        "{ROW} WHERE r.member_id = $1 AND r.status <> 'ended' ORDER BY r.request_id DESC LIMIT 1"
+        "{ROW} WHERE r.member_id = $1 AND r.side = 'buy' AND r.status IN ('received', 'working') ORDER BY r.request_id DESC LIMIT 1"
     ))
     .bind(member_id)
     .fetch_optional(reads)
+    .await
+}
+
+/// A listing as someone of its business may have it sold.
+#[derive(Clone, Copy, Debug, FromRow)]
+pub struct ToEntrust {
+    /// Whether it is for sale.
+    pub for_sale: bool,
+    /// Whether it is out, and its business open.
+    pub published: bool,
+}
+
+/// `listing_id`, when `member_id` may have it sold for them.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn to_entrust(
+    reads: &mut PgConnection,
+    member_id: Uuid,
+    listing_id: Uuid,
+) -> sqlx::Result<Option<ToEntrust>> {
+    sqlx::query_as(
+        "SELECT coalesce(for_sale, false) AS for_sale, published FROM listing.to_entrust WHERE listing_id = $1 AND member_id = $2",
+    )
+    .bind(listing_id)
+    .bind(member_id)
+    .fetch_optional(reads)
+    .await
+}
+
+/// The open request that sells `listing_id` and whose it is, held until the transaction ends: no other begins meanwhile.
+///
+/// # Errors
+/// The store cannot be read.
+pub async fn sold_by(
+    tx: &mut PgConnection,
+    listing_id: Uuid,
+) -> sqlx::Result<Option<(Uuid, Uuid)>> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('deal_sells:' || $1::text, 0))")
+        .bind(listing_id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query_as(
+        "SELECT request_id, member_id FROM member.deal_request WHERE listing_id = $1 AND status <> 'ended'",
+    )
+    .bind(listing_id)
+    .fetch_optional(tx)
     .await
 }
 
@@ -280,6 +337,8 @@ pub struct Asked<'a> {
     pub purpose: Purpose,
     /// On what conditions.
     pub conditions: &'a Conditions,
+    /// The listing it sells.
+    pub listing_id: Option<Uuid>,
     /// What they tell the agent.
     pub words: &'a Words,
 }
@@ -306,8 +365,8 @@ pub async fn ask(
     let request_id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO member.deal_request \
-             (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key) \
-         VALUES ($1, $2, 1, $3, $4, 'received', $5, $6, $7)",
+             (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key, listing_id) \
+         VALUES ($1, $2, 1, $3, $4, 'received', $5, $6, $7, $8)",
     )
     .bind(request_id)
     .bind(member_id)
@@ -316,6 +375,7 @@ pub async fn ask(
     .bind(agreed.0)
     .bind(agreed.1)
     .bind(idempotency_key)
+    .bind(asked.listing_id)
     .execute(&mut *tx)
     .await?;
     sqlx::query(
@@ -335,7 +395,7 @@ pub async fn ask(
     Ok(request_id)
 }
 
-/// Changes what `request_id` asks for.
+/// Changes what `request_id` asks for, but not the listing it sells.
 ///
 /// # Errors
 /// The store cannot be written.
@@ -475,7 +535,8 @@ pub async fn assign(
 ) -> sqlx::Result<()> {
     let (request_id, idempotency_key) = asked.unzip();
     sqlx::query(
-        "WITH moved AS (UPDATE member.deal_request SET version = version + 1, assigned_to = $2, status = 'working', \
+        "WITH moved AS (UPDATE member.deal_request SET version = version + 1, assigned_to = $2, \
+                 status = CASE status WHEN 'received' THEN 'working' ELSE status END, \
                  worked_at = CASE WHEN $3 LIKE 'staff:%' THEN now() ELSE worked_at END \
              WHERE member_id = $1 AND status <> 'ended' AND assigned_to IS DISTINCT FROM $2 RETURNING request_id, version) \
          INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor, detail, idempotency_key) \
@@ -537,6 +598,39 @@ pub async fn plan(
         .bind(on)
         .execute(tx)
         .await?;
+    Ok(())
+}
+
+/// Keeps `listing_id`, which its agent listed, as what `request_id` sells.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn listed(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -> sqlx::Result<()> {
+    sqlx::query("UPDATE member.deal_request SET listing_id = $2 WHERE request_id = $1")
+        .bind(request_id)
+        .bind(listing_id)
+        .execute(tx)
+        .await?;
+    Ok(())
+}
+
+/// Has the sale of `request_id` signed, its balance due `on` that day, or broken off with `None`: it is worked on again.
+///
+/// # Errors
+/// The store cannot be written.
+pub async fn settle(
+    tx: &mut PgConnection,
+    request_id: Uuid,
+    on: Option<NaiveDate>,
+) -> sqlx::Result<()> {
+    sqlx::query(
+        "UPDATE member.deal_request SET settle_on = $2, status = CASE WHEN $2 IS NULL THEN 'working' ELSE 'settling' END \
+         WHERE request_id = $1",
+    )
+    .bind(request_id)
+    .bind(on)
+    .execute(tx)
+    .await?;
     Ok(())
 }
 
@@ -904,11 +998,16 @@ pub struct StaffDealRow {
     pub request_id: Uuid,
     /// 사람이 부르는 의뢰 번호.
     pub number: i64,
-    /// 무엇에 쓸 곳인가.
+    /// 사는 의뢰인가 파는 의뢰인가.
+    pub side: Side,
+    /// 무엇을 하려고 하는 의뢰인가.
     pub purpose: Purpose,
     /// 조건.
     #[schema(value_type = Conditions)]
     pub conditions: Json<Conditions>,
+    /// 파는 매물. 사는 의뢰거나 아직 올린 매물이 없으면 null.
+    #[schema(required = true)]
+    pub listing_id: Option<Uuid>,
     /// 지금 상태.
     pub status: Status,
     /// 끝난 까닭. 끝났을 때만.
@@ -922,6 +1021,9 @@ pub struct StaffDealRow {
     /// 다음에 연락할 날.
     #[schema(required = true)]
     pub next_contact_on: Option<NaiveDate>,
+    /// 잔금을 치를 날. 계약한 의뢰만.
+    #[schema(required = true)]
+    pub settle_on: Option<NaiveDate>,
     /// 연락할 날이 됐는데 그날부터 아무 일도 하지 않았다. 목록의 맨 위에 온다.
     pub due: bool,
     /// 보낸 매물 수.
@@ -948,7 +1050,9 @@ pub struct StaffDealRow {
 pub struct Listed<'a> {
     /// Those that stand so: the ended ones latest first, or all the open ones, due first, then longest waiting, a day to come last.
     pub status: Option<Status>,
-    /// Those looking in this 시군구, or anywhere.
+    /// Those of buyers alone, or of sellers.
+    pub side: Option<Side>,
+    /// Those looking in this 시군구, or anywhere, and those that sell there, or do not say where.
     pub region: Option<&'a str>,
     /// This staff member's alone, or no one's (`Some(None)`).
     pub assigned_to: Option<Option<&'a str>>,
@@ -968,8 +1072,8 @@ pub async fn list(
 ) -> sqlx::Result<Vec<StaffDealRow>> {
     let (place, request_id) = listed.after.clone().unzip();
     sqlx::query_as(&format!(
-        "SELECT * FROM (SELECT r.request_id, r.number, r.purpose, r.conditions, r.status, r.end_reason, r.assigned_to, \
-                r.worked_at AS waiting_since, r.next_contact_on, d.due, \
+        "SELECT * FROM (SELECT r.request_id, r.number, r.side, r.purpose, r.conditions, r.listing_id, r.status, r.end_reason, r.assigned_to, \
+                r.worked_at AS waiting_since, r.next_contact_on, CASE WHEN r.status = 'settling' THEN r.settle_on END AS settle_on, d.due, \
                 (SELECT count(*) FROM member.deal_offer o \
                   WHERE o.request_id = r.request_id AND o.sent AND NOT o.by_member) AS sent_count, \
                 (SELECT count(*) FROM member.deal_offer o \
@@ -987,7 +1091,10 @@ pub async fn list(
              CROSS JOIN LATERAL (SELECT r.status <> 'ended' AND coalesce(r.next_contact_on <= {TODAY} \
                  AND (r.worked_at AT TIME ZONE 'Asia/Seoul')::date < r.next_contact_on, false) AS due) d \
              WHERE CASE WHEN $1::text IS NULL THEN r.status <> 'ended' ELSE r.status = $1 END \
-             AND ($7::text IS NULL OR r.conditions->'regions' = '[]' OR r.conditions->'regions' ? $7) AND (NOT $6 OR r.assigned_to IS NOT DISTINCT FROM $2)) listed \
+             AND ($7::text IS NULL OR CASE r.side \
+                 WHEN 'sell' THEN ((SELECT left(f.pnu, 5) FROM listing.offer f WHERE f.listing_id = r.listing_id) = $7) IS NOT FALSE \
+                 ELSE r.conditions->'regions' = '[]' OR r.conditions->'regions' ? $7 END) \
+             AND ($8::text IS NULL OR r.side = $8) AND (NOT $6 OR r.assigned_to IS NOT DISTINCT FROM $2)) listed \
          WHERE $3::text IS NULL OR (place, request_id) > ($3, $4) ORDER BY place, request_id LIMIT $5"
     ))
     .bind(listed.status)
@@ -997,6 +1104,7 @@ pub async fn list(
     .bind(most)
     .bind(listed.assigned_to.is_some())
     .bind(listed.region)
+    .bind(listed.side)
     .fetch_all(reads)
     .await
 }

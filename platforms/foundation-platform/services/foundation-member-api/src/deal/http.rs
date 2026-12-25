@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{
     rules,
     store::{self, DealNotice, Step},
-    Actor, Again, Card, Conditions, EndReason, Purpose, Said, Status, Words, ACTION, WORDS,
+    Actor, Again, Card, Conditions, EndReason, Purpose, Said, Side, Status, Words, ACTION, WORDS,
 };
 use crate::{conversation, refusal::Reason, staff::is_member, vault::Vault, Answer, AppState};
 
@@ -23,7 +23,7 @@ use crate::{conversation, refusal::Reason, staff::is_member, vault::Vault, Answe
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewDealRequest {
-    /// 무엇에 쓸 곳인가.
+    /// 무엇을 하려고 하는 의뢰인가.
     pub purpose: Purpose,
     /// 조건.
     pub conditions: Conditions,
@@ -32,16 +32,17 @@ pub struct NewDealRequest {
     pub note: Option<String>,
     /// 회원이 본 요율과 문구의 판(`GET /v1/deal-notice` 의 `version`).
     pub notice_version: i32,
-    /// 중개를 맡기는 직거래 매물. 열린 의뢰가 있으면 새로 만들지 않고 가장 새 의뢰에 더하며, 그때 나머지 칸은 쓰지 않는다.
+    /// 사는 의뢰면 중개를 맡기는 직거래 매물: 찾는 중인 의뢰가 있으면 새로 만들지 않고 가장 새 의뢰에 더하며, 그때 나머지 칸은 쓰지 않는다.
+    /// 파는 의뢰면 파는 나의 매물: 매물마다 의뢰 하나라 이미 맡긴 매물이면 그 의뢰가 온다. 올린 매물이 아니면 비우고 `conditions.site` 를 적는다.
     pub listing_id: Option<Uuid>,
 }
 
-/// 의뢰 고치기. 보낸 것이 전부이고, 뺀 조건은 없어진다.
+/// 의뢰 고치기. 보낸 것이 전부이고, 뺀 조건은 없어진다. 사는 의뢰를 파는 의뢰로 바꾸거나 파는 매물을 바꿀 수는 없다.
 // No `Debug`: the note is the member's own words.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DealRequestChange {
-    /// 무엇에 쓸 곳인가.
+    /// 무엇을 하려고 하는 의뢰인가.
     pub purpose: Purpose,
     /// 조건.
     pub conditions: Conditions,
@@ -77,10 +78,15 @@ pub struct DealRequest {
     pub request_id: Uuid,
     /// 판. 고칠 때 `If-Match` 로 보낸다.
     pub version: i32,
-    /// 무엇에 쓸 곳인가.
+    /// 사는 의뢰인가 파는 의뢰인가.
+    pub side: Side,
+    /// 무엇을 하려고 하는 의뢰인가.
     pub purpose: Purpose,
     /// 조건.
     pub conditions: Conditions,
+    /// 파는 매물(`GET /v1/listings/{listing_id}`). 사는 의뢰거나, 주소로 맡겨 담당자가 아직 올리지 않았으면 null.
+    #[schema(required = true)]
+    pub listing_id: Option<Uuid>,
     /// 지금 상태.
     pub status: Status,
     /// 끝난 까닭. 끝났을 때만.
@@ -144,8 +150,10 @@ impl From<&store::Row> for DealRequest {
         Self {
             request_id: row.request_id,
             version: row.asked_version,
+            side: row.purpose.side(),
             purpose: row.purpose,
             conditions: row.conditions.0.clone(),
+            listing_id: row.listing_id,
             status: row.status,
             end_reason: row.end_reason,
             fee_percent: row.fee_percent,
@@ -363,6 +371,38 @@ async fn may_leave(tx: &mut sqlx::PgConnection, member_id: Uuid, listing_id: Uui
     Ok(())
 }
 
+/// Keeps `asked` as `member_id`'s new request, agreed to with `notice`, and tells them it is here.
+async fn made(
+    tx: &mut sqlx::PgConnection,
+    member_id: Uuid,
+    asked: &store::Asked<'_>,
+    notice: &DealNotice,
+    idempotency_key: Uuid,
+) -> Answer<Uuid> {
+    let agreed = (notice.version, notice.terms_id.as_str());
+    let request_id = store::ask(tx, member_id, asked, agreed, idempotency_key).await?;
+    store::tell_member(tx, "deal_request_received", request_id).await?;
+    Ok(request_id)
+}
+
+/// The open request of `member_id`'s that sells `listing_id` already; with none, whether they may have it sold.
+async fn may_entrust(
+    tx: &mut sqlx::PgConnection,
+    member_id: Uuid,
+    listing_id: Uuid,
+) -> Answer<Option<Uuid>> {
+    let listing = store::to_entrust(tx, member_id, listing_id)
+        .await?
+        .ok_or(Reason::NoSuchListing)?;
+    match store::sold_by(tx, listing_id).await? {
+        Some((request_id, theirs)) if theirs == member_id => Ok(Some(request_id)),
+        Some(_) => Err(Reason::AlreadyEntrusted.into()),
+        None if !listing.for_sale => Err(Reason::NotOffered.into()),
+        None if !listing.published => Err(Reason::NotPublished.into()),
+        None => Ok(None),
+    }
+}
+
 /// Keeps `asked` as `member_id`'s new request, agreed to with `notice`; or, when it is to leave a listing to the
 /// brokerage and they have one open, puts that listing there: one deal is one request.
 async fn begun(
@@ -373,16 +413,14 @@ async fn begun(
     idempotency_key: Uuid,
 ) -> Answer<(StatusCode, Uuid)> {
     let open = if listing_id.is_some() {
-        store::newest_open(tx, member_id).await?
+        store::newest_looking(tx, member_id).await?
     } else {
         None
     };
     let (status, news, row) = if let Some(row) = open {
         (StatusCode::OK, "deal_answered", row)
     } else {
-        let agreed = (notice.version, notice.terms_id.as_str());
-        let request_id = store::ask(tx, member_id, asked, agreed, idempotency_key).await?;
-        store::tell_member(tx, "deal_request_received", request_id).await?;
+        let request_id = made(tx, member_id, asked, notice, idempotency_key).await?;
         let row = store::one(tx, request_id)
             .await?
             .context("a request just made is gone")?;
@@ -396,7 +434,7 @@ async fn begun(
     Ok((status, row.request_id))
 }
 
-/// 공장 찾기 도움받기를 의뢰한다. 개수에 한도가 없고, 열린 의뢰가 있으면 같은 담당자가 맡는다. `listing_id` 를 적으면 그 직거래 매물의 중개를 맡긴다.
+/// 공장 찾기 도움받기나 중개 맡기기를 의뢰한다: 어느 쪽인지는 `purpose` 가 말한다. 개수에 한도가 없고, 열린 의뢰가 있으면 같은 담당자가 맡는다. 파는 의뢰를 해도 매물은 담당자가 계약을 적을 때까지 그대로다.
 #[utoipa::path(
     post,
     path = "/v1/me/deal-requests",
@@ -405,12 +443,12 @@ async fn begun(
     request_body = NewDealRequest,
     responses(
         (status = 201, description = "의뢰가 접수됐다.", body = DealRequestDetail),
-        (status = 200, description = "같은 열쇠로 이미 만든 의뢰, 또는 매물을 더한 열린 의뢰.", body = DealRequestDetail),
+        (status = 200, description = "같은 열쇠로 이미 만든 의뢰, 매물을 더한 열린 의뢰, 또는 그 매물을 이미 맡긴 나의 의뢰.", body = DealRequestDetail),
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "본인인증을 하지 않았거나 휴대폰 번호가 없다(`not_verified`), 정보를 넘기는 데 동의하지 않았다(`consent_required`: 남은 약관은 `GET /v1/me/consents/actions/deal_request`)."),
-        (status = 404, description = "맡기려는 매물이 지금 볼 수 있는 매물이 아니다(`no_such_listing`)."),
-        (status = 409, description = "요율이나 문구가 바뀌었거나(`notice_changed`: `GET /v1/deal-notice` 를 다시 읽어 보인다), 나의 매물이거나(`own_listing`), 파는 매물이 아니다(`not_offered`)."),
-        (status = 422, description = "조건이 맞지 않거나, 직거래가 아닌 매물의 중개를 맡겼다."),
+        (status = 404, description = "맡기려는 매물이 지금 볼 수 있는 매물이 아니거나, 파는 의뢰인데 내가 맡길 수 있는 매물이 아니다(`no_such_listing`)."),
+        (status = 409, description = "파는 의뢰인데 아직 공개되지 않은 매물이거나(`not_published`), 같은 사업자의 다른 분이 이미 맡겼다(`already_entrusted`). 요율이나 문구가 바뀌었거나(`notice_changed`: `GET /v1/deal-notice` 를 다시 읽어 보인다), 나의 매물이거나(`own_listing`), 파는 매물이 아니다(`not_offered`)."),
+        (status = 422, description = "조건이 맞지 않거나, 파는 의뢰에 `listing_id` 와 `conditions.site` 가운데 하나가 아니거나, 직거래가 아닌 매물의 중개를 맡겼다."),
         (status = 503, description = "아직 의뢰를 받지 않는다(`deals_unready`)."),
     )
 )]
@@ -422,7 +460,7 @@ pub(crate) async fn ask(
 ) -> Answer<(StatusCode, Json<DealRequestDetail>)> {
     let member_id = caller.member_id;
     let idempotency_key = key(&headers)?;
-    if !rules::sound(&new.conditions) {
+    if !rules::sound(new.purpose, &new.conditions, new.listing_id.is_none()) {
         return Err(Reason::ValuesInvalid.into());
     }
     let note = rules::note(new.note.as_deref())?;
@@ -434,27 +472,26 @@ pub(crate) async fn ask(
     if !is_member(&mut tx, member_id).await? {
         return Err(Reason::NoSuchMember.into());
     }
-    let before = store::asked(&mut tx, member_id, idempotency_key).await?;
+    let sells = new.purpose.side() == Side::Sell;
+    let mut before = store::asked(&mut tx, member_id, idempotency_key).await?;
+    if let (None, true, Some(listing_id)) = (before, sells, new.listing_id) {
+        before = may_entrust(&mut tx, member_id, listing_id).await?;
+    }
     let (status, request_id) = if let Some(request_id) = before {
         (StatusCode::OK, request_id)
     } else {
-        if let Some(listing_id) = new.listing_id {
+        let left = new.listing_id.filter(|_| !sells);
+        if let Some(listing_id) = left {
             may_leave(&mut tx, member_id, listing_id).await?;
         }
         let notice = agreed(&state, &mut tx, member_id, new.notice_version).await?;
         let asked = store::Asked {
             purpose: new.purpose,
             conditions: &new.conditions,
+            listing_id: new.listing_id.filter(|_| sells),
             words: &words,
         };
-        begun(
-            &mut tx,
-            member_id,
-            &asked,
-            (&notice, new.listing_id),
-            idempotency_key,
-        )
-        .await?
+        begun(&mut tx, member_id, &asked, (&notice, left), idempotency_key).await?
     };
     tx.commit().await?;
     Ok((status, Json(theirs(&state, member_id, request_id).await?)))
@@ -530,7 +567,7 @@ async fn open_to(
         (status = 404, description = "나의 의뢰가 아니다."),
         (status = 409, description = "끝난 의뢰다(`request_ended`)."),
         (status = 412, description = "그 사이 다른 화면에서 고쳤다(`version_changed`)."),
-        (status = 422, description = "조건이 맞지 않다."),
+        (status = 422, description = "조건이 맞지 않거나, 사는 의뢰를 파는 의뢰로 바꾸거나 그 반대다."),
         (status = 428, description = "`If-Match` 가 없다."),
     )
 )]
@@ -543,9 +580,6 @@ pub(crate) async fn change(
 ) -> Answer<Json<DealRequestDetail>> {
     let member_id = caller.member_id;
     let version = named(&headers)?;
-    if !rules::sound(&change.conditions) {
-        return Err(Reason::ValuesInvalid.into());
-    }
     let note = rules::note(change.note.as_deref())?;
     let words = sealed(state.vault.as_ref(), member_id, note).await?;
     let mut tx = state.pool.begin().await?;
@@ -553,9 +587,16 @@ pub(crate) async fn change(
     if row.asked_version != version {
         return Err(Reason::VersionChanged.into());
     }
+    let sited = row.conditions.site.is_some();
+    if change.purpose.side() != row.purpose.side()
+        || !rules::sound(change.purpose, &change.conditions, sited)
+    {
+        return Err(Reason::ValuesInvalid.into());
+    }
     let asked = store::Asked {
         purpose: change.purpose,
         conditions: &change.conditions,
+        listing_id: row.listing_id,
         words: &words,
     };
     store::change(&mut tx, request_id, &asked).await?;
