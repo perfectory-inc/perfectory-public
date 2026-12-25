@@ -121,6 +121,16 @@
       "algorithm": "sha256"
     },
     {
+      "id": "github_release/github.com/oasdiff/oasdiff/v1.46.0/oasdiff_1.46.0_linux_amd64.tar.gz",
+      "checksum": "F426537C8798109D096D2B72E63B02BFCC1DE03F3B732C215032B872F76B39C9",
+      "algorithm": "sha256"
+    },
+    {
+      "id": "github_release/github.com/oasdiff/oasdiff/v1.46.0/oasdiff_1.46.0_windows_amd64.tar.gz",
+      "checksum": "972B2EBD524E16100839F1E476F4844DF4FA2E3ED88CCBABC3E5406EB48A5474",
+      "algorithm": "sha256"
+    },
+    {
       "id": "github_release/github.com/open-policy-agent/conftest/v0.71.1/conftest_0.71.1_Linux_x86_64.tar.gz",
       "checksum": "C3F6B2A753BD56E377A1E51A95AE3E057F926F2E9139F7D5B5DFBBAF810F7985",
       "algorithm": "sha256"

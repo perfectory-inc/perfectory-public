@@ -61,3 +61,12 @@ packages:
     supported_envs:
       - linux/amd64
       - windows/amd64
+  - type: github_release
+    repo_owner: oasdiff
+    repo_name: oasdiff
+    description: Finds breaking changes between two versions of an OpenAPI document
+    asset: oasdiff_{{trimV .Version}}_{{.OS}}_{{.Arch}}.{{.Format}}
+    format: tar.gz
+    supported_envs:
+      - linux/amd64
+      - windows/amd64

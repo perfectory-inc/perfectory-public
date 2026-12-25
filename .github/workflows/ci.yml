@@ -631,6 +631,14 @@ jobs:
         run: |
           git diff --name-only -M100% --diff-filter=AM origin/main... -- ':(glob)**/migrations/*.sql' ':!*/services/*' \
             | xargs -r python3 scripts/ci/aqua.py exec -- squawk --config .squawk.toml
+      # An API leaves in two deploys: its callers and it do not move at the same minute, so a removed path is a refused
+      # request until they do. The first deploy marks the old one `deprecated`; the one after may remove it.
+      - name: An API breaks no caller
+        if: ${{ !cancelled() }}
+        run: |
+          base="$(git merge-base origin/main HEAD)"
+          git diff --name-only --diff-filter=a "$base" HEAD -- '*/generated/openapi/*.json' \
+            | xargs -r -I{} python3 scripts/ci/aqua.py exec -- oasdiff breaking --fail-on ERR "$base:{}" "HEAD:{}"
       # PostgreSQL takes every area's migrations in order: on 2026-12-21 an index over a STABLE function passed its
       # branch, and every deploy stopped at the migrate step.
       - name: Apply each area's migrations to an empty database
