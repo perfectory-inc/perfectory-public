@@ -22,7 +22,8 @@ enum Command {
     /// did; with `--photos`, only the photo keys those listings alone name; with `--shown-photos`, only the photo keys
     /// the public sees.
     EraseOwner(foundation_listing_api::erase::EraseSettings),
-    /// Ends the listings of the offices and businesses closed for good or left empty, prints one JSON line of what it did.
+    /// Ends the listings of the offices and businesses closed for good or left empty and asks of those whose day it is
+    /// whether they are offered still, prints one JSON line of what it did.
     WindUp(foundation_listing_api::wind_up::WindUpSettings),
 }
 

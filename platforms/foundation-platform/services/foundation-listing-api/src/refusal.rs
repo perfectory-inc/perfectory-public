@@ -29,6 +29,8 @@ pub enum Reason {
     TakerAnAssistant,
     /// The one to take the listings over may not act.
     TakerSuspended,
+    /// A day to be asked again that is today or before, or further off than these days.
+    BadAskDay(i32),
     /// The fields are not a listing's, and where.
     BadFields(Vec<Violation>),
     /// A maker's name for a new listing that is empty or too long.
@@ -258,6 +260,13 @@ impl Reason {
                 "kept_private",
                 "비공개 매물은 공동중개할 수 없습니다. 공개 범위를 바꾼 뒤에 다시 해 주세요.",
             ),
+            Self::BadAskDay(most) => {
+                return (
+                    S::UNPROCESSABLE_ENTITY,
+                    "bad_ask_day",
+                    format!("내일부터 {most}일 뒤까지의 날을 골라 주세요.").into(),
+                )
+            }
             Self::NotShown => (
                 S::CONFLICT,
                 "not_published",

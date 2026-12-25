@@ -8,7 +8,7 @@ use axum::{
     },
     response::{IntoResponse, Response},
 };
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use service_shell::{Caller, GuestOrMember, Json, Path, Query};
@@ -187,6 +187,11 @@ pub struct ListingState {
     /// 공개했는데 지금 보이지 않는 까닭. 보이면 null.
     #[schema(required = true)]
     pub hidden: Option<Hidden>,
+    /// 아직 내놓고 있는지 물은 때. 답을 기다리는 동안만.
+    #[schema(required = true)]
+    pub asked_at: Option<DateTime<Utc>>,
+    /// 물은 지 15일이 지나도록 답이 없다. 45일이 지나면 안 보일 수 있다.
+    pub needs_answer: bool,
     /// 심사가 마지막으로 돌려보낸 까닭. 다시 맡기기 전까지 있다.
     #[schema(required = true)]
     pub rejection_reason: Option<String>,
@@ -250,6 +255,8 @@ pub enum Hidden {
     NobodyActing,
     /// 맡긴 계약이 끝났다. 곧 맡긴 분에게 돌아가 다시 보인다.
     ContractOver,
+    /// 아직 내놓고 있는지 물었는데 오래 답이 없다. 답하면(`listingStillOffered`) 바로 다시 보인다.
+    Unanswered,
 }
 
 /// Why a published listing `l` is not out, as [`Hidden`].
@@ -351,7 +358,8 @@ pub fn select_own(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
     .push(visible::LISTED_BY_SOMEONE)
     .push(") THEN ")
     .push(HIDDEN)
-    .push(" END AS hidden FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) ")
+    .push(" WHEN l.publication = 'published' AND l.lapses_on < listing.today() THEN 'unanswered' END AS hidden, \
+           CASE WHEN l.publication = 'published' THEN l.asked_at END AS asked_at FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) ")
     .push(REJECTION);
 }
 
@@ -378,6 +386,7 @@ pub struct OwnRow {
     rejection_reason: Option<String>,
     to_mend: Option<Stored<Vec<ToMend>>>,
     hidden: Option<Hidden>,
+    asked_at: Option<DateTime<Utc>>,
     can_edit: bool,
     contract: Option<Stored<ContractTerm>>,
     co_brokerage: bool,
@@ -416,6 +425,11 @@ impl OwnRow {
                 closed_reason: self.closed_reason,
                 published_version: self.published_version,
                 hidden: self.hidden,
+                asked_at: self.asked_at,
+                needs_answer: self.asked_at.is_some_and(|asked| {
+                    let waits = state.contract.validity.needs_answer_after_days;
+                    asked + Duration::days(waits) <= Utc::now()
+                }),
                 rejection_reason: self.rejection_reason,
                 to_mend: self.to_mend.map(|told| told.0).unwrap_or_default(),
                 organization_id: self.organization_id,

@@ -95,6 +95,7 @@ fn a_notification_names_the_kinds_an_interest_does() -> Result<(), Box<dyn Error
             "business_claim",
             "deal_request",
             "deal_lead",
+            "brokerage",
             "conversation"
         ]
     );

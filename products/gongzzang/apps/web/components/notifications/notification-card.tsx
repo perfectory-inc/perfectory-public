@@ -104,6 +104,9 @@ const CARDS: Record<string, { words: string; Icon: LucideIcon }> = {
   deal_lead_new: { words: "dealLeadNew", Icon: Building2 },
   deal_proposed: { words: "dealProposed", Icon: ListChecks },
   deal_proposal_sent: { words: "dealProposalSent", Icon: ListChecks },
+  // Whether a listing is offered still: its owner hears it of each, an office of all of a day at once.
+  listing_asked: { words: "listingAsked", Icon: ListChecks },
+  listing_lapsed: { words: "listingLapsed", Icon: EyeOff },
   conversation_message: { words: "conversationMessage", Icon: MessageCircle },
 };
 
@@ -124,6 +127,11 @@ function describeDecision(
     case "listing_given_back":
       if (detail.in_review) return t("listingGivenBack.inReview");
       return t(detail.still_shown === false ? "listingGivenBack.closed" : "listingGivenBack.plain");
+    case "listing_asked":
+    case "listing_lapsed": {
+      const { words } = CARDS[kind] as { words: string };
+      return detail.count ? t(`${words}.many`, { count: detail.count }) : t(`${words}.plain`);
+    }
     case "listing_report_decided":
       return t(detail.outcome ? `reportDecided.outcome.${detail.outcome}` : "reportDecided.plain");
     case "listing_taken_down":
@@ -159,6 +167,7 @@ function linkOf(n: Notification, detail: NotificationDetail): string | undefined
   if (n.kind === "business_claim_approved" || n.kind === "business_claim_refused") {
     return ROUTES.me.brokerage;
   }
+  if (n.payload.target_kind === "brokerage") return ROUTES.me.listings;
   const id = n.payload.listing_id;
   if (typeof id !== "string") return undefined;
   switch (n.kind) {
@@ -169,6 +178,8 @@ function linkOf(n: Notification, detail: NotificationDetail): string | undefined
     case "listing_warned":
     case "listing_entrusted":
     case "listing_given_back":
+    case "listing_asked":
+    case "listing_lapsed":
       return ROUTES.listings.edit(id);
     case "listing_report_decided":
       return detail.outcome === "no_problem" || detail.outcome === "acted"
