@@ -23,9 +23,6 @@ use crate::{
 /// How many owners' numbers an agent may be given in a day: past what a person calls.
 pub const SELLERS_A_DAY: i64 = 300;
 
-/// Today where the agents and the members are.
-const TODAY: &str = "(now() AT TIME ZONE 'Asia/Seoul')::date";
-
 /// A listing's [`Card`], of `listing.offer f`.
 pub(super) const CARD: &str = "f.handled_by, f.visibility <> 'public' AS not_public, f.category, f.price_krw::bigint AS price_krw, \
      f.area_m2 AS land_area_m2, f.floor_area_m2 AS building_area_m2, f.address, f.photo, f.hoists";
@@ -154,6 +151,10 @@ pub struct Row {
     pub offices_told: i64,
     /// Whether its member is suspended.
     pub suspended: bool,
+    /// Since when its member is asked whether they still look.
+    pub asked_at: Option<DateTime<Utc>>,
+    /// Whether it rests, as they did not answer.
+    pub resting: bool,
     /// When it was asked.
     pub created_at: DateTime<Utc>,
     /// When it ended.
@@ -176,6 +177,12 @@ impl Row {
     #[must_use]
     pub fn open(&self) -> bool {
         self.status != Status::Ended
+    }
+
+    /// Whether its agent may work on it: one that rests is its member's alone.
+    #[must_use]
+    pub fn at_work(&self) -> bool {
+        self.open() && !self.resting
     }
 
     /// Why it waits for its member to agree again: an ended one waits for nothing.
@@ -203,7 +210,8 @@ const ROW: &str = "SELECT r.request_id, r.number, r.member_id, r.version, said.v
      (SELECT count(*) FROM member.deal_offer o JOIN listing.offer f USING (listing_id) \
        WHERE o.request_id = r.request_id AND o.sent AND o.seen_at IS NULL AND r.status <> 'ended') AS new_listings, \
      (SELECT count(*) FROM member.deal_lead t WHERE t.request_id = r.request_id) AS offices_told, \
-     coalesce(m.suspended_until > now(), false) AS suspended, r.created_at, r.ended_at, \
+     coalesce(m.suspended_until > now(), false) AS suspended, r.asked_at, \
+     r.status <> 'ended' AND coalesce(r.lapses_on < listing.today(), false) AS resting, r.created_at, r.ended_at, \
      said.step_id AS words_step_id, said.words \
      FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
      JOIN member.member m ON m.member_id = r.member_id AND m.left_at IS NULL \
@@ -506,14 +514,16 @@ pub async fn taken(
     .await
 }
 
-/// Adds `step` to `request_id`: what its agent does starts its waiting anew.
+/// Adds `step` to `request_id`: what its agent does starts its waiting anew, and what its member does says they still look.
 ///
 /// # Errors
 /// The store cannot be written.
 pub async fn record(tx: &mut PgConnection, request_id: Uuid, step: &Step<'_>) -> sqlx::Result<()> {
     sqlx::query(
         "WITH moved AS (UPDATE member.deal_request SET version = version + 1, \
-                 worked_at = CASE WHEN $4 LIKE 'staff:%' THEN now() ELSE worked_at END \
+                 worked_at = CASE WHEN $4 LIKE 'staff:%' THEN now() ELSE worked_at END, \
+                 confirmed_on = CASE WHEN $4 = 'member' THEN listing.today() ELSE confirmed_on END, \
+                 asked_at = CASE WHEN $4 <> 'member' THEN asked_at END, lapses_on = CASE WHEN $4 <> 'member' THEN lapses_on END \
              WHERE request_id = $1 RETURNING version) \
          INSERT INTO member.deal_request_step \
              (request_id, version, step_id, kind, actor, listing_id, detail, words, idempotency_key) \
@@ -654,6 +664,8 @@ pub async fn listed(tx: &mut PgConnection, request_id: Uuid, listing_id: Uuid) -
 
 /// Has the sale of `request_id` signed, its balance due `on` that day, or broken off with `None`: it is worked on again.
 ///
+/// Meanwhile its member is not asked whether they still look, and after it they are as from that day.
+///
 /// # Errors
 /// The store cannot be written.
 pub async fn settle(
@@ -662,7 +674,8 @@ pub async fn settle(
     on: Option<NaiveDate>,
 ) -> sqlx::Result<()> {
     sqlx::query(
-        "UPDATE member.deal_request SET settle_on = $2, status = CASE WHEN $2 IS NULL THEN 'working' ELSE 'settling' END \
+        "UPDATE member.deal_request SET settle_on = $2, status = CASE WHEN $2 IS NULL THEN 'working' ELSE 'settling' END, \
+             confirmed_on = listing.today(), asked_at = NULL, lapses_on = NULL \
          WHERE request_id = $1",
     )
     .bind(request_id)
@@ -677,7 +690,7 @@ pub async fn settle(
 /// # Errors
 /// The store cannot be read.
 pub async fn to_come(reads: &mut PgConnection, day: NaiveDate) -> sqlx::Result<bool> {
-    sqlx::query_scalar(&format!("SELECT $1 > {TODAY}"))
+    sqlx::query_scalar("SELECT $1 > listing.today()")
         .bind(day)
         .fetch_one(reads)
         .await
@@ -737,7 +750,8 @@ pub async fn sent(
         "SELECT o.listing_id, o.sent, o.sent_at, o.by_member, o.seen_at IS NOT NULL AS seen, o.answer, o.answered_at, \
                 EXISTS (SELECT FROM listing.direct_only d WHERE d.listing_id = o.listing_id) AS direct_only, \
                 (SELECT to_jsonb(card) FROM (SELECT {CARD} FROM listing.offer f WHERE f.listing_id = o.listing_id \
-                    AND o.sent AND (f.visibility = 'public' OR (r.status <> 'ended' AND (NOT $2 OR NOT o.by_member \
+                    AND o.sent AND (f.visibility = 'public' OR (r.status <> 'ended' \
+                        AND (r.lapses_on IS NULL OR r.lapses_on >= listing.today()) AND (NOT $2 OR NOT o.by_member \
                         OR EXISTS (SELECT FROM listing.contactable c \
                                     WHERE c.listing_id = o.listing_id AND c.member_id = r.member_id))))) card) AS card \
          FROM member.deal_offer o JOIN member.deal_request r USING (request_id) \
@@ -1091,7 +1105,8 @@ pub struct StaffDealRow {
 /// Which requests staff list.
 #[derive(Debug, Default)]
 pub struct Listed<'a> {
-    /// Those that stand so: the ended ones latest first, or all the open ones, due first, then longest waiting, a day to come last.
+    /// Those that stand so: the ended ones latest first, or all the open ones that do not rest, due first, then longest waiting,
+    /// a day to come last.
     pub status: Option<Status>,
     /// Those of buyers alone, or of sellers.
     pub side: Option<Side>,
@@ -1131,12 +1146,13 @@ pub async fn list(
                 AS must_agree_again, r.created_at, \
                 (CASE WHEN r.status = 'ended' THEN lpad((9999999999999999 - extract(epoch FROM r.ended_at) * 1000000)::bigint::text, 16, '0') \
                       WHEN d.due THEN '0' || to_char(r.next_contact_on, 'YYYYMMDD') \
-                      WHEN r.next_contact_on > {TODAY} THEN '2' || to_char(r.next_contact_on, 'YYYYMMDD') \
+                      WHEN r.next_contact_on > listing.today() THEN '2' || to_char(r.next_contact_on, 'YYYYMMDD') \
                       ELSE '1' || to_char(r.worked_at AT TIME ZONE 'UTC', 'YYYYMMDDHH24MISSUS') END) COLLATE \"C\" AS place \
              FROM member.deal_request r JOIN member.member m ON m.member_id = r.member_id AND m.left_at IS NULL \
-             CROSS JOIN LATERAL (SELECT r.status <> 'ended' AND coalesce(r.next_contact_on <= {TODAY} \
+             CROSS JOIN LATERAL (SELECT r.status <> 'ended' AND coalesce(r.next_contact_on <= listing.today() \
                  AND (r.worked_at AT TIME ZONE 'Asia/Seoul')::date < r.next_contact_on, false) AS due) d \
              WHERE CASE WHEN $1::text IS NULL THEN r.status <> 'ended' ELSE r.status = $1 END \
+             AND (r.status = 'ended' OR r.lapses_on IS NULL OR r.lapses_on >= listing.today()) \
              AND ($7::text IS NULL OR CASE r.side \
                  WHEN 'sell' THEN ((SELECT left(f.pnu, 5) FROM listing.offer f WHERE f.listing_id = r.listing_id) = $7) IS NOT FALSE \
                  ELSE r.conditions->'regions' = '[]' OR r.conditions->'regions' ? $7 END) \
@@ -1399,10 +1415,10 @@ pub async fn look(
         .bind(staff_id)
         .execute(&mut *tx)
         .await?;
-    let others: i64 = sqlx::query_scalar(&format!(
+    let others: i64 = sqlx::query_scalar(
         "SELECT count(DISTINCT o.owner_member_id) FROM member.seller_look k JOIN listing.listing_of o USING (listing_id) \
-         WHERE k.staff_id = $1 AND k.looked_on = {TODAY} AND o.owner_member_id <> $2"
-    ))
+         WHERE k.staff_id = $1 AND k.looked_on = listing.today() AND o.owner_member_id <> $2",
+    )
     .bind(staff_id)
     .bind(seller_id)
     .fetch_one(&mut *tx)
@@ -1410,10 +1426,10 @@ pub async fn look(
     if others >= SELLERS_A_DAY {
         return Ok(false);
     }
-    sqlx::query(&format!(
+    sqlx::query(
         "INSERT INTO member.seller_look (staff_id, looked_on, request_id, listing_id) \
-         VALUES ($1, {TODAY}, $2, $3) ON CONFLICT DO NOTHING"
-    ))
+         VALUES ($1, listing.today(), $2, $3) ON CONFLICT DO NOTHING",
+    )
     .bind(staff_id)
     .bind(request_id)
     .bind(listing_id)

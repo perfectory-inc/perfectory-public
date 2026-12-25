@@ -115,7 +115,7 @@ GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member;
 -- A member's request for help buying as it stands now, each of its steps, and the listings sent for it.
 GRANT INSERT ON TABLE member.deal_request, member.deal_request_step, member.deal_offer TO foundation_member;
 GRANT UPDATE (version, purpose, conditions, listing_id, status, end_reason, assigned_to, next_contact_on, settle_on, worked_at, ended_at,
-    notice_version, terms_id) ON TABLE member.deal_request TO foundation_member;
+    notice_version, terms_id, confirmed_on, asked_at, lapses_on) ON TABLE member.deal_request TO foundation_member;
 GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at, by_member) ON TABLE member.deal_offer TO foundation_member;
 -- Where each office works, a version each time it says so, and which offices an agent told of a request.
 GRANT INSERT ON TABLE member.activity_area_version, member.deal_lead TO foundation_member;

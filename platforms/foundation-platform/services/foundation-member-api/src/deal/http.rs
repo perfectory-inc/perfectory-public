@@ -101,6 +101,11 @@ pub struct DealRequest {
     /// 다시 동의해야 이어지는 의뢰면 그 까닭. 그때까지 담당자는 연락하거나 매물을 보낼 수 없다.
     #[schema(required = true)]
     pub must_agree_again: Option<Again>,
+    /// 사는 의뢰에 아직 찾는지 물은 때. 답을 기다리지 않으면 null. `POST …/still-looking` 으로 답하고, 조건을 고치거나 매물에 답하거나 담당자에게 글을 써도 답이다.
+    #[schema(required = true)]
+    pub asked_at: Option<DateTime<Utc>>,
+    /// 오래 답이 없어 쉬는 의뢰다. 담당자와 지역 중개사무소의 목록에서 빠지고, 받은 잠긴 매물이 닫힌다. 답하면 그대로 이어진다.
+    pub resting: bool,
     /// 담당자가 이름과 연락처를 빼고 알린 지역 중개사무소의 수.
     pub offices_told: i64,
     /// 담당자와의 대화(`GET /v1/me/conversations/{conversation_id}`). 의뢰와 함께 열린다.
@@ -165,6 +170,8 @@ impl From<&store::Row> for DealRequest {
             end_reason: row.end_reason,
             fee_percent: row.fee_percent,
             must_agree_again: row.must_agree_again(),
+            asked_at: row.asked_at.filter(|_| row.open()),
+            resting: row.resting,
             offices_told: row.offices_told,
             conversation_id: row.conversation_id,
             new_listings: row.new_listings,
@@ -352,6 +359,12 @@ async fn leave(
             detail,
             idempotency_key,
             ..Step::of("answered", Actor::Member)
+        };
+        store::record(tx, row.request_id, &step).await?;
+    } else if row.asked_at.is_some() {
+        let step = Step {
+            idempotency_key,
+            ..Step::of("confirmed", Actor::Member)
         };
         store::record(tx, row.request_id, &step).await?;
     }
@@ -643,6 +656,33 @@ pub(crate) async fn agree(
         let notice = agreed(&state, &mut tx, member_id, notice_version).await?;
         store::agree(&mut tx, request_id, (notice.version, &notice.terms_id)).await?;
         store::tell_brokerage(&mut tx, "deal_request_new", request_id).await?;
+    }
+    tx.commit().await?;
+    Ok(Json(theirs(&state, member_id, request_id).await?))
+}
+
+/// 네, 아직 찾아요. 쉬던 의뢰면 바로 이어지고, 30일 뒤에 다시 묻는다. 묻지 않은 의뢰면 아무 일도 없다.
+#[utoipa::path(
+    post,
+    path = "/v1/me/deal-requests/{request_id}/still-looking",
+    operation_id = "stillLooking",
+    params(("request_id" = Uuid, Path, description = "의뢰.")),
+    responses(
+        (status = 200, description = "이어지는 의뢰.", body = DealRequestDetail),
+        (status = 404, description = "나의 의뢰가 아니다."),
+        (status = 409, description = "끝난 의뢰다(`request_ended`)."),
+    )
+)]
+pub(crate) async fn still_looking(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(request_id): Path<Uuid>,
+) -> Answer<Json<DealRequestDetail>> {
+    let member_id = caller.member_id;
+    let mut tx = state.pool.begin().await?;
+    let row = open_to(&mut tx, member_id, request_id).await?;
+    if row.asked_at.is_some() {
+        store::record(&mut tx, request_id, &Step::of("confirmed", Actor::Member)).await?;
     }
     tx.commit().await?;
     Ok(Json(theirs(&state, member_id, request_id).await?))

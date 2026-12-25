@@ -107,6 +107,7 @@ const CARDS: Record<string, { words: string; Icon: LucideIcon }> = {
   // Whether a listing is offered still: its owner hears it of each, an office of all of a day at once.
   listing_asked: { words: "listingAsked", Icon: ListChecks },
   listing_lapsed: { words: "listingLapsed", Icon: EyeOff },
+  deal_still_looking: { words: "dealStillLooking", Icon: ListChecks },
   conversation_message: { words: "conversationMessage", Icon: MessageCircle },
 };
 
@@ -156,6 +157,7 @@ function describeDecision(
     case "deal_lead_new":
     case "deal_proposed":
     case "deal_proposal_sent":
+    case "deal_still_looking":
     case "conversation_message":
       return t(`${CARDS[kind]?.words}.${detail.verified_by ?? "plain"}`);
     default:

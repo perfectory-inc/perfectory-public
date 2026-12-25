@@ -284,6 +284,15 @@ async fn the_offices_near_a_request_hear_of_it_and_never_whose_it_is() -> TestRe
         let fields: Vec<&String> = leads[0].as_object().into_iter().flatten().map(|(name, _)| name).collect();
         assert_eq!(fields, ["conditions", "ended", "lead_id", "new", "proposals", "purpose", "told_at"]);
 
+        // While its buyer does not say they still look, the offices have no such request; once they do it is back.
+        let rests = "UPDATE member.deal_request SET asked_at = now(), lapses_on = listing.today() - 1 WHERE request_id = $1";
+        sqlx::query(rests).bind(request_id).execute(store).await?;
+        assert_eq!(town.leads(&town.broker, town.office).await?, json!([]));
+        let open = "SELECT open FROM member.office_lead WHERE lead_id = $1";
+        assert!(!sqlx::query_scalar::<_, bool>(open).bind(lead_id).fetch_one(store).await?);
+        assert_eq!(rig.post(&town.buyer, &format!("{MINE}/{request_id}/still-looking"), json!({})).await?.0, 200);
+        assert_eq!(town.leads(&town.broker, town.office).await?.as_array().map(Vec::len), Some(1));
+
         // The office shares it no more: it closes to the buyer from the next read on.
         sqlx::query("UPDATE listing.listing SET co_brokerage = false WHERE listing_id = $1").bind(listing_id).execute(store).await?;
         let (_, mine) = rig.get(&town.buyer, &format!("{MINE}/{request_id}")).await?;

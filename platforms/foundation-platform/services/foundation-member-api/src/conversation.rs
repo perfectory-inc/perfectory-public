@@ -425,6 +425,10 @@ async fn write(
     sealed: &store::Sealed,
     idempotency_key: Uuid,
 ) -> Answer<i32> {
+    // Before the conversation is held: who agrees again holds the request first, then its conversation.
+    if let Reader::Member(member_id) = writer {
+        deal::validity::answered_by_writing(tx, member_id, conversation_id).await?;
+    }
     // Whoever closes, blocks or writes holds the row, so one comes after another.
     store::hold(tx, conversation_id).await?;
     let row = theirs(tx, writer, conversation_id).await?;
