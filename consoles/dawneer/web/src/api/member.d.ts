@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+    "/v1/deal-notice": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 의뢰하기 전에 보이는 것: 요율과 의뢰를 받는 중개법인의 법정 표시. 화면은 신청 칸보다 먼저 이것을 읽는다. */
+        get: operations["dealNotice"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/invites/{code}": {
         parameters: {
             query?: never;
@@ -121,6 +138,93 @@ export interface paths {
         get: operations["myActionConsentTerms"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/deal-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 나의 의뢰들, 새것부터. 끝난 것도 나온다. */
+        get: operations["myDealRequests"];
+        put?: never;
+        /** 공장 찾기 도움받기를 의뢰한다. 개수에 한도가 없고, 열린 의뢰가 있으면 같은 담당자가 맡는다. */
+        post: operations["newDealRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/deal-requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 나의 의뢰 하나와 받은 매물들. */
+        get: operations["myDealRequest"];
+        /** 의뢰의 조건을 고친다. */
+        put: operations["changeDealRequest"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/deal-requests/{request_id}/answers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 받은 매물에 답한다. */
+        post: operations["answerDealListing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/deal-requests/{request_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 그만 찾는다. 담당자의 목록에서 바로 빠지고, 받아서 열렸던 매물이 닫힌다. 끝난 의뢰는 다시 열리지 않는다. */
+        post: operations["endDealRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/deal-requests/{request_id}/seen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 받은 매물을 봤다. 새 매물 수가 0 이 된다. */
+        post: operations["seeDealListings"];
         delete?: never;
         options?: never;
         head?: never;
@@ -635,6 +739,108 @@ export interface paths {
         put?: never;
         /** 앞 대표들이 여전히 대표인지 국세청에 다시 묻는다. */
         post: operations["staffAskRepresentatives"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/deal-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 의뢰의 목록. 이름과 연락처는 없다. 연락할 날이 된 것, 오래 기다린 것, 연락할 날이 아직인 것의 차례다. */
+        get: operations["staffDealRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/deal-requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 의뢰 하나: 조건, 회원이 한 말, 보낸 매물과 답, 있었던 일. 이름과 연락처는 없다. 열 때마다 감사 기록이 남는다. */
+        get: operations["staffDealRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/deal-requests/{request_id}/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 의뢰한 회원의 이름과 휴대폰 번호. 열린 의뢰만 되고, 볼 때마다 감사 기록이 남는다. */
+        post: operations["staffDealContact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/deal-requests/{request_id}/listings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 이 의뢰에 보낼 수 있는 매매 매물들, 새것부터: 중개법인이 맡은 매물(비공개 포함)과 직거래 매물(비공개 제외). */
+        get: operations["staffDealCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/deal-requests/{request_id}/sends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 매물을 회원에게 보낸다. 전체 공개되지 않은 매물도 이 의뢰가 열려 있는 동안 이 회원에게만 열린다. 이미 보낸 것이면 아무 일도 없다. */
+        post: operations["sendDealListing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/deal-requests/{request_id}/steps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 담당자가 한 일을 적는다: 맡음, 전화, 거둠, 다음에 연락할 날, 메모, 끝냄. */
+        post: operations["recordDealStep"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1260,6 +1466,296 @@ export interface components {
             /** @description 휴대폰 번호. 회원이면 본인인증한 번호다. */
             phone: string | null;
         };
+        /**
+         * @description 받은 매물에 대한 회원의 답.
+         * @enum {string}
+         */
+        DealAnswer: "visit" | "known" | "no";
+        /** @description 담당자가 고르는 매물 하나. */
+        DealCandidate: {
+            answer: null | components["schemas"]["DealAnswer"];
+            /** @description 카드. */
+            card: components["schemas"]["DealListingCard"];
+            /**
+             * Format: uuid
+             * @description 매물.
+             */
+            listing_id: string;
+            /** @description 이 의뢰에 이미 보냈고 거두지 않았다. */
+            sent: boolean;
+        };
+        /**
+         * @description 찾는 매물의 분류.
+         * @enum {string}
+         */
+        DealCategory: "factory" | "warehouse" | "land";
+        /**
+         * @description 담당자가 의뢰를 끝내는 까닭.
+         * @enum {string}
+         */
+        DealClosing: "traded" | "traded_elsewhere" | "withdrawn" | "unreachable";
+        /** @description 찾는 조건. 적지 않은 것은 묻지 않는다. */
+        DealConditions: {
+            /**
+             * Format: double
+             * @description 가장 넓은 건물 면적 (㎡).
+             * @default null
+             */
+            building_area_max_m2: number | null;
+            /**
+             * Format: double
+             * @description 가장 좁은 건물 면적 (㎡).
+             * @default null
+             */
+            building_area_min_m2: number | null;
+            /**
+             * @description 분류들. 비우면 무엇이든.
+             * @default []
+             */
+            categories: components["schemas"]["DealCategory"][];
+            /**
+             * Format: double
+             * @description 가장 넓은 대지 면적 (㎡).
+             * @default null
+             */
+            land_area_max_m2: number | null;
+            /**
+             * Format: double
+             * @description 가장 좁은 대지 면적 (㎡).
+             * @default null
+             */
+            land_area_min_m2: number | null;
+            /**
+             * Format: int64
+             * @description 가장 높은 매매가 (원).
+             * @default null
+             */
+            price_max_krw: number | null;
+            /**
+             * Format: int64
+             * @description 가장 낮은 매매가 (원).
+             * @default null
+             */
+            price_min_krw: number | null;
+            /**
+             * @description 시군구 코드(5자리)들. 비우면 어디든.
+             * @default []
+             */
+            regions: string[];
+        };
+        /** @description 의뢰한 회원의 연락처. */
+        DealContact: {
+            /** @description 이름. */
+            name: string | null;
+            /** @description 휴대폰 번호. */
+            phone: string | null;
+        };
+        /**
+         * @description 의뢰가 끝난 까닭.
+         * @enum {string}
+         */
+        DealEndReason: "traded" | "traded_elsewhere" | "withdrawn" | "unreachable" | "consent_withdrawn" | "member_left";
+        /**
+         * @description 누가 맡은 매물인가.
+         * @enum {string}
+         */
+        DealHandledBy: "platform_brokerage" | "direct";
+        /** @description 받은 매물 하나. */
+        DealListing: {
+            answer: null | components["schemas"]["DealAnswer"];
+            /**
+             * Format: date-time
+             * @description 답한 때.
+             */
+            answered_at: string | null;
+            card: null | components["schemas"]["DealListingCard"];
+            /**
+             * Format: uuid
+             * @description 매물. 카드가 있으면 `GET /v1/listings/{listing_id}` 로 연다.
+             */
+            listing_id: string;
+            /** @description 아직 보지 않았다. */
+            new: boolean;
+            /**
+             * Format: date-time
+             * @description 받은 때.
+             */
+            sent_at: string;
+        };
+        /** @description 매물 카드에 쓰는 값. */
+        DealListingCard: {
+            /** @description 맨 앞 필지의 주소. */
+            address: string | null;
+            /**
+             * Format: double
+             * @description 건물 면적 (㎡).
+             */
+            building_area_m2: number | null;
+            /** @description 분류(매물 계약의 `category`). */
+            category: string | null;
+            /** @description 누가 맡았나. */
+            handled_by: components["schemas"]["DealHandledBy"];
+            /**
+             * Format: double
+             * @description 대지 면적 (㎡).
+             */
+            land_area_m2: number | null;
+            /** @description 전체 공개되지 않은 매물이다. */
+            not_public: boolean;
+            /** @description 첫 사진의 객체 키. 전체 공개되지 않은 매물은 null 이고, 매물 하나를 읽으면 부른 사람만 쓰는 주소를 준다. */
+            photo: string | null;
+            /**
+             * Format: int64
+             * @description 매매가 (원).
+             */
+            price_krw: number | null;
+        };
+        /** @description 의뢰하기 전에 회원이 보는 것. */
+        DealNotice: {
+            /** @description 의뢰를 받는 중개법인. */
+            brokerage: components["schemas"]["BrokerageNotice"];
+            /**
+             * Format: double
+             * @description 요율: 거래금액의 몇 퍼센트인가.
+             */
+            fee_percent: number;
+            /**
+             * Format: int32
+             * @description 판. 의뢰할 때 `notice_version` 으로 그대로 보낸다. 요율, 중개법인, 화면의 문구 가운데 하나라도 바뀌면 새 판이다.
+             */
+            version: number;
+        };
+        /**
+         * @description 무엇에 쓸 곳을 찾나.
+         * @enum {string}
+         */
+        DealPurpose: "own_use" | "rental_income" | "development" | "undecided";
+        /** @description 나의 의뢰 하나. */
+        DealRequest: {
+            /** @description 조건. */
+            conditions: components["schemas"]["DealConditions"];
+            /**
+             * Format: date-time
+             * @description 의뢰한 때.
+             */
+            created_at: string;
+            end_reason: null | components["schemas"]["DealEndReason"];
+            /**
+             * Format: date-time
+             * @description 끝난 때.
+             */
+            ended_at: string | null;
+            /**
+             * Format: double
+             * @description 의뢰할 때 본 요율: 거래금액의 몇 퍼센트인가.
+             */
+            fee_percent: number;
+            /**
+             * Format: int64
+             * @description 아직 보지 않은 받은 매물 수.
+             */
+            new_listings: number;
+            /** @description 무엇에 쓸 곳인가. */
+            purpose: components["schemas"]["DealPurpose"];
+            /**
+             * Format: uuid
+             * @description 의뢰.
+             */
+            request_id: string;
+            /** @description 지금 상태. */
+            status: components["schemas"]["DealStatus"];
+            /**
+             * Format: int32
+             * @description 판. 고칠 때 `If-Match` 로 보낸다.
+             */
+            version: number;
+        };
+        /** @description 의뢰 고치기. 보낸 것이 전부이고, 뺀 조건은 없어진다. */
+        DealRequestChange: {
+            /** @description 조건. */
+            conditions: components["schemas"]["DealConditions"];
+            /** @description 담당자에게 할 말. */
+            note?: string | null;
+            /** @description 무엇에 쓸 곳인가. */
+            purpose: components["schemas"]["DealPurpose"];
+        };
+        /** @description 나의 의뢰 하나와 받은 매물들. */
+        DealRequestDetail: {
+            /** @description 받은 매물들, 새로 받은 것부터. */
+            listings: components["schemas"]["DealListing"][];
+            /** @description 담당자에게 한 말. */
+            note: string | null;
+            /** @description 의뢰. */
+            request: components["schemas"]["DealRequest"];
+        };
+        /** @description 매물 보내기. */
+        DealSend: {
+            /**
+             * Format: uuid
+             * @description 보낼 매물.
+             */
+            listing_id: string;
+        };
+        /**
+         * @description 의뢰가 지금 어디까지 왔나.
+         * @enum {string}
+         */
+        DealStatus: "received" | "working" | "ended";
+        /** @description 의뢰에 있었던 일 하나. */
+        DealStep: {
+            /** @description 누가: `member`, `system`, 아니면 직원의 id(`assigned_to` 와 같은 값). */
+            actor: string;
+            /** @description 자세한 것. */
+            detail: unknown;
+            /** @description 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`), `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, ended 끝남(`detail.reason`). */
+            kind: string;
+            /**
+             * Format: uuid
+             * @description 어느 매물.
+             */
+            listing_id: string | null;
+            /**
+             * Format: date-time
+             * @description 때.
+             */
+            recorded_at: string;
+            /** @description 메모, 또는 그때 회원이 담당자에게 한 말. `note` 와 같은 때 null. */
+            words: string | null;
+        };
+        /** @description 담당자가 하는 일. */
+        DealWork: {
+            /** @enum {string} */
+            kind: "assigned";
+        } | {
+            /** @enum {string} */
+            kind: "called";
+            /** @description 통화했나. */
+            reached: boolean;
+        } | {
+            /** @enum {string} */
+            kind: "unsent";
+            /**
+             * Format: uuid
+             * @description 매물.
+             */
+            listing_id: string;
+        } | {
+            /** @enum {string} */
+            kind: "next_contact";
+            /**
+             * Format: date
+             * @description 내일부터의 날. null 이면 지운다.
+             */
+            on?: string | null;
+        } | {
+            /** @enum {string} */
+            kind: "memo";
+        } | {
+            /** @enum {string} */
+            kind: "ended";
+            /** @description 까닭. 연락이 안 되어 끝내려면 서로 다른 날 세 번 걸어 본 뒤여야 한다. */
+            reason: components["schemas"]["DealClosing"];
+        };
         /** @description 대표를 대신하는 직원의 서류. */
         Delegation: {
             /**
@@ -1614,6 +2110,37 @@ export interface components {
             /** @description 판 id. */
             terms_id: string;
         };
+        /** @description 받은 매물에 답하기. */
+        NewDealAnswer: {
+            /** @description 답. 바꿀 수 있고 새 답이 맞다. */
+            answer: components["schemas"]["DealAnswer"];
+            /**
+             * Format: uuid
+             * @description 받은 매물.
+             */
+            listing_id: string;
+        };
+        /** @description 새 의뢰. */
+        NewDealRequest: {
+            /** @description 조건. */
+            conditions: components["schemas"]["DealConditions"];
+            /** @description 담당자에게 할 말. 담당자만 본다. */
+            note?: string | null;
+            /**
+             * Format: int32
+             * @description 회원이 본 요율과 문구의 판(`GET /v1/deal-notice` 의 `version`).
+             */
+            notice_version: number;
+            /** @description 무엇에 쓸 곳인가. */
+            purpose: components["schemas"]["DealPurpose"];
+        };
+        /** @description 담당자가 한 일. */
+        NewDealStep: {
+            /** @description 메모. 어느 일에나 붙일 수 있고, 회원에게 보이지 않는다. */
+            memo?: string | null;
+            /** @description 무엇을 했나. */
+            what: components["schemas"]["DealWork"];
+        };
         /** @description 가입: 로그인 토큰의 사람을 회원으로 만든다. */
         NewMember: {
             /** @description 동의한 지금의 판 id: 가입(x-member.consents.membership)의 필수 판 전부와, 고른 선택 판. 가입과 같은 트랜잭션에 동의로 남는다. 필수 판이 빠지면 403 consent_required. */
@@ -1684,10 +2211,10 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원).
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
@@ -1701,10 +2228,10 @@ export interface components {
             /** @description 알림이 가리키는 대상의 id. */
             target_id: string;
             /**
-             * @description 알림이 가리키는 대상의 종류(Interest 의 다섯과, 사업자 business: 대상 id 는 사업자 id, 사업자 인증 신청 business_claim: 대상 id 는 claim_id).
+             * @description 알림이 가리키는 대상의 종류(Interest 의 다섯과, 사업자 business: 대상 id 는 사업자 id, 사업자 인증 신청 business_claim: 대상 id 는 claim_id, 의뢰 deal_request: 대상 id 는 request_id).
              * @enum {unknown}
              */
-            target_kind: "listing" | "parcel" | "court_auction" | "manufacturer" | "industrial_complex" | "business" | "business_claim";
+            target_kind: "listing" | "parcel" | "court_auction" | "manufacturer" | "industrial_complex" | "business" | "business_claim" | "deal_request";
         };
         /** @description 한꺼번에 읽음으로 표시한 알림 수. */
         NotificationsMarked: {
@@ -1800,6 +2327,69 @@ export interface components {
             width: number;
         };
         /** @description One page of a list. */
+        Page_DealCandidate: {
+            /** @description 이 쪽의 줄. */
+            items: {
+                answer: null | components["schemas"]["DealAnswer"];
+                /** @description 카드. */
+                card: components["schemas"]["DealListingCard"];
+                /**
+                 * Format: uuid
+                 * @description 매물.
+                 */
+                listing_id: string;
+                /** @description 이 의뢰에 이미 보냈고 거두지 않았다. */
+                sent: boolean;
+            }[];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
+        };
+        /** @description One page of a list. */
+        Page_DealRequest: {
+            /** @description 이 쪽의 줄. */
+            items: {
+                /** @description 조건. */
+                conditions: components["schemas"]["DealConditions"];
+                /**
+                 * Format: date-time
+                 * @description 의뢰한 때.
+                 */
+                created_at: string;
+                end_reason: null | components["schemas"]["DealEndReason"];
+                /**
+                 * Format: date-time
+                 * @description 끝난 때.
+                 */
+                ended_at: string | null;
+                /**
+                 * Format: double
+                 * @description 의뢰할 때 본 요율: 거래금액의 몇 퍼센트인가.
+                 */
+                fee_percent: number;
+                /**
+                 * Format: int64
+                 * @description 아직 보지 않은 받은 매물 수.
+                 */
+                new_listings: number;
+                /** @description 무엇에 쓸 곳인가. */
+                purpose: components["schemas"]["DealPurpose"];
+                /**
+                 * Format: uuid
+                 * @description 의뢰.
+                 */
+                request_id: string;
+                /** @description 지금 상태. */
+                status: components["schemas"]["DealStatus"];
+                /**
+                 * Format: int32
+                 * @description 판. 고칠 때 `If-Match` 로 보낸다.
+                 */
+                version: number;
+            }[];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
+        };
+        /** @description One page of a list. */
         Page_StaffClaimRow: {
             /** @description 이 쪽의 줄. */
             items: {
@@ -1832,6 +2422,62 @@ export interface components {
                 /** @description 참이면 시험 회원의 신청이다. 본인인증 없이 신청했고, 출시일에 회원과 함께 지워진다. */
                 test_member: boolean;
                 waits_for: null | components["schemas"]["ClaimWaitReason"];
+            }[];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
+        };
+        /** @description One page of a list. */
+        Page_StaffDealRow: {
+            /** @description 이 쪽의 줄. */
+            items: {
+                /**
+                 * Format: int64
+                 * @description 그 가운데 회원이 답한 수.
+                 */
+                answered_count: number;
+                /** @description 맡은 직원의 id. */
+                assigned_to: string | null;
+                /** @description 조건. */
+                conditions: components["schemas"]["DealConditions"];
+                /**
+                 * Format: date-time
+                 * @description 의뢰한 때.
+                 */
+                created_at: string;
+                /** @description 연락할 날이 됐는데 그날부터 아무 일도 하지 않았다. 목록의 맨 위에 온다. */
+                due: boolean;
+                end_reason: null | components["schemas"]["DealEndReason"];
+                /**
+                 * Format: date
+                 * @description 다음에 연락할 날.
+                 */
+                next_contact_on: string | null;
+                /**
+                 * Format: int64
+                 * @description 사람이 부르는 의뢰 번호.
+                 */
+                number: number;
+                /** @description 무엇에 쓸 곳인가. */
+                purpose: components["schemas"]["DealPurpose"];
+                /**
+                 * Format: uuid
+                 * @description 의뢰.
+                 */
+                request_id: string;
+                /**
+                 * Format: int64
+                 * @description 보낸 매물 수.
+                 */
+                sent_count: number;
+                /** @description 지금 상태. */
+                status: components["schemas"]["DealStatus"];
+                /** @description 정지된 회원의 의뢰다. 매물을 새로 보낼 수 없다. */
+                suspended: boolean;
+                /**
+                 * Format: date-time
+                 * @description 이때부터 기다렸다: 의뢰한 때와 담당자가 마지막으로 한 일 가운데 늦은 때.
+                 */
+                waiting_since: string;
             }[];
             /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
             next_page_token: string | null;
@@ -2080,6 +2726,143 @@ export interface components {
             /** @description 참이면 시험 회원의 신청이다. 본인인증 없이 신청했고, 출시일에 회원과 함께 지워진다. */
             test_member: boolean;
             waits_for: null | components["schemas"]["ClaimWaitReason"];
+        };
+        /** @description 보낸 매물 하나. */
+        StaffDealListing: {
+            answer: null | components["schemas"]["DealAnswer"];
+            /**
+             * Format: date-time
+             * @description 답한 때.
+             */
+            answered_at: string | null;
+            card: null | components["schemas"]["DealListingCard"];
+            /**
+             * Format: uuid
+             * @description 매물.
+             */
+            listing_id: string;
+            /** @description 회원이 봤다. */
+            seen: boolean;
+            /** @description 거두지 않았다. */
+            sent: boolean;
+            /**
+             * Format: date-time
+             * @description 보낸 때.
+             */
+            sent_at: string;
+        };
+        /** @description 담당자가 보는 의뢰 하나. */
+        StaffDealRequest: {
+            /** @description 맡은 직원의 id. */
+            assigned_to: string | null;
+            /** @description 조건. */
+            conditions: components["schemas"]["DealConditions"];
+            /**
+             * Format: date-time
+             * @description 의뢰한 때.
+             */
+            created_at: string;
+            end_reason: null | components["schemas"]["DealEndReason"];
+            /**
+             * Format: date-time
+             * @description 끝난 때.
+             */
+            ended_at: string | null;
+            /**
+             * Format: double
+             * @description 회원이 본 요율: 거래금액의 몇 퍼센트인가.
+             */
+            fee_percent: number;
+            /** @description 보낸 매물들, 새로 보낸 것부터. */
+            listings: components["schemas"]["StaffDealListing"][];
+            /**
+             * Format: uuid
+             * @description 의뢰한 회원의 id.
+             */
+            member_id: string;
+            /**
+             * Format: date
+             * @description 다음에 연락할 날.
+             */
+            next_contact_on: string | null;
+            /** @description 회원이 담당자에게 한 말. 회원이 정보를 넘기는 지금 약관에 동의하지 않은 동안은 null. */
+            note: string | null;
+            /**
+             * Format: int64
+             * @description 사람이 부르는 의뢰 번호.
+             */
+            number: number;
+            /** @description 같은 회원의 다른 열린 의뢰들. 같은 담당자가 맡는다. */
+            other_requests: string[];
+            /** @description 무엇에 쓸 곳인가. */
+            purpose: components["schemas"]["DealPurpose"];
+            /**
+             * Format: uuid
+             * @description 의뢰.
+             */
+            request_id: string;
+            /** @description 지금 상태. */
+            status: components["schemas"]["DealStatus"];
+            /** @description 있었던 일, 새것부터 200개까지. */
+            steps: components["schemas"]["DealStep"][];
+            /** @description 정지된 회원이다. 매물을 새로 보낼 수 없다. */
+            suspended: boolean;
+            /**
+             * Format: int32
+             * @description 판. 일을 적을 때 `If-Match` 로 보낸다.
+             */
+            version: number;
+        };
+        /** @description 담당자의 목록에 있는 의뢰 하나. 의뢰한 사람에 관한 것은 없다. */
+        StaffDealRow: {
+            /**
+             * Format: int64
+             * @description 그 가운데 회원이 답한 수.
+             */
+            answered_count: number;
+            /** @description 맡은 직원의 id. */
+            assigned_to: string | null;
+            /** @description 조건. */
+            conditions: components["schemas"]["DealConditions"];
+            /**
+             * Format: date-time
+             * @description 의뢰한 때.
+             */
+            created_at: string;
+            /** @description 연락할 날이 됐는데 그날부터 아무 일도 하지 않았다. 목록의 맨 위에 온다. */
+            due: boolean;
+            end_reason: null | components["schemas"]["DealEndReason"];
+            /**
+             * Format: date
+             * @description 다음에 연락할 날.
+             */
+            next_contact_on: string | null;
+            /**
+             * Format: int64
+             * @description 사람이 부르는 의뢰 번호.
+             */
+            number: number;
+            /** @description 무엇에 쓸 곳인가. */
+            purpose: components["schemas"]["DealPurpose"];
+            /**
+             * Format: uuid
+             * @description 의뢰.
+             */
+            request_id: string;
+            /**
+             * Format: int64
+             * @description 보낸 매물 수.
+             */
+            sent_count: number;
+            /** @description 지금 상태. */
+            status: components["schemas"]["DealStatus"];
+            /** @description 정지된 회원의 의뢰다. 매물을 새로 보낼 수 없다. */
+            suspended: boolean;
+            /**
+             * Format: date-time
+             * @description 이때부터 기다렸다: 의뢰한 때와 담당자가 마지막으로 한 일 가운데 늦은 때.
+             */
+            waiting_since: string;
         };
         /** @description 직원의 결정. 기다리는 신청에 한 번 한다. */
         StaffDecision: (components["schemas"]["Approval"] & {
@@ -2377,6 +3160,42 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    dealNotice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 요율과 중개법인. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealNotice"];
+                };
+            };
+            /** @description 아직 의뢰를 받지 않는다(`deals_unready`): 요율, 중개법인, 정보를 넘기는 약관 가운데 정해지지 않은 것이 있다. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     invitedTo: {
         parameters: {
             query?: never;
@@ -2848,6 +3667,359 @@ export interface operations {
             };
             /** @description 그런 행동이 없다. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    myDealRequests: {
+        parameters: {
+            query?: {
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 한 쪽. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_DealRequest"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    newDealRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 화면이 만든 UUID. 같은 값으로 다시 보내면 처음 만든 의뢰가 온다. */
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDealRequest"];
+            };
+        };
+        responses: {
+            /** @description 같은 열쇠로 이미 만든 의뢰. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealRequestDetail"];
+                };
+            };
+            /** @description 의뢰가 접수됐다. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealRequestDetail"];
+                };
+            };
+            /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 본인인증을 하지 않았거나 휴대폰 번호가 없다(`not_verified`), 정보를 넘기는 데 동의하지 않았다(`consent_required`: 남은 약관은 `GET /v1/me/consents/actions/deal_request`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 요율이나 문구가 바뀌었다(`notice_changed`). `GET /v1/deal-notice` 를 다시 읽어 보인다. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 조건이 맞지 않다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 아직 의뢰를 받지 않는다(`deals_unready`). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    myDealRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 의뢰. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealRequestDetail"];
+                };
+            };
+            /** @description 나의 의뢰가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changeDealRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 고치는 의뢰의 판, `"<version>"`. */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DealRequestChange"];
+            };
+        };
+        responses: {
+            /** @description 고친 의뢰. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealRequestDetail"];
+                };
+            };
+            /** @description 나의 의뢰가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 끝난 의뢰다(`request_ended`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그 사이 다른 화면에서 고쳤다(`version_changed`). */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 조건이 맞지 않다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `If-Match` 가 없다. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    answerDealListing: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDealAnswer"];
+            };
+        };
+        responses: {
+            /** @description 답한 뒤의 의뢰. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealRequestDetail"];
+                };
+            };
+            /** @description 나의 의뢰가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 끝난 의뢰거나(`request_ended`), 지금은 볼 수 없는 매물이다(`not_offered`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 직거래 매물에는 보러 가겠다고 답할 수 없다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    endDealRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 끝난 의뢰. 이미 끝난 의뢰면 그대로. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealRequestDetail"];
+                };
+            };
+            /** @description 나의 의뢰가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    seeDealListings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 봤다고 적었다. */
+            204: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -4314,6 +5486,329 @@ export interface operations {
             };
             /** @description 기다리는 신청이 아니다. */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffDealRequests: {
+        parameters: {
+            query?: {
+                /** @description 이 상태인 것. 없으면 끝나지 않은 것 모두. */
+                status?: "received" | "working" | "ended";
+                /** @description 이 시군구(5자리)에서 찾는 것. 어디든 좋다는 의뢰도 들어간다. */
+                region?: string;
+                /** @description 누가 맡은 것. 없으면 모두. */
+                assigned?: "me" | "nobody";
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 한 쪽. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_StaffDealRow"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffDealRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 의뢰. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffDealRequest"];
+                };
+            };
+            /** @description 그런 의뢰가 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffDealContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 연락처. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealContact"];
+                };
+            };
+            /** @description 정보를 넘기는 약관이 바뀌었고 회원이 새 판에 아직 동의하지 않았다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 의뢰가 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 끝난 의뢰다(`request_ended`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffDealCandidates: {
+        parameters: {
+            query?: {
+                /** @description 의뢰의 조건에 얼마나 맞는 것. 없으면 모두 맞는 것. */
+                match?: "all" | "region" | "any";
+                /** @description 이쪽이 맡은 매물만. 없으면 모두. */
+                handled_by?: "platform_brokerage" | "direct";
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
+            header?: never;
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 한 쪽. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_DealCandidate"];
+                };
+            };
+            /** @description 그런 의뢰가 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    sendDealListing: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 화면이 만든 UUID. 같은 값으로 다시 보내면 한 번만 보낸다. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DealSend"];
+            };
+        };
+        responses: {
+            /** @description 보낸 뒤의 의뢰. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffDealRequest"];
+                };
+            };
+            /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 의뢰가 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 끝난 의뢰거나(`request_ended`), 지금 보낼 수 없는 매물이거나(`not_offered`), 정지된 회원이다(`member_suspended`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    recordDealStep: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 담당자가 본 의뢰의 판, `"<version>"`. */
+                "If-Match": string;
+                /** @description 화면이 만든 UUID. 같은 값으로 다시 보내면 한 번만 적는다. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewDealStep"];
+            };
+        };
+        responses: {
+            /** @description 적은 뒤의 의뢰. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffDealRequest"];
+                };
+            };
+            /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 의뢰가 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 끝난 의뢰거나(`request_ended`), 보낸 매물이 아니거나(`not_offered`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그 사이 의뢰가 바뀌었다(`version_changed`). */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 메모나 날이 맞지 않다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `If-Match` 가 없다. */
+            428: {
                 headers: {
                     [name: string]: unknown;
                 };

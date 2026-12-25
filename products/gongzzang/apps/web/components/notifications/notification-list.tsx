@@ -36,6 +36,10 @@ export function NotificationList(): React.ReactElement {
       case "business_taken_over":
       case "business_claim_approved":
       case "business_claim_refused":
+      case "deal_request_received":
+      case "deal_request_new":
+      case "deal_listing_sent":
+      case "deal_answered":
         return tKind(kind);
       default:
         return tKind("other");

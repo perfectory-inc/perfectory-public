@@ -319,6 +319,7 @@ async fn no_listing_role_rewrites_or_deletes_a_version_or_reads_a_person() -> Te
                 "SELECT FROM member.identity_verification",
                 "SELECT registration_number FROM member.organization",
                 "SELECT said FROM member.organization_standing",
+                "SELECT FROM member.deal_request",
             ] {
                 let refused = sqlx::query(statement).execute(&pool).await.map(drop);
                 assert_eq!(
