@@ -12,18 +12,14 @@
 
 | 영역 | 선택 | 비고 |
 |------|------|---------|
-| 백엔드 언어 | **Rust** (`tools/technology-versions.contract.json` 의 `rust_toolchain`) | 모노레포 루트 `rust-toolchain.toml` 단일 기준 |
 | 프론트엔드 | **Next.js 16 + React 19 + TypeScript 5.9.3** | 실제 workspace manifest 기준 |
-| DB | **PostgreSQL 17 + PostGIS** | |
-| HTTP 서버 | **Axum** + tokio | |
-| ORM/SQL | **SQLx** (compile-time SQL 검증) | |
+| DB | **PostgreSQL 17** | 웹의 세션·요청 한도 표만 (`apps/web/db/session.sql`) |
 | 지도 | **Naver Maps SDK** (한국어/한국 시장) | |
 | 인증 IdP | **Zitadel** (Go, API-first, 가벼움) | |
 | API 계약 | **REST + OpenAPI 3.1** (플랫폼 문서 + openapi-typescript) | |
-| 캐시 | **moka (L1) + Valkey (L2)** | |
 | 검색 | **PostgreSQL FTS** (Phase 1) → **Meilisearch** (Phase 3) | |
 | 임베딩 | **Gemini Embedding 2 + pgvector** (Phase 3+) | |
-| 모노레포 | **Cargo workspace + pnpm workspace** | |
+| 모노레포 | **pnpm workspace** | |
 | 코드 스타일 | **Biome v2.4** (단독, 보안은 Semgrep+Snyk+gitleaks) | |
 | 본인인증 | **NICE 평가정보** (도입 시점은 sub-project 3) | |
 
@@ -61,24 +57,17 @@ V-World·data.go.kr Catalog 원천은 Foundation Platform 이 소유하고 공�
 ```
 gongzzang/
 ├── apps/web/                   TS / Next.js 사용자 사이트 (UI만, 비즈니스 로직 0)
-├── services/gongzzang-api/     Rust HTTP API 서버 (Axum)
-├── crates/                     Rust 라이브러리: <기능>-<층>, shared-kernel, foundation-platform-client,
-│                               product-identity-infrastructure 등
 ├── packages/                   TS 라이브러리
 │   └── ui/                     디자인 토큰·기본 부품
 ├── contracts/                  코드가 읽는 경계·연동 계약(JSON)
-├── infra/                      로컬 Docker·Zitadel·엣지 정책 생성물
-├── migrations/                 sqlx migrate
-├── scripts/                    CI·sqlx 스크립트
-└── tests/                      부하 시험·마이그레이션 시험
+├── infra/                      로컬 Docker
+└── scripts/                    생성 스크립트
 ```
 
 ### 의존성 방향
 
 ```
-apps/*          → packages/*
-services/*      → crates/*
-crates/*-domain → crates/shared-kernel 만 (다른 기능 import 금지)
+apps/* → packages/*
 ```
 
 ---
@@ -87,11 +76,10 @@ crates/*-domain → crates/shared-kernel 만 (다른 기능 import 금지)
 
 | 정보 | 진짜 SSOT | 사본 |
 |------|---------|------|
-| 사용자 데이터 | PostgreSQL `user` 테이블 | Valkey 8 세션 (Redis protocol) |
-| 공공 API raw | DB `raw_response JSONB` | Valkey 8 캐시 (Redis protocol) |
-| 비즈니스 규칙 | `crates/*-domain` Rust 코드 | 테스트, 문서 |
+| 회원·매물 데이터 | 플랫폼의 회원·매물 서비스 | 없음 |
+| 로그인 세션 | 웹 DB `web_session` | 없음 |
 | API 계약 | 플랫폼 `generated/openapi/*.json` | TS 타입 (자동) |
-| DB 스키마 | `migrations/*.sql` | Rust 타입 (sqlx 자동) |
+| 웹 DB 스키마 | `apps/web/db/session.sql` | 없음 |
 | 도메인 용어 | 루트 `GLOSSARY.md` | 모든 코드/UI/문서 |
 
 ---
@@ -113,7 +101,7 @@ crates/*-domain → crates/shared-kernel 만 (다른 기능 import 금지)
 
 ## 7. 환경 변수
 
-→ [.env.example](./.env.example) 참조. 실제 키는 AWS Secrets Manager / Vault (sub-project 8).
+→ [apps/web/.env.local.example](./apps/web/.env.local.example). 운영의 비밀은 AWS Secrets Manager 에 있다.
 
 ---
 

@@ -2,7 +2,7 @@
 # `docker buildx imagetools inspect` on 2026-07-23.
 services:
   postgres:
-    image: postgis/postgis:17-3.5@sha256:01a6a70e41e6c4467c8f55f6063555ed72db2d6662cd0d571040d42eadaeb6f6
+    image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
     container_name: gongzzang-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-gongzzang}
@@ -11,7 +11,7 @@ services:
     ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"]
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ./postgres/init.sql:/docker-entrypoint-initdb.d/00-init.sql:ro
+      - ../../apps/web/db/session.sql:/docker-entrypoint-initdb.d/00-session.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gongzzang}"]
       interval: 5s

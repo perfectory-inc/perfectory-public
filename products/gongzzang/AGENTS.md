@@ -1,11 +1,10 @@
 # products/gongzzang
 
-B2C 산업용 부동산 제품의 웹과 그 뒤의 API 다. 매물·회원·관심 매물·알림의 정본은 플랫폼에 있다.
+B2C 산업용 부동산 제품의 웹이다. 매물·회원·관심 매물·알림의 정본은 플랫폼에 있다.
 
 ## 검증
 
-- Rust: `cargo xtask verify gongzzang` (CI). 노트북에서는 `python scripts/ci/verify_change.py`.
-- 웹: `pnpm lint && pnpm typecheck && pnpm test` (이 폴더에서).
+- `pnpm lint && pnpm typecheck && pnpm test` (이 폴더에서).
 
 ## 규칙
 

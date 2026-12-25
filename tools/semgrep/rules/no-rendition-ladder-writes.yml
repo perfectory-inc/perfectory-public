@@ -17,6 +17,5 @@ rules:
     paths:
       include:
         - /platforms/foundation-platform/**/*.rs
-        - /products/gongzzang/**/*.rs
         - /tools/semgrep/rules/no-rendition-ladder-writes.rs
     pattern-regex: \brendition_(?:manifest_)?key\s*\(

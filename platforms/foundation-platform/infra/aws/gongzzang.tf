@@ -1,12 +1,11 @@
 # Gongzzang on the platform account (owner 2026-12-19, decision 8; contract gongzzang_app and database.gongzzang_app): its own
-# database in the platform RDS, and one task of three containers that stays at no task until launch:
-#   api          gongzzang-api on the loopback (api_port), the store's every table as the login gongzzang_api.
-#   web          the Next server on the loopback (web_port): sessions, denied tokens, refresh locks and rate windows as
-#                the login gongzzang_web; it reaches the API on the loopback (GONGZZANG_API_URL).
+# database in the platform RDS, and one task of two containers:
+#   web          the Next server on the loopback (web_port): sessions, refresh locks and rate windows as the login
+#                gongzzang_web; it asks the platform's services by their names inside the VPC (internal-apis.tf).
 #   cloudflared  the tunnel infra/identity-edge makes for the public hostname, healthy only while connected.
-# Nothing comes in to the task: the tunnel is its one way in. The database's logins, the web's session key and the
-# shared internal key are one generated secret; the values only the owner has (contract gongzzang_app.placed) are another,
-# which this stack names and never writes.
+# Nothing comes in to the task: the tunnel is its one way in. The database's logins and the web's session key are one
+# generated secret; the values only the owner has (contract gongzzang_app.placed) are another, which this stack names
+# and never writes.
 
 locals {
   gongzzang          = local.contract.gongzzang_app
@@ -17,12 +16,11 @@ locals {
   # results), and its first redirect URI the web's callback, on the product's public hostname.
   gongzzang_callback = one([for app in jsondecode(file("${local.identity_platform}/config/member-applications.v1.json")).applications :
   app.redirect_uris[0] if app.name == trimsuffix(local.gongzzang.client_result, "_client_id")])
-  # Every generated value, one key each: the three logins' passwords and the web's two keys.
-  gongzzang_generated = ["migrator", "api", "web", "session_secret", "internal_auth_secret"]
+  # Every generated value, one key each: the two logins' passwords and the web's session key.
+  gongzzang_generated = ["migrator", "web", "session_secret"]
   gongzzang_secret    = aws_secretsmanager_secret.gongzzang.arn
   gongzzang_placed    = aws_secretsmanager_secret.gongzzang_placed.arn
-  gongzzang_db_url = { for login in ["api", "web", "migrator"] : login =>
-  "postgres://${local.gongzzang_database.logins[login]}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.gongzzang_database.name}" }
+  gongzzang_db_url    = "postgres://${local.gongzzang_database.logins.web}@${data.aws_db_instance.platform.address}:${data.aws_db_instance.platform.port}/${local.gongzzang_database.name}"
   gongzzang_logs = {
     logDriver = "awslogs"
     options = {
@@ -35,7 +33,7 @@ locals {
 
 resource "aws_secretsmanager_secret" "gongzzang" {
   name        = local.gongzzang_database.secret
-  description = "Gongzzang's database logins' passwords (migrator, api, web) and the web's session and internal keys; generated here."
+  description = "Gongzzang's database logins' passwords (migrator, web) and the web's session key; generated here."
 }
 
 ephemeral "aws_secretsmanager_random_password" "gongzzang" {
@@ -119,16 +117,6 @@ resource "aws_vpc_security_group_egress_rule" "gongzzang_tunnel" {
 
 locals {
   gongzzang_issuer = "${local.identity_issuer.scheme}://${local.identity_issuer.host}"
-  gongzzang_shared_secrets = [
-    { name = "ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:gongzzang_app_audience::" },
-    { name = "INTERNAL_AUTH_SECRET", valueFrom = "${local.gongzzang_secret}:internal_auth_secret::" },
-    # Our load test's token (contract gongzzang_app.load_token_source): a request carrying it skips the rate limits.
-    { name = "GONGZZANG_LOAD_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn },
-  ]
-  # How long audit_log keeps a month: the privacy retention contract's kind whose stores name it, written nowhere else;
-  # the migrate task's grants step writes it into the database (gongzzang-grants-aws.sql), where the API cannot change it.
-  gongzzang_retention_kinds = jsondecode(file("${path.module}/../../config/privacy-retention.contract.json")).kinds
-  gongzzang_audit_keep_days = one([for kind in local.gongzzang_retention_kinds : kind.days if contains(kind.stores, "gongzzang.audit_log")])
 }
 
 # Our load test's token, in its source slot (contract gongzzang_app.load_token_source; collect.tf): the load role reads
@@ -145,7 +133,7 @@ resource "aws_secretsmanager_secret_version" "gongzzang_load_token" {
 }
 
 resource "aws_ecs_task_definition" "gongzzang" {
-  count                    = var.gongzzang_api_image == null || var.gongzzang_web_image == null ? 0 : 1
+  count                    = var.gongzzang_web_image == null ? 0 : 1
   family                   = local.gongzzang.task.family
   requires_compatibilities = ["FARGATE"]
   network_mode             = "awsvpc"
@@ -158,50 +146,28 @@ resource "aws_ecs_task_definition" "gongzzang" {
   }
   container_definitions = jsonencode([
     {
-      name      = "api"
-      image     = var.gongzzang_api_image
-      essential = true
-      # The password reaches sqlx as PGPASSWORD (the URL names none), as the platform's tasks' (member-api.tf).
-      environment = [
-        { name = "APP_ENV", value = "production" },
-        { name = "API_LISTEN_ADDR", value = "127.0.0.1:${local.gongzzang_service.api_port}" },
-        { name = "DATABASE_URL", value = "${local.gongzzang_db_url.api}?sslmode=require&application_name=gongzzang-api" },
-        { name = "DB_MAX_CONNECTIONS", value = tostring(local.contract.database.connection_budget.clients.gongzzang_api.per_task) },
-        { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
-        # The tunnel's edge writes the caller's address (cloudflared forwards Cloudflare's headers).
-        { name = "CLIENT_IP_SOURCE", value = "CfConnectingIp" },
-        # The platform's services by their names inside the VPC (internal-apis.tf).
-        { name = "FOUNDATION_PLATFORM_LISTING_API_URL", value = local.internal_urls["listing_api"] },
-        { name = "FOUNDATION_PLATFORM_MEMBER_API_URL", value = local.internal_urls["member_api"] },
-      ]
-      secrets = concat(local.gongzzang_shared_secrets, [
-        { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:api::" },
-      ])
-      # The image is Debian with bash and no curl: the liveness route over bash's own TCP.
-      healthCheck      = merge(local.health_check, { command = local.health_commands["gongzzang-api"], startPeriod = 15 })
-      logConfiguration = local.gongzzang_logs
-    },
-    {
       name      = "web"
       image     = var.gongzzang_web_image
       essential = true
       environment = [
         { name = "HOSTNAME", value = "127.0.0.1" },
         { name = "PORT", value = tostring(local.gongzzang_service.web_port) },
-        { name = "GONGZZANG_API_URL", value = "http://127.0.0.1:${local.gongzzang_service.api_port}" },
         # The platform's services, for the sign-in steps and what the pages read and write (lib/platform/server.ts).
         { name = "FOUNDATION_PLATFORM_LISTING_API_URL", value = local.internal_urls["listing_api"] },
         { name = "FOUNDATION_PLATFORM_MEMBER_API_URL", value = local.internal_urls["member_api"] },
-        # node-postgres with libpq's meaning of require (encrypted, the server's certificate not checked), as sqlx's.
-        { name = "DATABASE_URL", value = "${local.gongzzang_db_url.web}?sslmode=require&uselibpqcompat=true&application_name=gongzzang-web" },
+        # node-postgres with libpq's meaning of require (encrypted, the server's certificate not checked).
+        { name = "DATABASE_URL", value = "${local.gongzzang_db_url}?sslmode=require&uselibpqcompat=true&application_name=gongzzang-web" },
         { name = "DB_POOL_MAX", value = tostring(local.contract.database.connection_budget.clients.gongzzang_web.per_task) },
         { name = "ZITADEL_ISSUER", value = local.gongzzang_issuer },
         { name = "ZITADEL_REDIRECT_URI", value = local.gongzzang_callback },
         # Shown to customers only while their mail is received (inquiries.tf).
         { name = "INQUIRY_ADDRESS", value = local.inquiry_receiving ? local.inquiry.address : "" },
       ]
-      secrets = concat(local.gongzzang_shared_secrets, [
+      secrets = [
         { name = "PGPASSWORD", valueFrom = "${local.gongzzang_secret}:web::" },
+        { name = "ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:gongzzang_app_audience::" },
+        # Our load test's token (contract gongzzang_app.load_token_source): a request carrying it skips the rate limits.
+        { name = "GONGZZANG_LOAD_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn },
         { name = "SESSION_SECRET", valueFrom = "${local.gongzzang_secret}:session_secret::" },
         # Its bearer on the member API's sign-in routes (member-api.tf member_sign_in_caller).
         { name = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
@@ -209,9 +175,8 @@ resource "aws_ecs_task_definition" "gongzzang" {
         # The members' organization the sign-in asks for (contract identity.member_login).
         { name = "ZITADEL_ORGANIZATION_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:member_org_id::" },
         { name = "NAVER_MAPS_CLIENT_ID", valueFrom = "${local.gongzzang_placed}:${local.gongzzang.placed.NAVER_MAPS_CLIENT_ID}::" },
-      ])
-      dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]
-      # As the API's: the image has bash and no curl. robots.txt answers 200 with no session; / is a redirect.
+      ]
+      # The image has bash and no curl. robots.txt answers 200 with no session; / is a redirect.
       healthCheck      = merge(local.health_check, { command = local.health_commands["gongzzang-web"], startPeriod = 30 })
       logConfiguration = local.gongzzang_logs
     },
@@ -261,20 +226,16 @@ resource "aws_ecs_service" "gongzzang" {
   }
 }
 
-# The database's rollout, one one-off task of four steps in order, each after the one before exited 0 (as the
+# The database's rollout, one one-off task of three steps in order, each after the one before exited 0 (as the
 # platform's migrate task, infra/aws-base foundation-database.tf):
-#   bootstrap   the master, on `postgres`: the logins, their passwords, the group roles the migrations grant to, and the
-#               database (gongzzang-bootstrap.sql).
-#   open        the master, on the database: PostGIS, which only the master may create on RDS, and the migrator's
-#               CREATE on the schema its migrations fill.
-#   migrate     the migrator: every migration of products/gongzzang/migrations under sqlx's lock (gongzzang-migrate).
-#   grants      the migrator: the runtime logins' rights on what the migrations made (gongzzang-grants-aws.sql).
+#   bootstrap   the master, on `postgres`: the logins, their passwords and the database (gongzzang-bootstrap.sql).
+#   open        the master, on the database: the migrator's CREATE on the schema its tables fill.
+#   tables      the migrator: the web's tables (products/gongzzang/apps/web/db/session.sql) and the web's rights on them.
 locals {
   gongzzang_steps = [
-    { name = "bootstrap", image = local.postgres_image, user = local.database.master_username, database = "postgres", sql = "${local.role_password_sql}${file("${path.module}/gongzzang-bootstrap.sql")}" },
-    { name = "open", image = local.postgres_image, user = local.database.master_username, database = local.gongzzang_database.name, sql = "\\set ON_ERROR_STOP on\nCREATE EXTENSION IF NOT EXISTS postgis;\nGRANT USAGE, CREATE ON SCHEMA public TO ${local.gongzzang_database.logins.migrator};" },
-    { name = "migrate", image = var.gongzzang_api_image, user = local.gongzzang_database.logins.migrator, database = local.gongzzang_database.name, sql = null },
-    { name = "grants", image = local.postgres_image, user = local.gongzzang_database.logins.migrator, database = local.gongzzang_database.name, sql = file("${path.module}/gongzzang-grants-aws.sql") },
+    { name = "bootstrap", user = local.database.master_username, database = "postgres", sql = "${local.role_password_sql}${file("${path.module}/gongzzang-bootstrap.sql")}" },
+    { name = "open", user = local.database.master_username, database = local.gongzzang_database.name, sql = "GRANT USAGE, CREATE ON SCHEMA public TO ${local.gongzzang_database.logins.migrator};" },
+    { name = "tables", user = local.gongzzang_database.logins.migrator, database = local.gongzzang_database.name, sql = "${file("${path.module}/../../../../products/gongzzang/apps/web/db/session.sql")}${file("${path.module}/gongzzang-grants-aws.sql")}" },
   ]
   gongzzang_logins = { for login, name in local.gongzzang_database.logins : "${upper(login)}_PASSWORD" => login }
 }
@@ -319,17 +280,15 @@ resource "aws_ecs_task_definition" "gongzzang_migrate" {
   }
   container_definitions = jsonencode([for index, step in local.gongzzang_steps : merge({
     name       = step.name
-    image      = step.image
+    image      = local.postgres_image
     essential  = index == length(local.gongzzang_steps) - 1
     entryPoint = ["/bin/sh", "-c"]
-    # The migrator's password is alphanumeric, so it stands in the URL as it is.
-    command = [step.sql == null
-      ? "export DATABASE_URL=\"postgres://$PGUSER:$PGPASSWORD@$PGHOST:$PGPORT/$PGDATABASE?sslmode=require\" && exec /usr/local/bin/gongzzang-migrate"
-    : "printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 --set db_name=${local.gongzzang_database.name} --set audit_log_keep_days=${local.gongzzang_audit_keep_days} --file -"]
+    command    = ["printf '%s' \"$STEP_SQL\" | psql --no-psqlrc --set ON_ERROR_STOP=1 --set db_name=${local.gongzzang_database.name} --file -"]
     environment = concat(local.database_address, [
       { name = "PGUSER", value = step.user },
       { name = "PGDATABASE", value = step.database },
-    ], step.sql == null ? [] : [{ name = "STEP_SQL", value = step.sql }])
+      { name = "STEP_SQL", value = step.sql },
+    ])
     secrets = concat(
       [{ name = "PGPASSWORD", valueFrom = step.user == local.database.master_username ? local.master_password : "${local.gongzzang_secret}:migrator::" }],
       step.name == "bootstrap" ? [for env, login in local.gongzzang_logins : { name = env, valueFrom = "${local.gongzzang_secret}:${login}::" }] : [],

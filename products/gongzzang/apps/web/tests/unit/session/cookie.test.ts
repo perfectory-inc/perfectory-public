@@ -5,7 +5,6 @@ describe("__Host- sid cookie helpers (production)", () => {
   beforeEach(() => {
     vi.resetModules();
     vi.stubEnv("NODE_ENV", "production");
-    vi.stubEnv("GONGZZANG_API_URL", "https://api.gongzzang.test");
     vi.stubEnv("ZITADEL_ISSUER", "https://auth.gongzzang.test");
     vi.stubEnv("ZITADEL_CLIENT_ID", "production-client");
     vi.stubEnv("ZITADEL_ORGANIZATION_ID", "production-organization");
@@ -17,7 +16,6 @@ describe("__Host- sid cookie helpers (production)", () => {
     );
     vi.stubEnv("DB_POOL_MAX", "2");
     vi.stubEnv("SESSION_SECRET", "production-session-secret-32-bytes-valid");
-    vi.stubEnv("INTERNAL_AUTH_SECRET", "production-internal-auth-secret-32-valid");
     vi.stubEnv("FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", "production-sign-in-caller");
   });
 

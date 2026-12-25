@@ -73,7 +73,7 @@ describe("logout route", () => {
 
   it("sends one who logs in again as another account back to where they were, on this site only", async () => {
     const response = await POST(signedInRequest("/listings?p=listing.l1"));
-    expect(denyTokenMock).toHaveBeenCalledWith("jti_1", expect.any(Number));
+    expect(takeSessionMock).toHaveBeenCalledWith("sid_1");
     expect(response.headers.get("location")).toBe("/login?returnTo=%2Flistings%3Fp%3Dlisting.l1");
     expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
     const away = await POST(signedInRequest("//evil.example"));

@@ -151,12 +151,6 @@ services:
     image: e2e-runtime:local
     entrypoint: [/usr/local/bin/foundation-migrate]
     environment: { FOUNDATION_MIGRATOR_DATABASE_URL: "postgres://foundation_migrator:${SECRET}@db:5432/foundation?sslmode=require" }
-  gongzzang-migrate:
-    <<: *service
-    profiles: [once]
-    image: e2e-gongzzang-api:local
-    entrypoint: [/usr/local/bin/gongzzang-migrate]
-    environment: { DATABASE_URL: "postgres://gongzzang_migrator:${SECRET}@db:5432/${GONGZZANG_DB}?sslmode=require" }
 
   # The staff service is one task: its three containers meet on the loopback. Its identity API is open to this machine too,
   # for the calls whose screens are not there yet (staff.spec.ts).
@@ -314,31 +308,19 @@ services:
       <<: *trust
       GONGZZANG_LOAD: ${GONGZZANG_LOAD:-}
 
-  gongzzang-api:
-    <<: *service
-    image: e2e-gongzzang-api:local
-    environment: &gongzzang
-      <<: *trust
-      APP_ENV: production
-      API_LISTEN_ADDR: 0.0.0.0:8080
-      DATABASE_URL: postgres://gongzzang_api@db:5432/${GONGZZANG_DB}?sslmode=require
-      DB_MAX_CONNECTIONS: "4"
-      PGPASSWORD: ${SECRET:?run.sh sets it}
-      CLIENT_IP_SOURCE: CfConnectingIp
-      FOUNDATION_PLATFORM_LISTING_API_URL: http://listing-api.e2e.internal:8080
-      FOUNDATION_PLATFORM_MEMBER_API_URL: http://member-api.e2e.internal:8080
-      ZITADEL_ISSUER: https://${ISSUER_HOST}
-      ZITADEL_AUDIENCE: ${GONGZZANG_AUDIENCE:-}
-      INTERNAL_AUTH_SECRET: ${LONG_SECRET:?run.sh sets it}
-      GONGZZANG_LOAD_TOKEN: ${SECRET:?run.sh sets it}
   gongzzang-web:
     <<: *service
     image: e2e-gongzzang-web:local
     environment:
-      <<: *gongzzang
+      <<: *trust
       HOSTNAME: 0.0.0.0
       PORT: "3000"
-      GONGZZANG_API_URL: http://gongzzang-api:8080
+      FOUNDATION_PLATFORM_LISTING_API_URL: http://listing-api.e2e.internal:8080
+      FOUNDATION_PLATFORM_MEMBER_API_URL: http://member-api.e2e.internal:8080
+      ZITADEL_ISSUER: https://${ISSUER_HOST}
+      ZITADEL_AUDIENCE: ${GONGZZANG_AUDIENCE:-}
+      GONGZZANG_LOAD_TOKEN: ${SECRET:?run.sh sets it}
+      PGPASSWORD: ${SECRET:?run.sh sets it}
       FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: ${SECRET}
       DATABASE_URL: postgres://gongzzang_web@db:5432/${GONGZZANG_DB}?sslmode=require&uselibpqcompat=true
       DB_POOL_MAX: "2"

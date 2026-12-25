@@ -20,7 +20,6 @@ COPY products/gongzzang/apps/web /repo/products/gongzzang/apps/web
 # lib/env.ts validates at import, which `next build` does: placeholders of the production shape, none of them inlined
 # (no NEXT_PUBLIC_ value is set here) and none read at run time, where the task's own settings replace them.
 RUN NEXT_TELEMETRY_DISABLED=1 \
-    GONGZZANG_API_URL=http://127.0.0.1:8080 \
     NAVER_MAPS_CLIENT_ID=build \
     ZITADEL_ISSUER=https://auth.gongzzang.invalid \
     ZITADEL_CLIENT_ID=image-build-client \
@@ -30,7 +29,6 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
     DATABASE_URL=postgres://gongzzang@db.gongzzang.invalid:5432/gongzzang?sslmode=require \
     DB_POOL_MAX=2 \
     SESSION_SECRET=image-build-session-secret-32-bytes-ok \
-    INTERNAL_AUTH_SECRET=image-build-internal-auth-secret-32-ok \
     FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER=image-build-sign-in-caller \
     pnpm -C products/gongzzang/apps/web build
 

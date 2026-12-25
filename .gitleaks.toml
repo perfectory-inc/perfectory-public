@@ -56,7 +56,6 @@ description = "Naver Maps client-ID placeholder in the checked-in environment ex
 condition = "AND"
 regexTarget = "secret"
 paths = [
-  '''^products/gongzzang/\.env\.example$''',
 ]
 regexes = [
   '''^replace_with_naver_maps_client_id$''',

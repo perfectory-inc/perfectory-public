@@ -56,9 +56,9 @@ fn canonical_foundation_migrator_is_the_only_schema_executor() {
     // The Foundation jobs: the products beside them migrate their own databases with sqlx-cli.
     let foundation_ci = ci
         .split_once("\n  foundation-rust:\n")
-        .and_then(|(_, after)| after.split_once("\n  gongzzang:\n"))
+        .and_then(|(_, after)| after.split_once("\n  gongzzang-web:\n"))
         .map(|(jobs, _)| jobs)
-        .expect("ci.yml lists the Foundation jobs before gongzzang's");
+        .expect("ci.yml lists the Foundation jobs before the Gongzzang web's");
     let migrator =
         read("platforms/foundation-platform/services/foundation-api/src/bin/foundation-migrate.rs");
     let build_script = read("platforms/foundation-platform/services/foundation-api/build.rs");

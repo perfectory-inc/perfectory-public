@@ -15,6 +15,11 @@ vi.mock("@/lib/session/store", () => ({
   takeMemberSessions: takeMemberSessionsMock,
 }));
 
+vi.mock("@/lib/session/refresh", () => ({
+  freshSession: vi.fn(),
+  refreshSessionTokens: async () => null,
+}));
+
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 
 vi.mock("@/lib/oidc", async () => {
@@ -81,10 +86,10 @@ describe("withdraw route", () => {
 
     const response = await POST(signedInRequest());
 
-    const [request] = fetchMock.mock.calls[0] as [Request];
-    expect(request.url).toMatch(/[^/]\/v1\/me$/);
-    expect(request.method).toBe("DELETE");
-    expect(request.headers.get("authorization")).toBe("Bearer access-token-1");
+    const [address, call] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(address).toMatch(/[^/]\/v1\/me$/);
+    expect(call.method).toBe("DELETE");
+    expect(new Headers(call.headers).get("authorization")).toBe("Bearer access-token-1");
     expect(takeMemberSessionsMock).toHaveBeenCalledWith("user_1");
     expect(revokeMock.mock.calls.map(([sent]) => sent.refresh_token)).toEqual([
       "refresh-token-1",

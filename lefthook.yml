@@ -28,15 +28,6 @@ pre-commit:
         - merge
         - rebase
         - run: "! (cd products/gongzzang && pnpm biome --version) >/dev/null 2>&1"
-    gz-rustfmt:
-      root: "products/gongzzang/"
-      glob: "*.rs"
-      run: cargo fmt -- {staged_files}
-      stage_fixed: true
-      skip:
-        - merge
-        - rebase
-        - run: "! (cd products/gongzzang && cargo fmt --version) >/dev/null 2>&1"
     # Fixable lint is fixed before it is committed (owner 2026-12-17, "빨강이 안 뜨게"): the pinned ruff's safe fixes
     # and rustfmt, both already CI's tools. What they cannot fix is left for `checks` below.
     py-ruff-fix:
@@ -48,10 +39,9 @@ pre-commit:
         - rebase
         - run: "! command -v python3 >/dev/null 2>&1"
     rustfmt:
-      # Every workspace but gongzzang (gz-rustfmt above, its own rustfmt.toml) is edition 2021 with rustfmt's defaults.
+      # Every workspace is edition 2021 with rustfmt's defaults.
       glob: "*.rs"
       exclude:
-        - "products/gongzzang/**"
         # Generated text the schema registry check holds byte for byte; its `mod` is #[rustfmt::skip].
         - "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/host_document_schemas.rs"
         # A rule's fixture: its annotation sits on the line before the match.
@@ -76,9 +66,6 @@ pre-commit:
 # laptop — no Rust build, no Docker, no full guard sweep, no JS build/test runner. Every step
 # here also runs in a required CI job; a green hook is a convenience, never a verification
 # claim. To add a check: put it in CI first, then optionally mirror it here.
-#
-# Moved to CI only: the Foundation ownership boundary scan (65 s locally; one perl
-# process per Rust file) — ci.yml's gongzzang job.
 pre-push:
   parallel: true
   commands:

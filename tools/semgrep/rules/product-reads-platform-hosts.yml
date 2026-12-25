@@ -13,9 +13,5 @@ rules:
         - /products/gongzzang/apps/**/*.ts
         - /products/gongzzang/apps/**/*.tsx
         - /products/gongzzang/apps/**/*.mjs
-        - /products/gongzzang/scripts/**/*.mjs
-        - /products/gongzzang/scripts/**/*.sh
-        - /products/gongzzang/services/**/*.rs
-        - /products/gongzzang/crates/**/*.rs
-        - /products/gongzzang/.env.example
+        - /products/gongzzang/scripts/**/*.ts
     pattern-regex: \b[a-z0-9-]+\.perfectory\.io\b

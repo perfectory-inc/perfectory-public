@@ -206,17 +206,6 @@ struct NodeCommandPlan {
 
 const AREAS: &[Area] = &[
     Area {
-        slug: "gongzzang",
-        dir: "products/gongzzang",
-        python_tests: &[],
-        node_tests: &[],
-
-        live_lanes: &[LiveLane {
-            name: "postgres",
-            required_env: &["DATABASE_URL"],
-        }],
-    },
-    Area {
         slug: "foundation",
         dir: "platforms/foundation-platform",
         python_tests: &[
