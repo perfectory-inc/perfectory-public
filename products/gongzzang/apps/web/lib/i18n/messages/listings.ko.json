@@ -224,6 +224,7 @@
       "drive_in_vehicle_type": "드라이브인 차량",
       "power_rate_type": "전기 요금제"
     },
+    "addressPending": "주소를 확인하고 있어요",
     "detail": {
       "yes": "예",
       "buildingUnsaid": "등록한 분이 적지 않았어요",

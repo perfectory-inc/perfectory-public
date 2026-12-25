@@ -13,7 +13,6 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 
-import { PlaceName } from "@/components/listings/facilities-fold";
 import {
   ListingActions,
   type Standing,
@@ -74,12 +73,12 @@ export function MyListings(): React.ReactElement {
 
 /** One listing: what is offered of which address for how much, so a member tells one of theirs from another. */
 function Mine({ of }: { of: MyListing }): React.ReactElement {
-  const { listing, state } = of;
+  const { listing, state, address } = of;
   const t = useTranslations("listingForm.myListings");
+  const tListings = useTranslations("listings");
   const tValue = useTranslations("listings.values");
   const price = useListingPrice();
   const offered = useOfferedBadges(listing, true);
-  const [first] = listing.parcels;
   const text = descriptionText(listing.description);
   return (
     <li className="space-y-2 rounded-md border border-hairline px-4 py-3">
@@ -91,7 +90,7 @@ function Mine({ of }: { of: MyListing }): React.ReactElement {
           price(listing),
         ].join(" · ")}
       </p>
-      {first ? <PlaceName pnu={first.pnu} /> : null}
+      <p className="text-body-sm text-muted">{address ?? tListings("addressPending")}</p>
       {text ? <p className="line-clamp-1 text-sm text-muted">{text}</p> : null}
       <StandingNotes state={state} />
       {scopeUnsaid(of) ? (

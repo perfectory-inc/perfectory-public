@@ -14,6 +14,7 @@ vi.mock("@/lib/listings/mutations", async (original) => ({
 
 /** What stands so, nothing else said of it. */
 const row = (listing: object, publication = "unpublished", revision = "draft") => ({
+  address: null as string | null,
   listing: { parcels: [], spaces: [], ...listing },
   state: { publication, revision },
 });
@@ -32,12 +33,6 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("tells one listing from another by the part it offers, its price and its address", async () => {
   const pnu = "9999900101100010002";
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async () =>
-      Response.json({ schema_version: "1", pnu, legal_dong: { name: "가상도 가상시 가상동" } }),
-    ),
-  );
   const listing = {
     listing_id: "one",
     category: "factory",
@@ -47,10 +42,19 @@ it("tells one listing from another by the part it offers, its price and its addr
     parcels: [{ pnu }],
     spaces: [{ pnu, floors: [{ floor_kind: "above_ground", floor_number: 7 }] }],
   };
-  vi.mocked(fetchMyListings).mockResolvedValue(page([row(listing)]));
+  vi.mocked(fetchMyListings).mockResolvedValue(
+    page([
+      { ...row(listing), address: "가상도 가상시 가상동 1-2" },
+      row({ ...listing, listing_id: "two" }),
+    ]),
+  );
   shown();
-  expect(await screen.findByText("공장 · 매매 · 건물 일부 · 7층 · 4억 8,000만원")).toBeTruthy();
-  expect(await screen.findByText("가상도 가상시 가상동 1-2")).toBeTruthy();
+  expect(await screen.findAllByText("공장 · 매매 · 건물 일부 · 7층 · 4억 8,000만원")).toHaveLength(
+    2,
+  );
+  expect(screen.getByText("가상도 가상시 가상동 1-2")).toBeTruthy();
+  // One the platform has no address of yet says so.
+  expect(screen.getByText("주소를 확인하고 있어요")).toBeTruthy();
   // Where it stands is said once, over the listings that stand there.
   expect(screen.getAllByText(/아직 안 올렸어요/)).toHaveLength(1);
 });
