@@ -67,6 +67,18 @@ const deal = (more: Partial<Deal> = {}): Deal => ({
   ended_at: null,
   ...more,
 });
+const offered = (more: Partial<Deal["listings"][number]> = {}): Deal["listings"][number] => ({
+  listing_id: id(2),
+  card: card(),
+  by_member: false,
+  direct_only: false,
+  sent: true,
+  sent_at: "2026-12-22T01:00:00Z",
+  seen: false,
+  answer: null,
+  answered_at: null,
+  ...more,
+});
 const regions = async (codes: readonly string[]) =>
   codes.map((asked) => ({ asked, region: { code: asked.slice(0, 5), legal_dong_code: asked, level: "sigungu", name: "가람시", full_name: "보기도 가람시" } }));
 const staffNames = async () => [{ user_id: "1", name: "한보기" }];
@@ -161,6 +173,44 @@ it("keeps a memo that was refused, and says why", async () => {
   expect(recordDealStep).toHaveBeenLastCalledWith(id(1), 4, { kind: "memo" }, "평일 오후에 통화");
 });
 
+it("reaches who offers a listing left to us by number, or by a message when they did not agree to that", async () => {
+  const sellerContact = vi
+    .fn()
+    .mockRejectedValueOnce(new ApiError(409, "x", "seller_not_consented"))
+    .mockResolvedValueOnce({ name: "윤보기", phone: "010-0000-0000" });
+  const writeToSeller = vi.fn(async () => ({ conversation_id: id(71) }));
+  const entrusted = async () => deal({ listings: [offered({ answer: "broker", by_member: true })] });
+  const user = one({ deal: entrusted, sellerContact, writeToSeller });
+  await user.click(await screen.findByRole("button", { name: "매도자 연락처 보기" }));
+  expect(screen.getByText(/12월 22일 맡김/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "거두기" })).toBeNull();
+  await user.click(await screen.findByRole("button", { name: "매도자에게 채팅하기" }));
+  await user.click(dialog().getByRole("button", { name: "보내기" }));
+  expect(writeToSeller).not.toHaveBeenCalled();
+  await user.type(dialog().getByRole("textbox", { name: /보낼 글/ }), "보고 싶어 하는 분이 있습니다");
+  await user.click(dialog().getByRole("button", { name: "보내기" }));
+  expect(writeToSeller).toHaveBeenCalledExactlyOnceWith(id(1), id(2), "보고 싶어 하는 분이 있습니다");
+  await waitFor(() => expect(window.location.hash).toBe(`#/talks/${id(71)}`));
+  cleanup();
+  const admin = one({ deal: entrusted, sellerContact }, { ...ME, roles: ["Admin"] });
+  await admin.click(await screen.findByRole("button", { name: "매도자 연락처 보기" }));
+  expect(await screen.findByText("윤보기")).toBeTruthy();
+});
+
+it("offers no way to an owner who takes no word from us, nor for a listing not left to us", async () => {
+  one({
+    deal: async () =>
+      deal({
+        listings: [offered({ answer: "broker", direct_only: true }), offered({ listing_id: id(3), answer: "direct" })],
+        steps: [{ kind: "seller_refused", actor: "system", listing_id: id(2), detail: {}, words: null, recorded_at: "2026-12-23T01:00:00Z" }],
+      }),
+  });
+  expect(await screen.findByText(/매도자가 중개법인의 연락을 받지 않기로 했습니다/)).toBeTruthy();
+  expect(screen.getByText(/^매도자가 중개법인의 연락을 그만 받기로 했습니다 · 가람시/)).toBeTruthy();
+  expect(screen.getByText("직접 연락했습니다")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "매도자 연락처 보기" })).toBeNull();
+});
+
 it("ends a request only for a reason", async () => {
   const recordDealStep = vi.fn(async () => deal({ status: "ended", end_reason: "traded_elsewhere", version: 4 }));
   const user = one({ deal: async () => deal(), recordDealStep });
@@ -183,7 +233,7 @@ it("lets an administrator read and nothing more", async () => {
 
 it("sends a listing, warning first when it is not open to everyone", async () => {
   const sendDealListing = vi.fn(async () =>
-    deal({ listings: [{ listing_id: id(2), card: card(), sent: true, sent_at: "2026-12-22T01:00:00Z", seen: false, answer: null, answered_at: null }] }),
+    deal({ listings: [offered()] }),
   );
   const hoists = [
     { lifting_type: "hoist", capacity_ton: 5, count: 2 },
