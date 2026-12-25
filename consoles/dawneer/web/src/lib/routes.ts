@@ -24,6 +24,8 @@ export type Route =
   | { page: "listing-review-item"; listingId: string }
   | { page: "report-list" }
   | { page: "report-item"; listingId: string; reportId: string }
+  | { page: "talk-report-list" }
+  | { page: "talk-report"; reportId: string }
   | { page: "terms" }
   | { page: "claims"; claimId: string | null }
   | { page: "members"; memberId: string | null }
@@ -68,6 +70,9 @@ export function resolveRoute(path: string): Route {
   if (target === "/reports") return { page: "report-list" };
   const report = target.match(/^\/reports\/([0-9a-f-]{36})\/([0-9a-f-]{36})$/);
   if (report?.[1] && report[2]) return { page: "report-item", listingId: report[1], reportId: report[2] };
+  if (target === "/talk-reports") return { page: "talk-report-list" };
+  const talkReport = target.match(/^\/talk-reports\/([0-9a-f-]{36})$/)?.[1];
+  if (talkReport) return { page: "talk-report", reportId: talkReport };
   if (target === "/terms") return { page: "terms" };
   const claim = target.match(/^\/claims(?:\/([0-9a-f-]{36}))?$/);
   if (claim) return { page: "claims", claimId: claim[1] ?? null };
@@ -135,6 +140,7 @@ export const MENU: readonly MenuItem[] = [
   { href: "#/complexes", label: "산업단지", page: ["complexes"] },
   { href: "#/listings", label: "매물 검토", page: ["listing-review-list", "listing-review-item"], roles: ["Admin", "Operator"] },
   { href: "#/reports", label: "매물 신고", page: ["report-list", "report-item"], roles: ["Admin", "Operator"] },
+  { href: "#/talk-reports", label: "대화 신고", page: ["talk-report-list", "talk-report"], roles: ["Admin", "Operator"] },
   { href: "#/terms", label: "약관", page: ["terms"], roles: ["Admin", "Operator"] },
   { href: "#/claims", label: "회원·인증", page: ["claims", "members"], roles: ["BrokerVerifier"] },
   // Who suspends a member finds them too, without the claims: the one menu, opened at its other screen.

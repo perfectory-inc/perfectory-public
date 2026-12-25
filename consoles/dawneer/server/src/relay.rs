@@ -297,6 +297,34 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             OneOf(&["messages", "read"]),
         ],
     ),
+    // Messages that members reported: the list, one with what was written around it and its photos, and the decision.
+    (
+        Method::GET,
+        &[Literal("staff"), Literal("conversation-reports")],
+    ),
+    (
+        Method::GET,
+        &[Literal("staff"), Literal("conversation-reports"), Uuid],
+    ),
+    (
+        Method::GET,
+        &[
+            Literal("staff"),
+            Literal("conversation-reports"),
+            Uuid,
+            Literal("photos"),
+            Uuid,
+        ],
+    ),
+    (
+        Method::POST,
+        &[
+            Literal("staff"),
+            Literal("conversation-reports"),
+            Uuid,
+            Literal("decision"),
+        ],
+    ),
 ];
 
 /// The identity routes: the browser asks `/api/identity/<path>` and only these are relayed to

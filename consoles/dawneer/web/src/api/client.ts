@@ -120,6 +120,15 @@ export type ConversationMessage =
 	MemberComponents["schemas"]["ConversationMessage"];
 export type ConversationMessages =
 	MemberComponents["schemas"]["ConversationMessages"];
+/** A member's report of a message, and why. */
+export type ConversationReport =
+	MemberComponents["schemas"]["ConversationReport"];
+export type ConversationReportReason = ConversationReport["reason"];
+/** A report with the reported message and those around it. */
+export type ConversationReportCase =
+	MemberComponents["schemas"]["ConversationReportCase"];
+export type ConversationReportVerdict =
+	MemberComponents["schemas"]["ConversationReportVerdict"];
 type Page<Item> = { items: Item[]; next_page_token?: string | null };
 /** What a code asked for stands for today. */
 export type FoundRegion = DataComponents["schemas"]["FoundRegion"];
@@ -864,6 +873,41 @@ export class DawneerClient {
 		return this.call(
 			`staff/conversations/${encodeURIComponent(id)}/messages`,
 			{ method: "POST", body: JSON.stringify({ text }), idempotencyKey: key },
+			"member",
+		);
+	}
+
+	/** Reported messages waiting for a decision, oldest first. */
+	talkReports(after?: string): Promise<Page<ConversationReport>> {
+		return this.call(
+			withQuery("staff/conversation-reports", { page_token: after }),
+			{},
+			"member",
+		);
+	}
+
+	/** One report with what was written around it. Every look goes on the audit record. */
+	talkReport(id: string): Promise<ConversationReportCase> {
+		return this.call(
+			`staff/conversation-reports/${encodeURIComponent(id)}`,
+			{},
+			"member",
+		);
+	}
+
+	/** Where a photo of a report's messages is. Every look at a large one goes on the audit record. */
+	talkReportPhoto(id: string, photo: string, size: "small" | "large"): string {
+		return `/api/member/staff/conversation-reports/${encodeURIComponent(id)}/photos/${encodeURIComponent(photo)}?size=${size}`;
+	}
+
+	/** Decides a report, once. Nobody is told. */
+	decideTalkReport(
+		id: string,
+		decision: ConversationReportVerdict,
+	): Promise<ConversationReport> {
+		return this.call(
+			`staff/conversation-reports/${encodeURIComponent(id)}/decision`,
+			{ method: "POST", body: JSON.stringify({ decision }) },
 			"member",
 		);
 	}
