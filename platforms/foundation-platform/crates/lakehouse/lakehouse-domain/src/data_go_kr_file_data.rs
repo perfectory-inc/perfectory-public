@@ -42,7 +42,8 @@ const PARCEL_COLUMNS: &[LakehouseColumn] = &[
     ROW[0],
     ROW[1],
     column("pnu", "string", false),
-    // The step that found the PNU: `jibun_address`/`road_address` (address_pnu) or
+    // The step that found the PNU: `jibun_address`/`road_address`/`road_address_official`/
+    // `road_address_representative` (address_pnu, as silver.registered_factory's) or
     // `code_exact`/`code_superseded` (the place-identity resolver).
     column("pnu_basis", "string", false),
     column("pnu_unresolved_reason", "string", false),

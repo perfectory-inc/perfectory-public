@@ -250,6 +250,7 @@ customProperties:
     value:
       - "gold.place_id_registry"
       - "silver.building_register_title"
+      - "silver.juso_road_address"
       - "silver.legal_dong_code"
       - "silver.legal_dong_code_change"
       - "silver.legal_dong_code_current"

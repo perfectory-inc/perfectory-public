@@ -86,15 +86,25 @@
         "gold-place-id-registry-to-silver-subway-station",
         "silver-parcel-boundary-to-silver-university",
         "gold-place-id-registry-to-silver-university",
+        "silver-juso-road-address-to-silver-airport",
         "silver-building-register-title-to-silver-airport",
+        "silver-juso-road-address-to-silver-commercial-district",
         "silver-building-register-title-to-silver-commercial-district",
+        "silver-juso-road-address-to-silver-elevator-installation",
         "silver-building-register-title-to-silver-elevator-installation",
+        "silver-juso-road-address-to-silver-knowledge-industry-center",
         "silver-building-register-title-to-silver-knowledge-industry-center",
+        "silver-juso-road-address-to-silver-port",
         "silver-building-register-title-to-silver-port",
+        "silver-juso-road-address-to-silver-railway-station",
         "silver-building-register-title-to-silver-railway-station",
+        "silver-juso-road-address-to-silver-school-location",
         "silver-building-register-title-to-silver-school-location",
+        "silver-juso-road-address-to-silver-standard-land-price",
         "silver-building-register-title-to-silver-standard-land-price",
+        "silver-juso-road-address-to-silver-subway-station",
         "silver-building-register-title-to-silver-subway-station",
+        "silver-juso-road-address-to-silver-university",
         "silver-building-register-title-to-silver-university"
       ],
       "expected_outcome": {
@@ -1041,6 +1051,16 @@
       "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
+      "from": "silver-juso-road-address",
+      "to": "silver-airport",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
       "from": "silver-building-register-title",
       "to": "silver-commercial-district",
       "relation": "feeds",
@@ -1049,6 +1069,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "silver-juso-road-address",
+      "to": "silver-commercial-district",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
     },
     {
       "from": "silver-building-register-title",
@@ -1061,6 +1091,16 @@
       "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
+      "from": "silver-juso-road-address",
+      "to": "silver-elevator-installation",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
       "from": "silver-building-register-title",
       "to": "silver-knowledge-industry-center",
       "relation": "feeds",
@@ -1069,6 +1109,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "silver-juso-road-address",
+      "to": "silver-knowledge-industry-center",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
     },
     {
       "from": "silver-building-register-title",
@@ -1081,6 +1131,16 @@
       "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
+      "from": "silver-juso-road-address",
+      "to": "silver-port",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
       "from": "silver-building-register-title",
       "to": "silver-railway-station",
       "relation": "feeds",
@@ -1089,6 +1149,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "silver-juso-road-address",
+      "to": "silver-railway-station",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
     },
     {
       "from": "silver-building-register-title",
@@ -1101,6 +1171,16 @@
       "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
+      "from": "silver-juso-road-address",
+      "to": "silver-school-location",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
       "from": "silver-building-register-title",
       "to": "silver-standard-land-price",
       "relation": "feeds",
@@ -1109,6 +1189,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "silver-juso-road-address",
+      "to": "silver-standard-land-price",
+      "relation": "feeds",
+      "status": "partial",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
     },
     {
       "from": "silver-building-register-title",
@@ -1121,6 +1211,16 @@
       "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
     },
     {
+      "from": "silver-juso-road-address",
+      "to": "silver-subway-station",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
       "from": "silver-building-register-title",
       "to": "silver-university",
       "relation": "feeds",
@@ -1129,6 +1229,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.building_register_title at its pinned snapshot: it places each row by its address (a read only its code named until W109f; the run's table list now refuses a read no edge names)."
+    },
+    {
+      "from": "silver-juso-road-address",
+      "to": "silver-university",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
     }
   ]
 }

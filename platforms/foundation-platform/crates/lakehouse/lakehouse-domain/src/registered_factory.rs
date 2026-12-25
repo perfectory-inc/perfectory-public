@@ -26,7 +26,9 @@ const SILVER_REGISTERED_FACTORY_COLUMNS: &[LakehouseColumn] = &[
     column("products", "string", false),
     column("factory_address_raw", "string", false),
     column("pnu", "string", false),
-    // `jibun_address` or `road_address`: the step that found the PNU.
+    // The step that found the PNU: `jibun_address`, `road_address` (the building register),
+    // `road_address_official` (the official road address base, where the register has none) or
+    // `road_address_representative` (the register has several lots; this is the official one of them).
     column("pnu_basis", "string", false),
     column("pnu_unresolved_reason", "string", false),
     // How many PNUs the address matched; 1 when resolved, more when ambiguous.

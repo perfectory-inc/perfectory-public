@@ -9,8 +9,8 @@
 //!   newest 법정동 snapshot (시도 words, 법정동 names, abolished names through their pairs);
 //! - `offers.sql`, over the rows to place (`place_rows`): what each address offers and every PNU the
 //!   run asks the served parcels about;
-//! - the served parcels among them and the register titles on the roads offered, read once
-//!   ([`read_served`]);
+//! - the served parcels among them, and the register titles and the official road addresses on the
+//!   roads offered, read once ([`read_served`]);
 //! - `place.sql`: the code path first, then the address, as `place_result`.
 
 use anyhow::Context;
@@ -54,6 +54,10 @@ pub const PARCEL_TABLE: lakehouse_domain::TableName =
 pub const TITLE_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_BUILDING_REGISTER_TITLES.table_name;
 
+/// The official road address base (juso.go.kr): the lot each road address stands on.
+pub const ROAD_ADDRESS_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_JUSO_ROAD_ADDRESS.table_name;
+
 /// The snapshots a run reads its place-identity inputs at (each its head when the run starts), and
 /// the parcel edition the map serves.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -68,6 +72,8 @@ pub struct PlacePins {
     pub parcels: i64,
     /// `silver.building_register_title`.
     pub titles: i64,
+    /// `silver.juso_road_address`.
+    pub road_addresses: i64,
     /// `silver.parcel_boundary.source_snapshot_id` of the served edition.
     pub served_snapshot_id: String,
 }
@@ -88,8 +94,18 @@ impl PlacePins {
             dong_names: pinned(catalog, DONG_NAME_TABLE).await?,
             parcels: pinned(catalog, PARCEL_TABLE).await?,
             titles: pinned(catalog, TITLE_TABLE).await?,
+            road_addresses: pinned(catalog, ROAD_ADDRESS_TABLE).await?,
             code_current: pinned(catalog, CODE_CURRENT_TABLE).await?,
             served_snapshot_id,
+        })
+    }
+
+    /// The snapshots, as a load's summary names them.
+    #[must_use]
+    pub fn summary(&self) -> serde_json::Value {
+        serde_json::json!({
+            "code_changes": self.code_changes, "dong_names": self.dong_names, "parcels": self.parcels,
+            "titles": self.titles, "road_addresses": self.road_addresses, "served": self.served_snapshot_id,
         })
     }
 }
@@ -232,16 +248,18 @@ pub struct ParcelsRead {
     pub held: u64,
 }
 
-/// Reads the served parcels among `place_asked` and the register titles on the roads offered.
+/// Reads the served parcels among `place_asked`, and the register titles and the official road
+/// addresses on the roads offered.
 ///
 /// A title names the PNU the register gives, which holds a superseded code for years after a 시도 or a
 /// 시군구 changed; one the served edition does not hold is put under the served form of its code, the code
 /// in force first and then the earlier ones, the lowest rank first (`place_forms`, as an asked PNU is), so
 /// a road address names a served parcel.
 ///
-/// The titles are those of every building that ever stood on a road `place_roads` names, current
-/// rows only (the whole register is not carried past the scan), by the titles'
-/// contract-rendered current-row query (`title_contract`).
+/// The titles and the official addresses are those of every building that ever stood on a road
+/// `place_roads` names, current rows only (the whole tables are not carried past the scan), by each
+/// contract's rendered current-row query. An official lot the served edition does not hold, under any
+/// form of its code, is marked so.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure, the snapshot id holds a quote, or the titles keep no versions.
@@ -254,16 +272,18 @@ pub fn read_served(
         stage,
         &source(PARCEL_TABLE.as_str(), pins.parcels)?,
         &source(TITLE_TABLE.as_str(), pins.titles)?,
+        &source(ROAD_ADDRESS_TABLE.as_str(), pins.road_addresses)?,
         &pins.served_snapshot_id,
         title_contract,
     )
 }
 
-/// [`read_served`] over the two table references it is given.
+/// [`read_served`] over the table references it is given.
 fn read_served_from(
     stage: &DuckDbParquetStage,
     parcels: &str,
     titles: &str,
+    road_addresses: &str,
     served_snapshot_id: &str,
     title_contract: &LakehouseTableContract,
 ) -> anyhow::Result<ParcelsRead> {
@@ -285,28 +305,56 @@ fn read_served_from(
             &with_contract_columns(connection, title_contract, titles)?,
         )
         .replace("{filter}", &keys);
+    let official_contract = &lakehouse_domain::SILVER_JUSO_ROAD_ADDRESS;
+    let official_rows = official_contract
+        .current_rows_sql_template()
+        .context("the official road addresses keep no versions per key")?
+        .replace(
+            "{columns}",
+            "pnu, road_name, underground, building_main_no, building_sub_no",
+        )
+        .replace(
+            "{source}",
+            &with_contract_columns(connection, official_contract, road_addresses)?,
+        )
+        .replace(
+            "{filter}",
+            &format!(
+                "building_management_no IN (SELECT building_management_no FROM {road_addresses} \
+                 WHERE road_name IN (SELECT road_name FROM place_roads))"
+            ),
+        );
     connection
         .execute_batch(&format!(
             "CREATE OR REPLACE TEMP TABLE place_titles_read AS {title_rows};\n\
-             CREATE OR REPLACE TEMP TABLE place_title_forms AS \
+             CREATE OR REPLACE TEMP TABLE place_official_read AS {official_rows};\n\
+             CREATE OR REPLACE TEMP TABLE place_lots_read AS \
+               SELECT pnu FROM place_titles_read WHERE pnu IS NOT NULL UNION SELECT pnu FROM place_official_read;\n\
+             CREATE OR REPLACE TEMP TABLE place_lot_forms AS \
                SELECT t.pnu, f.form10 || substr(t.pnu, 11) AS form, f.rank \
-               FROM (SELECT DISTINCT pnu FROM place_titles_read WHERE pnu IS NOT NULL) t \
+               FROM place_lots_read t \
                JOIN (SELECT code10, form10, rank FROM place_forms \
                      UNION ALL SELECT old_code, current_code, 0 FROM place_remap) f ON f.code10 = left(t.pnu, 10);\n\
              CREATE OR REPLACE TEMP TABLE place_served_read AS SELECT DISTINCT pnu FROM {parcels} \
              WHERE source_snapshot_id = '{served_snapshot_id}' AND valid_to_utc IS NULL \
-               AND (pnu IN (SELECT pnu FROM place_asked) OR pnu IN (SELECT pnu FROM place_titles_read) \
-                    OR pnu IN (SELECT form FROM place_title_forms));\n\
+               AND (pnu IN (SELECT pnu FROM place_asked) OR pnu IN (SELECT pnu FROM place_lots_read) \
+                    OR pnu IN (SELECT form FROM place_lot_forms));\n\
              CREATE OR REPLACE TEMP TABLE place_parcels AS \
                SELECT pnu FROM place_served_read WHERE pnu IN (SELECT pnu FROM place_asked);\n\
+             CREATE OR REPLACE TEMP TABLE place_lots_served AS \
+               SELECT t.pnu, CASE WHEN s.pnu IS NOT NULL THEN t.pnu ELSE h.form END AS served_pnu \
+               FROM place_lots_read t LEFT JOIN place_served_read s ON s.pnu = t.pnu LEFT JOIN ( \
+                 SELECT pnu, arg_min(form, (rank, form)) AS form FROM place_lot_forms \
+                 WHERE form IN (SELECT pnu FROM place_served_read) GROUP BY pnu) h ON h.pnu = t.pnu;\n\
              CREATE OR REPLACE TEMP TABLE place_titles AS \
-               SELECT CASE WHEN t.pnu IN (SELECT pnu FROM place_served_read) THEN t.pnu \
-                 ELSE coalesce(h.form, t.pnu) END AS pnu, t.road_address_raw \
-               FROM place_titles_read t LEFT JOIN ( \
-                 SELECT pnu, arg_min(form, (rank, form)) AS form FROM place_title_forms \
-                 WHERE form IN (SELECT pnu FROM place_served_read) GROUP BY pnu) h ON h.pnu = t.pnu;"
+               SELECT coalesce(l.served_pnu, t.pnu) AS pnu, t.road_address_raw \
+               FROM place_titles_read t LEFT JOIN place_lots_served l ON l.pnu = t.pnu;\n\
+             CREATE OR REPLACE TEMP TABLE place_official AS \
+               SELECT coalesce(l.served_pnu, t.pnu) AS pnu, l.served_pnu IS NOT NULL AS served, t.road_name, \
+                 t.building_main_no AS road_main_no, t.building_sub_no AS road_sub_no \
+               FROM place_official_read t LEFT JOIN place_lots_served l ON l.pnu = t.pnu WHERE NOT t.underground;"
         ))
-        .context("DuckDB failed to read the served parcels and the register titles")?;
+        .context("DuckDB failed to read the served parcels, the register titles and the official road addresses")?;
     let count = |table: &str| -> anyhow::Result<u64> {
         let value: i64 =
             connection.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {

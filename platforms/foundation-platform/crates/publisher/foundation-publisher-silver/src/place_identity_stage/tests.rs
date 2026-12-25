@@ -9,6 +9,11 @@ use anyhow::Context;
 use super::{offers, read_served_from, ParcelsRead, PLACE_SQL, TITLE_TABLE};
 use crate::duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL};
 
+/// The columns of `silver.juso_road_address` the stage reads.
+const OFFICIAL_COLUMNS: &str = "(pnu VARCHAR, building_management_no VARCHAR, road_name VARCHAR, underground BOOLEAN, \
+     building_main_no INTEGER, building_sub_no INTEGER, source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMPTZ, \
+     row_state VARCHAR)";
+
 fn stage() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
@@ -38,6 +43,7 @@ fn the_code_comes_first_then_the_jibun_then_the_road_and_each_says_how() -> anyh
     connection.execute_batch(&format!(
         "CREATE TABLE place_parcels AS SELECT * FROM (VALUES ('9999910100100070000'), ('9999910100100080000')) t(pnu);
          CREATE TABLE place_titles AS SELECT * FROM (VALUES ('9999910100100070000', '합성도 가상시 가나대로 3')) t(pnu, road_address_raw);
+         CREATE TABLE place_official (pnu VARCHAR, served BOOLEAN, road_name VARCHAR, road_main_no INTEGER, road_sub_no INTEGER);
          {PLACE_SQL}"
     ))?;
     let mut query = connection.prepare(
@@ -157,7 +163,18 @@ fn titles_pinned_before_a_column_the_contract_gained_are_read_with_it_null() -> 
     };
     assert!(refused.to_string().contains("row_state"), "{refused}");
 
-    let read = read_served_from(&stage, "old_parcels", "old_titles", "e1", contract)?;
+    connection.execute_batch(&format!("CREATE TABLE no_official {OFFICIAL_COLUMNS};"))?;
+    let read_titles = || {
+        read_served_from(
+            &stage,
+            "old_parcels",
+            "old_titles",
+            "no_official",
+            "e1",
+            contract,
+        )
+    };
+    let read = read_titles()?;
     assert_eq!(read, ParcelsRead { asked: 0, held: 0 });
     let titles: Vec<String> = connection
         .prepare("SELECT pnu FROM place_titles ORDER BY pnu")?
@@ -171,7 +188,7 @@ fn titles_pinned_before_a_column_the_contract_gained_are_read_with_it_null() -> 
 
     // A source that holds every column is read as it is.
     connection.execute_batch("ALTER TABLE old_titles ADD COLUMN row_state VARCHAR; UPDATE old_titles SET row_state = 'removed' WHERE pnu = '9999910100100070000';")?;
-    read_served_from(&stage, "old_parcels", "old_titles", "e1", contract)?;
+    read_titles()?;
     let left: i64 =
         connection.query_row("SELECT count(*) FROM place_titles", [], |row| row.get(0))?;
     assert_eq!(
@@ -184,7 +201,8 @@ fn titles_pinned_before_a_column_the_contract_gained_are_read_with_it_null() -> 
 /// A 시군구 that became two, whose addresses still say the old name, and a register that still holds the
 /// old codes: the case that left 35,252 factories without a lot.
 ///
-/// The road is read by the 법정동 its 시군구 holds, never by the 시군구's name alone.
+/// The road is read by the 법정동 its 시군구 holds, never by the 시군구's name alone, and the official base
+/// answers only where the register names no lot, or several with the official one among them.
 #[test]
 fn an_old_region_s_road_address_is_read_as_today_s_and_two_answers_place_nothing(
 ) -> anyhow::Result<()> {
@@ -220,6 +238,10 @@ fn an_old_region_s_road_address_is_read_as_today_s_and_two_answers_place_nothing
            t(code, lot, road);
          CREATE TABLE place_titles AS SELECT pnu, road AS road_address_raw FROM lots;
          CREATE TABLE place_parcels (pnu VARCHAR);
+         CREATE TABLE place_official AS SELECT code || '1' || lpad(lot::VARCHAR, 4, '0') || '0000' AS pnu, served,
+           '가나로' AS road_name, main_no AS road_main_no, 0 AS road_sub_no FROM (VALUES
+           ('9999920100', 20, true, 1), ('9999920100', 3, true, 3), ('9999920100', 4, true, 4),
+           ('9999920100', 21, true, 5), ('9999920100', 22, false, 6)) t(code, lot, served, main_no);
          {PLACE_SQL}"
     ))?;
     let mut query = connection.prepare(
@@ -237,14 +259,67 @@ fn an_old_region_s_road_address_is_read_as_today_s_and_two_answers_place_nothing
             "합성도 첫구 가나로 1|9999910100 1|road_address|1",
             "합성도 둘구 가나로 1|-|road_not_found|0",
             "합성도 옛구 가나로 2|-|road_ambiguous|2",
-            "합성도 옛구 가나로 3|-|road_not_found|0",
-            "합성도 옛구 가나로 4|-|road_ambiguous|2",
+            "합성도 옛구 가나로 3|9999920100 3|road_address_official|1",
+            "합성도 옛구 가나로 4|9999920100 4|road_address_representative|2",
             "합성도 옛구 가나로 5|-|road_ambiguous|2",
             "합성도 옛구 가나로 6|-|road_not_found|0",
             "합성도 옛구 가나로 12번길 7|9999910100 12|road_address|1",
             "합성도 옛구 남외1길 8 (가나동)|9999910100 13|road_address|1",
             "가상특별자치시 사아로 9|9800010100 9|road_address|1",
             "합성도 가나로 1|-|unparsed",
+        ]
+    );
+    Ok(())
+}
+
+/// A register that still holds a superseded code, over an edition of the code in force: the lot is the
+/// edition's, whichever of the two sources names it, and an official lot no edition holds is marked.
+#[test]
+fn a_lot_under_a_superseded_code_is_the_served_edition_s_lot() -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    let connection = stage.connection();
+    let reference = super::reference_sql()?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE place_code_changes AS SELECT * FROM (VALUES
+           ('pair', '9999910100', '9999920100', 'eupmyeondong', '2099-01-01', 'steward:someone'))
+           t(kind, old_code, new_code, level, effective_date, source);
+         CREATE TABLE place_dong_names AS SELECT * FROM (VALUES
+           ('9900000000', '합성도', '존재'), ('9999910100', '합성도 옛구 가나동', '폐지'),
+           ('9999920100', '합성도 첫구 가나동', '존재')) t(region_cd, full_name, status);
+         {reference}
+         CREATE TABLE place_rows AS SELECT * FROM (VALUES (0, NULL, '합성도 옛구 가나로 1')) t(_row, pnu, address);"
+    ))?;
+    offers(&stage)?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE parcels AS SELECT * FROM (VALUES ('9999920100100010000', 'e1', NULL::TIMESTAMPTZ)) \
+           t(pnu, source_snapshot_id, valid_to_utc);
+         CREATE TABLE titles AS SELECT * FROM (VALUES
+           ('k1', '9999910100100010000', '합성도 첫구 가나로 1', TIMESTAMPTZ '2026-01-01 00:00:00+00', TIMESTAMPTZ '2026-01-01 00:00:00+00'))
+           t(mgm_bldrgst_pk, pnu, road_address_raw, valid_from_utc, ingested_at_utc);
+         CREATE TABLE official {OFFICIAL_COLUMNS};
+         INSERT INTO official VALUES
+           ('9999910100100010000', 'b1', '가나로', false, 1, 0, 's1', TIMESTAMPTZ '2026-01-01 00:00:00+00', NULL),
+           ('9999920100100020000', 'b2', '가나로', false, 2, 0, 's1', TIMESTAMPTZ '2026-01-01 00:00:00+00', NULL),
+           ('9999920100100010000', 'b3', '가나로', true, 1, 0, 's1', TIMESTAMPTZ '2026-01-01 00:00:00+00', NULL),
+           ('9999920100100010000', 'b4', '다라로', false, 1, 0, 's1', TIMESTAMPTZ '2026-01-01 00:00:00+00', NULL);"
+    ))?;
+    let contract =
+        lakehouse_domain::industrial_complex_lakehouse_contract_by_table_name(TITLE_TABLE.as_str())
+            .context("the titles have a contract")?;
+    read_served_from(&stage, "parcels", "titles", "official", "e1", contract)?;
+    let found: Vec<String> = connection
+        .prepare(
+            "SELECT 'title ' || pnu FROM place_titles \
+             UNION ALL SELECT concat_ws(' ', road_main_no, pnu, served) FROM place_official ORDER BY 1 DESC",
+        )?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    assert_eq!(
+        found,
+        [
+            "title 9999920100100010000",
+            "2 9999920100100020000 false",
+            "1 9999920100100010000 true",
         ]
     );
     Ok(())
