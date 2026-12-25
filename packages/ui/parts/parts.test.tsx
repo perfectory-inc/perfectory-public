@@ -1043,7 +1043,7 @@ test("ChatBubbles 는 누가 한 말인지 읽어 주고, 못 간 글은 남아�
   const { rerender } = render(talk([...said, { ...mine, state: "sending" }]));
   const log = screen.getByRole("log", { name: "느티나무 대화" });
   expect(log.textContent).toBe(
-    "12월 24일나: 토요일에 볼 수 있을까요?읽음 · 오전 10:02느티나무: 네, 오전이면 좋아요.오전 10:20나: 정문에서 봬요.보내는 중",
+    "12월 24일나: 토요일에 볼 수 있을까요?읽음 오전 10:02느티나무: 네, 오전이면 좋아요.오전 10:20나: 정문에서 봬요.보내는 중",
   );
   const line = log.lastElementChild;
   rerender(talk([...said, { ...mine, state: "failed" }], { onResend: resend }));
@@ -1056,6 +1056,30 @@ test("ChatBubbles 는 누가 한 말인지 읽어 주고, 못 간 글은 남아�
   rerender(talk([...said, mine]));
   expect(log.lastElementChild).toBe(line);
   expect(line?.textContent).toBe("나: 정문에서 봬요.오전 10:21");
+});
+
+test("ChatBubbles 는 쓴 사람을 이어 쓴 글의 맨 위에 한 번만 보인다", () => {
+  const of = (id: string, by?: string, day?: string): ChatBubble => ({
+    id,
+    text: id,
+    when: "",
+    by,
+    ...(day && { day }),
+  });
+  const lee = "이도윤 소속공인중개사";
+  render(
+    talk([
+      of("a", lee, "어제"),
+      of("b", lee),
+      of("c"),
+      of("d", lee),
+      of("e", "박서준"),
+      of("f", "박서준", "오늘"),
+    ]),
+  );
+  const log = screen.getByRole("log", { name: "느티나무 대화" });
+  const lines = [...log.children].map((line) => line.querySelector(".chat__by")?.textContent);
+  expect(lines).toEqual([lee, undefined, undefined, lee, "박서준", "박서준"]);
 });
 
 test("지난 글을 읽는 중에 받은 글은 자리를 옮기지 않고 단추로 알리고, 내가 보낸 글은 바로 보인다", async () => {

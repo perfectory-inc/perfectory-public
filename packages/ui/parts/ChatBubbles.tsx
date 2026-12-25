@@ -18,6 +18,8 @@ export type ChatBubble = {
   text: string;
   /** 「오전 10:02」 */
   when: string;
+  /** 여럿이 함께 답하는 쪽에서 쓴 사람: 「이도윤 소속공인중개사」. 이어 쓴 글에는 맨 위에 한 번만 보인다. */
+  by?: string | undefined;
   mine?: boolean;
   /** 상대가 읽은 내 글. */
   read?: boolean;
@@ -145,8 +147,14 @@ export function ChatBubbles({ who, items, onResend, earlier, about, none }: Chat
       ) : null}
       <div ref={log} role="log" aria-label={`${who} 대화`} tabIndex={-1} className="chat__log">
         {items.length === 0 && none ? <p className="chat__none">{none}</p> : null}
-        {items.map((said) => (
-          <Said key={said.id} {...said} who={who} onResend={onResend} />
+        {items.map((said, at) => (
+          <Said
+            key={said.id}
+            {...said}
+            by={!said.day && items[at - 1]?.by === said.by ? undefined : said.by}
+            who={who}
+            onResend={onResend}
+          />
         ))}
       </div>
       {fresh ? (
@@ -175,6 +183,7 @@ function Said({
   id,
   text,
   when,
+  by,
   mine,
   read,
   state,
@@ -187,13 +196,14 @@ function Said({
   return (
     <div className="chat__item">
       {day ? <p className="chat__day">{day}</p> : null}
+      {by ? <p className={cls("chat__by", { mine })}>{by}</p> : null}
       <div className={cls("chat__line", { mine })}>
         <p className={cls("chat__bubble", { mine })}>
           <span className="visually-hidden">{mine ? "나" : who}: </span>
           {text}
         </p>
         {failed ? null : (
-          <span className="chat__when">{state ? "보내는 중" : read ? `읽음 · ${when}` : when}</span>
+          <span className="chat__when">{state ? "보내는 중" : read ? `읽음 ${when}` : when}</span>
         )}
       </div>
       {failed ? (
