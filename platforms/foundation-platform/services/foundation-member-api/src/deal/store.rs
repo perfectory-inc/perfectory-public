@@ -144,7 +144,7 @@ impl Row {
 
     /// Whether what its member told and gave may be read: it is given to whom, and for what, they agreed.
     #[must_use]
-    pub fn disclosed(&self) -> bool {
+    pub const fn disclosed(&self) -> bool {
         self.again.is_none() && !self.taken_back
     }
 }
@@ -693,8 +693,9 @@ pub async fn tell_member(tx: &mut PgConnection, kind: &str, request_id: Uuid) ->
     .await
 }
 
-/// Tells everyone in the brokerage that has `request_id` of `kind`, while it is the one that takes requests: staff accounts
-/// and members are not joined, so no one is picked out, and an agent who left takes no news with them.
+/// Tells everyone in the brokerage that has `request_id` of `kind`, while it is the one that takes requests.
+///
+/// Staff accounts and members are not joined, so no one is picked out, and an agent who left takes no news with them.
 ///
 /// # Errors
 /// The store cannot be written.
