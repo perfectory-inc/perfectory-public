@@ -11,7 +11,7 @@ import {
   startFoundationVectorManifestPolling,
 } from "@/lib/map/foundation-vector-source-refresh";
 import {
-  LISTING_TOUCH_LAYER_IDS,
+  LISTING_PRESS_LAYER_IDS,
   type ListingPoint,
   nearestListing,
 } from "@/lib/map/listing-points";
@@ -81,6 +81,7 @@ export async function setupMapboxRuntime(
   setupPolygonLayers(mb, onParcelClick, runtimeManifest, onComplexClick);
   // The listing map draws the dots themselves (lib/map/use-listing-map.ts).
   registerListingClick(mb, onListingClick);
+  pointAtListings(map, mb);
   if (isCancelled()) return;
   for (const unit of MAP_EDIT_OVERLAY_UNITS) {
     const stopMapEditOverlay = startMapEditOverlay(mb, unit);
@@ -220,7 +221,7 @@ export function registerParcelClick(mb: MapboxGLLike, onParcelClick: (pnu: strin
   const handler = (e: unknown) => {
     const evt = e as { point?: unknown; features?: Array<{ properties?: { pnu?: string } }> };
     // A press on a listing's dot opens the listing, not the parcel under it as well.
-    if (anyDrawnAt(mb, evt.point, LISTING_TOUCH_LAYER_IDS)) return;
+    if (anyDrawnAt(mb, evt.point, LISTING_PRESS_LAYER_IDS)) return;
     const pnu = evt.features?.[0]?.properties?.pnu;
     if (typeof pnu === "string" && pnu.length > 0) onParcelClick(pnu);
   };
@@ -385,21 +386,40 @@ function anyDrawnAt(mb: MapboxGLLike, point: unknown, layerIds: readonly string[
   }
 }
 
-/** Hands on what a press near a dot of the listings hit, and where. */
+/** Hands on what a press on a listing's tag or near its dot hit, and where. */
 export function registerListingClick(
   mb: MapboxGLLike,
   onListingClick: (point: ListingPoint, at: LngLat | undefined) => void,
 ): void {
+  // Asked once per press of the whole map: a listener per layer would hear a press on a tag beside a dot twice.
   const handler = (e: unknown) => {
-    const { features, point, lngLat } = e as {
-      features?: Parameters<typeof nearestListing>[0];
-      point?: { x: number; y: number };
-      lngLat?: LngLat;
-    };
-    const hit = nearestListing(features ?? [], point, mb.project?.bind(mb));
+    const { point, lngLat } = e as { point?: { x: number; y: number }; lngLat?: LngLat };
+    const layers = LISTING_PRESS_LAYER_IDS.filter((id) => mb.getLayer?.(id));
+    if (layers.length === 0) return;
+    const hits = mb.queryRenderedFeatures?.(point, { layers }) ?? [];
+    const hit = nearestListing(
+      hits as Parameters<typeof nearestListing>[0],
+      point,
+      mb.project?.bind(mb),
+    );
     if (hit) onListingClick(hit, lngLat);
   };
-  for (const id of LISTING_TOUCH_LAYER_IDS) mb.on?.("click", id, handler);
+  (mb as { on?: (event: string, handler: (e: unknown) => void) => void }).on?.("click", handler);
+}
+
+/** The hand over what a press opens. */
+function pointAtListings(map: naver.maps.Map, mb: MapboxGLLike) {
+  const over = new Set<string>();
+  for (const id of LISTING_PRESS_LAYER_IDS) {
+    mb.on?.("mouseenter", id, () => {
+      over.add(id);
+      map.setCursor("pointer");
+    });
+    mb.on?.("mouseleave", id, () => {
+      over.delete(id);
+      if (over.size === 0) map.setCursor("");
+    });
+  }
 }
 
 function setupWebGlRecovery(mb: MapboxGLLike): (() => void) | undefined {

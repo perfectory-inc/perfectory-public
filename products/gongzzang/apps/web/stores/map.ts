@@ -1,10 +1,11 @@
 "use client";
 import { create } from "zustand";
 import type { Spot } from "@/lib/listings/address";
+import type { ListingDot } from "@/lib/map/listing-points";
 
 /** 「관심」이나 「내 매물」을 보는 동안 지도에 보일 것: 매물의 자리와 산업단지의 번호. */
 export interface OnlyOnMap {
-  readonly listings: readonly { readonly id: string; readonly at: readonly [number, number] }[];
+  readonly listings: readonly ListingDot[];
   readonly complexes: readonly string[];
   /** 다 읽었어요. 지도는 이때 한 번 모두 보이게 맞추고, 그 뒤에는 그대로 둬요. */
   readonly settled: boolean;

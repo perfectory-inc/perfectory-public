@@ -2,8 +2,12 @@
 
 /** 매물 점: 이 지도의 주인공이라 강조색(`packages/ui` 의 blue-600)을 쓴다. */
 export const LISTING_POINT_COLOR = "#215bda";
-/** 지금 연 것: 다른 점과 갈리도록 글자색(grey-900)을 쓴다. */
+/** 지금 연 땅과 단지의 테두리: 지도의 다른 선과 갈리도록 글자색(grey-900)을 쓴다. */
 export const LISTING_OPENED_COLOR = "#131c29";
+/** 값 이름표의 테두리(blue-500), 글자(grey-900), 작은 글자(grey-700). */
+export const LISTING_TAG_LINE_COLOR = "#3170f9";
+export const LISTING_TAG_TEXT_COLOR = "#131c29";
+export const LISTING_TAG_MUTED_COLOR = "#4c5866";
 
 /** 지도 layer fill/outline. */
 export const MAP_LAYER_COLORS = {
