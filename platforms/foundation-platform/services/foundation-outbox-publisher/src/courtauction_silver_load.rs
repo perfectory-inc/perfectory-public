@@ -41,7 +41,7 @@ use foundation_publisher_silver::{
     onbid_silver_stage::plan_dirs,
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
-    silver_changes::result_checks,
+    silver_changes::{result_checks, ResultChecks},
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
@@ -128,15 +128,15 @@ fn seconds(started: Instant) -> f64 {
 }
 
 /// The current cases whose row a 물건상세 gave, and of them those no 사건상세 ever answered for: the folder reads a case
-/// from its 사건상세 alone.
+/// from its 사건상세 alone. `cases` and `reads` are the tables of the cases and of the documents read.
 // `{name}` is a placeholder of the SQL text, not a format argument.
 #[allow(clippy::literal_string_with_formatting_args)]
-fn cases_by_document(stage: &DuckDbParquetStage, passes: &Passes) -> anyhow::Result<Value> {
-    let head = |table: &str| passes.get(table).and_then(TablePass::head_rows);
-    let (Some(cases), Some(reads)) = (
-        head("silver.court_auction_case"),
-        head("silver.court_auction_case_document_fetch_attempt"),
-    ) else {
+fn cases_by_document(
+    stage: &DuckDbParquetStage,
+    cases: Option<&str>,
+    reads: Option<&str>,
+) -> anyhow::Result<Value> {
+    let (Some(cases), Some(reads)) = (cases, reads) else {
         return Ok(Value::Null);
     };
     let current = contract("silver.court_auction_case")?
@@ -159,6 +159,88 @@ fn cases_by_document(stage: &DuckDbParquetStage, passes: &Passes) -> anyhow::Res
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
     Ok(json!({"cases": rows, "of_item_detail": of_item, "never_of_case_detail": unanswered}))
+}
+
+/// [`beside_folder`] of each folder that reads the object's source, by its table. A folder that fails is counted, not
+/// loaded, so it stops nothing. `served` reads the parcels asked about.
+fn beside_the_folders(
+    stage: &DuckDbParquetStage,
+    source: &CourtAuctionSource,
+    object: &PlannedObject,
+    staged: &[StagedTable],
+    ingested_at: chrono::DateTime<chrono::Utc>,
+    served: impl Fn() -> anyhow::Result<()>,
+) -> anyhow::Result<Value> {
+    let slug = source.source_slug(object.role)?;
+    let landed = LandedObject {
+        path: &object.path,
+        object_key: &object.object_key,
+        source_snapshot_id: &object.source_snapshot_id,
+        ingested_at,
+    };
+    let mut found = serde_json::Map::new();
+    for path in FOLDERS {
+        let folder = dataset_folders::object(path)?;
+        if folder.source() != slug {
+            continue;
+        }
+        let table = folder.contract().table_name.as_str();
+        let own = staged
+            .iter()
+            .find(|own| own.table == table)
+            .with_context(|| format!("{slug} loads no {table}"))?;
+        let compared = || {
+            if folder.names_a_parcel() {
+                ObjectDataset::ask(stage, &[(folder, landed)])?;
+                served()?;
+            }
+            beside_folder(stage, folder, &own.staged, landed)
+        };
+        found.insert(
+            table.to_owned(),
+            compared().unwrap_or_else(|error| json!({"refused": format!("{error:#}")})),
+        );
+    }
+    Ok(Value::Object(found))
+}
+
+/// The rows `table` adds beside `current`, its rows as its pass shows them: their relation, how many, of a table on parcels
+/// how many changed in more than their parcel, and the checks of them. `rederives`: the pass reads its objects again under
+/// a new code version; `complete`: the object is a search read whole.
+fn rows_to_add(
+    stage: &DuckDbParquetStage,
+    table: &StagedTable,
+    object: &PlannedObject,
+    (current, rederives): (&str, bool),
+    complete: bool,
+    ingested_at: chrono::DateTime<chrono::Utc>,
+) -> anyhow::Result<(String, u64, Option<i64>, ResultChecks)> {
+    let table_contract = contract(table.table)?;
+    let (rows_table, rows) = if table.keep == Keep::Removals {
+        let (out, rows, _) = appended_search(
+            stage,
+            table_contract,
+            current,
+            table,
+            object,
+            complete,
+            ingested_at,
+        )?;
+        (out, rows)
+    } else {
+        appended(stage, table_contract, current, table, rederives)?
+    };
+    let placed = table_contract
+        .columns
+        .iter()
+        .any(|column| column.name == "pnu");
+    let beyond = if placed {
+        Some(beyond_the_parcel(stage, table_contract, &rows_table)?)
+    } else {
+        None
+    };
+    let result = result_checks(stage, table_contract, &rows_table)?;
+    Ok((rows_table, rows, beyond, result))
 }
 
 /// The run's pass of each table it writes, opened by the first unit that writes it.
@@ -206,51 +288,6 @@ impl Run {
         })
     }
 
-    /// [`beside_folder`] of each folder that reads the object's source, by its table. A folder that fails is counted, not
-    /// loaded, so it stops nothing.
-    fn beside_the_folders(
-        &self,
-        stage: &DuckDbParquetStage,
-        object: &PlannedObject,
-        staged: &[StagedTable],
-    ) -> anyhow::Result<Value> {
-        let slug = self.source.source_slug(object.role)?;
-        let landed = LandedObject {
-            path: &object.path,
-            object_key: &object.object_key,
-            source_snapshot_id: &object.source_snapshot_id,
-            ingested_at: self.ingested_at,
-        };
-        let mut found = serde_json::Map::new();
-        for path in FOLDERS {
-            let folder = dataset_folders::object(path)?;
-            if folder.source() != slug {
-                continue;
-            }
-            let table = folder.contract().table_name.as_str();
-            let own = staged
-                .iter()
-                .find(|own| own.table == table)
-                .with_context(|| format!("{slug} loads no {table}"))?;
-            let compared = || {
-                if folder.names_a_parcel() {
-                    ObjectDataset::ask(stage, &[(folder, landed)])?;
-                    place_identity_stage::read_served(
-                        stage,
-                        &self.pins,
-                        contract(TITLE_TABLE.as_str())?,
-                    )?;
-                }
-                beside_folder(stage, folder, &own.staged, landed)
-            };
-            found.insert(
-                table.to_owned(),
-                compared().unwrap_or_else(|error| json!({"refused": format!("{error:#}")})),
-            );
-        }
-        Ok(Value::Object(found))
-    }
-
     /// Adds one object's rows to the pass of each table its document writes; the summary line of it.
     async fn load(
         &self,
@@ -283,48 +320,35 @@ impl Run {
             // After the load's own rows are placed: the folders' go through the same tables of the resolver.
             line.insert(
                 "folders".to_owned(),
-                self.beside_the_folders(stage, object, &staged)?,
+                beside_the_folders(
+                    stage,
+                    &self.source,
+                    object,
+                    &staged,
+                    self.ingested_at,
+                    || {
+                        place_identity_stage::read_served(
+                            stage,
+                            &self.pins,
+                            contract(TITLE_TABLE.as_str())?,
+                        )?;
+                        Ok(())
+                    },
+                )?,
             );
             (staged, complete)
         };
         let mut tables = serde_json::Map::new();
         for table in &staged {
-            let table_contract = contract(table.table)?;
             let pass = self.pass(passes, stage, table.table, table.keep).await?;
-            let (rows_table, rows, beyond, result) = {
-                let stage = &*locked(stage)?;
-                let (rows_table, rows) = if table.keep == Keep::Removals {
-                    let (out, rows, _) = appended_search(
-                        stage,
-                        table_contract,
-                        pass.current(),
-                        table,
-                        object,
-                        complete,
-                        self.ingested_at,
-                    )?;
-                    (out, rows)
-                } else {
-                    appended(
-                        stage,
-                        table_contract,
-                        pass.current(),
-                        table,
-                        pass.rederives(),
-                    )?
-                };
-                let placed = table_contract
-                    .columns
-                    .iter()
-                    .any(|column| column.name == "pnu");
-                let beyond = if placed {
-                    Some(beyond_the_parcel(stage, table_contract, &rows_table)?)
-                } else {
-                    None
-                };
-                let result = result_checks(stage, table_contract, &rows_table)?;
-                (rows_table, rows, beyond, result)
-            };
+            let (rows_table, rows, beyond, result) = rows_to_add(
+                &*locked(stage)?,
+                table,
+                object,
+                (pass.current(), pass.rederives()),
+                complete,
+                self.ingested_at,
+            )?;
             let taken = pass.add(
                 stage,
                 std::slice::from_ref(&object.object_key),
@@ -543,7 +567,12 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     for role in [Role::ItemSearch, Role::SaleResultSearch] {
         follows.extend(run.follow(&stage, role, &mut passes, &mut checks).await?);
     }
-    let cases = cases_by_document(&*locked(&stage)?, &passes)?;
+    let head = |table: &str| passes.get(table).and_then(TablePass::head_rows);
+    let cases = cases_by_document(
+        &*locked(&stage)?,
+        head("silver.court_auction_case"),
+        head("silver.court_auction_case_document_fetch_attempt"),
+    )?;
     let changed = run.commit(&stage, passes, &mut checks).await?;
     drop(stage);
     for (table, table_checks) in &checks {
