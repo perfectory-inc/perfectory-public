@@ -57,13 +57,13 @@ it("changes a role only with a reason, on the revision that was seen, keeping th
   expect(staffAccounts).toHaveBeenCalledTimes(2);
 });
 
-it("does not ask to take the last administrator away", async () => {
-  const { user } = show([account(1, { roles: ["Admin"], last_admin: true })]);
+it("locks the last administrator, and says why before anything is pressed", async () => {
+  show([account(1, { roles: ["Admin"], last_admin: true })]);
   const last = await row("보기 1");
-  await user.click(last.getByRole("checkbox", { name: "관리자" }));
-  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(last.getByRole<HTMLInputElement>("checkbox", { name: "관리자" }).disabled).toBe(true);
+  expect(last.getByRole<HTMLInputElement>("checkbox", { name: "운영" }).disabled).toBe(false);
   expect(last.queryByRole("button", { name: "내보내기" })).toBeNull();
-  expect(last.getByText("마지막 관리자")).toBeTruthy();
+  expect(last.getByText(/다른 관리자를 먼저 더하세요/)).toBeTruthy();
 });
 
 it("stays open on what an invitation left undone, then shows the link once", async () => {
@@ -83,7 +83,8 @@ it("stays open on what an invitation left undone, then shows the link once", asy
   await user.click(dialog().getByRole("button", { name: "운영" }));
   await user.type(dialog().getByRole("textbox", { name: "이유" }), "새로 옴");
   await user.click(dialog().getByRole("button", { name: "초대하기" }));
-  await dialog().findByText("더니어에 접속할 권한을 주지 못했습니다");
+  await dialog().findByText("일부만 됐습니다");
+  expect(dialog().getByText("안 됨").closest("div")?.textContent).toContain("더니어 접속");
   expect(screen.queryByText("https://example.com/invite/1")).toBeNull();
   await user.click(dialog().getByRole("button", { name: "안 된 것만 다시 하기" }));
   await screen.findByText("https://example.com/invite/1");
@@ -111,14 +112,14 @@ it("starts a let-go person's invitation with no role, and says so when no link i
 it("gives a person another name, once it is another", async () => {
   const renameStaff = vi.fn(async () => account(2, { name: "보기 둘" }));
   const { user } = show([account(2)], { renameStaff });
-  await user.click((await row("보기 2")).getByRole("button", { name: "이름 고치기" }));
+  await user.click((await row("보기 2")).getByRole("button", { name: "고치기" }));
   await user.type(dialog().getByRole("textbox", { name: "이유" }), "잘못 적음");
-  await user.click(dialog().getByRole("button", { name: "이름 고치기" }));
+  await user.click(dialog().getByRole("button", { name: "저장하기" }));
   expect(renameStaff).not.toHaveBeenCalled();
   const name = dialog().getByRole("textbox", { name: "이름" });
   await user.clear(name);
   await user.type(name, "보기 둘");
-  await user.click(dialog().getByRole("button", { name: "이름 고치기" }));
+  await user.click(dialog().getByRole("button", { name: "저장하기" }));
   expect(renameStaff).toHaveBeenCalledExactlyOnceWith("2", "보기 둘", "잘못 적음");
 });
 
@@ -128,12 +129,11 @@ it("calls a person without a name by their address until one is written", async 
   const nameless = { name: null };
   const { user } = show([account(2, nameless), account(3, { ...nameless, state: "inactive" })], { renameStaff, inviteStaff });
   const line = await row("staff2@example.com");
-  expect(line.getByText("이름 없음")).toBeTruthy();
   await user.click(line.getByRole("button", { name: "이름 적기" }));
   expect(dialog().getByText("staff2@example.com 직원의 이름을 적습니까?")).toBeTruthy();
   await user.type(dialog().getByRole("textbox", { name: "이름" }), "보기 둘");
   await user.type(dialog().getByRole("textbox", { name: "이유" }), "처음 적음");
-  await user.click(dialog().getByRole("button", { name: "이름 적기" }));
+  await user.click(dialog().getByRole("button", { name: "저장하기" }));
   expect(renameStaff).toHaveBeenCalledExactlyOnceWith("2", "보기 둘", "처음 적음");
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 
@@ -149,7 +149,7 @@ it("says who may make a link when an administrator may not", async () => {
   const { user } = show([account(2)], { staffPasswordLink });
   await user.click((await row("보기 2")).getByRole("button", { name: "비밀번호 다시 정하기" }));
   await user.type(dialog().getByRole("textbox", { name: "이유" }), "잊음");
-  await user.click(dialog().getByRole("button", { name: "비밀번호 다시 정하기" }));
+  await user.click(dialog().getByRole("button", { name: "링크 만들기" }));
   expect((await dialog().findByRole("alert")).textContent).toContain("데이터를 고치는 권한도 있는 직원");
 });
 
@@ -173,13 +173,7 @@ it("names every step an invitation left undone", () => {
   const done = { account: "done", console_access: "done", roles: "done" } as const;
   expect(invited(done, "invited", "https://example.com/invite/1")).toBeNull();
   expect(invited(done, "active")).toBeNull();
-  expect(invited(done)?.title).toBe("초대 링크를 만들지 못했습니다");
-  expect(invited({ account: "failed", console_access: "failed", roles: "failed" })).toEqual({
-    title: "계정을 만들지 못했습니다",
-    rest: "다시 누르면 안 된 것만 합니다.",
-  });
-  expect(invited({ account: "done", console_access: "failed", roles: "failed" })).toEqual({
-    title: "더니어에 접속할 권한과 고른 권한을 주지 못했습니다",
-    rest: "계정은 됐습니다. 다시 누르면 안 된 것만 합니다.",
-  });
+  const parts = (console_access: boolean, roles: boolean) => [["계정", true], ["더니어 접속", console_access], ["권한", roles]];
+  expect(invited(done)).toEqual([...parts(true, true), ["초대 링크", false]]);
+  expect(invited({ account: "done", console_access: "failed", roles: "failed" })).toEqual(parts(false, false));
 });
