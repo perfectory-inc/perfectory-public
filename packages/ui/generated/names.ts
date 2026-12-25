@@ -382,6 +382,7 @@ export type ClassName =
   | "select__item--danger"
   | "select__item--icon"
   | "select__list"
+  | "select__value"
   | "send-field"
   | "sheet-window"
   | "sheet-window-scrim"
