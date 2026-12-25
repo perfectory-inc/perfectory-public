@@ -24,7 +24,7 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { formatDay, STAFF_ROLES, type StaffRole } from "@/lib/data/business";
+import { formatDay, peopleChanged, STAFF_ROLES, type StaffRole } from "@/lib/data/business";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
 import { WaitingPanel } from "./waiting-panel";
@@ -78,9 +78,7 @@ function One({
   const done = async (said: string) => {
     toast(said);
     router.push(back as Route);
-    await queryClient.invalidateQueries({
-      queryKey: organizationMembersOptions({ path: { organization_id: id } }).queryKey,
-    });
+    await peopleChanged(queryClient, id);
   };
   const change = useMutation({
     ...setMemberRoleMutation(),

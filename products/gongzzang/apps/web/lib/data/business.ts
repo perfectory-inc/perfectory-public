@@ -15,9 +15,11 @@ import {
   uploadDocument,
 } from "@perfectory/platform/member";
 import {
+  colleaguesOptions,
   myClaimsQueryKey,
   myDocumentOptions,
   myMembershipsQueryKey,
+  organizationMembersQueryKey,
 } from "@perfectory/platform/member/query";
 import type { QueryClient } from "@tanstack/react-query";
 import { withoutHeic } from "@/lib/media/heic";
@@ -28,6 +30,25 @@ export async function businessChanged(queryClient: QueryClient): Promise<void> {
   await Promise.all(
     [myMembershipsQueryKey(), myClaimsQueryKey()].map((queryKey) =>
       queryClient.invalidateQueries({ queryKey }),
+    ),
+  );
+}
+
+/** 함께하는 사람들의 이름과 직위. 이름은 서버가 하나씩 풀어 주는 것이라 몇 분 들고 있어요. */
+export const colleaguesQuery = (organization_id: string) => ({
+  ...colleaguesOptions({ path: { organization_id } }),
+  staleTime: 5 * 60_000,
+});
+
+/** 대표가 직위를 바꾸거나 내보낸 뒤: 그 사무소의 사람들을 다시 읽어요. */
+export async function peopleChanged(
+  queryClient: QueryClient,
+  organization_id: string,
+): Promise<void> {
+  const path = { organization_id };
+  await Promise.all(
+    [organizationMembersQueryKey({ path }), colleaguesQuery(organization_id).queryKey].map(
+      (queryKey) => queryClient.invalidateQueries({ queryKey }),
     ),
   );
 }
