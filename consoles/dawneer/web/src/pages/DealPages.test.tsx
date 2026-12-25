@@ -32,6 +32,7 @@ const card = (more: Partial<DealCard> = {}): DealCard => ({
   building_area_m2: 640,
   address: "가람시 솔안리 300",
   photo: null,
+  hoists: [],
   ...more,
 });
 const deal = (more: Partial<Deal> = {}): Deal => ({
@@ -181,13 +182,19 @@ it("sends a listing, warning first when it is not open to everyone", async () =>
   const sendDealListing = vi.fn(async () =>
     deal({ listings: [{ listing_id: id(2), card: card(), sent: true, sent_at: "2026-12-22T01:00:00Z", seen: false, answer: null, answered_at: null }] }),
   );
+  const hoists = [
+    { lifting_type: "hoist", capacity_ton: 5, count: 2 },
+    { lifting_type: "crane", capacity_ton: null, count: 1 },
+  ];
   const user = show((client) => <DealSendPage client={client} requestId={id(1)} me={ME} />, {
     deal: async () => deal(),
-    dealCandidates: async () => ({ items: [{ listing_id: id(2), card: card({ not_public: true }), sent: false, answer: null }], next_page_token: null }),
+    dealCandidates: async () => ({ items: [{ listing_id: id(2), card: card({ not_public: true, hoists }), others_on_parcel: 2, sent: false, answer: null }], next_page_token: null }),
     sendDealListing,
   });
   const link = await screen.findByRole("link", { name: /가람시 솔안리 300 공장/ });
   expect(link.getAttribute("href")).toBe(`https://site.example.test/listings/${id(2)}`);
+  expect(screen.getByText("5t 2대, 크레인 하중 모름 1대")).toBeTruthy();
+  expect(screen.getByText("이 필지에 매물이 2개 더 있음")).toBeTruthy();
   await user.click(press("보내기"));
   expect(dialog().getByText(/매도자에게 보여 줘도 되는지/)).toBeTruthy();
   await user.click(dialog().getByRole("button", { name: "보내기" }));
