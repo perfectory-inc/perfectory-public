@@ -30,11 +30,13 @@ pub struct FactoryDealsParams {
     pub complex_ids: String,
 }
 
-/// The deals of the 법정동 the complexes stand in, not of the complexes: the source masks a deal's lot number. All
-/// empty when no deal or 법정동 is known.
+/// The deals of the 법정동 the complexes are in, not of the complexes: the source masks a deal's lot number.
+///
+/// No `regions`: no official source we hold says which 법정동 they are in. `regions` and no `years`: no deal was
+/// reported there.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct FactoryDealsResponse {
-    /// The 법정동 the figures are of, the one with most of the complexes' parcels first.
+    /// The 법정동 the figures are of, in the order the complexes' official address says them.
     pub regions: Vec<DealRegion>,
     /// By year, the oldest first; a year without a deal is left out, and the last is still going on.
     pub years: Vec<DealYear>,
@@ -42,7 +44,7 @@ pub struct FactoryDealsResponse {
     pub recent: Vec<FactoryDeal>,
 }
 
-/// A 법정동 the complexes stand in.
+/// A 법정동 the complexes are in: a 읍 or 면 whole where the address says no 리 of it.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DealRegion {
     /// The 10-digit legal-dong code.
@@ -51,8 +53,6 @@ pub struct DealRegion {
     pub name: Option<String>,
     /// Its name with the regions above it.
     pub full_name: Option<String>,
-    /// How many of its parcels stand in the complexes.
-    pub parcels: i64,
 }
 
 /// The deals of one year, the cancelled ones left out. Prices are medians in 10,000 KRW a square metre.
@@ -109,7 +109,7 @@ pub struct FactoryDeal {
     security(()),
     params(FactoryDealsParams),
     responses(
-        (status = 200, description = "The deals of the 법정동 the complexes stand in, all empty when none is known", body = FactoryDealsResponse),
+        (status = 200, description = "The deals of the 법정동 the complexes are in; no `regions` when their 법정동 is not known, no `years` when no deal was reported", body = FactoryDealsResponse),
         (status = 400, description = "Not 1 to 100 complex ids separated by commas"),
         (status = 503, description = "The registry copy is missing or did not answer")
     )
@@ -150,7 +150,7 @@ pub async fn factory_deals(
     }))
 }
 
-/// The 법정동 the complexes `ids` stand in, the one with most of their parcels first.
+/// The 법정동 the complexes `ids` are in, in the copy's order.
 ///
 /// # Errors
 /// The registry copy cannot be read.
@@ -166,10 +166,10 @@ fn regions_of(
     let ids = ids.join(",");
     let regions = connection
         .prepare(&format!(
-            "SELECT c.code, any_value(r.name), any_value(r.full_name), CAST(sum(c.parcels) AS BIGINT) AS parcels \
+            "SELECT c.code, any_value(r.name), any_value(r.full_name) \
              FROM {} c LEFT JOIN {} r ON r.code = c.code \
              WHERE list_contains(string_split(?, ','), c.complex_id) \
-             GROUP BY c.code ORDER BY parcels DESC, c.code",
+             GROUP BY c.code ORDER BY min(c.rowid)",
             state.complex_region_table, state.regions.table
         ))?
         .query_map([&ids], |row| {
@@ -177,14 +177,13 @@ fn regions_of(
                 legal_dong_code: row.get(0)?,
                 name: row.get(1)?,
                 full_name: row.get(2)?,
-                parcels: row.get(3)?,
             })
         })?
         .collect::<Result<_, _>>()?;
     Ok(regions)
 }
 
-/// The years and the newest deals of the 법정동 `codes` (separated by commas) in `table`.
+/// The years and the newest deals of the 법정동 `codes` (separated by commas) in `table`: a 읍 or 면 is all its 리.
 ///
 /// # Errors
 /// The deals' copy cannot be read.
@@ -193,7 +192,9 @@ fn deals_of(
     table: &str,
     codes: &str,
 ) -> anyhow::Result<(Vec<DealYear>, Vec<FactoryDeal>)> {
-    let deals = format!("{table} WHERE code IN (SELECT unnest(string_split(?, ',')))");
+    let deals = format!(
+        "{table} WHERE len(list_intersect([code, left(code, 8) || '00'], string_split(?, ','))) > 0"
+    );
     let years = connection
         .prepare(&format!(
             "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), count(*) FILTER (WHERE land_area_m2 > 0), \

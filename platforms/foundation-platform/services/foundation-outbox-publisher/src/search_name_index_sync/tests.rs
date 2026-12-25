@@ -147,13 +147,16 @@ fn a_parcel_is_copied_with_its_newest_point_or_none() -> anyhow::Result<()> {
     connection.execute_batch(
         "CREATE TABLE copy_parcel_codes (pnu VARCHAR, place_id VARCHAR); \
          INSERT INTO copy_parcel_codes VALUES ('9999910101100020000', 'p2'), \
-           ('9999910101100010000', 'p1'), ('9999920101100030000', 'p3'); \
+           ('9999910101100010000', 'p1'), ('9999920101100030000', 'p3'), ('9999930101100010000', 'p4'); \
+         CREATE TABLE codes AS SELECT * FROM (VALUES ('9999940101', '9999930101'), ('9999910101', '9999910101')) \
+           t(code, current_code); \
          CREATE TABLE markers (pnu VARCHAR, marker_lon DOUBLE, marker_lat DOUBLE, marker_rule VARCHAR, \
            row_digest VARCHAR, source_snapshot_id VARCHAR, published_at_utc TIMESTAMP, version_seq BIGINT, \
            row_state VARCHAR); \
          INSERT INTO markers VALUES \
            ('9999910101100010000', 127.1231, 36.1231, 'r', 'a', 's', TIMESTAMP '2099-01-01', 1, NULL), \
            ('9999910101100010000', 127.12345678, 36.1235, 'r', 'b', 's', TIMESTAMP '2099-01-02', 2, NULL), \
+           ('9999940101100010000', 127.1236, 36.1236, 'r', 'd', 's', TIMESTAMP '2099-01-01', 1, NULL), \
            ('9999910101100020000', 127.1233, 36.1233, 'r', 'c', 's', TIMESTAMP '2099-01-01', 1, NULL), \
            ('9999910101100020000', NULL, NULL, 'r', 'c', 's', TIMESTAMP '2099-01-02', 2, 'removed');",
     )?;
@@ -162,7 +165,9 @@ fn a_parcel_is_copied_with_its_newest_point_or_none() -> anyhow::Result<()> {
         "parcels",
         &index_contract()?.parcels.markers,
         "markers",
-        &["99".to_owned()],
+        "codes",
+        // The old number of `p4` stands outside its part.
+        &["999991", "999992", "999993"].map(str::to_owned),
     )?;
     let copied = connection
         .prepare("SELECT concat_ws(' ', place_id, lat, lon) FROM parcels ORDER BY rowid")?
@@ -170,8 +175,9 @@ fn a_parcel_is_copied_with_its_newest_point_or_none() -> anyhow::Result<()> {
         .collect::<Result<Vec<_>, _>>()?;
     assert_eq!(
         copied,
-        ["p1 36.1235 127.123457", "p2", "p3"],
-        "in code order: the newest point, none for a parcel without one or whose point was removed"
+        ["p1 36.1235 127.123457", "p2", "p3", "p4 36.1236 127.1236"],
+        "in code order: the newest point, none for a parcel without one or whose point was removed, and the point of \
+         its old number for a renumbered one"
     );
     Ok(())
 }
@@ -228,44 +234,62 @@ fn a_boundary_is_copied_as_its_rising_edges_from_south_to_north() -> anyhow::Res
     Ok(())
 }
 
+/// The 법정동 of each complex by its address, or by its factories, as `complex code code ...`.
 #[test]
-fn a_complex_stands_in_the_dongs_of_its_parcels_but_a_sliver() -> anyhow::Result<()> {
-    let square = |west: f64, east: f64| {
-        polygon(&[&[
-            (west, 36.1230),
-            (east, 36.1230),
-            (east, 36.1239),
-            (west, 36.1239),
-            (west, 36.1230),
-        ]])
-    };
+fn a_complex_is_in_the_dongs_its_address_or_its_factories_say() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
     connection.execute_batch(
-        "INSTALL spatial; LOAD spatial; \
-         CREATE TEMP TABLE complex_shapes (complex_id VARCHAR, wkb BLOB); \
-         CREATE TABLE parcels AS \
-           SELECT '99999101011' || lpad(CAST(i AS VARCHAR), 8, '0') AS pnu, 127.1231 AS lon, 36.1235 AS lat \
-             FROM range(11) r(i) \
-           UNION ALL SELECT '9999910102100000001', 127.1232, 36.1235 \
-           UNION ALL SELECT '9999910102100000002', 127.1238, 36.1235 \
-           UNION ALL SELECT '9999910102100000003', NULL, NULL;",
+        "CREATE TABLE complexes AS SELECT * FROM (VALUES \
+           ('a_list', '가단지', '가상도 가상시 하나, 두울, 세동 일원'), \
+           ('b_two', '나단지', '가상도 가상군 갑읍 별리 및 을면 달리, 별리'), \
+           ('c_whole', '다단지', '가상도 가상군 갑읍 일원'), \
+           ('d_renamed', '라단지', '가상도 가상군 정면 해리 산1번지'), \
+           ('e_streets', '마단지', '가상도 가상시 네동 일원'), \
+           ('f_twice', '바단지', '가상도 가상군 별리 일원'), \
+           ('g_registered', '사단지[구:옛단지]', '가상도 가상시 일원'), \
+           ('h_city', '아단지', '가상도 가상시, 가상군 일원')) t(complex_id, name, address_text); \
+         CREATE TABLE dongs AS SELECT * FROM (VALUES \
+           ('9900000000', '가상도', '존재'), ('9911000000', '가상도 가상시', '존재'), \
+           ('9911010100', '가상도 가상시 하나동', '존재'), ('9911010200', '가상도 가상시 두울동', '존재'), \
+           ('9911010300', '가상도 가상시 세동', '존재'), ('9911010400', '가상도 가상시 네동1가', '존재'), \
+           ('9911010500', '가상도 가상시 네동2가', '존재'), ('9912000000', '가상도 가상군', '존재'), \
+           ('9912025000', '가상도 가상군 갑읍', '존재'), ('9912025021', '가상도 가상군 갑읍 별리', '존재'), \
+           ('9912031000', '가상도 가상군 을면', '존재'), ('9912031021', '가상도 가상군 을면 달리', '존재'), \
+           ('9912031022', '가상도 가상군 을면 별리', '존재'), ('9912025600', '가상도 가상군 정읍', '존재'), \
+           ('9912025621', '가상도 가상군 정읍 해리', '존재'), ('9912032021', '가상도 가상군 정면 해리', '폐지'), \
+           ('9811010100', '옆도 옆시 하나동', '존재')) t(region_cd, full_name, status); \
+         CREATE TABLE codes AS SELECT '9912032021' AS code, '9912025621' AS current_code; \
+         CREATE TABLE factories AS \
+           SELECT '가상 사단지' AS complex_name, '9911010300' AS legal_dong_code FROM range(11) \
+           UNION ALL SELECT '가상사단지', '9911010100' UNION ALL SELECT '가상 아단지 2', '9911010100' \
+           UNION ALL SELECT '가단지', '9912025021';",
     )?;
-    connection.execute(
-        "INSERT INTO complex_shapes VALUES ('c1', ?), ('c2', ?)",
-        foundation_publisher_silver::duckdb::params![
-            square(127.1230, 127.1235)?,
-            square(127.1235, 127.1239)?
-        ],
+    let of = |name: &str| format!("SELECT * FROM {name}");
+    let [complexes, dongs, codes, factories] = ["complexes", "dongs", "codes", "factories"].map(of);
+    complexes::write_regions(
+        &connection,
+        "regions",
+        [&complexes, &dongs, &codes, &factories],
     )?;
-    complexes::write_regions(&connection, "regions", "parcels")?;
     let regions = connection
-        .prepare("SELECT concat_ws(' ', complex_id, code, parcels) FROM regions")?
+        .prepare(
+            "SELECT complex_id || ' ' || string_agg(code, ' ' ORDER BY rowid) FROM regions \
+             GROUP BY complex_id ORDER BY complex_id",
+        )?
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     assert_eq!(
         regions,
-        ["c1 9999910101 11", "c2 9999910102 1"],
-        "one parcel beside eleven is the neighbour's; alone it is the complex's"
+        [
+            // The ending they share.
+            "a_list 9911010100 9911010200 9911010300",
+            "b_two 9912025021 9912031021 9912031022",
+            "c_whole 9912025000",
+            "d_renamed 9912025621",
+            "e_streets 9911010400 9911010500",
+            // Its factories but the one elsewhere; what `h_city` stands in and which 별리 is `f_twice`'s, nobody says.
+            "g_registered 9911010300",
+        ]
     );
     Ok(())
 }
@@ -281,7 +305,9 @@ fn a_copy_from_before_the_points_is_written_again() -> anyhow::Result<()> {
         complexes: 6,
         ..held.heads
     };
-    assert_ne!(held.heads, now);
+    assert!(now.moved_from(held.heads));
+    // The 법정동 names are taken whole again every day.
+    assert!(!CopyHeads { dongs: 7, ..now }.moved_from(now));
     Ok(())
 }
 

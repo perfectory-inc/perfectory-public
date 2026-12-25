@@ -194,8 +194,7 @@ async fn a_place_names_the_one_complex_its_point_lies_in() -> Outcome {
 #[tokio::test]
 async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome {
     let copied = "CREATE TABLE complex_regions AS SELECT * FROM (VALUES \
-           ('c1', '9999910001', 30), ('c1', '9999910000', 10), ('c2', '9999910000', 90), ('c3', '9999940000', 5)) \
-           AS t(complex_id, code, parcels);";
+           ('c1', '9999910001'), ('c2', '9999910000'), ('c3', '9999940000')) AS t(complex_id, code);";
     let deals = "CREATE TABLE factory_deals AS SELECT code, CAST(deal_date AS DATE) AS deal_date, deal_amount_10k_krw, \
              land_area_m2, building_area_m2, building_type, '공장' AS building_use, '일반공업' AS land_use, \
              2001 AS build_year, NULL::VARCHAR AS floor, '9*' AS jibun_raw, NULL::VARCHAR AS share_dealing_type \
@@ -214,8 +213,8 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
     assert_eq!(
         both["regions"],
         serde_json::json!([
-            {"legal_dong_code": "9999910000", "name": "가동", "full_name": "가상도 가상시 가동", "parcels": 100},
-            {"legal_dong_code": "9999910001", "name": "가리", "full_name": "가상도 가상시 가동 가리", "parcels": 30}
+            {"legal_dong_code": "9999910001", "name": "가리", "full_name": "가상도 가상시 가동 가리"},
+            {"legal_dong_code": "9999910000", "name": "가동", "full_name": "가상도 가상시 가동"}
         ])
     );
     assert_eq!(
@@ -237,8 +236,14 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
         dates,
         ["2099-04-01", "2099-03-01", "2099-02-01", "2098-05-01"]
     );
-    let (_, _, one) = get(&app, "/v1/factory-deals?complex_ids=c2").await?;
+    let (_, _, one) = get(&app, "/v1/factory-deals?complex_ids=c1").await?;
     assert_eq!(one["recent"].as_array().map(Vec::len), Some(2));
+    let (_, _, whole) = get(&app, "/v1/factory-deals?complex_ids=c2").await?;
+    assert_eq!(whole["years"], both["years"], "a 읍 is all its 리");
+    // Its 법정동 is known and no deal was reported there, which is not a 법정동 nobody knows.
+    let (_, _, no_deal) = get(&app, "/v1/factory-deals?complex_ids=c3").await?;
+    assert_eq!(no_deal["regions"].as_array().map(Vec::len), Some(1));
+    assert_eq!(no_deal["years"], serde_json::json!([]));
     let nothing = serde_json::json!({"regions": [], "years": [], "recent": []});
     let (_, _, unknown) = get(&app, "/v1/factory-deals?complex_ids=none").await?;
     assert_eq!(unknown, nothing);
@@ -248,7 +253,7 @@ async fn the_factory_deals_are_of_every_dong_the_complexes_stand_in() -> Outcome
     }
     // Before the deals' lane has run once.
     let (before, _dir) = service_with(copied)?;
-    let (status, _, none_yet) = get(&before, "/v1/factory-deals?complex_ids=c2").await?;
+    let (status, _, none_yet) = get(&before, "/v1/factory-deals?complex_ids=c1").await?;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(none_yet["regions"], one["regions"]);
     assert_eq!(

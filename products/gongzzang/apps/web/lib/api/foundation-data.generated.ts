@@ -211,7 +211,7 @@ export interface components {
             /** @description One a building register that stands on this parcel and others; empty when none does. */
             sites: components["schemas"]["BuildingSite"][];
         };
-        /** @description A 법정동 the complexes stand in. */
+        /** @description A 법정동 the complexes are in: a 읍 or 면 whole where the address says no 리 of it. */
         DealRegion: {
             /** @description Its name with the regions above it. */
             full_name?: string | null;
@@ -219,11 +219,6 @@ export interface components {
             legal_dong_code: string;
             /** @description Its name. */
             name?: string | null;
-            /**
-             * Format: int64
-             * @description How many of its parcels stand in the complexes.
-             */
-            parcels: number;
         };
         /** @description The deals of one year, the cancelled ones left out. Prices are medians in 10,000 KRW a square metre. */
         DealYear: {
@@ -293,13 +288,15 @@ export interface components {
             share_dealing_type?: string | null;
         };
         /**
-         * @description The deals of the 법정동 the complexes stand in, not of the complexes: the source masks a deal's lot number. All
-         *     empty when no deal or 법정동 is known.
+         * @description The deals of the 법정동 the complexes are in, not of the complexes: the source masks a deal's lot number.
+         *
+         *     No `regions`: no official source we hold says which 법정동 they are in. `regions` and no `years`: no deal was
+         *     reported there.
          */
         FactoryDealsResponse: {
             /** @description The newest 20 deals, the newest first. */
             recent: components["schemas"]["FactoryDeal"][];
-            /** @description The 법정동 the figures are of, the one with most of the complexes' parcels first. */
+            /** @description The 법정동 the figures are of, in the order the complexes' official address says them. */
             regions: components["schemas"]["DealRegion"][];
             /** @description By year, the oldest first; a year without a deal is left out, and the last is still going on. */
             years: components["schemas"]["DealYear"][];
@@ -511,7 +508,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The deals of the 법정동 the complexes stand in, all empty when none is known */
+            /** @description The deals of the 법정동 the complexes are in; no `regions` when their 법정동 is not known, no `years` when no deal was reported */
             200: {
                 headers: {
                     [name: string]: unknown;

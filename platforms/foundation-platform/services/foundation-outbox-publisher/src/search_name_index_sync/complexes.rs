@@ -1,4 +1,4 @@
-//! The edges of the industrial complexes' boundaries and the 법정동 they stand in, in the data API's copy.
+//! The edges of the industrial complexes' boundaries and the 법정동 the complexes are in, in the data API's copy.
 //!
 //! The service asks which complex a point lies in by the even-odd rule over these edges: plain SQL, so it needs no
 //! geometry library, and a sorted table reads only the few row groups at the point's latitude.
@@ -9,70 +9,108 @@ use foundation_publisher_silver::duckdb::{params, Connection};
 use foundation_publisher_silver::duckdb_parquet_stage::{table_at, with_contract_columns};
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 
-use super::{table_contract, ComplexCopy};
+use super::{table_contract, ComplexCopy, CopyHeads};
 
-/// The copy's two tables of complexes in the database `into`, from every current boundary at `head`: its edges, and
-/// the 법정동 the parcels of the copy's table `parcels` standing in it are of. A complex drawn by its parts (반월특수지역, 구미) has no
-/// boundary of its own, only theirs, so a part's counts as a complex's does.
+/// The 법정동 of each complex, from its address and the registered factories.
+const REGIONS_SQL: &str = include_str!("complex_regions.sql");
+
+/// The copy's two tables of complexes in the database `into`, at `heads`: the edges of every current boundary, and the
+/// 법정동 each complex is in (`codes`: the code-current table's rows). A complex drawn by its parts (반월특수지역, 구미)
+/// has no boundary of its own, only theirs, so a part's counts as a complex's does.
 pub(super) fn write(
     connection: &Connection,
     copy: &ComplexCopy,
-    head: i64,
+    heads: CopyHeads,
+    codes: &str,
     into: &str,
-    parcels: &str,
 ) -> anyhow::Result<()> {
-    let contract = table_contract(&copy.shapes)?;
-    let pinned = table_at(
+    let shapes_now = newest_rows(
+        connection,
         &copy.shapes,
-        lakehouse_infrastructure::SnapshotPin::head(head),
+        heads.complexes,
+        &["complex_id", "geometry_wkb", "geometry_srid"],
     )?;
-    let source = with_contract_columns(connection, contract, &pinned)?;
-    let current = contract
-        .current_rows_sql_template()
-        .with_context(|| format!("{} keeps no versions per key", copy.shapes))?
-        .replace(
-            CURRENT_ROWS_COLUMNS,
-            "complex_id, geometry_wkb, geometry_srid",
-        )
-        .replace(CURRENT_ROWS_SOURCE, &source)
-        .replace(CURRENT_ROWS_FILTER, "TRUE");
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE complex_shapes AS \
            SELECT complex_id, CAST(ST_AsWKB(ST_Transform(ST_GeomFromWKB(geometry_wkb), \
              'EPSG:' || CAST(geometry_srid AS VARCHAR), 'EPSG:4326', true)) AS BLOB) AS wkb \
-           FROM ({current});"
+           FROM ({shapes_now});"
     ))?;
     let shapes = connection
         .prepare("SELECT complex_id, wkb FROM complex_shapes")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<Result<Vec<(String, Vec<u8>)>, _>>()?;
     write_edges(connection, &format!("{into}.{}", copy.table), &shapes)?;
+    let complexes = newest_rows(
+        connection,
+        &copy.profiles,
+        heads.profiles,
+        &["complex_id", "name", "address_text"],
+    )?;
+    let dongs = newest_rows(
+        connection,
+        &copy.dongs,
+        heads.dongs,
+        &["region_cd", "full_name", "status"],
+    )?;
+    let factories = newest_rows(
+        connection,
+        &copy.factories,
+        heads.factories,
+        &["complex_name", "legal_dong_code"],
+    )?;
     write_regions(
         connection,
         &format!("{into}.{}", copy.regions_table),
-        parcels,
+        [&complexes, &dongs, codes, &factories],
     )?;
     connection.execute_batch("DROP TABLE complex_shapes;")?;
     Ok(())
 }
 
-/// `target`: the 법정동 of the `parcels` whose point lies in each of `complex_shapes`, with how many do. One with under
-/// a tenth of the parcels the complex's largest has is left out: a boundary drawn a little over its neighbour's line.
+/// The rows of `table` in force at `head`: each key's newest, or its newest edition's.
+fn newest_rows(
+    connection: &Connection,
+    table: &str,
+    head: i64,
+    columns: &[&str],
+) -> anyhow::Result<String> {
+    let contract = table_contract(table)?;
+    let pinned = table_at(table, lakehouse_infrastructure::SnapshotPin::head(head))?;
+    let source = with_contract_columns(connection, contract, &pinned)?;
+    contract
+        .newest_edition_sql(&source, columns, "TRUE")
+        .or_else(|| {
+            Some(
+                contract
+                    .current_rows_sql_template()?
+                    .replace(CURRENT_ROWS_COLUMNS, &columns.join(", "))
+                    .replace(CURRENT_ROWS_SOURCE, &source)
+                    .replace(CURRENT_ROWS_FILTER, "TRUE"),
+            )
+        })
+        .with_context(|| format!("{table} keeps neither versions per key nor editions"))
+}
+
+/// `target`: the 법정동 of each complex (`complex_regions.sql`), from the queries of the complexes, the 법정동 names, the
+/// codes in force and the registered factories.
 pub(super) fn write_regions(
     connection: &Connection,
     target: &str,
-    parcels: &str,
+    [complexes, dongs, codes, factories]: [&str; 4],
 ) -> anyhow::Result<()> {
-    connection.execute_batch(&format!(
-        "CREATE TABLE {target} AS \
-           SELECT s.complex_id, substr(p.pnu, 1, 10) AS code, count(*) AS parcels \
-           FROM {parcels} p \
-           JOIN (SELECT complex_id, ST_GeomFromWKB(wkb) AS shape FROM complex_shapes) s \
-             ON ST_Contains(s.shape, ST_Point(p.lon, p.lat)) \
-           GROUP BY s.complex_id, code \
-           QUALIFY count(*) * 10 >= max(count(*)) OVER (PARTITION BY s.complex_id) \
-           ORDER BY s.complex_id, parcels DESC, code;"
-    ))?;
+    let sql = [
+        ("@target@", target),
+        ("@complexes@", complexes),
+        ("@dongs@", dongs),
+        ("@codes@", codes),
+        ("@factories@", factories),
+    ]
+    .iter()
+    .fold(REGIONS_SQL.to_owned(), |sql, (name, value)| {
+        sql.replace(name, value)
+    });
+    connection.execute_batch(&sql)?;
     Ok(())
 }
 

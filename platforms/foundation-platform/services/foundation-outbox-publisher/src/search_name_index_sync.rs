@@ -142,10 +142,14 @@ struct RoadCopy {
     table: String,
 }
 
-/// The complexes' boundary table, and the copy's tables of its edges and of the 법정동 each stands in.
+/// The complexes' boundary table, the tables that say where each is (its address, the names of the 법정동, the factories
+/// registered in it), and the copy's tables of its edges and of its 법정동.
 #[derive(Debug, Deserialize)]
 struct ComplexCopy {
     shapes: String,
+    profiles: String,
+    dongs: String,
+    factories: String,
     table: String,
     regions_table: String,
 }
@@ -159,8 +163,8 @@ pub struct DealCopy {
 }
 
 /// The snapshots the copy is written from: the registry's, the bridge's, the code-current table's,
-/// the road addresses', the parcels' marker points' and the complexes' boundaries' (the last two 0 in a record from
-/// before the copy held them).
+/// the road addresses', the parcels' marker points', the complexes' boundaries', their addresses', the 법정동 names' and
+/// the registered factories' (0 in a record from before the copy held them).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CopyHeads {
     registry: i64,
@@ -171,6 +175,23 @@ pub struct CopyHeads {
     markers: i64,
     #[serde(default)]
     complexes: i64,
+    #[serde(default)]
+    profiles: i64,
+    #[serde(default)]
+    dongs: i64,
+    #[serde(default)]
+    factories: i64,
+}
+
+impl CopyHeads {
+    /// Whether a copy written from `held` is not of these. The names' table takes the whole nation again every day it is
+    /// read: a 법정동 that moved moves the code-current table too, and that one asks the copy.
+    fn moved_from(self, held: Self) -> bool {
+        self != Self {
+            dongs: self.dongs,
+            ..held
+        }
+    }
 }
 
 /// What the copy's record says about it: the parcel codes and the places it holds (no place count in a record written
@@ -463,7 +484,7 @@ fn rank_registry(connection: &Connection, copy: &ParcelCopy) -> anyhow::Result<(
 /// index table's names already read (`search_versions`), the regions in force nationwide less the
 /// codes the code-current table at `codes_head` says moved, and those moves; of the road addresses
 /// at their head and `scope`, every building number of a road with the served parcel it stands on; and
-/// nationwide the edges of the complexes' boundaries, the 법정동 they stand in and the factory deals.
+/// nationwide the edges of the complexes' boundaries and the 법정동 the complexes are in.
 /// Every current row is the table contract's rule.
 fn write_parcel_copy(
     connection: &Connection,
@@ -531,6 +552,7 @@ fn write_parcel_copy(
         &format!("parcel_copy.{}", copy.table),
         &copy.markers,
         &markers,
+        &codes,
         &parts,
     )?;
     connection.execute_batch(&format!(
@@ -566,9 +588,9 @@ fn write_parcel_copy(
     complexes::write(
         connection,
         &contract.complexes,
-        heads.complexes,
+        heads,
+        &format!("SELECT code, current_code FROM {codes}"),
         "parcel_copy",
-        &format!("parcel_copy.{}", copy.table),
     )?;
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE serving_region_moves AS \
@@ -607,12 +629,15 @@ fn write_parcel_copy(
 }
 
 /// `target`: the current parcel codes (`copy_parcel_codes`) in code order, each with the point its current row of the
-/// table `markers` (read from `source`) gives, none when it has none; one 시도 (`parts`) at a time.
+/// table `markers` (read from `source`) gives, none when it has none; one 시도 (`parts`) at a time. The markers keep the
+/// numbers of the parcel edition they were drawn from, so a number whose 법정동 `codes` says moved is read by the code in
+/// force: without it no parcel of a renumbered 시도 had a point.
 fn write_parcels(
     connection: &Connection,
     target: &str,
     markers: &str,
     source: &str,
+    codes: &str,
     parts: &[String],
 ) -> anyhow::Result<()> {
     let points = table_contract(markers)?
@@ -621,18 +646,38 @@ fn write_parcels(
         .replace(CURRENT_ROWS_COLUMNS, "pnu, marker_lat, marker_lon")
         .replace(CURRENT_ROWS_SOURCE, source);
     connection.execute_batch(&format!(
-        "CREATE TABLE {target} (pnu VARCHAR, place_id VARCHAR, lat DOUBLE, lon DOUBLE);"
+        "CREATE TABLE {target} (pnu VARCHAR, place_id VARCHAR, lat DOUBLE, lon DOUBLE); \
+         CREATE OR REPLACE TEMP TABLE marker_moves AS \
+           SELECT code, current_code FROM {codes} WHERE current_code <> code;"
     ))?;
     for part in parts {
         // A 시도's range skips the table's other files by their bounds.
-        let of_part = sido_range("pnu", part).unwrap_or_else(|| in_part("pnu", part));
+        let mut from = vec![part.clone()];
+        from.extend(
+            connection
+                .prepare(
+                    "SELECT DISTINCT left(code, 2) FROM marker_moves \
+                     WHERE starts_with(current_code, ?) AND NOT starts_with(code, ?) ORDER BY ALL",
+                )?
+                .query_map([part, part], |row| row.get::<_, String>(0))?
+                .collect::<Result<Vec<_>, _>>()?,
+        );
+        let of_part = from
+            .iter()
+            .map(|sido| sido_range("pnu", sido).unwrap_or_else(|| in_part("pnu", sido)))
+            .collect::<Vec<_>>()
+            .join(" OR ");
         // Six decimals, a tenth of a metre: whole doubles take twice the room in the copy every task downloads.
         connection.execute_batch(&format!(
             "INSERT INTO {target} \
-               SELECT c.pnu, c.place_id, round(m.marker_lat, 6), round(m.marker_lon, 6) \
-               FROM copy_parcel_codes c LEFT JOIN ({points}) m ON m.pnu = c.pnu \
+               SELECT c.pnu, c.place_id, round(m.at.marker_lat, 6), round(m.at.marker_lon, 6) \
+               FROM copy_parcel_codes c LEFT JOIN ( \
+                 SELECT coalesce(v.current_code || substr(p.pnu, 11), p.pnu) AS pnu, \
+                   arg_min({{'marker_lat': marker_lat, 'marker_lon': marker_lon}}, v.code IS NOT NULL) AS at \
+                 FROM ({points}) p LEFT JOIN marker_moves v ON v.code = left(p.pnu, 10) GROUP BY 1) m \
+               ON m.pnu = c.pnu \
                WHERE {held} ORDER BY c.pnu;",
-            points = points.replace(CURRENT_ROWS_FILTER, &of_part),
+            points = points.replace(CURRENT_ROWS_FILTER, &format!("({of_part})")),
             held = in_part("c.pnu", part),
         ))?;
     }
@@ -1227,10 +1272,16 @@ pub async fn run() -> anyhow::Result<()> {
         addresses: copy_pin(&catalog, &contract.roads.addresses, "road addresses").await?,
         markers: copy_pin(&catalog, &contract.parcels.markers, "marker points").await?,
         complexes: copy_pin(&catalog, &contract.complexes.shapes, "complex boundaries").await?,
+        profiles: copy_pin(&catalog, &contract.complexes.profiles, "complex addresses").await?,
+        dongs: copy_pin(&catalog, &contract.complexes.dongs, "region names").await?,
+        factories: copy_pin(&catalog, &contract.complexes.factories, "complex factories").await?,
     };
     // A new copy when the store's is of other snapshots or a code change asks it whole.
-    let copy_path = (whole || record.as_ref().is_none_or(|held| held.about.heads != heads))
-        .then(|| work.join(&contract.serving_files.parcels));
+    let copy_path = (whole
+        || record
+            .as_ref()
+            .is_none_or(|held| heads.moved_from(held.about.heads)))
+    .then(|| work.join(&contract.serving_files.parcels));
     let (filled, copied) = fill(
         &client,
         &contract,

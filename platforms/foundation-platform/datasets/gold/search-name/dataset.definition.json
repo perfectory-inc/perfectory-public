@@ -34,7 +34,10 @@
         "silver-legal-dong-code-current-to-search-name-index",
         "silver-juso-road-address-to-search-name-index",
         "gold-parcel-marker-to-search-name-index",
-        "gold-industrial-complex-boundary-to-search-name-index"
+        "gold-industrial-complex-boundary-to-search-name-index",
+        "gold-industrial-complex-profile-to-search-name-index",
+        "silver-legal-dong-code-to-search-name-index",
+        "silver-registered-factory-to-search-name-index"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
@@ -225,7 +228,31 @@
       "relation": "feeds",
       "status": "implemented",
       "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs"],
-      "description": "산업단지 경계의 변과 단지가 있는 법정동을 사본에 싣는다 — 장소 조회가 필지의 점이 어느 단지 안인지 물을 때 셈하고, 공장 실거래 조회가 단지의 법정동을 읽는다."
+      "description": "산업단지 경계의 변을 사본에 싣는다 — 장소 조회가 필지의 점이 어느 단지 안인지 물을 때 셈한다."
+    },
+    {
+      "from": "gold-industrial-complex-profile",
+      "to": "search-name-index",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync/complexes.rs"],
+      "description": "단지의 공식 소재지에서 단지가 있는 법정동을 읽어 사본에 싣는다 — 공장 실거래 조회가 읽는다."
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "search-name-index",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync/complexes.rs"],
+      "description": "소재지에 적힌 이름을 법정동 코드로 읽는다. 폐지된 이름도 읽는다."
+    },
+    {
+      "from": "silver-registered-factory",
+      "to": "search-name-index",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync/complexes.rs"],
+      "description": "소재지에 법정동이 없는 단지는 그 단지에 등록된 공장의 법정동을 쓴다."
     },
     {
       "from": "silver-real-transaction",
