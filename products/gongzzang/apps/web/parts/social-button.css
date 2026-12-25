@@ -8,6 +8,7 @@
   height: var(--control-l);
   align-items: center;
   justify-content: center;
+  gap: 8px;
   border: 0;
   border-radius: var(--radius-l);
   /* stylelint-disable-next-line declaration-property-value-allowed-list */

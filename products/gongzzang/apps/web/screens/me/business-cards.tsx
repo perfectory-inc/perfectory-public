@@ -6,6 +6,7 @@ import {
   Badge,
   type BadgeColor,
   Button,
+  Icon,
   PanelSection,
   PressCard,
   Result,
@@ -33,7 +34,7 @@ const CLAIM: Record<Claim["state"], BadgeColor> = {
   refused: "red",
 };
 
-/** 내 소속과 하던 인증. 둘 다 없으면 인증하러 가는 단추가 있고, 정지된 동안에는 그것도 없어요. */
+/** 내 소속과 하던 인증. 아래에 단추가 없는 줄은 화살표가 갈 곳이 있다고 말해요. 둘 다 없으면 인증하러 가는 단추가 있고, 정지된 동안에는 그것도 없어요. */
 export function BusinessCards(): React.ReactElement | null {
   const suspended = useMembership()?.state === "suspended";
   const { loading, failed, memberships, claims } = useBusiness();
@@ -51,7 +52,14 @@ function Cards(): React.ReactElement {
   const path = usePathname();
   const router = useRouter();
   const { loading, failed, again, memberships, claims } = useBusiness();
-  if (loading) return <Skeleton size="block" />;
+  if (loading) {
+    return (
+      <Stack gap="4">
+        <Skeleton />
+        <Skeleton />
+      </Stack>
+    );
+  }
   if (failed) {
     return (
       <Result
@@ -101,6 +109,7 @@ function Cards(): React.ReactElement {
               note={role(`${organization.kind}.${mine}`)}
               badge={badge}
               color={STANDING[organization.standing]}
+              arrow
             />
           </PressCard>
         );
@@ -127,6 +136,7 @@ function Cards(): React.ReactElement {
               note={t(`note.${claim.state}`)}
               badge={badge}
               color={CLAIM[claim.state]}
+              arrow={claim.state !== "refused"}
             />
           </PressCard>
         );
@@ -140,11 +150,13 @@ function Card({
   note,
   badge,
   color,
+  arrow = false,
 }: {
   readonly title: string;
   readonly note: string;
   readonly badge: string;
   readonly color: BadgeColor;
+  readonly arrow?: boolean;
 }): React.ReactElement {
   return (
     <Stack row between gap="12" align="start">
@@ -156,7 +168,14 @@ function Card({
           {note}
         </Text>
       </Stack>
-      <Badge color={color}>{badge}</Badge>
+      <Stack row gap="8" align="center">
+        <Badge color={color}>{badge}</Badge>
+        {arrow && (
+          <Text color="tertiary">
+            <Icon name="right" size={16} />
+          </Text>
+        )}
+      </Stack>
     </Stack>
   );
 }

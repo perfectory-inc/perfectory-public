@@ -2,6 +2,7 @@ import type { ConsentAction } from "@perfectory/platform/member";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { HTTPError } from "ky";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SOCIAL_LOGOS } from "@/parts/social-button";
 import { AccountScreen } from "@/screens/gate/account";
 import { Invited } from "@/screens/gate/invite";
 import { Login } from "@/screens/gate/login";
@@ -181,11 +182,20 @@ it.each([
   expect(await screen.findByText(title)).toBeTruthy();
 });
 
-it("다른 회사의 계정은 한글 이름으로 부르고, 한글 이름을 모르면 준 이름 그대로예요", () => {
+it("다른 회사의 계정은 로고가 있는 것만 단추가 있고, 한글 이름을 모르면 준 이름 그대로예요", () => {
   const idps = ["Kakao", "Naver", "Google"].map((name) => ({ id: name, name }));
-  show(<Login authRequest="r" returnTo="/listings" failure={null} idps={idps} />);
-  for (const name of [T.login.korean.kakao, T.login.korean.naver, "Google"])
-    expect(screen.getByRole("button", { name: `${name}로 계속하기` })).toBeTruthy();
+  const login = <Login authRequest="r" returnTo="/listings" failure={null} idps={idps} />;
+  const buttons = () =>
+    screen.queryAllByRole("button", { name: /로 계속하기$/ }).map((one) => one.textContent);
+  SOCIAL_LOGOS.clear();
+  show(login);
+  expect(buttons()).toEqual([]);
+  expect(screen.queryByText(T.login.orEmail)).toBeNull();
+  cleanup();
+  for (const name of ["kakao", "google"]) SOCIAL_LOGOS.set(name, <svg aria-hidden="true" />);
+  show(login);
+  expect(buttons()).toEqual([`${T.login.korean.kakao}로 계속하기`, "Google로 계속하기"]);
+  expect(screen.getByText(T.login.orEmail)).toBeTruthy();
 });
 
 it("틀린 비밀번호는 그 칸 아래에 말하고, 끝난 로그인은 처음부터 다시 하게 해요", () => {
