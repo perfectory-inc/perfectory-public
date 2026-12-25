@@ -1077,6 +1077,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/deal-assignees/{staff_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직원이 맡은 끝나지 않은 의뢰를 모두 맡은 사람 없음으로 돌려놓는다. 의뢰의 상태는 그대로고, 다른 담당자가 이어서 맡는다. 담당 권한을 빼거나 직원을 내보낸 뒤에 부르고, 다시 불러도 된다. */
+        post: operations["releaseDealAssignee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/deal-requests": {
         parameters: {
             query?: never;
@@ -1086,6 +1103,23 @@ export interface paths {
         };
         /** 의뢰의 목록. 이름과 연락처는 없다. 연락할 날이 된 것, 오래 기다린 것, 연락할 날이 아직인 것의 차례다. */
         get: operations["staffDealRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/deal-requests/assignees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 끝나지 않은 의뢰를 맡은 직원마다 그 수. 맡은 것이 없는 직원은 없다. */
+        get: operations["staffDealAssignees"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1896,10 +1930,12 @@ export interface components {
             for_a_buyer: boolean;
             last_message: null | components["schemas"]["LastMessage"];
             listing: null | components["schemas"]["ConversationListing"];
-            /** @description 닫히거나 차단된 대화를 내가 다시 열 수 있다. 상대가 닫거나 차단했으면 false. */
+            /** @description 닫히거나 차단된 대화를 내가 다시 열 수 있다. 상대가 닫거나 차단했거나, 읽기만 하는 사람이면 false. */
             mine_to_open: boolean;
             /** @description 상대. */
             other: components["schemas"]["ConversationOther"];
+            /** @description 나는 이 대화를 읽기만 한다: 사무소의 중개보조원이다. 글쓰기, 닫기, 다시 열기, 차단은 모두 `brokers_only` 로 거절되고, 읽어도 사무소가 읽은 것이 되지 않는다. */
+            read_only: boolean;
             request: null | components["schemas"]["ConversationRequest"];
             /** @description 상태. */
             state: components["schemas"]["ConversationState"];
@@ -1963,6 +1999,8 @@ export interface components {
              * @description 상대가 이 순번까지 읽었다.
              */
             other_read: number;
+            /** @description `Conversation` 의 `read_only` 와 같다. */
+            read_only: boolean;
             /** @description 상태. */
             state: components["schemas"]["ConversationState"];
         };
@@ -2023,6 +2061,16 @@ export interface components {
          * @enum {string}
          */
         DealAnswer: "visit" | "broker" | "direct" | "known" | "no";
+        /** @description 직원 한 사람이 맡은 의뢰의 수. */
+        DealAssignee: {
+            /**
+             * Format: int64
+             * @description 맡은 의뢰 가운데 끝나지 않은 것의 수. 쉬는 의뢰도 센다.
+             */
+            open: number;
+            /** @description 직원의 id. */
+            staff_id: string;
+        };
         /** @description 담당자가 고르는 매물 하나. */
         DealCandidate: {
             answer: null | components["schemas"]["DealAnswer"];
@@ -2410,7 +2458,7 @@ export interface components {
             actor: string;
             /** @description 자세한 것. */
             detail: unknown;
-            /** @description 무엇: asked 의뢰함, changed 조건을 고침, confirmed 아직 찾는다고 답함, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, listed 맡은 곳을 매물로 올림, `offices_told` 지역 중개사에게 알림(`detail.offices`: 이번에 새로 알린 사무소의 수), contracted 매수자와 중개 계약함(`detail.starts_on`, `detail.ends_on`), `sale_signed` 매매 계약함(`detail.signed_on`, `detail.settle_on`), `sale_broken` 매매 계약이 깨짐, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`). */
+            /** @description 무엇: asked 의뢰함, changed 조건을 고침, confirmed 아직 찾는다고 답함, assigned 맡음(`detail.to`), unassigned 맡은 사람을 비움(`detail.from`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, listed 맡은 곳을 매물로 올림, `offices_told` 지역 중개사에게 알림(`detail.offices`: 이번에 새로 알린 사무소의 수), contracted 매수자와 중개 계약함(`detail.starts_on`, `detail.ends_on`), `sale_signed` 매매 계약함(`detail.signed_on`, `detail.settle_on`), `sale_broken` 매매 계약이 깨짐, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`). */
             kind: string;
             /**
              * Format: uuid
@@ -2503,6 +2551,14 @@ export interface components {
             kind: "ended";
             /** @description 까닭. 연락이 안 되어 끝내려면 서로 다른 날 세 번 걸어 본 뒤여야 한다. */
             reason: components["schemas"]["DealClosing"];
+        };
+        /** @description 돌려놓은 결과. */
+        DealsReleased: {
+            /**
+             * Format: int64
+             * @description 맡은 사람을 비운 의뢰의 수. 이미 비어 있었으면 0.
+             */
+            released: number;
         };
         /** @description 대표를 대신하는 직원의 서류. */
         Delegation: {
@@ -3222,10 +3278,12 @@ export interface components {
                 for_a_buyer: boolean;
                 last_message: null | components["schemas"]["LastMessage"];
                 listing: null | components["schemas"]["ConversationListing"];
-                /** @description 닫히거나 차단된 대화를 내가 다시 열 수 있다. 상대가 닫거나 차단했으면 false. */
+                /** @description 닫히거나 차단된 대화를 내가 다시 열 수 있다. 상대가 닫거나 차단했거나, 읽기만 하는 사람이면 false. */
                 mine_to_open: boolean;
                 /** @description 상대. */
                 other: components["schemas"]["ConversationOther"];
+                /** @description 나는 이 대화를 읽기만 한다: 사무소의 중개보조원이다. 글쓰기, 닫기, 다시 열기, 차단은 모두 `brokers_only` 로 거절되고, 읽어도 사무소가 읽은 것이 되지 않는다. */
+                read_only: boolean;
                 request: null | components["schemas"]["ConversationRequest"];
                 /** @description 상태. */
                 state: components["schemas"]["ConversationState"];
@@ -5158,6 +5216,13 @@ export interface operations {
                     "application/json": components["schemas"]["Conversation"];
                 };
             };
+            /** @description 사무소의 중개보조원은 읽기만 한다(`brokers_only`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description 나의 대화가 아니다(`no_such_conversation`). */
             404: {
                 headers: {
@@ -5196,6 +5261,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Conversation"];
                 };
+            };
+            /** @description 사무소의 중개보조원은 읽기만 한다(`brokers_only`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 나의 대화가 아니다(`no_such_conversation`). */
             404: {
@@ -5296,6 +5368,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 사무소의 중개보조원은 읽기만 한다(`brokers_only`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description 나의 대화가 아니다(`no_such_conversation`). */
             404: {
                 headers: {
@@ -5390,6 +5469,13 @@ export interface operations {
                     "application/json": components["schemas"]["Conversation"];
                 };
             };
+            /** @description 사무소의 중개보조원은 읽기만 한다(`brokers_only`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description 나의 대화가 아니다(`no_such_conversation`). */
             404: {
                 headers: {
@@ -5435,6 +5521,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Conversation"];
                 };
+            };
+            /** @description 사무소의 중개보조원은 읽기만 한다(`brokers_only`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 나의 대화가 아니다(`no_such_conversation`). */
             404: {
@@ -7844,6 +7937,38 @@ export interface operations {
             };
         };
     };
+    releaseDealAssignee: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 직원의 id. */
+                staff_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 돌려놓은 의뢰의 수. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealsReleased"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     staffDealRequests: {
         parameters: {
             query?: {
@@ -7873,6 +7998,35 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Page_StaffDealRow"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffDealAssignees: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 직원 id 의 차례. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealAssignee"][];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
