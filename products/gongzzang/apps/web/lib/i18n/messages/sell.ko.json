@@ -256,6 +256,7 @@
       "paused": "휴업이나 업무정지 중이라 매물 {count, number}개가 안 보여요",
       "pausedWhat": "다시 문을 열면 저절로 다시 보여요. 하실 일은 없어요. 휴업이 아니면 문의해 주세요.",
       "handOver": "담당자 바꾸기",
+      "entrusted": "중개법인이 맡았어요",
       "by": "담당 {name}"
     },
     "manage": {

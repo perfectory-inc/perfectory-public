@@ -390,6 +390,9 @@ const PARTS: Record<string, ReactElement> = {
         >
           공장
         </PressCard>
+        <PressCard lined label="직접 연락하기" href="#/2">
+          직접 연락하기
+        </PressCard>
       </PanelSection>
     </Panel>
   ),

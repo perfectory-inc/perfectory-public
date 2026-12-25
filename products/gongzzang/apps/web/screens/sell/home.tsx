@@ -1,7 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { List, ListRow, Panel, PanelSection, Stack, useNarrow } from "@perfectory/ui";
+import { IconButton, List, ListRow, Panel, PanelSection, Stack, useNarrow } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter } from "next/navigation";
@@ -20,6 +20,7 @@ import { Named } from "./steps";
 /** 휴대폰의 「팔기」: 옆 메뉴의 팔기 묶음이 한 화면이에요. */
 export function SellHome(): React.ReactElement {
   const t = useTranslations("sell.home");
+  const me = useTranslations("me");
   const router = useRouter();
   const go = (to: string) => () => router.push(to as Route);
   const narrow = useNarrow();
@@ -29,9 +30,22 @@ export function SellHome(): React.ReactElement {
   return (
     <MapBoard>
       <Slot>
-        <Panel title={t("title")} {...(!narrow && { onClose: go(ROUTES.listings.index) })}>
+        <Panel
+          title={t("title")}
+          {...(narrow
+            ? {
+                actions: (
+                  <IconButton
+                    icon="bell"
+                    label={me("notifications")}
+                    onPress={go(ROUTES.me.notifications)}
+                  />
+                ),
+              }
+            : { onClose: go(ROUTES.listings.index) })}
+        >
           <PanelSection look="question" title={t("ask")}>
-            <Stack gap="12">
+            <Stack gap="8">
               <Way
                 icon="sell"
                 title={t("direct")}

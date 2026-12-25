@@ -257,7 +257,7 @@ function useMyCard(
     const at = standingOf(state);
     const kind = words(kindOf(listing));
     const price = `${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`;
-    const said = t(`standing.${at}`);
+    const said = state.contract && at === "shown" ? t("mine.entrusted") : t(`standing.${at}`);
     const go = (to: string) => () => router.push(to as Route);
     const [photo] = photosOf(held);
     const name = nameOf(held);

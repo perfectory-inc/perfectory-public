@@ -14,6 +14,7 @@
     "proposed": "제안 {count, number}개",
     "notYet": "아직 제안하지 않았어요",
     "came": "{day} 도착",
+    "cameToday": "오늘 도착",
     "notOffice": "중개사무소만 볼 수 있어요",
     "notOfficeWhat": "중개사무소로 인증하면 우리 지역에서 공장을 찾는 분의 조건을 받아 볼 수 있어요.",
     "verify": "사업자 인증하기",

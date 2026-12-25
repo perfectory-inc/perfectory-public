@@ -324,6 +324,7 @@ export type ClassName =
   | "press-card"
   | "press-card--current"
   | "press-card--flat"
+  | "press-card--lined"
   | "press-card__content"
   | "press-card__foot"
   | "press-card__hit"

@@ -104,6 +104,15 @@ describe("목록", () => {
     expect(await screen.findByText(/7층/)).toBeTruthy();
   });
 
+  it("맡긴 매물은 중개법인이 맡았다고 말해요", async () => {
+    const contract = { starts_on: "2026-12-02", ends_on: "2027-03-01" };
+    pages["view=mine"] = page([
+      factory("one", {}, { publication: "published", revision: "none", contract }),
+    ]);
+    list();
+    expect(await screen.findByText(T.mine.entrusted)).toBeTruthy();
+  });
+
   it("같은 층의 호 둘은 호 번호로 갈라 봐요", async () => {
     const units = [701, 702, 703].map((ho) => unit(ho, 7));
     buildings = () => Response.json(register([], units));

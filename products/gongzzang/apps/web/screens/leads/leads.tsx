@@ -29,9 +29,8 @@ import { MapBoard } from "../frame/map-board";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useOffice } from "../me/use-business";
 import { useSellOut } from "../me/way-out";
-import { useDay } from "../notifications/when";
 import { pagedCards } from "../talks/contact";
-import { useAreaLabels } from "./labels";
+import { useAreaLabels, useCame } from "./labels";
 
 /** `/me/leads`: 사무소가 받은 매수 의뢰의 목록과, 그 옆에 열리는 하나나 활동지역. */
 export function Leads({ children }: { readonly children: ReactNode }): React.ReactElement {
@@ -163,7 +162,7 @@ function useLeadCard(
   const purpose = useTranslations("deals.purpose");
   const sizes = useTranslations("deals.help.what");
   const router = useRouter();
-  const day = useDay();
+  const came = useCame();
   const { name, said } = useSaidConditions(
     leads.flatMap(({ conditions }) => conditions.regions ?? []),
   );
@@ -200,9 +199,7 @@ function useLeadCard(
               />
             </Text>
             <Text typography="caption" color="tertiary">
-              <Split
-                items={[purpose(lead.purpose), t("came", { day: day(told_at, Date.now()) })]}
-              />
+              <Split items={[purpose(lead.purpose), came(told_at)]} />
             </Text>
           </Stack>
           {lead.new && <Badge color="blue">{t("fresh")}</Badge>}
