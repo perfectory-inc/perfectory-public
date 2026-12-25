@@ -70,7 +70,7 @@ def wind_up(listing_url, run=subprocess.run):
 def definitions(platform=None):
     """The standing asset and its automation sensor, or nothing while the member service does not run."""
     from dagster import (AssetKey, AutomationCondition, AutomationConditionSensorDefinition, Definitions,
-                         MaterializeResult, asset)
+                         MaterializeResult, asset, define_asset_job)
 
     from foundation_dagster import instigators
 
@@ -107,4 +107,6 @@ def definitions(platform=None):
         default_status=instigators.job_status(standing),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description="Starts members/standing after the roster's load and at its beat with its run's role and size.")
-    return Definitions(assets=[member_standing], sensors=[sensor])
+    job = define_asset_job(f"{KIND}_job", selection=[key], run_tags=run_tags(platform), description=(
+        "The standing run by hand: after the old members' import, before the site opens. It ends what it finds over."))
+    return Definitions(assets=[member_standing], sensors=[sensor], jobs=[job])

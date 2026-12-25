@@ -104,6 +104,9 @@ class DefinedWithTheMemberService(unittest.TestCase):
         self.assertEqual([asset.key.path for asset in defs.assets], [["members", "standing"]])
         [sensor] = defs.sensors
         self.assertIn("member-standing", json.loads(sensor.run_tags["ecs/task_overrides"])["taskRoleArn"])
+        [job] = defs.jobs
+        self.assertEqual((job.name, job.run_tags), ("member_standing_job", sensor.run_tags))
+        self.assertIn("member_standing", platform["checks"]["launch"]["jobs"])
         self.assertIn(platform["member_api"]["standing"]["after"], member_standing.collect_lane.lanes_here(platform))
 
     def test_a_run_connects_as_the_two_roles_whose_secrets_its_role_may_read(self):
