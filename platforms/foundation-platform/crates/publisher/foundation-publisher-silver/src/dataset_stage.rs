@@ -849,7 +849,8 @@ impl KindVersionsStage for DatasetStage {
                  SELECT pnu, official_pnu, substr(official_pnu, 1, 10) AS {LEGAL_DONG_KEY} FROM ({});",
                 official_pnus_sql(connection, source, "TRUE")?
             ))?;
-            read_millis.insert(BRIDGE_SOURCE.to_string(), elapsed(at));
+            // Its own name: the bridge's is the time its place ids took.
+            read_millis.insert(format!("{BRIDGE_SOURCE} {RELABELLED}"), elapsed(at));
         }
         for sql in &self.functions {
             connection.execute_batch(sql)?;
