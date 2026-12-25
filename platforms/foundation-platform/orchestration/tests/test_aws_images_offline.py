@@ -185,13 +185,13 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
         console = self.module.dockerfile_inputs("../../consoles/dawneer/Dockerfile", "../../consoles/dawneer")
         self.assertIn("consoles/dawneer/Dockerfile", console)
         self.assertTrue(all(".." not in path.split("/") for path in console), console)
-        # Gongzzang's API builds from the repository root: its inputs are repository paths, the root's ignore file too.
-        _, dockerfile, context, _ = self.module.GONGZZANG_BUILDS["gongzzang-api"]
-        api = self.module.dockerfile_inputs(dockerfile, context)
-        self.assertIn("platforms/foundation-platform/config/land-categories.contract.json", api)
-        self.assertIn(posixpath.normpath(f"{TREE}/{dockerfile}.dockerignore"), api)
-        self.assertTrue(any(path.startswith(posixpath.dirname(posixpath.normpath(f"{TREE}/{dockerfile}"))) for path in api))
-        self.assertTrue(all(part not in ("..", ".") for path in api for part in path.split("/")), api)
+        # Gongzzang's web builds from the repository root: its inputs are repository paths, the root's ignore file too.
+        _, dockerfile, context, _ = self.module.GONGZZANG_BUILDS["gongzzang-web"]
+        web = self.module.dockerfile_inputs(dockerfile, context)
+        self.assertIn("platforms/foundation-platform/generated/openapi/member.v1.json", web)
+        self.assertIn(posixpath.normpath(f"{TREE}/{dockerfile}.dockerignore"), web)
+        self.assertTrue(any(path.startswith(posixpath.dirname(posixpath.normpath(f"{TREE}/{dockerfile}"))) for path in web))
+        self.assertTrue(all(part not in ("..", ".") for path in web for part in path.split("/")), web)
         # The identity configuration's runner is built from its module and lock file: a change to either rebuilds it.
         _, dockerfile, context, _ = self.module.CONFIG_BUILD
         config = self.module.dockerfile_inputs(dockerfile, context)

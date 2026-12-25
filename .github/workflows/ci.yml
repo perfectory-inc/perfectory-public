@@ -309,58 +309,6 @@ jobs:
       - name: Run the AWS Dagster tests with its lock
         run: bash scripts/verify/foundation-dagster-aws.sh
 
-  gongzzang:
-    needs: [plan]
-    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'gongzzang') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: products/gongzzang
-    env:
-      RUST_BACKTRACE: 1
-      SQLX_OFFLINE: "true"
-      PNPM_AREA: gongzzang
-      PNPM_LOCK: pnpm-lock.yaml
-    steps:
-      - *checkout
-      - *generate
-      - *pinned
-      - name: Set up Rust
-        uses: ./.github/actions/rust-setup
-        with:
-          workspaces: |
-            products/gongzzang
-            tools/xtask
-          shared-key: gongzzang-dependencies
-          save: main
-      - name: Verify (fmt, clippy, test)
-        run: cargo xtask verify gongzzang --affected
-        working-directory: .
-      - name: Release build
-        run: cargo build --release
-      # Bans, licenses and sources, never advisories: what a change brings is `repo`'s, what main has the daily check's.
-      - *cargo-deny
-      - name: cargo-deny
-        run: cargo xtask ci cargo-deny products/gongzzang --locked
-        working-directory: .
-      # The generator formats its output with Biome, so the install comes first.
-      - *pnpm
-      - *node
-      - *pnpm-store
-      - *pnpm-restore
-      - run: pnpm install --frozen-lockfile --filter gongzzang
-      - name: Regenerate traffic/auth policy artifacts
-        run: cargo run -p gongzzang-api --bin generate-traffic-auth-policy
-      - name: Fail if generated policy artifacts drifted
-        run: |
-          git diff --exit-code -- \
-            services/gongzzang-api/src/traffic_auth_policy.rs \
-            apps/web/lib/api/api-proxy-client.generated.ts \
-            apps/web/lib/policies/traffic-auth-policy.generated.ts \
-            infra/security/traffic-auth-edge-policy.generated.json \
-            infra/security/aws-wafv2-edge-policy.generated.json
-
   gongzzang-web:
     needs: [plan]
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'gongzzang-web') }}
@@ -372,7 +320,7 @@ jobs:
     services:
       # The gongzzang database the web keeps its sessions in (lib/session/db.ts).
       postgres:
-        image: postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
           POSTGRES_USER: gongzzang
           POSTGRES_PASSWORD: gongzzang-ci
@@ -395,7 +343,6 @@ jobs:
       ZITADEL_AUDIENCE: ci-production-audience
       ZITADEL_REDIRECT_URI: https://gongzzang.invalid/api/auth/callback
       SESSION_SECRET: ci-production-session-secret-32-valid-x
-      INTERNAL_AUTH_SECRET: ci-internal-auth-secret-32-valid-pad
       FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: ci-sign-in-caller
       NEXT_TELEMETRY_DISABLED: "1"
       PNPM_AREA: gongzzang
@@ -475,78 +422,6 @@ jobs:
         with:
           path: ${{ steps.pnpm-store.outputs.dir }}
           key: node-cache-${{ env.PNPM_AREA }}-${{ runner.os }}-pnpm-${{ hashFiles(env.PNPM_LOCK) }}
-
-  gongzzang-db:
-    needs: [plan]
-    if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'gongzzang-db') }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    defaults:
-      run:
-        working-directory: products/gongzzang
-    services:
-      postgres:
-        image: postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f
-        env:
-          POSTGRES_USER: gongzzang
-          POSTGRES_PASSWORD: ci_only_changeme
-          POSTGRES_DB: gongzzang
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U gongzzang"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 10
-    env:
-      RUST_BACKTRACE: 1
-      DATABASE_URL: postgres://gongzzang:ci_only_changeme@localhost:5432/gongzzang
-    steps:
-      - *checkout
-      - *generate
-      - name: Set up Rust
-        uses: ./.github/actions/rust-setup
-        with:
-          workspaces: |
-            products/gongzzang
-            tools/xtask
-          shared-key: gongzzang-dependencies
-          save: never
-      - name: Restore sqlx-cli
-        id: sqlx-cli
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/bin/sqlx
-            ~/.cargo/bin/cargo-sqlx
-          key: sqlx-cli-0.8.6-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
-      - name: Install sqlx-cli
-        env:
-          SQLX_CLI_CACHED: ${{ steps.sqlx-cli.outputs.cache-hit }}
-        run: |
-          if [ "${SQLX_CLI_CACHED}" != true ]; then
-            cargo install sqlx-cli --version 0.8.6 --locked --no-default-features --features postgres,rustls
-          fi
-      - name: Save sqlx-cli
-        if: ${{ github.ref == 'refs/heads/main' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/bin/sqlx
-            ~/.cargo/bin/cargo-sqlx
-          key: sqlx-cli-0.8.6-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}
-      - name: Apply migrations
-        run: sqlx migrate run --source migrations
-      - name: Check committed SQLx metadata is current
-        run: cargo sqlx prepare --workspace --check
-      # Each drops and creates its own database.
-      - name: Schema invariants of the full migration chain
-        env:
-          DATABASE_URL: postgres://gongzzang:ci_only_changeme@localhost:5432/gongzzang_migration_smoke
-        run: |
-          for test in tests/migrations/test_*.sh; do bash "$test"; done
-      - name: Run the tests that need a database
-        run: cargo xtask integration gongzzang postgres
-        working-directory: .
 
   identity:
     needs: [plan]
@@ -784,7 +659,7 @@ jobs:
   # The one result a merge waits for. A job `plan` named must have succeeded, so a cancelled job, a failed plan, or a
   # named job that was skipped is red; only a job `plan` did not name may be skipped.
   required:
-    needs: [plan, foundation-rust, foundation-suites, foundation-supply-chain, foundation-db, aws-images-check, foundation-dagster, gongzzang, gongzzang-web, gongzzang-db, identity, dawneer, infra-plan, repo]
+    needs: [plan, foundation-rust, foundation-suites, foundation-supply-chain, foundation-db, aws-images-check, foundation-dagster, gongzzang-web, identity, dawneer, infra-plan, repo]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

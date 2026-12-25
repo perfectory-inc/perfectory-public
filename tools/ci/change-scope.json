@@ -34,48 +34,16 @@
       "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
       "tools/biome/**"
     ],
-    "gongzzang": [
-      "products/gongzzang/**",
-      "tools/xtask/**",
-      ".cargo/config.toml",
-      "rust-toolchain.toml",
-      "platforms/foundation-platform/config/r2-connections.contract.json",
-      "platforms/foundation-platform/contracts/lakehouse/pnu.contract.json",
-      "platforms/foundation-platform/datasets/sources/rt-molit/rt-molit-real-transaction.contract.json",
-      "platforms/foundation-platform/config/cdn-front-door.contract.json",
-      "platforms/foundation-platform/crates/foundation-contracts/src/building_panel.rs",
-      "platforms/foundation-platform/contracts/schema-registry/registry.json",
-      "platforms/foundation-platform/datasets/silver/land-use-zone-area/vworld-land-use-zone-area-source-objects.json",
-      "platforms/foundation-platform/crates/foundation-shared-kernel/src/media.rs",
-      "platforms/foundation-platform/generated/openapi/catalog.v1.json",
-      "platforms/foundation-platform/generated/openapi/listing.v1.json",
-      "platforms/foundation-platform/generated/openapi/member.v1.json",
-      "platforms/foundation-platform/config/land-categories.contract.json"
-    ],
     "gongzzang-web": [
       "e2e/**",
+      "products/gongzzang/**",
       "tools/technology-versions.contract.json",
       "scripts/ci/docker-pull.sh",
-      "products/gongzzang/apps/web/**",
-      "products/gongzzang/packages/ui/**",
       "platforms/foundation-platform/generated/openapi/member.v1.json",
-      "products/gongzzang/migrations/**",
       "packages/**",
       "package.json",
       "pnpm-workspace.yaml",
       "pnpm-lock.yaml",
-      "products/gongzzang/package.json",
-      "products/gongzzang/biome.json",
-      "products/gongzzang/**/*.ts",
-      "products/gongzzang/**/*.tsx",
-      "products/gongzzang/**/*.mjs",
-      "products/gongzzang/**/*.json",
-      "products/gongzzang/**/*.jsonc",
-      "products/gongzzang/**/*.css",
-      "products/gongzzang/**/*.md",
-      "products/gongzzang/.markdownlint.json",
-      "products/gongzzang/.markdownlint-cli2.jsonc",
-      "products/gongzzang/.markdownlintignore",
       "platforms/foundation-platform/generated/openapi/catalog.v1.json",
       "platforms/foundation-platform/generated/openapi/listing.v1.json",
       "platforms/foundation-platform/config/r2-connections.contract.json",
@@ -102,6 +70,7 @@
       "platforms/foundation-platform/orchestration/redaction/redact.py"
     ],
     "infra": [
+      "products/gongzzang/apps/web/db/session.sql",
       ".github/workflows/aws-apply.yml",
       "platforms/foundation-platform/config/**",
       "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
@@ -134,7 +103,6 @@
       "consoles/dawneer/Dockerfile",
       "dawneer.compose.yml",
       "consoles/dawneer/Dockerfile.dockerignore",
-      "products/gongzzang/services/gongzzang-api/Dockerfile",
       "products/gongzzang/apps/web/Dockerfile",
       "products/gongzzang/apps/web/Dockerfile.dockerignore",
       "platforms/identity-platform/services/identity-api/Dockerfile",
@@ -142,7 +110,7 @@
       "platforms/foundation-platform/**",
       "products/gongzzang/apps/web/lib/map/zoning-families.ts",
       "products/gongzzang/apps/web/lib/session/db.ts",
-      "products/gongzzang/services/gongzzang-api/src/startup.rs",
+      "products/gongzzang/apps/web/db/session.sql",
       "platforms/identity-platform/infra/zitadel/actions/principal-kind.js",
       "scripts/ci/install-tofu.sh",
       "platforms/intelligence-platform/config/document-extraction.contract.json",
@@ -252,25 +220,11 @@
       "paths": [],
       "by_hand": true
     },
-    "gongzzang": {
-      "workflow": "ci.yml",
-      "paths": [
-        "@gongzzang",
-        "@cargo-tools"
-      ]
-    },
     "gongzzang-web": {
       "workflow": "ci.yml",
       "paths": [
         "@gongzzang-web"
       ]
-    },
-    "gongzzang-db": {
-      "workflow": "ci.yml",
-      "paths": [
-        "@gongzzang"
-      ],
-      "main_only": true
     },
     "identity": {
       "workflow": "ci.yml",
@@ -359,8 +313,7 @@
     "run_all_in_workspace": [
       "Cargo.toml",
       ".config/**",
-      "clippy.toml",
-      "rustfmt.toml"
+      "clippy.toml"
     ],
     "reads": {
       "$comment": "Member -> repository paths it reads that its quoted paths cannot show (Bazel `data`, Nx `inputs`): a directory it opens by names it reads at run time. A change under one selects the member as if it held the file. The reconciler's test reads the Lakekeeper declaration generated from the definitions (2026-12-03: a refused name stopped every aws-apply), so a definition change selects the publisher.",

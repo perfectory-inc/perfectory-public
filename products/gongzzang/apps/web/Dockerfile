@@ -30,7 +30,6 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
     DATABASE_URL=postgres://gongzzang@db.gongzzang.invalid:5432/gongzzang?sslmode=require \
     DB_POOL_MAX=2 \
     SESSION_SECRET=image-build-session-secret-32-bytes-ok \
-    INTERNAL_AUTH_SECRET=image-build-internal-auth-secret-32-ok \
     FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER=image-build-sign-in-caller \
     pnpm -C products/gongzzang/apps/web build
 

@@ -2,12 +2,12 @@
 status: current
 owner: gongzzang-제품
 doc_type: README
-last_reviewed: 2026-11-05
+last_reviewed: 2026-12-25
 ---
 
 # 로컬 Docker Compose 인프라
 
-로컬 개발용 PostgreSQL + PostGIS 컨테이너예요(웹 세션도 이 DB 에 있어요). 이미지 태그·digest는 `docker-compose.yml`에
+로컬 개발용 PostgreSQL 컨테이너예요. 웹의 세션과 요청 한도가 여기 있고, 표는 처음 뜰 때 만들어져요. 이미지 태그·digest는 `docker-compose.yml`에
 있고, 정본은 [`tools/technology-versions.contract.json`](../../../../tools/technology-versions.contract.json)이에요.
 
 ## 사전 준비

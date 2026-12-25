@@ -17,7 +17,6 @@ describe("__Host- sid cookie helpers (production)", () => {
     );
     vi.stubEnv("DB_POOL_MAX", "2");
     vi.stubEnv("SESSION_SECRET", "production-session-secret-32-bytes-valid");
-    vi.stubEnv("INTERNAL_AUTH_SECRET", "production-internal-auth-secret-32-valid");
     vi.stubEnv("FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", "production-sign-in-caller");
   });
 

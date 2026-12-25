@@ -16,7 +16,6 @@ describe("env schema (SP6-i extension)", () => {
     process.env.SESSION_SECRET = "production-session-secret-32-bytes-valid";
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    process.env.INTERNAL_AUTH_SECRET = "production-internal-auth-secret-32-valid";
     process.env.DB_POOL_MAX = "2";
     vi.stubEnv("FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", "production-sign-in-caller");
   };
@@ -27,7 +26,6 @@ describe("env schema (SP6-i extension)", () => {
     if (originalNodeEnv !== undefined) {
       vi.stubEnv("NODE_ENV", originalNodeEnv);
     }
-    delete process.env.INTERNAL_AUTH_SECRET;
     delete process.env.DB_POOL_MAX;
     delete process.env.ZITADEL_ORGANIZATION_ID;
     delete process.env.NEXT_PUBLIC_TILES_MANIFEST_URL;
@@ -119,7 +117,6 @@ describe("env schema (SP6-i extension)", () => {
       "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
     process.env.SESSION_SECRET = "x".repeat(32);
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    process.env.INTERNAL_AUTH_SECRET = "production-internal-auth-secret-32-valid";
     delete process.env.GONGZZANG_API_URL;
 
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
@@ -162,7 +159,6 @@ describe("env schema (SP6-i extension)", () => {
     process.env.SESSION_SECRET = "change-me-to-random-32-byte-base64-string-aaaaaaaaaa";
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    process.env.INTERNAL_AUTH_SECRET = "production-internal-auth-secret-32-valid";
 
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
   });
@@ -172,52 +168,6 @@ describe("env schema (SP6-i extension)", () => {
     process.env.SESSION_SECRET = "x".repeat(32);
 
     await expect(import("@/lib/env")).rejects.toThrow(/SESSION_SECRET/);
-  });
-
-  it("throws on missing INTERNAL_AUTH_SECRET in production", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    process.env.ZITADEL_ISSUER = "https://auth.gongzzang.test";
-    process.env.ZITADEL_CLIENT_ID = "production-client";
-    process.env.ZITADEL_AUDIENCE = "production-audience";
-    process.env.ZITADEL_REDIRECT_URI = "https://gongzzang.test/api/auth/callback";
-    process.env.DATABASE_URL =
-      "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
-    process.env.SESSION_SECRET = "x".repeat(32);
-    process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
-    process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    delete process.env.INTERNAL_AUTH_SECRET;
-
-    await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
-  });
-
-  it("throws on development INTERNAL_AUTH_SECRET in production", async () => {
-    vi.stubEnv("NODE_ENV", "production");
-    process.env.ZITADEL_ISSUER = "https://auth.gongzzang.test";
-    process.env.ZITADEL_CLIENT_ID = "production-client";
-    process.env.ZITADEL_AUDIENCE = "production-audience";
-    process.env.ZITADEL_REDIRECT_URI = "https://gongzzang.test/api/auth/callback";
-    process.env.DATABASE_URL =
-      "postgres://gongzzang@db.gongzzang.test:5432/gongzzang?sslmode=require";
-    process.env.SESSION_SECRET = "x".repeat(32);
-    process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
-    process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    process.env.INTERNAL_AUTH_SECRET = "dev-internal-auth-must-be-shared";
-
-    await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
-  });
-
-  it("throws on too-short INTERNAL_AUTH_SECRET in production", async () => {
-    setValidProductionEnv();
-    process.env.INTERNAL_AUTH_SECRET = "production-short-secret";
-
-    await expect(import("@/lib/env")).rejects.toThrow(/INTERNAL_AUTH_SECRET/);
-  });
-
-  it("throws on repeated-character INTERNAL_AUTH_SECRET in production", async () => {
-    setValidProductionEnv();
-    process.env.INTERNAL_AUTH_SECRET = "x".repeat(32);
-
-    await expect(import("@/lib/env")).rejects.toThrow(/INTERNAL_AUTH_SECRET/);
   });
 
   it("throws on placeholder ZITADEL_CLIENT_ID in production", async () => {
@@ -231,7 +181,6 @@ describe("env schema (SP6-i extension)", () => {
     process.env.SESSION_SECRET = "production-session-secret-32-bytes-valid";
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    process.env.INTERNAL_AUTH_SECRET = "production-internal-auth-secret-32-valid";
 
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
   });
@@ -247,7 +196,6 @@ describe("env schema (SP6-i extension)", () => {
     process.env.SESSION_SECRET = "production-session-secret-32-bytes-valid";
     process.env.GONGZZANG_API_URL = "https://api.gongzzang.test";
     process.env.NAVER_MAPS_CLIENT_ID = "naver-client";
-    process.env.INTERNAL_AUTH_SECRET = "production-internal-auth-secret-32-valid";
 
     await expect(import("@/lib/env")).rejects.toThrow(/Invalid environment/);
   });

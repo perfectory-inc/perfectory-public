@@ -145,14 +145,12 @@ IDENTITY_SERVICE = "identity-api"
 SERVICE_IMAGES = {
     "console": ("/usr/local/bin/dawneer-server", "--zitadel-issuer-url"),
     "identity": ("/usr/local/bin/identity-database-migrator", "<IDENTITY_MIGRATOR_DATABASE_URL>"),
-    "gongzzang-api": ("/usr/local/bin/gongzzang-api", "DATABASE_URL"),
     # The web's instrumentation hook validates its settings at start (apps/web/lib/env.ts).
     "gongzzang-web": ("/usr/local/bin/gongzzang-web", "Invalid environment variables"),
 }
-# The Gongzzang images (the platform account runs Gongzzang), relative to the platform tree. Their context is the
-# repository root: shared-kernel compiles in a platform contract, and the webs' one lock is there.
+# The Gongzzang image (the platform account runs Gongzzang), relative to the platform tree. Its context is the
+# repository root: the webs' one lock is there.
 GONGZZANG_BUILDS = {
-    "gongzzang-api": ("gongzzang-api", "../../products/gongzzang/services/gongzzang-api/Dockerfile", "../..", {}),
     "gongzzang-web": ("gongzzang-web", "../../products/gongzzang/apps/web/Dockerfile", "../..", {}),
 }
 # The identity configuration's runner (infra/identity-zitadel/Dockerfile: OpenTofu with the module and its lock file),

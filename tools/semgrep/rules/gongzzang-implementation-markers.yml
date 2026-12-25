@@ -12,13 +12,11 @@ rules:
     message: >-
       An unfinished-work marker, a borrowed brand name or mojibake in Gongzzang source. Finish the
       work, name the thing for what it is, or restore the UTF-8 text.
-    # Every source file under the four source roots; prose, manifests and binary assets are not
+    # Every source file under the two source roots; prose, manifests and binary assets are not
     # source (the engine has no AND of directory and extension, so the non-source kinds are listed).
     paths:
       include:
         - "/products/gongzzang/apps/**"
-        - "/products/gongzzang/services/**"
-        - "/products/gongzzang/crates/**"
         - "/products/gongzzang/packages/**"
       exclude:
         - "*.md"

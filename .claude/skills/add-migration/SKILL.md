@@ -16,13 +16,11 @@ Forward-only: a merged migration file is immutable; fix mistakes with a new
 
 Each area owns one `migrations/` directory:
 
-- `products/gongzzang/migrations/`
 - `platforms/foundation-platform/migrations/`
 - `platforms/identity-platform/migrations/`
 
-gongzzang detail SSOT: `products/gongzzang/migrations/README.md`.
-gongzzang rule: DB schema changes need user approval BEFORE creating the
-migration.
+Gongzzang has none: its web's own tables are one file, applied whole before each deployment
+(`products/gongzzang/apps/web/db/session.sql`).
 
 ## Command
 

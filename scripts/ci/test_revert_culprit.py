@@ -122,7 +122,7 @@ class RevertTest(unittest.TestCase):
         self.assertNotIn("git revert --no-commit", " ".join(fake.ran))
 
     def test_a_migration_readme_is_not_a_migration(self) -> None:
-        self.assertIsNone(revert_culprit.MIGRATION.search("products/gongzzang/migrations/README.md"))
+        self.assertIsNone(revert_culprit.MIGRATION.search("platforms/foundation-platform/migrations/README.md"))
         self.assertTrue(revert_culprit.MIGRATION.search(
             "platforms/foundation-platform/services/foundation-map-edit-gateway/migrations/20260101000000_a.sql"))
 
