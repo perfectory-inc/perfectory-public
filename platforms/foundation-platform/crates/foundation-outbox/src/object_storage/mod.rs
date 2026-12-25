@@ -41,7 +41,8 @@ pub use requests::{
 };
 
 pub use serving_file::{
-    names_snapshot, write_record, ServingFile, ServingFileKind, ServingFileStore, PARCEL_COPY,
+    names_snapshot, write_record, ServingFile, ServingFileKind, ServingFileStore, DEAL_COPY,
+    PARCEL_COPY,
 };
 
 // Pure helpers exercised by the unit tests via `super::`. Brought into the

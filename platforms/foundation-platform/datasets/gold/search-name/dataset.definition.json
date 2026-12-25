@@ -34,12 +34,25 @@
         "silver-legal-dong-code-current-to-search-name-index",
         "silver-juso-road-address-to-search-name-index",
         "gold-parcel-marker-to-search-name-index",
-        "gold-industrial-complex-boundary-to-search-name-index",
-        "silver-real-transaction-to-search-name-index"
+        "gold-industrial-complex-boundary-to-search-name-index"
       ],
       "expected_outcome": {
         "changes_within_hours": null,
         "no_change_bound_reason": "Changes only when gold.search_name appended. That it is not behind it is the asset reconciler's lag."
+      }
+    },
+    {
+      "id": "factory_deals_sync",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "The factory deals the data API answers (GET /v1/factory-deals): the publisher's sync-factory-deals writes every standing factory and warehouse deal, by the 법정동 in force, into one DuckDB file in the work store when silver.real_transaction or silver.legal_dong_code_current moved; the data API's running tasks take it by themselves.",
+      "pipeline_graph_edges": [
+        "silver-real-transaction-to-factory-deal-file",
+        "silver-legal-dong-code-current-to-factory-deal-file"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
       }
     }
   ],
@@ -68,6 +81,19 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync.rs",
         "platforms/foundation-platform/services/foundation-data-api/src/search.rs",
         "platforms/foundation-platform/infra/aws/data-api.tf"
+      ],
+      "surface_kind": "api"
+    },
+    {
+      "id": "factory-deal-file",
+      "type": "serving_surface",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "title": "공장 실거래 파일(데이터 API)",
+      "description": "해제되지 않은 공장·창고 실거래를 지금 법정동 코드로 모은 DuckDB 파일 하나. 실거래가 바뀐 날 이것만 다시 짓고, GET /v1/factory-deals 가 읽는다.",
+      "evidence_refs": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/factory_deals_sync.rs",
+        "platforms/foundation-platform/services/foundation-data-api/src/factory_deals.rs"
       ],
       "surface_kind": "api"
     }
@@ -203,11 +229,19 @@
     },
     {
       "from": "silver-real-transaction",
-      "to": "search-name-index",
+      "to": "factory-deal-file",
       "relation": "feeds",
       "status": "implemented",
-      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/search_name_index_sync/deals.rs"],
-      "description": "해제되지 않은 공장·창고 실거래를 지금 법정동 코드로 사본에 싣는다 — GET /v1/factory-deals 가 단지가 있는 법정동의 해마다의 값과 최근 거래를 물을 때 셈한다."
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/factory_deals_sync.rs"],
+      "description": "해제되지 않은 공장·창고 실거래를 파일에 싣는다 — GET /v1/factory-deals 가 단지가 있는 법정동의 해마다의 값과 최근 거래를 물을 때 셈한다."
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "factory-deal-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": ["platforms/foundation-platform/services/foundation-outbox-publisher/src/factory_deals_sync.rs"],
+      "description": "옮겨진 법정동의 거래를 지금 법정동 코드로 싣는다."
     }
   ]
 }

@@ -98,6 +98,7 @@ use foundation_publisher_by_pnu::building_by_pnu_serving_export;
 use foundation_publisher_by_pnu::by_pnu_serving_state;
 use foundation_publisher_core::by_pnu_gateway_contract;
 mod by_pnu_bake_lane;
+mod factory_deals_sync;
 mod gold_documents_check;
 mod gold_versions_change_set;
 mod gold_versions_commit;
@@ -351,6 +352,8 @@ enum Command {
     BuildPlaceLinkVersions,
     #[command(name = "sync-search-names")]
     SyncSearchNames,
+    #[command(name = "sync-factory-deals")]
+    SyncFactoryDeals,
     #[command(name = "init-search-serving")]
     InitSearchServing,
     #[command(name = "build-unit-official-price-versions")]
@@ -771,6 +774,7 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::BuildPlaceIdVersions => Box::pin(place_id_versions_build::run()),
         Command::BuildPlaceLinkVersions => Box::pin(place_link_versions_build::run()),
         Command::SyncSearchNames => Box::pin(search_name_index_sync::run()),
+        Command::SyncFactoryDeals => Box::pin(factory_deals_sync::run()),
         Command::InitSearchServing => Box::pin(search_serving_init::run()),
         Command::BuildUnitOfficialPriceVersions => {
             Box::pin(unit_official_price_versions_build::run())
