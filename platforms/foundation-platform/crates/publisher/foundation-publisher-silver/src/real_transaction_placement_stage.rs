@@ -124,7 +124,7 @@ pub const LOT_BIN: u32 = 10;
 
 mod scoring;
 pub use scoring::{
-    pairs_sql, scoring, Scoring, CANDIDATE, LINKED, MEASURED, SCORED_GRADE, UNMEASURED,
+    pairs_sql, scoring, Scoring, CANDIDATE, LINKED, MEASURED, SCORED_GRADE, SOLE, UNMEASURED,
 };
 
 /// `complex.sql`: an apartment deal no parcel takes, linked to its 주택인허가 project by an exact key.
@@ -300,7 +300,7 @@ const REGISTERS: [&str; 4] = ["land", "titles", "ownership", "land_history"];
 const INFERRED_SQL: &str = "
 CREATE OR REPLACE TABLE inferred (row_id VARCHAR, pnu VARCHAR, place_lots VARCHAR[],
   place_identity_grade VARCHAR, place_tier VARCHAR, place_accuracy DOUBLE, place_accuracy_state VARCHAR, place_area_as_of DATE,
-  place_zone_as_of DATE, place_probability DOUBLE);";
+  place_zone_as_of DATE, place_candidate_count BIGINT, place_probability DOUBLE);";
 
 /// Places every deal and leaves `placed`.
 ///
@@ -309,7 +309,7 @@ CREATE OR REPLACE TABLE inferred (row_id VARCHAR, pnu VARCHAR, place_lots VARCHA
 /// resolution), `parcels` (`pnu`), `land` (`pnu`,
 /// `land_category`, `area_m2`, `zone_name_1`, `data_reference_date`), `titles` (the main buildings' `pnu`,
 /// `approval_year`, `floor_area_m2`), `ownership` (every edition's `pnu`, `ownership_changed_on`,
-/// `ownership_change_reason`: the sales), `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`,
+/// `ownership_change_reason`, `data_reference_date`: the sales), `land_history` (`pnu`, `land_category`, `area_m2`, `moved_at`,
 /// `erased_at`), `sub_parcels` (`mgmt_key`, `pnu`, `sub_pnu`: a register's site), `permits`
 /// (`mgmt_key`, `pnu`, `cmplx_nm`: the housing projects, [`permit_rows_into`]) and, to follow the lineage, `lineage` (`predecessor_pnu`, `successor_pnu`, `relation`,
 /// `grade`, `evidence_kind`, `evidence_ref`). The registers are left on the served parcels (`registers.sql`).
@@ -673,8 +673,10 @@ pub fn pnu_rows_into(
             )?;
             connection.execute_batch(&format!(
                 "CREATE OR REPLACE TABLE {table} AS
-                   SELECT DISTINCT pnu, ownership_changed_on, ownership_change_reason FROM {from}
-                   WHERE pnu IS NOT NULL AND ownership_changed_on IS NOT NULL AND {rows};"
+                   SELECT pnu, ownership_changed_on, ownership_change_reason,
+                          max(data_reference_date) AS data_reference_date FROM {from}
+                   WHERE pnu IS NOT NULL AND ownership_changed_on IS NOT NULL AND {rows}
+                   GROUP BY ALL;"
             ))?;
         }
     }

@@ -31,14 +31,14 @@ const AT_ONCE: usize = 4;
 /// The most listings one round reads.
 const MOST_A_ROUND: i64 = 100;
 /// Which reading of the documents this is. One that tells more has a higher number, and what was read before it is read again.
-const READING: i32 = 2;
+const READING: i32 = 3;
 /// A listing that is not over: out, or being made or changed.
 const NOT_OVER: &str = "NOT (publication = 'closed' AND revision = 'none')";
 /// The one table of 지목: a category's legal name and its code.
 const LAND_CATEGORIES: &str = include_str!("../../../../config/land-categories.contract.json");
-/// The grade a deal of a masked lot has, which counts only when the scoring linked it (`place_tier`).
-const SCORED: &str = "inferred_score";
-const LINKED: &str = "linked";
+/// The grades of a deal of a masked lot, which counts only when it has one parcel (`place_tier`).
+const INFERRED: &str = "inferred_";
+const ONE_PARCEL: [&str; 2] = ["linked", "sole"];
 
 /// The code of each 지목 by its legal name.
 static CATEGORY: LazyLock<BTreeMap<String, String>> = LazyLock::new(|| {
@@ -346,8 +346,11 @@ fn last_trade_month(deals: &[Deal]) -> Option<i32> {
         .filter(|deal| {
             deal.place_identity_grade
                 .as_deref()
-                .is_some_and(|grade| grade != SCORED)
-                || deal.place_tier.as_deref() == Some(LINKED)
+                .is_some_and(|grade| !grade.starts_with(INFERRED))
+                || deal
+                    .place_tier
+                    .as_deref()
+                    .is_some_and(|tier| ONE_PARCEL.contains(&tier))
         })
         .filter_map(|deal| {
             deal.date
@@ -878,10 +881,13 @@ mod tests {
         let deals = [
             deal("2026-09-01", true, "exact", None),
             deal("2026-08-01", false, "inferred_score", Some("candidate")),
-            deal("2026-07-01", false, "inferred_score", Some("linked")),
+            deal("2026-08-01", false, "inferred_same_main_lot_group", None),
+            deal("2026-07-01", false, "inferred_score", Some("sole")),
+            deal("2026-06-01", false, "inferred_score", Some("linked")),
             deal("2025-01-01", false, "exact", None),
         ];
         assert_eq!(last_trade_month(&deals), Some(202_607));
+        assert_eq!(last_trade_month(&deals[4..]), Some(202_606));
         assert_eq!(last_trade_month(&[]), None);
     }
 

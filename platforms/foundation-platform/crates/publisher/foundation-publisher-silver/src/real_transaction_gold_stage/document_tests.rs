@@ -165,7 +165,7 @@ fn the_document_is_its_fields_in_order() -> anyhow::Result<()> {
          \"land_use\":\"계획관리\",\"jimok\":null,\"jibun_raw\":\"5\",\"share_dealing_type\":null,\
          \"dealing_gbn\":\"중개거래\",\"cancelled\":false,\"cancel_date\":null,\
          \"place_identity_grade\":\"{grade}\",\"attached_via\":null,\"place_tier\":null,\
-         \"place_accuracy\":null,\"place_accuracy_state\":null,\"place_lots\":null,\"place_area_as_of\":null,\"place_zone_as_of\":null,\"place_probability\":null}}],\
+         \"place_accuracy\":null,\"place_accuracy_state\":null,\"place_lots\":null,\"place_area_as_of\":null,\"place_zone_as_of\":null,\"place_candidate_count\":null,\"place_probability\":null}}],\
          \"transactions_omitted\":0}}"
     );
     assert_eq!(text, expected);
