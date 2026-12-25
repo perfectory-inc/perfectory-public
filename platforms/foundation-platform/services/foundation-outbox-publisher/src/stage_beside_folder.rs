@@ -1,22 +1,93 @@
-//! What the changed rows of a table put on parcels changed by.
+//! A load's rows beside those its dataset folder reads from the same object, until the folder takes the stage's place.
 //!
 //! The parcels a load finds follow the register it reads: an object read again after the register changed appends the rows
 //! whose parcel moved. Those are told from the rows that changed otherwise.
 
 use foundation_publisher_silver::{
+    dataset_object::{LandedObject, ObjectDataset, ROWS},
     duckdb_parquet_stage::DuckDbParquetStage,
     silver_changes::{content_columns, removed, same, table_key},
 };
 use lakehouse_domain::LakehouseTableContract;
+use serde_json::{json, Value};
 
 /// The columns the place-identity resolver fills.
-pub(crate) const PARCEL: [&str; 5] = [
+const PARCEL: [&str; 5] = [
     "pnu",
     "pnu_basis",
     "pnu_unresolved_reason",
     "pnu_candidate_count",
     "legal_dong_code",
 ];
+
+/// The rows `folder` reads from `object` beside `own`, the stage's rows of its table, which are the ones loaded: how many
+/// only one of them holds, and of a table put on parcels, how many items stand on the same parcel, lost theirs, moved or
+/// found one, by how each was found or why not. The parcels the folder asks about are on the stage.
+///
+/// # Errors
+/// As [`ObjectDataset::read`].
+pub(crate) fn beside_folder(
+    stage: &DuckDbParquetStage,
+    folder: &ObjectDataset,
+    own: &str,
+    object: LandedObject<'_>,
+) -> anyhow::Result<Value> {
+    let table = folder.contract();
+    let placed = folder.names_a_parcel();
+    let read = folder.read(stage, &object)?;
+    let columns = table
+        .columns
+        .iter()
+        .map(|column| column.name)
+        .filter(|name| !(placed && PARCEL.contains(name)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let only = |of: &str, not_of: &str| -> anyhow::Result<i64> {
+        Ok(stage.connection().query_row(
+            &format!(
+                "SELECT count(*) FROM (SELECT {columns} FROM {of} EXCEPT ALL SELECT {columns} FROM {not_of})"
+            ),
+            [],
+            |row| row.get(0),
+        )?)
+    };
+    let mut found = json!({
+        "lines": read.lines, "lines_with_rows": read.lines_with_rows, "rows": read.rows, "whole": read.whole,
+        "only_folder": only(ROWS, own)?, "only_stage": only(own, ROWS)?,
+    });
+    if placed {
+        let same_dong = if table
+            .columns
+            .iter()
+            .any(|column| column.name == "legal_dong_code")
+        {
+            "s.legal_dong_code IS NOT DISTINCT FROM f.legal_dong_code"
+        } else {
+            "NULL"
+        };
+        let parcels = stage
+            .connection()
+            .prepare(&format!(
+                "SELECT CASE WHEN s.pnu IS NOT DISTINCT FROM f.pnu THEN 'same' WHEN f.pnu IS NULL THEN 'lost' \
+                             WHEN s.pnu IS NULL THEN 'found' ELSE 'moved' END, \
+                        coalesce(s.pnu_basis, s.pnu_unresolved_reason, '-'), \
+                        coalesce(f.pnu_basis, f.pnu_unresolved_reason, '-'), \
+                        {same_dong}, count(*) \
+                 FROM {own} s JOIN {ROWS} f USING ({}) GROUP BY ALL ORDER BY ALL",
+                table_key(table)?.join(", ")
+            ))?
+            .query_map([], |row| {
+                Ok(json!({
+                    "parcel": row.get::<_, String>(0)?, "stage": row.get::<_, String>(1)?,
+                    "folder": row.get::<_, String>(2)?, "same_dong": row.get::<_, Option<bool>>(3)?,
+                    "items": row.get::<_, i64>(4)?,
+                }))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        found["parcels"] = json!(parcels);
+    }
+    Ok(found)
+}
 
 /// Of the rows `changes` holds, those that changed in more than their parcel, a new key's and a marker's among them.
 ///

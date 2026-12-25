@@ -36,19 +36,19 @@ use foundation_publisher_silver::{
     },
     data_go_kr_file_data_stage::{follow_record, last_followed, PlaceInputs},
     dataset_folders,
-    dataset_object::{LandedObject, ObjectDataset, ROWS},
+    dataset_object::{LandedObject, ObjectDataset},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     onbid_silver_stage::plan_dirs,
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
-    silver_changes::{result_checks, table_key},
+    silver_changes::result_checks,
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::gold_versions_support::served_edition;
-use crate::parcel_changes::{beyond_the_parcel, PARCEL};
 use crate::silver_load_lane::{contract, locked, LanePlan, PlanSource, TableChecks, TablePass};
+use crate::stage_beside_folder::{beside_folder, beyond_the_parcel};
 use foundation_shared_kernel::settings;
 
 const PLAN_ROOT_ENV: &str = "FOUNDATION_PLATFORM_COURT_AUCTION_PLAN_ROOT";
@@ -125,68 +125,6 @@ const FOLDERS: [&str; 23] = [
 /// Seconds since `started`, to a tenth.
 fn seconds(started: Instant) -> f64 {
     (started.elapsed().as_secs_f64() * 10.0).round() / 10.0
-}
-
-/// The rows `folder` reads from `object` beside `own`, the stage's rows of its table, which are the ones loaded: how many
-/// only one of them holds, and of a table put on parcels, how many items stand on the same parcel, lost theirs, moved or
-/// found one, by how each was found or why not.
-fn beside_folder(
-    stage: &DuckDbParquetStage,
-    pins: &PlacePins,
-    folder: &ObjectDataset,
-    own: &str,
-    object: LandedObject<'_>,
-) -> anyhow::Result<Value> {
-    let table = folder.contract();
-    let placed = folder.names_a_parcel();
-    if placed {
-        ObjectDataset::ask(stage, &[(folder, object)])?;
-        place_identity_stage::read_served(stage, pins, contract(TITLE_TABLE.as_str())?)?;
-    }
-    let read = folder.read(stage, &object)?;
-    let columns = table
-        .columns
-        .iter()
-        .map(|column| column.name)
-        .filter(|name| !(placed && PARCEL.contains(name)))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let only = |of: &str, not_of: &str| -> anyhow::Result<i64> {
-        Ok(stage.connection().query_row(
-            &format!(
-                "SELECT count(*) FROM (SELECT {columns} FROM {of} EXCEPT ALL SELECT {columns} FROM {not_of})"
-            ),
-            [],
-            |row| row.get(0),
-        )?)
-    };
-    let mut found = json!({
-        "lines": read.lines, "lines_with_rows": read.lines_with_rows, "rows": read.rows, "whole": read.whole,
-        "only_folder": only(ROWS, own)?, "only_stage": only(own, ROWS)?,
-    });
-    if placed {
-        let parcels = stage
-            .connection()
-            .prepare(&format!(
-                "SELECT CASE WHEN s.pnu IS NOT DISTINCT FROM f.pnu THEN 'same' WHEN f.pnu IS NULL THEN 'lost' \
-                             WHEN s.pnu IS NULL THEN 'found' ELSE 'moved' END, \
-                        coalesce(s.pnu_basis, s.pnu_unresolved_reason, '-'), \
-                        coalesce(f.pnu_basis, f.pnu_unresolved_reason, '-'), \
-                        s.legal_dong_code IS NOT DISTINCT FROM f.legal_dong_code, count(*) \
-                 FROM {own} s JOIN {ROWS} f USING ({}) GROUP BY ALL ORDER BY ALL",
-                table_key(table)?.join(", ")
-            ))?
-            .query_map([], |row| {
-                Ok(json!({
-                    "parcel": row.get::<_, String>(0)?, "stage": row.get::<_, String>(1)?,
-                    "folder": row.get::<_, String>(2)?, "same_dong": row.get::<_, bool>(3)?,
-                    "items": row.get::<_, i64>(4)?,
-                }))
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        found["parcels"] = json!(parcels);
-    }
-    Ok(found)
 }
 
 /// The current cases whose row a 물건상세 gave, and of them those no 사건상세 ever answered for: the folder reads a case
@@ -294,10 +232,20 @@ impl Run {
                 .iter()
                 .find(|own| own.table == table)
                 .with_context(|| format!("{slug} loads no {table}"))?;
+            let compared = || {
+                if folder.names_a_parcel() {
+                    ObjectDataset::ask(stage, &[(folder, landed)])?;
+                    place_identity_stage::read_served(
+                        stage,
+                        &self.pins,
+                        contract(TITLE_TABLE.as_str())?,
+                    )?;
+                }
+                beside_folder(stage, folder, &own.staged, landed)
+            };
             found.insert(
                 table.to_owned(),
-                beside_folder(stage, &self.pins, folder, &own.staged, landed)
-                    .unwrap_or_else(|error| json!({"refused": format!("{error:#}")})),
+                compared().unwrap_or_else(|error| json!({"refused": format!("{error:#}")})),
             );
         }
         Ok(Value::Object(found))
