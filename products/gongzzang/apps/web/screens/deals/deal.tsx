@@ -377,20 +377,22 @@ function Mine({
   const left = live && !contract && held ? held.state.revision : "none";
   return (
     <PanelSection title={t("title")}>
-      {left !== "none" && (
-        <Alert color="yellow" icon="bell">
-          {t(`left.${left}`)}
-        </Alert>
-      )}
-      {held && what !== undefined && (
-        <PressCard flat label={what} onPress={onOpen}>
-          <Lines
-            small={what}
-            big={`${words(held.listing.deal_type)} ${priceOf(held.listing)}`}
-            photo={<Photo of={{ photo: held.listing.photos?.[0] ?? null }} />}
-          />
-        </PressCard>
-      )}
+      <Stack gap="24">
+        {left !== "none" && (
+          <Alert color="yellow" icon="bell">
+            {t(`left.${left}`)}
+          </Alert>
+        )}
+        {held && what !== undefined && (
+          <PressCard flat label={what} onPress={onOpen}>
+            <Lines
+              small={what}
+              big={`${words(held.listing.deal_type)} ${priceOf(held.listing)}`}
+              photo={<Photo of={{ photo: held.listing.photos?.[0] ?? null }} />}
+            />
+          </PressCard>
+        )}
+      </Stack>
       {contract && (
         <InfoList
           look="lines"

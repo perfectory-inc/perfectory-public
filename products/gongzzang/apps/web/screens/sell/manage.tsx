@@ -88,7 +88,10 @@ function Look({ held }: { readonly held: MyListing }) {
       }
     >
       <PanelSection>
-        <Head held={held} />
+        <Stack gap="16">
+          <Head held={held} />
+          {state.removed && <Removed held={held} of={state.removed} />}
+        </Stack>
       </PanelSection>
       <By held={held} />
       <PanelSection>
@@ -395,11 +398,13 @@ function Removed({
   // 주소만으로는 같은 자리의 다른 매물과 헷갈려서 번호도 함께 보내요.
   const which = [address, `(${listing.listing_id})`].filter(Boolean).join(" ");
   return (
-    <Stack gap="8" align="start">
+    <Stack gap="8">
       <Alert color="red" icon="warning" title={t(`removed.${of.by_report ? "report" : "staff"}`)}>
         {of.reason ?? (why ? t("removed.reportWhat", { reason: why }) : t("closed.reported"))}
       </Alert>
-      <Inquiry subject={t("removed.subject", { which })}>{t("removed.object")}</Inquiry>
+      <Stack row>
+        <Inquiry subject={t("removed.subject", { which })}>{t("removed.object")}</Inquiry>
+      </Stack>
     </Stack>
   );
 }
