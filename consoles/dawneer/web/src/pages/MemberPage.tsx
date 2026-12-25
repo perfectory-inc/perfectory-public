@@ -19,7 +19,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { DawneerClient, NewSuspension, StaffMembership, StaffMemberships, StaffPlacement } from "../api/client";
+import type { DawneerClient, NewSuspension, SessionInfo, StaffMembership, StaffMemberships, StaffPlacement } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import {
   ENDED_LABEL,
@@ -39,15 +39,19 @@ import { MemberTabs } from "./MemberTabs";
 const MEMO = { memo: "확인한 서류와 이유", memoHelp: "직원만 봅니다. 개인정보는 적지 마세요." };
 
 /** A member found by e-mail or phone: their places in offices and businesses, which staff end, put back and add on the
- * documents they checked, and their suspension. */
+ * documents they checked, and their suspension. Who does the one need not do the other. */
 export function MemberPage({
   client,
   opened,
+  me,
 }: {
   client: DawneerClient;
   /** The member a link names. */
   opened: string | null;
+  me: SessionInfo;
 }) {
+  const verifies = me.roles.includes("BrokerVerifier");
+  const suspends = me.roles.includes("Admin") || me.roles.includes("Operator");
   const [contact, setContact] = useState("");
   const lookup = useMutation({
     mutationFn: () => client.staffLookupMember(contact.trim()),
@@ -58,7 +62,13 @@ export function MemberPage({
   });
   return (
     <Stack as="section" gap="16">
-      <MemberTabs current="members" />
+      {verifies ? (
+        <MemberTabs current="members" />
+      ) : (
+        <Text as="h1" typography="title">
+          회원
+        </Text>
+      )}
       <Card>
         <Form onSubmit={lookup.mutate}>
           <Stack row>
@@ -98,12 +108,22 @@ export function MemberPage({
           </Text>
         )}
       </Card>
-      {opened && <OneMember key={opened} client={client} memberId={opened} />}
+      {opened && <OneMember key={opened} client={client} memberId={opened} verifies={verifies} suspends={suspends} />}
     </Stack>
   );
 }
 
-function OneMember({ client, memberId }: { client: DawneerClient; memberId: string }) {
+function OneMember({
+  client,
+  memberId,
+  verifies,
+  suspends,
+}: {
+  client: DawneerClient;
+  memberId: string;
+  verifies: boolean;
+  suspends: boolean;
+}) {
   const queries = useQueryClient();
   const [done, setDone] = useState<string | null>(null);
   const key = ["staff-memberships", memberId];
@@ -139,7 +159,7 @@ function OneMember({ client, memberId }: { client: DawneerClient; memberId: stri
               {shortId(memberId)}
             </Text>
           </Text>
-          <NewPlace client={client} onPlace={place} />
+          {verifies && <NewPlace client={client} onPlace={place} />}
         </Stack>
         {done && (
           <Text as="p" typography="body-small" color="positive" role="status">
@@ -149,6 +169,7 @@ function OneMember({ client, memberId }: { client: DawneerClient; memberId: stri
         {places.data && (
           <Suspension
             of={places.data}
+            acts={suspends}
             onSuspend={(suspension) => act(client.staffSuspendMember(memberId, suspension), "회원을 정지했습니다.")}
             onLift={(note) => act(client.staffEndSuspension(memberId, note), "정지를 풀었습니다.")}
           />
@@ -185,13 +206,13 @@ function OneMember({ client, memberId }: { client: DawneerClient; memberId: stri
                 untitled: true,
                 drops: true,
                 nowrap: true,
-                cell: (one) => <EndOrReturn of={one} onEnd={end} onReturn={place} />,
+                cell: (one) => verifies && <EndOrReturn of={one} onEnd={end} onReturn={place} />,
               },
             ]}
           />
         )}
       </Card>
-      <MemberDocuments client={client} memberId={memberId} />
+      {verifies && <MemberDocuments client={client} memberId={memberId} />}
     </>
   );
 }
@@ -199,10 +220,12 @@ function OneMember({ client, memberId }: { client: DawneerClient; memberId: stri
 /** Whether the member is suspended, with the acts that suspend them, change it and lift it. */
 function Suspension({
   of: { member_name, suspension },
+  acts,
   onSuspend,
   onLift,
 }: {
   of: StaffMemberships;
+  acts: boolean;
   onSuspend: (suspension: NewSuspension) => Promise<void>;
   onLift: (note: string) => Promise<void>;
 }) {
@@ -211,6 +234,18 @@ function Suspension({
   const [endless, setEndless] = useState(false);
   const until = suspension && (suspension.until ? `${formatTime(suspension.until)}까지` : "끝나는 날 없음");
   const stands = suspension && [until, suspension.rule && RULE_LABEL[suspension.rule]].filter(Boolean).join(" · ");
+  const how = (
+    <>
+      <Badge color={suspension ? "red" : "green"}>{suspension ? "정지됨" : "쓸 수 있음"}</Badge>
+      {stands && <Text typography="body-small">{stands}</Text>}
+    </>
+  );
+  if (!acts)
+    return (
+      <Stack row wrap gap="8">
+        {how}
+      </Stack>
+    );
   const shared = {
     size: "s",
     memoHelp: "직원만 봅니다. 개인정보는 적지 마세요.",
@@ -223,8 +258,7 @@ function Suspension({
   } as const;
   return (
     <Stack row wrap gap="8">
-      <Badge color={suspension ? "red" : "green"}>{suspension ? "정지됨" : "쓸 수 있음"}</Badge>
-      {stands && <Text typography="body-small">{stands}</Text>}
+      {how}
       <ConfirmAction
         {...shared}
         danger
