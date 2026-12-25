@@ -55,6 +55,13 @@ const SILVER_LAND_OWNERSHIP_COLUMNS: &[LakehouseColumn] = &[
     },
     // `removed` on a removal marker; null on every row the source holds.
     text("row_state", false),
+    // How many times the source holds the row, null for once: it names neither a unit's owners nor
+    // an unlicensed assistant, so two equal rows can be two people and a count adds this.
+    LakehouseColumn {
+        name: "source_row_count",
+        logical_type: "int",
+        required: false,
+    },
 ];
 
 /// Ownership facts per parcel without a second parcel geometry.

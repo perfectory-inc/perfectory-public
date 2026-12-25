@@ -23,7 +23,7 @@ use std::{
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Utc};
 use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, StagedFile, Unkept,
+    AppendOutcome, DataAppend, LakehouseDataCommitter, Reason, StagedFile, Unkept,
 };
 use foundation_publisher_core::{acceptance_gates, code_change};
 use lakehouse_domain::{
@@ -41,8 +41,8 @@ use crate::{
     },
     release_compare_stage::{
         buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text,
-        release_relation, tolerate, BucketChanges, CompareRule, GeometryTolerance, HistoryChange,
-        PastYears, Stamp, HISTORY_GATE, PAST_YEARS_GATE,
+        fold, release_relation, tolerate, BucketChanges, CompareRule, GeometryTolerance,
+        HistoryChange, PastYears, Stamp, HISTORY_GATE, PAST_YEARS_GATE,
     },
     row_account_count::{release_account, Replaces},
 };
@@ -57,6 +57,8 @@ const RELEASE_VERSION_KEY: &str = "foundation.compare-release-version";
 /// The file beside the copy that says the copy is whole, and of which release.
 const COPY_MARKER: &str = "release.json";
 const COPY_FILE: &str = "release.parquet";
+/// The copy with its equal rows folded, when it has any.
+const FOLDED_FILE: &str = "release-folded.parquet";
 
 /// What a release's append did, for the lane's log and evidence.
 #[derive(Clone, Debug, serde::Serialize)]
@@ -71,6 +73,10 @@ pub struct ReleaseAppend {
     pub outcome: &'static str,
     /// The release's rows.
     pub release_rows: u64,
+    /// Of them, the rows equal in every column to another one, folded into it.
+    pub folded_rows: u64,
+    /// The changed keys that lose rows by this append.
+    pub fewer_row_keys: u64,
     /// The compare buckets.
     pub buckets: usize,
     /// The rows of the keys that changed.
@@ -430,6 +436,8 @@ pub async fn append_release(
         engine: "duckdb",
         outcome: "already_appended",
         release_rows: 0,
+        folded_rows: 0,
+        fewer_row_keys: 0,
         buckets: 0,
         changed_key_rows: 0,
         removed_keys: 0,
@@ -575,6 +583,19 @@ pub async fn append_release(
     let length = target.bucket_prefix_length;
     let every = buckets(&stage, &rule, &sides, length)?;
     report.buckets = every.len();
+    let (copied, folded) = fold(
+        &stage,
+        table_contract,
+        copied,
+        &every,
+        (rule.key[0], length),
+        &copies.join(FOLDED_FILE),
+    )?;
+    report.folded_rows = folded.values().sum();
+    println!(
+        "silver-refresh {table}: {} rows of the release equal another in every column and are folded into it",
+        report.folded_rows
+    );
     let mut files: Vec<StagedFile> = Vec::new();
     let tolerance = target
         .geometry_tolerance
@@ -631,6 +652,7 @@ pub async fn append_release(
             found.removed_keys
         );
         report.removed_keys += found.removed_keys;
+        report.fewer_row_keys += found.fewer_row_keys;
         if found.changed_keys + found.removed_keys == 0 {
             continue;
         }
@@ -746,7 +768,10 @@ pub async fn append_release(
         )?
     };
     let mut account = account;
-    account.unkept(release.unkept);
+    account
+        .unkept(release.unkept)
+        .read_all(&folded)
+        .dropped_all(Reason::DUPLICATE_KEY, &folded);
     let started = Instant::now();
     let outcome = committer
         .append_at_head_recording(

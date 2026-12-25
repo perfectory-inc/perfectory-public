@@ -8,7 +8,7 @@ use lakehouse_domain::{
 };
 
 use super::{
-    buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text,
+    buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text, fold,
     release_relation, tolerate, Bucket, BucketChanges, CompareRule, GeometryTolerance,
     HistoryChange, Stamp,
 };
@@ -145,7 +145,8 @@ fn a_bucket_appends_the_changed_keys_rows_and_one_marker_per_vanished_key() -> a
         BucketChanges {
             // B, C, E and F; D vanished.
             changed_keys: 4,
-            removed_keys: 1
+            removed_keys: 1,
+            fewer_row_keys: 0,
         }
     );
     let rows: Vec<(String, String, Option<String>, String, i64)> = stage
@@ -444,7 +445,8 @@ fn a_table_ordered_by_an_instant_edition_gets_the_releases_instant_on_every_row(
         found,
         BucketChanges {
             changed_keys: 1,
-            removed_keys: 1
+            removed_keys: 1,
+            fewer_row_keys: 0,
         }
     );
     let rows: Vec<(String, Option<String>, i64, i64)> = stage
@@ -836,5 +838,218 @@ fn a_geometry_moved_within_the_tolerance_is_not_a_change() -> anyhow::Result<()>
         .query_map([], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
     assert_eq!(appended, ["far", "renamed"]);
+    Ok(())
+}
+
+/// Rows equal in every column become one, counted per 시도; a row that differs anywhere stays, and
+/// a release without equal rows is read from the copy it came in.
+#[test]
+fn rows_equal_in_every_column_are_folded_and_counted_and_any_other_row_is_kept(
+) -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let folded = std::fs::read_dir(directory.path())?
+        .next()
+        .context("the stage directory")??
+        .path()
+        .join("folded.parquet");
+    let buckets = [
+        Bucket::Prefix("98".to_owned()),
+        Bucket::Prefix("99".to_owned()),
+    ];
+    let single = "('9999910100100010000', 'a1', NULL, 'load', 1, NULL),
+         ('9999910100100010000', 'a1', '', 'load', 1, NULL)";
+    table(&stage, "release_rows", single)?;
+    let (relation, away) = fold(
+        &stage,
+        contract()?,
+        "release_rows".to_owned(),
+        &buckets,
+        ("pnu", 2),
+        &folded,
+    )?;
+    assert_eq!(relation, "release_rows");
+    assert!(away.is_empty() && !folded.exists());
+
+    table(
+        &stage,
+        "release_rows",
+        &format!(
+            "{single},
+             ('9999910100100020000', 'b1', 'r', 'load', 1, NULL),
+             ('9999910100100020000', 'b1', 'r', 'load', 1, NULL),
+             ('9999910100100020000', 'b1', 'r', 'load', 1, NULL),
+             ('9899910100100030000', 'c1', NULL, 'load', 1, NULL),
+             ('9899910100100030000', 'c1', NULL, 'load', 2, NULL)"
+        ),
+    )?;
+    let (relation, away) = fold(
+        &stage,
+        contract()?,
+        "release_rows".to_owned(),
+        &buckets,
+        ("pnu", 2),
+        &folded,
+    )?;
+    assert_eq!(
+        away.into_iter().collect::<Vec<_>>(),
+        [("98".to_owned(), 1), ("99".to_owned(), 2)]
+    );
+    let differing: i64 = stage.connection().query_row(
+        &format!(
+            "WITH once AS (SELECT DISTINCT * REPLACE (to_timestamp(1) AS ingested_at_utc) FROM release_rows) \
+             SELECT (SELECT count(*) FROM ((FROM once) EXCEPT ALL (SELECT * FROM {relation}))) \
+             + (SELECT count(*) FROM ((SELECT * FROM {relation}) EXCEPT ALL (FROM once)))"
+        ),
+        [],
+        |row| row.get(0),
+    )?;
+    assert_eq!(differing, 0);
+    Ok(())
+}
+
+/// A table that holds equal rows from before loses them with its first folded release, and the next
+/// release finds nothing changed.
+#[test]
+fn equal_rows_already_held_change_their_key_once() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let folded = std::fs::read_dir(directory.path())?
+        .next()
+        .context("the stage directory")??
+        .path()
+        .join("folded.parquet");
+    let contract = contract()?;
+    let rule = CompareRule::of(contract, &content())?;
+    let twice = |edition: &str, secs: i64| {
+        format!(
+            "('9999910100100010000', 'a1', 'r', '{edition}', {secs}, NULL),
+             ('9999910100100020000', 'b1', 'r', '{edition}', {secs}, NULL),
+             ('9999910100100020000', 'b1', 'r', '{edition}', {secs}, NULL)"
+        )
+    };
+    table(&stage, "main_rows", &twice("e1", 4_070_908_800))?;
+    table(&stage, "release_rows", &twice("load", 1))?;
+    let (release, _) = fold(
+        &stage,
+        contract,
+        "release_rows".to_owned(),
+        &[Bucket::All],
+        ("pnu", 0),
+        &folded,
+    )?;
+    let mut found = Vec::new();
+    for (edition, secs) in [("e2", 4_071_000_000), ("e3", 4_072_000_000)] {
+        let changes = compare_bucket(
+            &stage,
+            contract,
+            &rule,
+            &release,
+            "main_rows",
+            "TRUE",
+            Stamp {
+                source_snapshot_id: edition,
+                edition: Some(edition),
+                run_at: DateTime::from_timestamp(secs, 0).context("an instant")?,
+            },
+        )?;
+        stage.connection().execute_batch(
+            "CREATE OR REPLACE TABLE appended AS SELECT * FROM rc_changes; \
+             INSERT INTO main_rows SELECT * FROM appended",
+        )?;
+        found.push((
+            changes.changed_keys,
+            changes.fewer_row_keys,
+            changes.removed_keys,
+        ));
+    }
+    assert_eq!(found, [(1, 1, 0), (0, 0, 0)]);
+    Ok(())
+}
+
+/// Two equal rows of a table that can hold two such things say how many they were, and a table
+/// whose rows name their source line folds none.
+#[test]
+fn a_folded_row_says_how_many_times_the_source_holds_it() -> anyhow::Result<()> {
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let folded = std::fs::read_dir(directory.path())?
+        .next()
+        .context("the stage directory")??
+        .path()
+        .join("folded.parquet");
+    let rows = |table: &str,
+                varying: &str,
+                values: &str|
+     -> anyhow::Result<&'static LakehouseTableContract> {
+        let contract = industrial_complex_lakehouse_contract_by_table_name(table)
+            .with_context(|| format!("no contract for {table}"))?;
+        let columns = contract
+            .columns
+            .iter()
+            .map(|column| {
+                if column.name == varying {
+                    return format!("v.x AS {varying}");
+                }
+                let kind = match column.logical_type {
+                    "int" => "INTEGER",
+                    "long" => "BIGINT",
+                    "double" => "DOUBLE",
+                    "timestamp" => "TIMESTAMPTZ",
+                    _ => "VARCHAR",
+                };
+                format!("CAST(NULL AS {kind}) AS {}", column.name)
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        stage.connection().execute_batch(&format!(
+            "CREATE OR REPLACE TABLE release_rows AS SELECT {columns} FROM (VALUES {values}) v(x)"
+        ))?;
+        Ok(contract)
+    };
+    let contract = rows(
+        "silver.real_estate_broker_member",
+        "member_name",
+        "('synthetic one'), ('synthetic two'), ('synthetic two')",
+    )?;
+    let (relation, away) = fold(
+        &stage,
+        contract,
+        "release_rows".to_owned(),
+        &[Bucket::All],
+        ("sigungu_code", 0),
+        &folded,
+    )?;
+    assert_eq!(away.values().sum::<u64>(), 1);
+    let found = stage
+        .connection()
+        .prepare(&format!(
+            "SELECT member_name, source_row_count FROM {relation} ORDER BY 1"
+        ))?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<Result<Vec<(String, Option<i32>)>, _>>()?;
+    assert_eq!(
+        found,
+        [
+            ("synthetic one".to_owned(), None),
+            ("synthetic two".to_owned(), Some(2))
+        ]
+    );
+
+    let contract = rows(
+        "silver.building_permit_basis_outline",
+        "mgmt_key",
+        "('synthetic'), ('synthetic')",
+    )?;
+    let (relation, away) = fold(
+        &stage,
+        contract,
+        "release_rows".to_owned(),
+        &[Bucket::All],
+        ("mgmt_key", 0),
+        &folded,
+    )?;
+    assert_eq!(relation, "release_rows");
+    assert!(away.is_empty());
     Ok(())
 }

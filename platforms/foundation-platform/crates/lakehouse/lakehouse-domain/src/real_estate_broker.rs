@@ -100,6 +100,13 @@ const SILVER_REAL_ESTATE_BROKER_MEMBER_COLUMNS: &[LakehouseColumn] = &[
     },
     // `removed` on a removal marker; null on every row the source holds.
     text("row_state", false),
+    // How many times the source holds the row, null for once: it names neither a unit's owners nor
+    // an unlicensed assistant, so two equal rows can be two people and a count adds this.
+    LakehouseColumn {
+        name: "source_row_count",
+        logical_type: "int",
+        required: false,
+    },
 ];
 
 /// Every person registered to a brokerage office, as the office's roster.

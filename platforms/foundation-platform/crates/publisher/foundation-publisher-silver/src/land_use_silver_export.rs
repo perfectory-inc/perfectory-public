@@ -1251,8 +1251,9 @@ mod tests {
                 .flatten()
                 .chain(LINEAGE_COLUMNS)
                 .collect();
-            // A removal marker's column is written by the release compare, never by the
-            // source; the export leaves it out and the load reads it as null.
+            // A removal marker's column and how often the source holds a row are written by the
+            // release compare, never by the source; the export leaves them out and the load reads
+            // them as null.
             let removal = lane
                 .contract
                 .current_row_latest()
@@ -1263,6 +1264,7 @@ mod tests {
                 .iter()
                 .map(|column| column.name)
                 .filter(|name| Some(*name) != removal)
+                .filter(|name| *name != crate::release_compare_stage::TIMES_COLUMN)
                 .collect();
             assert_eq!(
                 mapped, declared,
