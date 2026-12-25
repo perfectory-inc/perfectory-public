@@ -743,8 +743,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             lines,
             [
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "restored": false, "deleted": {
-                    "notification": 2, "interest_version": 1, "listing_event": 0,
-                    "listing_report_event": 0, "membership_version": 1, "refused_attempt": 1, "claim": 1,
+                    "notification": 2, "interest_version": 1, "membership_version": 1, "refused_attempt": 1, "claim": 1,
                     "listing_document": 1, "document": 1, "conversation_message": 3, "alias": 1, "deal_request": 1, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
                     "gongzzang_import": 2, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),

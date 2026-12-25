@@ -72,7 +72,7 @@ def expiry_of(store, kind, platform):
     name = kind["kind"]
     if store.startswith("member."):
         return "member API erase EXPIRIES" if name in member_expiries() else None
-    if store in ("listing.listing", "listing.listing_version", "listing.outbox_event"):
+    if store in ("listing.listing", "listing.listing_version"):
         return ("listing.listings_past_retention via erase-owner"
                 if listing_expiry() == name and listing_function_deletes(store) else None)
     if store == "listing.entrustment":

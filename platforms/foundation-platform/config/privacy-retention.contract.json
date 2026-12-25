@@ -26,7 +26,7 @@
       "on_leave": "erase",
       "days": null,
       "basis": "개인정보 보호법 제21조.",
-      "stores": ["member.interest_version", "member.interest", "member.listing_event", "member.listing_report_event", "member.notification", "member.membership_version", "member.membership", "member.claim", "member.claim_decision", "member.document", "member.document_reading", "member.refused_attempt", "member.paper_statement", "member.member_suspension", "member.deal_request", "member.deal_request_step", "member.deal_offer", "member.deal_lead", "listing.proposal", "member.seller_look", "member.conversation", "member.conversation_message", "member.alias", "listing.photo_upload", "gongzzang.session"]
+      "stores": ["member.interest_version", "member.interest", "member.notification", "member.membership_version", "member.membership", "member.claim", "member.claim_decision", "member.document", "member.document_reading", "member.refused_attempt", "member.paper_statement", "member.member_suspension", "member.deal_request", "member.deal_request_step", "member.deal_offer", "member.deal_lead", "listing.proposal", "member.seller_look", "member.conversation", "member.conversation_message", "member.alias", "listing.photo_upload", "gongzzang.session"]
     },
     {
       "kind": "ownership_document",
@@ -70,7 +70,7 @@
       "on_leave": "keep",
       "days": 183,
       "basis": "전자상거래법 제6조, 시행령 제6조: records of display and advertising, 6 months. Counted from the day a listing closed, by its organization, by that organization's end, or, of one of no organization, by its owner's erasing.",
-      "stores": ["listing.listing", "listing.listing_version", "listing.entrustment", "listing.validity_answer", "listing.validity_notice", "listing.outbox_event", "media.listing_photo"]
+      "stores": ["listing.listing", "listing.listing_version", "listing.entrustment", "listing.validity_answer", "listing.validity_notice", "media.listing_photo"]
     },
     {
       "kind": "dispute_record",

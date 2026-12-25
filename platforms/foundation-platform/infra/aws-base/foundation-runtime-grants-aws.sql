@@ -164,7 +164,7 @@ GRANT SELECT ON TABLE member.member TO foundation_member_erase;
 GRANT SELECT, INSERT ON TABLE member.member_version TO foundation_member_erase;
 GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, member.notification,
     member.membership_version, member.identity_verification, member.refused_attempt,
-    member.listing_event, member.listing_report_event, member.claim, member.document, member.listing_document,
+    member.claim, member.document, member.listing_document,
     member.member_suspension, member.gongzzang_import, member.deal_request, member.conversation_message, member.alias,
     member.paper_statement, member.access_record TO foundation_member_erase;
 GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase;

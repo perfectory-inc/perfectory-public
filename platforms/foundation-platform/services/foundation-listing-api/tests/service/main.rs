@@ -3,7 +3,6 @@
 mod co_brokerage;
 mod entrust;
 mod lists;
-mod moved;
 mod old_owner;
 mod photos;
 mod restore;
