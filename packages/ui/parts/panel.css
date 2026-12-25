@@ -223,7 +223,12 @@
 .panel__aside {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 24px;
+}
+
+/* 접는 자리는 밖을 자른다. 맨 위 카드의 바탕이 들어갈 만큼 띄운다. */
+.accordion__body > .panel__aside {
+  padding-top: 12px;
 }
 
 .panel__foot {
