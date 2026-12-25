@@ -102,7 +102,7 @@ serde_path_to_error = "0.1"
 regex = "1"
 # Look-around for the 법원경매정보 name mask the Spark job ran on Python `re`.
 fancy-regex = "0.20.2"
-rustix = { version = "=1.1.6", features = ["fs"] }
+rustix = { version = "=1.1.7", features = ["fs"] }
 sha2 = "0.10"
 subtle = "2"
 # The connected groups a chain of links joins (its union-find), instead of a hand-written one per
