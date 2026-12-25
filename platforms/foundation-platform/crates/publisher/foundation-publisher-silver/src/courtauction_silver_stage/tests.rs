@@ -613,7 +613,7 @@ fn a_search_row_takes_the_code_first_then_its_lot_then_its_road() -> anyhow::Res
 }
 
 #[test]
-fn a_search_is_complete_as_the_spark_job_judged_it() -> anyhow::Result<()> {
+fn a_search_is_complete_when_every_condition_holds_its_total() -> anyhow::Result<()> {
     // One stage with only the value readers, and each case's lines only (`search_complete` reads
     // their pages): a stage per case with the search rows and the place-identity reference took over
     // 30 s in the dev profile's unoptimized DuckDB and timed out beside other tests (2026-11-23).

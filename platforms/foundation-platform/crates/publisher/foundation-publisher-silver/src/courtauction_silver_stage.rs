@@ -1151,8 +1151,9 @@ fn search_pages_sql(source: &CourtAuctionSource, role: Role) -> anyhow::Result<S
 
 /// Whether the object's lines read every condition of the search to its last page.
 ///
-/// As the job's `search_complete`: a condition ends at an empty page or once its pages hold
-/// `totalCnt` rows; a request without both fields of the search's `date_window` does not count.
+/// A condition ends once its pages hold `totalCnt` rows. An empty page is no end: an answer without
+/// `totalCnt` is one, and so is a list cut short. A request without both fields of the search's
+/// `date_window` does not count.
 ///
 /// # Errors
 /// Returns a `DuckDB` failure or a contract without the search's conditions.
@@ -1178,7 +1179,7 @@ pub fn search_complete(
         let (condition, rows, total) = line?;
         let so_far = read.entry(condition.clone()).or_default();
         *so_far += rows;
-        if rows == 0 || total.is_some_and(|total| *so_far >= total) {
+        if total.is_some_and(|total| *so_far >= total) {
             ended.insert(condition);
         }
     }

@@ -167,7 +167,7 @@ fn a_listed_item_is_the_spark_jobs_and_stands_on_its_parcel() -> anyhow::Result<
     Ok(())
 }
 
-/// The nights the Spark job judged: every condition read to its last page, or not.
+/// Nights that read every condition up to its total, and nights that did not.
 #[test]
 fn the_items_are_whole_when_every_condition_was_read_to_its_end() -> anyhow::Result<()> {
     let directory = tempfile::tempdir()?;
