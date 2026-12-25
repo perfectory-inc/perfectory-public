@@ -51,8 +51,8 @@ MEMBER_REWRITES = {
     "GRANT UPDATE (stored_at) ON TABLE member.document TO foundation_member",
     "GRANT UPDATE (started_at, finished_at, pages, unread_fields, unread_reason, waits_for, rules, held, read_values, address) "
     "ON TABLE member.document_reading TO foundation_member",
-    "GRANT UPDATE (version, purpose, conditions, status, end_reason, assigned_to, next_contact_on, worked_at, ended_at) "
-    "ON TABLE member.deal_request TO foundation_member",
+    "GRANT UPDATE (version, purpose, conditions, status, end_reason, assigned_to, next_contact_on, worked_at, ended_at, "
+    "notice_version, terms_id) ON TABLE member.deal_request TO foundation_member",
     "GRANT UPDATE (sent, sent_at, seen_at, answer, answered_at) ON TABLE member.deal_offer TO foundation_member",
 }
 IMPORT_ROLE = "foundation_member_import"
