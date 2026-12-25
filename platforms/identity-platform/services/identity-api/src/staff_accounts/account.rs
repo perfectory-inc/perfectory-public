@@ -19,7 +19,6 @@ pub struct Grant {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Account {
     pub user_id: String,
-    pub name: String,
     pub email: String,
     /// The account is not switched off.
     pub enabled: bool,
@@ -117,7 +116,6 @@ pub mod tests {
         };
         Account {
             user_id: user_id.to_owned(),
-            name: "합성 직원".to_owned(),
             email: format!("{user_id}@example.invalid"),
             enabled: true,
             can_sign_in: true,

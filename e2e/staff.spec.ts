@@ -11,7 +11,7 @@ const colleague = { email: `new.staff.${tag}@example.test`, name: "합성 직원
 
 interface StaffAccount {
   user_id: string;
-  name: string;
+  name: string | null;
   state: "active" | "invited" | "inactive";
   roles: string[];
   revision: string;
@@ -144,8 +144,7 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     expect((await ask(theirs, "GET", "staff-accounts")).status).toBe(403);
     const names = await ask(theirs, "GET", `staff-names?ids=${user},${owner},999999999999999999`);
     expect(names.status).toBe(200);
-    expect(names.body.items).toHaveLength(2);
-    expect(names.body.items).toContainEqual({ user_id: user, name: colleague.name });
+    expect(names.body.items).toEqual([{ user_id: user, name: colleague.name }]);
   });
 
   await test.step("읽은 뒤에 바뀐 권한은 덮어쓰지 않고, 바꾼 권한은 곧바로 쓰인다", async () => {
@@ -157,6 +156,14 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     const stale = await ask(admin, "PUT", `staff-accounts/${user}/roles`, { roles: [], revision, reason });
     expect([stale.status, stale.body.code]).toEqual([409, "changed"]);
     expect((await ask(theirs, "GET", "staff-accounts")).status).toBe(200);
+  });
+
+  await test.step("이름이 없던 직원에게도 관리자가 이름을 적는다", async () => {
+    expect((await one(admin, owner)).name).toBeNull();
+    const named = await ask(admin, "PUT", `staff-accounts/${owner}/name`, { name: "합성 관리자", reason });
+    expect(named.status, JSON.stringify(named.body)).toBe(200);
+    const read = await ask(theirs, "GET", `staff-names?ids=${owner}`);
+    expect(read.body.items).toEqual([{ user_id: owner, name: "합성 관리자" }]);
   });
 
   await test.step("본인이 고친 이름은 토큰에 실리지 않고, 관리자가 고친 이름만 실린다", async () => {

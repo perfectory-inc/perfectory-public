@@ -430,18 +430,6 @@ moved {
   to   = zitadel_user_grant.staff["owner/access"]
 }
 
-# The first administrator's name as tokens and the console tell it: the others are given theirs when they are invited.
-resource "zitadel_user_metadata" "first_staff_name" {
-  org_id  = local.org_id
-  user_id = one(local.owner_ids)
-  key     = "staff_name"
-  value   = data.zitadel_human_user.owner.display_name
-  lifecycle {
-    enabled        = length(local.owner_ids) == 1
-    ignore_changes = [value]
-  }
-}
-
 # The console's staff accounts screen (identity-api staff_accounts): it lets people in and out and gives them their roles.
 # ORG_USER_MANAGER of the staff organization alone, the narrowest role that may; it cannot raise itself. It could set a
 # colleague's password, which identity-api never does and looks for every day (staff_accounts/daily.rs). Its tokens are

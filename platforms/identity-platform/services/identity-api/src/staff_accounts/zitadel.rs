@@ -171,7 +171,7 @@ impl Directory {
         let mut accounts = Vec::with_capacity(people.len());
         for person in &people {
             let mut account =
-                account(person).ok_or(Failure::Unexpected("a user without an id or a name"))?;
+                account(person).ok_or(Failure::Unexpected("a user without an id or an address"))?;
             account.access = held.remove(&(account.user_id.clone(), true));
             account.platform = held.remove(&(account.user_id.clone(), false));
             if !account.can_sign_in {
@@ -247,7 +247,7 @@ impl Directory {
 
     /// Makes the person's account, which opens nothing until it holds a grant and has a password.
     pub async fn create(&self, user_id: &str, email: &str, name: &str) -> Result<(), Failure> {
-        // Zitadel wants two names; a Korean one is not cut in two here, and `displayName` is what is shown.
+        // Zitadel wants a profile's names; its login pages alone show them, to the person.
         let body = json!({
             "organizationId": self.settings.organization,
             "userId": user_id,
@@ -403,12 +403,13 @@ impl Directory {
         Ok(link.into())
     }
 
-    /// The names of `ids`, without a number that is nobody of the staff organization's people.
+    /// The names of `ids`, without a number that is nobody of the staff organization's people or that nobody named.
     pub async fn names(&self, ids: &[String]) -> Result<Vec<(String, String)>, Failure> {
         let mut names = Vec::new();
         for person in self.people(Some(ids)).await?.iter().filter_map(account) {
-            let name = self.called(&person.user_id).await?.unwrap_or(person.name);
-            names.push((person.user_id, name));
+            if let Some(name) = self.called(&person.user_id).await? {
+                names.push((person.user_id, name));
+            }
         }
         Ok(names)
     }
@@ -462,7 +463,6 @@ fn account(person: &Value) -> Option<Account> {
     let state = person["state"].as_str()?;
     Some(Account {
         user_id: person["userId"].as_str()?.to_owned(),
-        name: human["profile"]["displayName"].as_str()?.to_owned(),
         email: human["email"]["email"].as_str()?.to_owned(),
         enabled: !matches!(state, "USER_STATE_INACTIVE" | "USER_STATE_DELETED"),
         can_sign_in: human["passwordChanged"].is_string(),
@@ -561,10 +561,7 @@ mod tests {
 
     #[test]
     fn a_machine_is_no_person_and_a_locked_person_is_still_one() {
-        let person = |state: &str| {
-            json!({"userId": "9", "state": state, "human": {"profile": {"displayName": "합성 직원"},
-                "email": {"email": "staff@example.invalid"}}})
-        };
+        let person = |state: &str| json!({"userId": "9", "state": state, "human": {"email": {"email": "staff@example.invalid"}}});
         assert!(
             account(&json!({"userId": "8", "state": "USER_STATE_ACTIVE", "machine": {}})).is_none()
         );

@@ -215,15 +215,15 @@ impl Ledger {
     }
 
     /// The person's own row, without a data role: a session is a row's.
-    pub async fn enroll(&self, subject: &str, email: &str, name: &str) -> sqlx::Result<()> {
+    pub async fn enroll(&self, subject: &str, email: &str) -> sqlx::Result<()> {
+        // Their number for a name: the one name there is stands in Zitadel, and a copy here would differ after a change.
         sqlx::query(
-            "INSERT INTO identity.staff (id, zitadel_subject, email, display_name) VALUES ($1, $2, $3, $4)
+            "INSERT INTO identity.staff (id, zitadel_subject, email, display_name) VALUES ($1, $2, $3, $2)
              ON CONFLICT (zitadel_subject) DO NOTHING",
         )
         .bind(Uuid::now_v7())
         .bind(subject)
         .bind(email)
-        .bind(name)
         .execute(&self.pool)
         .await
         .map(drop)

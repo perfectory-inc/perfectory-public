@@ -24,7 +24,8 @@ const NAMES: usize = 100;
 pub struct StaffAccount {
     /// Their number at the login server.
     user_id: String,
-    name: String,
+    /// The name an administrator wrote. Null until one did.
+    name: Option<String>,
     email: String,
     state: StaffState,
     /// The roles they hold now.
@@ -149,7 +150,7 @@ pub struct StaffName {
     name: String,
 }
 
-/// The names found: a number that is nobody of the staff is not there.
+/// The names found: a number that is nobody of the staff, or that no administrator named yet, is not there.
 #[derive(Serialize, ToSchema)]
 pub struct StaffNames {
     items: Vec<StaffName>,

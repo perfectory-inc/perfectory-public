@@ -109,7 +109,8 @@ pub(crate) enum Change {
 #[derive(Debug, Clone)]
 pub(crate) struct Listed {
     pub user_id: String,
-    pub name: String,
+    /// None until an administrator wrote one.
+    pub name: Option<String>,
     pub email: String,
     pub state: StaffState,
     pub roles: Vec<String>,
@@ -199,7 +200,7 @@ impl StaffAccounts {
         for account in accounts {
             everybody.push(Listed {
                 user_id: account.user_id.clone(),
-                name: self.name(account).await?,
+                name: self.directory.called(&account.user_id).await?,
                 email: account.email.clone(),
                 state: account.state(),
                 roles: account.rights().roles,
@@ -210,12 +211,6 @@ impl StaffAccounts {
         everybody
             .sort_by(|left, right| (&left.name, &left.user_id).cmp(&(&right.name, &right.user_id)));
         Ok(everybody)
-    }
-
-    /// The name an administrator gave the person, or their own while nobody gave one.
-    async fn name(&self, account: &Account) -> Result<String, Refusal> {
-        let given = self.directory.called(&account.user_id).await?;
-        Ok(given.unwrap_or_else(|| account.name.clone()))
     }
 
     /// The one person of `accounts` a change was about, as the console lists them.
@@ -336,7 +331,6 @@ impl StaffAccounts {
         }
         let account = there.cloned().unwrap_or_else(|| Account {
             user_id: new_number(),
-            name: name.clone(),
             email,
             enabled: true,
             can_sign_in: false,
@@ -348,12 +342,12 @@ impl StaffAccounts {
             roles,
         };
         let before = match there {
-            Some(there) => Some(named(&there.rights(), &self.name(there).await?)),
+            Some(there) => Some(self.named_now(there).await?),
             None => None,
         };
         let entry = Entry {
             before,
-            after: Some(named(&asked, &name)),
+            after: Some(named(&asked, Some(&name))),
             ..entry(actor, "staff.invite", "create", &account, &asked, reason)
         };
         self.ledger.append(&entry, Outcome::Requested).await?;
@@ -395,7 +389,7 @@ impl StaffAccounts {
             self.directory.create(user_id, &account.email, name).await?;
         }
         self.directory.call(user_id, name).await?;
-        self.ledger.enroll(user_id, &account.email, name).await?;
+        self.ledger.enroll(user_id, &account.email).await?;
         steps.account = true;
         // The roles first: switched on, the account holds what was chosen now and nothing it held before.
         self.directory.give(account, &asked.roles).await?;
@@ -446,7 +440,13 @@ impl StaffAccounts {
         .await
     }
 
-    /// Gives the person another name: what their tokens and the console call them from then on.
+    /// What the person holds and is called now, as the record keeps it.
+    async fn named_now(&self, account: &Account) -> Result<serde_json::Value, Refusal> {
+        let name = self.directory.called(&account.user_id).await?;
+        Ok(named(&account.rights(), name.as_deref()))
+    }
+
+    /// Gives the person a name, the first or another: what their tokens and the console call them from then on.
     async fn rename(
         &self,
         account: &Account,
@@ -456,8 +456,8 @@ impl StaffAccounts {
     ) -> Result<Done, Refusal> {
         let rights = account.rights();
         let entry = Entry {
-            before: Some(named(&rights, &self.name(account).await?)),
-            after: Some(named(&rights, &name)),
+            before: Some(self.named_now(account).await?),
+            after: Some(named(&rights, Some(&name))),
             ..entry(actor, "staff.name", "modify", account, &rights, reason)
         };
         self.recorded(&entry, async {
@@ -586,7 +586,7 @@ fn entry(
 }
 
 /// `rights` as the record keeps them, with the person's name beside.
-fn named(rights: &Rights, name: &str) -> serde_json::Value {
+fn named(rights: &Rights, name: Option<&str>) -> serde_json::Value {
     let mut told = json!(rights);
     told["name"] = json!(name);
     told

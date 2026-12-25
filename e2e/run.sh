@@ -272,7 +272,7 @@ SELECT string_agg(format('%s %s %s', action, result, rows), E'\n' ORDER BY actio
 SQL
 )"
 echo "$staff_rows"
-for change in 'invite %s 3' 'roles %s 1' 'name %s 1' 'password_link %s 1' 'deactivate %s 1'; do
+for change in 'invite %s 3' 'roles %s 1' 'name %s 2' 'password_link %s 1' 'deactivate %s 1'; do
   for result in requested succeeded; do grep -qxF "staff.${change/\%s/$result}" <<<"$staff_rows"; done
 done
 if grep -q failed <<<"$staff_rows"; then exit 1; fi
