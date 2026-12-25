@@ -18,6 +18,12 @@ const NONE: ConversationMessage[] = [];
 const together = (some: ConversationMessage[], more: ConversationMessage[]) =>
   [...new Map([...some, ...more].map((message) => [message.number, message])).values()].sort((a, b) => a.number - b.number);
 
+/** `messages` without what those of `numbers` said: one already here may have been taken back since. */
+const takenBack = (messages: ConversationMessage[], numbers: number[]) =>
+  messages.map((message) =>
+    message.unsent || !numbers.includes(message.number) ? message : { ...message, text: "", photos: [], visit: null, listing: null, reply_to: null, unsent: true },
+  );
+
 /** One conversation as it goes on: only what is new is asked, every 5 seconds while the tab is seen. */
 export function useTalk(client: DawneerClient, id: string, acts: boolean) {
   const queries = useQueryClient();
@@ -30,7 +36,7 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
       const got = await client.conversationMessages(id, after ? { after } : {});
       const now = held();
       return {
-        messages: together(now?.messages ?? NONE, got.messages),
+        messages: takenBack(together(now?.messages ?? NONE, got.messages), got.unsent),
         listed: got.messages.at(-1)?.number ?? after ?? 0,
         earlier: after ? (now?.earlier ?? false) : got.more,
         otherRead: got.other_read,
@@ -63,6 +69,12 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
     }
   };
 
+  const takeBack = async (number: number) => {
+    await client.takeBackMessage(id, number);
+    queries.setQueryData<Held>(key, (now) => now && { ...now, messages: takenBack(now.messages, [number]) });
+    void queries.invalidateQueries({ queryKey: ["conversations"] });
+  };
+
   const messages = talk.data?.messages ?? NONE;
   const theirs = messages.findLast(({ mine }) => !mine)?.number;
   useEffect(() => {
@@ -84,6 +96,7 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
     idOf: (number: number) => written.get(number) ?? String(number),
     earlier: talk.data?.earlier ? { onLoad: () => earlier.mutate(), failed: earlier.isError } : undefined,
     send: (text: string) => void post({ id: crypto.randomUUID(), text, at: new Date().toISOString(), state: "sending" }),
+    takeBack,
     resend: (which: string) => {
       const one = outgoing.find((other) => other.id === which);
       if (one) void post({ ...one, state: "sending" });

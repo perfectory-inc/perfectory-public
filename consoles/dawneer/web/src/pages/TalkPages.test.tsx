@@ -140,6 +140,52 @@ it("shows no conversation until the member agrees again, and no field in a close
   expect(screen.queryByRole("textbox")).toBeNull();
 });
 
+it("takes back one's own message of the last day after asking, and shows what others took back since", async () => {
+  const now = new Date().toISOString();
+  const conversationMessages = vi
+    .fn()
+    .mockResolvedValueOnce(
+      page([
+        { ...message(1, "합성: 계좌를 보냈어요"), photos: [{ photo_id: id(80), width: 1200, height: 900 }] },
+        { ...message(2, "합성: 동료의 글", true), by_me: false, sent_at: now },
+        message(3, "합성: 어제보다 앞의 글", true),
+        { ...message(4, "합성: 잘못 보낸 글", true), sent_at: now },
+      ]),
+    )
+    .mockResolvedValue(page([], { unsent: [1] }));
+  const takeBackMessage = vi.fn(async () => {});
+  const conversationPhoto = (_: string, photo: string, size: string) => `/${photo}/${size}`;
+  const { user, again } = talk({ conversationMessages, takeBackMessage, conversationPhoto });
+  const photo = await screen.findByRole("button", { name: "사진 크게 보기" });
+  expect(photo.querySelector("img")?.getAttribute("src")).toBe(`/${id(80)}/small`);
+  await again();
+  await waitFor(() => expect(log()).not.toContain("계좌를 보냈어요"));
+  expect(log()).toContain("지운 글이에요");
+  expect(screen.queryByRole("button", { name: "사진 크게 보기" })).toBeNull();
+  // Only the last of the four may be taken back.
+  await user.click(screen.getByRole("button", { name: /이 글에서 할 일/ }));
+  await user.click(await screen.findByRole("menuitem", { name: "지우기" }));
+  await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "지우기" }));
+  await waitFor(() => expect(log()).not.toContain("잘못 보낸 글"));
+  expect(takeBackMessage).toHaveBeenCalledExactlyOnceWith(id(70), 4);
+  expect(log()).toContain("동료의 글");
+});
+
+it("offers nobody who only watches to take a message back, and says in words a message with none of its own", async () => {
+  const visit = { number: 1, starts_at: "2026-12-28T05:00:00Z" };
+  const conversationMessages = async () =>
+    page([
+      { ...message(1, "합성: 정문 앞", true), sent_at: new Date().toISOString(), visit: { ...visit, step: "proposed" } },
+      { ...message(2, ""), visit: { ...visit, step: "agreed" } },
+      { ...message(3, ""), listing: { listing_id: id(2), address: null, category: "factory", photo: null, published: false } },
+    ]);
+  talk({ conversationMessages }, false);
+  await waitFor(() => expect(log()).toContain("방문 약속 제안: 2026. 12. 28. 오후 2:00 · 합성: 정문 앞"));
+  expect(log()).toContain("방문 약속 수락: 2026. 12. 28. 오후 2:00");
+  expect(log()).toContain("매물: 주소 모름 공장");
+  expect(screen.queryByRole("button", { name: /이 글에서 할 일/ })).toBeNull();
+});
+
 it("lists the conversations by who and what, and asks for the unread ones", async () => {
   const request = { request_id: id(41), number: 1041, purpose: "own_use" } as unknown as Conversation["request"];
   const conversations = vi.fn(async () => ({

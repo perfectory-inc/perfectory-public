@@ -83,6 +83,8 @@ const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 	conversationMessages: (c) => c.conversationMessages(ID, {}),
 	sendMessage: (c) => c.sendMessage(ID, ID, "x"),
 	readConversation: (c) => c.readConversation(ID, 1),
+	takeBackMessage: (c) => c.takeBackMessage(ID, 1),
+	conversationPhoto: (c) => c.conversationPhoto(ID, ID, "small"),
 	talkReports: (c) => c.talkReports(),
 	talkReport: (c) => c.talkReport(ID),
 	talkReportPhoto: (c) => c.talkReportPhoto(ID, ID, "small"),
