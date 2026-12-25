@@ -30,7 +30,7 @@ pub struct Row {
     pub other_kind: ConversationWith,
     /// What it is called.
     pub other_name: Option<String>,
-    /// When who answered for it left it, since the conversation began.
+    /// When who answered for it left it or gave the listing to another, since the conversation began.
     pub other_changed_at: Option<DateTime<Utc>>,
     /// Up to which number it read.
     pub other_read: i32,
@@ -85,14 +85,16 @@ fn row(reader: Reader<'_>) -> String {
             CASE WHEN g.kind = 'brokerage' THEN g.name \
                  ELSE (SELECT a.name FROM member.alias a \
                         WHERE a.organization_id = o.organization_id OR a.member_id = o.member_id) END AS other_name, \
-            (SELECT p.left_at FROM ( \
+            greatest((SELECT p.left_at FROM ( \
                 SELECT coalesce(w.left_at, CASE WHEN NOT v.active THEN v.recorded_at END) AS left_at, v.role \
                   FROM member.membership_version v JOIN member.member w USING (member_id) \
                  WHERE v.organization_id = o.organization_id AND v.member_id = CASE s.side \
-                     WHEN 'seeker' THEN (SELECT l.owner_member_id FROM listing.listing_of l WHERE l.listing_id = c.listing_id) \
+                     WHEN 'seeker' THEN (SELECT a.member_id FROM listing.put_in_charge a WHERE a.listing_id = c.listing_id) \
                      ELSE c.seeker_member_id END \
                  ORDER BY v.version DESC LIMIT 1) p \
-              WHERE p.left_at > c.created_at AND (g.kind = 'business' OR p.role <> 'assistant')) AS other_changed_at, \
+              WHERE p.left_at > c.created_at AND (g.kind = 'business' OR p.role <> 'assistant')), \
+                CASE s.side WHEN 'seeker' THEN (SELECT a.given_at FROM listing.put_in_charge a \
+                    WHERE a.listing_id = c.listing_id AND a.given_at > c.created_at) END) AS other_changed_at, \
             CASE s.side WHEN 'seeker' THEN c.holder_read ELSE c.seeker_read END AS other_read, \
             (SELECT count(*) FROM member.conversation_message m WHERE m.conversation_id = c.conversation_id AND m.side <> s.side \
                 AND m.number > CASE s.side WHEN 'seeker' THEN c.seeker_read ELSE c.holder_read END) AS unread, \
