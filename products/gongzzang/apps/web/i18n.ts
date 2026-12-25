@@ -5,7 +5,6 @@ export default getRequestConfig(async () => {
   const [common, ...parts] = await Promise.all([
     import("./lib/i18n/ko.json"),
     import("./lib/i18n/messages/business.ko.json"),
-    import("./lib/i18n/messages/error.ko.json"),
     import("./lib/i18n/messages/find.ko.json"),
     import("./lib/i18n/messages/frame.ko.json"),
     import("./lib/i18n/messages/gate.ko.json"),
