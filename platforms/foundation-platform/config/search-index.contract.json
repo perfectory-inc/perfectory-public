@@ -105,7 +105,8 @@
       "place_id",
       "complex_id",
       "aliases",
-      "_geo"
+      "_geo",
+      "register"
     ],
     "typoTolerance": {
       "minWordSizeForTypos": {

@@ -440,6 +440,15 @@ export interface components {
             /** @description By year, the oldest first; a year without a deal is left out, and the last is still going on. */
             years: components["schemas"]["DealYear"][];
         };
+        /** @description A factory as its register writes it. */
+        FactoryRegister: {
+            /** @description Its address, as written. */
+            address?: string | null;
+            /** @description The industrial complex it names. */
+            complex_name?: string | null;
+            /** @description What it makes. */
+            products?: string | null;
+        };
         /** @description What one code stands for today. */
         FoundRegion: {
             /** @description The code as asked for. */
@@ -503,6 +512,7 @@ export interface components {
             name_id: string;
             /** @description The place it names. */
             place_id?: string | null;
+            register?: null | components["schemas"]["FactoryRegister"];
             /** @description Its 시도 code. */
             sido?: string | null;
             /** @description Its 시군구 code. */

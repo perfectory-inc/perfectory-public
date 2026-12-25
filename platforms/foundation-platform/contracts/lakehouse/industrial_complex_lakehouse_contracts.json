@@ -8920,6 +8920,11 @@
           "required": false
         },
         {
+          "name": "register_json",
+          "logical_type": "string",
+          "required": false
+        },
+        {
           "name": "source_snapshot_id",
           "logical_type": "string",
           "required": true

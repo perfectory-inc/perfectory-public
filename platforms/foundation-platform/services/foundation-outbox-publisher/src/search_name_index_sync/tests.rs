@@ -517,7 +517,10 @@ fn a_sync_reads_upserts_and_removals_by_the_contract() -> anyhow::Result<()> {
            ('region:9900000000', 'region', '가상특별자치도', '가상특별자치도', '[\"가상도\"]', 'ㄱㅅ', '97', NULL, \
             '9900000000', NULL, NULL, NULL, NULL, 2, NULL), \
            ('region:9999900000', 'region', '새시', '가상특별자치도 새시', '[\"헌군\"]', 'ㅅㅅ', '97', '99999', \
-            '9999900000', NULL, NULL, NULL, NULL, 2, NULL);",
+            '9999900000', NULL, NULL, NULL, NULL, 2, NULL); \
+         ALTER TABLE search_versions ADD COLUMN register_json VARCHAR; \
+         INSERT INTO search_versions (name_id, kind, name, display_name, aliases_json, chosung, version_seq, register_json) \
+           VALUES ('factory::다라공업::', 'factory', '다라공업', '다라공업', '[]', 'ㄷㄹㄱㅇ', 2, '{\"products\":\"나사\"}');",
     )?;
     let said = said_regions(&connection, &index_contract()?)?;
     let of = |word: &str| said.get(word).map(|names| names.join(" "));
@@ -536,6 +539,11 @@ fn a_sync_reads_upserts_and_removals_by_the_contract() -> anyhow::Result<()> {
     let whole = current_rows(&connection, "gold.search_name", &in_scope)?;
     assert_eq!(whole.len(), 1);
     assert!(whole[0].geo.is_some());
+    let unplaced = current_rows(&connection, "gold.search_name", "kind = 'factory'")?;
+    assert_eq!(
+        unplaced[0].register,
+        Some(serde_json::json!({ "products": "나사" }))
+    );
     Ok(())
 }
 

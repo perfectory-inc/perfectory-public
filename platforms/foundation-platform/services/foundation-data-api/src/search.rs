@@ -83,6 +83,19 @@ pub struct NameHit {
     pub lat: Option<f64>,
     /// Where it is.
     pub lon: Option<f64>,
+    /// What the factory register says of a factory whose parcel was not found: it has no place and no point.
+    pub register: Option<FactoryRegister>,
+}
+
+/// A factory as its register writes it.
+#[derive(Debug, Serialize, Deserialize, ToSchema)]
+pub struct FactoryRegister {
+    /// Its address, as written.
+    pub address: Option<String>,
+    /// The industrial complex it names.
+    pub complex_name: Option<String>,
+    /// What it makes.
+    pub products: Option<String>,
 }
 
 /// How the typed words name a lot's dong or an address's road.
@@ -142,6 +155,8 @@ struct NameDocument {
     complex_id: Option<String>,
     #[serde(rename = "_geo")]
     geo: Option<Geo>,
+    #[serde(default)]
+    register: Option<FactoryRegister>,
     /// The former names a region is found by.
     #[serde(default)]
     aliases: Vec<String>,
@@ -166,6 +181,7 @@ impl From<NameDocument> for NameHit {
             complex_id: document.complex_id,
             lat: document.geo.as_ref().map(|geo| geo.lat),
             lon: document.geo.as_ref().map(|geo| geo.lng),
+            register: document.register,
         }
     }
 }

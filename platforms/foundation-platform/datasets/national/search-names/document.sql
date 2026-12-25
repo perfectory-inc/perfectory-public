@@ -68,6 +68,13 @@ WITH dong_points AS (
   )
   WHERE coalesce(trim(r.company_name), '') <> ''
   GROUP BY 1, 2
+), unplaced AS (
+  -- 땅을 못 찾은 공장도 등록부에 적힌 그대로 찾는다. 자리는 짐작하지 않는다. 순번은 파일마다 달라 열쇠가 못 된다.
+  SELECT trim(company_name) AS name, factory_address_raw AS address, complex_name,
+         string_agg(DISTINCT products, ', ' ORDER BY products) AS products
+  FROM register
+  WHERE pnu IS NULL AND coalesce(trim(company_name), '') <> ''
+  GROUP BY ALL
 ), found AS (
   -- 사람들은 산업단지를 공단이나 산단으로도 부른다(남동국가산업단지 → 남동공단, 남동산단).
   SELECT 'complex:' || c.complex_id AS name_id, 'complex' AS kind, c.name, c.name AS display_name,
@@ -76,13 +83,13 @@ WITH dong_points AS (
                             regexp_replace(c.name, '(국가|일반|도시첨단)?산업단지$', '산단')]
                       ELSE CAST([] AS VARCHAR[]) END)::VARCHAR AS aliases_json,
          c.sido_code AS sido, c.sigungu_code AS sigungu, NULL AS legal_dong_code,
-         NULL AS place_id, c.complex_id, c.lon, c.lat
+         NULL AS place_id, c.complex_id, c.lon, c.lat, NULL AS register_json
   FROM complexes c
   WHERE coalesce(trim(c.name), '') <> ''
   UNION ALL
   SELECT 'region:' || r.code, 'region', r.name, r.full_name, coalesce(f.aliases_json, '[]'),
          left(r.code, 2), CASE WHEN r.level <> 'sido' THEN left(r.code, 5) END, r.code,
-         NULL, NULL, p.lon, p.lat
+         NULL, NULL, p.lon, p.lat, NULL
   FROM regions r
   LEFT JOIN former_names f ON f.code = r.code
   -- 리는 경계가 없어 읍면동의 가운데를 쓴다.
@@ -90,13 +97,19 @@ WITH dong_points AS (
   WHERE coalesce(r.name, '') <> ''
   UNION ALL
   SELECT 'factory:' || pnu || ':' || name, 'factory', name, name || coalesce(' · ' || complex_name, ''), '[]',
-         left(pnu, 2), left(pnu, 5), left(pnu, 10), place_id, NULL, NULL, NULL
+         left(pnu, 2), left(pnu, 5), left(pnu, 10), place_id, NULL, NULL, NULL, NULL
   FROM companies
+  UNION ALL
+  SELECT concat_ws(':', 'factory:', name, coalesce(address, ''), coalesce(complex_name, '')), 'factory', name,
+         name || coalesce(' · ' || coalesce(address, complex_name), ''), '[]',
+         NULL, NULL, NULL, NULL, NULL, NULL, NULL,
+         to_json({address: address, complex_name: complex_name, products: products})::VARCHAR
+  FROM unplaced
   UNION ALL
   -- 도로는 한 시군구에서 이름 하나다. 건물번호는 검색 서비스의 사본에 있다. 자리는 시군구의 가운데다.
   SELECT 'road:' || r.sigungu_code || ':' || r.road_name, 'road', r.road_name,
          coalesce(d.full_name || ' ', '') || r.road_name, '[]',
-         left(r.sigungu_code, 2), r.sigungu_code, NULL, NULL, NULL, p.lon, p.lat
+         left(r.sigungu_code, 2), r.sigungu_code, NULL, NULL, NULL, p.lon, p.lat, NULL
   FROM (SELECT DISTINCT sigungu_code, road_name FROM roads WHERE road_name <> '') r
   LEFT JOIN regions d ON d.level = 'sigungu' AND d.code = r.sigungu_code || '00000'
   LEFT JOIN centres p ON p.code = r.sigungu_code || '00000'
@@ -109,5 +122,7 @@ SELECT name_id, kind, name, display_name, aliases_json,
               WHEN c = ' ' THEN ' ' ELSE '' END), '') AS chosung,
        sido, sigungu, legal_dong_code, place_id, complex_id,
        -- 가운데 점의 끝자리는 계산할 때마다 흔들린다: 10cm 까지만 적는다.
-       round(lon, 6) AS lon, round(lat, 6) AS lat
+       round(lon, 6) AS lon, round(lat, 6) AS lat,
+       -- 땅을 못 찾은 공장에 등록부가 적은 것: 주소, 단지, 생산품.
+       register_json
 FROM found

@@ -32,6 +32,8 @@ const SEARCH_NAME_COLUMNS: &[LakehouseColumn] = &[
     column("complex_id", "string", false),
     column("lon", "double", false),
     column("lat", "double", false),
+    // What the register says of a factory no parcel was found for; no other name has it.
+    column("register_json", "string", false),
     column("source_snapshot_id", "string", true),
     column("published_at_utc", "timestamp", true),
     column("row_digest", "string", true),

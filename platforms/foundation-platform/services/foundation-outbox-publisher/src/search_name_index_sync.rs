@@ -323,6 +323,8 @@ struct NameDocument {
     complex_id: Option<String>,
     #[serde(rename = "_geo", skip_serializing_if = "Option::is_none")]
     geo: Option<Geo>,
+    /// The register's words of a factory without a parcel.
+    register: Option<Value>,
 }
 
 /// A point as the engine's geosearch reads it.
@@ -384,7 +386,7 @@ fn current_rows(
     let mut statement = connection.prepare(&current_sql(
         table,
         "name_id, kind, name, display_name, aliases_json, chosung, sido, sigungu, \
-         legal_dong_code, place_id, complex_id, lon, lat",
+         legal_dong_code, place_id, complex_id, lon, lat, register_json",
         filter,
     )?)?;
     let rows = statement.query_map([], |row| {
@@ -402,6 +404,7 @@ fn current_rows(
             row.get::<_, Option<String>>(10)?,
             row.get::<_, Option<f64>>(11)?,
             row.get::<_, Option<f64>>(12)?,
+            row.get::<_, Option<String>>(13)?,
         ))
     })?;
     let mut documents = Vec::new();
@@ -420,6 +423,7 @@ fn current_rows(
             complex,
             lon,
             lat,
+            register,
         ) = row?;
         let aliases: Vec<String> = serde_json::from_str(&aliases)
             .with_context(|| format!("{name_id}: aliases_json is not a list of words"))?;
@@ -437,6 +441,9 @@ fn current_rows(
             legal_dong_code: dong,
             place_id: place,
             complex_id: complex,
+            register: register
+                .map(|register| serde_json::from_str(&register))
+                .transpose()?,
         });
     }
     Ok(documents)
