@@ -540,9 +540,14 @@ export interface components {
             nearest: components["schemas"]["NearestFacility"][];
             /**
              * Format: int64
-             * @description The stores (상가) in the H3 cells of resolution 9 within two rings of the parcel's: about 2 km² around it.
+             * @description The stores (상가) within `store_reach_m` of the parcel's point.
              */
             store_count?: number | null;
+            /**
+             * Format: int32
+             * @description How far from the parcel's point the stores are counted, in metres.
+             */
+            store_reach_m: number;
         };
         /** @description The facility of one kind nearest to the parcel. */
         NearestFacility: {
