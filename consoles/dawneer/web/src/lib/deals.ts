@@ -145,6 +145,17 @@ export function cardHoists({ hoists }: DealCard): string {
     .join(", ");
 }
 
+/** The days of a contract, its first and its last. */
+export const runs = ({ starts_on, ends_on }: { starts_on: string; ends_on: string }): string =>
+  `${formatDay(starts_on)}부터 ${formatDay(ends_on)}까지`;
+
+/** How long a contract still runs, as Seoul counts days: "9일", or "오늘까지". */
+export function daysLeft(endsOn: string, now: Date = new Date()): string {
+  const days = (Date.parse(endsOn) - Date.parse(koreaToday(now))) / 86_400_000;
+  if (days === 0) return "오늘까지";
+  return days > 0 ? `${days}일` : "지남";
+}
+
 /** The days, as Seoul counts them, since `at`: "2일", or "오늘". */
 export function waited(at: string, now: Date = new Date()): string {
   const days = (Date.parse(koreaToday(now)) - Date.parse(koreaToday(new Date(at)))) / 86_400_000;
@@ -183,7 +194,7 @@ function whatText(
     case "listed":
       return `맡은 곳을 매물로 올렸습니다${which}`;
     case "contracted":
-      return `매수자와 중개 계약을 했습니다${said.starts_on && said.ends_on ? ` · ${formatDay(said.starts_on)}부터 ${formatDay(said.ends_on)}까지` : ""}`;
+      return `매수자와 중개 계약을 했습니다${said.starts_on && said.ends_on ? ` · ${runs({ starts_on: said.starts_on, ends_on: said.ends_on })}` : ""}`;
     case "sale_signed":
       return `매매 계약을 했습니다${which}${said.settle_on ? ` · 잔금 ${formatDay(said.settle_on)}` : ""}`;
     case "sale_broken":
@@ -238,13 +249,22 @@ const REASON: Record<string, string> = {
   version_changed: "그 사이에 의뢰가 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 누르세요.",
 };
 
+/** What the listing service refuses an act on a listing for: the version is the listing's, not the request's. */
+export const LISTING_REASON: Record<string, string> = {
+  version_changed: "그 사이에 매물이 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 누르세요.",
+  not_published: "지금 나와 있는 매물만 맡을 수 있습니다. 매도자가 고치는 중이거나 검토를 기다리면 그 일을 먼저 끝내 달라고 하세요.",
+  request_ended: "끝났거나 회원이 다시 동의해야 하는 의뢰입니다.",
+  not_the_sellers: "의뢰한 회원이 지금 이 매물을 담당하지 않습니다. 매물의 담당이 바뀌었는지 회원에게 확인하세요.",
+  bad_contract: "시작하는 날은 오늘이나 그 전, 끝나는 날은 오늘이나 그 뒤여야 합니다.",
+};
+
 /** What a refused look or act on a request means to staff; `here` says it for one act where the common words mislead. */
 export function dealRefusal(error: Error, here: Record<string, string> = {}): string {
   if (!(error instanceof ApiError)) return "서버에 닿지 못했습니다. 잠시 뒤 다시 하세요.";
   const why = here[error.reason ?? ""] ?? REASON[error.reason ?? ""];
   if (why) return why;
   if (error.status === 403) return "의뢰 담당만 할 수 있습니다. 관리자에게 권한을 받아 주세요.";
-  if (error.status === 404) return "없는 의뢰입니다.";
+  if (error.status === 404) return error.reason === "no_such_listing" ? "없는 매물입니다." : "없는 의뢰입니다.";
   if (error.status === 422) return "적은 글이 너무 길거나 날짜가 맞지 않습니다.";
   return "서버가 답하지 않았습니다. 잠시 뒤 다시 하세요.";
 }

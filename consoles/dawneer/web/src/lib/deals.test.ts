@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import { ApiError } from "../api/client";
-import { dealRefusal, offers, stepText, waited, wanted } from "./deals";
+import { daysLeft, dealRefusal, offers, stepText, waited, wanted } from "./deals";
 
 const ANYTHING = {
   regions: [],
@@ -47,6 +47,11 @@ it("counts the days waited as Seoul does", () => {
   const now = new Date("2026-12-24T16:00:00Z"); // 12월 25일 01시
   expect(waited("2026-12-24T14:59:00Z", now)).toBe("1일");
   expect(waited("2026-12-24T15:01:00Z", now)).toBe("오늘");
+});
+
+it("counts the days a contract still runs, its last day among them", () => {
+  const now = new Date("2026-12-24T15:30:00Z"); // already the 25th in Seoul
+  expect(["2026-12-26", "2026-12-25", "2026-12-24"].map((day) => daysLeft(day, now))).toEqual(["1일", "오늘까지", "지남"]);
 });
 
 it("says who did what", () => {

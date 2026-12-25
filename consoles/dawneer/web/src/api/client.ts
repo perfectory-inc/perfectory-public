@@ -106,6 +106,8 @@ export type FieldRead = MemberComponents["schemas"]["FieldRead"];
 export type DealRow = MemberComponents["schemas"]["StaffDealRow"];
 export type Deal = MemberComponents["schemas"]["StaffDealRequest"];
 export type DealConditions = MemberComponents["schemas"]["DealConditions"];
+/** A listing the brokerage holds under a contract, and until when. */
+export type HeldListing = MemberComponents["schemas"]["ListingUnderContract"];
 export type DealCard = MemberComponents["schemas"]["DealListingCard"];
 export type DealStep = MemberComponents["schemas"]["DealStep"];
 export type DealWork = MemberComponents["schemas"]["DealWork"];
@@ -122,46 +124,14 @@ type Page<Item> = { items: Item[]; next_page_token?: string | null };
 /** What a code asked for stands for today. */
 export type FoundRegion = DataComponents["schemas"]["FoundRegion"];
 
+type StaffSchemas = IdentityComponents["schemas"];
 /** A role of the platform's project, with the name staff know it by. */
-export interface StaffRole {
-	key: string;
-	display: string;
-}
+export type StaffRole = StaffSchemas["StaffRole"];
 /** A staff member's account at the issuer and the roles it holds now. */
-export interface StaffAccount {
-	user_id: string;
-	/** What an administrator wrote; null until one has. */
-	name: string | null;
-	email: string;
-	/** `invited`: no password set yet; `inactive`: let go. */
-	state: "active" | "invited" | "inactive";
-	roles: string[];
-	/** What a change of roles was decided on; the server refuses it once the roles are others. */
-	revision: string;
-	/** The only administrator left: neither the role nor the account may go. */
-	last_admin: boolean;
-}
-export interface StaffAccounts {
-	roles: StaffRole[];
-	items: StaffAccount[];
-}
+export type StaffAccount = StaffSchemas["StaffAccount"];
 /** What inviting is made of, each done or not; asking again does what is not. */
-export type InviteSteps = Record<
-	"account" | "console_access" | "roles",
-	"done" | "failed"
->;
-export interface StaffInvited {
-	account: StaffAccount;
-	steps: InviteSteps;
-	/** Given in this answer alone; null when the person has a password already, or when no link could be made. */
-	invite_link: string | null;
-	invite_expires_at: string | null;
-}
-/** A link that sets a new password, given once. */
-export interface PasswordLink {
-	link: string;
-	expires_at: string;
-}
+export type InviteSteps = StaffSchemas["InviteSteps"];
+export type StaffInvited = StaffSchemas["InviteStaffResponse"];
 
 /**
  * The parts of `GET /catalog/v1/pipeline-graph` this console reads. The document has no OpenAPI
@@ -809,6 +779,41 @@ export class DawneerClient {
 		);
 	}
 
+	/** The listings the brokerage holds under a contract, the nearest end first. */
+	heldListings(after?: string): Promise<Page<HeldListing>> {
+		return this.call(
+			withQuery("staff/listings-under-contract", { page_token: after }),
+			{},
+			"member",
+		);
+	}
+
+	/** Passes a seller's listing to the brokerage for the days of their contract, or writes those days again. */
+	entrustListing(
+		listingId: string,
+		version: number,
+		contract: ListingSchemas["NewContract"],
+	): Promise<unknown> {
+		return this.call(
+			`staff/listings/${encodeURIComponent(listingId)}/entrust`,
+			{
+				method: "POST",
+				body: JSON.stringify(contract),
+				headers: { "if-match": `"${version}"` },
+			},
+			"listing",
+		);
+	}
+
+	/** Gives a held listing back to its seller before the contract ends. */
+	releaseListing(listingId: string, version: number): Promise<unknown> {
+		return this.call(
+			`staff/listings/${encodeURIComponent(listingId)}/release`,
+			{ method: "POST", headers: { "if-match": `"${version}"` } },
+			"listing",
+		);
+	}
+
 	/** The brokerage's conversations in which something was written, the newest first. Every look goes on the audit record. */
 	conversations(filter: {
 		unread?: boolean;
@@ -951,7 +956,7 @@ export class DawneerClient {
 	}
 
 	/** Every staff member's account, and the roles there are. */
-	staffAccounts(): Promise<StaffAccounts> {
+	staffAccounts(): Promise<StaffSchemas["StaffAccounts"]> {
 		return this.call("staff-accounts", {}, "identity");
 	}
 
@@ -1004,7 +1009,7 @@ export class DawneerClient {
 	}
 
 	/** Makes a link with which a staff member sets a new password; it signs them out. */
-	staffPasswordLink(userId: string, reason: string): Promise<PasswordLink> {
+	staffPasswordLink(userId: string, reason: string): Promise<StaffSchemas["PasswordLinkResponse"]> {
 		return this.call(
 			`staff-accounts/${encodeURIComponent(userId)}/password-link`,
 			{ method: "POST", body: JSON.stringify(oneLined({ reason })) },

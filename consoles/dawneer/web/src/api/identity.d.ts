@@ -36,6 +36,134 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/identity/v1/staff-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["list"];
+        put?: never;
+        post: operations["invite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/v1/staff-accounts/{user_id}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["deactivate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/v1/staff-accounts/{user_id}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["rename"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/v1/staff-accounts/{user_id}/password-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["password_link"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/v1/staff-accounts/{user_id}/roles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["change_roles"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/v1/staff-audit-events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["since"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/v1/staff-names": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["names"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/identity/v1/staff/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["password"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/identity/v1/staff/sessions/revoke": {
         parameters: {
             query?: never;
@@ -141,6 +269,12 @@ export interface components {
             /** @description Role code to grant to the staff principal named in the route. */
             role_code: string;
         };
+        /** @description The roles a person is to hold, and why. */
+        ChangeStaffRolesRequest: {
+            reason: string;
+            revision: string;
+            roles: string[];
+        };
         /**
          * @description Whether a request ties an account to the staff principal or ends the tie.
          * @enum {string}
@@ -149,6 +283,34 @@ export interface components {
         /** @description Safe health response without configuration details. */
         HealthResponse: {
             status: string;
+        };
+        /** @description Whom to let in, as what and why. */
+        InviteStaffRequest: {
+            email: string;
+            name: string;
+            reason: string;
+            roles: string[];
+        };
+        /** @description What an invitation made. */
+        InviteStaffResponse: {
+            account: components["schemas"]["StaffAccount"];
+            /** Format: date-time */
+            invite_expires_at?: string | null;
+            /** @description The link they set their password with: here once and nowhere again. Null when they have a password. */
+            invite_link?: string | null;
+            steps: components["schemas"]["InviteSteps"];
+        };
+        /** @description The steps of an invitation. */
+        InviteSteps: {
+            account: components["schemas"]["StepResult"];
+            console_access: components["schemas"]["StepResult"];
+            roles: components["schemas"]["StepResult"];
+        };
+        /** @description A link to a new password: here once and nowhere again. */
+        PasswordLinkResponse: {
+            /** Format: date-time */
+            expires_at: string;
+            link: string;
         };
         /**
          * @description Request body for evaluating a resource action against the bearer principal.
@@ -192,11 +354,70 @@ export interface components {
             status: string;
             verifier_configuration: string;
         };
+        /** @description What a person is called, and why. */
+        RenameStaffRequest: {
+            name: string;
+            reason: string;
+        };
         /**
          * @description Authorization decision returned by Identity Platform.
          * @enum {string}
          */
         ResourceAction: "allow" | "deny";
+        /** @description One person of the staff. */
+        StaffAccount: {
+            email: string;
+            /** @description Nobody else could do what they alone may do, so they are not let out. */
+            last_admin: boolean;
+            /** @description The name an administrator wrote. Null until one did. */
+            name?: string | null;
+            /** @description What a change of these roles is decided on: sent back with it, and refused when it is no longer so. */
+            revision: string;
+            /** @description The roles they hold now. */
+            roles: string[];
+            state: components["schemas"]["StaffState"];
+            /** @description Their number at the login server. */
+            user_id: string;
+        };
+        /** @description Everybody of the staff, and the roles there are. */
+        StaffAccounts: {
+            items: components["schemas"]["StaffAccount"][];
+            roles: components["schemas"]["StaffRole"][];
+        };
+        /** @description One row of the record, in the words of the platform's audit events. A person is a number here. */
+        StaffAuditEvent: {
+            action: string;
+            /** @description `staff` or `system`. */
+            actor_kind: string;
+            /** Format: uuid */
+            actor_staff_id?: string | null;
+            actor_subject?: string | null;
+            after?: Record<string, never> | null;
+            before?: Record<string, never> | null;
+            /** Format: uuid */
+            change_id: string;
+            error?: string | null;
+            /** Format: uuid */
+            event_id: string;
+            object_id: string;
+            object_type: string;
+            /** Format: date-time */
+            occurred_at: string;
+            operation: string;
+            reason?: string | null;
+            /** @description `requested`, `succeeded` or `failed`. */
+            result: string;
+        };
+        /** @description Rows of the record, the oldest first. A whole page is followed by another from its last row's time on. */
+        StaffAuditEvents: {
+            items: components["schemas"]["StaffAuditEvent"][];
+            /** @description Whether there are rows after these. */
+            more: boolean;
+        };
+        /** @description Why it is done. */
+        StaffChangeReason: {
+            reason: string;
+        };
         /**
          * @description Request body for linking or unlinking a source's account to the staff principal in the route.
          *
@@ -237,6 +458,30 @@ export interface components {
              */
             valid_to?: string | null;
         };
+        /** @description One person's name. */
+        StaffName: {
+            name: string;
+            user_id: string;
+        };
+        /** @description The names found: a number that is nobody of the staff, or that no administrator named yet, is not there. */
+        StaffNames: {
+            items: components["schemas"]["StaffName"][];
+        };
+        /** @description When the caller's own password was last set. A console session signed in before it is over. */
+        StaffPassword: {
+            /**
+             * Format: date-time
+             * @description Null when none was ever set.
+             */
+            changed_at: string | null;
+        };
+        /** @description A role a staff member may hold and what the console calls it. */
+        StaffRole: {
+            /** @description What the console shows. */
+            display: string;
+            /** @description The role, as the staff login names it. */
+            key: string;
+        };
         /** @description Response describing a role assignment made by Identity Platform. */
         StaffRoleResponse: {
             /**
@@ -251,6 +496,16 @@ export interface components {
             /** @description Granted role code. */
             role_code: string;
         };
+        /**
+         * @description Where a person stands.
+         * @enum {string}
+         */
+        StaffState: "active" | "invited" | "inactive";
+        /**
+         * @description Whether a step of an invitation is done.
+         * @enum {string}
+         */
+        StepResult: "done" | "failed";
         /** @description Response returned after Identity verifies the bearer credential for a staff principal. */
         VerifyStaffSessionResponse: {
             /** @description Staff display name supplied by the identity provider. */
@@ -338,6 +593,584 @@ export interface operations {
             };
             /** @description Opaque internal failure */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    list: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Everybody of the staff and the roles there are */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffAccounts"];
+                };
+            };
+            /** @description Credential is invalid, expired, or revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not a working administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The login server or the record did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    invite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteStaffRequest"];
+            };
+        };
+        responses: {
+            /** @description Let in, or by half: `steps` says which */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteStaffResponse"];
+                };
+            };
+            /** @description An address, a name, a role or a reason that cannot be */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Credential is invalid, expired, or revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not a working administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description `already_active`: they work here */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The login server or the record did not answer: nobody was let in */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    deactivate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Their number at the login server */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffChangeReason"];
+            };
+        };
+        responses: {
+            /** @description Every door is shut to them */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffAccount"];
+                };
+            };
+            /** @description A reason that cannot be */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Credential is invalid, expired, or revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not a working administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Nobody of the staff */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description `last_admin`: nobody else could do what they may */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Perhaps by half: asked again, it does the rest */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    rename: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Their number at the login server */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RenameStaffRequest"];
+            };
+        };
+        responses: {
+            /** @description They are called this, in the tokens they are given from now on too */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffAccount"];
+                };
+            };
+            /** @description A name or a reason that cannot be */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Credential is invalid, expired, or revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not a working administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Nobody of the staff */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The login server or the record did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    password_link: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Their number at the login server */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffChangeReason"];
+            };
+        };
+        responses: {
+            /** @description The link they set a new password with; an earlier one is dead */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasswordLinkResponse"];
+                };
+            };
+            /** @description A reason that cannot be */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Credential is invalid, expired, or revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not a working administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Nobody of the staff */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description `not_active`: they are invited instead */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The login server or the record did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    change_roles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Their number at the login server */
+                user_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeStaffRolesRequest"];
+            };
+        };
+        responses: {
+            /** @description They hold exactly these roles */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffAccount"];
+                };
+            };
+            /** @description A role or a reason that cannot be */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Credential is invalid, expired, or revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not a working administrator */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Nobody of the staff */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description `changed`, `last_admin` or `not_active` */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The login server or the record did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    since: {
+        parameters: {
+            query: {
+                /** @description Rows of this moment and after it, the oldest first. */
+                since: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rows of the record. Its one reader is the audit chain's importer, by its own secret */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffAuditEvents"];
+                };
+            };
+            /** @description No moment */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Not the chain's importer */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Opaque internal failure */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    names: {
+        parameters: {
+            query: {
+                /** @description Staff numbers, by commas: 100 at most. */
+                ids: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The names, of those let out too */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffNames"];
+                };
+            };
+            /** @description No number, one that is none, or more than 100 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description Credential is invalid, expired, or revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The login server did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+        };
+    };
+    password: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description When the caller's own password was last set */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffPassword"];
+                };
+            };
+            /** @description Credential is invalid, expired, or revoked */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The caller is nobody of the staff */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"];
+                };
+            };
+            /** @description The login server did not answer */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };

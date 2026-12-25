@@ -5,23 +5,93 @@ import { useState } from "react";
 
 import type { Deal, DealClosing, SessionInfo } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { cardTitle, CLOSING, dealRefusal, dealStatus, listingIn, NOT_SHOWN } from "../lib/deals";
-import type { RecordWork } from "../lib/useDeal";
+import { cardTitle, CLOSING, dealRefusal, dealStatus, LISTING_REASON, listingIn, NOT_SHOWN, runs } from "../lib/deals";
+import type { EntrustListing, RecordWork } from "../lib/useDeal";
 import { Section } from "./Section";
 
 type Acts = { deal: Deal; record: RecordWork };
 
 /** What is signed for a request, and how it ends. Only for who acts on it. */
-export function DealContract({ deal, record }: Acts) {
+export function DealContract({ deal, record, entrust }: Acts & { entrust: EntrustListing }) {
   if (deal.status === "settling") return <Sale deal={deal} record={record} />;
+  const { contract } = deal;
+  const may = deal.listing_version !== null && !deal.must_agree_again;
   return (
-    <Section title="계약과 끝내기">
+    <>
+      {may && !contract && (
+        <Section title="중개 계약" note="매도자를 확인하고 계약서를 쓴 뒤에 적습니다. 그 전에는 매물이 바뀌지 않습니다.">
+          <Stack align="start">
+            <Entrust deal={deal} entrust={entrust} />
+          </Stack>
+        </Section>
+      )}
+      <Section title="계약과 끝내기">
+        <Stack row gap="8" wrap>
+          {may && contract && <Entrust key={runs(contract)} deal={deal} entrust={entrust} />}
+          {deal.side === "buy" && <Brokerage deal={deal} record={record} />}
+          <SaleSigned deal={deal} record={record} />
+          <Close deal={deal} record={record} />
+        </Stack>
+      </Section>
+    </>
+  );
+}
+
+const PASSES = {
+  main: true,
+  label: "계약 적고 옮기기",
+  title: "중개 계약을 적고 매물을 옮깁니까?",
+  said: "중개 계약을 적고 매물을 옮겼습니다",
+  effects: [
+    "매물의 담당이 플랫폼중개법인으로 바뀝니다. 매물 번호, 사진, 관심 수는 그대로입니다.",
+    "맡은 동안 매도자는 보기만 합니다. 고치는 일은 담당자가 공짱에서 합니다.",
+  ],
+};
+const OURS = { main: true, label: "계약 적기", title: "이 매물의 중개 계약을 적습니까?", said: "중개 계약을 적었습니다", effects: [] };
+const AGAIN = { label: "계약 기간 고치기", title: "중개 계약의 기간을 고칩니까?", said: "계약 기간을 고쳤습니다", effects: [] };
+
+/** Writes the contract with the seller, which makes their listing the brokerage's until it ends; or its days again. */
+function Entrust({ deal, entrust }: { deal: Deal; entrust: EntrustListing }) {
+  const { contract, listing } = deal;
+  const [from, setFrom] = useState<string | undefined>(contract?.starts_on ?? koreaToday);
+  const [to, setTo] = useState<string | undefined>(contract?.ends_on);
+  const today = koreaToday();
+  const ours = listing?.handled_by === "platform_brokerage";
+  const { said, effects, ...act } = contract ? AGAIN : ours ? OURS : PASSES;
+  return (
+    <ConfirmAction
+      {...act}
+      now={[
+        ["매물", listing ? cardTitle(listing) : NOT_SHOWN],
+        contract ? ["지금 기간", runs(contract)] : ["지금", ours ? "플랫폼중개법인이 올린 매물" : "매도자가 올린 직거래 매물"],
+      ]}
+      effects={[
+        ...effects,
+        deal.conditions.site
+          ? "끝나는 날이 지나면 매물이 저절로 내려갑니다."
+          : "끝나는 날이 지나면 매물이 저절로 매도자에게 돌아갑니다.",
+      ]}
+      seen={deal.listing_version ?? undefined}
+      onConfirm={async () => {
+        if (from && to) await entrust(deal, { from, to }, said);
+      }}
+      refusal={(error) => dealRefusal(error, LISTING_REASON)}
+    >
       <Stack row gap="8" wrap>
-        {deal.side === "buy" && <Brokerage deal={deal} record={record} />}
-        <SaleSigned deal={deal} record={record} />
-        <Close deal={deal} record={record} />
+        <DatePicker
+          label="시작하는 날"
+          value={from}
+          onChange={setFrom}
+          check={!from ? "시작하는 날을 골라 주세요" : from > today ? "오늘보다 뒤일 수 없습니다" : undefined}
+        />
+        <DatePicker
+          label="끝나는 날"
+          value={to}
+          onChange={setTo}
+          check={!to ? "끝나는 날을 골라 주세요" : to < today ? "오늘보다 앞일 수 없습니다" : undefined}
+        />
       </Stack>
-    </Section>
+    </ConfirmAction>
   );
 }
 
@@ -66,7 +136,7 @@ function Sale({ deal, record }: Acts) {
   );
 }
 
-/** The contract with the buyer. The seller's is on the listing. */
+/** The contract with the buyer; the seller's is [`Entrust`]. */
 function Brokerage({ deal, record }: Acts) {
   const [from, setFrom] = useState<string | undefined>(koreaToday);
   const [to, setTo] = useState<string>();
@@ -169,6 +239,7 @@ function Close({ deal, record }: Acts) {
       effects={[
         "끝난 의뢰는 다시 열 수 없습니다. 회원이 새로 의뢰해야 합니다.",
         deal.side === "buy" ? "보낸 매물과 연락처 보기가 바로 닫힙니다." : "연락처 보기가 바로 닫힙니다.",
+        ...(deal.contract ? ["중개 계약은 끝나는 날까지 이어집니다."] : []),
       ]}
       seen={deal.version}
       memo="메모"
