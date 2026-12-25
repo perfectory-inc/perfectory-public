@@ -155,13 +155,17 @@ function useTalkCard(on: string | undefined, now: number): (talk: Conversation) 
   const otherOf = useOther();
   const whenOf = useLastWhen();
   const shortName = useShortName();
+  const lastSaid = (last: Conversation["last_message"]) => {
+    if (last?.unsent) return t("unsent");
+    return last?.text || (last?.photos ? t("photos", { count: last.photos }) : t("noText"));
+  };
   return (talk) => {
     const { conversation_id: id, listing, last_message: last, state } = talk;
     // 답할 수 없는 사람에게는 답을 기다리는 수를 보채지 않아요.
     const unread = talk.read_only ? 0 : talk.unread;
     const { name, role } = otherOf(talk);
     const shut = state === "closed" || (state === "blocked" && talk.mine_to_open);
-    const text = shut ? t(state) : (last?.text ?? t("noText"));
+    const text = shut ? t(state) : lastSaid(last);
     return {
       id,
       label: `${name}, ${text}`,

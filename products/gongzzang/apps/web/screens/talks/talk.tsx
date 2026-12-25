@@ -11,7 +11,6 @@ import {
   IconButton,
   Menu,
   type MenuProps,
-  MultilineTextField,
   Panel,
   Stack,
   Text,
@@ -21,6 +20,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { refusalOf } from "@/lib/api/refusal";
+import { photoOf } from "@/lib/data/talk-photos";
 import { type Line, type Turn, talkQuery, useSaid, useTurn } from "@/lib/data/talks";
 import { ROUTES } from "@/lib/routes";
 import { useMembership } from "../frame/member";
@@ -28,10 +28,9 @@ import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useWayOut } from "../me/way-out";
 import { dayOf, useDay } from "../notifications/when";
 import { About } from "./about";
+import { useActs } from "./acts";
 import { useOther } from "./who";
-
-/** 회원 서비스가 받는 가장 긴 글. */
-export const TEXT_MAX = 5000;
+import { Write } from "./write";
 
 /** `/me/contact/<번호>`: 대화 하나. 글을 읽고 쓰고, 닫거나 차단해요. */
 export function Talk({ id }: { readonly id: string }): React.ReactElement {
@@ -63,9 +62,11 @@ function Open({
   const { read, lines, earlier, say, again } = useSaid(talk.conversation_id);
   const now = read.data ?? talk;
   const { state, mine_to_open: mine } = now;
-  const { bubbles, unsaid } = useBubbles(talk, lines, read.data);
-  const { watching, why } = shutOf(now, useMembership()?.state === "suspended");
+  const suspended = useMembership()?.state === "suspended";
+  const { watching, why } = shutOf(now, suspended);
   const turning = useTurning(talk, state, mine);
+  const acts = useActs(talk, watching ? undefined : turning.block);
+  const { bubbles, unsaid } = useBubbles(talk, lines, read.data, suspended ? none : acts.actsOf);
   if (!read.data) return <WaitingPanel title={name} way={way} read={waitOn(read)} />;
   return (
     <Panel
@@ -73,7 +74,7 @@ function Open({
       title={name}
       {...way}
       actions={!watching && turning.menu}
-      ask={turning.ask}
+      ask={acts.ask ?? turning.ask}
       note={
         (why || unsaid) && (
           <Stack gap="8">
@@ -107,23 +108,6 @@ function Open({
   );
 }
 
-function Write({ onSay }: { readonly onSay: (text: string) => void }) {
-  const t = useTranslations("talks.talk");
-  const [text, setText] = useState("");
-  return (
-    <MultilineTextField
-      label={t("write")}
-      value={text}
-      onChange={setText}
-      maxLength={TEXT_MAX}
-      onSend={() => {
-        onSay(text.trim());
-        setText("");
-      }}
-    />
-  );
-}
-
 /** 쓸 수 없는 까닭(`why`)과, 읽기만 하는 사람인지(`watching`). 상대가 차단한 것은 말하지 않아요. */
 function shutOf(
   {
@@ -153,24 +137,24 @@ function useTurning(talk: Conversation, state: Conversation["state"], mine: bool
       onError: () => toast(t("turnFailed"), { done: false }),
       onSettled: () => setAsking(false),
     });
+  // 의뢰의 담당자는 차단하지 않고, 의뢰를 그만둬요.
+  const block = talk.listing &&
+    !(state === "blocked" && mine) && {
+      label: t(talk.for_a_buyer ? "act.blockBrokerage" : "act.block"),
+      onPress: () => (talk.for_a_buyer ? setAsking(true) : act("block")),
+    };
   const items: MenuProps["items"] = [
     ...(state === "open"
       ? [{ label: t("act.close"), icon: "close" as const, onPress: () => act("close") }]
       : []),
-    // 의뢰의 담당자는 차단하지 않고, 의뢰를 그만둬요.
-    ...(talk.listing && !(state === "blocked" && mine)
-      ? [
-          {
-            label: t(talk.for_a_buyer ? "act.blockBrokerage" : "act.block"),
-            icon: "lock" as const,
-            danger: true,
-            onPress: () => (talk.for_a_buyer ? setAsking(true) : act("block")),
-          },
-        ]
-      : []),
+    ...(block ? [{ ...block, icon: "lock" as const, danger: true }] : []),
   ];
   const undo = state === "blocked" ? "unblock" : "reopen";
   return {
+    /** 신고한 자리에서도 할 수 있어요. */
+    block: block
+      ? { ...block, ...(!talk.for_a_buyer && { label: t("act.blockThem") }) }
+      : undefined,
     menu: items.length > 0 && (
       <Menu
         label={t("menu")}
@@ -228,14 +212,17 @@ function useChanged() {
   };
 }
 
+const none = () => [];
+
 /**
  * 글들을 말풍선으로. 날이 바뀌는 글과, 담당하는 사람이 바뀐 뒤의 첫 글 위에는 그렇다고 적어요. 바뀐 뒤로 글이 아직
  * 없으면 `unsaid` 예요.
  */
 function useBubbles(
-  { other: { changed_at, changed_to } }: Conversation,
+  { conversation_id, other: { changed_at, changed_to } }: Conversation,
   lines: readonly Line[],
   page: { readonly more: boolean; readonly other_read: number } | undefined,
+  actsOf: ReturnType<typeof useActs>["actsOf"],
 ): { readonly bubbles: ChatBubble[]; readonly unsaid: boolean } {
   const t = useTranslations("talks");
   /** 여럿이 함께 답하는 중개사무소의 글에는 누가 썼는지가 있어요. */
@@ -251,7 +238,7 @@ function useBubbles(
   // 앞의 글을 아직 안 읽었으면 첫 줄이 바뀐 자리인지 몰라요.
   let before = page?.more ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
   let day: number | undefined;
-  const bubbles = lines.map(({ id, said, text, error }): ChatBubble => {
+  const bubbles = lines.map(({ id, said, text, error, photos }): ChatBubble => {
     const at = said ? Date.parse(said.sent_at) : now;
     const marks = [
       dayOf(at) !== day && dayName(at),
@@ -268,6 +255,9 @@ function useBubbles(
         by: byOf(said.author),
         mine: said.mine,
         read: said.mine && said.number <= (page?.other_read ?? 0),
+        photos: [...(photos ?? said.photos.map((photo) => photoOf(conversation_id, photo)))],
+        gone: said.unsent,
+        acts: actsOf(said),
         ...mark,
       };
     }
@@ -275,6 +265,7 @@ function useBubbles(
     return {
       id,
       text,
+      photos: [...(photos ?? [])],
       when: "",
       mine: true,
       state: error ? "failed" : "sending",

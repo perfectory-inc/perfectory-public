@@ -4,7 +4,7 @@ import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components/Button";
 import { FileTrigger } from "react-aria-components/FileTrigger";
 import { Group } from "react-aria-components/Group";
-import { Input } from "react-aria-components/Input";
+import { Input, InputContext } from "react-aria-components/Input";
 import { Label } from "react-aria-components/Label";
 import { TextArea } from "react-aria-components/TextArea";
 import { TextField as Base } from "react-aria-components/TextField";
@@ -118,7 +118,8 @@ type SendFieldProps = Pick<
   onSend: () => void;
   /** 주면 사진도 붙인다. 사진이 있으면 글이 비어도 보낸다. */
   photos?: {
-    picked: { id: string; src: string }[];
+    /** `src` 는 아직 준비하는 중이면 없다. */
+    picked: { id: string; src?: string | undefined }[];
     /** 고르거나 끌어다 놓은 것, 여러 장. 형식과 수는 받는 쪽이 본다. */
     onPick: (files: File[]) => void;
     onRemove: (id: string) => void;
@@ -157,14 +158,17 @@ function SendField({ label, value, onChange, maxLength = 2000, onSend, photos }:
       }}
     >
       {photos ? (
-        <FileTrigger
-          ref={pick.input}
-          allowsMultiple
-          acceptedFileTypes={["image/*"]}
-          onSelect={pick.take}
-        >
-          <IconButton opens icon="camera" size="l" label="사진 고르기" />
-        </FileTrigger>
+        // 파일 칸은 글 칸의 값을 물려받지 않는다. 받으면 글을 적는 순간 브라우저가 거절한다.
+        <InputContext value={null}>
+          <FileTrigger
+            ref={pick.input}
+            allowsMultiple
+            acceptedFileTypes={["image/*"]}
+            onSelect={pick.take}
+          >
+            <IconButton opens icon="camera" size="l" label="사진 고르기" />
+          </FileTrigger>
+        </InputContext>
       ) : null}
       <TextArea
         ref={box}
@@ -188,7 +192,7 @@ function SendField({ label, value, onChange, maxLength = 2000, onSend, photos }:
           <ul aria-label="고른 사진" className="send-photos__row">
             {photos.picked.map(({ id, src }, at) => (
               <li key={id} className="send-photos__one">
-                <img src={src} alt="" className="send-photos__image" />
+                {src ? <img src={src} alt="" className="send-photos__image" /> : null}
                 <span className="send-photos__remove">
                   <IconButton
                     icon="close"

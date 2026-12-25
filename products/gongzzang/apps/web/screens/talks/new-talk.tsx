@@ -20,7 +20,7 @@ import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Inquiry } from "../inquiry";
 import { useWayOut } from "../me/way-out";
 import { Lines, listingQuery, Photo } from "./about";
-import { TEXT_MAX } from "./talk";
+import { TEXT_MAX } from "./write";
 
 const nothing = () => {};
 

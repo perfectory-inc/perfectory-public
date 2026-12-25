@@ -8,6 +8,7 @@ import { SignedInProvider } from "@/lib/session/signed-in";
 import { Contact } from "@/screens/talks/contact";
 import { NewTalk } from "@/screens/talks/new-talk";
 import { Talk } from "@/screens/talks/talk";
+import { Write } from "@/screens/talks/write";
 import { membership } from "../../selling";
 import { answerPlatform, press, refusal, show, words } from "../../show";
 
@@ -19,6 +20,14 @@ vi.mock("next/navigation", () => ({
   useParams: () => ({}),
   useSelectedLayoutSegments: () => [],
   useSearchParams: () => new URLSearchParams(search),
+}));
+// 시험의 브라우저는 그림을 열지 못해요.
+vi.mock("@/lib/data/talk-photos", async (actual) => ({
+  ...(await actual<typeof import("@/lib/data/talk-photos")>()),
+  readyPhoto: async (file: File) => {
+    if (!file.type.startsWith("image/")) throw new Error("그림이 아니에요");
+    return { file, src: `blob:${file.name}`, large: `blob:${file.name}`, width: 4, height: 3 };
+  },
 }));
 vi.mock("@/screens/frame/map-board", () => ({
   MapBoard: ({ children }: { children: React.ReactNode }) => children,
@@ -243,6 +252,120 @@ describe("대화", () => {
     open();
     expect(await screen.findByText(new RegExp(words))).toBeTruthy();
     expect(screen.queryByText(T.talk.changedNote)).toBeNull();
+  });
+});
+
+describe("글 하나에 할 일", () => {
+  const A = T.acts;
+  const acts = async (at: number, name: string) => {
+    const buttons = await screen.findAllByRole("button", { name: "이 글에서 할 일" });
+    fireEvent.click(buttons.at(at) as Element);
+    fireEvent.click(await screen.findByRole("menuitem", { name }));
+  };
+  const report = async () => {
+    open();
+    await screen.findByText("합성: 아직 있어요");
+    await acts(-1, A.report.do);
+    return within(await screen.findByRole("dialog", { name: A.report.title }));
+  };
+
+  it("이유를 안 고르고 누르면 고르라고 하고, 고르면 신고한 뒤 차단할 수 있어요", async () => {
+    const ask = await report();
+    fireEvent.click(ask.getByRole("button", { name: A.report.do }));
+    expect(await ask.findByText(A.report.pick)).toBeTruthy();
+    expect(sent("POST /me/conversations/c1/messages/2/report")).toEqual([]);
+    fireEvent.click(ask.getByRole("radio", { name: new RegExp(A.report.reason.fraud) }));
+    expect(ask.queryByRole("textbox")).toBeNull();
+    fireEvent.click(ask.getByRole("button", { name: A.report.do }));
+    const done = within(await screen.findByRole("dialog", { name: A.report.done }));
+    expect(sent("POST /me/conversations/c1/messages/2/report")).toEqual([
+      { reason: "fraud", memo: null },
+    ]);
+    expect(sent("POST /me/conversations/c1/block")).toEqual([]);
+    fireEvent.click(done.getByRole("button", { name: T.talk.act.blockThem }));
+    await waitFor(() => expect(sent("POST /me/conversations/c1/block")).toHaveLength(1));
+  });
+
+  it("다른 문제는 적어서 보내고, 의뢰의 대화에서는 차단하라고 하지 않아요", async () => {
+    talk = talkOf({ listing: null });
+    const ask = await report();
+    fireEvent.click(ask.getByRole("radio", { name: A.report.reason.other }));
+    fireEvent.change(ask.getByRole("textbox"), { target: { value: " 합성: 자꾸 전화해요 " } });
+    fireEvent.click(ask.getByRole("button", { name: A.report.do }));
+    const done = within(await screen.findByRole("dialog", { name: A.report.done }));
+    expect(sent("POST /me/conversations/c1/messages/2/report")).toEqual([
+      { reason: "other", memo: "합성: 자꾸 전화해요" },
+    ]);
+    expect(done.queryByRole("button", { name: T.talk.act.blockThem })).toBeNull();
+  });
+
+  it("내가 하루 안에 쓴 글만 지우고, 지우면 지웠다는 말만 남아요", async () => {
+    const now = new Date().toISOString();
+    page.messages = [
+      { ...(said(1, "합성: 어제 글", true) as object), sent_at: "2026-12-01T00:00:00Z" },
+      { ...(said(2, "합성: 동료의 글", true) as object), by_me: false, sent_at: now },
+      { ...(said(3, "합성: 잘못 쓴 글", true) as object), sent_at: now },
+    ] as never;
+    open();
+    await screen.findByText("합성: 잘못 쓴 글");
+    expect(screen.getAllByRole("button", { name: "이 글에서 할 일" })).toHaveLength(1);
+    await acts(0, A.unsay.do);
+    const ask = within(await screen.findByRole("dialog", { name: A.unsay.title }));
+    page = { ...page, messages: [], unsent: [3] };
+    fireEvent.click(ask.getByRole("button", { name: A.unsay.do }));
+    await waitFor(() => expect(sent("DELETE /me/conversations/c1/messages/3")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByText("합성: 잘못 쓴 글")).toBeNull());
+    expect(screen.getByText("합성: 동료의 글")).toBeTruthy();
+  });
+});
+
+describe("사진", () => {
+  it("신고를 다루는 화면이 나오기 전에는 고를 수 없어요", async () => {
+    open();
+    await field();
+    expect(screen.queryByRole("button", { name: "사진 고르기" })).toBeNull();
+  });
+
+  it("준비가 끝나기 전에 보내도 글과 사진이 함께 가고, 못 여는 파일은 빠져요", async () => {
+    const onSay = vi.fn();
+    show(
+      <>
+        <Write onSay={onSay} photos />
+        <Toasts />
+      </>,
+    );
+    const files = [
+      new File(["a"], "하나.jpg", { type: "image/jpeg" }),
+      new File(["b"], "둘.txt", { type: "text/plain" }),
+    ];
+    fireEvent.change(document.querySelector("input[type=file]") as Element, { target: { files } });
+    await writes("합성: 사진이에요");
+    await waitFor(() => expect(onSay).toHaveBeenCalledTimes(1));
+    expect(onSay).toHaveBeenCalledWith("합성: 사진이에요", [
+      expect.objectContaining({ src: "blob:하나.jpg" }),
+    ]);
+    expect(await screen.findByText("둘.txt 파일은 사진으로 열리지 않아요")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "고른 사진" })).toBeNull();
+  });
+
+  it("받은 사진은 작은 그림으로 보이고, 목록은 몇 장인지 말해요", async () => {
+    page.messages = [
+      {
+        ...(said(1, "") as object),
+        photos: [{ photo_id: "p1", width: 4, height: 3 }],
+      } as never,
+    ];
+    open();
+    const photo = await screen.findByRole("button", { name: "사진 크게 보기" });
+    expect(photo.querySelector("img")?.getAttribute("src")).toBe(
+      "/api/platform/v1/me/conversations/c1/photos/p1?size=small",
+    );
+    cleanup();
+    talks = [
+      talkOf({ last_message: { ...(talk.last_message as object), text: "", photos: 2 } as never }),
+    ];
+    show(<Contact>{null}</Contact>);
+    expect(await screen.findByRole("button", { name: "합성 중개, 사진 2장" })).toBeTruthy();
   });
 });
 
