@@ -1,0 +1,187 @@
+use chrono::{DateTime, Utc};
+use foundation_outbox::FileObjectStorage;
+use wiremock::{
+    matchers::{method, path, query_param},
+    Mock, MockServer, ResponseTemplate,
+};
+
+use super::*;
+use crate::{
+    recording_ledger::RecordingLedger,
+    seen::Seen,
+    sources::{
+        self,
+        juso::{
+            tests::{file, record},
+            Changes,
+        },
+    },
+    spec::Spec,
+};
+
+/// 03:04 on 2099-01-26 in Korea: the last day whose files are made is the 25th.
+const NOW: &str = "2099-01-25T18:04:05Z";
+
+struct Rig {
+    site: MockServer,
+    spec: Spec,
+    ledger: RecordingLedger,
+    storage: FileObjectStorage,
+    _root: tempfile::TempDir,
+}
+
+impl Rig {
+    async fn new() -> anyhow::Result<Self> {
+        let root = tempfile::tempdir()?;
+        let mut spec = sources::named("juso-electronic-map-bulk")?.0;
+        spec.windows.as_mut().context("windows")?.first_day = "2099-01-01".parse()?;
+        Ok(Self {
+            site: MockServer::start().await,
+            spec,
+            ledger: RecordingLedger::default(),
+            storage: FileObjectStorage::new(root.path())?,
+            _root: root,
+        })
+    }
+
+    /// What the provider answers for `code` from the day `from` on, asked `times` times.
+    async fn serve(&self, code: &str, from: &str, body: Vec<u8>, times: u64) {
+        Mock::given(method("GET"))
+            .and(path("/updateInfo.do"))
+            .and(query_param("app_key", "the-key"))
+            .and(query_param("cntc_cd", code))
+            .and(query_param("req_dt", from))
+            .respond_with(ResponseTemplate::new(200).set_body_bytes(body))
+            .expect(times)
+            .mount(&self.site)
+            .await;
+    }
+
+    fn out(&self, slug: &str, seen: Seen) -> anyhow::Result<(&Windows, Bronze<'_>)> {
+        let dataset = &self.spec.datasets[slug];
+        let at: DateTime<Utc> = NOW.parse()?;
+        let out = Bronze::new(&self.spec, dataset, seen, &self.ledger, &self.storage, at);
+        Ok((dataset.windows()?, out))
+    }
+
+    async fn walk(&self, outs: &mut [(&Windows, Bronze<'_>)]) -> anyhow::Result<Failed> {
+        let rules = self.spec.windows()?;
+        let feed = Changes::new(rules, "the-key");
+        let http = Http::new(&self.spec, &self.site.uri())?;
+        Ok(walk(&feed, rules, &http, outs).await)
+    }
+}
+
+/// A day the provider made no file of.
+fn none(code: &str) -> Vec<u8> {
+    record("20990101", "", 0, "E1001", code)
+}
+
+#[tokio::test]
+async fn a_code_is_asked_once_for_all_its_datasets_and_goes_on_after_the_last_day_asked(
+) -> anyhow::Result<()> {
+    let rig = Rig::new().await?;
+    rig.serve("300001", "20990101", none("300001"), 1).await;
+    let made = file("20990112", "300001", b"PK\x03\x04one");
+    rig.serve("300001", "20990111", made, 1).await;
+    rig.serve("300001", "20990121", none("300001"), 1).await;
+    let mut outs = [
+        rig.out("building", Seen::nothing("a"))?,
+        rig.out("building_entrance", Seen::nothing("b"))?,
+    ];
+    assert!(rig.walk(&mut outs).await?.is_empty());
+    for (_, out) in &outs {
+        assert_eq!(out.landed(), 1);
+        assert_eq!(out.seen.get("asked-until-D"), Some("2099-01-25"));
+    }
+    // The site would refuse a fourth ask: the same day owes nothing more.
+    assert!(rig.walk(&mut outs).await?.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn without_the_note_it_goes_on_from_the_newest_file_and_lands_none_twice(
+) -> anyhow::Result<()> {
+    let rig = Rig::new().await?;
+    let mut seen = Seen::nothing("a");
+    let bytes = b"PK\x03\x04one";
+    let sha256 = String::from(foundation_shared_kernel::Sha256Hex::of(bytes));
+    let held = "alterd-jusurb-20990122-daily-20990122";
+    seen.note(held, &sha256, NOW.parse()?).await?;
+    // Nine days before the 22nd, the first day its window may have begun.
+    let mut body = file("20990122", "300001", bytes);
+    body.extend(record("20990123", "", 0, "E1001", "300001"));
+    rig.serve("300001", "20990113", body, 1).await;
+    rig.serve("300001", "20990123", none("300001"), 1).await;
+    let mut outs = [rig.out("building", seen)?];
+    let failed = rig.walk(&mut outs).await?;
+    assert!(failed.is_empty(), "{failed:?}");
+    assert_eq!(outs[0].1.landed(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_month_s_empty_days_are_asked_again_until_they_are_old() -> anyhow::Result<()> {
+    let mut rig = Rig::new().await?;
+    rig.spec.windows.as_mut().context("windows")?.first_day = "2098-11-10".parse()?;
+    for from in [
+        "20981110", "20981120", "20981130", "20981210", "20981220", "20981230", "20990109",
+        "20990119",
+    ] {
+        rig.serve("300006", from, none("300006"), 1).await;
+    }
+    let mut outs = [rig.out("legal_ri", Seen::nothing("a"))?];
+    assert!(rig.walk(&mut outs).await?.is_empty());
+    // 62 days before the 25th is 2098-11-24.
+    assert_eq!(outs[0].1.seen.get("asked-until-M"), Some("2098-11-19"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_failure_stops_its_code_before_the_days_after_it_and_a_refusal_stops_all(
+) -> anyhow::Result<()> {
+    let rig = Rig::new().await?;
+    rig.serve("300001", "20990101", none("300001"), 1).await;
+    let down = record("20990111", "", 0, "E1999", "300001");
+    rig.serve("300001", "20990111", down, 1).await;
+    rig.serve("300001", "20990121", none("300001"), 0).await;
+    let refused = record("20990101", "", 0, "E0001", "300002");
+    rig.serve("300002", "20990101", refused, 1).await;
+    rig.serve("300003", "20990101", none("300003"), 0).await;
+    let mut outs = [
+        rig.out("road_width", Seen::nothing("c"))?,
+        rig.out("building_group", Seen::nothing("b"))?,
+        rig.out("building", Seen::nothing("a"))?,
+    ];
+    let failed = rig.walk(&mut outs).await?;
+    let codes: Vec<_> = failed.iter().map(|(code, _)| code.as_str()).collect();
+    assert_eq!(codes, ["300001", "300002"]);
+    let said = format!("{:#}", failed[0].1);
+    assert!(said.contains("2099-01-11") && !said.contains("the-key"));
+    assert_eq!(outs[0].1.seen.get("asked-until-D"), Some("2099-01-10"));
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_file_keeps_the_key_and_the_ledger_row_it_always_had() -> anyhow::Result<()> {
+    let rig = Rig::new().await?;
+    rig.serve("300001", "20990101", none("300001"), 1).await;
+    rig.serve("300001", "20990111", none("300001"), 1).await;
+    let made = file("20990122", "300001", b"PK\x03\x04a");
+    rig.serve("300001", "20990121", made, 1).await;
+    let mut outs = [rig.out("building", Seen::nothing("a"))?];
+    assert!(rig.walk(&mut outs).await?.is_empty());
+    let object = &rig.ledger.one_landing()?["object"];
+    let id = "alterd-jusurb-20990122-daily-20990122";
+    let key = format!("bronze/source=jusogokr__building/operation=juso_building/{id}.zip");
+    assert_eq!(object["object_key"], key);
+    assert_eq!(object["provider_file_id"], id);
+    assert_eq!(object["provider_file_name"], "AlterD.JUSURB.20990122.ZIP");
+    assert_eq!(object["snapshot_date"], "2099-01-22");
+    assert_eq!(object["request_params"]["operation"], "juso_building");
+    assert_eq!(
+        object["request_params"]["juso_header"]["base_date"],
+        "20990122"
+    );
+    Ok(())
+}

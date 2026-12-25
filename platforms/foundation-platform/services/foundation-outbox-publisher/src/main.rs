@@ -37,7 +37,6 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 mod administrative_boundary_load;
 mod administrative_boundary_postgis_publish;
-use foundation_publisher_collection::bronze_file_landing;
 use foundation_publisher_collection::bronze_line_objects;
 use foundation_publisher_collection::bronze_object_members;
 use foundation_publisher_collection::bronze_object_storage;
@@ -101,8 +100,6 @@ mod gold_versions_lane;
 mod gold_versions_support;
 mod handoff_object_support;
 mod industrial_complex_silver_load;
-mod juso_electronic_map_base;
-mod juso_electronic_map_collect;
 mod kind_versions_build;
 mod lineage_review_items_load;
 mod lineage_review_queue_versions_build;
@@ -193,8 +190,6 @@ enum Command {
     CollectPlan,
     #[command(name = "collect-files")]
     CollectFiles,
-    #[command(name = "collect-juso-electronic-map")]
-    CollectJusoElectronicMap,
     #[command(name = "plan-silver-load-objects")]
     PlanSilverLoadObjects,
     #[command(name = "reconcile-media")]
@@ -587,7 +582,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::Collect => Box::pin(collect::run::run()),
         Command::CollectPlan => Box::pin(collect::lane::plan()),
         Command::CollectFiles => Box::pin(collect::lane::files(None)),
-        Command::CollectJusoElectronicMap => Box::pin(juso_electronic_map_collect::run()),
         Command::PlanSilverLoadObjects => Box::pin(silver_load_objects::run()),
         Command::ReconcileMedia => Box::pin(media_reconcile::run()),
         Command::CopyCustomerPhotos => Box::pin(customer_photo_copy::run()),

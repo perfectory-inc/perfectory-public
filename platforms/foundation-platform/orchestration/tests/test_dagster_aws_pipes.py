@@ -7,6 +7,7 @@ session, so a run whose command ran materializes, whether it wrote, read nothing
 The lanes are test_dagster_aws_collectors.py's `load`, with the contract's pauses cleared.
 """
 
+import copy
 import json
 import os
 import pathlib
@@ -121,8 +122,11 @@ class UnderPipes(unittest.TestCase):
         module, collect_lane = collectors().load(step_retry=step_retry or collectors().ONE_ATTEMPT)
         asset = next(definition for definition in module.defs.assets if getattr(definition, "node_def", None)
                      and definition.node_def.name == self.JOB)
-        lane = collect_lane.contract()["collect"]["lanes"][self.JOB]
-        prefix = collect_lane.state_prefix(collect_lane.contract(), self.JOB)
+        # As a lane that keeps its state in an object of its own.
+        contract = copy.deepcopy(collect_lane.contract())
+        lane = contract["collect"]["lanes"][self.JOB]
+        del lane["state"]
+        prefix = collect_lane.state_prefix(contract, self.JOB)
         if store is None:
             store = plain.Store({f"{prefix}aws/20261127T000000Z-r0.tar.gz": plain.tarball({"state.json": b"{}"})})
         real = collect_lane.collect
@@ -138,6 +142,7 @@ class UnderPipes(unittest.TestCase):
             env = {"FAKE_PREFIX": lane["env_prefix"], "FAKE_WORD": word, "FAKE_EXIT": str(exit_code),
                    "FAKE_SNAPSHOTS": json.dumps(snapshots or {})}
             with mock.patch.object(collect_lane, "collect", collect), \
+                    mock.patch.object(collect_lane, "contract", lambda: contract), \
                     fake_boto3(), mock.patch.dict(os.environ, env):
                 return dagster.materialize([asset], instance=instance, raise_on_error=False), store
 
