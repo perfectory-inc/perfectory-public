@@ -5,7 +5,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient, ReviewItem, ReviewKind, ReviewStatus } from "../api/client";
-import { formatCode, KIND_LABEL, lineageRefusal, STATUS_LABEL } from "../lib/labels";
+import { formatCode, KIND_LABEL, lineageRefusal, STATUS_LABEL, subjectName } from "../lib/labels";
+import { type NameOf, useRegionNames } from "../lib/regions";
 import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
 
@@ -43,6 +44,12 @@ export function ReviewListPage({ client }: { client: DawneerClient }) {
   };
   const page = useQuery({ queryKey: ["items", filter], queryFn: () => client.listItems(filter) });
   const next = page.data?.next_after;
+  const parcels = page.data?.items.filter((item) => item.kind === "parcel") ?? [];
+  const nameOf = useRegionNames(
+    client,
+    parcels.map((item) => item.subject_code),
+    () => undefined,
+  );
 
   return (
     <Stack as="section" gap="16">
@@ -77,7 +84,7 @@ export function ReviewListPage({ client }: { client: DawneerClient }) {
         ) : page.data?.items.length === 0 ? (
           <Result title="검토할 것이 없습니다" />
         ) : (
-          <ReviewTable items={page.data?.items} />
+          <ReviewTable items={page.data?.items} nameOf={nameOf} />
         )}
         <PageButtons
           previous={cursors.length > 0 && (() => setCursors(cursors.slice(0, -1)))}
@@ -88,8 +95,8 @@ export function ReviewListPage({ client }: { client: DawneerClient }) {
   );
 }
 
-/** One row per item, whatever its kind; the subject reads as a PNU or as a 법정동 code and name. */
-export function ReviewTable({ items }: { items: ReviewItem[] | undefined }) {
+/** One row per item, whatever its kind; the subject reads as a PNU or a 법정동 code, and the name of the place. */
+export function ReviewTable({ items, nameOf }: { items: ReviewItem[] | undefined; nameOf: NameOf }) {
   return (
     <Table
       label="검토할 것"
@@ -103,7 +110,7 @@ export function ReviewTable({ items }: { items: ReviewItem[] | undefined }) {
           cell: (item) => (
             <Stack row wrap gap="8">
               <TextButton href={`#/items/${item.item_id}`}>{formatCode(item.kind, item.subject_code)}</TextButton>
-              {item.legal_dong?.name}
+              {subjectName(item, nameOf)}
             </Stack>
           ),
         },
