@@ -1,3 +1,5 @@
+"use client";
+
 import { Button, Card, Text } from "@perfectory/ui";
 import type { ReactNode } from "react";
 import "./gate.css";
@@ -21,14 +23,32 @@ export function Gate({ title, description, urgent, action }: { title: string; de
   );
 }
 
+/** 로그인하면 보던 주소로 돌아온다. */
+const signIn = () => window.location.assign(`/auth/login?to=${encodeURIComponent(window.location.pathname + window.location.search)}`);
+
 export function SignIn() {
   return (
     <Gate
       title="더니어"
       description="직원 통합 콘솔"
       action={
-        <Button size="xl" block onPress={() => window.location.assign("/auth/login")}>
+        <Button size="xl" block onPress={signIn}>
           로그인
+        </Button>
+      }
+    />
+  );
+}
+
+export function SignInFailed() {
+  return (
+    <Gate
+      urgent
+      title="로그인하지 못했어요"
+      description="시간이 지났거나 다른 창에서 이미 로그인했을 수 있어요. 처음부터 다시 로그인해 주세요."
+      action={
+        <Button size="xl" block onPress={() => window.location.assign("/auth/login")}>
+          다시 로그인
         </Button>
       }
     />

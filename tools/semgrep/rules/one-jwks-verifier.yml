@@ -23,8 +23,6 @@ rules:
         - /**/crates/identity-oidc-keys/src/lib.rs
         - /**/crates/product-identity-infrastructure/src/jwks_cache.rs
         - /**/packages/web-session/issuer.ts
-        # The staff console's sign-in: openidconnect fetches the key set once per sign-in, never per request.
-        - /**/dawneer/server/src/oidc.rs
         - "**/tests/**"
         - "**/*_tests.rs"
         - "**/*.test.ts"

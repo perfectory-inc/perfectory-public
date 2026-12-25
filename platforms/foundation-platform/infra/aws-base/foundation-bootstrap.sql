@@ -161,11 +161,7 @@ ALTER SCHEMA catalog OWNER TO foundation_migrator;
 CREATE SCHEMA IF NOT EXISTS serving_postgis AUTHORIZATION foundation_migrator;
 ALTER SCHEMA serving_postgis OWNER TO foundation_migrator;
 GRANT USAGE, CREATE ON SCHEMA catalog, serving_postgis TO foundation_migrator;
--- The console's sessions, in tower-sessions' Postgres store's shape (the host's bootstrap makes the same table).
-CREATE SCHEMA IF NOT EXISTS tower_sessions AUTHORIZATION dawneer_session;
-CREATE TABLE IF NOT EXISTS tower_sessions.session (
-    id          text        PRIMARY KEY NOT NULL,
-    data        bytea       NOT NULL,
-    expiry_date timestamptz NOT NULL
-);
-ALTER TABLE tower_sessions.session OWNER TO dawneer_session;
+-- The console's sign-ins and sessions. The tables are the package's own file (packages/web-session/session.sql), which the
+-- caller sends after this one: they are made here, as the login that owns the schema of its name.
+CREATE SCHEMA IF NOT EXISTS dawneer_session AUTHORIZATION dawneer_session;
+SET ROLE dawneer_session;

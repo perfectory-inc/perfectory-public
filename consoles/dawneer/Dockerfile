@@ -1,26 +1,30 @@
-# The Dawneer console as the data host runs it. CI builds it into the signed
-# release with the other compose images; the host never builds it.
-FROM node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f AS web
+# The staff console as the platform account runs it: Next's standalone server. CI builds it into the signed release with
+# the other AWS images (scripts/deploy/aws-images-build.py), after scripts/ci/generate-declared.sh wrote the web's
+# generated files (src/lib/listing-report.json, src/lib/sido-lanes.json). Its settings are read at run time
+# (web/src/server/settings.ts), never at build. The context is the repository root, where the webs' one lock is.
+FROM node:24.24.0-bookworm@sha256:94e2ee3f505eff24c7ce2b866a6df9285f9652c42c9beefd1070ec3effc13e1f AS builder
 WORKDIR /repo
-# pnpm's version is package.json `packageManager`; corepack reads it.
-# pnpm 11 and later read their settings (overrides, allowBuilds) only from pnpm-workspace.yaml.
+# pnpm's version is package.json `packageManager`; corepack reads it. Only the web and the packages it uses install.
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml /repo/
-COPY packages /repo/packages
 COPY consoles/dawneer/web/package.json /repo/consoles/dawneer/web/
-RUN corepack enable && pnpm install --frozen-lockfile
+COPY packages/korean/package.json /repo/packages/korean/
+COPY packages/ui/package.json /repo/packages/ui/
+COPY packages/web-session/package.json /repo/packages/web-session/
+RUN corepack enable && pnpm install --frozen-lockfile --filter "@perfectory/dawneer-web..."
+COPY packages/korean /repo/packages/korean
+COPY packages/ui /repo/packages/ui
+COPY packages/web-session /repo/packages/web-session
 COPY consoles/dawneer/web /repo/consoles/dawneer/web
-RUN pnpm -C consoles/dawneer/web build
+RUN NEXT_TELEMETRY_DISABLED=1 pnpm -C consoles/dawneer/web build
 
-FROM rust:1.99.1-bookworm@sha256:665b6e0a9290a7298236c08c6e4f1e754e3f0d9b70421c434daa3dfba888d63e AS builder
-WORKDIR /workspace
-COPY consoles/dawneer/Cargo.toml consoles/dawneer/Cargo.lock /workspace/
-COPY consoles/dawneer/server /workspace/server
-RUN cargo build --locked --release -p dawneer-server
-
-FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS runtime
-COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=builder /workspace/target/release/dawneer-server /usr/local/bin/dawneer-server
-COPY --from=web /repo/consoles/dawneer/web/dist /usr/local/share/dawneer/web
-ENV DAWNEER_WEB_DIR=/usr/local/share/dawneer/web
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runtime
+WORKDIR /app
+ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3120 HOSTNAME=0.0.0.0
+COPY --from=builder /repo/consoles/dawneer/web/.next/standalone /app
+COPY --from=builder /repo/consoles/dawneer/web/.next/static /app/consoles/dawneer/web/.next/static
+# One executable, which the release's start check runs with no settings (scripts/deploy/aws-images-build.py).
+RUN printf '#!/bin/sh\nexec node /app/consoles/dawneer/web/server.js "$@"\n' >/usr/local/bin/dawneer-console \
+    && chmod 0755 /usr/local/bin/dawneer-console
 USER 10001:10001
-ENTRYPOINT ["/usr/local/bin/dawneer-server"]
+EXPOSE 3120
+ENTRYPOINT ["/usr/local/bin/dawneer-console"]

@@ -194,7 +194,9 @@ services:
     network_mode: service:identity-api
     environment:
       <<: *trust
-      DAWNEER_BIND: 0.0.0.0:3120
+      HOSTNAME: 0.0.0.0
+      PORT: "3120"
+      NODE_OPTIONS: --max-old-space-size=128
       DAWNEER_PUBLIC_BASE_URL: https://${CONSOLE_HOST}
       DAWNEER_ZITADEL_ISSUER_URL: https://${ISSUER_HOST}
       DAWNEER_ZITADEL_INTERNAL_URL: http://zitadel:8080
@@ -203,7 +205,7 @@ services:
       DAWNEER_LISTING_API_BASE_URL: https://${API_HOST}
       DAWNEER_DOCUMENT_PHOTO_ORIGIN: https://${MEMBER_PAPERS_BUCKET}.s3.${REGION}.amazonaws.com
       DAWNEER_GONGZZANG_BASE_URL: https://${WEB_HOST}
-      DAWNEER_DATABASE_URL: postgres://dawneer_session@db:5432/foundation?sslmode=require
+      DAWNEER_DATABASE_URL: postgres://dawneer_session@db:5432/foundation?sslmode=require&uselibpqcompat=true
       PGPASSWORD: ${SECRET:?run.sh sets it}
       DAWNEER_ZITADEL_PROJECT_ID: ${PROJECT_ID:-}
       DAWNEER_ZITADEL_ORG_ID: ${STAFF_ORG_ID:-}

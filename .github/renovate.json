@@ -209,12 +209,6 @@
       "enabled": false
     },
     {
-      "description": "Dawneer's sign-in test makes its key with the rsa that openidconnect 4 builds on; a newer one is a second copy. It moves with openidconnect.",
-      "matchDatasources": ["crate"],
-      "matchDepNames": ["rsa"],
-      "allowedVersions": "<0.10"
-    },
-    {
       "matchManagers": ["github-actions"],
       "pinDigests": true
     },

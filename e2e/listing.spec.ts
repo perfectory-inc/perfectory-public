@@ -1,8 +1,8 @@
 import { closeSync, ftruncateSync, openSync } from "node:fs";
 import { type Browser, type BrowserContextOptions, devices, expect, type Page } from "@playwright/test";
-import { send, setting, signIn, test, watchPolicy } from "./people.ts";
+import { consoleUrl, enterConsole } from "./console.ts";
+import { setting, signIn, test, watchPolicy } from "./people.ts";
 
-const consoleUrl = `https://${setting("CONSOLE_HOST")}`;
 /** Told apart from every other listing by its words alone. */
 const words = `흐름 시험 매물 ${Date.now()}`;
 
@@ -216,10 +216,8 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
   await test.step("직원이 콘솔에서 승인한다", async () => {
     await staff.goto(consoleUrl);
     await staff.getByRole("link", { name: "로그인" }).or(staff.getByRole("button", { name: "로그인" })).click();
-    await send(staff, staff.locator('input[name="loginName"]'), setting("STAFF_LOGIN"));
-    await send(staff, staff.locator('input[type="password"]'), setting("PASSWORD"));
-    await staff.waitForURL((url) => url.origin === consoleUrl);
-    await staff.goto(`${consoleUrl}/#/listings`);
+    await enterConsole(staff, setting("STAFF_LOGIN"), setting("PASSWORD"));
+    await staff.goto(`${consoleUrl}/listings`);
     await staff.locator("tbody a").first().click();
     await expect(staff.getByText(words)).toBeVisible();
     await expect(staff.getByText("호실·일부: 건물 일부 2층")).toBeVisible();
@@ -254,7 +252,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
   });
 
   await test.step("직원이 자료 하나를 열어 칸 목록을 본다", async () => {
-    await staff.goto(`${consoleUrl}/#/flow/catalog`);
+    await staff.goto(`${consoleUrl}/flow/catalog`);
     const words = staff.getByRole("searchbox", { name: "이름이나 설명" });
     await words.fill("필지 경계");
     await words.press("Enter");
@@ -304,7 +302,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
   await test.step("직원이 이유를 적어 내리면 손님의 목록과 상세와 지도에서 사라진다", async () => {
     // The land is read after the listing is written, its point with it.
     await expect.poll(() => told(id), { timeout: 60_000 }).toMatchObject(everywhere);
-    await staff.goto(`${consoleUrl}/#/listings/${id}`);
+    await staff.goto(`${consoleUrl}/listings/${id}`);
     await staff.getByRole("button", { name: "매물 내리기", exact: true }).click();
     const takeDown = staff.getByRole("alertdialog");
     await takeDown.getByLabel("내리는 이유 (매도자에게 그대로 보여요)").fill(why);

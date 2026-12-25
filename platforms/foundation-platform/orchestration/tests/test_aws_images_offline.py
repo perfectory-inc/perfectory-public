@@ -174,24 +174,23 @@ TREE = "platforms/foundation-platform"
 
 class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
     def test_the_service_images_inputs_are_outside_the_platform_tree_and_normalized(self) -> None:
-        # W130: the console's context is consoles/dawneer, the identity runtime's platforms/identity-platform.
+        # W130: the context of the identity runtime is platforms/identity-platform.
         _, dockerfile, context, args = self.module.identity_build()
         # Relative to the platform tree, as every build of the release is; checked as monorepo-root paths.
-        self.assertEqual((posixpath.normpath(f"{TREE}/{dockerfile}"), posixpath.normpath(f"{TREE}/{context}"), args),
-                         ("platforms/identity-platform/services/identity-api/Dockerfile", "platforms/identity-platform", {}))
+        self.assertEqual((posixpath.normpath(f"{TREE}/{dockerfile}"), posixpath.basename(context), args),
+                         ("platforms/identity-platform/services/identity-api/Dockerfile", "identity-platform", {}))
         identity = self.module.dockerfile_inputs(dockerfile, context)
         self.assertIn("platforms/identity-platform/services/identity-api/Dockerfile", identity)
         self.assertTrue(all(".." not in path.split("/") for path in identity), identity)
-        console = self.module.dockerfile_inputs("../../consoles/dawneer/Dockerfile", "../../consoles/dawneer")
-        self.assertIn("consoles/dawneer/Dockerfile", console)
-        self.assertTrue(all(".." not in path.split("/") for path in console), console)
-        # Gongzzang's web builds from the repository root: its inputs are repository paths, the root's ignore file too.
-        _, dockerfile, context, _ = self.module.GONGZZANG_BUILDS["gongzzang-web"]
-        web = self.module.dockerfile_inputs(dockerfile, context)
-        self.assertTrue(self.module.touches({"platforms/foundation-platform/generated/openapi/member.v1.json"}, web), web)
-        self.assertIn(posixpath.normpath(f"{TREE}/{dockerfile}.dockerignore"), web)
-        self.assertTrue(any(path.startswith(posixpath.dirname(posixpath.normpath(f"{TREE}/{dockerfile}"))) for path in web))
-        self.assertTrue(all(part not in ("..", ".") for path in web for part in path.split("/")), web)
+        # The webs build from the repository root: their inputs are repository paths, the root's ignore file too.
+        for name, (_, dockerfile, context, _) in self.module.WEB_BUILDS.items():
+            with self.subTest(image=name):
+                web = self.module.dockerfile_inputs(dockerfile, context)
+                self.assertIn(posixpath.normpath(f"{TREE}/{dockerfile}.dockerignore"), web)
+                self.assertTrue(any(path.startswith(posixpath.dirname(posixpath.normpath(f"{TREE}/{dockerfile}"))) for path in web))
+                self.assertTrue(all(part not in ("..", ".") for path in web for part in path.split("/")), web)
+                if name == "gongzzang-web":
+                    self.assertTrue(self.module.touches({"platforms/foundation-platform/generated/openapi/member.v1.json"}, web), web)
         # The identity configuration's runner is built from its module and lock file: a change to either rebuilds it.
         _, dockerfile, context, _ = self.module.CONFIG_BUILD
         config = self.module.dockerfile_inputs(dockerfile, context)

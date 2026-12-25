@@ -258,7 +258,7 @@ export class DawneerClient {
 		const headers = new Headers(init.headers);
 		const method = init.method ?? "GET";
 		if (method !== "GET") {
-			headers.set("x-dawneer-csrf", this.session.csrf);
+			headers.set("x-csrf", this.session.csrf);
 			headers.set("content-type", "application/json");
 		}
 		if (init.idempotencyKey)
@@ -1053,7 +1053,7 @@ export async function signOut(
 ): Promise<string> {
 	const response = await fetchImpl("/auth/logout", {
 		method: "POST",
-		headers: { "x-dawneer-csrf": session.csrf },
+		headers: { "x-csrf": session.csrf },
 		credentials: "same-origin",
 	});
 	const body = (await response.json().catch(() => ({}))) as {

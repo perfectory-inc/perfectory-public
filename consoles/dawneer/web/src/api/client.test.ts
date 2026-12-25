@@ -21,7 +21,7 @@ describe("DawneerClient", () => {
     expect(calls[0]?.url).toBe(
       "/api/foundation/lineage-review/items?kind=legal_dong&status=steward&prefix=99999&undecided_only=true&actionable_only=true&limit=50",
     );
-    expect(new Headers(calls[0]?.init.headers).get("x-dawneer-csrf")).toBeNull();
+    expect(new Headers(calls[0]?.init.headers).get("x-csrf")).toBeNull();
   });
 
   it("asks for complexes with Foundation's own parameter names", async () => {
@@ -50,7 +50,7 @@ describe("DawneerClient", () => {
     );
     const headers = new Headers(calls[0]?.init.headers);
     expect(calls[0]?.init.method).toBe("POST");
-    expect(headers.get("x-dawneer-csrf")).toBe("csrf-value");
+    expect(headers.get("x-csrf")).toBe("csrf-value");
     expect(headers.get("idempotency-key")).toBe("decide-key-0001");
   });
 

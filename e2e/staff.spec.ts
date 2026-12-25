@@ -1,9 +1,10 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
+import { consoleUrl, enterConsole } from "./console.ts";
 import { send, setting, test } from "./people.ts";
 
 const issuer = `https://${setting("ISSUER_HOST")}`;
-const callback = `https://${setting("CONSOLE_HOST")}/auth/callback`;
+const callback = `${consoleUrl}/auth/callback`;
 const roleClaim = "urn:zitadel:iam:org:project:roles";
 /** Told apart from everybody else by the address alone. */
 const tag = randomBytes(3).toString("hex");
@@ -185,6 +186,15 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     expect(await nameNow()).toBe("고친 이름");
   });
 
+  const tab = await (await browser.newContext()).newPage();
+  /** What the console answers one request of that browser's. */
+  const relayed = async () => (await tab.request.get(`${consoleUrl}/api/identity/staff-names?ids=${user}`)).status();
+  await test.step("콘솔에 들어온다", async () => {
+    await tab.goto(`${consoleUrl}/auth/login`);
+    await enterConsole(tab, colleague.email, first);
+    expect(await relayed()).toBe(200);
+  });
+
   await test.step("비밀번호를 잊으면 링크로 새로 정한다", async () => {
     const setAt = async () => {
       const told = await ask(theirs, "GET", "staff/password");
@@ -204,10 +214,20 @@ test("관리자가 직원을 들이고, 권한을 바꾸고, 새 비밀번호의
     await expect.poll(setAt).toBeGreaterThan(before);
   });
 
+  await test.step("새 비밀번호를 정한 뒤에는, 전에 들어와 있던 브라우저도 비밀번호를 다시 적는다", async () => {
+    await tab.goto(`${consoleUrl}/auth/login`);
+    // The login server knows the browser and lets nobody in by that alone.
+    await tab.getByText(colleague.email).click();
+    await enterConsole(tab, colleague.email, second);
+    expect(await relayed()).toBe(200);
+  });
+
   await test.step("내보내면 아무 데도 못 들어온다", async () => {
     const out = await ask(admin, "POST", `staff-accounts/${user}/deactivate`, { reason });
     expect(out.status, JSON.stringify(out.body)).toBe(200);
     expect(out.body).toMatchObject({ state: "inactive", roles: [] });
+    // The console's very next request, by a session that has hours left.
+    expect(await relayed()).toBe(401);
     expect((await ask(theirs, "GET", "staff-accounts")).status).toBe(403);
     expect(await tokenOf(request, colleague.email, second)).toBeNull();
     const link = await ask(admin, "POST", `staff-accounts/${user}/password-link`, { reason });

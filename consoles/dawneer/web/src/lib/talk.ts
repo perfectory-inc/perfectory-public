@@ -27,13 +27,13 @@ export function talkOf({ conversation_id, for_a_buyer, listing, request, other }
   href: string;
 } {
   if (request && !listing) {
-    return { who: "의뢰한 회원", role: "", about: `${SIDE[sideOf(request.purpose)]} 의뢰 ${request.number}`, href: `#/deals/${request.request_id}` };
+    return { who: "의뢰한 회원", role: "", about: `${SIDE[sideOf(request.purpose)]} 의뢰 ${request.number}`, href: `/deals/${request.request_id}` };
   }
   return {
     who: other.name ?? "탈퇴한 회원",
     role: for_a_buyer ? "매물을 올린 분" : "매물을 물어본 분",
     about: listing ? listingName(listing) : "",
-    href: `#/talks/${conversation_id}`,
+    href: `/talks/${conversation_id}`,
   };
 }
 

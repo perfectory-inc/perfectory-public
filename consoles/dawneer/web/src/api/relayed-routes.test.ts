@@ -15,6 +15,7 @@ const SESSION: SessionInfo = {
 const ID = "00000000-0000-5000-8000-000000000001";
 const ACCOUNT = "123456789012345678";
 const LANE = "admin_boundary_release";
+const MAIL = "abc123";
 
 type Route = { method: string; api: string; path: string };
 const key = (r: Route) => `${r.method} ${r.api} ${r.path}`;
@@ -66,7 +67,7 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	staffDecideClaim: (c) => c.staffDecideClaim(ID, {} as never),
 	staffInquiries: (c) => c.staffInquiries(),
 	parcelOfPlace: (c) => c.parcelOfPlace(ID),
-	staffInquiry: (c) => c.staffInquiry(ID),
+	staffInquiry: (c) => c.staffInquiry(MAIL),
 	deals: (c) => c.deals({}),
 	deal: (c) => c.deal(ID),
 	dealCandidates: (c) => c.dealCandidates(ID, { match: "all" }),
@@ -97,14 +98,18 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 };
 
 describe("relayed routes", () => {
-	it("lists exactly the routes the client calls, so the relay test covers each", async () => {
+	it("lists exactly the routes the client calls", async () => {
 		const asked: Route[] = [];
 		const fetchImpl: Fetch = async (url, init) => {
 			const match = /^\/api\/([^/]+)\/([^?]*)/.exec(String(url));
 			asked.push({
 				method: init?.method ?? "GET",
 				api: match?.[1] ?? "",
-				path: match?.[2] ?? "",
+				path: (match?.[2] ?? "")
+					.replaceAll(ID, "{uuid}")
+					.replace(ACCOUNT, "{account}")
+					.replace(LANE, "{lane}")
+					.replace(MAIL, "{mail}"),
 			});
 			return new Response("{}", {
 				status: 200,

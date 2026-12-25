@@ -845,7 +845,7 @@ class RepositoryTest(unittest.TestCase):
 
     def test_only_a_job_that_runs_pnpm_caches_pnpm(self) -> None:
         # A job that created no store fails main's save step with "Path(s) specified ... do(es) not exist".
-        runs = re.compile(r"(?m)(^\s+(run: )?pnpm |--part suites\b|cargo xtask verify (foundation|dawneer)\b(?!.*--part))|run: pnpm install")
+        runs = re.compile(r"(?m)(^\s+(run: )?pnpm |--part suites\b|cargo xtask verify foundation\b(?!.*--part))|run: pnpm install")
         for path in sorted((cs.ROOT / cs.WORKFLOWS).glob("*.yml")):
             for job, block in cs._jobs(path.read_text(encoding="utf-8")).items():
                 if re.search(r"(?m)^\s+(cache: pnpm|- name: (Restore|Save) pnpm store)\s*$", block):

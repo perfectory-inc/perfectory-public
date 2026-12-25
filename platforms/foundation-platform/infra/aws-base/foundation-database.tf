@@ -433,7 +433,7 @@ resource "aws_ecs_task_definition" "database_bootstrap" {
       { name = "DB_NAME", value = local.database.name },
       { name = "BOOTSTRAP_SQL", value = "${local.role_password_sql}${file("${path.module}/database-bootstrap.sql")}" },
       { name = "FOUNDATION_DB", value = local.foundation.name },
-      { name = "FOUNDATION_BOOTSTRAP_SQL", value = "${local.role_password_sql}${file("${path.module}/foundation-bootstrap.sql")}" },
+      { name = "FOUNDATION_BOOTSTRAP_SQL", value = "${local.role_password_sql}${file("${path.module}/foundation-bootstrap.sql")}${file("${path.module}/../../../../packages/web-session/session.sql")}" },
       { name = "IDENTITY_BOOTSTRAP_SQL", value = "${local.role_password_sql}${file("${path.module}/identity-bootstrap.sql")}" },
     ])
     secrets = concat([

@@ -1,4 +1,5 @@
 import { IconButton, Stack, Text } from "@perfectory/ui";
+import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 import "./list-and-one.css";
 
@@ -17,8 +18,9 @@ const intoView = (head: HTMLDivElement | null) => head?.scrollIntoView({ block: 
 
 /** 목록에서 고른 하나. 목록이 옆에 있으면 오른쪽 끝의 X 로 닫고, 없으면 왼쪽의 화살표로 돌아간다. */
 export function One({ title, href, children }: { title: string | undefined; href: string; children: ReactNode }) {
+  const router = useRouter();
   const leave = () => {
-    window.location.hash = href;
+    router.push(href);
   };
   return (
     <section>

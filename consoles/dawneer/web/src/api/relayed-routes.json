@@ -1,355 +1,75 @@
 {
-	"$comment": "Every relay route the Dawneer web client calls, with synthetic ids. web/src/api/relayed-routes.test.ts keeps it equal to what DawneerClient asks for; server/src/relay.rs tests that the relay passes each one (DW-2: the cut-over tab once called a route the relay refused).",
+	"$comment": "Every route a signed-in browser may ask for: the relay (src/server/relay.ts) passes these alone, and relayed-routes.test.ts keeps them equal to what DawneerClient calls.",
 	"routes": [
-		{
-			"method": "GET",
-			"api": "data-catalog",
-			"path": "data-status"
-		},
-		{
-			"method": "GET",
-			"api": "data-catalog",
-			"path": "entity"
-		},
-		{
-			"method": "GET",
-			"api": "data-catalog",
-			"path": "lanes"
-		},
-		{
-			"method": "GET",
-			"api": "foundation",
-			"path": "complexes"
-		},
-		{
-			"method": "GET",
-			"api": "foundation",
-			"path": "complexes/00000000-0000-5000-8000-000000000001"
-		},
-		{
-			"method": "GET",
-			"api": "foundation",
-			"path": "lineage-review/items"
-		},
-		{
-			"method": "GET",
-			"api": "foundation",
-			"path": "lineage-review/items/00000000-0000-5000-8000-000000000001"
-		},
-		{
-			"method": "GET",
-			"api": "foundation",
-			"path": "pipeline-graph"
-		},
-		{
-			"method": "POST",
-			"api": "data-catalog",
-			"path": "lanes/admin_boundary_release/run-now"
-		},
-		{
-			"method": "POST",
-			"api": "foundation",
-			"path": "lineage-review/decisions/00000000-0000-5000-8000-000000000001/approval"
-		},
-		{
-			"method": "POST",
-			"api": "foundation",
-			"path": "lineage-review/items/00000000-0000-5000-8000-000000000001/claim"
-		},
-		{
-			"method": "POST",
-			"api": "foundation",
-			"path": "lineage-review/items/00000000-0000-5000-8000-000000000001/decisions"
-		},
-		{
-			"method": "POST",
-			"api": "foundation",
-			"path": "lineage-review/items/00000000-0000-5000-8000-000000000001/release"
-		},
-		{
-			"method": "GET",
-			"api": "data-catalog",
-			"path": "audit/events"
-		},
-		{
-			"method": "GET",
-			"api": "data-catalog",
-			"path": "audit/events/export"
-		},
-		{
-			"method": "GET",
-			"api": "data-catalog",
-			"path": "audit/import-status"
-		},
-		{
-			"method": "GET",
-			"api": "listing",
-			"path": "staff/listings"
-		},
-		{
-			"method": "GET",
-			"api": "listing",
-			"path": "staff/reports"
-		},
-		{
-			"method": "GET",
-			"api": "listing",
-			"path": "staff/cases/listing/00000000-0000-5000-8000-000000000001"
-		},
-		{
-			"method": "POST",
-			"api": "listing",
-			"path": "staff/cases/listing/00000000-0000-5000-8000-000000000001"
-		},
-		{
-			"method": "GET",
-			"api": "listing",
-			"path": "places/00000000-0000-5000-8000-000000000001/building-sites"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "terms/versions"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/terms"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/terms"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/terms/00000000-0000-5000-8000-000000000001/revisions"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/terms/00000000-0000-5000-8000-000000000001/decision"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/members/lookup"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/memberships"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/memberships"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/memberships/00000000-0000-5000-8000-000000000001/end"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/broker-offices"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/suspension"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/suspension/end"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/members/00000000-0000-5000-8000-000000000001/documents"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/documents/00000000-0000-5000-8000-000000000001/mask"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/documents/00000000-0000-5000-8000-000000000001/reading"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/claims"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/claims/00000000-0000-5000-8000-000000000001"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/claims/00000000-0000-5000-8000-000000000001/ask-representatives"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/claims/00000000-0000-5000-8000-000000000001"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/listings/00000000-0000-5000-8000-000000000001/ownership"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/documents"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/documents/00000000-0000-5000-8000-000000000001"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/inquiries"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/inquiries/00000000-0000-5000-8000-000000000001"
-		},
-		{
-			"method": "POST",
-			"api": "identity",
-			"path": "policy/decisions"
-		},
-		{
-			"method": "GET",
-			"api": "identity",
-			"path": "staff-names"
-		},
-		{
-			"method": "GET",
-			"api": "identity",
-			"path": "staff-accounts"
-		},
-		{
-			"method": "POST",
-			"api": "identity",
-			"path": "staff-accounts"
-		},
-		{
-			"method": "PUT",
-			"api": "identity",
-			"path": "staff-accounts/123456789012345678/roles"
-		},
-		{
-			"method": "PUT",
-			"api": "identity",
-			"path": "staff-accounts/123456789012345678/name"
-		},
-		{
-			"method": "POST",
-			"api": "identity",
-			"path": "staff-accounts/123456789012345678/deactivate"
-		},
-		{
-			"method": "POST",
-			"api": "identity",
-			"path": "staff-accounts/123456789012345678/password-link"
-		},
-		{
-			"method": "GET",
-			"api": "listing",
-			"path": "regions:lookup"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/deal-requests"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/listings"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/contact"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/sends"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/steps"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/seller-contact"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/seller-conversation"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/conversations"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/conversations/00000000-0000-5000-8000-000000000001"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/messages"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/messages"
-		},
-		{
-			"method": "POST",
-			"api": "member",
-			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/read"
-		},
-		{
-			"method": "GET",
-			"api": "member",
-			"path": "staff/listings-under-contract"
-		},
-		{
-			"method": "POST",
-			"api": "listing",
-			"path": "staff/listings/00000000-0000-5000-8000-000000000001/entrust"
-		},
-		{
-			"method": "POST",
-			"api": "listing",
-			"path": "staff/listings/00000000-0000-5000-8000-000000000001/release"
-		}
+		{ "method": "GET", "api": "data-catalog", "path": "audit/events" },
+		{ "method": "GET", "api": "data-catalog", "path": "audit/events/export" },
+		{ "method": "GET", "api": "data-catalog", "path": "audit/import-status" },
+		{ "method": "GET", "api": "data-catalog", "path": "data-status" },
+		{ "method": "GET", "api": "data-catalog", "path": "entity" },
+		{ "method": "GET", "api": "data-catalog", "path": "lanes" },
+		{ "method": "POST", "api": "data-catalog", "path": "lanes/{lane}/run-now" },
+		{ "method": "GET", "api": "foundation", "path": "complexes" },
+		{ "method": "GET", "api": "foundation", "path": "complexes/{uuid}" },
+		{ "method": "POST", "api": "foundation", "path": "lineage-review/decisions/{uuid}/approval" },
+		{ "method": "GET", "api": "foundation", "path": "lineage-review/items" },
+		{ "method": "GET", "api": "foundation", "path": "lineage-review/items/{uuid}" },
+		{ "method": "POST", "api": "foundation", "path": "lineage-review/items/{uuid}/claim" },
+		{ "method": "POST", "api": "foundation", "path": "lineage-review/items/{uuid}/decisions" },
+		{ "method": "POST", "api": "foundation", "path": "lineage-review/items/{uuid}/release" },
+		{ "method": "GET", "api": "foundation", "path": "pipeline-graph" },
+		{ "method": "POST", "api": "identity", "path": "policy/decisions" },
+		{ "method": "GET", "api": "identity", "path": "staff-accounts" },
+		{ "method": "POST", "api": "identity", "path": "staff-accounts" },
+		{ "method": "POST", "api": "identity", "path": "staff-accounts/{account}/deactivate" },
+		{ "method": "PUT", "api": "identity", "path": "staff-accounts/{account}/name" },
+		{ "method": "POST", "api": "identity", "path": "staff-accounts/{account}/password-link" },
+		{ "method": "PUT", "api": "identity", "path": "staff-accounts/{account}/roles" },
+		{ "method": "GET", "api": "identity", "path": "staff-names" },
+		{ "method": "GET", "api": "listing", "path": "places/{uuid}/building-sites" },
+		{ "method": "GET", "api": "listing", "path": "regions:lookup" },
+		{ "method": "GET", "api": "listing", "path": "staff/cases/listing/{uuid}" },
+		{ "method": "POST", "api": "listing", "path": "staff/cases/listing/{uuid}" },
+		{ "method": "GET", "api": "listing", "path": "staff/listings" },
+		{ "method": "POST", "api": "listing", "path": "staff/listings/{uuid}/entrust" },
+		{ "method": "POST", "api": "listing", "path": "staff/listings/{uuid}/release" },
+		{ "method": "GET", "api": "listing", "path": "staff/reports" },
+		{ "method": "GET", "api": "member", "path": "staff/broker-offices" },
+		{ "method": "GET", "api": "member", "path": "staff/claims" },
+		{ "method": "GET", "api": "member", "path": "staff/claims/{uuid}" },
+		{ "method": "POST", "api": "member", "path": "staff/claims/{uuid}" },
+		{ "method": "POST", "api": "member", "path": "staff/claims/{uuid}/ask-representatives" },
+		{ "method": "GET", "api": "member", "path": "staff/conversations" },
+		{ "method": "GET", "api": "member", "path": "staff/conversations/{uuid}" },
+		{ "method": "GET", "api": "member", "path": "staff/conversations/{uuid}/messages" },
+		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/messages" },
+		{ "method": "POST", "api": "member", "path": "staff/conversations/{uuid}/read" },
+		{ "method": "GET", "api": "member", "path": "staff/deal-requests" },
+		{ "method": "GET", "api": "member", "path": "staff/deal-requests/{uuid}" },
+		{ "method": "POST", "api": "member", "path": "staff/deal-requests/{uuid}/contact" },
+		{ "method": "GET", "api": "member", "path": "staff/deal-requests/{uuid}/listings" },
+		{ "method": "POST", "api": "member", "path": "staff/deal-requests/{uuid}/seller-contact" },
+		{ "method": "POST", "api": "member", "path": "staff/deal-requests/{uuid}/seller-conversation" },
+		{ "method": "POST", "api": "member", "path": "staff/deal-requests/{uuid}/sends" },
+		{ "method": "POST", "api": "member", "path": "staff/deal-requests/{uuid}/steps" },
+		{ "method": "GET", "api": "member", "path": "staff/documents" },
+		{ "method": "GET", "api": "member", "path": "staff/documents/{uuid}" },
+		{ "method": "POST", "api": "member", "path": "staff/documents/{uuid}/mask" },
+		{ "method": "POST", "api": "member", "path": "staff/documents/{uuid}/reading" },
+		{ "method": "GET", "api": "member", "path": "staff/inquiries" },
+		{ "method": "GET", "api": "member", "path": "staff/inquiries/{mail}" },
+		{ "method": "GET", "api": "member", "path": "staff/listings-under-contract" },
+		{ "method": "GET", "api": "member", "path": "staff/listings/{uuid}/ownership" },
+		{ "method": "POST", "api": "member", "path": "staff/members/lookup" },
+		{ "method": "GET", "api": "member", "path": "staff/members/{uuid}/documents" },
+		{ "method": "GET", "api": "member", "path": "staff/members/{uuid}/memberships" },
+		{ "method": "POST", "api": "member", "path": "staff/members/{uuid}/memberships" },
+		{ "method": "POST", "api": "member", "path": "staff/members/{uuid}/memberships/{uuid}/end" },
+		{ "method": "POST", "api": "member", "path": "staff/members/{uuid}/suspension" },
+		{ "method": "POST", "api": "member", "path": "staff/members/{uuid}/suspension/end" },
+		{ "method": "GET", "api": "member", "path": "staff/terms" },
+		{ "method": "POST", "api": "member", "path": "staff/terms" },
+		{ "method": "POST", "api": "member", "path": "staff/terms/{uuid}/decision" },
+		{ "method": "POST", "api": "member", "path": "staff/terms/{uuid}/revisions" },
+		{ "method": "GET", "api": "member", "path": "terms/versions" }
 	]
 }

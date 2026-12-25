@@ -40,7 +40,8 @@ class StaffPlaneOnAws(unittest.TestCase):
     def test_both_listen_on_the_task_s_loopback_and_the_console_calls_the_api_there(self) -> None:
         self.assertIn('{ name = "FOUNDATION_PLATFORM_API_BIND_ADDR", value = "127.0.0.1:${local.staff_service.api_port}" }', container("api"))
         console = container("console")
-        self.assertIn('{ name = "DAWNEER_BIND", value = "127.0.0.1:${local.staff_service.console_port}" }', console)
+        self.assertIn('{ name = "HOSTNAME", value = "127.0.0.1" }', console)
+        self.assertIn('{ name = "PORT", value = tostring(local.staff_service.console_port) }', console)
         self.assertIn('{ name = "DAWNEER_FOUNDATION_API_BASE_URL", value = "http://127.0.0.1:${local.staff_service.api_port}" }', console)
         self.assertIn('{ name = "DAWNEER_IDENTITY_API_BASE_URL", value = local.staff_identity_api }', console)
         self.assertIn('{ name = "DAWNEER_GONGZZANG_BASE_URL", value = regex("^https://[^/]+", local.gongzzang_callback) }', console)
@@ -77,13 +78,16 @@ class StaffPlaneOnAws(unittest.TestCase):
     def test_the_tunnel_stops_before_the_console_it_serves(self) -> None:
         # ECS stops a task's containers in reverse of dependsOn: the tunnel drains while the console still answers.
         definitions = body("aws_ecs_task_definition.staff")["container_definitions"]
-        self.assertIn('{ containerName = "console", condition = "START" }', definitions[definitions.index('"cloudflared"'):])
+        self.assertIn('{ containerName = "console", condition = "HEALTHY" }', definitions[definitions.index('"cloudflared"'):])
 
-    def test_the_bootstrap_makes_the_session_login_and_its_table(self) -> None:
+    def test_the_bootstrap_makes_the_session_login_and_its_tables(self) -> None:
         bootstrap = (aws_stack.BASE / "foundation-bootstrap.sql").read_text(encoding="utf-8")
         self.assertIn(f"CREATE ROLE {STAFF['session_username']}", bootstrap)
-        self.assertIn(f"CREATE SCHEMA IF NOT EXISTS tower_sessions AUTHORIZATION {STAFF['session_username']}", bootstrap)
-        self.assertIn(f"ALTER TABLE tower_sessions.session OWNER TO {STAFF['session_username']}", bootstrap)
+        # The tables follow in the schema of the login's name, which is where it looks (search_path's "$user").
+        self.assertTrue(bootstrap.endswith(f"CREATE SCHEMA IF NOT EXISTS {STAFF['session_username']} AUTHORIZATION {STAFF['session_username']};\n"
+                                           f"SET ROLE {STAFF['session_username']};\n"))
+        sent = body("aws_ecs_task_definition.database_bootstrap")["container_definitions"]
+        self.assertIn('foundation-bootstrap.sql")}${file("${path.module}/../../../../packages/web-session/session.sql")}', sent)
         definition = body("aws_ecs_task_definition.database_bootstrap")["container_definitions"]
         self.assertIn('{ name = "DAWNEER_SESSION_PASSWORD", valueFrom = "${aws_secretsmanager_secret.foundation_staff.arn}:session_password::" }', definition)
         self.assertIn("staff_password", body("terraform_data.database_bootstrap")["triggers_replace"])

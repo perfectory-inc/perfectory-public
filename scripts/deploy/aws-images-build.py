@@ -135,22 +135,21 @@ DAGSTER_INPUTS = (DAGSTER_DOCKERFILE, "orchestration/deploy/requirements-aws.txt
                   "orchestration/deploy/dagster.yaml", "orchestration/deploy/workspace.yaml")
 # The release's compose image that carries the migrator (foundation-release-build.py compose_builds).
 RUNTIME_IMAGE = "foundation-platform-runtime"
-# The staff console (the release's compose image) and the identity runtime (identity-api, its migrator and provisioner;
-# platforms/identity-platform/docker-compose.yml, not a release image), for the two services that leave the data host
-# (W130, coordinator D3): <commit>-aws-console and <commit>-aws-identity. Each starts with no network and refuses, by
-# the name of the setting it lacks, before anything is pushed.
-CONSOLE_IMAGE = "dawneer-console"
+# The identity runtime (identity-api, its migrator and provisioner; platforms/identity-platform/docker-compose.yml, not a
+# release image). Every service image starts with no network and refuses, by the name of the setting it lacks, before
+# anything is pushed.
 IDENTITY_COMPOSE = "../identity-platform/docker-compose.yml"
 IDENTITY_SERVICE = "identity-api"
 SERVICE_IMAGES = {
-    "console": ("/usr/local/bin/dawneer-server", "--zitadel-issuer-url"),
+    # Each web's instrumentation hook reads its settings at start (web/src/server/settings.ts, apps/web/lib/env.ts).
+    "console": ("/usr/local/bin/dawneer-console", "DAWNEER_ZITADEL_ISSUER_URL"),
     "identity": ("/usr/local/bin/identity-database-migrator", "<IDENTITY_MIGRATOR_DATABASE_URL>"),
-    # The web's instrumentation hook validates its settings at start (apps/web/lib/env.ts).
     "gongzzang-web": ("/usr/local/bin/gongzzang-web", "Invalid environment variables"),
 }
-# The Gongzzang image (the platform account runs Gongzzang), relative to the platform tree. Its context is the
-# repository root: the webs' one lock is there.
-GONGZZANG_BUILDS = {
+# The webs' images, the staff console and Gongzzang (the platform account runs both), relative to the platform tree.
+# Their context is the repository root: the webs' one lock is there.
+WEB_BUILDS = {
+    "console": ("dawneer-console", "../../consoles/dawneer/Dockerfile", "../..", {}),
     "gongzzang-web": ("gongzzang-web", "../../products/gongzzang/apps/web/Dockerfile", "../..", {}),
 }
 # The identity configuration's runner (infra/identity-zitadel/Dockerfile: OpenTofu with the module and its lock file),
@@ -253,10 +252,9 @@ def identity_build() -> tuple[str, str, str, dict]:
     return service["image"].split(":")[0], dockerfile, context, {}
 
 
-def service_builds(builds: list) -> dict[str, tuple]:
+def service_builds() -> dict[str, tuple]:
     """The record name of each service image -> its (name, dockerfile, context, build arguments)."""
-    return {"console": next(entry for entry in builds if entry[0] == CONSOLE_IMAGE), "identity": identity_build(),
-            **GONGZZANG_BUILDS, CONFIG_IMAGE: CONFIG_BUILD}
+    return {"identity": identity_build(), **WEB_BUILDS, CONFIG_IMAGE: CONFIG_BUILD}
 
 
 def image_inputs(publisher: tuple, runtime: tuple, services: dict | None = None) -> dict[str, list[str]]:
@@ -833,7 +831,7 @@ def main() -> int:
     builds = build.image_builds(release)
     publisher = next(entry for entry in builds if entry[0] == "publisher")
     runtime = next(entry for entry in builds if entry[0] == RUNTIME_IMAGE)
-    services = service_builds(builds)
+    services = service_builds()
     with tempfile.TemporaryDirectory(prefix="aws-images-") as temporary:
         work = Path(temporary)
         extensions = work / "engine-extensions"

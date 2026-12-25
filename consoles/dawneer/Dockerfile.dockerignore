@@ -1,9 +1,21 @@
+# The console image's context is the repository root (its Dockerfile): the webs' one lock, this web and its parts with the
+# generated files, never what a build or an install left behind.
 *
 !package.json
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
-!packages
-!consoles/dawneer
+!packages/korean
+!packages/ui
+!packages/web-session
+!consoles/dawneer/web
 **/node_modules
-**/dist
-**/target
+**/.next
+**/*.tsbuildinfo
+**/.env
+**/.env.local
+# Tests and their runners stay out: `next build` type-checks every .ts it sees, and a test may reach past this context.
+packages/web-session/fake-issuer.ts
+**/*.test.ts
+**/*.test.tsx
+**/vitest.config.ts
+**/vitest.setup.ts
