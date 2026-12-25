@@ -35,6 +35,7 @@ pub mod bronze_line_objects;
 pub mod bronze_object_members;
 pub mod bronze_object_storage;
 pub mod bulk_streaming_bronze;
+pub mod complex_profile;
 pub mod content_spool;
 pub mod data_go_kr;
 pub mod http;

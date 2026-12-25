@@ -36,8 +36,6 @@ LANE_COMMANDS = {
     "collect-plan": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"}},
     "collect-files": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"}},
     # The ILIS address source: its pages one at a time, its ledger writes one step at a time (W123g).
-    "collect-industrial-complex-address-source": {
-        f"{SERVICE}/industrial_complex_address_source_collect.rs": {"connect"}},
     # The files run whose files the worker's batch lands, each through a child import-provider-acquisition-landing.
     "collect-vworld-raon-archives": {"crates/collect/src/lane.rs": {"connect", "connect_concurrent"},
                                      f"{COLLECTION}/provider_acquisition_import.rs": {"connect"}},

@@ -6,8 +6,7 @@
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use collection_domain::{
-    BronzeObject, CollectionError, IngestionRun, IngestionRunStatus, SchemaProfile,
-    SourceCatalogEntry,
+    BronzeObject, CollectionError, IngestionRun, IngestionRunStatus, SourceCatalogEntry,
 };
 use foundation_shared_kernel::ids::{IngestionRunId, SourceCatalogId};
 
@@ -83,15 +82,6 @@ pub trait BronzeIngestRepository: Send + Sync {
         &self,
         run_id: IngestionRunId,
     ) -> Result<Vec<BronzeObject>, CollectionError>;
-
-    /// Lists schema profiles produced by one ingestion run.
-    ///
-    /// # Errors
-    /// Returns [`CollectionError`] when repository access fails.
-    async fn list_schema_profiles_by_run(
-        &self,
-        run_id: IngestionRunId,
-    ) -> Result<Vec<SchemaProfile>, CollectionError>;
 }
 
 /// Mutation boundary for Bronze ingestion metadata.
@@ -146,13 +136,4 @@ pub trait BronzeIngestUnitOfWork: Send + Sync {
         &self,
         object: &BronzeObject,
     ) -> Result<BronzeObject, CollectionError>;
-
-    /// Creates or updates a schema profile identified by `(ingestion_run_id, field_path)`.
-    ///
-    /// # Errors
-    /// Returns [`CollectionError`] when persistence fails.
-    async fn upsert_schema_profile(
-        &self,
-        profile: &SchemaProfile,
-    ) -> Result<SchemaProfile, CollectionError>;
 }

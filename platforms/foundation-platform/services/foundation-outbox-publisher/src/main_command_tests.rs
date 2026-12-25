@@ -603,18 +603,8 @@ fn export_industrial_complex_bronze_raw_jsonl_command_is_explicit() -> anyhow::R
     Ok(())
 }
 
-/// The reading half of the `silver.industrial_complex_boundary` producer.
-/// The two halves of the industrial-complex address source: collect it into Bronze, then derive
-/// the resolution the producer above refuses to run without.
 #[test]
 fn industrial_complex_address_source_commands_are_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "collect-industrial-complex-address-source",
-        ])?,
-        Command::CollectIndustrialComplexAddressSource
-    );
     assert_eq!(
         parse_command([
             "foundation-outbox-publisher",
