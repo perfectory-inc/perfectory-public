@@ -5,6 +5,7 @@ import { Input } from "react-aria-components/Input";
 import { Text } from "react-aria-components/Text";
 import type { FieldCheck } from "./FieldNote";
 import { Field, FieldBox } from "./TextField";
+import { useWritten } from "./written";
 
 /** 안전하게 셀 수 있는 자릿수. */
 const LONGEST = 14;
@@ -34,6 +35,9 @@ export function AmountField({
   const right = useRef<number>(null);
   const shown = value === undefined ? "" : value.toLocaleString("ko-KR");
 
+  const take = (digits: string) => onChange(digits ? Number(digits) : undefined);
+  useWritten(input, shown, (written) => take(digitsOf(written).slice(0, LONGEST)));
+
   const change = ({ target, nativeEvent }: ChangeEvent<HTMLInputElement>) => {
     const caret = target.selectionEnd ?? target.value.length;
     let before = digitsOf(target.value.slice(0, caret));
@@ -45,7 +49,7 @@ export function AmountField({
     }
     const digits = (before + after).slice(0, LONGEST);
     right.current = after.length;
-    onChange(digits ? Number(digits) : undefined);
+    take(digits);
   };
   useLayoutEffect(() => {
     if (right.current === null || !input.current) return;
