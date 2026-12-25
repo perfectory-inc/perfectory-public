@@ -1184,7 +1184,7 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
             assert_eq!(deals.rig.get(&deals.admin, &format!("{looked_at}?size={size}")).await?.0, 200);
         }
         let on_record: Vec<Value> = sqlx::query_scalar(
-            "SELECT after FROM member.audit_event WHERE action = 'staff.conversation_read' AND after ? 'photo_id'",
+            "SELECT after - 'address' FROM member.audit_event WHERE action = 'staff.conversation_read' AND after ? 'photo_id'",
         )
         .fetch_all(store)
         .await?;
