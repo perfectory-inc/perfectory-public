@@ -459,9 +459,10 @@ async fn the_daily_runs_login_gives_back_nothing_else() -> TestResult {
         let early = next(sale.firm, sale.owner, price).execute(&pool).await.map(drop);
         assert_eq!(code(&early).as_deref(), Some("42501"), "its contract runs");
         stage.contract_ends(listing).await?;
-        let elsewhere = stage.business(&[sale.broker]).await?;
+        let other = stage.member().await?;
+        let elsewhere = stage.business(&[other]).await?;
         for (to, owner, price) in [
-            (elsewhere, sale.broker, price),
+            (elsewhere, other, price),
             (sale.firm, sale.partner, price),
             (sale.firm, sale.owner, 1),
         ] {
