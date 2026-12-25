@@ -22,6 +22,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/listings/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 목록의 매물 수와, 잠겨서 보이지 않는 매물의 수. */
+        get: operations["listingCount"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/listings/photos": {
         parameters: {
             query?: never;
@@ -657,6 +674,22 @@ export interface components {
             /** @description 이 매물의 신고. 오래된 것부터. */
             reports: components["schemas"]["Report"][];
         };
+        /** @description 매물의 수. */
+        ListingCount: {
+            /**
+             * Format: int64
+             * @description 부른 사람이 목록에서 보는 매물의 수. 1,000에서 세기를 멈춘다.
+             */
+            count: number;
+            /**
+             * Format: int64
+             * @description 인증한 사업자에게만 보여서 부른 사람은 보지 못하는 매물의 수. `filter` 를 따르지 않고, 네모에 걸치는 0.05도 칸
+             *     전부에서 센다. 모두 보는 사업자에게는 0.
+             */
+            locked_count: number;
+            /** @description 1,000에서 멈췄나. 그러면 `999+` 로 보인다. */
+            more: boolean;
+        };
         /**
          * ListingFields
          * @description 회원이 적는 매물의 칸. 서비스가 정하는 칸은 보내도 버리고 서비스의 값을 적는다.
@@ -758,6 +791,11 @@ export interface components {
             area: components["schemas"]["Area"];
             /** @description 매물에 적힌 것. */
             listing: components["schemas"]["Listing"];
+            /**
+             * Format: uuid
+             * @description 중개 매물을 올린 사무소. 직거래 매물이면 null: 올린 사업자는 올린 쪽과 직원만 안다(`state`).
+             */
+            organization_id: string | null;
             photos?: null | components["schemas"]["SignedPhotos"];
             /** @description 맨 앞 필지의 점, `[경도, 위도]`. 아직 찾는 중이거나 점이 없는 필지면 null. */
             point: number[] | null;
@@ -875,6 +913,11 @@ export interface components {
                 area: components["schemas"]["Area"];
                 /** @description 매물에 적힌 것. */
                 listing: components["schemas"]["Listing"];
+                /**
+                 * Format: uuid
+                 * @description 중개 매물을 올린 사무소. 직거래 매물이면 null: 올린 사업자는 올린 쪽과 직원만 안다(`state`).
+                 */
+                organization_id: string | null;
                 photos?: null | components["schemas"]["SignedPhotos"];
                 /** @description 맨 앞 필지의 점, `[경도, 위도]`. 아직 찾는 중이거나 점이 없는 필지면 null. */
                 point: number[] | null;
@@ -1235,6 +1278,43 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ListingView"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    listingCount: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 이 네모 안의 매물, `서,남,동,북` 의 경도와 위도. 없으면 전국.
+                 * @example 127.1231,36.1231,127.1239,36.1239
+                 */
+                bbox?: string;
+                /** @description 목록과 같은 CQL2-JSON. */
+                filter?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 수. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListingCount"];
                 };
             };
             /** @description 거절이나 실패. `code` 로 가른다. */

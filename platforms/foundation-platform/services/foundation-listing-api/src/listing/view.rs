@@ -43,6 +43,9 @@ pub struct ListingView {
     /// null.
     #[schema(required = true)]
     pub unit_price: Option<UnitPrice>,
+    /// 중개 매물을 올린 사무소. 직거래 매물이면 null: 올린 사업자는 올린 쪽과 직원만 안다(`state`).
+    #[schema(required = true)]
+    pub organization_id: Option<Uuid>,
     /// 누구나 보는 매물이 아니면, 부른 사람만 쓰는 사진 주소.
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(required = false)]
@@ -90,9 +93,10 @@ pub struct UnitPrice {
 /// The columns of a [`Placed`] of `l`.
 const PLACED: &str = "public.ST_X(l.point) AS lon, public.ST_Y(l.point) AS lat, l.address, l.area_m2 AS land_m2, \
      l.floor_area_m2 AS floor_m2, CASE WHEN l.filterable ? 'form' THEN 'floor' ELSE 'land' END AS main, \
-     l.unit_price_krw, listing.priced_by(l.filterable, l.body) AS priced_by";
+     l.unit_price_krw, listing.priced_by(l.filterable, l.body) AS priced_by, \
+     CASE WHEN l.organization_kind = 'brokerage' THEN l.organization_id END AS office_id";
 
-/// What is read of a listing's land and building.
+/// What is read of a listing's land and building, and the office that lists it.
 #[derive(Default, sqlx::FromRow)]
 struct Placed {
     lon: Option<f64>,
@@ -103,6 +107,7 @@ struct Placed {
     main: AreaOf,
     unit_price_krw: Option<f64>,
     priced_by: Option<AreaOf>,
+    office_id: Option<Uuid>,
 }
 
 impl Placed {
@@ -123,6 +128,7 @@ impl Placed {
                 .filter(|_| out)
                 .zip(self.priced_by)
                 .map(|(krw_per_m2, by)| UnitPrice { krw_per_m2, by }),
+            organization_id: self.office_id,
             photos,
             state: None,
         }
@@ -307,6 +313,7 @@ impl OwnRow {
         let placed = if self.moves {
             Placed {
                 main: self.placed.main,
+                office_id: self.placed.office_id,
                 ..Placed::default()
             }
         } else {

@@ -191,6 +191,15 @@ async fn a_listing_for_businesses_is_seen_by_them_and_by_its_own_alone() -> Test
                 sees,
                 "{who:?}"
             );
+            // Who does not see it is told that there is one, and nothing more; of a private one, not even that.
+            let told = stage.get(who, "/v1/listings/count").await?.body;
+            let locked = i32::from(!sees[0]);
+            let seen = sees.iter().filter(|sees| **sees).count();
+            assert_eq!(
+                told,
+                json!({ "count": seen, "more": false, "locked_count": locked }),
+                "{who:?}"
+            );
         }
         // Said to be no one, a caller whose sign-in ended is told so.
         let expired = [(header::AUTHORIZATION, "Bearer not-a-token")];
@@ -379,6 +388,7 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         let within = stage.get(As::Guest, "/v1/listings?bbox=127.1235,36,128,37").await?;
         assert_eq!(within.listed(), [dear]);
         let said = &within.body["items"][0];
+        assert_eq!(said["organization_id"], json!(office), "whoever asks a broker knows whom");
         let price = said["listing"]["sale_price_krw"].as_f64().ok_or("no price")?;
         assert_eq!(
             (&said["address"], &said["area"], &said["unit_price"]),
@@ -401,6 +411,8 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         let case = format!("/v1/listings/{moving}?view=mine");
         let point = json!([127.1231, 36.123]);
         assert_eq!(stage.get(As::Member(owner), &case).await?.body["point"], point);
+        let direct = stage.get(As::Guest, &format!("/v1/listings/{moving}")).await?.body;
+        assert_eq!(direct.get("organization_id"), Some(&Value::Null), "nor is it told whose a direct one is");
         stage.edit(owner, moving, &land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }))).await?.ok()?;
         assert_eq!(stage.get(As::Member(owner), &case).await?.body["point"], Value::Null);
         stage.step(owner, moving, "withdraw", None).await?.ok()?;
@@ -411,6 +423,27 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
             let answer = stage.get(As::Member(broker), &format!("/v1/listings?{wrong}")).await?;
             assert_eq!(answer.refused(), (400, "bad_filter"), "{wrong}");
         }
+
+        // The count goes by the box and the filter; that of the locked ones by neither a filter nor where in its square of
+        // 0.05 degrees the box is.
+        let quiet = stage
+            .shown(broker, office, &land_but(&json!({ "visibility": "verified_business" })))
+            .await?;
+        values::read(&places, &stage.pool, quiet).await?;
+        let cheapest = format!("&filter={}", in_a_query(&compare("<=", "sale_price_krw", json!(100))));
+        for (asked, count, locked) in [
+            (String::new(), 2, 1),
+            (cheapest.clone(), 1, 1),
+            ("&bbox=127.1230,36.12,127.1232,36.13".to_owned(), 1, 1),
+            (format!("&bbox=127.1238,36.12,127.1240,36.13{cheapest}"), 0, 1),
+            ("&bbox=127.1101,36.1401,127.1102,36.1402".to_owned(), 0, 1),
+            ("&bbox=127.1501,36.1101,127.1502,36.1102".to_owned(), 0, 0),
+        ] {
+            let told = stage.get(As::Guest, &format!("/v1/listings/count?{}", asked.trim_start_matches('&'))).await?;
+            assert_eq!(told.body, json!({ "count": count, "more": false, "locked_count": locked }), "{asked}");
+        }
+        assert_eq!(stage.get(As::Guest, "/v1/listings/count?bbox=1,2,3").await?.refused(), (400, "bad_filter"));
+        stage.step(broker, quiet, "close", Some(&json!({ "reason": "sold" }))).await?.ok()?;
 
         // Far out the two are one point that names neither; the filter leaves one, named.
         let named = |tile: &[u8], listing: Uuid| {
