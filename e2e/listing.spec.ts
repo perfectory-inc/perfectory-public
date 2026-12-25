@@ -1,6 +1,6 @@
 import { closeSync, ftruncateSync, openSync } from "node:fs";
 import { type Browser, type BrowserContextOptions, devices, expect, type Page } from "@playwright/test";
-import { send, setting, signIn, test, watchPolicy } from "./people.ts";
+import { call, send, setting, signIn, test, watchPolicy } from "./people.ts";
 
 const consoleUrl = `https://${setting("CONSOLE_HOST")}`;
 /** Told apart from every other listing by its words alone. */
@@ -304,6 +304,50 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
   const id: string = items[0].listing.listing_id;
   const why = "주소가 실제와 달라요";
 
+  const buyer = await person(browser, refused);
+  let talk = "";
+  const seller = member;
+  const say = (who: Page, text: string) => call(who, "POST", `${talk}/messages`, { json: { text } });
+  const meet = (who: Page, starts: number) =>
+    call(who, "POST", `${talk}/visits`, { json: { starts_at: new Date(starts).toISOString(), place: "합성 정문" } });
+  const read = async (who: Page) => (await call(who, "GET", talk)).json;
+  const day = 24 * 60 * 60 * 1000;
+
+  await test.step("손님이 매물에 글을 보내고, 만날 약속을 서로 정한다", async () => {
+    await signIn(buyer, "/me", setting("MEMBER_LOGIN").replace(/1$/, "3"));
+    const begun = await call(buyer, "POST", "/me/conversations", { json: { listing_id: id, text: "합성 물음" } });
+    expect(begun.status, JSON.stringify(begun.json)).toBe(200);
+    talk = `/me/conversations/${begun.json.conversation_id}`;
+    expect((await read(buyer)).listing.address).toBeTruthy();
+    const proposed = await meet(buyer, Date.now() + 2 * day);
+    expect(proposed.status, JSON.stringify(proposed.json)).toBe(200);
+    expect((await call(seller, "POST", `${talk}/visits/2/agree`)).status).toBe(200);
+    for (const who of [buyer, seller]) {
+      expect((await read(who)).visit).toMatchObject({ number: 2, place: "합성 정문" });
+      const told = (await call(who, "GET", "/me/notifications")).json;
+      expect(told).toContainEqual(expect.objectContaining({ kind: "conversation_message" }));
+    }
+  });
+
+  await test.step("쓴 사람이 지운 글은 상대에게 안 보이고, 신고하면 직원은 본다", async () => {
+    const rude = "합성 욕설";
+    expect((await say(seller, rude)).status).toBe(200);
+    expect((await call(seller, "DELETE", `${talk}/messages/4`)).status).toBe(204);
+    const { messages } = (await call(buyer, "GET", `${talk}/messages`)).json;
+    expect(messages).toContainEqual(expect.objectContaining({ number: 4, text: "", unsent: true }));
+    const report = { reason: "abuse", memo: "합성 덧붙임" };
+    expect((await call(buyer, "POST", `${talk}/messages/4/report`, { json: report })).status).toBe(200);
+
+    await staff.goto(`${consoleUrl}/#/talk-reports`);
+    await staff.getByRole("link", { name: "욕설", exact: true }).click();
+    await expect(staff.getByText(rude, { exact: true }).first()).toBeVisible();
+    await expect(staff.getByText("합성 덧붙임")).toBeVisible();
+    await expect(staff.getByText(/쓴 사람이 지움/)).toBeVisible();
+    await staff.getByRole("button", { name: "조치함", exact: true }).click();
+    await staff.getByRole("alertdialog").getByRole("button", { name: "조치함", exact: true }).click();
+    await expect(staff.getByText("결정함", { exact: true })).toBeVisible();
+  });
+
   await test.step("직원이 이유를 적어 내리면 손님의 목록과 상세와 지도에서 사라진다", async () => {
     // The land is read after the listing is written, its point with it.
     await expect.poll(() => told(id), { timeout: 60_000 }).toMatchObject(everywhere);
@@ -319,6 +363,9 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await visitor.goto("/listings");
     await visitor.waitForLoadState("networkidle");
     await expect(card).toHaveCount(0);
+    // Who wrote about it still has the conversation, and no longer its address.
+    expect((await read(buyer)).listing).toMatchObject({ category: "factory", address: null });
+    expect((await read(seller)).listing.address).toBeTruthy();
   });
 
   await test.step("매도자는 그 이유를 그대로 읽고, 어느 매물인지 적힌 메일로 문의한다", async () => {
@@ -342,6 +389,19 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await member.reload();
     await expect(member.getByText(words)).toBeVisible();
     await expect(member.getByText(why, { exact: true })).toHaveCount(0);
+    expect((await read(buyer)).listing.address).toBeTruthy();
+  });
+
+  await test.step("손님이 차단하면 글도 약속도 가지 않고, 풀면 다시 간다", async () => {
+    expect((await call(buyer, "POST", `${talk}/block`)).status).toBe(200);
+    expect((await read(seller)).visit).toBeNull();
+    for (const sent of [await say(seller, "합성 글"), await meet(seller, Date.now() + 2 * day)])
+      expect(sent).toMatchObject({ status: 409, json: { code: "conversation_blocked" } });
+    expect((await call(buyer, "POST", `${talk}/unblock`)).status).toBe(200);
+    // Far enough that it is still to be told of a day before: run.sh sees both told.
+    const again = await meet(seller, Date.now() + day + 20_000);
+    expect(again.status, JSON.stringify(again.json)).toBe(200);
+    expect((await call(buyer, "POST", `${talk}/visits/${again.json.number}/agree`)).status).toBe(200);
   });
 
   expect(refused, "what a page's security policy refused").toEqual([]);
