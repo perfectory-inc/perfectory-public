@@ -16,8 +16,9 @@ CREATE TABLE member.conversation_visit (
 CREATE INDEX conversation_visit_conversation ON member.conversation_visit (conversation_id);
 CREATE INDEX conversation_visit_agreed ON member.conversation_visit (starts_at) WHERE state = 'agreed';
 
+-- squawk-ignore ban-drop-not-null -- no screen agrees to a visit, which has no words, until the release after this one
+ALTER TABLE member.conversation_message ALTER COLUMN words DROP NOT NULL;
 ALTER TABLE member.conversation_message
-    ALTER COLUMN words DROP NOT NULL,
     ADD COLUMN visit_id uuid,
     ADD COLUMN visit_step text;
 ALTER TABLE member.conversation_message
