@@ -54,7 +54,7 @@ import {
 import {
   fetchMyMemberships,
   MEMBERSHIPS_QUERY_KEY,
-  type Organization,
+  type Membership,
   organizationName,
 } from "@/lib/members/organizations";
 import { ROUTES } from "@/lib/routes";
@@ -62,7 +62,7 @@ import { ROUTES } from "@/lib/routes";
 /** The first control of a field that says why it was refused. */
 const REFUSED_FIELD = "[aria-invalid=true], [data-invalid] :is(input, button)";
 
-type Lister = Pick<Organization, "kind" | "organization_id">;
+type Lister = Pick<Membership["organization"], "kind" | "organization_id">;
 
 /** One of a few, all in sight. */
 function ChoiceField({
