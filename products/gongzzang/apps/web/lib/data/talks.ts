@@ -4,6 +4,7 @@ import { PlatformError } from "@perfectory/platform";
 import {
   blockConversation,
   type Conversation,
+  type ConversationListing,
   type ConversationMessage,
   type ConversationMessages,
   closeConversation,
@@ -11,15 +12,18 @@ import {
   myConversationMessages,
   myConversations,
   type NewConversationReport,
+  type RepliedMessage,
   readConversation,
   reopenConversation,
   reportMessage,
+  searchMyConversation,
   sendMessage,
   unblockConversation,
   unsendMessage,
 } from "@perfectory/platform/member";
 import { unreadNotificationsQueryKey } from "@perfectory/platform/member/query";
 import {
+  keepPreviousData,
   type QueryClient,
   queryOptions,
   useInfiniteQuery,
@@ -41,12 +45,16 @@ export const saidKey = (id: string) => ["talk", id, "said"] as const;
 const sayKey = (id: string) => ["talk", id, "say"] as const;
 const at = (conversation_id: string) => ({ path: { conversation_id } });
 
-/** 나와 내 소속의 대화들, 마지막 글이 새것부터 한 쪽씩. */
-export const useTalks = (enabled = true) =>
+/** 나와 내 소속의 대화들, 마지막 글이 새것부터 한 쪽씩. `q` 를 주면 상대 이름, 매물 주소, 의뢰 번호로 찾아요. */
+export const useTalks = (enabled = true, q = "") =>
   useInfiniteQuery({
-    queryKey: TALKS_KEY,
-    queryFn: async ({ pageParam, signal }) =>
-      (await myConversations({ signal, query: pageParam ? { page_token: pageParam } : {} })).data,
+    queryKey: [...TALKS_KEY, q],
+    queryFn: async ({ pageParam, signal }) => {
+      const query = { ...(q && { q }), ...(pageParam && { page_token: pageParam }) };
+      return (await myConversations({ signal, query })).data;
+    },
+    // 찾는 동안에도 찾는 칸은 제자리에 있어요.
+    placeholderData: keepPreviousData,
     initialPageParam: null as string | null,
     getNextPageParam: (page) => page.next_page_token,
     refetchInterval: TALKS_MS,
@@ -131,8 +139,33 @@ async function readEarlier(client: QueryClient, id: string): Promise<void> {
   );
 }
 
+/** `number` 의 글이 있는 데까지 지난 글을 읽어요. */
+async function readBackTo(client: QueryClient, id: string, number: number): Promise<void> {
+  const now = () => client.getQueryData<ConversationMessages>(saidKey(id));
+  const firstOf = () => now()?.messages[0]?.number ?? 0;
+  for (let first = firstOf(); now()?.more && first > number; first = firstOf()) {
+    await readEarlier(client, id);
+    if (firstOf() === first) return;
+  }
+}
+
+/** 이 대화의 글 가운데 `q` 가 든 것, 새것부터. `more` 는 더 있는지예요. */
+export const foundQuery = (id: string, q: string) =>
+  queryOptions({
+    queryKey: ["talk", id, "found", q],
+    queryFn: async ({ signal }) =>
+      (await searchMyConversation({ ...at(id), query: { q }, signal })).data,
+    staleTime: 0,
+  });
+
+/** 글에 함께 싣는 것: 우리 매물 하나, 답하는 글. */
+type With = {
+  readonly listing?: ConversationListing | undefined;
+  readonly reply?: RepliedMessage | undefined;
+};
+
 /** 보내려는 글. `key` 가 같으면 다시 보내도 글은 하나예요. */
-type Saying = {
+type Saying = With & {
   readonly key: string;
   readonly text: string;
   readonly photos: readonly ReadyPhoto[];
@@ -140,8 +173,10 @@ type Saying = {
 
 /** 화면의 글 하나: 서버가 받은 것이거나, 아직 가지 않은 내 것. `photos` 는 이 창에서 붙인 사진이라, 보낸 뒤에도 다시 받지 않아요. */
 export type Line = { readonly id: string; readonly photos?: readonly ReadyPhoto[] | undefined } & (
-  | { readonly said: ConversationMessage; readonly error?: never; readonly text?: never }
-  | { readonly said?: never; readonly text: string; readonly error: unknown }
+  | ({ readonly said: ConversationMessage } & {
+      readonly [K in "error" | "text" | keyof With]?: never;
+    })
+  | (With & { readonly said?: never; readonly text: string; readonly error: unknown })
 );
 
 /** 지운 글은 이미 받아 둔 것도 비워요. */
@@ -149,11 +184,15 @@ const withoutUnsent = (page: ConversationMessages): ConversationMessages => {
   const unsent = new Set(page.unsent);
   return {
     ...page,
-    messages: page.messages.map((said) =>
-      unsent.has(said.number) && !said.unsent
-        ? { ...said, text: "", photos: [], unsent: true }
-        : said,
-    ),
+    messages: page.messages.map((said) => {
+      if (unsent.has(said.number) && !said.unsent) {
+        return { ...said, text: "", photos: [], listing: null, reply_to: null, unsent: true };
+      }
+      const reply_to = said.reply_to;
+      return reply_to && unsent.has(reply_to.number) && !reply_to.unsent
+        ? { ...said, reply_to: { ...reply_to, text: "", unsent: true } }
+        : said;
+    }),
   };
 };
 
@@ -162,15 +201,21 @@ export function useSaid(id: string) {
   const client = useQueryClient();
   const read = useQuery(saidQuery(id));
   const earlier = useMutation({ mutationFn: () => readEarlier(client, id) });
+  const reach = useMutation({ mutationFn: (number: number) => readBackTo(client, id, number) });
   const say = useMutation({
     mutationKey: sayKey(id),
     // 적은 차례대로 하나씩 가요.
     scope: { id: `talk:${id}` },
     gcTime: Number.POSITIVE_INFINITY,
-    mutationFn: async ({ key, text, photos }: Saying) => {
+    mutationFn: async ({ key, text, photos, listing, reply }: Saying) => {
       const photo_ids = await uploadPhotos(id, photos);
       const headers = { "Idempotency-Key": key };
-      const body = { text, ...(photo_ids.length > 0 && { photo_ids }) };
+      const body = {
+        text,
+        ...(photo_ids.length > 0 && { photo_ids }),
+        ...(listing && { listing_id: listing.listing_id }),
+        ...(reply && { reply_to: reply.number }),
+      };
       return (await sendMessage({ ...at(id), body, headers })).data;
     },
     onError: (error, { photos }) => forgetStale(error, photos),
@@ -201,7 +246,7 @@ export function useSaid(id: string) {
     }),
     ...mine
       .filter(({ data }) => !data)
-      .map(({ key, text, photos, error }) => ({ id: key, text, photos, error })),
+      .map(({ key, data: _, ...saying }) => ({ id: key, ...saying })),
   ];
   useRead(id, read.data?.messages.at(-1)?.number);
   return {
@@ -211,11 +256,14 @@ export function useSaid(id: string) {
       failed: earlier.isError,
       load: () => earlier.isPending || earlier.mutate(),
     },
-    say: (text: string, photos: readonly ReadyPhoto[]) =>
-      say.mutate({ key: crypto.randomUUID(), text, photos }),
+    reach,
+    say: (text: string, photos: readonly ReadyPhoto[] = [], also: With = {}) =>
+      say.mutate({ key: crypto.randomUUID(), text, photos, ...also }),
     again: (id: string) => {
       const had = mine.find(({ key }) => key === id);
-      if (had) say.mutate({ key: id, text: had.text, photos: had.photos });
+      if (!had) return;
+      const { data: _, error: __, ...saying } = had;
+      say.mutate(saying);
     },
   };
 }

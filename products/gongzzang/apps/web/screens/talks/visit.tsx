@@ -28,7 +28,7 @@ import { useState } from "react";
 import type { Line } from "@/lib/data/talks";
 import { useVisiting } from "@/lib/data/visits";
 import type { Draft } from "./meet";
-import { useVisitRefusal, useVisitWhen } from "./who";
+import { useAhead, useVisitRefusal, useVisitWhen } from "./who";
 
 // 약속을 잡지 않는 동안에는 달력이 없어도 돼요.
 const Meet = dynamic(() => import("./meet").then((loaded) => loaded.Meet), {
@@ -52,6 +52,7 @@ export function useVisits(
   const visiting = useVisiting(talk.conversation_id);
   const onClose = () => setAsked(undefined);
   const now = Date.now();
+  const coming = useAhead(talk.visit);
 
   const answer = (to: "agree" | "cancel", number: number, done?: string) =>
     visiting.mutate(
@@ -181,7 +182,7 @@ export function useVisits(
         {
           label: t("title"),
           icon: "calendar",
-          onPress: () => setAsked(talk.visit ? { keeps: true } : {}),
+          onPress: () => setAsked(coming ? { keeps: true } : {}),
         },
       ]
     : [];
@@ -191,17 +192,16 @@ export function useVisits(
     textOf,
     more,
     ask: open ? ask() : undefined,
-    coming: talk.visit && (
+    coming: coming && (
       <Coming
-        visit={talk.visit}
+        visit={coming}
         now={now}
-        {...(open &&
-          Date.parse(talk.visit.starts_at) > now && {
-            onChange: ({ starts_at, place, number }: ComingVisit) => ({
-              change: () => setAsked({ at: starts_at, place: place ?? "", keeps: true }),
-              cancel: () => setAsked({ cancel: number }),
-            }),
-          })}
+        {...(open && {
+          onChange: ({ starts_at, place, number }: ComingVisit) => ({
+            change: () => setAsked({ at: starts_at, place: place ?? "", keeps: true }),
+            cancel: () => setAsked({ cancel: number }),
+          }),
+        })}
       />
     ),
   };

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { connection } from "next/server";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages, getTranslations } from "next-intl/server";
@@ -26,6 +26,9 @@ export async function generateMetadata(): Promise<Metadata> {
     openGraph: { ...shown, type: "website", siteName: t("common.brandName"), locale: "ko_KR" },
   };
 }
+
+// 휴대폰은 화면 밖으로 잠깐이라도 나간 것이 있으면 화면 전체를 넓혔다가 되돌려서, 메뉴를 열 때 읽던 자리가 튀어요.
+export const viewport: Viewport = { width: "device-width", initialScale: 1, minimumScale: 1 };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   // Per request: the data origins are run-time settings, never ones a build bakes into a page.

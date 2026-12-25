@@ -58,6 +58,18 @@ export function About({ of: talk }: { readonly of: Conversation }): React.ReactE
 export const isMine = ({ other, for_a_buyer }: Conversation) =>
   for_a_buyer || other.kind === "member";
 
+/** 매물의 이름과 값. 지금 나와 있지 않으면 값 대신 볼 수 없다는 말이에요. */
+function useOffer(listing: Listing) {
+  const t = useTranslations("talks.talk");
+  const words = useTranslations("listings.values.DealType");
+  const priceOf = useListingPrice();
+  const what = useShortName()(listing);
+  const { published } = listing;
+  const { data: view } = useQuery({ ...listingQuery(listing.listing_id), enabled: published });
+  const price = view && `${words(view.listing.deal_type)} ${priceOf(view.listing)}`;
+  return { view, what, big: published ? (price ?? what) : t("notShown") };
+}
+
 function AboutListing({
   listing,
   role,
@@ -68,18 +80,14 @@ function AboutListing({
   readonly mine: boolean;
 }) {
   const t = useTranslations("talks.talk");
-  const words = useTranslations("listings.values.DealType");
   const router = useRouter();
   const { open } = usePanelStack();
-  const priceOf = useListingPrice();
-  const what = useShortName()(listing);
+  const { view, what, big } = useOffer(listing);
   const id = listing.listing_id;
-  const { data: view } = useQuery({ ...listingQuery(id), enabled: listing.published });
-  const price = view && `${words(view.listing.deal_type)} ${priceOf(view.listing)}`;
   const lines = (
     <Lines
       small={[role, what].filter(Boolean).join(" · ")}
-      big={listing.published ? (price ?? what) : t("notShown")}
+      big={big}
       photo={<Photo of={listing} />}
     />
   );
@@ -109,14 +117,42 @@ function OnlyThis({ dots }: { readonly dots: ReturnType<typeof dotsOf> }) {
   return null;
 }
 
+/** 글로 보낸 매물. 지금 볼 수 없게 됐으면 그렇다고만 해요. */
+export function Offered({ listing }: { readonly listing: Listing }): React.ReactElement {
+  const t = useTranslations("talks");
+  const { open } = usePanelStack();
+  const { what, big } = useOffer(listing);
+  const lines = (
+    <Lines
+      small={what}
+      big={big}
+      photo={<Photo of={listing} />}
+      {...(listing.published && { act: t("offer.see") })}
+    />
+  );
+  if (!listing.published) return lines;
+  return (
+    <PressCard
+      flat
+      label={t("talk.seeListing", { what })}
+      onPress={() => open({ kind: "listing", id: listing.listing_id, view: "summary" })}
+    >
+      {lines}
+    </PressCard>
+  );
+}
+
 /** 작은 글 아래 큰 글, 옆에 사진. */
 export function Lines({
   small,
   big,
+  act,
   photo,
 }: {
   readonly small: string;
   readonly big: string;
+  /** 누르면 하는 일. */
+  readonly act?: string;
   readonly photo?: ReactNode;
 }) {
   return (
@@ -128,6 +164,11 @@ export function Lines({
         <Text typography="body-small" strong>
           {big}
         </Text>
+        {act && (
+          <Text typography="caption" color="brand">
+            {act}
+          </Text>
+        )}
       </Stack>
       {photo}
     </Stack>

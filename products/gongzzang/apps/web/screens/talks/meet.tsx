@@ -13,7 +13,8 @@ import { useVisitRefusal } from "./who";
 
 /** 회원 서비스가 받는 가장 긴 만날 곳과, 가장 먼 날. */
 const PLACE_MAX = 200;
-const FARTHEST_MS = 365 * 24 * 60 * 60_000;
+const DAY_MS = 24 * 60 * 60_000;
+const FARTHEST_MS = 365 * DAY_MS;
 /** 하루의 30분마다, 「00:00」부터 「23:30」까지. */
 const TIMES = Array.from(
   { length: 48 },
@@ -45,7 +46,7 @@ function dayLack(day: string | undefined, today: string, last: string) {
   return day >= last ? "dayFar" : undefined;
 }
 
-/** 만날 때와 곳을 골라 상대에게 보내요. */
+/** 만날 때와 곳을 골라 상대에게 보내요. 처음에는 내일이 골라져 있어요. */
 export function Meet({
   talk,
   from,
@@ -59,7 +60,9 @@ export function Meet({
   const visiting = useVisiting(talk.conversation_id);
   const refusedOf = useVisitRefusal();
   const address = useOpenAddress(talk);
-  const [day, setDay] = useState(from.at && koreaToday(new Date(from.at)));
+  const [day, setDay] = useState<string | undefined>(() =>
+    koreaToday(from.at ? new Date(from.at) : new Date(Date.now() + DAY_MS)),
+  );
   const [picked, setPicked] = useState<string | undefined>(from.at ? clockOf(from.at) : FIRST_TIME);
   const [written, setWritten] = useState(from.place);
   // 답을 못 받아 다시 보내도 약속은 하나예요.

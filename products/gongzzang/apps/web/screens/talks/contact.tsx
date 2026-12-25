@@ -8,6 +8,7 @@ import {
   Panel,
   type PanelCard,
   Result,
+  SearchField,
   SegmentedControl,
   Skeleton,
   Stack,
@@ -17,7 +18,7 @@ import {
 import type { Route } from "next";
 import { useParams, useRouter, useSearchParams, useSelectedLayoutSegments } from "next/navigation";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { useDeals } from "@/lib/data/deals";
 import { useTalks } from "@/lib/data/talks";
 import { ROUTES } from "@/lib/routes";
@@ -28,7 +29,7 @@ import { Failed } from "../find/listing-list";
 import { MapBoard } from "../frame/map-board";
 import { useOffice } from "../me/use-business";
 import { Photo } from "./about";
-import { useLastWhen, useOther, useShortName, useVisitWhen } from "./who";
+import { useAhead, useLastWhen, useOther, useShortName, useVisitWhen } from "./who";
 
 const SEES = ["talk", "deal"] as const;
 type See = (typeof SEES)[number];
@@ -117,7 +118,8 @@ function ContactPanel({ see, on }: { readonly see: See; readonly on: string | un
 function useTalkCards(on: string | undefined, office: boolean, enabled: boolean) {
   const t = useTranslations("talks");
   const router = useRouter();
-  const read = useTalks(enabled);
+  const [q, setQ] = useState("");
+  const read = useTalks(enabled, q);
   const cardOf = useTalkCard(on, read.dataUpdatedAt);
   const talks = read.data?.pages.flatMap(({ items }) => items) ?? [];
   const none = office ? (
@@ -133,7 +135,17 @@ function useTalkCards(on: string | undefined, office: boolean, enabled: boolean)
       }
     />
   );
-  const items = pagedCards(read, talks.map(cardOf), none);
+  const items = pagedCards(
+    read,
+    talks.map(cardOf),
+    q ? <Result title={t("search.none")} description={t("search.noneWhat")} /> : none,
+  );
+  if (q || talks.length > 0) {
+    items.unshift({
+      id: "search",
+      children: <SearchField wide label={t("search.label")} value={q} onSearch={setQ} />,
+    });
+  }
   if (office && talks.length > 0) {
     items.push({
       id: "together",
@@ -158,11 +170,12 @@ function useTalkCard(on: string | undefined, now: number): (talk: Conversation) 
   const otherOf = useOther();
   const whenOf = useLastWhen();
   const shortName = useShortName();
-  const visitWhen = useVisitWhen();
   const lastSaid = (last: Conversation["last_message"]) => {
     if (last?.unsent) return t("unsent");
     if (last?.visit) return t(`visit.last.${last.visit.step}`);
-    return last?.text || (last?.photos ? t("photos", { count: last.photos }) : t("noText"));
+    if (last?.text) return last.text;
+    if (last?.listing) return t("offer.sent");
+    return last?.photos ? t("photos", { count: last.photos }) : t("noText");
   };
   return (talk) => {
     const { conversation_id: id, listing, last_message: last, state } = talk;
@@ -194,11 +207,7 @@ function useTalkCard(on: string | undefined, now: number): (talk: Conversation) 
             <Text typography="caption" color="tertiary">
               {[role, listing ? shortName(listing) : t("ofDeal")].filter(Boolean).join(" · ")}
             </Text>
-            {talk.visit && (
-              <Text typography="caption" color="brand">
-                {t("visit.coming", { when: visitWhen(talk.visit.starts_at, now) })}
-              </Text>
-            )}
+            <Visiting visit={talk.visit} now={now} />
             <Text typography="body-small" color={unread > 0 ? "primary" : "secondary"} oneLine>
               {text}
             </Text>
@@ -208,6 +217,20 @@ function useTalkCard(on: string | undefined, now: number): (talk: Conversation) 
       ),
     };
   };
+}
+
+/** 정해진 약속 한 줄. 만날 때가 지나면 사라져요. */
+function Visiting({ visit, now }: { readonly visit: Conversation["visit"]; readonly now: number }) {
+  const t = useTranslations("talks.visit");
+  const whenOf = useVisitWhen();
+  const ahead = useAhead(visit);
+  return (
+    ahead && (
+      <Text typography="caption" color="brand">
+        {t("coming", { when: whenOf(ahead.starts_at, now) })}
+      </Text>
+    )
+  );
 }
 
 function useDealCards(on: string | undefined, enabled: boolean) {

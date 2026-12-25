@@ -3,7 +3,15 @@
 
 import { startConversation } from "@perfectory/platform/member";
 import { organizationNoticeOptions } from "@perfectory/platform/member/query";
-import { Alert, ChatBubbles, MultilineTextField, Panel, PressCard, Stack } from "@perfectory/ui";
+import {
+  Alert,
+  Button,
+  ChatBubbles,
+  MultilineTextField,
+  Panel,
+  PressCard,
+  Stack,
+} from "@perfectory/ui";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -101,7 +109,29 @@ function First({
       label={t("talk.of", { who })}
       title={who}
       {...way}
-      note={send.error && <NotStarted of={send.error} />}
+      note={
+        send.error ? (
+          <NotStarted of={send.error} />
+        ) : (
+          <Stack row wrap gap="8">
+            {asksOf(listing).map((ask) => {
+              const words = t(`first.${ask}`);
+              return (
+                <Button
+                  key={ask}
+                  size="s"
+                  variant="weak"
+                  onPress={() =>
+                    text.includes(words) || setText(`${text} ${words}`.trim().slice(0, TEXT_MAX))
+                  }
+                >
+                  {words}
+                </Button>
+              );
+            })}
+          </Stack>
+        )
+      }
       footer={
         <MultilineTextField
           label={t("talk.write")}
@@ -137,6 +167,13 @@ function First({
       />
     </Panel>
   );
+}
+
+/** 처음에 많이 묻는 것. 누르면 적는 칸에 붙어요. */
+function asksOf({ category }: ListingView["listing"]) {
+  const asks = ["still", "visit"] as const;
+  if (category === "factory" || category === "warehouse") return [...asks, "power"] as const;
+  return category === "land" ? ([...asks, "build"] as const) : asks;
 }
 
 function NotStarted({ of: error }: { readonly of: unknown }) {

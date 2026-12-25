@@ -1,8 +1,9 @@
 /** 연락: 대화 목록, 대화 하나에서 쓰고 닫고 막기, 그리고 매물에 처음 보내는 글. */
 
+import { koreaToday } from "@perfectory/korean";
 import type { Conversation, ConversationMessages } from "@perfectory/platform/member";
 import { Toasts } from "@perfectory/ui";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SignedInProvider } from "@/lib/session/signed-in";
 import { Contact } from "@/screens/talks/contact";
@@ -84,6 +85,11 @@ let memberships: unknown[];
 let write: (text: string) => Response;
 let visit: () => Response;
 let visibility: string;
+let replies: string[];
+let found: object[];
+let phone: string | null;
+let own: object[];
+let older: object[];
 let sent: ReturnType<typeof answerPlatform>;
 
 const listing = () =>
@@ -123,23 +129,43 @@ beforeEach(() => {
   write = (text) => Response.json(said(3, text, true));
   visit = () => Response.json(talk);
   visibility = "public";
-  const reads: Record<string, () => Response> = {
-    "GET /me/memberships": () => Response.json(memberships),
-    "GET /me/conversations/c1": () => Response.json(talk),
-    "GET /listings/one": listing,
-  };
-  sent = answerPlatform((call, body) => {
-    if (/^GET \/me\/conversations(\?|$)/.test(call)) {
-      return Response.json({ items: talks, next_page_token: null });
-    }
-    if (call.startsWith("GET /me/conversations/c1/messages")) return Response.json(page);
-    if (call === "POST /me/conversations/c1/messages") {
-      return write((body as { text: string }).text);
-    }
-    if (call.startsWith("POST /me/conversations/c1/visits")) return visit();
-    if (call === "POST /me/conversations") return Response.json({ conversation_id: "made" });
-    return reads[call]?.();
-  });
+  replies = [];
+  found = [];
+  phone = "01000000000";
+  own = [];
+  older = [];
+  // 앞에서부터 처음 맞는 것이 답해요.
+  const answers: [RegExp, (body: never, call: string) => Response][] = [
+    [/^GET \/me$/, () => Response.json({ contact: { phone } })],
+    [/^GET \/me\/memberships$/, () => Response.json(memberships)],
+    [/^GET \/listings\?/, () => Response.json({ items: own, next_page_token: null })],
+    [/^GET \/me\/saved-replies$/, () => Response.json({ texts: replies })],
+    [
+      /^PUT \/me\/saved-replies$/,
+      ({ texts }: { texts: string[] }) => {
+        replies = texts;
+        return Response.json({ texts });
+      },
+    ],
+    [/^GET \/listings\/one$/, listing],
+    [
+      /^GET \/me\/conversations(\?|$)/,
+      () => Response.json({ items: talks, next_page_token: null }),
+    ],
+    [/^GET \/me\/conversations\/c1$/, () => Response.json(talk)],
+    [/^GET .*\/messages\/search/, () => Response.json({ messages: found, more: false })],
+    [
+      /^GET .*\/messages\?.*before=/,
+      () => Response.json({ ...page, more: false, messages: older }),
+    ],
+    [/^GET .*\/messages/, () => Response.json(page)],
+    [/^POST .*\/messages$/, ({ text }: { text: string }) => write(text)],
+    [/^POST .*\/visits/, () => visit()],
+    [/^POST \/me\/conversations$/, () => Response.json({ conversation_id: "made" })],
+  ];
+  sent = answerPlatform((call, body) =>
+    answers.find(([asked]) => asked.test(call))?.[1](body as never, call),
+  );
 });
 afterEach(() => {
   cleanup();
@@ -154,6 +180,13 @@ const open = () =>
     </SignedInProvider>,
   );
 const field = () => screen.findByRole("textbox", { name: T.talk.write });
+/** 치는 동안에는 안 찾고, Enter 를 치면 찾아요. */
+const seek = async (label: string, q: string) => {
+  const box = await screen.findByRole("searchbox", { name: label });
+  fireEvent.change(box, { target: { value: q } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  fireEvent.keyUp(box, { key: "Enter" });
+};
 const writes = async (text: string) => {
   const box = await field();
   fireEvent.change(box, { target: { value: text } });
@@ -227,7 +260,10 @@ describe("대화", () => {
     expect(await screen.findByText("합성: 아직 있어요")).toBeTruthy();
     expect(screen.getByText(T.talk.shut.readOnly)).toBeTruthy();
     expect(screen.queryByRole("textbox")).toBeNull();
-    expect(screen.queryByRole("button", { name: T.talk.more })).toBeNull();
+    press(T.talk.more);
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual([
+      T.talk.find,
+    ]);
   });
 
   it("내가 닫은 대화는 다시 열어요", async () => {
@@ -326,8 +362,14 @@ describe("글 하나에 할 일", () => {
     ] as never;
     open();
     await screen.findByText("합성: 잘못 쓴 글");
-    expect(screen.getAllByRole("button", { name: "이 글에서 할 일" })).toHaveLength(1);
-    await acts(0, A.unsay.do);
+    for (const button of screen.getAllByRole("button", { name: "이 글에서 할 일" }).slice(0, 2)) {
+      fireEvent.click(button);
+      await screen.findByRole("menuitem", { name: T.reply });
+      expect(screen.queryByRole("menuitem", { name: A.unsay.do })).toBeNull();
+      fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+      await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    }
+    await acts(-1, A.unsay.do);
     const ask = within(await screen.findByRole("dialog", { name: A.unsay.title }));
     page = { ...page, messages: [], unsent: [3] };
     fireEvent.click(ask.getByRole("button", { name: A.unsay.do }));
@@ -356,12 +398,24 @@ describe("방문 약속", () => {
   const placeOf = (dialog: ReturnType<typeof within>) =>
     dialog.getByRole("textbox", { name: V.ask.place }) as HTMLInputElement;
 
-  it("날을 안 고르고 누르면 고르라고 하고, 만날 곳에는 매물의 주소가 있어요", async () => {
+  it("내일이 골라져 있고, 날을 지우고 누르면 그 칸으로 가서 고르라고 해요", async () => {
     const dialog = await ask();
     await waitFor(() => expect(placeOf(dialog).value).toBe("가람시 다다동 12-3"));
     expect(dialog.queryByText(V.ask.placeHelp)).toBeNull();
+    const parts = () => dialog.getAllByRole("spinbutton");
+    const tomorrow = koreaToday(new Date(Date.now() + 24 * 60 * 60_000));
+    // 시험의 말은 영어라 차례가 달라요.
+    expect(new Set(parts().map((part) => Number(part.getAttribute("aria-valuenow"))))).toEqual(
+      new Set(tomorrow.split("-").map(Number)),
+    );
+    for (const part of parts()) {
+      act(() => part.focus());
+      for (const _ of "2026") fireEvent.keyDown(part, { key: "Backspace" });
+    }
+    act(() => placeOf(dialog).focus());
     fireEvent.click(dialog.getByRole("button", { name: V.ask.do }));
     expect(await dialog.findByText(V.ask.dayLack)).toBeTruthy();
+    await waitFor(() => expect(parts()).toContain(document.activeElement));
     expect(sent("POST /me/conversations/c1/visits")).toEqual([]);
   });
 
@@ -447,6 +501,30 @@ describe("방문 약속", () => {
     expect(await screen.findByText(`${WHEN}에 방문해요`)).toBeTruthy();
   });
 
+  it("취소되거나 만날 때가 지난 약속은 대화 맨 위와 목록에서 사라져요", async () => {
+    const soon = new Date(Date.now() + 1500).toISOString();
+    talk = talkOf({ visit: { number: 1, starts_at: soon, place: "합성: 후문" } });
+    talks = [talk];
+    open();
+    show(<Contact>{null}</Contact>);
+    expect(await screen.findByText("합성: 후문")).toBeTruthy();
+    expect(await screen.findByText(/에 방문해요$/)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText("합성: 후문")).toBeNull(), { timeout: 3000 });
+    await waitFor(() => expect(screen.queryByText(/에 방문해요$/)).toBeNull());
+    cleanup();
+
+    talk = talkOf({ visit: { number: 1, starts_at: AT, place: "합성: 후문" } });
+    page.visits = [{ number: 1, state: "agreed", starts_at: AT }];
+    open();
+    expect(await screen.findByText("합성: 후문")).toBeTruthy();
+    press(V.menu);
+    fireEvent.click(await screen.findByRole("menuitem", { name: V.stop.do }));
+    const stop = within(await screen.findByRole("dialog", { name: V.stop.title }));
+    talk = talkOf();
+    fireEvent.click(stop.getByRole("button", { name: V.stop.do }));
+    await waitFor(() => expect(screen.queryByText("합성: 후문")).toBeNull());
+  });
+
   it("거절한 것과 정해진 뒤에 취소한 것을 다르게 말하고, 지난 제안에는 답할 수 없어요", async () => {
     const past = "2026-12-01T01:00:00Z";
     page.messages = [
@@ -473,13 +551,201 @@ describe("방문 약속", () => {
     talk = talkOf({ for_a_buyer: true });
     open();
     await field();
-    expect(screen.queryByRole("button", { name: "더 보내기" })).toBeNull();
+    press("더 보내기");
+    await screen.findByRole("menuitem", { name: T.phone.menu });
+    expect(screen.queryByRole("menuitem", { name: V.title })).toBeNull();
     cleanup();
     talk = talkOf({ read_only: true });
     page = { ...page, read_only: true, messages: [visited(1, "proposed", false)] };
     open();
     expect(await screen.findByText(WHEN)).toBeTruthy();
     expect(screen.queryByRole("button", { name: V.agree })).toBeNull();
+  });
+});
+
+describe("글 말고 보내는 것", () => {
+  const more = async (name: string) => {
+    open();
+    await field();
+    press("더 보내기");
+    fireEvent.click(await screen.findByRole("menuitem", { name }));
+  };
+  const messages = () => sent("POST /me/conversations/c1/messages");
+  const buyer = { kind: "member", name: "합성 손님", changed_at: null, changed_to: null } as const;
+  const listed = (listing_id: string, seen = "public", publication = "published") => ({
+    listing: {
+      listing_id,
+      category: "warehouse",
+      deal_type: "sale",
+      sale_price_krw: 480_000_000,
+      visibility: seen,
+      photos: [],
+    },
+    address: `가람시 다다동 ${listing_id}`,
+    state: { publication },
+  });
+
+  it("내 매물은 공개된 다른 매물만 고르고, 고르면 카드만 보내요", async () => {
+    talk = talkOf({ other: buyer });
+    own = [listed("one"), listed("2"), listed("3", "private"), listed("4", "public", "draft")];
+    write = () =>
+      Response.json({
+        ...(said(3, "", true) as object),
+        listing: {
+          listing_id: "2",
+          address: "가람시 다다동 2",
+          category: "warehouse",
+          photo: null,
+          published: true,
+        },
+      });
+    await more(T.offer.menu);
+    const ask = within(await screen.findByRole("dialog", { name: T.offer.ask }));
+    const picks = await ask.findAllByRole("button", { name: / 보내기$/ });
+    expect(picks).toHaveLength(1);
+    fireEvent.click(picks[0] as Element);
+    await waitFor(() => expect(messages()).toEqual([{ text: "", listing_id: "2" }]));
+    await waitFor(() => expect(screen.queryByText("보내는 중")).toBeNull());
+    const seen = vi.spyOn(window.history, "pushState").mockImplementation(() => {});
+    fireEvent.click(screen.getByRole("button", { name: "다다동 2 창고 매물 보기" }));
+    expect(String(seen.mock.lastCall?.[2])).toContain("p=");
+    seen.mockRestore();
+  });
+
+  it("지금 볼 수 없게 된 매물의 카드는 눌리지 않아요", async () => {
+    page.messages = [
+      {
+        ...(said(1, "합성: 이 매물은 어때요?") as object),
+        listing: {
+          listing_id: "2",
+          address: null,
+          category: "land",
+          photo: null,
+          published: false,
+        },
+      } as never,
+    ];
+    open();
+    expect(await screen.findByText(T.talk.notShown)).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: /매물 보기$/ })).toHaveLength(1);
+  });
+
+  it("매물을 올리지 않은 쪽과 의뢰의 대화에는 내 매물이 없어요", async () => {
+    await more(T.phone.menu);
+    press("더 보내기");
+    await screen.findByRole("menuitem", { name: T.replies.title });
+    expect(screen.queryByRole("menuitem", { name: T.offer.menu })).toBeNull();
+  });
+
+  it("전화번호는 보이는 번호를 확인하고 나서 보내요", async () => {
+    await more(T.phone.menu);
+    const ask = within(await screen.findByRole("dialog", { name: T.phone.ask }));
+    expect(await ask.findByText("010-0000-0000")).toBeTruthy();
+    expect(ask.getByText(T.phone.what)).toBeTruthy();
+    expect(messages()).toEqual([]);
+    fireEvent.click(ask.getByRole("button", { name: T.phone.send }));
+    await waitFor(() => expect(messages()).toEqual([{ text: "010-0000-0000" }]));
+  });
+
+  it("저장된 번호가 없으면 보낼 단추도 없어요", async () => {
+    phone = null;
+    await more(T.phone.menu);
+    expect(await screen.findByText(T.phone.none)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: T.phone.send })).toBeNull();
+  });
+
+  it("자주 쓰는 말은 새로 적고 고치고 지우고, 누르면 적던 글 뒤에 붙어요", async () => {
+    replies = ["합성: 네, 있어요"];
+    await more(T.replies.title);
+    fireEvent.click(await screen.findByRole("button", { name: T.replies.add }));
+    const add = within(await screen.findByRole("dialog", { name: T.replies.add }));
+    fireEvent.change(add.getByRole("textbox"), { target: { value: " 합성: 오후에 돼요 " } });
+    fireEvent.click(add.getByRole("button", { name: T.replies.save }));
+    await screen.findByRole("button", { name: "합성: 오후에 돼요" });
+    const puts = () => sent("PUT /me/saved-replies").at(-1);
+    expect(puts()).toEqual({ texts: ["합성: 네, 있어요", "합성: 오후에 돼요"] });
+
+    fireEvent.click(screen.getAllByRole("button", { name: T.replies.menu })[0] as Element);
+    fireEvent.click(await screen.findByRole("menuitem", { name: T.replies.edit }));
+    const edit = within(await screen.findByRole("dialog", { name: T.replies.change }));
+    expect((edit.getByRole("textbox") as HTMLTextAreaElement).value).toBe("합성: 네, 있어요");
+    fireEvent.change(edit.getByRole("textbox"), { target: { value: "합성: 네" } });
+    fireEvent.click(edit.getByRole("button", { name: T.replies.save }));
+    await screen.findByRole("button", { name: "합성: 네" });
+    expect(puts()).toEqual({ texts: ["합성: 네", "합성: 오후에 돼요"] });
+
+    fireEvent.click(screen.getAllByRole("button", { name: T.replies.menu })[0] as Element);
+    fireEvent.click(await screen.findByRole("menuitem", { name: T.replies.remove }));
+    await waitFor(() => expect(puts()).toEqual({ texts: ["합성: 오후에 돼요"] }));
+
+    fireEvent.click(await screen.findByRole("button", { name: "합성: 오후에 돼요" }));
+    await waitFor(async () =>
+      expect(((await field()) as HTMLTextAreaElement).value).toBe("합성: 오후에 돼요"),
+    );
+    expect(messages()).toEqual([]);
+  });
+});
+
+describe("답장과 찾기", () => {
+  it("글 하나에 답하면 무엇에 답하는지 보이고, 그 순번과 함께 가요", async () => {
+    write = (text) =>
+      Response.json({
+        ...(said(3, text, true) as object),
+        reply_to: {
+          number: 2,
+          mine: false,
+          text: "합성: 아직 있어요",
+          photos: 0,
+          listing: false,
+          unsent: false,
+        },
+      });
+    open();
+    await field();
+    const buttons = screen.getAllByRole("button", { name: "이 글에서 할 일" });
+    fireEvent.click(buttons.at(-1) as Element);
+    fireEvent.click(await screen.findByRole("menuitem", { name: T.reply }));
+    expect(await screen.findAllByText("합성: 아직 있어요")).toHaveLength(2);
+    await waitFor(async () => expect(document.activeElement).toBe(await field()));
+    await writes("합성: 그럼 갈게요");
+    await waitFor(() =>
+      expect(sent("POST /me/conversations/c1/messages")).toEqual([
+        { text: "합성: 그럼 갈게요", reply_to: 2 },
+      ]),
+    );
+    await writes("합성: 하나 더요");
+    await waitFor(() =>
+      expect(sent("POST /me/conversations/c1/messages").at(-1)).toEqual({
+        text: "합성: 하나 더요",
+      }),
+    );
+  });
+
+  it("찾은 글을 누르면 지난 글을 읽어 그 자리로 가고, 적던 글은 남아요", async () => {
+    const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+    page = { ...page, more: true, messages: [said(7, "합성: 나중 글")] };
+    older = [said(1, "합성: 층고는 9미터예요")];
+    found = older;
+    open();
+    fireEvent.change(await field(), { target: { value: "합성: 적던 글" } });
+    press(T.talk.more);
+    fireEvent.click(await screen.findByRole("menuitem", { name: T.talk.find }));
+    await seek(T.findIn.label, "층고");
+    fireEvent.click(await screen.findByRole("button", { name: /층고는 9미터예요/ }));
+    await waitFor(() => expect(document.querySelector(".chat__item--found")).toBeTruthy());
+    expect(document.querySelector(".chat__item--found")?.textContent).toContain("층고는 9미터");
+    expect(scroll).toHaveBeenCalled();
+    expect(((await field()) as HTMLTextAreaElement).value).toBe("합성: 적던 글");
+    scroll.mockRestore();
+  });
+
+  it("목록은 상대 이름이나 주소로 찾고, 없으면 없다고 말해요", async () => {
+    show(<Contact>{null}</Contact>);
+    await screen.findByRole("searchbox", { name: T.search.label });
+    talks = [];
+    await seek(T.search.label, "다다동");
+    expect(await screen.findByText(T.search.none)).toBeTruthy();
+    expect(screen.getByRole("searchbox", { name: T.search.label })).toBeTruthy();
   });
 });
 
@@ -554,6 +820,17 @@ describe("처음 보내는 글", () => {
       expect(sent("POST /me/conversations")).toEqual([{ listing_id: "one", text: T.talk.hello }]),
     );
     await waitFor(() => expect(router.replace).toHaveBeenLastCalledWith("/me/contact/made"));
+  });
+
+  it("많이 묻는 말을 누르면 보내지 않고 적는 칸에 붙여요", async () => {
+    talks = [];
+    begin();
+    const box = (await field()) as HTMLTextAreaElement;
+    expect(screen.queryByRole("button", { name: T.first.build })).toBeNull();
+    press(T.first.power);
+    press(T.first.power);
+    expect(box.value).toBe(`${T.talk.hello} ${T.first.power}`);
+    expect(sent("POST /me/conversations")).toEqual([]);
   });
 
   it("나누던 대화가 있으면 새로 시작하지 않고 그리로 가요", async () => {
