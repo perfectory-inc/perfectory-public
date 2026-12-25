@@ -104,6 +104,50 @@ class TheTableChecks(unittest.TestCase):
         found, _ = self.run_checks(moved, [ROWS], previous)
         self.assertFalse(found["contract_rows_by_sido"][0], "no pair: a 시도 gone is a 시도 lost")
 
+    def test_a_renumbered_sido_counts_under_its_new_code_while_some_rows_still_carry_the_old(self):
+        def table(**groups):
+            return [(f"99999{i:014d}", None, None, None, "current", group[1:])
+                    for i, group in enumerate(code for code, n in groups.items() for _ in range(n))]
+
+        first, _ = self.run_checks(table(_98=1000, _96=1000, _97=200), [ROWS])
+        previous = {(TABLE, "contract_rows_by_sido"): (True, {**first["contract_rows_by_sido"][2], "snapshot_id": "6"})}
+        whole = [("9800000000", "9700000000"), ("9600000000", "9700000000"), ("9811000000", "9500000000")]
+        account = {"unit": "rows", "property": "sido_code", "whole": False, "from_empty": False, "groups": {
+            "98": {"read": 0, "dropped": {}, "replaced": 700}, "96": {"read": 0, "dropped": {}, "replaced": 1000},
+            "97": {"read": 1700, "dropped": {}, "replaced": 0}}}
+        for told in (None, account):
+            found, _ = self.run_checks(table(_98=300, _97=1900), [ROWS], previous, changes=whole, account=told)
+            passed, _, metadata = found["contract_rows_by_sido"]
+            self.assertTrue(passed, metadata)
+        self.assertEqual(json.loads(metadata["rows_by_group"]), {"97": 1900, "98": 300}, "stored as counted")
+
+        found, _ = self.run_checks(table(_98=300, _97=1400), [ROWS], previous, changes=whole)
+        self.assertEqual(json.loads(found["contract_rows_by_sido"][2]["shrunk_groups"]), {"97": [2200, 1700]},
+                         "rows lost on the way are lost")
+        found, _ = self.run_checks(table(_98=300, _96=1000, _97=900), [ROWS], previous,
+                                   changes=[("9811000000", "9700000000")])
+        self.assertEqual(json.loads(found["contract_rows_by_sido"][2]["shrunk_groups"]), {"98": [1000, 300]},
+                         "a 시도 only a part of which moved is held to its own rows")
+
+    def test_rows_whose_place_was_found_are_not_lost(self):
+        def rows_of(groups):
+            return [(f"99999{i:014d}", None, None, None, "current", group)
+                    for i, group in enumerate(code for code, n in groups.items() for _ in range(n))]
+
+        def judged(before, after):
+            first, _ = self.run_checks(rows_of(before), [ROWS])
+            previous = {(TABLE, "contract_rows_by_sido"): (True, {**first["contract_rows_by_sido"][2], "snapshot_id": "6"})}
+            passed, _, metadata = self.run_checks(rows_of(after), [ROWS], previous)[0]["contract_rows_by_sido"]
+            return passed, json.loads(metadata["shrunk_groups"])
+
+        before = {None: 400, "99": 400, "98": 400}
+        self.assertEqual(judged(before, {None: 160, "99": 640, "98": 400}), (True, {}))
+        self.assertEqual(judged(before, {None: 160, "99": 400, "98": 400}), (False, {"none": [400, 160]}),
+                         "gone from the table, not placed")
+        self.assertEqual(judged(before, {"99": 400, "98": 400}), (False, {"none": [400, 0]}))
+        self.assertEqual(judged(before, {None: 640, "99": 160, "98": 400}), (False, {"99": [400, 160]}),
+                         "a 시도's rows that lost their place are lost to it")
+
     def test_every_sido_is_held_exactly_to_what_the_load_said_became_of_its_rows(self):
         before = [(f"99999{i:014d}", None, None, None, "current", "99") for i in range(100)]
         before += [(f"99999{i + 100:014d}", None, None, None, "current", "98") for i in range(50)]
@@ -256,7 +300,7 @@ class TheTableChecks(unittest.TestCase):
         rows += [(f"99999{i:014d}", "v1", "official", "land", "current") for i in range(200)]
         rows += [("9999900000000000007", "v2", "inferred", "land", "current")]
         found, queries = self.run_checks(rows, [KEYED, ROWS, PLACED], template=RANKED)
-        counted = [sql for _, sql in queries if not sql.startswith(("DESCRIBE", "SELECT DISTINCT"))]
+        counted = [sql for table, sql in queries if table != CHANGES and not sql.startswith("DESCRIBE")]
         self.assertEqual(len(counted), 3)
         self.assertTrue(all("{current}" in sql and "hash(" not in sql for sql in counted))
         passed, _, metadata = found["contract_key_unique"]
