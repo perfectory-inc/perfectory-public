@@ -19,6 +19,7 @@ vi.mock("@/lib/session/refresh", () => ({
   RefreshUnavailableError: class extends Error {},
 }));
 
+const { env } = await import("@/lib/env");
 const relay = await import("@/app/api/platform/[...path]/route");
 const { inPlace } = await import("@/lib/platform/body");
 const { siteOrigin } = await import("@/lib/site-origin");
@@ -60,13 +61,17 @@ beforeEach(() => {
 
 describe("which operations are relayed", () => {
   type Operation = { operationId: string; security?: Record<string, unknown>[] };
-  const document = JSON.parse(
-    readFileSync(
-      "../../../../platforms/foundation-platform/generated/openapi/member.v1.json",
-      "utf8",
-    ),
-  ) as { paths: Record<string, Record<string, Operation>> };
-  const all = Object.entries(document.paths).flatMap(([path, methods]) =>
+  const documents = ["listing", "member"].map(
+    (service) =>
+      JSON.parse(
+        readFileSync(
+          `../../../../platforms/foundation-platform/generated/openapi/${service}.v1.json`,
+          "utf8",
+        ),
+      ) as { paths: Record<string, Record<string, Operation>> },
+  );
+  const paths = documents.flatMap((document) => Object.entries(document.paths));
+  const all = paths.flatMap(([path, methods]) =>
     Object.entries(methods).map(([method, { operationId, security }]) => ({
       method: method.toUpperCase() as Method,
       path: path.replace(/\{\w+\}/g, "x"),
@@ -111,9 +116,23 @@ describe("which operations are relayed", () => {
 });
 
 describe("a call that is let by", () => {
+  it("goes to the service that answers it", async () => {
+    await ask("GET", "/v1/listings/count?filter=x");
+    await ask("GET", "/v1/me");
+    expect(upstream.mock.calls.map(([address]) => String(address))).toEqual([
+      `${env.FOUNDATION_PLATFORM_LISTING_API_URL}/v1/listings/count?filter=x`,
+      `${env.FOUNDATION_PLATFORM_MEMBER_API_URL}/v1/me`,
+    ]);
+  });
+
   it("carries the member's token and what the service needs, never the cookie", async () => {
     const answer = await ask("PUT", "/v1/me/interests/listing/a%2Fb?x=1", {
-      headers: { "if-match": '"3"', "x-request-id": "req_1", authorization: "Bearer theirs" },
+      headers: {
+        "if-match": '"3"',
+        "idempotency-key": "key_1",
+        "x-request-id": "req_1",
+        authorization: "Bearer theirs",
+      },
     });
     const [address, init] = upstream.mock.calls[0] ?? [];
     expect(new URL(String(address)).pathname + new URL(String(address)).search).toBe(
@@ -122,6 +141,7 @@ describe("a call that is let by", () => {
     const sent = new Headers(init?.headers);
     expect(sent.get("authorization")).toBe("Bearer first");
     expect(sent.get("if-match")).toBe('"3"');
+    expect(sent.get("idempotency-key")).toBe("key_1");
     expect(sent.get("cookie")).toBeNull();
     expect(answer.headers.get("x-request-id")).toBe("req_1");
   });
@@ -184,15 +204,17 @@ describe("a call that is refused", () => {
     expect(await codeOf(answer)).toEqual([401, "session-required"]);
   });
 
-  it("counts reads and writes a member at a time", async () => {
+  it("counts reads, writes and the map's tiles a member at a time", async () => {
     store.checkRate.mockResolvedValue({ allowed: false, remaining: 0 });
     expect(await codeOf(await ask("GET", "/v1/me"))).toEqual([429, "too-many-requests"]);
     expect(await codeOf(await ask("POST", "/v1/me/claims"))).toEqual([429, "too-many-requests"]);
+    expect((await ask("GET", "/v1/listings/tiles/10/873/396")).status).toBe(429);
     expect(
       store.checkRate.mock.calls.map(([key, limit, seconds]) => [key, limit, seconds]),
     ).toEqual([
       ["api-proxy:authenticated-read:user_1", 1200, 60],
       ["api-proxy:privileged-write:user_1", 300, 60],
+      ["api-proxy:map-tile-read:user_1", 720, 60],
     ]);
   });
 

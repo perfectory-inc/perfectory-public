@@ -154,15 +154,18 @@ const PublicEnvSchema = z.object({
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: platformServingUrl("api_edge"),
 });
 
+const serviceUrl = requiredUrl
+  .default(`https://${platformHosts.public.api_edge}`)
+  .transform(asBase);
+
 /**
  * Server-only schema. These values must never be read from browser code.
  */
 const ServerEnvSchema = PublicEnvSchema.extend({
   GONGZZANG_API_URL: gongzzangApiUrl,
-  // The platform's member API as the server asks it (withdraw): in AWS its name inside the VPC, over http.
-  FOUNDATION_PLATFORM_MEMBER_API_URL: requiredUrl
-    .default(`https://${platformHosts.public.api_edge}`)
-    .transform(asBase),
+  // The platform's services as the server asks them: in AWS their names inside the VPC, over http.
+  FOUNDATION_PLATFORM_LISTING_API_URL: serviceUrl,
+  FOUNDATION_PLATFORM_MEMBER_API_URL: serviceUrl,
   // This web's bearer on the member API's sign-in routes (infra/aws member-api.tf member_sign_in_caller). Outside
   // production it may be absent, and nobody signs in on our own page then.
   FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: isProduction
@@ -212,6 +215,7 @@ const parsed = Schema.safeParse({
   NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: process.env.NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL,
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: process.env.NEXT_PUBLIC_PLATFORM_API_BASE_URL,
   GONGZZANG_API_URL: process.env.GONGZZANG_API_URL,
+  FOUNDATION_PLATFORM_LISTING_API_URL: process.env.FOUNDATION_PLATFORM_LISTING_API_URL,
   FOUNDATION_PLATFORM_MEMBER_API_URL: process.env.FOUNDATION_PLATFORM_MEMBER_API_URL,
   FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: process.env.FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER,
   NAVER_MAPS_CLIENT_ID: process.env.NAVER_MAPS_CLIENT_ID,
