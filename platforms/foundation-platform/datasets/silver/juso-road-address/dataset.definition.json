@@ -75,7 +75,7 @@
       ],
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "The base is asked once (juso-electronic-map.contract.json base): a person places a month, so no change is owed until the next base or the daily-change replay this lane does not read yet."
+        "no_change_bound_reason": "The base was received once (juso-electronic-map.contract.json base), so no change is owed until this lane reads the daily changes, which it does not yet."
       }
     }
   ]
