@@ -15,7 +15,6 @@ use crate::building_register_title::BuildingTitleKeyIndex;
 use crate::silver_row_json::{row_checksum, row_to_jsonl};
 use chrono::{DateTime, Utc};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
-use serde_json::{Map as JsonMap, Value as JsonValue};
 use thiserror::Error;
 
 /// Column layout of a hub.go.kr 전유부 (`mart_djy_09`) TXT line (27 columns).
@@ -401,6 +400,7 @@ mod tests {
     use crate::building_register_line::{
         BEOPJEONGDONG_CODE_INDEX, BONBEON_INDEX, BUBEON_INDEX, DAEJI_KIND_INDEX, SIGUNGU_CODE_INDEX,
     };
+    use serde_json::{Map as JsonMap, Value as JsonValue};
     use sha2::{Digest as _, Sha256};
 
     fn parse_building_register_unit_source_row_from_hub_bulk_text_line(
