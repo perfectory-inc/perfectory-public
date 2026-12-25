@@ -38,6 +38,11 @@ WHERE r.old_code <> c.code;
 CREATE OR REPLACE MACRO place_words(t) AS
   list_filter(regexp_split_to_array(coalesce(t, ''), '[' || py_ws() || ']+'), lambda w: w <> '');
 
+-- '가나리(佳那)' and '가나리 (佳那)' as one word that still ends as a place does: '佳那가나리'. Two 리 of one 읍 can share
+-- their hangul, and only the 한자 tells them apart.
+CREATE OR REPLACE MACRO place_hanja_first(t) AS
+  regexp_replace(t, '([가-힣]*[읍면동리가])' || '[' || py_ws() || ']*\(([\p{Han}]+)\)', '\2\1', 'g');
+
 -- address_pnu.without_gu: the place names without a 구 word first or after a 시 word.
 CREATE OR REPLACE MACRO place_without_gu(place) AS
   array_to_string(list_filter(place_words(place), lambda w, i:
@@ -52,7 +57,7 @@ SELECT DISTINCT left(old_code, 10) AS old_code, left(new_code, 10) AS new_code F
 WHERE left(old_code, 10) <> left(new_code, 10);
 
 CREATE OR REPLACE TEMP TABLE place_names AS
-SELECT region_cd AS code, place_words(full_name) AS words, status FROM place_dong_names
+SELECT region_cd AS code, place_words(place_hanja_first(full_name)) AS words, status FROM place_dong_names
 WHERE length(coalesce(region_cd, '')) = 10;
 
 -- sido_prefixes: {address word prefix: current 시도}, from every row of the newest snapshot and the
