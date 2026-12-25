@@ -38,7 +38,7 @@ export const rules: ParcelFact<null> = {
 
 function RulesSection({ data }: { data: ParcelDocument }) {
   const t = useTranslations("parcel.rules");
-  const source = useSource(data.through)(t("source"), "land_use_plan");
+  const source = useSource(data.through)("land_use_plan", t("source"));
   const zonings = data.zonings ?? [];
   return (
     <Stack gap="24">
