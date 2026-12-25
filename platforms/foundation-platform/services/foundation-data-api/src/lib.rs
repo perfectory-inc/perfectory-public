@@ -29,7 +29,7 @@ use axum::{
     routing::get,
     Router,
 };
-use foundation_outbox::object_storage::WorkStoreSettings;
+use foundation_outbox::object_storage::{WorkStoreSettings, DEAL_COPY, PARCEL_COPY};
 use foundation_shared_kernel::settings::non_blank;
 use meilisearch_sdk::client::Client;
 use serde::Deserialize;
@@ -89,7 +89,7 @@ struct ComplexCopy {
     regions_table: String,
 }
 
-/// The copy's table of the factory deals.
+/// The table of the factory deals, in a copy of its own (`serving_files.deals`).
 #[derive(Debug, Deserialize)]
 struct DealCopy {
     table: String,
@@ -108,6 +108,7 @@ struct ServingFiles {
     /// The words said for a region's names (`경북` for `경상북도`, a former name for the one in force).
     said_names: String,
     parcels: String,
+    deals: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -192,10 +193,13 @@ pub struct AppState {
     index: Arc<str>,
     kinds: Arc<[String]>,
     copy: copy::Copy,
+    /// The factory deals' copy; none until their lane's first run.
+    deals: copy::Copy,
     /// The turns to read the copy (`COPY_READS`).
     reads: Arc<Semaphore>,
     copy_tables: Arc<[String]>,
     first_copy: Arc<Path>,
+    first_deals: Arc<Path>,
     parcel_table: Arc<str>,
     road_kind: Arc<str>,
     road_table: Arc<str>,
@@ -246,6 +250,13 @@ impl AppState {
         } else {
             tracing::warn!(path = %parcels_path.display(), "no registry copy: lot numbers, road addresses, places and regions are not answered");
         }
+        let deals_path = dir.join(&contract.serving_files.deals);
+        let deals = copy.beside();
+        if deals_path.exists() {
+            deals.serve(&deals_path, &[&contract.deals.table])?;
+        } else {
+            tracing::warn!(path = %deals_path.display(), "no factory deals: none are answered");
+        }
         let connections: ConnectionsContract = serde_json::from_str(CONNECTIONS_CONTRACT)
             .context("config/r2-connections.contract.json has no parcel gateway")?;
         let gateway = connections.parcel_by_pnu_gateway;
@@ -259,9 +270,11 @@ impl AppState {
             index: contract.index.into(),
             kinds: contract.kinds.into(),
             copy,
+            deals,
             reads: Arc::new(Semaphore::new(COPY_READS)),
             copy_tables,
             first_copy: parcels_path.into(),
+            first_deals: deals_path.into(),
             parcel_table: contract.parcels.table.into(),
             road_kind: contract.roads.kind.into(),
             road_table: contract.roads.table.into(),
@@ -293,20 +306,29 @@ impl AppState {
         self.copy.serve(path, &tables)
     }
 
-    /// Where newer copies come from, or `None` when the settings name no work store.
-    fn copy_source(&self, settings: &DataApiSettings) -> Option<copy::Source> {
+    /// Where newer copies come from: the registry's of the settings' 시도 and the deals' of every one; `None` when the
+    /// settings name no work store.
+    fn copy_sources(&self, settings: &DataApiSettings) -> Option<[copy::Source; 2]> {
         let mut scope = settings.sido.clone();
         scope.sort();
         scope.dedup();
-        Some(copy::Source {
+        let registry = copy::Source {
             store: WorkStoreSettings {
                 bucket: settings.copy_store.clone()?,
                 region: settings.copy_region.clone()?,
             },
             prefix: settings.copy_prefix.clone()?,
             scope,
+            kind: PARCEL_COPY,
             first: self.first_copy.to_path_buf(),
-        })
+        };
+        let deals = copy::Source {
+            scope: Vec::new(),
+            kind: DEAL_COPY,
+            first: self.first_deals.to_path_buf(),
+            ..registry.clone()
+        };
+        Some([registry, deals])
     }
 }
 
@@ -396,11 +418,16 @@ pub async fn serve(settings: &DataApiSettings) -> anyhow::Result<()> {
         .with_context(|| format!("{} is not an address to listen on", settings.listen))?;
     let listener = tokio::net::TcpListener::bind(address).await?;
     tracing::info!(%address, "the data API listens");
-    if let Some(source) = state.copy_source(settings) {
+    if let Some([registry, deals]) = state.copy_sources(settings) {
         tokio::spawn(copy::follow(
             state.copy.clone(),
-            source,
+            registry,
             state.copy_tables.to_vec(),
+        ));
+        tokio::spawn(copy::follow(
+            state.deals.clone(),
+            deals,
+            vec![state.deal_table.to_string()],
         ));
     }
     axum::serve(listener, router(state))

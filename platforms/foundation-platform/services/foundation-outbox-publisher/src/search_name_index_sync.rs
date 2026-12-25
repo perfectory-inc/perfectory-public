@@ -86,10 +86,10 @@ pub struct IndexContract {
     pub serving_files: ServingFiles,
     parcels: ParcelCopy,
     places: PlaceCopy,
-    regions: RegionCopy,
+    pub regions: RegionCopy,
     roads: RoadCopy,
     complexes: ComplexCopy,
-    deals: DealCopy,
+    pub deals: DealCopy,
     pub settings: Settings,
 }
 
@@ -99,6 +99,7 @@ pub struct ServingFiles {
     pub search_key: String,
     pub said_names: String,
     pub parcels: String,
+    pub deals: String,
 }
 
 /// Which registry rows the parcel copy holds, the table their points are read from, and its table.
@@ -125,10 +126,10 @@ struct PlaceCopy {
 /// The regions the copy holds: the index table's region names nationwide, less the
 /// codes the code-current read model (SSOT item 1) says moved, and those moves.
 #[derive(Debug, Deserialize)]
-struct RegionCopy {
+pub struct RegionCopy {
     kind: String,
-    codes: String,
-    current_status: String,
+    pub codes: String,
+    pub current_status: String,
     table: String,
     moves_table: String,
 }
@@ -149,17 +150,17 @@ struct ComplexCopy {
     regions_table: String,
 }
 
-/// The real transaction table, its data set the copy holds, and the copy's table.
+/// The real transaction table, its data set the deals' file holds, and the file's table (`factory_deals_sync`).
 #[derive(Debug, Deserialize)]
-struct DealCopy {
-    source: String,
-    dataset_slug: String,
-    table: String,
+pub struct DealCopy {
+    pub source: String,
+    pub dataset_slug: String,
+    pub table: String,
 }
 
 /// The snapshots the copy is written from: the registry's, the bridge's, the code-current table's,
-/// the road addresses', the parcels' marker points', the complexes' boundaries' and the deals' (the last three 0 in
-/// a record from before the copy held them).
+/// the road addresses', the parcels' marker points' and the complexes' boundaries' (the last two 0 in a record from
+/// before the copy held them).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct CopyHeads {
     registry: i64,
@@ -170,8 +171,6 @@ pub struct CopyHeads {
     markers: i64,
     #[serde(default)]
     complexes: i64,
-    #[serde(default)]
-    deals: i64,
 }
 
 /// What the copy's record says about it: the parcel codes and the places it holds (no place count in a record written
@@ -219,7 +218,7 @@ pub async fn serving_store<T: serde::de::DeserializeOwned + Serialize + Send + S
 }
 
 /// The snapshot of `table` the copy is written from.
-async fn copy_pin(
+pub async fn copy_pin(
     catalog: &lakehouse_infrastructure::IcebergRestCatalog,
     table: &str,
     what: &str,
@@ -587,19 +586,6 @@ fn write_parcel_copy(
         moves_table = regions.moves_table,
         regions_table = regions.table,
     ))?;
-    let deals = &contract.deals;
-    let deals_pinned = table_at(
-        &deals.source,
-        lakehouse_infrastructure::SnapshotPin::head(heads.deals),
-    )?;
-    deals::write(
-        connection,
-        deals,
-        &with_contract_columns(connection, table_contract(&deals.source)?, &deals_pinned)?,
-        &format!("parcel_copy.{}", regions.moves_table),
-        &regions.current_status,
-        &format!("parcel_copy.{}", deals.table),
-    )?;
     connection.execute_batch("DETACH parcel_copy;")?;
     let (parcels, places): (i64, i64) = {
         let check = Connection::open(&aside)?;
@@ -1144,7 +1130,7 @@ pub async fn fill(
 /// # Errors
 /// A count is past its bound, or the gate's bound is unreadable.
 #[allow(clippy::cast_precision_loss)] // counts far below 2^52
-fn beside_the_last(counts: &[(&str, &str, usize, Option<usize>)]) -> anyhow::Result<Value> {
+pub fn beside_the_last(counts: &[(&str, &str, usize, Option<usize>)]) -> anyhow::Result<Value> {
     let mut shown = serde_json::Map::new();
     let mut lost = Vec::new();
     for (what, table, after, before) in counts {
@@ -1241,7 +1227,6 @@ pub async fn run() -> anyhow::Result<()> {
         addresses: copy_pin(&catalog, &contract.roads.addresses, "road addresses").await?,
         markers: copy_pin(&catalog, &contract.parcels.markers, "marker points").await?,
         complexes: copy_pin(&catalog, &contract.complexes.shapes, "complex boundaries").await?,
-        deals: copy_pin(&catalog, &contract.deals.source, "factory deals").await?,
     };
     // A new copy when the store's is of other snapshots or a code change asks it whole.
     let copy_path = (whole || record.as_ref().is_none_or(|held| held.about.heads != heads))
@@ -1336,6 +1321,5 @@ pub async fn run() -> anyhow::Result<()> {
 }
 
 mod complexes;
-mod deals;
 #[cfg(test)]
 mod tests;

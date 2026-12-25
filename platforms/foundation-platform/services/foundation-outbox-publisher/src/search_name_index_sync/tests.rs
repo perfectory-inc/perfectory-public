@@ -270,56 +270,6 @@ fn a_complex_stands_in_the_dongs_of_its_parcels_but_a_sliver() -> anyhow::Result
     Ok(())
 }
 
-#[test]
-fn a_deal_is_copied_by_its_newest_word_under_the_dong_in_force() -> anyhow::Result<()> {
-    let contract = index_contract()?;
-    let connection = Connection::open_in_memory()?;
-    let columns = table_contract(&contract.deals.source)?
-        .columns
-        .iter()
-        .map(|column| match column.name {
-            "deal_date" => "deal_date DATE".to_owned(),
-            "deal_amount_10k_krw" => "deal_amount_10k_krw BIGINT".to_owned(),
-            "cancelled" => "cancelled BOOLEAN".to_owned(),
-            name => format!("{name} VARCHAR"),
-        })
-        .collect::<Vec<_>>()
-        .join(", ");
-    connection.execute_batch(&format!(
-        "CREATE TABLE deals ({columns}); \
-         INSERT INTO deals (dataset_slug, deal_ym, row_key, legal_dong_code, deal_date, deal_amount_10k_krw, \
-                            cancelled, source_snapshot_id, ingested_at_utc, row_state) VALUES \
-           ('{slug}', '209901', 'a', '9999910101', '2099-01-02', 100, false, '1', '2099-01-01', NULL), \
-           ('{slug}', '209901', 'b', '9999920100', '2099-01-03', 200, false, '1', '2099-01-01', NULL), \
-           ('{slug}', '209901', 'c', '9999910101', '2099-01-04', 300, false, '1', '2099-01-01', NULL), \
-           ('{slug}', '209901', 'c', '9999910101', '2099-01-04', 300, true, '2', '2099-01-02', NULL), \
-           ('{slug}', '209901', 'd', '9999910101', '2099-01-05', 400, false, '1', '2099-01-01', NULL), \
-           ('{slug}', '209901', 'd', '9999910101', '2099-01-05', 400, false, '2', '2099-01-02', 'removed'), \
-           ('another', '209901', 'e', '9999910101', '2099-01-06', 500, false, '1', '2099-01-01', NULL); \
-         CREATE TABLE moves AS SELECT * FROM (VALUES \
-           ('9999920100', '9999910101', 'current'), ('9999910101', NULL, 'split')) AS t(code, current_code, status);",
-        slug = contract.deals.dataset_slug,
-    ))?;
-    deals::write(
-        &connection,
-        &contract.deals,
-        "deals",
-        "moves",
-        "current",
-        "copied",
-    )?;
-    let copied = connection
-        .prepare("SELECT concat_ws(' ', code, deal_amount_10k_krw) FROM copied")?
-        .query_map([], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    assert_eq!(
-        copied,
-        ["9999910101 200", "9999910101 100"],
-        "a cancelled, a removed and another data set's deal are not copied"
-    );
-    Ok(())
-}
-
 /// The copy's record from before it held the points names no snapshot of them, so the lane writes the copy again.
 #[test]
 fn a_copy_from_before_the_points_is_written_again() -> anyhow::Result<()> {
@@ -329,7 +279,6 @@ fn a_copy_from_before_the_points_is_written_again() -> anyhow::Result<()> {
     let now = CopyHeads {
         markers: 5,
         complexes: 6,
-        deals: 7,
         ..held.heads
     };
     assert_ne!(held.heads, now);
