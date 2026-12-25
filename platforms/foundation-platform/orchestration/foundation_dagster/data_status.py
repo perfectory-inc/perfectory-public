@@ -19,6 +19,7 @@ import functools
 import hashlib
 import json
 import os
+import re
 
 from foundation_dagster import collect_lane
 
@@ -33,6 +34,8 @@ FILE_REFUSED = "받은 파일에 문제가 있어 넣지 않았습니다."
 SILENT = "새 자료가 올 때가 지났는데 오지 않았습니다."
 UNCHECKED = "매일 하는 새 자료 확인이 빠졌습니다."
 BEHIND = "앞 단계의 새 자료를 하루 넘게 정리하지 못했습니다."
+OWN_NAME = "자료 상태 적기"
+UNOWNED, NO_LANE = "맡은 작업이 없는 자료", "늦었는지 보는 규칙은 있는데 받거나 만드는 작업을 찾지 못했습니다."
 QUEUE, QUEUE_STUCK = "바뀐 자료를 다른 서비스에 알리기", "알리지 못한 소식이 쌓였습니다."
 NOT_YET = "아직 확인하지 않았습니다."
 RELEASES = {"continuous": "수시", "daily": "매일", "monthly": "매달", "bimonthly": "두 달마다", "quarterly": "석 달마다",
@@ -45,6 +48,17 @@ MATCHED = ("gold-place-link", "gold-place-id-bridge", "gold-lineage-review-queue
            "silver-legal-dong-code-change", "silver-legal-dong-code-current", "silver-sigungu-crosswalk")
 MATCHING = "주소·지번 맞추기"
 PACK = " by-PNU 묶음 파일"
+# What the pipeline graph's titles add for its own readers (which table, file or program), no word of an owner's.
+GRAPH_WORDS = re.compile(r"\s*(by-PNU 묶음 파일|by-PNU 표|\((판을 쌓는 표|Meilisearch|데이터 API|패널용)\)|서빙본|스냅숏)")
+# One lane gathers a thing and another puts it on the screen: the name says which.
+DOES = {"run-by-pnu-bake": " 화면에 싣기", "run-gold-versions": " 모으기"}
+# The lanes that write no node of the graph, or whose nodes it names in its own words alone.
+NAMES = {"gongzzang_member_import": "옛 공짱 회원 옮기기", "gongzzang_listing_import": "옛 공짱 매물 옮기기",
+         "industrial_complex_edge_export": "산업단지 화면에 싣기", "map_edit_ledger": "지도에서 고친 기록 모으기",
+         "gold_place_id_versions_build": "장소 번호 모으기", "parcel_registry": "필지 번호 모으기",
+         "search_name_index_sync": "검색에 싣기", "lineage_stewardship": "바뀐 법정동 코드 모으기",
+         "gold_parcel_marker_versions_build": "필지 표시 자리 모으기", "number_without_place": "장소를 못 찾은 번호 모으기",
+         "gold_place_filter_attribute_versions_build": "매물 거르기에 쓰는 값 모으기"}
 LIVE = ("implemented", "partial")
 SEOUL = datetime.timezone(datetime.timedelta(hours=9))
 BRONZE = "bronze/source="
@@ -103,11 +117,15 @@ def screens():
 
 
 def title(name):
-    """A lane's name in the owner's words: the sources it collects, else what it makes, else its id."""
+    """A lane's name in the owner's words: the sources it collects, else what it makes and whether it gathers it or puts it
+    on the screen, else its id."""
+    if name in NAMES:
+        return NAMES[name]
     lane = collect_lane.contract()["collect"]["lanes"].get(name, {})
     wrote = slugs(lane, "write_prefixes")
     names = [each["display_name_ko"] for each in endpoints() if each["bronze"]["source_slug"] in wrote]
-    names = list(dict.fromkeys(names)) or list(dict.fromkeys(made_by()[0].get(name, [])))
+    names = list(dict.fromkeys(names)) or [GRAPH_WORDS.sub("", each) + DOES.get(lane.get("command"), "")
+                                           for each in dict.fromkeys(made_by()[0].get(name, []))]
     return name if not names else names[0] + (f" 외 {len(names) - 1}가지" if len(names) > 1 else "")
 
 
@@ -166,8 +184,8 @@ def refused(facts, name):
 
 def judge(facts, platform, catalog=None):
     """{"paused": the pause's sentence or None, "sources": {slug: name, cadence, screens, state, why, lane}, "steps": the lanes past the sources'
-    own that failed, are late or that a rollback holds, "datasets": {pipeline graph node: state}} from one tick's `facts` (lane_states, `named`
-    {check: (run id, names)}, `silent`, the sources past their release, and `queue_stuck`, the outbox's check failing)."""
+    own that failed, are late or that a rollback holds, and what a rule holds and no lane makes, "datasets": {pipeline graph node: state}} from one tick's `facts` (lane_states, `named`
+    {check: (run id, names)}, `unowned` the assets of a rule and no lane, `silent`, the sources past their release, and `queue_stuck`, the outbox's check failing)."""
     lanes, paused = platform["collect"]["lanes"], pause(platform)
     states = lane_states(facts, lanes, paused)
     writers, readers = {}, {}
@@ -201,6 +219,7 @@ def judge(facts, platform, catalog=None):
     shown = set(writers.values()) | {name for names in readers.values() for name in names}
     steps = [{"name": title(name), "state": state, "why": why, "lane": name}
              for name, (state, why) in sorted(states.items()) if name not in shown and (state in (FAILED, LATE) or name in facts["held"])]
+    steps += [{"name": UNOWNED, "state": UNJUDGED, "why": NO_LANE, "lane": asset} for asset in sorted(facts["unowned"])]
     if facts["queue_stuck"]:
         steps.append({"name": QUEUE, "state": FAILED, "why": QUEUE_STUCK, "lane": "outbox"})
     datasets = {}

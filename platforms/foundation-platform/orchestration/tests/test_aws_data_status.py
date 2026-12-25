@@ -3,6 +3,7 @@
 import copy
 import json
 import os
+import re
 import unittest
 from unittest import mock
 
@@ -23,8 +24,7 @@ CATALOG = [{"bronze": {"source_slug": slug}, "display_name_ko": slug, "expected_
 
 def facts(**changed):
     return {"failed": {}, "check_failed": {}, "named": {}, "stale": {}, "behind": {}, "unread": set(), "silent": set(), "held": {},
-            "queue_stuck": False,
-            **changed}
+            "unowned": set(), "queue_stuck": False, **changed}
 
 
 class WhatEachSourceSays(unittest.TestCase):
@@ -74,6 +74,20 @@ class WhatEachSourceSays(unittest.TestCase):
         self.assertEqual((step["lane"], step["state"]), ("z_bake", "failed"))
         [queue] = self.judged(queue_stuck=True)[1]["steps"]
         self.assertEqual((queue["name"], queue["state"]), (data_status.QUEUE, "failed"))
+
+    def test_what_a_rule_holds_and_no_lane_makes_is_said_and_stops_nothing(self):
+        states, answer = self.judged(unowned={"source_read/w_collect"}, stale={"w_collect": AFTER, "y_collect": AFTER})
+        self.assertEqual(states["y__case"], "late")
+        self.assertEqual([(step["lane"], step["state"], step["why"]) for step in answer["steps"]],
+                         [("source_read/w_collect", "unjudged", data_status.NO_LANE)])
+
+    def test_no_two_lanes_share_a_name_and_none_is_in_the_pipeline_s_own_words(self):
+        named = {}
+        for name, lane in collect_lane.contract()["collect"]["lanes"].items():
+            if not data_status.slugs(lane, "write_prefixes"):  # a collector's is its source's, on the source's own line
+                named.setdefault(data_status.title(name), []).append(name)
+        self.assertEqual({title: names for title, names in named.items() if len(names) > 1}, {})
+        self.assertEqual([title for title in named if re.search("[A-Za-z_]{2}|원장|스냅숏|서빙|판을 쌓는|묶음", title)], [])
 
     def test_a_lane_a_rollback_holds_is_paused_with_its_reason_and_not_late(self):
         states, answer = self.judged(held={"z_bake": "까닭"}, behind={"z_bake": BEFORE})
