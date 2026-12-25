@@ -1,4 +1,4 @@
-// What the 의뢰 screens say about a member's request for help buying.
+// What the 의뢰 screens say about a member's request for help buying or selling.
 import { formatAreaM2, formatDay, formatPriceKrw, koreaToday } from "@perfectory/korean";
 import type { BadgeColor } from "@perfectory/ui";
 
@@ -16,14 +16,27 @@ import type { StaffNameOf } from "./staffNames";
 export const DEAL_STATUS: Record<Deal["status"], [label: string, color: BadgeColor]> = {
   received: ["접수됨", "yellow"],
   working: ["찾는 중", "blue"],
+  settling: ["계약함", "green"],
   ended: ["끝남", "grey"],
 };
+
+/** A request to sell looks for nothing once it is taken. */
+export const dealStatus = ({ side, status }: Pick<Deal, "side" | "status">): [label: string, color: BadgeColor] =>
+  side === "sell" && status === "working" ? ["맡음", "blue"] : DEAL_STATUS[status];
+
+export const SIDE: Record<Deal["side"], string> = { buy: "매수", sell: "매도" };
+
+/** Where the API says only the purpose of a request: the last two are a seller's. */
+export const sideOf = (purpose: Deal["purpose"]): Deal["side"] =>
+  purpose === "plain" || purpose === "leaseback" ? "sell" : "buy";
 
 export const PURPOSE: Record<Deal["purpose"], string> = {
   own_use: "직접 쓸 공장이나 창고",
   rental_income: "월세 받을 공장",
   development: "개발할 땅",
   undecided: "아직 정하지 않음",
+  plain: "그냥 팔기",
+  leaseback: "팔고 월세로 더 쓰기",
 };
 
 export const ANSWER: Record<NonNullable<Deal["listings"][number]["answer"]>, string> = {
@@ -48,10 +61,10 @@ export const END_REASON: Record<NonNullable<Deal["end_reason"]>, string> = {
   member_left: "회원이 탈퇴함",
 };
 
+/** Why a request ends before a sale; one sold ends from its own contract. */
 export const CLOSING: { value: DealClosing; label: string; note?: string }[] = [
-  { value: "traded", label: END_REASON.traded, note: "보낸 매물로 거래가 끝났습니다" },
   { value: "traded_elsewhere", label: END_REASON.traded_elsewhere },
-  { value: "withdrawn", label: END_REASON.withdrawn, note: "회원이 그만 찾겠다고 했습니다" },
+  { value: "withdrawn", label: END_REASON.withdrawn, note: "회원이 그만 찾거나 그만 팔겠다고 했습니다" },
   { value: "unreachable", label: END_REASON.unreachable, note: "서로 다른 날 세 번 전화했는데 받지 않았습니다" },
 ];
 
@@ -81,6 +94,31 @@ export function wanted(conditions: DealConditions): {
     building: between(c.building_area_min_m2, c.building_area_max_m2, formatAreaM2),
   };
 }
+
+const INSIDE = { yes: "안에 있음", no: "밖에 있음", unknown: "모름" };
+
+/** What a seller asked for, in words; what they left open is not there. */
+export function offers({ conditions: { site, leaseback, complex }, listing }: Pick<Deal, "conditions" | "listing">): [string, string][] {
+  const category = listing?.category ?? site?.category;
+  const price = listing?.price_krw ?? site?.price_krw;
+  const rows: [string, string | null | undefined | false][] = [
+    ["종류", category && CATEGORY_LABEL[category]],
+    ["바라는 가격", price != null && formatPriceKrw(price)],
+    ["바라는 보증금", leaseback?.deposit_krw != null && formatPriceKrw(leaseback.deposit_krw)],
+    ["바라는 월세", leaseback?.monthly_rent_krw != null && formatPriceKrw(leaseback.monthly_rent_krw)],
+    ["나갈 날", leaseback?.leave_on && formatDay(leaseback.leave_on)],
+    ["산업단지", complex && INSIDE[complex.inside]],
+    ["공장설립 완료신고", complex?.completed_on && formatDay(complex.completed_on)],
+  ];
+  return rows.filter((row): row is [string, string] => Boolean(row[1]));
+}
+
+/** Of a listing the API gives no card of. */
+export const NOT_SHOWN = "지금은 볼 수 없는 매물";
+
+/** The card of a listing a request knows of: its own, or one that was sent. */
+export const listingIn = (deal: Deal, id: string): DealCard | null | undefined =>
+  id === deal.listing_id ? deal.listing : deal.listings.find(({ listing_id }) => listing_id === id)?.card;
 
 /** A listing as its address and what it is: "가람시 솔안리 300 공장". */
 export function cardTitle(card: DealCard): string {
@@ -125,7 +163,7 @@ function whatText(
   staffName: StaffNameOf,
   listing: (id: string) => string,
 ): string {
-  const said = detail as { to?: string; reached?: boolean; answer?: keyof typeof ANSWER; on?: string | null; reason?: keyof typeof END_REASON };
+  const said = detail as { to?: string; reached?: boolean; answer?: keyof typeof ANSWER; on?: string | null; reason?: keyof typeof END_REASON; starts_on?: string; ends_on?: string; settle_on?: string };
   const which = listing_id ? ` · ${listing(listing_id)}` : "";
   switch (kind) {
     case "asked":
@@ -142,6 +180,14 @@ function whatText(
       return `보낸 매물을 거뒀습니다${which}`;
     case "answered":
       return `「${(said.answer && ANSWER[said.answer]) || "대답"}」${which}`;
+    case "listed":
+      return `맡은 곳을 매물로 올렸습니다${which}`;
+    case "contracted":
+      return `매수자와 중개 계약을 했습니다${said.starts_on && said.ends_on ? ` · ${formatDay(said.starts_on)}부터 ${formatDay(said.ends_on)}까지` : ""}`;
+    case "sale_signed":
+      return `매매 계약을 했습니다${which}${said.settle_on ? ` · 잔금 ${formatDay(said.settle_on)}` : ""}`;
+    case "sale_broken":
+      return "매매 계약이 깨졌습니다";
     case "next_contact":
       return said.on ? `다음에 연락할 날을 정했습니다 · ${formatDay(said.on)}` : "다음에 연락할 날을 지웠습니다";
     case "memo":
@@ -186,14 +232,16 @@ const REASON: Record<string, string> = {
   seller_not_consented: "매도자가 번호를 알려 주는 데 동의하지 않았습니다.",
   too_many_sellers: "하루에 볼 수 있는 매도자의 연락처를 다 보았습니다. 내일 다시 보거나 채팅으로 연락하세요.",
   conversation_closed: "매도자와의 대화가 닫혀 글을 보낼 수 없습니다.",
+  already_entrusted: "다른 의뢰가 이미 파는 매물입니다.",
+  wrong_stage: "지금 단계에서는 적을 수 없습니다. 의뢰를 맡았는지, 매매 계약을 적었는지 확인하세요.",
   called_too_few: "서로 다른 날 세 번 전화한 기록이 있어야 이 이유로 끝낼 수 있습니다.",
   version_changed: "그 사이에 의뢰가 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 누르세요.",
 };
 
-/** What a refused look or act on a request means to staff. */
-export function dealRefusal(error: Error): string {
+/** What a refused look or act on a request means to staff; `here` says it for one act where the common words mislead. */
+export function dealRefusal(error: Error, here: Record<string, string> = {}): string {
   if (!(error instanceof ApiError)) return "서버에 닿지 못했습니다. 잠시 뒤 다시 하세요.";
-  const why = REASON[error.reason ?? ""];
+  const why = here[error.reason ?? ""] ?? REASON[error.reason ?? ""];
   if (why) return why;
   if (error.status === 403) return "의뢰 담당만 할 수 있습니다. 관리자에게 권한을 받아 주세요.";
   if (error.status === 404) return "없는 의뢰입니다.";

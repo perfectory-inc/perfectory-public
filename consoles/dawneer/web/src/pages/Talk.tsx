@@ -1,5 +1,5 @@
 /** @jsxImportSource @perfectory/ui */
-import { Alert, Card, ChatBubbles, MultilineTextField, Result, Stack, Text } from "@perfectory/ui";
+import { Alert, ChatBubbles, MultilineTextField, Result, Text } from "@perfectory/ui";
 import { useState } from "react";
 
 import type { DawneerClient } from "../api/client";
@@ -7,6 +7,7 @@ import { bubbles, SHUT, talkRefusal, talkRefused } from "../lib/talk";
 import { useTalk } from "../lib/useTalk";
 import { Failed } from "../parts/Failed";
 import { TalkBox } from "../parts/TalkBox";
+import { Section } from "./Section";
 
 /** A conversation and, for who `acts`, the field that writes in it. */
 export function Talk({
@@ -27,15 +28,7 @@ export function Talk({
   const refused = talk.error && talkRefused(talk.error);
   const state = talk.data?.state;
   return (
-    <Card gap="12">
-      <Stack gap="4">
-        <Text as="h2" typography="body" strong>
-          {title}
-        </Text>
-        <Text typography="caption" color="tertiary">
-          상대에게는 중개법인의 이름이 보입니다. 대화를 볼 때마다 누가 보았는지 기록이 남습니다.
-        </Text>
-      </Stack>
+    <Section title={title} note="상대에게는 중개법인의 이름이 보입니다. 대화를 볼 때마다 누가 보았는지 기록이 남습니다.">
       {refused ? (
         <Text typography="body-small" color="tertiary">
           {refused}
@@ -78,6 +71,6 @@ export function Talk({
       ) : (
         <Result title="불러오는 중입니다" />
       )}
-    </Card>
+    </Section>
   );
 }
