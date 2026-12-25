@@ -42,7 +42,8 @@ pub struct DealsParams {
     /// Industrial complex ids separated by commas, at most 100: a complex's own and, for one drawn by its parts, its
     /// `part_complex_ids`.
     pub complex_ids: Option<String>,
-    /// A 10-digit legal-dong code in force: the first ten digits of a parcel's current PNU.
+    /// A 10-digit legal-dong code, the first ten digits of a parcel's PNU: one that moved is answered as the one it
+    /// became, which `regions` says.
     pub legal_dong_code: Option<String>,
     /// The year whose contracts `deals` lists; without it, the newest ones.
     pub year: Option<i32>,
@@ -75,7 +76,7 @@ impl DealKind {
 /// source masks a deal's lot number.
 ///
 /// No `regions`: neither a boundary nor an official source we hold says which 법정동 the complexes are in, or the code
-/// asked for is not one in force. `regions` and no `years`: no deal was reported there.
+/// asked for is none, now or before. `regions` and no `years`: no deal was reported there.
 #[derive(Debug, Serialize, ToSchema)]
 pub struct DealsResponse {
     /// The kind asked for.

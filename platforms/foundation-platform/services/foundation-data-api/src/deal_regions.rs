@@ -7,7 +7,7 @@ use utoipa::ToSchema;
 use crate::{
     places::{holds, holds_column, with_copy},
     search::Refusal,
-    AppState,
+    AppState, RegionCopy,
 };
 
 /// How many complexes one request takes: one drawn by its parts is asked for by all of theirs.
@@ -74,18 +74,20 @@ pub fn asked_for(
     }
 }
 
-/// The 법정동 of `code` in `table`, the regions in force; none when it is not one.
+/// The 법정동 of `code`: the one in force, or the one a code that moved became. None when it is neither.
 ///
 /// # Errors
 /// The registry copy cannot be read.
 fn region_of(
     connection: &duckdb::Connection,
-    table: &str,
+    regions: &RegionCopy,
     code: &str,
 ) -> anyhow::Result<Vec<DealRegion>> {
     let region = connection
         .prepare(&format!(
-            "SELECT code, name, full_name FROM {table} WHERE code = ?"
+            "SELECT code, name, full_name FROM {} WHERE code = coalesce( \
+               (SELECT current_code FROM {} WHERE code = $1 AND status = '{}'), $1)",
+            regions.table, regions.moves_table, regions.current_status
         ))?
         .query_map([code], |row| region(row, RegionChoice::Request))?
         .collect::<Result<_, _>>()?;
@@ -179,7 +181,7 @@ impl Asked {
     pub async fn regions(self, state: &AppState) -> Result<(Vec<DealRegion>, bool), Refusal> {
         with_copy(state, move |state, connection| match &self {
             Self::Complexes(ids) => regions_of(connection, state, ids),
-            Self::Dong(code) => Ok((region_of(connection, &state.regions.table, code)?, false)),
+            Self::Dong(code) => Ok((region_of(connection, &state.regions, code)?, false)),
         })
         .await
     }

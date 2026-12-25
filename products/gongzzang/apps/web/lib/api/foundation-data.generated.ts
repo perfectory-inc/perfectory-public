@@ -356,7 +356,7 @@ export interface components {
          *     source masks a deal's lot number.
          *
          *     No `regions`: neither a boundary nor an official source we hold says which 법정동 the complexes are in, or the code
-         *     asked for is not one in force. `regions` and no `years`: no deal was reported there.
+         *     asked for is none, now or before. `regions` and no `years`: no deal was reported there.
          */
         DealsResponse: {
             /** @description The deals of the year asked for, at most 1,000, or the newest 20: the newest first. */
@@ -751,7 +751,10 @@ export interface operations {
                  *     `part_complex_ids`.
                  */
                 complex_ids?: string;
-                /** @description A 10-digit legal-dong code in force: the first ten digits of a parcel's current PNU. */
+                /**
+                 * @description A 10-digit legal-dong code, the first ten digits of a parcel's PNU: one that moved is answered as the one it
+                 *     became, which `regions` says.
+                 */
                 legal_dong_code?: string;
                 /** @description The year whose contracts `deals` lists; without it, the newest ones. */
                 year?: number;
