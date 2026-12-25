@@ -232,6 +232,21 @@ describe("매물 하나", () => {
     expect(screen.queryByRole("button", { name: /^가격/ })).toBeNull();
   });
 
+  it("직원이 내린 매물은 그만 내놓은 것이 아니라 무엇 때문에 내렸는지 말해요", async () => {
+    const removed = { removed_at: "2026-12-25T01:00:00Z", by_report: false, report_reason: null };
+    await open(["closed", "none"], {
+      state: { closed_reason: "withdrawn", removed: { ...removed, reason: "합성: 사진이 달라요" } },
+    });
+    expect(screen.getByText(T.manage.removed.staff)).toBeTruthy();
+    expect(screen.getByText("합성: 사진이 달라요")).toBeTruthy();
+    expect(screen.queryByText(T.manage.closed.withdrawn)).toBeNull();
+    cleanup();
+    const reported = { ...removed, by_report: true, reason: null, report_reason: "wrong_price" };
+    await open(["closed", "none"], { state: { closed_reason: "reported", removed: reported } });
+    expect(screen.getByText(/가격이 .*다시 올리거나 고칠 수 없어요/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: T.act.again })).toBeNull();
+  });
+
   it("주소가 아직 없으면 확인하고 있다고 말해요", async () => {
     await open(["published", "none"], { view: { address: null } });
     expect(await screen.findByText(words.find.card.addressWait)).toBeVisible();

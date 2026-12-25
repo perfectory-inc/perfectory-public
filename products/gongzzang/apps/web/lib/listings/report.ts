@@ -15,6 +15,10 @@ export const REPORT_REASONS = vocabulary.reasons as readonly {
   label: string;
 }[];
 
+/** The reason a decision names, or `undefined` for one the contract has no more. */
+export const reportReasonOf = (code: string | null | undefined) =>
+  REPORT_REASONS.find((each) => each.code === code);
+
 /** The memo's limit, the contract's `memo_max_chars`. */
 export const REPORT_MEMO_MAX = vocabulary.memo_max_chars;
 
