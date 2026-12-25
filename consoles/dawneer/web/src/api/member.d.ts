@@ -1945,7 +1945,7 @@ export interface components {
              */
             unread: number;
         };
-        /** @description 중개사무소에서 글을 쓴 사람. */
+        /** @description 중개사무소에서 글을 쓰거나 담당하는 사람. */
         ConversationAuthor: {
             /** @description 중개사 명부의 구분(공인중개사, 중개보조원 …). 명부에서 확인하지 못했으면 null 이고, 화면은 "중개사 명부 확인 전"이라고 적는다. */
             division: string | null;
@@ -2011,6 +2011,7 @@ export interface components {
              * @description 대화가 시작된 뒤 담당하는 사람이 바뀐 때. 담당하던 사람이 떠나면 그때부터 대표가 이어받고, 매물을 다른 사람에게 넘기면 그 사람이 받는다. 화면은 이때의 자리에 담당하는 분이 바뀌었다고 적는다. 바뀌지 않았으면 null.
              */
             changed_at: string | null;
+            changed_to: null | components["schemas"]["ConversationAuthor"];
             /** @description 누구인가. */
             kind: components["schemas"]["ConversationWith"];
             /** @description 중개사무소면 상호, 아니면 별명. 지워진 회원이면 null. */
@@ -2765,6 +2766,11 @@ export interface components {
              * @description 매물.
              */
             listing_id: string;
+            /**
+             * Format: int64
+             * @description 매매가 (원). 이제 이 사무소의 매물이 아니면 null.
+             */
+            price_krw: number | null;
             /**
              * Format: date-time
              * @description 제안한 때.
