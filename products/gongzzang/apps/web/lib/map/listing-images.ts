@@ -13,6 +13,8 @@ import {
  */
 export const LISTING_DOT_IMAGE = "listing-dot";
 export const LISTING_DOT_ON_IMAGE = "listing-dot-on";
+export const LISTING_TAIL_IMAGE = "listing-tail";
+export const LISTING_TAIL_ON_IMAGE = "listing-tail-on";
 export const COUNT_IMAGE_PREFIX = "listing-count-";
 const TAG_IMAGE_PREFIX = "listing-tag|";
 
@@ -75,6 +77,8 @@ export interface MapImage {
 export function listingImage(name: string, words: TagWords): MapImage | null {
   if (name === LISTING_DOT_IMAGE) return dot(6, 2);
   if (name === LISTING_DOT_ON_IMAGE) return dot(8, 3);
+  if (name === LISTING_TAIL_IMAGE) return tail(false);
+  if (name === LISTING_TAIL_ON_IMAGE) return tail(true);
   if (name.startsWith(COUNT_IMAGE_PREFIX))
     return count(Number(name.slice(COUNT_IMAGE_PREFIX.length)));
   if (!name.startsWith(TAG_IMAGE_PREFIX)) return null;
@@ -158,6 +162,22 @@ const WHAT_FONT = `500 12px ${LISTING_FONT}`;
 const PRICE_FONT = `700 14px ${LISTING_FONT}`;
 const [SIDE, TOP, WHAT_LINE, PRICE_LINE, BOTTOM, CORNER] = [9, 5, 14, 17, 6, 8] as const;
 
+/** From the bottom of a tag down to its listing, and how far across. */
+export const TAIL = { width: 14, height: 13 } as const;
+/** The point of a tag: it covers the line it hangs from. */
+function tail(on: boolean) {
+  const { width, height } = TAIL;
+  return paint(width, height, (context) => {
+    context.moveTo(1, 0);
+    context.lineTo(width / 2, height - 1);
+    context.lineTo(width - 1, 0);
+    context.fillStyle = on ? LISTING_POINT_COLOR : "#ffffff";
+    context.fill();
+    context.strokeStyle = on ? LISTING_POINT_COLOR : LISTING_TAG_LINE_COLOR;
+    context.stroke();
+  });
+}
+
 interface Tag {
   readonly on: boolean;
   /** 「공장 1,842㎡」 */
@@ -166,7 +186,7 @@ interface Tag {
   readonly price: string;
 }
 
-/** A tag of two lines, its square corner at the bottom left where the listing is. */
+/** A tag of two lines. */
 function tag({ on, what, asked, price }: Tag) {
   const measure = document.createElement("canvas").getContext("2d");
   if (!measure) return null;
@@ -181,7 +201,7 @@ function tag({ on, what, asked, price }: Tag) {
   const height = TOP + whatLine + PRICE_LINE + BOTTOM;
   return paint(width + SHADOW * 2, height + SHADOW * 2, (context) => {
     context.translate(SHADOW, SHADOW);
-    context.roundRect(0.5, 0.5, width - 1, height - 1, [CORNER, CORNER, CORNER, 0]);
+    context.roundRect(0.5, 0.5, width - 1, height - 1, CORNER);
     raise(context, on ? LISTING_POINT_COLOR : "#ffffff");
     context.strokeStyle = on ? LISTING_POINT_COLOR : LISTING_TAG_LINE_COLOR;
     context.stroke();

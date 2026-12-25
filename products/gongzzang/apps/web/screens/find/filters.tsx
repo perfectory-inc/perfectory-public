@@ -35,6 +35,7 @@ const GROUPS = [
   { id: "price", names: ["sale_price_krw", "deposit_krw", "monthly_rent_krw"] },
   { id: "area", names: ["area_m2", "floor_area_m2"] },
   { id: "form", names: ["form"] },
+  { id: "zone", names: ["zone_code"] },
   { id: "from", names: ["transaction_method"] },
 ] as const;
 type Name = (typeof GROUPS)[number]["names"][number];
@@ -46,7 +47,10 @@ const VALUES = {
   form: "Form",
   transaction_method: "TransactionMethod",
 } as const;
-const isPicked = (name: string): name is keyof typeof VALUES => name in VALUES;
+/** 공장과 창고를 찾는 분이 고르는 용도지역의 코드. 이름은 `find.filter.zone` 에 있어요. */
+const ZONES = ["UQA310", "UQA320", "UQA330", "UQB100", "UQB200", "UQA430"] as const;
+const isPicked = (name: string): name is keyof typeof VALUES | "zone_code" =>
+  name === "zone_code" || name in VALUES;
 
 /** 지도 위의 조건들. 칩마다 창이 하나이고, 「필터」는 모두를 한 창에 모아요. 고르면 바로 목록과 지도에 닿아요. */
 export function Filters(): React.ReactElement {
@@ -76,12 +80,20 @@ export function Filters(): React.ReactElement {
     return t("between", { least: words(low), most: words(high) });
   };
 
+  const wordOf = (name: keyof typeof VALUES | "zone_code", value: unknown) => {
+    if (name !== "zone_code")
+      return words(`${VALUES[name]}.${value}` as Parameters<typeof words>[0]);
+    const zone = ZONES.find((one) => one === value);
+    // 주소로만 온 다른 용도지역.
+    return zone ? t(`zone.${zone}`) : t("group.zone");
+  };
+
   /** 고른 것을 칩에 적는 짧은 말. 고르지 않았으면 없어요. */
   const saidOf = (name: Name): string | undefined => {
     if (!(name in filters)) return undefined;
     if (isPicked(name)) {
       const [first, ...others] = picked(name);
-      const one = words(`${VALUES[name]}.${first}` as Parameters<typeof words>[0]);
+      const one = wordOf(name, first);
       return others.length > 0 ? t("andMore", { one, count: others.length }) : one;
     }
     const what = name === "sale_price_krw" ? "" : `${t(`short.${name}`)} `;
@@ -95,9 +107,9 @@ export function Filters(): React.ReactElement {
       return (
         <ChipGroup
           label={t(`name.${name}`)}
-          options={(spec.values ?? []).map((value) => ({
+          options={(name === "zone_code" ? ZONES : (spec.values ?? [])).map((value) => ({
             value: String(value),
-            label: words(`${VALUES[name]}.${value}` as Parameters<typeof words>[0]),
+            label: wordOf(name, value),
           }))}
           value={[...picked(name)]}
           onChange={(value) => change({ [name]: value })}

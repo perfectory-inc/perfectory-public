@@ -1,3 +1,4 @@
+import { formatPriceShort } from "@perfectory/korean";
 import { Panel } from "@perfectory/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, within } from "@testing-library/react";
@@ -5,7 +6,10 @@ import { NextIntlClientProvider } from "next-intl";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import find from "@/lib/i18n/messages/find.ko.json";
 import listings from "@/lib/i18n/messages/listings.ko.json";
-import { fetchListingCount, fetchListingPage } from "@/lib/listings/platform";
+import { formatAreaRound } from "@/lib/listings/format";
+import { fetchListingCount, fetchListingPage, type ListingView } from "@/lib/listings/platform";
+import { dotsOf } from "@/lib/map/dots-of";
+import { Filters } from "@/screens/find/filters";
 import { shortTownOf } from "@/screens/find/listing-card";
 import { useListingCards } from "@/screens/find/listing-list";
 import { useMapStore } from "@/stores/map";
@@ -68,13 +72,13 @@ const page = (ids: string[], next_page_token: string | null) =>
 function List() {
   return <Panel title="목록" cards={useListingCards().cards} />;
 }
-const show = () =>
+const show = (children = <List />) =>
   render(
     <NextIntlClientProvider locale="ko" messages={{ ...find, ...listings }}>
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <List />
+        {children}
       </QueryClientProvider>
     </NextIntlClientProvider>,
   );
@@ -102,6 +106,43 @@ it("says what each is, its price, its area and its price by 3.3㎡, and where wi
   expect(said.getByText("땅 3.3㎡당 331만")).toBeTruthy();
   expect(said.getByText("직거래")).toBeTruthy();
   expect(await screen.findByText("매물 4개")).toBeTruthy();
+});
+
+it("writes on the map's tag the area and the price the card says, and stands it out while pointed at", async () => {
+  const [one] = (page(["가동"], null) as { items: [ListingView] }).items;
+  const at = { point: [127.123, 36.123] };
+  const spaces = [{ unit_id: "u", building_id: "b" }];
+  const views = [
+    { ...one, ...at, area: { land_m2: 33.1, floor_m2: 264.4, main: "floor" } },
+    { ...one, ...at, area: { land_m2: null, floor_m2: 512.6, main: "floor" } },
+    { ...one, ...at, area: { land_m2: 3305.8, floor_m2: null, main: "land" } },
+  ].map((view, i) => {
+    const kind = [{ spaces }, { scope: "part", spaces }, { category: "land" }][i];
+    const own = { listing_id: `${i}`, sale_price_krw: (i + 3) * 100_000_000 };
+    return { ...view, listing: { ...one.listing, ...kind, ...own } } as unknown as ListingView;
+  });
+  vi.mocked(fetchListingPage).mockResolvedValue({ items: views, next_page_token: null });
+  show();
+  for (const { id, tag } of dotsOf(views)) {
+    const price = formatPriceShort(tag.sale_price_krw ?? 0);
+    const card = await screen.findByRole("button", { name: new RegExp(`매매 ${price},`) });
+    expect(card.parentElement?.textContent).toContain(formatAreaRound(tag.area_m2 ?? 0, false));
+    fireEvent.pointerEnter(card, { pointerType: "mouse" });
+    expect(useMapStore.getState().pointed?.id).toBe(id);
+    fireEvent.pointerLeave(card, { pointerType: "mouse" });
+    expect(useMapStore.getState().pointed).toBeNull();
+  }
+  expect.assertions(9);
+});
+
+it("asks for the listings of a zone, and names one that only the address asks for by what it is", async () => {
+  params.set("zone_code", "UQA320");
+  const first = show(<Filters />);
+  expect(await screen.findByRole("button", { name: "일반공업지역" })).toBeTruthy();
+  first.unmount();
+  params.set("zone_code", "UQA122");
+  show(<Filters />);
+  expect(await screen.findByRole("button", { name: "용도지역" })).toBeTruthy();
 });
 
 it("says how many are hidden after three, and how to see them when asked", async () => {
