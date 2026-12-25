@@ -6,29 +6,27 @@
 use anyhow::Context as _;
 use foundation_publisher_core::wkb_polygons::polygons;
 use foundation_publisher_silver::duckdb::{params, Connection};
-use foundation_publisher_silver::duckdb_parquet_stage::{table_at, with_contract_columns};
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
 
-use super::{table_contract, ComplexCopy, CopyHeads};
+use super::{table_contract, ComplexCopy};
 
 /// The 법정동 of each complex, from its address, the road addresses, its parts and the registered factories.
 const REGIONS_SQL: &str = include_str!("complex_regions.sql");
 
-/// The copy's two tables of complexes in the database `into`, at `heads`: the edges of every current boundary, and the
+/// The copy's two tables of complexes in the database `into`, each table read through the reference `source` gives: the edges of every current boundary, and the
 /// 법정동 each complex is in (`codes`: the code-current table's rows; `roads`: the copy's road addresses). A complex drawn by its parts (반월특수지역, 구미)
 /// has no boundary of its own, only theirs, so a part's counts as a complex's does.
 pub(super) fn write(
     connection: &Connection,
     copy: &ComplexCopy,
-    heads: CopyHeads,
+    source: &dyn Fn(&str) -> anyhow::Result<String>,
     codes: &str,
     roads: &str,
     into: &str,
 ) -> anyhow::Result<()> {
     let shapes_now = newest_rows(
-        connection,
         &copy.shapes,
-        heads.complexes,
+        &source(&copy.shapes)?,
         &["complex_id", "geometry_wkb", "geometry_srid"],
     )?;
     connection.execute_batch(&format!(
@@ -43,9 +41,8 @@ pub(super) fn write(
         .collect::<Result<Vec<(String, Vec<u8>)>, _>>()?;
     write_edges(connection, &format!("{into}.{}", copy.table), &shapes)?;
     let complexes = newest_rows(
-        connection,
         &copy.profiles,
-        heads.profiles,
+        &source(&copy.profiles)?,
         &[
             "complex_id",
             "name",
@@ -56,9 +53,8 @@ pub(super) fn write(
         ],
     )?;
     let dongs = newest_rows(
-        connection,
         &copy.dongs,
-        heads.dongs,
+        &source(&copy.dongs)?,
         &[
             "region_cd",
             "full_name",
@@ -68,9 +64,8 @@ pub(super) fn write(
         ],
     )?;
     let factories = newest_rows(
-        connection,
         &copy.factories,
-        heads.factories,
+        &source(&copy.factories)?,
         &["complex_name", "legal_dong_code"],
     )?;
     write_regions(
@@ -82,24 +77,17 @@ pub(super) fn write(
     Ok(())
 }
 
-/// The rows of `table` in force at `head`: each key's newest, or its newest edition's.
-fn newest_rows(
-    connection: &Connection,
-    table: &str,
-    head: i64,
-    columns: &[&str],
-) -> anyhow::Result<String> {
+/// The rows of `table` (read from `source`) in force: each key's newest, or its newest edition's.
+fn newest_rows(table: &str, source: &str, columns: &[&str]) -> anyhow::Result<String> {
     let contract = table_contract(table)?;
-    let pinned = table_at(table, lakehouse_infrastructure::SnapshotPin::head(head))?;
-    let source = with_contract_columns(connection, contract, &pinned)?;
     contract
-        .newest_edition_sql(&source, columns, "TRUE")
+        .newest_edition_sql(source, columns, "TRUE")
         .or_else(|| {
             Some(
                 contract
                     .current_rows_sql_template()?
                     .replace(CURRENT_ROWS_COLUMNS, &columns.join(", "))
-                    .replace(CURRENT_ROWS_SOURCE, &source)
+                    .replace(CURRENT_ROWS_SOURCE, source)
                     .replace(CURRENT_ROWS_FILTER, "TRUE"),
             )
         })

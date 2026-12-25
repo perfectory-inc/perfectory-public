@@ -194,6 +194,25 @@ pub struct CopyHeads {
 }
 
 impl CopyHeads {
+    /// The head of `table`, one the copy is written from.
+    fn of(self, contract: &IndexContract, table: &str) -> anyhow::Result<i64> {
+        let (places, complexes) = (&contract.places, &contract.complexes);
+        [
+            (&contract.parcels.registry, self.registry),
+            (&places.bridge, self.bridge),
+            (&contract.regions.codes, self.codes),
+            (&contract.roads.addresses, self.addresses),
+            (&contract.parcels.markers, self.markers),
+            (&complexes.shapes, self.complexes),
+            (&complexes.profiles, self.profiles),
+            (&complexes.dongs, self.dongs),
+            (&complexes.factories, self.factories),
+        ]
+        .into_iter()
+        .find_map(|(name, head)| (name == table).then_some(head))
+        .with_context(|| format!("{table} is not pinned"))
+    }
+
     /// Whether a copy written from `held` is not of these. The names' table takes the whole nation again every day it is
     /// read: a 법정동 that moved moves the code-current table too, and that one asks the copy.
     fn moved_from(self, held: Self) -> bool {
@@ -489,26 +508,22 @@ fn rank_registry(connection: &Connection, copy: &ParcelCopy) -> anyhow::Result<(
 }
 
 /// Writes the domain-1 service's copy into a fresh `DuckDB` file at `path` (written aside and
-/// renamed, so the service never opens half a file): of the registry at `head` and `scope`, the
+/// renamed, so the service never opens half a file), each table read through the reference `source` gives:
+/// of the registry at `scope`, the
 /// current parcel codes sorted by code, every place's current row and every version; of the
 /// index table's names already read (`search_versions`), the regions in force nationwide less the
-/// codes the code-current table at `codes_head` says moved, and those moves; of the road addresses
-/// at their head and `scope`, every building number of a road with the served parcel it stands on; and
+/// codes the code-current table says moved, and those moves; of the road addresses
+/// at `scope`, every building number of a road with the served parcel it stands on; and
 /// nationwide the edges of the complexes' boundaries and the 법정동 the complexes are in.
 /// Every current row is the table contract's rule.
 fn write_parcel_copy(
     connection: &Connection,
     contract: &IndexContract,
-    heads: CopyHeads,
+    source: &dyn Fn(&str) -> anyhow::Result<String>,
     scope: &[String],
     path: &Path,
 ) -> anyhow::Result<CopyRows> {
     let copy = &contract.parcels;
-    let pinned = table_at(
-        &copy.registry,
-        lakehouse_infrastructure::SnapshotPin::head(heads.registry),
-    )?;
-    let source = with_contract_columns(connection, table_contract(&copy.registry)?, &pinned)?;
     let scoped = if scope.is_empty() {
         String::new()
     } else {
@@ -524,15 +539,12 @@ fn write_parcel_copy(
     // The registry read once into the work database; its current rows are ranked one scope at a time
     // (the rule's window over the nation at once is the statement duckdb_parquet_stage forbids).
     connection.execute_batch(&format!(
-        "CREATE OR REPLACE TABLE copy_registry AS SELECT * FROM {source} WHERE TRUE{scoped};"
+        "CREATE OR REPLACE TABLE copy_registry AS SELECT * FROM {registry} WHERE TRUE{scoped};",
+        registry = source(&copy.registry)?,
     ))?;
     rank_registry(connection, copy)?;
     let regions = &contract.regions;
-    let codes_pinned = table_at(
-        &regions.codes,
-        lakehouse_infrastructure::SnapshotPin::head(heads.codes),
-    )?;
-    let codes = with_contract_columns(connection, table_contract(&regions.codes)?, &codes_pinned)?;
+    let codes = source(&regions.codes)?;
     let names = table_contract(&contract.table)?
         .current_rows_sql_template()
         .with_context(|| format!("{} keeps no versions per key", contract.table))?
@@ -543,7 +555,12 @@ fn write_parcel_copy(
         .replace(CURRENT_ROWS_SOURCE, "search_versions")
         .replace(CURRENT_ROWS_FILTER, &format!("kind = '{}'", regions.kind));
     let parts = code_parts(connection, "copy_parcel_codes", "pnu", PLACE_PART_DIGITS)?;
-    road_addresses(connection, &contract.roads, heads.addresses, &parts)?;
+    road_addresses(
+        connection,
+        &contract.roads.addresses,
+        &source(&contract.roads.addresses)?,
+        &parts,
+    )?;
     let aside = path.with_extension("next");
     let _ = std::fs::remove_file(&aside);
     let aside_sql = aside.to_string_lossy().replace('\'', "''");
@@ -551,17 +568,11 @@ fn write_parcel_copy(
     connection.execute_batch(&format!(
         "ATTACH '{aside_sql}' AS parcel_copy (ROW_GROUP_SIZE 16384);"
     ))?;
-    let markers_pinned = table_at(
-        &copy.markers,
-        lakehouse_infrastructure::SnapshotPin::head(heads.markers),
-    )?;
-    let markers =
-        with_contract_columns(connection, table_contract(&copy.markers)?, &markers_pinned)?;
     write_parcels(
         connection,
         &format!("parcel_copy.{}", copy.table),
         &copy.markers,
-        &markers,
+        &source(&copy.markers)?,
         &codes,
         &parts,
     )?;
@@ -579,7 +590,11 @@ fn write_parcel_copy(
         versions_table = contract.places.versions_table,
     ))?;
     // Read once the registry's own tables are written and gone: the two are the run's largest.
-    pin_bridge(connection, &contract.places, heads.bridge)?;
+    hold_bridge(
+        connection,
+        &contract.places,
+        &source(&contract.places.bridge)?,
+    )?;
     // Every 시도, whatever the search serves: a listing anywhere asks its PNU's place (coordinator 2026-12-21).
     write_place_of_code(
         connection,
@@ -599,7 +614,7 @@ fn write_parcel_copy(
     complexes::write(
         connection,
         &contract.complexes,
-        heads,
+        source,
         &format!("SELECT code, current_code FROM {codes}"),
         &format!(
             "SELECT DISTINCT road_name, main_no, left(pnu, 10) AS code FROM parcel_copy.{}",
@@ -728,20 +743,15 @@ fn parcels_have_points(connection: &Connection, table: &str) -> anyhow::Result<(
     Ok(())
 }
 
-/// The bridge at `head` under the name `place_id_join::place_ids_sql` reads it by
+/// The bridge read from `source` under the name `place_id_join::place_ids_sql` reads it by
 /// (`Source::Local`: `namespace.table` as `namespace_table`).
-fn pin_bridge(connection: &Connection, places: &PlaceCopy, head: i64) -> anyhow::Result<()> {
+fn hold_bridge(connection: &Connection, places: &PlaceCopy, source: &str) -> anyhow::Result<()> {
     ensure!(
         places.bridge == foundation_publisher_silver::place_id_join::BRIDGE_SOURCE.as_str(),
         "the copy's bridge {} is not the rule's {}",
         places.bridge,
         foundation_publisher_silver::place_id_join::BRIDGE_SOURCE.as_str()
     );
-    let pinned = table_at(
-        &places.bridge,
-        lakehouse_infrastructure::SnapshotPin::head(head),
-    )?;
-    let source = with_contract_columns(connection, table_contract(&places.bridge)?, &pinned)?;
     // A table, not a view: the place rule reads it once per part (`write_place_of_code`), not the lakehouse each time.
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TABLE {local} AS SELECT * FROM {source};",
@@ -815,27 +825,22 @@ fn write_place_of_code(
     Ok(())
 }
 
-/// Leaves `serving_road_addresses`, the road addresses' current rows at `head` on the served parcels' codes (`parts`,
+/// Leaves `serving_road_addresses`, the current rows of `addresses` (read from `source`) on the served parcels' codes (`parts`,
 /// one at a time: the rule is a window).
 fn road_addresses(
     connection: &Connection,
-    roads: &RoadCopy,
-    head: i64,
+    addresses: &str,
+    source: &str,
     parts: &[String],
 ) -> anyhow::Result<()> {
-    let pinned = table_at(
-        &roads.addresses,
-        lakehouse_infrastructure::SnapshotPin::head(head),
-    )?;
-    let source = with_contract_columns(connection, table_contract(&roads.addresses)?, &pinned)?;
-    let template = table_contract(&roads.addresses)?
+    let template = table_contract(addresses)?
         .current_rows_sql_template()
-        .with_context(|| format!("{} keeps no versions per key", roads.addresses))?
+        .with_context(|| format!("{addresses} keeps no versions per key"))?
         .replace(
             CURRENT_ROWS_COLUMNS,
             "pnu, sigungu_code, road_name, building_main_no, building_sub_no, underground",
         )
-        .replace(CURRENT_ROWS_SOURCE, &source);
+        .replace(CURRENT_ROWS_SOURCE, source);
     connection.execute_batch(&format!(
         "CREATE OR REPLACE TEMP TABLE serving_road_addresses AS {none};",
         none = template.replace(CURRENT_ROWS_FILTER, "FALSE"),
@@ -1067,7 +1072,14 @@ fn plan(
     };
     let said = said_regions(connection, contract)?;
     let copied = parcel_copy
-        .map(|(path, heads)| write_parcel_copy(connection, contract, heads, scope, path))
+        .map(|(path, heads)| {
+            let pinned = |table: &str| -> anyhow::Result<String> {
+                let head = heads.of(contract, table)?;
+                let at = table_at(table, lakehouse_infrastructure::SnapshotPin::head(head))?;
+                with_contract_columns(connection, table_contract(table)?, &at)
+            };
+            write_parcel_copy(connection, contract, &pinned, scope, path)
+        })
         .transpose()?;
     Ok(Reading {
         version_seq: head_seq,
