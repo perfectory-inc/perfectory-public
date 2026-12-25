@@ -2329,7 +2329,7 @@ export interface components {
         };
         /** @description 대화하는 매물. */
         ConversationListing: {
-            /** @description 맨 앞 필지의 주소. */
+            /** @description 맨 앞 필지의 주소. 매물을 찾는 회원이 지금 그 매물을 열어 볼 수 없으면 없다. */
             address: string | null;
             /** @description 분류(매물 계약의 `category`). */
             category: string | null;
