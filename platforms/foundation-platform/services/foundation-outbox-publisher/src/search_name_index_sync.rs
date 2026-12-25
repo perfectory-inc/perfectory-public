@@ -84,12 +84,13 @@ pub struct IndexContract {
     batch_documents: usize,
     pub search_only_uid: String,
     pub serving_files: ServingFiles,
-    parcels: ParcelCopy,
+    pub parcels: ParcelCopy,
     places: PlaceCopy,
     pub regions: RegionCopy,
     roads: RoadCopy,
     complexes: ComplexCopy,
     pub deals: DealCopy,
+    pub nearby: NearbyCopy,
     pub settings: Settings,
 }
 
@@ -100,15 +101,16 @@ pub struct ServingFiles {
     pub said_names: String,
     pub parcels: String,
     pub deals: String,
+    pub nearby: String,
 }
 
 /// Which registry rows the parcel copy holds, the table their points are read from, and its table.
 #[derive(Debug, Deserialize)]
-struct ParcelCopy {
+pub struct ParcelCopy {
     registry: String,
     unit: String,
     status: String,
-    markers: String,
+    pub markers: String,
     table: String,
 }
 
@@ -160,6 +162,14 @@ pub struct DealCopy {
     pub source: String,
     pub dataset_slug: String,
     pub table: String,
+}
+
+/// The tables of the facilities' file (`nearby_facilities_sync`).
+#[derive(Debug, Deserialize)]
+pub struct NearbyCopy {
+    pub facilities: String,
+    pub store_cells: String,
+    pub highway_access_points: String,
 }
 
 /// The snapshots the copy is written from: the registry's, the bridge's, the code-current table's,

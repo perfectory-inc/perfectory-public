@@ -166,6 +166,7 @@ pub mod land_transfer_relation_stage;
 /// runs them (SSOT 25).
 pub mod legal_dong_pairing_rules;
 pub mod legal_dong_pairing_stage;
+pub mod nearby_facilities;
 pub mod parcel_boundaries_stage;
 /// The parcels' marker points in `DuckDB`.
 pub mod parcel_marker_stage;

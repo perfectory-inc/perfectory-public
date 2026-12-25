@@ -12,9 +12,9 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * What factories and warehouses sold for in the 법정동 industrial complexes stand in.
+         * What factories and warehouses sold for in the 법정동 industrial complexes stand in, or in one 법정동.
          * @description # Errors
-         *     No id or too many (400), or the copy did not answer (503).
+         *     Neither or both asked for, no id, too many, or not a code (400), or the copy did not answer (503).
          */
         get: operations["factory_deals"];
         put?: never;
@@ -59,6 +59,27 @@ export interface paths {
          *     No such parcel standing today (404), or a document or the registry copy did not answer (503).
          */
         get: operations["building_sites"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/places/{place_id}/nearby": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * What is near a parcel.
+         * @description # Errors
+         *     No such parcel standing today (404), or a copy did not answer or is not there yet (503).
+         */
+        get: operations["nearby"];
         put?: never;
         post?: never;
         delete?: never;
@@ -290,8 +311,8 @@ export interface components {
         /**
          * @description The deals of the 법정동 the complexes are in, not of the complexes: the source masks a deal's lot number.
          *
-         *     No `regions`: no official source we hold says which 법정동 they are in. `regions` and no `years`: no deal was
-         *     reported there.
+         *     No `regions`: no official source we hold says which 법정동 they are in, or the code asked for is not one in force.
+         *     `regions` and no `years`: no deal was reported there.
          */
         FactoryDealsResponse: {
             /** @description The newest 20 deals, the newest first. */
@@ -311,6 +332,20 @@ export interface components {
             /** @description The code as asked for. */
             asked: string;
             region?: null | components["schemas"]["Region"];
+        };
+        /** @description One highway access point. */
+        HighwayAccessPoint: {
+            /** @description The access point. */
+            facility_name?: string | null;
+            /** @description The highway. */
+            route_name?: string | null;
+        };
+        /** @description The highway access points of a 시군구. */
+        HighwayAccessPoints: {
+            /** @description The first 20 by line and name. */
+            records: components["schemas"]["HighwayAccessPoint"][];
+            /** @description How many there are. */
+            total: number;
         };
         /** @description A parcel a lot number or a road address names. */
         LotHit: {
@@ -359,6 +394,40 @@ export interface components {
             sido?: string | null;
             /** @description Its 시군구 code. */
             sigungu?: string | null;
+        };
+        /** @description What is near a parcel, measured from the point inside it a map marker stands on (`lat`, `lon` of the place). */
+        Nearby: {
+            /** @description The highway access points (고속도로 출입시설) of the parcel's 시군구, whether or not its point is known. */
+            highway_access_points: components["schemas"]["HighwayAccessPoints"];
+            /**
+             * @description Whether the parcel's point is known. False: where the parcel is, is not known yet, which does not say there is
+             *     nothing near it; `nearest` is empty and `store_count` null.
+             */
+            located: boolean;
+            /**
+             * @description The nearest facility of each kind, in the order `airport`, `railway_station`, `subway_station`, `school`,
+             *     `university`.
+             */
+            nearest: components["schemas"]["NearestFacility"][];
+            /**
+             * Format: int64
+             * @description The stores (상가) in the H3 cells of resolution 9 within two rings of the parcel's: about 2 km² around it.
+             */
+            store_count?: number | null;
+        };
+        /** @description The facility of one kind nearest to the parcel. */
+        NearestFacility: {
+            /** @description A subway station's line, a school's level, a university's kind. */
+            detail?: string | null;
+            /**
+             * Format: int64
+             * @description The distance on the WGS 84 spheroid in metres.
+             */
+            distance_m: number;
+            /** @description `airport`, `railway_station`, `subway_station`, `school` (an elementary, middle or high school) or `university`. */
+            kind: string;
+            /** @description Its name in its source. */
+            name?: string | null;
         };
         /** @description A place: what it is now and every version the registry appended. */
         Place: {
@@ -500,12 +569,14 @@ export type $defs = Record<string, never>;
 export interface operations {
     factory_deals: {
         parameters: {
-            query: {
+            query?: {
                 /**
                  * @description Industrial complex ids separated by commas, at most 100: a complex's own and, for one drawn by its parts, its
                  *     `part_complex_ids`.
                  */
-                complex_ids: string;
+                complex_ids?: string;
+                /** @description A 10-digit legal-dong code in force: the first ten digits of a parcel's current PNU. */
+                legal_dong_code?: string;
             };
             header?: never;
             path?: never;
@@ -513,7 +584,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The deals of the 법정동 the complexes are in; no `regions` when their 법정동 is not known, no `years` when no deal was reported */
+            /** @description The deals of the 법정동; no `regions` when it is not known, no `years` when no deal was reported */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -522,7 +593,7 @@ export interface operations {
                     "application/json": components["schemas"]["FactoryDealsResponse"];
                 };
             };
-            /** @description Not 1 to 100 complex ids separated by commas */
+            /** @description Not one of 1 to 100 complex ids separated by commas and a 10-digit legal-dong code */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -604,6 +675,43 @@ export interface operations {
                 content?: never;
             };
             /** @description A document or the registry copy did not answer */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    nearby: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description A parcel's place id */
+                place_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The nearest facilities, the stores around and the highway access points; `located` false when the parcel's point is not known yet */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Nearby"];
+                };
+            };
+            /** @description No such place, or not a parcel standing today */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The registry copy or the facilities' file is missing or did not answer */
             503: {
                 headers: {
                     [name: string]: unknown;

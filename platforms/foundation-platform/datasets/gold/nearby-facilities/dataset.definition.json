@@ -1,0 +1,136 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "nearby-facilities",
+  "aws_jobs": [
+    {
+      "id": "nearby_facilities_sync",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "description": "What may be near a parcel, for GET /v1/places/{place_id}/nearby: the publisher's sync-nearby-facilities writes the airports, stations, schools and universities at their points, the stores counted by H3 cell and the highway access points of each 시군구 in force into one DuckDB file in the work store when one of its tables moved; the data API's running tasks take it by themselves and compute the answer when asked.",
+      "pipeline_graph_edges": [
+        "silver-airport-to-nearby-facility-file",
+        "silver-railway-station-to-nearby-facility-file",
+        "silver-subway-station-to-nearby-facility-file",
+        "silver-school-location-to-nearby-facility-file",
+        "silver-university-to-nearby-facility-file",
+        "gold-parcel-marker-to-nearby-facility-file",
+        "silver-commercial-district-to-nearby-facility-file",
+        "silver-highway-access-point-to-nearby-facility-file",
+        "silver-legal-dong-code-current-to-nearby-facility-file"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag."
+      }
+    }
+  ],
+  "assets": [
+    {
+      "id": "nearby-facility-file",
+      "type": "serving_surface",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "title": "주변 시설 파일(데이터 API)",
+      "description": "공항·철도역·도시철도역·초중등학교·대학의 자리, H3 칸마다의 상가 수, 시군구마다의 고속도로 출입시설을 모은 DuckDB 파일 하나. 필지마다 미리 적어 두지 않고, GET /v1/places/{place_id}/nearby 가 물을 때 필지의 점에서 셈한다.",
+      "evidence_refs": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs",
+        "platforms/foundation-platform/services/foundation-data-api/src/nearby.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/nearby_facilities.rs"
+      ],
+      "surface_kind": "api"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "silver-airport",
+      "to": "nearby-facility-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
+      ],
+      "description": "가장 가까운 공항(공항명)의 자리와 이름을 싣는다."
+    },
+    {
+      "from": "silver-railway-station",
+      "to": "nearby-facility-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
+      ],
+      "description": "가장 가까운 철도역(역이름)의 자리와 이름을 싣는다."
+    },
+    {
+      "from": "silver-subway-station",
+      "to": "nearby-facility-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
+      ],
+      "description": "가장 가까운 도시철도역(역사명·노선명)의 자리와 이름을 싣는다."
+    },
+    {
+      "from": "silver-school-location",
+      "to": "nearby-facility-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
+      ],
+      "description": "가장 가까운 초중등학교(학교명·학교급구분)의 자리와 이름을 싣는다."
+    },
+    {
+      "from": "silver-university",
+      "to": "nearby-facility-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
+      ],
+      "description": "가장 가까운 대학(학교명·학교구분명)의 이름을 싣는다. 파일에 좌표가 없어 주소가 이른 필지의 점에 둔다."
+    },
+    {
+      "from": "gold-parcel-marker",
+      "to": "nearby-facility-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
+      ],
+      "description": "대학이 선 필지의 점을 읽는다."
+    },
+    {
+      "from": "silver-commercial-district",
+      "to": "nearby-facility-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
+      ],
+      "description": "상가 좌표를 H3 칸(해상도 9)마다 세어 싣는다."
+    },
+    {
+      "from": "silver-highway-access-point",
+      "to": "nearby-facility-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
+      ],
+      "description": "고속도로 출입시설(노선명·출입시설)을 지금 시군구 코드로 모아 싣는다."
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "nearby-facility-file",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/nearby_facilities_sync.rs"
+      ],
+      "description": "옮겨진 법정동의 필지와 출입시설을 지금 코드로 읽는다."
+    }
+  ]
+}
