@@ -3,7 +3,7 @@
 
 mod shared;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use axum::http::Method;
 use foundation_disposable_database::{run_in_production_database, TestResult};
@@ -12,6 +12,7 @@ use foundation_member_api::{
         store::tell_to_agree_again,
         validity::{self, Validity},
     },
+    live::follow_the_store,
     membership::Role,
     organization::Kind,
     papers::Area,
@@ -19,7 +20,7 @@ use foundation_member_api::{
 use serde_json::{json, Value};
 use shared::{
     rows::{self, out},
-    service::{ask, code, member, send, verified, written, Rig},
+    service::{ask, code, member, send, verified, written, Rig, Screen},
     MemoryLedger,
 };
 use sqlx::PgPool;
@@ -1092,7 +1093,26 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         // One nothing is written in waits for nobody.
         assert_eq!(listed("").await?.1["items"], json!([]));
         let theirs = format!("/v1/me/conversations/{id}/messages");
+        let mut agents = Screen::open(&deals.rig.app, &deals.agent, "/v1/staff/stream").await?;
+        // The agents answer for the office, whose members do not see it.
+        let mut office = Screen::open(
+            &deals.rig.app,
+            &deals.rig.member("sub-broker")?,
+            "/v1/me/stream",
+        )
+        .await?;
+        let (pool, bell) = (deals.rig.state.pool.clone(), deals.rig.state.live.clone());
+        let rings = tokio::spawn(follow_the_store(pool, bell));
+        for screen in [&mut agents, &mut office] {
+            screen.hears("again", &json!({})).await?;
+            screen.hears("again", &json!({})).await?;
+        }
         assert_eq!(say(&deals.theirs, &theirs, "합성 물음").await?.0, 200);
+        agents
+            .hears("conversation", &json!({ "conversation_id": id }))
+            .await?;
+        assert_eq!(office.rung(Duration::from_secs(1)).await?, None);
+        rings.abort();
         let (_, page) = listed("?unread=true").await?;
         let one = &page["items"][0];
         assert_eq!(one["last_message"]["text"], "합성 물음", "{page}");

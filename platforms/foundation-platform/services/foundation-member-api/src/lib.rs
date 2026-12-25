@@ -42,6 +42,7 @@ pub mod import_logins;
 mod inbox;
 pub mod inquiry;
 pub mod link;
+pub mod live;
 pub mod me;
 pub mod membership;
 pub mod nice;
@@ -692,6 +693,8 @@ pub struct AppState {
     pub sign_in: Option<Arc<sign_in::SignIn>>,
     /// Customers' mail; none without its bucket, and the inquiry routes answer `503`.
     pub mailbox: Option<Arc<dyn inquiry::Mailbox>>,
+    /// Rings the screens that are open.
+    pub live: live::Bell,
 }
 
 impl AppState {
@@ -1008,7 +1011,7 @@ fn identities(settings: &MemberApiSettings, pool: &PgPool) -> anyhow::Result<Ide
 pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
     let pool = PgPoolOptions::new()
         // The platform instance's one connection budget (aws-platform.contract.json database.connection_budget).
-        .max_connections(4)
+        .max_connections(5)
         .connect(&settings.database_url)
         .await
         .context("the member store does not connect")?;
@@ -1090,7 +1093,12 @@ pub async fn serve(settings: &MemberApiSettings) -> anyhow::Result<()> {
         synthetic: Arc::new(synthetic::kinds(settings.synthetic.as_deref())?),
         sign_in,
         mailbox: inquiry::mailbox(settings.inquiries.as_deref()).await?,
+        live: live::Bell::default(),
     };
+    tokio::spawn(live::follow_the_store(
+        state.pool.clone(),
+        state.live.clone(),
+    ));
     tokio::spawn(document::read::run(state.clone()));
     if settings.check_papers {
         tokio::spawn(paper_check::run(state.clone()));

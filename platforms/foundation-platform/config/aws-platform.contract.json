@@ -573,9 +573,9 @@
         "zitadel": { "per_task": 10, "tasks": "identity.service.scaling.max_tasks" },
         "staff_foundation_api": { "per_task": 4, "tasks": 1 },
         "staff_identity_api": { "per_task": 4, "tasks": 1 },
-        "staff_dawneer": { "per_task": 4, "tasks": 1 },
+        "staff_dawneer": { "per_task": 3, "tasks": 1 },
         "listing_api": { "per_task": 2, "tasks": "listing_api.service.scaling.max_tasks" },
-        "member_api": { "per_task": 4, "tasks": 1 },
+        "member_api": { "per_task": 5, "tasks": 1 },
         "gongzzang_web": { "per_task": 2, "tasks": "gongzzang_app.service.scaling.max_tasks" },
         "one_off": { "per_task": 5, "tasks": 1 }
       },
