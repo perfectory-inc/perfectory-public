@@ -62,16 +62,10 @@ pub(crate) async fn list(
     let after = page.after_as(place)?;
     let listed = Listed { unread, mine };
     let mut reads = state.pool.acquire().await?;
-    let rows =
-        store::of_brokerage(&mut reads, &caller.staff_id, listed, after, page.read()).await?;
+    let rows = store::of_brokerage(&mut reads, &caller, listed, after, page.read()).await?;
     drop(reads);
     let rows = page.page(rows, at);
-    let items = all_shown(
-        state.vault.as_ref(),
-        Reader::Staff(&caller.staff_id),
-        rows.items,
-    )
-    .await?;
+    let items = all_shown(state.vault.as_ref(), Reader::Staff(&caller), rows.items).await?;
     if !items.is_empty() {
         let ids: Vec<Uuid> = items.iter().map(|item| item.conversation_id).collect();
         looked(
@@ -105,7 +99,7 @@ pub(crate) async fn shown(
     caller: Caller<Staff>,
     Path(conversation_id): Path<Uuid>,
 ) -> Answer<Json<Conversation>> {
-    let conversation = one(&state, Reader::Staff(&caller.staff_id), conversation_id).await?;
+    let conversation = one(&state, Reader::Staff(&caller), conversation_id).await?;
     looked(
         &state.pool,
         &caller.staff_id,
@@ -135,13 +129,7 @@ pub(crate) async fn messages(
     Path(conversation_id): Path<Uuid>,
     Query(query): Query<MessagesQuery>,
 ) -> Answer<Json<ConversationMessages>> {
-    let (row, answer) = read(
-        &state,
-        Reader::Staff(&caller.staff_id),
-        conversation_id,
-        query,
-    )
-    .await?;
+    let (row, answer) = read(&state, Reader::Staff(&caller), conversation_id, query).await?;
     // A look that finds nothing new shows no one's words.
     if !answer.messages.is_empty() {
         looked(
@@ -156,7 +144,7 @@ pub(crate) async fn messages(
     Ok(Json(answer))
 }
 
-/// 담당자가 답한다.
+/// 담당자가 답한다. 글에는 그때의 이름과 중개사 명부의 구분이 적힌다.
 #[utoipa::path(
     post,
     path = "/v1/staff/conversations/{conversation_id}/messages",
@@ -182,13 +170,13 @@ pub(crate) async fn say(
     headers: HeaderMap,
     Json(new): Json<NewMessage>,
 ) -> Answer<Json<ConversationMessage>> {
-    let writer = Reader::Staff(&caller.staff_id);
+    let writer = Reader::Staff(&caller);
     Ok(Json(
         send(&state, writer, conversation_id, key(&headers)?, &new.text).await?,
     ))
 }
 
-/// 직거래 매물을 올린 사람에게 매수자를 대신해 연락한다. 회원이 중개를 맡긴 매물만 되고, 이미 나누던 대화가 있으면 거기에 쓴다. 올린 사람에게는 중개법인의 이름만 보이고, 매수자에게는 이 대화가 보이지 않는다.
+/// 직거래 매물을 올린 사람에게 매수자를 대신해 연락한다. 회원이 중개를 맡긴 매물만 되고, 이미 나누던 대화가 있으면 거기에 쓴다. 올린 사람에게는 중개법인과 글을 쓴 담당자가 보이고 매수자는 보이지 않으며, 매수자에게는 이 대화가 보이지 않는다.
 #[utoipa::path(
     post,
     path = "/v1/staff/deal-requests/{request_id}/seller-conversation",
@@ -227,7 +215,7 @@ pub(crate) async fn start_with_seller(
     let mut tx = state.pool.begin().await?;
     entrusted(&mut tx, request_id, new.listing_id).await?;
     let conversation_id = store::begin_for_buyer(&mut tx, request_id, new.listing_id).await?;
-    let writer = Reader::Staff(&caller.staff_id);
+    let writer = Reader::Staff(&caller);
     let number = write(&mut tx, writer, conversation_id, &sealed, idempotency_key).await?;
     tx.commit().await?;
     Ok(Json(StartedConversation {
@@ -254,11 +242,5 @@ pub(crate) async fn read_up_to(
     Path(conversation_id): Path<Uuid>,
     Json(ReadUpTo { number }): Json<ReadUpTo>,
 ) -> Answer<StatusCode> {
-    mark(
-        &state,
-        Reader::Staff(&caller.staff_id),
-        conversation_id,
-        number,
-    )
-    .await
+    mark(&state, Reader::Staff(&caller), conversation_id, number).await
 }

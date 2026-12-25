@@ -845,7 +845,17 @@ async fn an_agent_writes_to_who_lists_it_for_the_buyer_who_reads_none_of_it() ->
         let (_, told) = direct.rig.get(&broker, "/v1/me/notifications").await?;
         assert_eq!(told.to_string().matches("conversation_message").count(), 1);
         let said = format!("/v1/staff/conversations/{id}/messages");
-        assert_eq!(direct.say(agent, &said, "합성 셋째").await?.0, 200);
+        // The owner reads who of the brokerage wrote, and what the roster has of them.
+        let load = rows::load(store).await?;
+        rows::roster_person(store, load, OFFICE, ("합성 담당", "공인중개사", None)).await?;
+        let named = direct.rig.agent("agent-1", "합성 담당")?;
+        assert_eq!(direct.say(&named, &said, "합성 셋째").await?.0, 200);
+        let (_, read) = direct.rig.get(seller, &theirs).await?;
+        let last = read["messages"].as_array().and_then(|all| all.last());
+        assert_eq!(
+            last.ok_or("nothing was said")?["author"],
+            json!({ "name": "합성 담당", "division": "공인중개사" })
+        );
 
         // The buyer writes to the owner after all: that is on the request, and the agent writes no more.
         let (_, none) = direct

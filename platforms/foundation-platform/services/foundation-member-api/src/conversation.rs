@@ -16,6 +16,7 @@ use anyhow::Context as _;
 use chrono::{DateTime, Utc};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
+use service_shell::access::StaffMember;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -76,8 +77,8 @@ pub enum ConversationWith {
 pub enum Reader<'a> {
     /// A member, of whichever side they are.
     Member(Uuid),
-    /// An agent of the brokerage that takes requests, by their staff id.
-    Staff(&'a str),
+    /// An agent of the brokerage that takes requests.
+    Staff(&'a StaffMember),
 }
 
 /// 대화 하나.
@@ -172,7 +173,7 @@ pub struct ConversationMessage {
     pub number: i32,
     /// 우리 쪽이 썼다.
     pub mine: bool,
-    /// 중개사무소의 글이면 쓴 사람. 명부에서 찾지 못하면 null.
+    /// 중개사무소의 글이면 쓴 사람. 이름을 모르면 null 이고, 화면은 사무소 이름만 적는다.
     #[schema(required = true)]
     pub author: Option<ConversationAuthor>,
     /// 글.
@@ -186,7 +187,7 @@ pub struct ConversationMessage {
 pub struct ConversationAuthor {
     /// 이름.
     pub name: String,
-    /// 중개사 명부의 구분(공인중개사, 중개보조원 …).
+    /// 중개사 명부의 구분(공인중개사, 중개보조원 …). 명부에서 확인하지 못했으면 null 이고, 화면은 "중개사 명부 확인 전"이라고 적는다.
     #[schema(required = true)]
     pub division: Option<String>,
 }

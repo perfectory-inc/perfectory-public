@@ -1,6 +1,8 @@
 //! The store of conversations: each one row as it stands now, and its messages beside it, numbered from one.
 
+use catalog_domain::real_estate_broker::name_key;
 use chrono::{DateTime, Utc};
+use service_shell::access::StaffMember;
 use sqlx::{types::Json, FromRow, PgConnection, PgPool};
 use uuid::Uuid;
 
@@ -123,7 +125,7 @@ fn row(reader: Reader<'_>) -> String {
 fn name(reader: Reader<'_>) -> String {
     match reader {
         Reader::Member(member_id) => member_id.to_string(),
-        Reader::Staff(staff_id) => staff_id.to_owned(),
+        Reader::Staff(staff) => staff.staff_id.clone(),
     }
 }
 
@@ -190,7 +192,7 @@ pub struct Listed {
 // shortcut: every conversation is put in order for each page, until thousands are held: then a page is found by its index first.
 pub async fn of_brokerage(
     reads: &mut PgConnection,
-    staff_id: &str,
+    staff: &StaffMember,
     listed: Listed,
     after: Option<(i64, Uuid)>,
     most: i64,
@@ -205,9 +207,9 @@ pub async fn of_brokerage(
              ELSE (SELECT r.assigned_to FROM member.conversation c JOIN member.deal_request r ON r.request_id = coalesce(c.request_id, c.for_request_id) \
                     WHERE c.conversation_id = listed.conversation_id) END) \
          ORDER BY place DESC, conversation_id DESC LIMIT $4",
-        row(Reader::Staff(staff_id))
+        row(Reader::Staff(staff))
     ))
-    .bind(staff_id)
+    .bind(&staff.staff_id)
     .bind(place)
     .bind(conversation_id)
     .bind(most)
@@ -230,22 +232,23 @@ pub struct MessageRow {
     pub key_member_id: Uuid,
     /// Its words, sealed.
     pub words: Vec<u8>,
-    /// Who in the office wrote it, by the roster.
+    /// Who in the office wrote it.
     pub author: Option<Json<ConversationAuthor>>,
     /// When.
     pub recorded_at: DateTime<Utc>,
 }
 
-/// The columns of a [`MessageRow`]. A person of an office is the one the roster proved them by, as it says now, or said
-/// last; their licence may be another since: a 중개보조원 becomes a 공인중개사.
+/// The columns of a [`MessageRow`]. An agent is who the message says; a member of an office is the one the roster proved
+/// them by, as it says now, or said last; their licence may be another since: a 중개보조원 becomes a 공인중개사.
 const MESSAGE: &str = "SELECT m.number, m.message_id, m.side, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, m.words, \
-         (SELECT jsonb_build_object('name', now.member_name, 'division', now.member_kind_name) \
+         CASE WHEN m.staff_name IS NOT NULL THEN jsonb_build_object('name', m.staff_name, 'division', m.staff_division) \
+         ELSE (SELECT jsonb_build_object('name', now.member_name, 'division', now.member_kind_name) \
             FROM member.membership_version v JOIN member.real_estate_broker_member proven ON proven.id = v.roster_person_id \
             JOIN member.real_estate_broker_member now ON now.sigungu_code = proven.sigungu_code \
              AND now.registration_no = proven.registration_no AND now.name_key = proven.name_key \
            WHERE m.side = 'holder' AND v.organization_id = c.holder_organization_id AND v.member_id = m.member_id \
            ORDER BY v.version DESC, now.retired_by_load_id DESC NULLS FIRST, \
-             now.license_key IS NOT DISTINCT FROM proven.license_key DESC, now.id LIMIT 1) AS author, m.recorded_at \
+             now.license_key IS NOT DISTINCT FROM proven.license_key DESC, now.id LIMIT 1) END AS author, m.recorded_at \
      FROM member.conversation_message m JOIN member.conversation c USING (conversation_id) WHERE m.conversation_id = $1";
 
 /// The message `number` of `conversation_id`.
@@ -351,11 +354,14 @@ pub async fn written(
 const fn apart(writer: Reader<'_>) -> (Option<Uuid>, Option<&str>) {
     match writer {
         Reader::Member(member_id) => (Some(member_id), None),
-        Reader::Staff(staff_id) => (None, Some(staff_id)),
+        Reader::Staff(staff) => (None, Some(staff.staff_id.as_str())),
     }
 }
 
 /// Adds a message to the conversation `row`, held: its number.
+///
+/// An agent's keeps their name, and the 구분 the roster has now of the people so named at the brokerage: none when it holds
+/// no one or they differ, for a name alone does not say which of them wrote.
 ///
 /// # Errors
 /// The store cannot be written.
@@ -367,12 +373,23 @@ pub async fn add(
     idempotency_key: Uuid,
 ) -> sqlx::Result<i32> {
     let (member_id, staff_id) = apart(writer);
+    let staff_name = match writer {
+        Reader::Member(_) => None,
+        Reader::Staff(staff) => staff.staff_name.as_deref().map(str::trim),
+    }
+    .filter(|name| !name.is_empty());
     sqlx::query_scalar(
         "WITH stirred AS (UPDATE member.conversation SET last_number = last_number + 1, stirred_at = now() \
-             WHERE conversation_id = $1 RETURNING last_number) \
+             WHERE conversation_id = $1 \
+             RETURNING last_number, CASE $3 WHEN 'seeker' THEN seeker_organization_id ELSE holder_organization_id END AS office) \
          INSERT INTO member.conversation_message \
-             (conversation_id, number, message_id, side, member_id, staff_id, words, idempotency_key) \
-         SELECT $1, last_number, $2, $3, $4, $5, $6, $7 FROM stirred RETURNING number",
+             (conversation_id, number, message_id, side, member_id, staff_id, words, idempotency_key, staff_name, staff_division) \
+         SELECT $1, last_number, $2, $3, $4, $5, $6, $7, $8, \
+             (SELECT CASE WHEN count(DISTINCT coalesce(p.member_kind_name, '')) = 1 THEN min(p.member_kind_name) END \
+                FROM member.organization o JOIN member.real_estate_broker_member p \
+                  ON p.sigungu_code = o.sigungu_code AND p.registration_no = o.registration_number \
+               WHERE o.organization_id = office AND p.retired_by_load_id IS NULL AND replace(p.name_key, ' ', '') = $9) \
+         FROM stirred RETURNING number",
     )
     .bind(row.conversation_id)
     .bind(sealed.message_id)
@@ -381,6 +398,8 @@ pub async fn add(
     .bind(staff_id)
     .bind(&sealed.words)
     .bind(idempotency_key)
+    .bind(staff_name)
+    .bind(staff_name.and_then(name_key))
     .fetch_one(tx)
     .await
 }

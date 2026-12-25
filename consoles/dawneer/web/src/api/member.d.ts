@@ -1032,7 +1032,7 @@ export interface paths {
         /** 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 글이 실린 답마다 감사 기록이 남는다. */
         get: operations["staffConversationMessages"];
         put?: never;
-        /** 담당자가 답한다. */
+        /** 담당자가 답한다. 글에는 그때의 이름과 중개사 명부의 구분이 적힌다. */
         post: operations["staffSendMessage"];
         delete?: never;
         options?: never;
@@ -1151,7 +1151,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 직거래 매물을 올린 사람에게 매수자를 대신해 연락한다. 회원이 중개를 맡긴 매물만 되고, 이미 나누던 대화가 있으면 거기에 쓴다. 올린 사람에게는 중개법인의 이름만 보이고, 매수자에게는 이 대화가 보이지 않는다. */
+        /** 직거래 매물을 올린 사람에게 매수자를 대신해 연락한다. 회원이 중개를 맡긴 매물만 되고, 이미 나누던 대화가 있으면 거기에 쓴다. 올린 사람에게는 중개법인과 글을 쓴 담당자가 보이고 매수자는 보이지 않으며, 매수자에게는 이 대화가 보이지 않는다. */
         post: operations["staffStartSellerConversation"];
         delete?: never;
         options?: never;
@@ -1879,7 +1879,7 @@ export interface components {
         };
         /** @description 중개사무소에서 글을 쓴 사람. */
         ConversationAuthor: {
-            /** @description 중개사 명부의 구분(공인중개사, 중개보조원 …). */
+            /** @description 중개사 명부의 구분(공인중개사, 중개보조원 …). 명부에서 확인하지 못했으면 null 이고, 화면은 "중개사 명부 확인 전"이라고 적는다. */
             division: string | null;
             /** @description 이름. */
             name: string;

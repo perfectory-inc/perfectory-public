@@ -683,11 +683,11 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
              VALUES ('{0}', '{0}', '{leaving}', '{business}', 2);
              INSERT INTO member.conversation (conversation_id, listing_id, seeker_member_id, holder_member_id, last_number)
              VALUES ('{leaving}', '{0}', '{leaving}', '{staying}', 2);
-             INSERT INTO member.conversation_message (conversation_id, number, message_id, side, member_id, staff_id, words, idempotency_key) VALUES
-                 ('{0}', 1, gen_random_uuid(), 'seeker', '{leaving}', NULL, 'sealed', '{0}'),
-                 ('{0}', 2, gen_random_uuid(), 'holder', NULL, 'agent-1', 'sealed', '{0}'),
-                 ('{leaving}', 1, gen_random_uuid(), 'seeker', '{leaving}', NULL, 'sealed', '{0}'),
-                 ('{leaving}', 2, gen_random_uuid(), 'holder', '{staying}', NULL, 'sealed', '{0}');",
+             INSERT INTO member.conversation_message (conversation_id, number, message_id, side, member_id, staff_id, words, idempotency_key, staff_name, staff_division) VALUES
+                 ('{0}', 1, gen_random_uuid(), 'seeker', '{leaving}', NULL, 'sealed', '{0}', NULL, NULL),
+                 ('{0}', 2, gen_random_uuid(), 'holder', NULL, 'agent-1', 'sealed', '{0}', '합성 담당', '공인중개사'),
+                 ('{leaving}', 1, gen_random_uuid(), 'seeker', '{leaving}', NULL, 'sealed', '{0}', NULL, NULL),
+                 ('{leaving}', 2, gen_random_uuid(), 'holder', '{staying}', NULL, 'sealed', '{0}', NULL, NULL);",
             Uuid::now_v7()
         ))
         .execute(&pool)
@@ -778,7 +778,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         let said: Vec<(Uuid, i32)> = sqlx::query_as("SELECT member_id, number FROM member.conversation_message")
             .fetch_all(&pool)
             .await?;
-        assert_eq!(said, [(staying, 2)], "what the other side wrote stays theirs, and a request's conversation goes with it");
+        assert_eq!(said, [(staying, 2)], "what the other side wrote stays theirs, and a request's conversation goes with it, the agent's name on their words too");
         assert_eq!(went_with, 0, "the interest and the place now, a claim's decisions, a paper's readings and a request's steps go with what they are of");
         let kept: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT member_id, encode(ci_hmac, 'hex') FROM member.left_identity",
