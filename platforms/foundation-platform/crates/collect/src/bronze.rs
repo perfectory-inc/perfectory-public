@@ -8,13 +8,16 @@ use chrono::{DateTime, NaiveDate, Utc};
 use collection_application::{
     plan_public_data_bulk_file, plan_public_data_bulk_file_storage_location,
     ports::BronzeIngestUnitOfWork, public_data_bulk_file_request_params,
-    PublicDataBulkFileIdentity, PublicDataBulkFilePlanInput,
+    PublicDataBulkFileIdentity, PublicDataBulkFilePlan, PublicDataBulkFilePlanInput,
     PublicDataBulkFileStorageLocationInput,
 };
-use collection_domain::{build_bronze_content_object_key, IngestionTrigger};
+use collection_domain::{
+    build_bronze_content_object_key, build_bronze_object_key, BronzeObjectKeyParts,
+    IngestionTrigger, SnapshotBasis, SnapshotGranularity,
+};
 use flate2::read::MultiGzDecoder;
 use foundation_outbox::ObjectStorageService;
-use foundation_shared_kernel::ids::IngestionRunId;
+use foundation_shared_kernel::{ids::IngestionRunId, ObjectKey, Sha256Hex};
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -33,6 +36,12 @@ use crate::{
     source::Whole,
     spec::{Dataset, FileFormat, Mode, Spec},
 };
+
+/// What an answer that is one page is called in its key.
+pub const ONE_PAGE: &str = "page-000001";
+
+/// The part of an answer that is the whole dataset.
+pub const NATIONAL: &str = "scope=national";
 
 /// An object Bronze holds.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -321,6 +330,73 @@ impl<'a> Bronze<'a> {
             .await
     }
 
+    /// Lands one answer as the provider sent it: that to a request for `asked` rows of one `part` of the dataset. It is
+    /// [`Self::received`] when this returns.
+    ///
+    /// # Errors
+    /// The part makes no key, or the ledger or the store refuses.
+    pub async fn answer(
+        &self,
+        part: &str,
+        asked: u32,
+        bytes: Vec<u8>,
+        rows: u64,
+        _whole: Whole,
+    ) -> anyhow::Result<Landed> {
+        let (operation, at) = (self.dataset.operation(), self.at);
+        let source = self.spec.catalog_entry(self.dataset, at)?;
+        let params = json!({"operation": operation, "pageNo": 1, "pageSize": asked});
+        let identity = format!("{part}/page=000001/page_size={asked}");
+        let sha256 = String::from(Sha256Hex::of(&bytes));
+        let plan = PublicDataBulkFilePlan {
+            object_key: self.answer_key(part, &sha256)?,
+            source_partition_key: format!("operation={operation}/{part}/page=000001"),
+            dedupe_key: format!("{}:{identity}:sha256={sha256}", source.slug),
+            source_identity_key: identity,
+            checksum_sha256: sha256,
+            size_bytes: bytes.len() as u64,
+            content_type: "application/json".to_owned(),
+            request_params: params.clone(),
+            snapshot_period: None,
+            snapshot_date: at.date_naive(),
+            snapshot_granularity: SnapshotGranularity::Day,
+            snapshot_basis: SnapshotBasis::CollectedAtFallback,
+            raw_payload: bytes,
+        };
+        let landing = Landing {
+            source: &source,
+            trigger: IngestionTrigger::Scheduled,
+            run_params: params,
+            records: Some(rows),
+            provider_file: None,
+            at,
+        };
+        land_file(self.ledger, self.storage, landing, |_| Ok(plan)).await
+    }
+
+    /// The answer the whole dataset landed last; none when it never did.
+    ///
+    /// # Errors
+    /// The store does not give it.
+    pub async fn landed_answer(&self) -> anyhow::Result<Option<Vec<u8>>> {
+        let Some(sha256) = self.seen.get(ONE_PAGE) else {
+            return Ok(None);
+        };
+        let key = self.answer_key(NATIONAL, sha256)?;
+        let bytes = self.storage.read_object_bytes(key.as_str()).await?;
+        Ok(Some(bytes))
+    }
+
+    fn answer_key(&self, part: &str, sha256: &str) -> anyhow::Result<ObjectKey> {
+        let key = build_bronze_object_key(BronzeObjectKeyParts {
+            source_slug: &self.spec.bronze_source(self.dataset)?,
+            partition_path: &format!("operation={}/{part}", self.dataset.operation()),
+            leaf_name: ONE_PAGE,
+            extension: "json",
+        })?;
+        Ok(build_bronze_content_object_key(&key, sha256)?)
+    }
+
     /// Lands one listed file: through the disk under the key its bytes name, or straight into the store under its number
     /// when the provider never uses that again. It is [`Self::received`] when this returns.
     ///
@@ -404,7 +480,7 @@ impl<'a> Bronze<'a> {
         .await
     }
 
-    /// Records what [`Self::stream`] landed as `item`.
+    /// Records what [`Self::stream`] or [`Self::answer`] landed as `item`.
     ///
     /// # Errors
     /// The ledger refuses.
