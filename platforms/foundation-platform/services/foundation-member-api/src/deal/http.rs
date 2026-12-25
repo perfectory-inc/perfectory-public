@@ -8,7 +8,7 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use service_shell::{Caller, Json, Member, MemberEvenSuspended, Page, PageQuery, Path, Query};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use super::{
@@ -125,6 +125,8 @@ pub struct DealListing {
     pub card: Option<Card>,
     /// 회원이 스스로 찾아 중개를 맡겼다. 담당자가 보낸 것이 아니다.
     pub by_member: bool,
+    /// 파는 분이 중개법인의 연락을 받지 않는다. 중개를 맡긴 매물이면 화면이 직접 연락하기를 권한다.
+    pub direct_only: bool,
     /// 아직 보지 않았다.
     pub new: bool,
     /// 받거나 맡긴 때.
@@ -162,6 +164,7 @@ impl From<store::Sent> for DealListing {
             listing_id: sent.listing_id,
             card: sent.card.map(|card| card.0),
             by_member: sent.by_member,
+            direct_only: sent.direct_only,
             new: !sent.seen,
             sent_at: sent.sent_at,
             answer: sent.answer,
@@ -239,19 +242,31 @@ async fn theirs(state: &AppState, member_id: Uuid, request_id: Uuid) -> Answer<D
     })
 }
 
+/// 무엇을 맡기려 하나.
+#[derive(Clone, Copy, Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct NoticeQuery {
+    /// 중개를 맡기려는 직거래 매물. 있으면 `direct_only` 가 그 매물의 것이다.
+    listing_id: Option<Uuid>,
+}
+
 /// 의뢰하기 전에 보이는 것: 요율과 의뢰를 받는 중개법인의 법정 표시. 화면은 신청 칸보다 먼저 이것을 읽는다.
 #[utoipa::path(
     get,
     path = "/v1/deal-notice",
     operation_id = "dealNotice",
+    params(NoticeQuery),
     responses(
         (status = 200, description = "지금 요율과 중개법인.", body = DealNotice),
         (status = 503, description = "아직 의뢰를 받지 않는다(`deals_unready`): 요율, 중개법인, 정보를 넘기는 약관 가운데 정해지지 않은 것이 있거나, 약관의 받는 자에 그 중개법인이 없다."),
     )
 )]
-pub(crate) async fn notice(State(state): State<AppState>) -> Answer<Json<DealNotice>> {
+pub(crate) async fn notice(
+    State(state): State<AppState>,
+    Query(NoticeQuery { listing_id }): Query<NoticeQuery>,
+) -> Answer<Json<DealNotice>> {
     let mut reads = state.pool.acquire().await?;
-    let notice = store::notice(&mut reads)
+    let notice = store::notice(&mut reads, listing_id)
         .await?
         .ok_or(Reason::DealsUnready)?;
     unconsented(&state, &mut reads, None).await?;
@@ -285,7 +300,7 @@ async fn agreed(
     member_id: Uuid,
     notice_version: i32,
 ) -> Answer<DealNotice> {
-    let notice = store::notice(tx).await?.ok_or(Reason::DealsUnready)?;
+    let notice = store::notice(tx, None).await?.ok_or(Reason::DealsUnready)?;
     let left = unconsented(state, tx, Some(member_id)).await?;
     if !store::callable(tx, member_id).await? {
         return Err(Reason::NotVerified.into());
@@ -341,6 +356,9 @@ async fn may_leave(tx: &mut sqlx::PgConnection, member_id: Uuid, listing_id: Uui
         .ok_or(Reason::NotOffered)?;
     if !rules::takes(card.handled_by, Said::Broker) {
         return Err(Reason::ValuesInvalid.into());
+    }
+    if store::direct_only(tx, listing_id).await? {
+        return Err(Reason::DirectOnly.into());
     }
     Ok(())
 }
@@ -610,7 +628,7 @@ pub(crate) async fn see(
         (status = 200, description = "답한 뒤의 의뢰.", body = DealRequestDetail),
         (status = 403, description = "중개를 맡기는데 정보를 넘기는 지금 약관에 동의하지 않았거나(`consent_required`) 휴대폰 번호가 없다(`not_verified`)."),
         (status = 404, description = "나의 의뢰가 아니거나, 중개를 맡기는데 이제 볼 수 없는 매물이다(`no_such_listing`)."),
-        (status = 409, description = "끝난 의뢰거나(`request_ended`), 지금은 볼 수 없는 매물이거나(`not_offered`), 중개를 맡기는데 요율이나 문구가 바뀌었다(`notice_changed`)."),
+        (status = 409, description = "끝난 의뢰거나(`request_ended`), 지금은 볼 수 없는 매물이거나(`not_offered`), 중개를 맡기는데 파는 분이 직접 연락만 받거나(`direct_only`) 요율이나 문구가 바뀌었다(`notice_changed`)."),
         (status = 422, description = "직거래 매물에는 보러 가겠다고 답할 수 없고, 직거래 매물의 중개만 맡길 수 있다. 중개를 맡기면서 `notice_version` 이 없다. `direct` 를 보냈다."),
         (status = 503, description = "중개를 맡기는데 아직 의뢰를 받지 않는다(`deals_unready`)."),
     )

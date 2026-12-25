@@ -64,6 +64,7 @@ describe("a notification", () => {
     ["deal_listing_sent", null, "담당자가 매물을 보냈어요", null],
     ["deal_answered", null, "보낸 매물에 답이 왔어요", null],
     ["deal_must_agree_again", null, "다시 동의하면 이어서 찾아요", null],
+    ["deal_seller_refused", null, "파는 분이 직접 연락만 받아요", null],
     ["conversation_message", null, "새 글이 왔어요", null],
   ])("%s %j", (kind, detail, words, href) => {
     const shown = show(kind, detail);

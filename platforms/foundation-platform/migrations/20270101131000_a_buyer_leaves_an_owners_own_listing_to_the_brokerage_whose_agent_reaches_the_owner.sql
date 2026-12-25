@@ -20,6 +20,38 @@ CREATE OR REPLACE VIEW member.shown_listing AS
      CROSS JOIN member.deal_brokerage b
       JOIN member.membership_current m ON m.organization_id = b.organization_id AND m.role IN ('representative', 'broker');
 
+-- What a business said of a brokerage that writes to it for its buyers: that it wants no more of that, or does again. Only
+-- added to, and apart from the conversations, which go with the buyers' requests.
+CREATE TABLE member.brokerage_refusal (
+    refusal_id uuid PRIMARY KEY,
+    organization_id uuid NOT NULL REFERENCES member.organization (organization_id),
+    brokerage_id uuid NOT NULL REFERENCES member.organization (organization_id),
+    refused boolean NOT NULL,
+    recorded_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX brokerage_refusal_newest ON member.brokerage_refusal (organization_id, brokerage_id, recorded_at DESC, refusal_id DESC);
+CREATE VIEW member.refused_brokerage AS
+SELECT organization_id, brokerage_id
+  FROM (SELECT DISTINCT ON (organization_id, brokerage_id) organization_id, brokerage_id, refused
+          FROM member.brokerage_refusal
+         ORDER BY organization_id, brokerage_id, recorded_at DESC, refusal_id DESC) newest
+ WHERE refused;
+-- The listings no one may leave to the brokerage that takes requests.
+CREATE VIEW listing.direct_only AS
+SELECT l.listing_id
+  FROM listing.listing l
+  JOIN member.refused_brokerage r USING (organization_id)
+  JOIN member.deal_brokerage b ON b.organization_id = r.brokerage_id;
+
+-- It is on the request that who lists a listing left to the brokerage stopped its agent.
+ALTER TABLE member.deal_request_step
+    DROP CONSTRAINT deal_request_step_kind_check,
+    ADD CONSTRAINT deal_request_step_kind_check CHECK (kind IN ('asked', 'changed', 'assigned', 'called', 'sent', 'unsent',
+        'answered', 'seller_refused', 'next_contact', 'memo', 'agreed', 'ended')),
+    DROP CONSTRAINT a_listing_is_sent_and_answered,
+    ADD CONSTRAINT a_listing_is_sent_and_answered
+        CHECK ((kind IN ('sent', 'unsent', 'answered', 'seller_refused')) = (listing_id IS NOT NULL));
+
 -- The listings left to the brokerage that takes requests, while its agent may act on them.
 CREATE VIEW member.deal_entrusted AS
 SELECT o.request_id, o.listing_id
@@ -84,10 +116,15 @@ CREATE OR REPLACE VIEW member.conversation_side AS
       FROM member.conversation c JOIN member.membership_current m ON m.organization_id = c.holder_organization_id
      WHERE c.request_id IS NULL;
 
--- One for a buyer is paused too once the listing is no longer left to the brokerage.
+-- One for a buyer is paused too once the listing is no longer left to the brokerage, and blocked with all others of its
+-- kind while the owner's business wants none from that brokerage.
 CREATE OR REPLACE VIEW member.conversation_state AS
 SELECT c.conversation_id,
-       CASE WHEN c.blocked_by_seeker OR c.blocked_by_holder THEN 'blocked'
+       CASE WHEN c.blocked_by_seeker OR c.blocked_by_holder
+              OR (c.for_request_id IS NOT NULL AND EXISTS (
+                      SELECT FROM member.refused_brokerage x
+                       WHERE x.organization_id = c.holder_organization_id AND x.brokerage_id = c.seeker_organization_id))
+            THEN 'blocked'
             WHEN NOT (CASE WHEN c.seeker_organization_id IS NULL
                            THEN EXISTS (SELECT FROM member.acting_member a WHERE a.member_id = c.seeker_member_id)
                            ELSE EXISTS (SELECT FROM member.organization_open o WHERE o.organization_id = c.seeker_organization_id) END)

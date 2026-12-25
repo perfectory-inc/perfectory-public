@@ -121,6 +121,7 @@ pub struct StaffDealRequest {
 
 /// 보낸 매물 하나.
 #[derive(Clone, Debug, Serialize, ToSchema)]
+#[allow(clippy::struct_excessive_bools)]
 pub struct StaffDealListing {
     /// 매물.
     pub listing_id: Uuid,
@@ -131,6 +132,8 @@ pub struct StaffDealListing {
     pub sent: bool,
     /// 회원이 스스로 찾아 중개를 맡겼다. 담당자가 보낸 것이 아니라 거둘 수 없다.
     pub by_member: bool,
+    /// 파는 분이 중개법인의 연락을 받지 않는다. 번호도 대화도 막히고, 회원이 직접 연락할 수만 있다.
+    pub direct_only: bool,
     /// 보냈거나 맡긴 때.
     pub sent_at: DateTime<Utc>,
     /// 회원이 봤다.
@@ -147,7 +150,7 @@ pub struct StaffDealListing {
 // No `Debug`: a memo may name a person.
 #[derive(Serialize, ToSchema)]
 pub struct DealStep {
-    /// 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`).
+    /// 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`).
     #[schema(
         pattern = "^(asked|changed|assigned|called|sent|unsent|answered|next_contact|memo|agreed|ended)$"
     )]
@@ -361,6 +364,7 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
                 card: sent.card.map(|card| card.0),
                 sent: sent.sent,
                 by_member: sent.by_member,
+                direct_only: sent.direct_only,
                 sent_at: sent.sent_at,
                 seen: sent.seen,
                 answer: sent.answer,
