@@ -229,6 +229,23 @@ async fn a_message_is_kept_once_and_read_by_both_sides_alone() -> TestResult {
             (&json!(false), &json!(2))
         );
         assert_eq!(page["messages"][0]["author"], Value::Null);
+        // Whose licence changed at the office is the same person, as the roster says now.
+        let load = rows::load(&rig.admin).await?;
+        sqlx::query(
+            "WITH before AS (UPDATE member.real_estate_broker_member SET retired_by_load_id = $1 WHERE member_name = $2 RETURNING *) \
+             INSERT INTO member.real_estate_broker_member (sigungu_code, registration_no, registration_key, member_name, \
+                 name_key, member_kind_name, loaded_by_load_id) \
+             SELECT sigungu_code, registration_no, registration_key, member_name, name_key, '중개보조원', $1 FROM before",
+        )
+        .bind(load)
+        .bind(BROKER)
+        .execute(&rig.admin)
+        .await?;
+        let (_, now) = rig.get(&talk.buyer, &messages).await?;
+        assert_eq!(
+            now["messages"][2]["author"],
+            json!({ "name": BROKER, "division": "중개보조원" })
+        );
         assert_eq!(
             rig.post(&talk.buyer, &read, json!({ "number": 9 }))
                 .await?
@@ -371,7 +388,7 @@ async fn a_conversation_is_begun_by_who_looks_for_a_place_about_what_they_may_op
         let (status, _) = shared::service::ask(&talk.rig.app, Method::PUT, "/v1/me/alias", &second, Some(named)).await?;
         assert_eq!(status, 200);
         let (_, listed) = talk.rig.get(&talk.rig.member("sub-owner")?, PATH).await?;
-        assert_eq!(listed["items"][0]["other"], json!({ "kind": "business", "name": "합성 별명" }));
+        assert_eq!(listed["items"][0]["other"], json!({ "kind": "business", "name": "합성 별명", "changed_at": null }));
 
         // Past the day's many, no new one; one already begun goes on.
         let id = talk.begun("합성 물음").await?;
