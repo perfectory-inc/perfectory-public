@@ -2,6 +2,7 @@
 
 import { Button } from "react-aria-components/Button";
 import { cls } from "../cls";
+import type { Act } from "./Button";
 import { Icon, type IconName } from "./Icon";
 
 export type IconButtonProps = {
@@ -14,8 +15,7 @@ export type IconButtonProps = {
   /** 켜고 끄는 단추면 지금 켜졌는지. 켜지면 그림의 속이 찬다. */
   on?: boolean;
   disabled?: boolean;
-  onPress?: () => void;
-};
+} & Act;
 
 /** 그림만 있는 단추. */
 export function IconButton({
@@ -25,6 +25,7 @@ export function IconButton({
   variant = "clear",
   on,
   disabled = false,
+  opens: _,
   ...rest
 }: IconButtonProps) {
   return (

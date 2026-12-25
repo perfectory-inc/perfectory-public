@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Button } from "react-aria-components/Button";
 import { cls } from "../cls";
+import type { Act } from "./Button";
 import { Icon, type IconName } from "./Icon";
 
 /** 지도 위에 세로로 붙은 단추 묶음. */
@@ -23,11 +24,10 @@ export type MapButtonProps = {
   text?: string;
   /** 켜고 끄는 단추면 지금 켜졌는지. */
   on?: boolean;
-  onPress?: () => void;
-};
+} & Act;
 
 /** `MapButtons` 안에 놓는다. 창을 여는 것은 `Popover` 의 `trigger` 로 준다. */
-export function MapButton({ icon, label, text, on, ...rest }: MapButtonProps) {
+export function MapButton({ icon, label, text, on, opens: _, ...rest }: MapButtonProps) {
   return (
     <Button
       {...rest}
