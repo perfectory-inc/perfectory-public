@@ -303,8 +303,8 @@ async fn the_offices_near_a_request_hear_of_it_and_never_whose_it_is() -> TestRe
         assert_eq!(mine["listings"][0]["card"]["handled_by"], Value::Null);
         assert_eq!(town.staff(request_id).await?["proposals"][0]["card"], Value::Null);
         // It is another office's now, and so is its price.
-        let moves = "UPDATE listing.listing SET organization_id = $2 WHERE listing_id = $1";
-        sqlx::query(moves).bind(listing_id).bind(town.elsewhere).execute(store).await?;
+        let to_another = "UPDATE listing.listing SET organization_id = $2 WHERE listing_id = $1";
+        sqlx::query(to_another).bind(listing_id).bind(town.elsewhere).execute(store).await?;
         assert_eq!(price().await?, Value::Null);
 
         // The request over, the lead says so to the office that proposed, and is gone for the other.
