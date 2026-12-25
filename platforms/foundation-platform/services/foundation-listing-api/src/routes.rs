@@ -17,7 +17,7 @@ use serde_json::Value;
 use service_shell::{routes, Api, Behind, GuestOrMember, Identities, Limits, Member, Staff};
 
 use crate::{
-    activity, charge, co_brokerage, entrust,
+    charge, co_brokerage, entrust,
     fields::{schema, Contract},
     list,
     listing::{view, write},
@@ -58,7 +58,6 @@ fn api(contract: &Contract) -> Api<AppState> {
         .route(Member, routes!(report::file::file))
         .route(Member, routes!(photo::upload))
         .route_within(ASKS_OTHERS, Member, routes!(photo::confirm))
-        .route(Member, routes!(activity::activity))
         .route(Member, routes!(charge::in_charge))
         .route_within(MANY_WRITES, Member, routes!(charge::hand_over))
         .route(Member, routes!(co_brokerage::agree))
