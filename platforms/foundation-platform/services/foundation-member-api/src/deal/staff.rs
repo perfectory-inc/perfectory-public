@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::{
     http::{key, named, opened, sealed, unconsented},
     rules,
-    store::{self, DealCandidate, DealMatch, Listed, StaffDealRow, Step},
+    store::{self, DealCandidate, DealMatch, Listed, OtherDealRequest, StaffDealRow, Step},
     Actor, Card, Conditions, EndReason, HandledBy, Purpose, Said, Status, Words,
 };
 use crate::{
@@ -101,7 +101,7 @@ pub struct StaffDealRequest {
     #[schema(required = true)]
     pub next_contact_on: Option<NaiveDate>,
     /// 같은 회원의 다른 열린 의뢰들. 같은 담당자가 맡는다.
-    pub other_requests: Vec<Uuid>,
+    pub other_requests: Vec<OtherDealRequest>,
     /// 보낸 매물들, 새로 보낸 것부터.
     pub listings: Vec<StaffDealListing>,
     /// 있었던 일, 새것부터 200개까지.
