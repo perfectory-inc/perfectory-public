@@ -7,10 +7,11 @@ const query = vi.fn(async (_sql: string, _values: unknown[]) => ({
   rows: [{ weighted: Number.POSITIVE_INFINITY }],
 }));
 vi.mock("@/lib/session/db", () => ({ getDb: () => ({ query }) }));
-vi.mock("@/lib/session/store", () => ({ getSession: vi.fn() }));
+vi.mock("@perfectory/web-session", async (original) =>
+  (await import("../web-session")).mocked(original),
+);
 
 const { proxy } = await import("@/proxy");
-const { GET: callback } = await import("@/app/api/auth/callback/route");
 
 const SITE = "https://web.example.test";
 const TAB = { "sec-fetch-dest": "document" };
@@ -73,15 +74,6 @@ describe("too many requests from one address", () => {
 
     expect(res.status).toBe(200);
     expect(query).not.toHaveBeenCalled();
-  });
-});
-
-describe("coming back from the sign-in without a sign-in under way", () => {
-  it("shows the login page, not a problem document", async () => {
-    const res = await callback(new NextRequest(`${SITE}/api/auth/callback?code=c&state=s`));
-
-    expect(res.status).toBe(303);
-    expect(res.headers.get("location")).toBe("/login?error=gone");
   });
 });
 

@@ -7,8 +7,7 @@ import { problem } from "@/lib/http/problem";
 import { tStatic } from "@/lib/i18n/static";
 import { checkRate } from "@/lib/ratelimit";
 import { API, AUTH_PATH_PREFIX, INVITE_PATH_PREFIX, ROUTES } from "@/lib/routes";
-import { SID_COOKIE_NAME } from "@/lib/session/cookie";
-import { getSession, type SessionData } from "@/lib/session/store";
+import { members } from "@/lib/session/members";
 import { HERE_HEADER, sanitizeReturnTo } from "@/lib/url";
 
 // foundation-platform manifest 채택 후 — 우리 origin 의 PMTiles/SW prefix
@@ -209,15 +208,9 @@ export async function proxy(req: NextRequest) {
     return nextWithSecurityHeaders(reqHeaders, cspHeader);
   }
 
-  const sid = req.cookies.get(SID_COOKIE_NAME)?.value;
-  if (!sid) {
-    return withoutSession(req, reqHeaders, cspHeader);
-  }
-
-  const session: SessionData | null = await getSession(sid);
-  if (!session) {
+  if (!(await members.read(req.cookies.get(members.cookieName)?.value))) {
     const res = withoutSession(req, reqHeaders, cspHeader);
-    res.cookies.delete(SID_COOKIE_NAME);
+    res.headers.append("Set-Cookie", members.signedOutCookie);
     return res;
   }
 

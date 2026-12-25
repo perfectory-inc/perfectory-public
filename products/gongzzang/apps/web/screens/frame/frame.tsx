@@ -8,8 +8,8 @@ import { firstToAnswer, readMembership } from "@/lib/data/membership";
 import { env } from "@/lib/env";
 import { memberClient } from "@/lib/platform/server";
 import { ROUTES } from "@/lib/routes";
+import type { Member } from "@/lib/session/members";
 import { SignedInProvider } from "@/lib/session/signed-in";
-import type { SessionData } from "@/lib/session/store";
 import { HERE_HEADER, toAnswer } from "@/lib/url";
 import { AppShell } from "./app-shell";
 import { JoinFirst } from "./join-first";
@@ -24,7 +24,7 @@ export async function Frame({
   session,
   children,
 }: {
-  readonly session: SessionData | null;
+  readonly session: Member | null;
   readonly children: ReactNode;
 }): Promise<React.ReactElement> {
   const client = session ? await memberClient() : null;

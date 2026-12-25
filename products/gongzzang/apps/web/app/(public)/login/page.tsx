@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { failureOf, signInStep } from "@/lib/auth/sign-in";
-import { AUTH_STATE_COOKIE_NAME, unsealAuthState } from "@/lib/session/cookie";
+import { members } from "@/lib/session/members";
 import { sanitizeReturnTo } from "@/lib/url";
 import { Login } from "@/screens/gate/login";
 import { LOGIN_FAILURES, type LoginFailure } from "@/screens/gate/login-failures";
@@ -8,10 +8,9 @@ import { LOGIN_FAILURES, type LoginFailure } from "@/screens/gate/login-failures
 const failure = (value: string): LoginFailure =>
   LOGIN_FAILURES.find((known) => known === value) ?? "internal";
 
-/** 로그인 서버를 다녀온 주소에는 하던 곳이 없어요: 로그인을 시작할 때 봉인해 둔 것을 읽어요. */
+/** 로그인 서버를 다녀온 주소에는 하던 곳이 없어요: 이 브라우저가 시작한 로그인에 적어 둔 것을 읽어요. */
 async function startedFrom(): Promise<string | undefined> {
-  const seal = (await cookies()).get(AUTH_STATE_COOKIE_NAME)?.value;
-  return seal ? (await unsealAuthState(seal))?.return_to : undefined;
+  return members.startedFrom((await cookies()).get(members.signInCookieName)?.value);
 }
 
 /**

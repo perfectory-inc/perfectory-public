@@ -7,9 +7,9 @@ vi.mock("@/lib/ratelimit", () => ({
   checkRate: vi.fn(),
 }));
 
-vi.mock("@/lib/session/store", () => ({
-  getSession: vi.fn(),
-}));
+vi.mock("@perfectory/web-session", async (original) =>
+  (await import("../web-session")).mocked(original),
+);
 
 vi.mock("@/lib/map/vector-tile-manifest", () => ({
   resolveVectorTileAllowedOrigins: () => ["https://foundation-platform.example.com"],

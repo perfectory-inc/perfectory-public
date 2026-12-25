@@ -34,7 +34,6 @@ export default defineConfig({
       DATABASE_URL:
         process.env.DATABASE_URL ??
         "postgres://gongzzang:changeme_local_only@localhost:15432/gongzzang",
-      SESSION_SECRET: process.env.SESSION_SECRET ?? "ci-placeholder-secret-32-bytes-padding-ok",
     },
   },
 });

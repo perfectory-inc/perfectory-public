@@ -27,7 +27,12 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, "../../../.."),
   // Naver Maps gl 이 React Strict Mode 의 이중 마운트와 호환 안 됨 (지도 이중 렌더링).
   reactStrictMode: false,
-  transpilePackages: ["@perfectory/korean", "@perfectory/platform", "@perfectory/ui"],
+  transpilePackages: [
+    "@perfectory/korean",
+    "@perfectory/platform",
+    "@perfectory/ui",
+    "@perfectory/web-session",
+  ],
   typedRoutes: true,
   // 인터넷이 끊긴 사이에 누른 메뉴가 화면을 통째로 브라우저의 오류로 바꾸지 않고, 이어지면 열려요.
   experimental: { useOffline: true },

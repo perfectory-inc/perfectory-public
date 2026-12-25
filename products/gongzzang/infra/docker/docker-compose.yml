@@ -11,7 +11,8 @@ services:
     ports: ["127.0.0.1:${POSTGRES_HOST_PORT:-15432}:5432"]
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      - ../../apps/web/db/session.sql:/docker-entrypoint-initdb.d/00-session.sql:ro
+      - ../../../../packages/web-session/session.sql:/docker-entrypoint-initdb.d/00-session.sql:ro
+      - ../../apps/web/db/limits.sql:/docker-entrypoint-initdb.d/01-limits.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-gongzzang}"]
       interval: 5s

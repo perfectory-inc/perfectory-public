@@ -13,7 +13,7 @@
 | 영역 | 선택 | 비고 |
 |------|------|---------|
 | 프론트엔드 | **Next.js 16 + React 19 + TypeScript 5.9.3** | 실제 workspace manifest 기준 |
-| DB | **PostgreSQL 17** | 웹의 세션·요청 한도 표만 (`apps/web/db/session.sql`) |
+| DB | **PostgreSQL 17** | 웹의 세션(`packages/web-session/session.sql`)·요청 한도(`apps/web/db/limits.sql`) 표만 |
 | 지도 | **Naver Maps SDK** (한국어/한국 시장) | |
 | 인증 IdP | **Zitadel** (Go, API-first, 가벼움) | |
 | API 계약 | **REST + OpenAPI 3.1** (플랫폼 문서 + openapi-typescript) | |
@@ -77,9 +77,9 @@ apps/* → packages/*
 | 정보 | 진짜 SSOT | 사본 |
 |------|---------|------|
 | 회원·매물 데이터 | 플랫폼의 회원·매물 서비스 | 없음 |
-| 로그인 세션 | 웹 DB `web_session` | 없음 |
+| 로그인 세션 | 웹 DB `open_session` | 없음 |
 | API 계약 | 플랫폼 `generated/openapi/*.json` | TS 타입 (자동) |
-| 웹 DB 스키마 | `apps/web/db/session.sql` | 없음 |
+| 웹 DB 스키마 | 루트 `packages/web-session/session.sql`, `apps/web/db/limits.sql` | 없음 |
 | 도메인 용어 | 루트 `GLOSSARY.md` | 모든 코드/UI/문서 |
 
 ---

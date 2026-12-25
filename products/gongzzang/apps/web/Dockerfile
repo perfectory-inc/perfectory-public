@@ -11,6 +11,7 @@ COPY products/gongzzang/apps/web/package.json /repo/products/gongzzang/apps/web/
 COPY packages/korean/package.json /repo/packages/korean/
 COPY packages/platform/package.json /repo/packages/platform/
 COPY packages/ui/package.json /repo/packages/ui/
+COPY packages/web-session/package.json /repo/packages/web-session/
 RUN corepack enable && pnpm install --frozen-lockfile --filter "@gongzzang/web..."
 COPY products/gongzzang/tsconfig.base.json /repo/products/gongzzang/
 # What packages/platform is generated from, which the build does first.
@@ -28,7 +29,6 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
     ZITADEL_REDIRECT_URI=https://gongzzang.invalid/api/auth/callback \
     DATABASE_URL=postgres://gongzzang@db.gongzzang.invalid:5432/gongzzang?sslmode=require \
     DB_POOL_MAX=2 \
-    SESSION_SECRET=image-build-session-secret-32-bytes-ok \
     FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER=image-build-sign-in-caller \
     pnpm -C products/gongzzang/apps/web build
 

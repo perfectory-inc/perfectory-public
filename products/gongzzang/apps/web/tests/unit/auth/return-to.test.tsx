@@ -3,6 +3,7 @@
 import { NextRequest } from "next/server";
 import type { ReactElement } from "react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { heldBy, web } from "../../web-session";
 
 const HERE = "/listings?p=listing.l1";
 const jar = vi.hoisted(() => new Map<string, string>());
@@ -19,6 +20,9 @@ vi.mock("next/navigation", () => ({
   useRouter: vi.fn(),
   usePathname: vi.fn(),
 }));
+vi.mock("@perfectory/web-session", async (original) =>
+  (await import("../../web-session")).mocked(original),
+);
 vi.mock("@/lib/platform/server", () => ({ memberClient: async () => ({}) }));
 vi.mock("@/lib/data/membership", async (original) => ({
   ...(await original<object>()),
@@ -33,21 +37,10 @@ vi.mock("@/lib/auth/sign-in", async (original) => ({
   signInStep: async () => ({ status: 200, body: { idps: [] } }),
 }));
 
-vi.mock("@/lib/oidc", async (original) => ({
-  ...(await original<object>()),
-  exchangeCode: async () => ({ sub: "s", expires_in: 60 }),
-}));
-vi.mock("@/lib/session/store", async (original) => ({
-  ...(await original<object>()),
-  createSession: async () => "sid",
-}));
-vi.mock("@/lib/auth/internal-event", () => ({ emitAuthEvent: async () => undefined }));
-
 const { GET: callback } = await import("@/app/api/auth/callback/route");
 const { answerFirst } = await import("@/lib/session/answer-first");
 const { default: LoginPage } = await import("@/app/(public)/login/page");
 const { Frame } = await import("@/screens/frame/frame");
-const { AUTH_STATE_COOKIE_NAME, sealAuthState } = await import("@/lib/session/cookie");
 const { HERE_HEADER } = await import("@/lib/url");
 
 beforeEach(() => {
@@ -67,16 +60,14 @@ it.each([
   ["as a member already", "member"],
 ])("brings one who signs in %s back to the listing", async (_who, state) => {
   standing.state = state;
-  const seal = await sealAuthState({
-    code_verifier: "v",
-    state: "s",
-    nonce: "n",
-    return_to: HERE,
+  web.finishSignIn.mockResolvedValue({
+    outcome: "signed-in",
+    session: heldBy("s"),
+    returnTo: HERE,
+    cookies: [],
   });
   const back = await callback(
-    new NextRequest("http://localhost:3000/api/auth/callback?code=c&state=s", {
-      headers: { cookie: `${AUTH_STATE_COOKIE_NAME}=${seal}` },
-    }),
+    new NextRequest("http://localhost:3000/api/auth/callback?code=c&state=s"),
   );
   expect(back.headers.get("location")).toBe(HERE);
 
@@ -93,10 +84,8 @@ it("knows where the sign-in began though the login server's address does not say
     return (page.props as { returnTo: string }).returnTo;
   };
   expect(await returnTo({ authRequest: "r" })).toBe("/me");
-  jar.set(
-    AUTH_STATE_COOKIE_NAME,
-    await sealAuthState({ code_verifier: "v", state: "s", nonce: "n", return_to: HERE }),
-  );
+  jar.set(web.signInCookieName, "browser_1");
+  web.startedFrom.mockImplementation(async (cookie) => (cookie === "browser_1" ? HERE : undefined));
   expect(await returnTo({ authRequest: "r" })).toBe(HERE);
   expect(await returnTo({ authRequest: "r", returnTo: "/complexes" })).toBe("/complexes");
 });

@@ -5,8 +5,17 @@
 
 import { randomBytes } from "node:crypto";
 import type { NextRequest } from "next/server";
-import { ACCOUNT_BROWSER_COOKIE_NAME, deleteAccountBrowserCookie } from "@/lib/session/cookie";
 import { type SignInAnswer, type SignInStep, signInStep } from "./sign-in";
+
+// The names a browser takes over https alone; a developer's own machine has none.
+const secure = process.env.NODE_ENV === "production";
+export const ACCOUNT_BROWSER_COOKIE_NAME = secure ? "__Secure-account-browser" : "account-browser";
+
+/** 본인인증 10분에 이메일과 비밀번호를 정하는 10분(초). 회원 서비스가 두 시간을 따로 재요. */
+const TTL_SEC = 1200;
+
+export const accountBrowserCookie = (browser: string, seconds = TTL_SEC): string =>
+  `${ACCOUNT_BROWSER_COOKIE_NAME}=${browser}; ${secure ? "Secure; " : ""}HttpOnly; SameSite=Strict; Path=/api/auth/; Max-Age=${seconds}`;
 
 export const newBrowser = (): string => randomBytes(32).toString("base64url");
 
@@ -25,4 +34,4 @@ export async function accountStep(
 
 /** 이메일과 비밀번호를 정했으니 이 브라우저의 본인인증은 끝나요. */
 export const accountSet = (): Response =>
-  new Response(null, { status: 204, headers: { "Set-Cookie": deleteAccountBrowserCookie() } });
+  new Response(null, { status: 204, headers: { "Set-Cookie": accountBrowserCookie("", 0) } });
