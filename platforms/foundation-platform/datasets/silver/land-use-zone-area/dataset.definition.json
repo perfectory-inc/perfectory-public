@@ -7,7 +7,7 @@
       "id": "silver-land-use-zone-area",
       "type": "silver_table",
       "title": "용도지역지구 구역",
-      "description": "브이월드 용도지역지구 도형(NA/24) 중 처음 서빙하는 15개 층(개발제한구역·도시계획시설 7종·공장설립제한/승인지역·산업집적 용도구역·농업진흥지역·도시/농림/자연환경보전지역)의 구역과 EPSG:4326 도형. 판이 오면 층마다 바뀐 구역의 행만 덧붙인다. 필지별 저촉은 필지별 토지이용계획이 가진다.",
+      "description": "브이월드 용도지역지구 도형(NA/24) 중 서빙하는 17개 층(개발제한구역·도시계획시설 7종·공장설립제한/승인지역·산업집적 용도구역·농업진흥지역·보전/준보전산지·도시/관리/농림/자연환경보전지역)의 구역과 EPSG:4326 도형. 판이 오면 층마다 바뀐 구역의 행만 덧붙인다. 필지별 저촉은 필지별 토지이용계획이 가진다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -30,7 +30,7 @@
       "source_slugs": [
         "vworldkr__land_use_zone"
       ],
-      "description": "전체데이터 AL_D<층>_00 SHP 의 목록 층만 연결한다. 변동데이터 CH_D* 와 목록 밖 172개 층은 Bronze 에 남는다."
+      "description": "전체데이터 AL_D<층>_00 SHP 의 목록 층만 연결한다. 변동데이터 CH_D* 와 목록 밖의 층은 Bronze 에 남는다."
     },
     {
       "from": "silver-legal-dong-code",

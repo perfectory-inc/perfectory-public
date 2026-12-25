@@ -632,7 +632,7 @@ fn args_of(unit: &str, layer: &ServedLayer, contract: &BakeContract) -> Vec<Stri
 }
 
 #[test]
-fn zoning_starts_the_urban_facility_layers_at_z11_by_a_zoom_filter() -> anyhow::Result<()> {
+fn zoning_starts_its_densest_layers_at_z11_by_a_zoom_filter() -> anyhow::Result<()> {
     let contract = BakeContract::parse(CONTRACT_JSON)?;
     let layer = zoning_layer();
     let args: Vec<String> = tippecanoe_args(
@@ -650,7 +650,9 @@ fn zoning_starts_the_urban_facility_layers_at_z11_by_a_zoom_filter() -> anyhow::
         .position(|arg| arg == "-j")
         .context("zoning bakes with a feature filter")?;
     let filter: Value = serde_json::from_str(&args[at + 1])?;
-    let codes: Vec<Value> = (142..=148).map(|code| json!(format!("D{code}"))).collect();
+    let codes = std::iter::once(54)
+        .chain(142..=148)
+        .map(|code| json!(format!("D{code:03}")));
     let mut not_in = vec![json!("!in"), json!("layer_code")];
     not_in.extend(codes);
     // Every other layer, default 10, is the layer's minzoom: no clause of its own.
