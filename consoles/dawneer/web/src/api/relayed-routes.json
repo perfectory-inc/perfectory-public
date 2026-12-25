@@ -302,9 +302,24 @@
 			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/steps"
 		},
 		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/seller-contact"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/seller-conversation"
+		},
+		{
 			"method": "GET",
 			"api": "member",
 			"path": "staff/conversations"
+		},
+		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/conversations/00000000-0000-5000-8000-000000000001"
 		},
 		{
 			"method": "GET",

@@ -1,5 +1,5 @@
 /** @jsxImportSource @perfectory/ui */
-import { formatAgo } from "@perfectory/korean";
+import { formatAgo, formatDay } from "@perfectory/korean";
 import { Badge, Card, Count, Grid, Result, SegmentedControl, Select, Stack, Table, Text, TextButton } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -138,12 +138,10 @@ function TalkTable({ rows }: { rows: Conversation[] | undefined }) {
 
 /** A conversation about a listing; a request's is on the request's own screen. */
 export function TalkPage({ client, conversationId, me }: { client: DawneerClient; conversationId: string; me: SessionInfo }) {
-  // shortcut: only the newest page says what a conversation is about; ask for the one when the service answers it.
-  const page = useQuery({
-    queryKey: ["conversations", { unread: false, mine: false, after: undefined }],
-    queryFn: () => client.conversations({}),
+  const { data: found } = useQuery({
+    queryKey: ["conversation", conversationId],
+    queryFn: () => client.conversation(conversationId),
   });
-  const found = page.data?.items.find((one) => one.conversation_id === conversationId);
   const { who, role, about } = found ? talkOf(found) : { who: "상대", role: "", about: "" };
   return (
     <Stack as="section" gap="16">
@@ -159,6 +157,11 @@ export function TalkPage({ client, conversationId, me }: { client: DawneerClient
         <Text as="p" typography="body-small" color="tertiary">
           {[role, about].filter(Boolean).join(" · ")}
         </Text>
+        {found?.other.changed_at && (
+          <Text as="p" typography="body-small" color="tertiary">
+            {`${formatDay(found.other.changed_at)}에 상대 쪽의 담당하는 분이 바뀌었습니다.`}
+          </Text>
+        )}
       </Stack>
       <Grid min="480">
         <Talk client={client} id={conversationId} title="주고받은 글" who={who} acts={me.roles.includes("DealAgent")} />
@@ -169,10 +172,11 @@ export function TalkPage({ client, conversationId, me }: { client: DawneerClient
 }
 
 function About({
+  for_a_buyer,
   listing,
   request,
   me,
-}: Pick<Conversation, "request"> & { listing: NonNullable<Conversation["listing"]>; me: SessionInfo }) {
+}: Pick<Conversation, "for_a_buyer" | "request"> & { listing: NonNullable<Conversation["listing"]>; me: SessionInfo }) {
   return (
     <Card gap="12">
       <Text as="h2" typography="body" strong>
@@ -184,7 +188,7 @@ function About({
         </TextButton>
         {!listing.published && <Badge>지금 나와 있지 않음</Badge>}
       </Stack>
-      {request && (
+      {for_a_buyer && request && (
         <>
           <Text typography="body-small">
             <TextButton href={`#/deals/${request.request_id}`}>{`매수 의뢰 ${request.number}`}</TextButton>
