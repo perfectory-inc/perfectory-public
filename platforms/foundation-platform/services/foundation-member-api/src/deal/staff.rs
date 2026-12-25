@@ -16,7 +16,7 @@ use super::{
     http::{key, named, opened, sealed},
     rules,
     store::{self, DealCandidate, DealMatch, Listed, OtherDealRequest, StaffDealRow, Step},
-    Actor, Card, Conditions, EndReason, HandledBy, Purpose, Said, Status, Words, ACTION,
+    Actor, Again, Card, Conditions, EndReason, HandledBy, Purpose, Said, Status, Words,
 };
 use crate::{
     refusal::Reason,
@@ -80,13 +80,14 @@ pub struct StaffDealRequest {
     pub member_id: Uuid,
     /// 정지된 회원이다. 매물을 새로 보낼 수 없다.
     pub suspended: bool,
-    /// 맡을 중개법인이 바뀌었고 회원이 아직 다시 동의하지 않았다. 그동안 회원이 한 말과 메모와 연락처는 닫히고, 매물을 보낼 수 없다.
-    pub must_agree_again: bool,
+    /// 회원이 다시 동의해야 이어지는 의뢰면 그 까닭. 그동안 회원이 한 말과 메모와 연락처는 닫히고, 매물을 보낼 수 없다.
+    #[schema(required = true)]
+    pub must_agree_again: Option<Again>,
     /// 무엇에 쓸 곳인가.
     pub purpose: Purpose,
     /// 조건.
     pub conditions: Conditions,
-    /// 회원이 담당자에게 한 말. 의뢰할 때와 다른 중개법인이 맡거나(`must_agree_again`) 회원이 동의를 거두었으면 null.
+    /// 회원이 담당자에게 한 말. 회원이 다시 동의해야 하거나(`must_agree_again`) 동의를 거두었으면 null.
     #[schema(required = true)]
     pub note: Option<String>,
     /// 지금 상태.
@@ -141,7 +142,7 @@ pub struct StaffDealListing {
 // No `Debug`: a memo may name a person.
 #[derive(Serialize, ToSchema)]
 pub struct DealStep {
-    /// 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`), `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 바뀐 중개법인에 다시 동의함, ended 끝남(`detail.reason`).
+    /// 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`), `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`).
     #[schema(
         pattern = "^(asked|changed|assigned|called|sent|unsent|answered|next_contact|memo|agreed|ended)$"
     )]
@@ -280,17 +281,6 @@ pub(crate) async fn list(
     })))
 }
 
-/// Whether what `row`'s member told and gave may be read: they agreed to the brokerage that has it now, and did not take
-/// it back. Newer terms close nothing.
-async fn disclosed(
-    state: &AppState,
-    reads: &mut sqlx::PgConnection,
-    row: &store::Row,
-) -> Answer<bool> {
-    let agreed = state.queries.agreed(reads, ACTION, row.member_id).await?;
-    Ok(!row.other_brokerage && agreed.is_some())
-}
-
 /// The request `request_id` with its words opened, on record as read by `staff`: every answer that shows them comes from here.
 async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffDealRequest> {
     let mut reads = state.pool.acquire().await?;
@@ -300,7 +290,7 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
     let sent = store::sent(&mut reads, request_id).await?;
     let steps = store::steps(&mut reads, request_id, MOST_STEPS).await?;
     let other_requests = store::others(&mut reads, row.member_id, request_id).await?;
-    let disclosed = disclosed(state, &mut reads, &row).await?;
+    let disclosed = row.disclosed();
     // Opening asks S3 and KMS: no connection waits with it.
     drop(reads);
     let vault = state.vault.as_ref();
@@ -403,7 +393,7 @@ pub(crate) async fn one(
     params(("request_id" = Uuid, Path, description = "의뢰.")),
     responses(
         (status = 200, description = "연락처.", body = DealContact),
-        (status = 403, description = "맡을 중개법인이 바뀌었고 회원이 아직 다시 동의하지 않았다(`consent_required`)."),
+        (status = 403, description = "회원이 아직 다시 동의하지 않았다(`consent_required`: 까닭은 의뢰의 `must_agree_again`)."),
         (status = 404, description = "그런 의뢰가 없다."),
         (status = 409, description = "끝난 의뢰다(`request_ended`)."),
     )
@@ -420,7 +410,7 @@ pub(crate) async fn contact(
     if !row.open() {
         return Err(Reason::DealEnded.into());
     }
-    if !disclosed(&state, &mut reads, &row).await? {
+    if !row.disclosed() {
         return Err(Reason::ConsentRequired.into());
     }
     let sealed = store::contact(&mut reads, row.member_id)
@@ -499,7 +489,7 @@ pub(crate) async fn candidates(
     responses(
         (status = 200, description = "보낸 뒤의 의뢰.", body = StaffDealRequest),
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
-        (status = 403, description = "맡을 중개법인이 바뀌었고 회원이 아직 다시 동의하지 않았다(`consent_required`)."),
+        (status = 403, description = "회원이 아직 다시 동의하지 않았다(`consent_required`: 까닭은 의뢰의 `must_agree_again`)."),
         (status = 404, description = "그런 의뢰가 없다."),
         (status = 409, description = "끝난 의뢰거나(`request_ended`), 지금 보낼 수 없는 매물이거나(`not_offered`), 정지된 회원이다(`member_suspended`)."),
     )
@@ -520,7 +510,7 @@ pub(crate) async fn send(
         if !row.open() {
             return Err(Reason::DealEnded.into());
         }
-        if row.must_agree_again() {
+        if row.must_agree_again().is_some() {
             return Err(Reason::ConsentRequired.into());
         }
         if row.suspended {

@@ -296,6 +296,6 @@ pub async fn publish(pool: &PgPool, versions: &serde_json::Value) -> TestResult 
 pub fn third_party(terms_id: &str, from: &str) -> serde_json::Value {
     serde_json::json!({ "terms_id": terms_id, "kind": "third_party", "title": "합성 제3자 제공",
         "effective_from": from, "major": true, "body": "합성 전문",
-        "recipients": [{ "recipient_id": "recipient-a", "name": "", "purpose": "", "items": ["연락처"], "retention": "" }],
+        "recipients": [{ "recipient_id": "recipient-a", "name": "", "purpose": "", "items": ["이름", "연락처"], "retention": "" }],
         "refusal_right": "", "refusal_consequence": "" })
 }

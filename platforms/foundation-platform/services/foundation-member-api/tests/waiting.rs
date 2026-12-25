@@ -9,7 +9,7 @@ mod shared;
 use foundation_disposable_database::{login, run_in_production_database, TestResult};
 use foundation_member_api::erasure::{self, ErasureLedger, Order, Step, Stores, Terms};
 use serde_json::{json, Value};
-use shared::{MemoryLedger, MemoryPapers, Shredded};
+use shared::{rows, MemoryLedger, MemoryPapers, Shredded};
 use sqlx::PgPool;
 use uuid::{uuid, Uuid};
 
@@ -31,10 +31,11 @@ VALUES ('99999999-0000-7000-8000-000000000004', '99999999-0000-7000-8000-0000000
         'business-documents/seal', repeat('a', 64), 'image/png', 1),
        ('99999999-0000-7000-8000-000000000005', '99999999-0000-7000-8000-000000000001', 'power_of_attorney',
         'business-documents/attorney', repeat('b', 64), 'image/png', 1);
-INSERT INTO member.deal_notice (version, organization_id, fee_percent) VALUES (1, '99999999-0000-7000-8000-000000000003', 0.5);
-INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, idempotency_key)
+INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent)
+VALUES (1, '99999999-0000-7000-8000-000000000003', 'recipient-a', 0.5);
+INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key)
 VALUES ('99999999-0000-7000-8000-000000000006', '99999999-0000-7000-8000-000000000001', 1, 'own_use', '{}', 'received', 1,
-        '99999999-0000-7000-8000-000000000006');";
+        'third-party-1', '99999999-0000-7000-8000-000000000006');";
 
 /// A store with [`WAITING`] in it, who has not left, and what the erasure run works with.
 struct World {
@@ -48,6 +49,11 @@ struct World {
 
 impl World {
     async fn new(admin: PgPool) -> TestResult<Self> {
+        rows::publish(
+            &admin,
+            &json!([rows::third_party("third-party-1", "2001-01-01")]),
+        )
+        .await?;
         sqlx::raw_sql(MEMBER).execute(&admin).await?;
         Ok(Self {
             member: login(&admin, "foundation_member").await?,
