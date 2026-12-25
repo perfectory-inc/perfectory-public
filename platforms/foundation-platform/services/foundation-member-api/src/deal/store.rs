@@ -724,8 +724,10 @@ pub async fn answered(
     Ok(answer.flatten())
 }
 
-/// Writes down in the open requests of `member_id` that they wrote to who lists `listing_id` themselves, where it is among
-/// what was sent for them: the last they chose stands, so one left to the brokerage no longer is.
+/// Writes down in the open requests of `member_id` that they wrote to who lists `listing_id` themselves.
+///
+/// It is where that listing is among what was sent for them: the last they chose stands, so one left to the brokerage no
+/// longer is.
 ///
 /// # Errors
 /// The store cannot be written.
