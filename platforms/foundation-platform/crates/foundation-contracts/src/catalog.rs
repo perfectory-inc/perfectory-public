@@ -345,6 +345,20 @@ pub struct ParcelPriceResponse {
     pub base_month: i16,
     /// Announcement date (공시일자) exactly as the source wrote it. Absent when blank.
     pub announced_date: Option<String>,
+    /// The parcel's official land price of each year Foundation holds, newest first, this one among them. Those told
+    /// under the parcel's number before a code change are its own; a split or merged parcel has none of the others'.
+    /// Absent from a document written before the years were kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub history: Vec<ParcelYearPriceResponse>,
+}
+
+/// A parcel's official land price of one year.
+#[derive(Clone, Debug, Serialize, Deserialize, ToSchema)]
+pub struct ParcelYearPriceResponse {
+    /// Assessment base year (기준연도).
+    pub base_year: i16,
+    /// Official land price in won per square meter, the source's integer unchanged.
+    pub price_per_m2: i64,
 }
 
 /// One land-use zoning verdict on a parcel.

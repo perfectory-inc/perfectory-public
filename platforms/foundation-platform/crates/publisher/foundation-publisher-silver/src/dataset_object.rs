@@ -123,6 +123,32 @@ pub fn collected_day(
     Ok(day.map(|day| day.parse()).transpose()?)
 }
 
+/// Refuses a key that is not the table's own, or of a table that appends whole lists one that tells no row of a list from
+/// another.
+fn tells_rows_apart(
+    contract: &LakehouseTableContract,
+    table: &str,
+    key: &[String],
+) -> anyhow::Result<()> {
+    if let Some(per) = lists_per(contract) {
+        ensure!(
+            !per.is_empty()
+                && per.iter().all(|column| key.iter().any(|own| own == column))
+                && key
+                    .iter()
+                    .all(|name| !is_load_column(contract, name) && has(contract, name)),
+            "{table}: the key {key:?} tells no row of a list of {per:?} from another"
+        );
+    } else {
+        let own_key = table_key(contract)?;
+        ensure!(
+            key == own_key,
+            "{table}: the key {key:?} is not the contract's {own_key:?}"
+        );
+    }
+    Ok(())
+}
+
 impl ObjectDataset {
     /// The dataset `definition` (the text of `dataset.yaml`) with the folder's SQL `files`.
     ///
@@ -153,22 +179,7 @@ impl ObjectDataset {
                 && pins.is_empty(),
             "{table} is read from Bronze objects: it names one source and its sql"
         );
-        if let Some(per) = lists_per(contract) {
-            ensure!(
-                !per.is_empty()
-                    && per.iter().all(|column| key.iter().any(|own| own == column))
-                    && key
-                        .iter()
-                        .all(|name| !is_load_column(contract, name) && has(contract, name)),
-                "{table}: the key {key:?} tells no row of a list of {per:?} from another"
-            );
-        } else {
-            let own_key = table_key(contract)?;
-            ensure!(
-                key == own_key,
-                "{table}: the key {key:?} is not the contract's {own_key:?}"
-            );
-        }
+        tells_rows_apart(contract, &table, &key)?;
         name_mask()?;
         ensure!(
             removed_when.is_none() || removal_column(contract).is_some(),
@@ -185,7 +196,12 @@ impl ObjectDataset {
         is_free(&lines)?;
         let source = read
             .bronze
-            .filter(|source| read.table.is_none() && read.lookup.is_none() && is_plain(source))
+            .filter(|source| {
+                read.table.is_none()
+                    && read.lookup.is_none()
+                    && read.each.is_none()
+                    && is_plain(source)
+            })
             .with_context(|| format!("{lines} is the lines of a Bronze source, by its slug"))?;
         ensure!(
             !read.columns.is_empty()

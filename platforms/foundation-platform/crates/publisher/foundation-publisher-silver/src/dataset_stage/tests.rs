@@ -118,6 +118,17 @@ fn a_lookup_is_refused_without_a_key_the_parcels_rows_hold_or_under_a_taken_name
             "table: gold.place_id_registry",
             "table: gold.place_id_registry\n    columns: [current_code]",
         ),
+        // A parcel's rows are read at each value of a column the table holds beside its key; a code list's are not.
+        ("each: base_year", "each: pnu"),
+        ("each: base_year", "each: no_such_column"),
+        (
+            "    lookup: {key: zone_code",
+            "    each: ucode\n    lookup: {key: zone_code",
+        ),
+        (
+            "table: gold.place_id_registry",
+            "table: gold.place_id_registry\n    each: scope",
+        ),
     ] {
         assert!(definition.contains(from), "{from}");
         assert!(

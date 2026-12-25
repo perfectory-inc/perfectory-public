@@ -39,6 +39,7 @@ mod juso_road_address;
 mod land_characteristic;
 mod land_forest_ledger;
 mod land_ownership;
+mod land_past_official_price;
 mod land_right_registration;
 mod land_transfer_history;
 mod land_use_zone_area;
@@ -160,6 +161,7 @@ pub use lakehouse::{
     SILVER_PARCEL_NUMBER_CHANGE_HISTORY, SILVER_PARCEL_REGISTRY, SILVER_REAL_TRANSACTION,
     SILVER_REAL_TRANSACTION_REJECTED, SILVER_REGISTERED_FACTORY, SILVER_SIGUNGU_CROSSWALK,
 };
+pub use land_past_official_price::SILVER_LAND_PAST_OFFICIAL_PRICE;
 pub use parcel_marker::GOLD_PARCEL_MARKER;
 pub use place_filter_attribute::GOLD_PLACE_FILTER_ATTRIBUTE;
 pub use real_estate_broker::{SILVER_REAL_ESTATE_BROKER_MEMBER, SILVER_REAL_ESTATE_BROKER_OFFICE};

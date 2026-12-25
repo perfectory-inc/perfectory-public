@@ -19,11 +19,12 @@ use super::*;
 const PRICE: &str = "vworldkr__land_individual_price";
 const ZONE: &str = "vworldkr__land_use_zone_code";
 
-const LAND_LANES: [&str; 12] = [
+const LAND_LANES: [&str; 13] = [
     "land-characteristic",
     "land-forest-ledger",
     "land-individual-price",
     "land-ownership",
+    "land-past-official-price",
     "land-right-registration",
     "land-transfer-history",
     "land-use-plan",
@@ -768,6 +769,10 @@ fn members(lane: Lane) -> (&'static str, &'static [&'static str]) {
         "land-characteristic" => ("AL_D195_97_20991231.csv", &["AL_D194_97110_20991231.shp"]),
         "land-forest-ledger" => ("AL_D003_97_20991231.csv", &["CH_D003_97_20991231.csv"]),
         "land-individual-price" => ("AL_D151_97_20991231.csv", &["AL_D150_97_20991231.dbf"]),
+        "land-past-official-price" => (
+            "AL_D150_97_20991231.dbf",
+            &["AL_D151_97_20991231.csv", "AL_D150_97_20991231(2).dbf"],
+        ),
         "land-ownership" => ("AL_D161_97_20991231.csv", &["AL_D160_97_20991231.dbf"]),
         "land-right-registration" => ("AL_D006_97_20991231.csv", &["CH_D006_97_20991231.csv"]),
         "land-transfer-history" => ("AL_D157_97_20991231.csv", &["CH_D157_97_20991231.csv"]),

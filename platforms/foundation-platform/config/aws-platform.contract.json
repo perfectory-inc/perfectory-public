@@ -2507,6 +2507,21 @@
           "DUCKDB_ROOT"
         ]
       },
+      "silver_refresh_land_past_official_price": {
+        "role": "silver-land-past-official-price",
+        "command": "run-silver-refresh",
+        "editions": true,
+        "size": "xlarge",
+        "handover": "none",
+        "state": "table",
+        "secrets": [],
+        "environment": {
+          "LANE": "land-past-official-price"
+        },
+        "work_dirs": [
+          "DUCKDB_ROOT"
+        ]
+      },
       "silver_refresh_land_ownership": {
         "role": "silver-land-ownership",
         "command": "run-silver-refresh",

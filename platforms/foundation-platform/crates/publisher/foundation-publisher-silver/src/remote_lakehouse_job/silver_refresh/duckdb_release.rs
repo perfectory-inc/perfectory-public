@@ -42,7 +42,7 @@ use crate::{
     release_compare_stage::{
         buckets, check_pnu_null_share, check_release, compare_bucket, copy_release, edition_text,
         release_relation, tolerate, BucketChanges, CompareRule, GeometryTolerance, HistoryChange,
-        Stamp, HISTORY_GATE,
+        PastYears, Stamp, HISTORY_GATE, PAST_YEARS_GATE,
     },
     row_account_count::{release_account, Replaces},
 };
@@ -341,6 +341,20 @@ fn staged_name(table: &str, identity: &str, bucket: usize) -> String {
     format!("{short}-{}-b{bucket:04}", &digest[..16])
 }
 
+/// Each 법정동 code with its code in force, at the table's head.
+pub(super) async fn codes_in_force(catalog: &IcebergRestCatalog) -> anyhow::Result<String> {
+    let table = lakehouse_domain::SILVER_LEGAL_DONG_CODE_CURRENT.table_name;
+    let head = catalog
+        .load_current_snapshot_manifest_list(table)
+        .await
+        .with_context(|| format!("cannot resolve the {table} snapshot"))?
+        .with_context(|| format!("{table} has no snapshot"))?;
+    crate::duckdb_parquet_stage::table_at(
+        table.as_str(),
+        lakehouse_infrastructure::SnapshotPin::head(head.snapshot_id),
+    )
+}
+
 /// `N`, when the table is partitioned by `bucket(N, key)` alone, its key one column: a release's
 /// changes are then written one file set per bucket (`write_bucketed`).
 fn key_buckets(contract: &LakehouseTableContract, rule: &CompareRule) -> Option<u32> {
@@ -458,6 +472,12 @@ pub async fn append_release(
         Some(head) => {
             Some(crate::silver_load_pass::rows_at_head(catalog, table_contract, head).await?)
         }
+        None => None,
+    };
+    let mut past_years =
+        acceptance_gates::judges(PAST_YEARS_GATE, table.as_str())?.then(PastYears::default);
+    let codes = match past_years {
+        Some(_) => Some(codes_in_force(catalog).await?),
         None => None,
     };
 
@@ -578,6 +598,15 @@ pub async fn append_release(
         if let Some(change) = &mut history_change {
             change.add_bucket(&stage, &rule)?;
         }
+        if let Some(years) = &mut past_years {
+            years.add_bucket(
+                &stage,
+                table_contract,
+                &format!("(SELECT * FROM {copied} WHERE {in_bucket})"),
+                &main,
+                &in_bucket,
+            )?;
+        }
         let tolerated = match &tolerance {
             Some(tolerance) => tolerate(
                 &stage,
@@ -625,6 +654,10 @@ pub async fn append_release(
     }
     if let Some(change) = &history_change {
         change.check(table.as_str())?;
+    }
+    if let (Some(years), Some(codes)) = (&mut past_years, &codes) {
+        years.add_renumbered(&stage, table_contract, &copied, &main, codes)?;
+        years.check(table.as_str())?;
     }
     report.history = history_change;
     if let (Some(buckets), true) = (hash_buckets, gathered) {

@@ -33,6 +33,8 @@ pub const CODE_VERSION: &str = "1";
 
 /// The gate that holds a table whose units only gain records to them.
 pub const HISTORY_GATE: &str = "silver_history_shrink";
+mod past_years;
+pub use past_years::{PastYears, PAST_YEARS_GATE};
 const COMPARE_SQL: &str = include_str!("release_compare_stage/compare.sql");
 /// Written by the load, never by the source: comparing them would make every row look changed.
 const LOAD_COLUMNS: [&str; 3] = ["source_record_id", "source_snapshot_id", "ingested_at_utc"];

@@ -84,6 +84,25 @@ impl LakehouseCurrentRowLatest {
             .replace(CURRENT_ROWS_FILTER, filter)
     }
 
+    /// The rows of `source` a key held at each value of the column `each` (a price's year), projecting `columns`: those
+    /// of the newest version that told the value. A removal marker says a key left the source's list, not that what it
+    /// was told before is untrue: markers are left out before the newest is chosen, so a key that left keeps its past.
+    /// Standard SQL, as [`Self::current_rows_sql`].
+    #[must_use]
+    pub fn rows_of_each_sql(&self, each: &str, source: &str, columns: &[&str]) -> String {
+        let told = self.removal_column.map_or_else(
+            || "TRUE".to_owned(),
+            |column| format!("({column} IS NULL OR {column} <> '{REMOVED_MARKER}')"),
+        );
+        format!(
+            "SELECT {columns} FROM (SELECT *, rank() OVER (PARTITION BY {key}, {each} ORDER BY {order}) \
+             AS {RANK} FROM {source} WHERE {told}) WHERE {RANK} = 1",
+            columns = columns.join(", "),
+            key = self.key.join(", "),
+            order = self.order(),
+        )
+    }
+
     fn order(&self) -> String {
         self.newest_first
             .iter()
