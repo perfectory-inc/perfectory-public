@@ -394,9 +394,10 @@ impl Queries {
                  (SELECT count(*) FROM member.deal_request q CROSS JOIN member.deal_brokerage b \
                   WHERE d.decision IS NULL AND r.kind = 'third_party' AND q.status <> 'ended' \
                   AND NOT EXISTS (SELECT FROM member.deal_again w WHERE w.request_id = q.request_id) \
-                  AND NOT EXISTS (SELECT FROM jsonb_array_elements(r.body->'recipients') line \
-                      JOIN member.agreed_recipient a ON a.member_id = q.member_id AND member.gives_no_more(line, a.line) \
-                      WHERE line->>'recipient_id' = b.recipient_id))) \
+                  AND NOT EXISTS (SELECT FROM jsonb_array_elements(r.body->'recipients') AS draft(given) \
+                      JOIN member.agreed_recipient a ON a.member_id = q.member_id \
+                       AND member.gives_no_more(draft.given, a.line) \
+                      WHERE draft.given->>'recipient_id' = b.recipient_id))) \
                  ORDER BY r.recorded_at DESC, r.draft_id), '[]'::jsonb) \
              FROM member.consent_terms_draft_current r LEFT JOIN member.consent_terms_decision d USING (draft_id)"
         ))
