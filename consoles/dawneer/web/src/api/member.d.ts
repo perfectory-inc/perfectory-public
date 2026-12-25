@@ -92,6 +92,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/brokerage-contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 나의 사업자가 매수자를 대신한 중개법인의 연락을 받는가. 막은 대화가 없어져도 여기서 다시 풀 수 있다. */
+        get: operations["myBrokerageContact"];
+        /** 매수자를 대신한 중개법인의 연락을 그만 받거나 다시 받는다. 대화에서 차단하고 푸는 것과 같다. */
+        put: operations["changeBrokerageContact"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/claims": {
         parameters: {
             query?: never;
@@ -172,7 +190,7 @@ export interface paths {
         /** 나의 대화들, 마지막 글이 새것부터. 사무소나 사업자에 소속되었으면 그곳의 대화도 나온다. */
         get: operations["myConversations"];
         put?: never;
-        /** 매물에 관해 글을 보낸다. 매물을 맡은 중개사무소나 직접 올린 사람에게 간다. 이미 나누던 대화가 있으면 거기에 쓴다. */
+        /** 매물에 관해 글을 보낸다. 매물을 맡은 중개사무소나 직접 올린 사람에게 간다. 이미 나누던 대화가 있으면 거기에 쓴다. 담당자가 보냈거나 중개를 맡긴 직거래 매물이면 직접 연락했다고(`direct`) 의뢰에 적힌다. */
         post: operations["startConversation"];
         delete?: never;
         options?: never;
@@ -206,7 +224,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 상대를 차단한다. 풀 때까지 서로 글을 쓸 수 없다. */
+        /** 상대를 차단한다. 풀 때까지 서로 글을 쓸 수 없다. 매수자를 대신한 중개법인의 대화(`for_a_buyer`)면 그 중개법인의 연락을 그만 받는다: 다른 매수자를 대신한 대화도 모두 막히고, 번호도 나가지 않고, 나의 사업자의 매물에 중개를 맡길 수 없다. 매수자가 직접 보내는 글은 그대로 온다. */
         post: operations["blockConversation"];
         delete?: never;
         options?: never;
@@ -292,7 +310,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 내가 한 차단을 푼다. */
+        /** 내가 한 차단을 푼다. 매수자를 대신한 중개법인의 대화면 그 중개법인의 연락을 모두 다시 받는다. */
         post: operations["unblockConversation"];
         delete?: never;
         options?: never;
@@ -310,7 +328,7 @@ export interface paths {
         /** 나의 의뢰들, 새것부터. 끝난 것도 나온다. */
         get: operations["myDealRequests"];
         put?: never;
-        /** 공장 찾기 도움받기를 의뢰한다. 개수에 한도가 없고, 열린 의뢰가 있으면 같은 담당자가 맡는다. */
+        /** 공장 찾기 도움받기를 의뢰한다. 개수에 한도가 없고, 열린 의뢰가 있으면 같은 담당자가 맡는다. `listing_id` 를 적으면 그 직거래 매물의 중개를 맡긴다. */
         post: operations["newDealRequest"];
         delete?: never;
         options?: never;
@@ -362,7 +380,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 받은 매물에 답한다. */
+        /** 받은 매물에 답한다. 직거래 매물의 중개를 맡겼다가(`broker`) 다른 답을 하면 담당자가 올린 사람에게 하던 연락이 멈춘다. */
         post: operations["answerDealListing"];
         delete?: never;
         options?: never;
@@ -935,6 +953,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 중개법인의 대화 하나, 목록에서 보이는 그대로. 볼 때마다 감사 기록이 남는다. */
+        get: operations["staffConversation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/conversations/{conversation_id}/messages": {
         parameters: {
             query?: never;
@@ -1032,6 +1067,40 @@ export interface paths {
         get: operations["staffDealCandidates"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/deal-requests/{request_id}/seller-contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직거래 매물을 올린 사람의 이름과 휴대폰 번호. 회원이 중개를 맡긴 매물만 되고, 올린 사람이 번호를 넘기는 데 동의했을 때만 나온다. 볼 때마다 감사 기록이 남는다. */
+        post: operations["staffSellerContact"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/deal-requests/{request_id}/seller-conversation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 직거래 매물을 올린 사람에게 매수자를 대신해 연락한다. 회원이 중개를 맡긴 매물만 되고, 이미 나누던 대화가 있으면 거기에 쓴다. 올린 사람에게는 중개법인의 이름만 보이고, 매수자에게는 이 대화가 보이지 않는다. */
+        post: operations["staffStartSellerConversation"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1458,6 +1527,13 @@ export interface components {
             /** @description 확인한 서류와 방법. 개인정보는 적지 않는다. */
             note: string;
         };
+        /** @description 나의 사업자가 매수자를 대신한 중개법인의 연락을 받는가. */
+        BrokerageContact: {
+            /** @description 중개법인의 이름. 아직 정해지지 않았으면 null. */
+            brokerage: string | null;
+            /** @description 그만 받기로 했다. */
+            refused: boolean;
+        };
         /** @description 중개사무소의 법정 표시. 중개사 명부에서 읽고, 명부가 비워 둔 칸은 null. */
         BrokerageNotice: {
             /** @description 소재지. 도로명주소, 없으면 지번주소. */
@@ -1705,6 +1781,8 @@ export interface components {
              * @description 대화.
              */
             conversation_id: string;
+            /** @description 중개법인이 이 매물을 찾는 매수자를 대신해 올린 사람에게 연락한 대화다. 화면은 첫 글 위에 왜 온 연락인지 적는다. */
+            for_a_buyer: boolean;
             last_message: null | components["schemas"]["LastMessage"];
             listing: null | components["schemas"]["ConversationListing"];
             /** @description 닫히거나 차단된 대화를 내가 다시 열 수 있다. 상대가 닫거나 차단했으면 false. */
@@ -1779,6 +1857,11 @@ export interface components {
         };
         /** @description 대화의 상대. */
         ConversationOther: {
+            /**
+             * Format: date-time
+             * @description 대화가 시작된 뒤 담당하던 사람이 그곳을 떠난 때. 그때부터 대표가 이어받는다. 화면은 이때의 자리에 담당하는 분이 바뀌었다고 적는다. 바뀌지 않았으면 null.
+             */
+            changed_at: string | null;
             /** @description 누구인가. */
             kind: components["schemas"]["ConversationWith"];
             /** @description 중개사무소면 상호, 아니면 별명. 지워진 회원이면 null. */
@@ -1828,7 +1911,7 @@ export interface components {
          * @description 받은 매물에 대한 회원의 답.
          * @enum {string}
          */
-        DealAnswer: "visit" | "known" | "no";
+        DealAnswer: "visit" | "broker" | "direct" | "known" | "no";
         /** @description 담당자가 고르는 매물 하나. */
         DealCandidate: {
             answer: null | components["schemas"]["DealAnswer"];
@@ -1906,7 +1989,7 @@ export interface components {
              */
             regions: string[];
         };
-        /** @description 의뢰한 회원의 연락처. */
+        /** @description 한 사람의 연락처. */
         DealContact: {
             /** @description 이름. */
             name: string | null;
@@ -1931,7 +2014,11 @@ export interface components {
              * @description 답한 때.
              */
             answered_at: string | null;
+            /** @description 회원이 스스로 찾아 중개를 맡겼다. 담당자가 보낸 것이 아니다. */
+            by_member: boolean;
             card: null | components["schemas"]["DealListingCard"];
+            /** @description 파는 분이 중개법인의 연락을 받지 않는다. 중개를 맡긴 매물이면 화면이 직접 연락하기를 권한다. */
+            direct_only: boolean;
             /**
              * Format: uuid
              * @description 매물. 카드가 있으면 `GET /v1/listings/{listing_id}` 로 연다.
@@ -1941,7 +2028,7 @@ export interface components {
             new: boolean;
             /**
              * Format: date-time
-             * @description 받은 때.
+             * @description 받거나 맡긴 때.
              */
             sent_at: string;
         };
@@ -1994,6 +2081,8 @@ export interface components {
         DealNotice: {
             /** @description 의뢰를 받는 중개법인. */
             brokerage: components["schemas"]["BrokerageNotice"];
+            /** @description 물어본 매물의 파는 분이 이 중개법인의 연락을 받지 않는다. 화면은 중개 맡기기를 고를 수 없게 하고 직접 연락하기만 보인다. */
+            direct_only: boolean;
             /**
              * Format: double
              * @description 요율: 거래금액의 몇 퍼센트인가.
@@ -2067,7 +2156,7 @@ export interface components {
         };
         /** @description 나의 의뢰 하나와 받은 매물들. */
         DealRequestDetail: {
-            /** @description 받은 매물들, 새로 받은 것부터. */
+            /** @description 받은 매물과 중개를 맡긴 매물들, 새것부터. */
             listings: components["schemas"]["DealListing"][];
             /** @description 담당자에게 한 말. */
             note: string | null;
@@ -2093,7 +2182,7 @@ export interface components {
             actor: string;
             /** @description 자세한 것. */
             detail: unknown;
-            /** @description 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`), `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`). */
+            /** @description 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`). */
             kind: string;
             /**
              * Format: uuid
@@ -2196,6 +2285,14 @@ export interface components {
         EndedSuspension: {
             /** @description 직원의 메모. 회원에게 보이지 않는다. */
             note: string;
+        };
+        /** @description 회원이 중개를 맡긴 직거래 매물. */
+        EntrustedListing: {
+            /**
+             * Format: uuid
+             * @description 매물.
+             */
+            listing_id: string;
         };
         /** @description 읽은 칸 하나와, 다른 곳의 값과 견준 결과. */
         FieldRead: {
@@ -2470,6 +2567,11 @@ export interface components {
             /** @description 대표자 이름. 본인인증한 이름과 같아야 한다. */
             representative_name: string;
         };
+        /** @description 고칠 것. */
+        NewBrokerageContact: {
+            /** @description 그만 받는다. false 면 다시 받는다. */
+            refused: boolean;
+        };
         /** @description 사업자의 대표, 또는 대표를 대신하는 직원이 내는 신청. 값은 사업자등록증에 적힌 그대로다. */
         NewBusinessClaim: {
             /** @description 사업장 소재지(동·층·호까지). */
@@ -2532,11 +2634,21 @@ export interface components {
              * @description 받은 매물.
              */
             listing_id: string;
+            /**
+             * Format: int32
+             * @description 중개를 맡길 때(`broker`)만, 회원이 본 요율과 문구의 판(`GET /v1/deal-notice` 의 `version`).
+             */
+            notice_version?: number | null;
         };
         /** @description 새 의뢰. */
         NewDealRequest: {
             /** @description 조건. */
             conditions: components["schemas"]["DealConditions"];
+            /**
+             * Format: uuid
+             * @description 중개를 맡기는 직거래 매물. 열린 의뢰가 있으면 새로 만들지 않고 가장 새 의뢰에 더하며, 그때 나머지 칸은 쓰지 않는다.
+             */
+            listing_id?: string | null;
             /** @description 담당자에게 할 말. 담당자만 본다. */
             note?: string | null;
             /**
@@ -2629,10 +2741,10 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "conversation_message";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "conversation_message";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
@@ -2766,6 +2878,8 @@ export interface components {
                  * @description 대화.
                  */
                 conversation_id: string;
+                /** @description 중개법인이 이 매물을 찾는 매수자를 대신해 올린 사람에게 연락한 대화다. 화면은 첫 글 위에 왜 온 연락인지 적는다. */
+                for_a_buyer: boolean;
                 last_message: null | components["schemas"]["LastMessage"];
                 listing: null | components["schemas"]["ConversationListing"];
                 /** @description 닫히거나 차단된 대화를 내가 다시 열 수 있다. 상대가 닫거나 차단했으면 false. */
@@ -3218,7 +3332,11 @@ export interface components {
              * @description 답한 때.
              */
             answered_at: string | null;
+            /** @description 회원이 스스로 찾아 중개를 맡겼다. 담당자가 보낸 것이 아니라 거둘 수 없다. */
+            by_member: boolean;
             card: null | components["schemas"]["DealListingCard"];
+            /** @description 파는 분이 중개법인의 연락을 받지 않는다. 번호도 대화도 막히고, 회원이 직접 연락할 수만 있다. */
+            direct_only: boolean;
             /**
              * Format: uuid
              * @description 매물.
@@ -3230,7 +3348,7 @@ export interface components {
             sent: boolean;
             /**
              * Format: date-time
-             * @description 보낸 때.
+             * @description 보냈거나 맡긴 때.
              */
             sent_at: string;
         };
@@ -3261,7 +3379,7 @@ export interface components {
              * @description 회원이 본 요율: 거래금액의 몇 퍼센트인가.
              */
             fee_percent: number;
-            /** @description 보낸 매물들, 새로 보낸 것부터. */
+            /** @description 보낸 매물과 회원이 중개를 맡긴 매물들, 새것부터. */
             listings: components["schemas"]["StaffDealListing"][];
             /**
              * Format: uuid
@@ -3671,7 +3789,10 @@ export type $defs = Record<string, never>;
 export interface operations {
     dealNotice: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 중개를 맡기려는 직거래 매물. 있으면 `direct_only` 가 그 매물의 것이다. */
+                listing_id?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4001,6 +4122,82 @@ export interface operations {
             };
         };
     };
+    myBrokerageContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 받는지. 사업자에 소속되지 않았으면 `refused` 는 false 다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerageContact"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    changeBrokerageContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewBrokerageContact"];
+            };
+        };
+        responses: {
+            /** @description 고친 뒤. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BrokerageContact"];
+                };
+            };
+            /** @description 영업 중인 사업자에 소속되지 않았다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 아직 의뢰를 받는 중개법인이 없다(`deals_unready`). */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     myClaims: {
         parameters: {
             query?: never;
@@ -4264,6 +4461,8 @@ export interface operations {
     myConversations: {
         parameters: {
             query?: {
+                /** @description 이 매물의 것만. 없으면 모두. */
+                listing_id?: string;
                 /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
                 page_size?: number;
                 /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
@@ -4779,7 +4978,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 같은 열쇠로 이미 만든 의뢰. */
+            /** @description 같은 열쇠로 이미 만든 의뢰, 또는 매물을 더한 열린 의뢰. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -4811,14 +5010,21 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 요율이나 문구가 바뀌었다(`notice_changed`). `GET /v1/deal-notice` 를 다시 읽어 보인다. */
+            /** @description 맡기려는 매물이 지금 볼 수 있는 매물이 아니다(`no_such_listing`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 요율이나 문구가 바뀌었거나(`notice_changed`: `GET /v1/deal-notice` 를 다시 읽어 보인다), 나의 매물이거나(`own_listing`), 파는 매물이 아니다(`not_offered`). */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 조건이 맞지 않다. */
+            /** @description 조건이 맞지 않거나, 직거래가 아닌 매물의 중개를 맡겼다. */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -5045,22 +5251,36 @@ export interface operations {
                     "application/json": components["schemas"]["DealRequestDetail"];
                 };
             };
-            /** @description 나의 의뢰가 아니다. */
+            /** @description 중개를 맡기는데 정보를 넘기는 지금 약관에 동의하지 않았거나(`consent_required`) 휴대폰 번호가 없다(`not_verified`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 나의 의뢰가 아니거나, 중개를 맡기는데 이제 볼 수 없는 매물이다(`no_such_listing`). */
             404: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 끝난 의뢰거나(`request_ended`), 지금은 볼 수 없는 매물이다(`not_offered`). */
+            /** @description 끝난 의뢰거나(`request_ended`), 지금은 볼 수 없는 매물이거나(`not_offered`), 중개를 맡기는데 파는 분이 직접 연락만 받거나(`direct_only`) 요율이나 문구가 바뀌었다(`notice_changed`). */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content?: never;
             };
-            /** @description 직거래 매물에는 보러 가겠다고 답할 수 없다. */
+            /** @description 직거래 매물에는 보러 가겠다고 답할 수 없고, 직거래 매물의 중개만 맡길 수 있다. 중개를 맡기면서 `notice_version` 이 없다. `direct` 를 보냈다. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개를 맡기는데 아직 의뢰를 받지 않는다(`deals_unready`). */
+            503: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -6650,6 +6870,45 @@ export interface operations {
             };
         };
     };
+    staffConversation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 대화. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Conversation"];
+                };
+            };
+            /** @description 중개법인의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     staffConversationMessages: {
         parameters: {
             query?: {
@@ -6982,6 +7241,144 @@ export interface operations {
             };
             /** @description 그런 의뢰가 없다. */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffSellerContact: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EntrustedListing"];
+            };
+        };
+        responses: {
+            /** @description 연락처. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DealContact"];
+                };
+            };
+            /** @description 회원이 아직 다시 동의하지 않았다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 의뢰가 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 끝난 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 올린 사람이 중개법인의 연락을 받지 않거나(`direct_only`), 올린 사람이 번호를 넘기는 데 동의하지 않았다(`seller_not_consented`: 화면은 대화로 연락하기를 보인다). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 오늘 볼 수 있는 300명의 연락처를 다 보았다(`too_many_sellers`). 막힌 것도 감사 기록에 남는다. */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffStartSellerConversation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 화면이 글마다 만든 UUID. 같은 값으로 다시 보내면 처음 쓴 글이 온다. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description 의뢰. */
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConversation"];
+            };
+        };
+        responses: {
+            /** @description 보냈다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartedConversation"];
+                };
+            };
+            /** @description `Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`). */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 회원이 아직 다시 동의하지 않았다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그런 의뢰가 없다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 끝난 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 올린 사람이 중개법인의 연락을 받지 않거나(`direct_only`), 나누던 대화가 닫혔거나(`conversation_closed`), 같은 열쇠로 다른 글을 보냈다(`message_differs`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 글이 비었거나 5000자가 넘는다(`message_invalid`). */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
