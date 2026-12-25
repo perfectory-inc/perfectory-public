@@ -15,11 +15,6 @@
     "missing": "찾는 내용이 없어요",
     "again": "다시 시도"
   },
-  "errorPage": {
-    "title": "오류가 발생했어요",
-    "description": "잠시 후 다시 시도해 주세요. 문제가 계속되면 관리자에게 문의해 주세요.",
-    "retry": "다시 시도"
-  },
   "map": {
     "zoning": {
       "families": {

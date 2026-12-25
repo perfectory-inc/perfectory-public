@@ -2,7 +2,8 @@
 
 import { useEffect } from "react";
 
-import { tStatic } from "@/lib/i18n/static";
+// Every page loads this file: the whole of ko.json would come with it.
+import text from "@/lib/i18n/messages/error.ko.json";
 
 export default function GlobalError({
   error,
@@ -15,7 +16,7 @@ export default function GlobalError({
     console.error(error);
   }, [error]);
 
-  const title = tStatic("errorPage.title");
+  const title = text.errorPage.title;
 
   return (
     <html lang="ko">
@@ -39,7 +40,7 @@ export default function GlobalError({
         >
           <h1 style={{ fontSize: "24px", fontWeight: 700, margin: 0 }}>{title}</h1>
           <p style={{ color: "#525252", lineHeight: 1.6, margin: 0 }}>
-            {tStatic("errorPage.description")}
+            {text.errorPage.description}
           </p>
           <button
             onClick={retry}
@@ -56,7 +57,7 @@ export default function GlobalError({
             }}
             type="button"
           >
-            {tStatic("errorPage.retry")}
+            {text.errorPage.retry}
           </button>
         </main>
       </body>
