@@ -17,9 +17,11 @@ enum Segment {
     AccountId,
     /// The id Amazon SES gives a mail it receives: letters, digits and hyphens.
     MailId,
+    /// A message's place in its conversation.
+    Number,
 }
 
-use Segment::{AccountId, LaneId, Literal, MailId, OneOf, Uuid};
+use Segment::{AccountId, LaneId, Literal, MailId, Number, OneOf, Uuid};
 
 /// The relayed Foundation routes: the steward API and read-only status views.
 const ROUTES: &[(Method, &[Segment])] = &[
@@ -297,6 +299,27 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             OneOf(&["messages", "read"]),
         ],
     ),
+    // A photo of one, and a message its own writer takes back.
+    (
+        Method::GET,
+        &[
+            Literal("staff"),
+            Literal("conversations"),
+            Uuid,
+            Literal("photos"),
+            Uuid,
+        ],
+    ),
+    (
+        Method::DELETE,
+        &[
+            Literal("staff"),
+            Literal("conversations"),
+            Uuid,
+            Literal("messages"),
+            Number,
+        ],
+    ),
     // Messages that members reported: the list, one with what was written around it and its photos, and the decision.
     (
         Method::GET,
@@ -400,6 +423,10 @@ fn is_mail_id(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
+fn is_number(value: &str) -> bool {
+    (1..=10).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit())
+}
+
 fn matches(routes: &[(Method, &[Segment])], method: &Method, path: &str) -> bool {
     let parts: Vec<&str> = path.split('/').collect();
     routes.iter().any(|(m, segments)| {
@@ -414,6 +441,7 @@ fn matches(routes: &[(Method, &[Segment])], method: &Method, path: &str) -> bool
                     AccountId => is_account_id(part),
                     LaneId => is_lane_id(part),
                     MailId => is_mail_id(part),
+                    Number => is_number(part),
                     OneOf(options) => options.contains(part),
                 })
     })
@@ -643,6 +671,16 @@ mod tests {
             );
         }
         assert!(!member_allowed(&Method::POST, &format!("{talk}/close")));
+        assert!(member_allowed(
+            &Method::DELETE,
+            &format!("{talk}/messages/12")
+        ));
+        for rest in ["", "/messages", "/messages/", "/messages/x"] {
+            assert!(
+                !member_allowed(&Method::DELETE, &format!("{talk}{rest}")),
+                "{rest}"
+            );
+        }
         assert!(
             !member_allowed(&Method::POST, "staff/members/not-a-uuid/memberships"),
             "a staff route takes a member id alone"
