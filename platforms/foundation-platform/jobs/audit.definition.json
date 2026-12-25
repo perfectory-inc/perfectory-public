@@ -33,7 +33,7 @@
       "title": "더니어 감사 기록 화면",
       "description": "더니어 #/audit: 계정별·대상별·시간별 감사 기록과 JSONL·CSV 내보내기.",
       "evidence_refs": [
-        "consoles/dawneer/web/src/pages/AuditPage.tsx"
+        "consoles/dawneer/web/src/screens/AuditPage.tsx"
       ],
       "surface_kind": "staff_console"
     },

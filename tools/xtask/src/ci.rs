@@ -46,7 +46,7 @@ fn install_cargo_deny(root: &Path) -> Result<(), String> {
 
 /// What `cargo-deny check` judges in an area's CI, in every event: everything but advisories. An
 /// advisory published today changes no commit; judged here it turned main's push runs red and the
-/// host refused every deploy (2026-12-01, RUSTSEC-2026-0620 in consoles/dawneer).
+/// host refused every deploy (2026-12-01, RUSTSEC-2026-0620).
 const SECTIONS: [&str; 3] = ["bans", "licenses", "sources"];
 
 fn cargo_deny(root: &Path, workspace: &str, rest: &[String]) -> Result<(), String> {

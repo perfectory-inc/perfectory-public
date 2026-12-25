@@ -502,7 +502,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     services:
-      # What packages/web-session keeps its sessions in while it is tested.
+      # What the sign-in's and the sessions' tests keep them in (packages/web-session, the console's src/server).
       postgres:
         image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
         env:
@@ -514,20 +514,13 @@ jobs:
           --health-timeout 3s
           --health-retries 10
     env:
+      DATABASE_URL: postgres://postgres:web-session-ci@localhost:5432/postgres
+      NEXT_TELEMETRY_DISABLED: "1"
       PNPM_AREA: dawneer
       PNPM_LOCK: pnpm-lock.yaml
     steps:
       - *checkout
       - *generate
-      - *pinned
-      - name: Set up Rust
-        uses: ./.github/actions/rust-setup
-        with:
-          workspaces: |
-            consoles/dawneer
-            tools/xtask
-          shared-key: dawneer-dependencies
-          save: main
       - *pnpm
       - *node
       - *pnpm-store
@@ -536,13 +529,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Lint, typecheck and test what the webs share
         run: for script in lint typecheck test; do pnpm -r --filter "./packages/*" run "$script"; done
-        env:
-          DATABASE_URL: postgres://postgres:web-session-ci@localhost:5432/postgres
-      - name: Verify (fmt, clippy, test)
-        run: cargo xtask verify dawneer --affected
-      - *cargo-deny
-      - name: cargo-deny
-        run: cargo xtask ci cargo-deny consoles/dawneer --locked
+      - name: The console's lint, types, API types, tests and build
+        run: for script in lint typecheck api:check test build; do pnpm -C consoles/dawneer/web run "$script"; done
       - *pnpm-save
 
   # A worker branch's push plans every stack with the plan role, which trusts only such a push (contract

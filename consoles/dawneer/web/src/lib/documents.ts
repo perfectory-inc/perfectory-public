@@ -118,7 +118,7 @@ export type DocumentFilter = {
 	[name in (typeof FILTERS)[number]]?: string | undefined;
 };
 
-/** The list's filter in its address (`#/documents?…`), so a link opens it and the browser's 뒤로 returns to it. */
+/** The list's filter in its address (`/documents?…`), so a link opens it and the browser's 뒤로 returns to it. */
 export function documentFilter(query: string): DocumentFilter {
 	const params = new URLSearchParams(query);
 	return Object.fromEntries(

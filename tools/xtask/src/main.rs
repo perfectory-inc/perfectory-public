@@ -307,7 +307,7 @@ const AREAS: &[Area] = &[
             ],
         }],
     },
-    // The harness itself. Five Cargo workspaces exist in this repository and this
+    // The harness itself. Of this repository's Cargo workspaces this
     // was the one no area declared, so `verify` never entered it and its ten unit
     // tests ran nowhere — among them the tests proving that a lane which selects
     // zero tests is a failure, and that the libtest summary parser reads what
@@ -318,20 +318,6 @@ const AREAS: &[Area] = &[
     // retriggered no area CI, fixed in the workflows' paths.
     // That made the workflows *rerun* on an xtask change; it did not make any of
     // them *test* xtask. A path filter is not coverage.
-    // The staff console: a pure-Rust BFF with no backend-gated tests —
-    // its sign-in suite brings its own fake issuer and fake Foundation — and the screens, whose API
-    // types must equal the committed Foundation OpenAPI document (`api:check`).
-    Area {
-        slug: "dawneer",
-        dir: "consoles/dawneer",
-        python_tests: &[],
-        node_tests: &[NodeTests {
-            dir: "web",
-            scripts: &["lint", "typecheck", "test", "build", "api:check"],
-            test_script: "test",
-        }],
-        live_lanes: &[],
-    },
     Area {
         slug: "tooling",
         dir: "tools/xtask",

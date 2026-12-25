@@ -1,4 +1,5 @@
 import { Button, Text } from "@perfectory/ui";
+import Link from "next/link";
 import type { ReactNode } from "react";
 import "./frame.css";
 
@@ -21,14 +22,15 @@ export function Frame({
     <>
       <header className="frame__bar">
         <div className="frame__row">
-          <a href="#/" className="frame__home">
+          <Link href="/" prefetch={false} className="frame__home">
             더니어
-          </a>
+          </Link>
           <nav className="frame__menu" aria-label="메뉴">
+            {/* Nothing is fetched ahead: each page is made on the server for its request, and every screen would ask for all of them. */}
             {menu.map(({ href, label, current }) => (
-              <a key={href} href={href} aria-current={current ? "page" : undefined} ref={current ? intoView : null} className="frame__link">
+              <Link key={href} href={href} prefetch={false} aria-current={current ? "page" : undefined} ref={current ? intoView : null} className="frame__link">
                 {label}
-              </a>
+              </Link>
             ))}
           </nav>
           <div className="frame__who">

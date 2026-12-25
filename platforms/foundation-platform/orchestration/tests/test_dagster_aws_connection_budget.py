@@ -76,7 +76,7 @@ class EveryLoginInOneBudget(unittest.TestCase):
         pinned = {
             "staff_identity_api": (r"\.max_connections\((\d+)\)\s*\.connect_lazy", "identity",
                                    "services/identity-api/src/state.rs"),
-            "staff_dawneer": (r"\.max_connections\((\d+)\)", "dawneer", "server/src/main.rs"),
+            "staff_dawneer": (r"new Pool\([^)]*max: (\d+)", "dawneer", "web/src/server/staff.ts"),
             "member_api": (r"PgPoolOptions::new\(\)\s*(?://[^\n]*\s*)?\.max_connections\((\d+)\)", "foundation",
                            "services/foundation-member-api/src/lib.rs"),
         }

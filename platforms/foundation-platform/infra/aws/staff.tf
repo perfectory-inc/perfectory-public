@@ -232,13 +232,17 @@ resource "aws_ecs_task_definition" "staff" {
       logConfiguration = local.staff_logs
     },
     {
-      # the settings the data host's console ran with until W130e. Its image has no probe of its own; it reads the issuer's discovery document
-      # when it starts and stops without it, so a running console has its issuer and its database.
+      # Next's server for the console's pages and its relay. It reads its settings and its tables when it starts, and stops
+      # without them.
       name      = "console"
       image     = var.console_image
       essential = true
+      # Past it this container alone starts again, not the API beside it. Node keeps its heap under half of it.
+      memory = 256
       environment = [
-        { name = "DAWNEER_BIND", value = "127.0.0.1:${local.staff_service.console_port}" },
+        { name = "HOSTNAME", value = "127.0.0.1" },
+        { name = "PORT", value = tostring(local.staff_service.console_port) },
+        { name = "NODE_OPTIONS", value = "--max-old-space-size=128" },
         { name = "DAWNEER_PUBLIC_BASE_URL", value = local.staff.public_base_url },
         { name = "DAWNEER_ZITADEL_ISSUER_URL", value = "${local.identity_issuer.scheme}://${local.identity_issuer.host}" },
         { name = "DAWNEER_ZITADEL_INTERNAL_URL", value = local.identity_internal_url },
@@ -250,8 +254,8 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "DAWNEER_DOCUMENT_PHOTO_ORIGIN", value = local.member_documents_origin },
         # A listing's own page is on the member site.
         { name = "DAWNEER_GONGZZANG_BASE_URL", value = regex("^https://[^/]+", local.gongzzang_callback) },
-        { name = "DAWNEER_DATABASE_URL", value = "postgres://${local.staff.session_username}@${local.staff_database}?sslmode=require&application_name=dawneer" },
-        { name = "RUST_LOG", value = local.contract.logs.level },
+        # node-postgres with libpq's meaning of require (encrypted, the server's certificate not checked).
+        { name = "DAWNEER_DATABASE_URL", value = "postgres://${local.staff.session_username}@${local.staff_database}?sslmode=require&uselibpqcompat=true&application_name=dawneer" },
       ]
       secrets = [
         { name = "PGPASSWORD", valueFrom = "${data.aws_secretsmanager_secret.foundation_staff.arn}:session_password::" },
@@ -262,6 +266,7 @@ resource "aws_ecs_task_definition" "staff" {
       ]
       dependsOn        = [{ containerName = "api", condition = "HEALTHY" }]
       linuxParameters  = { initProcessEnabled = true }
+      healthCheck      = merge(local.health_check, { command = local.health_commands["console"], startPeriod = 30 })
       logConfiguration = local.staff_logs
     },
     ], local.staff_cutover ? [
@@ -274,8 +279,8 @@ resource "aws_ecs_task_definition" "staff" {
       command     = ["tunnel", "--no-autoupdate", "run"]
       environment = local.tunnel_environment
       secrets     = [{ name = "TUNNEL_TOKEN", valueFrom = data.aws_secretsmanager_secret.staff_tunnel.arn }]
-      # After the console it serves, which starts once the API is healthy: so ECS stops the tunnel first, then the console.
-      dependsOn        = [{ containerName = "console", condition = "START" }]
+      # After the console it serves: ECS stops the tunnel first, then the console.
+      dependsOn        = [{ containerName = "console", condition = "HEALTHY" }]
       healthCheck      = merge(local.health_check, { command = ["CMD", "/usr/local/bin/cloudflared", "tunnel", "--metrics", local.tunnel_metrics, "ready"], startPeriod = 30 })
       logConfiguration = local.staff_logs
     },

@@ -86,7 +86,7 @@ bash "$root/scripts/ci/docker-pull.sh" --compose --project-name e2e --file "$her
 until compose build db; do ((++tries < 4)); sleep 10; done  # its packages come from the network
 compose up --detach --wait db
 compose up --detach aws edge
-cat "$base"/{role-password,foundation-bootstrap}.sql | sql "$DB_ADMIN" postgres --set db_name=foundation
+cat "$base"/{role-password,foundation-bootstrap}.sql "$root/packages/web-session/session.sql" | sql "$DB_ADMIN" postgres --set db_name=foundation
 cat "$base"/{role-password,identity-bootstrap}.sql | sql "$DB_ADMIN" postgres
 cat "$base/role-password.sql" "$aws/gongzzang-bootstrap.sql" | sql "$DB_ADMIN" postgres --set db_name="$GONGZZANG_DB"
 

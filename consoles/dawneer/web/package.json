@@ -11,8 +11,8 @@
   },
   "scripts": {
     "lint": "biome lint . && knip",
-    "build": "tsc --noEmit && vite build",
-    "typecheck": "tsc --noEmit",
+    "build": "next build",
+    "typecheck": "next typegen && tsc --noEmit",
     "test": "vitest run",
     "api:generate": "openapi-typescript ../../../platforms/foundation-platform/generated/openapi/lineage-review.v1.json -o src/api/foundation.d.ts && openapi-typescript ../../../platforms/foundation-platform/generated/openapi/catalog.v1.json -o src/api/catalog.d.ts && openapi-typescript ../../../platforms/foundation-platform/generated/openapi/data-catalog.v1.json -o src/api/data-catalog.d.ts && openapi-typescript ../../../platforms/foundation-platform/generated/openapi/listing.v1.json -o src/api/listing.d.ts && openapi-typescript ../../../platforms/foundation-platform/generated/openapi/member.v1.json -o src/api/member.d.ts && openapi-typescript ../../../platforms/foundation-platform/generated/openapi/data.v1.json -o src/api/data.d.ts && openapi-typescript ../../../platforms/identity-platform/generated/openapi/identity.v1.json -o src/api/identity.d.ts",
     "api:check": "node scripts/check-api-types.mjs"
@@ -20,24 +20,28 @@
   "dependencies": {
     "@perfectory/korean": "workspace:*",
     "@perfectory/ui": "workspace:*",
+    "@perfectory/web-session": "workspace:*",
     "@tanstack/react-query": "^5.102.8",
     "es-toolkit": "^1.52.0",
+    "next": "16.4.6",
+    "pg": "^8.23.1",
     "react": "19.2.8",
-    "react-dom": "19.2.8"
+    "react-dom": "19.2.8",
+    "zod": "^4.6.6"
   },
   "devDependencies": {
     "@biomejs/biome": "2.5.12",
     "@react-aria/optimize-locales-plugin": "2.1.1",
     "@testing-library/react": "^16.3.0",
     "@testing-library/user-event": "^14.6.1",
+    "@types/node": "^24.0.0",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
-    "@vitejs/plugin-react": "^6.1.1",
     "happy-dom": "^21.0.0",
     "knip": "^6.57.0",
     "openapi-typescript": "^7.13.0",
     "typescript": "5.9.3",
-    "vite": "8.4.4",
     "vitest": "5.0.5"
   }
 }

@@ -14,9 +14,9 @@
 | 바꾼 곳 | 명령 |
 |---|---|
 | 어디든 (push 전) | `python scripts/ci/verify_change.py` — 생성물, 저장소 전체 검사, 바뀐 크레이트 하나 clippy, 바뀐 시험 |
-| Rust 영역 전체 | `cargo xtask verify <foundation\|identity\|dawneer\|tooling>` (CI 가 돌린다) |
+| Rust 영역 전체 | `cargo xtask verify <foundation\|identity\|tooling>` (CI 가 돌린다) |
 | `products/gongzzang` 웹 | `pnpm -C products/gongzzang lint && pnpm -C products/gongzzang typecheck && pnpm -C products/gongzzang test` |
-| `consoles/dawneer/web` | `pnpm -C consoles/dawneer/web lint && pnpm -C consoles/dawneer/web test` |
+| `consoles/dawneer/web` | `pnpm -C consoles/dawneer/web lint && pnpm -C consoles/dawneer/web typecheck && pnpm -C consoles/dawneer/web test` |
 | 마크다운 링크 | `cargo xtask docs` |
 | 저장소 전체 검사 | `python scripts/ci/aqua.py exec -- lefthook run checks` — CI 와 같은 목록(`lefthook.yml` 의 `checks`). 규칙은 각 도구의 규칙 파일에 있고, 막히면 코드를 고친다 |
 
