@@ -389,6 +389,25 @@ mod tests {
                 ("9999900002".to_owned(), Registered::NoMatch),
             ]))
         );
+        // A suspended and a closed business were not asked live: the public specification's fields and codes (1.1.0, read
+        // 2026-12-26).
+        let documented = |number: &str, name: &str, code: &str, ended: &str| {
+            json!({
+                "b_no": number, "b_stt": name, "b_stt_cd": code, "tax_type": "부가가치세 일반과세자",
+                "tax_type_cd": "01", "end_dt": ended, "utcc_yn": "N", "tax_type_change_dt": "",
+                "invoice_apply_dt": "", "rbf_tax_type": "해당없음", "rbf_tax_type_cd": "99"
+            })
+        };
+        let stopped = json!({ "request_cnt": 2, "match_cnt": 2, "status_code": "OK", "data": [
+            documented("9999900003", "휴업자", "02", ""), documented("9999900004", "폐업자", "03", "20000101"),
+        ] });
+        assert_eq!(
+            standings(&stopped).ok(),
+            Some(BTreeMap::from([
+                ("9999900003".to_owned(), Registered::Suspended),
+                ("9999900004".to_owned(), Registered::Closed),
+            ]))
+        );
         let asked = json!({
             "b_no": "9999900001", "start_dt": "20000101", "p_nm": "합성 대표", "p_nm2": "", "b_nm": "", "corp_no": "",
             "b_type": "", "b_sector": "", "b_adr": ""
