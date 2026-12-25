@@ -12,6 +12,7 @@ import { DealSendPage } from "./pages/DealSendPage";
 import { DealsPage } from "./pages/DealsPage";
 import { DocumentListPage, DocumentPage } from "./pages/DocumentPages";
 import { FlowPage } from "./pages/FlowPage";
+import { HeldPage } from "./pages/HeldPage";
 import { InquiriesPage } from "./pages/InquiryPages";
 import { ListingReviewItemPage } from "./pages/ListingReviewItemPage";
 import { ListingReviewListPage } from "./pages/ListingReviewListPage";
@@ -136,6 +137,8 @@ export function App() {
           <DealPage key={page.requestId} client={client} requestId={page.requestId} me={current} />
         ) : page.page === "deal-send" ? (
           <DealSendPage key={page.requestId} client={client} requestId={page.requestId} me={current} />
+        ) : page.page === "held" ? (
+          <HeldPage client={client} me={current} />
         ) : page.page === "talks" ? (
           <TalksPage client={client} me={current} />
         ) : page.page === "talk" ? (

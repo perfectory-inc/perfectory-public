@@ -335,6 +335,21 @@
 			"method": "POST",
 			"api": "member",
 			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/read"
+		},
+		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/listings-under-contract"
+		},
+		{
+			"method": "POST",
+			"api": "listing",
+			"path": "staff/listings/00000000-0000-5000-8000-000000000001/entrust"
+		},
+		{
+			"method": "POST",
+			"api": "listing",
+			"path": "staff/listings/00000000-0000-5000-8000-000000000001/release"
 		}
 	]
 }

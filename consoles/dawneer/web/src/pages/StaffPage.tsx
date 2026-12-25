@@ -260,7 +260,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
         onClose={() => setInviting(false)}
         act={act}
         onDone={({ account, invite_link, invite_expires_at }) =>
-          show({ for: "invite", who: person(account), link: invite_link, until: invite_expires_at })
+          show({ for: "invite", who: person(account), link: invite_link ?? null, until: invite_expires_at ?? null })
         }
       />
       {shown && <OnceLink {...shown} open={showing} onClose={() => setShowing(false)} />}
