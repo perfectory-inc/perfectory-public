@@ -29,10 +29,12 @@ use crate::{
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "1";
+pub const CODE_VERSION: &str = "2";
 
 /// The gate that holds a table whose units only gain records to them.
 pub const HISTORY_GATE: &str = "silver_history_shrink";
+mod fold;
+pub use fold::{fold, TIMES_COLUMN};
 mod past_years;
 pub use past_years::{PastYears, PAST_YEARS_GATE};
 const COMPARE_SQL: &str = include_str!("release_compare_stage/compare.sql");
@@ -221,6 +223,24 @@ pub struct BucketChanges {
     pub changed_keys: u64,
     /// Keys with current rows and none in the release: one removal marker each.
     pub removed_keys: u64,
+    /// Of the changed keys, those with fewer rows than their current ones: a table that still holds
+    /// equal rows loses them once, on the first release folded.
+    pub fewer_row_keys: u64,
+}
+
+/// One number for a row's `columns`. Null-ness is hashed apart from the value, so a null and an
+/// empty string differ.
+fn fingerprint<C: AsRef<str>>(columns: &[C]) -> String {
+    let names: Vec<&str> = columns.iter().map(AsRef::as_ref).collect();
+    format!(
+        "hash({}, {})",
+        names
+            .iter()
+            .map(|column| format!("{column} IS NULL"))
+            .collect::<Vec<_>>()
+            .join(", "),
+        names.join(", ")
+    )
 }
 
 /// `compare.sql` for one bucket: `release` and `main` are relations of the table's columns
@@ -287,16 +307,7 @@ pub fn render(
             .collect::<Vec<_>>()
             .join(", ")
     };
-    // Null-ness hashed apart from the value, so a null and an empty string differ.
-    let fingerprint = format!(
-        "hash({}, {})",
-        rule.content
-            .iter()
-            .map(|column| format!("{column} IS NULL"))
-            .collect::<Vec<_>>()
-            .join(", "),
-        rule.content.join(", ")
-    );
+    let fingerprint = fingerprint(&rule.content);
     let mut narrow: Vec<&str> = Vec::new();
     for column in rule
         .key
@@ -427,14 +438,24 @@ pub fn compare_bucket(
             contract.table_name
         )
     })?;
-    let (changed, removed): (i64, i64) = stage.connection().query_row(
-        "SELECT (SELECT count(*) FROM rc_changed), (SELECT count(*) FROM rc_removed)",
+    let same = rule
+        .key
+        .iter()
+        .map(|key| format!("s.{key} IS NOT DISTINCT FROM c.{key}"))
+        .collect::<Vec<_>>()
+        .join(" AND ");
+    let (changed, removed, fewer): (i64, i64, i64) = stage.connection().query_row(
+        &format!(
+            "SELECT (SELECT count(*) FROM rc_changed), (SELECT count(*) FROM rc_removed), \
+             (SELECT count(*) FROM rc_staged s JOIN rc_current c ON {same} WHERE s.rc_n < c.rc_n)"
+        ),
         [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?;
     Ok(BucketChanges {
         changed_keys: u64::try_from(changed)?,
         removed_keys: u64::try_from(removed)?,
+        fewer_row_keys: u64::try_from(fewer)?,
     })
 }
 

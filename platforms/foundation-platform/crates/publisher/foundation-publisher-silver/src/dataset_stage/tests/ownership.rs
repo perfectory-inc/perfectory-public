@@ -26,7 +26,7 @@ fn folder() -> anyhow::Result<&'static DatasetStage> {
 const OWNER_PAGE_BOUND: u32 = 100;
 
 /// One owner row: (pnu, 집합건물일련번호, 공유인일련번호, 소유구분코드, 소유구분명, 변동일자, 공유인수,
-/// release, ingested, `row_state`).
+/// release, ingested, `row_state`, how many times the source holds it).
 struct Row {
     pnu: &'static str,
     serial: Option<&'static str>,
@@ -38,6 +38,7 @@ struct Row {
     release: &'static str,
     ingested: &'static str,
     state: Option<&'static str>,
+    times: Option<i32>,
 }
 
 fn text(value: Option<&str>) -> String {
@@ -49,7 +50,7 @@ impl Row {
         format!(
             "('{pnu}', {serial}, '202610', {code}, {name}, '1', '거주', NULL, NULL, '03', '매매', \
              '{changed}', {count}, '20261001', '{co_owner}', 'r-{co_owner}', '{release}', \
-             TIMESTAMP '{ingested}', {state})",
+             TIMESTAMP '{ingested}', {state}, {times})",
             pnu = self.pnu,
             serial = text(self.serial),
             code = text(self.kind_code),
@@ -60,6 +61,9 @@ impl Row {
             release = self.release,
             ingested = self.ingested,
             state = text(self.state),
+            times = self
+                .times
+                .map_or_else(|| "NULL".to_owned(), |times| times.to_string()),
         )
     }
 }
@@ -76,6 +80,7 @@ fn row(pnu: &'static str, serial: Option<&'static str>, co_owner: &str) -> Row {
         release: "release-209902",
         ingested: "2099-02-01",
         state: None,
+        times: None,
     }
 }
 
@@ -95,7 +100,8 @@ fn load(connection: &Connection, rows: &[Row]) -> anyhow::Result<()> {
            state_agency_kind_name VARCHAR, ownership_change_reason_code VARCHAR, \
            ownership_change_reason VARCHAR, ownership_changed_on VARCHAR, co_owner_count INTEGER, \
            data_reference_date VARCHAR, co_owner_serial_no VARCHAR, source_record_id VARCHAR, \
-           source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR); \
+           source_snapshot_id VARCHAR, ingested_at_utc TIMESTAMP, row_state VARCHAR, \
+           source_row_count INTEGER); \
          INSERT INTO silver_land_ownership VALUES {};",
         rows.iter().map(Row::values).collect::<Vec<_>>().join(", ")
     ))?;
@@ -261,6 +267,45 @@ fn unit_owners_are_counted_most_first_and_a_null_name_first_among_equals() -> an
     Ok(())
 }
 
+/// Silver folds equal rows into one and says how many they were: each of them is an owner still.
+#[test]
+fn a_row_the_source_holds_twice_is_two_owners_in_the_list_and_in_every_count() -> anyhow::Result<()>
+{
+    let connection = Connection::open_in_memory()?;
+    load(
+        &connection,
+        &[
+            Row {
+                times: Some(2),
+                ..row(FACTORY, None, "000001")
+            },
+            row(FACTORY, None, "000002"),
+            Row {
+                times: Some(3),
+                ..row(FACTORY, Some("0001"), "000001")
+            },
+        ],
+    )?;
+    crate::kind_versions_stage::read_for_test(folder()?, &connection, EDITION, "")?;
+    let rows = build_all(&connection)?;
+    let twice = owner("000001", Some("01"), "20200101", 1);
+    assert_eq!(
+        rows[0].1,
+        document(
+            &[
+                twice.clone(),
+                twice,
+                owner("000002", Some("01"), "20200101", 1)
+            ],
+            3,
+            "{\"ownership_kind_name\":\"개인\",\"count\":3}",
+            "20200101",
+        )
+    );
+    assert_eq!(rows[0].2, 3);
+    Ok(())
+}
+
 #[test]
 fn a_parcel_past_the_bound_keeps_the_first_owners_and_counts_all() -> anyhow::Result<()> {
     let connection = Connection::open_in_memory()?;
@@ -415,7 +460,8 @@ fn the_largest_sigungu_builds_inside_a_gibibyte() -> anyhow::Result<()> {
              CAST(NULL AS VARCHAR) AS state_agency_kind_code, \
              CAST(NULL AS VARCHAR) AS state_agency_kind_name, \
              '03' AS ownership_change_reason_code, '매매' AS ownership_change_reason, \
-             '20200101' AS ownership_changed_on, {OWNERS_A_PARCEL} AS co_owner_count \
+             '20200101' AS ownership_changed_on, {OWNERS_A_PARCEL} AS co_owner_count, \
+             CAST(NULL AS INTEGER) AS source_row_count \
            FROM served s, range({OWNERS_A_PARCEL}) o(owner);"
     ))?;
     folder()?.create_built(&connection)?;

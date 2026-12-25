@@ -1,7 +1,13 @@
 -- 필지마다 소유 문서 하나: 땅의 소유자는 100명까지 싣고 모두 센다. 집합건물 각 호의 소유자는 소유구분마다 수만 싣는다.
-WITH marked AS (
+WITH each_owner AS (
+  -- 원천에 여러 번 나온 줄은 그 수만큼의 사람이다.
+  FROM owners
+  UNION ALL
+  SELECT owners.* FROM owners, unnest(range(source_row_count - 1)) WHERE source_row_count > 1
+),
+marked AS (
   -- 집합건물 일련번호가 비었거나 0뿐이면 땅의 소유자다.
-  SELECT *, coalesce(regexp_matches(collective_building_serial_no, '^0*$'), true) AS of_land FROM owners
+  SELECT *, coalesce(regexp_matches(collective_building_serial_no, '^0*$'), true) AS of_land FROM each_owner
 ),
 land AS (
   SELECT pnu, count(*) AS owner_total, list({

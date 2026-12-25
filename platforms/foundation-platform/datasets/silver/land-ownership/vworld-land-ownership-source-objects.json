@@ -42,7 +42,8 @@
         "ownership_change_reason",
         "ownership_changed_on",
         "co_owner_count",
-        "source_sigungu_code"
+        "source_sigungu_code",
+        "source_row_count"
       ],
       "bucket_prefix_length": 2
     }
