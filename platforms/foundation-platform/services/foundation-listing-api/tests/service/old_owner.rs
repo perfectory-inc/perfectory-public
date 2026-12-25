@@ -28,11 +28,14 @@ async fn old_listing(pool: &PgPool) -> TestResult<Uuid> {
 
 /// A member the import made for an old user.
 async fn imported(stage: &Stage) -> TestResult<Uuid> {
-    let member = stage.member().await?;
-    sqlx::query("INSERT INTO member.gongzzang_import (gongzzang_user_id, member_id) VALUES (gen_random_uuid(), $1)")
-        .bind(member)
-        .execute(&stage.admin)
-        .await?;
+    let member = Uuid::now_v7();
+    for sql in [
+        "INSERT INTO member.member (member_id, zitadel_sub) VALUES ($1, $1::text)",
+        "INSERT INTO member.gongzzang_import (gongzzang_user_id, member_id) VALUES (gen_random_uuid(), $1)",
+        "INSERT INTO member.member_version (member_id, version, kind) VALUES ($1, 1, 'person')",
+    ] {
+        sqlx::query(sql).bind(member).execute(&stage.admin).await?;
+    }
     Ok(member)
 }
 

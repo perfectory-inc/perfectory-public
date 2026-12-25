@@ -453,10 +453,12 @@ async fn a_listing_is_found_by_its_fields_and_its_lands_values_in_the_list_and_o
         let far = stage.get(As::Guest, "/v1/listings/tiles/5/27/12").await?;
         assert_eq!((far.status, far.bytes.is_empty()), (StatusCode::OK, false));
         assert!(!named(&far.bytes, cheap) && !named(&far.bytes, dear));
-        assert!(!far.bytes.windows(9).any(|bytes| bytes == b"deal_type"), "it is no one listing's");
+        // A tile names its every column; what a listing is, `land`, is a value.
+        let says = |tile: &[u8], value: &[u8]| tile.windows(value.len()).any(|bytes| bytes == value);
+        assert!(!says(&far.bytes, b"land"), "it is no one listing's");
         // Close by, a parcel's point tells the price of the newest there.
         let near = stage.get(As::Guest, "/v1/listings/tiles/14/13977/6426").await?;
-        assert!(near.bytes.windows(14).any(|bytes| bytes == b"sale_price_krw"));
+        assert!(says(&near.bytes, b"land") && says(&near.bytes, &100_f64.to_le_bytes()));
         let filter = in_a_query(&compare("<=", "sale_price_krw", json!(100)));
         let one = stage.get(As::Guest, &format!("/v1/listings/tiles/5/27/12?filter={filter}")).await?;
         assert!(named(&one.bytes, cheap) && !named(&one.bytes, dear));

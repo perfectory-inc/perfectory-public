@@ -179,14 +179,15 @@ async fn erasure_lets_an_organization_have_a_members_listings_and_ends_those_of_
         let pool = login(&stage.admin, ERASER).await?;
         let contract = Contract::load()?;
         let (leaving, staying) = (stage.member().await?, stage.member().await?);
+        let (agent, chief) = (stage.member().await?, stage.member().await?);
         let firm = stage.business(&[leaving, staying]).await?;
-        let office = stage.office(&[(leaving, "broker"), (staying, "representative")]).await?;
+        let office = stage.office(&[(agent, "broker"), (chief, "representative")]).await?;
         let draft = stage.draft(leaving, firm, &land()).await?;
         let shown = stage.shown(leaving, firm, &land()).await?;
         let sold = stage.shown(leaving, firm, &land()).await?;
         stage.step(leaving, sold, "close", Some(&json!({ "reason": "sold" }))).await?.ok()?;
         let others = stage.draft(staying, firm, &land()).await?;
-        let offices = stage.shown(leaving, office, &land()).await?;
+        let offices = stage.shown(agent, office, &land()).await?;
         // One from before anyone said whose it is.
         let old = stage.shown(leaving, firm, &land()).await?;
         for table in ["listing", "listing_version"] {
@@ -199,8 +200,8 @@ async fn erasure_lets_an_organization_have_a_members_listings_and_ends_those_of_
         let older = format!("{}#older", contract.id);
         sqlx::query("UPDATE listing.listing_version SET contract = $1").bind(&older).execute(&stage.admin).await?;
 
-        let first = Erased { owners: 1, listings_closed: 1, listings_handed_over: 4, ..Erased::default() };
-        assert_eq!(erase_owners(&pool, &contract, &[leaving, leaving], &keep()).await?, first);
+        let first = Erased { owners: 2, listings_closed: 1, listings_handed_over: 4, ..Erased::default() };
+        assert_eq!(erase_owners(&pool, &contract, &[leaving, agent, leaving], &keep()).await?, first);
         let again = Erased { owners: 1, already_closed: 1, ..Erased::default() };
         assert_eq!(erase_owners(&pool, &contract, &[leaving], &keep()).await?, again);
         for (listing, publication, reason) in [

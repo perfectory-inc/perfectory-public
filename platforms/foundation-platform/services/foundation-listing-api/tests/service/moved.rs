@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::stage::{OTHER_PNU, PNU};
 
-const THE_MOVE: i64 = 20_261_231_200_000;
+const THE_MOVE: i64 = 20_270_101_113_000;
 
 /// A listing, its publication and revision, why it is closed, and the version that is out.
 type Moved = (Uuid, String, String, Option<String>, Option<i32>);

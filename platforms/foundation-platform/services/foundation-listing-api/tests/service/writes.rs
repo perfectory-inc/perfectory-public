@@ -235,7 +235,7 @@ async fn a_new_listing_names_its_organization_says_what_it_must_and_is_made_once
         assert_eq!(listings, 1);
 
         // The same key at another organization of theirs is another ask.
-        let other = stage.business(&[broker]).await?;
+        let other = stage.office(&[(broker, "broker")]).await?;
         let there = format!("/v1/listings?organization_id={other}");
         let elsewhere = stage
             .send(
@@ -456,7 +456,7 @@ async fn without_its_audit_event_no_version_is_kept() -> TestResult {
         let stage = Stage::new(admin).await?;
         let broker = stage.member().await?;
         let office = stage.office(&[(broker, "broker")]).await?;
-        sqlx::query("REVOKE INSERT ON listing.audit_event FROM foundation_listing").execute(&stage.admin).await?;
+        sqlx::query("ALTER TABLE listing.audit_event ADD CONSTRAINT takes_none CHECK (false) NOT VALID").execute(&stage.admin).await?;
         let answer = stage
             .post(As::Member(broker), &format!("/v1/listings?organization_id={office}"), &land())
             .await?;

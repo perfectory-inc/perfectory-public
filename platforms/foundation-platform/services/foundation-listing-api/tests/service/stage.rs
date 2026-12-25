@@ -114,13 +114,7 @@ impl Stage {
     pub async fn new(admin: PgPool) -> TestResult<Self> {
         let pool = login(&admin, LISTING).await?;
         let (issuer, others) = (issuer().await, MockServer::start().await);
-        let roster = sqlx::query_scalar(
-            "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, \
-                 office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load) \
-             VALUES (1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 1, 1, 0, true) RETURNING id",
-        )
-        .fetch_one(&admin)
-        .await?;
+        let roster = roster_load(&admin).await?;
         let app = router(
             &AppState {
                 pool: pool.clone(),
@@ -316,13 +310,25 @@ impl Stage {
         .bind(standing)
         .execute(&self.admin)
         .await?;
+        // The roster keeps what it said: its next load retires the row and adds another.
+        let load = roster_load(&self.admin).await?;
         sqlx::query(
-            "UPDATE member.real_estate_broker_office f \
-                SET status_name = CASE $2 WHEN 'open' THEN '영업중' WHEN 'closed' THEN '폐업' ELSE '휴업' END \
+            "UPDATE member.real_estate_broker_office f SET retired_by_load_id = $2 \
                FROM member.organization o WHERE o.organization_id = $1 AND o.sigungu_code = f.sigungu_code \
-                AND o.registration_number = f.registration_no",
+                AND o.registration_number = f.registration_no AND f.retired_by_load_id IS NULL",
         )
         .bind(organization)
+        .bind(load)
+        .execute(&self.admin)
+        .await?;
+        sqlx::query(
+            "INSERT INTO member.real_estate_broker_office (sigungu_code, registration_no, registration_key, \
+                 office_name, status_code, status_name, loaded_by_load_id) \
+             SELECT sigungu_code, registration_no, registration_key, office_name, status_code, \
+                    CASE $2 WHEN 'open' THEN '영업중' WHEN 'closed' THEN '폐업' ELSE '휴업' END, $1 \
+               FROM member.real_estate_broker_office WHERE retired_by_load_id = $1",
+        )
+        .bind(load)
         .bind(standing)
         .execute(&self.admin)
         .await?;
@@ -510,6 +516,17 @@ impl Stage {
         .fetch_all(&self.admin)
         .await?)
     }
+}
+
+/// The next load of the broker roster.
+async fn roster_load(admin: &PgPool) -> sqlx::Result<i64> {
+    sqlx::query_scalar(
+        "INSERT INTO member.real_estate_broker_lookup_load (office_snapshot_id, member_snapshot_id, \
+             office_watermark, member_watermark, changed_offices, inserted_rows, retired_rows, completes_load) \
+         VALUES (1, 1, '2099-01-01 00:00:00', '2099-01-01 00:00:00', 1, 1, 0, true) RETURNING id",
+    )
+    .fetch_one(admin)
+    .await
 }
 
 /// Who calls, by the stand-in issuer.
