@@ -36,10 +36,10 @@ use crate::duckdb_parquet_stage::with_contract_columns;
 use crate::kind_versions_stage::{
     elapsed, spool_by_sido, ChangeExplanation, KindVersionsStage, RowSet, BASE_SUFFIX,
 };
-use crate::nearby_facilities::{field, inside, store_cell};
+use crate::nearby_facilities::{field, inside};
 pub use crate::nearby_facilities::{
     PointFile, HIGHWAY_FIELDS, HIGHWAY_SOURCE, POINT_FILES, RECORD_BOUND, STORE_COORDINATES,
-    STORE_H3_RING, STORE_SOURCE, UNIVERSITY, UNIVERSITY_SOURCE,
+    STORE_SOURCE, UNIVERSITY, UNIVERSITY_SOURCE,
 };
 use crate::parcel_shape;
 
@@ -68,6 +68,15 @@ pub const STORE_COUNT_FIELD: &str = "commercial_store_count";
 /// parcels a partial run looks up near a moved store.
 const COARSE_DEGREES: f64 = 0.05;
 const FINE_DEGREES: f64 = 0.005;
+
+/// The H3 resolution the stores are counted at.
+///
+/// Resolution 9 cells average 0.105 km² (edge about 174 m, h3geo.org); the parcel's cell and the
+/// two rings around it are 19 cells, about 2.0 km², as much as a circle of about 800 m radius,
+/// centred on the parcel's cell (not on the parcel).
+pub const STORE_H3_RESOLUTION: u8 = 9;
+/// The rings around a parcel's cell whose stores it counts.
+pub const STORE_H3_RING: u8 = 2;
 
 /// What the rules are; part of the build's code version, with the SQL texts.
 pub const RULES_VERSION: &str = "parcel-nearby-duckdb-v2";
@@ -358,6 +367,23 @@ fn define_spheroid(connection: &Connection) -> anyhow::Result<()> {
          extension reads its points in another axis order"
     );
     Ok(())
+}
+
+/// The H3 cell (resolution [`STORE_H3_RESOLUTION`]) of a point, as Sedona's `ST_H3CellIDs` and the
+/// h3 library give it (H3 v4).
+///
+/// H3 is computed in the publisher with h3o (a Rust implementation of the H3 library): `DuckDB`'s
+/// community h3 extension loads only with unsigned extensions allowed, which the release refuses.
+fn cell(lat: f64, lon: f64) -> anyhow::Result<h3o::CellIndex> {
+    let resolution = h3o::Resolution::try_from(STORE_H3_RESOLUTION)?;
+    Ok(h3o::LatLng::new(lat, lon)
+        .with_context(|| format!("({lat}, {lon}) is no point"))?
+        .to_cell(resolution))
+}
+
+/// The store cell ([`STORE_H3_RESOLUTION`]) of a point.
+fn store_cell(lat: f64, lon: f64) -> anyhow::Result<u64> {
+    Ok(u64::from(cell(lat, lon)?))
 }
 
 /// The stores within [`STORE_H3_RING`] rings of each cell, from the stores at `points` (latitude,

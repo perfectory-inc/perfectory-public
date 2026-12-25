@@ -190,6 +190,62 @@ pub(crate) async fn with<T: Send + 'static>(
         })
 }
 
+/// A place's current row: its unit, scope, status, current code and the place it became.
+type CurrentRow = (String, String, String, Option<String>, Option<String>);
+
+/// The current row of `place_id`, if it has one.
+fn current_row(
+    connection: &duckdb::Connection,
+    state: &AppState,
+    place_id: &str,
+) -> anyhow::Result<Option<CurrentRow>> {
+    Ok(connection
+        .prepare(&format!(
+            "SELECT unit, scope, status, current_code, redirect_to FROM {} \
+             WHERE place_id = ? ORDER BY unit, scope LIMIT 1",
+            state.places.current_table
+        ))?
+        .query_map([place_id], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        })?
+        .next()
+        .transpose()?)
+}
+
+/// Whether a place of `unit` and `status` is a parcel standing today.
+fn stands(state: &AppState, unit: &str, status: &str) -> bool {
+    unit == state.parcel_unit.as_ref() && status == state.parcel_status.as_ref()
+}
+
+/// A parcel's code and its marker point (latitude, longitude).
+pub(crate) type StandingParcel = (String, Option<(f64, f64)>);
+
+/// The code of the parcel `place_id` and its marker point, when it is a parcel standing today: for
+/// a route that says nothing else of the place.
+///
+/// # Errors
+/// The copy cannot be read.
+pub(crate) fn parcel_of(
+    connection: &duckdb::Connection,
+    state: &AppState,
+    place_id: &str,
+) -> anyhow::Result<Option<StandingParcel>> {
+    let Some((unit, _, status, Some(pnu), _)) = current_row(connection, state, place_id)? else {
+        return Ok(None);
+    };
+    if !stands(state, &unit, &status) {
+        return Ok(None);
+    }
+    let (lat, lon) = point_of(connection, state, &pnu)?;
+    Ok(Some((pnu, lat.zip(lon))))
+}
+
 /// The place `place_id` in the copy, if it has a current row.
 ///
 /// # Errors
@@ -199,27 +255,11 @@ pub fn place_of(
     state: &AppState,
     place_id: &str,
 ) -> anyhow::Result<Option<Place>> {
-    let current = {
-        let mut statement = connection.prepare(&format!(
-            "SELECT unit, scope, status, current_code, redirect_to FROM {} \
-             WHERE place_id = ? ORDER BY unit, scope LIMIT 1",
-            state.places.current_table
-        ))?;
-        let mut rows = statement.query_map([place_id], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, Option<String>>(3)?,
-                row.get::<_, Option<String>>(4)?,
-            ))
-        })?;
-        match rows.next() {
-            Some(row) => row?,
-            None => return Ok(None),
-        }
+    let Some((unit, scope, status, current_code, redirect_to)) =
+        current_row(connection, state, place_id)?
+    else {
+        return Ok(None);
     };
-    let (unit, scope, status, current_code, redirect_to) = current;
     let mut statement = connection.prepare(&format!(
         "SELECT version_seq, status, current_code, redirect_to, release_id, published_at, removed \
          FROM {} WHERE place_id = ? AND unit = ? AND scope = ? ORDER BY version_seq",
@@ -240,7 +280,7 @@ pub fn place_of(
         .collect::<Result<Vec<_>, _>>()?;
     let parcel = current_code
         .as_deref()
-        .filter(|_| unit == state.parcel_unit.as_ref() && status == state.parcel_status.as_ref());
+        .filter(|_| stands(state, &unit, &status));
     let document = parcel.map(|pnu| format!("{}{pnu}", state.document_base));
     let (lat, lon) = match parcel {
         Some(pnu) => point_of(connection, state, pnu)?,

@@ -1534,7 +1534,7 @@
         "read_prefixes": []
       },
       "nearby_facilities_sync": {
-        "$comment": "the facilities' file of the data API (config/search-index.contract.json nearby): the publisher's sync-nearby-facilities writes what may be near a parcel (airports, stations, schools, universities, the stores by H3 cell, the highway access points by 시군구), nationwide, into one DuckDB file in the work store (data_api.copy_prefix, scope all) when one of its tables moved, and a running data API task takes it by itself (foundation-data-api copy.rs). large: the current rows of 2.5 million stores, with the source's fields, are ranked at once; computed, not measured: change it from its first run.",
+        "$comment": "the facilities' file of the data API (config/search-index.contract.json nearby): the publisher's sync-nearby-facilities writes what may be near a parcel (airports, stations, schools, universities, the stores by point, the highway access points by 시군구), nationwide, into one DuckDB file in the work store (data_api.copy_prefix, scope all) when one of its tables moved, and a running data API task takes it by itself (foundation-data-api copy.rs). large: the current rows of 2.5 million stores, with the source's fields, are ranked at once; computed, not measured: change it from its first run.",
         "role": "nearby-facilities-sync",
         "command": "sync-nearby-facilities",
         "size": "large",
