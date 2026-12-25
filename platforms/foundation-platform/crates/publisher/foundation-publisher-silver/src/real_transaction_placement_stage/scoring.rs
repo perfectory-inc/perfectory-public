@@ -60,7 +60,9 @@ const RIGHT_COLUMNS: [&str; 8] = [
 
 /// The m² a listed candidate's area may differ from the deal's by: the models' own exact match. The
 /// training found nearly no true parcel between it and 5%, so a near area is another parcel's.
-const AREA_APART: &str = "0.05";
+pub(super) const AREA_APART: &str = "0.05";
+/// As [`AREA_APART`], of an area within 5%: only to count the deals the exact area leaves out.
+pub(super) const AREA_NEAR: &str = "greatest(0.05, 0.05 * area_r)";
 /// The days after a deal by which its sale is registered: the longest the models count as its sale
 /// (over nine in ten come within 120).
 const REGISTERED_WITHIN_DAYS: u32 = 400;
@@ -548,12 +550,12 @@ pub fn pairs_sql() -> String {
 /// evidence for a count, never an accuracy).
 ///
 /// A candidate that is not linked is listed only where nothing on record contradicts it: its area
-/// is the deal's within [`AREA_APART`] or one of the two is not known, and its owner changed since the
+/// is the deal's within `area_apart` ([`AREA_APART`]) or one of the two is not known, and its owner changed since the
 /// deal or the register is of a day too soon after it to say. The probability
 /// alone lists a parcel of another area whose building year or sale day happens to agree, and where
 /// the two disagree on the parcel the deal is on neither.
 #[must_use]
-pub fn scored_sql(scoring: &Scoring, model: &Model) -> String {
+pub fn scored_sql(scoring: &Scoring, model: &Model, area_apart: &str) -> String {
     let weight = model
         .comparisons
         .iter()
@@ -565,7 +567,7 @@ pub fn scored_sql(scoring: &Scoring, model: &Model) -> String {
         "{pairs}
 weighed AS (
   SELECT row_id, candidate, lots, area_as_of, zone_as_of,
-       abs(area_l - area_r) < {AREA_APART} AS _area_fits, deal_date_l AS _deal,
+       abs(area_l - area_r) < {area_apart} AS _area_fits, deal_date_l AS _deal,
        {weight} AS _w
   FROM pairs
 ),
