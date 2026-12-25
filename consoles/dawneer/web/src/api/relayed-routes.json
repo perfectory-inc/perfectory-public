@@ -252,6 +252,11 @@
 			"path": "staff-accounts/123456789012345678/roles"
 		},
 		{
+			"method": "PUT",
+			"api": "identity",
+			"path": "staff-accounts/123456789012345678/name"
+		},
+		{
 			"method": "POST",
 			"api": "identity",
 			"path": "staff-accounts/123456789012345678/deactivate"

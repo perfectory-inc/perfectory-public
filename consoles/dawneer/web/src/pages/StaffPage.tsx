@@ -20,11 +20,12 @@ import { useState } from "react";
 
 import type { DawneerClient, StaffAccount, StaffInvited, StaffRole } from "../api/client";
 import { ActDialog, ConfirmAction } from "../components/ConfirmAction";
-import { accountRefusal, undone } from "../lib/staffAccounts";
+import { accountRefusal, LINK_FORBIDDEN, undone } from "../lib/staffAccounts";
 import { Failed } from "../parts/Failed";
 
 const ACCOUNTS = ["staff-accounts"];
-const REASON = { memo: "이유", memoHelp: "기록에 남습니다. 다른 사람이 부탁했으면 그 이름도 적어 주세요" };
+const REASON = { memo: "이유", memoHelp: "기록에 남습니다. 다른 사람이 부탁했으면 그 이름도 적어 주세요", memoMax: 300 };
+const NAME_HELP = "의뢰 담당은 중개사 명부에 있는 이름 그대로 적어 주세요";
 
 /** A link shown once: an invitation's, or a new password's. An invitation without one is for a password already set. */
 type Shown = { for: "invite" | "password"; name: string; link: string | null; until: string | null };
@@ -126,7 +127,16 @@ export function StaffPage({ client }: { client: DawneerClient }) {
               nowrap: true,
               drops: true,
               cell: (account) => (
-                <Stack row gap="8" align="center">
+                <Stack row wrap gap="8" align="center">
+                  <Rename
+                    key={account.name}
+                    account={account}
+                    onRename={async (name, reason) => {
+                      await act(client.renameStaff(account.user_id, name, reason));
+                      void queries.invalidateQueries({ queryKey: ["staff-names"] });
+                      toast(`이름을 ${name} 직원으로 고쳤습니다`);
+                    }}
+                  />
                   {account.state !== "active" && (
                     <Button size="s" color="neutral" variant="weak" onPress={() => invite(account)}>
                       다시 초대하기
@@ -140,14 +150,13 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                       effects={[
                         "한 시간 동안 쓸 수 있는 링크를 만듭니다. 메일은 가지 않으니 직접 전해 주세요.",
                         "앞에 만든 링크는 못 쓰게 됩니다.",
-                        "이 직원의 더니어 로그인이 모두 끊깁니다.",
                       ]}
                       {...REASON}
                       onConfirm={async (reason) => {
                         const { link, expires_at } = await act(client.staffPasswordLink(account.user_id, reason));
                         show({ for: "password", name: account.name, link, until: expires_at });
                       }}
-                      refusal={accountRefusal}
+                      refusal={(error) => accountRefusal(error, { forbidden: LINK_FORBIDDEN })}
                     />
                   )}
                   {account.last_admin ? (
@@ -178,7 +187,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
                           toast(`${account.name} 직원을 내보냈습니다`);
                         }}
                         refusal={(error) =>
-                          accountRefusal(error, "일부만 됐을 수 있습니다. 다시 누르면 남은 것만 합니다.")
+                          accountRefusal(error, { unanswered: "일부만 됐을 수 있습니다. 다시 누르면 남은 것만 합니다." })
                         }
                       />
                     )
@@ -221,7 +230,7 @@ export function StaffPage({ client }: { client: DawneerClient }) {
             );
             toast(on ? `${account.name} 직원에게 ${role.display} 권한을 줬습니다` : `${account.name} 직원의 ${role.display} 권한을 뺐습니다`);
           }}
-          refusal={(error) => accountRefusal(error, "바뀐 것은 없습니다. 잠시 뒤 다시 하세요.")}
+          refusal={(error) => accountRefusal(error, { unanswered: "바뀐 것은 없습니다. 잠시 뒤 다시 하세요." })}
         >
           {turn.role.key === "Admin" && turn.on && (
             <Alert>관리자는 다른 직원의 권한을 바꾸고 내보낼 수 있습니다.</Alert>
@@ -263,6 +272,32 @@ function State({ state }: { state: StaffAccount["state"] }) {
   return state === "invited" ? <Badge color="yellow">아직 안 들어옴</Badge> : <Badge>내보냄</Badge>;
 }
 
+/** Gives the person another name: what the console and the broker's roll are held against. */
+function Rename({ account, onRename }: { account: StaffAccount; onRename: (name: string, reason: string) => Promise<void> }) {
+  const [name, setName] = useState(account.name);
+  return (
+    <ConfirmAction
+      size="s"
+      label="이름 고치기"
+      title={`${account.name} 직원의 이름을 고칩니까?`}
+      effects={["앞의 이름과 고친 이름이 기록에 남습니다.", "이 직원에게는 길어야 5분 뒤부터 새 이름이 보입니다."]}
+      {...REASON}
+      onConfirm={(reason) => onRename(name.trim(), reason)}
+      refusal={accountRefusal}
+    >
+      <TextField
+        label="이름"
+        required
+        maxLength={100}
+        help={NAME_HELP}
+        value={name}
+        onChange={setName}
+        check={name.trim() === account.name ? "지금 이름과 같습니다. 고쳐서 적어 주세요." : undefined}
+      />
+    </ConfirmAction>
+  );
+}
+
 /** Thrown when an invitation is partly done: the dialog stays, and says what is left. */
 class PartlyDone extends Error {}
 
@@ -290,7 +325,7 @@ function Invite({
   const [left, setLeft] = useState<ReturnType<typeof undone>>(null);
   const invite = async (reason: string) => {
     const invited = await act(client.inviteStaff({ email: email.trim(), name: name.trim(), roles: chosen, reason }));
-    const rest = undone(invited.steps);
+    const rest = undone(invited);
     setLeft(rest);
     if (rest) throw new PartlyDone();
     onDone(invited);
@@ -314,11 +349,12 @@ function Invite({
         />
       ) : (
         <>
-          <TextField label="이름" required value={name} onChange={setName} />
+          <TextField label="이름" required maxLength={100} help={NAME_HELP} value={name} onChange={setName} />
           <TextField
             label="이메일"
             required
             inputMode="email"
+            maxLength={200}
             help="로그인할 때 쓰는 주소입니다. 메일은 가지 않습니다"
             value={email}
             onChange={setEmail}
