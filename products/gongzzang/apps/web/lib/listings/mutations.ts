@@ -2,12 +2,15 @@
 
 import { PlatformError } from "@perfectory/platform";
 import {
+  type Answered,
+  agreeToCoBrokerage,
   type CloseReason,
   closeListing,
   createListing as create,
   discardListing,
   editListing as edit,
   type ListingState,
+  listingStillOffered,
   publishListing,
   listing as readListing,
   listings as readListings,
@@ -121,3 +124,12 @@ export async function editListing(listing: Listing, values: SaidAnswers): Promis
   });
   return data;
 }
+
+/** Whether an office's listing is sold together with the platform's brokerage. */
+export async function agreeToShare(listing_id: string, agreed: boolean): Promise<void> {
+  await agreeToCoBrokerage({ path: { listing_id }, body: { agreed } });
+}
+
+/** 「네, 내놓고 있어요」: asked again a month later. */
+export const sayStillOffered = async (listing_id: string): Promise<Answered> =>
+  (await listingStillOffered({ path: { listing_id }, body: {} })).data;

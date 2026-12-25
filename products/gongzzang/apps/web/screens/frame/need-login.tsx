@@ -12,10 +12,15 @@ import { MapBoard } from "./map-board";
 
 const PLACES = [
   { under: ROUTES.listings.new, name: "newListing" },
+  { under: ROUTES.me.sell, name: "sell" },
   { under: ROUTES.me.listings, name: "myListings" },
   { under: ROUTES.me.bookmarks, name: "bookmarks" },
   { under: ROUTES.me.notifications, name: "notifications" },
   { under: ROUTES.me.business, name: "business" },
+  { under: ROUTES.me.contact, name: "contact" },
+  { under: ROUTES.me.help, name: "help" },
+  { under: ROUTES.me.agent, name: "agent" },
+  { under: ROUTES.me.leads, name: "leads" },
 ] as const;
 
 /** 로그인하지 않고 연 메뉴: 판은 그대로 열리고 그 안에서 말해요. 로그인하면 이 자리로 돌아와요. */

@@ -1,5 +1,6 @@
 "use client";
 
+import type { Organization } from "@perfectory/platform/member";
 import { myClaimsOptions, myMembershipsOptions } from "@perfectory/platform/member/query";
 import { useQuery } from "@tanstack/react-query";
 import { claimsToShow } from "@/lib/data/business";
@@ -34,3 +35,9 @@ export function useBusiness() {
     ),
   };
 }
+
+/** 내가 함께하는 중개사무소. 사무소 사람에게는 손님의 메뉴 대신 사무소의 메뉴가 있어요. */
+export const useOffice = (enabled = true): Organization | undefined =>
+  useQuery({ ...myMembershipsOptions(), enabled }).data?.find(
+    ({ organization }) => organization.kind === "brokerage",
+  )?.organization;

@@ -39,6 +39,7 @@ export const PANELS: Record<View, One> = {
   "complex.summary": lazy(() => import("./complex-panel")),
   "listing.summary": told(() => import("./listing-panel")),
   "report.summary": lazy(() => import("./report-panel")),
+  "entrust.summary": lazy(() => import("../deals/entrust-panel")),
 };
 
 /** 주소가 연 판 하나. 겹쳐 열린 것 가운데 맨 위의 것이고, 뒤로 가면 그 아래 것이에요. */

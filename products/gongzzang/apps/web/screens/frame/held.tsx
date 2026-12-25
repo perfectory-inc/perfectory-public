@@ -16,10 +16,15 @@ import { useMembership } from "./member";
 /** 정지된 회원이 하려던 일의 자리와 그 이름. 여기 없는 곳(지도, 매물, 내 정보)은 그대로 봐요. */
 const DOING = [
   { under: ROUTES.listings.new, title: "newListing" },
+  { under: ROUTES.me.sell, title: "nav.sell" },
   { under: ROUTES.me.listings, title: "nav.myListings" },
   { under: ROUTES.me.bookmarks, title: "nav.bookmarks" },
   { under: ROUTES.me.notifications, title: "nav.notifications" },
   { under: ROUTES.me.business, title: "nav.business" },
+  { under: ROUTES.me.help, title: "nav.help" },
+  { under: ROUTES.me.agent, title: "nav.agent" },
+  { under: ROUTES.me.leads, title: "nav.leads" },
+  { under: `${ROUTES.me.contact}/new`, title: "nav.contact" },
 ] as const;
 
 /** 정지된 회원에게는 하려던 일 대신 이유를 볼 자리를 보여요. */

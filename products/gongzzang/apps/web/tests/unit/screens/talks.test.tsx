@@ -1,0 +1,224 @@
+/** 연락: 대화 목록, 대화 하나에서 쓰고 닫고 막기, 그리고 매물에 처음 보내는 글. */
+
+import type { Conversation, ConversationMessages } from "@perfectory/platform/member";
+import { Toasts } from "@perfectory/ui";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SignedInProvider } from "@/lib/session/signed-in";
+import { Contact } from "@/screens/talks/contact";
+import { NewTalk } from "@/screens/talks/new-talk";
+import { Talk } from "@/screens/talks/talk";
+import { membership } from "../../selling";
+import { answerPlatform, press, refusal, show, words } from "../../show";
+
+const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+let search = "";
+vi.mock("next/navigation", () => ({
+  useRouter: () => router,
+  usePathname: () => "/me/contact",
+  useParams: () => ({}),
+  useSelectedLayoutSegments: () => [],
+  useSearchParams: () => new URLSearchParams(search),
+}));
+vi.mock("@/screens/frame/map-board", () => ({
+  MapBoard: ({ children }: { children: React.ReactNode }) => children,
+}));
+
+const T = words.talks;
+const talkOf = (changes: Partial<Conversation> = {}): Conversation => ({
+  conversation_id: "c1",
+  for_a_buyer: false,
+  last_message: { mine: false, sent_at: "2026-12-24T01:00:00Z", text: "합성: 아직 있어요" },
+  listing: {
+    listing_id: "one",
+    address: "가람시 다다동 12-3",
+    category: "factory",
+    photo: null,
+    published: true,
+  },
+  mine_to_open: false,
+  other: { kind: "brokerage", name: "합성 중개", changed_at: null },
+  request: null,
+  state: "open",
+  unread: 2,
+  ...changes,
+});
+const said = (number: number, text: string, mine = false, author: object | null = null) =>
+  ({ number, text, mine, author, sent_at: `2026-12-24T0${number}:00:00Z` }) as never;
+
+let talk: Conversation;
+let page: ConversationMessages;
+let talks: Conversation[];
+let memberships: unknown[];
+let write: (text: string) => Response;
+let sent: ReturnType<typeof answerPlatform>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  search = "";
+  talk = talkOf();
+  talks = [talk];
+  memberships = [];
+  page = {
+    messages: [said(1, "합성: 안녕하세요", true), said(2, "합성: 아직 있어요")],
+    mine_to_open: false,
+    more: false,
+    other_read: 1,
+    state: "open",
+  };
+  write = (text) => Response.json(said(3, text, true));
+  sent = answerPlatform((call, body) => {
+    if (call === "GET /me/memberships") return Response.json(memberships);
+    if (call.startsWith("GET /me/conversations?") || call === "GET /me/conversations") {
+      return Response.json({ items: talks, next_page_token: null });
+    }
+    if (call === "GET /me/conversations/c1") return Response.json(talk);
+    if (call.startsWith("GET /me/conversations/c1/messages")) return Response.json(page);
+    if (call === "POST /me/conversations/c1/messages") {
+      return write((body as { text: string }).text);
+    }
+    if (call === "GET /listings/one") {
+      return Response.json({
+        listing: {
+          listing_id: "one",
+          category: "factory",
+          deal_type: "sale",
+          transaction_method: "direct",
+          sale_price_krw: 480_000_000,
+          parcels: [],
+          spaces: [],
+        },
+        address: "가람시 다다동 12-3",
+        organization_id: null,
+      });
+    }
+    if (call === "POST /me/conversations") return Response.json({ conversation_id: "made" });
+    return undefined;
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const open = () =>
+  show(
+    <>
+      <Talk id="c1" />
+      <Toasts />
+    </>,
+  );
+const field = () => screen.findByRole("textbox", { name: T.talk.write });
+const writes = async (text: string) => {
+  const box = await field();
+  fireEvent.change(box, { target: { value: text } });
+  press("보내기");
+};
+
+describe("목록", () => {
+  it("상대와 매물과 마지막 글을 말하고, 안 읽은 수를 보여요", async () => {
+    show(<Contact>{null}</Contact>);
+    const card = await screen.findByRole("button", { name: "합성 중개, 합성: 아직 있어요" });
+    expect(screen.getByText(/중개사무소 · .*공장/)).toBeTruthy();
+    expect(screen.getByText("2")).toBeTruthy();
+    fireEvent.click(card);
+    expect(router.push).toHaveBeenLastCalledWith("/me/contact/c1");
+  });
+
+  it("중개사무소는 내 의뢰 대신 함께 읽는다는 말을 봐요", async () => {
+    memberships = [membership("brokerage")];
+    show(<Contact>{null}</Contact>);
+    expect(await screen.findByText(T.together)).toBeTruthy();
+    expect(screen.queryByRole("radio", { name: T.tab.deal })).toBeNull();
+  });
+});
+
+describe("대화", () => {
+  it("쓰면 그대로 보내고, 읽은 것을 알려요", async () => {
+    open();
+    expect(await screen.findByText("합성: 아직 있어요")).toBeTruthy();
+    await writes("합성: 내일 볼 수 있나요?");
+    await waitFor(() =>
+      expect(sent("POST /me/conversations/c1/messages")).toEqual([
+        { text: "합성: 내일 볼 수 있나요?" },
+      ]),
+    );
+    expect(sent("POST /me/conversations/c1/read").length).toBeGreaterThan(0);
+    expect(((await field()) as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("못 보낸 글은 이유와 함께 남아요", async () => {
+    write = () => refusal(409, "conversation_paused");
+    open();
+    await screen.findByText("합성: 아직 있어요");
+    await writes("합성: 계신가요?");
+    expect(await screen.findByText("합성: 계신가요?")).toBeTruthy();
+    expect(await screen.findByText(new RegExp(T.talk.notSent.conversation_paused))).toBeTruthy();
+  });
+
+  it("상대가 닫은 대화에는 쓸 수 없고, 여는 단추도 없어요", async () => {
+    talk = talkOf({ state: "closed" });
+    page = { ...page, state: "closed" };
+    open();
+    expect(await screen.findByText(T.talk.shut.closedByOther)).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.queryByRole("button", { name: T.talk.act.reopen })).toBeNull();
+  });
+
+  it("내가 닫은 대화는 다시 열어요", async () => {
+    talk = talkOf({ state: "closed", mine_to_open: true });
+    page = { ...page, state: "closed", mine_to_open: true };
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: T.talk.act.reopen }));
+    await waitFor(() => expect(sent("POST /me/conversations/c1/reopen")).toHaveLength(1));
+  });
+
+  it("중개법인의 연락은 무엇이 막히는지 말하고 나서 막아요", async () => {
+    talk = talkOf({ for_a_buyer: true });
+    open();
+    expect(await screen.findByText(T.talk.forBuyer)).toBeTruthy();
+    press(T.talk.more);
+    fireEvent.click(await screen.findByRole("menuitem", { name: T.talk.act.blockBrokerage }));
+    const ask = await screen.findByRole("dialog", { name: T.talk.stopAsk.title });
+    expect(sent("POST /me/conversations/c1/block")).toEqual([]);
+    fireEvent.click(within(ask).getByRole("button", { name: T.talk.stopAsk.stop }));
+    await waitFor(() => expect(sent("POST /me/conversations/c1/block")).toHaveLength(1));
+  });
+
+  it("담당이 바뀐 자리를 그 뒤의 첫 글 위에 적어요", async () => {
+    talk = talkOf({
+      other: { kind: "brokerage", name: "합성 중개", changed_at: "2026-12-24T01:30:00Z" },
+    });
+    open();
+    expect(await screen.findByText(new RegExp(T.talk.changed))).toBeTruthy();
+    expect(screen.queryByText(T.talk.changedNote)).toBeNull();
+  });
+});
+
+describe("처음 보내는 글", () => {
+  const begin = () => {
+    search = "listing=one";
+    show(
+      <SignedInProvider signedIn>
+        <NewTalk />
+      </SignedInProvider>,
+    );
+  };
+
+  it("인사를 적어 두고, 보내면 그 대화로 가요", async () => {
+    talks = [];
+    begin();
+    expect(((await field()) as HTMLTextAreaElement).value).toBe(T.talk.hello);
+    press("보내기");
+    await waitFor(() =>
+      expect(sent("POST /me/conversations")).toEqual([{ listing_id: "one", text: T.talk.hello }]),
+    );
+    await waitFor(() => expect(router.replace).toHaveBeenLastCalledWith("/me/contact/made"));
+  });
+
+  it("나누던 대화가 있으면 새로 시작하지 않고 그리로 가요", async () => {
+    begin();
+    await waitFor(() => expect(router.replace).toHaveBeenLastCalledWith("/me/contact/c1"));
+    expect(sent("POST /me/conversations")).toEqual([]);
+  });
+});

@@ -60,6 +60,10 @@ export const KINDS: Record<PanelKind, KindMeta> = {
     views: new Set(["summary"]),
     idPattern: REPORT_ID_PATTERN,
   },
+  entrust: {
+    views: new Set(["summary"]),
+    idPattern: LISTING_ID_PATTERN,
+  },
 };
 
 /** Views a parcel had once: what they showed is in its panel now, so an address kept from then opens that. */

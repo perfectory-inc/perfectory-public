@@ -19,12 +19,14 @@ import {
   DEFAULT_LISTING_FILTERS,
   LISTING_FILTERS,
   type RangeValue,
+  stopsOf,
 } from "@/lib/listings/filters";
 import { formatAreaRound } from "@/lib/listings/format";
 import { changeFind, useFind } from "@/lib/listings/use-find";
 import { countText, useListings } from "@/lib/listings/use-listings";
 import { ChipRow } from "@/parts/ground";
 import { useMapStore } from "@/stores/map";
+import { useBetween } from "./between";
 
 const specOf = (name: string) => LISTING_FILTERS.find((spec) => spec.name === name);
 
@@ -74,11 +76,7 @@ export function Filters(): React.ReactElement {
     return !(String(kind) === "land" && (name === "form" || name === "floor_area_m2"));
   };
 
-  const between = ([low, high]: RangeValue, words: (value: number) => string) => {
-    if (low === undefined) return high === undefined ? "" : t("to", { most: words(high) });
-    if (high === undefined) return t("from", { least: words(low) });
-    return t("between", { least: words(low), most: words(high) });
-  };
+  const between = useBetween();
 
   const wordOf = (name: keyof typeof VALUES | "zone_code", value: unknown) => {
     if (name !== "zone_code")
@@ -120,7 +118,7 @@ export function Filters(): React.ReactElement {
     return (
       <RangeSlider
         label={t(`name.${name}`)}
-        stops={[...(spec.slider?.stops ?? [])]}
+        stops={stopsOf(name)}
         value={{ ...(min !== undefined && { min }), ...(max !== undefined && { max }) }}
         onChange={(range) => change({ [name]: [range.min, range.max] })}
         say={say(name)}

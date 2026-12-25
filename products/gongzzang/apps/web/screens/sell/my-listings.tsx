@@ -29,7 +29,7 @@ import { shortTownOf } from "../find/listing-card";
 import { MapBoard } from "../frame/map-board";
 import { useOnMap } from "../frame/use-on-map";
 import { useBusiness } from "../me/use-business";
-import { useWayOut } from "../me/way-out";
+import { useSellOut } from "../me/way-out";
 import { AskingBoard } from "./asking-board";
 import { usePeople, useRepresented } from "./in-charge";
 import { nextOf, STANDING_COLORS, STANDINGS, type Standing, standingOf } from "./standing";
@@ -69,13 +69,14 @@ const ALL = "all";
 function ListPanel({ on }: { readonly on: string | undefined }) {
   const t = useTranslations("sell.mine");
   const router = useRouter();
-  const wayOut = useWayOut(undefined, ROUTES.listings.index);
+  const wayOut = useSellOut();
   const [scope, setScope] = useState<MyListingsScope>("own");
   const [standing, setStanding] = useState<Standing | typeof ALL>(ALL);
   const mine = useMyListings(scope);
-  // 소속의 매물은 누가 맡았는지도 말해요. 이름은 대표만 볼 수 있어요.
+  // 소속의 매물은 누가 맡았는지도 말해요.
   const represented = useRepresented();
-  const people = usePeople(scope === "office" ? represented : []);
+  const together = useBusiness().memberships.map(({ organization }) => organization);
+  const people = usePeople(scope === "office" ? together : []);
   const cardOf = useMyCard(on, (held) => people.get(held.state.owner_member_id ?? "")?.called);
   const rows = (mine.data?.pages ?? [])
     .flatMap(({ items }) => items)
@@ -119,13 +120,11 @@ function ListPanel({ on }: { readonly on: string | undefined }) {
           ...rows.filter(({ at }) => shown === ALL || at === shown).map(({ held }) => cardOf(held)),
           ...(mine.hasNextPage ? [{ id: "more", children: <More read={mine} /> }] : []),
         ];
-  const { onClose } = wayOut;
   return (
     <Panel
       label={t("title")}
       title={<Whose scope={scope} onScope={setScope} />}
-      // 휴대폰에서는 아래 메뉴의 첫 화면이라 나가는 단추가 없어요.
-      {...(onClose && { onClose })}
+      {...wayOut}
       actions={
         rows.length > 0 && <HeadAct handing={scope === "office" && represented.length > 0} />
       }

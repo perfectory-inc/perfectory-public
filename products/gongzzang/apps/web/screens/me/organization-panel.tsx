@@ -3,7 +3,10 @@
 
 import type { Membership } from "@perfectory/platform/member";
 import {
+  changeBrokerageContactMutation,
   endMembershipMutation,
+  myBrokerageContactOptions,
+  myBrokerageContactQueryKey,
   organizationMembersOptions,
 } from "@perfectory/platform/member/query";
 import {
@@ -16,6 +19,7 @@ import {
   Result,
   Skeleton,
   Stack,
+  Switch,
   Text,
   toast,
 } from "@perfectory/ui";
@@ -30,6 +34,7 @@ import {
   formatDay,
   organizationName,
 } from "@/lib/data/business";
+import { TALKS_KEY } from "@/lib/data/talks";
 import { useRefusal } from "@/lib/members/use-refusal";
 import { ROUTES } from "@/lib/routes";
 import { useBusiness } from "./use-business";
@@ -132,6 +137,7 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
         />
       </PanelSection>
       {kind === "brokerage" && role === "representative" && <People id={organization_id} />}
+      {kind === "business" && open && <Brokerage />}
       <PanelSection>
         <List>
           {kind === "business" && (
@@ -141,6 +147,35 @@ function One({ mine }: { readonly mine: Membership }): React.ReactElement {
         </List>
       </PanelSection>
     </Panel>
+  );
+}
+
+/** 그만 받기로 한 중개법인의 연락을 다시 받아요. 받고 있으면 할 말이 없어요. */
+function Brokerage(): React.ReactElement | null {
+  const t = useTranslations("business.brokerage");
+  const client = useQueryClient();
+  const { data } = useQuery(myBrokerageContactOptions());
+  const change = useMutation({
+    ...changeBrokerageContactMutation(),
+    onSuccess: (now) => {
+      client.setQueryData(myBrokerageContactQueryKey(), now);
+      // 막혔던 대화도 함께 풀려요.
+      for (const queryKey of [TALKS_KEY, ["talk"]]) void client.invalidateQueries({ queryKey });
+      toast(t("again"));
+    },
+    onError: () => toast(t("failed"), { done: false }),
+  });
+  if (!data?.refused) return null;
+  return (
+    <PanelSection>
+      <Switch
+        label={t("label", { firm: data.brokerage ?? t("firm") })}
+        help={t("help")}
+        on={change.isPending}
+        disabled={change.isPending}
+        onChange={() => change.mutate({ body: { refused: false } })}
+      />
+    </PanelSection>
   );
 }
 

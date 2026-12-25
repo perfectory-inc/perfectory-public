@@ -15,10 +15,13 @@ export function Heart({
   of,
   id,
   head = false,
+  foot = false,
 }: {
   readonly of: keyof typeof TARGETS;
   readonly id: string;
   readonly head?: boolean;
+  /** 판의 아래에서 큰 단추 옆에 서요. */
+  readonly foot?: boolean;
 }): React.ReactElement {
   const t = useTranslations(`find.heart.${of}`);
   const signedIn = useSignedIn();
@@ -38,7 +41,8 @@ export function Heart({
     <IconButton
       icon={readAgain ? "refresh" : "heart"}
       label={t(readAgain ? "again" : "keep")}
-      {...(!head && { size: "s", ...(of === "listing" && { variant: "float" }) })}
+      {...(foot && { size: "l", variant: "weak" })}
+      {...(!head && !foot && { size: "s", ...(of === "listing" && { variant: "float" }) })}
       {...(!readAgain && { on: on ?? false })}
       onPress={press}
     />

@@ -22,7 +22,7 @@ import {
 } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import { useEffect } from "react";
+import { type ReactNode, useEffect } from "react";
 import { parcelPlaceQuery } from "@/features/parcel";
 import { Group, Records, Rows } from "@/features/parcel/fact";
 import { realTransaction } from "@/features/parcel/facts/real-transaction";
@@ -49,6 +49,7 @@ import { Split } from "@/parts/card";
 import { Photos } from "@/parts/photos";
 import { useMapStore } from "@/stores/map";
 import { sawListing } from "@/stores/recent";
+import { useContacting } from "../deals/contacting";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { Heart } from "./heart";
 import { Deals, Folds, Lost, useFolded } from "./land-facts";
@@ -125,6 +126,7 @@ function Sheet({
   const units = useOfferedUnits(listing);
   const things = useOfferedThings(listing);
   const addresses = useListingAddresses(view);
+  const { button, note, ask } = useContacting(view, office.data);
   useSeen(view);
   const traded = trades.data && (trades.data.transactions[0] ?? trades.data.comparables[0]);
   const kind = words(kindOf(listing));
@@ -140,7 +142,7 @@ function Sheet({
       title={t("titleOf", { kind, deal: words(`DealType.${listing.deal_type}`) })}
       actions={
         <>
-          <Heart head of="listing" id={id} />
+          {!button && <Heart head of="listing" id={id} />}
           <ShareButton />
           <IconButton
             icon="flag"
@@ -149,6 +151,9 @@ function Sheet({
           />
         </>
       }
+      footer={button && <Foot id={id}>{button}</Foot>}
+      note={note}
+      ask={ask}
       {...way}
     >
       <Pictures view={view} name={kind} />
@@ -182,17 +187,7 @@ function Sheet({
       {traded && trades.data && <Deals id="trades" pnu={pnu} data={trades.data} />}
       <Lost reads={[{ fact: realTransaction, read: trades }, ...folded]} />
       {parcel.data && (
-        <PanelSection
-          id="land"
-          title={t("tab.land")}
-          side={
-            <Text typography="caption" color="tertiary">
-              {listing.parcels.length > 1 && view.address
-                ? t("recordOf", { address: view.address })
-                : t("record")}
-            </Text>
-          }
-        >
+        <PanelSection id="land" title={t("tab.land")} side={<RecordOf view={view} />}>
           <Folds shut parcel={{ pnu, data: parcel.data, place }} reads={folded} />
         </PanelSection>
       )}
@@ -212,6 +207,24 @@ function Sheet({
         </Text>
       </PanelSection>
     </Panel>
+  );
+}
+
+/** 아래에 늘 있는 것: 하트와 연락하기. */
+const Foot = ({ id, children }: { readonly id: string; readonly children: ReactNode }) => (
+  <>
+    <Heart foot of="listing" id={id} />
+    {children}
+  </>
+);
+
+/** 어느 땅의 기록인지. 필지가 여럿이면 맨 앞 필지예요. */
+function RecordOf({ view: { listing, address } }: { readonly view: ListingView }) {
+  const t = useTranslations("find.listing");
+  return (
+    <Text typography="caption" color="tertiary">
+      {listing.parcels.length > 1 && address ? t("recordOf", { address }) : t("record")}
+    </Text>
   );
 }
 

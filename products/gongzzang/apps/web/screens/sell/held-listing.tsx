@@ -58,6 +58,7 @@ export function HeldListing({ id }: { readonly id: string }): React.ReactElement
   }
   const step = STEPS.find((each) => each !== "check" && each === asked.get("edit"));
   // 저장하면 새 판이 되고, 그 판에서 다시 시작해요.
+  if (!held.state.can_edit) return <Manage held={held} />;
   if (step) return <EditStep key={`${held.listing.version}:${step}`} held={held} first={step} />;
   if (asked.has("papers")) return <Papers held={held} />;
   if (asked.has("hand-over")) return <HandOver held={held} />;

@@ -6,7 +6,7 @@ import {
   listingsInChargeOptions,
 } from "@perfectory/platform/listing/query";
 import type { Organization } from "@perfectory/platform/member";
-import { organizationMembersOptions } from "@perfectory/platform/member/query";
+import { colleaguesOptions } from "@perfectory/platform/member/query";
 import {
   Alert,
   Button,
@@ -56,7 +56,7 @@ export function HandOver({ held }: { readonly held?: MyListing }): React.ReactEl
   const at = (of?: string | null) => mine.find(({ organization_id }) => organization_id === of);
   const now = held ? at(held.state.organization_id) : (at(picked) ?? mine[0]);
   const people = useQuery({
-    ...organizationMembersOptions({ path: { organization_id: now?.organization_id ?? "" } }),
+    ...colleaguesOptions({ path: { organization_id: now?.organization_id ?? "" } }),
     enabled: now !== undefined,
   });
   if (!now) {

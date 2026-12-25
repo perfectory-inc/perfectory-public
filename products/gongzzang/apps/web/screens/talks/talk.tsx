@@ -1,0 +1,268 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import { formatClock } from "@perfectory/korean";
+import type { Conversation, ConversationMessage } from "@perfectory/platform/member";
+import {
+  Alert,
+  Button,
+  type ChatBubble,
+  ChatBubbles,
+  IconButton,
+  Menu,
+  type MenuProps,
+  MultilineTextField,
+  Panel,
+  Stack,
+  Text,
+  toast,
+} from "@perfectory/ui";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslations } from "next-intl";
+import { useState } from "react";
+import { refusalOf } from "@/lib/api/refusal";
+import { type Line, type Turn, talkQuery, useSaid, useTurn } from "@/lib/data/talks";
+import { ROUTES } from "@/lib/routes";
+import { useMembership } from "../frame/member";
+import { WaitingPanel, waitOn } from "../frame/waiting-panel";
+import { useWayOut } from "../me/way-out";
+import { dayOf, useDay } from "../notifications/when";
+import { About } from "./about";
+import { useOther } from "./who";
+
+/** 회원 서비스가 받는 가장 긴 글. */
+export const TEXT_MAX = 5000;
+
+/** `/me/contact/<번호>`: 대화 하나. 글을 읽고 쓰고, 닫거나 차단해요. */
+export function Talk({ id }: { readonly id: string }): React.ReactElement {
+  const t = useTranslations("talks.talk");
+  const way = useWayOut(undefined, ROUTES.me.contact);
+  const read = useQuery(talkQuery(id));
+  if (!read.data) {
+    return (
+      <WaitingPanel
+        title={t("title")}
+        way={way}
+        read={waitOn(read)}
+        none={{ title: t("gone"), what: t("goneWhat") }}
+      />
+    );
+  }
+  return <Open key={id} talk={read.data} way={way} />;
+}
+
+function Open({
+  talk,
+  way,
+}: {
+  readonly talk: Conversation;
+  readonly way: ReturnType<typeof useWayOut>;
+}) {
+  const t = useTranslations("talks.talk");
+  const { name } = useOther()(talk);
+  const { read, lines, earlier, say, again } = useSaid(talk.conversation_id);
+  const { state, mine_to_open: mine } = read.data ?? talk;
+  const { bubbles, unsaid } = useBubbles(talk, lines, read.data);
+  const suspended = useMembership()?.state === "suspended";
+  const turning = useTurning(talk, state, mine);
+  if (!read.data) return <WaitingPanel title={name} way={way} read={waitOn(read)} />;
+  return (
+    <Panel
+      label={t("of", { who: name })}
+      title={name}
+      {...way}
+      actions={!suspended && turning.menu}
+      ask={turning.ask}
+      note={
+        (suspended || state !== "open" || unsaid) && (
+          <Stack gap="8">
+            {unsaid && <Alert icon="person">{t("changedNote")}</Alert>}
+            {(suspended || state !== "open") && (
+              <Alert icon="lock">{suspended ? t("held") : t(`shut.${shutBy(state, mine)}`)}</Alert>
+            )}
+          </Stack>
+        )
+      }
+      footer={!suspended && (state === "open" ? <Write onSay={say} /> : turning.back)}
+    >
+      <ChatBubbles
+        who={name}
+        items={bubbles}
+        onResend={again}
+        about={
+          <Stack gap="8">
+            <About of={talk} />
+            {talk.for_a_buyer && (
+              <Text as="p" typography="caption" color="secondary">
+                {t("forBuyer")}
+              </Text>
+            )}
+          </Stack>
+        }
+        none={t(talk.listing ? "helloHint" : "ask")}
+        {...(read.data.more && {
+          earlier: { onLoad: earlier.load, failed: earlier.failed },
+        })}
+      />
+    </Panel>
+  );
+}
+
+function Write({ onSay }: { readonly onSay: (text: string) => void }) {
+  const t = useTranslations("talks.talk");
+  const [text, setText] = useState("");
+  return (
+    <MultilineTextField
+      label={t("write")}
+      value={text}
+      onChange={setText}
+      maxLength={TEXT_MAX}
+      onSend={() => {
+        onSay(text.trim());
+        setText("");
+      }}
+    />
+  );
+}
+
+/** 상대가 차단한 것은 말하지 않아요. */
+function shutBy(state: Exclude<Conversation["state"], "open"> | "open", mine: boolean) {
+  if (state === "closed") return mine ? "closed" : "closedByOther";
+  return state === "blocked" && mine ? "blocked" : "paused";
+}
+
+/** 대화를 닫고 여는 것과 차단: 머리의 메뉴와, 닫힌 대화를 되돌리는 큰 단추. */
+function useTurning(talk: Conversation, state: Conversation["state"], mine: boolean) {
+  const t = useTranslations("talks.talk");
+  const turn = useTurn(talk.conversation_id);
+  const [asking, setAsking] = useState(false);
+  const act = (to: Turn) =>
+    turn.mutate(to, {
+      onSuccess: () => toast(t(`did.${to}`)),
+      onError: () => toast(t("turnFailed"), { done: false }),
+      onSettled: () => setAsking(false),
+    });
+  const items: MenuProps["items"] = [
+    ...(state === "open"
+      ? [{ label: t("act.close"), icon: "close" as const, onPress: () => act("close") }]
+      : []),
+    // 의뢰의 담당자는 차단하지 않고, 의뢰를 그만둬요.
+    ...(talk.listing && !(state === "blocked" && mine)
+      ? [
+          {
+            label: t(talk.for_a_buyer ? "act.blockBrokerage" : "act.block"),
+            icon: "lock" as const,
+            danger: true,
+            onPress: () => (talk.for_a_buyer ? setAsking(true) : act("block")),
+          },
+        ]
+      : []),
+  ];
+  const undo = state === "blocked" ? "unblock" : "reopen";
+  return {
+    menu: items.length > 0 && (
+      <Menu
+        label={t("menu")}
+        trigger={<IconButton opens icon="list" label={t("more")} />}
+        items={items}
+      />
+    ),
+    back: mine && (state === "closed" || state === "blocked") && (
+      <Button
+        block
+        size="l"
+        color="neutral"
+        variant="weak"
+        loading={turn.isPending}
+        onPress={() => act(undo)}
+      >
+        {t(`act.${undo}`)}
+      </Button>
+    ),
+    ask: asking
+      ? {
+          title: t("stopAsk.title"),
+          description: t("stopAsk.what"),
+          onClose: () => setAsking(false),
+          children: (
+            <Stack gap="8">
+              <Button block size="l" loading={turn.isPending} onPress={() => act("block")}>
+                {t("stopAsk.stop")}
+              </Button>
+              <Button
+                block
+                size="l"
+                color="neutral"
+                variant="weak"
+                onPress={() => setAsking(false)}
+              >
+                {t("stopAsk.keep")}
+              </Button>
+            </Stack>
+          ),
+        }
+      : undefined,
+  };
+}
+
+/** 여럿이 함께 답하는 중개사무소의 글에는 누가 썼는지가 때 앞에 있어요. */
+function useSaidWhen() {
+  const t = useTranslations("talks.talk");
+  return ({ author, sent_at }: ConversationMessage) =>
+    author
+      ? `${author.name} ${author.division ?? t("unlisted")} · ${formatClock(sent_at)}`
+      : formatClock(sent_at);
+}
+
+/**
+ * 글들을 말풍선으로. 날이 바뀌는 글과, 담당하는 사람이 바뀐 뒤의 첫 글 위에는 그렇다고 적어요. 바뀐 뒤로 글이 아직
+ * 없으면 `unsaid` 예요.
+ */
+function useBubbles(
+  { other: { changed_at } }: Conversation,
+  lines: readonly Line[],
+  page: { readonly more: boolean; readonly other_read: number } | undefined,
+): { readonly bubbles: ChatBubble[]; readonly unsaid: boolean } {
+  const t = useTranslations("talks");
+  const whenOf = useSaidWhen();
+  const dayText = useDay();
+  const now = Date.now();
+  const changed = changed_at ? Date.parse(changed_at) : Number.POSITIVE_INFINITY;
+  const dayName = (at: number) =>
+    dayOf(at) === dayOf(now) ? t("today") : dayText(new Date(at).toISOString(), now);
+  const refusals = t.raw("talk.notSent") as Record<string, string>;
+  // 앞의 글을 아직 안 읽었으면 첫 줄이 바뀐 자리인지 몰라요.
+  let before = page?.more ? Number.POSITIVE_INFINITY : Number.NEGATIVE_INFINITY;
+  let day: number | undefined;
+  const bubbles = lines.map(({ id, said, text, error }): ChatBubble => {
+    const at = said ? Date.parse(said.sent_at) : now;
+    const marks = [
+      dayOf(at) !== day && dayName(at),
+      before <= changed && at > changed && t("talk.changed"),
+    ].filter(Boolean);
+    day = dayOf(at);
+    before = at;
+    const mark = marks.length > 0 && { day: marks.join(" · ") };
+    if (said) {
+      return {
+        id,
+        text: said.text,
+        when: whenOf(said),
+        mine: said.mine,
+        read: said.mine && said.number <= (page?.other_read ?? 0),
+        ...mark,
+      };
+    }
+    const code = refusalOf(error).code;
+    return {
+      id,
+      text,
+      when: "",
+      mine: true,
+      state: error ? "failed" : "sending",
+      why: typeof code === "string" ? refusals[code] : undefined,
+      ...mark,
+    };
+  });
+  return { bubbles, unsaid: changed_at !== null && lines.length > 0 && before <= changed };
+}
