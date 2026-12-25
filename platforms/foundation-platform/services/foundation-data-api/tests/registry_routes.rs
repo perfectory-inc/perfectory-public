@@ -402,6 +402,13 @@ async fn deals_of_a_kind_are_every_one_of_the_dong_or_the_complex() -> Outcome {
     )
     .await?;
     assert_eq!((prices(&year), counts(&year)), (vec![1], counts(&town)));
+    let zoned = "/v1/deals?kind=land&legal_dong_code=9999910000&zone=industrial";
+    let (_, _, zoned) = get(&app, zoned).await?;
+    assert_eq!((prices(&zoned), counts(&zoned)), (vec![], vec![]));
+    assert_eq!(
+        zoned["zones"], town["zones"],
+        "every zoning, to choose from"
+    );
     for (kind, of_complex) in [
         ("land", vec![3, 2]),
         ("commercial", vec![7]),
@@ -418,6 +425,7 @@ async fn deals_of_a_kind_are_every_one_of_the_dong_or_the_complex() -> Outcome {
         "kind=land",
         "kind=land&legal_dong_code=99999",
         "kind=land&legal_dong_code=9999910000&year=x",
+        "kind=land&legal_dong_code=9999910000&zone=x",
     ] {
         let uri = format!("/v1/deals?{wrong}");
         assert_eq!(get(&app, &uri).await?.0, StatusCode::BAD_REQUEST, "{uri}");
