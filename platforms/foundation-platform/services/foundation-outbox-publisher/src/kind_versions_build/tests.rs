@@ -272,6 +272,7 @@ fn only_a_sido_built_from_the_same_parcels_is_compared_with_the_other_table() {
         pins: BTreeMap::from([(PLACES_SOURCE.as_str().to_owned(), parcels)]),
         code_version: code.to_owned(),
         served_edition: "edition-b".to_owned(),
+        editions: BTreeMap::new(),
     };
     let states = |code: &str, sidos: &[(&str, i64, u64, Option<u128>)]| {
         let mut states = versions::PartitionStates::default();

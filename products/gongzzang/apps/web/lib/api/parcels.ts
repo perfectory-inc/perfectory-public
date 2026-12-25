@@ -8,7 +8,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { env } from "@/lib/env";
-import { edgeDocument } from "./edge-document";
+import { type DataThrough, edgeAnswer } from "./edge-document";
 
 const text = z.string().nullish();
 const number = z.number().nullish();
@@ -22,6 +22,19 @@ const ParcelDocumentSchema = z.object({
   pnu: z.string(),
   // The legal dong the PNU's first ten digits name, from `silver.legal_dong_code`.
   legal_dong: z.object({ name: z.string(), lowest_name: text }).nullish(),
+  // The other lines the 토지이용계획 holds of the parcel. Null when that data has no such parcel; left
+  // out by a document baked before it carried them.
+  regulations: z
+    .array(
+      z.object({
+        zone_code: z.string(),
+        zone_name: text,
+        // 1 포함, 2 저촉, 3 접함 (토지이용계획).
+        inclusion_code: text,
+        remark: text,
+      }),
+    )
+    .nullish(),
   zonings: z
     .array(
       z.object({
@@ -56,11 +69,12 @@ const ParcelDocumentSchema = z.object({
   land_right_total: number,
 });
 
-export type ParcelDocument = z.infer<typeof ParcelDocumentSchema>;
+export type ParcelDocument = z.infer<typeof ParcelDocumentSchema> & { through: DataThrough };
+export type Regulation = NonNullable<ParcelDocument["regulations"]>[number];
 
 /** Parses the edge document; exported for tests that hold the panel to a document shape. */
-export function parseParcelDocument(input: unknown): ParcelDocument {
-  return ParcelDocumentSchema.parse(input);
+export function parseParcelDocument(input: unknown, through: DataThrough = {}): ParcelDocument {
+  return { ...ParcelDocumentSchema.parse(input), through };
 }
 
 /**
@@ -87,8 +101,8 @@ export async function fetchParcel(
   signal?: AbortSignal,
 ): Promise<ParcelDocument | null> {
   const url = `${env.NEXT_PUBLIC_PARCEL_EDGE_BASE_URL}/v1/parcels/by-pnu/${encodeURIComponent(pnu)}`;
-  const body = await edgeDocument("parcel", url, signal);
-  return body === undefined ? null : parseParcelDocument(body);
+  const answer = await edgeAnswer("parcel", url, signal);
+  return answer === undefined ? null : parseParcelDocument(answer.body, answer.through);
 }
 
 /** The parcel panel's summary read, under its key: one fetch for every screen that shows the parcel. */

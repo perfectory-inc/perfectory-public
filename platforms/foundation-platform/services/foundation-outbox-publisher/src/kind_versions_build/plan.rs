@@ -8,6 +8,7 @@ use anyhow::{ensure, Context};
 use foundation_publisher_by_pnu::by_pnu_serving_manifest_publish;
 use foundation_publisher_core::{
     lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
+    source_editions::pinned_editions,
 };
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{
@@ -87,6 +88,8 @@ pub(super) struct Opened {
     pub(super) shadow: Option<versions::Shadow>,
     /// The inputs' current tables (`versions::current_pins`), or why the run is held.
     pub(super) currents: Result<BTreeMap<String, i64>, String>,
+    /// The day of the edition each input holds at its pin, where its loads record one.
+    pub(super) editions: BTreeMap<String, chrono::NaiveDate>,
 }
 
 /// Whether the run is a rehearsal ([`REHEARSAL_ENV`]).
@@ -190,6 +193,7 @@ pub(super) async fn open(
         String::new()
     };
     let currents = versions::current_pins(catalog, &pins).await?;
+    let editions = pinned_editions(catalog, &pins).await?;
     Ok(Opened {
         history,
         base,
@@ -198,6 +202,7 @@ pub(super) async fn open(
         edition,
         shadow,
         currents,
+        editions,
     })
 }
 
