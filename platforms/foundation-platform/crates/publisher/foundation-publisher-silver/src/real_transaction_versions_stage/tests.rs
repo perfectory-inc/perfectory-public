@@ -7,6 +7,7 @@ use duckdb::Connection;
 
 use super::*;
 use crate::kind_versions_parts::{build_cut, Cut};
+use crate::kind_versions_stage::{targets_from_spools, BASE_SUFFIX};
 use crate::real_transaction_placement_stage::tests::{
     deal, inputs, pnu, NEW, NEW_NAME, OLD, OLD_NAME, OTHER, OTHER_NAME,
 };
@@ -20,15 +21,99 @@ fn pair(a: &str, b: &str) -> (String, String) {
     (a.to_owned(), b.to_owned())
 }
 
-/// `(pnu, transaction_total)` of `table`, by PNU.
-fn documents(connection: &Connection, table: &str) -> anyhow::Result<Vec<(String, i64)>> {
+/// The documents of `table`: `pnu → (transaction_total, row_digest)`.
+type Documents = BTreeMap<String, (i64, String)>;
+
+fn documents(connection: &Connection, table: &str) -> anyhow::Result<Documents> {
     let rows = connection
         .prepare(&format!(
-            "SELECT pnu, transaction_total FROM {table} ORDER BY pnu"
+            "SELECT pnu, transaction_total, row_digest FROM {table}"
         ))?
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<Vec<_>, _>>()?;
+        .query_map([], |row| Ok((row.get(0)?, (row.get(1)?, row.get(2)?))))?
+        .collect::<Result<_, _>>()?;
     Ok(rows)
+}
+
+/// The tables beside [`inputs`]' that the shared build and the spool leave.
+fn shared(connection: &Connection) -> anyhow::Result<()> {
+    connection.execute_batch(&format!(
+        "CREATE TABLE {CODE_NAMES} AS SELECT * FROM code_names; \
+         CREATE TABLE {CODE_CURRENT} AS SELECT * FROM code_current_read; \
+         CREATE TABLE {LINEAGE_READ} AS SELECT * FROM lineage; \
+         CREATE TABLE served AS SELECT pnu FROM parcels; \
+         CREATE TABLE place_ids AS SELECT pnu, 'P-' || pnu AS place_id, \
+         CAST(NULL AS VARCHAR) AS place_unit, CAST(NULL AS VARCHAR) AS place_code_until FROM parcels;"
+    ))?;
+    Ok(())
+}
+
+/// Spools one side of the inputs, its deals the rows of the table `deals`, and returns the rows of
+/// the deals no part reads.
+fn spool_side(
+    connection: &Connection,
+    deals: &str,
+    suffix: &str,
+    dir_text: &str,
+) -> anyhow::Result<u64> {
+    connection.execute_batch(&format!(
+        "CREATE OR REPLACE TABLE {DEALS_READ} AS SELECT * FROM {deals}; \
+         COPY (SELECT pnu, substr(pnu, 1, 2) AS sido FROM served) TO '{dir_text}/served{suffix}' \
+         (FORMAT parquet, PARTITION_BY (sido));"
+    ))?;
+    RealTransactionKind::reference(connection)?;
+    TEST.links(connection)?;
+    RealTransactionKind::lot_sources(connection, suffix)?;
+    let mut unkeyed = 0;
+    for (query, name) in [
+        (TEST.lineage_query(), "rt_lineage"),
+        (TEST.deals_query(), DEALS),
+        (TEST.pnu_query("served"), "rt_parcels"),
+        (TEST.pnu_query("land"), "rt_land"),
+        (TEST.pnu_query("titles"), "rt_titles"),
+        (TEST.pnu_query("ownership"), "rt_ownership"),
+        (TEST.pnu_query("land_history"), "rt_land_history"),
+        (TEST.pnu_query("sub_parcels"), "rt_sub_parcels"),
+        (TEST.pnu_query("permits"), "rt_permits"),
+    ] {
+        let without = spool_by_part(connection, &query, name, suffix, dir_text)?;
+        assert!(name == DEALS || without == 0, "{name}");
+        unkeyed += without;
+    }
+    Ok(unkeyed)
+}
+
+/// Builds the documents of one spooled side: every one, or those `targets` names.
+fn build_side(
+    connection: &Connection,
+    dir: &std::path::Path,
+    side: &str,
+    all: bool,
+) -> anyhow::Result<(u64, Documents)> {
+    let dir_text = text_of(dir)?;
+    let read = |name: &str| {
+        let spool = format!("{name}{side}/sido=99");
+        dir.join(&spool).is_dir().then(|| {
+            format!("read_parquet('{dir_text}/{spool}/*.parquet', hive_partitioning = false)")
+        })
+    };
+    TEST.load_more(connection, &read, "")?;
+    TEST.create_built(connection)?;
+    let parts = build_cut(
+        &TEST,
+        connection,
+        all,
+        "999990000000000001",
+        "2099-03-01T00:00:00Z",
+        &Cut { digits: 8, rows: 1 },
+    )?;
+    Ok((parts, documents(connection, "built")?))
+}
+
+fn text_of(dir: &std::path::Path) -> anyhow::Result<String> {
+    Ok(dir
+        .to_str()
+        .context("the spool directory is UTF-8")?
+        .replace('\\', "/"))
 }
 
 #[test]
@@ -55,88 +140,57 @@ fn a_chain_of_links_is_one_group_whose_members_read_each_other() {
 #[test]
 fn each_part_builds_the_documents_one_build_of_everything_makes() -> anyhow::Result<()> {
     // 가동 (OLD) became 신구 가동 (NEW): the served parcels carry the new code only, so the deal written
-    // under the old name belongs to the new code's part. A recent day: the documents hold the
-    // months before the build month.
-    let day = chrono::Utc::now()
-        .date_naive()
-        .checked_sub_days(chrono::Days::new(40))
-        .context("a day forty days ago")?
-        .to_string();
+    // under the old name belongs to the new code's part.
+    let day = "2098-02-01";
     let deals = [
-        deal("a-1", OLD_NAME, "12", &day, 1000.0),
-        deal("b-1", NEW_NAME, "20", &day, 1000.0),
-        deal("c-1", OTHER_NAME, "30", &day, 1000.0),
+        deal("a-1", OLD_NAME, "12", day, 1000.0),
+        deal("b-1", NEW_NAME, "20", day, 1000.0),
+        deal("c-1", OTHER_NAME, "30", day, 1000.0),
         // An address no 법정동 has: the deal names no part.
-        deal("d-1", "합성도 합성시 없는동", "40", &day, 1000.0),
+        deal("d-1", "합성도 합성시 없는동", "40", day, 1000.0),
     ];
-    // The parcel the old code's deal is carried to, the new code's own, and the other part's.
-    let parcels = [pnu(NEW, 12, 0), pnu(NEW, 20, 0), pnu(OTHER, 30, 0)];
+    // The parcel the old code's deal is carried to, the new code's own, the other part's, and a
+    // factory lot no deal is on.
+    let parcels = [
+        pnu(NEW, 12, 0),
+        pnu(NEW, 20, 0),
+        pnu(OTHER, 30, 0),
+        pnu(OTHER, 77, 0),
+    ];
     let land: Vec<(String, &str, f64)> = parcels
         .iter()
         .map(|parcel| (parcel.clone(), "공장용지", 1000.0))
         .collect();
     let connection = inputs(&deals, &[(OLD, NEW)], &parcels, &land, &[])?;
-    connection.execute_batch(&format!(
-        "CREATE TABLE {CODE_NAMES} AS SELECT * FROM code_names; \
-         CREATE TABLE {CODE_CURRENT} AS SELECT * FROM code_current_read; \
-         CREATE TABLE {DEALS_READ} AS SELECT * FROM deals_raw; \
-         CREATE TABLE {LINEAGE_READ} AS SELECT * FROM lineage; \
-         CREATE TABLE served AS SELECT pnu FROM parcels; \
-         CREATE TABLE place_ids AS SELECT pnu, 'P-' || pnu AS place_id, \
-         CAST(NULL AS VARCHAR) AS place_unit, CAST(NULL AS VARCHAR) AS place_code_until FROM parcels;"
-    ))?;
-    RealTransactionKind::months(&connection, "")?;
+    shared(&connection)?;
+    connection.execute_batch(
+        "CREATE TABLE all_deals AS SELECT * FROM deals_raw; \
+         CREATE TABLE factory_lots AS SELECT pnu FROM land;",
+    )?;
 
     // Everything in one build.
-    let as_of = build_month();
     placement::place(&connection, &rt_contract()?["place_inference"])?;
-    gold::gold_rows(
-        &connection,
-        as_of,
-        &RealTransactionKind::coverage(&connection, as_of)?,
-    )?;
+    gold::gold_rows(&connection)?;
     let whole = documents(&connection, "gold_rows")?;
-    let mut expected = parcels.to_vec();
-    expected.sort();
     assert_eq!(
-        whole.iter().map(|(pnu, _)| pnu.clone()).collect::<Vec<_>>(),
-        expected
+        whole
+            .iter()
+            .map(|(pnu, (total, _))| (pnu.clone(), *total))
+            .collect::<BTreeMap<_, _>>(),
+        parcels
+            .iter()
+            .cloned()
+            .zip([1, 1, 1, 0])
+            .collect::<BTreeMap<_, _>>()
     );
 
     // The same inputs, spooled by the part that reads each row.
     let dir = tempfile::tempdir()?;
-    let dir_text = dir
-        .path()
-        .to_str()
-        .context("the spool directory is UTF-8")?
-        .replace('\\', "/");
-    RealTransactionKind::reference(&connection)?;
-    TEST.links(&connection)?;
-    for (query, name, unkeyed) in [
-        (TEST.lineage_query(), "rt_lineage", 0),
-        (TEST.deals_query(), "rt_deals", 1),
-        (TEST.pnu_query("served"), "rt_parcels", 0),
-        (TEST.pnu_query("land"), "rt_land", 0),
-        (TEST.pnu_query("titles"), "rt_titles", 0),
-        (TEST.pnu_query("ownership"), "rt_ownership", 0),
-        (TEST.pnu_query("land_history"), "rt_land_history", 0),
-        (TEST.pnu_query("sub_parcels"), "rt_sub_parcels", 0),
-        (TEST.pnu_query("permits"), "rt_permits", 0),
-    ] {
-        assert_eq!(
-            spool_by_part(&connection, &query, name, "", &dir_text)?,
-            unkeyed,
-            "{name}"
-        );
-    }
-    let read = |name: &str| {
-        dir.path().join(name).join("sido=99").is_dir().then(|| {
-            format!(
-                "read_parquet('{dir_text}/{name}/sido=99/*.parquet', hive_partitioning = false)"
-            )
-        })
-    };
-    TEST.load_more(&connection, &read, "")?;
+    assert_eq!(
+        spool_side(&connection, "all_deals", "", &text_of(dir.path())?)?,
+        1
+    );
+    let (parts, built) = build_side(&connection, dir.path(), "", true)?;
     // The deal under the old code is read by its own part and by the part the code became; the
     // deal without a part is nowhere.
     let copies = connection
@@ -155,32 +209,98 @@ fn each_part_builds_the_documents_one_build_of_everything_makes() -> anyhow::Res
             pair("c-1", OTHER_PART),
         ]
     );
-
-    TEST.create_built(&connection)?;
-    let parts = build_cut(
-        &TEST,
-        &connection,
-        true,
-        "999990000000000001",
-        "2099-03-01T00:00:00Z",
-        &Cut { digits: 8, rows: 1 },
-    )?;
     assert_eq!(parts, 3);
-    assert_eq!(documents(&connection, "built")?, whole);
+    assert_eq!(built, whole);
     Ok(())
 }
 
+/// A changed deal names the parcels of its group of lots and those the lineage carries the group's
+/// deals to; building those alone gives the documents a build of everything gives, and no other
+/// parcel's document differs.
 #[test]
-fn the_period_is_the_build_month_and_a_plain_id() {
-    let period = REAL_TRANSACTION.period().unwrap_or_default();
-    let month = build_month();
-    assert_eq!(period, format!("{:04}-{:02}", month.year(), month.month()));
-    assert!(is_plain(&period), "{period}");
-    assert_eq!(REAL_TRANSACTION.part_tables().len(), PART_TABLES.len());
+fn a_changed_deal_builds_its_group_of_lots_and_the_rest_stand() -> anyhow::Result<()> {
+    let day = "2098-02-01";
+    let base = [
+        deal("a-1", OLD_NAME, "12", day, 1000.0),
+        deal("b-1", OTHER_NAME, "30", day, 1000.0),
+        deal("c-1", OTHER_NAME, "3**", day, 810.0),
+        deal("d-1", OTHER_NAME, "45", day, 1000.0),
+    ];
+    let parcels: Vec<String> = [
+        (NEW, 12),
+        (NEW, 20),
+        (OTHER, 30),
+        (OTHER, 31),
+        (OTHER, 45),
+        (OTHER, 300),
+        (OTHER, 301),
+        // Lot 40 was renumbered to it.
+        (OTHER, 600),
+    ]
+    .into_iter()
+    .map(|(code, lot)| pnu(code, lot, 0))
+    .collect();
+    let land: Vec<(String, &str, f64)> = parcels
+        .iter()
+        .zip([1000.0, 900.0, 1000.0, 700.0, 1000.0, 810.0, 950.0, 640.0])
+        .map(|(parcel, area)| (parcel.clone(), "공장용지", area))
+        .collect();
+    // The deal that changes or is new, and the parcels the change names.
+    for (changed, named) in [
+        (
+            deal("n-1", OTHER_NAME, "31", day, 700.0),
+            vec![pnu(OTHER, 30, 0), pnu(OTHER, 31, 0)],
+        ),
+        (
+            deal("c-1", OTHER_NAME, "3**", day, 950.0),
+            vec![pnu(OTHER, 300, 0), pnu(OTHER, 301, 0)],
+        ),
+        (
+            deal("n-2", OTHER_NAME, "40", day, 640.0),
+            vec![pnu(OTHER, 45, 0), pnu(OTHER, 600, 0)],
+        ),
+        (
+            deal("a-1", OLD_NAME, "12", day, 990.0),
+            vec![pnu(NEW, 12, 0)],
+        ),
+    ] {
+        let connection = inputs(&base, &[(OLD, NEW)], &parcels, &land, &[])?;
+        connection.execute_batch(&format!(
+            "INSERT INTO lineage VALUES ('{from}', '{to}', 'jibun_change', 'official', 'synthetic', 'synthetic'); \
+             CREATE TABLE old_deals AS SELECT * FROM deals_raw; \
+             CREATE TABLE changed AS SELECT * FROM deals_raw LIMIT 0; \
+             INSERT INTO changed VALUES {changed}; \
+             CREATE TABLE new_deals AS SELECT * FROM deals_raw ANTI JOIN changed USING (row_key) \
+             UNION ALL SELECT * FROM changed;",
+            from = pnu(OTHER, 40, 0),
+            to = pnu(OTHER, 600, 0),
+        ))?;
+        shared(&connection)?;
+        let dir = tempfile::tempdir()?;
+        let dir_text = text_of(dir.path())?;
+        spool_side(&connection, "old_deals", BASE_SUFFIX, &dir_text)?;
+        spool_side(&connection, "new_deals", "", &dir_text)?;
+
+        targets_from_spools(&TEST, &connection, dir.path(), &[])?;
+        let targets = connection
+            .prepare("SELECT pnu FROM targets ORDER BY 1")?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<Result<Vec<_>, _>>()?;
+        assert_eq!(targets, named, "{changed}");
+
+        let (_, mut documents) = build_side(&connection, dir.path(), BASE_SUFFIX, true)?;
+        let (_, some) = build_side(&connection, dir.path(), "", false)?;
+        let (_, whole) = build_side(&connection, dir.path(), "", true)?;
+        assert_ne!(documents, whole, "{changed}");
+        assert_eq!(some.keys().cloned().collect::<Vec<_>>(), named, "{changed}");
+        documents.extend(some);
+        assert_eq!(documents, whole, "{changed}");
+    }
+    Ok(())
 }
 
 /// 분양권·입주권 is collected and loaded but out of the launch (owner 2026-12-18): the contract's one
-/// switch leaves it out of the documents, and of the coverage the screen states.
+/// switch leaves it out of the documents.
 #[test]
 fn the_contract_serves_every_dataset_but_the_presale_rights() -> anyhow::Result<()> {
     assert_eq!(

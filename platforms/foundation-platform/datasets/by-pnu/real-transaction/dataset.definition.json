@@ -6,7 +6,7 @@
     {
       "id": "gold_parcel_real_transaction_versions_build",
       "dagster_group": "gold",
-      "description": "실거래 kind Gold as a table of appended row versions (publisher build-parcel-real-transaction-versions): gold.parcel_real_transaction, computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It is a stage of the shared versions build (kind_versions_build): a deal has no PNU before it is placed, so the stage reads its inputs itself, each row once under its own 시군구 and once under every other 시군구 a code pair, a served form or the lineage links it to (the linked group; 72 시군구 in 32 groups, measured 2026-11-24), and the shared build shows it one 시군구 at a time; it keeps the documents whose PNU lies there (real_transaction_versions_stage). A 시도 is its own commit. While the lane serves gold.parcel_real_transaction it is that table's shadow: it reads the input pins and served edition its foundation-gold-build tag commit recorded, so the takeover check compares the two engines over one set of inputs; its first build holds every key. Nothing to do when its inputs, the served parcel edition and its code (with the build month every document names) are the base commit's; otherwise only the 시군구 whose rows moved (and the ones that read them) are rebuilt, and only the changed keys are appended. It starts on its inputs, as every versions build does: while it shadows, what it builds moves with the replaced table's build pins, and that build's commit (gold_parcel_real_transaction_rebuild, 09:50) is one of its inputs. Its fallback schedule, every two hours from 00:40, starts it even when no input moved: a first build longer than one run keeps the 시도 it committed (the table says which), and the next run builds the rest. Nothing reads it until the lane's takeover PR names it as the lane's gold_table.",
+      "description": "실거래 kind Gold as a table of appended row versions (publisher build-parcel-real-transaction-versions): gold.parcel_real_transaction, computed by DuckDB inside the publisher and appended as the keys whose digest changed (a removal marker for a key that left), each commit one version_seq. It is a stage of the shared versions build (kind_versions_build): a deal has no PNU before it is placed, so the stage reads its inputs itself, each row once under its own 시군구 and once under every other 시군구 a code pair, a served form or the lineage links it to (the linked group; 72 시군구 in 32 groups, measured 2026-11-24), and the shared build shows it one 시군구 at a time; it keeps the documents whose PNU lies there (real_transaction_versions_stage). A 시도 is its own commit. While the lane serves gold.parcel_real_transaction it is that table's shadow: it reads the input pins and served edition its foundation-gold-build tag commit recorded, so the takeover check compares the two engines over one set of inputs; its first build holds every key. Nothing to do when its inputs, the served parcel edition and its code are the base commit's; otherwise a changed deal rebuilds only the parcels of its group of lots (법정동, 산, the 본번's digits and first digit), a change of any other input the 시군구 whose rows moved (and the ones that read them), and only the changed keys are appended. It starts on its inputs, as every versions build does: while it shadows, what it builds moves with the replaced table's build pins, and that build's commit (gold_parcel_real_transaction_rebuild, 09:50) is one of its inputs. Its fallback schedule, every two hours from 00:40, starts it even when no input moved: a first build longer than one run keeps the 시도 it committed (the table says which), and the next run builds the rest. Nothing reads it until the lane's takeover PR names it as the lane's gold_table.",
       "started_by": "inputs",
       "pipeline_graph_edges": [
         "silver-real-transaction-to-gold-parcel-real-transaction",
@@ -27,7 +27,7 @@
       "commits": "as_it_goes",
       "expected_outcome": {
         "changes_within_hours": null,
-        "no_change_bound_reason": "Changes only when its inputs moved or a new build month began. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
       },
       "disk_max": "8G"
     },
@@ -63,18 +63,6 @@
       "surface_kind": "r2_baked_documents"
     },
     {
-      "id": "gold-real-transaction-region-stats",
-      "type": "gold_table",
-      "title": "실거래 지역 통계",
-      "description": "(데이터셋, 법정동·시군구, 계약 달 또는 빌드 달 앞 12개월)마다 거래 수·해제 수와 해제되지 않은 거래의 m²당 금액(대지·계약면적, 토지 아닌 것은 건물면적) 사분위를 만원으로 담는다. 거래의 현재 법정동으로 세므로 코드 변경을 따라간다. 실거래 종류와 한 실행에서 같은 거래로 만들고, 변경이 닿은 시군구만 다시 계산해 키로 합친다.",
-      "status": "implemented",
-      "unscheduled": "replaced",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_gold_stage.rs"
-      ]
-    },
-    {
       "id": "gold-parcel-real-transaction",
       "type": "gold_table",
       "title": "필지 실거래 by-PNU 표(판을 쌓는 표)",
@@ -87,17 +75,6 @@
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
-    },
-    {
-      "id": "gold-real-transaction-region-stats-versions",
-      "type": "gold_table",
-      "title": "실거래 지역 통계(판을 쌓는 표)",
-      "description": "gold.real_transaction_region_stats 와 같은 칸에 version_seq·row_state 를 더한, 바뀐 (데이터셋, 지역, 기간) 행만 덧붙이는 표다. 독자가 실거래 Gold 의 생산자 하나라 레인 스위치 없이 새 생산자와 함께 태어난다. 아직 쓰는 작업이 없다.",
-      "status": "contract_only",
-      "owner": "foundation-platform",
-      "evidence_refs": [
-        "platforms/foundation-platform/crates/lakehouse/lakehouse-domain/src/gold_versions_table.rs"
-      ]
     }
   ],
   "dependencies": [
@@ -110,7 +87,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "description": "the 실거래 Silver's current rows, read whole once (history_coverage is defined over all of it)"
+      "description": "the 실거래 Silver's current rows; a changed deal names the parcels of its group of lots"
     },
     {
       "from": "gold-place-id-registry",
@@ -131,7 +108,7 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/real_transaction_versions_stage.rs",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/kind_versions_build.rs"
       ],
-      "description": "지목·면적·용도지역 the masked-lot inference and the comparables read"
+      "description": "지목·면적·용도지역 the masked-lot inference reads"
     },
     {
       "from": "silver-building-register-title",
@@ -299,19 +276,20 @@
       "subject": "foundation-platform.parcel_real_transaction_by_pnu",
       "format": "JSON",
       "compatibility": "FULL_TRANSITIVE",
-      "major": 2,
+      "major": 3,
       "owner": {
         "lane": "parcel-real-transaction",
         "producer": "crates/publisher/foundation-publisher-silver/src/real_transaction_gold_stage.rs"
       },
       "revision": {
-        "major": 2,
-        "revision": 3,
-        "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v2",
+        "major": 3,
+        "revision": 1,
+        "schema_version": "foundation-platform.parcel_real_transaction_by_pnu.v3",
         "aliases": [
-          "foundation-platform.parcel_real_transaction_by_pnu.v1"
+          "foundation-platform.parcel_real_transaction_by_pnu.v1",
+          "foundation-platform.parcel_real_transaction_by_pnu.v2"
         ],
-        "reason": "Revision 3 reads major 1 too: a major 1 document is a major 2 one with the 본번 group fields no reader names, and the lane still serves major 1 until its next whole generation (2026-12-19: every request answered 503 because the readers moved first); the alias goes once that generation is published. Revision 2: place_accuracy_state, optional on a deal and a comparable: measured, or unmeasured when the band's two independent truths neither agree nor both reach precision_bar, so the screen shows 정확도 미측정 instead of a number and such a band is never linked (one rule for every dataset). Revision 1 was major 2: the 본번 group fields went, pre-launch, with no old field beside the new one."
+        "reason": "Major 3 holds the parcel's own deals alone: the 법정동's 공장창고 deals and prices are asked of the data API (GET /v1/factory-deals?legal_dong_code=), so one deal no longer changes every document of its 법정동, and the build month and the held months went with them, so a new month no longer changes every document of the nation. It reads majors 1 and 2 too: their documents are these with more fields, and the lane serves them until its next whole generation; the aliases go once that generation is published."
       },
       "consumers": [
         {
