@@ -267,6 +267,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/me/conversations/{conversation_id}/messages/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 내가 쓴 글을 지운다. 보낸 지 24시간 안에만 되고, 사진까지 양쪽에서 바로 사라진다. 내용은 30일 동안 잠가 두고, 그 사이 상대가 신고하면 직원이 본다. 화면은 지우기 전에 이것을 한 줄로 알린다. 이미 지운 글이면 아무 일도 없다. */
+        delete: operations["unsendMessage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}/messages/{number}/report": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 상대가 쓴 글을 사진까지 함께 신고한다. 지운 글도 된다. 직원이 그 글과 앞뒤 글을 보고, 상대에게는 알리지 않는다. 이미 신고한 글이면 처음 신고가 온다. */
+        post: operations["reportMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me/conversations/{conversation_id}/photos": {
         parameters: {
             query?: never;
@@ -1042,6 +1076,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/conversation-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 결정을 기다리는 대화 신고. 오래된 것부터. */
+        get: operations["staffConversationReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversation-reports/{report_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 대화 신고 하나. 신고된 글과 그 앞뒤만 보이고, 볼 때마다 감사 기록이 남는다. */
+        get: operations["staffConversationReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversation-reports/{report_id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 대화 신고에 결정을 적는다. 한 번만 되고, 신고한 사람에게도 상대에게도 알리지 않는다. */
+        post: operations["staffDecideConversationReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversation-reports/{report_id}/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 신고된 글과 그 앞뒤의 글에 붙은 사진 한 장. 큰 것을 볼 때마다 감사 기록이 남는다(작은 것은 신고를 본 기록에 든다). */
+        get: operations["staffConversationReportPhoto"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/staff/conversations": {
         parameters: {
             query?: never;
@@ -1089,6 +1191,23 @@ export interface paths {
         /** 담당자가 답한다. 글에는 그때의 이름과 중개사 명부의 구분이 적힌다. */
         post: operations["staffSendMessage"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversations/{conversation_id}/messages/{number}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 담당자가 자기가 쓴 글을 지운다. 회원의 것과 같다: 보낸 지 24시간 안에만 되고, 사진까지 양쪽에서 바로 사라진다. 내용은 30일 동안 잠가 두고, 그 사이 상대가 신고하면 직원이 본다. 화면은 지우기 전에 이것을 한 줄로 알린다. 이미 지운 글이면 아무 일도 없다. */
+        delete: operations["staffUnsendMessage"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2043,7 +2162,7 @@ export interface components {
             mine: boolean;
             /**
              * Format: int32
-             * @description 대화 안의 순번. 1부터이고, 지운 회원의 글이 있던 번호는 빈다.
+             * @description 대화 안의 순번. 1부터이고, 지워진 회원의 글이나 지운 지 오래된 글이 있던 번호는 빈다.
              */
             number: number;
             /** @description 함께 보낸 사진, 보낸 차례대로. */
@@ -2055,6 +2174,8 @@ export interface components {
             sent_at: string;
             /** @description 글. 사진만 보냈으면 비어 있다. */
             text: string;
+            /** @description 보낸 사람이 지웠다. 화면은 "지운 글이에요"라고 적는다. `text` 와 `photos` 는 비어 있다. 지운 지 30일이 지나면 그 순번이 빈다. */
+            unsent: boolean;
         };
         /** @description 한 대화의 글들, 순번 차례로. */
         ConversationMessages: {
@@ -2073,6 +2194,8 @@ export interface components {
             read_only: boolean;
             /** @description 상태. */
             state: components["schemas"]["ConversationState"];
+            /** @description 이 대화에서 지금까지 지운 글의 순번 모두, 이 답에 없는 글의 것도. 화면은 이미 받아 둔 글도 이것을 보고 지운다. */
+            unsent: number[];
         };
         /** @description 대화의 상대. */
         ConversationOther: {
@@ -2105,6 +2228,73 @@ export interface components {
              */
             width: number;
         };
+        /** @description 대화의 글 하나를 신고한 것. 글은 싣지 않는다. */
+        ConversationReport: {
+            decision: null | components["schemas"]["ConversationReportDecision"];
+            /**
+             * Format: int32
+             * @description 신고된 글의 순번.
+             */
+            number: number;
+            /** @description 까닭. */
+            reason: components["schemas"]["ConversationReportReason"];
+            /**
+             * Format: uuid
+             * @description 신고.
+             */
+            report_id: string;
+            /**
+             * Format: date-time
+             * @description 신고한 때.
+             */
+            reported_at: string;
+            /**
+             * Format: uuid
+             * @description 신고한 회원.
+             */
+            reporter_member_id: string;
+            /**
+             * Format: int64
+             * @description 신고된 글을 쓴 사람이 지금까지 받은 신고의 수. 이것도 센다.
+             */
+            reports_of_writer: number;
+            /**
+             * Format: uuid
+             * @description 신고된 글을 쓴 회원. 담당자가 썼으면 null.
+             */
+            writer_member_id: string | null;
+            /** @description 신고된 글을 쓴 담당자. 회원이 썼으면 null. */
+            writer_staff_id: string | null;
+        };
+        /** @description 신고 하나와, 신고된 글과 그 앞뒤의 글. */
+        ConversationReportCase: {
+            /** @description 신고된 글과 앞뒤 다섯까지, 순번 차례로. `mine` 은 신고한 쪽이 썼다는 뜻이다. 신고된 글은 보낸 사람이 지웠어도(`unsent`) 30일 동안, 결정하기 전이면 결정할 때까지 나온다. 이미 없어졌으면 그 순번이 없다. */
+            messages: components["schemas"]["ConversationMessage"][];
+            /** @description 신고. */
+            report: components["schemas"]["ConversationReport"];
+        };
+        /** @description 내려진 결정. */
+        ConversationReportDecision: {
+            /**
+             * Format: date-time
+             * @description 결정한 때.
+             */
+            decided_at: string;
+            /** @description 결정한 직원. */
+            decided_by: string;
+            /** @description 결정. */
+            decision: components["schemas"]["ConversationReportVerdict"];
+        };
+        /**
+         * @description 신고하는 까닭.
+         * @enum {string}
+         */
+        ConversationReportReason: "fraud" | "abuse" | "advertising" | "personal_data";
+        /**
+         * @description 직원의 결정.
+         * @enum {string}
+         */
+        ConversationReportVerdict: "acted" | "no_problem";
         /** @description 대화하는 의뢰. */
         ConversationRequest: {
             /** @description 조건. */
@@ -2731,6 +2921,14 @@ export interface components {
             /** @description 흐리게 읽혀 그림과 맞춰 볼 값인지. */
             unsure: boolean;
         };
+        /** @description 받은 신고. */
+        FiledConversationReport: {
+            /**
+             * Format: uuid
+             * @description 신고.
+             */
+            report_id: string;
+        };
         /** @description 직원이 찾은 회원 하나. */
         FoundMember: {
             /**
@@ -2837,7 +3035,7 @@ export interface components {
             mine: boolean;
             /**
              * Format: int64
-             * @description 함께 보낸 사진의 수.
+             * @description 함께 보낸 사진의 수. `text` 가 null 이면 0.
              */
             photos: number;
             /**
@@ -2847,6 +3045,8 @@ export interface components {
             sent_at: string;
             /** @description 글. 사진만 보냈으면 비어 있다. 직원에게는 회원이 다시 동의해야 하거나 동의를 거둔 의뢰의 것이면 null. */
             text: string | null;
+            /** @description 보낸 사람이 지웠다. 화면은 "지운 글이에요"라고 적는다. `text` 는 비고 `photos` 는 0이다. */
+            unsent: boolean;
         };
         /** @description 사무소가 제안한 매물 하나. */
         LeadProposal: {
@@ -3107,6 +3307,16 @@ export interface components {
             listing_id: string;
             /** @description 첫 글. */
             text: string;
+        };
+        /** @description 신고에 적는 것. */
+        NewConversationReport: {
+            /** @description 까닭. */
+            reason: components["schemas"]["ConversationReportReason"];
+        };
+        /** @description 결정하는 직원이 보내는 것. */
+        NewConversationReportDecision: {
+            /** @description 결정. */
+            decision: components["schemas"]["ConversationReportVerdict"];
         };
         /** @description 받은 매물에 답하기. */
         NewDealAnswer: {
@@ -3393,6 +3603,49 @@ export interface components {
                  * @description 상대가 쓴 글 가운데 읽지 않은 수.
                  */
                 unread: number;
+            }[];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
+        };
+        /** @description One page of a list. */
+        Page_ConversationReport: {
+            /** @description 이 쪽의 줄. */
+            items: {
+                decision: null | components["schemas"]["ConversationReportDecision"];
+                /**
+                 * Format: int32
+                 * @description 신고된 글의 순번.
+                 */
+                number: number;
+                /** @description 까닭. */
+                reason: components["schemas"]["ConversationReportReason"];
+                /**
+                 * Format: uuid
+                 * @description 신고.
+                 */
+                report_id: string;
+                /**
+                 * Format: date-time
+                 * @description 신고한 때.
+                 */
+                reported_at: string;
+                /**
+                 * Format: uuid
+                 * @description 신고한 회원.
+                 */
+                reporter_member_id: string;
+                /**
+                 * Format: int64
+                 * @description 신고된 글을 쓴 사람이 지금까지 받은 신고의 수. 이것도 센다.
+                 */
+                reports_of_writer: number;
+                /**
+                 * Format: uuid
+                 * @description 신고된 글을 쓴 회원. 담당자가 썼으면 null.
+                 */
+                writer_member_id: string | null;
+                /** @description 신고된 글을 쓴 담당자. 회원이 썼으면 null. */
+                writer_staff_id: string | null;
             }[];
             /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
             next_page_token: string | null;
@@ -5492,6 +5745,111 @@ export interface operations {
             };
             /** @description 사진 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    unsendMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+                /** @description 글의 순번. */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지웠다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 나의 대화가 아니거나(`no_such_conversation`), 내가 쓴 글이 아니다(`no_such_message`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 보낸 지 24시간이 지났다(`unsend_too_late`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    reportMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+                /** @description 글의 순번. */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConversationReport"];
+            };
+        };
+        responses: {
+            /** @description 받았다. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiledConversationReport"];
+                };
+            };
+            /** @description 나의 대화가 아니거나(`no_such_conversation`), 그런 글이 없다(`no_such_message`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 우리 쪽이 쓴 글이다(`own_message`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 하루에 신고할 수 있는 200건을 넘었다(`too_many_reports`). */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7917,6 +8275,173 @@ export interface operations {
             };
         };
     };
+    staffConversationReports: {
+        parameters: {
+            query?: {
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 한 쪽. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_ConversationReport"];
+                };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffConversationReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 신고. */
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 신고와 글. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationReportCase"];
+                };
+            };
+            /** @description 그런 신고가 없다(`no_such_report`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffDecideConversationReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 신고. */
+                report_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewConversationReportDecision"];
+            };
+        };
+        responses: {
+            /** @description 결정된 신고. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationReport"];
+                };
+            };
+            /** @description 그런 신고가 없다(`no_such_report`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 이미 결정했다(`report_decided`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffConversationReportPhoto: {
+        parameters: {
+            query?: {
+                /** @description 없으면 `small`. */
+                size?: "small" | "large";
+            };
+            header?: never;
+            path: {
+                /** @description 신고. */
+                report_id: string;
+                /** @description 사진. */
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그림. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description 그 신고에서 보이는 사진이 아니다(`no_such_photo`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
     staffConversations: {
         parameters: {
             query?: {
@@ -8105,6 +8630,52 @@ export interface operations {
             };
             /** @description 사진 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffUnsendMessage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+                /** @description 글의 순번. */
+                number: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지웠다. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개법인의 대화가 아니거나(`no_such_conversation`), 내가 쓴 글이 아니다(`no_such_message`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 보낸 지 24시간이 지났다(`unsend_too_late`). */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
