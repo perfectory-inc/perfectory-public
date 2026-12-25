@@ -40,7 +40,7 @@ struct StaffDoors {
     deals: Staff,
     /// Works on them: the agents of the brokerage.
     agents: Staff,
-    /// Who finds a member by their contact: the office's work and a suspension both start from one.
+    /// Who finds a member by their contact and opens them: the office's work and a suspension both start there.
     lookup: Staff,
     /// Any of them.
     any: Staff,
@@ -207,7 +207,8 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         )
         .route(staff_doors.terms.clone(), routes!(consent::revise))
         .route(staff_doors.terms, routes!(consent::decide))
-        .route(staff_doors.lookup, routes!(staff::lookup))
+        .route(staff_doors.lookup.clone(), routes!(staff::lookup))
+        .route(staff_doors.lookup, routes!(membership::http::staff_list))
         .route_within(
             ASKS_OTHERS,
             staff_doors.office.clone(),
@@ -215,7 +216,7 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         )
         .route(
             staff_doors.office.clone(),
-            routes!(membership::http::staff_list, membership::http::staff_place),
+            routes!(membership::http::staff_place),
         )
         .route(
             staff_doors.office.clone(),

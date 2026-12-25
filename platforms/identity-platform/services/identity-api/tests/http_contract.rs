@@ -554,6 +554,12 @@ fn openapi_declares_header_bearer_security_without_credential_request_fields(
         vec![
             "/healthz",
             "/identity/v1/policy/decisions",
+            "/identity/v1/staff-accounts",
+            "/identity/v1/staff-accounts/{user_id}/deactivate",
+            "/identity/v1/staff-accounts/{user_id}/name",
+            "/identity/v1/staff-accounts/{user_id}/password-link",
+            "/identity/v1/staff-accounts/{user_id}/roles",
+            "/identity/v1/staff-names",
             "/identity/v1/staff/sessions/revoke",
             "/identity/v1/staff/sessions/verify",
             "/identity/v1/staff/{staff_id}/external-accounts",

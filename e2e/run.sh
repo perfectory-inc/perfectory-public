@@ -276,7 +276,8 @@ for change in 'invite %s 3' 'roles %s 1' 'name %s 2' 'password_link %s 1' 'deact
   for result in requested succeeded; do grep -qxF "staff.${change/\%s/$result}" <<<"$staff_rows"; done
 done
 if grep -q failed <<<"$staff_rows"; then exit 1; fi
-[[ "$(old_members -d identity <<<"SELECT count(*) FROM identity.audit_event told WHERE told::text ~ 'code=|example\.test'")" == 0 ]]
+told="$(old_members -d identity <<<"SELECT count(*) FROM identity.audit_event told WHERE told::text ~ 'code=|example\.test'")"
+[[ "$told" == 0 ]]
 if compose logs identity-api | grep -E 'code=|differ'; then exit 1; fi
 # The members' passwords are looked at a minute after the member service starts, and what the login server answers is read.
 if compose logs member-api | grep "set past the member service"; then exit 1; fi
@@ -286,7 +287,8 @@ rights() { at "$ISSUER_HOST" /zitadel.authorization.v2.AuthorizationService/List
   jq -c '[.authorizations[] | [.user.id, .project.id, .state, ([.roles[]?.key] | sort)]] | sort'; }
 given="$(rights)"
 once "${passed[@]}" identity-config
-[[ "$(rights)" == "$given" ]]
+kept="$(rights)"
+[[ "$kept" == "$given" ]]
 
 kept_as argon2id  # each member signed in with the old password, which the login server then keeps its own way
 

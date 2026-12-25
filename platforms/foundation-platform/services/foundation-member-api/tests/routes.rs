@@ -283,8 +283,10 @@ async fn a_member_is_suspended_from_the_next_request_until_the_day_and_sees_why(
         assert_eq!((status, &now), (200, &theirs_now));
         let office = token(&issuer.uri(), STAFF, "staff-sub", &["BrokerVerifier"])?;
         let memberships = format!("/v1/staff/members/{member_id}/memberships");
-        let (_, seen) = ask(&app, Method::GET, &memberships, &office, None).await?;
-        assert_eq!(seen["suspension"], theirs_now, "staff see it on the member's page");
+        for either in [&office, &staff] {
+            let (_, seen) = ask(&app, Method::GET, &memberships, either, None).await?;
+            assert_eq!(seen["suspension"], theirs_now, "staff see it on the member's page");
+        }
         for path in [me, "/v1/me/memberships", "/v1/me/claims", "/v1/me/notifications/unread"] {
             let (status, refused) = ask(&app, Method::GET, path, &theirs, None).await?;
             assert_eq!((status, &refused["code"]), (403, &json!("suspended")), "{path}");

@@ -32,7 +32,7 @@ const PASSWORD_LINK_LASTS: TimeDelta = TimeDelta::hours(1);
 /// A role a staff member may hold and what the console calls it.
 #[derive(Debug, Clone, Deserialize, serde::Serialize, utoipa::ToSchema)]
 pub struct StaffRole {
-    /// The role, as tokens carry it.
+    /// The role, as the staff login names it.
     pub key: String,
     /// What the console shows.
     pub display: String,
