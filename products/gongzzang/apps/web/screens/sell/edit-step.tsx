@@ -7,12 +7,11 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { isSaid, type Step, stepAfter } from "@/lib/listings/answers";
-import { actOnListing, editListing, type MyListing } from "@/lib/listings/mutations";
+import { editListing, type MyListing } from "@/lib/listings/mutations";
 import { answersOf } from "@/lib/listings/schema";
 import { ROUTES } from "@/lib/routes";
 import { Asking } from "./asking";
 import { isMoved, NotSaved } from "./not-saved";
-import { nextOf } from "./standing";
 import { useUploads } from "./uploads";
 import { photosOf, useReread } from "./use-act";
 import { useWriting } from "./writing";
@@ -27,7 +26,7 @@ export function EditStep({
 }): React.ReactElement {
   const t = useTranslations("sell");
   const router = useRouter();
-  const { listing, state } = held;
+  const { listing } = held;
   const { listing_id: id } = listing;
   const reread = useReread(id);
   const signed = photosOf(held);
@@ -46,13 +45,7 @@ export function EditStep({
   const save = useMutation({
     mutationFn: async () => {
       if (!isSaid(answers)) throw new Error("unsaid");
-      const made = await editListing(listing, answers);
-      // 보이고 있던 중개 매물은 물어볼 것이 없어 고친 것도 바로 올라가요.
-      const straight =
-        state.publication === "published" &&
-        state.revision === "none" &&
-        nextOf(held) === "publish";
-      if (straight) await actOnListing(made.listing, { step: "publish" });
+      await editListing(listing, answers);
     },
     onSuccess: async () => {
       toast(t("done.edit"));
