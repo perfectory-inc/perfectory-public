@@ -938,6 +938,9 @@ test("toast 는 한 줄을 알린다", async () => {
   show(<Toasts />);
   act(() => toast("관심에 담았어요"));
   expect(await screen.findByText("관심에 담았어요")).toBeTruthy();
+  act(() => toast("링크를 복사했어요"));
+  expect(await screen.findByText("링크를 복사했어요")).toBeTruthy();
+  expect(screen.queryByText("관심에 담았어요")).toBeNull();
 });
 
 const stand = (snapIndex: number) =>
