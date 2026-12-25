@@ -26,7 +26,7 @@ pub struct BuiltFrom {
     pub code_version: String,
     pub served_edition: String,
     /// The day of the edition each input held at its pin, where its loads record one
-    /// (`source_editions`).
+    /// (`source_editions`), or the day a table that follows a list was last collected.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub editions: BTreeMap<String, NaiveDate>,
 }
