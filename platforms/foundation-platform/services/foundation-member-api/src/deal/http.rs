@@ -229,7 +229,7 @@ async fn theirs(state: &AppState, member_id: Uuid, request_id: Uuid) -> Answer<D
         .await?
         .filter(|row| row.member_id == member_id)
         .ok_or(Reason::NoSuchDeal)?;
-    let sent = store::sent(&mut reads, request_id).await?;
+    let sent = store::sent(&mut reads, request_id, true).await?;
     // Opening asks S3 and KMS: no connection waits with it.
     drop(reads);
     Ok(DealRequestDetail {
@@ -609,7 +609,7 @@ pub(crate) async fn see(
     responses(
         (status = 200, description = "답한 뒤의 의뢰.", body = DealRequestDetail),
         (status = 403, description = "중개를 맡기는데 정보를 넘기는 지금 약관에 동의하지 않았거나(`consent_required`) 휴대폰 번호가 없다(`not_verified`)."),
-        (status = 404, description = "나의 의뢰가 아니다."),
+        (status = 404, description = "나의 의뢰가 아니거나, 중개를 맡기는데 이제 볼 수 없는 매물이다(`no_such_listing`)."),
         (status = 409, description = "끝난 의뢰거나(`request_ended`), 지금은 볼 수 없는 매물이거나(`not_offered`), 중개를 맡기는데 요율이나 문구가 바뀌었다(`notice_changed`)."),
         (status = 422, description = "직거래 매물에는 보러 가겠다고 답할 수 없고, 직거래 매물의 중개만 맡길 수 있다. 중개를 맡기면서 `notice_version` 이 없다. `direct` 를 보냈다."),
         (status = 503, description = "중개를 맡기는데 아직 의뢰를 받지 않는다(`deals_unready`)."),
@@ -635,6 +635,7 @@ pub(crate) async fn answer(
     }
     if new.answer == Said::Broker {
         let named = new.notice_version.ok_or(Reason::ValuesInvalid)?;
+        may_leave(&mut tx, member_id, listing_id).await?;
         let notice = agreed(&state, &mut tx, member_id, named).await?;
         if leave(&mut tx, &row, listing_id, &notice, None).await? {
             store::tell_brokerage(&mut tx, "deal_answered", request_id).await?;

@@ -292,7 +292,7 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
     let row = store::one(&mut reads, request_id)
         .await?
         .ok_or(Reason::NoSuchDeal)?;
-    let sent = store::sent(&mut reads, request_id).await?;
+    let sent = store::sent(&mut reads, request_id, false).await?;
     let steps = store::steps(&mut reads, request_id, MOST_STEPS).await?;
     let other_requests = store::others(&mut reads, row.member_id, request_id).await?;
     let disclosed = row.disclosed();
@@ -534,8 +534,7 @@ pub(crate) async fn send(
         if store::offered(&mut tx, listing_id).await?.is_none() {
             return Err(Reason::NotOffered.into());
         }
-        if !store::is_sent(&mut tx, request_id, listing_id).await? {
-            store::send(&mut tx, request_id, listing_id).await?;
+        if store::send(&mut tx, request_id, listing_id).await? {
             let step = Step {
                 listing_id: Some(listing_id),
                 idempotency_key: Some(idempotency_key),
