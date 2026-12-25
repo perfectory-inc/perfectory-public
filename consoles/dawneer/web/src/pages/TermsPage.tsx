@@ -215,7 +215,7 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
                     <Badge color="yellow">승인 기다림</Badge>
                   ),
               },
-              { title: "할 일", untitled: true, nowrap: true, cell: (draft) => draft.decision === null && decisions(draft) },
+              { title: "할 일", untitled: true, drops: true, nowrap: true, cell: (draft) => draft.decision === null && decisions(draft) },
             ]}
           />
         )}

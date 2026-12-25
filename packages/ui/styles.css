@@ -8,6 +8,8 @@
 @import "./parts/icon-button.css";
 @import "./parts/chip.css";
 @import "./parts/badge.css";
+@import "./parts/asset.css";
+@import "./parts/divider.css";
 @import "./parts/segmented-control.css";
 @import "./parts/popover.css";
 @import "./parts/field.css";
