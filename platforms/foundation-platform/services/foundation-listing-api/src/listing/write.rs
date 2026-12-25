@@ -14,7 +14,7 @@ use axum::{
 use chrono::Utc;
 use serde::Deserialize;
 use service_shell::{Caller, Json, Member, Path, Query};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{Acquire, PgConnection, Postgres};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -538,13 +538,13 @@ pub(crate) async fn close(
 /// # Errors
 /// The store refuses a read or the write.
 pub async fn ended_by_program(
-    pool: &PgPool,
+    store: impl Acquire<'_, Database = Postgres>,
     contract: &Contract,
     listing_id: Uuid,
     (step, action): (Step, &str),
     actor: Actor<'_>,
 ) -> anyhow::Result<bool> {
-    let mut tx = pool.begin().await?;
+    let mut tx = store.begin().await?;
     let Some(listing) = store::load_to_write(&mut tx, listing_id).await? else {
         return Ok(false);
     };

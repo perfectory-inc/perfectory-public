@@ -41,9 +41,7 @@ async fn main() -> anyhow::Result<()> {
         Some(Command::EraseOwner(settings)) => {
             foundation_listing_api::erase::run(&settings).await?
         }
-        Some(Command::WindUp(settings)) => {
-            serde_json::to_value(foundation_listing_api::wind_up::run(&settings).await?)?
-        }
+        Some(Command::WindUp(settings)) => foundation_listing_api::wind_up::run(&settings).await?,
         None => {
             let settings = load::<foundation_listing_api::ListingApiSettings>()?;
             return foundation_listing_api::serve(&settings).await;

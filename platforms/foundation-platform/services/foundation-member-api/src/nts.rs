@@ -20,6 +20,9 @@ pub enum Registered {
     Suspended,
     /// They match, and the business is closed (폐업자).
     Closed,
+    /// They match, and the number was closed because the business pays as one under its head office's (단위과세전환폐업): it
+    /// goes on there.
+    Merged,
     /// The record does not hold that number with that opening date, name, trade name and address.
     NoMatch,
 }
@@ -280,17 +283,23 @@ fn standings(answer: &Value) -> anyhow::Result<BTreeMap<String, Registered>> {
         let number = business["b_no"]
             .as_str()
             .context("the tax office answered a standing without its number")?;
-        let standing = match business["b_stt_cd"].as_str() {
-            Some("01") => Registered::Open,
-            Some("02") => Registered::Suspended,
-            Some("03") => Registered::Closed,
-            // An unregistered number answers an empty code.
-            Some("") => Registered::NoMatch,
-            other => anyhow::bail!("the tax office answered b_stt_cd {other:?}"),
-        };
-        found.insert(number.to_owned(), standing);
+        found.insert(number.to_owned(), standing_said(business)?);
     }
     Ok(found)
+}
+
+/// The standing the fields both operations answer say.
+fn standing_said(status: &Value) -> anyhow::Result<Registered> {
+    match status["b_stt_cd"].as_str() {
+        Some("01") => Ok(Registered::Open),
+        Some("02") => Ok(Registered::Suspended),
+        // utcc_yn (단위과세전환폐업여부): anything but its Y is a closing as any other.
+        Some("03") if status["utcc_yn"] == "Y" => Ok(Registered::Merged),
+        Some("03") => Ok(Registered::Closed),
+        // An unregistered number answers an empty code.
+        Some("") => Ok(Registered::NoMatch),
+        other => anyhow::bail!("the tax office answered b_stt_cd {other:?}"),
+    }
 }
 
 /// The standing an answer of the validate operation gives, or why it is not one it documents.
@@ -307,11 +316,11 @@ fn registered(answer: &Value) -> anyhow::Result<Registered> {
 fn standing_of(business: &Value) -> anyhow::Result<Registered> {
     match business["valid"].as_str() {
         Some("02") => Ok(Registered::NoMatch),
-        Some("01") => match business["status"]["b_stt_cd"].as_str() {
-            Some("01") => Ok(Registered::Open),
-            Some("02") => Ok(Registered::Suspended),
-            Some("03") => Ok(Registered::Closed),
-            other => anyhow::bail!("the tax office answered b_stt_cd {other:?}"),
+        Some("01") => match standing_said(&business["status"])? {
+            Registered::NoMatch => {
+                anyhow::bail!("the tax office matched a number it has no standing of")
+            }
+            standing => Ok(standing),
         },
         other => anyhow::bail!("the tax office answered valid {other:?}"),
     }
@@ -408,6 +417,29 @@ mod tests {
                 ("9999900004".to_owned(), Registered::Closed),
             ]))
         );
+        // A number closed into its head office's says Y; a value it does not document, or none, closes as before.
+        for (code, utcc_yn, standing) in [
+            ("03", json!("Y"), Registered::Merged),
+            ("03", json!("N"), Registered::Closed),
+            ("03", json!(""), Registered::Closed),
+            ("03", json!("?"), Registered::Closed),
+            ("03", Value::Null, Registered::Closed),
+            ("01", json!("Y"), Registered::Open),
+            ("02", json!("Y"), Registered::Suspended),
+        ] {
+            let mut said = documented("9999900005", "", code, "20000101");
+            said["utcc_yn"] = utcc_yn;
+            let matched =
+                json!({ "status_code": "OK", "data": [{ "valid": "01", "status": said }] });
+            assert_eq!(registered(&matched).ok(), Some(standing), "{said}");
+            let status = json!({ "status_code": "OK", "data": [said] });
+            let found = standings(&status).ok();
+            assert_eq!(
+                found,
+                Some(BTreeMap::from([("9999900005".to_owned(), standing)])),
+                "{said}"
+            );
+        }
         let asked = json!({
             "b_no": "9999900001", "start_dt": "20000101", "p_nm": "합성 대표", "p_nm2": "", "b_nm": "", "corp_no": "",
             "b_type": "", "b_sector": "", "b_adr": ""

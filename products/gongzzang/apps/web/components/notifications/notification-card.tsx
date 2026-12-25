@@ -87,6 +87,7 @@ const CARDS: Record<string, { words: string; Icon: LucideIcon }> = {
   listing_warned: { words: "warned", Icon: TriangleAlert },
   posting_restricted: { words: "restricted", Icon: Ban },
   business_taken_over: { words: "businessTakenOver", Icon: Building2 },
+  business_number_merged: { words: "businessNumberMerged", Icon: Building2 },
   business_claim_approved: { words: "businessClaimApproved", Icon: Building2 },
   business_claim_refused: { words: "businessClaimRefused", Icon: XCircle },
   // A request for help buying: its member hears it was taken and a listing sent, the brokerage the rest.
@@ -155,6 +156,7 @@ function describeDecision(
         ? t("restricted.description", { until: UNTIL_DAY.format(new Date(detail.until)) })
         : t("restricted.plain");
     case "business_taken_over":
+    case "business_number_merged":
     case "business_claim_approved":
     case "business_claim_refused":
     case "deal_request_received":
@@ -178,7 +180,11 @@ function describeDecision(
 }
 
 function linkOf(n: Notification, detail: NotificationDetail): string | undefined {
-  if (n.kind === "business_claim_approved" || n.kind === "business_claim_refused") {
+  if (
+    n.kind === "business_number_merged" ||
+    n.kind === "business_claim_approved" ||
+    n.kind === "business_claim_refused"
+  ) {
     return ROUTES.me.business;
   }
   if (n.payload.target_kind === "brokerage") return ROUTES.me.listings;

@@ -71,6 +71,42 @@ class TheWindUp(unittest.TestCase):
         self.assertEqual(seen["command"][1:], ["wind-up", "--after-leave-days", "30"])
         self.assertIn("postgres://listing", seen["env"].values())
 
+    def test_a_preview_names_what_would_close_and_what_would_only_stop(self):
+        seen = []
+
+        def run(command, **_):
+            seen.append(command[1:])
+            return subprocess.CompletedProcess(command, 0, stdout="{}\n", stderr="")
+
+        changed = [{"organization_id": "a", "why": "closed", "open": False}, {"organization_id": "b", "why": "paused", "open": False},
+                   {"organization_id": "c", "why": "merged", "open": True}, {"organization_id": "d", "why": "broker_office", "open": False}]
+        member_standing.wind_up("postgres://listing", changed, run=run)
+        member_standing.wind_up("postgres://listing", [], run=run)
+        member_standing.check_standing("postgres://member", "key", preview=True, run=run)
+        days = ["wind-up", "--after-leave-days", "30", "--preview"]
+        self.assertEqual(seen, [[*days, "--closing", "a", "--stopping", "b", "d"], days, ["check-standing", "--preview"]])
+
+
+class ThePreview(unittest.TestCase):
+    def test_it_says_each_organization_by_its_id_why_and_how_many_listings(self):
+        lines = []
+        changed = [{"organization_id": "a", "why": "closed", "open": False}, {"organization_id": "c", "why": "merged", "open": True}]
+        ended = {"released": 0, "closed": 5, "asked": 0, "lapsed": 0, "organizations": {"a": 2, "z": 3}}
+        with (mock.patch.dict(sys.modules, {"boto3": mock.Mock()}),
+              mock.patch.object(member_standing.collect_lane, "database_url", return_value="postgres://any"),
+              mock.patch.object(member_standing, "service_key", return_value="key"),
+              mock.patch.object(member_standing, "check_standing", return_value={**COUNTS, "organizations": changed}) as check,
+              mock.patch.object(member_standing, "wind_up", return_value=ended) as wind_up):
+            member_standing.stand(aws_stack.contract(), lines.append, preview=True)
+        self.assertEqual((check.call_args.args[-1], wind_up.call_args.args[-1]), (True, changed))
+        counts, *named = lines
+        self.assertTrue(counts.startswith("member standing preview: "))
+        self.assertEqual(json.loads(counts.split(": ", 1)[1])["listings_closed"], 5)
+        self.assertEqual([json.loads(line.split(": ", 1)[1]) for line in named],
+                         [{"organization_id": "z", "why": "over_before", "listings": 3},
+                          {"organization_id": "a", "why": "closed", "listings": 2},
+                          {"organization_id": "c", "why": "merged", "listings": 0}])
+
 
 class TheRole(unittest.TestCase):
     def test_the_run_reads_the_member_and_listing_hold_roles_and_the_key_and_no_other_secret(self):
@@ -105,9 +141,16 @@ class DefinedWithTheMemberService(unittest.TestCase):
         self.assertEqual([asset.key.path for asset in defs.assets], [["members", "standing"]])
         [sensor] = defs.sensors
         self.assertIn("member-standing", json.loads(sensor.run_tags["ecs/task_overrides"])["taskRoleArn"])
-        [job] = defs.jobs
-        self.assertEqual((job.name, job.run_tags), ("member_standing_job", sensor.run_tags))
-        self.assertIn("member_standing", platform["checks"]["launch"]["jobs"])
+        by_hand, rehearsal = defs.jobs
+        self.assertEqual((by_hand.name, by_hand.run_tags), ("member_standing_job", sensor.run_tags))
+        self.assertEqual((rehearsal.name, rehearsal.run_tags), ("member_standing_rehearsal", sensor.run_tags))
+        # It materializes nothing, or the sensor would take the roster's change as handled.
+        with mock.patch.object(member_standing, "stand") as stand:
+            ran = rehearsal.execute_in_process()
+        self.assertTrue(ran.success)
+        self.assertIs(stand.call_args.kwargs["preview"], True)
+        self.assertEqual([event for event in ran.all_events if event.is_step_materialization], [])
+        self.assertEqual(platform["checks"]["launch"]["jobs"]["member_standing"]["jobs"], ["job", "rehearsal"])
         self.assertIn(platform["member_api"]["standing"]["after"], member_standing.collect_lane.lanes_here(platform))
 
     def test_a_run_connects_as_the_two_roles_whose_secrets_its_role_may_read(self):

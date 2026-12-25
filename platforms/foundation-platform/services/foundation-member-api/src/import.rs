@@ -1169,7 +1169,8 @@ async fn business_office(
         return Ok(Err("business:already_held"));
     }
     match registry.status(&business_no).await {
-        Ok(Registered::Open) => {}
+        // A merged number's business goes on: the standing run asks its member for the head office's.
+        Ok(Registered::Open | Registered::Merged) => {}
         Ok(Registered::Suspended) => {
             return Ok(Err("business:suspended"));
         }

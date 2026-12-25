@@ -222,6 +222,7 @@ impl TaxOffice {
             Some("01" | "04" | "05" | "06" | "07") => Registered::Open,
             Some("02") => Registered::Suspended,
             Some("03") => Registered::Closed,
+            Some("08") => Registered::Merged,
             _ => Registered::NoMatch,
         })
     }

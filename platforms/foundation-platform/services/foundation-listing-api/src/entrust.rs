@@ -12,7 +12,7 @@ use chrono::{NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use service_shell::{Caller, Json, Path, Staff};
-use sqlx::{types::Json as Stored, PgConnection, PgPool};
+use sqlx::{types::Json as Stored, Acquire, PgConnection, Postgres};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -346,11 +346,11 @@ pub(crate) async fn release(
 /// # Errors
 /// The store refuses a read or the write.
 pub async fn released_by_program(
-    pool: &PgPool,
+    store: impl Acquire<'_, Database = Postgres>,
     contract: &Contract,
     listing_id: Uuid,
 ) -> anyhow::Result<bool> {
-    let mut tx = pool.begin().await?;
+    let mut tx = store.begin().await?;
     let Some(listing) = load_to_write(&mut tx, listing_id).await? else {
         return Ok(false);
     };

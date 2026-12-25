@@ -473,6 +473,7 @@ async fn raise(
     match tools.registry.validate(&asked).await {
         Ok(Registered::Open | Registered::Suspended) => {}
         Ok(Registered::Closed) => return Ok(Err("closed")),
+        Ok(Registered::Merged) => return Ok(Err("head_office_number")),
         Ok(Registered::NoMatch) => return Ok(Err("tax_office_02")),
         Err(error) => {
             tracing::warn!(

@@ -135,6 +135,7 @@ async fn a_business_is_claimed_by_its_verified_representative_while_the_tax_offi
             (business("9999900001", OTHER), "verify_again"),
             (with(first.clone(), &[("opened_on", json!("2020-01-02"))]), "check_values"),
             (business("9999900003", ONE), "wait_until_open"),
+            (business("9999900008", ONE), "claim_head_office"),
         ] {
             assert_eq!(told(&rig.post(&owner, CLAIMS, claim).await?), (200, "refused", next));
         }

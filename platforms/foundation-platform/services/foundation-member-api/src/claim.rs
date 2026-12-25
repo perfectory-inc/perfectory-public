@@ -52,6 +52,8 @@ pub enum NextStep {
     AskForInvite,
     /// 영업을 다시 시작한 뒤에 신청한다.
     WaitUntilOpen,
+    /// 본점 사업자등록번호로 신청한다.
+    ClaimHeadOffice,
     /// 이름을 맞춰 보고, 이름을 바꿨으면 본인인증을 다시 한다.
     VerifyAgain,
     /// 지금 있는 소속에서 먼저 나간다.
@@ -84,6 +86,8 @@ pub enum RefusalReason {
     NotRepresentative,
     /// 휴업·업무정지·폐업이다.
     NotOpen,
+    /// 본점 번호로 합쳐지며 닫힌 번호다(사업자단위과세 전환). 사업은 본점 번호로 계속한다.
+    HeadOfficeNumber,
     /// 적은 대표자 이름이 본인인증한 이름과 다르다.
     NameDiffers,
     /// 다른 갈래의 조직에 소속이 있다.
@@ -110,6 +114,7 @@ impl RefusalReason {
             Self::RepresentativesNotShown => NextStep::ShowAllRepresentatives,
             Self::NotRepresentative => NextStep::AskForInvite,
             Self::NotOpen => NextStep::WaitUntilOpen,
+            Self::HeadOfficeNumber => NextStep::ClaimHeadOffice,
             Self::NameDiffers => NextStep::VerifyAgain,
             Self::InOtherKind => NextStep::LeaveFirst,
             // The member is not told these.

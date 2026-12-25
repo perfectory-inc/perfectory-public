@@ -33,6 +33,7 @@ const NEXT: Record<Refused, { icon: NonNullable<Asset>["icon"]; grey?: true; to:
   claim_brokerage: { icon: "document", to: "office" },
   ask_for_invite: { icon: "person", grey: true, to: "close" },
   wait_until_open: { icon: "warning", to: "inquiry" },
+  claim_head_office: { icon: "document", to: "certificate" },
   verify_again: { icon: "person", to: "identity" },
   leave_first: { icon: "warning", to: "organization" },
   contact_us: { icon: "chat", to: "inquiry" },

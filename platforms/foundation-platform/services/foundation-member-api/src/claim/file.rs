@@ -225,10 +225,12 @@ fn judged(
         ),
         (Compared::Differs { fields, .. }, _) => return Err((RefusalReason::ValuesDiffer, fields)),
     };
-    if standing == Registered::Open {
-        Ok(said)
-    } else {
-        Err((RefusalReason::NotOpen, Vec::new()))
+    match standing {
+        Registered::Open => Ok(said),
+        Registered::Merged => Err((RefusalReason::HeadOfficeNumber, Vec::new())),
+        Registered::Suspended | Registered::Closed | Registered::NoMatch => {
+            Err((RefusalReason::NotOpen, Vec::new()))
+        }
     }
 }
 
