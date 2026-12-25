@@ -143,7 +143,8 @@ export function ChatBubbles({ who, items, onResend, earlier, about, none }: Chat
           ) : null}
         </div>
       ) : null}
-      <div ref={log} role="log" aria-label={`${who} 대화`} tabIndex={-1} className="chat__log">
+      {/* biome-ignore lint/a11y/noNoninteractiveTabindex: 글만 있는 자리도 글자판으로 굴릴 수 있어야 한다. */}
+      <div ref={log} role="log" aria-label={`${who} 대화`} tabIndex={0} className="chat__log">
         {items.length === 0 && none ? <p className="chat__none">{none}</p> : null}
         {items.map((said) => (
           <Said key={said.id} {...said} who={who} onResend={onResend} />

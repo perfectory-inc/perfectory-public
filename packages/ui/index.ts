@@ -38,6 +38,7 @@ export { PressCard, type PressCardProps } from "./parts/PressCard";
 export { RadioCards, type RadioCardsProps } from "./parts/RadioCards";
 export { type Range, RangeSlider, type RangeSliderProps } from "./parts/RangeSlider";
 export { Result, type ResultProps } from "./parts/Result";
+export { Scroll } from "./parts/Scroll";
 export { SearchField, type SearchFieldProps } from "./parts/SearchField";
 export { SearchSuggest, type SearchSuggestProps } from "./parts/SearchSuggest";
 export { SectionTabs, type SectionTabsProps } from "./parts/SectionTabs";
