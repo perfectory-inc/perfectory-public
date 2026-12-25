@@ -20,7 +20,7 @@ type Route = { method: string; api: string; path: string };
 const key = (r: Route) => `${r.method} ${r.api} ${r.path}`;
 
 /** One call of every client method, with synthetic arguments. */
-const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
+const CALLS: Record<string, (client: DawneerClient) => unknown> = {
 	listItems: (c) => c.listItems({}),
 	getItem: (c) => c.getItem(ID),
 	claim: (c) => c.claim(ID),
@@ -83,6 +83,10 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	conversationMessages: (c) => c.conversationMessages(ID, {}),
 	sendMessage: (c) => c.sendMessage(ID, ID, "x"),
 	readConversation: (c) => c.readConversation(ID, 1),
+	talkReports: (c) => c.talkReports(),
+	talkReport: (c) => c.talkReport(ID),
+	talkReportPhoto: (c) => c.talkReportPhoto(ID, ID, "small"),
+	decideTalkReport: (c) => c.decideTalkReport(ID, "acted"),
 	regions: (c) => c.regions(["9999900000"]),
 	mayDo: (c) => c.mayDo("foundation.lineage", "review"),
 	staffNames: (c) => c.staffNames([ACCOUNT]),
@@ -120,7 +124,11 @@ describe("relayed routes", () => {
 			Object.keys(CALLS).sort(),
 			"a new client method needs a line in CALLS",
 		).toEqual(methods.sort());
-		for (const call of Object.values(CALLS)) await call(client);
+		for (const call of Object.values(CALLS)) {
+			const answer = await call(client);
+			// An address the browser itself reads, such as a picture's.
+			if (typeof answer === "string") await fetchImpl(answer);
+		}
 
 		expect([...new Set(asked.map(key))].sort()).toEqual(
 			relayed.routes.map(key).sort(),

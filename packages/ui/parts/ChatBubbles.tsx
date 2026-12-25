@@ -55,6 +55,8 @@ export type ChatBubble = {
 export type ChatBubblesProps = {
   /** 상대. 받은 글을 읽어 줄 때 이 이름이 앞에 온다. */
   who: string;
+  /** 오른쪽에 선 쪽. 두 사람의 대화를 제삼자가 볼 때만 바꾼다. */
+  me?: string;
   items: ChatBubble[];
   /** 못 보낸 글의 「다시 보내기」. 같은 번호로 다시 보낸다. */
   onResend: (id: string) => void;
@@ -69,7 +71,15 @@ export type ChatBubblesProps = {
 const boxOf = (chat: RefObject<HTMLElement | null>) => chat.current?.closest(".scroll__box");
 
 /** 주고받은 글. 구르는 자리(`Panel`) 바로 안에 놓는다. 새 글이 오면 내려가되, 지난 글을 읽는 중이면 그대로 두고 알린다. */
-export function ChatBubbles({ who, items, onResend, earlier, about, none }: ChatBubblesProps) {
+export function ChatBubbles({
+  who,
+  me = "나",
+  items,
+  onResend,
+  earlier,
+  about,
+  none,
+}: ChatBubblesProps) {
   const chat = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
@@ -176,6 +186,7 @@ export function ChatBubbles({ who, items, onResend, earlier, about, none }: Chat
             {...said}
             by={!said.day && items[at - 1]?.by === said.by ? undefined : said.by}
             who={who}
+            me={me}
             onResend={onResend}
             onOpen={(at) => setOpened({ id: said.id, at })}
           />
@@ -216,16 +227,16 @@ export function ChatBubbles({ who, items, onResend, earlier, about, none }: Chat
 }
 
 type SaidProps = ChatBubble &
-  Pick<ChatBubblesProps, "who" | "onResend"> & { onOpen: (at: number) => void };
+  Pick<ChatBubblesProps, "who" | "onResend"> & { me: string; onOpen: (at: number) => void };
 
-function Said({ who, onResend, onOpen, ...said }: SaidProps) {
+function Said({ who, me, onResend, onOpen, ...said }: SaidProps) {
   const { id, mine, by, day, acts = [], state, why } = said;
   return (
     <div className="chat__item">
       {day ? <p className="chat__day">{day}</p> : null}
       {by ? <p className={cls("chat__by", { mine })}>{by}</p> : null}
       <div className={cls("chat__line", { mine })}>
-        <What {...said} who={who} onOpen={onOpen} />
+        <What {...said} who={who} me={me} onOpen={onOpen} />
         {state === "failed" ? null : <span className="chat__when">{whenOf(said)}</span>}
         {acts.length > 0 ? (
           <span className="chat__acts">
@@ -256,15 +267,16 @@ const whenOf = ({ state, read, gone, when }: ChatBubble) =>
 
 function What({
   who,
+  me,
   mine,
   text,
   photos = [],
   gone,
   onOpen,
-}: ChatBubble & Pick<SaidProps, "who" | "onOpen">) {
+}: ChatBubble & Pick<SaidProps, "who" | "me" | "onOpen">) {
   return (
     <div className={cls("chat__what", { mine })}>
-      <span className="visually-hidden">{mine ? "나" : who}: </span>
+      <span className="visually-hidden">{mine ? me : who}: </span>
       {photos.length > 0 && !gone ? <Photos photos={photos} onOpen={onOpen} /> : null}
       {text || gone ? (
         <p className={cls("chat__bubble", { mine, gone })}>{gone ? "지운 글이에요" : text}</p>

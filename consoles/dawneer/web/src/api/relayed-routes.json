@@ -314,6 +314,26 @@
 		{
 			"method": "GET",
 			"api": "member",
+			"path": "staff/conversation-reports"
+		},
+		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/conversation-reports/00000000-0000-5000-8000-000000000001"
+		},
+		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/conversation-reports/00000000-0000-5000-8000-000000000001/photos/00000000-0000-5000-8000-000000000001"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/conversation-reports/00000000-0000-5000-8000-000000000001/decision"
+		},
+		{
+			"method": "GET",
+			"api": "member",
 			"path": "staff/conversations"
 		},
 		{
