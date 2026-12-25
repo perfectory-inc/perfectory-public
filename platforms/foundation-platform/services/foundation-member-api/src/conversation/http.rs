@@ -13,8 +13,9 @@ use uuid::Uuid;
 use super::{
     all_shown, as_written, brokerage, read, sealed, send, shut,
     store::{self, Move},
-    theirs, words, write, Conversation, ConversationMessage, ConversationMessages, MessagesQuery,
-    NewMessage, ReadUpTo, Reader, Side, State as Standing, BEGUN_A_DAY,
+    theirs, theirs_to_answer, words, write, Conversation, ConversationMessage,
+    ConversationMessages, MessagesQuery, NewMessage, ReadUpTo, Reader, Side, State as Standing,
+    BEGUN_A_DAY,
 };
 use crate::{
     deal::{self, http::key},
@@ -230,6 +231,7 @@ pub(crate) async fn messages(
     responses(
         (status = 200, description = "보낸 글.", body = ConversationMessage),
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
+        (status = 403, description = "사무소의 중개보조원은 읽기만 한다(`brokers_only`)."),
         (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
         (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
         (status = 422, description = "글이 비었거나 5000자가 넘는다(`message_invalid`)."),
@@ -300,7 +302,9 @@ async fn alter(
     let reader = Reader::Member(member_id);
     // One for a buyer is blocked with every other from that brokerage, which is not on its row.
     if matches!(what, Move::Block | Move::Unblock)
-        && theirs(&mut tx, reader, conversation_id).await?.for_a_buyer
+        && theirs_to_answer(&mut tx, reader, conversation_id)
+            .await?
+            .for_a_buyer
     {
         let refused = matches!(what, Move::Block);
         brokerage::refuse_of(&mut tx, conversation_id, refused).await?;
@@ -308,7 +312,7 @@ async fn alter(
         return one(state, Reader::Member(member_id), conversation_id).await;
     }
     store::hold(&mut tx, conversation_id).await?;
-    let row = theirs(&mut tx, reader, conversation_id).await?;
+    let row = theirs_to_answer(&mut tx, reader, conversation_id).await?;
     if matches!(what, Move::Reopen) && row.state != Standing::Open && !row.mine_to_open {
         if let Some(shut) = shut(row.state) {
             return Err(shut.into());
@@ -327,6 +331,7 @@ async fn alter(
     params(("conversation_id" = Uuid, Path, description = "대화.")),
     responses(
         (status = 200, description = "닫힌 대화.", body = Conversation),
+        (status = 403, description = "사무소의 중개보조원은 읽기만 한다(`brokers_only`)."),
         (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
     )
 )]
@@ -346,6 +351,7 @@ pub(crate) async fn close(
     params(("conversation_id" = Uuid, Path, description = "대화.")),
     responses(
         (status = 200, description = "다시 열린 대화.", body = Conversation),
+        (status = 403, description = "사무소의 중개보조원은 읽기만 한다(`brokers_only`)."),
         (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
         (status = 409, description = "상대가 닫았거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`)."),
     )
@@ -366,6 +372,7 @@ pub(crate) async fn reopen(
     params(("conversation_id" = Uuid, Path, description = "대화.")),
     responses(
         (status = 200, description = "차단한 대화.", body = Conversation),
+        (status = 403, description = "사무소의 중개보조원은 읽기만 한다(`brokers_only`)."),
         (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
     )
 )]
@@ -385,6 +392,7 @@ pub(crate) async fn block(
     params(("conversation_id" = Uuid, Path, description = "대화.")),
     responses(
         (status = 200, description = "차단을 푼 대화. 상대도 차단했으면 차단된 채다.", body = Conversation),
+        (status = 403, description = "사무소의 중개보조원은 읽기만 한다(`brokers_only`)."),
         (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
     )
 )]

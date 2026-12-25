@@ -20,6 +20,8 @@ pub struct Row {
     pub seeker_member_id: Uuid,
     /// The side of who reads.
     pub side: Side,
+    /// Whether they read alone: an assistant of the office on that side.
+    pub read_only: bool,
     /// The listing it is about.
     pub listing: Option<Json<ConversationListing>>,
     /// The request it is about.
@@ -61,12 +63,12 @@ pub struct Row {
 const fn sides(reader: Reader<'_>) -> &'static str {
     match reader {
         Reader::Member(_) => {
-            "(SELECT conversation_id, side FROM member.conversation_side WHERE member_id = $1::uuid)"
+            "(SELECT conversation_id, side, read_only FROM member.conversation_side WHERE member_id = $1::uuid)"
         }
         Reader::Staff(_) => {
-            "(SELECT h.conversation_id, 'holder' AS side FROM member.conversation h \
+            "(SELECT h.conversation_id, 'holder' AS side, false AS read_only FROM member.conversation h \
               JOIN member.deal_brokerage b ON b.organization_id = h.holder_organization_id WHERE $1::text IS NOT NULL \
-              UNION ALL SELECT f.conversation_id, 'seeker' FROM member.conversation f \
+              UNION ALL SELECT f.conversation_id, 'seeker', false FROM member.conversation f \
               JOIN member.deal_brokerage b ON b.organization_id = f.seeker_organization_id WHERE f.for_request_id IS NOT NULL)"
         }
     }
@@ -75,7 +77,7 @@ const fn sides(reader: Reader<'_>) -> &'static str {
 /// The columns of a [`Row`], for `reader`.
 fn row(reader: Reader<'_>) -> String {
     format!(
-        "SELECT c.conversation_id, c.seeker_member_id, s.side, \
+        "SELECT c.conversation_id, c.seeker_member_id, s.side, s.read_only, \
             (SELECT to_jsonb(l) FROM listing.spoken_of l WHERE l.listing_id = c.listing_id) AS listing, \
             (SELECT to_jsonb(q) FROM (SELECT r.request_id, r.number, r.purpose, r.conditions FROM member.deal_request r \
                 WHERE r.request_id = coalesce(c.request_id, CASE s.side WHEN 'seeker' THEN c.for_request_id END)) q) AS request, \
@@ -102,7 +104,7 @@ fn row(reader: Reader<'_>) -> String {
             (SELECT count(*) FROM member.conversation_message m WHERE m.conversation_id = c.conversation_id AND m.side <> s.side \
                 AND m.number > CASE s.side WHEN 'seeker' THEN c.seeker_read ELSE c.holder_read END) AS unread, \
             t.state, \
-            CASE t.state WHEN 'blocked' THEN CASE s.side WHEN 'seeker' THEN c.blocked_by_seeker ELSE c.blocked_by_holder OR c.for_request_id IS NOT NULL END \
+            NOT s.read_only AND CASE t.state WHEN 'blocked' THEN CASE s.side WHEN 'seeker' THEN c.blocked_by_seeker ELSE c.blocked_by_holder OR c.for_request_id IS NOT NULL END \
                          WHEN 'closed' THEN coalesce(c.closed_by = s.side, true) \
                          ELSE false END AS mine_to_open, \
             n.message_id AS last_id, coalesce(n.member_id, c.seeker_member_id) AS last_key, n.side AS last_side, \
@@ -440,7 +442,8 @@ pub async fn tell_other_side(tx: &mut PgConnection, row: &Row) -> sqlx::Result<(
     Ok(())
 }
 
-/// Marks the conversation of `row` read up to `number` by its reader's side, and for a member its notification too.
+/// Marks the conversation of `row` read up to `number` by its reader's side, and for a member its notification too. One
+/// who only reads leaves the side's mark: who may answer still finds the message unread.
 ///
 /// # Errors
 /// The store cannot be written.
@@ -454,13 +457,15 @@ pub async fn read_up_to(
         Side::Seeker => "seeker_read",
         Side::Holder => "holder_read",
     };
-    sqlx::query(&format!(
-        "UPDATE member.conversation SET {column} = least($2, last_number) WHERE conversation_id = $1 AND {column} < $2"
-    ))
-    .bind(row.conversation_id)
-    .bind(number)
-    .execute(&mut *tx)
-    .await?;
+    if !row.read_only {
+        sqlx::query(&format!(
+            "UPDATE member.conversation SET {column} = least($2, last_number) WHERE conversation_id = $1 AND {column} < $2"
+        ))
+        .bind(row.conversation_id)
+        .bind(number)
+        .execute(&mut *tx)
+        .await?;
+    }
     if let Reader::Member(member_id) = reader {
         sqlx::query(
             "UPDATE member.notification SET read_at = now() WHERE member_id = $1 AND kind = 'conversation_message' \
@@ -692,8 +697,8 @@ pub async fn hand_over(tx: &mut PgConnection, request_id: Uuid) -> sqlx::Result<
     Ok(())
 }
 
-/// How much waits for `member_id` where they are in touch with someone: the messages they have not read, and the listings
-/// their agent sent them since they looked.
+/// How much waits for `member_id` where they are in touch with someone: the messages they have not read and may answer, and
+/// the listings their agent sent them since they looked.
 ///
 /// # Errors
 /// The store cannot be read.
@@ -702,7 +707,7 @@ pub async fn waiting(pool: &PgPool, member_id: Uuid) -> sqlx::Result<i64> {
         "SELECT (SELECT count(*) FROM member.conversation_side s JOIN member.conversation c USING (conversation_id) \
                  JOIN member.conversation_message m ON m.conversation_id = c.conversation_id AND m.side <> s.side \
                   AND m.number > CASE s.side WHEN 'seeker' THEN c.seeker_read ELSE c.holder_read END \
-                 WHERE s.member_id = $1) \
+                 WHERE s.member_id = $1 AND NOT s.read_only) \
               + (SELECT count(*) FROM member.deal_request r JOIN member.deal_offer o USING (request_id) \
                  JOIN listing.offer f ON f.listing_id = o.listing_id \
                  WHERE r.member_id = $1 AND r.status <> 'ended' AND o.sent AND o.seen_at IS NULL)",
