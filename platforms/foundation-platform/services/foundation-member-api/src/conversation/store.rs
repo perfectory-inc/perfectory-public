@@ -30,6 +30,8 @@ pub struct Row {
     pub other_kind: ConversationWith,
     /// What it is called.
     pub other_name: Option<String>,
+    /// When who answered for it left it, since the conversation began.
+    pub other_changed_at: Option<DateTime<Utc>>,
     /// Up to which number it read.
     pub other_read: i32,
     /// How many of its messages this side has not read.
@@ -83,6 +85,14 @@ fn row(reader: Reader<'_>) -> String {
             CASE WHEN g.kind = 'brokerage' THEN g.name \
                  ELSE (SELECT a.name FROM member.alias a \
                         WHERE a.organization_id = o.organization_id OR a.member_id = o.member_id) END AS other_name, \
+            (SELECT p.left_at FROM ( \
+                SELECT coalesce(w.left_at, CASE WHEN NOT v.active THEN v.recorded_at END) AS left_at, v.role \
+                  FROM member.membership_version v JOIN member.member w USING (member_id) \
+                 WHERE v.organization_id = o.organization_id AND v.member_id = CASE s.side \
+                     WHEN 'seeker' THEN (SELECT l.owner_member_id FROM listing.listing_of l WHERE l.listing_id = c.listing_id) \
+                     ELSE c.seeker_member_id END \
+                 ORDER BY v.version DESC LIMIT 1) p \
+              WHERE p.left_at > c.created_at AND (g.kind = 'business' OR p.role <> 'assistant')) AS other_changed_at, \
             CASE s.side WHEN 'seeker' THEN c.holder_read ELSE c.seeker_read END AS other_read, \
             (SELECT count(*) FROM member.conversation_message m WHERE m.conversation_id = c.conversation_id AND m.side <> s.side \
                 AND m.number > CASE s.side WHEN 'seeker' THEN c.seeker_read ELSE c.holder_read END) AS unread, \
@@ -224,15 +234,15 @@ pub struct MessageRow {
 }
 
 /// The columns of a [`MessageRow`]. A person of an office is the one the roster proved them by, as it says now, or said
-/// last.
+/// last; their licence may be another since: a 중개보조원 becomes a 공인중개사.
 const MESSAGE: &str = "SELECT m.number, m.message_id, m.side, coalesce(m.member_id, c.seeker_member_id) AS key_member_id, m.words, \
          (SELECT jsonb_build_object('name', now.member_name, 'division', now.member_kind_name) \
             FROM member.membership_version v JOIN member.real_estate_broker_member proven ON proven.id = v.roster_person_id \
             JOIN member.real_estate_broker_member now ON now.sigungu_code = proven.sigungu_code \
              AND now.registration_no = proven.registration_no AND now.name_key = proven.name_key \
-             AND now.license_key IS NOT DISTINCT FROM proven.license_key \
            WHERE m.side = 'holder' AND v.organization_id = c.holder_organization_id AND v.member_id = m.member_id \
-           ORDER BY v.version DESC, now.retired_by_load_id DESC NULLS FIRST, now.id LIMIT 1) AS author, m.recorded_at \
+           ORDER BY v.version DESC, now.retired_by_load_id DESC NULLS FIRST, \
+             now.license_key IS NOT DISTINCT FROM proven.license_key DESC, now.id LIMIT 1) AS author, m.recorded_at \
      FROM member.conversation_message m JOIN member.conversation c USING (conversation_id) WHERE m.conversation_id = $1";
 
 /// The message `number` of `conversation_id`.
@@ -374,8 +384,10 @@ pub async fn add(
 
 /// Tells the side across from who `row` is read by that something was written, once while they have not read it.
 ///
-/// That is a person, or of an office or a business the one who wrote last, and before anyone did its representative. Of a
-/// request, and of what they wrote for a buyer, the whole brokerage hears, as of the rest that happens to one.
+/// That is a person, or of an office or a business the one who answers for it: who listed the listing, or began the
+/// conversation, while they are of it, and else its representative who is of it longest. For an office that is never an
+/// assistant. Of a request, and of what they wrote for a buyer, the whole brokerage hears, as of the rest that happens to
+/// one.
 ///
 /// # Errors
 /// The store cannot be written.
@@ -385,13 +397,14 @@ pub async fn tell_other_side(tx: &mut PgConnection, row: &Row) -> sqlx::Result<(
          SELECT gen_random_uuid(), whom.member_id, 'conversation_message', 'conversation', $1::text \
          FROM member.conversation c CROSS JOIN LATERAL ( \
              SELECT CASE $2 WHEN 'seeker' THEN c.holder_organization_id ELSE c.seeker_organization_id END AS organization_id, \
-                    CASE $2 WHEN 'seeker' THEN c.holder_member_id ELSE c.seeker_member_id END AS member_id) o \
+                    CASE $2 WHEN 'seeker' THEN c.holder_member_id ELSE c.seeker_member_id END AS member_id, \
+                    CASE $2 WHEN 'seeker' THEN (SELECT l.owner_member_id FROM listing.listing_of l WHERE l.listing_id = c.listing_id) \
+                            ELSE c.seeker_member_id END AS answers) o \
          CROSS JOIN LATERAL ( \
              SELECT o.member_id WHERE o.organization_id IS NULL \
-             UNION ALL (SELECT m.member_id FROM member.membership_current m WHERE m.organization_id = o.organization_id \
-                 ORDER BY coalesce(m.member_id = (SELECT w.member_id FROM member.conversation_message w \
-                              WHERE w.conversation_id = c.conversation_id AND w.side <> $2 AND w.member_id IS NOT NULL \
-                              ORDER BY w.number DESC LIMIT 1), false) DESC, \
+             UNION ALL (SELECT m.member_id FROM member.membership_current m JOIN member.acting_member USING (member_id) \
+                 WHERE m.organization_id = o.organization_id \
+                 ORDER BY coalesce(m.member_id = o.answers AND (m.kind = 'business' OR m.role <> 'assistant'), false) DESC, \
                           m.role <> 'representative', m.role <> 'broker', m.joined_at, m.member_id \
                  LIMIT CASE WHEN c.request_id IS NULL AND (c.for_request_id IS NULL OR $2 = 'seeker') THEN 1 END)) whom \
          WHERE c.conversation_id = $1 AND NOT EXISTS (SELECT FROM member.notification n WHERE n.member_id = whom.member_id \

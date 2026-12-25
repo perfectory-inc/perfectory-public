@@ -17,8 +17,10 @@ use crate::{contract, conversation, refusal::Reason, Answer, AppState, Queries};
 const INTEREST: &str =
     "jsonb_build_object('target_kind', i.target_kind, 'target_id', i.target_id, 'since', i.since)";
 
-/// What the lists and the badge look back over: a notification is a year's news.
-const NOTIFIED_WITHIN: &str = "n.recorded_at > now() - interval '365 days'";
+/// What the lists and the badge look back over: a notification is a year's news, and one of a conversation is no more
+/// theirs than it is, once they left whose it is.
+const NOTIFIED_WITHIN: &str = "n.recorded_at > now() - interval '365 days' AND (n.kind <> 'conversation_message' \
+     OR EXISTS (SELECT FROM member.conversation_side s WHERE s.member_id = n.member_id AND s.conversation_id::text = n.target_id))";
 
 /// The badge counts no further: past 99 it reads "99+".
 pub const UNREAD_COUNT_CAP: i64 = 1000;

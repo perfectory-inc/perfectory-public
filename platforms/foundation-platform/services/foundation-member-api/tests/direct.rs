@@ -775,3 +775,99 @@ async fn an_owner_who_wants_none_from_the_brokerage_hears_from_buyers_alone() ->
     })
     .await
 }
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn what_is_written_to_a_listing_goes_to_who_listed_it_and_to_the_representative_once_they_left(
+) -> TestResult {
+    run_in_production_database("direct_heir", |admin| async move {
+        let direct = Direct::new(admin).await?;
+        let (rig, store) = (&direct.rig, &direct.rig.admin);
+        // Of the firm's three, who listed it is the last to come.
+        let mut people = Vec::new();
+        for (sub, name) in [("sub-second", "합성 둘째"), ("sub-lister", "합성 셋째")] {
+            let person = member(store, sub, name).await?;
+            rows::place(store, direct.firm, person, Role::Representative, "nts").await?;
+            people.push(person);
+        }
+        let (second, lister) = (rig.member("sub-second")?, rig.member("sub-lister")?);
+        let listing_id = listed(store, direct.firm, people[1]).await?;
+        let told = |who: String| async move {
+            let (_, page) = rig
+                .get(&who, "/v1/me/notifications?unread_only=true")
+                .await?;
+            let counted: TestResult<usize> =
+                Ok(page.to_string().matches("conversation_message").count());
+            counted
+        };
+        let new = json!({ "listing_id": listing_id, "text": "합성 물음" });
+        let write = (Method::POST, TALKS, None, Some(Uuid::now_v7()));
+        let (status, begun) = written(rig, &direct.buyer, write, &new).await?;
+        assert_eq!(status, 200, "{begun}");
+        let id = begun["conversation_id"].as_str().ok_or("no id")?;
+        let (one, words) = (format!("{TALKS}/{id}"), format!("{TALKS}/{id}/messages"));
+        assert_eq!(
+            (
+                told(lister.clone()).await?,
+                told(direct.seller.clone()).await?
+            ),
+            (1, 0)
+        );
+        assert_eq!(
+            rig.get(&direct.buyer, &one).await?.1["other"]["changed_at"],
+            Value::Null
+        );
+
+        // They leave with it unread: it waits for those who stay, they see no more of it, and the buyer is told.
+        rows::end(store, direct.firm, people[1]).await?;
+        assert_eq!(
+            code(&rig.get(&lister, &words).await?),
+            (404, "no_such_conversation")
+        );
+        assert_eq!(told(lister.clone()).await?, 0);
+        let waits = rig
+            .get(&direct.seller, "/v1/me/notifications/unread")
+            .await?
+            .1;
+        assert_eq!(waits["contacts"], 1, "{waits}");
+        assert!(rig.get(&direct.buyer, &one).await?.1["other"]["changed_at"].is_string());
+        assert_eq!(
+            rig.get(&direct.seller, &one).await?.1["other"]["changed_at"],
+            Value::Null
+        );
+        assert_eq!(
+            direct.say(&direct.buyer, &words, "합성 둘째 물음").await?.0,
+            200
+        );
+        assert_eq!(
+            (told(direct.seller.clone()).await?, told(second).await?),
+            (1, 0)
+        );
+
+        // With no one left nothing is written there, and the listing is no one's to write to.
+        for person in [direct.seller_id, people[0]] {
+            rows::end(store, direct.firm, person).await?;
+        }
+        let shut = direct.say(&direct.buyer, &words, "합성").await?;
+        assert_eq!(code(&shut), (409, "conversation_paused"));
+        member(store, "sub-other", "합성 다른 손님").await?;
+        let write = (Method::POST, TALKS, None, Some(Uuid::now_v7()));
+        let none = written(rig, &rig.member("sub-other")?, write, &new).await?;
+        assert_eq!(code(&none), (404, "no_such_listing"));
+
+        // An office's assistant answers for no listing: its representative does.
+        let office: Uuid = sqlx::query_scalar("SELECT organization_id FROM member.deal_brokerage")
+            .fetch_one(store)
+            .await?;
+        let assistant = member(store, "sub-assistant", "합성 보조원").await?;
+        rows::place(store, office, assistant, Role::Assistant, "roster").await?;
+        let theirs = listed(store, office, assistant).await?;
+        let new = json!({ "listing_id": theirs, "text": "합성 사무소 물음" });
+        let write = (Method::POST, TALKS, None, Some(Uuid::now_v7()));
+        assert_eq!(written(rig, &direct.buyer, write, &new).await?.0, 200);
+        let (broker, assistant) = (rig.member("sub-broker")?, rig.member("sub-assistant")?);
+        assert_eq!((told(broker).await?, told(assistant).await?), (1, 0));
+        Ok(())
+    })
+    .await
+}
