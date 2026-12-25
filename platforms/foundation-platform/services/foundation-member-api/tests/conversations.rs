@@ -1,0 +1,400 @@
+//! What a member writes to whoever holds a listing, on the migrated store as production's own logins: who may begin, that
+//! each message is kept once, who reads it, and what ends the writing.
+
+mod shared;
+
+use axum::http::Method;
+use foundation_disposable_database::{run_in_production_database, TestResult};
+use foundation_member_api::{membership::Role, organization::Kind};
+use serde_json::{json, Value};
+use shared::{
+    rows,
+    service::{code, left, member, written, Rig},
+};
+use sqlx::PgPool;
+use uuid::Uuid;
+
+const PATH: &str = "/v1/me/conversations";
+const BUYER: &str = "합성 손님";
+const BROKER: &str = "합성 중개사";
+/// The number of the office.
+const OFFICE: &str = "99999-2099-00001";
+
+/// The service, an open office of a representative and a broker, its listing for anyone, and a member who looks for one.
+struct Talk {
+    rig: Rig,
+    office: Uuid,
+    listing_id: Uuid,
+    buyer_id: Uuid,
+    colleague_id: Uuid,
+    buyer: String,
+    broker: String,
+    colleague: String,
+}
+
+impl Talk {
+    async fn new(store: PgPool) -> TestResult<Self> {
+        let rig = Rig::new(store, |_| ()).await?;
+        let store = &rig.admin;
+        let load = rows::load(store).await?;
+        rows::roster_office(store, load, OFFICE, "영업중").await?;
+        let person = rows::roster_person(store, load, OFFICE, (BROKER, "공인중개사", None)).await?;
+        let office = rows::organization(store, Kind::Brokerage, OFFICE).await?;
+        let broker = member(store, "sub-broker", BROKER).await?;
+        sqlx::query(
+            "INSERT INTO member.membership_version \
+                 (organization_id, member_id, version, role, active, verified_through, roster_person_id) \
+             VALUES ($1, $2, 1, 'representative', true, 'roster', $3)",
+        )
+        .bind(office)
+        .bind(broker)
+        .bind(person)
+        .execute(store)
+        .await?;
+        let colleague_id = member(store, "sub-colleague", "합성 동료").await?;
+        rows::place(store, office, colleague_id, Role::Broker, "roster").await?;
+        let theirs = (office, "brokerage");
+        Ok(Self {
+            office,
+            listing_id: rows::out(store, theirs, "public", ("factory", 1)).await?,
+            buyer_id: member(store, "sub-buyer", BUYER).await?,
+            colleague_id,
+            buyer: rig.member("sub-buyer")?,
+            broker: rig.member("sub-broker")?,
+            colleague: rig.member("sub-colleague")?,
+            rig,
+        })
+    }
+
+    /// `who` writes `text` about `listing_id`, with `key`.
+    async fn start(
+        &self,
+        who: &str,
+        listing_id: Uuid,
+        key: Uuid,
+        text: &str,
+    ) -> TestResult<(u16, Value)> {
+        let new = json!({ "listing_id": listing_id, "text": text });
+        written(&self.rig, who, (Method::POST, PATH, None, Some(key)), &new).await
+    }
+
+    /// The buyer's conversation about the office's listing, `text` its first words.
+    async fn begun(&self, text: &str) -> TestResult<String> {
+        let (status, begun) = self
+            .start(&self.buyer, self.listing_id, Uuid::now_v7(), text)
+            .await?;
+        assert_eq!(status, 200, "{begun}");
+        Ok(begun["conversation_id"].as_str().ok_or("no id")?.to_owned())
+    }
+
+    async fn say(&self, who: &str, conversation: &str, text: &str) -> TestResult<(u16, Value)> {
+        let path = format!("{PATH}/{conversation}/messages");
+        let write = (Method::POST, path.as_str(), None, Some(Uuid::now_v7()));
+        written(&self.rig, who, write, &json!({ "text": text })).await
+    }
+
+    /// The numbers of the messages `query` asks, and whether there are more.
+    async fn numbers(&self, conversation: &str, query: &str) -> TestResult<(Vec<i64>, Value)> {
+        let path = format!("{PATH}/{conversation}/messages{query}");
+        let (status, page) = self.rig.get(&self.buyer, &path).await?;
+        assert_eq!(status, 200, "{page}");
+        let messages = page["messages"].as_array().ok_or("no messages")?;
+        let numbers = messages.iter().filter_map(|one| one["number"].as_i64());
+        Ok((numbers.collect(), page["more"].clone()))
+    }
+
+    /// `who` does `what` (close, reopen, block, unblock) to the conversation.
+    async fn does(&self, who: &str, conversation: &str, what: &str) -> TestResult<(u16, Value)> {
+        let path = format!("{PATH}/{conversation}/{what}");
+        self.rig.post(who, &path, json!({})).await
+    }
+
+    /// Its state and whether `who` may open it, as they read it.
+    async fn state(&self, who: &str, conversation: &str) -> TestResult<(String, bool)> {
+        let (status, one) = self.rig.get(who, &format!("{PATH}/{conversation}")).await?;
+        assert_eq!(status, 200, "{one}");
+        let state = one["state"].as_str().ok_or("no state")?.to_owned();
+        Ok((state, one["mine_to_open"] == true))
+    }
+
+    /// How many unread notifications of a message `sub` has.
+    async fn told(&self, sub: &str) -> TestResult<i64> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*) FROM member.notification n JOIN member.member m USING (member_id) \
+             WHERE m.zitadel_sub = $1 AND n.kind = 'conversation_message' AND n.read_at IS NULL",
+        )
+        .bind(sub)
+        .fetch_one(&self.rig.admin)
+        .await?)
+    }
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
+async fn a_message_is_kept_once_and_read_by_both_sides_alone() -> TestResult {
+    run_in_production_database("talk_written", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let rig = &talk.rig;
+        let key = Uuid::now_v7();
+        let first = talk
+            .start(&talk.buyer, talk.listing_id, key, " 합성 물음 ")
+            .await?;
+        assert_eq!(
+            (
+                first.0,
+                &first.1["message"]["number"],
+                &first.1["message"]["text"]
+            ),
+            (200, &json!(1), &json!("합성 물음"))
+        );
+        let again = talk
+            .start(&talk.buyer, talk.listing_id, key, "합성 물음")
+            .await?;
+        assert_eq!(again, first, "sent again, the message first written");
+        let other = talk
+            .start(&talk.buyer, talk.listing_id, key, "합성 다른 글")
+            .await?;
+        assert_eq!(code(&other), (409, "message_differs"));
+        let new = json!({ "listing_id": talk.listing_id, "text": "합성" });
+        assert_eq!(
+            code(&rig.post(&talk.buyer, PATH, new).await?),
+            (400, "bad_idempotency_key")
+        );
+        let empty = talk.start(&talk.buyer, talk.listing_id, key, " ").await?;
+        assert_eq!(code(&empty), (422, "message_invalid"));
+        // Begun again, it is the same conversation.
+        let conversation = talk.begun("합성 둘째 물음").await?;
+        assert_eq!(first.1["conversation_id"], json!(conversation));
+        let sealed: Vec<Vec<u8>> =
+            sqlx::query_scalar("SELECT words FROM member.conversation_message")
+                .fetch_all(&rig.admin)
+                .await?;
+        let plain = "합성".as_bytes();
+        assert!(sealed
+            .iter()
+            .all(|words| !words.windows(plain.len()).any(|at| at == plain)));
+
+        // The whole office reads it, by the member's alias; one of them is told, once until they read.
+        for who in [&talk.broker, &talk.colleague] {
+            let (_, listed) = rig.get(who, PATH).await?;
+            let one = &listed["items"][0];
+            assert_eq!(
+                (&one["unread"], &one["last_message"]["text"]),
+                (&json!(2), &json!("합성 둘째 물음")),
+                "{listed}"
+            );
+            assert_eq!(
+                (&one["other"]["kind"], &one["last_message"]["mine"]),
+                (&json!("member"), &json!(false))
+            );
+            assert!(one["other"]["name"].is_string() && !listed.to_string().contains(BUYER));
+            assert_eq!(
+                one["listing"]["photo"],
+                "media/listing-photo/synthetic.webp"
+            );
+        }
+        assert_eq!(
+            (
+                talk.told("sub-broker").await?,
+                talk.told("sub-colleague").await?
+            ),
+            (1, 0)
+        );
+        let read = format!("{PATH}/{conversation}/read");
+        assert_eq!(
+            rig.post(&talk.broker, &read, json!({ "number": 2 }))
+                .await?
+                .0,
+            204
+        );
+        assert_eq!(talk.told("sub-broker").await?, 0);
+
+        // The answer is the office's, with the name the roster has of who wrote it.
+        let (status, answer) = talk.say(&talk.broker, &conversation, "합성 답").await?;
+        assert_eq!((status, &answer["number"]), (200, &json!(3)), "{answer}");
+        let waits = "/v1/me/notifications/unread";
+        assert_eq!(
+            rig.get(&talk.buyer, waits).await?.1,
+            json!({ "count": 1, "contacts": 1 })
+        );
+        let messages = format!("{PATH}/{conversation}/messages");
+        let (_, page) = rig.get(&talk.buyer, &messages).await?;
+        assert_eq!(
+            page["messages"][2]["author"],
+            json!({ "name": BROKER, "division": "공인중개사" })
+        );
+        assert_eq!(
+            (&page["messages"][2]["mine"], &page["other_read"]),
+            (&json!(false), &json!(2))
+        );
+        assert_eq!(page["messages"][0]["author"], Value::Null);
+        assert_eq!(
+            rig.post(&talk.buyer, &read, json!({ "number": 9 }))
+                .await?
+                .0,
+            204,
+            "no further than there is"
+        );
+        assert_eq!(
+            rig.get(&talk.buyer, waits).await?.1,
+            json!({ "count": 0, "contacts": 0 })
+        );
+        let (_, one) = rig
+            .get(&talk.buyer, &format!("{PATH}/{conversation}"))
+            .await?;
+        assert_eq!(
+            (&one["other"]["kind"], &one["other"]["name"]),
+            (&json!("brokerage"), &json!("합성 중개사무소"))
+        );
+
+        for (query, numbers, more) in [
+            ("", vec![1, 2, 3], false),
+            ("?limit=1", vec![3], true),
+            ("?before=3&limit=1", vec![2], true),
+            ("?before=2", vec![1], false),
+            ("?after=1&limit=1", vec![2], true),
+            ("?after=3", vec![], false),
+        ] {
+            assert_eq!(
+                talk.numbers(&conversation, query).await?,
+                (numbers, json!(more)),
+                "{query}"
+            );
+        }
+
+        // It is no one's who is on neither side, nor who left the office.
+        member(&rig.admin, "sub-stranger", "합성 남").await?;
+        rows::end(&rig.admin, talk.office, talk.colleague_id).await?;
+        for who in [&rig.member("sub-stranger")?, &talk.colleague] {
+            assert_eq!(
+                code(&rig.get(who, &messages).await?),
+                (404, "no_such_conversation")
+            );
+            assert_eq!(
+                code(&talk.say(who, &conversation, "합성").await?),
+                (404, "no_such_conversation")
+            );
+            assert_eq!(rig.get(who, PATH).await?.1["items"], json!([]));
+        }
+        assert!(rows::told_in_other_words(&rig.admin).await?.is_empty());
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn nothing_is_written_once_a_side_closed_blocked_or_may_not_act() -> TestResult {
+    run_in_production_database("talk_shut", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let (buyer, broker) = (talk.buyer.as_str(), talk.broker.as_str());
+        let id = talk.begun("합성 물음").await?;
+
+        // Closed by one, it is theirs alone to open.
+        assert_eq!(talk.does(buyer, &id, "close").await?.1["state"], "closed");
+        for who in [buyer, broker] {
+            assert_eq!(code(&talk.say(who, &id, "합성").await?), (409, "conversation_closed"));
+        }
+        assert_eq!(talk.does(broker, &id, "close").await?.0, 200);
+        assert_eq!(code(&talk.does(broker, &id, "reopen").await?), (409, "conversation_closed"));
+        assert_eq!(talk.state(broker, &id).await?, ("closed".to_owned(), false));
+        assert_eq!(talk.state(buyer, &id).await?, ("closed".to_owned(), true));
+        assert_eq!(talk.does(buyer, &id, "reopen").await?.1["state"], "open");
+
+        // Each side takes back its own block alone.
+        assert_eq!(talk.does(broker, &id, "block").await?.1["state"], "blocked");
+        for who in [buyer, broker] {
+            assert_eq!(code(&talk.say(who, &id, "합성").await?), (409, "conversation_blocked"));
+        }
+        assert_eq!(code(&talk.does(buyer, &id, "reopen").await?), (409, "conversation_blocked"));
+        assert_eq!(talk.does(buyer, &id, "unblock").await?.1["state"], "blocked");
+        assert_eq!(talk.does(broker, &id, "unblock").await?.1["state"], "open");
+
+        // Quiet for 90 days it closes by itself, and either opens it.
+        sqlx::query("UPDATE member.conversation SET stirred_at = now() - interval '91 days'")
+            .execute(&talk.rig.admin)
+            .await?;
+        assert_eq!(talk.state(broker, &id).await?, ("closed".to_owned(), true));
+        assert_eq!(talk.does(broker, &id, "reopen").await?.1["state"], "open");
+
+        // One who is suspended reads and writes nothing; one who left is written to by no one.
+        sqlx::query(
+            "INSERT INTO member.member_suspension (member_id, version, suspended, suspended_until, rule, staff_subject, reason) \
+             VALUES ($1, 1, true, now() + interval '7 days', 'terms', 'synthetic-staff', 'synthetic')",
+        )
+        .bind(talk.buyer_id)
+        .execute(&talk.rig.admin)
+        .await?;
+        assert_eq!(code(&talk.say(buyer, &id, "합성").await?), (403, "suspended"));
+        assert_eq!(talk.state(buyer, &id).await?, ("paused".to_owned(), false));
+        assert_eq!(code(&talk.say(broker, &id, "합성").await?), (409, "conversation_paused"));
+        left(&talk.rig.admin, talk.buyer_id).await?;
+        assert_eq!(code(&talk.say(broker, &id, "합성").await?), (409, "conversation_paused"));
+        assert_eq!(talk.state(broker, &id).await?, ("paused".to_owned(), false));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_conversation_is_begun_by_who_looks_for_a_place_about_what_they_may_open() -> TestResult {
+    run_in_production_database("talk_begun", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let store = &talk.rig.admin;
+        let firm = rows::business(store, "9999900001", "sub-owner").await?;
+        let seeking = rows::business(store, "9999900002", "sub-seeker").await?;
+        let second = member(store, "sub-second", "합성 둘째").await?;
+        rows::place(store, seeking, second, Role::Representative, "nts").await?;
+        let (seeker, second) = (talk.rig.member("sub-seeker")?, talk.rig.member("sub-second")?);
+        let owners = rows::out(store, (firm, "business"), "public", ("factory", 1)).await?;
+        let quiet = rows::out(store, (firm, "business"), "verified_business", ("factory", 1)).await?;
+        let secret = rows::out(store, (firm, "business"), "private", ("factory", 1)).await?;
+        for (who, listing, refused) in [
+            (&talk.broker, talk.listing_id, (409, "own_listing")),
+            (&talk.broker, owners, (403, "broker_begins_none")),
+            (&talk.buyer, quiet, (404, "no_such_listing")),
+            (&seeker, secret, (404, "no_such_listing")),
+            (&talk.buyer, Uuid::now_v7(), (404, "no_such_listing")),
+        ] {
+            let answer = talk.start(who, listing, Uuid::now_v7(), "합성").await?;
+            assert_eq!(code(&answer), refused, "{listing}");
+        }
+
+        // A business's conversation is one, whoever of it writes, and says no one's name on either side.
+        let begun = talk.start(&seeker, quiet, Uuid::now_v7(), "합성 물음").await?;
+        let same = talk.start(&second, quiet, Uuid::now_v7(), "합성 물음").await?;
+        assert_eq!((begun.0, &begun.1["conversation_id"]), (200, &same.1["conversation_id"]));
+        assert_eq!(talk.rig.get(&second, "/v1/me/alias").await?.1["of_business"], true);
+        let named = json!({ "name": "합성 별명" });
+        let (status, _) = shared::service::ask(&talk.rig.app, Method::PUT, "/v1/me/alias", &second, Some(named)).await?;
+        assert_eq!(status, 200);
+        let (_, listed) = talk.rig.get(&talk.rig.member("sub-owner")?, PATH).await?;
+        assert_eq!(listed["items"][0]["other"], json!({ "kind": "business", "name": "합성 별명" }));
+
+        // Past the day's many, no new one; one already begun goes on.
+        let id = talk.begun("합성 물음").await?;
+        sqlx::query(
+            "INSERT INTO member.conversation (conversation_id, listing_id, seeker_member_id, holder_organization_id) \
+             SELECT gen_random_uuid(), gen_random_uuid(), $1, $2 FROM generate_series(1, 199)",
+        )
+        .bind(talk.buyer_id)
+        .bind(talk.office)
+        .execute(store)
+        .await?;
+        let many = talk.start(&talk.buyer, owners, Uuid::now_v7(), "합성").await?;
+        assert_eq!(code(&many), (429, "too_many_conversations"));
+        assert_eq!(talk.begun("합성 셋째 물음").await?, id);
+
+        // Those whose business closed write no more, and are written to no more.
+        sqlx::query("INSERT INTO member.nts_standing (organization_id, standing) VALUES ($1, 'closed')")
+            .bind(firm)
+            .execute(store)
+            .await?;
+        let id = begun.1["conversation_id"].as_str().ok_or("no id")?;
+        assert_eq!(code(&talk.say(&second, id, "합성").await?), (409, "conversation_paused"));
+        Ok(())
+    })
+    .await
+}
