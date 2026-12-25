@@ -213,6 +213,34 @@ class TheProgramRunsOnlyIcebergsOwnProcedures(unittest.TestCase):
                                    f"ALTER TABLE lk.{TABLES[0]} DROP TAG IF EXISTS `{stale}`"],
                          "a month-end tag is not an input tag")
 
+    def test_the_rows_tag_stands_where_a_readers_pin_does(self):
+        job = spark_program()
+        key = "SELECT h.snapshot_id, s.operation"
+
+        totals = {"total-records": "10", "total-data-files": "1", "total-delete-files": "0"}
+
+        def commit(snapshot, operation, **summary):
+            return {"snapshot_id": snapshot, "operation": operation,
+                    "summary": {**totals, **{name.replace("_", "-"): value for name, value in summary.items()}}}
+        loads = [commit(5, "append"), commit(4, "replace", added_records="10"), commit(3, "append", added_records="0"),
+                 commit(2, "append", added_records="4"), commit(1, "append", added_records="6")]
+        tag = f"ALTER TABLE lk.{TABLES[0]} CREATE OR REPLACE TAG `foundation-rows` AS OF VERSION "
+        for history, held, moved in (
+                (loads, [], [tag + "2"]), (loads, [{"snapshot_id": 2}], []), (loads, [{"snapshot_id": 1}], [tag + "2"]),
+                # Only commits that change nothing are left in the window: the tag stays where it is.
+                (loads[:3], [{"snapshot_id": 2}], []),
+                # A new edition of the same rows is another day to a reader.
+                ([{"snapshot_id": 6, "operation": "append",
+                   "summary": {**totals, "foundation.edition": "synthetic:20261201"}}, *loads],
+                 [{"snapshot_id": 2}], [tag + "6"]),
+                # Rows removed only, as many replaced, and a summary that counts nothing each changed the rows.
+                ([commit(6, "delete", deleted_records="3"), *loads], [], [tag + "6"]),
+                ([commit(6, "overwrite", added_records="3", deleted_records="3"), *loads], [], [tag + "6"]),
+                ([{"snapshot_id": 6, "operation": "append", "summary": {}}, *loads], [], [tag + "6"])):
+            session = Session({key: history, "SELECT snapshot_id FROM": held})
+            job.rows_tag(session, TABLES[0], {}, None)
+            self.assertEqual([text for text in session.statements if text.startswith("ALTER TABLE")], moved)
+
     def test_the_plan_names_each_tables_consumers_from_the_declarations_grants(self):
         declaration = {"lanes": {"a_build": {"select": [TABLES[0], "silver.elsewhere"], "write": ["gold.synthetic_versions"]},
                                  "b_load": {"write": [TABLES[1]]},

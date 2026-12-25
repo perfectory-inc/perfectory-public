@@ -1358,7 +1358,7 @@
         "size": "xlarge",
         "handover": "none",
         "paused": true,
-        "paused_reason": "One deal of a 시군구 rebuilds every parcel of it, 5 to 7 hours and 1.1 to 1.5 USD a run every day (measured 2026-12-16), so it waits for its new shape: a parcel's document holds its own deals alone, each 법정동's figures are one file, and a deal's parcel is stored (coordinator 2026-12-23). The commit that brings the shape unpauses it.",
+        "paused_reason": "A run built all the nation's parcels for 5 hours and changed none (2026-12-16): a commit of no row had moved an input it reads whole, which moves no pin any more. It still waits for its new shape: a parcel's document holds its own deals alone, and a changed deal builds the parcels it touches, not its 시군구. The commit that brings the shape unpauses it.",
         "state": "table",
         "secrets": [],
         "environment": {
