@@ -124,6 +124,7 @@
     { "action": "listing.entrust", "source": "listing" },
     { "action": "listing.release", "source": "listing" },
     { "action": "listing.co_broker", "source": "listing" },
+    { "action": "listing.still_offered", "source": "listing" },
     { "action": "listing.place", "source": "listing" },
     { "action": "listing_report.file", "source": "listing" },
     { "action": "listing_report.decide", "source": "listing" },

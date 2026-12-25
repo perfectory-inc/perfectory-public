@@ -28,7 +28,7 @@ export function Talk({
   const refused = talk.error && talkRefused(talk.error);
   const state = talk.data?.state;
   return (
-    <Section title={title} note="상대에게는 중개법인의 이름이 보입니다. 대화를 볼 때마다 누가 보았는지 기록이 남습니다.">
+    <Section title={title} note="회원에게는 중개법인 이름과 답한 사람의 이름이 보입니다. 대화를 볼 때마다 누가 보았는지 기록이 남습니다.">
       {refused ? (
         <Text typography="body-small" color="tertiary">
           {refused}
