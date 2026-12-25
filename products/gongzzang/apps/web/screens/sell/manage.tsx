@@ -230,6 +230,7 @@ function Head({ held }: { readonly held: MyListing }) {
   const t = useTranslations("sell");
   const words = useTranslations("listings.values");
   const priceOf = useListingPrice();
+  const wait = useTranslations("find.card");
   const { listing, state, address } = held;
   const at = standingOf(state);
   const [photo] = photosOf(held);
@@ -244,7 +245,9 @@ function Head({ held }: { readonly held: MyListing }) {
           {`${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`}
         </Text>
         <Text typography="caption" color="tertiary">
-          <Split items={[words(kindOf(listing)), address && townOf(address)]} />
+          <Split
+            items={[words(kindOf(listing)), address ? townOf(address) : wait("addressWait")]}
+          />
         </Text>
         {(straight || at === "down" || at === "draft") && state.closed_reason !== "reported" && (
           <Text typography="caption" color="tertiary">

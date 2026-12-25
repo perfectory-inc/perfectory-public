@@ -172,8 +172,8 @@ function Sheet({
           title={t("tab.land")}
           side={
             <Text typography="caption" color="tertiary">
-              {listing.parcels.length > 1
-                ? t("recordOf", { address: addresses[0] ?? "" })
+              {listing.parcels.length > 1 && view.address
+                ? t("recordOf", { address: view.address })
                 : t("record")}
             </Text>
           }

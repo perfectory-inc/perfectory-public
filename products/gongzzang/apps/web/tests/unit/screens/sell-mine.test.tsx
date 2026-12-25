@@ -150,9 +150,13 @@ describe("매물 하나", () => {
   type Stands = readonly [ListingState["publication"], ListingState["revision"]];
   const open = async (
     [publication, revision]: Stands,
-    { listing = {}, state = {} }: { listing?: object; state?: object } = {},
+    {
+      listing = {},
+      state = {},
+      view,
+    }: { listing?: object; state?: object; view?: Partial<MyListing> } = {},
   ) => {
-    newest = held(listing, { publication, revision, ...state });
+    newest = held(listing, { publication, revision, ...state }, view);
     show(
       <>
         <HeldListing id="one" />
@@ -213,6 +217,11 @@ describe("매물 하나", () => {
     expect(screen.getByText(T.manage.closed.reported)).toBeTruthy();
     expect(screen.queryByRole("button", { name: T.act.again })).toBeNull();
     expect(screen.queryByRole("button", { name: /^가격/ })).toBeNull();
+  });
+
+  it("주소가 아직 없으면 확인하고 있다고 말해요", async () => {
+    await open(["published", "none"], { view: { address: null } });
+    expect(await screen.findByText(words.find.card.addressWait)).toBeVisible();
   });
 
   it("직원이 확인하는 동안에는 고칠 수 없어요", async () => {
