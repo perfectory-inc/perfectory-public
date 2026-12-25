@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import type { DawneerClient, Deal, DealCandidate, DealCard, SessionInfo } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { ANSWER, cardPrice, cardTitle, dealRefusal, HANDLED_BY, wanted } from "../lib/deals";
+import { ANSWER, cardPrice, cardTitle, dealRefusal, HANDLED_BY, onHold, wanted } from "../lib/deals";
 import { useRegionNames } from "../lib/regions";
 import { useDeal } from "../lib/useDeal";
 import { Failed } from "../parts/Failed";
@@ -32,6 +32,7 @@ export function DealSendPage({ client, requestId, me }: { client: DawneerClient;
       <Result title="불러오는 중입니다" />
     );
   const deal = read.data;
+  const held = onHold(deal);
   const { categories, price, land, building } = wanted(deal.conditions);
   const next = page.data?.next_page_token;
 
@@ -73,11 +74,11 @@ export function DealSendPage({ client, requestId, me }: { client: DawneerClient;
           ]}
         />
       </Stack>
-      {deal.suspended && (
-        <Alert color="yellow" icon="warning">
-          정지된 회원입니다. 정지가 풀릴 때까지 매물을 새로 보낼 수 없습니다.
+      {held.map((why) => (
+        <Alert key={why} color="yellow" icon="warning">
+          {why}
         </Alert>
-      )}
+      ))}
       <Card gap="16">
         <Stack row>
           <Select
@@ -102,7 +103,7 @@ export function DealSendPage({ client, requestId, me }: { client: DawneerClient;
             {...(match === "all" ? { description: "「이 지역 모두」로 넓혀 보세요." } : {})}
           />
         ) : (
-          <Candidates rows={page.data?.items} deal={deal} me={me} send={acts && !deal.suspended ? send : undefined} />
+          <Candidates rows={page.data?.items} deal={deal} me={me} send={acts && held.length === 0 ? send : undefined} />
         )}
         <PageButtons
           previous={cursors.length > 0 && (() => setCursors(cursors.slice(0, -1)))}
