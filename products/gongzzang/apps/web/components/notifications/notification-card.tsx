@@ -96,6 +96,10 @@ const CARDS: Record<string, { words: string; Icon: LucideIcon }> = {
   deal_answered: { words: "dealAnswered", Icon: ListChecks },
   deal_must_agree_again: { words: "dealMustAgreeAgain", Icon: TriangleAlert },
   deal_seller_refused: { words: "dealSellerRefused", Icon: Ban },
+  // An owner's listing sold by the brokerage: its owner hears it is there and back, the brokerage that they want out.
+  listing_entrusted: { words: "listingEntrusted", Icon: Building2 },
+  listing_given_back: { words: "listingGivenBack", Icon: Building2 },
+  deal_seller_withdrew: { words: "dealSellerWithdrew", Icon: TriangleAlert },
   conversation_message: { words: "conversationMessage", Icon: MessageCircle },
 };
 
@@ -113,6 +117,8 @@ function describeDecision(
         : t("approved.plain");
     case "listing_rejected":
       return t(detail.still_shown ? "rejected.stillShown" : "rejected.description");
+    case "listing_given_back":
+      return t(detail.still_shown === false ? "listingGivenBack.inReview" : "listingGivenBack.plain");
     case "listing_report_decided":
       return t(detail.outcome ? `reportDecided.outcome.${detail.outcome}` : "reportDecided.plain");
     case "listing_taken_down":
@@ -132,6 +138,8 @@ function describeDecision(
     case "deal_answered":
     case "deal_must_agree_again":
     case "deal_seller_refused":
+    case "listing_entrusted":
+    case "deal_seller_withdrew":
     case "conversation_message":
       return t(`${CARDS[kind]?.words}.${detail.verified_by ?? "plain"}`);
     default:
@@ -151,6 +159,8 @@ function linkOf(n: Notification, detail: NotificationDetail): string | undefined
     case "listing_rejected":
     case "listing_taken_down":
     case "listing_warned":
+    case "listing_entrusted":
+    case "listing_given_back":
       return ROUTES.listings.edit(id);
     case "listing_report_decided":
       return detail.outcome === "no_problem" || detail.outcome === "acted"

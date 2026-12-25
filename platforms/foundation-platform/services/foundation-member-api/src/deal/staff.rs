@@ -15,8 +15,12 @@ use uuid::Uuid;
 use super::{
     http::{key, named, opened, sealed},
     rules,
-    store::{self, DealCandidate, DealMatch, Listed, OtherDealRequest, StaffDealRow, Step},
-    Actor, Again, Card, Conditions, EndReason, HandledBy, Purpose, Said, Side, Status, Words,
+    store::{
+        self, DealCandidate, DealMatch, Listed, ListingUnderContract, OtherDealRequest,
+        StaffDealRow, Step,
+    },
+    Actor, Again, Card, Conditions, DealContract, EndReason, HandledBy, Purpose, Said, Side,
+    Status, Words,
 };
 use crate::{
     refusal::Reason,
@@ -101,6 +105,12 @@ pub struct StaffDealRequest {
     /// 파는 매물의 카드. 지금 나와 있지 않으면 null.
     #[schema(required = true)]
     pub listing: Option<Card>,
+    /// 파는 매물의 판. 계약을 적거나 매물을 돌려줄 때 매물 서비스에 `If-Match` 로 보낸다.
+    #[schema(required = true)]
+    pub listing_version: Option<i32>,
+    /// 파는 매물의 중개 계약. 아직 쓰지 않았거나, 매물이 돌아갔으면 null. 의뢰가 끝나도 계약은 끝나는 날까지 간다.
+    #[schema(required = true)]
+    pub contract: Option<DealContract>,
     /// 회원이 담당자에게 한 말. 회원이 다시 동의해야 하거나(`must_agree_again`) 동의를 거두었으면 null.
     #[schema(required = true)]
     pub note: Option<String>,
@@ -327,6 +337,30 @@ pub(crate) async fn list(
     })))
 }
 
+/// 중개법인이 맡은 매물들과 그 계약, 끝나는 날이 가까운 것부터.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/listings-under-contract",
+    operation_id = "staffListingsUnderContract",
+    params(PageQuery),
+    responses((status = 200, description = "한 쪽.", body = Page<ListingUnderContract>))
+)]
+pub(crate) async fn under_contract(
+    State(state): State<AppState>,
+    _: Caller<Staff>,
+    Query(page): Query<PageQuery>,
+) -> Answer<Json<Page<ListingUnderContract>>> {
+    let after = page.after_as(|token| {
+        let (ends_on, listing_id) = token.split_once('.')?;
+        Some((ends_on.parse().ok()?, Uuid::try_parse(listing_id).ok()?))
+    })?;
+    let mut reads = state.pool.acquire().await?;
+    let rows = store::under_contract(&mut reads, after, page.read()).await?;
+    Ok(Json(page.page(rows, |row| {
+        format!("{}.{}", row.ends_on, row.listing_id)
+    })))
+}
+
 /// The request `request_id` with its words opened, on record as read by `staff`: every answer that shows them comes from here.
 async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffDealRequest> {
     let mut reads = state.pool.acquire().await?;
@@ -396,6 +430,8 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
         conditions: row.conditions.0,
         listing_id: row.listing_id,
         listing,
+        listing_version: row.listing_version,
+        contract: row.contract.map(|contract| contract.0),
         status: row.status,
         end_reason: row.end_reason,
         fee_percent: row.fee_percent,

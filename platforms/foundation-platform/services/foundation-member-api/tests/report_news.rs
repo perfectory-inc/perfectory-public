@@ -391,3 +391,67 @@ async fn a_cursor_past_every_transaction_of_the_server_is_refused() -> TestResul
     })
     .await
 }
+
+/// Who answers for an owner's listing hears that the brokerage has it and that it is theirs again; the brokerage, and a
+/// contract written again, are told nothing.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_owner_hears_that_the_brokerage_has_their_listing_and_that_it_is_back() -> TestResult {
+    run_in_disposable_database("member_entrust_news", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let owner = member(&pool, "synthetic-sub-owner", false).await?;
+        let broker = member(&pool, "synthetic-sub-broker", false).await?;
+        let firm = organization(&pool, Kind::Business, "9999900001").await?;
+        let office = organization(&pool, Kind::Brokerage, "99999-2099-00001").await?;
+        place(&pool, firm, owner, Representative, "nts").await?;
+        place(&pool, office, broker, Representative, "roster").await?;
+        let sold = id("sold");
+        listing(&pool, sold, (1, "published", "none"), (owner, Some(firm)), 0).await?;
+        let theirs = (firm, "business", owner);
+        let brokerages = (office, "brokerage", broker);
+        for (version, action, revision, (organization, kind, holder)) in [
+            (2, "entrust", "none", brokerages),
+            (3, "entrust", "none", brokerages),
+            (4, "release", "none", theirs),
+            (5, "entrust", "none", brokerages),
+            (6, "release", "in_review", theirs),
+        ] {
+            sqlx::query(
+                "INSERT INTO listing.listing_version (listing_id, version, publication, revision, organization_id, \
+                     organization_kind, owner_member_id, contract, body, updated_at, action) \
+                 SELECT listing_id, $2, CASE $4 WHEN 'none' THEN 'published' ELSE 'unpublished' END, $4, $5, $6, $7, contract, \
+                     body, now(), $3 FROM listing.listing_version WHERE listing_id = $1 AND version = 1",
+            )
+            .bind(sold)
+            .bind(version)
+            .bind(action)
+            .bind(revision)
+            .bind(organization)
+            .bind(kind)
+            .bind(holder)
+            .execute(&pool)
+            .await?;
+        }
+        assert_eq!(told_now(&pool).await?, 4);
+        assert_eq!(told_now(&pool).await?, 0, "a second look adds none");
+        let told: Vec<(Uuid, String, serde_json::Value)> = sqlx::query_as(
+            "SELECT member_id, kind, detail FROM member.notification ORDER BY kind, detail->'still_shown'",
+        )
+        .fetch_all(&pool)
+        .await?;
+        let which = json!({"category": "warehouse", "address": "가동리 603"});
+        let shown = |still_shown: bool| {
+            json!({"category": "warehouse", "address": "가동리 603", "still_shown": still_shown})
+        };
+        let expected = [
+            ("listing_entrusted", which.clone()),
+            ("listing_entrusted", which),
+            ("listing_given_back", shown(false)),
+            ("listing_given_back", shown(true)),
+        ];
+        assert_eq!(told, expected.map(|(kind, detail)| (owner, kind.to_owned(), detail)));
+        assert!(told_in_other_words(&pool).await?.is_empty());
+        Ok(())
+    })
+    .await
+}

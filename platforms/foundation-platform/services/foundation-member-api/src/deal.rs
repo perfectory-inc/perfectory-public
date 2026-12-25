@@ -113,6 +113,15 @@ pub struct Conditions {
     pub complex: Option<Complex>,
 }
 
+/// 파는 매물의 중개 계약.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
+pub struct DealContract {
+    /// 시작한 날.
+    pub starts_on: NaiveDate,
+    /// 끝나는 날. 그날까지 중개법인이 맡는다.
+    pub ends_on: NaiveDate,
+}
+
 /// 올린 매물 없이 맡기는 곳.
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
 #[schema(as = DealSite)]

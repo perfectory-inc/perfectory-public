@@ -367,6 +367,7 @@ impl Queries {
             })
         {
             let reason = deal::EndReason::ConsentWithdrawn;
+            deal::store::tell_a_seller_withdraws(&mut tx, member_id, None).await?;
             deal::store::end(&mut tx, member_id, None, deal::Actor::Member, reason).await?;
         }
         let consent = sqlx::query_scalar(&format!(
