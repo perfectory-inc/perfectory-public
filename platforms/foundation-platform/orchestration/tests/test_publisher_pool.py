@@ -74,6 +74,8 @@ LANE_COMMANDS = {
     "sync-search-names": {},
     # The factory deals' file reads its two tables through the catalog and writes the work store: no database work.
     "sync-factory-deals": {},
+    # The deals' files by kind and year read one table through the catalog and write the work store: no database work.
+    "sync-deals": {},
     # The facilities' file reads its tables through the catalog and writes the work store: no database work.
     "sync-nearby-facilities": {},
     "reconcile-media": {},

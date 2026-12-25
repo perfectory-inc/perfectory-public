@@ -87,7 +87,7 @@ pub async fn run() -> anyhow::Result<()> {
         last.as_ref().map(|last| last.about.deals),
     )])?;
     let key = store
-        .publish(&path, DealsAbout { deals, heads }, last)
+        .publish(&path, DealsAbout { deals, heads }, last.as_ref())
         .await?;
     let summary = json!({"heads": heads, "deals": deals, "beside_the_last": beside, "copy": key});
     println!("factory-deals {summary}");

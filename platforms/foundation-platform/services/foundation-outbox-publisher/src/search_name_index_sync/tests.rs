@@ -1,4 +1,4 @@
-use foundation_outbox::object_storage::{DEAL_COPY, NEARBY_COPY};
+use foundation_outbox::object_storage::{DEAL_COPY, DEAL_YEARS, NEARBY_COPY};
 use foundation_publisher_silver::duckdb_parquet_stage::create_contract_table;
 
 use super::*;
@@ -578,6 +578,14 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
         &contract.regions.current_status,
         &at("deals"),
     )?;
+    let land = &contract.deals_by_year;
+    let deals = source(&land.source)?;
+    connection.execute_batch(&format!(
+        "INSERT INTO {deals} (dataset_slug, deal_ym, row_key, source_record_id, source_line_number, source_snapshot_id, \
+                              ingested_at_utc) VALUES ('{}', '209901', 'a', 'r', 1, '1', '2099-01-01');",
+        land.kinds["land"]
+    ))?;
+    crate::deals_sync::tests::write_years(&connection, land, &deals, dir.path())?;
     let refused = crate::nearby_facilities_sync::FacilityFile {
         connection: &connection,
         copy: &contract.nearby,
@@ -613,6 +621,14 @@ fn a_serving_file_of_other_tables_takes_another_name() -> anyhow::Result<()> {
             "deals",
             "factory_deals: code VARCHAR, deal_date DATE, deal_amount_10k_krw BIGINT, land_area_m2 DOUBLE, \
              building_area_m2 DOUBLE, building_type VARCHAR, building_use VARCHAR, land_use VARCHAR, \
+             build_year INTEGER, floor VARCHAR, jibun_raw VARCHAR, share_dealing_type VARCHAR",
+        ),
+        (
+            DEAL_YEARS,
+            "land-2099",
+            "deals-by-year",
+            "land: legal_dong_code VARCHAR, deal_date DATE, deal_amount_10k_krw BIGINT, land_area_m2 DOUBLE, \
+             building_area_m2 DOUBLE, building_type VARCHAR, building_use VARCHAR, land_use VARCHAR, jimok VARCHAR, \
              build_year INTEGER, floor VARCHAR, jibun_raw VARCHAR, share_dealing_type VARCHAR",
         ),
         (

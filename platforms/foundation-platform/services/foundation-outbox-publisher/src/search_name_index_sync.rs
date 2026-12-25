@@ -90,6 +90,7 @@ pub struct IndexContract {
     roads: RoadCopy,
     complexes: ComplexCopy,
     pub deals: DealCopy,
+    pub deals_by_year: DealYears,
     pub nearby: NearbyCopy,
     pub settings: Settings,
 }
@@ -101,6 +102,7 @@ pub struct ServingFiles {
     pub said_names: String,
     pub parcels: String,
     pub deals: String,
+    pub deals_by_year: String,
     pub nearby: String,
 }
 
@@ -162,6 +164,14 @@ pub struct DealCopy {
     pub source: String,
     pub dataset_slug: String,
     pub table: String,
+}
+
+/// The real transaction table and the data set of each kind of deal the files hold, the kind its files' table's name too
+/// (`deals_sync`).
+#[derive(Debug, Deserialize)]
+pub struct DealYears {
+    pub source: String,
+    pub kinds: std::collections::BTreeMap<String, String>,
 }
 
 /// The tables of the facilities' file (`nearby_facilities_sync`).
@@ -1396,7 +1406,7 @@ pub async fn run() -> anyhow::Result<()> {
                         places: Some(places),
                         heads,
                     },
-                    record,
+                    record.as_ref(),
                 )
                 .await?,
         ),
@@ -1418,7 +1428,11 @@ pub async fn run() -> anyhow::Result<()> {
                 .into_iter()
                 .collect(),
         };
-        Some(snapshots.publish(&engine.snapshot()?, about, last).await?)
+        Some(
+            snapshots
+                .publish(&engine.snapshot()?, about, last.as_ref())
+                .await?,
+        )
     } else {
         None
     };
