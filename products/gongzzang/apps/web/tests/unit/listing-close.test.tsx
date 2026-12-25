@@ -3,17 +3,17 @@
  * beside a version that stays is thrown away, a listing never published is given up, one that is out ends for a reason.
  */
 
+import { PlatformError } from "@perfectory/platform";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import ky from "ky";
 import { NextIntlClientProvider } from "next-intl";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const act = vi.fn();
-vi.mock("@/lib/api/api-proxy-client.generated", () => ({
-  apiProxyClient: {
-    listingAct: { postJson: (...args: unknown[]) => act(...args) },
-  },
+const act = vi.hoisted(() => vi.fn());
+// What each step sends has its own test (listing-actions.test.ts).
+vi.mock("@/lib/listings/mutations", async (original) => ({
+  ...(await original<typeof import("@/lib/listings/mutations")>()),
+  actOnListing: act,
 }));
 
 const toastError = vi.hoisted(() => vi.fn());
@@ -46,8 +46,7 @@ function show(
 
 it("a refused step says why in the platform's words", async () => {
   const detail = "신고를 확인해 내린 매물이라 다시 올릴 수 없어요";
-  const refused = async () => Response.json({ detail, code: "taken_down" }, { status: 403 });
-  act.mockImplementation(() => ky.post("https://gongzzang.invalid", { fetch: refused }));
+  act.mockRejectedValueOnce(new PlatformError(403, "taken_down", { detail, code: "taken_down" }));
   show(["unpublished", "draft"], "brokerage");
   fireEvent.click(screen.getByRole("button", { name: "바로 올리기" }));
   await waitFor(() => expect(toastError).toHaveBeenCalledWith(detail));
@@ -61,13 +60,21 @@ it("a direct listing just saved asks for its deed, and can be left for later", (
   expect(act).not.toHaveBeenCalled();
 });
 
+it("a step on a version that is no longer the newest says it has moved on", async () => {
+  act.mockRejectedValueOnce(new PlatformError(412, "stale", { detail: "합성", code: "stale" }));
+  show(["unpublished", "draft"], "brokerage");
+  fireEvent.click(screen.getByRole("button", { name: "바로 올리기" }));
+  const { moved } = koMessages.listingForm.actions;
+  await waitFor(() => expect(toastError).toHaveBeenCalledWith(moved));
+});
+
 describe("taking a listing down", () => {
   beforeEach(() => {
     act.mockReset();
     act.mockResolvedValue({});
   });
 
-  const headers = { "If-Match": '"3"' };
+  const listing = expect.objectContaining({ listing_id: ID, version: 3 });
 
   it.each([
     [["published", "in_review"], "검토 거두기", "withdraw"],
@@ -84,7 +91,7 @@ describe("taking a listing down", () => {
     expect(act).not.toHaveBeenCalled();
     fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: words }));
 
-    await waitFor(() => expect(act).toHaveBeenCalledWith({ id: ID, step }, { headers }));
+    await waitFor(() => expect(act).toHaveBeenCalledWith(listing, { step }));
   });
 
   it.each(["none", "draft", "in_review", "rejected"] as const)(
@@ -98,10 +105,7 @@ describe("taking a listing down", () => {
       fireEvent.click(dialog.getByRole("radio", { name: "거래됐어요" }));
       fireEvent.click(close);
       await waitFor(() =>
-        expect(act).toHaveBeenCalledWith(
-          { id: ID, step: "close" },
-          { headers, json: { reason: "sold" } },
-        ),
+        expect(act).toHaveBeenCalledWith(listing, { step: "close", reason: "sold" }),
       );
     },
   );
