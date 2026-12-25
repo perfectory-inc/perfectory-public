@@ -4,7 +4,7 @@ import { env } from "@/lib/env";
 let pool: Pool | null = null;
 
 /**
- * The web's database: its sessions, refresh locks and rate windows (`db/session.sql`). Expired rows read as absent;
+ * The web's database: its sessions (`packages/web-session/session.sql`) and rate windows (`db/limits.sql`). Expired rows read as absent;
  * `sweep.ts` deletes them.
  */
 export function getDb(): Pool {

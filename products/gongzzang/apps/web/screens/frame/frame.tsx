@@ -6,8 +6,8 @@ import type { ReactNode } from "react";
 import { firstToAnswer, readMembership } from "@/lib/data/membership";
 import { env } from "@/lib/env";
 import { memberClient } from "@/lib/platform/server";
+import type { Member } from "@/lib/session/members";
 import { SignedInProvider } from "@/lib/session/signed-in";
-import type { SessionData } from "@/lib/session/store";
 import { AppShell } from "./app-shell";
 import { MapKeyProvider } from "./map-board";
 import { MemberProvider } from "./member";
@@ -20,7 +20,7 @@ export async function Frame({
   session,
   children,
 }: {
-  readonly session: SessionData | null;
+  readonly session: Member | null;
   readonly children: ReactNode;
 }): Promise<React.ReactElement> {
   const client = session ? await memberClient() : null;

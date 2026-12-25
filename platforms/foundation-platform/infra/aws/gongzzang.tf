@@ -1,9 +1,9 @@
 # Gongzzang on the platform account (owner 2026-12-19, decision 8; contract gongzzang_app and database.gongzzang_app): its own
 # database in the platform RDS, and one task of two containers:
-#   web          the Next server on the loopback (web_port): sessions, refresh locks and rate windows as the login
+#   web          the Next server on the loopback (web_port): sessions and rate windows as the login
 #                gongzzang_web; it asks the platform's services by their names inside the VPC (internal-apis.tf).
 #   cloudflared  the tunnel infra/identity-edge makes for the public hostname, healthy only while connected.
-# Nothing comes in to the task: the tunnel is its one way in. The database's logins and the web's session key are one
+# Nothing comes in to the task: the tunnel is its one way in. The database's logins are one
 # generated secret; the values only the owner has (contract gongzzang_app.placed) are another, which this stack names
 # and never writes.
 
@@ -16,7 +16,8 @@ locals {
   # results), and its first redirect URI the web's callback, on the product's public hostname.
   gongzzang_callback = one([for app in jsondecode(file("${local.identity_platform}/config/member-applications.v1.json")).applications :
   app.redirect_uris[0] if app.name == trimsuffix(local.gongzzang.client_result, "_client_id")])
-  # Every generated value, one key each: the two logins' passwords and the web's session key.
+  # Every generated value, one key each: the two logins' passwords, and the session key that the release before this one
+  # still reads while its last tasks run.
   gongzzang_generated = ["migrator", "web", "session_secret"]
   gongzzang_secret    = aws_secretsmanager_secret.gongzzang.arn
   gongzzang_placed    = aws_secretsmanager_secret.gongzzang_placed.arn
@@ -168,7 +169,6 @@ resource "aws_ecs_task_definition" "gongzzang" {
         { name = "ZITADEL_AUDIENCE", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:gongzzang_app_audience::" },
         # Our load test's token (contract gongzzang_app.load_token_source): a request carrying it skips the rate limits.
         { name = "GONGZZANG_LOAD_TOKEN", valueFrom = aws_secretsmanager_secret.source[local.gongzzang.load_token_source].arn },
-        { name = "SESSION_SECRET", valueFrom = "${local.gongzzang_secret}:session_secret::" },
         # Its bearer on the member API's sign-in routes (member-api.tf member_sign_in_caller).
         { name = "FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER", valueFrom = aws_secretsmanager_secret.member_sign_in_caller.arn },
         { name = "ZITADEL_CLIENT_ID", valueFrom = "${aws_secretsmanager_secret.identity_results.arn}:${local.gongzzang.client_result}::" },
@@ -230,12 +230,13 @@ resource "aws_ecs_service" "gongzzang" {
 # platform's migrate task, infra/aws-base foundation-database.tf):
 #   bootstrap   the master, on `postgres`: the logins, their passwords and the database (gongzzang-bootstrap.sql).
 #   open        the master, on the database: the migrator's CREATE on the schema its tables fill.
-#   tables      the migrator: the web's tables (products/gongzzang/apps/web/db/session.sql) and the web's rights on them.
+#   tables      the migrator: the web's tables (packages/web-session/session.sql, products/gongzzang/apps/web/db/limits.sql)
+#               and the web's rights on them.
 locals {
   gongzzang_steps = [
     { name = "bootstrap", user = local.database.master_username, database = "postgres", sql = "${local.role_password_sql}${file("${path.module}/gongzzang-bootstrap.sql")}" },
     { name = "open", user = local.database.master_username, database = local.gongzzang_database.name, sql = "GRANT USAGE, CREATE ON SCHEMA public TO ${local.gongzzang_database.logins.migrator};" },
-    { name = "tables", user = local.gongzzang_database.logins.migrator, database = local.gongzzang_database.name, sql = "${file("${path.module}/../../../../products/gongzzang/apps/web/db/session.sql")}${file("${path.module}/gongzzang-grants-aws.sql")}" },
+    { name = "tables", user = local.gongzzang_database.logins.migrator, database = local.gongzzang_database.name, sql = "${file("${path.module}/../../../../packages/web-session/session.sql")}${file("${path.module}/../../../../products/gongzzang/apps/web/db/limits.sql")}${file("${path.module}/gongzzang-grants-aws.sql")}" },
   ]
   gongzzang_logins = { for login, name in local.gongzzang_database.logins : "${upper(login)}_PASSWORD" => login }
 }

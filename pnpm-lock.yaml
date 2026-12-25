@@ -349,6 +349,34 @@ importers:
         specifier: 5.0.5
         version: 5.0.5(@types/node@24.19.5)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))
 
+  packages/web-session:
+    dependencies:
+      jose:
+        specifier: ^6.2.19
+        version: 6.3.1
+      oauth4webapi:
+        specifier: ^3.8.8
+        version: 3.8.9
+    devDependencies:
+      '@biomejs/biome':
+        specifier: 2.5.12
+        version: 2.5.12
+      '@types/node':
+        specifier: ^24.0.0
+        version: 24.19.5
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
+      typescript:
+        specifier: 5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: 5.0.5
+        version: 5.0.5(@types/node@24.19.5)(happy-dom@21.0.4)(vite@8.4.4(@types/node@24.19.5)(jiti@2.7.0)(yaml@2.9.1))
+
   products/gongzzang:
     devDependencies:
       '@biomejs/biome':
@@ -378,6 +406,9 @@ importers:
       '@perfectory/ui':
         specifier: workspace:*
         version: link:../../../../packages/ui
+      '@perfectory/web-session':
+        specifier: workspace:*
+        version: link:../../../../packages/web-session
       '@suspensive/react':
         specifier: ^3.21.4
         version: 3.21.4(react@19.2.8)
@@ -390,12 +421,6 @@ importers:
       heic-to:
         specifier: ^1.6.7
         version: 1.6.7
-      iron-session:
-        specifier: ^9.0.1
-        version: 9.1.1
-      jose:
-        specifier: ^6.2.19
-        version: 6.3.1
       ky:
         specifier: ^2.1.0
         version: 2.3.0
@@ -405,9 +430,6 @@ importers:
       next-intl:
         specifier: ^4.14.2
         version: 4.17.4(@swc/helpers@0.5.24)(@types/react@19.3.4)(next@16.4.6(@playwright/test@1.66.1)(@types/node@26.6.12)(react-dom@19.2.8(react@19.2.8))(react@19.2.8))(react@19.2.8)
-      oauth4webapi:
-        specifier: ^3.8.8
-        version: 3.8.9
       pg:
         specifier: ^8.23.1
         version: 8.23.1
@@ -1971,10 +1993,6 @@ packages:
     resolution: {integrity: sha512-mj7UPXE0jaqaOsukNZRUEfEi2AcL7C/vwmwcHV0O97eO1E1pxBZuyjlZrx5seTaNBg1U6+o35wpa35Qfcc+7ag==}
     engines: {node: '>=18'}
 
-  cookie@2.0.2:
-    resolution: {integrity: sha512-SL0cVuEdETEp7pN0FuZb01toc3vnODEfVUCooxG1SJN0yIirh7JMb9X9bvfCFf0vzzbT68RdbKDHYTiWy7a7iw==}
-    engines: {node: '>=22'}
-
   cosmiconfig@10.0.1:
     resolution: {integrity: sha512-/zvGoYn0y27QTBmK+0B+oPdEPC4fKGUmJsMTQbDjqph00TrkqfVFW/M+C6ya54sYCgHC6QCwK/mI6djt8cEGHQ==}
     engines: {node: ^22.18 || >= 24}
@@ -2269,13 +2287,6 @@ packages:
 
   intl-messageformat@12.2.2:
     resolution: {integrity: sha512-tDkCDsIeW9iuvFeowjsbwmGZbYUbnqVkanDlgkzUZl1H5Um7Tp7OJEHNeUpW5MQo5MxEM2XzPt8IZJ5TFv47YQ==}
-
-  iron-session@9.1.1:
-    resolution: {integrity: sha512-3lp4fCD9hJlcN65n0C4hYFF3ZPcRnQlOI4foKachDiu6fnYhNG8qWUF7UXMKV6X8N8bCprBh+FnX/0ZoSOdgMg==}
-    engines: {node: '>=22.13.0'}
-
-  iron-webcrypto@2.0.0:
-    resolution: {integrity: sha512-rtffZKDUHciZElM8mjFCufBC7nVhCxHYyWHESqs89OioEDz4parOofd8/uhrejh/INhQFfYQfByS22LlezR9sQ==}
 
   is-alphabetical@2.0.1:
     resolution: {integrity: sha512-FWyyY60MeTNyeSRpkM2Iry0G9hpr7/9kD40mD/cGQEuilcZYS4okz8SN2Q6rLCJ8gbCt6fN+rC+6tMGS99LaxQ==}
@@ -3168,10 +3179,6 @@ packages:
 
   uc.micro@3.0.0:
     resolution: {integrity: sha512-U3PppEkleoTnIfi8BozMx3yju3qc/L6SwqWo2Sw+54PX+PX0q9I+r1Um5HCmqD7n9VDX5/v3vQH/AjA6deDdtw==}
-
-  uint8array-extras@1.6.0:
-    resolution: {integrity: sha512-8iAasVS4wUx0gPLjH8Xtz2PeDzTSiy8QiLGu2DT3X5GU+egFEQhpnbtkehbAwjvDcxIERmCYcysiODFmE3Ud0Q==}
-    engines: {node: '>=18'}
 
   unbash@6.0.6:
     resolution: {integrity: sha512-1PnNuUgmJofwJNBuwpzV2EbopxyF+Y2lx25oQQ/PnVHGXLrWKUOQKrZXK7es5eg1vPjprbpu7NBDSegtfryHdw==}
@@ -4355,7 +4362,7 @@ snapshots:
 
   '@types/pg@8.23.1':
     dependencies:
-      '@types/node': 26.6.12
+      '@types/node': 24.19.5
       pg-protocol: 1.16.1
       pg-types: 2.2.0
 
@@ -4554,8 +4561,6 @@ snapshots:
   confbox@0.3.2: {}
 
   content-type@2.1.0: {}
-
-  cookie@2.0.2: {}
 
   cosmiconfig@10.0.1:
     dependencies:
@@ -4832,15 +4837,6 @@ snapshots:
     dependencies:
       '@formatjs/fast-memoize': 3.1.8
       '@formatjs/icu-messageformat-parser': 3.5.23
-
-  iron-session@9.1.1:
-    dependencies:
-      cookie: 2.0.2
-      iron-webcrypto: 2.0.0
-
-  iron-webcrypto@2.0.0:
-    dependencies:
-      uint8array-extras: 1.6.0
 
   is-alphabetical@2.0.1: {}
 
@@ -5885,8 +5881,6 @@ snapshots:
   typescript@5.9.3: {}
 
   uc.micro@3.0.0: {}
-
-  uint8array-extras@1.6.0: {}
 
   unbash@6.0.6: {}
 

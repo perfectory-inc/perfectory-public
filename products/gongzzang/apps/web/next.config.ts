@@ -27,7 +27,12 @@ const nextConfig: NextConfig = {
   outputFileTracingRoot: path.join(__dirname, "../../../.."),
   // Naver Maps gl 이 React Strict Mode 의 이중 마운트와 호환 안 됨 (지도 이중 렌더링).
   reactStrictMode: false,
-  transpilePackages: ["@perfectory/korean", "@perfectory/platform", "@perfectory/ui"],
+  transpilePackages: [
+    "@perfectory/korean",
+    "@perfectory/platform",
+    "@perfectory/ui",
+    "@perfectory/web-session",
+  ],
   typedRoutes: true,
   // 부품의 말은 한국어만 실어요. 안 적으면 서른네 언어의 번역이 모든 화면에 실려요.
   turbopack: { rules: optimizeLocales.turbopack({ locales: ["ko-KR"] }).rules },

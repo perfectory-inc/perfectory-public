@@ -2,70 +2,38 @@
 
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { COOKIE, heldBy, signedInAs, web } from "../web-session";
 
-const { takeSessionMock, revokeMock, discoverMock } = vi.hoisted(() => ({
-  takeSessionMock: vi.fn(),
-  revokeMock: vi.fn(),
-  discoverMock: vi.fn(),
-}));
-
-vi.mock("@/lib/session/store", () => ({
-  takeSession: takeSessionMock,
-}));
-
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
-
-vi.mock("@/lib/oidc", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/oidc")>("@/lib/oidc");
-  return { ...actual, discoverAs: discoverMock, revokeRefreshToken: revokeMock };
-});
+vi.mock("@perfectory/web-session", async (original) =>
+  (await import("../web-session")).mocked(original),
+);
 
 const { POST } = await import("@/app/api/auth/logout/route");
-const { SID_COOKIE_NAME } = await import("@/lib/session/cookie");
 
-const ISSUER = "https://auth.example.test";
-
-function signedInRequest() {
-  return new NextRequest("http://localhost:3000/api/auth/logout", {
+const signedInRequest = () =>
+  new NextRequest("http://localhost:3000/api/auth/logout", {
     method: "POST",
-    headers: { cookie: `${SID_COOKIE_NAME}=sid_1` },
+    headers: { cookie: COOKIE },
   });
-}
 
 describe("logout route", () => {
   const fetchMock = vi.fn();
 
   beforeEach(() => {
-    vi.clearAllMocks();
+    vi.resetAllMocks();
     vi.stubGlobal("fetch", fetchMock);
-    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
-    takeSessionMock.mockResolvedValue({
-      sub: "user_1",
-      jti: "jti_1",
-      roles: [],
-      access_token: "access-token-1",
-      refresh_token: "refresh-token-1",
-      id_token: "id-token-1",
-      exp: Math.floor(Date.now() / 1000) + 300,
-    });
-    discoverMock.mockResolvedValue({
-      issuer: ISSUER,
-      end_session_endpoint: `${ISSUER}/discovered/end-session`,
-    });
-    revokeMock.mockResolvedValue(undefined);
+    signedInAs(heldBy("user_1"));
   });
 
-  it("revokes the refresh token at the issuer (RFC 7009) and redirects to the discovered end_session_endpoint", async () => {
+  it("ends this browser's session and goes on to the issuer's sign-out", async () => {
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+
     const response = await POST(signedInRequest());
 
-    expect(revokeMock).toHaveBeenCalledWith(
-      expect.objectContaining({ refresh_token: "refresh-token-1" }),
-    );
-    expect(takeSessionMock).toHaveBeenCalledWith("sid_1");
+    expect(web.end).toHaveBeenCalledExactlyOnceWith("cookie_1");
     expect(response.status).toBe(302);
-    const location = new URL(String(response.headers.get("location")));
-    expect(location.origin + location.pathname).toBe(`${ISSUER}/discovered/end-session`);
-    expect(location.searchParams.get("id_token_hint")).toBe("id-token-1");
+    expect(response.headers.get("location")).toContain("https://auth.example.test/end");
+    expect(response.headers.get("set-cookie")).toBe(web.signedOutCookie);
   });
 
   it("tells the member service who signed out, and signs out though it does not answer", async () => {
@@ -77,7 +45,7 @@ describe("logout route", () => {
     ]) {
       fetchMock.mockImplementation(answer);
       const response = await POST(signedInRequest());
-      expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
+      expect(response.headers.get("set-cookie")).toBe(web.signedOutCookie);
       const [address, init] = fetchMock.mock.lastCall as [string, RequestInit];
       expect(address).toMatch(/[^/]\/v1\/sign-out$/);
       expect(init.body).toBe('{"sub":"user_1"}');
@@ -85,24 +53,12 @@ describe("logout route", () => {
     expect(warned).toHaveBeenCalledTimes(2);
   });
 
-  it("still signs out locally when the revocation fails", async () => {
-    revokeMock.mockRejectedValue(new Error("issuer down"));
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
+  it("goes home, recording nobody, when no one was signed in", async () => {
+    signedInAs(null);
 
     const response = await POST(signedInRequest());
 
-    expect(takeSessionMock).toHaveBeenCalledWith("sid_1");
-    expect(response.status).toBe(302);
-    expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
-  });
-
-  it("redirects home when discovery fails after the local sign-out", async () => {
-    discoverMock.mockRejectedValue(new Error("issuer down"));
-    vi.spyOn(console, "error").mockImplementation(() => undefined);
-
-    const response = await POST(signedInRequest());
-
-    expect(takeSessionMock).toHaveBeenCalledWith("sid_1");
     expect(response.headers.get("location")).toBe("/");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });
