@@ -5,7 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { DawneerClient, DealRow, SessionInfo } from "../api/client";
-import { DEAL_STATUS, dealRefusal, dealStatus, PURPOSE, SIDE, waited, wanted } from "../lib/deals";
+import { cardTitle, DEAL_STATUS, dealRefusal, dealStatus, NOT_SHOWN, PURPOSE, SIDE, waited, wanted } from "../lib/deals";
 import { CATEGORY_LABEL } from "../lib/listingReview";
 import { type NameOf, useRegionNames } from "../lib/regions";
 import { type StaffNameOf, useStaffNames } from "../lib/staffNames";
@@ -154,16 +154,18 @@ function DealTable({
   );
 }
 
-/** Where a buyer looks and for what, or the place a seller leaves to us. */
+/** Where a buyer looks and for what, or the listing or place a seller leaves to us. */
 function What({ row, nameOf }: { row: DealRow; nameOf: NameOf }) {
   const { site } = row.conditions;
   if (row.side === "buy") return `${where(row, nameOf)} · ${wanted(row.conditions).categories}`;
-  return site ? `${site.address} · ${CATEGORY_LABEL[site.category]}` : "공짱에 올린 매물";
+  if (row.listing) return cardTitle(row.listing);
+  return site ? `${site.address} ${CATEGORY_LABEL[site.category]}` : NOT_SHOWN;
 }
 
-function price({ side, conditions }: DealRow): string | null {
+function price({ side, conditions, listing }: DealRow): string | null {
   if (side === "buy") return wanted(conditions).price ?? "정하지 않음";
-  return conditions.site?.price_krw != null ? formatPriceKrw(conditions.site.price_krw) : null;
+  const asked = listing?.price_krw ?? conditions.site?.price_krw;
+  return asked == null ? null : formatPriceKrw(asked);
 }
 
 /** "경기도 가람시 외 3곳". */

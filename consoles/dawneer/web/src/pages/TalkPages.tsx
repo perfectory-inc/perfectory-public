@@ -11,8 +11,8 @@ import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
 import { Talk } from "./Talk";
 
-/** The two lists of the 의뢰 menu. */
-export function DealTabs({ current }: { current: "deals" | "talks" }) {
+/** The lists of the 의뢰 menu. */
+export function DealTabs({ current }: { current: "deals" | "talks" | "held" }) {
   return (
     <SegmentedControl
       label="볼 것"
@@ -20,6 +20,7 @@ export function DealTabs({ current }: { current: "deals" | "talks" }) {
       items={[
         { value: "deals", label: "의뢰" },
         { value: "talks", label: "대화" },
+        { value: "held", label: "맡은 매물" },
       ]}
       onChange={(to) => {
         window.location.hash = `/${to}`;
