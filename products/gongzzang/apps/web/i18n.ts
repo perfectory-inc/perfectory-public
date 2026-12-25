@@ -10,6 +10,7 @@ export default getRequestConfig(async () => {
     import("./lib/i18n/messages/gate.ko.json"),
     import("./lib/i18n/messages/listings.ko.json"),
     import("./lib/i18n/messages/me.ko.json"),
+    import("./lib/i18n/messages/sell.ko.json"),
   ]);
   return {
     locale,

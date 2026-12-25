@@ -181,3 +181,13 @@ export function Thumb({
     </div>
   );
 }
+
+/** 아직 공개되지 않은 사진을 `Thumb` 자리에: 올린 사람만 보는 주소라 줄인 크기가 없어요. */
+export function OwnThumb({ src }: { src: string }): React.ReactElement {
+  return (
+    <div className="thumb thumb--card">
+      {/* biome-ignore lint/performance/noImgElement: 서명된 주소나 이 창 안의 그림은 Next 가 가져올 수 없어요. */}
+      <img src={src} alt="" className="photos__image" />
+    </div>
+  );
+}

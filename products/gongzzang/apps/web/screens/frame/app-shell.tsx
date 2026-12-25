@@ -21,7 +21,7 @@ import { useMembership } from "./member";
 import { Search } from "./search";
 
 /** 휴대폰의 아래 메뉴가 바로 여는 화면. 그다음 화면에는 메뉴 대신 「뒤로」가 있어요. */
-const NEXT_SCREENS = [ROUTES.me.business, ROUTES.me.leave, ROUTES.me.terms];
+const NEXT_SCREENS = [ROUTES.listings.new, ROUTES.me.business, ROUTES.me.leave, ROUTES.me.terms];
 
 /** 머리, 메뉴, 휴대폰의 아래 메뉴. 지금 있는 자리는 주소가 정해요. */
 export function AppShell({
@@ -106,7 +106,7 @@ export function AppShell({
           ]}
         />
       }
-      tabsOnPhone={!covered && !NEXT_SCREENS.some(at)}
+      tabsOnPhone={!covered && !NEXT_SCREENS.some(at) && !path.startsWith(ROUTES.me.listing(""))}
       tabs={
         <TabBar
           label={t("nav.label")}

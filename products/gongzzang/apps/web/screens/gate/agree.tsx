@@ -7,10 +7,6 @@ import { useTranslations } from "next-intl";
 import { useState } from "react";
 import { formatDay } from "@/lib/data/business";
 
-/** 고른 것 가운데 이 행동이 물은 판의 번호. */
-export const chosenOf = (terms: ConsentAction, on: ReadonlySet<string>): string[] =>
-  [...terms.required, ...terms.offered].map((each) => each.terms_id).filter((id) => on.has(id));
-
 /** 약관의 전문. 글이 길면 창 안에서 움직여요. */
 export function TermsText({
   of: terms,

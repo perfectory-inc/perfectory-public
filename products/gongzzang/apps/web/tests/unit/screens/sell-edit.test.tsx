@@ -1,0 +1,180 @@
+/** 올린 매물의 물음 하나를 고치는 일과, 소유 확인 서류를 내고 검토를 요청하는 일. */
+
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MyListing } from "@/lib/listings/mutations";
+import { EditStep } from "@/screens/sell/edit-step";
+import { Papers } from "@/screens/sell/papers";
+import { held, landAnswer } from "../../selling";
+import { answerPlatform, press, show, words } from "../../show";
+
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@/lib/data/business", async (original) => ({
+  ...(await original<typeof import("@/lib/data/business")>()),
+  shrink: async (file: File) => file,
+}));
+const T = words.sell;
+
+let upload: (tried: number) => Response;
+let write: () => Response;
+let calls: string[];
+let sent: ReturnType<typeof answerPlatform>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  sessionStorage.clear();
+  calls = [];
+  upload = () => Response.json({ document_id: "d" }, { status: 201 });
+  write = () => Response.json(held({ version: 4 }));
+  let tried = 0;
+  sent = answerPlatform((call) => {
+    if (!call.startsWith("GET")) calls.push(call.replace(/\?.*/, ""));
+    if (call.startsWith("POST /me/documents")) {
+      tried += 1;
+      return upload(tried);
+    }
+    if (call.startsWith("PUT /listings/")) return write();
+    if (call.startsWith("POST /listings/")) return Response.json(held({ version: 4 }));
+    return landAnswer(call);
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("물음 하나 고치기", () => {
+  const amount = () => screen.getByRole("textbox", { name: /^매매가/ });
+  const price = (of: MyListing) => {
+    show(<EditStep held={of} first="price" />);
+    fireEvent.change(amount(), { target: { value: "500000000" } });
+    press(T.go.fixed);
+  };
+
+  it("직거래 매물은 고친 판으로 남고, 그 매물로 돌아가요", async () => {
+    price(held({}, { publication: "published", revision: "none" }));
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/me/listings/one"));
+    expect(sent("PUT /listings/one")).toEqual([
+      expect.objectContaining({ sale_price_krw: 500_000_000 }),
+    ]);
+    expect(calls).toEqual(["PUT /listings/one"]);
+    expect(sessionStorage).toHaveLength(0);
+  });
+
+  it.each([
+    ["none", ["PUT /listings/one", "POST /listings/one/publish"]],
+    // 이미 고치던 것이 있으면, 올리는 것은 회원이 눌러요.
+    ["draft", ["PUT /listings/one"]],
+  ])("보이던 중개 매물은 물어볼 것이 없어 바로 올라가요(고친 것 %s)", async (revision, made) => {
+    price(held({ transaction_method: "brokerage" }, { publication: "published", revision }));
+    await waitFor(() => expect(router.push).toHaveBeenCalled());
+    expect(calls).toEqual(made);
+  });
+
+  it("고친 답 때문에 빠진 것이 생기면 그것만 이어서 물어요", async () => {
+    show(<EditStep held={held()} first="kind" />);
+    fireEvent.click(screen.getByRole("radio", { name: /^임대/ }));
+    press(T.go.fixed);
+    expect(await screen.findByRole("heading", { name: T.step.price.lease })).toBeTruthy();
+    expect(calls).toEqual([]);
+  });
+
+  it("못 저장하면 적은 것이 남아요", async () => {
+    write = () => Response.json({ code: "x", detail: "합성: 저장 안 됨" }, { status: 503 });
+    price(held());
+    expect(await screen.findByText("합성: 저장 안 됨")).toBeTruthy();
+    cleanup();
+    show(<EditStep held={held()} first="price" />);
+    expect(amount()).toHaveProperty("value", expect.stringContaining("500,000,000"));
+  });
+});
+
+describe("소유 확인 서류", () => {
+  const file = (name: string) => new File(["%PDF"], name, { type: "application/pdf" });
+  const pick = (...names: string[]) => {
+    const inputs = document.querySelectorAll('input[type="file"]');
+    names.forEach((name, at) => {
+      fireEvent.change(inputs[at] as Element, { target: { files: [file(name)] } });
+    });
+  };
+  const SUBMIT = "POST /listings/one/submit";
+  const UPLOAD = "POST /me/documents";
+
+  it("등기부가 없으면 보내지 않고 무엇을 할지 말해요", async () => {
+    show(<Papers held={held()} />);
+    press(T.papers.submit);
+    // 물음의 제목과 같은 말이 칸 아래에도 나와요.
+    expect(await screen.findAllByText(T.papers.title_deed.check)).toHaveLength(3);
+    expect(calls).toEqual([]);
+  });
+
+  it("다른 소유자가 있으면 위임장과 인감증명서와 확인까지 있어야 내요", async () => {
+    show(<Papers held={held()} />);
+    pick("deed.pdf");
+    fireEvent.click(screen.getByRole("checkbox", { name: new RegExp(T.papers.others) }));
+    press(T.papers.submit);
+    expect(await screen.findByText(T.papers.power_of_attorney.check)).toBeTruthy();
+    expect(calls).toEqual([]);
+    pick("deed.pdf", "power.pdf", "seal.pdf");
+    fireEvent.click(screen.getAllByRole("checkbox").at(-1) as Element);
+    press(T.papers.submit);
+    await waitFor(() => expect(calls).toEqual([UPLOAD, UPLOAD, UPLOAD, SUBMIT]));
+  });
+
+  it("갓 올린 매물을 회원 서비스가 아직 모르면 기다렸다 다시 올려요", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    upload = (tried) =>
+      tried < 3
+        ? Response.json({ code: "listing", detail: "합성: 내 매물이 아니에요" }, { status: 422 })
+        : Response.json({ document_id: "d" }, { status: 201 });
+    show(<Papers held={held()} />);
+    pick("deed.pdf");
+    press(T.papers.submit);
+    await vi.advanceTimersByTimeAsync(5_000);
+    await waitFor(() => expect(calls).toEqual([UPLOAD, UPLOAD, UPLOAD, SUBMIT]));
+  });
+
+  it("검토 요청만 못 했으면, 다시 누를 때 같은 서류를 또 올리지 않아요", async () => {
+    let refused = true;
+    const answered = globalThis.fetch;
+    vi.stubGlobal("fetch", (address: string, init: RequestInit = {}) => {
+      if (refused && String(address).endsWith("/submit")) {
+        refused = false;
+        return Promise.resolve(
+          Response.json({ code: "x", detail: "합성: 잠시 뒤에" }, { status: 503 }),
+        );
+      }
+      return answered(address, init);
+    });
+    show(<Papers held={held()} />);
+    pick("deed.pdf");
+    press(T.papers.submit);
+    expect(await screen.findByText("합성: 잠시 뒤에")).toBeTruthy();
+    press(T.papers.submit);
+    await waitFor(() => expect(calls).toEqual([UPLOAD, SUBMIT]));
+  });
+
+  it("돌려보낸 매물은 같은 내용의 새 판을 만들어 보내요", async () => {
+    show(<Papers held={held({}, { revision: "rejected" })} />);
+    pick("deed.pdf");
+    press(T.papers.submit);
+    await waitFor(() => expect(calls).toEqual([UPLOAD, "PUT /listings/one", SUBMIT]));
+  });
+
+  it("보낸 뒤에는 할 일이 없다고 말하고, 서류를 다시 묻지 않아요", async () => {
+    show(<Papers held={held({}, { revision: "in_review" })} />);
+    expect(await screen.findByRole("heading", { name: T.papers.sent })).toBeTruthy();
+    expect(document.querySelector('input[type="file"]')).toBeNull();
+    press(T.papers.mine);
+    expect(router.push).toHaveBeenCalledWith("/me/listings");
+  });
+
+  it("아직 안 적은 것이 있으면 그것부터예요", async () => {
+    show(<Papers held={held({ sale_price_krw: undefined })} />);
+    expect(await screen.findByText(T.papers.lacking)).toBeTruthy();
+    press(T.papers.fill);
+    expect(router.push).toHaveBeenCalledWith("/me/listings/one?edit=price");
+  });
+});

@@ -8,8 +8,8 @@ import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { useTranslations } from "next-intl";
 import { useState } from "react";
-import { answerTerms } from "@/lib/data/membership";
-import { Agree, chosenOf } from "./agree";
+import { answerTerms, chosenOf } from "@/lib/data/membership";
+import { Agree } from "./agree";
 import { Head, LogOut } from "./pieces";
 
 /** 가입의 필수 약관이 중대하게 바뀌면 다음 로그인 때 다시 물어요. */

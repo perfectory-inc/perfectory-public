@@ -15,11 +15,7 @@ import {
   withdrawListing,
 } from "@perfectory/platform/listing";
 import type { Listing, ListingView } from "@/lib/listings/platform";
-import {
-  type CreateListingFormValues,
-  createListingBody,
-  editListingBody,
-} from "@/lib/listings/schema";
+import { createListingBody, editListingBody, type SaidAnswers } from "@/lib/listings/schema";
 
 export type { CloseReason, ListingState } from "@perfectory/platform/listing";
 
@@ -87,18 +83,17 @@ export async function actOnListing(listing: Listing, action: MemberAction): Prom
 }
 
 /**
- * A new draft (`POST /listings?organization_id=…`): the form's values as the listing contract's fields; the platform
+ * A new draft (`POST /listings?organization_id=…`): the answers as the listing contract's fields; the platform
  * sets the deal's way from who lists it. Sent again under the same `key`, it is the listing already made.
  */
 export async function createListing(
-  values: CreateListingFormValues,
-  photos: readonly string[],
+  values: SaidAnswers,
   organization_id: string,
   key: string,
 ): Promise<ListingView> {
   const { data } = await create({
     query: { organization_id },
-    body: { ...createListingBody(values), ...(photos.length > 0 ? { photos: [...photos] } : {}) },
+    body: createListingBody(values),
     headers: { "Idempotency-Key": key },
   });
   return data;
@@ -119,14 +114,10 @@ export async function fetchNewestListing(id: string): Promise<MyListing | null> 
 }
 
 /** An edit (`PUT /listings/{id}`) of the version `listing` is. */
-export async function editListing(
-  listing: Listing,
-  values: CreateListingFormValues,
-  photos: readonly string[],
-): Promise<ListingView> {
+export async function editListing(listing: Listing, values: SaidAnswers): Promise<ListingView> {
   const { data } = await edit({
     ...thisVersion(listing),
-    body: editListingBody(listing, values, photos),
+    body: editListingBody(listing, values),
   });
   return data;
 }

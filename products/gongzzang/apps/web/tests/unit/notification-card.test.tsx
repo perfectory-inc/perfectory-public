@@ -13,7 +13,7 @@ import listingMessages from "@/lib/i18n/messages/listings.ko.json";
 import { REPORT_REASONS } from "@/lib/listings/report";
 
 const DETAIL = "/listings/l-1";
-const EDIT = "/listings/l-1/edit";
+const EDIT = "/me/listings/l-1";
 
 function show(
   kind: string,

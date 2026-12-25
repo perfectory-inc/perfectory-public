@@ -12,8 +12,6 @@ import { MapBoard } from "./map-board";
 
 const PLACES = [
   { under: ROUTES.listings.new, name: "newListing" },
-  // 회원의 매물 주소는 등록과 고치기뿐이에요.
-  { under: ROUTES.listings.index, name: "myListings" },
   { under: ROUTES.me.listings, name: "myListings" },
   { under: ROUTES.me.bookmarks, name: "bookmarks" },
   { under: ROUTES.me.notifications, name: "notifications" },

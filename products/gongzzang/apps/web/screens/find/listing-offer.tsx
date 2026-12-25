@@ -8,7 +8,7 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
 import { dayLabel } from "@/features/parcel/provider-values";
-import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
+import { useAddresses } from "@/lib/api/use-addresses";
 import { formatDay } from "@/lib/data/business";
 import { facilitiesOf } from "@/lib/listings/facilities";
 import { type Lot, useListingLand } from "@/lib/listings/land";
@@ -114,13 +114,6 @@ function useLandRows(listing: Listing) {
   ];
   if (land.kept.length > 0) rows.push([t("landKept"), <KeptLots key="kept" lots={land.kept} />]);
   return { reads, rows };
-}
-
-/** 필지들의 지번 주소. 읽지 못한 동네 이름은 빠져요. */
-function useAddresses(pnus: readonly string[]): string[] {
-  const mountain = useTranslations("panels.parcel.summary")("mountain");
-  const read = useQueries({ queries: pnus.map(parcelQuery) });
-  return pnus.map((pnu, at) => parcelAddress(pnu, read[at]?.data?.legal_dong?.name, mountain));
 }
 
 /** 매물의 필지들의 주소. 첫 필지의 것은 매물의 답이 말해요: 필지 문서가 아직 없는 곳도 알아요. */
