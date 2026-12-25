@@ -11,6 +11,7 @@ import {
   type DealStep,
 } from "../api/client";
 import { CATEGORY_LABEL } from "./listingReview";
+import type { NameOf } from "./regions";
 import type { StaffNameOf } from "./staffNames";
 
 export const DEAL_STATUS: Record<Deal["status"], [label: string, color: BadgeColor]> = {
@@ -49,6 +50,7 @@ export const ANSWER: Record<NonNullable<Deal["listings"][number]["answer"]>, str
 
 export const HANDLED_BY: Record<DealCard["handled_by"], [label: string, color: BadgeColor]> = {
   platform_brokerage: ["플랫폼중개법인", "blue"],
+  co_broker: ["공동중개", "grey"],
   direct: ["직거래", "grey"],
 };
 
@@ -94,6 +96,29 @@ export function wanted(conditions: DealConditions): {
     building: between(c.building_area_min_m2, c.building_area_max_m2, formatAreaM2),
   };
 }
+
+/** The regions of a request in words, or that their names are on the way. */
+export function regionsText(regions: readonly string[], nameOf: NameOf): string {
+  if (regions.length === 0) return "어디든";
+  const names = regions.map(nameOf);
+  return names.includes(undefined) ? "이름을 불러오는 중입니다" : names.join(", ");
+}
+
+/** What a buyer asked for, a row each; the member's own words are not among them. */
+export function asked({ conditions, purpose }: Deal, where: string): [string, string][] {
+  const { categories, price, land, building } = wanted(conditions);
+  return [
+    ["쓸 일", PURPOSE[purpose]],
+    ["지역", where],
+    ["종류", categories],
+    ["매매가", price ?? "정하지 않음"],
+    ...(land ? [["토지 면적", land] satisfies [string, string]] : []),
+    ...(building ? [["건물 면적", building] satisfies [string, string]] : []),
+  ];
+}
+
+/** How many offices a telling reached that no earlier one had. */
+export const toldOffices = ({ detail }: DealStep): number => (detail as { offices?: number }).offices ?? 0;
 
 const INSIDE = { yes: "안에 있음", no: "밖에 있음", unknown: "모름" };
 
@@ -170,10 +195,11 @@ export function stepText(step: DealStep, staffName: StaffNameOf, listing: (id: s
 }
 
 function whatText(
-  { kind, detail, actor, listing_id }: DealStep,
+  step: DealStep,
   staffName: StaffNameOf,
   listing: (id: string) => string,
 ): string {
+  const { kind, detail, actor, listing_id } = step;
   const said = detail as { to?: string; reached?: boolean; answer?: keyof typeof ANSWER; on?: string | null; reason?: keyof typeof END_REASON; starts_on?: string; ends_on?: string; settle_on?: string };
   const which = listing_id ? ` · ${listing(listing_id)}` : "";
   switch (kind) {
@@ -193,6 +219,10 @@ function whatText(
       return `「${(said.answer && ANSWER[said.answer]) || "대답"}」${which}`;
     case "listed":
       return `맡은 곳을 매물로 올렸습니다${which}`;
+    case "offices_told":
+      return toldOffices(step) > 0 ? `지역 중개사무소 ${toldOffices(step)}곳에 알렸습니다` : "새로 알릴 지역 중개사무소가 없었습니다";
+    case "confirmed":
+      return "아직 찾고 있다고 했습니다";
     case "contracted":
       return `매수자와 중개 계약을 했습니다${said.starts_on && said.ends_on ? ` · ${runs({ starts_on: said.starts_on, ends_on: said.ends_on })}` : ""}`;
     case "sale_signed":
@@ -220,11 +250,14 @@ const AGREE_AGAIN: Record<NonNullable<Deal["must_agree_again"]>, string> = {
 };
 
 /** Why nothing may be sent for an open request now, one sentence or two for each reason; empty when it may. */
-export function onHold({ status, suspended, must_agree_again: again }: Deal): string[] {
+export function onHold({ status, suspended, resting, must_agree_again: again }: Deal): string[] {
   if (status === "ended") return [];
   return [
     ...(again
       ? [`${AGREE_AGAIN[again]} 동의할 때까지 연락처와 회원의 말, 메모를 볼 수 없고 매물을 보낼 수 없습니다. 회원에게는 알림이 갑니다.`]
+      : []),
+    ...(resting
+      ? ["아직 찾는지 물었는데 회원이 오래 답하지 않아 쉬는 의뢰입니다. 회원이 답하면 다시 이어집니다. 그때까지 연락처를 볼 수 없고 매물을 보낼 수 없습니다."]
       : []),
     ...(suspended ? ["정지된 회원입니다. 정지가 풀릴 때까지 매물을 새로 보낼 수 없습니다."] : []),
   ];
@@ -235,7 +268,7 @@ export const DIRECT_ONLY = "매도자가 중개법인의 연락을 받지 않기
 
 const REASON: Record<string, string> = {
   consent_required: "회원이 다시 동의해야 합니다. 동의할 때까지 연락처를 볼 수 없고 매물을 보낼 수 없습니다.",
-  request_ended: "이미 끝난 의뢰입니다.",
+  request_ended: "끝났거나, 회원이 오래 답하지 않아 쉬는 의뢰입니다.",
   not_offered: "지금 나와 있지 않은 매물입니다. 내렸거나 공개 범위가 바뀌었습니다.",
   member_suspended: "정지된 회원입니다. 정지가 풀릴 때까지 할 수 없습니다.",
   not_asked: "매수자가 중개를 맡기지 않은 매물입니다.",

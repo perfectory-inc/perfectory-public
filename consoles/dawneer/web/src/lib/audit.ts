@@ -192,6 +192,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "listing.entrust": "중개 계약 적고 매물 맡음",
   "listing.release": "맡은 매물 돌려줌",
   "listing.co_broker": "공동중개 동의 바꿈",
+  "listing.still_offered": "아직 내놓고 있다고 답함",
   "member.import": "옛 회원 옮김",
   "deploy.succeeded": "배포함",
   "deploy.failed": "배포 실패",

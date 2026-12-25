@@ -58,7 +58,7 @@ export function bubbles(
       text,
       mine,
       read: mine && number <= otherRead,
-      when: [author?.name, formatClock(sent_at)].filter(Boolean).join(" · "),
+      when: [author && (author.division ? `${author.name} ${author.division}` : `${author.name} · 중개사 명부 확인 전`), formatClock(sent_at)].filter(Boolean).join(" · "),
       ...day(sent_at),
     })),
     ...outgoing.map(({ id, text, at, state, why }) => ({ id, text, mine: true, state, why, when: formatClock(at), ...day(at) })),
