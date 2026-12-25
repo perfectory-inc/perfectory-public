@@ -128,6 +128,9 @@ export function TermsPage({ client, me }: { client: DawneerClient; me: string })
             version.major
               ? `회원 ${draft.members === undefined ? "모두" : `${formatNumber(draft.members)}명`}에게 시행한 뒤 다음 로그인 때 다시 묻습니다.`
               : "이미 동의한 회원에게는 다시 묻지 않습니다.",
+            ...(draft.deal_requests
+              ? [`시행되면 진행 중인 의뢰 ${formatNumber(draft.deal_requests)}건이 멈춥니다. 회원이 다시 동의하면 이어집니다.`]
+              : []),
             "승인한 판은 고치거나 거둘 수 없습니다. 바꾸려면 새 초안을 씁니다.",
             <Changes key="changes" before={current} after={version} />,
           ]}
