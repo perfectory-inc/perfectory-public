@@ -153,7 +153,7 @@ const PARTS: Record<string, ReactElement> = {
     <AmountField label="매매가" value={3850000000} say={() => "38억 5,000만원"} onChange={noop} />
   ),
   Dialog: (
-    <Dialog open title="약관" onClose={noop} footer={<Button>동의하기</Button>}>
+    <Dialog open title="약관" onClose={noop} footer={<Button onPress={noop}>동의하기</Button>}>
       글
     </Dialog>
   ),
@@ -184,7 +184,11 @@ const PARTS: Record<string, ReactElement> = {
     </List>
   ),
   Menu: (
-    <Menu label="사진" trigger={<Button>열기</Button>} items={[{ label: "빼기", onPress: noop }]} />
+    <Menu
+      label="사진"
+      trigger={<Button opens>열기</Button>}
+      items={[{ label: "빼기", onPress: noop }]}
+    />
   ),
   "Panel 넓은 판과 물음": (
     <Panel
@@ -196,7 +200,11 @@ const PARTS: Record<string, ReactElement> = {
         title: "내릴까요?",
         description: "바로 안 보여요.",
         onClose: noop,
-        children: <Button block>내리기</Button>,
+        children: (
+          <Button onPress={noop} block>
+            내리기
+          </Button>
+        ),
       }}
     >
       <PanelSection>글</PanelSection>
@@ -213,7 +221,7 @@ const PARTS: Record<string, ReactElement> = {
             id: "1",
             label: "창고",
             onPress: noop,
-            foot: <Button>고칠 곳 보기</Button>,
+            foot: <Button onPress={noop}>고칠 곳 보기</Button>,
             children: "창고",
           },
         ],
@@ -227,14 +235,14 @@ const PARTS: Record<string, ReactElement> = {
   Switch: <Switch label="새 매물 알림" help="하루에 한 번" on onChange={noop} />,
   Tooltip: (
     <Tooltip text="공유">
-      <IconButton icon="share" label="공유" />
+      <IconButton onPress={noop} icon="share" label="공유" />
     </Tooltip>
   ),
   "InfoList 줄": <InfoList look="lines" rows={[["보증금", "2억"]]} />,
   MapButtons: (
     <MapButtons label="지도에 볼 것">
-      <MapButton icon="layers" text="지적" label="지적도" on />
-      <Popover title="실거래" trigger={<MapButton icon="list" label="실거래" />}>
+      <MapButton onPress={noop} icon="layers" text="지적" label="지적도" on />
+      <Popover title="실거래" trigger={<MapButton opens icon="list" label="실거래" />}>
         기간
       </Popover>
     </MapButtons>
@@ -260,8 +268,12 @@ const PARTS: Record<string, ReactElement> = {
     />
   ),
   Badge: <Badge color="green">읽음</Badge>,
-  Button: <Button>저장</Button>,
-  "Button 기다림": <Button loading>저장</Button>,
+  Button: <Button onPress={noop}>저장</Button>,
+  "Button 기다림": (
+    <Button onPress={noop} loading>
+      저장
+    </Button>
+  ),
   Stack·Grid·Card: (
     <Grid min="240">
       <Card>
@@ -287,7 +299,7 @@ const PARTS: Record<string, ReactElement> = {
     </ConfirmDialog>
   ),
   ChipGroup: <ChipGroup label="종류" options={KINDS} value={["a"]} onChange={noop} />,
-  IconButton: <IconButton icon="heart" label="관심" on />,
+  IconButton: <IconButton onPress={noop} icon="heart" label="관심" on />,
   "Panel 회색": (
     <Panel
       open
@@ -304,13 +316,22 @@ const PARTS: Record<string, ReactElement> = {
     />
   ),
   "Panel 흰색": (
-    <Panel open title="공장 매매" onBack={noop} footer={<Button block>연락하기</Button>}>
+    <Panel
+      open
+      title="공장 매매"
+      onBack={noop}
+      footer={
+        <Button onPress={noop} block>
+          연락하기
+        </Button>
+      }
+    >
       <PanelSection title="거래 조건">
         <PressCard
           flat
           label="매물 열기"
           href="#/1"
-          side={<IconButton icon="heart" label="관심" />}
+          side={<IconButton onPress={noop} icon="heart" label="관심" />}
         >
           공장
         </PressCard>
@@ -334,7 +355,7 @@ const PARTS: Record<string, ReactElement> = {
     />
   ),
   InfoList: <InfoList rows={[["상호", "보기공장"], ["업태", null], false]} />,
-  Result: <Result title="없습니다" action={<Button>새로 만들기</Button>} />,
+  Result: <Result title="없습니다" action={<Button onPress={noop}>새로 만들기</Button>} />,
   SegmentedControl: <SegmentedControl label="볼 것" value="a" items={KINDS} onChange={noop} />,
   Select: <Select label="종류" none="모두" value={undefined} options={KINDS} onChange={noop} />,
   Checkbox: <Checkbox label="내 것만" checked onChange={noop} />,
@@ -426,7 +447,7 @@ test("DatePicker 는 치는 동안에는 알리지 않고 칸을 떠날 때 한 
   show(
     <>
       <DatePicker label="이 날부터" value="2026-12-25" onChange={change} />
-      <Button>밖</Button>
+      <Button onPress={noop}>밖</Button>
     </>,
   );
   await userEvent.click(screen.getByRole("spinbutton", { name: /^일/ }));
@@ -511,7 +532,7 @@ test("SearchField 는 치는 동안에는 찾지 않고, Enter·칸 떠나기·�
   const field = (value: string) => (
     <>
       <SearchField label="이름" value={value} onSearch={search} />
-      <Button>밖</Button>
+      <Button onPress={noop}>밖</Button>
     </>
   );
   const { rerender } = show(field(""));
@@ -532,7 +553,7 @@ test("SearchField 는 칸을 떠나면 적은 말로 찾는다", async () => {
   show(
     <>
       <SearchField label="이름" value="" onSearch={search} />
-      <Button>밖</Button>
+      <Button onPress={noop}>밖</Button>
     </>,
   );
   await userEvent.type(screen.getByRole("searchbox"), "나");
@@ -595,9 +616,9 @@ test("Esc 는 초점이 어디에 있든 맨 위에 열린 것 하나만 닫는�
 test("닫힌 Panel 은 사라지는 동안 마지막 내용을 보이고, 초점은 연 것으로 돌아간다", async () => {
   const page = (name?: string) => (
     <>
-      <Button>열기</Button>
+      <Button onPress={noop}>열기</Button>
       <Panel open={name !== undefined} title={name} onClose={noop}>
-        {name ? <Button>{name} 안</Button> : null}
+        {name ? <Button onPress={noop}>{name} 안</Button> : null}
       </Panel>
     </>
   );
@@ -826,9 +847,9 @@ test("Panel 의 물음은 Esc 로 물음만 닫고, 그동안 판의 나머지�
       open
       title="매물"
       onClose={panel}
-      ask={{ title: "내릴까요?", onClose: ask, children: <Button>내리기</Button> }}
+      ask={{ title: "내릴까요?", onClose: ask, children: <Button onPress={noop}>내리기</Button> }}
     >
-      <Button>고치기</Button>
+      <Button onPress={noop}>고치기</Button>
     </Panel>,
   );
   expect(document.activeElement).toBe(screen.getByRole("dialog", { name: "내릴까요?" }));
@@ -1036,4 +1057,16 @@ test("글 보내는 칸은 Enter 로 보내고, 한글을 맺는 Enter 와 빈 �
   expect(send).not.toHaveBeenCalled();
   await userEvent.keyboard("{Enter}");
   expect(send).toHaveBeenCalledExactlyOnceWith("안녕\n하세요");
+});
+
+test("눌러도 아무 일이 없는 단추는 타입이 막는다", () => {
+  const dead = [
+    // @ts-expect-error 하는 일이 없다.
+    <Button key="a">저장</Button>,
+    // @ts-expect-error 하는 일이 없다.
+    <IconButton key="b" icon="heart" label="관심" />,
+    // @ts-expect-error 하는 일이 없다.
+    <MapButton key="c" icon="list" label="실거래" />,
+  ];
+  expect(dead).toHaveLength(3);
 });
