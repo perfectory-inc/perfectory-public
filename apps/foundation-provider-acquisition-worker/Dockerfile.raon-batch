@@ -1,6 +1,6 @@
 # The RAON batch image: the Linux RAON agent, the provider-acquisition worker and a browser.
 # It carries no Rust: the run mounts the admitted release's
-# foundation-outbox-publisher read-only at /usr/local/bin/foundation-outbox-publisher (the release
+# foundation-pipeline read-only at /usr/local/bin/foundation-pipeline (the release
 # build is bookworm, as this image is), so the importer is the release's own binary and building
 # this image never compiles the workspace (the release build alone takes 22g).
 #

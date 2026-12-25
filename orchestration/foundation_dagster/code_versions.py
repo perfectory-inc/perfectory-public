@@ -48,9 +48,9 @@ from foundation_dagster import schedule  # noqa: E402
 
 PLATFORM_ROOT = HERE.parents[1]
 CONTRACT = "config/aws-platform.contract.json"
-MAIN = "apps/foundation-outbox-publisher/src/main.rs"
-ENTRY_CRATE = "apps/foundation-outbox-publisher"
-KIND_REGISTRY = "apps/foundation-outbox-publisher/src/kind_versions_build/kinds.rs"
+MAIN = "apps/foundation-pipeline/src/main.rs"
+ENTRY_CRATE = "apps/foundation-pipeline"
+KIND_REGISTRY = "apps/foundation-pipeline/src/kind_versions_build/kinds.rs"
 # The registry's parent module, whose use lines name its stages (kinds.rs has `use super::*`).
 KIND_REGISTRY_PARENT = ("kind_versions_build",)
 # Where the registry's dataset folders lie, and the module that builds one, by how its dataset.yaml cuts the table: a

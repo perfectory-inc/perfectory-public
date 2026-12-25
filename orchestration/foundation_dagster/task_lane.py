@@ -240,7 +240,7 @@ def session_launch(argv, env, asset_keys, run=subprocess.run):
     PipesSubprocessClient builds it (1.13.27 dagster/_core/pipes/subprocess.py: os.environ, the client's env, the
     call's env, the bootstrap variables). Without the task's own, the command had no PATH and Python looked only in
     /bin:/usr/bin: the first RAON run (2026-12-03 13:28Z, run 0c63ab96) failed with
-    "No such file or directory: 'foundation-outbox-publisher'" (it is /usr/local/bin's), and the task definition's
+    "No such file or directory: 'foundation-pipeline'" (it is /usr/local/bin's), and the task definition's
     environment (files.task.environment, BATCH_ENTRYPOINT) never reached the command either."""
     with tempfile.TemporaryDirectory(prefix="pipes-") as scratch:
         messages = pathlib.Path(scratch) / "messages"

@@ -115,7 +115,7 @@ pub(super) const SILVER_INDUSTRIAL_COMPLEXES_COLUMNS: &[LakehouseColumn] = &[
     // Requiring any of them would mean one blank cell rejects the entire snapshot.
     //
     // `frst_regist_de` is deliberately absent. See the header block in
-    // `apps/foundation-outbox-publisher/src/industrial_complex_bronze_raw_jsonl_export/\
+    // `apps/foundation-pipeline/src/industrial_complex_bronze_raw_jsonl_export/\
     // profile_workbook_decoder.rs`.
     LakehouseColumn {
         name: "development_progress_percent",

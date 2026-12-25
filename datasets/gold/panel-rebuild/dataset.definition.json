@@ -72,7 +72,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "crates/foundation-publisher-silver/src/building_profile_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     },
@@ -97,7 +97,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "datasets/by-pnu/parcel-land/document.sql",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     }
@@ -190,7 +190,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/place_id_join.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "the place id of each parcel the build serves, read from the bridge's current rows (place_id_join; the build names the bridge among its inputs and pins it)"
     },
@@ -200,7 +200,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
+        "apps/foundation-pipeline/src/by_pnu_bake_lane.rs"
       ],
       "description": "건물 레인의 AWS 굽기(by_pnu_building_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129). 첫 실행은 호스트가 gold.building_panel 에서 구운 묶음을 넘겨받는 전량 굽기다."
     },
@@ -330,7 +330,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
+        "apps/foundation-pipeline/src/by_pnu_bake_lane.rs"
       ],
       "description": "필지 레인의 AWS 굽기(by_pnu_parcel_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129). 첫 실행은 호스트가 gold.parcel_panel 에서 구운 묶음을 넘겨받는 전량 굽기다."
     }

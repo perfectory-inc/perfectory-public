@@ -179,7 +179,7 @@ echo '{"check": "another", "ok": true}'
             choices, _, tail = rest.partition("}")
             expanded = [head + choice + tail for choice in choices.split(",")] if rest else [pattern]
             self.assertTrue(any(any(ROOT.glob(item)) for item in expanded), pattern)
-        self.assertIn("apps/foundation-outbox-publisher/src/lakehouse_catalog_reconcile.rs", inputs)
+        self.assertIn("apps/foundation-pipeline/src/lakehouse_catalog_reconcile.rs", inputs)
         self.assertIn('resource "terraform_data" "canary_inputs"', (STACK / "canary-inputs.tf").read_text(encoding="utf-8"))
 
     def test_the_reconciler_runs_the_current_release_image_and_only_the_canary_waits_for_its_inputs(self) -> None:

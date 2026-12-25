@@ -25,7 +25,7 @@
       "evidence_refs": [
         "datasets/gold/complex-catalog/dataset.definition.json",
         "datasets/national/industrial-complexes/document.sql",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     }
@@ -70,7 +70,7 @@
       "major": 1,
       "owner": {
         "surface": "industrial_complex_documents",
-        "producer": "apps/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs"
+        "producer": "apps/foundation-pipeline/src/industrial_complex_gold_profile_export.rs"
       },
       "revision": {
         "major": 1,
@@ -151,7 +151,7 @@
       "major": 1,
       "owner": {
         "surface": "profile_gateway",
-        "producer": "apps/foundation-outbox-publisher/src/industrial_complex_gold_profile_export.rs"
+        "producer": "apps/foundation-pipeline/src/industrial_complex_gold_profile_export.rs"
       },
       "revision": {
         "major": 1,

@@ -404,7 +404,7 @@
     ],
     "reads": {
       "$comment": "Member -> repository paths it reads that its quoted paths cannot show (Bazel `data`, Nx `inputs`): a directory it opens by names it reads at run time. A change under one selects the member as if it held the file. The reconciler's test reads the Lakekeeper declaration generated from the definitions (2026-12-03: a refused name stopped every aws-apply), so a definition change selects the publisher.",
-      "foundation-outbox-publisher": [
+      "foundation-pipeline": [
         "jobs",
         "datasets",
         "config/lakekeeper-prod.contract.json"

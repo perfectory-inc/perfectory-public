@@ -167,7 +167,7 @@ class EveryImageCheckRunsOffline(unittest.TestCase):
         self.assertEqual(len(re.findall(r'"--network", "none"', text)), 1, "only OFFLINE names --network none")
 
 
-PUBLISHER = ("publisher", "apps/foundation-outbox-publisher/Dockerfile.lakehouse-control", ".", {})
+PUBLISHER = ("publisher", "apps/foundation-pipeline/Dockerfile.lakehouse-control", ".", {})
 RUNTIME = ("foundation-platform-runtime", "apps/foundation-api/Dockerfile", ".", {})
 
 
@@ -204,7 +204,7 @@ class ARunBuildsOnlyWhatTheChangeReaches(unittest.TestCase):
 
     def test_an_image_s_inputs_are_what_its_dockerfile_copies_and_the_build_s_definitions(self) -> None:
         publisher = self.module.dockerfile_inputs(PUBLISHER[1], PUBLISHER[2])
-        for expected in ("crates", "Cargo.lock", "apps/foundation-outbox-publisher", "contracts",
+        for expected in ("crates", "Cargo.lock", "apps/foundation-pipeline", "contracts",
                          PUBLISHER[1], ".dockerignore", *self.module.BUILD_DEFINITIONS):
             self.assertIn(expected, publisher)
         self.assertFalse([path for path in publisher if "://" in path], "a pinned download is the Dockerfile's own")

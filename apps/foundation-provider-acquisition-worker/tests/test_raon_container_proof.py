@@ -53,7 +53,7 @@ def test_raon_agent_container_proof_is_explicitly_pinned_and_runtime_local() -> 
     assert "scripts/service.sh" not in entrypoint
     assert "PROVIDER_ACQUISITION_USE_VWORLD_LOGIN" in entrypoint
     assert "--use-vworld-login" in entrypoint
-    assert "foundation-outbox-publisher" not in entrypoint
+    assert "foundation-pipeline" not in entrypoint
     assert "R2_" not in entrypoint
     assert "DATABASE_URL" not in entrypoint
 
@@ -83,14 +83,14 @@ def test_raon_batch_container_runs_the_releases_importer_and_the_batch_entrypoin
     )
     assert "FROM rust:" not in instructions
     assert "cargo build" not in instructions
-    assert "foundation-outbox-publisher" not in instructions
+    assert "foundation-pipeline" not in instructions
     assert_installs_the_pinned_package(dockerfile)
     assert "Dockerfile.raon-agent-proof" not in dockerfile
     assert "COPY .env" not in dockerfile
     assert "USER app" in dockerfile
 
-    assert "[[ ! -x /usr/local/bin/foundation-outbox-publisher ]]" in entrypoint
-    assert entrypoint.index("foundation-outbox-publisher is not mounted") < entrypoint.index("Opened http port"), (
+    assert "[[ ! -x /usr/local/bin/foundation-pipeline ]]" in entrypoint
+    assert entrypoint.index("foundation-pipeline is not mounted") < entrypoint.index("Opened http port"), (
         "a missing importer stops the run before it waits for the agent"
     )
     assert "foundation_provider_acquisition.raon_batch" in entrypoint
@@ -106,7 +106,7 @@ def test_raon_batch_container_runs_the_releases_importer_and_the_batch_entrypoin
     for name in ("DATABASE_URL", "AWS_", "FOUNDATION_PLATFORM_", "R2_"):
         assert name not in agent, name
     assert "--rust-binary" in entrypoint
-    assert "/usr/local/bin/foundation-outbox-publisher" in entrypoint
+    assert "/usr/local/bin/foundation-pipeline" in entrypoint
     assert "powershell" not in entrypoint.lower()
     assert ".ps1" not in entrypoint.lower()
 

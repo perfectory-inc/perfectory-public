@@ -43,7 +43,7 @@
     }
   },
   "logins": {
-    "$comment": "What the import reads of the old login server's (Keycloak's) database, by its restored copy (src/import_logins.rs): the logins of realms.members that are enabled, each one's password hash and its cost, which Zitadel alone receives. A login is its member's by the user id. The count before it (foundation-outbox-publisher, gongzzang_member_import.rs) reads the e-mail, whether it was confirmed and federated_identity's provider too, and of a hash only its length. Nothing else of that database is read.",
+    "$comment": "What the import reads of the old login server's (Keycloak's) database, by its restored copy (src/import_logins.rs): the logins of realms.members that are enabled, each one's password hash and its cost, which Zitadel alone receives. A login is its member's by the user id. The count before it (foundation-pipeline, gongzzang_member_import.rs) reads the e-mail, whether it was confirmed and federated_identity's provider too, and of a hash only its length. Nothing else of that database is read.",
     "user_entity": ["id", "realm_id", "username", "email", "email_verified", "enabled"],
     "realm": ["id", "name"],
     "credential": ["user_id", "type", "credential_data", "secret_data"],

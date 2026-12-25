@@ -130,7 +130,7 @@ corepack pnpm@12.21.0 run build:check
 
 ## 되돌리기
 
-`rollback-<레인>-by-pnu-section-packs`(발행자 `foundation-outbox-publisher` 의 명령)는 잘못 발행된 묶음을
+`rollback-<레인>-by-pnu-section-packs`(발행자 `foundation-pipeline` 의 명령)는 잘못 발행된 묶음을
 되돌릴 때 **사람이** 쓰는 사고 대응 명령이다. 일정과 레인은 이것을 부르지 않는다. manifest 만 바꾸고 묶음은
 건드리지 않으며, 바꾸기 전 manifest 는 이력에 남는다. 모든 레인에 있다(`rollback-parcel-by-pnu-section-packs` 등).
 

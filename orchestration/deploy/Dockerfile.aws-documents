@@ -4,7 +4,7 @@
 # built on the arm64 runner by scripts/deploy/aws-images-build.py on three named build contexts of the same run:
 #   intelligence-document-text:local    ./apps/document-text/Dockerfile for that platform: the
 #                                       reader's Python, its hashed wheels, LibreOffice with the HWP filter, and the reader
-#   foundation-outbox-publisher:local   the publisher image of this commit for the target platform
+#   foundation-pipeline:local   the publisher image of this commit for the target platform
 #   foundation-engine-extensions:local  the extension files duckdb-extensions.contract.json pins for that platform
 FROM intelligence-document-text:local
 
@@ -14,7 +14,7 @@ COPY orchestration/deploy/requirements-task-lane.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes --only-binary=:all: --target /opt/lane -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt
 
-COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /opt/foundation-platform/release/foundation-outbox-publisher
+COPY --from=foundation-pipeline:local /usr/local/bin/foundation-pipeline /opt/foundation-platform/release/foundation-pipeline
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
 
 # What the lane runner reads at run time, at its paths in the platform tree, as the code location image has them

@@ -13,7 +13,7 @@ rules:
     paths:
       include:
         - /**/foundation-publisher-silver/src/*_stage.rs
-        - /**/foundation-outbox-publisher/src/gold_versions*.rs
+        - /**/foundation-pipeline/src/gold_versions*.rs
         - /**/foundation_dagster/table_health.py
         - /**/foundation_dagster/*_checks.py
         - /tools/semgrep/rules/acceptance-gate-numbers-come-from-the-list.rs

@@ -99,7 +99,7 @@ resource "aws_ecs_task_definition" "matching" {
       essential = false
       # The task's volume belongs to root.
       user    = "0"
-      command = ["foundation-outbox-publisher", "export-scoring-pairs"]
+      command = ["foundation-pipeline", "export-scoring-pairs"]
       # The 시도 and the deal cap come with the run (matching.py training_task).
       environment = [
         { name = "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_PROVIDER", value = "iceberg_rest" },

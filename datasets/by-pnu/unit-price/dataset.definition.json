@@ -43,7 +43,7 @@
       "relation": "validates",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+        "apps/foundation-pipeline/src/by_pnu_bake_lane/follow.rs"
       ],
       "description": "호 공시가격 굽기는 건물 레인이 서빙하는 건물 Gold 스냅숏의 커밋이 읽은 대장 스냅숏을 자기 스냅숏의 것과 맞춰 본 뒤에만 굽는다(documents_follow_lane). 그래서 이 표의 스냅숏 이력을 읽는다. 굽는 표가 아니라서 이 간선은 고정(pin)도, 레인 목록의 Gold 표도 아니다."
     },
@@ -63,7 +63,7 @@
       "relation": "validates",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+        "apps/foundation-pipeline/src/by_pnu_bake_lane/follow.rs"
       ],
       "description": "굽기는 자기 Gold 가 지금 서빙하는 장소 등록(또는 그 뒤 것)으로 지어졌는지 이 표의 스냅숏 이력과 맞춰 본 뒤에만 굽는다. 줄은 읽지 않고, 새 등록이 굽기를 깨우지도 않는다. 깨우는 것은 다시 지어진 자기 Gold 다."
     }
@@ -79,7 +79,7 @@
         "reason": "a PNU's unit price document was up to 596 KB gzip (a large apartment complex is one PNU), over the 256 KiB whole-read bound; a document is one building of one PNU (the building's catalog id, the nil UUID for units linked to no building), at most about 148 KB measured. The key is the PNU then the suffix (format 2 packs); the request path is <prefix><pnu>/<suffix>"
       },
       "documents_follow_lane": "building",
-      "documents_follow_lane_reason": "a unit's price is served under the PNU its building document carries it, and the Gold build places the units from the same register snapshots as the building Gold (gold-panel-rebuild.contract.json pins_from). This lane bakes in its own AWS lane (by_pnu_unit_price_bake) and only a Gold snapshot whose commit read the same register snapshots as the building Gold snapshot the building lane serves (apps/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs); otherwise it waits, so it does not publish units under PNUs the served building documents do not yet carry them under",
+      "documents_follow_lane_reason": "a unit's price is served under the PNU its building document carries it, and the Gold build places the units from the same register snapshots as the building Gold (gold-panel-rebuild.contract.json pins_from). This lane bakes in its own AWS lane (by_pnu_unit_price_bake) and only a Gold snapshot whose commit read the same register snapshots as the building Gold snapshot the building lane serves (apps/foundation-pipeline/src/by_pnu_bake_lane/follow.rs); otherwise it waits, so it does not publish units under PNUs the served building documents do not yet carry them under",
       "connection": "lakehouse",
       "r2_binding": "FOUNDATION_PLATFORM_LAKEHOUSE",
       "allowed_origins_binding": "FOUNDATION_PLATFORM_CORS_ALLOWED_ORIGINS",

@@ -16,8 +16,8 @@ rules:
       a fixed sleep or spacing made the 2026-12-01 Onbid run take 6,212 s.
     paths:
       include:
-        - "/apps/foundation-outbox-publisher/src/*collect*"
-        - "/apps/foundation-outbox-publisher/src/*onbid*"
+        - "/apps/foundation-pipeline/src/*collect*"
+        - "/apps/foundation-pipeline/src/*onbid*"
         - "/crates/foundation-publisher-collection/src/**"
         - "/crates/collect/src/**"
         - "/crates/collection-*/src/**"

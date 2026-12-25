@@ -21,7 +21,7 @@
     )
 )]
 
-//! The outbox-publisher by-PNU serving lane.
+//! The pipeline's by-PNU serving lane.
 //!
 //! The by-PNU documents, section packs, manifest publication and rollback, serving state, pins and
 //! patches. The publisher executable parses the commands and calls `run` here; this crate

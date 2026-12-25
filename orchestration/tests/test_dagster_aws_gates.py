@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover - the CI image has it
 
 
 REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
-PUBLISHER = REPOSITORY / "apps" / "foundation-outbox-publisher" / "src"
+PUBLISHER = REPOSITORY / "apps" / "foundation-pipeline" / "src"
 # A versions build reports the verdict of the gate a national check of it is bounded by (the check's `bound`).
 NATIONAL_CHECKS = PUBLISHER / "kind_versions_build" / "checks.rs"
 

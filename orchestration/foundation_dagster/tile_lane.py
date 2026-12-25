@@ -1,6 +1,6 @@
 """The map tile bakes as the four assets and the address, each a run of the unit's tile lane (W135): the contract's
 `collect.lanes.<id>` with a `tiles` block, whose command (`run-tile-step`) does the step its run names
-(FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP, apps/foundation-outbox-publisher/src/tile_assets.rs).
+(FOUNDATION_PLATFORM_LAKEHOUSE_TILE_BAKE_STEP, apps/foundation-pipeline/src/tile_assets.rs).
 
 - `tiles/<unit>/inputs`, an observable source asset partitioned by the unit's prefixes (a dynamic partition per
   시도, added as the served table's head holds them): each prefix's input version, the rows and digest sum its 시도
@@ -165,10 +165,10 @@ PARTITION_SHAPE = ("config/tile-bake-containers.contract.json",
                    "crates/foundation-publisher-tiles/src/lakehouse_tile_bake_cache.rs",
                    "crates/foundation-publisher-tiles/src/lakehouse_tile_bake_min_zoom.rs",
                    "crates/foundation-publisher-tiles/src/lakehouse_tile_bake_recipe.rs",
-                   "apps/foundation-outbox-publisher/src/parcel_boundary_handoff_export.rs",
-                   "apps/foundation-outbox-publisher/src/polygon_handoff_export.rs",
-                   "apps/foundation-outbox-publisher/src/served_handoff.rs",
-                   "apps/foundation-outbox-publisher/src/zoning_handoff_export.rs")
+                   "apps/foundation-pipeline/src/parcel_boundary_handoff_export.rs",
+                   "apps/foundation-pipeline/src/polygon_handoff_export.rs",
+                   "apps/foundation-pipeline/src/served_handoff.rs",
+                   "apps/foundation-pipeline/src/zoning_handoff_export.rs")
 
 
 def partition_condition(lane, code_changed):

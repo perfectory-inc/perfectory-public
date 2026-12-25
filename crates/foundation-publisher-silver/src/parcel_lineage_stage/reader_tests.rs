@@ -131,7 +131,7 @@ fn every_lineage_reader_goes_through_current_lineage() -> anyhow::Result<()> {
     for root in [
         manifest.join("src"),
         manifest.join("../foundation-publisher-by-pnu/src"),
-        manifest.join("../../apps/foundation-outbox-publisher/src"),
+        manifest.join("../../apps/foundation-pipeline/src"),
     ] {
         raw_reads(&root, &mut found)?;
     }

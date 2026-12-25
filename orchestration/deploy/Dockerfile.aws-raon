@@ -5,7 +5,7 @@
 # emulated, on two named build contexts of the same run:
 #   foundation-raon-batch:local        the worker's image (apps/foundation-provider-acquisition-worker/
 #                                      Dockerfile.raon-batch: the agent, Xvfb, the browser and the worker, all pinned)
-#   foundation-outbox-publisher:local  the release's own linux/amd64 publisher (bookworm, as the worker's image is)
+#   foundation-pipeline:local  the release's own linux/amd64 publisher (bookworm, as the worker's image is)
 # It adds the publisher where the worker's batch calls it, the lane runner's own Python (requirements-task-lane.txt,
 # a venv beside the worker's), and the part of the platform tree the lane runner reads, at the code location's paths.
 FROM foundation-raon-batch:local
@@ -17,7 +17,7 @@ RUN python -m venv /opt/lane \
     && /opt/lane/bin/pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requirements.txt \
     && rm /tmp/requirements.txt
 
-COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /usr/local/bin/foundation-outbox-publisher
+COPY --from=foundation-pipeline:local /usr/local/bin/foundation-pipeline /usr/local/bin/foundation-pipeline
 
 # What the lane runner reads at run time, at its paths in the platform tree, as the code location image has them
 # (Dockerfile.aws; the generated artifacts are made before the build).

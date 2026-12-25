@@ -25,7 +25,7 @@
       "status": "partial",
       "via": [
         "datasets/sources/real-transaction-open-api/source.yaml",
-        "apps/foundation-outbox-publisher/src/rt_molit_silver_load.rs",
+        "apps/foundation-pipeline/src/rt_molit_silver_load.rs",
         "crates/foundation-publisher-silver/src/rt_molit_silver_stage.rs",
         "crates/foundation-publisher-silver/src/place_identity_stage.rs"
       ],

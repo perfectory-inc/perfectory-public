@@ -66,7 +66,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "datasets/national/search-names/document.sql",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     },
@@ -78,7 +78,7 @@
       "title": "텍스트 검색 색인(Meilisearch)",
       "description": "gold.search_name 의 바뀐 이름만 Meilisearch 색인에 옮기는 Dagster 자산 search/name_index 와, 도메인 1 서비스의 GET /v1/search 가 그 색인을 묻는다. 얇은 조각은 인천(28)부터.",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/search_name_index_sync.rs",
+        "apps/foundation-pipeline/src/search_name_index_sync.rs",
         "apps/foundation-data-api/src/search.rs",
         "infra/aws/data-api.tf"
       ],
@@ -92,7 +92,7 @@
       "title": "공장 실거래 파일(데이터 API)",
       "description": "해제되지 않은 공장·창고 실거래를 지금 법정동 코드로 모은 DuckDB 파일 하나. 실거래가 바뀐 날 이것만 다시 짓고, GET /v1/factory-deals 가 읽는다.",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/factory_deals_sync.rs",
+        "apps/foundation-pipeline/src/factory_deals_sync.rs",
         "apps/foundation-data-api/src/factory_deals.rs"
       ],
       "surface_kind": "api"
@@ -175,7 +175,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/search_name_index_sync.rs"
+        "apps/foundation-pipeline/src/search_name_index_sync.rs"
       ],
       "description": "동기화가 마지막으로 적용한 version_seq 뒤에 덧붙은 행만 읽어 바뀐 이름은 덧붙이기·바꾸기, removed 표시는 지우기로 색인에 옮긴다."
     },
@@ -184,7 +184,7 @@
       "to": "search-name-index",
       "relation": "feeds",
       "status": "implemented",
-      "via": ["apps/foundation-outbox-publisher/src/search_name_index_sync.rs"],
+      "via": ["apps/foundation-pipeline/src/search_name_index_sync.rs"],
       "description": "장소 등록부의 현재 필지 코드와 장소마다 현재 행·쌓인 판을 데이터 API 사본(작업 저장소, 시도 범위마다 하나)에 싣는다 — 지번 검색과 장소 조회가 읽는다."
     },
     {
@@ -192,7 +192,7 @@
       "to": "search-name-index",
       "relation": "feeds",
       "status": "implemented",
-      "via": ["apps/foundation-outbox-publisher/src/search_name_index_sync.rs"],
+      "via": ["apps/foundation-pipeline/src/search_name_index_sync.rs"],
       "description": "지번→장소 규칙 하나(place_ids_sql)로 필지 코드마다 장소를 사본의 place_of_code 표에 싣는다 — places:lookup 과 옛 동 지번 검색이 읽는다."
     },
     {
@@ -200,7 +200,7 @@
       "to": "search-name-index",
       "relation": "feeds",
       "status": "implemented",
-      "via": ["apps/foundation-outbox-publisher/src/search_name_index_sync.rs"],
+      "via": ["apps/foundation-pipeline/src/search_name_index_sync.rs"],
       "description": "옮겨진 법정동 코드와 그 행선을 사본에 싣는다 — 지역 목록에서 옛 코드를 빼고 옛 동 지번을 지금 동으로 잇는다."
     },
     {
@@ -208,7 +208,7 @@
       "to": "search-name-index",
       "relation": "feeds",
       "status": "implemented",
-      "via": ["apps/foundation-outbox-publisher/src/search_name_index_sync.rs"],
+      "via": ["apps/foundation-pipeline/src/search_name_index_sync.rs"],
       "description": "도로마다 건물번호와 그 건물이 선 필지를 사본에 싣는다 — 도로명 검색이 읽는다."
     },
     {
@@ -216,7 +216,7 @@
       "to": "search-name-index",
       "relation": "feeds",
       "status": "implemented",
-      "via": ["apps/foundation-outbox-publisher/src/search_name_index_sync.rs"],
+      "via": ["apps/foundation-pipeline/src/search_name_index_sync.rs"],
       "description": "필지마다 저장해 둔 마커 점을 사본의 필지 코드 표에 싣는다 — 장소 조회(GET /v1/places)가 좌표로 답한다."
     },
     {
@@ -224,7 +224,7 @@
       "to": "search-name-index",
       "relation": "feeds",
       "status": "implemented",
-      "via": ["apps/foundation-outbox-publisher/src/search_name_index_sync.rs"],
+      "via": ["apps/foundation-pipeline/src/search_name_index_sync.rs"],
       "description": "산업단지 경계의 변과 단지가 있는 법정동을 사본에 싣는다 — 장소 조회가 필지의 점이 어느 단지 안인지 물을 때 셈하고, 공장 실거래 조회가 단지의 법정동을 읽는다."
     },
     {
@@ -232,7 +232,7 @@
       "to": "factory-deal-file",
       "relation": "feeds",
       "status": "implemented",
-      "via": ["apps/foundation-outbox-publisher/src/factory_deals_sync.rs"],
+      "via": ["apps/foundation-pipeline/src/factory_deals_sync.rs"],
       "description": "해제되지 않은 공장·창고 실거래를 파일에 싣는다 — GET /v1/factory-deals 가 단지가 있는 법정동의 해마다의 값과 최근 거래를 물을 때 셈한다."
     },
     {
@@ -240,7 +240,7 @@
       "to": "factory-deal-file",
       "relation": "feeds",
       "status": "implemented",
-      "via": ["apps/foundation-outbox-publisher/src/factory_deals_sync.rs"],
+      "via": ["apps/foundation-pipeline/src/factory_deals_sync.rs"],
       "description": "옮겨진 법정동의 거래를 지금 법정동 코드로 싣는다."
     }
   ]

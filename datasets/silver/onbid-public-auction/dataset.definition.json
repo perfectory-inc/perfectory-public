@@ -49,7 +49,7 @@
       "relation": "validates",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/gold_versions_support.rs"
+        "apps/foundation-pipeline/src/gold_versions_support.rs"
       ],
       "description": "어느 필지 판으로 자리를 찾을지 장소 표의 머리에서 읽는다. 줄은 읽지 않으므로 이 표가 바뀌어도 다시 돌지 않는다."
     },

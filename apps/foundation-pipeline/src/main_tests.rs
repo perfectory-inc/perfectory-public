@@ -6,7 +6,7 @@ use super::{kind_versions_build::KIND_BUILDS, parse_command, Command, KindVersio
 fn every_lane_the_driver_builds_is_a_command() -> anyhow::Result<()> {
     for kind in KIND_BUILDS {
         assert_eq!(
-            parse_command(["foundation-outbox-publisher", kind.job])?,
+            parse_command(["foundation-pipeline", kind.job])?,
             Command::KindVersions(Table(KindVersions(kind.job))),
         );
         assert!(
@@ -15,6 +15,6 @@ fn every_lane_the_driver_builds_is_a_command() -> anyhow::Result<()> {
             kind.job
         );
     }
-    assert!(parse_command(["foundation-outbox-publisher", "build-nothing-versions"]).is_err());
+    assert!(parse_command(["foundation-pipeline", "build-nothing-versions"]).is_err());
     Ok(())
 }

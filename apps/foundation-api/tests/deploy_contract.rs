@@ -84,7 +84,7 @@ fn api_image_carries_the_repository_files_it_reads_at_run_time() -> TestResult {
 fn every_dockerfile_takes_immutable_images_and_locked_packages() -> TestResult {
     for dockerfile in [
         "apps/foundation-api/Dockerfile",
-        "apps/foundation-outbox-publisher/Dockerfile.lakehouse-control",
+        "apps/foundation-pipeline/Dockerfile.lakehouse-control",
         "apps/foundation-provider-acquisition-worker/Dockerfile.raon-agent-proof",
         "apps/foundation-provider-acquisition-worker/Dockerfile.raon-batch",
     ] {
@@ -125,7 +125,7 @@ fn every_dockerfile_takes_immutable_images_and_locked_packages() -> TestResult {
     }
 
     let lakehouse_control =
-        read_repo_file("apps/foundation-outbox-publisher/Dockerfile.lakehouse-control")?;
+        read_repo_file("apps/foundation-pipeline/Dockerfile.lakehouse-control")?;
     assert!(lakehouse_control.contains("USER 10001:10001"));
     assert!(lakehouse_control.contains("COPY config /src/config"));
     Ok(())

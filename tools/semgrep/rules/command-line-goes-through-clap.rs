@@ -8,7 +8,7 @@ fn parse_command() -> anyhow::Result<Command> {
     match args.next().as_deref() {
         None | Some("run") => Ok(Command::RunPublisher),
         Some("audit-r2-inventory") => Ok(Command::AuditR2Inventory),
-        Some(other) => anyhow::bail!("unknown outbox-publisher command '{other}'"),
+        Some(other) => anyhow::bail!("unknown pipeline command '{other}'"),
     }
 }
 

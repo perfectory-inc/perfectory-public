@@ -35,7 +35,7 @@ rules:
         - "**/*_tests.rs"
         # Still read by hand; each line goes with its conversion.
         - /apps/foundation-api/src/
-        - /apps/foundation-outbox-publisher/src/
+        - /apps/foundation-pipeline/src/
         - /crates/lane/src/public_data_control_support.rs
     pattern-either:
       - patterns:

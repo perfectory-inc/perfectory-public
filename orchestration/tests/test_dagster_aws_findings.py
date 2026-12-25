@@ -128,7 +128,7 @@ class ServedCurrentJudgesWhatAServingRunLeftBehind(unittest.TestCase):
 
     def test_every_load_in_passes_reports_load_clean(self):
         # run_passes is what reports it, so the commands named are the modules that call it.
-        services = pathlib.Path(__file__).resolve().parents[2] / "apps" / "foundation-outbox-publisher" / "src"
+        services = pathlib.Path(__file__).resolve().parents[2] / "apps" / "foundation-pipeline" / "src"
         callers = [path.name for path in services.glob("*.rs")
                    if "run_passes(&lane" in path.read_text(encoding="utf-8")]
         self.assertEqual(len(callers), len(self.findings.LOAD_COMMANDS), callers)

@@ -104,7 +104,7 @@ LAKEKEEPER = PLATFORM_ROOT / "config" / "lakekeeper-declaration.v1.json"
 LANE_PREFIXES = PLATFORM_ROOT / "config" / "collect-lane-prefixes.v1.json"  # each lane's R2 prefixes (generated)
 LAKEKEEPER_CONTRACT = PLATFORM_ROOT / "config" / "lakekeeper-prod.contract.json"
 CONTRACTS = PLATFORM_ROOT / "generated" / "data-contracts"
-PUBLISHER = "foundation-outbox-publisher"
+PUBLISHER = "foundation-pipeline"
 MATERIALIZES = "changed"
 # A rule ended the run (a provider's block or refusal, or every planned API parked until its quota's reset;
 # lane::provider_outcome::STOPPED): the step marks its run not to be retried (lanes.py).

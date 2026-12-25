@@ -32,17 +32,17 @@ def synthetic(root: pathlib.Path, rules="1", thing_comment="", plumbing="1", tab
     return tree(root, {
         "Cargo.toml": f"""
             [workspace]
-            members = ["apps/foundation-outbox-publisher", "{shared}"]
+            members = ["apps/foundation-pipeline", "{shared}"]
             [workspace.dependencies]
             shared = {{ path = "{shared}" }}
         """,
-        "apps/foundation-outbox-publisher/Cargo.toml": """
+        "apps/foundation-pipeline/Cargo.toml": """
             [package]
-            name = "foundation-outbox-publisher"
+            name = "foundation-pipeline"
             [dependencies]
             shared = { workspace = true }
         """,
-        "apps/foundation-outbox-publisher/src/main.rs": """
+        "apps/foundation-pipeline/src/main.rs": """
             mod thing;
             enum Command {
                 #[command(name = "run-thing")]
@@ -54,7 +54,7 @@ def synthetic(root: pathlib.Path, rules="1", thing_comment="", plumbing="1", tab
                 };
             }
         """,
-        "apps/foundation-outbox-publisher/src/thing.rs": f"""
+        "apps/foundation-pipeline/src/thing.rs": f"""
             // {thing_comment}
             use shared::rules::apply;
             pub async fn run() {{ apply(); shared::plumbing::commit(); }}
@@ -140,7 +140,7 @@ class TheVersionIsTheLogicNotEveryByte(unittest.TestCase):
     def test_the_parts_name_what_it_digests(self):
         with tempfile.TemporaryDirectory() as directory:
             found = code_versions.parts(synthetic(pathlib.Path(directory)), self.LANE)
-        self.assertEqual(found["entry"], ["apps/foundation-outbox-publisher/src/thing.rs", "crates/shared/src/table.json"])
+        self.assertEqual(found["entry"], ["apps/foundation-pipeline/src/thing.rs", "crates/shared/src/table.json"])
         self.assertEqual(found["declared"], {"crates/shared/src/rules.rs": "1"})
 
     def test_comments_go_and_strings_stay(self):

@@ -27,7 +27,7 @@ PLATFORM = pathlib.Path(__file__).resolve().parents[2]
 GRAPH = PLATFORM / "docs" / "catalog" / "pipeline-graph.v1.json"
 CONTRACTS = PLATFORM / "contracts" / "lakehouse"
 # The kind builds of run-gold-versions, each its job (its lane's BUILD) and its partitioning.
-KINDS = PLATFORM / "apps" / "foundation-outbox-publisher" / "src" / "kind_versions_build" / "kinds.rs"
+KINDS = PLATFORM / "apps" / "foundation-pipeline" / "src" / "kind_versions_build" / "kinds.rs"
 # One kind as rustfmt writes it: `pub(crate) const NAME: KindBuild = KindBuild { ... };`.
 KIND = re.compile(r"const \w+: KindBuild = KindBuild \{(.*?)\n\};", re.S)
 

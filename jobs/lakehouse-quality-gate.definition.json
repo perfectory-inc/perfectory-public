@@ -11,7 +11,7 @@
       "title": "레이크하우스 품질 검사",
       "description": "변환 결과가 품질 기준을 어기면 발행을 막는다.",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/kind_versions_build/checks.rs"
+        "apps/foundation-pipeline/src/kind_versions_build/checks.rs"
       ],
       "surface_kind": "quality_gate"
     }
@@ -23,7 +23,7 @@
       "relation": "validates",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/kind_versions_build/checks.rs"
+        "apps/foundation-pipeline/src/kind_versions_build/checks.rs"
       ],
       "description": "판의 빌드가 결과 검사(rows_and_keys 와 레인의 검사)를 어기면 덧붙이지 않는다. 넘겨받기 전에는 Spark 작업의 품질 검사였다."
     }

@@ -120,7 +120,7 @@ resource "aws_ecs_task_definition" "reconciler" {
     name       = "reconciler"
     image      = local.release_image
     essential  = true
-    entryPoint = ["/opt/foundation-platform/release/foundation-outbox-publisher"]
+    entryPoint = ["/opt/foundation-platform/release/foundation-pipeline"]
     command    = ["reconcile-lakehouse-catalog"]
     environment = [for key, value in {
       LAKEHOUSE_RECONCILE_CATALOG_URL = local.catalog_url

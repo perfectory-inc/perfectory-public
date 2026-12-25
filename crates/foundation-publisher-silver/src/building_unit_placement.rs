@@ -227,7 +227,7 @@ mod tests {
     }
 
     /// The SQL id is the catalog domain's construction (`catalog_domain::building_id_for_register_pk`
-    /// and `building_unit_id_for_register_pk` give these two; the outbox publisher, which links
+    /// and `building_unit_id_for_register_pk` give these two; `foundation-pipeline`, which links
     /// `catalog-domain`, holds the SQL to them).
     #[test]
     fn a_catalog_id_is_the_catalog_domain_s_uuid_v8() -> anyhow::Result<()> {

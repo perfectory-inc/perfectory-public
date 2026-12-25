@@ -14,7 +14,7 @@ import pathlib
 import unittest
 
 PLATFORM = pathlib.Path(__file__).resolve().parents[2]
-SERVICE = "apps/foundation-outbox-publisher/src"
+SERVICE = "apps/foundation-pipeline/src"
 COLLECTION = "crates/foundation-publisher-collection/src"
 SILVER = "crates/foundation-publisher-silver/src"
 CONTRACT = PLATFORM / "config" / "ledger-database.contract.json"

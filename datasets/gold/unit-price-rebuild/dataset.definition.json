@@ -47,7 +47,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "crates/foundation-publisher-silver/src/unit_price_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     }
@@ -109,7 +109,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "표제부·전유부는 건물 프로필의 가장 새 빌드 커밋이 읽은 스냅숏에 핀한다(gold-panel-rebuild.contract.json pins_from 의 건물 Gold 의 판 표): 두 문서가 한 호를 같은 PNU 아래에 둔다. 표의 데이터가 아니라 그 커밋이 적은 핀을 읽는다."
     },
@@ -120,7 +120,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/place_id_join.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "the place id of each parcel the build serves, read from the bridge's current rows (place_id_join; the build names the bridge among its inputs and pins it)"
     },
@@ -130,7 +130,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/by_pnu_bake_lane.rs"
+        "apps/foundation-pipeline/src/by_pnu_bake_lane.rs"
       ],
       "description": "호 공시가격 레인의 AWS 굽기(by_pnu_unit_price_bake, run-by-pnu-bake)가 이 표의 현재 행을 PNU 묶음으로 굽는다(W129). 건물 레인이 서빙하는 건물 Gold 와 같은 대장 스냅숏으로 지은 스냅숏만 굽고, 아니면 기다린다."
     }

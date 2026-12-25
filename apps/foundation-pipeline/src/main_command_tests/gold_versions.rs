@@ -20,7 +20,7 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
         ("run-map-edit-fold", Command::RunMapEditFold),
     ] {
         assert_eq!(
-            parse_command(["foundation-outbox-publisher", name])?,
+            parse_command(["foundation-pipeline", name])?,
             command,
             "{name}"
         );
@@ -31,21 +31,15 @@ fn build_versions_commands_are_explicit() -> anyhow::Result<()> {
 #[test]
 fn build_parcel_nearby_versions_command_is_explicit() -> anyhow::Result<()> {
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "build-parcel-nearby-versions"
-        ])?,
+        parse_command(["foundation-pipeline", "build-parcel-nearby-versions"])?,
         Command::KindVersions(Table(KindVersions("build-parcel-nearby-versions")))
     );
     assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "export-gold-versions-change-set"
-        ])?,
+        parse_command(["foundation-pipeline", "export-gold-versions-change-set"])?,
         Command::ExportGoldVersionsChangeSet
     );
     assert_eq!(
-        parse_command(["foundation-outbox-publisher", "check-parcel-numbers"])?,
+        parse_command(["foundation-pipeline", "check-parcel-numbers"])?,
         Command::CheckParcelNumbers
     );
     Ok(())

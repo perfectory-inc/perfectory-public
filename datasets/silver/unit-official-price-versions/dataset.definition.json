@@ -12,7 +12,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "crates/foundation-publisher-silver/src/unit_official_price_stage.rs",
-        "apps/foundation-outbox-publisher/src/unit_official_price_versions_build.rs"
+        "apps/foundation-pipeline/src/unit_official_price_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     },
@@ -36,7 +36,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/unit_official_price_stage.rs",
-        "apps/foundation-outbox-publisher/src/unit_official_price_versions_build.rs"
+        "apps/foundation-pipeline/src/unit_official_price_versions_build.rs"
       ],
       "description": "판마다 발행기 안의 DuckDB 가 두 HUB 표를 그 판의 모습으로 조합하고, 바뀐 (관리번호, 기준일) 키와 사라진 키의 삭제 표시만 쌓는다."
     },
@@ -47,7 +47,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/unit_official_price_stage.rs",
-        "apps/foundation-outbox-publisher/src/unit_official_price_versions_build.rs"
+        "apps/foundation-pipeline/src/unit_official_price_versions_build.rs"
       ],
       "description": "판마다 발행기 안의 DuckDB 가 두 HUB 표를 그 판의 모습으로 조합하고, 바뀐 (관리번호, 기준일) 키와 사라진 키의 삭제 표시만 쌓는다."
     }

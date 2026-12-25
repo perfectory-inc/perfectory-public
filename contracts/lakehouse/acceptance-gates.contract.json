@@ -112,7 +112,7 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "apps/foundation-outbox-publisher/src/gold_versions_support.rs"
+          "apps/foundation-pipeline/src/gold_versions_support.rs"
         ],
         "tables": [
           "gold.administrative_boundary",
@@ -179,7 +179,7 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "apps/foundation-outbox-publisher/src/gold_versions_support.rs"
+          "apps/foundation-pipeline/src/gold_versions_support.rs"
         ],
         "tables": [
           "gold.administrative_boundary",
@@ -344,7 +344,7 @@
       ],
       "implementation": {
         "evaluatedBy": [
-          "apps/foundation-outbox-publisher/src/gold_versions_commit.rs"
+          "apps/foundation-pipeline/src/gold_versions_commit.rs"
         ],
         "tables": [
           "gold.building_profile",

@@ -23,8 +23,8 @@ else
 fi
 
 # The image carries no Rust; the run mounts the admitted release's publisher here.
-if [[ ! -x /usr/local/bin/foundation-outbox-publisher ]]; then
-  echo "foundation-outbox-publisher is not mounted at /usr/local/bin/foundation-outbox-publisher" >&2
+if [[ ! -x /usr/local/bin/foundation-pipeline ]]; then
+  echo "foundation-pipeline is not mounted at /usr/local/bin/foundation-pipeline" >&2
   exit 22
 fi
 
@@ -47,7 +47,7 @@ args=(
   --selection "${selection_json_path}"
   --batch-id "${BATCH_ID}"
   --output-root "${output_root}"
-  --rust-binary /usr/local/bin/foundation-outbox-publisher
+  --rust-binary /usr/local/bin/foundation-pipeline
 )
 
 if [[ -n "${PROVIDER_ACQUISITION_ENV_FILE:-}" ]]; then

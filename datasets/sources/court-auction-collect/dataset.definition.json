@@ -380,7 +380,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -397,7 +397,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
@@ -414,7 +414,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
       "source_slugs": [
@@ -430,7 +430,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
       "source_slugs": [
@@ -446,7 +446,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
       "source_slugs": [
@@ -462,7 +462,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
       "source_slugs": [
@@ -478,7 +478,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
       "source_slugs": [
@@ -494,7 +494,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
       "source_slugs": [
@@ -510,7 +510,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
       "source_slugs": [
@@ -526,7 +526,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
       "source_slugs": [
@@ -542,7 +542,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/notices.rs"
       ],
@@ -559,7 +559,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/cases.rs"
       ],
@@ -578,7 +578,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/cases.rs"
       ],
@@ -595,7 +595,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/cases.rs"
       ],
@@ -612,7 +612,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/cases.rs"
       ],
@@ -629,7 +629,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/notices.rs"
       ],
@@ -646,7 +646,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/notices.rs"
       ],
@@ -663,7 +663,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/notices.rs"
       ],
@@ -680,7 +680,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/notices.rs"
       ],
@@ -697,7 +697,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/cases.rs"
       ],
@@ -714,7 +714,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/cases.rs"
       ],
@@ -731,7 +731,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/cases.rs"
       ],
@@ -748,7 +748,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/cases.rs"
       ],
@@ -765,7 +765,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/cases.rs"
       ],
@@ -782,7 +782,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/cases.rs"
       ],
@@ -799,7 +799,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
       "source_slugs": [
@@ -815,7 +815,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
       "source_slugs": [
@@ -831,7 +831,7 @@
       "via": [
         "datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "apps/foundation-outbox-publisher/src/courtauction_silver_load.rs",
+        "apps/foundation-pipeline/src/courtauction_silver_load.rs",
         "crates/foundation-publisher-silver/src/courtauction_silver_stage.rs",
         "crates/collect/src/sources/court_auction/specifications.rs"
       ],

@@ -30,7 +30,7 @@ rules:
         - /**/*.rs
       exclude:
         # Not CSV: an SQL identifier in a DuckDB partition expression (`partition."<field>"`).
-        - /apps/foundation-outbox-publisher/src/lakehouse_partitions.rs
+        - /apps/foundation-pipeline/src/lakehouse_partitions.rs
         # A const fn finds a key of the maintenance contract's JSON while compiling (reader_tag!), where
         # serde_json cannot run.
         - /crates/lakehouse-infrastructure/src/snapshot_pin.rs

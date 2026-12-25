@@ -33,7 +33,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "crates/foundation-publisher-silver/src/parcel_marker_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     }
@@ -86,7 +86,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "시도마다 행 수와 지문 합이 경계 표와 같은지 견준다(커밋 요약만 읽고 행은 읽지 않는다)."
     }

@@ -31,7 +31,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/media_reconcile.rs",
+        "apps/foundation-pipeline/src/media_reconcile.rs",
         "orchestration/foundation_dagster/alerts.py"
       ],
       "surface_kind": "alert"
@@ -44,7 +44,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_reconcile.rs"
+        "apps/foundation-pipeline/src/media_reconcile.rs"
       ],
       "description": "이 색인이 부르는 (sha256, media_format) 키 전부가 대조의 기준이다: 저장소 목록에 없으면 빠짐, 목록에만 있으면(48시간 넘은 것) 고아."
     },
@@ -54,7 +54,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_reconcile.rs"
+        "apps/foundation-pipeline/src/media_reconcile.rs"
       ],
       "description": "이 표의 첨부 목록(atch_file_list_json)이 sha256·media_format 으로 부르는 파일 전부가 대조의 기준이다(key_list_tables, hashed): 공고상세 첨부."
     },
@@ -64,7 +64,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_reconcile.rs"
+        "apps/foundation-pipeline/src/media_reconcile.rs"
       ],
       "description": "이 색인이 부르는 (sha256, media_format) 키 전부가 대조의 기준이다: 저장소 목록에 없으면 빠짐, 목록에만 있으면(48시간 넘은 것) 고아."
     },
@@ -74,7 +74,7 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_reconcile.rs"
+        "apps/foundation-pipeline/src/media_reconcile.rs"
       ],
       "description": "이 색인이 부르는 (sha256, media_format) 키 전부가 대조의 기준이다: 저장소 목록에 없으면 빠짐, 목록에만 있으면(48시간 넘은 것) 고아."
     },
@@ -84,7 +84,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_reconcile.rs"
+        "apps/foundation-pipeline/src/media_reconcile.rs"
       ],
       "description": "이 색인이 부르는 (sha256, media_format) 키 전부가 대조의 기준이다: 저장소 목록에 없으면 빠짐, 목록에만 있으면(48시간 넘은 것) 고아."
     },
@@ -94,7 +94,7 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "apps/foundation-outbox-publisher/src/media_reconcile.rs"
+        "apps/foundation-pipeline/src/media_reconcile.rs"
       ],
       "description": "이 색인이 부르는 (sha256, media_format) 키 전부가 대조의 기준이다: 저장소 목록에 없으면 빠짐, 목록에만 있으면(48시간 넘은 것) 고아."
     }

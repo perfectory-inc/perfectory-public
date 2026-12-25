@@ -1,6 +1,6 @@
 # The domain-1 data API (contract data_api): one always-on task of four
 # containers, after the identity service's shape (identity.tf):
-#   init         the release's code-location image, `foundation-outbox-publisher init-search-serving` once: takes the
+#   init         the release's code-location image, `foundation-pipeline init-search-serving` once: takes the
 #                DuckDB copy (registry, places, regions, roads) and the engine's snapshot of the names the index lane
 #                left in the work store (contract data_api.copy_prefix) and leaves them and the search-only key on the
 #                shared volume (config/search-index.contract.json serving_files). It writes no index and reads no catalog.
@@ -140,7 +140,7 @@ resource "aws_ecs_task_definition" "data_api" {
       name      = "init"
       image     = var.dagster_image
       essential = false
-      command   = ["foundation-outbox-publisher", "init-search-serving"]
+      command   = ["foundation-pipeline", "init-search-serving"]
       # A blank setting is refused (settings::non_blank): index_sido empty, every 시도, leaves the name unset.
       environment = [for variable in [
         { name = "FOUNDATION_PLATFORM_SEARCH_INDEX_ENGINE_IMAGE", value = local.data_api.engine_image },

@@ -70,7 +70,7 @@ last_reviewed: 2026-12-22
 | S14 | 카탈로그 DB 도 db.t4g.small 단일 AZ | 다중 AZ(플랫폼 DB 다음) | S13 과 같음 | 39.85 → 79.70 | `config/lakekeeper-prod.contract.json`, `infra/aws-lakekeeper/database.tf` |
 | S15 | 읽기 복제본 없음. 부하는 클래스를 한 단계씩 올려 받는다 | 읽기 복제본, t4g.medium → m7g.large | CPU 평균 70% 15분, CPU 크레딧 과금 3일 연속, 메모리 200 MB 미만, 연결 80% 넘음 | 클래스마다 약 2배 | `infra/aws/dagster.tf` (RDS 경보) |
 | S16 | 한 RDS 에 Dagster·Bronze 원장·매물·회원·신원(Zitadel)·공짱이 같이 산다 | 업무별 인스턴스(공짱·회원 경로 분리) | 연결 압박, CPU 크레딧, 한 업무 때문에 다른 업무가 멈춘 사고. S82 로 서비스마다 자기 스키마만 써서, 나누기는 DB 를 옮기고 서로를 읽는 좁은 창을 사건 배달로 바꾸는 일만 남는다 | 공짱 단독 t4g.micro 약 21 | `config/aws-platform.contract.json` (`database.reason`, `database.connection_budget`) |
-| S82 | 매물·회원은 자기 스키마에만 쓴다: 감사 사건은 `listing.audit_event`·`member.audit_event`(감사 가져오기가 `audit.chain_service_events` 로 사슬에 넣음), 중개사 명부는 명부 레인이 채우는 `member` 사본. 서로의 사실은 같은 DB 의 좁은 창으로 읽는다: 회원 알림함은 매물 쪽 뷰(심사 결과·신고 결정)를, 매물은 회원의 상태와 자리 칸만. 서비스 감사 사건이 사슬에 묶이는 건 가져오기 주기(하루)만큼 늦다 | 창은 사건 버스가 채우는 자기 사본으로, 감사는 거의 실시간 | DB 를 나눌 때(S16): 그 창들을 사건 배달로 바꾼다. 감사 지연이 요구에 걸릴 때 가져오기를 자주 돌린다 | 0 | `infra/aws-base/foundation-runtime-grants-aws.sql`, `apps/foundation-outbox-publisher/src/audit_import.rs` |
+| S82 | 매물·회원은 자기 스키마에만 쓴다: 감사 사건은 `listing.audit_event`·`member.audit_event`(감사 가져오기가 `audit.chain_service_events` 로 사슬에 넣음), 중개사 명부는 명부 레인이 채우는 `member` 사본. 서로의 사실은 같은 DB 의 좁은 창으로 읽는다: 회원 알림함은 매물 쪽 뷰(심사 결과·신고 결정)를, 매물은 회원의 상태와 자리 칸만. 서비스 감사 사건이 사슬에 묶이는 건 가져오기 주기(하루)만큼 늦다 | 창은 사건 버스가 채우는 자기 사본으로, 감사는 거의 실시간 | DB 를 나눌 때(S16): 그 창들을 사건 배달로 바꾼다. 감사 지연이 요구에 걸릴 때 가져오기를 자주 돌린다 | 0 | `infra/aws-base/foundation-runtime-grants-aws.sql`, `apps/foundation-pipeline/src/audit_import.rs` |
 | S17 | 연결 풀이 회원이 없다는 전제로 작다: 공짱은 대당 5(api 3·web 2)·매물 API 대당 2, 각각 최대 3대, 그 몫을 빼고 동시 run 이 8(S10) | 회원 사용량으로 다시 잰 풀 | 출시 뒤 회원이 쓰기 시작할 때 | 0 | `config/aws-platform.contract.json` (`database.connection_budget`) |
 | S18 | Performance Insights 7일(무료), 모니터링 60초 | 긴 보존과 세밀한 모니터링 | 사고 분석에 7일이 모자랄 때 | 소액 | `config/aws-platform.contract.json` (`database.performance_insights_retention_days`) |
 
@@ -118,7 +118,7 @@ last_reviewed: 2026-12-22
 | 번호 | 지금 | 대기업식 | 바꿀 때 | 대략 비용 | 위치 |
 |---|---|---|---|---|---|
 | S84 | juso 도로명주소 Silver 는 base 한 달(202610)만 싣고 일변동분(update.juso.go.kr)은 다시 틀지 않는다 | base 뒤 일변동분을 날짜순으로 덧붙여 매일 현재 상태 | 출시 전 | 0 | `datasets/silver/juso-road-address/juso-road-address-source-objects.json` |
-| S45 | 점수 쌍 내보내기가 전국 거래를 모두 읽는다 | 주소 코드로 좁혀 읽기 | 출시 전, 전국 학습 전에 | 0 | `apps/foundation-outbox-publisher/src/scoring_pairs_export.rs` |
+| S45 | 점수 쌍 내보내기가 전국 거래를 모두 읽는다 | 주소 코드로 좁혀 읽기 | 출시 전, 전국 학습 전에 | 0 | `apps/foundation-pipeline/src/scoring_pairs_export.rs` |
 | S46 | by-PNU 내보내기는 run 마다 행 상한 | PNU 앞자리로 run 을 나눔(큰 힙 아님) | 출시 전 S47 과 한 번에(건물 레인을 한 번 다시 굽는다) | 0 | `crates/foundation-publisher-by-pnu/src/building_by_pnu_serving_export.rs` |
 | S47 | 건물 묶음이 법정동마다 하나(최대 14.2 MiB) | PNU 범위로 쪼갠 묶음 | 출시 전 S46 과 한 번에(건물 레인을 한 번 다시 굽는다) | 소액 | `crates/foundation-publisher-by-pnu` |
 | S48 | DuckDB 단계의 저장소 비밀 둘이 글자라 갱신되지 않는다: `work_store`(작업 역할)와 `lakehouse_objects`(R2, 1시간). Iceberg 세션은 이미 스스로 갱신한다 | `work_store` 는 aws 확장의 `credential_chain` + `REFRESH auto`, `lakehouse_objects` 는 우리 자격 명령을 부르는 `process`(되는지 시험) | 전국 실행 전. 담당: 스레드 3 | 0 | `crates/foundation-publisher-silver/src/duckdb_parquet_stage.rs` |
@@ -131,7 +131,7 @@ last_reviewed: 2026-12-22
 | S53 | Iceberg 스냅샷 30일, 지운 표 7일 복구. 고아 파일 정리는 정비 단계(`remove_orphan_files`, 안전 기간 3일)가 표가 바뀐 날마다 하지만 운영에서 지운 결과를 아직 읽지 않았다(12월은 자동 실행이 멈춰 있다) | 정기 고아 정리, 긴 창 | 전국 실행이 끝나고 사흘 안: 첫 정비 run 의 결과를 읽고 닫는다 | R2 바이트 | `contracts/lakehouse/lakehouse-maintenance.contract.json`, `config/lakekeeper-prod.contract.json` |
 | S93 | 주변 시설(주변 kind)은 시설 파일 하나가 바뀌면 전 시도를 다시 계산한다(시설 파일은 표 통째 입력) | 바뀐 시설 둘레(H3 링 안)의 영향받는 필지만 다시 계산 | 2026-12-26 까지 | 전 시도 재계산 run 비용 | `crates/foundation-publisher-silver/src/parcel_nearby_stage.rs` (`whole_table_inputs`) |
 | S94 | 레인 크기가 가장 큰 시도에 맞춰져 있다(136 레인 중 xlarge 73). 메모리 묶음은 이제 크기로 자른다: 공용 부품 하나가 시군구를, 150만 행을 넘으면 그 안을 법정동 경계로 더 자르고(`build_in_parts`), 건물 프로필의 전국 읽기는 묶음 없이 DuckDB 가 디스크로 넘기게 했다(실제의 1/10 크기 합성 자료에서만 확인, 실제 크기는 미확인). 시도 단위로 남긴 루프 둘: 장소 연결(`Part`)은 메모리 묶음이지만 패널 문서 하나가 한 장소의 시도 전체 행을 모으고 그 행이 여러 시군구에 걸칠 수 있어 시도보다 작게 못 자르고, 필지 경계 적재(`parcel_boundaries_stage`)는 메모리가 아니라 커밋 단위(시도 하나의 파일을 한 커밋이 기록)다 | 레인 크기를 묶음 목표에 맞춰 줄임 | 전국 실행이 끝나고 사흘 안: run 마다 남는 `peak_rss_mib` 로. 재지 않은 값으로 줄이지 않는다 | 큰 레인 비용 | `crates/foundation-publisher-silver/src/kind_versions_parts.rs` (`PART_ROWS`), `config/aws-platform.contract.json` |
-| S95 | 검색 사본은 전국 창 문장을 DuckDB 가 한 번에 못 돌려 시도 루프로 돈다 | 한 문장에 막는 연산 하나로 나누고 루프 삭제 | 전국 실행이 끝나고 사흘 안: 검색 사본의 첫 전국 실행 다음 | 넘침 재실행, 루프 코드 | `apps/foundation-outbox-publisher/src/search_name_index_sync.rs` |
+| S95 | 검색 사본은 전국 창 문장을 DuckDB 가 한 번에 못 돌려 시도 루프로 돈다 | 한 문장에 막는 연산 하나로 나누고 루프 삭제 | 전국 실행이 끝나고 사흘 안: 검색 사본의 첫 전국 실행 다음 | 넘침 재실행, 루프 코드 | `apps/foundation-pipeline/src/search_name_index_sync.rs` |
 
 ### 백업과 복구
 

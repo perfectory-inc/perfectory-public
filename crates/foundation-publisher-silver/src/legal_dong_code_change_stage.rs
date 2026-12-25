@@ -254,7 +254,7 @@ mod tests {
         let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let roots = [
             manifest.join("src"),
-            manifest.join("../../apps/foundation-outbox-publisher/src"),
+            manifest.join("../../apps/foundation-pipeline/src"),
         ];
         let mut spelled = Vec::new();
         let mut pending: Vec<std::path::PathBuf> = roots.to_vec();

@@ -17,7 +17,7 @@
     )
 )]
 
-//! foundation-platform outbox publisher service entrypoint.
+//! foundation-pipeline's entrypoint.
 //!
 //! The service publishes pending Catalog outbox rows and can run an explicit R2
 //! smoke test for the vector tile manifest storage path.
@@ -514,7 +514,7 @@ fn run_command_runtime(command: Command) -> anyhow::Result<()> {
         .enable_all()
         .thread_stack_size(TOKIO_WORKER_STACK_BYTES)
         .build()
-        .context("failed to build outbox-publisher Tokio runtime")?
+        .context("failed to build foundation-pipeline's Tokio runtime")?
         .block_on(run_command(command))
 }
 

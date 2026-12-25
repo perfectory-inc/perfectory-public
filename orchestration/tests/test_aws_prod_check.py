@@ -1145,7 +1145,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
 
     def test_each_launchable_lane_s_command_narrows_to_the_sido_its_tag_names(self):
         sources = [path.read_text(encoding="utf-8") for path in
-                   (PLATFORM / "apps" / "foundation-outbox-publisher" / "src").rglob("*.rs")]
+                   (PLATFORM / "apps" / "foundation-pipeline" / "src").rglob("*.rs")]
         lanes = CONTRACT["collect"]["lanes"]
         prefixes = CONTRACT["collect"]["command_env_prefixes"]
         for lane in [lane for lane, entry in CHECKS["launch"]["lanes"].items() if entry["scope"] == "sido"]:

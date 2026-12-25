@@ -165,7 +165,7 @@ class CompilerCache(Buildx):
         self.assertIsNone(self.environment)
 
     def test_the_rust_release_images_declare_the_stage_and_source_the_secret(self) -> None:
-        for dockerfile in ("apps/foundation-outbox-publisher/Dockerfile.lakehouse-control",
+        for dockerfile in ("apps/foundation-pipeline/Dockerfile.lakehouse-control",
                            "apps/foundation-api/Dockerfile"):
             text = (build.PLATFORM / dockerfile).read_text(encoding="utf-8")
             self.assertRegex(text, build.SCCACHE_STAGE)

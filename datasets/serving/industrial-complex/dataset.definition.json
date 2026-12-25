@@ -25,7 +25,7 @@
       "status": "implemented",
       "via": [
         "load-industrial-complex-canonical",
-        "apps/foundation-outbox-publisher/src/industrial_complex_canonical_load.rs"
+        "apps/foundation-pipeline/src/industrial_complex_canonical_load.rs"
       ],
       "description": "판을 쌓는 표의 현재 행(계약의 규칙)을 공식 단지 코드로 넣거나 고친다. 그 표의 빌드가 `changed` 를 알리면 돈다."
     }

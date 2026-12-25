@@ -75,7 +75,7 @@
       "evidence_refs": [
         "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "crates/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     }
@@ -87,8 +87,8 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs",
-        "apps/foundation-outbox-publisher/src/map_edit_handoff_export.rs"
+        "apps/foundation-pipeline/src/map_edit_fold_lane.rs",
+        "apps/foundation-pipeline/src/map_edit_handoff_export.rs"
       ],
       "description": "접기 레인이 게이트웨이의 접히지 않은 편집 중 원장에 없는 것을 편집이 얹힌 원천 상태에 고정해 한 번씩 덧붙인다."
     },
@@ -98,7 +98,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs",
+        "apps/foundation-pipeline/src/map_edit_fold_lane.rs",
         "crates/foundation-publisher-silver/src/map_edit_fold_stage.rs"
       ],
       "description": "접기 레인이 서빙 판 머리의 편집을 그 머리가 지어진 고정값으로 판정해, 결과가 바뀐 편집마다 한 행을 붙인다."
@@ -110,7 +110,7 @@
       "status": "implemented",
       "via": [
         "orchestration/foundation_dagster/alerts.py",
-        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+        "apps/foundation-pipeline/src/map_edit_fold_lane.rs"
       ],
       "description": "새로 stale 이 된 편집 수가 접기 레인의 요약 검사 newly_stale 이고, 실패하면 공용 검사 경보가 알린다."
     },
@@ -121,7 +121,7 @@
       "status": "implemented",
       "via": [
         "crates/foundation-publisher-silver/src/administrative_boundary_served_stage.rs",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "description": "가장 새 읍면동 경계 판을 고정해 읽는다. 판이 바뀌면 표 전체를 다시 짓고 내용이 바뀐 행정구역만 덧붙인다."
     },
@@ -152,7 +152,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/tile_assets.rs",
+        "apps/foundation-pipeline/src/tile_assets.rs",
         "orchestration/foundation_dagster/tile_lane.py"
       ],
       "description": "AWS 타일 레인 admin_tile_bake 가 머리의 현재 행 전체를 한 접두(all)로 굽고, 머리의 내용 지문을 입력 버전으로 본다."
@@ -163,7 +163,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+        "apps/foundation-pipeline/src/map_edit_fold_lane.rs"
       ],
       "description": "접기 레인이 머리와 그 커밋이 기록한 고정값을 읽어 편집의 결과를 손님이 보는 대로 판정한다."
     },
@@ -173,7 +173,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs",
+        "apps/foundation-pipeline/src/map_edit_fold_lane.rs",
         "crates/foundation-publisher-silver/src/administrative_boundary_served_stage.rs"
       ],
       "description": "판정은 머리가 지어진 판을 그 고정값으로 읽는다."
@@ -184,7 +184,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs",
+        "apps/foundation-pipeline/src/map_edit_fold_lane.rs",
         "crates/foundation-publisher-silver/src/administrative_boundary_served_stage.rs"
       ],
       "description": "판정은 머리가 지어진 코드 목록을 그 고정값으로 읽는다."
@@ -195,7 +195,7 @@
       "relation": "anchors",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+        "apps/foundation-pipeline/src/map_edit_fold_lane.rs"
       ],
       "description": "원장 레인이 편집을 고정할 때 이 표를 편집의 판이 지어진 고정 스냅숏으로 읽는다. 머리가 아니라서 그 변화는 레인의 입력이 아니다(계약 pinned_reads)."
     },
@@ -205,7 +205,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+        "apps/foundation-pipeline/src/map_edit_fold_lane.rs"
       ],
       "description": "원장 레인이 편집을 고정할 때 이 표를 편집의 판이 지어진 고정 스냅숏으로 읽는다. 머리가 아니라서 그 변화는 레인의 입력이 아니다(계약 pinned_reads)."
     },
@@ -215,7 +215,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/map_edit_fold_lane.rs"
+        "apps/foundation-pipeline/src/map_edit_fold_lane.rs"
       ],
       "description": "원장 레인이 편집을 고정할 때 이 표를 편집의 판이 지어진 고정 스냅숏으로 읽는다. 머리가 아니라서 그 변화는 레인의 입력이 아니다(계약 pinned_reads)."
     }

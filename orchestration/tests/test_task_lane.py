@@ -293,7 +293,7 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
 
     def test_the_command_gets_the_task_s_own_environment_under_the_lane_s(self):
         # 2026-12-03 13:28Z, run 0c63ab96: the first RAON task's command ran with only the lane's variables, no PATH,
-        # and Python found no foundation-outbox-publisher (in /usr/local/bin); the task definition's environment
+        # and Python found no foundation-pipeline (in /usr/local/bin); the task definition's environment
         # (BATCH_ENTRYPOINT) never reached it either. The session is built as PipesSubprocessClient builds it.
         seen = {}
 
@@ -303,7 +303,7 @@ class TheTaskReportsAsTheLaneRunner(unittest.TestCase):
 
         with mock.patch.dict(os.environ, {"PATH": "/usr/local/bin:/usr/bin", "BATCH_ENTRYPOINT_X": "/app/batch",
                                           "A": "task"}):
-            task_lane.session_launch(["foundation-outbox-publisher", "collect"],
+            task_lane.session_launch(["foundation-pipeline", "collect"],
                                      {"A": "lane", task_lane.MESSAGES_ENV: "outer"}, ["collect/x"], run=run)
         self.assertEqual(seen["PATH"], "/usr/local/bin:/usr/bin")
         self.assertEqual(seen["BATCH_ENTRYPOINT_X"], "/app/batch")

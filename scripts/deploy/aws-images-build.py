@@ -388,7 +388,7 @@ def loads_offline(archive: Path, config: str) -> None:
     match = re.search(r"Loaded image ID: (sha256:[0-9a-f]{64})", loaded)
     if (match.group(1) if match else None) != config:
         raise SystemExit(f"FAIL aws-images: the loaded code location is not {config}: {loaded.strip()}")
-    run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "foundation-outbox-publisher", config,
+    run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "foundation-pipeline", config,
         "verify-lakehouse-engine-extensions")
     # The index lane's search engine, by the image's own user on a root it cannot write (run a551ec70, 2026-12-23: the
     # engine makes a directory where it stands, which was the image's).
@@ -396,7 +396,7 @@ def loads_offline(archive: Path, config: str) -> None:
     engine = contract["data_api"]["engine_image"]
     run("docker", "run", "--rm", *OFFLINE, "--read-only", "--tmpfs", "/tmp",
         f"--env=FOUNDATION_PLATFORM_SEARCH_INDEX_ENGINE_IMAGE={engine}",
-        "--entrypoint", "foundation-outbox-publisher", config, "verify-search-engine")
+        "--entrypoint", "foundation-pipeline", config, "verify-search-engine")
     run("docker", "run", "--rm", *OFFLINE, "--entrypoint", "python", config, "-c",
         "import dagster, dagster_aws, dagster_postgres; print('aws-images: dagster', dagster.__version__)")
     instance_loads(config)
@@ -494,7 +494,7 @@ images = json.load(open("/opt/foundation-platform/current/config/tile-bake-conta
 for program, image in (("ogr2ogr", "gdal"), ("tippecanoe", "tippecanoe")):
     said = subprocess.run([program, "--version"], capture_output=True, text=True, check=True)
     assert images[image]["version_banner"] in said.stdout + said.stderr, (program, said.stdout + said.stderr)
-subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
+subprocess.run(["foundation-pipeline", "--help"], capture_output=True, check=True)
 print("aws-images: the tiles task holds GDAL, tippecanoe, the publisher and the lane runner", boto3.__version__)
 """
 
@@ -521,7 +521,7 @@ json.load(open(lane["environment"]["EXTRACTION"]))
 subprocess.run([sys.executable, "-m", "document_text.area_run", "--help"], capture_output=True, check=True,
                env={"PATH": "/usr/bin", "PYTHONPATH": lane["environment"]["READER_DIR"]})
 assert "H2Orestart" in subprocess.run(["unopkg", "list", "--shared"], capture_output=True, text=True, check=True).stdout
-subprocess.run(["foundation-outbox-publisher", "--help"], capture_output=True, check=True)
+subprocess.run(["foundation-pipeline", "--help"], capture_output=True, check=True)
 print("aws-images: the documents task holds the reader, the publisher and the lane runner", boto3.__version__)
 """
 
@@ -565,7 +565,7 @@ for job_id, lane in task_lane.task_lanes(collect_lane.contract()).items():
     entry = lane["files"]["task"]["environment"]["BATCH_ENTRYPOINT"]
     assert os.access(entry, os.X_OK), entry
 assert os.access("/opt/raonk-2018/raonk-2018", os.X_OK), "the agent"
-assert os.access("/usr/local/bin/foundation-outbox-publisher", os.X_OK), "the publisher"
+assert os.access("/usr/local/bin/foundation-pipeline", os.X_OK), "the publisher"
 subprocess.run(["/usr/local/bin/python", "-c", "import foundation_provider_acquisition.raon_batch"], check=True)
 print("aws-images: the RAON task holds the agent, the worker, the publisher and the lane runner", boto3.__version__)
 """
@@ -667,7 +667,7 @@ def raon(arguments) -> int:
         image, measured = build.build_image(
             release, "raon-amd64", RAON_DOCKERFILE, ".", {}, work, blobs, platform=RAON_TARGET,
             contexts={"foundation-raon-batch:local": f"oci-layout://{work / 'raon-batch-amd64.oci'}@{batch['oci_manifest']}",
-                      "foundation-outbox-publisher:local": publisher})
+                      "foundation-pipeline:local": publisher})
         for name, entry in (("raon-batch-amd64", batch_measured), ("raon-amd64", measured)):
             print(f"aws-images {name}: {entry['seconds']}s peak_memory={entry['peak_memory_bytes']} "
                   f"blob_bytes={entry['blob_bytes']}", flush=True)
@@ -862,7 +862,7 @@ def main() -> int:
             images["code-location-arm64"], measured["code-location-arm64"] = build.build_image(
                 release, "code-location-arm64", CODE_LOCATION_DOCKERFILE, ".", {}, work, blobs, repository, cache_read_only,
                 platform=TARGET, cache_subjects=out / "buildcache.sha256",
-                contexts={"foundation-outbox-publisher:local": publisher_context,
+                contexts={"foundation-pipeline:local": publisher_context,
                           "foundation-engine-extensions:local": str(extensions),
                           "foundation-cosign:local": str(cosign)})
         if "tiles" not in reused:
@@ -871,7 +871,7 @@ def main() -> int:
                 blobs, repository, cache_read_only, platform=TARGET, cache_subjects=out / "buildcache.sha256")
             images["tiles-arm64"], measured["tiles-arm64"] = build.build_image(
                 release, "tiles-arm64", TILES_DOCKERFILE, ".", {}, work, blobs, platform=TARGET,
-                contexts={"foundation-outbox-publisher:local": publisher_context,
+                contexts={"foundation-pipeline:local": publisher_context,
                           "foundation-engine-extensions:local": str(extensions),
                           "foundation-tippecanoe:local": f"oci-layout://{work / 'tippecanoe-arm64.oci'}@{tippecanoe['oci_manifest']}"})
         if "documents" not in reused:
@@ -880,7 +880,7 @@ def main() -> int:
                 cache_read_only, platform=TARGET, cache_subjects=out / "buildcache.sha256")
             images["documents-arm64"], measured["documents-arm64"] = build.build_image(
                 release, "documents-arm64", DOCUMENTS_DOCKERFILE, ".", {}, work, blobs, platform=TARGET,
-                contexts={"foundation-outbox-publisher:local": publisher_context,
+                contexts={"foundation-pipeline:local": publisher_context,
                           "foundation-engine-extensions:local": str(extensions),
                           "intelligence-document-text:local": f"oci-layout://{work / 'reader-arm64.oci'}@{reader['oci_manifest']}"})
         # Its own BuildKit cache in the release package: the Iceberg jars' layers are keyed by their checksums, so a

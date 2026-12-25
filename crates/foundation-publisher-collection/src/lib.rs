@@ -21,7 +21,7 @@
     )
 )]
 
-//! The outbox-publisher national collection lane.
+//! The pipeline's national collection lane.
 //!
 //! Bronze collection from the public providers (VWorld, HUB, MOLIT real transactions, public data
 //! APIs): plans, ledgers, page and bulk ingest, rate control, provider acquisition and Bronze

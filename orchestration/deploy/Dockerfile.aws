@@ -6,7 +6,7 @@
 # the definitions and the publisher read. Only AWS runs it, so the release workflow builds it for
 # linux/arm64 only; two named build contexts, local builds of the same run (*:local),
 # carry what it does not build:
-#   foundation-outbox-publisher:local  the publisher image of this commit for the target platform
+#   foundation-pipeline:local  the publisher image of this commit for the target platform
 #   foundation-engine-extensions:local the extension files duckdb-extensions.contract.json pins for that
 #                                      platform, fetched by scripts/ci/fetch_pinned.py
 #   foundation-cosign:local            the cosign tools/cosign.env pins for that platform, which the audit digest
@@ -23,7 +23,7 @@ COPY apps/foundation-api /platform/apps/foundation-api
 COPY apps/foundation-data-api /platform/apps/foundation-data-api
 COPY apps/foundation-listing-api /platform/apps/foundation-listing-api
 COPY apps/foundation-member-api /platform/apps/foundation-member-api
-COPY apps/foundation-outbox-publisher /platform/apps/foundation-outbox-publisher
+COPY apps/foundation-pipeline /platform/apps/foundation-pipeline
 COPY contracts /platform/contracts
 COPY datasets /platform/datasets
 COPY config /platform/config
@@ -56,11 +56,11 @@ RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r /tmp/requ
 # The data API task's shared volume (infra/aws data-api.tf): declared here so ECS gives the task's volume this owner.
 VOLUME ["/srv/data-api"]
 
-COPY --from=foundation-outbox-publisher:local /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
-COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /opt/foundation-platform/release/foundation-outbox-publisher
-COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-data-api /opt/foundation-platform/release/foundation-data-api
-COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-listing-api /opt/foundation-platform/release/foundation-listing-api
-COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-member-api /opt/foundation-platform/release/foundation-member-api
+COPY --from=foundation-pipeline:local /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=foundation-pipeline:local /usr/local/bin/foundation-pipeline /opt/foundation-platform/release/foundation-pipeline
+COPY --from=foundation-pipeline:local /usr/local/bin/foundation-data-api /opt/foundation-platform/release/foundation-data-api
+COPY --from=foundation-pipeline:local /usr/local/bin/foundation-listing-api /opt/foundation-platform/release/foundation-listing-api
+COPY --from=foundation-pipeline:local /usr/local/bin/foundation-member-api /opt/foundation-platform/release/foundation-member-api
 COPY --from=korean-font /usr/share/fonts/truetype/nanum/NanumGothic.ttf /usr/share/fonts/truetype/nanum/NanumGothic.ttf
 COPY --from=korean-font /usr/share/doc/fonts-nanum/copyright /usr/share/doc/fonts-nanum/copyright
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
@@ -93,7 +93,7 @@ COPY --from=code-versions /code-versions.json /opt/foundation-platform/current/o
 # A tile lane's prefixes take the digest of their shape as their code version (tile_lane.PARTITION_SHAPE),
 # digested here where the tile lane runs.
 COPY crates/foundation-publisher-tiles/src /opt/foundation-platform/current/crates/foundation-publisher-tiles/src
-COPY apps/foundation-outbox-publisher/src/parcel_boundary_handoff_export.rs apps/foundation-outbox-publisher/src/polygon_handoff_export.rs apps/foundation-outbox-publisher/src/served_handoff.rs apps/foundation-outbox-publisher/src/zoning_handoff_export.rs /opt/foundation-platform/current/apps/foundation-outbox-publisher/src/
+COPY apps/foundation-pipeline/src/parcel_boundary_handoff_export.rs apps/foundation-pipeline/src/polygon_handoff_export.rs apps/foundation-pipeline/src/served_handoff.rs apps/foundation-pipeline/src/zoning_handoff_export.rs /opt/foundation-platform/current/apps/foundation-pipeline/src/
 # Prod's acceptance and Basin resolver tasks run their probe files from here, pinned by SHA-256 in their task
 # definitions (infra/aws-lakekeeper/probes.tf): inline, acceptance.py and measure.py passed the 64 KiB an ECS
 # container definition holds (2026-12-11, W121g).

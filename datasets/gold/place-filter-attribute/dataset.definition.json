@@ -34,7 +34,7 @@
       "owner": "foundation-platform",
       "evidence_refs": [
         "datasets/by-pnu/filter-attributes/dataset.yaml",
-        "apps/foundation-outbox-publisher/src/kind_versions_build.rs"
+        "apps/foundation-pipeline/src/kind_versions_build.rs"
       ],
       "catalog": "lakekeeper"
     }

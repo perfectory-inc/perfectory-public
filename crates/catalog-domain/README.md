@@ -15,4 +15,4 @@ Foundation의 필지·건물·산업단지 카탈로그 원장과 지도 편집�
 - 검증: `cargo test -p catalog-domain`
 
 이 crate는 공공 원천을 직접 호출하지 않습니다. 수집은 `crates/collection`과
-`foundation-outbox-publisher`가 담당합니다.
+`foundation-pipeline`가 담당합니다.

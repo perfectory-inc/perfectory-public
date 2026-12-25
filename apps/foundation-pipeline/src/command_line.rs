@@ -12,9 +12,9 @@ use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::
 
 use crate::{describe_checks, Command};
 
-/// `foundation-outbox-publisher [<command>]`.
+/// `foundation-pipeline [<command>]`.
 #[derive(Debug, Parser)]
-#[command(name = "foundation-outbox-publisher")]
+#[command(name = "foundation-pipeline")]
 pub struct Cli {
     /// No command is `run`, the outbox publisher.
     #[command(subcommand)]

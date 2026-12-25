@@ -59,7 +59,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "apps/foundation-pipeline/src/complex_document_facts_lane.rs",
         "contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "apps/document-text/config/document-extraction.contract.json"
       ],
@@ -73,7 +73,7 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "apps/foundation-outbox-publisher/src/intelligence_documents_load.rs",
+        "apps/foundation-pipeline/src/intelligence_documents_load.rs",
         "apps/document-text/document_text/run.py"
       ],
       "description": "색인의 해시 중 이 판의 결과가 없는 것을 새 고시부터 읽고, 문서마다 결과를 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
@@ -84,7 +84,7 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "apps/foundation-outbox-publisher/src/intelligence_documents_load.rs",
+        "apps/foundation-pipeline/src/intelligence_documents_load.rs",
         "apps/document-text/document_text/run.py"
       ],
       "description": "읽은 문서의 쪽마다 텍스트와 위치를 결과보다 먼저 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
@@ -95,7 +95,7 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "apps/foundation-outbox-publisher/src/intelligence_documents_load.rs",
+        "apps/foundation-pipeline/src/intelligence_documents_load.rs",
         "apps/document-text/document_text/fact_run.py"
       ],
       "description": "쪽 텍스트에서 규칙이 먼저, 규칙이 못 닫은 표만 로컬 모델이 사실을 뽑고, 검산을 넘은 값만 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
@@ -106,7 +106,7 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "apps/foundation-outbox-publisher/src/intelligence_documents_load.rs",
+        "apps/foundation-pipeline/src/intelligence_documents_load.rs",
         "apps/document-text/document_text/fact_run.py"
       ],
       "description": "사실 판마다 문서 하나를 읽은 기록을 사실보다 뒤에 쌓는다. 첫 run 전이라 아직 흐르지 않는다."
@@ -117,7 +117,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "apps/foundation-pipeline/src/complex_document_facts_lane.rs",
         "apps/document-text/document_text/area_run.py"
       ],
       "description": "단지의 고시 첨부(PDF·HWP·HWPX)를 새 고시부터 연다."
@@ -128,7 +128,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "apps/foundation-pipeline/src/complex_document_facts_lane.rs",
         "apps/document-text/document_text/area_run.py"
       ],
       "description": "고시 번호·제목·날짜를 출처로 적는다."
@@ -139,7 +139,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/complex_document_facts_lane.rs",
+        "apps/foundation-pipeline/src/complex_document_facts_lane.rs",
         "apps/document-text/document_text/area_run.py"
       ],
       "description": "표의 합계를 견줄 단지의 공식 면적을 읽는다. 바뀐 단지는 다시 읽는다."

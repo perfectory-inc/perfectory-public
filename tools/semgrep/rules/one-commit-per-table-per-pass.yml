@@ -22,15 +22,15 @@ rules:
       commit the pass once per table.
     paths:
       include:
-        - /apps/foundation-outbox-publisher/src/*_load.rs
-        - /apps/foundation-outbox-publisher/src/*_load/
+        - /apps/foundation-pipeline/src/*_load.rs
+        - /apps/foundation-pipeline/src/*_load/
         - /tools/semgrep/rules/one-commit-per-table-per-pass.rs
       exclude:
         # The real-transaction switch after root PR-B (W101c).
-        - /apps/foundation-outbox-publisher/src/rt_molit_silver_load.rs
+        - /apps/foundation-pipeline/src/rt_molit_silver_load.rs
         # Its own Lakekeeper switch, not scheduled: the intelligence documents, whose file keeps the one-object
         # helper `append` until it moves.
-        - /apps/foundation-outbox-publisher/src/intelligence_documents_load.rs
+        - /apps/foundation-pipeline/src/intelligence_documents_load.rs
     pattern-either:
       - pattern: $COMMITTER.append_at_head(...)
       - pattern: $COMMITTER.append_at_head_recording(...)

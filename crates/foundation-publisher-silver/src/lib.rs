@@ -1,4 +1,4 @@
-//! The outbox-publisher Silver lane: HUB register and `VWorld` land Silver handoff
+//! The pipeline's Silver lane: HUB register and `VWorld` land Silver handoff
 //! exports, the remote lakehouse job runner that drives them, and the source contracts they read.
 
 /// Shared transport plumbing for Silver handoff exporters.

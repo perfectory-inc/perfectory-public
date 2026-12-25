@@ -26,7 +26,7 @@
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
-        "apps/foundation-outbox-publisher/src/customer_photo_copy.rs",
+        "apps/foundation-pipeline/src/customer_photo_copy.rs",
         "infra/aws/customer-photos.tf"
       ],
       "surface_kind": "backup"
@@ -39,7 +39,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "apps/foundation-outbox-publisher/src/customer_photo_copy.rs"
+        "apps/foundation-pipeline/src/customer_photo_copy.rs"
       ],
       "description": "매물 판이 확정한 사진(키가 내용 주소인 원본)마다 사본이 하나 생긴다. 매물 저장소의 머리(판 사건 수와 가장 새 시각)가 움직이면 돈다."
     }

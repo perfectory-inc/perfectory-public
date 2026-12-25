@@ -37,7 +37,7 @@ members = [
     "apps/foundation-data-api",
     "apps/foundation-listing-api",
     "apps/foundation-member-api",
-    "apps/foundation-outbox-publisher",
+    "apps/foundation-pipeline",
     "crates/foundation-publisher-silver",
 ]
 # Each has its own workspace and lock: its release does not move with the platform's.

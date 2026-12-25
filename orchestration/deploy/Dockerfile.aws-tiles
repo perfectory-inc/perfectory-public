@@ -4,7 +4,7 @@
 # The task holds the lane's whole command (the contract's collect.lanes.<id>.task): the publisher, its DuckDB extension
 # files, GDAL and tippecanoe, which the bake runs, and the lane runner's Python. linux/arm64 only, built on the arm64 runner by
 # scripts/deploy/aws-images-build.py on three named build contexts of the same run:
-#   foundation-outbox-publisher:local   the publisher image of this commit for the target platform
+#   foundation-pipeline:local   the publisher image of this commit for the target platform
 #   foundation-engine-extensions:local  the extension files duckdb-extensions.contract.json pins for that platform
 #   foundation-tippecanoe:local         infra/tiles/tippecanoe/Dockerfile for that platform: the pinned source commit
 # Its base is the GDAL image config/tile-bake-containers.contract.json pins, by the digest of its multi-platform index,
@@ -20,9 +20,9 @@ RUN pip install --no-cache-dir --disable-pip-version-check --require-hashes --on
 FROM ghcr.io/osgeo/gdal:ubuntu-small-3.10.2@sha256:a2af3ef63be13b35790ce7a508ff395c409ef7a0b8ddc5ab9685dd4518af9779
 
 COPY --from=lane /opt/lane /opt/lane
-COPY --from=foundation-outbox-publisher:local /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY --from=foundation-pipeline:local /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=foundation-tippecanoe:local /usr/local/bin/tippecanoe /usr/local/bin/tippecanoe
-COPY --from=foundation-outbox-publisher:local /usr/local/bin/foundation-outbox-publisher /opt/foundation-platform/release/foundation-outbox-publisher
+COPY --from=foundation-pipeline:local /usr/local/bin/foundation-pipeline /opt/foundation-platform/release/foundation-pipeline
 COPY --from=foundation-engine-extensions:local / /opt/foundation-platform/release/duckdb-extensions/
 
 # What the lane runner reads at run time, at its paths in the platform tree, as the code location image has them
