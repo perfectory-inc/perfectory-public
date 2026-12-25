@@ -150,7 +150,7 @@ pub struct ConversationListing {
     /// 분류(매물 계약의 `category`).
     #[schema(required = true)]
     pub category: Option<String>,
-    /// 맨 앞 필지의 주소.
+    /// 맨 앞 필지의 주소. 매물을 찾는 회원이 지금 그 매물을 열어 볼 수 없으면 없다.
     #[schema(required = true)]
     pub address: Option<String>,
     /// 첫 사진의 객체 키. 전체 공개된 매물에만 있다.
@@ -517,7 +517,13 @@ async fn all_told(
                 photos: row.photos.0,
                 unsent: row.unsent,
                 visit: row.visit.map(|did| did.0),
-                listing: row.listing.map(|listing| listing.0),
+                listing: row.listing.map(|listing| {
+                    let mut listing = listing.0;
+                    if side == Side::Seeker && !row.listing_open {
+                        listing.address = None;
+                    }
+                    listing
+                }),
                 reply_to: row.replied.map(|replied| RepliedMessage {
                     number: replied.number,
                     mine: replied.side == side,
