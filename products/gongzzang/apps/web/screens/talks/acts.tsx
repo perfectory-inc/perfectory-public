@@ -54,7 +54,9 @@ export function useActs(talk: Conversation, block: Block) {
       return [{ label: t("report.do"), icon: "flag", danger: true, onPress: ask("report") }];
     }
     const fresh = Date.now() - Date.parse(said.sent_at) < UNSAY_MS;
-    return said.by_me && !said.unsent && fresh
+    // 약속에 답한 글은 지우는 대신 약속을 바꾸거나 취소해요.
+    const answered = said.visit !== null && said.visit.step !== "proposed";
+    return said.by_me && !said.unsent && fresh && !answered
       ? [{ label: t("unsay.do"), icon: "trash", danger: true, onPress: ask("unsay") }]
       : [];
   };

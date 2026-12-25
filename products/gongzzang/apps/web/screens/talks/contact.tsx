@@ -28,7 +28,7 @@ import { Failed } from "../find/listing-list";
 import { MapBoard } from "../frame/map-board";
 import { useOffice } from "../me/use-business";
 import { Photo } from "./about";
-import { useLastWhen, useOther, useShortName } from "./who";
+import { useLastWhen, useOther, useShortName, useVisitWhen } from "./who";
 
 const SEES = ["talk", "deal"] as const;
 type See = (typeof SEES)[number];
@@ -155,8 +155,10 @@ function useTalkCard(on: string | undefined, now: number): (talk: Conversation) 
   const otherOf = useOther();
   const whenOf = useLastWhen();
   const shortName = useShortName();
+  const visitWhen = useVisitWhen();
   const lastSaid = (last: Conversation["last_message"]) => {
     if (last?.unsent) return t("unsent");
+    if (last?.visit) return t(`visit.last.${last.visit.step}`);
     return last?.text || (last?.photos ? t("photos", { count: last.photos }) : t("noText"));
   };
   return (talk) => {
@@ -189,6 +191,11 @@ function useTalkCard(on: string | undefined, now: number): (talk: Conversation) 
             <Text typography="caption" color="tertiary">
               {[role, listing ? shortName(listing) : t("ofDeal")].filter(Boolean).join(" · ")}
             </Text>
+            {talk.visit && (
+              <Text typography="caption" color="brand">
+                {t("visit.coming", { when: visitWhen(talk.visit.starts_at, now) })}
+              </Text>
+            )}
             <Text typography="body-small" color={unread > 0 ? "primary" : "secondary"} oneLine>
               {text}
             </Text>

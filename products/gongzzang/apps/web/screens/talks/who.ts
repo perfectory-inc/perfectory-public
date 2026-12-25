@@ -3,6 +3,7 @@
 import { formatClock } from "@perfectory/korean";
 import type { Conversation } from "@perfectory/platform/member";
 import { useTranslations } from "next-intl";
+import { refusalOf } from "@/lib/api/refusal";
 import { lotOf } from "../find/listing-card";
 import { dayOf, useDay } from "../notifications/when";
 
@@ -25,6 +26,21 @@ export function useOther(): (of: Conversation) => { readonly name: string; reado
     name: other.name ?? t("left"),
     role: t(`role.${for_a_buyer ? "forBuyer" : listing ? other.kind : "deal"}`),
   });
+}
+
+/** 만나는 때: 「12월 29일 화요일 오전 10:00」. */
+export function useVisitWhen(): (at: string, now: number) => string {
+  const dayText = useDay(true);
+  return (at, now) => `${dayText(at, now)} ${formatClock(at)}`;
+}
+
+/** 약속에 한 일이 거절된 까닭. */
+export function useVisitRefusal(): (error: unknown) => string {
+  const t = useTranslations("talks.visit");
+  return (error) => {
+    const why = `refused.${refusalOf(error).code}`;
+    return t(t.has(why) ? why : "failed");
+  };
 }
 
 /** 목록의 때: 오늘은 「오후 2:14」, 어제는 「어제」, 그 앞은 「12월 23일」. */
