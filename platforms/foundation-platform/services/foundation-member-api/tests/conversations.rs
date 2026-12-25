@@ -356,6 +356,76 @@ async fn nothing_is_written_once_a_side_closed_blocked_or_may_not_act() -> TestR
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn an_offices_assistant_reads_and_leaves_it_to_a_broker_to_answer() -> TestResult {
+    run_in_production_database("talk_assistant", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let store = &talk.rig.admin;
+        let assistant_id = member(store, "sub-assistant", "합성 보조").await?;
+        rows::place(store, talk.office, assistant_id, Role::Assistant, "staff").await?;
+        let assistant = talk.rig.member("sub-assistant")?;
+        let id = talk.begun("합성 물음").await?;
+        let one = format!("{PATH}/{id}");
+        let messages = format!("{one}/messages");
+
+        for (who, read_only) in [
+            (&assistant, true),
+            (&talk.colleague, false),
+            (&talk.buyer, false),
+        ] {
+            assert_eq!(talk.rig.get(who, &one).await?.1["read_only"], read_only);
+            let (status, page) = talk.rig.get(who, &messages).await?;
+            assert_eq!((status, &page["read_only"]), (200, &json!(read_only)));
+            assert_eq!(page["messages"][0]["text"], "합성 물음");
+        }
+        assert_eq!(
+            code(&talk.say(&assistant, &id, "합성").await?),
+            (403, "brokers_only")
+        );
+        for what in ["close", "reopen", "block", "unblock"] {
+            assert_eq!(
+                code(&talk.does(&assistant, &id, what).await?),
+                (403, "brokers_only"),
+                "{what}"
+            );
+        }
+        talk.does(&talk.broker, &id, "close").await?;
+        assert_eq!(
+            talk.state(&assistant, &id).await?,
+            ("closed".to_owned(), false)
+        );
+        talk.does(&talk.broker, &id, "reopen").await?;
+
+        // What an assistant read still waits for who may answer it, and does not wait for the assistant.
+        let read = json!({ "number": 1 });
+        assert_eq!(
+            talk.rig
+                .post(&assistant, &format!("{one}/read"), read)
+                .await?
+                .0,
+            204
+        );
+        assert_eq!(talk.rig.get(&talk.broker, &one).await?.1["unread"], 1);
+        assert_eq!(
+            talk.rig.get(&talk.buyer, &messages).await?.1["other_read"],
+            0
+        );
+        let waits =
+            |member_id| foundation_member_api::conversation::store::waiting(store, member_id);
+        assert_eq!(
+            (waits(assistant_id).await?, waits(talk.colleague_id).await?),
+            (0, 1)
+        );
+
+        // Made a broker they answer.
+        rows::place(store, talk.office, assistant_id, Role::Broker, "roster").await?;
+        assert_eq!(talk.say(&assistant, &id, "합성 답").await?.0, 200);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_conversation_is_begun_by_who_looks_for_a_place_about_what_they_may_open() -> TestResult {
     run_in_production_database("talk_begun", |admin| async move {
         let talk = Talk::new(admin).await?;

@@ -104,8 +104,10 @@ pub struct Conversation {
     pub unread: i64,
     /// 상태.
     pub state: State,
-    /// 닫히거나 차단된 대화를 내가 다시 열 수 있다. 상대가 닫거나 차단했으면 false.
+    /// 닫히거나 차단된 대화를 내가 다시 열 수 있다. 상대가 닫거나 차단했거나, 읽기만 하는 사람이면 false.
     pub mine_to_open: bool,
+    /// 나는 이 대화를 읽기만 한다: 사무소의 중개보조원이다. 글쓰기, 닫기, 다시 열기, 차단은 모두 `brokers_only` 로 거절되고, 읽어도 사무소가 읽은 것이 되지 않는다.
+    pub read_only: bool,
 }
 
 /// 대화하는 매물.
@@ -206,6 +208,8 @@ pub struct ConversationMessages {
     pub state: State,
     /// `Conversation` 의 `mine_to_open` 과 같다.
     pub mine_to_open: bool,
+    /// `Conversation` 의 `read_only` 와 같다.
+    pub read_only: bool,
 }
 
 /// 어느 글들을 볼까. 둘 다 없으면 가장 새 글들.
@@ -324,6 +328,7 @@ async fn all_shown(
             unread: row.unread,
             state: row.state,
             mine_to_open: row.mine_to_open,
+            read_only: row.read_only,
         })
         .collect())
 }
@@ -365,6 +370,19 @@ async fn theirs(
         .ok_or(Reason::NoSuchConversation)?)
 }
 
+/// The same, for `reader` to write in or change: an assistant of its office may not.
+async fn theirs_to_answer(
+    reads: &mut sqlx::PgConnection,
+    reader: Reader<'_>,
+    conversation_id: Uuid,
+) -> Answer<store::Row> {
+    let row = theirs(reads, reader, conversation_id).await?;
+    if row.read_only {
+        return Err(Reason::BrokersOnly.into());
+    }
+    Ok(row)
+}
+
 /// The messages of `conversation_id` that `query` asks.
 async fn read(
     state: &AppState,
@@ -397,6 +415,7 @@ async fn read(
         other_read: row.other_read,
         state: row.state,
         mine_to_open: row.mine_to_open,
+        read_only: row.read_only,
     };
     Ok((row, answer))
 }
@@ -432,7 +451,7 @@ async fn write(
     }
     // Whoever closes, blocks or writes holds the row, so one comes after another.
     store::hold(tx, conversation_id).await?;
-    let row = theirs(tx, writer, conversation_id).await?;
+    let row = theirs_to_answer(tx, writer, conversation_id).await?;
     if let Some(number) = store::written(tx, conversation_id, writer, idempotency_key).await? {
         return Ok(number);
     }
@@ -477,7 +496,7 @@ async fn send(
 ) -> Answer<ConversationMessage> {
     let text = words(text)?;
     let mut reads = state.pool.acquire().await?;
-    let row = theirs(&mut reads, writer, conversation_id).await?;
+    let row = theirs_to_answer(&mut reads, writer, conversation_id).await?;
     drop(reads);
     if matches!(writer, Reader::Staff(_)) && row.undisclosed {
         return Err(Reason::ConsentRequired.into());
