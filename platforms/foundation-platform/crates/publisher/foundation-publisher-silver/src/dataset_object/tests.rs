@@ -107,10 +107,7 @@ fn a_folder_read_from_bronze_names_one_source_its_fields_and_its_sql() {
         ),
         ("  answers:", "  lines:"),
         // The table names no parcel.
-        (
-            "sql: rows.sql",
-            "sql: rows.sql\nparcel: {addresses: [cltr_mng_no]}",
-        ),
+        ("sql: rows.sql", "sql: rows.sql\nparcel: rows.sql"),
     ] {
         assert!(DEFINITION.contains(from), "{from}");
         let changed = DEFINITION.replacen(from, to, 1);
@@ -381,9 +378,9 @@ fn the_items_stand_on_the_parcels_the_load_puts_them_on() -> anyhow::Result<()> 
     Ok(())
 }
 
-/// A definition of the item list over lines that hold the columns themselves, with `parcel` and the SQL's columns
-/// beside those the table must have.
-fn placed_folder(parcel: &str, more: &str) -> anyhow::Result<ObjectDataset> {
+/// A definition of the item list over lines that hold the columns themselves, whose road and lot stand in two of the
+/// table's, with the SQL's columns `more` and `parcel`, the statement that tells of a row's parcel.
+fn placed_folder(more: &str, parcel: &str) -> anyhow::Result<ObjectDataset> {
     let table = &lakehouse_domain::SILVER_ONBID_REAL_ESTATE_ITEM;
     let columns: Vec<_> = table
         .columns
@@ -392,6 +389,8 @@ fn placed_folder(parcel: &str, more: &str) -> anyhow::Result<ObjectDataset> {
             "source_line_number" => Some("line_number AS source_line_number".to_owned()),
             "cltr_mng_no" => Some("py_text(name) AS cltr_mng_no".to_owned()),
             "pbct_cdtn_no" => Some("1 AS pbct_cdtn_no".to_owned()),
+            "item_name" => Some("py_text(road) AS item_name".to_owned()),
+            "org_name" => Some("py_text(lot) AS org_name".to_owned()),
             "pnu" | "pnu_basis" | "pnu_unresolved_reason" => None,
             name if crate::silver_changes::is_load_column(table, name) => None,
             name => Some(format!("NULL AS {name}")),
@@ -399,20 +398,21 @@ fn placed_folder(parcel: &str, more: &str) -> anyhow::Result<ObjectDataset> {
         .collect();
     let sql = format!("SELECT {}{more} FROM lines", columns.join(", "));
     ObjectDataset::of(
-        &format!(
-            "table: silver.onbid_real_estate_item\nkey: [cltr_mng_no, pbct_cdtn_no]\nsplit: object\nreads:\n  lines:\n    \
-             bronze: synthetic\n    columns: [name, road, lot]\nsql: rows.sql\nparcel: {parcel}\n"
-        ),
-        &[("rows.sql", String::leak(sql))],
+        "table: silver.onbid_real_estate_item\nkey: [cltr_mng_no, pbct_cdtn_no]\nsplit: object\nreads:\n  lines:\n    \
+         bronze: synthetic\n    columns: [name, road, lot]\nsql: rows.sql\nparcel: parcel.sql\n",
+        &[
+            ("rows.sql", String::leak(sql)),
+            ("parcel.sql", String::leak(parcel.to_owned())),
+        ],
     )
 }
 
-/// A source that gives no code: its addresses in the order the folder names them, and the address's own reason.
+/// A source that gives no code: its addresses in the order the folder tells them, and the address's own reason.
 #[test]
-fn a_folder_names_the_columns_that_tell_of_a_parcel_and_the_engine_finds_it() -> anyhow::Result<()>
-{
-    let told = ", py_text(road) AS road, py_text(lot) AS lot";
-    let folder = placed_folder("{addresses: [road, lot]}", told)?;
+fn a_folder_tells_of_each_row_what_its_parcel_is_found_by_and_the_engine_finds_it(
+) -> anyhow::Result<()> {
+    let told = "SELECT cltr_mng_no, pbct_cdtn_no, [item_name, org_name] AS addresses FROM rows";
+    let folder = placed_folder("", told)?;
     let directory = tempfile::tempdir()?;
     let stage = DuckDbParquetStage::open(directory.path())?;
     let lines = [
@@ -432,31 +432,46 @@ fn a_folder_names_the_columns_that_tell_of_a_parcel_and_the_engine_finds_it() ->
         .connection()
         .execute_batch(crate::duckdb_parquet_stage::PYTHON_VALUES_SQL)?;
     load_places(&stage)?;
+    let expected = [
+        "a 9999910100100070000 road_address",
+        "b 9999910100100080000 jibun_address",
+        "c - unparsed",
+        "d - no_address",
+    ];
     read(&stage, &folder, &path)?;
-    assert_eq!(
-        parcels(&stage)?,
-        [
-            "a 9999910100100070000 road_address",
-            "b 9999910100100080000 jibun_address",
-            "c - unparsed",
-            "d - no_address",
-        ]
-    );
-    // The SQL returns the parcel for the engine, or a column nobody named.
+    assert_eq!(parcels(&stage)?, expected);
+    // Rows may tell of as many addresses as they have, and of none.
+    let fewer = placed_folder(
+        "",
+        "SELECT cltr_mng_no, pbct_cdtn_no, list_filter([item_name, org_name], lambda told: told <> '') AS addresses FROM rows",
+    )?;
+    read(&stage, &fewer, &path)?;
+    assert_eq!(parcels(&stage)?, expected);
+    // The SQL returns the parcel for the engine, or a column the table has not.
     for more in [", NULL AS pnu", ", NULL AS pnu_basis", ", 1 AS other"] {
-        let folder = placed_folder("{addresses: [road, lot]}", &format!("{told}{more}"))?;
-        assert!(read(&stage, &folder, &path).is_err(), "{more}");
+        assert!(
+            read(&stage, &placed_folder(more, told)?, &path).is_err(),
+            "{more}"
+        );
     }
+    // A row told of twice or not at all, no addresses, another column, and what is not the row's to tell.
     for parcel in [
-        "{addresses: []}",
-        "{code: pnu, addresses: [road]}",
-        "{addresses: [pnu_basis]}",
-        "{addresses: [ingested_at_utc]}",
-        "{addresses: [road], place: road}",
-        "{code: road}",
+        format!("{told} UNION ALL {told}"),
+        format!("{told} WHERE cltr_mng_no <> 'a'"),
+        "SELECT cltr_mng_no, pbct_cdtn_no, item_name AS code FROM rows".to_owned(),
+        "SELECT cltr_mng_no, pbct_cdtn_no, pnu, [item_name] AS addresses FROM rows".to_owned(),
+        "SELECT cltr_mng_no, [item_name] AS addresses FROM rows".to_owned(),
     ] {
-        assert!(placed_folder(parcel, told).is_err(), "{parcel}");
+        assert!(
+            read(&stage, &placed_folder("", &parcel)?, &path).is_err(),
+            "{parcel}"
+        );
     }
+    assert!(placed_folder(
+        "",
+        "SELECT cltr_mng_no, pbct_cdtn_no, [road] AS addresses FROM lines"
+    )
+    .is_err());
     Ok(())
 }
 
