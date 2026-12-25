@@ -9,7 +9,7 @@ import { FoldLine } from "@/components/listings/facilities-fold";
 import { SearchBox } from "@/components/listings/search-box";
 import { Facts } from "@/components/panels/facts";
 import { parcelBuildingSitesQuery } from "@/features/parcel";
-import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
+import { dongQuery, parcelAddress, parcelQuery } from "@/lib/api/parcels";
 import { formatArea } from "@/lib/listings/format";
 import { countedIn, type Land, type Lot, landOf } from "@/lib/listings/land";
 import { newPlace, type Place } from "@/lib/listings/schema";
@@ -188,8 +188,8 @@ function LotRow({
 }): React.ReactElement {
   const t = useTranslations("listingForm.parcels");
   const mountain = useTranslations("panels.parcel.summary")("mountain");
-  const dong = useQuery(parcelQuery(pnu)).data?.legal_dong;
-  const address = parcelAddress(pnu, dong?.name, mountain);
+  const dong = useQuery(dongQuery(pnu)).data;
+  const address = parcelAddress(pnu, dong ?? undefined, mountain);
   return (
     <li className="flex min-h-11 items-center justify-between gap-3 py-1">
       <div className={out ? "text-muted line-through" : "text-ink"}>
@@ -239,8 +239,8 @@ function ChosenPlace({
   const t = useTranslations("listingForm.parcels");
   const mountain = useTranslations("panels.parcel.summary")("mountain");
   const parcel = useQuery(parcelQuery(pnu));
-  const dong = parcel.data?.legal_dong;
-  const written = dong ? parcelAddress(pnu, dong.name, mountain) : label;
+  const dong = useQuery(dongQuery(pnu)).data;
+  const written = dong ? parcelAddress(pnu, dong, mountain) : label;
   const ledger = parcel.data?.characteristics;
   const under = land(ledger?.area_m2);
   const count = under.others.length;

@@ -29,10 +29,12 @@ async function standInParcel(page: Page): Promise<void> {
       json: {
         schema_version: "1",
         pnu,
-        legal_dong: { name: "가상도 가상시 가상동" },
         characteristics: { area_m2: 330.5, land_category: "공장용지" },
       },
     }),
+  );
+  await page.route("**/v1/regions:lookup?*", (route) =>
+    route.fulfill({ headers, json: { found: [{ asked: "9999900101", region: { full_name: "가상도 가상시 가상동" } }] } }),
   );
   await page.route("**/v1/places:lookup?*", (route) => route.fulfill({ headers, json: { place_id: "p_1" } }));
   await page.route("**/v1/places/p_1/building-sites", (route) =>

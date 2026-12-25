@@ -8,7 +8,8 @@
 import { queryOptions } from "@tanstack/react-query";
 import { z } from "zod";
 import { env } from "@/lib/env";
-import { type DataThrough, edgeAnswer } from "./edge-document";
+import { type DataThrough, edgeAnswer, edgeDocument } from "./edge-document";
+import type { components } from "./foundation-data.generated";
 
 const text = z.string().nullish();
 const number = z.number().nullish();
@@ -94,6 +95,25 @@ export function parcelAddress(pnu: string, dong: string | undefined, mountain: s
   const jibun = jibunOf(pnu, mountain);
   return dong ? `${dong} ${jibun}` : jibun;
 }
+
+/**
+ * The name today of the legal dong `pnu` is in, from its 시·도 down: the region registry's, which knows a renumbered
+ * region too, where the parcel may have no document yet. Null when no region has the number.
+ */
+export const dongQuery = (pnu: string) => {
+  const code = pnu.slice(0, 10);
+  return queryOptions({
+    queryKey: ["region", "name", code],
+    queryFn: async ({ signal }): Promise<string | null> => {
+      const url = `${env.NEXT_PUBLIC_PLATFORM_API_BASE_URL}/v1/regions:lookup?codes=${code}`;
+      const body = (await edgeDocument("region", url, signal)) as
+        | components["schemas"]["RegionLookupResponse"]
+        | undefined;
+      return body?.found[0]?.region?.full_name ?? null;
+    },
+    staleTime: 60 * 60_000,
+  });
+};
 
 /** A parcel with no document yet is null: an answer, not a failure. */
 export async function fetchParcel(
