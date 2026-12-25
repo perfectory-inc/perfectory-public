@@ -148,7 +148,7 @@ export function App() {
         ) : page.page === "claims" ? (
           <ClaimsPage client={client} claimId={page.claimId} />
         ) : page.page === "members" ? (
-          <MemberPage client={client} opened={page.memberId} />
+          <MemberPage client={client} opened={page.memberId} me={current} />
         ) : page.page === "document-list" ? (
           <DocumentListPage client={client} query={page.query} />
         ) : page.page === "document" ? (

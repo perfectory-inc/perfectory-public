@@ -137,6 +137,8 @@ export const MENU: readonly MenuItem[] = [
   { href: "#/reports", label: "매물 신고", page: ["report-list", "report-item"], roles: ["Admin", "Operator"] },
   { href: "#/terms", label: "약관", page: ["terms"], roles: ["Admin", "Operator"] },
   { href: "#/claims", label: "회원·인증", page: ["claims", "members"], roles: ["BrokerVerifier"] },
+  // Who suspends a member finds them too, without the claims: the one menu, opened at its other screen.
+  { href: "#/members", label: "회원·인증", page: ["members"], roles: ["Admin", "BrokerVerifier", "Operator"] },
   { href: "#/documents", label: "서류", page: ["document-list", "document"], roles: ["BrokerVerifier"] },
   { href: "#/inquiries", label: "문의함", page: ["inquiries"], roles: ["Admin", "Operator"] },
   { href: "#/audit", label: "감사 기록", page: ["audit"], right: "foundation.operations/audit_read" },
@@ -145,7 +147,8 @@ export const MENU: readonly MenuItem[] = [
 
 export const RIGHTS: readonly Right[] = MENU.flatMap(({ right }) => right ?? []);
 
-/** The menus a person may open, by the roles they hold and what the identity service said they may do. */
+/** The menus a person may open, by the roles they hold and what the identity service said they may do; of two with one name, the first. */
 export function menuFor(roles: readonly string[], may: (right: Right) => boolean): MenuItem[] {
-  return MENU.filter((item) => (item.right ? may(item.right) : !item.roles || item.roles.some((role) => roles.includes(role))));
+  const opens = MENU.filter((item) => (item.right ? may(item.right) : !item.roles || item.roles.some((role) => roles.includes(role))));
+  return opens.filter(({ label }, at) => opens.findIndex((item) => item.label === label) === at);
 }
