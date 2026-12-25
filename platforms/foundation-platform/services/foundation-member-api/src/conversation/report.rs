@@ -4,10 +4,7 @@
 //! while it is kept, and the few around it, never the rest of the conversation; every look is on record. The other side is
 //! not told, by anything here, that they were reported.
 
-use axum::{
-    extract::State,
-    http::{HeaderName, StatusCode},
-};
+use axum::{extract::State, http::HeaderName};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
