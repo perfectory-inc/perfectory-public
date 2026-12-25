@@ -36,6 +36,7 @@ import {
   offers,
   onHold,
   PURPOSE,
+  runs,
   SIDE,
   stepText,
   wanted,
@@ -53,7 +54,7 @@ type Part = { deal: Deal; acts: boolean; record: RecordWork; me: SessionInfo };
 
 /** One request: what is known on the left, what to do on the right. */
 export function DealPage({ client, requestId, me }: { client: DawneerClient; requestId: string; me: SessionInfo }) {
-  const { deal: read, acts, record } = useDeal(client, requestId, me);
+  const { deal: read, acts, record, entrust } = useDeal(client, requestId, me);
   const staffName = useStaffNames(client, [
     read.data?.assigned_to,
     ...(read.data?.steps ?? []).flatMap((step) => [step.actor, (step.detail as { to?: string }).to]),
@@ -130,7 +131,7 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
         <Stack gap="16">
           <Contact client={client} staffName={staffName} {...part} />
           <Talk client={client} id={deal.conversation_id} title="회원과의 대화" who="의뢰한 회원" acts={acts} />
-          {acts && <DealContract deal={deal} record={record} />}
+          {acts && <DealContract deal={deal} record={record} entrust={entrust} />}
         </Stack>
       </Grid>
     </Stack>
@@ -169,14 +170,15 @@ function Conditions({ client, deal: { conditions, purpose, note } }: { client: D
 
 /** What a seller left to us, and how they would sell it. */
 function Offer({ deal, acts, record, me }: Part) {
-  const { listing, listing_id, conditions, purpose, note } = deal;
+  const { listing, listing_id, conditions, contract, purpose, note } = deal;
   return (
     <Section title="조건">
       <InfoList
         rows={[
           ["파는 방법", PURPOSE[purpose]],
           conditions.site != null && ["맡긴 곳", conditions.site.address],
-          listing_id !== null && ["매물", <Shown key="listing" id={listing_id} card={listing} me={me} />],
+          listing_id !== null && ["매물", <Shown key="listing" id={listing_id} card={listing} me={me} edits={acts && contract !== null} />],
+          contract !== null && ["중개 계약", runs(contract)],
           ...offers(deal),
           note !== null && [
             "담당자에게 한 말",
@@ -191,8 +193,8 @@ function Offer({ deal, acts, record, me }: Part) {
   );
 }
 
-/** A listing as staff may know it: its page on the member site, and its price and size. */
-function Shown({ id, card, me }: { id: string; card: DealCard | null; me: SessionInfo }) {
+/** A listing as staff may know it: its page on the member site, its price and size, and where the brokerage edits one it holds. */
+function Shown({ id, card, me, edits }: { id: string; card: DealCard | null; me: SessionInfo; edits?: boolean }) {
   if (!card) return <Text color="tertiary">{NOT_SHOWN}</Text>;
   return (
     <Stack gap="4" align="start">
@@ -202,6 +204,13 @@ function Shown({ id, card, me }: { id: string; card: DealCard | null; me: Sessio
       <Text typography="caption" color="tertiary">
         {cardSize(card)}
       </Text>
+      {edits && (
+        <Text typography="caption">
+          <TextButton href={`${me.gongzzang}/listings/${id}/edit`} newWindow>
+            공짱에서 고치기
+          </TextButton>
+        </Text>
+      )}
     </Stack>
   );
 }

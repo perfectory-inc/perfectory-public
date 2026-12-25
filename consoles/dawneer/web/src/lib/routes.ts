@@ -33,6 +33,7 @@ export type Route =
   | { page: "deals" }
   | { page: "deal"; requestId: string }
   | { page: "deal-send"; requestId: string }
+  | { page: "held" }
   | { page: "talks" }
   | { page: "talk"; conversationId: string }
   | { page: "staff" }
@@ -79,6 +80,7 @@ export function resolveRoute(path: string): Route {
   const inquiryId = target.match(/^\/inquiries\/([0-9A-Za-z-]+)$/)?.[1];
   if (inquiryId) return { page: "inquiries", inquiryId };
   if (target === "/deals") return { page: "deals" };
+  if (target === "/held") return { page: "held" };
   if (target === "/talks") return { page: "talks" };
   const conversationId = target.match(/^\/talks\/([0-9a-f-]{36})$/)?.[1];
   if (conversationId) return { page: "talk", conversationId };
@@ -127,7 +129,7 @@ interface MenuItem {
 
 /** The console's menus; each is a platform's own screen composed here. One that names nothing is every staff member's. */
 export const MENU: readonly MenuItem[] = [
-  { href: "#/deals", label: "의뢰", page: ["deals", "deal", "deal-send", "talks", "talk"], roles: ["Admin", "DealAgent"] },
+  { href: "#/deals", label: "의뢰", page: ["deals", "deal", "deal-send", "held", "talks", "talk"], roles: ["Admin", "DealAgent"] },
   { href: "#/", label: "필지 계보 검토", page: ["review-list", "review-item"], right: "foundation.lineage/review" },
   { href: "#/flow", label: "데이터 흐름", page: ["flow"], right: "foundation.metadata/read" },
   { href: "#/complexes", label: "산업단지", page: ["complexes"] },

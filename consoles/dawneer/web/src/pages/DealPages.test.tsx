@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { koreaToday } from "@perfectory/korean";
 import { I18nProvider } from "@perfectory/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
@@ -10,6 +11,7 @@ import { ApiError, type DawneerClient, type Deal, type DealCard, type DealRow, t
 import { DealPage } from "./DealPage";
 import { DealSendPage } from "./DealSendPage";
 import { DealsPage } from "./DealsPage";
+import { HeldPage } from "./HeldPage";
 
 afterEach(cleanup);
 
@@ -45,6 +47,8 @@ const deal = (more: Partial<Deal> = {}): Deal => ({
   purpose: "own_use",
   listing_id: null,
   listing: null,
+  listing_version: null,
+  contract: null,
   settle_on: null,
   conditions: {
     regions: ["99990"],
@@ -262,6 +266,48 @@ it("offers no sale of a listing its owner still holds", async () => {
   expect(await screen.findByRole("button", { name: "의뢰 끝내기" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "매매 계약함" })).toBeNull();
   expect(screen.queryByRole("button", { name: "올린 매물 적기" })).toBeNull();
+});
+
+it("writes the seller's contract on the listing's own version, and says why a listing may not be held", async () => {
+  const theirs = seller({ listing_id: id(2), listing: card({ handled_by: "direct" }), listing_version: 8 });
+  const read = vi
+    .fn()
+    .mockResolvedValueOnce(theirs)
+    .mockResolvedValueOnce(theirs)
+    .mockResolvedValue(seller({ listing_id: id(2), listing: card(), listing_version: 9, contract: { starts_on: "2020-01-02", ends_on: "2999-01-02" } }));
+  const entrustListing = vi.fn().mockRejectedValueOnce(new ApiError(409, "x", "not_published")).mockResolvedValueOnce({});
+  const user = one({ deal: read, entrustListing });
+  await user.click(await screen.findByRole("button", { name: "계약 적고 옮기기" }));
+  await user.click(dialog().getByRole("button", { name: "계약 적고 옮기기" }));
+  expect(dialog().getByText("끝나는 날을 골라 주세요")).toBeTruthy();
+  expect(entrustListing).not.toHaveBeenCalled();
+  await user.click(dialog().getByRole("button", { name: /끝나는 날/ }));
+  await user.click(screen.getByRole("button", { name: /오늘/ }));
+  await user.click(dialog().getByRole("button", { name: "계약 적고 옮기기" }));
+  expect(await dialog().findByText(/지금 나와 있는 매물만 맡을 수 있습니다/)).toBeTruthy();
+  await user.click(dialog().getByRole("button", { name: "계약 적고 옮기기" }));
+  const today = koreaToday();
+  expect(entrustListing).toHaveBeenLastCalledWith(id(2), 8, { request_id: id(1), contract_starts_on: today, contract_ends_on: today });
+  expect(await screen.findByText("2020년 1월 2일부터 2999년 1월 2일까지")).toBeTruthy();
+  expect(screen.getByRole("link", { name: /공짱에서 고치기/ }).getAttribute("href")).toBe(`https://site.example.test/listings/${id(2)}/edit`);
+  for (const name of ["계약 기간 고치기", "매매 계약함"]) expect(press(name)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "계약 적고 옮기기" })).toBeNull();
+});
+
+it("gives a held listing back on the version seen, and only an agent does", async () => {
+  const row = { listing_id: id(2), listing_version: 9, card: card(), request_id: id(1), number: 1001, starts_on: "2020-01-02", ends_on: "2999-01-02", assigned_to: "1" };
+  const heldListings = vi.fn().mockResolvedValueOnce({ items: [row], next_page_token: null }).mockResolvedValue({ items: [], next_page_token: null });
+  const releaseListing = vi.fn(async () => ({}));
+  const user = show((client) => <HeldPage client={client} me={ME} />, { heldListings, releaseListing });
+  expect((await screen.findByRole("link", { name: "매도 1001" })).getAttribute("href")).toBe(`#/deals/${id(1)}`);
+  await user.click(press("돌려주기"));
+  await user.click(dialog().getByRole("button", { name: "돌려주기" }));
+  expect(releaseListing).toHaveBeenCalledWith(id(2), 9);
+  expect(await screen.findByText("지금 맡은 매물이 없습니다")).toBeTruthy();
+  cleanup();
+  show((client) => <HeldPage client={client} me={{ ...ME, roles: ["Admin"] }} />, { heldListings: async () => ({ items: [row], next_page_token: null }) });
+  await screen.findByRole("link", { name: "매도 1001" });
+  expect(screen.queryByRole("button", { name: "돌려주기" })).toBeNull();
 });
 
 it("ends a sale by its balance, or goes back to work when it breaks", async () => {
