@@ -102,11 +102,9 @@ export type StaffDocument = MemberComponents["schemas"]["StaffDocument"];
 export type StaffDocumentPage =
 	MemberComponents["schemas"]["StaffDocumentPage"];
 export type FieldRead = MemberComponents["schemas"]["FieldRead"];
-/** What a person calls a request by. */
-type Numbered = { number: number };
 /** A member's request for help buying, as the list shows it: nothing of the member. */
-export type DealRow = MemberComponents["schemas"]["StaffDealRow"] & Numbered;
-export type Deal = MemberComponents["schemas"]["StaffDealRequest"] & Numbered;
+export type DealRow = MemberComponents["schemas"]["StaffDealRow"];
+export type Deal = MemberComponents["schemas"]["StaffDealRequest"];
 export type DealConditions = MemberComponents["schemas"]["DealConditions"];
 export type DealCard = MemberComponents["schemas"]["DealListingCard"];
 export type DealStep = MemberComponents["schemas"]["DealStep"];
@@ -849,6 +847,16 @@ export class DawneerClient {
 				return false;
 			throw error;
 		}
+	}
+
+	/** The names of the staff with these sign-in numbers, those let go too; at most 100 numbers. */
+	async staffNames(
+		ids: readonly string[],
+	): Promise<{ user_id: string; name: string }[]> {
+		const { items } = await this.call<{
+			items: { user_id: string; name: string }[];
+		}>(withQuery("staff-names", { ids: ids.join(",") }), {}, "identity");
+		return items;
 	}
 
 	/** Every staff member's account, and the roles there are. */

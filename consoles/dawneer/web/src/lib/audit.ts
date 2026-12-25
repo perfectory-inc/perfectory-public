@@ -3,6 +3,7 @@
 
 import type { AuditEvent } from "../api/client";
 import { shortId } from "./documents";
+import type { StaffNameOf } from "./staffNames";
 
 /** What the screen filters by. `actor` is a staff account id, or `me` for the signed-in account. */
 export interface AuditFilter {
@@ -268,9 +269,12 @@ export const appliedViaText = (kind: string, ref: string | null | undefined) =>
 
 const isUuid = (id: string) => /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id);
 
-/** Who acted: a staff account or a member by its short id, else the source's own id. */
-export function actorText(event: Pick<AuditEvent, "actor_kind" | "actor_staff_id" | "actor_external">): string {
-  if (event.actor_staff_id) return `직원 ${shortId(event.actor_staff_id)}`;
+/** Who acted: a staff account by its name, a member by its short id, else the source's own id. */
+export function actorText(
+  event: Pick<AuditEvent, "actor_kind" | "actor_staff_id" | "actor_subject" | "actor_external">,
+  staffName: StaffNameOf,
+): string {
+  if (event.actor_staff_id) return staffName(event.actor_subject ?? "", event.actor_staff_id);
   // A system's external name is its own process, which says nothing to staff.
   if (event.actor_external && event.actor_kind !== "system") {
     const [kind, id] = event.actor_external.split(":", 2);
