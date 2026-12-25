@@ -253,8 +253,12 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             ]),
         ],
     ),
-    // What members write to the brokerage: the list, the messages of one, an answer, and that they were read.
+    // What members write to the brokerage: the list, one and its messages, an answer, and that they were read.
     (Method::GET, &[Literal("staff"), Literal("conversations")]),
+    (
+        Method::GET,
+        &[Literal("staff"), Literal("conversations"), Uuid],
+    ),
     (
         Method::GET,
         &[
@@ -542,6 +546,7 @@ mod tests {
         );
         let talk = format!("staff/conversations/{member}");
         assert!(member_allowed(&Method::GET, "staff/conversations"));
+        assert!(member_allowed(&Method::GET, &talk));
         assert!(member_allowed(&Method::GET, &format!("{talk}/messages")));
         for rest in ["messages", "read"] {
             assert!(

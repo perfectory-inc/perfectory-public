@@ -925,6 +925,19 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         let looked = [("staff.conversation_list".to_owned(), 1), ("staff.conversation_read".to_owned(), 1)];
         assert_eq!(looks, looked, "a look that shows no one's words is none");
 
+        // One is read by its id as the list shows it, on record, and only of the brokerage's.
+        let one = format!("{staff}/{id}");
+        let (status, shown) = deals.rig.get(&deals.agent, &one).await?;
+        assert_eq!((status, &shown), (200, &listed("").await?.1["items"][0]), "{shown}");
+        let none = format!("{staff}/{}", Uuid::now_v7());
+        assert_eq!(code(&deals.rig.get(&deals.agent, &none).await?), (404, "no_such_conversation"));
+        let on_record: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM member.audit_event WHERE action = 'staff.conversation_list'",
+        )
+        .fetch_one(store)
+        .await?;
+        assert_eq!(on_record, 3, "each look at whose conversation it is");
+
         // The one who has the request finds it as theirs.
         let taken = json!({ "kind": "assigned" });
         assert_eq!(deals.step(&deals.agent, request_id, taken).await?.0, 200);

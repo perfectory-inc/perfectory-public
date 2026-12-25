@@ -178,16 +178,15 @@ pub(crate) async fn my_one(
     caller: Caller<MemberEvenSuspended>,
     Path(conversation_id): Path<Uuid>,
 ) -> Answer<Json<Conversation>> {
-    one(&state, caller.member_id, conversation_id).await
+    one(&state, Reader::Member(caller.member_id), conversation_id).await
 }
 
-/// The conversation as `member_id` has it.
-async fn one(
+/// The conversation as `reader` has it.
+pub(super) async fn one(
     state: &AppState,
-    member_id: Uuid,
+    reader: Reader<'_>,
     conversation_id: Uuid,
 ) -> Answer<Json<Conversation>> {
-    let reader = Reader::Member(member_id);
     let mut reads = state.pool.acquire().await?;
     let row = theirs(&mut reads, reader, conversation_id).await?;
     drop(reads);
