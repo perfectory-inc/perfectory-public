@@ -352,6 +352,21 @@
 			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/messages"
 		},
 		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/visits"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/visits/1/agree"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/visits/1/cancel"
+		},
+		{
 			"method": "DELETE",
 			"api": "member",
 			"path": "staff/conversations/00000000-0000-5000-8000-000000000001/messages/1"

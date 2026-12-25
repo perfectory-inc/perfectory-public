@@ -49,6 +49,10 @@ export const saidText = ({ text, visit, listing }: Pick<ConversationMessage, "te
     .filter(Boolean)
     .join(" · ");
 
+/** The message another answers, in a line. */
+const repliedText = ({ text, photos, listing, unsent }: NonNullable<ConversationMessage["reply_to"]>): string =>
+  unsent ? "지운 글이에요" : text || (listing ? "매물" : photos > 0 ? `사진 ${photos}장` : "방문 약속");
+
 /** Where a photo is, small in the bubble and large when it is opened. */
 export type PhotoAt = (photo: string, size: "small" | "large") => string;
 export const photosOf = (photos: ConversationMessage["photos"], at: PhotoAt): ChatPhoto[] =>
@@ -78,21 +82,30 @@ export function bubbles(
   outgoing: Outgoing[],
   idOf: (number: number) => string,
   photo: PhotoAt,
-  actsOf: (message: ConversationMessage) => NonNullable<ChatBubble["acts"]>,
+  { actsOf, cardOf, who }: {
+    actsOf: (message: ConversationMessage) => NonNullable<ChatBubble["acts"]>;
+    cardOf: (message: ConversationMessage) => ChatBubble["card"];
+    who: string;
+  },
 ): ChatBubble[] {
   const at = saidAt();
   return [
-    ...messages.map((message) => ({
-      id: idOf(message.number),
-      text: saidText(message),
-      photos: photosOf(message.photos, photo),
-      gone: message.unsent,
-      acts: actsOf(message),
-      mine: message.mine,
-      read: message.mine && message.number <= otherRead,
-      by: message.author ? authorText(message.author) : undefined,
-      ...at(message.sent_at),
-    })),
+    ...messages.map((message) => {
+      const card = cardOf(message);
+      return {
+        id: idOf(message.number),
+        text: card ? "" : saidText(message),
+        card,
+        quote: message.reply_to ? { who: message.reply_to.mine ? "우리 쪽" : who, text: repliedText(message.reply_to) } : undefined,
+        photos: photosOf(message.photos, photo),
+        gone: message.unsent,
+        acts: actsOf(message),
+        mine: message.mine,
+        read: message.mine && message.number <= otherRead,
+        by: message.author ? authorText(message.author) : undefined,
+        ...at(message.sent_at),
+      };
+    }),
     ...outgoing.map(({ at: wrote, ...said }) => ({ ...said, mine: true, ...at(wrote) })),
   ];
 }
@@ -118,6 +131,10 @@ const REASON: Record<string, string> = {
   conversation_blocked: SHUT.blocked,
   conversation_paused: SHUT.paused,
   unsend_too_late: "보낸 지 24시간이 지나 지울 수 없습니다.",
+  visit_over: "이미 바뀌었거나 시간이 지난 약속입니다.",
+  no_such_visit: "없는 약속입니다.",
+  own_visit: "상대의 답을 기다리는 제안입니다.",
+  visit_invalid: "지난 때이거나 1년보다 먼 날입니다. 다시 골라 주세요.",
   no_such_message: "이미 없는 글입니다.",
   message_invalid: "글이 너무 깁니다. 5,000자까지 보낼 수 있습니다.",
 };
