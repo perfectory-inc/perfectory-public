@@ -51,7 +51,8 @@ artifact, where a worker reads them with gh.
   once the acceptance names the owner's approval. `refetch` true downloads again the files the lane's ledger holds
   (refetch.py), for a lane whose command reads that switch alone. An entry's `jobs` (a tile lane's `address` and `manifest`, a versions
   build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
-  bake, moves its manifest back (by_pnu_rollback.py: `to`, and `dry_run`, true by default). `erase_now` and `ordered_by` name members who left and
+  bake, moves its manifest back (by_pnu_rollback.py: `to`, and `dry_run`, true by default). `job` prefixes, of any tile
+  lane, bakes the one `prefix` it names (checks.launch.prefixes). `erase_now` and `ordered_by` name members who left and
   asked not to wait, for privacy_erasure alone (privacy.py run_config). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
   or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도 lane, no other write.
 - launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
@@ -659,6 +660,9 @@ LAUNCH_MUTATION = """mutation Launch($params: ExecutionParams!) {
 SIDO = re.compile(r"^[0-9]{2}$")
 # What a verifying run takes: a 시도, or one 시군구 of it.
 VERIFY_AREA = re.compile(r"^[0-9]{2}([0-9]{3})?$")
+# A tile lane's job that bakes one prefix (tile_lane.py), and its prefixes: a 시도, a zoning layer, or `all`.
+PREFIXES = "prefixes"
+TILE_PREFIX = re.compile(r"^[A-Za-z0-9]{2,4}$")
 # Why a person launched the run (launch-run's `reason`), on the run; and that launch-run launched it, which the day's
 # limit on a whole lane counts.
 OPERATOR_REASON_TAG = "perfectory-platform/operator-reason"
@@ -691,16 +695,30 @@ def acceptance_entry(lane, args, context):
     return None
 
 
+def prefix_entry(lane, args, platform):
+    """The launch entry of one prefix of a tile lane (contract checks.launch.prefixes), or None for any other launch."""
+    if args.get("job") != PREFIXES or "tiles" not in platform["collect"]["lanes"].get(lane, {}):
+        if "prefix" in args:
+            raise Refused(f"prefix is a tile lane's (job {PREFIXES})")
+        return None
+    if not isinstance(args.get("prefix"), str) or not TILE_PREFIX.match(args["prefix"]):
+        raise Refused("prefix is one of the lane's: a 시도's two digits, a zoning layer's four characters, or all")
+    if not set(args) <= {"lane", "job", "prefix", "reason"}:
+        raise Refused(f"job {PREFIXES} takes lane, prefix and reason")
+    return {"scope": "prefix", "jobs": [PREFIXES], "max_cost_usd": platform["checks"]["launch"][PREFIXES]["max_cost_usd"]}
+
+
 def launch_run(args, context):
     launch = context.contract["checks"]["launch"]
     lanes = {**launch["lanes"], **launch["jobs"]}
     lane = args.get("lane")
     back = by_pnu_rollback.launch_entry(lane, args, context.contract) if isinstance(lane, str) else None
-    entry = back or (lanes.get(lane) or acceptance_entry(lane, args, context) if isinstance(lane, str) else None)
+    one = prefix_entry(lane, args, context.contract) if isinstance(lane, str) else None
+    entry = back or one or (lanes.get(lane) or acceptance_entry(lane, args, context) if isinstance(lane, str) else None)
     if entry is None:
         raise Refused(f"lane is one of {sorted(lanes)} (contract checks.launch.lanes), or a verifying lane for the "
                       "approved launch check's 시도 (checks.acceptance)")
-    if entry["scope"] != "whole" and (not isinstance(args.get("sido"), str) or not SIDO.match(args["sido"])):
+    if entry["scope"] in ("sido", "partition") and (not isinstance(args.get("sido"), str) or not SIDO.match(args["sido"])):
         raise Refused("sido is one 시도's two digits: this lane's whole-country run is not launched here (owner 2026-12-17)")
     if entry["scope"] == "whole" and "sido" in args:
         raise Refused(f"{lane} runs whole (contract checks.launch.lanes): it takes no sido")
@@ -772,6 +790,8 @@ def launch_run(args, context):
         config = {"ops": {lane: {"config": {"sido": args["sido"]}}}}
     elif entry["scope"] == "partition":
         tags[PARTITION_TAG] = args["sido"]
+    elif entry["scope"] == "prefix":
+        tags[PARTITION_TAG] = args["prefix"]
     if "max_cost_usd" in entry:
         # The approved cost (every whole lane's, a partition lane's when given) is a ceiling on its run's time, and a
         # retry would spend it again.
@@ -1410,7 +1430,7 @@ CHECKS = {
     "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "to", "dry_run",
-                                "erase_now", "ordered_by")),
+                                "prefix", "erase_now", "ordered_by")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),
