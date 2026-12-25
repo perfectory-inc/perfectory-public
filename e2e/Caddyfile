@@ -47,6 +47,11 @@ https://{$API_HOST} {
 		header Content-Type application/json
 		respond `{"current_code":"9999900101100010000","document":"/v1/parcels/by-pnu/9999900101100010000","lat":35.5,"lon":125.5}`
 	}
+	# The name of its legal dong, of which a listing's address is written.
+	handle /v1/regions:lookup {
+		header Content-Type application/json
+		respond `{"found":[{"asked":"9999900101","region":{"full_name":"가상도 가상시 가상동"}}]}`
+	}
 	@member path /v1/me /v1/me/* /v1/members* /v1/organizations* /v1/invites* /v1/terms* /v1/sign-in* /v1/staff*
 	handle @member {
 		reverse_proxy member-api:8080

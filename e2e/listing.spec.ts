@@ -318,7 +318,8 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     const begun = await call(buyer, "POST", "/me/conversations", { json: { listing_id: id, text: "합성 물음" } });
     expect(begun.status, JSON.stringify(begun.json)).toBe(200);
     talk = `/me/conversations/${begun.json.conversation_id}`;
-    expect((await read(buyer)).listing.address).toBeTruthy();
+    // The land is read after the listing is written, its address with it.
+    await expect.poll(async () => (await read(buyer)).listing.address, { timeout: 60_000 }).toBe("가상도 가상시 가상동 1");
     const proposed = await meet(buyer, Date.now() + 2 * day);
     expect(proposed.status, JSON.stringify(proposed.json)).toBe(200);
     expect((await call(seller, "POST", `${talk}/visits/2/agree`)).status).toBe(200);
