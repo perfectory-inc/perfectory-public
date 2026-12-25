@@ -313,28 +313,40 @@
     "aws-raon": {
       "workflow": "foundation-release-build.yml",
       "paths": [
-        "@release"
+        "@release",
+        "@identity",
+        "@dawneer",
+        "@gongzzang"
       ],
       "main_only": true
     },
     "aws-images": {
       "workflow": "foundation-release-build.yml",
       "paths": [
-        "@release"
+        "@release",
+        "@identity",
+        "@dawneer",
+        "@gongzzang"
       ],
       "main_only": true
     },
     "release-flow": {
       "workflow": "foundation-release-build.yml",
       "paths": [
-        "@release"
+        "@release",
+        "@identity",
+        "@dawneer",
+        "@gongzzang"
       ],
       "main_only": true
     },
     "aws-record": {
       "workflow": "foundation-release-build.yml",
       "paths": [
-        "@release"
+        "@release",
+        "@identity",
+        "@dawneer",
+        "@gongzzang"
       ],
       "main_only": true
     }

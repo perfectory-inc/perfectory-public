@@ -808,7 +808,8 @@ class RepositoryTest(unittest.TestCase):
         # aws-apply applies only a commit with a release: such a change alone waited for the next one (2026-12-18).
         contract = cs.load_contract()
         path = "platforms/identity-platform/config/staff-login-policy.v1.json"
-        contract["jobs"][cs.RELEASED_JOB]["paths"].remove("platforms/identity-platform/config/**")
+        released = contract["jobs"][cs.RELEASED_JOB]
+        released["paths"] = [glob for glob in released["paths"] if not glob.startswith("platforms/identity-platform/")]
         with mock.patch.object(cs, "load_contract", return_value=contract):
             errors = cs.check()
         self.assertEqual([e for e in errors if path in e],
