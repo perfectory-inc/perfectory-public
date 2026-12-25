@@ -247,7 +247,8 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
         let tell = |kind: String| {
             sqlx::query(
                 "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id) \
-                 VALUES ($1, $2, $3, 'listing', $4) ON CONFLICT DO NOTHING",
+                 VALUES ($1, $2, $3, CASE WHEN $3 = 'conversation_message' OR $3 LIKE 'visit\\_%' \
+                     THEN 'conversation' ELSE 'listing' END, $4) ON CONFLICT DO NOTHING",
             )
             .bind(Uuid::now_v7())
             .bind(owner)
@@ -268,7 +269,7 @@ async fn a_member_keeps_interests_and_reads_their_notifications() -> TestResult 
             .fetch_one(&admin)
             .await?;
         assert_eq!(kept, i64::try_from(kinds.len())?);
-        let told = kept - 1;
+        let told = kept - 3;
         assert_eq!(queries.unread(&pool, owner).await?, told);
         let all = queries.notifications(&pool, owner, false, 50).await?;
         let all = all.as_array().ok_or("not a list")?;
