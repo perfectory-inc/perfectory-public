@@ -18,6 +18,8 @@ const UNIT = "9999900000";
 const ALLOWED_ORIGIN = "https://app.example.test";
 const SECOND_ALLOWED_ORIGIN = "https://admin.example.test";
 const PACK_POLICY = packPolicy;
+// Production's 2,400 took a busy runner longer than the 20 seconds a test has.
+const VISITOR_LIMIT = 20;
 const GATEWAY_PATCHES = connectionContract.by_pnu_serving_patches;
 const fixtures = new URL("fixtures/section-packs-format-1/", import.meta.url);
 
@@ -93,6 +95,7 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
     body = documents.base[PNU] ?? "";
     runtime = await startGateway(lane, {
       bindings: { [GATEWAY.allowed_origins_binding]: `${ALLOWED_ORIGIN}, ${SECOND_ALLOWED_ORIGIN}` },
+      visitorLimit: VISITOR_LIMIT,
     });
     const bucket = await runtime.getR2Bucket(R2_BINDING);
     await bucket.put(MANIFEST_KEY, manifest());
@@ -126,7 +129,7 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
 
   it("a visitor past the period's allowance is answered 429 before any read, our load test's token is not counted (W139b)", async () => {
     const { limit, period } = wranglerConfig(lane).ratelimits?.[0]?.simple ?? { limit: 0, period: 0 };
-    expect(limit).toBeGreaterThan(0);
+    expect(limit).toBeGreaterThan(VISITOR_LIMIT);
     const visitor = { Origin: ALLOWED_ORIGIN, "CF-Connecting-IP": "198.51.100.9" };
     // The emulated limiter counts in windows aligned to the wall clock (miniflare ratelimit-object.worker.ts:
     // epoch = floor(now / period)). One by one from any moment, the requests could cross a window's end and be
@@ -134,9 +137,9 @@ describe.each(LANES)("foundation $lane gateway", ({ lane, gateway: GATEWAY, docu
     const windowMs = period * 1000;
     await new Promise((resolve) => setTimeout(resolve, windowMs - (Date.now() % windowMs) + 50));
     const opened = Math.floor(Date.now() / windowMs);
-    const answers = await Promise.all(Array.from({ length: limit + 1 }, () => get(URL_OF_PNU, { headers: visitor })));
+    const answers = await Promise.all(Array.from({ length: VISITOR_LIMIT + 1 }, () => get(URL_OF_PNU, { headers: visitor })));
     expect(Math.floor(Date.now() / windowMs), "every request inside one window").toBe(opened);
-    expect(answers.filter((answer) => answer.status === 200)).toHaveLength(limit);
+    expect(answers.filter((answer) => answer.status === 200)).toHaveLength(VISITOR_LIMIT);
     const [spent] = answers.filter((answer) => answer.status !== 200);
     expect(spent?.status).toBe(429);
     expect(spent?.headers.get("cache-control")).toBe("no-store");

@@ -125,6 +125,8 @@ export interface GatewayOptions {
   bindings?: Record<string, unknown>;
   /// Production bindings this test leaves out on purpose, by name: never by omission.
   without?: string[];
+  /// A visitor's allowance in place of production's, so a test can spend it.
+  visitorLimit?: number;
   cachePersist?: string;
   /// What answers the Worker's own fetches (in production the network, and Cloudflare's image transformation).
   outbound?: (url: string) => Promise<Response>;
@@ -136,6 +138,9 @@ export interface GatewayOptions {
 export async function startGateway(lane: string, options: GatewayOptions = {}): Promise<Miniflare> {
   const production = productionBindings(wranglerConfig(lane), options.env);
   const bindings = { ...production.bindings };
+  if (options.visitorLimit !== undefined) {
+    for (const { simple } of Object.values(production.ratelimits)) simple.limit = options.visitorLimit;
+  }
   let r2Buckets = production.r2Buckets;
   for (const name of options.without ?? []) {
     if (!(name in bindings) && !r2Buckets.includes(name)) {
