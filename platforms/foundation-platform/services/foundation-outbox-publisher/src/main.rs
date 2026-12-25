@@ -37,7 +37,6 @@ use tracing_subscriber::{fmt, prelude::*, EnvFilter};
 
 mod administrative_boundary_load;
 mod administrative_boundary_postgis_publish;
-use foundation_publisher_collection::bronze_line_objects;
 use foundation_publisher_collection::bronze_object_members;
 use foundation_publisher_collection::bronze_object_storage;
 use foundation_publisher_silver::building_register_floor_silver_export;
@@ -49,8 +48,6 @@ mod building_register_unit_silver_export;
 mod command_line;
 mod complex_catalog_current;
 mod computed_current_lane;
-#[cfg(unix)]
-mod courtauction_go_kr_collect;
 mod courtauction_silver_load;
 mod data_go_kr_file_data_silver_load;
 mod dbase_table;
@@ -178,10 +175,6 @@ enum Command {
     AppendLegalDongCodeChanges,
     #[command(name = "intelligence-documents")]
     IntelligenceDocuments,
-    #[command(name = "collect-courtauction-go-kr")]
-    CollectCourtauctionGoKr,
-    #[command(name = "check-courtauction-go-kr-reach")]
-    CheckCourtauctionGoKrReach,
     #[command(name = "load-courtauction-go-kr-silver")]
     LoadCourtauctionGoKrSilver,
     #[command(name = "collect")]
@@ -567,18 +560,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
         Command::AppendLegalDongCodeChanges => Box::pin(legal_dong_pairing_load::append_changes()),
         Command::IntelligenceDocuments => Box::pin(intelligence_documents_load::run()),
         Command::LoadCourtauctionGoKrSilver => Box::pin(courtauction_silver_load::run()),
-        #[cfg(unix)]
-        Command::CollectCourtauctionGoKr => Box::pin(courtauction_go_kr_collect::run()),
-        #[cfg(not(unix))]
-        Command::CollectCourtauctionGoKr => Box::pin(async {
-            bail!("collect-courtauction-go-kr runs on the Linux host only (BoringSSL)")
-        }),
-        #[cfg(unix)]
-        Command::CheckCourtauctionGoKrReach => Box::pin(courtauction_go_kr_collect::reach::run()),
-        #[cfg(not(unix))]
-        Command::CheckCourtauctionGoKrReach => Box::pin(async {
-            bail!("check-courtauction-go-kr-reach runs on Linux only (BoringSSL)")
-        }),
         Command::Collect => Box::pin(collect::run::run()),
         Command::CollectPlan => Box::pin(collect::lane::plan()),
         Command::CollectFiles => Box::pin(collect::lane::files(None)),

@@ -376,9 +376,9 @@ def naming_problems(root, documents):
         f"{R2} industrial_complex_documents.index_object": r2["industrial_complex_documents"]["index_object"],
         f"{R2} industrial_complex_documents.index_history_dir": r2["industrial_complex_documents"]["index_history_dir"] + "/",
     }
-    for contract, path in (("datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json", ("media", "object_prefix")),
-                           ("datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json", ("sale_specifications", "object_prefix"))):
-        consumers[f"{contract} {'.'.join(path)}"] = at(read_json(root / "platforms/foundation-platform" / contract), path) + "/"
+    onbid = "datasets/sources/data-go-kr-onbid/data-go-kr-onbid.contract.json"
+    consumers[f"{onbid} media.object_prefix"] = (
+        read_json(root / "platforms/foundation-platform" / onbid)["media"]["object_prefix"] + "/")
     aws = aws_contract(root)
     for lane, entry in aws["collect"]["lanes"].items():
         for index, prefix in enumerate(entry.get("write_prefixes", [])):

@@ -684,23 +684,6 @@ fn complex_document_facts_command_is_explicit() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// The court auction list collector.
-#[test]
-fn courtauction_go_kr_collect_command_is_explicit() -> anyhow::Result<()> {
-    assert_eq!(
-        parse_command(["foundation-outbox-publisher", "collect-courtauction-go-kr"])?,
-        Command::CollectCourtauctionGoKr
-    );
-    assert_eq!(
-        parse_command([
-            "foundation-outbox-publisher",
-            "check-courtauction-go-kr-reach"
-        ])?,
-        Command::CheckCourtauctionGoKrReach
-    );
-    Ok(())
-}
-
 #[test]
 fn every_silver_refresh_lane_exports_through_a_publisher_command() -> anyhow::Result<()> {
     let exports = crate::remote_lakehouse_job::silver_refresh_export_commands()?;

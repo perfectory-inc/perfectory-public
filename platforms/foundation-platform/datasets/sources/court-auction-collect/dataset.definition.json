@@ -33,14 +33,15 @@
       "id": "silver-court-auction-item-detail",
       "type": "silver_table",
       "title": "법원경매 물건상세 읽은 기록",
-      "description": "물건상세를 읽을 때마다(실패 포함) 한 행을 쌓는다. 수집기가 다음 실행의 상세 목록을 이 표에서 계산한다.",
+      "description": "물건상세를 읽을 때마다(실패 포함) 한 행을 쌓는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
-      "catalog": "lakekeeper"
+      "catalog": "lakekeeper",
+      "load_record": true
     },
     {
       "id": "silver-court-auction-item-photo",
@@ -150,14 +151,15 @@
       "id": "silver-court-auction-case-document-fetch-attempt",
       "type": "silver_table",
       "title": "법원경매 사건 문서 읽은 기록",
-      "description": "사건상세·현황조사·감정평가 요청마다 한 행(실패 포함): 수집기가 다음 실행에 물어볼 사건을 이 표의 마지막 읽음으로 계산한다.",
+      "description": "사건상세·현황조사·감정평가 요청마다 한 행(실패 포함).",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
-      "catalog": "lakekeeper"
+      "catalog": "lakekeeper",
+      "load_record": true
     },
     {
       "id": "silver-court-auction-related-case",
@@ -254,20 +256,21 @@
       "id": "silver-court-auction-appraisal-report-fetch-attempt",
       "type": "silver_table",
       "title": "법원경매 감정평가서 읽은 기록",
-      "description": "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물어볼 감정평가서를 이 표와 감정평가서 표로 계산한다. 캡차는 기록만 하고 풀지 않는다.",
+      "description": "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패). 2026-12-02 뒤로는 묻지 않는다. 캡차는 기록만 하고 풀지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
         "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json"
       ],
-      "catalog": "lakekeeper"
+      "catalog": "lakekeeper",
+      "load_record": true
     },
     {
       "id": "silver-court-auction-sale-specification-fetch-attempt",
       "type": "silver_table",
       "title": "법원경매 매각물건명세서 읽은 기록",
-      "description": "매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물을 판을 이 표로 계산하므로 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 사람(점유자) 이름이 있지만 사장이 그것을 알고 공개로 정해 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다.",
+      "description": "매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패). 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 사람(점유자) 이름이 있지만 사장이 그것을 알고 공개로 정해 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -358,7 +361,7 @@
       "id": "silver-court-auction-dividend-property",
       "type": "silver_table",
       "title": "법원경매 배당요구종기공고 물건",
-      "description": "배당요구종기공고 사건의 물건 목록: 물건마다 주소·용도·등기 고유번호(14 자리). 사건마다 한 번 묻고, 수집기가 다음 실행에 이 표로 아직 읽지 않은 사건만 고른다.",
+      "description": "배당요구종기공고 사건의 물건 목록: 물건마다 주소·용도·등기 고유번호(14 자리). 사건마다 한 번 묻는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -375,7 +378,7 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
@@ -392,7 +395,7 @@
       "relation": "feeds",
       "status": "partial",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
@@ -409,7 +412,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
@@ -425,7 +428,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
@@ -436,22 +439,12 @@
       "description": "물건상세의 base64 사진을 풀어 공용 미디어 저장소에 내용 해시로 한 번만 담고, 사건의 사진 목록을 쌓는다."
     },
     {
-      "from": "silver-court-auction-item-detail",
-      "to": "source-courtauction-go-kr",
-      "relation": "schedules",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/detail.rs"
-      ],
-      "description": "수집기가 매 실행 이 표의 마지막 읽음으로 물어볼 물건상세를 계산한다(진행 중 목록 행과 맞춰, 한 번도 읽지 않은 것 먼저, 재수집 규칙이 부르는 것을 매각기일 순으로)."
-    },
-    {
       "from": "source-courtauction-go-kr",
       "to": "silver-court-auction-case",
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
@@ -467,7 +460,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
@@ -483,7 +476,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
@@ -499,7 +492,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
@@ -515,7 +508,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
@@ -531,7 +524,7 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
@@ -547,16 +540,16 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/codes.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/notices.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__common_code"
       ],
-      "description": "목록을 끝까지 읽은 실행이 공통코드를 한 번 묻고(계약 common_codes 의 묶음 전부를 한 요청으로), 이름이 바뀐 코드를 쌓는다."
+      "description": "목록을 끝까지 읽은 실행이 공통코드를 한 번 묻고(courtauction-go-kr.contract.json common_codes 의 묶음 전부를 한 요청으로), 이름이 바뀐 코드를 쌓는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -564,18 +557,18 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__case_detail",
         "courtauctiongokr__case_survey",
         "courtauctiongokr__case_appraisal"
       ],
-      "description": "사건상세·현황조사·감정평가 요청마다 한 행(실패 포함): 수집기가 다음 실행에 물어볼 사건을 이 표의 마지막 읽음으로 계산한다."
+      "description": "사건상세·현황조사·감정평가 요청마다 한 행(실패 포함)."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -583,11 +576,11 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__case_detail"
@@ -600,11 +593,11 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__case_detail"
@@ -617,11 +610,11 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__case_detail"
@@ -634,11 +627,11 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/notices.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/notices.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__sale_notice"
@@ -651,11 +644,11 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/dividends.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/notices.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__dividend_notice"
@@ -668,16 +661,16 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/dividends.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/notices.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__dividend_notice"
       ],
-      "description": "배당요구종기공고 사건의 물건 목록: 물건마다 주소·용도·등기 고유번호(14 자리). 사건마다 한 번 묻고, 수집기가 다음 실행에 이 표로 아직 읽지 않은 사건만 고른다."
+      "description": "배당요구종기공고 사건의 물건 목록: 물건마다 주소·용도·등기 고유번호(14 자리). 사건마다 한 번 묻는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -685,11 +678,11 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/notices.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/notices.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__sale_notice"
@@ -702,11 +695,11 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__case_filing"
@@ -719,11 +712,11 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__case_filing"
@@ -736,11 +729,11 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__case_survey"
@@ -753,11 +746,11 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__case_survey"
@@ -770,11 +763,11 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__case_survey_report"
@@ -787,11 +780,11 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__case_appraisal"
@@ -804,11 +797,10 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/reports.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__appraisal_report"
@@ -821,16 +813,15 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/reports.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__appraisal_report"
       ],
-      "description": "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물어볼 감정평가서를 이 표와 감정평가서 표로 계산한다. 캡차는 기록만 하고 풀지 않는다."
+      "description": "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패). 2026-12-02 뒤로는 묻지 않는다. 캡차는 기록만 하고 풀지 않는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -838,76 +829,36 @@
       "relation": "feeds",
       "status": "implemented",
       "via": [
-        "collect-courtauction-go-kr",
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
         "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/specs.rs"
+        "platforms/foundation-platform/crates/collect/src/sources/court_auction/specifications.rs"
       ],
       "source_slugs": [
         "courtauctiongokr__sale_specification"
       ],
-      "description": "매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패): 수집기가 다음 실행에 물을 판을 이 표로 계산하므로 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 사람(점유자) 이름이 있지만 사장이 그것을 알고 공개로 정해 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다."
-    },
-    {
-      "from": "silver-court-auction-case-document-fetch-attempt",
-      "to": "source-courtauction-go-kr",
-      "relation": "schedules",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/cases.rs"
-      ],
-      "description": "수집기가 매 실행 이 표의 마지막 읽음으로 물어볼 사건을 계산한다(진행 중 목록의 사건과 맞춰, 한 번도 읽지 않은 것 먼저, 재수집 규칙이 부르는 것을 매각기일 순으로)."
-    },
-    {
-      "from": "silver-court-auction-appraisal",
-      "to": "source-courtauction-go-kr",
-      "relation": "schedules",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/reports.rs"
-      ],
-      "description": "수집기가 매 실행 감정평가 회차 표에서 저장된 감정평가서와 최근 없음(gone)을 빼고 물어볼 감정평가서를 계산한다(작성일 최신 먼저, 실행당 상한)."
-    },
-    {
-      "from": "silver-court-auction-appraisal-report",
-      "to": "source-courtauction-go-kr",
-      "relation": "schedules",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/reports.rs"
-      ],
-      "description": "수집기가 매 실행 감정평가 회차 표에서 저장된 감정평가서와 최근 없음(gone)을 빼고 물어볼 감정평가서를 계산한다(작성일 최신 먼저, 실행당 상한)."
-    },
-    {
-      "from": "silver-court-auction-appraisal-report-fetch-attempt",
-      "to": "source-courtauction-go-kr",
-      "relation": "schedules",
-      "status": "implemented",
-      "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/reports.rs"
-      ],
-      "description": "수집기가 매 실행 감정평가 회차 표에서 저장된 감정평가서와 최근 없음(gone)을 빼고 물어볼 감정평가서를 계산한다(작성일 최신 먼저, 실행당 상한)."
+      "description": "매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패). 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 사람(점유자) 이름이 있지만 사장이 그것을 알고 공개로 정해 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다."
     },
     {
       "from": "silver-court-auction-sale-specification-fetch-attempt",
-      "to": "source-courtauction-go-kr",
-      "relation": "schedules",
-      "status": "implemented",
+      "to": "gold-parcel-court-auction",
+      "relation": "feeds",
+      "status": "planned",
       "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/specs.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
-      "description": "수집기가 매 실행 그 실행에 읽은 물건상세가 내놓은 명세서 판 가운데 사이트 화면이 여는 것(실물·매각기일 7 일 전부터)에서 이 표가 저장 또는 없음으로 적은 판을 빼고 물을 판을 계산한다(여는 날 이른 것 먼저, 실행당 상한)."
+      "description": "매각물건명세서 PDF 의 색인. 필지별 경매 자료는 아직 읽지 않는다."
     },
     {
       "from": "silver-court-auction-dividend-property",
-      "to": "source-courtauction-go-kr",
-      "relation": "schedules",
-      "status": "implemented",
+      "to": "gold-parcel-court-auction",
+      "relation": "feeds",
+      "status": "planned",
       "via": [
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_go_kr_collect/dividends.rs"
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
-      "description": "수집기가 매 실행 배당요구종기공고 목록의 사건 가운데 이 표에 아직 없는 사건만 물건 목록을 묻는다(사건마다 한 번)."
+      "description": "배당요구종기공고 물건의 등기 고유번호. 필지별 경매 자료는 아직 읽지 않는다."
     }
   ],
   "asset_checks": [
@@ -1421,13 +1372,12 @@
       "id": "court_auction_collect",
       "dagster_group": "collect",
       "started_by": "schedule",
-      "description": "법원경매정보 list searches (the AWS lane's collect-courtauction-go-kr): every combination the contract gives the item search and the sale-result search, every page, asked as a browser on a pool of sessions at the adaptive pace of the contract (courtauction-go-kr.contract.json collection.session and collection.pace). A block (the site's ipcheck=false, a redirect, HTML where JSON belongs) is not a refusal: the blocked session is renewed after the contract's wait and the page asked again, with no bound and no person to clear anything. Any hour. When the list pass was not cut short, the same run asks the due 물건상세 on the same pool at the goods_detail pace, stores each photo once in the shared media store and, after the run's Bronze lands, makes their display ladders within the contract's budget, whose seconds the detail asking leaves free inside the run's time budget. The run's time budget is its only early end; a run that got no answer at all fails. Hands nothing on: court_auction_silver finds what it owes in R2. No Spark.",
+      "description": "법원경매정보 (courtauction.go.kr), asked as its own screens ask it (datasets/sources/courtauction-go-kr/source.yaml), on a pool of browser sessions at a pace that follows the answers. One run asks the item search and the sale-result search whole, the common codes, the sale notices and the dividend notices; then the 물건상세 that are due, the 매각물건명세서 they offer and the case documents that are due. What is due is told from the lines Bronze holds (collect.seen), never from a table a load makes of them. A property that left the list is asked until the result of its last sale came, and its case until it is closed. A block (the site's ipcheck=false, a redirect, HTML where JSON belongs) renews the session after a wait and the page is asked again; a CAPTCHA or a login page is neither solved nor passed. The time budget is the run's only early end; a run that got no answer at all fails. Photos and PDFs are stored once in the shared media store. Hands nothing on: court_auction_silver finds what it owes in R2.",
       "pipeline_graph_edges": [
         "source-courtauction-go-kr-to-silver-court-auction-item",
         "source-courtauction-go-kr-to-silver-court-auction-sale-result",
         "source-courtauction-go-kr-to-silver-court-auction-item-detail",
         "source-courtauction-go-kr-to-silver-court-auction-item-photo",
-        "silver-court-auction-item-detail-to-source-courtauction-go-kr",
         "source-courtauction-go-kr-to-silver-court-auction-code",
         "source-courtauction-go-kr-to-silver-court-auction-case-document-fetch-attempt",
         "source-courtauction-go-kr-to-silver-court-auction-related-case",
@@ -1436,22 +1386,16 @@
         "source-courtauction-go-kr-to-silver-court-auction-survey",
         "source-courtauction-go-kr-to-silver-court-auction-survey-property",
         "source-courtauction-go-kr-to-silver-court-auction-appraisal",
-        "silver-court-auction-case-document-fetch-attempt-to-source-courtauction-go-kr",
         "source-courtauction-go-kr-to-silver-court-auction-appraisal-report",
         "source-courtauction-go-kr-to-silver-court-auction-appraisal-report-fetch-attempt",
-        "silver-court-auction-appraisal-to-source-courtauction-go-kr",
-        "silver-court-auction-appraisal-report-to-source-courtauction-go-kr",
-        "silver-court-auction-appraisal-report-fetch-attempt-to-source-courtauction-go-kr",
         "source-courtauction-go-kr-to-silver-court-auction-sale-specification-fetch-attempt",
-        "silver-court-auction-sale-specification-fetch-attempt-to-source-courtauction-go-kr",
         "source-courtauction-go-kr-to-silver-court-auction-case-filing",
         "source-courtauction-go-kr-to-silver-court-auction-case-delivery",
         "source-courtauction-go-kr-to-silver-court-auction-survey-tenant",
         "source-courtauction-go-kr-to-silver-court-auction-sale-notice",
         "source-courtauction-go-kr-to-silver-court-auction-sale-notice-item",
         "source-courtauction-go-kr-to-silver-court-auction-dividend-notice",
-        "source-courtauction-go-kr-to-silver-court-auction-dividend-property",
-        "silver-court-auction-dividend-property-to-source-courtauction-go-kr"
+        "source-courtauction-go-kr-to-silver-court-auction-dividend-property"
       ],
       "expected_outcome": {
         "changes_within_hours": 54,

@@ -19,6 +19,7 @@ test-fixtures = []
 [dependencies]
 anyhow = { workspace = true }
 async-trait = { workspace = true }
+base64 = { workspace = true }
 bytes = { workspace = true }
 calamine = { workspace = true }
 chrono = { workspace = true }
@@ -50,6 +51,10 @@ tracing = { workspace = true }
 uuid = { workspace = true, features = ["v4", "v5", "v7"] }
 zip = { workspace = true }
 foundation-workspace-hack.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+# The browser sessions of 법원경매 build on Linux only: BoringSSL needs NASM on Windows.
+collection-infrastructure = { workspace = true, features = ["court-auction-browser"] }
 
 [dev-dependencies]
 foundation-disposable-database = { workspace = true }

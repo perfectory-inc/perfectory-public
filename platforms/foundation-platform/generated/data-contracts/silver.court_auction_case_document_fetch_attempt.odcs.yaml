@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "사건상세·현황조사·감정평가 요청마다 한 행(실패 포함): 수집기가 다음 실행에 물어볼 사건을 이 표의 마지막 읽음으로 계산한다."
+  purpose: "사건상세·현황조사·감정평가 요청마다 한 행(실패 포함)."
 team:
   name: "foundation-platform"
 servers:
