@@ -14,6 +14,8 @@ const PNU = "9999900101100120003";
 const LOT = "9999900101100130000";
 /** The land of a building on the address and on another parcel; none unless a test says so. */
 let sites: object[] = [];
+/** The path that answers nothing; none unless a test says so. */
+let unread: string | undefined;
 const lot = (pnu: string, role: string, area_m2: number | null, state = "live") => ({
   pnu,
   place_id: `p_${pnu.slice(11, 15)}`,
@@ -23,6 +25,10 @@ const lot = (pnu: string, role: string, area_m2: number | null, state = "live") 
 });
 const answers: [string, unknown][] = [
   ["/v1/places:lookup", { place_id: "p_0012" }],
+  [
+    "/v1/regions:lookup",
+    { found: [{ asked: "9999900101", region: { full_name: "가상도 가상시 가상동" } }] },
+  ],
   [
     "/v1/search",
     {
@@ -42,7 +48,6 @@ const answers: [string, unknown][] = [
     {
       schema_version: "1",
       pnu: PNU,
-      legal_dong: { name: "가상도 가상시 가상동" },
       characteristics: { area_m2: 330.5, land_category: "공장용지" },
     },
   ],
@@ -150,7 +155,7 @@ async function choose(
     if (url.includes("/building-sites")) {
       return Response.json({ pnu: PNU, place_id: "p_0012", area_m2: 330.5, sites });
     }
-    const found = answers.find(([path]) => url.includes(path));
+    const found = answers.find(([path]) => url.includes(path) && path !== unread);
     return found ? Response.json(found[1]) : new Response(null, { status: 404 });
   });
   render(
@@ -179,6 +184,7 @@ const keys = () => spaces()?.map((space) => space.building_register_key);
 afterEach(() => {
   vi.unstubAllGlobals();
   sites = [];
+  unread = undefined;
 });
 
 /** A line of facts, each in its own element so that none is broken. */
@@ -198,6 +204,12 @@ describe("PlacesField", () => {
     fireEvent.click(screen.getByRole("button", { name: "가상도 가상시 가상동 12-3 빼기" }));
     await waitFor(() => expect(screen.queryByRole("list", { name: "고른 주소" })).toBeNull());
     expect(document.activeElement).toBe(search);
+  });
+
+  it("names the dong of a parcel that has no document yet", async () => {
+    unread = "/v1/parcels/by-pnu/";
+    await choose(factory);
+    expect(await screen.findByText("가상도 가상시 가상동 12-3")).toBeDefined();
   });
 
   it("counts the other parcels its building stands on, and leaves one out and puts it back", async () => {

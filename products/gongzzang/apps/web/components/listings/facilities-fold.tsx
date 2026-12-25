@@ -7,7 +7,7 @@ import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 import { FacilityFields } from "@/components/listings/facility-fields";
 import { parcelBuildingsQuery, useBuildingWords } from "@/features/parcel";
-import { parcelAddress, parcelQuery } from "@/lib/api/parcels";
+import { dongQuery, parcelAddress } from "@/lib/api/parcels";
 import { FIELDS, facilitiesOf, type Options, withFacilities } from "@/lib/listings/facilities";
 import { useOfferedParts } from "@/lib/listings/offered";
 import {
@@ -41,9 +41,9 @@ export function FoldLine({
 /** A parcel's address, in a line of its own; nothing until it is read. */
 export function PlaceName({ pnu }: { pnu: string }): React.ReactElement | null {
   const mountain = useTranslations("panels.parcel.summary")("mountain");
-  const dong = useQuery(parcelQuery(pnu)).data?.legal_dong;
+  const dong = useQuery(dongQuery(pnu)).data;
   return dong ? (
-    <p className="text-body-sm text-muted">{parcelAddress(pnu, dong.name, mountain)}</p>
+    <p className="text-body-sm text-muted">{parcelAddress(pnu, dong, mountain)}</p>
   ) : null;
 }
 
