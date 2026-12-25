@@ -27,3 +27,23 @@ reason = "chrono: 취약점이 아니라 '관리 중단' 권고이고 모든 판
 id = "CVE-2026-137940"
 effectiveUntil = 2027-01-31
 reason = "pillow: ImageMath 의 정수 나눗셈·나머지가 INT32_MIN / -1 에서 프로세스를 죽인다. 고친 판이 아직 없다(2026-12-22 최신 13.0.0 도 해당, 수정 python-pillow/Pillow#10641 은 11-27 병합, 릴리스 전). 문서 글자 뽑기(jobs/document_text)만 pdfplumber 0.11.10 을 거쳐 들이고, 그 코드도 우리 코드도 ImageMath 를 부르지 않는다(pdfplumber 는 Image·ImageDraw 만). 고친 판이 나오면 올리고 지운다."
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4403"
+effectiveUntil = 2027-01-31
+reason = "orjson: 모든 판이 해당하고 고친 판이 아직 없다(2026-12-26 최신 3.13.0). RAON 작업자의 scrapling 0.4.11 이 끌어온다. 작업자는 scrapling 의 DynamicSession 만 쓰고 그 길은 orjson 을 부르지 않는다(orjson 의 loads·dumps 를 막아 놓고 화면 열기와 내려받기가 되는 것을 확인). scrapling 0.5 는 orjson 을 뺐지만 DynamicSession 도 없앴다. 고친 판이 나오거나 0.5 로 옮기면 지운다."
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4404"
+effectiveUntil = 2027-01-31
+reason = "orjson: PYSEC-2026-4403 과 같은 까닭이고 같은 날 지운다."
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4405"
+effectiveUntil = 2027-01-31
+reason = "orjson: PYSEC-2026-4403 과 같은 까닭이고 같은 날 지운다."
+
+[[IgnoredVulns]]
+id = "PYSEC-2026-4406"
+effectiveUntil = 2027-01-31
+reason = "orjson: PYSEC-2026-4403 과 같은 까닭이고 같은 날 지운다."
