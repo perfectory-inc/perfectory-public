@@ -589,23 +589,25 @@ async fn found(
     // The words are sealed, so each is opened to look in it: the newest first, until there are enough.
     while !words.is_empty() && numbers.len() <= most {
         let mut reads = state.pool.acquire().await?;
-        let page =
+        let mut page =
             store::words_before(&mut reads, conversation_id, before, SEARCHED_AT_ONCE).await?;
         drop(reads);
         let Some(oldest) = page.last() else { break };
         before = Some(oldest.number);
-        let ids: Vec<_> = page
-            .iter()
-            .map(|said| (said.number, said.message_id))
-            .collect();
         let sealed = page
-            .into_iter()
-            .map(|said| (said.key_member_id, said.message_id, said.words))
+            .iter_mut()
+            .map(|said| {
+                (
+                    said.key_member_id,
+                    said.message_id,
+                    std::mem::take(&mut said.words),
+                )
+            })
             .collect();
         let told = opened(vault, sealed).await?;
-        numbers.extend(ids.into_iter().filter_map(|(number, id)| {
-            let holds = told.get(&id)?.to_lowercase().contains(&words);
-            holds.then_some(number)
+        numbers.extend(page.iter().filter_map(|said| {
+            let holds = told.get(&said.message_id)?.to_lowercase().contains(&words);
+            holds.then_some(said.number)
         }));
     }
     let more = numbers.len() > most;
