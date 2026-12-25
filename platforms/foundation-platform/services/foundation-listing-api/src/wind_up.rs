@@ -73,7 +73,7 @@ pub async fn wind_up(
         "SELECT e.listing_id FROM listing.entrusted e JOIN listing.listing l USING (listing_id) \
            LEFT JOIN member.organization_ending o ON o.organization_id = e.organization_id \
           WHERE (l.publication = 'published' OR (e.from_version IS NOT NULL AND l.closed_reason = 'withdrawn')) \
-            AND (EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = e.listing_id) \
+            AND (l.contract_ends_on < listing.today() \
                  OR (e.from_version IS NOT NULL AND (o.closed OR o.empty_since < now() - make_interval(days => $1)))) \
           ORDER BY e.listing_id",
     )

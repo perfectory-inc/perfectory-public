@@ -353,8 +353,8 @@ pub fn select_own(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
          v.body #> '{parcels,0,pnu}' IS DISTINCT FROM l.body #> '{parcels,0,pnu}' AS moves, ",
     )
     .push(PLACED)
-    .push(", rejection.reason AS rejection_reason, rejection.to_mend, CASE WHEN l.publication = 'published' AND EXISTS \
-           (SELECT FROM listing.contract_over c WHERE c.listing_id = l.listing_id) THEN 'contract_over' WHEN NOT (")
+    .push(", rejection.reason AS rejection_reason, rejection.to_mend, CASE WHEN l.publication = 'published' \
+           AND l.contract_ends_on < listing.today() THEN 'contract_over' WHEN NOT (")
     .push(visible::LISTED_BY_SOMEONE)
     .push(") THEN ")
     .push(HIDDEN)

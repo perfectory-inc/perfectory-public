@@ -376,6 +376,7 @@ pub async fn commit_in(
         // The point and today's number are its first place's, and the values its land's: of another they are read again.
         "UPDATE listing.listing SET version = $2, publication = $3, revision = $4, published_version = $5, \
              revision_version = $6, closed_reason = $7, organization_id = $8, organization_kind = $9, \
+             contract_ends_on = CASE WHEN organization_id IS NOT DISTINCT FROM $8 THEN contract_ends_on END, \
              owner_member_id = $10, visibility = $11, place_id = $12, pnu = CASE WHEN $20 THEN pnu ELSE $13 END, unresolved_reason = $14, \
              filterable = $15, body = $16, published_at = $17, updated_at = $18, \
              idempotency_key = coalesce(idempotency_key, $19), co_brokerage = $21, \

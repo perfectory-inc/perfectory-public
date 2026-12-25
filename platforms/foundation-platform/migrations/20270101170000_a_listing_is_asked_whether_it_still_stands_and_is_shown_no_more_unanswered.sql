@@ -1,9 +1,5 @@
 -- Whether a listing is offered still: its lister is asked, and one nobody answers for is shown no more until they do.
 
--- The day it is, where the listings are: what ends or begins with a day is read against this alone.
-CREATE FUNCTION listing.today() RETURNS date LANGUAGE sql STABLE PARALLEL SAFE
-    RETURN (now() AT TIME ZONE 'Asia/Seoul')::date;
-
 -- Of a published listing: the day its lister is asked next, since when a question waits for an answer, and the last day
 -- it is shown without one. What starts them anew is written with the version or the answer that does
 -- (store::commit_in, validity). No state: hidden is read against the day. No index: the daily run writes many.
@@ -36,9 +32,6 @@ SELECT n.listing_id, n.said, n.said_at, n.written_tx, l.organization_id, l.organ
        l.body->>'category' AS category, listing.address_end(l.address) AS address
   FROM listing.validity_notice n JOIN listing.listing l USING (listing_id);
 
-CREATE OR REPLACE VIEW listing.contract_over AS
-SELECT listing_id, from_version FROM listing.entrusted WHERE ends_on < listing.today();
-
 -- What the buyers the brokerage's agent spoke with, and who asked or said so within a month, look for; not who they are.
 -- An owner is told whether one would have their listing.
 CREATE VIEW member.buyer_wants AS
@@ -66,6 +59,7 @@ SELECT l.listing_id,
        (SELECT count(*) FROM listing.listing n
          WHERE n.body->'parcels' @> jsonb_build_array(jsonb_build_object('place_id', l.place_id))
            AND n.listing_id <> l.listing_id AND n.publication = 'published'
+           AND (n.contract_ends_on IS NULL OR n.contract_ends_on >= listing.today())
            AND (n.lapses_on IS NULL OR n.lapses_on >= listing.today())
            AND (n.visibility = 'public' OR n.organization_id = b.organization_id OR n.co_brokerage
                 OR (n.organization_kind = 'business' AND n.visibility = 'verified_business'))
@@ -79,7 +73,7 @@ SELECT l.listing_id,
  WHERE l.publication = 'published'
    AND (l.organization_id = b.organization_id
         OR ((l.organization_kind = 'business' OR l.co_brokerage) AND l.visibility IN ('public', 'verified_business')))
-   AND NOT EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = l.listing_id)
+   AND (l.contract_ends_on IS NULL OR l.contract_ends_on >= listing.today())
    AND (l.lapses_on IS NULL OR l.lapses_on >= listing.today());
 
 CREATE OR REPLACE VIEW listing.contactable AS
@@ -97,7 +91,7 @@ SELECT l.listing_id, m.member_id, l.organization_id AS holder_organization_id,
                     WHERE h.organization_id = l.organization_id AND h.member_id = m.member_id)
         OR (l.organization_id IS NULL AND l.owner_member_id = m.member_id)
         OR EXISTS (SELECT FROM member.shown_listing s WHERE s.listing_id = l.listing_id AND s.member_id = m.member_id))
-   AND NOT EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = l.listing_id)
+   AND (l.contract_ends_on IS NULL OR l.contract_ends_on >= listing.today())
    AND (l.lapses_on IS NULL OR l.lapses_on >= listing.today());
 
 CREATE OR REPLACE VIEW listing.spoken_of AS
@@ -105,5 +99,5 @@ SELECT listing_id, filterable->>'category' AS category, address, publication = '
        -- The edge serves the photos of a public listing alone.
        CASE WHEN publication = 'published' AND NOT over AND visibility = 'public' THEN body #>> '{photos,0}' END AS photo
   FROM listing.listing l
- CROSS JOIN LATERAL (SELECT EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = l.listing_id)
+ CROSS JOIN LATERAL (SELECT coalesce(l.contract_ends_on < listing.today(), false)
                               OR coalesce(l.lapses_on < listing.today(), false) AS over) contract;

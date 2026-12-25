@@ -1,6 +1,10 @@
 -- An owner's listing passes to the platform's brokerage when they sign a contract with it, and comes back when that ends.
 -- Whose it is, is the listing's own (organization_id, owner_member_id); under which contract, is written here.
 
+-- The day it is, where the listings are: what ends or begins with a day is read against this alone.
+CREATE FUNCTION listing.today() RETURNS date LANGUAGE sql STABLE PARALLEL SAFE
+    RETURN (now() AT TIME ZONE 'Asia/Seoul')::date;
+
 -- A contract as its agent wrote it down: only added to. Written again (a longer one), the newest holds.
 CREATE TABLE listing.entrustment (
     listing_id uuid NOT NULL,
@@ -31,10 +35,10 @@ SELECT e.listing_id, e.version, e.from_version, e.request_id, e.starts_on, e.end
   JOIN listing.listing l ON l.listing_id = e.listing_id AND l.organization_id = v.organization_id
  WHERE NOT EXISTS (SELECT FROM listing.entrustment later WHERE later.listing_id = e.listing_id AND later.version > e.version);
 
--- The listings the brokerage has and may show no more: the contract's last day is past, and the daily run did not give
--- them back yet.
-CREATE VIEW listing.contract_over AS
-SELECT listing_id, from_version FROM listing.entrusted WHERE ends_on < (now() AT TIME ZONE 'Asia/Seoul')::date;
+-- The last day the brokerage may show the listing, its contract's; null of one under none. Past it the listing is shown
+-- no more until the daily run gives it back. On the row, for every question about what is out asks it: contracts that
+-- ended long ago are not read again. Written with the contract, and gone once another has the listing (store::commit_in).
+ALTER TABLE listing.listing ADD COLUMN contract_ends_on date;
 
 -- Who had a listing before the brokerage has it, and reads what it does with it: who answered for it, while they are of
 -- their business, and its representatives. They change nothing: visible::held_by has no part of this.
@@ -93,7 +97,7 @@ SELECT l.listing_id,
  WHERE l.publication = 'published'
    AND (l.organization_id = b.organization_id
         OR (l.organization_kind = 'business' AND l.visibility IN ('public', 'verified_business')))
-   AND NOT EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = l.listing_id);
+   AND (l.contract_ends_on IS NULL OR l.contract_ends_on >= listing.today());
 
 CREATE OR REPLACE VIEW listing.contactable AS
 SELECT l.listing_id, m.member_id, l.organization_id AS holder_organization_id,
@@ -110,14 +114,14 @@ SELECT l.listing_id, m.member_id, l.organization_id AS holder_organization_id,
                     WHERE h.organization_id = l.organization_id AND h.member_id = m.member_id)
         OR (l.organization_id IS NULL AND l.owner_member_id = m.member_id)
         OR EXISTS (SELECT FROM member.shown_listing s WHERE s.listing_id = l.listing_id AND s.member_id = m.member_id))
-   AND NOT EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = l.listing_id);
+   AND (l.contract_ends_on IS NULL OR l.contract_ends_on >= listing.today());
 
 CREATE OR REPLACE VIEW listing.spoken_of AS
 SELECT listing_id, filterable->>'category' AS category, address, publication = 'published' AND NOT over AS published,
        -- The edge serves the photos of a public listing alone.
        CASE WHEN publication = 'published' AND NOT over AND visibility = 'public' THEN body #>> '{photos,0}' END AS photo
   FROM listing.listing l
- CROSS JOIN LATERAL (SELECT EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = l.listing_id) AS over) contract;
+ CROSS JOIN LATERAL (SELECT coalesce(l.contract_ends_on < listing.today(), false) AS over) contract;
 
 -- The version a listing is at too: its agent names it to write a contract down.
 CREATE OR REPLACE VIEW listing.listing_of AS
@@ -169,11 +173,11 @@ BEGIN
            AND prior.contract = NEW.contract AND prior.published_at IS NOT DISTINCT FROM NEW.published_at
            AND CASE WHEN was.version IS NULL
                     THEN now.publication = 'published'
-                         AND EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = e.listing_id)
+                         AND now.contract_ends_on < listing.today()
                          AND (NEW.publication, NEW.revision, NEW.closed_reason) = ('closed', 'none', 'withdrawn')
                          AND NEW.organization_id = prior.organization_id AND NEW.organization_kind = prior.organization_kind
                          AND NEW.owner_member_id IS NOT DISTINCT FROM prior.owner_member_id AND NEW.body = now.body
-                    ELSE (EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = e.listing_id)
+                    ELSE (now.contract_ends_on < listing.today()
                           OR EXISTS (SELECT FROM member.organization_ending o
                                       WHERE o.organization_id = e.organization_id AND (o.closed OR o.empty_since IS NOT NULL)))
                          AND CASE now.publication
