@@ -1,5 +1,5 @@
 //! The routes of the agents' conversations: every one the brokerage that takes requests holds, about a member's request
-//! or about a listing of its own.
+//! or about a listing of its own, and those it began for a buyer with who lists a listing themselves.
 //!
 //! A `deal_staff` role reads and only a `deal_agents` role writes, as of the requests. Every answer that shows a person's
 //! words is on record.
@@ -15,14 +15,19 @@ use utoipa::IntoParams;
 use uuid::Uuid;
 
 use super::{
-    all_shown,
-    http::{at, mark, place},
-    read, send,
+    all_shown, as_written,
+    http::{at, mark, place, NewConversation, StartedConversation},
+    read, sealed, send,
     store::{self, Listed},
-    Conversation, ConversationMessage, ConversationMessages, MessagesQuery, NewMessage, ReadUpTo,
-    Reader,
+    words, write, Conversation, ConversationMessage, ConversationMessages, MessagesQuery,
+    NewMessage, ReadUpTo, Reader, Side,
 };
-use crate::{deal::http::key, staff::looked, Answer, AppState};
+use crate::{
+    deal::{self, http::key, seller::entrusted},
+    refusal::Reason,
+    staff::looked,
+    Answer, AppState,
+};
 
 /// 어떤 대화들을 볼까.
 #[derive(Clone, Copy, Debug, Deserialize, IntoParams)]
@@ -151,6 +156,54 @@ pub(crate) async fn say(
     Ok(Json(
         send(&state, writer, conversation_id, key(&headers)?, &new.text).await?,
     ))
+}
+
+/// 직거래 매물을 올린 사람에게 매수자를 대신해 연락한다. 회원이 중개를 맡긴 매물만 되고, 이미 나누던 대화가 있으면 거기에 쓴다. 올린 사람에게는 중개법인의 이름만 보이고, 매수자에게는 이 대화가 보이지 않는다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/deal-requests/{request_id}/seller-conversation",
+    operation_id = "staffStartSellerConversation",
+    params(
+        ("request_id" = Uuid, Path, description = "의뢰."),
+        ("Idempotency-Key" = Uuid, Header, description = "화면이 글마다 만든 UUID. 같은 값으로 다시 보내면 처음 쓴 글이 온다."),
+    ),
+    request_body = NewConversation,
+    responses(
+        (status = 200, description = "보냈다.", body = StartedConversation),
+        (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
+        (status = 403, description = "회원이 아직 다시 동의하지 않았다(`consent_required`)."),
+        (status = 404, description = "그런 의뢰가 없다."),
+        (status = 409, description = "끝난 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 나누던 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
+        (status = 422, description = "글이 비었거나 5000자가 넘는다(`message_invalid`)."),
+    )
+)]
+pub(crate) async fn start_with_seller(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+    Path(request_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(new): Json<NewConversation>,
+) -> Answer<Json<StartedConversation>> {
+    let idempotency_key = key(&headers)?;
+    let text = words(&new.text)?;
+    let mut reads = state.pool.acquire().await?;
+    let buyer_id = deal::store::one(&mut reads, request_id)
+        .await?
+        .ok_or(Reason::NoSuchDeal)?
+        .member_id;
+    drop(reads);
+    // Sealing asks S3 and KMS, so it is done before the transaction.
+    let sealed = sealed(&state, buyer_id, text).await?;
+    let mut tx = state.pool.begin().await?;
+    entrusted(&mut tx, request_id, new.listing_id).await?;
+    let conversation_id = store::begin_for_buyer(&mut tx, request_id, new.listing_id).await?;
+    let writer = Reader::Staff(&caller.staff_id);
+    let number = write(&mut tx, writer, conversation_id, &sealed, idempotency_key).await?;
+    tx.commit().await?;
+    Ok(Json(StartedConversation {
+        conversation_id,
+        message: as_written(&state, conversation_id, Side::Seeker, number, text).await?,
+    }))
 }
 
 /// 여기까지 읽었다.

@@ -45,10 +45,16 @@ pub fn note(said: Option<&str>) -> Result<Option<&str>, Reason> {
     }
 }
 
-/// Whether a listing of `handled_by` takes the answer `said`: no agent shows one its owner lists themselves.
+/// Whether a member may answer `said` of a listing of `handled_by`: no agent shows one its owner lists themselves, that one
+/// alone is left to the brokerage, and that they wrote to its owner is not theirs to say.
 #[must_use]
 pub const fn takes(handled_by: HandledBy, said: Said) -> bool {
-    !matches!((handled_by, said), (HandledBy::Direct, Said::Visit))
+    match said {
+        Said::Visit => matches!(handled_by, HandledBy::PlatformBrokerage),
+        Said::Broker => matches!(handled_by, HandledBy::Direct),
+        Said::Direct => false,
+        Said::Known | Said::No => true,
+    }
 }
 
 #[cfg(test)]
@@ -91,9 +97,12 @@ mod tests {
     }
 
     #[test]
-    fn no_visit_is_promised_to_an_owners_own_listing() {
+    fn an_owners_own_listing_is_left_to_the_brokerage_and_not_visited() {
         assert!(!takes(HandledBy::Direct, Said::Visit));
         assert!(takes(HandledBy::Direct, Said::No));
         assert!(takes(HandledBy::PlatformBrokerage, Said::Visit));
+        assert!(takes(HandledBy::Direct, Said::Broker));
+        assert!(!takes(HandledBy::PlatformBrokerage, Said::Broker));
+        assert!(!takes(HandledBy::Direct, Said::Direct));
     }
 }
