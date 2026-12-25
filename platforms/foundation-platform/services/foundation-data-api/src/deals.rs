@@ -47,6 +47,8 @@ pub struct DealsParams {
     pub legal_dong_code: Option<String>,
     /// The year whose contracts `deals` lists; without it, the newest ones.
     pub year: Option<i32>,
+    /// The zoning `years` and `deals` are of; without it, every one. `zones` is of every one either way.
+    pub zone: Option<ZoneGroup>,
 }
 
 /// What was sold.
@@ -87,11 +89,13 @@ pub struct DealsResponse {
     /// The complexes are in more than `regions`: the official words name another town, or a part of theirs, and no 법정동
     /// of it. False with no `regions`.
     pub regions_partial: bool,
-    /// By year, the oldest first; a year without a deal is left out, and the last is still going on.
+    /// By year, the oldest first; a year without a deal is left out, and the last is still going on. Of `zone` alone when
+    /// asked for.
     pub years: Vec<YearDeals>,
-    /// The last three years by the land's zoning.
+    /// The last three years by the land's zoning, whichever `zone` is asked for.
     pub zones: ZoneDeals,
-    /// The deals of the year asked for, at most 1,000, or the newest 20: the newest first.
+    /// The deals of the year asked for, at most 1,000, or the newest 20: the newest first. Of `zone` alone when asked
+    /// for.
     pub deals: Vec<Deal>,
 }
 
@@ -140,7 +144,7 @@ pub struct ZoneGroupDeals {
 }
 
 /// The zonings that are priced alike, as one.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, ToSchema)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ZoneGroup {
     /// 전용공업, 일반공업, 준공업.
@@ -173,7 +177,15 @@ impl ZoneGroup {
         (Self::Commercial, &["상업"]),
     ];
 
-    /// The place of a deal's group in [`Self::WORDS`], as SQL over its `land_use`; past the last for [`Self::Other`].
+    /// Its place in [`Self::WORDS`]; past the last for [`Self::Other`].
+    fn place(self) -> usize {
+        let mut groups = Self::WORDS.iter();
+        groups
+            .position(|(zone, _)| *zone == self)
+            .unwrap_or(Self::WORDS.len())
+    }
+
+    /// The [`Self::place`] of a deal's group, as SQL over its `land_use`.
     fn sql() -> String {
         let of_group = Self::WORDS.iter().enumerate().map(|(at, (_, words))| {
             let has = words
@@ -243,7 +255,7 @@ pub async fn deals(
 ) -> Result<Json<DealsResponse>, Refusal> {
     let Query(params) =
         params.map_err(|refused| Refusal(StatusCode::BAD_REQUEST, refused.body_text()))?;
-    let (kind, year) = (params.kind, params.year);
+    let (kind, year, zone) = (params.kind, params.year, params.zone);
     let asked = asked_for(params.complex_ids, params.legal_dong_code)?;
     let (regions, regions_partial) = asked.regions(&state).await?;
     let found = if regions.is_empty() || state.deal_years.now().is_none() {
@@ -267,7 +279,7 @@ pub async fn deals(
         .await?;
         let today = days(SystemTime::now());
         with(&state, &state.deal_years, move |_, connection| {
-            find(connection, kind.table(), &codes, year, today)
+            find(connection, kind.table(), &codes, (year, zone), today)
         })
         .await?
     };
@@ -333,7 +345,8 @@ fn area_price(row: &duckdb::Row<'_>, column: usize) -> duckdb::Result<AreaPrice>
 }
 
 /// The deals of `table` reported under `codes` (each with the one in force): by year, by zoning in the years before the
-/// day `today`, and those of `year` or the newest.
+/// day `today`, and those of the year `listed` names or the newest. With a zoning in `listed`, the years and the deals
+/// are of it alone.
 ///
 /// # Errors
 /// The deals' copy cannot be read.
@@ -341,7 +354,7 @@ fn find(
     connection: &duckdb::Connection,
     table: &str,
     codes: &[(String, String)],
-    year: Option<i32>,
+    (year, zone): (Option<i32>, Option<ZoneGroup>),
     today: u64,
 ) -> anyhow::Result<Found> {
     let codes = codes
@@ -349,15 +362,21 @@ fn find(
         .map(|(reported, code)| format!("('{reported}', '{code}')"))
         .collect::<Vec<_>>()
         .join(", ");
+    let of_zone = zone.map_or_else(
+        || "true".to_owned(),
+        |zone| format!("zone = {}", zone.place()),
+    );
     // Read from the files once, for the three questions.
     connection.execute_batch(&format!(
         "CREATE TEMP TABLE asked AS \
-           SELECT c.code, d.* EXCLUDE (legal_dong_code) \
-           FROM {table} d JOIN (VALUES {codes}) c(reported, code) ON d.legal_dong_code = c.reported;"
+           SELECT c.code, {} AS zone, d.* EXCLUDE (legal_dong_code) \
+           FROM {table} d JOIN (VALUES {codes}) c(reported, code) ON d.legal_dong_code = c.reported;",
+        ZoneGroup::sql()
     ))?;
     let years = connection
         .prepare(&format!(
-            "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), {}, {} FROM asked GROUP BY y ORDER BY y",
+            "SELECT CAST(year(deal_date) AS INTEGER) AS y, count(*), {}, {} FROM asked \
+             WHERE {of_zone} GROUP BY y ORDER BY y",
             price_over("land_area_m2"),
             price_over("building_area_m2")
         ))?
@@ -373,7 +392,7 @@ fn find(
     Ok(Found {
         years,
         zones: zones_of(connection, today)?,
-        deals: deals_of(connection, year)?,
+        deals: deals_of(connection, year, &of_zone)?,
     })
 }
 
@@ -390,9 +409,8 @@ fn zones_of(connection: &duckdb::Connection, today: u64) -> anyhow::Result<ZoneD
     )?;
     let groups = connection
         .prepare(&format!(
-            "SELECT {} AS zone, count(*), {} FROM asked \
+            "SELECT zone, count(*), {} FROM asked \
              WHERE deal_date BETWEEN CAST(? AS DATE) AND CAST(? AS DATE) GROUP BY zone ORDER BY zone",
-            ZoneGroup::sql(),
             price_over("land_area_m2")
         ))?
         .query_map([&from, &to], |row| {
@@ -408,18 +426,22 @@ fn zones_of(connection: &duckdb::Connection, today: u64) -> anyhow::Result<ZoneD
     Ok(ZoneDeals { from, to, groups })
 }
 
-/// The `asked` deals of `year`, or the newest ones.
-fn deals_of(connection: &duckdb::Connection, year: Option<i32>) -> anyhow::Result<Vec<Deal>> {
+/// The `asked` deals `of_zone` keeps, those of `year` or the newest ones.
+fn deals_of(
+    connection: &duckdb::Connection,
+    year: Option<i32>,
+    of_zone: &str,
+) -> anyhow::Result<Vec<Deal>> {
     let (of_year, most) = year.map_or_else(
         || (String::new(), RECENT),
-        |year| (format!("WHERE year(deal_date) = {year}"), OF_A_YEAR),
+        |year| (format!("AND year(deal_date) = {year}"), OF_A_YEAR),
     );
     Ok(connection
         .prepare(&format!(
             "SELECT strftime(deal_date, '%Y-%m-%d'), code, jibun_raw, deal_amount_10k_krw, land_area_m2, \
                     building_area_m2, building_type, building_use, land_use, jimok, build_year, floor, \
                     share_dealing_type \
-             FROM asked {of_year} ORDER BY deal_date DESC, code, rowid LIMIT {most}"
+             FROM asked WHERE {of_zone} {of_year} ORDER BY deal_date DESC, code, rowid LIMIT {most}"
         ))?
         .query_map([], |row| {
             Ok(Deal {
@@ -484,7 +506,7 @@ mod tests {
              ('9999910101', '2099-01-05', 9000, 10, '계획관리지역', '지분'), \
              ('9999910101', '2099-01-06', 500, NULL, '계획관리지역', NULL)",
         )?;
-        let four = find(&connection, "land", &one("9999910101"), None, TODAY)?;
+        let four = find(&connection, "land", &one("9999910101"), (None, None), TODAY)?;
         let price = &four.years[0].land_price;
         assert_eq!(four.years[0].deal_count, 6, "every deal is counted");
         assert_eq!((price.deal_count, price.median_10k_krw_per_m2), (4, None));
@@ -493,7 +515,7 @@ mod tests {
             "DROP TABLE asked; \
              INSERT INTO land BY NAME SELECT * REPLACE (NULL AS share_dealing_type) FROM land WHERE share_dealing_type = '지분';",
         )?;
-        let five = find(&connection, "land", &one("9999910101"), None, TODAY)?;
+        let five = find(&connection, "land", &one("9999910101"), (None, None), TODAY)?;
         let price = &five.years[0].land_price;
         assert_eq!(
             (price.deal_count, price.median_10k_krw_per_m2),
@@ -530,7 +552,7 @@ mod tests {
             "('9999910101', '2096-06-30', 100, 10, '일반공업지역', NULL)".to_owned(),
         ]);
         let connection = land(&rows.join(", "))?;
-        let answer = find(&connection, "land", &one("9999910101"), None, TODAY)?.zones;
+        let answer = find(&connection, "land", &one("9999910101"), (None, None), TODAY)?.zones;
         assert_eq!(
             (answer.from.as_str(), answer.to.as_str()),
             ("2096-07-01", "2099-06-30")
@@ -556,6 +578,49 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn a_zoning_asked_for_narrows_the_years_and_the_deals_but_not_the_zonings() -> anyhow::Result<()>
+    {
+        let connection = land(
+            "('9999910101', '2098-01-01', 1, 10, '일반공업지역', NULL), \
+             ('9999910101', '2099-01-01', 2, 10, '준공업지역', NULL), \
+             ('9999910101', '2099-01-02', 3, 10, '계획관리지역', NULL), \
+             ('9999910101', '2099-01-03', 4, 10, NULL, NULL)",
+        )?;
+        let mut answers = Vec::new();
+        for listed in [
+            (None, Some(ZoneGroup::Industrial)),
+            (Some(2099), Some(ZoneGroup::Industrial)),
+            (None, Some(ZoneGroup::Other)),
+            (None, Some(ZoneGroup::Green)),
+        ] {
+            let found = find(&connection, "land", &one("9999910101"), listed, TODAY)?;
+            connection.execute_batch("DROP TABLE asked;")?;
+            assert_eq!(found.zones.groups.len(), 3);
+            let years: Vec<(i32, i64)> = found
+                .years
+                .iter()
+                .map(|year| (year.year, year.deal_count))
+                .collect();
+            let deals: Vec<i64> = found
+                .deals
+                .iter()
+                .map(|deal| deal.deal_amount_10k_krw)
+                .collect();
+            answers.push((years, deals));
+        }
+        assert_eq!(
+            answers,
+            [
+                (vec![(2098, 1), (2099, 1)], vec![2, 1]),
+                (vec![(2098, 1), (2099, 1)], vec![2]),
+                (vec![(2099, 1)], vec![4]),
+                (vec![], vec![]),
+            ]
+        );
+        Ok(())
+    }
+
     /// A deal is once in its 법정동, under whichever code it was reported, however the 법정동 is asked for.
     #[test]
     fn a_deal_is_counted_once_by_the_code_in_force() -> anyhow::Result<()> {
@@ -572,7 +637,7 @@ mod tests {
         )?;
         // The 면 whole and one of its 리: asked for twice.
         let codes = codes_of(&connection, "moves", "current", "9999910100,9999910102")?;
-        let answer = find(&connection, "land", &codes, Some(2099), TODAY)?;
+        let answer = find(&connection, "land", &codes, (Some(2099), None), TODAY)?;
         let listed: Vec<(&str, i64)> = answer
             .deals
             .iter()
@@ -581,7 +646,7 @@ mod tests {
         assert_eq!(listed, [("9999910102", 2), ("9999910101", 1)]);
         assert_eq!(answer.years[0].deal_count, 2);
         connection.execute_batch("DROP TABLE asked;")?;
-        let before = find(&connection, "land", &codes, Some(2098), TODAY)?;
+        let before = find(&connection, "land", &codes, (Some(2098), None), TODAY)?;
         assert!(before.deals.is_empty());
         assert_eq!(before.years[0].deal_count, 2, "the years are all of them");
         Ok(())
