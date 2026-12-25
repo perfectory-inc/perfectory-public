@@ -152,6 +152,8 @@ pub enum Reason {
     NotOffered,
     /// The member did not leave the listing to the brokerage.
     NotAsked,
+    /// Who lists it takes nothing from the brokerage, only from buyers themselves.
+    DirectOnly,
     /// Who lists it did not agree that their number be given.
     SellerNotConsented,
     /// The agent was given as many owners' numbers as they may be in a day.
@@ -442,6 +444,11 @@ impl Reason {
                 CONFLICT,
                 "not_asked",
                 "회원이 중개를 맡긴 매물이 아닙니다.",
+            ),
+            Self::DirectOnly => (
+                CONFLICT,
+                "direct_only",
+                "파는 분이 직접 연락만 받습니다.",
             ),
             Self::SellerNotConsented => (
                 CONFLICT,

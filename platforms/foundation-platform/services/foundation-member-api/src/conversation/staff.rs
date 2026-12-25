@@ -173,7 +173,7 @@ pub(crate) async fn say(
         (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
         (status = 403, description = "회원이 아직 다시 동의하지 않았다(`consent_required`)."),
         (status = 404, description = "그런 의뢰가 없다."),
-        (status = 409, description = "끝난 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 나누던 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
+        (status = 409, description = "끝난 의뢰거나(`request_ended`), 정지된 회원이거나(`member_suspended`), 지금 나와 있는 직거래 매물이 아니거나(`not_offered`), 회원이 중개를 맡기지 않았거나(`not_asked`), 올린 사람이 중개법인의 연락을 받지 않거나(`direct_only`), 나누던 대화가 닫혔거나(`conversation_closed`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
         (status = 422, description = "글이 비었거나 5000자가 넘는다(`message_invalid`)."),
     )
 )]
