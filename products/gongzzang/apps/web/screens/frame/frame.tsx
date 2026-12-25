@@ -1,19 +1,23 @@
 /** @jsxImportSource @perfectory/ui */
 import { me } from "@perfectory/platform/member";
 import type { Route } from "next";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { firstToAnswer, readMembership } from "@/lib/data/membership";
 import { env } from "@/lib/env";
 import { memberClient } from "@/lib/platform/server";
+import { ROUTES } from "@/lib/routes";
+import { toAnswer } from "@/lib/session/answer-first";
 import { SignedInProvider } from "@/lib/session/signed-in";
 import type { SessionData } from "@/lib/session/store";
+import { HERE_HEADER } from "@/lib/url";
 import { AppShell } from "./app-shell";
 import { MapKeyProvider } from "./map-board";
 import { MemberProvider } from "./member";
 
 /**
- * 앱의 틀. 로그인한 사람(`session`)은 먼저 답할 것이 있으면 그 화면으로 가요. 막는 것은 서비스가 부를 때마다 하는 일이라,
+ * 앱의 틀. 로그인한 사람(`session`)은 먼저 답할 것이 있으면 그 화면으로 가고, 답하면 열려던 이 주소로 돌아와요. 막는 것은 서비스가 부를 때마다 하는 일이라,
  * 서비스가 답하지 않으면 끝낼 수도 없는 가입 화면 대신 하던 화면이 스스로 오류를 말해요.
  */
 export async function Frame({
@@ -33,8 +37,11 @@ export async function Frame({
         ),
       ])
     : [null, null];
-  const next = membership && firstToAnswer(membership);
-  if (next) redirect(next as Route);
+  const first = membership && firstToAnswer(membership);
+  if (first) {
+    const here = (await headers()).get(HERE_HEADER) ?? ROUTES.listings.index;
+    redirect(toAnswer(first, here) as Route);
+  }
   return (
     <SignedInProvider signedIn={session !== null}>
       <MemberProvider membership={membership}>

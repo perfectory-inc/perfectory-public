@@ -2,16 +2,26 @@ import { type NextRequest, NextResponse } from "next/server";
 import { recordSignOut } from "@/lib/auth/sign-out";
 import { env } from "@/lib/env";
 import { buildEndSessionUrl, discoverAs, revokeRefreshToken } from "@/lib/oidc";
+import { ROUTES } from "@/lib/routes";
 import { deleteSidCookie, SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { denyToken, takeSession } from "@/lib/session/store";
 import { siteOrigin } from "@/lib/site-origin";
+import { sanitizeReturnTo } from "@/lib/url";
+
+/** `returnTo` 가 있으면 다른 계정으로 바로 다시 로그인하고 그리로 간다. 없으면 로그아웃한 첫 화면이다. */
+async function loginAgain(req: NextRequest): Promise<string | null> {
+  const returnTo = (await req.formData().catch(() => null))?.get("returnTo");
+  if (typeof returnTo !== "string") return null;
+  return `${ROUTES.login}?${new URLSearchParams({ returnTo: sanitizeReturnTo(returnTo) })}`;
+}
 
 export async function POST(req: NextRequest) {
+  const again = await loginAgain(req);
   const sid = req.cookies.get(SID_COOKIE_NAME)?.value;
   if (!sid) {
     return new NextResponse(null, {
       status: 302,
-      headers: { Location: "/" },
+      headers: { Location: again ?? "/" },
     });
   }
 
@@ -22,7 +32,7 @@ export async function POST(req: NextRequest) {
   if (!session) {
     return new NextResponse(null, {
       status: 302,
-      headers: { Location: "/", "Set-Cookie": deleteSidCookie() },
+      headers: { Location: again ?? "/", "Set-Cookie": deleteSidCookie() },
     });
   }
 
@@ -40,6 +50,13 @@ export async function POST(req: NextRequest) {
       refresh_token: session.refresh_token,
     }).catch((err: unknown) => {
       console.error("[auth/logout] refresh token revocation failed:", err);
+    });
+  }
+
+  if (again) {
+    return new NextResponse(null, {
+      status: 302,
+      headers: { Location: again, "Set-Cookie": deleteSidCookie() },
     });
   }
 
@@ -62,8 +79,4 @@ export async function POST(req: NextRequest) {
     status: 302,
     headers: { Location: endUrl ?? "/", "Set-Cookie": deleteSidCookie() },
   });
-}
-
-export async function GET(req: NextRequest) {
-  return POST(req);
 }

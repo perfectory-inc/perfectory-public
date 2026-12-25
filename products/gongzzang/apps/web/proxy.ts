@@ -15,7 +15,7 @@ import { API, AUTH_PATH_PREFIX, INVITE_PATH_PREFIX, ROUTES } from "@/lib/routes"
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { hasAnyRole } from "@/lib/session/roles";
 import { getSession, type SessionData } from "@/lib/session/store";
-import { sanitizeReturnTo } from "@/lib/url";
+import { HERE_HEADER, sanitizeReturnTo } from "@/lib/url";
 
 // foundation-platform manifest 채택 후 — 우리 origin 의 PMTiles/SW prefix
 // 모두 폐기. 클라가 foundation-platform manifest 를 읽고, 표준 mapbox-gl `type:"vector"`
@@ -318,9 +318,11 @@ function redirectWithSecurityHeaders(url: URL, cspHeader: string): NextResponse 
   return res;
 }
 
+const hereOf = ({ nextUrl }: NextRequest): string => `${nextUrl.pathname}${nextUrl.search}`;
+
 function redirectToLogin(req: NextRequest): NextResponse {
   const loginUrl = new URL(ROUTES.login, req.url);
-  loginUrl.searchParams.set("returnTo", sanitizeReturnTo(req.nextUrl.pathname));
+  loginUrl.searchParams.set("returnTo", sanitizeReturnTo(hereOf(req)));
   return NextResponse.redirect(loginUrl);
 }
 
@@ -347,6 +349,7 @@ export async function proxy(req: NextRequest) {
   // Next 는 요청의 Content-Security-Policy 에서 'nonce-…' 를 읽어 자기 스크립트에 붙인다
   // (Next 16 「Content Security Policy」 가이드). 응답에만 두면 `next start` 에서는 못 본다.
   reqHeaders.set("Content-Security-Policy", cspHeader);
+  reqHeaders.set(HERE_HEADER, hereOf(req));
 
   // 3. Auth gate
   if (url.pathname === ROUTES.home) {

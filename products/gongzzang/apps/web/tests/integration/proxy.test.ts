@@ -6,6 +6,7 @@ import { GENERATED_AUTH_RATE_ROUTE_POLICIES } from "@/lib/policies/traffic-auth-
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { __resetDbForTest } from "@/lib/session/db";
 import { createSession } from "@/lib/session/store";
+import { HERE_HEADER } from "@/lib/url";
 import { proxy } from "@/proxy";
 import { emptySessionTables } from "./db";
 
@@ -46,10 +47,10 @@ describe("proxy", () => {
   });
 
   it("redirects unauthenticated to /login with returnTo", async () => {
-    const req = new NextRequest("http://localhost:3000/complexes/x");
+    const req = new NextRequest("http://localhost:3000/complexes/x?p=parcel");
     const res = await proxy(req);
     expect(res.status).toBe(307);
-    expect(res.headers.get("location")).toContain("/login?returnTo=%2Fcomplexes%2Fx");
+    expect(res.headers.get("location")).toContain("/login?returnTo=%2Fcomplexes%2Fx%3Fp%3Dparcel");
   });
 
   it.each(["/me", "/me/business", "/me/listings", "/listings/new"])(
@@ -61,6 +62,15 @@ describe("proxy", () => {
       expect(res.headers.get("content-security-policy")).toContain("default-src 'self'");
     },
   );
+
+  it("tells the page its own address, whatever the browser says", async () => {
+    const res = await proxy(
+      new NextRequest("http://localhost:3000/listings?p=listing.l1", {
+        headers: { [HERE_HEADER]: "/elsewhere" },
+      }),
+    );
+    expect(res.headers.get(`x-middleware-request-${HERE_HEADER}`)).toBe("/listings?p=listing.l1");
+  });
 
   it("opens an invite to one who is not signed in", async () => {
     const res = await proxy(new NextRequest("http://localhost:3000/invite/K7QM2XRD"));

@@ -9,7 +9,7 @@ import { useTranslations } from "next-intl";
 import { recordIdentity, verifyMe } from "@/lib/data/membership";
 import { usePostPage } from "@/lib/http/post-page";
 import { identityToken } from "@/lib/members/identity";
-import { API } from "@/lib/routes";
+import { API, ROUTES } from "@/lib/routes";
 
 /** 이름이나 번호가 바뀐 회원의 본인인증. 다른 회원의 로그인이었으면 다시 로그인해야 해요. */
 export function useIdentityAgain(onDone: () => void): {
@@ -45,7 +45,12 @@ export function useIdentityAgain(onDone: () => void): {
             description: t("what"),
             onClose: record.reset,
             children: (
-              <Button block size="l" loading={sending} onPress={() => post(API.auth.logout)}>
+              <Button
+                block
+                size="l"
+                loading={sending}
+                onPress={() => post(API.auth.logout, { returnTo: ROUTES.me.index })}
+              >
                 {t("again")}
               </Button>
             ),

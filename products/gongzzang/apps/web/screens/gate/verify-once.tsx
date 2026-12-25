@@ -37,7 +37,7 @@ function useVerified(record: (token: string) => ReturnType<typeof recordIdentity
 export function VerifyOnce({ next }: { readonly next: string }): React.ReactElement {
   const t = useTranslations("gate.once");
   const { linked, error, loading, verify } = useVerified(recordIdentity, next);
-  if (linked) return <Linked />;
+  if (linked) return <Linked next={next} />;
   return (
     <>
       <Head title={t("title")} description={t("what")} asset={{ icon: "phone" }} />
@@ -61,7 +61,7 @@ export function ComeBack({
 }): React.ReactElement {
   const t = useTranslations("gate.comeBack");
   const { linked, error, code, loading, verify } = useVerified(comeBack, next);
-  if (linked) return <Linked />;
+  if (linked) return <Linked next={next} />;
   if (code === "erasing" || !until) {
     return (
       <>
