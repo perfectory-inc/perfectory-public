@@ -1,8 +1,19 @@
 .select {
   display: inline-flex;
+  max-width: 100%;
   flex-direction: column;
   align-items: flex-start;
   gap: 6px;
+}
+
+.select > .field {
+  max-width: 100%;
+}
+
+.select__value {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 
 .select__list {

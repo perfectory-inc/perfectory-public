@@ -44,10 +44,12 @@
 }
 
 .field__label {
+  flex: none;
   color: var(--fg-tertiary);
 }
 
 .field__mark {
   display: inline-flex;
+  flex: none;
   color: var(--fg-tertiary);
 }
