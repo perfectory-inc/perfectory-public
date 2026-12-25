@@ -4,11 +4,7 @@
  * The store refuses any other bytes than the signed hash.
  */
 
-import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
-import type { components } from "@/lib/api/foundation-listing.generated";
-
-type PhotoUpload = components["schemas"]["PhotoUpload"];
-type Photo = components["schemas"]["Photo"];
+import { confirmListingPhoto, uploadListingPhoto } from "@perfectory/platform/listing";
 
 /** The lowercase hex SHA-256 of `file`'s bytes. */
 export async function sha256Hex(file: Blob): Promise<string> {
@@ -18,13 +14,11 @@ export async function sha256Hex(file: Blob): Promise<string> {
 
 /** Uploads `file` and answers its key. */
 export async function uploadPhoto(file: File): Promise<string> {
-  const upload = await apiProxyClient.listingPhotoUpload.postJson<PhotoUpload>({
-    json: { sha256: await sha256Hex(file), media_type: file.type, size_bytes: file.size },
+  const { data: upload } = await uploadListingPhoto({
+    body: { sha256: await sha256Hex(file), media_type: file.type, size_bytes: file.size },
   });
   const put = await fetch(upload.url, { method: "PUT", headers: upload.headers, body: file });
   if (!put.ok) throw new Error(`the photo store refused the upload (${put.status})`);
-  const photo = await apiProxyClient.listingPhotoConfirm.postJson<Photo>({
-    upload_id: upload.upload_id,
-  });
+  const { data: photo } = await confirmListingPhoto({ path: { upload_id: upload.upload_id } });
   return photo.key;
 }

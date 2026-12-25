@@ -6,11 +6,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 const upload = vi.fn();
 const confirm = vi.fn();
-vi.mock("@/lib/api/api-proxy-client.generated", () => ({
-  apiProxyClient: {
-    listingPhotoUpload: { postJson: (...args: unknown[]) => upload(...args) },
-    listingPhotoConfirm: { postJson: (...args: unknown[]) => confirm(...args) },
-  },
+vi.mock("@perfectory/platform/listing", () => ({
+  uploadListingPhoto: async (call: unknown) => ({ data: await upload(call) }),
+  confirmListingPhoto: async (call: unknown) => ({ data: await confirm(call) }),
 }));
 
 import { sha256Hex, uploadPhoto } from "@/lib/listings/photos";
@@ -34,7 +32,7 @@ describe("uploadPhoto", () => {
 
     await expect(uploadPhoto(file)).resolves.toBe(KEY);
     expect(upload).toHaveBeenCalledWith({
-      json: {
+      body: {
         sha256: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
         media_type: "image/jpeg",
         size_bytes: 3,
@@ -45,7 +43,7 @@ describe("uploadPhoto", () => {
       headers: { "x-amz-checksum-sha256": "c" },
       body: file,
     });
-    expect(confirm).toHaveBeenCalledWith({ upload_id: "u_1" });
+    expect(confirm).toHaveBeenCalledWith({ path: { upload_id: "u_1" } });
   });
 
   it("does not confirm an upload the store refused", async () => {

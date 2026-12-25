@@ -1,51 +1,109 @@
 /**
- * A member's step names the listing, the step and the version it acts on, so a version written since is refused (412)
- * instead of acted on unseen.
+ * What a member does with a listing, as it leaves for the platform: a change names the version it is of, so one written
+ * since is refused (412) instead of changed unseen, and a new listing carries its key, so it is made once.
  */
 
-import { describe, expect, it, vi } from "vitest";
-
-const act = vi.fn();
-const mine = vi.fn();
-vi.mock("@/lib/api/api-proxy-client.generated", () => ({
-  apiProxyClient: {
-    listingAct: { postJson: (...args: unknown[]) => act(...args) },
-    listingsCollectionRead: { getJson: (...args: unknown[]) => mine(...args) },
-  },
-}));
-
-import { actOnListing, fetchMyListings } from "@/lib/listings/mutations";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  actOnListing,
+  createListing,
+  editListing,
+  fetchMyListings,
+  fetchNewestListing,
+} from "@/lib/listings/mutations";
 import type { Listing } from "@/lib/listings/platform";
+import { reportListing } from "@/lib/listings/report";
+import type { CreateListingFormValues } from "@/lib/listings/schema";
 
-describe("actOnListing", () => {
-  it("posts the step on the listing with the version it read, and why one is closed", async () => {
-    const listing = { listing_id: "0192f0aa-0000-7000-8000-000000000001", version: 3 } as Listing;
-    const { listing_id: id } = listing;
-    const headers = { "If-Match": '"3"' };
-    act.mockResolvedValue({ listing });
+const ID = "0192f0aa-0000-7000-8000-000000000001";
+const listing = { listing_id: ID, version: 3, parcels: [], spaces: [] } as unknown as Listing;
+const values: CreateListingFormValues = {
+  places: [{ pnu: "9999900000100010000", utilities: {}, spaces: null }],
+  category: "land",
+  deal_type: "sale",
+  scope: "all",
+  kept: [],
+  visibility: "public",
+  sale_price_krw: 100_000_000,
+  deposit_krw: null,
+  monthly_rent_krw: null,
+  price_negotiable: false,
+  description: "",
+};
 
-    await actOnListing(listing, { step: "submit" });
+const service = vi.fn<typeof fetch>();
+beforeEach(() => {
+  service.mockReset();
+  service.mockImplementation(async () => Response.json({ listing }));
+  vi.stubGlobal("fetch", service);
+});
+
+/** The last call: its method, address, body, and the two headers that decide what it does. */
+function sent() {
+  const [address, init] = service.mock.lastCall ?? [];
+  const headers = new Headers(init?.headers);
+  return {
+    call: `${init?.method} ${String(address).replace("/api/platform/v1/listings", "")}`,
+    ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}),
+    ...(headers.has("if-match") && { version: headers.get("if-match") }),
+    ...(headers.has("idempotency-key") && { key: headers.get("idempotency-key") }),
+  };
+}
+
+describe("a change of a listing", () => {
+  it.each(["publish", "submit", "withdraw", "discard"] as const)(
+    "%s is of the version read",
+    async (step) => {
+      await actOnListing(listing, { step });
+      expect(sent()).toEqual({ call: `POST /${ID}/${step}`, version: '"3"' });
+    },
+  );
+
+  it("closes it for a reason", async () => {
     await actOnListing(listing, { step: "close", reason: "sold" });
+    const body = { reason: "sold" };
+    expect(sent()).toEqual({ call: `POST /${ID}/close`, version: '"3"', body });
+  });
 
-    expect(act).toHaveBeenNthCalledWith(1, { id, step: "submit" }, { headers });
-    expect(act).toHaveBeenNthCalledWith(
-      2,
-      { id, step: "close" },
-      { headers, json: { reason: "sold" } },
-    );
+  it("writes its fields with the photos in their order", async () => {
+    await editListing(listing, values, ["b", "a"]);
+    expect(sent()).toMatchObject({
+      call: `PUT /${ID}`,
+      version: '"3"',
+      body: { photos: ["b", "a"], sale_price_krw: 100_000_000 },
+    });
   });
 });
 
-describe("fetchMyListings", () => {
-  it("asks one scope's first page, then the page after the token it was given", async () => {
-    mine.mockResolvedValue({ items: [], next_page_token: null });
+it("a new listing is an office's, made once under its key", async () => {
+  await createListing(values, ["a"], "org_1", "key_1");
+  expect(sent()).toMatchObject({
+    call: "POST ?organization_id=org_1",
+    key: "key_1",
+    body: { category: "land", photos: ["a"] },
+  });
+  await createListing(values, [], "org_1", "key_2");
+  expect(sent().body).not.toHaveProperty("photos");
+});
 
+it("a report carries its reason", async () => {
+  await reportListing(ID, { reason: "sold", memo: "합성" });
+  expect(sent()).toEqual({ call: `POST /${ID}/reports`, body: { reason: "sold", memo: "합성" } });
+});
+
+describe("a member's own listings", () => {
+  it("are asked for a scope and a page at a time", async () => {
     await fetchMyListings("office", null);
+    expect(sent().call).toBe("GET ?view=organization");
     await fetchMyListings("own", "after");
+    expect(sent().call).toBe("GET ?view=mine&page_token=after");
+  });
 
-    expect(mine).toHaveBeenNthCalledWith(1, { searchParams: { view: "organization" } });
-    expect(mine).toHaveBeenNthCalledWith(2, {
-      searchParams: { view: "mine", page_token: "after" },
-    });
+  it("one that is not theirs, or not there, is none; another refusal is an error", async () => {
+    service.mockResolvedValueOnce(Response.json({ code: "no_listing" }, { status: 404 }));
+    expect(await fetchNewestListing(ID)).toBeNull();
+    expect(sent().call).toBe(`GET /${ID}?view=mine`);
+    service.mockResolvedValueOnce(Response.json({ code: "x" }, { status: 503 }));
+    await expect(fetchNewestListing(ID)).rejects.toMatchObject({ status: 503, code: "x" });
   });
 });

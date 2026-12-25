@@ -7,6 +7,7 @@
  * of the buildings on them, and the reader joins them.
  */
 
+import type { ListingFields } from "@perfectory/platform/listing";
 import { z } from "zod";
 import { PNU_PATTERN } from "@/lib/identity/patterns";
 import type { Utilities } from "@/lib/listings/facilities";
@@ -195,7 +196,7 @@ export const keepsLand = ({
   category !== "land" && scope !== "building_only" && scope !== "part";
 
 /** The body of `POST /v1/listings`: the form's values as the contract's fields. */
-export function createListingBody(values: CreateListingFormValues): Record<string, unknown> {
+export function createListingBody(values: CreateListingFormValues): ListingFields {
   const named: readonly string[] = DEAL_AMOUNTS[values.deal_type];
   const amounts = Object.fromEntries(
     AMOUNTS.filter((field) => named.includes(field)).map((field) => [field, values[field]]),
@@ -213,7 +214,7 @@ export function createListingBody(values: CreateListingFormValues): Record<strin
       type: "doc",
       content: text ? [{ type: "paragraph", content: [{ type: "text", text }] }] : [],
     },
-    ...(scope === "unsaid" ? {} : { scope }),
+    ...(scope && scope !== "unsaid" && { scope }),
     ...(keepsLand(values) && values.kept.length > 0 ? { excluded_place_ids: values.kept } : {}),
     // The first is the listing's address and its point on the map.
     parcels: values.places.map(({ pnu, utilities }) => ({ pnu, ...utilities })),
@@ -267,7 +268,7 @@ export function editListingBody(
   listing: Listing,
   values: CreateListingFormValues,
   photos: readonly string[],
-): Record<string, unknown> {
+): ListingFields {
   const edited = createListingBody(values);
   const body: Record<string, unknown> = { ...listing, ...edited, photos };
   const ofSales = values.deal_type === "sale" ? [] : ["leaseback", "whole_company"];
@@ -282,5 +283,5 @@ export function editListingBody(
   if (values.description.trim() === documentText(listing.description).trim()) {
     body.description = listing.description;
   }
-  return body;
+  return body as ListingFields;
 }

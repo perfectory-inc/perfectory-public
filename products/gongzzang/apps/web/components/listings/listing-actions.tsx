@@ -18,8 +18,8 @@ import {
   RadioChip,
   RadioChips,
 } from "@gongzzang/ui";
+import { PlatformError } from "@perfectory/platform";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { isHTTPError } from "ky";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
 import { toast } from "sonner";
@@ -71,7 +71,7 @@ export function ListingActions({
       toast.success(t(`${step === "discard" && undo === "revert" ? "revert" : step}Done`));
     },
     onError(error) {
-      if (isHTTPError(error) && error.response.status === 412) toast.error(t("moved"));
+      if (error instanceof PlatformError && error.status === 412) toast.error(t("moved"));
       else toast.error(refusalDetail(error, t("error")));
     },
     onSettled() {
