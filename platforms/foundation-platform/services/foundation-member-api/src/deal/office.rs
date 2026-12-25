@@ -72,6 +72,9 @@ pub struct LeadProposal {
     /// 맨 앞 필지의 주소.
     #[schema(required = true)]
     pub address: Option<String>,
+    /// 매매가 (원). 이제 이 사무소의 매물이 아니면 null.
+    #[schema(required = true)]
+    pub price_krw: Option<i64>,
     /// 제안한 때.
     pub proposed_at: DateTime<Utc>,
     /// 어디까지 갔나.
@@ -352,7 +355,7 @@ pub(crate) async fn leads(
                     AND n.target_id = d.lead_id::text AND n.read_at IS NULL) AS new, \
                 r.status NOT IN ('received', 'working') AS ended, \
                 (SELECT coalesce(jsonb_agg(jsonb_build_object('listing_id', p.listing_id, 'category', s.category, 'address', s.address, \
-                        'proposed_at', p.proposed_at, 'state', CASE WHEN r.status = 'ended' THEN 'ended' \
+                        'price_krw', p.price_krw, 'proposed_at', p.proposed_at, 'state', CASE WHEN r.status = 'ended' THEN 'ended' \
                             WHEN EXISTS (SELECT FROM member.deal_offer o WHERE o.request_id = d.request_id \
                                 AND o.listing_id = p.listing_id AND o.sent) THEN 'sent' \
                             WHEN r.status = 'settling' THEN 'ended' ELSE 'with_agent' END) \
