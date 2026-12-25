@@ -284,5 +284,51 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await safari.close();
   });
 
+  const published = `https://${setting("API_HOST")}/v1/listings`;
+  /** What the public answers give someone who never signed in: the list, the listing itself and the whole map's tile. */
+  const told = async (id: string) => {
+    const [list, one, tile] = await Promise.all(
+      ["", `/${id}`, "/tiles/0/0/0"].map((path) => visitor.request.get(`${published}${path}`)),
+    );
+    if (!list || !one || !tile) throw new Error("three were asked");
+    expect([list.status(), tile.status()]).toEqual([200, 200]);
+    const texts = [await list.text(), await one.text(), (await tile.body()).toString("latin1")];
+    return { seen: [texts[0]?.includes(id), one.ok(), texts[2]?.includes(id)], text: texts.join() };
+  };
+  const everywhere = { seen: [true, true, true] };
+  const nowhere = { seen: [false, false, false] };
+  const { items } = await (await visitor.request.get(published)).json();
+  const id: string = items[0].listing.listing_id;
+  const why = "주소가 실제와 달라요";
+
+  await test.step("직원이 이유를 적어 내리면 손님의 목록과 상세와 지도에서 사라진다", async () => {
+    // The land is read after the listing is written, its point with it.
+    await expect.poll(() => told(id), { timeout: 60_000 }).toMatchObject(everywhere);
+    await staff.goto(`${consoleUrl}/#/listings/${id}`);
+    await staff.getByRole("button", { name: "매물 내리기", exact: true }).click();
+    const takeDown = staff.getByRole("alertdialog");
+    await takeDown.getByLabel("내리는 이유 (매도자에게 그대로 보여요)").fill(why);
+    await takeDown.getByLabel("메모 (직원끼리만 봐요)").fill(`${why} (직원 메모)`);
+    await takeDown.getByRole("button", { name: "매물 내리기", exact: true }).click();
+    await expect(staff.getByText("매물을 내렸습니다.")).toBeVisible();
+    await expect.poll(() => told(id)).toMatchObject(nowhere);
+    expect((await told(id)).text).not.toContain(why);
+    await visitor.goto("/listings");
+    await visitor.waitForLoadState("networkidle");
+    await expect(card).toHaveCount(0);
+  });
+
+  await test.step("직원이 되돌리면 세 곳에 다시 나온다", async () => {
+    await staff.getByRole("button", { name: "내린 매물 되돌리기", exact: true }).click();
+    const restore = staff.getByRole("alertdialog");
+    await restore.getByLabel("되돌리는 이유 (직원끼리만 봐요)").fill("다시 보니 주소가 맞음");
+    await restore.getByRole("button", { name: "되돌리기", exact: true }).click();
+    await expect(staff.getByText("내리기 전 모습으로 되돌렸습니다.")).toBeVisible();
+    await expect.poll(() => told(id)).toMatchObject(everywhere);
+    expect((await told(id)).text).not.toContain(why);
+    await visitor.goto("/listings");
+    await expect(card).toHaveCount(1);
+  });
+
   expect(refused, "what a page's security policy refused").toEqual([]);
 });

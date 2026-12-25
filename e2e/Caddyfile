@@ -42,6 +42,11 @@ https://{$API_HOST} {
 		header Location /v1/places/e2e-place
 		respond 303
 	}
+	# Its number today and its point, by which a listing is on the map; the documents of its land are not there (404).
+	handle /v1/places/e2e-place {
+		header Content-Type application/json
+		respond `{"current_code":"9999900101100010000","document":"/v1/parcels/by-pnu/9999900101100010000","lat":35.5,"lon":125.5}`
+	}
 	@member path /v1/me /v1/me/* /v1/members* /v1/organizations* /v1/invites* /v1/terms* /v1/sign-in* /v1/staff*
 	handle @member {
 		reverse_proxy member-api:8080
