@@ -28,11 +28,9 @@
     "react": "19.2.8",
     "react-dom": "19.2.8",
     "typescript": "5.9.3",
-    "tailwindcss": "4.3.5",
     "vite": "8.4.4",
     "vitest": "5.0.5",
-    "@biomejs/biome": "2.5.12",
-    "@tailwindcss/postcss": "4.3.5"
+    "@biomejs/biome": "2.5.12"
   },
   "container_images": {
     "cloudflare/cloudflared:2026.12.2": "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",

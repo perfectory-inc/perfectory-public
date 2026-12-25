@@ -12,7 +12,7 @@ import { useListingPrice } from "@/lib/listings/price";
 import { isUnit } from "@/lib/listings/schema";
 import { parcelMediaStore } from "@/lib/media/parcel-media";
 import { storedPhoto } from "@/lib/media/photo-src";
-import { Split } from "@/parts/card";
+import { HeartRoom, Split } from "@/parts/card";
 import { Thumb } from "@/parts/photos";
 import { useMapStore } from "@/stores/map";
 import { Heart } from "./heart";
@@ -25,6 +25,10 @@ export function lotOf(address: string): string {
   const town = townOf(address);
   return `${town.split(" ").at(-1)}${address.slice(town.length)}`;
 }
+
+/** 카드에 적는 동네. 시·도는 빼요: 「안산시 단원구 성곡동」. 시·군·구가 없는 세종은 그대로 적어요. */
+export const shortTownOf = (address: string): string =>
+  townOf(address).replace(/^\S+\s(?=\S+\s)/, "");
 
 /** 통째가 아니면 무엇을 내놓았는지. 카드마다 건축물대장을 부르지 않으니 층과 호는 상세에서 말해요. */
 function offeredAs({ scope, spaces, category, deal_type }: Listing) {
@@ -75,7 +79,7 @@ export function useListingCard({ inComplex = false } = {}): (
       label: [`${kind} ${price}`, address].filter(Boolean).join(", "),
       current,
       onPress,
-      side: <Heart listing={listing.listing_id} />,
+      side: <Heart of="listing" id={listing.listing_id} />,
       children: <Body view={view} kind={kind} price={price} inComplex={inComplex} own={own} />,
     };
   };
@@ -130,7 +134,7 @@ function Body({
           {as}
         </Stack>
       </Stack>
-      {own ?? (photo && <Thumb card store={parcelMediaStore()} photo={photo} />)}
+      {own ?? (photo ? <Thumb card store={parcelMediaStore()} photo={photo} /> : <HeartRoom />)}
     </Stack>
   );
 }
@@ -144,7 +148,7 @@ function useWhere(
   const complexes = useQuery({ ...complexIndexQuery, enabled: !inComplex && id !== null }).data;
   if (inComplex) return [building.name];
   return [
-    address ? townOf(address) : t("addressWait"),
+    address ? shortTownOf(address) : t("addressWait"),
     building.name ?? complexes?.complexes.find((one) => one.complex_id === id)?.name,
   ];
 }

@@ -4,10 +4,15 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from "react"
 import { type Find, type Spot, ZOOMS } from "@/lib/listings/address";
 import { fetchListing, listingPanelKey, listingTilesUrl } from "@/lib/listings/platform";
 import { changeFind } from "@/lib/listings/use-find";
-import { bringToSight, inSight } from "@/lib/map/bring-to-sight";
-import { foundationVectorUnitLayerIds } from "@/lib/map/foundation-vector-fill-layers";
+import { bringToSight, fitToSight, inSight } from "@/lib/map/bring-to-sight";
+import { foundationVectorUnitLayerIds, markOpened } from "@/lib/map/foundation-vector-fill-layers";
 import { type MapboxGLLike, setupMapboxRuntime } from "@/lib/map/listing-map-runtime";
-import { drawListings, LISTING_OPENED_SOURCE_ID } from "@/lib/map/listing-points";
+import {
+  drawKept,
+  drawListings,
+  fillPoints,
+  LISTING_OPENED_SOURCE_ID,
+} from "@/lib/map/listing-points";
 import { useOpenedParcel } from "@/lib/map/use-opened-parcel";
 import { loadNaverMaps } from "@/lib/naver-maps";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
@@ -145,6 +150,30 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
     if (mapbox) drawListings(mapbox, tilesUrl);
   }, [mapbox, tilesUrl]);
 
+  // While a member looks through what they kept or offer, the map shows that alone.
+  const kept = useMapStore((state) => state.kept);
+  useEffect(() => {
+    if (mapbox) drawKept(mapbox, kept?.listings ?? null);
+  }, [mapbox, kept]);
+  // Once, when all of it is read: from then on the map is the visitor's to move.
+  const fitted = useRef(false);
+  const beside = stack.entries.length > 0 || kept?.on !== undefined;
+  useEffect(() => {
+    if (!kept) fitted.current = false;
+    if (!kept?.settled || fitted.current || !mapbox || !mapRef.current || !container.current)
+      return;
+    if (kept.listings.length === 0) return;
+    fitted.current = true;
+    if (beside) return;
+    const points = kept.listings.map(({ at }) => at);
+    fitToSight(mapRef.current, container.current, points, FOCUS_ZOOM);
+  }, [mapbox, kept, beside]);
+  const openedComplex = stack.entries.findLast(({ kind }) => kind === "complex")?.id;
+  useEffect(() => {
+    if (!mapbox) return;
+    markOpened(mapbox, "complex", [...(kept?.complexes ?? []), openedComplex ?? []].flat());
+  }, [mapbox, kept, openedComplex]);
+
   const bring = useCallback((at: { lat: number; lon: number }, zoom?: number) => {
     if (!mapRef.current || !container.current) return;
     if (bringToSight(mapRef.current, container.current, at, zoom)) quiet.current = true;
@@ -157,14 +186,11 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
     enabled: marked !== undefined,
     staleTime: 60_000,
   }).data?.point;
-  const [lon, lat] = point ?? [];
+  const [lon, lat] = kept?.listings.find(({ id }) => id === kept.on)?.at ?? point ?? [];
   useEffect(() => {
     if (!mapbox) return;
-    const geometry = { type: "Point", coordinates: [lon, lat] };
-    fill(mapbox, LISTING_OPENED_SOURCE_ID, {
-      type: "FeatureCollection",
-      features: lon === undefined ? [] : [{ type: "Feature", properties: {}, geometry }],
-    });
+    const dots = lon === undefined || lat === undefined ? [] : [{ at: [lon, lat] as const }];
+    fillPoints(mapbox, LISTING_OPENED_SOURCE_ID, dots);
   }, [mapbox, lon, lat]);
   const depth = stack.entries.length;
   // biome-ignore lint/correctness/useExhaustiveDependencies: another panel beside the listing's covers more of the map.
@@ -268,8 +294,4 @@ export function useListingMap({ mapKey, find, addressed, onListing, marked }: Wa
   }, [mapKey, pressedParcel]);
 
   return { container, drawn, failed };
-}
-
-function fill(mb: MapboxGLLike, sourceId: string, data: unknown) {
-  (mb.getSource?.(sourceId) as { setData?: (data: unknown) => void } | undefined)?.setData?.(data);
 }

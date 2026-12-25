@@ -11,7 +11,7 @@ import {
   startFoundationVectorManifestPolling,
 } from "@/lib/map/foundation-vector-source-refresh";
 import {
-  LISTING_POINT_TOUCH_LAYER_ID,
+  LISTING_TOUCH_LAYER_IDS,
   type ListingPoint,
   nearestListing,
 } from "@/lib/map/listing-points";
@@ -40,6 +40,7 @@ export type MapboxGLLike = {
   once?: (event: string, handler: () => void) => void;
   project?: (at: unknown) => { x: number; y: number };
   setFilter?: (layerId: string, filter: unknown[] | null) => void;
+  setLayoutProperty?: (layerId: string, name: string, value: unknown) => void;
   queryRenderedFeatures?: (
     point: unknown,
     options?: { layers?: readonly string[] },
@@ -219,7 +220,7 @@ export function registerParcelClick(mb: MapboxGLLike, onParcelClick: (pnu: strin
   const handler = (e: unknown) => {
     const evt = e as { point?: unknown; features?: Array<{ properties?: { pnu?: string } }> };
     // A press on a listing's dot opens the listing, not the parcel under it as well.
-    if (anyDrawnAt(mb, evt.point, [LISTING_POINT_TOUCH_LAYER_ID])) return;
+    if (anyDrawnAt(mb, evt.point, LISTING_TOUCH_LAYER_IDS)) return;
     const pnu = evt.features?.[0]?.properties?.pnu;
     if (typeof pnu === "string" && pnu.length > 0) onParcelClick(pnu);
   };
@@ -389,7 +390,7 @@ export function registerListingClick(
   mb: MapboxGLLike,
   onListingClick: (point: ListingPoint, at: LngLat | undefined) => void,
 ): void {
-  mb.on?.("click", LISTING_POINT_TOUCH_LAYER_ID, (e: unknown) => {
+  const handler = (e: unknown) => {
     const { features, point, lngLat } = e as {
       features?: Parameters<typeof nearestListing>[0];
       point?: { x: number; y: number };
@@ -397,7 +398,8 @@ export function registerListingClick(
     };
     const hit = nearestListing(features ?? [], point, mb.project?.bind(mb));
     if (hit) onListingClick(hit, lngLat);
-  });
+  };
+  for (const id of LISTING_TOUCH_LAYER_IDS) mb.on?.("click", id, handler);
 }
 
 function setupWebGlRecovery(mb: MapboxGLLike): (() => void) | undefined {

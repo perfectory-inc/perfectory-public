@@ -1,7 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
 import { type RefObject, useEffect, useRef } from "react";
 import { parcelPlaceQuery } from "@/features/parcel";
-import { markOpenedParcel } from "@/lib/map/foundation-vector-fill-layers";
+import { markOpened } from "@/lib/map/foundation-vector-fill-layers";
 import type { MapboxGLLike } from "@/lib/map/listing-map-runtime";
 
 /** Close enough to see a parcel's shape: a 1,000㎡ one is some 70 pixels wide. */
@@ -28,7 +28,7 @@ export function useOpenedParcel(
     .filter((code) => typeof code === "string")
     .join();
   useEffect(() => {
-    if (mapbox) markOpenedParcel(mapbox, codes ? codes.split(",") : []);
+    if (mapbox) markOpened(mapbox, "parcels", codes ? codes.split(",") : []);
   }, [mapbox, codes]);
   const pnu = pnus.at(-1);
   const { lat, lon } = places.at(-1)?.data ?? {};

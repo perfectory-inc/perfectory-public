@@ -1,19 +1,14 @@
-@import "tailwindcss";
-@import "@gongzzang/ui/tokens";
-/* 두 제품이 같이 쓰는 부품과 공짱의 부품. 바탕(preflight)은 이기고, 옛 화면의 유틸리티에는 져요. */
-@import "@perfectory/ui/styles.css" layer(components);
-@import "../parts/parts.css" layer(components);
+@import "@perfectory/ui/styles.css";
+@import "../parts/parts.css";
 
-/* Tailwind reads class names from the folder the build runs in, this app: the shared components sit outside it. */
-@source "../../../packages/ui";
+/* 로고 같은 날 링크는 둘레의 글과 같은 모습이에요. 글 속의 링크는 부품(TextButton)이 밑줄을 그어요. */
+a {
+  color: inherit;
+  text-decoration: none;
+}
 
 html {
-  background: var(--color-canvas);
-  color: var(--color-ink);
-  /* Pretendard 600 의 무게감 유지를 위한 antialias */
+  /* Pretendard 600 이 맥에서 굵어 보이지 않게. */
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  /* A Korean word breaks at its spaces, not between any two of its letters. */
-  word-break: keep-all;
-  overflow-wrap: break-word;
 }

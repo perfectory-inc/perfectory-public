@@ -62,7 +62,7 @@ Cargo 워크스페이스 멤버의 정본은 [`Cargo.toml`](./Cargo.toml) `[work
 - `services/` — [`gongzzang-api`](./services/gongzzang-api/README.md)(HTTP API)
 
 pnpm 워크스페이스는 저장소에 하나이고 잠금 파일도 하나다(정본 [`pnpm-workspace.yaml`](../../pnpm-workspace.yaml)). 이 영역의 것은 — `apps/web`(Next.js 실제 구현;
-`apps/platform-web`은 README 뼈대), `packages/ui`.
+`apps/platform-web`은 README 뼈대). 두 제품이 같이 쓰는 부품은 저장소의 [`packages/ui`](../../packages/ui/README.md) 다.
 
 ## 기술 구성 (요약)
 

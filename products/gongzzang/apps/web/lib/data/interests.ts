@@ -3,6 +3,7 @@
 import { dropInterest, type Interest, takeInterest } from "@perfectory/platform/member";
 import { interestsOptions } from "@perfectory/platform/member/query";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import { useSignedIn } from "@/lib/session/signed-in";
 
 type Target = Pick<Interest, "target_kind" | "target_id">;
@@ -38,4 +39,21 @@ export function useInterest({ target_kind, target_id }: Target) {
     readAgain: kept.isLoadingError ? kept.refetch : undefined,
     toggle,
   };
+}
+
+/**
+ * 담아 둔 것들, 최근에 담은 것부터. 여기서 뺀 것도 이 화면을 떠날 때까지 `ids` 의 제자리에 남아요: 잘못 뺐으면 같은
+ * 자리에서 다시 담아요.
+ */
+export function useKept(target_kind: Target["target_kind"]) {
+  const read = useQuery({
+    ...interestsOptions({ query: { target_kind } }),
+    enabled: useSignedIn(),
+  });
+  const [held, setHeld] = useState<readonly string[]>([]);
+  const now = read.data?.map(({ target_id }) => target_id) ?? [];
+  const fresh = now.filter((id) => !held.includes(id));
+  const ids = fresh.length > 0 ? [...fresh, ...held] : held;
+  if (ids !== held) setHeld(ids);
+  return { read, ids, now };
 }

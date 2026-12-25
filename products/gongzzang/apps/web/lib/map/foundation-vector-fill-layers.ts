@@ -1,4 +1,4 @@
-import { LISTING_OPENED_COLOR, MAP_LAYER_COLORS } from "@gongzzang/ui/tokens/map";
+import { LISTING_OPENED_COLOR, MAP_LAYER_COLORS } from "@/lib/map/colors";
 import {
   buildFoundationVectorSource,
   FOUNDATION_VECTOR_LAYER_REGISTRY,
@@ -35,8 +35,8 @@ export type FoundationVectorFillStyle = {
    * trying to see the edge of — needs a width; a unit that is merely tinted background does not.
    */
   outlineWidth?: number;
-  /** Draws a line of this width round the one feature that is open ({@link markOpenedParcel}). */
-  openedWidth?: number;
+  /** Draws a line round the features that are open ({@link markOpened}), found by this property of theirs. */
+  opened?: { readonly by: string; readonly width: number };
   /**
    * Layer ids this unit must stay underneath, listed bottom-first.
    *
@@ -177,7 +177,7 @@ export const FOUNDATION_VECTOR_FILL_STYLES: Record<string, FoundationVectorFillS
     fillColor: MAP_LAYER_COLORS.parcel.fill,
     fillOpacity: 0.1,
     outlineColor: MAP_LAYER_COLORS.parcel.outline,
-    openedWidth: 3,
+    opened: { by: "pnu", width: 3 },
   },
   admin: {
     fillColor: MAP_LAYER_COLORS.admin.fill,
@@ -194,6 +194,7 @@ export const FOUNDATION_VECTOR_FILL_STYLES: Record<string, FoundationVectorFillS
     fillOpacity: 0.08,
     outlineColor: MAP_LAYER_COLORS.complex.outline,
     outlineWidth: 1.5,
+    opened: { by: "complex_id", width: 3 },
     insertBelowLayerIds: [
       foundationVectorFillLayerId("parcels"),
       foundationVectorFillLayerId("admin"),
@@ -296,16 +297,16 @@ export function registerFoundationVectorFillLayers(
     );
     layerIds.push(outlineLayerId);
   }
-  if (style.openedWidth !== undefined) {
+  if (style.opened !== undefined) {
     const openedLayerId = `${banded(unitName, registration.cell)}${OPENED_LAYER_SUFFIX}`;
     mb.addLayer(
       {
         ...shared,
         id: openedLayerId,
         type: "line",
-        filter: openedFilter([]),
+        filter: openedFilter(style.opened.by, []),
         layout: { "line-join": "round" },
-        paint: { "line-color": LISTING_OPENED_COLOR, "line-width": style.openedWidth },
+        paint: { "line-color": LISTING_OPENED_COLOR, "line-width": style.opened.width },
       },
       beforeId,
     );
@@ -314,19 +315,22 @@ export function registerFoundationVectorFillLayers(
   return layerIds;
 }
 
-const openedFilter = (pnus: readonly string[]) => ["in", ["get", "pnu"], ["literal", pnus]];
+const openedFilter = (by: string, ids: readonly string[]) => ["in", ["get", by], ["literal", ids]];
 
-/** Draws the line round the parcel of any of `pnus`, in every zoom band, and round no other. */
-export function markOpenedParcel(
+/** Draws the line round the unit's features named in `ids`, in every zoom band, and round no other. */
+export function markOpened(
   mb: {
     getLayer?: (id: string) => unknown;
     setFilter?: (layerId: string, filter: unknown[]) => void;
   },
-  pnus: readonly string[],
+  unitName: "parcels" | "complex",
+  ids: readonly string[],
 ): void {
+  const by = FOUNDATION_VECTOR_FILL_STYLES[unitName]?.opened?.by;
+  if (!by) return;
   for (const cell of [null, ...ZOOM_BAND_CELLS]) {
-    const id = `${banded("parcels", cell)}${OPENED_LAYER_SUFFIX}`;
-    if (mb.getLayer?.(id)) mb.setFilter?.(id, openedFilter(pnus));
+    const id = `${banded(unitName, cell)}${OPENED_LAYER_SUFFIX}`;
+    if (mb.getLayer?.(id)) mb.setFilter?.(id, openedFilter(by, ids));
   }
 }
 

@@ -21,7 +21,6 @@
     "api:generate": "openapi-typescript ../../../../platforms/foundation-platform/generated/openapi/catalog.v1.json -o lib/api/foundation-catalog.generated.ts && openapi-typescript ../../../../platforms/foundation-platform/generated/openapi/data.v1.json -o lib/api/foundation-data.generated.ts && openapi-typescript ../../../../platforms/foundation-platform/generated/openapi/member.v1.json -o lib/api/foundation-member.generated.ts"
   },
   "dependencies": {
-    "@gongzzang/ui": "workspace:*",
     "@perfectory/korean": "workspace:*",
     "@perfectory/platform": "workspace:*",
     "@perfectory/ui": "workspace:*",
@@ -32,14 +31,12 @@
     "iron-session": "^9.0.1",
     "jose": "^6.2.19",
     "ky": "^2.1.0",
-    "lucide-react": "^1.43.0",
     "next": "16.4.6",
     "next-intl": "^4.14.2",
     "oauth4webapi": "^3.8.8",
     "pg": "^8.23.1",
     "react": "19.2.8",
     "react-dom": "19.2.8",
-    "sonner": "^2.0.8",
     "zod": "^4.6.6",
     "zustand": "^5.0.15"
   },
@@ -48,7 +45,6 @@
     "@playwright/test": "^1.63.0",
     "@react-aria/optimize-locales-plugin": "2.1.1",
     "@size-limit/file": "^13.1.1",
-    "@tailwindcss/postcss": "4.3.5",
     "@testing-library/jest-dom": "^7.0.1",
     "@testing-library/react": "^16.3.3",
     "@types/navermaps": "^3.9.2",
@@ -61,7 +57,6 @@
     "openapi-typescript": "^7.13.0",
     "size-limit": "^13.1.1",
     "stylelint": "18.3.0",
-    "tailwindcss": "4.3.5",
     "typescript": "5.9.3",
     "vite": "8.4.4",
     "vitest": "5.0.5"

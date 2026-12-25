@@ -23,11 +23,10 @@
   font-size: var(--text-headline-size);
   font-weight: 800;
   line-height: var(--text-headline-line);
-  text-decoration: none;
 }
 
 .gate__brand:focus-visible,
-.shell__brand:focus-visible {
+.shell__brand > a:focus-visible {
   outline: 2px solid var(--line-brand);
   outline-offset: 2px;
 }
