@@ -12,7 +12,8 @@ use crate::errors::PublishError;
 /// What a kind of serving file is called: its record is `<name>.json`, its object `<name>-<sha256>.<extension>`.
 #[derive(Clone, Debug)]
 pub struct ServingFileKind {
-    /// The name every file of the kind starts with.
+    /// The name every file of the kind starts with. A change of a file's tables takes a new name: a data API that finds
+    /// a file without a table it reads does not start, and its deployment is rolled back.
     pub name: Cow<'static, str>,
     /// The object's extension.
     pub extension: &'static str,
@@ -30,9 +31,10 @@ pub const DEAL_COPY: ServingFileKind = ServingFileKind {
     extension: "duckdb",
 };
 
-/// The data API's facilities near parcels (`serving_files.nearby`), of every 시도 at once.
+/// The data API's facilities near parcels (`serving_files.nearby`), of every 시도 at once; `nearby` alone was the file
+/// that counted the stores by cell.
 pub const NEARBY_COPY: ServingFileKind = ServingFileKind {
-    name: Cow::Borrowed("nearby"),
+    name: Cow::Borrowed("nearby-points"),
     extension: "duckdb",
 };
 
