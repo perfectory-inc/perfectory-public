@@ -73,6 +73,9 @@ const deal = (more: Partial<Deal> = {}): Deal => ({
   conversation_id: id(70),
   other_requests: [],
   listings: [],
+  proposals: [],
+  offices_told: 0,
+  resting: false,
   steps: [{ kind: "asked", actor: "member", listing_id: null, detail: {}, words: null, recorded_at: "2026-12-20T04:58:00Z" }],
   created_at: "2026-12-20T04:58:00Z",
   ended_at: null,
@@ -237,6 +240,38 @@ it("ends a request only for a reason", async () => {
 
 const site = { address: "가람시 솔안리 300", category: "factory" as const, place_ids: [id(8)], price_krw: null };
 const seller = (more: Partial<Deal> = {}) => deal({ side: "sell", purpose: "plain", note: null, listings: [], ...more });
+
+it("tells the brokers of a region what is looked for and nothing else, and sends what one proposed", async () => {
+  const told = (offices: number) => ({ kind: "offices_told", actor: "1", listing_id: null, detail: { offices }, words: null, recorded_at: "2026-12-21T04:58:00Z" });
+  const proposals = [{ listing_id: id(2), card: card({ handled_by: "co_broker" }), organization_id: id(60), office_name: "보기공인중개사사무소", proposed_at: "2026-12-22T04:58:00Z", sent: false }];
+  const recordDealStep = vi
+    .fn()
+    .mockResolvedValueOnce(deal({ version: 4, steps: [told(0)] }))
+    .mockResolvedValueOnce(deal({ version: 5, steps: [told(9), told(0)], offices_told: 9, proposals }));
+  const sendDealListing = vi.fn(async () => deal({ version: 6 }));
+  const user = one({ deal: async () => deal(), recordDealStep, sendDealListing });
+  for (const alert of [true, false]) {
+    await user.click(await screen.findByRole("button", { name: "중개사에게 알리기" }));
+    expect(dialog().getByText("보기도 가람시")).toBeTruthy();
+    expect(dialog().queryByText(/호이스트가 있어야/)).toBeNull();
+    await user.click(dialog().getByRole("button", { name: "중개사에게 알리기" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(screen.queryByText("이 지역에 알릴 중개사가 없습니다") !== null).toBe(alert);
+  }
+  expect(recordDealStep).toHaveBeenLastCalledWith(id(1), 4, { kind: "offices_told" }, undefined);
+  expect(screen.getByText("2026년 12월 21일에 사무소 9곳에 알렸습니다.")).toBeTruthy();
+  expect(press("한 번 더 알리기")).toBeTruthy();
+  await user.click(within(screen.getByText("보기공인중개사사무소").closest("tr") as HTMLElement).getByRole("button", { name: "보내기" }));
+  await user.click(dialog().getByRole("button", { name: "보내기" }));
+  expect(sendDealListing).toHaveBeenCalledWith(id(1), id(2));
+});
+
+it("offers nothing to do on a request that rests, and says why", async () => {
+  one({ deal: async () => deal({ resting: true }) });
+  expect(await screen.findByText(/쉬는 의뢰입니다/)).toBeTruthy();
+  for (const name of ["연락처 보기", "통화함", "매물 골라 보내기", "중개사에게 알리기", "의뢰 끝내기"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  expect(screen.queryByText(/의뢰 담당만 할 수 있습니다/)).toBeNull();
+});
 
 it("ties the listing made of a place left by its address, and says why another may not be", async () => {
   const recordDealStep = vi

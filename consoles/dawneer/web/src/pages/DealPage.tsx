@@ -20,11 +20,11 @@ import {
 import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { ApiError, type DawneerClient, type Deal, type DealCard, type DealWork, type SessionInfo } from "../api/client";
+import { ApiError, type DawneerClient, type Deal, type DealWork, type SessionInfo } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import {
   ANSWER,
-  cardSize,
+  asked,
   cardTitle,
   DIRECT_ONLY,
   dealRefusal,
@@ -36,16 +36,18 @@ import {
   offers,
   onHold,
   PURPOSE,
+  regionsText,
   runs,
   SIDE,
   stepText,
-  wanted,
 } from "../lib/deals";
 import { useRegionNames } from "../lib/regions";
 import { type StaffNameOf, useStaffNames } from "../lib/staffNames";
 import { type RecordWork, useDeal } from "../lib/useDeal";
 import { Failed } from "../parts/Failed";
 import { DealContract, Listed } from "./DealContract";
+import { Offices, Proposals } from "./DealOffices";
+import { ListingName } from "./ListingName";
 import { Section } from "./Section";
 import { Talk } from "./Talk";
 
@@ -54,7 +56,7 @@ type Part = { deal: Deal; acts: boolean; record: RecordWork; me: SessionInfo };
 
 /** One request: what is known on the left, what to do on the right. */
 export function DealPage({ client, requestId, me }: { client: DawneerClient; requestId: string; me: SessionInfo }) {
-  const { deal: read, acts, record, entrust } = useDeal(client, requestId, me);
+  const { deal: read, acts, record, entrust, send } = useDeal(client, requestId, me);
   const staffName = useStaffNames(client, [
     read.data?.assigned_to,
     ...(read.data?.steps ?? []).flatMap((step) => [step.actor, (step.detail as { to?: string }).to]),
@@ -108,8 +110,8 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
           </Stack>
         )}
       </Stack>
-      {deal.status !== "ended" && !acts && (
-        <Alert color="blue">맡기, 매물 보내기, 끝내기는 의뢰 담당만 할 수 있습니다. 관리자는 의뢰와 연락처를 볼 수 있습니다.</Alert>
+      {deal.status !== "ended" && !me.roles.includes("DealAgent") && (
+        <Alert color="blue">맡기, 매물 보내기, 중개사에게 알리기, 계약 적기는 의뢰 담당만 할 수 있습니다. 관리자는 의뢰와 연락처를 볼 수 있습니다.</Alert>
       )}
       {onHold(deal).map((why) => (
         <Alert key={why} color="yellow" icon="warning">
@@ -122,6 +124,7 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
             <>
               <Conditions client={client} deal={deal} />
               <Sent client={client} {...part} />
+              <Proposals deal={deal} me={me} send={acts && deal.status !== "settling" && onHold(deal).length === 0 ? send : undefined} />
             </>
           ) : (
             <Offer {...part} />
@@ -131,6 +134,9 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
         <Stack gap="16">
           <Contact client={client} staffName={staffName} {...part} />
           <Talk client={client} id={deal.conversation_id} title="회원과의 대화" who="의뢰한 회원" acts={acts} />
+          {deal.side === "buy" && (deal.status === "received" || deal.status === "working") && (
+            <Offices client={client} deal={deal} acts={acts} record={record} />
+          )}
           {acts && <DealContract deal={deal} record={record} entrust={entrust} />}
         </Stack>
       </Grid>
@@ -138,24 +144,14 @@ export function DealPage({ client, requestId, me }: { client: DawneerClient; req
   );
 }
 
-function Conditions({ client, deal: { conditions, purpose, note } }: { client: DawneerClient; deal: Deal }) {
-  const { regions } = conditions;
-  const nameOf = useRegionNames(client, regions);
-  const { categories, price, land, building } = wanted(conditions);
-  const names = regions.map(nameOf);
+function Conditions({ client, deal }: { client: DawneerClient; deal: Deal }) {
+  const { note, conditions } = deal;
+  const nameOf = useRegionNames(client, conditions.regions);
   return (
     <Section title="조건">
       <InfoList
         rows={[
-          ["쓸 일", PURPOSE[purpose]],
-          [
-            "지역",
-            regions.length === 0 ? "어디든" : names.includes(undefined) ? "이름을 불러오는 중입니다" : names.join(", "),
-          ],
-          ["종류", categories],
-          ["매매가", price ?? "정하지 않음"],
-          land !== undefined && ["토지 면적", land],
-          building !== undefined && ["건물 면적", building],
+          ...asked(deal, regionsText(conditions.regions, nameOf)),
           note !== null && [
             "담당자에게 한 말",
             <Text key="note" lines>
@@ -177,7 +173,7 @@ function Offer({ deal, acts, record, me }: Part) {
         rows={[
           ["파는 방법", PURPOSE[purpose]],
           conditions.site != null && ["맡긴 곳", conditions.site.address],
-          listing_id !== null && ["매물", <Shown key="listing" id={listing_id} card={listing} me={me} edits={acts && contract !== null} />],
+          listing_id !== null && ["매물", <ListingName key="listing" id={listing_id} card={listing} me={me} edits={acts && contract !== null} />],
           contract !== null && ["중개 계약", runs(contract)],
           ...offers(deal),
           note !== null && [
@@ -190,28 +186,6 @@ function Offer({ deal, acts, record, me }: Part) {
       />
       {acts && conditions.site && deal.status !== "settling" && <Listed deal={deal} record={record} me={me} />}
     </Section>
-  );
-}
-
-/** A listing as staff may know it: its page on the member site, its price and size, and where the brokerage edits one it holds. */
-function Shown({ id, card, me, edits }: { id: string; card: DealCard | null; me: SessionInfo; edits?: boolean }) {
-  if (!card) return <Text color="tertiary">{NOT_SHOWN}</Text>;
-  return (
-    <Stack gap="4" align="start">
-      <TextButton href={`${me.gongzzang}/listings/${id}`} newWindow>
-        {cardTitle(card)}
-      </TextButton>
-      <Text typography="caption" color="tertiary">
-        {cardSize(card)}
-      </Text>
-      {edits && (
-        <Text typography="caption">
-          <TextButton href={`${me.gongzzang}/listings/${id}/edit`} newWindow>
-            공짱에서 고치기
-          </TextButton>
-        </Text>
-      )}
-    </Stack>
   );
 }
 
@@ -245,7 +219,7 @@ function Sent({ client, deal, acts, record, me }: Part & { client: DawneerClient
               title: "매물",
               rowHeader: true,
               wide: true,
-              cell: ({ card, listing_id }) => <Shown id={listing_id} card={card} me={me} />,
+              cell: ({ card, listing_id }) => <ListingName id={listing_id} card={card} me={me} />,
             },
             {
               title: "구분",
@@ -453,7 +427,7 @@ function Contact({ client, deal, acts, record, me, staffName }: Part & { client:
               refusal={dealRefusal}
             />
           )}
-          {!contact.data && !deal.must_agree_again && (
+          {!contact.data && !deal.must_agree_again && !deal.resting && (
             <Button color="neutral" variant="weak" loading={contact.isPending} onPress={() => contact.mutate()}>
               연락처 보기
             </Button>
@@ -485,7 +459,7 @@ function Contact({ client, deal, acts, record, me, staffName }: Part & { client:
           {dealRefusal(contact.error)}
         </Text>
       )}
-      {open && !deal.must_agree_again && (
+      {open && !deal.must_agree_again && !deal.resting && (
         <Text typography="caption" color="tertiary">
           연락처는 볼 때마다 누가 보았는지 기록이 남습니다.
         </Text>

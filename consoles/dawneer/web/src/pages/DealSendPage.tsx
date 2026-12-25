@@ -100,7 +100,7 @@ export function DealSendPage({ client, requestId, me }: { client: DawneerClient;
         ) : page.data?.items.length === 0 ? (
           <Result
             title={match === "all" ? "조건에 맞는 매물이 없습니다" : "이 지역에 보낼 수 있는 매물이 없습니다"}
-            {...(match === "all" ? { description: "「이 지역 모두」로 넓혀 보세요." } : {})}
+            {...(match === "all" ? { description: "「이 지역 모두」로 넓혀 보거나, 의뢰에서 지역 중개사에게 알려 보세요." } : {})}
           />
         ) : (
           <Candidates rows={page.data?.items} deal={deal} me={me} send={acts && held.length === 0 ? send : undefined} />
@@ -111,7 +111,7 @@ export function DealSendPage({ client, requestId, me }: { client: DawneerClient;
         />
         <Text typography="caption" color="tertiary">
           매물 이름을 누르면 공짱에서 상세와 사진을 봅니다. 전체 공개가 아닌 매물은 공짱에 중개법인의 대표나 소속 중개사로
-          로그인해 있어야 열립니다.
+          로그인해 있어야 열립니다. 공동중개에 동의하지 않은 중개사의 매물은 나오지 않습니다.
         </Text>
       </Card>
     </Stack>
@@ -186,12 +186,12 @@ function Candidates({
   );
 }
 
-function SendAction({
+export function SendAction({
   row: { listing_id, card },
   deal,
   send,
 }: {
-  row: DealCandidate;
+  row: Pick<DealCandidate, "listing_id" | "card">;
   deal: Deal;
   send: (listingId: string) => Promise<void>;
 }) {

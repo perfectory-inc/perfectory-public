@@ -193,6 +193,11 @@ function Status({ row }: { row: DealRow }) {
       <Text typography="caption" color="tertiary">
         {row.side === "sell" ? null : row.sent_count > 0 ? `보낸 매물 ${row.sent_count}개, 대답 ${row.answered_count}개` : "보낸 매물 없음"}
       </Text>
+      {row.side === "buy" && row.offices_told === 0 && (row.status === "received" || row.status === "working") && (
+        <Text typography="caption" color="tertiary">
+          중개사에게 알리지 않음
+        </Text>
+      )}
     </Stack>
   );
 }
