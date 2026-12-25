@@ -2,13 +2,17 @@
 //!
 //! One request gives a whole list, its rows in another order each time, so a list lands when its rows are not the landed
 //! one's. The complexes only the detail knows are those of the V-World profile that the list does not carry.
+//!
+//! The 고시 and the 분양공고 are boards: a whole list in one answer, and a detail a post, which names its files. A 고시 is not
+//! changed after it is made: another one is.
 
 use std::{
+    cmp::Reverse,
     collections::BTreeSet,
     io::{Cursor, Read, Seek},
 };
 
-use anyhow::{bail, ensure, Context as _};
+use anyhow::{anyhow, bail, ensure, Context as _};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use collection_application::ports::BronzeIngestUnitOfWork;
@@ -16,7 +20,7 @@ use foundation_outbox::{
     object_storage::{R2ObjectStorage, R2ObjectStorageConfig},
     ObjectStorageService,
 };
-use reqwest::header::ACCEPT;
+use reqwest::{header::ACCEPT, StatusCode, Url};
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
 
@@ -24,9 +28,10 @@ use crate::{
     bronze::{Bronze, NATIONAL, ONE_PAGE},
     complex_profile::read_profile,
     http::Http,
+    mode::posts::{envelope, text, Board, File, Listed, Page, Post, Read as ReadPost},
     seen::Seen,
     source::{Source, Task, Whole},
-    spec::{Asked, Dataset, Rows, Spec},
+    spec::{Asked, Dataset, Posts, Rows, Spec},
 };
 
 /// This source's description.
@@ -37,6 +42,12 @@ const PROFILE: &str = "vworldkr__industrial_complex_profile";
 
 /// The place of a list row in its answer, which says nothing of the complex.
 const PLACE: &str = "rn";
+
+/// Where a file is, by the two names its post gives it.
+const FILES: &str = "/cmm/file/download";
+
+/// The files a post names.
+const POST_FILES: &str = "saveFiles";
 
 /// How many rows the provider says a list has.
 const COUNT: &str = "/result/cnt";
@@ -146,6 +157,179 @@ pub fn of_dataset(dataset: &Dataset, codes: Vec<String>) -> anyhow::Result<Vec<B
     })
 }
 
+/// The board of `dataset`.
+///
+/// # Errors
+/// It is none.
+pub fn board(dataset: &Dataset, _: DateTime<Utc>) -> anyhow::Result<Box<dyn Board>> {
+    let posts = dataset.posts()?.clone();
+    Ok(match dataset.slug.as_str() {
+        "industrial_complex_notice_detail" => Box::new(Notices(posts)),
+        _ => Box::new(Sales(posts)),
+    })
+}
+
+/// The 분양공고, which the provider takes down: its list is kept.
+struct Sales(Posts);
+
+#[async_trait]
+impl Board for Sales {
+    async fn page(&self, _number: u32, http: &Http) -> anyhow::Result<Page> {
+        listed(&self.0, "par_seq", http).await
+    }
+
+    async fn post(&self, listed: &Listed, http: &Http) -> anyhow::Result<Post> {
+        let body = match post(&self.0, listed, http).await? {
+            Ok(body) => body,
+            Err(status) => return Ok(Post::Gone(status.as_u16())),
+        };
+        if !body["result"].is_object() {
+            // A post taken down answers HTTP 200 with `code` 400 and no result.
+            let code = whole(&body["code"]).and_then(|code| u16::try_from(code).ok());
+            return match code.filter(|code| (400..500).contains(code)) {
+                Some(code) => Ok(Post::Gone(code)),
+                None => bail!("no object at /result"),
+            };
+        }
+        let files = named(&body).iter().map(|file| File {
+            withdrawn: withdrawn(file),
+            ..File::named(
+                text(file, "file_name"),
+                text(file, "real_file_name"),
+                whole(&file["file_size"]),
+                address(file, http),
+            )
+        });
+        Ok(Post::Found {
+            files: files.collect(),
+            body,
+        })
+    }
+
+    fn line(&self, read: ReadPost<'_>) -> JsonValue {
+        envelope("ilis", read)
+    }
+}
+
+/// The 산업단지 고시, whose lines say of each file what became of it in its own place.
+struct Notices(Posts);
+
+#[async_trait]
+impl Board for Notices {
+    async fn page(&self, _number: u32, http: &Http) -> anyhow::Result<Page> {
+        listed(&self.0, "ref_seq", http).await
+    }
+
+    async fn post(&self, listed: &Listed, http: &Http) -> anyhow::Result<Post> {
+        let body = post(&self.0, listed, http)
+            .await?
+            .map_err(|status| anyhow!("the post answered HTTP {status}"))?;
+        if !body["result"].is_object() {
+            let why = "no object at /result".to_owned();
+            return Ok(Post::Unread { body, why });
+        }
+        let files = named(&body).iter().map(|file| File {
+            said: file.clone(),
+            url: address(file, http),
+            withdrawn: withdrawn(file),
+        });
+        Ok(Post::Found {
+            files: files.collect(),
+            body,
+        })
+    }
+
+    fn line(&self, read: ReadPost<'_>) -> JsonValue {
+        let mut body = read.body;
+        if !read.files.is_empty() {
+            body["result"][POST_FILES] = read.files.into();
+        }
+        json!({
+            "notice_sequence": read.listed.id.parse::<i64>().ok(),
+            "requested_at_utc": read.requested_at.to_rfc3339(),
+            "http_status": read.status,
+            "read_outcome": read.outcome.name(),
+            "error": read.error,
+            "body": body,
+        })
+    }
+}
+
+/// The whole list of a board, the newest (the greatest `id`) first.
+async fn listed(posts: &Posts, id: &str, http: &Http) -> anyhow::Result<Page> {
+    let served = list(&posts.list, posts.page_rows, http).await?;
+    let served = String::from_utf8(served).context("the list is no text")?;
+    let answer: JsonValue = serde_json::from_str(&served)?;
+    let rows = rows(&answer, "/result/dataList")?;
+    ensure!(
+        !rows.is_empty() && rows.len() < posts.page_rows as usize,
+        "a list of {} posts, asked for {}, is no whole one",
+        rows.len(),
+        posts.page_rows
+    );
+    let mut numbered: Vec<_> = rows
+        .into_iter()
+        .filter_map(|row| Some((whole(&row[id])?, row)))
+        .collect();
+    numbered.sort_by_key(|(id, _)| Reverse(*id));
+    let rows = numbered.into_iter().map(|(id, row)| Listed {
+        id: id.to_string(),
+        row: row.clone(),
+    });
+    Ok(Page {
+        rows: rows.collect(),
+        total: answer.pointer(COUNT).and_then(JsonValue::as_u64),
+        last: true,
+        served: Some(served),
+    })
+}
+
+async fn post(
+    posts: &Posts,
+    listed: &Listed,
+    http: &Http,
+) -> anyhow::Result<Result<JsonValue, StatusCode>> {
+    let request = http
+        .get(&format!("{}/{}", posts.post, listed.id))
+        .header(ACCEPT, "application/json");
+    match http.text_or_gone("a post", request).await? {
+        Ok(answer) => Ok(Ok(serde_json::from_str(&answer.body)?)),
+        Err(status) => Ok(Err(status)),
+    }
+}
+
+fn named(body: &JsonValue) -> &[JsonValue] {
+    let files = body["result"][POST_FILES].as_array();
+    files.map_or(&[], Vec::as_slice)
+}
+
+fn withdrawn(file: &JsonValue) -> bool {
+    file["use_yn"] != "Y"
+}
+
+fn address(file: &JsonValue, http: &Http) -> Option<String> {
+    let names = ["real_file_name", "file_path"];
+    let query = names.map(|name| text(file, name).map(|value| (name, value)));
+    let query: Option<Vec<_>> = query.into_iter().collect();
+    let url = Url::parse_with_params(&http.url(FILES), query?).ok()?;
+    Some(url.into())
+}
+
+/// A whole number, written as one or as text.
+fn whole(value: &JsonValue) -> Option<i64> {
+    let text = || value.as_str()?.trim().parse().ok();
+    value.as_i64().or_else(text)
+}
+
+/// The answer of the list at `path`, asked for `page_rows` rows of it: more than there are.
+async fn list(path: &str, page_rows: u32, http: &Http) -> anyhow::Result<Vec<u8>> {
+    let request = http
+        .post(path)
+        .json(&json!({"pageNo": 1, "pageSize": page_rows}))
+        .header(ACCEPT, "application/json");
+    http.bytes("the list", request).await
+}
+
 struct List {
     rows: Rows,
     page_rows: u32,
@@ -157,12 +341,8 @@ impl Source for List {
         Ok(vec![Task(self.rows.operation.clone())])
     }
 
-    async fn fetch(&self, task: &Task, http: &Http, out: &mut Bronze<'_>) -> anyhow::Result<()> {
-        let request = http
-            .post(&self.rows.path)
-            .json(&json!({"pageNo": 1, "pageSize": self.page_rows}))
-            .header(ACCEPT, "application/json");
-        let body = http.bytes(&task.0, request).await?;
+    async fn fetch(&self, _task: &Task, http: &Http, out: &mut Bronze<'_>) -> anyhow::Result<()> {
+        let body = list(&self.rows.path, self.page_rows, http).await?;
         let answer = serde_json::from_slice(&body)?;
         let rows = rows(&answer, &self.rows.rows_at)?;
         let received = rows.len() as u64;

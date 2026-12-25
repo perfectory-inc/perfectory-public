@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::Context as _;
+use anyhow::{bail, Context as _};
 use chrono::Utc;
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
 use foundation_outbox::ObjectStorageService;
@@ -23,11 +23,14 @@ use crate::{
     content_spool::SpoolDir,
     http::Http,
     media_store::MediaStore,
-    mode::releases::{distinct, newest_first, receive, Catalogue, Spool},
+    mode::{
+        posts::{self, walk},
+        releases::{distinct, newest_first, receive, Catalogue, Spool},
+    },
     seen::Seen,
     source::Source,
     sources::{self, code_go_kr, ilis, Make},
-    spec::{Dataset, Spec},
+    spec::{Dataset, Mode, Spec},
 };
 
 /// Collects the datasets `FOUNDATION_PLATFORM_COLLECT_DATASETS` names of the source `FOUNDATION_PLATFORM_COLLECT_SOURCE`.
@@ -60,8 +63,34 @@ pub async fn run() -> anyhow::Result<()> {
             head: storage.as_ref(),
             stream,
         });
-        let failures = match kind {
-            Make::Answers(make, _) => {
+        let failures = match (kind, &dataset.mode) {
+            (_, Mode::Posts(posts)) => {
+                let mut kept = match &posts.kept_in {
+                    Some(list) => {
+                        let list = spec.datasets.get(list).context("kept in no dataset")?;
+                        let seen = seen_of(&pool, &spec, list, storage.as_ref(), kind).await?;
+                        Some(Bronze::new(
+                            &spec,
+                            list,
+                            seen,
+                            &ledger,
+                            storage.as_ref(),
+                            at,
+                        ))
+                    }
+                    None => None,
+                };
+                let board = kind.board(dataset, at)?;
+                let walked = walk(board.as_ref(), posts, &http, &mut out, kept.as_mut()).await;
+                landed += kept.map_or(0, |kept| kept.landed());
+                match walked {
+                    Err(error) if waits_for_the_owner(&error) => return Ok(()),
+                    Err(error) => vec![("posts".to_owned(), error)],
+                    Ok(()) => Vec::new(),
+                }
+            }
+            (Make::Board(_), _) => bail!("{} is no board", dataset.slug),
+            (Make::Answers(make, _), _) => {
                 let listed = match &dataset.answers()?.asked_of {
                     Some(list) => {
                         let list = spec.datasets.get(list).context("asked of no dataset")?;
@@ -72,18 +101,18 @@ pub async fn run() -> anyhow::Result<()> {
                 let sources = make(&spec, dataset, &out.seen, listed.as_ref(), at)?;
                 collect(&sources, &http, &mut out).await
             }
-            Make::Sources(make) => collect(&make(dataset)?, &http, &mut out).await,
-            Make::Regions(make) => {
+            (Make::Sources(make), _) => collect(&make(dataset)?, &http, &mut out).await,
+            (Make::Regions(make), _) => {
                 let regions = regions.as_ref().context("the regions were read")?;
                 collect(&make(&spec, dataset, regions)?, &http, &mut out).await
             }
-            Make::Codes(make) => {
+            (Make::Codes(make, _), _) => {
                 match ilis::codes(&pool, &ledger, storage.as_ref(), &spec, dataset, at).await {
                     Ok(codes) => collect(&make(dataset, codes)?, &http, &mut out).await,
                     Err(error) => vec![("plan".to_owned(), error)],
                 }
             }
-            Make::Catalogue(make) => {
+            (Make::Catalogue(make), _) => {
                 match every_release(make(&spec)?.as_ref(), dataset, &mut out).await {
                     Err(error) if waits_for_the_owner(&error) => return Ok(()),
                     Err(error) => vec![("plan".to_owned(), error)],
@@ -126,8 +155,9 @@ async fn seen_of(
     kind: Make,
 ) -> anyhow::Result<Seen> {
     let source = spec.bronze_source(dataset)?;
-    match kind {
-        Make::Answers(_, told) => {
+    match (kind, &dataset.mode) {
+        (_, Mode::Posts(_)) => Seen::load_answers(ledger, &source, storage, posts::told).await,
+        (Make::Answers(_, told), _) => {
             Seen::load_answers(ledger, &source, storage, told(dataset.answers()?)?).await
         }
         _ => Seen::load(ledger, &source).await,

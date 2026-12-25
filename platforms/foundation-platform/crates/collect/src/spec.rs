@@ -17,6 +17,9 @@ pub struct Spec {
     pub base_url: String,
     pub user_agent: String,
     pub request_timeout_seconds: u64,
+    /// Any refusal is the site refusing the collector: the run asks nothing more, and fails.
+    #[serde(default)]
+    pub stops_when_refused: bool,
     pub terms_url: Option<String>,
     /// What holds of every dataset of [`Mode::Releases`].
     pub releases: Option<Limits>,
@@ -48,7 +51,13 @@ pub struct MediaRules {
     pub timeout_seconds: u64,
     /// A larger file is not stored.
     pub max_file_bytes: u64,
+    /// How many are asked together, for a source that names many in one answer.
+    #[serde(default = "one")]
     pub at_once: usize,
+}
+
+const fn one() -> usize {
+    1
 }
 
 /// How the months of a source are asked, and when one is asked again.
@@ -89,8 +98,10 @@ pub struct Dataset {
 pub enum Mode {
     Answers(Answers),
     Files(Files),
+    Listing(Listing),
     Months(Months),
     Pages(Pages),
+    Posts(Posts),
     Releases(Releases),
     Rows(Rows),
     Table(Table),
@@ -161,6 +172,43 @@ pub struct Pages {
     pub pk: String,
     /// A table that needs more pages is refused before any row is asked.
     pub max_pages: u64,
+}
+
+/// Posts of a board, each asked once and again when it changes.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Posts {
+    /// What the ledger calls the asking of a post.
+    pub operation: String,
+    pub list: String,
+    /// The rows of a page of the list, the most the provider gives.
+    pub page_rows: u32,
+    /// Where one post is asked.
+    pub post: String,
+    /// The fields of a listed row that change with its post; none when a post never changes.
+    #[serde(default)]
+    pub changed_by: Vec<String>,
+    pub walked: Walked,
+    /// The dataset that keeps the answers of the list, of a provider that takes posts down.
+    pub kept_in: Option<String>,
+}
+
+/// How far a run reads a list, newest first.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Walked {
+    Whole,
+    /// To the first page that owes nothing, once as many posts are known as the provider says it has: a post deeper in the
+    /// list is not asked again, whether it changed or was not read whole.
+    UntilKnown,
+}
+
+/// The answers of a board's list as they came: a lane that asks the posts lands them.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Listing {
+    /// The provider's own name of what is asked.
+    pub operation: String,
 }
 
 /// Rows given whole: a list in one answer, or a record an answer.
@@ -284,17 +332,26 @@ impl Spec {
             dataset_name: dataset.slug.clone(),
             base_url: Some(self.base_url.clone()),
             auth_kind: match &dataset.mode {
-                Mode::Files(_) | Mode::Pages(_) | Mode::Rows(_) | Mode::Table(_) => {
-                    SourceAuthKind::NoAuth
+                Mode::Listing(_) | Mode::Posts(_) if self.provider == "data.go.kr" => {
+                    SourceAuthKind::ServiceKey
                 }
+                Mode::Files(_)
+                | Mode::Listing(_)
+                | Mode::Pages(_)
+                | Mode::Posts(_)
+                | Mode::Rows(_)
+                | Mode::Table(_) => SourceAuthKind::NoAuth,
                 Mode::Answers(_) | Mode::Months(_) => SourceAuthKind::ServiceKey,
                 Mode::Releases(_) => SourceAuthKind::Manual,
             },
             payload_format: match &dataset.mode {
                 Mode::Files(files) => files.format.into(),
-                Mode::Answers(_) | Mode::Months(_) | Mode::Pages(_) | Mode::Rows(_) => {
-                    SourcePayloadFormat::Json
-                }
+                Mode::Answers(_)
+                | Mode::Listing(_)
+                | Mode::Months(_)
+                | Mode::Pages(_)
+                | Mode::Posts(_)
+                | Mode::Rows(_) => SourcePayloadFormat::Json,
                 Mode::Table(_) => SourcePayloadFormat::Html,
                 Mode::Releases(_) => self
                     .releases
@@ -349,6 +406,8 @@ impl Dataset {
                 path.rsplit('/').next().unwrap_or_default().to_owned()
             }
             Mode::Pages(pages) => format!("stdData{}", pages.pk),
+            Mode::Listing(listing) => listing.operation.clone(),
+            Mode::Posts(posts) => posts.operation.clone(),
             Mode::Releases(_) => self.slug.clone(),
             Mode::Rows(rows) => rows.operation.clone(),
             Mode::Table(table) => table.operation.clone(),
@@ -363,6 +422,17 @@ impl Dataset {
         match &self.mode {
             Mode::Answers(answers) => Ok(answers),
             _ => bail!("{} is not received by its answers", self.slug),
+        }
+    }
+
+    /// Its board.
+    ///
+    /// # Errors
+    /// It is received in another shape.
+    pub fn posts(&self) -> anyhow::Result<&Posts> {
+        match &self.mode {
+            Mode::Posts(posts) => Ok(posts),
+            _ => bail!("{} is not received by its posts", self.slug),
         }
     }
 

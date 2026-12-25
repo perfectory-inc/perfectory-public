@@ -2,7 +2,7 @@
 
 A schedule is declared once, in config/aws-platform.contract.json, as how often (`every`: `day`, `hour`, `<n> hours`
 or `<n> minutes`) and, only where the source has a real reason, the window it must start in (`window`: `from` an hour
-of the day, or `from_hour_of` a contract value that is one, for `hours`, in `timezone`). The minute is the declaration's
+of the day for `hours`, in `timezone`). The minute is the declaration's
 own: a digest of where it is in the contract, the way Jenkins spreads `H` over a job's name, so the lanes spread over
 the day and keep their minute from release to release. A start that follows a table's day (`at`: the table
 contract's own day) takes that. A load starts when its inputs change and needs none.
@@ -28,7 +28,7 @@ def every_minutes(every):
 
 def placed(name, declared, value_of):
     """(cron, timezone) of the declaration `declared` named `name` (its place in the contract); `value_of` reads a
-    contract value (`from_hour_of`)."""
+    contract value (`at`)."""
     minutes = every_minutes(declared["every"])
     if "at" in declared:
         day = value_of(declared["at"])
@@ -38,7 +38,7 @@ def placed(name, declared, value_of):
     if window is not None:
         if minutes != DAY_MINUTES:
             raise ValueError(f"{name}: a window is for a daily start")
-        start = value_of(window["from_hour_of"]) if "from_hour_of" in window else window["from"]
+        start = window["from"]
         if isinstance(start, bool) or not isinstance(start, int) or not 0 <= start < 24:
             raise ValueError(f"{name}: the window starts at no hour of the day")
         if not 0 < window["hours"] <= 24:
