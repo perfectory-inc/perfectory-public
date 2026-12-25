@@ -1,72 +1,77 @@
 // @vitest-environment node
 
+import { CLIENT, fakeIssuer, ORG, PERSON, PROJECT } from "@perfectory/web-session/fake-issuer";
 import { NextRequest } from "next/server";
-import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { GET as callbackGET } from "@/app/api/auth/callback/route";
-import { POST as loginPOST } from "@/app/api/auth/login/route";
-import { AUTH_STATE_COOKIE_NAME, SID_COOKIE_NAME, unsealAuthState } from "@/lib/session/cookie";
-import { __resetDbForTest } from "@/lib/session/db";
-import { emptySessionTables } from "./db";
+import { afterAll, beforeEach, expect, it, vi } from "vitest";
 
-vi.mock("next-intl/server", () => ({
-  getTranslations: vi.fn(async () => (key: string) => key),
-}));
+const issuer = await fakeIssuer();
+issuer.publicClient = true;
+// Before the imports: lib/env.ts reads the environment once, when it is first imported.
+vi.stubEnv("ZITADEL_ISSUER", issuer.base);
+vi.stubEnv("ZITADEL_CLIENT_ID", CLIENT);
+vi.stubEnv("ZITADEL_AUDIENCE", PROJECT);
+vi.stubEnv("ZITADEL_ORGANIZATION_ID", ORG);
 
-vi.mock("@/lib/oidc", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/oidc")>("@/lib/oidc");
-  return {
-    ...actual,
-    // Login builds the authorization URL from the issuer's discovery document.
-    discoverAs: vi.fn(async (issuer: string) => ({
-      issuer,
-      authorization_endpoint: `${issuer}/oauth/v2/authorize`,
-    })),
-    exchangeCode: vi.fn(async () => ({
-      access_token: "at-1",
-      refresh_token: "rt-1",
-      id_token: "it-1",
-      expires_in: 300,
-      jti: "jti-1",
-      sub: "user-1",
-      roles: [],
-    })),
-  };
+const { GET: callback } = await import("@/app/api/auth/callback/route");
+const { POST: login } = await import("@/app/api/auth/login/route");
+const { POST: logout } = await import("@/app/api/auth/logout/route");
+const { __resetDbForTest } = await import("@/lib/session/db");
+const { proxy } = await import("@/proxy");
+const { emptySessionTables } = await import("./db");
+
+const SITE = "http://localhost:3000";
+
+beforeEach(emptySessionTables);
+afterAll(async () => {
+  vi.unstubAllEnvs();
+  await issuer.close();
+  await __resetDbForTest();
 });
 
-describe("auth flow integration", () => {
-  beforeEach(async () => {
-    await emptySessionTables();
+/** The `name=value` pairs a browser keeps of an answer. */
+const kept = (answer: Response) =>
+  answer.headers
+    .getSetCookie()
+    .filter((cookie) => !cookie.includes("Max-Age=0"))
+    .map((cookie) => cookie.split(";")[0])
+    .join("; ");
+
+it("signs a member in for the pages that need one, until they sign out", async () => {
+  const away = await login(
+    new NextRequest(`${SITE}/api/auth/login`, { method: "POST", body: new FormData() }),
+  );
+  const query = issuer.visit(away.headers.get("location") ?? "");
+  // The members' organization at the issuer: its login policy, providers and registration.
+  expect(query.get("scope")).toContain(`urn:zitadel:iam:org:id:${ORG}`);
+  expect(query.get("redirect_uri")).toBe(`${SITE}/api/auth/callback`);
+
+  const back = await callback(
+    new NextRequest(`${SITE}/api/auth/callback?code=code-ok&state=${query.get("state")}`, {
+      headers: { cookie: kept(away) },
+    }),
+  );
+  expect(back.headers.get("location")).toBe("/profile");
+  const cookie = kept(back);
+
+  // No role is asked for: whether they hold an office is the member service's answer.
+  const open = async (path: string) =>
+    (await proxy(new NextRequest(`${SITE}${path}`, { headers: { cookie } }))).status;
+  expect([await open("/profile"), await open("/listings/new")]).toEqual([200, 200]);
+
+  // The issuer answers for itself; the member service, which keeps the record, is the one stood in for.
+  const recorded: unknown[] = [];
+  const { fetch } = globalThis;
+  vi.stubGlobal("fetch", async (address: string, init: RequestInit) => {
+    if (address.startsWith(issuer.base)) return fetch(address, init);
+    recorded.push(init.body);
+    return new Response(null);
   });
-
-  afterAll(async () => {
-    await __resetDbForTest();
-  });
-
-  it("login → 302 → callback → session created", async () => {
-    const loginReq = new NextRequest("http://localhost:3000/api/auth/login", {
-      method: "POST",
-      body: new FormData(),
-    });
-    const loginRes = await loginPOST(loginReq);
-    expect(loginRes.status).toBe(302);
-    const setCookie = loginRes.headers.get("set-cookie") ?? "";
-    expect(setCookie).toContain(`${AUTH_STATE_COOKIE_NAME}=`);
-
-    const authStateMatch = setCookie.match(new RegExp(`${AUTH_STATE_COOKIE_NAME}=([^;]+)`));
-    expect(authStateMatch).not.toBeNull();
-    const authState = String(authStateMatch?.[1]);
-    // C2: the cookie is sealed (encrypted + signed); the state is not readable from it.
-    expect(authState).not.toContain("code_verifier");
-    const decoded = await unsealAuthState(decodeURIComponent(authState));
-    if (!decoded) throw new Error("unsealAuthState returned null");
-
-    const callbackReq = new NextRequest(
-      `http://localhost:3000/api/auth/callback?code=abc&state=${decoded.state}`,
-      { headers: { cookie: `${AUTH_STATE_COOKIE_NAME}=${authState}` } },
-    );
-    const callbackRes = await callbackGET(callbackReq);
-    expect(callbackRes.status).toBe(302);
-    const sidCookie = callbackRes.headers.get("set-cookie") ?? "";
-    expect(sidCookie).toMatch(new RegExp(`${SID_COOKIE_NAME}=[0-9a-f]{64}`));
-  });
+  const out = await logout(
+    new NextRequest(`${SITE}/api/auth/logout`, { method: "POST", headers: { cookie } }),
+  );
+  vi.unstubAllGlobals();
+  expect(recorded).toEqual([JSON.stringify({ sub: PERSON })]);
+  expect(out.headers.get("location")).toContain(`${issuer.base}/oidc/v1/end_session`);
+  expect(issuer.revoked).toEqual([issuer.refresh]);
+  expect(await open("/profile")).toBe(307);
 });

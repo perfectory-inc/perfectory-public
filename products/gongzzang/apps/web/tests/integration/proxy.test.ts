@@ -2,26 +2,9 @@
 
 import { NextRequest } from "next/server";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { __resetDbForTest } from "@/lib/session/db";
-import { createSession } from "@/lib/session/store";
 import { proxy } from "@/proxy";
 import { emptySessionTables } from "./db";
-
-async function signedIn(): Promise<string> {
-  return createSession(
-    {
-      sub: "u_1",
-      jti: "j_1",
-      roles: [],
-      access_token: "at",
-      refresh_token: "rt",
-      id_token: "it",
-      exp: Math.floor(Date.now() / 1000) + 300,
-    },
-    300,
-  );
-}
 
 describe("proxy", () => {
   beforeEach(async () => {
@@ -49,19 +32,6 @@ describe("proxy", () => {
     const res = await proxy(req);
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toContain("/login?returnTo=%2Fprofile");
-  });
-
-  it("lets a signed-in member with no role reach the listing pages — the office is the member service's answer", async () => {
-    for (const path of ["/listings/new", "/listings/listing_1/edit"]) {
-      const sid = await signedIn();
-      const req = new NextRequest(`http://localhost:3000${path}`, {
-        headers: { cookie: `${SID_COOKIE_NAME}=${sid}` },
-      });
-
-      const res = await proxy(req);
-
-      expect(res.status).toBe(200);
-    }
   });
 
   it("rate limits one address", async () => {

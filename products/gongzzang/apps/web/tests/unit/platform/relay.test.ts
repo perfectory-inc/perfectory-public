@@ -3,29 +3,19 @@
 import { readFileSync } from "node:fs";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { COOKIE, heldBy, signedInAs, web } from "../../web-session";
 
-const store = vi.hoisted(() => ({
-  checkRate: vi.fn(),
-  deleteSession: vi.fn(),
-  getSession: vi.fn(),
-  refreshSessionTokens: vi.fn(),
-}));
-vi.mock("@/lib/session/store", () => store);
-vi.mock("@/lib/ratelimit", () => ({ checkRate: store.checkRate }));
-// The renewal has its own test (tests/unit/session/refresh.test.ts).
-vi.mock("@/lib/session/refresh", () => ({
-  freshSession: async (_sid: string, session: unknown) => session,
-  refreshSessionTokens: store.refreshSessionTokens,
-  RefreshUnavailableError: class extends Error {},
-}));
+const checkRate = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/ratelimit", () => ({ checkRate }));
+vi.mock("@perfectory/web-session", async (original) =>
+  (await import("../../web-session")).mocked(original),
+);
 
 const relay = await import("@/app/api/platform/[...path]/route");
 const { inPlace } = await import("@/lib/platform/body");
 const { siteOrigin } = await import("@/lib/site-origin");
-const { RefreshUnavailableError } = await import("@/lib/session/refresh");
 const { config } = await import("@/proxy");
 
-const SESSION = { sub: "user_1", jti: "jti_1", access_token: "first" };
 const upstream = vi.fn<typeof fetch>();
 
 type Method = "DELETE" | "GET" | "PATCH" | "POST" | "PUT";
@@ -39,7 +29,7 @@ function ask(method: Method, path: string, { signedIn = true, headers = {}, body
       ...(body === undefined ? {} : { body, duplex: "half" }),
       headers: {
         ...(method === "GET" ? {} : { origin: siteOrigin(), "content-length": String(size) }),
-        ...(signedIn ? { cookie: "sid=sid_1" } : {}),
+        ...(signedIn ? { cookie: COOKIE } : {}),
         ...headers,
       },
     }),
@@ -51,9 +41,8 @@ const sentBody = async (call: number) =>
 
 beforeEach(() => {
   vi.resetAllMocks();
-  store.checkRate.mockResolvedValue({ allowed: true, remaining: 1 });
-  store.getSession.mockResolvedValue(SESSION);
-  store.refreshSessionTokens.mockResolvedValue({ ...SESSION, access_token: "second" });
+  checkRate.mockResolvedValue({ allowed: true, remaining: 1 });
+  signedInAs(heldBy("user_1"));
   upstream.mockImplementation(async () => Response.json({ ok: true }));
   vi.stubGlobal("fetch", upstream);
 });
@@ -78,7 +67,7 @@ describe("which operations are relayed", () => {
   );
 
   it("sends without a session only what anyone may ask, and answers the rest 401 or 404", async () => {
-    store.getSession.mockResolvedValue(null);
+    signedInAs(null);
     for (const { method, path, forMembers, forAnyone } of all) {
       const status = forAnyone ? 200 : forMembers ? 401 : 404;
       expect([path, (await ask(method, path)).status]).toEqual([path, status]);
@@ -157,14 +146,14 @@ describe("a call that is let by", () => {
     expect(new Headers(upstream.mock.calls[1]?.[1]?.headers).get("authorization")).toBe(
       "Bearer second",
     );
-    expect(store.deleteSession).not.toHaveBeenCalled();
+    expect(web.end).not.toHaveBeenCalled();
   });
 
   it("ends the session whose new token is refused too", async () => {
     upstream.mockResolvedValue(new Response(null, { status: 401 }));
     expect((await ask("GET", "/v1/me")).status).toBe(401);
     expect(upstream).toHaveBeenCalledTimes(2);
-    expect(store.deleteSession).toHaveBeenCalledWith("sid_1");
+    expect(web.end).toHaveBeenCalledWith("cookie_1");
   });
 });
 
@@ -178,19 +167,17 @@ describe("a call that is refused", () => {
   });
 
   it("clears the cookie of a session that is over", async () => {
-    store.getSession.mockResolvedValue(null);
+    signedInAs(null);
     const answer = await ask("GET", "/v1/me");
-    expect(answer.headers.get("set-cookie")).toMatch(/sid=;.*Max-Age=0/);
+    expect(answer.headers.get("set-cookie")).toBe(web.signedOutCookie);
     expect(await codeOf(answer)).toEqual([401, "session-required"]);
   });
 
   it("counts reads and writes a member at a time", async () => {
-    store.checkRate.mockResolvedValue({ allowed: false, remaining: 0 });
+    checkRate.mockResolvedValue({ allowed: false, remaining: 0 });
     expect(await codeOf(await ask("GET", "/v1/me"))).toEqual([429, "too-many-requests"]);
     expect(await codeOf(await ask("POST", "/v1/me/claims"))).toEqual([429, "too-many-requests"]);
-    expect(
-      store.checkRate.mock.calls.map(([key, limit, seconds]) => [key, limit, seconds]),
-    ).toEqual([
+    expect(checkRate.mock.calls.map(([key, limit, seconds]) => [key, limit, seconds])).toEqual([
       ["api-proxy:authenticated-read:user_1", 1200, 60],
       ["api-proxy:privileged-write:user_1", 300, 60],
     ]);
@@ -219,16 +206,19 @@ describe("a call that is refused", () => {
     upstream.mockRejectedValueOnce(new TypeError("fetch failed"));
     expect(await codeOf(await ask("GET", "/v1/me"))).toEqual([502, "service-unavailable"]);
     upstream.mockResolvedValueOnce(new Response(null, { status: 401 }));
-    store.refreshSessionTokens.mockRejectedValueOnce(new RefreshUnavailableError());
+    web.open.mockImplementation(async (_cookie, rejected) =>
+      rejected ? { state: "unavailable" } : { state: "open", session: heldBy("user_1") },
+    );
     expect(await codeOf(await ask("GET", "/v1/me"))).toEqual([502, "service-unavailable"]);
-    expect(store.deleteSession).not.toHaveBeenCalled();
+    expect(web.end).not.toHaveBeenCalled();
   });
 });
 
 describe("large files", () => {
   const FILE = { headers: { "content-type": "image/png" } };
 
-  const by = (sub: string) => store.getSession.mockResolvedValueOnce({ ...SESSION, sub });
+  const by = (person: string) =>
+    web.open.mockResolvedValueOnce({ state: "open", session: heldBy(person) });
 
   it("holds eight at once and lets the rest wait their turn", async () => {
     const answers: (() => void)[] = [];

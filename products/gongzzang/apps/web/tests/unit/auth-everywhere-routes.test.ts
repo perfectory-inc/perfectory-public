@@ -2,48 +2,23 @@
 
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { COOKIE, heldBy, signedInAs, web } from "../web-session";
 
-const { getSessionMock, takeMemberSessionsMock, revokeMock, discoverMock } = vi.hoisted(() => ({
-  getSessionMock: vi.fn(),
-  takeMemberSessionsMock: vi.fn(),
-  revokeMock: vi.fn(),
-  discoverMock: vi.fn(),
-}));
-
-vi.mock("@/lib/session/store", () => ({
-  getSession: getSessionMock,
-  takeMemberSessions: takeMemberSessionsMock,
-}));
+vi.mock("@perfectory/web-session", async (original) =>
+  (await import("../web-session")).mocked(original),
+);
 
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
-
-vi.mock("@/lib/oidc", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/oidc")>("@/lib/oidc");
-  return { ...actual, discoverAs: discoverMock, revokeRefreshToken: revokeMock };
-});
 
 const { POST } = await import("@/app/api/auth/withdraw/route");
 const { POST: signOut } = await import("@/app/api/auth/logout/everywhere/route");
 const { POST: start } = await import("@/app/api/auth/sign-in/identity/route");
 const { POST: set } = await import("@/app/api/auth/sign-in/password/new/route");
-const { SID_COOKIE_NAME } = await import("@/lib/session/cookie");
-
-const ISSUER = "https://auth.example.test";
-
-const session = (n: number) => ({
-  sub: "user_1",
-  jti: `jti_${n}`,
-  roles: [],
-  access_token: `access-token-${n}`,
-  refresh_token: `refresh-token-${n}`,
-  id_token: `id-token-${n}`,
-  exp: Math.floor(Date.now() / 1000) + 300,
-});
 
 function signedInRequest() {
   return new NextRequest("http://localhost:3000/api/auth/withdraw", {
     method: "POST",
-    headers: { cookie: `${SID_COOKIE_NAME}=sid_1` },
+    headers: { cookie: COOKIE },
   });
 }
 
@@ -61,13 +36,7 @@ describe("withdraw route", () => {
     vi.clearAllMocks();
     vi.stubGlobal("fetch", fetchMock);
     vi.spyOn(console, "error").mockImplementation(() => undefined);
-    getSessionMock.mockResolvedValue(session(1));
-    takeMemberSessionsMock.mockResolvedValue([session(1), session(2)]);
-    discoverMock.mockResolvedValue({
-      issuer: ISSUER,
-      end_session_endpoint: `${ISSUER}/discovered/end-session`,
-    });
-    revokeMock.mockResolvedValue(undefined);
+    signedInAs(heldBy("user_1"));
   });
 
   afterEach(() => {
@@ -81,19 +50,14 @@ describe("withdraw route", () => {
 
     const response = await POST(signedInRequest());
 
-    const [request] = fetchMock.mock.calls[0] as [Request];
-    expect(request.url).toMatch(/[^/]\/v1\/me$/);
-    expect(request.method).toBe("DELETE");
-    expect(request.headers.get("authorization")).toBe("Bearer access-token-1");
-    expect(takeMemberSessionsMock).toHaveBeenCalledWith("user_1");
-    expect(revokeMock.mock.calls.map(([sent]) => sent.refresh_token)).toEqual([
-      "refresh-token-1",
-      "refresh-token-2",
-    ]);
+    const [address, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(address).toMatch(/[^/]\/v1\/me$/);
+    expect(init.method).toBe("DELETE");
+    expect(new Headers(init.headers).get("authorization")).toBe("Bearer first");
+    expect(web.endAll).toHaveBeenCalledExactlyOnceWith("user_1");
     expect(response.status).toBe(200);
-    const location = new URL((await response.json()).url);
-    expect(location.origin + location.pathname).toBe(`${ISSUER}/discovered/end-session`);
-    expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
+    expect((await response.json()).url).toContain("https://auth.example.test/end");
+    expect(response.headers.get("set-cookie")).toBe(web.signedOutCookie);
   });
 
   it.each([
@@ -101,13 +65,12 @@ describe("withdraw route", () => {
     [404, 502],
     [401, 401],
   ])("deletes nothing when the member API answers %i", async (upstream, expected) => {
-    fetchMock.mockResolvedValue(new Response(null, { status: upstream }));
+    fetchMock.mockImplementation(async () => new Response(null, { status: upstream }));
 
     const response = await POST(signedInRequest());
 
     expect(response.status).toBe(expected);
-    expect(takeMemberSessionsMock).not.toHaveBeenCalled();
-    expect(revokeMock).not.toHaveBeenCalled();
+    expect(web.endAll).not.toHaveBeenCalled();
     expect(response.headers.get("set-cookie")).toBeNull();
   });
 
@@ -117,17 +80,17 @@ describe("withdraw route", () => {
     const response = await POST(signedInRequest());
 
     expect(response.status).toBe(502);
-    expect(takeMemberSessionsMock).not.toHaveBeenCalled();
+    expect(web.endAll).not.toHaveBeenCalled();
   });
 
   it("asks for sign-in without a session", async () => {
-    getSessionMock.mockResolvedValue(null);
+    signedInAs(null);
 
     for (const route of [POST, signOut]) {
       expect((await route(signedInRequest())).status).toBe(401);
     }
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(takeMemberSessionsMock).not.toHaveBeenCalled();
+    expect(web.endAll).not.toHaveBeenCalled();
   });
 
   it("signs a member out of every device and leaves the member as they are", async () => {
@@ -140,16 +103,14 @@ describe("withdraw route", () => {
       expect.stringMatching(/[^/]\/v1\/sign-out$/),
       expect.objectContaining({ body: '{"sub":"user_1"}' }),
     );
-    expect(revokeMock.mock.calls.map(([sent]) => sent.refresh_token)).toEqual([
-      "refresh-token-1",
-      "refresh-token-2",
-    ]);
-    expect(response.headers.get("set-cookie")).toContain(SID_COOKIE_NAME);
+    expect(web.end).toHaveBeenCalledExactlyOnceWith("cookie_1");
+    expect(web.endAll).toHaveBeenCalledExactlyOnceWith("user_1");
+    expect(response.headers.get("set-cookie")).toBe(web.signedOutCookie);
   });
 
   it.each([
-    [200, { sub: "user_1" }, 204, 2],
-    [422, { code: "password_weak" }, 422, 0],
+    [200, { sub: "user_1" }, 204, [["user_1"]]],
+    [422, { code: "password_weak" }, 422, []],
   ])(
     "ends every session once the password is another (%i)",
     async (status, body, wanted, ended) => {
@@ -173,7 +134,7 @@ describe("withdraw route", () => {
 
       expect(passed[1]).toEqual({ ...chosen, browser });
       expect(response.status).toBe(wanted);
-      expect(revokeMock).toHaveBeenCalledTimes(ended);
+      expect(web.endAll.mock.calls).toEqual(ended);
       // Whose it was stays on the server, and the browser's value goes once it is used.
       expect(await response.text()).not.toContain("user_1");
       expect((response.headers.get("set-cookie") ?? "").includes("Max-Age=0")).toBe(status === 200);

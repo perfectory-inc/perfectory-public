@@ -10,11 +10,13 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml /repo/
 COPY products/gongzzang/apps/web/package.json /repo/products/gongzzang/apps/web/
 COPY products/gongzzang/packages/ui/package.json /repo/products/gongzzang/packages/ui/
 COPY packages/platform/package.json /repo/packages/platform/
+COPY packages/web-session/package.json /repo/packages/web-session/
 RUN corepack enable && pnpm install --frozen-lockfile --filter "@gongzzang/web..."
 COPY products/gongzzang/tsconfig.base.json /repo/products/gongzzang/
 # What packages/platform is generated from, which the build does first.
 COPY platforms/foundation-platform/generated/openapi/member.v1.json /repo/platforms/foundation-platform/generated/openapi/
 COPY packages/platform /repo/packages/platform
+COPY packages/web-session /repo/packages/web-session
 COPY products/gongzzang/packages /repo/products/gongzzang/packages
 COPY products/gongzzang/apps/web /repo/products/gongzzang/apps/web
 # lib/env.ts validates at import, which `next build` does: placeholders of the production shape, none of them inlined
@@ -29,7 +31,6 @@ RUN NEXT_TELEMETRY_DISABLED=1 \
     ZITADEL_REDIRECT_URI=https://gongzzang.invalid/api/auth/callback \
     DATABASE_URL=postgres://gongzzang@db.gongzzang.invalid:5432/gongzzang?sslmode=require \
     DB_POOL_MAX=2 \
-    SESSION_SECRET=image-build-session-secret-32-bytes-ok \
     FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER=image-build-sign-in-caller \
     pnpm -C products/gongzzang/apps/web build
 

@@ -11,11 +11,6 @@ const optionalUrl = z.preprocess(
 );
 
 const forbiddenPublicClientIds = new Set(["naver-maps-placeholder", "your_naver_client_id_here"]);
-const forbiddenProductionSessionSecrets = new Set([
-  "change-me-to-random-32-byte-base64-string-aaaaaaaaaa",
-  "ci-placeholder-secret-32-bytes-padding-ok",
-  "test-secret-placeholder-32-chars-x",
-]);
 const forbiddenProductionZitadelIdentifiers = new Set([
   "ci-placeholder",
   "demo-client",
@@ -26,13 +21,6 @@ const forbiddenProductionZitadelIdentifiers = new Set([
 ]);
 const isProduction = process.env.NODE_ENV === "production";
 const loopbackHostnames = new Set(["127.0.0.1", "::1", "[::1]", "localhost"]);
-
-const isNotRepeatedProductionSecret = (value: string) => {
-  if (!isProduction) {
-    return true;
-  }
-  return new Set(value).size > 1;
-};
 
 const isProductionPublicUrl = (value: string) => {
   if (!isProduction) {
@@ -87,17 +75,6 @@ const requiredPublicClientId = z
   .min(1)
   .refine((value) => !forbiddenPublicClientIds.has(value), {
     message: "must be configured explicitly",
-  });
-
-const requiredSessionSecret = z
-  .string()
-  .trim()
-  .min(32)
-  .refine((value) => !isProduction || !forbiddenProductionSessionSecrets.has(value), {
-    message: "must be configured explicitly in production",
-  })
-  .refine(isNotRepeatedProductionSecret, {
-    message: "must not be a repeated character in production",
   });
 
 const requiredZitadelIdentifier = z
@@ -165,12 +142,11 @@ const ServerEnvSchema = PublicEnvSchema.extend({
     ? requiredZitadelIdentifier
     : requiredZitadelIdentifier.optional(),
   ZITADEL_REDIRECT_URI: isProduction ? requiredProductionPublicUrl : requiredUrl,
-  // The gongzzang database: sessions, refresh locks and rate windows (lib/session/db.ts).
+  // The gongzzang database: sessions and rate windows (lib/session/db.ts).
   DATABASE_URL: isProduction ? requiredProductionDatabaseUrl : requiredUrl,
   // The most connections the web holds of it: its task's, set from the platform's database budget
   // (database.connection_budget gongzzang_web, infra/aws gongzzang.tf). Required in production; a local run takes 2.
   DB_POOL_MAX: isProduction ? poolSize : poolSize.default(2),
-  SESSION_SECRET: requiredSessionSecret,
   // Where customers' mail is received (the platform contract's member_api.inquiry.address), absent until it is: the
   // pages show no way to ask before that (components/members/inquiry.tsx).
   INQUIRY_ADDRESS: z.preprocess((value) => value || undefined, z.email().optional()),
@@ -202,7 +178,6 @@ const parsed = Schema.safeParse({
   ZITADEL_REDIRECT_URI: process.env.ZITADEL_REDIRECT_URI,
   DATABASE_URL: process.env.DATABASE_URL,
   DB_POOL_MAX: process.env.DB_POOL_MAX,
-  SESSION_SECRET: process.env.SESSION_SECRET,
   GONGZZANG_LOAD_TOKEN: process.env.GONGZZANG_LOAD_TOKEN,
 });
 

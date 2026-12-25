@@ -11,5 +11,4 @@ process.env.ZITADEL_REDIRECT_URI = "http://localhost:3000/api/auth/callback";
 // local database (infra/docker, host port 15432).
 process.env.DATABASE_URL =
   process.env.DATABASE_URL ?? "postgres://gongzzang:changeme_local_only@localhost:15432/gongzzang";
-process.env.SESSION_SECRET = "test-secret-placeholder-32-chars-x";
 process.env.NAVER_MAPS_CLIENT_ID = "test-naver-client";

@@ -6,22 +6,11 @@ import { clientAddress } from "@/lib/http/client-address";
 import { problem } from "@/lib/http/problem";
 import { GENERATED_API_PROXY_ROUTE_POLICIES } from "@/lib/policies/traffic-auth-policy.generated";
 import { checkRate, LOAD_TOKEN_HEADER } from "@/lib/ratelimit";
-import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { createMemberApi } from "@/lib/session/member-api";
-import { freshSession, RefreshUnavailableError } from "@/lib/session/refresh";
+import { type Member, memberOf, members, SessionUnavailable } from "@/lib/session/members";
 import { hasAnyRole } from "@/lib/session/roles";
-import { getSession, type SessionData } from "@/lib/session/store";
 
 const BODY_METHODS = new Set(["POST", "PUT", "PATCH"]);
-
-async function resolveSession(req: NextRequest): Promise<SessionData | null> {
-  const sid = req.cookies.get(SID_COOKIE_NAME)?.value;
-  if (!sid) return null;
-
-  const session = await getSession(sid);
-  // 만료됐거나 곧 끝나는 access token 은 중계하기 전에 서버에서 갱신한다(W-4).
-  return session ? freshSession(sid, session) : null;
-}
 
 function createRequestId(req: NextRequest): string {
   return (
@@ -174,23 +163,23 @@ async function enforceApiProxyExposure(
   req: NextRequest,
   policy: ApiProxyRoutePolicy,
   t: (key: string) => string,
-): Promise<{ session: SessionData | null; response: NextResponse | null }> {
+): Promise<{ session: Member | null; response: NextResponse | null }> {
   if (policy.exposureClass === "public_derived") {
     return { session: null, response: null };
   }
 
-  let session: SessionData | null;
+  let session: Member | null;
   try {
-    session = await resolveSession(req);
+    session = await memberOf(req.cookies.get(members.cookieName)?.value);
   } catch (error) {
-    if (!(error instanceof RefreshUnavailableError)) throw error;
+    if (!(error instanceof SessionUnavailable)) throw error;
     return { session: null, response: upstreamUnavailableProblem(req, t) };
   }
   if (!session) {
     return { session, response: sessionRequiredProblem(req, t) };
   }
 
-  if (policy.exposureClass === "privileged" && !hasAnyRole(session, policy.requiredRoles)) {
+  if (policy.exposureClass === "privileged" && !hasAnyRole(session.session, policy.requiredRoles)) {
     return { session, response: insufficientRoleProblem(req, t) };
   }
 
@@ -200,20 +189,20 @@ async function enforceApiProxyExposure(
 function resolveApiProxyRateKey(
   req: NextRequest,
   policy: ApiProxyRoutePolicy,
-  session: SessionData | null,
+  session: Member | null,
 ): string {
   if (!policy.rate) {
     throw new Error(`API proxy route policy has no rate profile: ${policy.targetPath}`);
   }
 
-  const subject = session?.sub ?? clientAddress(req.headers);
+  const subject = session?.session.person ?? clientAddress(req.headers);
   return `${policy.rate.keyPrefix}:${subject}`;
 }
 
 async function checkApiProxyRateLimit(
   req: NextRequest,
   policy: ApiProxyRoutePolicy,
-  session: SessionData | null,
+  session: Member | null,
   t: (key: string) => string,
 ): Promise<NextResponse | null> {
   if (!policy.rate) return null;

@@ -342,7 +342,6 @@ jobs:
       ZITADEL_ORGANIZATION_ID: ci-production-organization
       ZITADEL_AUDIENCE: ci-production-audience
       ZITADEL_REDIRECT_URI: https://gongzzang.invalid/api/auth/callback
-      SESSION_SECRET: ci-production-session-secret-32-valid-x
       FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: ci-sign-in-caller
       NEXT_TELEMETRY_DISABLED: "1"
       PNPM_AREA: gongzzang
@@ -366,9 +365,9 @@ jobs:
         run: pnpm run typecheck
       - name: Unit tests
         run: pnpm run test
-      # Twice: each deployment applies the same file to the tables that are there.
+      # Twice: each deployment applies the same files to the tables that are there.
       - name: The web's tables
-        run: psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f apps/web/db/session.sql -f apps/web/db/session.sql
+        run: for _ in 1 2; do psql "$DATABASE_URL" -X -q -v ON_ERROR_STOP=1 -f ../../packages/web-session/session.sql -f apps/web/db/limits.sql; done
       - name: Database-backed integration tests
         run: pnpm --filter=@gongzzang/web run test:integration
       - name: Build
@@ -480,6 +479,18 @@ jobs:
     if: ${{ contains(fromJSON(needs.plan.outputs.jobs), 'dawneer') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    services:
+      # What packages/web-session keeps its sessions in while it is tested.
+      postgres:
+        image: postgres:17-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325
+        env:
+          POSTGRES_PASSWORD: web-session-ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     env:
       PNPM_AREA: dawneer
       PNPM_LOCK: pnpm-lock.yaml
@@ -503,6 +514,8 @@ jobs:
         run: pnpm install --frozen-lockfile
       - name: Lint, typecheck and test what the webs share
         run: for script in lint typecheck test; do pnpm -r --filter "./packages/*" run "$script"; done
+        env:
+          DATABASE_URL: postgres://postgres:web-session-ci@localhost:5432/postgres
       - name: Verify (fmt, clippy, test)
         run: cargo xtask verify dawneer --affected
       - *cargo-deny

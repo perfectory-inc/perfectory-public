@@ -102,7 +102,7 @@ for _ in 1 2; do
   sql "$DB_ADMIN" identity <"$identity/infra/compose/finalize-identity.sql"
 
   sql "$DB_ADMIN" "$GONGZZANG_DB" <<<'GRANT USAGE, CREATE ON SCHEMA public TO gongzzang_migrator;'
-  cat "$root/products/gongzzang/apps/web/db/session.sql" "$aws/gongzzang-grants-aws.sql" | sql gongzzang_migrator "$GONGZZANG_DB"
+  cat "$root/packages/web-session/session.sql" "$root/products/gongzzang/apps/web/db/limits.sql" "$aws/gongzzang-grants-aws.sql" | sql gongzzang_migrator "$GONGZZANG_DB"
 done
 for database in foundation identity; do sql "$DB_ADMIN" "$database" <"$here/roles.sql"; done
 

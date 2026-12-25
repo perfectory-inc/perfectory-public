@@ -8,8 +8,8 @@ import { NotificationBell } from "@/components/notifications/notification-bell";
 import { firstToAnswer } from "@/lib/members/membership";
 import { fetchServerMembership } from "@/lib/members/membership-server";
 import { API, ROUTES } from "@/lib/routes";
+import type { Member } from "@/lib/session/members";
 import { SignedInProvider } from "@/lib/session/signed-in";
-import type { SessionData } from "@/lib/session/store";
 
 // cast: typed route generation (next build) 전 단계에서도 타입 오류 없이 redirect 가능
 const LISTINGS_ROUTE = ROUTES.listings.index as Route;
@@ -31,7 +31,7 @@ export async function SiteFrame({
   session,
   children,
 }: {
-  readonly session: SessionData | null;
+  readonly session: Member | null;
   readonly children: React.ReactNode;
 }): Promise<React.ReactElement> {
   const t = await getTranslations("common");

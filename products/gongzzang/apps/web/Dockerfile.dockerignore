@@ -5,6 +5,7 @@
 !pnpm-lock.yaml
 !pnpm-workspace.yaml
 !packages/platform
+!packages/web-session
 !platforms/foundation-platform/generated/openapi/member.v1.json
 !products/gongzzang/tsconfig.base.json
 !products/gongzzang/packages
@@ -19,6 +20,7 @@ packages/platform/generated
 **/.env.local
 # Tests and their runners stay out: `next build` type-checks every .ts it sees, and a test may reach past this context.
 products/gongzzang/apps/web/tests
+packages/web-session/fake-issuer.ts
 **/*.test.ts
 **/*.test.tsx
 products/gongzzang/apps/web/playwright*.ts

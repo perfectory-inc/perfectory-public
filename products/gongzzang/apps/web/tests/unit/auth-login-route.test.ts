@@ -1,75 +1,77 @@
 // @vitest-environment node
 
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { web } from "../web-session";
 
-const { envMock } = vi.hoisted(() => ({
-  envMock: {
-    ZITADEL_ISSUER: "https://auth.example.test",
-    ZITADEL_CLIENT_ID: "client-1",
-    ZITADEL_REDIRECT_URI: "http://localhost:3000/api/auth/callback",
-    ZITADEL_ORGANIZATION_ID: "999999999999999901" as string | undefined,
-    SESSION_SECRET: "x".repeat(32),
-  },
-}));
+vi.mock("@perfectory/web-session", async (original) =>
+  (await import("../web-session")).mocked(original),
+);
 
-vi.mock("@/lib/env", () => ({ env: envMock }));
+const { POST: login } = await import("@/app/api/auth/login/route");
+const { GET: callback } = await import("@/app/api/auth/callback/route");
 
-vi.mock("@/lib/oidc", async () => {
-  const actual = await vi.importActual<typeof import("@/lib/oidc")>("@/lib/oidc");
-  return {
-    ...actual,
-    discoverAs: vi.fn(async (issuer: string) => ({
-      issuer,
-      authorization_endpoint: `${issuer}/oauth/v2/authorize`,
-    })),
-  };
+const form = (returnTo: string) => {
+  const body = new FormData();
+  body.set("returnTo", returnTo);
+  return new NextRequest("http://localhost:3000/api/auth/login", { method: "POST", body });
+};
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 
-const { POST } = await import("@/app/api/auth/login/route");
-const { discoverAs } = await import("@/lib/oidc");
-
-async function scopeOfLogin(): Promise<string[]> {
-  const response = await POST(
-    new NextRequest("http://localhost:3000/api/auth/login", {
-      method: "POST",
-      body: new FormData(),
-    }),
-  );
-  expect(response.status).toBe(302);
-  return (new URL(response.headers.get("location") ?? "").searchParams.get("scope") ?? "").split(
-    " ",
-  );
-}
-
 describe("login route", () => {
-  it("asks for the members' organization by Zitadel's reserved scope", async () => {
-    expect(await scopeOfLogin()).toEqual([
-      "openid",
-      "profile",
-      "email",
-      "offline_access",
-      "urn:zitadel:iam:org:id:999999999999999901",
+  it("sends the browser to the issuer, to come back to a page of ours alone", async () => {
+    web.startSignIn.mockResolvedValue({ location: "https://auth.test/a", cookies: ["sign-in=1"] });
+
+    const response = await login(form("/listings/new"));
+    await login(form("https://elsewhere.test/"));
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("https://auth.test/a");
+    expect(response.headers.get("set-cookie")).toBe("sign-in=1");
+    expect(web.startSignIn.mock.calls).toEqual([
+      [{ returnTo: "/listings/new" }],
+      [{ returnTo: "/profile" }],
     ]);
   });
 
-  it("asks for no organization when none is set (a local Zitadel)", async () => {
-    envMock.ZITADEL_ORGANIZATION_ID = undefined;
-    expect(await scopeOfLogin()).toEqual(["openid", "profile", "email", "offline_access"]);
-  });
-
   it("goes back to the login page saying so when the login server cannot be reached", async () => {
-    vi.mocked(discoverAs).mockRejectedValueOnce(new Error("unreachable"));
-    const body = new FormData();
-    body.set("returnTo", "/listings/new");
+    web.startSignIn.mockRejectedValue(new Error("unreachable"));
 
-    const response = await POST(
-      new NextRequest("http://localhost:3000/api/auth/login", { method: "POST", body }),
-    );
+    const response = await login(form("/listings/new"));
 
     expect(response.status).toBe(303);
     expect(response.headers.get("location")).toBe(
       "/login?error=unavailable&returnTo=%2Flistings%2Fnew",
     );
+  });
+});
+
+describe("callback route", () => {
+  const back = () => callback(new NextRequest("http://localhost:3000/api/auth/callback"));
+  const cookies = ["sign-in=", "session=1"];
+
+  it("goes on to where the person was", async () => {
+    const session = {} as never;
+    web.finishSignIn.mockResolvedValue({
+      outcome: "signed-in",
+      returnTo: "/listings",
+      session,
+      cookies,
+    });
+    const response = await back();
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe("/listings");
+    expect(response.headers.getSetCookie()).toEqual(cookies);
+  });
+
+  it("starts again, saying why, when nobody was signed in", async () => {
+    web.finishSignIn.mockResolvedValueOnce({ outcome: "gone", cookies });
+    web.finishSignIn.mockResolvedValueOnce({ outcome: "refused", returnTo: "/listings", cookies });
+    const places = [await back(), await back()].map(({ headers }) => headers.get("location"));
+    expect(places).toEqual(["/login?error=gone", "/login?error=unavailable&returnTo=%2Flistings"]);
   });
 });

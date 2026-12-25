@@ -1,21 +1,14 @@
 import { Button } from "@gongzzang/ui";
 import type { Route } from "next";
-import { cookies } from "next/headers";
 import Link from "next/link";
 import { getTranslations } from "next-intl/server";
 import { Leave, MyInfo, SignOutEverywhere } from "@/components/members/my-info";
 import { API, ROUTES } from "@/lib/routes";
-import { SID_COOKIE_NAME } from "@/lib/session/cookie";
-import { getSession } from "@/lib/session/store";
+import { requireSession } from "@/lib/session/require-session";
 
 export default async function ProfilePage() {
   const t = await getTranslations("auth.profile");
-  const cookieStore = await cookies();
-  const sid = cookieStore.get(SID_COOKIE_NAME)?.value;
-  if (!sid) return null; // layout 이 redirect 처리, defense-in-depth
-
-  const session = await getSession(sid);
-  if (!session) return null;
+  await requireSession();
 
   return (
     <main className="mx-auto flex min-h-full max-w-2xl flex-col gap-6 p-8">

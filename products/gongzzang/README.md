@@ -32,7 +32,7 @@ perfectory 모노레포의 `products/gongzzang` 영역이다. 모든 영역의 �
 pnpm install                  # Node·pnpm 버전: package.json engines ← tools/technology-versions.contract.json
 cp apps/web/.env.local.example apps/web/.env.local
 
-# 웹이 세션을 두는 DB (PostgreSQL). 표는 처음 뜰 때 apps/web/db/session.sql 로 만들어진다.
+# 웹이 세션을 두는 DB (PostgreSQL). 표는 처음 뜰 때 packages/web-session/session.sql 과 apps/web/db/limits.sql 로 만들어진다.
 cp infra/docker/.env.example infra/docker/.env
 docker compose -f infra/docker/docker-compose.yml --env-file infra/docker/.env up -d
 

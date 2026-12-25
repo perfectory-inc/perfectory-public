@@ -4,10 +4,9 @@ import type { NextRequest } from "next/server";
 import { clientAddress } from "@/lib/http/client-address";
 import { tStatic } from "@/lib/i18n/static";
 import { BodyRefused, inPlace, readWhole } from "@/lib/platform/body";
-import { SERVICE_ORIGIN, sendAs, sendAsNobody, sessionOf } from "@/lib/platform/server";
+import { SERVICE_ORIGIN, sendAs, sendAsNobody } from "@/lib/platform/server";
 import { checkRate } from "@/lib/ratelimit";
-import { deleteSidCookie, SID_COOKIE_NAME } from "@/lib/session/cookie";
-import { RefreshUnavailableError } from "@/lib/session/refresh";
+import { memberOf, members, SessionUnavailable } from "@/lib/session/members";
 import { siteOrigin } from "@/lib/site-origin";
 
 // The browser's one way to the platform services. `proxy.ts` does not run on this path: Next.js would hold every body a
@@ -68,7 +67,7 @@ function refuse(code: Refusal, requestId: string): Response {
     "content-type": "application/problem+json",
     "x-request-id": requestId,
   });
-  if (status === 401) headers.set("set-cookie", deleteSidCookie());
+  if (status === 401) headers.set("set-cookie", members.signedOutCookie);
   const text = (key: string) => tStatic(`server.proxy.${key}`);
   return Response.json(
     { status, code, title: text(title), detail: text(detail) },
@@ -92,10 +91,10 @@ async function admit(req: NextRequest, pathname: string) {
   if (!operation) throw new Refused("not-relayed");
   // A browser says where a write comes from; the session's cookie alone would also ride on a sibling site's.
   if (!reads(req) && req.headers.get("origin") !== siteOrigin()) throw new Refused("other-origin");
-  const who = await sessionOf(req.cookies.get(SID_COOKIE_NAME)?.value);
+  const who = await memberOf(req.cookies.get(members.cookieName)?.value);
   if (!who && operation.signedIn) throw new Refused("session-required");
   const { key, limit } = reads(req) ? RATE.read : RATE.write;
-  const subject = who?.session.sub ?? clientAddress(req.headers);
+  const subject = who?.session.person ?? clientAddress(req.headers);
   const { allowed } = await checkRate(`${key}:${subject}`, limit, 60, req.headers);
   if (!allowed) throw new Refused("too-many-requests");
   return { operation, who, subject };
@@ -138,9 +137,7 @@ async function relay(req: NextRequest): Promise<Response> {
     const headers = copied(req.headers, PASSED_IN, { "x-request-id": requestId });
     return await withBody(req, subject, async (body) => {
       const call = { method: req.method, headers, body };
-      const answer = who
-        ? await sendAs(who.sid, who.session, address, call)
-        : await sendAsNobody(address, call);
+      const answer = who ? await sendAs(who, address, call) : await sendAsNobody(address, call);
       return new Response(answer.body, {
         status: answer.status,
         headers: copied(answer.headers, PASSED_BACK, { ...GUARD, "x-request-id": requestId }),
@@ -148,7 +145,7 @@ async function relay(req: NextRequest): Promise<Response> {
     });
   } catch (error) {
     const code = refusalOf(error);
-    if (code === "service-unavailable" && !(error instanceof RefreshUnavailableError))
+    if (code === "service-unavailable" && !(error instanceof SessionUnavailable))
       console.error("[relay]", requestId, error);
     return refuse(code, requestId);
   }

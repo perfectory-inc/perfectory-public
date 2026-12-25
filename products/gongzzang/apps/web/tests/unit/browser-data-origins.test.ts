@@ -4,7 +4,9 @@ import { NextRequest } from "next/server";
 import { afterAll, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/ratelimit", () => ({ checkRate: vi.fn() }));
-vi.mock("@/lib/session/store", () => ({ getSession: vi.fn() }));
+vi.mock("@perfectory/web-session", async (original) =>
+  (await import("../web-session")).mocked(original),
+);
 // Before the imports: lib/env.ts reads the environment once, when it is first imported.
 vi.stubEnv("NEXT_PUBLIC_TILES_MANIFEST_URL", "https://tiles.example.test/runtime-manifest");
 

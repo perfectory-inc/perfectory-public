@@ -2,15 +2,13 @@
 
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { COOKIE, heldBy, signedInAs, web } from "../web-session";
 
-const { apiMock, checkRateMock, createMemberApiMock, freshSessionMock, getSessionMock } =
-  vi.hoisted(() => ({
-    apiMock: vi.fn(),
-    createMemberApiMock: vi.fn(),
-    checkRateMock: vi.fn(),
-    freshSessionMock: vi.fn(async (_sid: string, session: unknown) => session),
-    getSessionMock: vi.fn(),
-  }));
+const { apiMock, checkRateMock, createMemberApiMock } = vi.hoisted(() => ({
+  apiMock: vi.fn(),
+  createMemberApiMock: vi.fn(),
+  checkRateMock: vi.fn(),
+}));
 
 vi.mock("next-intl/server", () => ({
   getTranslations: vi.fn(async () => (key: string) => key),
@@ -20,15 +18,9 @@ vi.mock("@/lib/api", () => ({
   createServerApi: vi.fn(() => apiMock),
 }));
 
-vi.mock("@/lib/session/store", () => ({
-  getSession: getSessionMock,
-}));
-
-// Token refresh has its own test (tests/unit/session/refresh.test.ts); here a session is used as read.
-vi.mock("@/lib/session/refresh", () => ({
-  freshSession: freshSessionMock,
-  RefreshUnavailableError: class extends Error {},
-}));
+vi.mock("@perfectory/web-session", async (original) =>
+  (await import("../web-session")).mocked(original),
+);
 
 // The member's token, and its one retry, have their own test (tests/unit/session/member-api.test.ts).
 vi.mock("@/lib/session/member-api", () => ({
@@ -41,19 +33,8 @@ vi.mock("@/lib/ratelimit", () => ({
 }));
 
 const { GET, POST, PUT } = await import("@/app/api/proxy/[...path]/route");
-const { RefreshUnavailableError } = await import("@/lib/session/refresh");
 
-function session(role = "Buyer") {
-  return {
-    sub: "user_1",
-    jti: "jti_1",
-    roles: role === "Buyer" ? [] : [role],
-    access_token: "access-token-1",
-    refresh_token: "refresh-token-1",
-    id_token: "id-token-1",
-    exp: 4_102_444_800,
-  };
-}
+const MEMBER = { cookie: "cookie_1", session: heldBy("user_1") };
 
 describe("api proxy route", () => {
   beforeEach(() => {
@@ -62,8 +43,8 @@ describe("api proxy route", () => {
     createMemberApiMock.mockReturnValue(apiMock);
     checkRateMock.mockReset();
     checkRateMock.mockResolvedValue({ allowed: true, remaining: 99 });
-    getSessionMock.mockReset();
-    getSessionMock.mockResolvedValue(null);
+    web.open.mockReset();
+    signedInAs(MEMBER.session);
   });
 
   it("rejects unregistered backend proxy paths before upstream call", async () => {
@@ -90,7 +71,7 @@ describe("api proxy route", () => {
     const response = await POST(
       new NextRequest("http://localhost:3000/api/proxy/listings/%2e%2e/bookmark", {
         method: "POST",
-        headers: { cookie: "sid=sid_1" },
+        headers: { cookie: COOKIE },
       }),
       {
         params: Promise.resolve({
@@ -104,7 +85,6 @@ describe("api proxy route", () => {
   });
 
   it("forwards the query string to the route it matched", async () => {
-    getSessionMock.mockResolvedValueOnce(session());
     apiMock.mockResolvedValueOnce(
       new Response('{"items":[]}', {
         status: 200,
@@ -117,7 +97,7 @@ describe("api proxy route", () => {
 
     const response = await GET(
       new NextRequest("http://localhost:3000/api/proxy/me/notifications?cursor=c_1", {
-        headers: { cookie: "sid=sid_1" },
+        headers: { cookie: COOKIE },
       }),
       {
         params: Promise.resolve({
@@ -138,7 +118,6 @@ describe("api proxy route", () => {
   });
 
   it("forwards a write's If-Match", async () => {
-    getSessionMock.mockResolvedValueOnce(session());
     apiMock.mockResolvedValueOnce(
       new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
     );
@@ -146,7 +125,7 @@ describe("api proxy route", () => {
     const response = await PUT(
       new NextRequest("http://localhost:3000/api/proxy/listings/l_1", {
         method: "PUT",
-        headers: { cookie: "sid=sid_1", "if-match": '"3"', "content-type": "application/json" },
+        headers: { cookie: COOKIE, "if-match": '"3"', "content-type": "application/json" },
         body: "{}",
       }),
       { params: Promise.resolve({ path: ["listings", "l_1"] }) },
@@ -163,7 +142,6 @@ describe("api proxy route", () => {
   });
 
   it("passes our load test's token on to the API, whose rate limit skips it too", async () => {
-    getSessionMock.mockResolvedValueOnce(session());
     apiMock.mockResolvedValueOnce(
       new Response("{}", { status: 200, headers: { "content-type": "application/json" } }),
     );
@@ -172,7 +150,7 @@ describe("api proxy route", () => {
       new NextRequest("http://localhost:3000/api/proxy/listings/l_1", {
         method: "PUT",
         headers: {
-          cookie: "sid=sid_1",
+          cookie: COOKIE,
           "foundation-load-token": "t",
           "content-type": "application/json",
         },
@@ -190,14 +168,13 @@ describe("api proxy route", () => {
   });
 
   it("sends a paper on as the bytes it is, and waits as long as the API may", async () => {
-    getSessionMock.mockResolvedValueOnce(session());
     apiMock.mockResolvedValueOnce(Response.json({}));
     const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
 
     await POST(
       new NextRequest("http://localhost:3000/api/proxy/me/documents?kind=title_deed", {
         method: "POST",
-        headers: { cookie: "sid=sid_1", "content-type": "application/pdf" },
+        headers: { cookie: COOKIE, "content-type": "application/pdf" },
         body: bytes,
       }),
       { params: Promise.resolve({ path: ["me", "documents"] }) },
@@ -213,7 +190,6 @@ describe("api proxy route", () => {
   });
 
   it("preserves binary responses as bytes", async () => {
-    getSessionMock.mockResolvedValueOnce(session());
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xdb]);
     apiMock.mockResolvedValueOnce(
       new Response(bytes, {
@@ -227,7 +203,7 @@ describe("api proxy route", () => {
 
     const response = await GET(
       new NextRequest("http://localhost:3000/api/proxy/me/bookmarks", {
-        headers: { cookie: "sid=sid_1" },
+        headers: { cookie: COOKIE },
       }),
       {
         params: Promise.resolve({
@@ -239,18 +215,17 @@ describe("api proxy route", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toBe("image/jpeg");
     expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
-    expect(createMemberApiMock).toHaveBeenCalledWith(session());
+    expect(createMemberApiMock).toHaveBeenCalledWith(MEMBER);
     expect(apiMock).toHaveBeenCalledWith("me/bookmarks", expect.anything());
   });
 
   it("passes a saved write's empty answer on, not as an unreachable API", async () => {
-    getSessionMock.mockResolvedValueOnce(session());
     apiMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
 
     const response = await POST(
       new NextRequest("http://localhost:3000/api/proxy/me/consents", {
         method: "POST",
-        headers: { cookie: "sid=sid_1", "content-type": "application/json" },
+        headers: { cookie: COOKIE, "content-type": "application/json" },
         body: JSON.stringify({ answers: [] }),
       }),
       { params: Promise.resolve({ path: ["me", "consents"] }) },
@@ -261,12 +236,11 @@ describe("api proxy route", () => {
   });
 
   it("does not sign a member out while the token cannot be refreshed", async () => {
-    getSessionMock.mockResolvedValue(session());
-    freshSessionMock.mockRejectedValueOnce(new RefreshUnavailableError());
+    web.open.mockResolvedValue({ state: "unavailable" });
 
     const response = await GET(
       new NextRequest("http://localhost:3000/api/proxy/me/bookmarks", {
-        headers: { cookie: "sid=sid_1" },
+        headers: { cookie: COOKIE },
       }),
       { params: Promise.resolve({ path: ["me", "bookmarks"] }) },
     );
@@ -291,13 +265,12 @@ describe("api proxy route", () => {
   });
 
   it("rate limits authenticated proxy paths from the generated route policy", async () => {
-    getSessionMock.mockResolvedValueOnce(session());
     checkRateMock.mockResolvedValueOnce({ allowed: false, remaining: 0 });
 
     const response = await GET(
       new NextRequest("http://localhost:3000/api/proxy/me/notifications", {
         headers: {
-          cookie: "sid=sid_1",
+          cookie: COOKIE,
           "x-forwarded-for": "2.2.2.2",
         },
       }),
@@ -323,7 +296,6 @@ describe("api proxy route", () => {
   });
 
   it("passes a listing write of a member with no role on — the API answers whether they hold an office", async () => {
-    getSessionMock.mockResolvedValueOnce(session("Buyer"));
     apiMock.mockResolvedValueOnce(
       new Response(JSON.stringify({ listing_id: "01900000-0000-7000-8000-000000000001" }), {
         status: 201,
@@ -334,7 +306,7 @@ describe("api proxy route", () => {
     const response = await POST(
       new NextRequest("http://localhost:3000/api/proxy/listings", {
         method: "POST",
-        headers: { cookie: "sid=sid_1" },
+        headers: { cookie: COOKIE },
         body: JSON.stringify({ title: "listing" }),
       }),
       {
@@ -345,7 +317,7 @@ describe("api proxy route", () => {
     );
 
     expect(response.status).toBe(201);
-    expect(createMemberApiMock).toHaveBeenCalledWith(session());
+    expect(createMemberApiMock).toHaveBeenCalledWith(MEMBER);
     expect(apiMock).toHaveBeenCalledWith("listings", expect.anything());
   });
 });
