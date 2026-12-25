@@ -8,7 +8,7 @@ version: "1.0.0"
 status: "active"
 domain: "foundation-platform"
 description:
-  purpose: "물건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사람 이름은 싣지 않는다."
+  purpose: "사건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사람 이름은 싣지 않는다."
 team:
   name: "foundation-platform"
 servers:

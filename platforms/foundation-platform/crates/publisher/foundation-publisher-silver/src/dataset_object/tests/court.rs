@@ -9,10 +9,11 @@ use serde_json::{json, Value};
 use super::{landed, load_reference, read};
 use crate::{
     dataset_folders::object,
-    dataset_object::{LandedObject, ObjectDataset, ROWS},
+    dataset_object::{LandedObject, ObjectDataset, CHANGES, ROWS},
     dataset_stage::contract,
     duckdb_parquet_stage::DuckDbParquetStage,
     silver_changes::is_load_column,
+    silver_load_pass::PassRows,
 };
 
 /// The object and the run the expected rows are stamped with.
@@ -47,7 +48,7 @@ const FOLDERS: [(&str, &str); 21] = [
 
 fn path(name: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("src/courtauction_silver_stage/fixtures")
+        .join("src/dataset_object/fixtures")
         .join(name)
 }
 
@@ -96,14 +97,12 @@ fn the_rows_are_those_the_spark_job_built() -> anyhow::Result<()> {
         let directory = tempfile::tempdir()?;
         let stage = DuckDbParquetStage::open(directory.path())?;
         let folder = object(&format!("silver/court-auction-{name}"))?;
-        staged(&stage, folder, &format!("{source}.jsonl")).with_context(|| name.to_owned())?;
+        staged(&stage, folder, &format!("court_{source}.jsonl"))
+            .with_context(|| name.to_owned())?;
         let columns = folder.contract().columns.iter().map(|column| column.name);
         let found = texts(&stage, columns.filter(|name| *name != "ingested_at_utc"))?;
         let table = folder.contract().table_name.as_str();
-        let table = table.trim_start_matches("silver.");
-        // A table more than one source wrote has the rows of each apart.
-        let expected = fixture(&format!("spark_{source}__{table}.txt"))
-            .or_else(|_| fixture(&format!("spark_{table}.txt")))?;
+        let expected = fixture(&format!("{}.txt", table.trim_start_matches("silver.")))?;
         assert_eq!(found, expected.lines().collect::<Vec<_>>(), "{name}");
     }
     Ok(())
@@ -113,7 +112,7 @@ fn the_rows_are_those_the_spark_job_built() -> anyhow::Result<()> {
 /// then by the road.
 #[test]
 fn a_listed_item_is_the_spark_jobs_and_stands_on_its_parcel() -> anyhow::Result<()> {
-    let expected = fixture("spark_item_search__ca_search_rows.txt")?;
+    let expected = fixture("court_item_search_rows.txt")?;
     let (header, expected) = expected.split_once('\n').context("a header")?;
     let header: Vec<_> = header.trim_start_matches("# ").split('|').collect();
     for (name, first) in [
@@ -127,7 +126,7 @@ fn a_listed_item_is_the_spark_jobs_and_stands_on_its_parcel() -> anyhow::Result<
             "CREATE TEMP TABLE place_parcels AS SELECT '9999910100100070000' AS pnu;",
         )?;
         let folder = object(&format!("silver/court-auction-{name}"))?;
-        staged(&stage, folder, "item_search.jsonl").with_context(|| name.to_owned())?;
+        staged(&stage, folder, "court_item_search.jsonl").with_context(|| name.to_owned())?;
         let kept: Vec<_> = (0..header.len())
             .filter(|at| {
                 let columns = folder.contract().columns;
@@ -177,7 +176,7 @@ fn the_items_are_whole_when_every_condition_was_read_to_its_end() -> anyhow::Res
         .connection()
         .execute_batch("CREATE TEMP TABLE place_parcels AS SELECT '9999910100100070000' AS pnu;")?;
     let folder = object("silver/court-auction-item")?;
-    let nights: Vec<Value> = serde_json::from_str(&fixture("item_search_complete.json")?)?;
+    let nights: Vec<Value> = serde_json::from_str(&fixture("court_item_search_complete.json")?)?;
     for night in nights {
         let lines = night["lines"].as_array().context("lines")?;
         let lines: Vec<_> = lines.iter().map(Value::to_string).collect();
@@ -269,6 +268,47 @@ fn a_list_is_one_lines_and_its_key_holds_what_the_list_is_of() -> anyhow::Result
         "[court_office_code, case_no, source_line_number]",
     ] {
         assert!(lists(key, &[]).is_err(), "{key}");
+    }
+    Ok(())
+}
+
+/// Compared with the newest the pass holds of each list, not with every one it held.
+#[test]
+fn a_table_of_lists_takes_the_lists_that_changed() -> anyhow::Result<()> {
+    let folder = lists(LIST_KEY, &[])?;
+    let directory = tempfile::tempdir()?;
+    let stage = DuckDbParquetStage::open(directory.path())?;
+    let pass = PassRows::open(&stage, folder.contract(), None)?;
+    // A line gives one row, so a list here is one place long: what changes of it is its place.
+    for (run, rows, expected) in [
+        ("20990101T000000Z", [("a", 1), ("b", 1)], vec!["a|1", "b|1"]),
+        ("20990102T000000Z", [("a", 1), ("b", 1)], vec![]),
+        ("20990103T000000Z", [("a", 1), ("b", 2)], vec!["b|2"]),
+        ("20990104T000000Z", [("a", 1), ("b", 1)], vec!["b|1"]),
+    ] {
+        let lines = rows.map(|(case, place)| json!({"a_case": case, "place": place}).to_string());
+        let path = landed(stage.directory(), &lines.join("\n"))?;
+        let object = LandedObject {
+            path: &path,
+            object_key: run,
+            source_snapshot_id: run,
+            ingested_at: DateTime::UNIX_EPOCH,
+        };
+        let read = folder.read(&stage, &object)?;
+        let changes = folder.changes(&stage, &object, &read, pass.current(), false)?;
+        let found = stage
+            .connection()
+            .prepare(&format!(
+                "SELECT case_no || '|' || related_seq FROM {CHANGES} ORDER BY 1"
+            ))?
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<Vec<String>, _>>()?;
+        assert_eq!(found, expected, "{run}");
+        assert_eq!(
+            (changes.rows, changes.removed),
+            (u64::try_from(found.len())?, 0)
+        );
+        pass.add(&stage, CHANGES)?;
     }
     Ok(())
 }

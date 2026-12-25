@@ -60,7 +60,7 @@
       "id": "silver-court-auction-case",
       "type": "silver_table",
       "title": "법원경매 사건",
-      "description": "물건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사람 이름은 싣지 않는다.",
+      "description": "사건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사람 이름은 싣지 않는다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
@@ -380,8 +380,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
+        "platforms/foundation-platform/datasets/silver/court-auction-item/dataset.yaml",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "source_slugs": [
@@ -397,8 +396,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
+        "platforms/foundation-platform/datasets/silver/court-auction-sale-result/dataset.yaml",
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "source_slugs": [
@@ -410,17 +408,14 @@
       "from": "source-courtauction-go-kr",
       "to": "silver-court-auction-item-detail",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "disabled",
       "via": [
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
-        "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__item_detail"
       ],
-      "description": "목록을 끝까지 읽은 밤, 같은 실행이 바뀌었거나 때가 된 물건의 물건상세를 예의대로 묻고 읽은 기록을 쌓는다."
+      "description": "꺼짐: 더 싣지 않는다. 쌓인 줄은 그대로 둔다. 목록을 끝까지 읽은 밤, 같은 실행이 바뀌었거나 때가 된 물건의 물건상세를 예의대로 묻고 읽은 기록을 쌓는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -430,8 +425,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-item-photo/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__item_detail"
@@ -446,13 +440,12 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-case/dataset.yaml"
       ],
       "source_slugs": [
-        "courtauctiongokr__item_detail"
+        "courtauctiongokr__case_detail"
       ],
-      "description": "물건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사람 이름은 싣지 않는다."
+      "description": "사건상세가 밝히는 사건 기본(사건명·접수일·개시결정일·청구금액·담당계·배당요구종기)을 사건마다 내용이 바뀔 때 쌓는다. 사람 이름은 싣지 않는다."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -462,8 +455,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-item-spec/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__item_detail"
@@ -478,8 +470,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-item-schedule/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__item_detail"
@@ -494,8 +485,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-item-property/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__item_detail"
@@ -510,8 +500,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-item-annex/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__item_detail"
@@ -526,8 +515,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-appraisal-point/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__item_detail"
@@ -542,9 +530,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/notices.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-code/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__common_code"
@@ -555,20 +541,16 @@
       "from": "source-courtauction-go-kr",
       "to": "silver-court-auction-case-document-fetch-attempt",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "disabled",
       "via": [
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
-        "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__case_detail",
         "courtauctiongokr__case_survey",
         "courtauctiongokr__case_appraisal"
       ],
-      "description": "사건상세·현황조사·감정평가 요청마다 한 행(실패 포함)."
+      "description": "꺼짐: 더 싣지 않는다. 쌓인 줄은 그대로 둔다. 사건상세·현황조사·감정평가 요청마다 한 행(실패 포함)."
     },
     {
       "from": "source-courtauction-go-kr",
@@ -578,9 +560,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-related-case/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__case_detail"
@@ -595,9 +575,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-case-property/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__case_detail"
@@ -612,9 +590,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-case-party/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__case_detail"
@@ -629,9 +605,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/notices.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-sale-notice/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__sale_notice"
@@ -646,9 +620,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/notices.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-dividend-notice/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__dividend_notice"
@@ -663,9 +635,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/notices.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-dividend-property/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__dividend_notice"
@@ -680,9 +650,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/notices.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-sale-notice-item/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__sale_notice"
@@ -697,9 +665,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-case-filing/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__case_filing"
@@ -714,9 +680,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-case-delivery/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__case_filing"
@@ -731,9 +695,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-survey/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__case_survey"
@@ -748,9 +710,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-survey-property/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__case_survey"
@@ -765,9 +725,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-survey-tenant/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__case_survey_report"
@@ -782,9 +740,7 @@
       "via": [
         "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
         "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/cases.rs"
+        "platforms/foundation-platform/datasets/silver/court-auction-appraisal/dataset.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__case_appraisal"
@@ -795,50 +751,40 @@
       "from": "source-courtauction-go-kr",
       "to": "silver-court-auction-appraisal-report",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "disabled",
       "via": [
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
-        "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__appraisal_report"
       ],
-      "description": "감정평가 회차마다의 감정평가서 PDF 를 공용 내용주소 저장소(media/display/sha256)에 한 번 담고, 저장된 것만 회차 열쇠(법원·사건·회차·평가번호·작성일)와 해시로 싣는다. 미디어 대조기의 색인이다."
+      "description": "꺼짐: 더 싣지 않는다. 쌓인 줄은 그대로 둔다. 감정평가 회차마다의 감정평가서 PDF 를 공용 내용주소 저장소(media/display/sha256)에 한 번 담고, 저장된 것만 회차 열쇠(법원·사건·회차·평가번호·작성일)와 해시로 싣는다. 미디어 대조기의 색인이다."
     },
     {
       "from": "source-courtauction-go-kr",
       "to": "silver-court-auction-appraisal-report-fetch-attempt",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "disabled",
       "via": [
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
-        "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__appraisal_report"
       ],
-      "description": "감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패). 2026-12-02 뒤로는 묻지 않는다. 캡차는 기록만 하고 풀지 않는다."
+      "description": "꺼짐: 더 싣지 않는다. 쌓인 줄은 그대로 둔다. 감정평가서 요청마다 한 행(저장·캡차 건너뜀·없음·실패). 2026-12-02 뒤로는 묻지 않는다. 캡차는 기록만 하고 풀지 않는다."
     },
     {
       "from": "source-courtauction-go-kr",
       "to": "silver-court-auction-sale-specification-fetch-attempt",
       "relation": "feeds",
-      "status": "implemented",
+      "status": "disabled",
       "via": [
-        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml",
-        "run-court-auction-silver",
-        "platforms/foundation-platform/services/foundation-outbox-publisher/src/courtauction_silver_load.rs",
-        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/courtauction_silver_stage.rs",
-        "platforms/foundation-platform/crates/collect/src/sources/court_auction/specifications.rs"
+        "platforms/foundation-platform/datasets/sources/courtauction-go-kr/source.yaml"
       ],
       "source_slugs": [
         "courtauctiongokr__sale_specification"
       ],
-      "description": "매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패). 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 사람(점유자) 이름이 있지만 사장이 그것을 알고 공개로 정해 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다."
+      "description": "꺼짐: 더 싣지 않는다. 쌓인 줄은 그대로 둔다. 매각물건명세서 판(문서 ID)마다 물은 한 행(저장·캡차 건너뜀·없음·실패). 판마다 한 번만 묻고, 법원 열람 기록도 판마다 한 번이다. PDF 는 사람(점유자) 이름이 있지만 사장이 그것을 알고 공개로 정해 미디어 저장소의 media/document/sha256 에 두고 필지 경계가 서빙한다. 행에는 이름이 없다."
     },
     {
       "from": "silver-court-auction-sale-specification-fetch-attempt",
@@ -859,512 +805,6 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/court_kind_stage.rs"
       ],
       "description": "배당요구종기공고 물건의 등기 고유번호. 필지별 경매 자료는 아직 읽지 않는다."
-    }
-  ],
-  "asset_checks": [
-    {
-      "asset": "silver-court-auction-code",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-code",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-code",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-appraisal-report",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-appraisal-report",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-appraisal-report",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-appraisal-report-fetch-attempt",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-appraisal-report-fetch-attempt",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-appraisal-report-fetch-attempt",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-specification-fetch-attempt",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-specification-fetch-attempt",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-specification-fetch-attempt",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-dividend-notice",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-dividend-notice",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-dividend-notice",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-dividend-property",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-dividend-property",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-dividend-property",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-notice",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-notice",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-notice",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-notice-item",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-notice-item",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-notice-item",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-related-case",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-related-case",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-related-case",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-property",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-property",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-property",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-party",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-party",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-party",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-document-fetch-attempt",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-document-fetch-attempt",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-document-fetch-attempt",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-survey",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-survey",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-survey",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-survey-property",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-survey-property",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-survey-property",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-survey-tenant",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-survey-tenant",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-survey-tenant",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-appraisal",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-appraisal",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-appraisal",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-filing",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-filing",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-filing",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-delivery",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-delivery",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-case-delivery",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-photo",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-photo",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-photo",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-spec",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-spec",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-spec",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-schedule",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-schedule",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-schedule",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-property",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-property",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-property",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-annex",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-annex",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-annex",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-appraisal-point",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-appraisal-point",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-appraisal-point",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-detail",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-detail",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item-detail",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-item",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-result",
-      "check": "silver_load_rows",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-result",
-      "check": "silver_load_key_unique",
-      "blocking": false,
-      "reads": []
-    },
-    {
-      "asset": "silver-court-auction-sale-result",
-      "check": "silver_load_required_present",
-      "blocking": false,
-      "reads": []
     }
   ],
   "aws_jobs": [
