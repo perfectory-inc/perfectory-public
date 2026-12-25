@@ -50,6 +50,7 @@
     { "action": "staff.deactivate", "source": "identity" },
     { "action": "staff.right_given", "source": "identity" },
     { "action": "staff.data_role_given", "source": "identity" },
+    { "action": "staff.subject_relinked", "source": "identity" },
     { "action": "staff.compared", "source": "identity" },
     { "action": "staff.baseline", "source": "identity" },
     { "action": "staff.settled", "source": "identity" },

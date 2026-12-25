@@ -21,7 +21,6 @@ locals {
     zitadel       = "ZITADEL_PASSWORD"
     migrator      = "IDENTITY_MIGRATOR_PASSWORD"
     api           = "IDENTITY_API_PASSWORD"
-    policy_worker = "IDENTITY_POLICY_WORKER_PASSWORD"
     provisioner   = "IDENTITY_PROVISIONER_PASSWORD"
   }
   # Read first by every bootstrap that sets passwords.

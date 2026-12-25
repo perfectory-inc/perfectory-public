@@ -10,7 +10,6 @@
 \getenv zitadel_password ZITADEL_PASSWORD
 \getenv migrator_password IDENTITY_MIGRATOR_PASSWORD
 \getenv api_password IDENTITY_API_PASSWORD
-\getenv policy_worker_password IDENTITY_POLICY_WORKER_PASSWORD
 \getenv provisioner_password IDENTITY_PROVISIONER_PASSWORD
 \getenv config_password ZITADEL_CONFIG_PASSWORD
 
@@ -34,11 +33,6 @@ ALTER ROLE identity_api WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
 SELECT pg_temp.set_password('identity_api', $1) \bind :api_password \g
 ALTER ROLE identity_api SET statement_timeout = '5s';
 ALTER ROLE identity_api SET idle_in_transaction_session_timeout = '60s';
-
-SELECT 'CREATE ROLE identity_policy_worker'
-WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'identity_policy_worker') \gexec
-ALTER ROLE identity_policy_worker WITH LOGIN NOINHERIT NOCREATEDB NOCREATEROLE;
-SELECT pg_temp.set_password('identity_policy_worker', $1) \bind :policy_worker_password \g
 
 SELECT 'CREATE ROLE identity_provisioner'
 WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'identity_provisioner') \gexec

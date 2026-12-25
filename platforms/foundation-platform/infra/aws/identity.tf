@@ -454,7 +454,7 @@ locals {
       name = "grants"
       user = local.identity.database.migrator
       sql  = file("${local.identity_platform}/infra/compose/grant-identity-runtime-access.sql")
-      args = "--set identity_api_role=${local.identity.database.api} --set identity_policy_worker_role=${local.identity.database.policy_worker} --set identity_provisioner_role=${local.identity.database.provisioner}"
+      args = "--set identity_api_role=${local.identity.database.api} --set identity_provisioner_role=${local.identity.database.provisioner}"
     },
     {
       name = "finalize"

@@ -11,25 +11,9 @@ pub(super) async fn run() -> anyhow::Result<()> {
         .context("failed to connect to database")?;
     let summary = serde_json::json!({
         "days_since_delivery": days_since_delivery(&pool).await?,
-        "box_rows": box_rows(&pool).await?,
     });
     foundation_publisher_core::pipes::outcome("unchanged", Some(&summary));
     Ok(())
-}
-
-/// One-off, until the migration that drops the box: how many rows it holds of each kind, and of the replaced Bronze
-/// objects how many the version ledger does not hold.
-async fn box_rows(pool: &PgPool) -> anyhow::Result<Vec<serde_json::Value>> {
-    sqlx::query_scalar(
-        "SELECT jsonb_build_object('type', type, 'rows', count(*), 'first', min(occurred_at), 'last', max(occurred_at),
-                    'only_here', count(*) FILTER (WHERE payload ? 'displaced_object_key' AND NOT EXISTS (
-                        SELECT 1 FROM catalog.bronze_object_version AS version
-                        WHERE version.prior_row->>'object_key' = box.payload->>'displaced_object_key')))
-         FROM catalog.outbox_event AS box GROUP BY type ORDER BY type",
-    )
-    .fetch_all(pool)
-    .await
-    .context("failed to count the box's rows")
 }
 
 /// Every source the Bronze ledger holds and how many days since its newest object some source delivered one: 0 for one

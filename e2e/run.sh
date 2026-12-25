@@ -98,7 +98,7 @@ for _ in 1 2; do
 
   cat "$aws/identity-migrate-open.sql" "$identity/infra/compose/normalize-identity-database-acl.sql" | sql "$DB_ADMIN" identity
   once identity-migrate
-  sql identity_migrator identity --set identity_api_role=identity_api --set identity_policy_worker_role=identity_policy_worker \
+  sql identity_migrator identity --set identity_api_role=identity_api \
     --set identity_provisioner_role=identity_provisioner <"$identity/infra/compose/grant-identity-runtime-access.sql"
   sql "$DB_ADMIN" identity <"$identity/infra/compose/finalize-identity.sql"
 

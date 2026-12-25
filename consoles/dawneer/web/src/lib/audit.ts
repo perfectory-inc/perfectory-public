@@ -105,6 +105,7 @@ export const ACTION_LABELS: Record<string, string> = {
   "staff.deactivate": "직원 내보냄",
   "staff.right_given": "전에 준 직원 권한",
   "staff.data_role_given": "데이터 권한 줌",
+  "staff.subject_relinked": "로그인 번호 다시 이음",
   "staff.compared": "직원 권한과 기록을 견줌",
   "staff.baseline": "직원 권한을 처음 적음",
   "staff.settled": "끝나지 않은 권한 바꾸기를 확인함",
@@ -219,6 +220,8 @@ const OBJECT_LABELS: Record<string, string> = {
   pull_request: "코드 변경",
   release: "배포",
   silver_lane: "작업",
+  staff_data_role: "직원",
+  staff_subject: "직원",
 };
 
 /** The member service names every object `member`; the action says what its id is. */

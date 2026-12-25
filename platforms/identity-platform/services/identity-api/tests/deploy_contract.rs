@@ -76,7 +76,6 @@ fn provisioner_ships_in_the_runtime_image_with_least_privilege() -> TestResult {
         "GRANT SELECT ON identity.service_capability_grant TO :\"identity_provisioner_role\"",
         "GRANT SELECT, INSERT ON identity.service_capability_grant_record",
         "GRANT SELECT, INSERT ON identity.service_principal_record",
-        "GRANT INSERT ON identity.outbox_event TO :\"identity_provisioner_role\"",
     ] {
         assert!(
             grants.contains(required),

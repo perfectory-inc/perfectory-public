@@ -22,7 +22,7 @@ BEGIN
     LEFT JOIN pg_catalog.pg_roles AS role ON role.rolname = allowed.role_name
     WHERE role.oid IS NULL;
 
-    IF role_count <> 6
+    IF role_count <> 5
        OR marked_migrator_count <> 1
        OR null_count <> 0
        OR duplicate_count <> 0

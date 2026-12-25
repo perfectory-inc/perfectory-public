@@ -29,7 +29,6 @@ WITHOUT = {
     "gongzzang_migrator": MIGRATES,
     "identity_migrator": MIGRATES,
     "identity_provisioner": LOADS,
-    "identity_policy_worker": "it has no task on AWS",
     "zitadel_config": "OpenTofu's state: it waits on the state's lock",
 }
 
