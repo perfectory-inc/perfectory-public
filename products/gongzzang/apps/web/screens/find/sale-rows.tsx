@@ -42,7 +42,7 @@ export function Sales({
     <PanelSection title={sales.length > 0 ? t("count", { count: sales.length }) : t("name")}>
       <Stack gap="12">
         {sales.length > 0 && (
-          <Stack>
+          <Stack gap="24">
             {some.map((sale) => (
               <SaleRow
                 key={sale.id}
