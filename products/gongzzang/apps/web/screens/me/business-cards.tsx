@@ -91,7 +91,7 @@ function Cards(): React.ReactElement {
     );
   }
   return (
-    <Stack gap="16">
+    <Stack gap="24">
       {memberships.map(({ organization, role: mine }) => {
         const here = ROUTES.me.organization(organization.organization_id);
         const badge = t(`standing.${organization.standing}`);
