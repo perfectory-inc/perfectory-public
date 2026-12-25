@@ -1084,6 +1084,55 @@ async fn a_message_shows_a_listing_the_other_side_may_open_and_answers_another()
 
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn the_address_of_a_listing_the_buyer_may_no_longer_open_is_the_offices_alone() -> TestResult
+{
+    run_in_production_database("talk_address", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let rig = &talk.rig;
+        let (buyer, broker) = (talk.buyer.as_str(), talk.broker.as_str());
+        let id = talk.begun("합성 물음").await?;
+        let messages = format!("{PATH}/{id}/messages");
+        let shown = json!({ "text": "", "listing_id": talk.listing_id });
+        let new = (Method::POST, messages.as_str(), None, Some(Uuid::now_v7()));
+        assert_eq!(written(rig, broker, new, &shown).await?.0, 200);
+
+        // The address over the conversation, the one on the card, and how many conversations "예시동" finds.
+        let reads = |who: &str| {
+            let (who, one) = (who.to_owned(), format!("{PATH}/{id}"));
+            let (messages, named) = (
+                messages.clone(),
+                format!("{PATH}?q=%EC%98%88%EC%8B%9C%EB%8F%99"),
+            );
+            async move {
+                let (_, one) = rig.get(&who, &one).await?;
+                let (_, page) = rig.get(&who, &messages).await?;
+                let (_, found) = rig.get(&who, &named).await?;
+                let card = &page["messages"][1]["listing"];
+                assert_eq!(card["category"], json!("factory"), "{page}");
+                TestResult::Ok((
+                    one["listing"]["address"].clone(),
+                    card["address"].clone(),
+                    found["items"].as_array().map(Vec::len),
+                ))
+            }
+        };
+        let address = json!("예시도 예시시 예시동 1");
+        let told = (address.clone(), address, Some(1));
+        assert_eq!(reads(buyer).await?, told);
+
+        sqlx::query("UPDATE listing.listing SET visibility = 'private' WHERE listing_id = $1")
+            .bind(talk.listing_id)
+            .execute(&rig.admin)
+            .await?;
+        assert_eq!(reads(buyer).await?, (Value::Null, Value::Null, Some(0)));
+        assert_eq!(reads(broker).await?, told);
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
 async fn a_conversation_is_found_by_its_name_and_a_message_by_its_words() -> TestResult {
     run_in_production_database("talk_found", |admin| async move {
         let talk = Talk::new(admin).await?;
