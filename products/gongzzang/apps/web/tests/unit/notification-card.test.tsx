@@ -80,6 +80,11 @@ describe("a notification", () => {
     ["deal_still_looking", null, "아직 찾는다고 알려 주시면", null],
     ["listing_asked", null, "그대로면 매물을 열어", EDIT],
     ["listing_lapsed", null, "바로 다시 보여요", EDIT],
+    ["listing_removed", { told: "사진이 다른 땅이에요" }, "까닭: 사진이 다른 땅이에요", EDIT],
+    ["listing_removed", null, "매물을 열어 확인해 주세요", EDIT],
+    ["listing_restored", { still_shown: true }, "내리기 전 모습 그대로", EDIT],
+    ["listing_restored", { still_shown: false, in_review: true }, "검토하고 있어요", EDIT],
+    ["posting_restriction_lifted", null, "매물 올리기를 풀었어요", null],
     ["conversation_message", null, "새 글이 왔어요", null],
   ])("%s %j", (kind, detail, words, href) => {
     const shown = show(kind, detail);

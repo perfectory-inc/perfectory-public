@@ -98,7 +98,7 @@ RESTORE_CHECK_GRANTS = {
 OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer, "
            "listing.contactable, listing.spoken_of, listing.seller_to_call, "
            "listing.direct_only, listing.put_in_charge, listing.to_entrust, listing.entrusted, listing.entrust_news, "
-           "listing.proposed, listing.validity_news"}
+           "listing.proposed, listing.validity_news, listing.removal_news, listing.lifted_news"}
 RUNTIME_ROLE = "foundation_api"
 # The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
 # and reads no address.

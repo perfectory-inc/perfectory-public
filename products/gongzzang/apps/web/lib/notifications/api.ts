@@ -32,6 +32,9 @@ export const NOTIFICATION_KINDS = [
   "deal_proposal_sent",
   "listing_asked",
   "listing_lapsed",
+  "listing_removed",
+  "listing_restored",
+  "posting_restriction_lifted",
   "deal_still_looking",
   "conversation_message",
   "other",
@@ -60,6 +63,7 @@ export const NotificationDetailSchema = z
       .optional()
       .catch(undefined),
     reason: z.string().optional().catch(undefined),
+    told: z.string().optional().catch(undefined),
     until: z.string().datetime({ offset: true }).optional().catch(undefined),
     count: z.number().int().positive().optional().catch(undefined),
     verified_by: z.enum(["nts", "staff", "roster"]).optional().catch(undefined),

@@ -58,13 +58,13 @@ macro_rules! who_holds_it {
 
 /// Tells who holds a listing ([`who_holds_it`]) that review just published or rejected its version. One who left or is
 /// synthetic (`identity.synthetic_members`) hears nothing. It says which listing by its category and the end of its address. An approval says who may see the listing, a rejection whether an older
-/// version is shown still; why it was rejected is the reviewer's own words, which stay with the listing.
+/// version is shown still and why it was, in the reviewer's own words.
 const TELL_REVIEWED: &str = concat!(
     "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
      SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, \
          CASE WHEN e.approved THEN 'listing_approved' ELSE 'listing_rejected' END, 'listing', e.listing_id::text, \
          jsonb_strip_nulls(jsonb_build_object('category', e.category, 'address', e.address, \
-             'visibility', CASE WHEN e.approved THEN e.visibility END, \
+             'visibility', CASE WHEN e.approved THEN e.visibility END, 'told', e.reason, \
              'still_shown', CASE WHEN NOT e.approved THEN e.still_shown END)) \
      FROM listing.review_news e ",
     who_holds_it!(),
@@ -160,12 +160,48 @@ const TELL_ASKED: &str = concat!(
      ON CONFLICT DO NOTHING"
 );
 
+/// Tells who answers for a listing ([`who_holds_it`]) that staff took it down, and why in their words, or brought it back.
+const TELL_REMOVED: &str = concat!(
+    "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
+     SELECT md5(e.listing_id || ':' || e.version)::uuid, holder.member_id, \
+         CASE WHEN e.restored THEN 'listing_restored' ELSE 'listing_removed' END, 'listing', e.listing_id::text, \
+         jsonb_strip_nulls(jsonb_build_object('category', e.category, 'address', e.address, 'told', e.reason, \
+             'still_shown', CASE WHEN e.restored THEN e.shown END, \
+             'in_review', CASE WHEN e.restored AND NOT e.shown AND e.in_review THEN true END)) \
+     FROM listing.removal_news e ",
+    who_holds_it!(),
+    "JOIN member.member_current m ON m.member_id = holder.member_id AND m.left_at IS NULL \
+     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
+     WHERE ",
+    since_the_last_look!(),
+    " ON CONFLICT DO NOTHING"
+);
+
+/// Tells everyone a restriction held ([`TELL_DECIDED_REPORTS`]) that staff lifted it: once, however many were lifted
+/// together.
+const TELL_LIFTED: &str = concat!(
+    "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
+     SELECT md5(e.listing_id || ':lifted:' || e.written_tx || ':' || m.member_id)::uuid, m.member_id, \
+         'posting_restriction_lifted', 'listing', e.listing_id::text, \
+         jsonb_strip_nulls(jsonb_build_object('category', e.category, 'address', e.address)) \
+     FROM listing.lifted_news e ",
+    who_holds_it!(),
+    "JOIN member.member_current m ON m.left_at IS NULL AND (m.member_id = holder.member_id \
+         OR m.member_id IN (SELECT held.member_id FROM member.membership_current held WHERE held.organization_id = e.organization_id)) \
+     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
+     WHERE ",
+    since_the_last_look!(),
+    " ON CONFLICT DO NOTHING"
+);
+
 /// How many seconds the oldest news not told yet has waited.
 const WAITING: &str = "SELECT extract(epoch FROM now() - min(e.at))::bigint FROM ( \
      SELECT written_tx, recorded_at AS at FROM listing.review_news UNION ALL \
      SELECT written_tx, recorded_at FROM listing.entrust_news UNION ALL \
      SELECT written_tx, proposed_at FROM listing.proposed UNION ALL \
      SELECT written_tx, said_at FROM listing.validity_news UNION ALL \
+     SELECT written_tx, recorded_at FROM listing.removal_news UNION ALL \
+     SELECT written_tx, undone_at FROM listing.lifted_news UNION ALL \
      SELECT written_tx, decided_at FROM listing.report_news) e \
      WHERE e.written_tx >= (SELECT read_to FROM member.listing_news)";
 
@@ -357,7 +393,8 @@ impl Queries {
 /// Tells whom the news of listings since the last look concerns, and moves the cursor past it; how many were told.
 ///
 /// The reviews ([`TELL_REVIEWED`]), the decisions on reports ([`TELL_DECIDED_REPORTS`]), what the brokerage took or gave
-/// back ([`TELL_ENTRUSTED`]), what offices proposed to it ([`TELL_PROPOSED`]), and which are asked of ([`TELL_ASKED`]).
+/// back ([`TELL_ENTRUSTED`]), what offices proposed to it ([`TELL_PROPOSED`]), which are asked of ([`TELL_ASKED`]),
+/// which staff took down or brought back ([`TELL_REMOVED`]), and which restriction they lifted ([`TELL_LIFTED`]).
 ///
 /// # Errors
 /// The store cannot be read or written: the next look reads the same news. Or the cursor is another server's: one the
@@ -377,6 +414,8 @@ pub async fn tell_listing_news(pool: &PgPool) -> sqlx::Result<u64> {
         TELL_ENTRUSTED,
         TELL_PROPOSED,
         TELL_ASKED,
+        TELL_REMOVED,
+        TELL_LIFTED,
     ] {
         let done = sqlx::query(tell).bind(&ended).execute(&mut *tx).await?;
         told += done.rows_affected();

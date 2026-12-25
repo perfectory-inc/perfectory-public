@@ -51,6 +51,9 @@ export function NotificationList(): React.ReactElement {
       case "deal_proposal_sent":
       case "listing_asked":
       case "listing_lapsed":
+      case "listing_removed":
+      case "listing_restored":
+      case "posting_restriction_lifted":
       case "deal_still_looking":
       case "conversation_message":
         return tKind(kind);

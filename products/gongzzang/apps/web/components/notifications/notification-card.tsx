@@ -107,6 +107,10 @@ const CARDS: Record<string, { words: string; Icon: LucideIcon }> = {
   // Whether a listing is offered still: its owner hears it of each, an office of all of a day at once.
   listing_asked: { words: "listingAsked", Icon: ListChecks },
   listing_lapsed: { words: "listingLapsed", Icon: EyeOff },
+  // Staff took a listing down of themselves, or took back that they did, or that its lister may not list.
+  listing_removed: { words: "listingRemoved", Icon: EyeOff },
+  listing_restored: { words: "listingRestored", Icon: ListChecks },
+  posting_restriction_lifted: { words: "restrictionLifted", Icon: ListChecks },
   deal_still_looking: { words: "dealStillLooking", Icon: ListChecks },
   conversation_message: { words: "conversationMessage", Icon: MessageCircle },
 };
@@ -123,6 +127,13 @@ function describeDecision(
       return detail.visibility
         ? t("approved.description", { visibility: tVisibility(detail.visibility) })
         : t("approved.plain");
+    case "listing_removed":
+      return detail.told
+        ? t("listingRemoved.told", { told: detail.told })
+        : t("listingRemoved.plain");
+    case "listing_restored":
+      if (detail.in_review) return t("listingRestored.inReview");
+      return t(detail.still_shown === false ? "listingRestored.waits" : "listingRestored.plain");
     case "listing_rejected":
       return t(detail.still_shown ? "rejected.stillShown" : "rejected.description");
     case "listing_given_back":
@@ -158,6 +169,7 @@ function describeDecision(
     case "deal_proposed":
     case "deal_proposal_sent":
     case "deal_still_looking":
+    case "posting_restriction_lifted":
     case "conversation_message":
       return t(`${CARDS[kind]?.words}.${detail.verified_by ?? "plain"}`);
     default:
@@ -182,6 +194,8 @@ function linkOf(n: Notification, detail: NotificationDetail): string | undefined
     case "listing_given_back":
     case "listing_asked":
     case "listing_lapsed":
+    case "listing_removed":
+    case "listing_restored":
       return ROUTES.listings.edit(id);
     case "listing_report_decided":
       return detail.outcome === "no_problem" || detail.outcome === "acted"

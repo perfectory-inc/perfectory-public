@@ -448,7 +448,7 @@ export interface components {
          * @description 일의 이름. 결정의 `action` 과 같다.
          * @enum {string}
          */
-        ActionName: "approve" | "reject" | "close" | "decide_report";
+        ActionName: "approve" | "reject" | "close" | "decide_report" | "restore" | "lift_restriction";
         /** @description 일을 지금 못 하는 까닭. */
         ActionRefusal: {
             /** @description 가르는 말. */
@@ -533,7 +533,7 @@ export interface components {
              * @description 신고 결정으로 올리기가 막힌 끝 날.
              */
             restricted_until: string | null;
-            /** @description 이 올린 쪽이 지금까지 받은 올리기 제한. */
+            /** @description 이 올린 쪽이 지금까지 받은 올리기 제한. 직원이 거둔 것은 빠진다. */
             restrictions: components["schemas"]["Restriction"][];
         };
         /**
@@ -597,6 +597,7 @@ export interface components {
              * @description 올리기를 막은 끝 날. 막았을 때만.
              */
             restrict_until: string | null;
+            undone: null | components["schemas"]["TakenBack"];
         };
         /** @description 결정. */
         Decision: {
@@ -616,7 +617,7 @@ export interface components {
         } | {
             /** @enum {string} */
             action: "close";
-            /** @description 까닭. 감사 기록에 남는다. */
+            /** @description 회원에게 보이는 까닭. 알림과 매물에 그대로 실린다. */
             reason: string;
         } | {
             /** @enum {string} */
@@ -631,6 +632,21 @@ export interface components {
             /**
              * Format: uuid
              * @description 신고.
+             */
+            report_id: string;
+        } | {
+            /** @enum {string} */
+            action: "restore";
+            /** @description 거두는 까닭. 직원끼리 본다. */
+            reason: string;
+        } | {
+            /** @enum {string} */
+            action: "lift_restriction";
+            /** @description 거두는 까닭. 직원끼리 본다. */
+            reason: string;
+            /**
+             * Format: uuid
+             * @description 제한을 건 신고.
              */
             report_id: string;
         };
@@ -1034,6 +1050,7 @@ export interface components {
             published_version: number | null;
             /** @description 심사가 마지막으로 돌려보낸 까닭. 다시 맡기기 전까지 있다. */
             rejection_reason: string | null;
+            removed: null | components["schemas"]["Removal"];
             /** @description 고치는 중인 것. */
             revision: components["schemas"]["Revision"];
             /** @description 그때 심사한 직원이 고치라고 짚은 곳. 짚지 않았거나 돌려보낸 적이 없으면 비어 있다. */
@@ -1372,6 +1389,20 @@ export interface components {
          * @enum {string}
          */
         Publication: "unpublished" | "published" | "closed";
+        /** @description 직원이 매물을 내린 일. */
+        Removal: {
+            /** @description 신고를 확인하고 내렸다. 아니면 직원이 살펴보다 내렸다. */
+            by_report: boolean;
+            /** @description 직원이 회원에게 적은 까닭. 신고로 내렸으면 null 이고 `report_reason` 이 있다. */
+            reason: string | null;
+            /**
+             * Format: date-time
+             * @description 내린 때.
+             */
+            removed_at: string;
+            /** @description 신고의 까닭 코드(매물 계약의 `x-listing.report.reasons`). 신고한 사람과 신고에 덧붙인 말은 싣지 않는다. */
+            report_reason: string | null;
+        };
         /** @description 매물의 신고 하나. */
         Report: {
             decision: null | components["schemas"]["Decided"];
@@ -1499,6 +1530,18 @@ export interface components {
              * @description 다음에 물을 날. 내일부터 90일 뒤까지. 보내지 않으면 30일 뒤.
              */
             ask_next_on?: string | null;
+        };
+        /** @description 결정을 거둔 일. */
+        TakenBack: {
+            /** @description 거둔 까닭. 직원끼리 본다. */
+            reason: string;
+            /**
+             * Format: date-time
+             * @description 거둔 때.
+             */
+            undone_at: string;
+            /** @description 거둔 직원의 로그인 번호. */
+            undone_by: string;
         };
         /**
          * @description 돌려보낸 매물에서 고칠 곳.

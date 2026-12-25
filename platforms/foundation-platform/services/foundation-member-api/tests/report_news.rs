@@ -435,6 +435,94 @@ async fn an_owner_hears_that_the_brokerage_has_their_listing_and_that_it_is_back
     .await
 }
 
+/// Who answers for a listing hears that staff took it down, in their words, and that it is back; whom a restriction held
+/// hears that it was lifted, once and only when no other holds them.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_lister_hears_why_staff_took_a_listing_down_and_that_they_took_it_back() -> TestResult {
+    run_in_disposable_database("member_removal_news", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let owner = member(&pool, "synthetic-sub-owner", false).await?;
+        let partner = member(&pool, "synthetic-sub-partner", false).await?;
+        let reporter = member(&pool, "synthetic-sub-reporter", false).await?;
+        let firm = organization(&pool, Kind::Business, "9999900001").await?;
+        place(&pool, firm, owner, Representative, "nts").await?;
+        place(&pool, firm, partner, Representative, "nts").await?;
+        let (its, holder) = (id("its"), (owner, Some(firm)));
+        for (version, publication, revision, action, by) in [
+            (1, "unpublished", "in_review", "submit", "business"),
+            (2, "unpublished", "rejected", "reject", "staff"),
+            (3, "unpublished", "in_review", "submit", "business"),
+            (4, "published", "none", "approve", "staff"),
+            (5, "closed", "none", "close", "staff"),
+            (6, "published", "none", "restore", "staff"),
+            (7, "published", "draft", "restore_draft", "staff"),
+            (8, "closed", "none", "close", "business"),
+            (9, "closed", "none", "take_down", "staff"),
+            // Back to what its lister had ended: no news.
+            (10, "closed", "none", "restore", "staff"),
+        ] {
+            listing(&pool, its, (version, publication, revision), holder, 0).await?;
+            sqlx::query("UPDATE listing.listing_version SET action = $3, written_as = $4 WHERE listing_id = $1 AND version = $2")
+                .bind(its)
+                .bind(version)
+                .bind(action)
+                .bind(by)
+                .execute(&pool)
+                .await?;
+            sqlx::query(
+                "INSERT INTO listing.audit_event (event_id, occurred_at, source, source_event_id, action, operation, actor_kind, \
+                     actor_subject, actor_verified, object_type, object_id, after, reason, result) \
+                 VALUES ($1::uuid, now(), 'listing', $1::uuid::text, 'listing.' || $2, 'modify', 'staff', 'staff-1', true, 'listing', $3, \
+                     jsonb_build_object('version', $4::int) || CASE $2 WHEN 'close' THEN '{\"told_lister\": true}' ELSE '{}' END::jsonb, \
+                     'why ' || $4, 'success')",
+            )
+            .bind(Uuid::now_v7())
+            .bind(action)
+            .bind(its.to_string())
+            .bind(version)
+            .execute(&pool)
+            .await?;
+        }
+        assert_eq!(told_now(&pool).await?, 4);
+        let told: Vec<(Uuid, String, serde_json::Value)> =
+            sqlx::query_as("SELECT member_id, kind, detail - 'category' - 'address' FROM member.notification ORDER BY kind")
+                .fetch_all(&pool)
+                .await?;
+        let expected = [
+            ("listing_approved", json!({"visibility": "private"})),
+            ("listing_rejected", json!({"told": "why 2", "still_shown": false})),
+            ("listing_removed", json!({"told": "why 5"})),
+            ("listing_restored", json!({"still_shown": true})),
+        ];
+        assert_eq!(told, expected.map(|(kind, detail)| (owner, kind.to_owned(), detail)));
+
+        // Two restrictions of one listing lifted together, and before that one of another's that leaves them held.
+        for name in ["its", "its", "other"] {
+            report_decided(&pool, (name, "restrict", false), reporter, Some(owner), Some(firm)).await?;
+        }
+        told_now(&pool).await?;
+        let lift = "INSERT INTO listing.listing_report_undone (report_id, reason, undone_by) \
+             SELECT report_id, 'mistaken', 'staff-1' FROM listing.listing_report WHERE listing_id = $1";
+        sqlx::query(lift).bind(id("other")).execute(&pool).await?;
+        assert_eq!(told_now(&pool).await?, 0, "held still");
+        sqlx::query(lift).bind(its).execute(&pool).await?;
+        assert_eq!(told_now(&pool).await?, 2);
+        let mut lifted: Vec<(Uuid, String)> = sqlx::query_as(
+            "SELECT member_id, target_id FROM member.notification WHERE kind = 'posting_restriction_lifted'",
+        )
+        .fetch_all(&pool)
+        .await?;
+        lifted.sort();
+        let mut both = [owner, partner].map(|who| (who, its.to_string()));
+        both.sort();
+        assert_eq!(lifted, both, "each once");
+        assert!(told_in_other_words(&pool).await?.is_empty());
+        Ok(())
+    })
+    .await
+}
+
 /// Who answers for an owner's listing hears of each that is asked of or shown no more; everyone in an office hears once
 /// how many of its own are, and who left hears nothing.
 #[tokio::test]

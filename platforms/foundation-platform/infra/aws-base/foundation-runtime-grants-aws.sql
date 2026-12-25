@@ -38,8 +38,11 @@ GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing;
 GRANT SELECT, INSERT, UPDATE ON TABLE listing.listing TO foundation_listing;
 -- Why review rejected a listing, for its owner: the reviewer's reason, read from its own audit events through this view.
 GRANT SELECT ON TABLE listing.rejection_reason TO foundation_listing;
+-- That staff took it down, and why, read the same way.
+GRANT SELECT ON TABLE listing.removed TO foundation_listing;
 -- A member's report of a listing and a reviewer's one decision on it, appended and never rewritten (x-listing.report).
-GRANT SELECT, INSERT ON TABLE listing.listing_report, listing.listing_report_decision TO foundation_listing;
+-- One staff took back is one more row.
+GRANT SELECT, INSERT ON TABLE listing.listing_report, listing.listing_report_decision, listing.listing_report_undone TO foundation_listing;
 GRANT SELECT ON TABLE listing.posting_restriction TO foundation_listing;
 -- The contract under which the platform's brokerage sells an owner's listing, only added to, and what is read of it.
 GRANT SELECT, INSERT ON TABLE listing.entrustment TO foundation_listing;
@@ -132,12 +135,12 @@ REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
 -- Whose a listing is, what a review said of it, what a decision on a report did, what may be sent to a member who asked for
 -- help buying, whom a member may write to about one, what a conversation says of one, whose number an agent may be given for one, and
 -- which its owner takes no brokerage for, who has been in charge of one, who may have one sold, which the brokerage has,
--- until when, and has no more, which offices proposed, and which are asked whether they stand: fourteen views the listing schema makes for it, and no listing itself.
+-- until when, and has no more, which offices proposed, which are asked whether they stand, which staff took down or brought back, and which restriction they lifted: sixteen views the listing schema makes for it, and no listing itself.
 GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase;
 GRANT SELECT ON TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer,
     listing.contactable, listing.spoken_of, listing.seller_to_call, listing.direct_only,
     listing.put_in_charge, listing.to_entrust, listing.entrusted, listing.entrust_news,
-    listing.proposed, listing.validity_news TO foundation_member;
+    listing.proposed, listing.validity_news, listing.removal_news, listing.lifted_news TO foundation_member;
 GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member;
 GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase;
 -- Its read audit: one event per answer that returns a person's values, written to its own

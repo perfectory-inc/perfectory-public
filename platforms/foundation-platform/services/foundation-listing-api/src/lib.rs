@@ -34,6 +34,7 @@ pub mod place;
 pub mod purge;
 mod refusal;
 pub mod report;
+mod restore;
 mod review;
 mod routes;
 pub mod validity;

@@ -21,6 +21,7 @@ use uuid::Uuid;
 
 use crate::{
     audit::{audit_object, looked, Actor},
+    fields::Contract,
     listing::{
         rules::{self, By, Facts},
         state::{Ending, Publication, Revision, Step, Way},
@@ -33,6 +34,7 @@ use crate::{
     photo, place,
     refusal::Reason,
     report::rules::Effect,
+    restore::{self, Before, Restored, TakenBack},
     visible, Answer, AppState,
 };
 
@@ -128,6 +130,16 @@ pub struct Decided {
     pub decided_by: String,
     /// 결정한 때.
     pub decided_at: DateTime<Utc>,
+    /// 직원이 이 결정을 거둔 일. 거두지 않았으면 null. 거두면 내린 매물은 돌아오고 올리기 제한은 풀린다.
+    #[schema(required = true)]
+    pub undone: Option<TakenBack>,
+}
+
+impl Decided {
+    /// Whether it keeps its lister from listing now.
+    fn restricts(&self) -> bool {
+        self.undone.is_none() && self.restrict_until.is_some_and(|until| until > Utc::now())
+    }
 }
 
 #[derive(sqlx::FromRow)]
@@ -147,10 +159,20 @@ struct ReportRow {
     restrict_until: Option<DateTime<Utc>>,
     decided_by: Option<String>,
     decided_at: Option<DateTime<Utc>>,
+    undone_reason: Option<String>,
+    undone_by: Option<String>,
+    undone_at: Option<DateTime<Utc>>,
 }
 
 impl From<ReportRow> for Report {
     fn from(row: ReportRow) -> Self {
+        let undone = row.undone_reason.zip(row.undone_by).zip(row.undone_at).map(
+            |((reason, undone_by), undone_at)| TakenBack {
+                reason,
+                undone_by,
+                undone_at,
+            },
+        );
         Self {
             report_id: row.report_id,
             listing_id: row.listing_id,
@@ -169,6 +191,7 @@ impl From<ReportRow> for Report {
                     restrict_until: row.restrict_until,
                     decided_by,
                     decided_at,
+                    undone,
                 },
             ),
         }
@@ -179,8 +202,10 @@ impl From<ReportRow> for Report {
 const REPORT: &str = "SELECT r.report_id, r.listing_id, r.listing_version, r.reporter_member_id, r.owner_member_id, \
      r.organization_id, r.reason, r.memo, r.reported_at, \
      (SELECT count(*) FROM listing.listing_report o WHERE o.listing_id = r.listing_id) AS reports_of_listing, \
-     d.decision, d.note, d.restrict_until, d.decided_by, d.decided_at \
-     FROM listing.listing_report r LEFT JOIN listing.listing_report_decision d USING (report_id) ";
+     d.decision, d.note, d.restrict_until, d.decided_by, d.decided_at, \
+     u.reason AS undone_reason, u.undone_by, u.undone_at \
+     FROM listing.listing_report r LEFT JOIN listing.listing_report_decision d USING (report_id) \
+     LEFT JOIN listing.listing_report_undone u USING (report_id) ";
 
 /// 결정을 기다리는 신고. 오래된 것부터.
 #[utoipa::path(
@@ -246,7 +271,7 @@ pub struct CaseFacts {
     /// 신고 결정으로 올리기가 막힌 끝 날.
     #[schema(required = true)]
     pub restricted_until: Option<DateTime<Utc>>,
-    /// 이 올린 쪽이 지금까지 받은 올리기 제한.
+    /// 이 올린 쪽이 지금까지 받은 올리기 제한. 직원이 거둔 것은 빠진다.
     pub restrictions: Vec<Restriction>,
     /// 이번 심사에서 열어 본 서류. 심사 중인 직거래 매물에만 있다.
     #[schema(required = true)]
@@ -284,6 +309,10 @@ pub enum ActionName {
     Close,
     /// 기다리는 신고에 결정한다.
     DecideReport,
+    /// 직원이 내린 매물을 내리기 앞의 모습으로 돌려놓는다. 이 매물의 신고로 건 올리기 제한도 풀린다.
+    Restore,
+    /// 신고로 건 올리기 제한만 푼다.
+    LiftRestriction,
 }
 
 /// 일을 지금 못 하는 까닭.
@@ -308,6 +337,8 @@ impl From<Reason> for ActionRefusal {
 /// What a case holds beside the papers, which the reviewer changes by opening them.
 struct Case {
     listing: Option<Listing>,
+    /// What staff took down and may bring back.
+    before: Option<Before>,
     facts: Facts,
     restrictions: Vec<Restriction>,
     reports: Vec<Report>,
@@ -330,7 +361,14 @@ async fn read(
         (None, Some(report)) => (report.organization_id, report.owner_member_id),
         (None, None) => return Ok(None),
     };
+    let before = match &listing {
+        Some(listing) if matches!(listing.state.publication, Publication::Closed(_)) => {
+            Before::of(reads, listing_id).await?
+        }
+        _ => None,
+    };
     Ok(Some(Case {
+        before,
         facts: members::facts(reads, organization, owner, None).await?,
         restrictions: sqlx::query_as(
             "SELECT report_id, until FROM listing.posting_restriction \
@@ -356,7 +394,10 @@ impl Case {
             self.facts.restricted_until,
             self.reports
                 .iter()
-                .map(|report| (report.report_id, report.decision.is_some()))
+                .map(|report| {
+                    let undone = report.decision.as_ref().map(|one| one.undone.is_some());
+                    (report.report_id, undone)
+                })
                 .collect::<Vec<_>>(),
         ]);
         Sha256Hex::of(said.to_string().as_bytes())
@@ -377,8 +418,19 @@ impl Case {
         )?)
     }
 
+    /// The listing as it was before staff took it down.
+    fn restored(&self, contract: &Contract) -> Result<Restored, Reason> {
+        let listing = self.listing.as_ref().ok_or(Reason::NoSuchListing)?;
+        let (publication, revision) = (listing.state.publication, listing.state.revision);
+        let before = self
+            .before
+            .as_ref()
+            .ok_or(rules::Refusal::NoSuchStep(publication, revision))?;
+        Ok(before.restored(contract, listing, &self.facts)?)
+    }
+
     /// What may be decided, and why not when it may not. `papers` are the listing's, while it is in review.
-    fn actions(&self, papers: Option<&OwnershipPapers>) -> Vec<CaseAction> {
+    fn actions(&self, contract: &Contract, papers: Option<&OwnershipPapers>) -> Vec<CaseAction> {
         let painted = || match papers {
             Some(papers) if papers.unpainted => Err(Reason::PaperUnpainted),
             _ => Ok(()),
@@ -418,6 +470,11 @@ impl Case {
         if self.reports.iter().any(|report| report.decision.is_none()) {
             may(ActionName::DecideReport, Ok(()));
         }
+        may(ActionName::Restore, self.restored(contract).map(|_| ()));
+        let mut decisions = self.reports.iter().filter_map(|one| one.decision.as_ref());
+        if decisions.any(Decided::restricts) {
+            may(ActionName::LiftRestriction, Ok(()));
+        }
         actions
     }
 }
@@ -456,7 +513,7 @@ async fn answer(state: &AppState, staff: &str, listing_id: Uuid) -> Answer<Respo
     looked(&state.pool, staff, "listing.review_read", &[listing_id]).await?;
     let said = ListingCase {
         listing,
-        actions: case.actions(papers.as_ref()),
+        actions: case.actions(&state.contract, papers.as_ref()),
         fingerprint: case.fingerprint(),
         facts: CaseFacts {
             organization_open: case.facts.organization_open,
@@ -524,7 +581,7 @@ pub enum Decision {
     },
     /// 공개된 매물을 내린다.
     Close {
-        /// 까닭. 감사 기록에 남는다.
+        /// 회원에게 보이는 까닭. 알림과 매물에 그대로 실린다.
         #[schema(min_length = 1, max_length = 2000)]
         reason: String,
     },
@@ -536,6 +593,20 @@ pub enum Decision {
         decision: String,
         /// 올리기를 막는 날수. 막는 결정에만.
         days: Option<i64>,
+    },
+    /// 직원이 내린 매물을 내리기 바로 앞의 모습으로 돌려놓는다. 심사를 다시 받지 않는다. 그사이 중개 계약이 끝났고 파는 곳이 바뀌었으면 심사를 거쳐 보인다. 이 매물의 신고로 건 올리기 제한도 함께 풀린다.
+    Restore {
+        /// 거두는 까닭. 직원끼리 본다.
+        #[schema(min_length = 1, max_length = 2000)]
+        reason: String,
+    },
+    /// 신고로 건 올리기 제한을 푼다. 매물은 그대로다.
+    LiftRestriction {
+        /// 제한을 건 신고.
+        report_id: Uuid,
+        /// 거두는 까닭. 직원끼리 본다.
+        #[schema(min_length = 1, max_length = 2000)]
+        reason: String,
     },
 }
 
@@ -573,7 +644,7 @@ pub async fn decide(
             drop(reads);
             papers(&state, listing.as_ref()).await?
         }
-        Decision::Close { .. } | Decision::DecideReport { .. } => None,
+        _ => None,
     };
     let mut tx = state.pool.begin().await?;
     let listing = store::load_to_write(&mut tx, listing_id).await?;
@@ -616,7 +687,7 @@ pub async fn decide(
                     Step::Close(Ending::Withdrawn),
                     "close",
                     Some(reason),
-                    Map::new(),
+                    Map::from_iter([("told_lister".to_owned(), json!(true))]),
                 )
                 .await?;
         }
@@ -625,6 +696,16 @@ pub async fn decide(
             decision,
             days,
         } => deciding.report(*report_id, decision, *days).await?,
+        Decision::Restore { reason } => {
+            let reason = trimmed(Some(reason))?
+                .ok_or(Reason::BadDecision("되돌리는 까닭을 적어 주세요."))?;
+            deciding.restore(reason).await?;
+        }
+        Decision::LiftRestriction { report_id, reason } => {
+            let reason = trimmed(Some(reason))?
+                .ok_or(Reason::BadDecision("제한을 푸는 까닭을 적어 주세요."))?;
+            deciding.lift(*report_id, reason).await?;
+        }
     }
     tx.commit().await?;
     photo::mark_one(&state, listing_id).await;
@@ -702,7 +783,64 @@ impl Deciding<'_> {
         Ok(commit_in(self.tx, contract, Some(listing), next, None, &write).await?)
     }
 
-    /// The one decision of `report_id`: with one that takes the listing down, what is out of it ends for good.
+    /// The listing back as it was before staff took it down, and with it the end of what the decisions on its reports
+    /// brought: the one that took it down, and every restriction.
+    async fn restore(&mut self, reason: &str) -> Answer<()> {
+        let restored = self.case.restored(&self.state.contract)?;
+        let listing = self.case.listing.as_ref().ok_or(Reason::NoSuchListing)?;
+        let beside = |said: &Value| said.as_object().cloned().unwrap_or_default();
+        let undoes = beside(&restored.undoes);
+        self.write(listing, &restored.back, "restore", Some(reason), undoes)
+            .await?;
+        if let Some(changing) = &restored.changing {
+            let sent_back = beside(&restored.sent_back);
+            self.write(
+                &restored.back,
+                changing,
+                "restore_draft",
+                Some(reason),
+                sent_back,
+            )
+            .await?;
+        }
+        let by_report = self.case.before.as_ref().is_some_and(|one| one.by_report);
+        for report in &self.case.reports {
+            let Some(decision) = report.decision.as_ref().filter(|one| one.undone.is_none()) else {
+                continue;
+            };
+            let ended = match self.state.contract.report.effect(&decision.decision) {
+                Some(Effect::Close) => by_report,
+                Some(Effect::RestrictPosting) => true,
+                _ => false,
+            };
+            if ended {
+                self.undo(report.report_id, decision, reason).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The restriction `report_id` brought ended, the listing left as it is.
+    async fn lift(&mut self, report_id: Uuid, reason: &str) -> Answer<()> {
+        let decision = self
+            .case
+            .reports
+            .iter()
+            .find(|report| report.report_id == report_id)
+            .and_then(|report| report.decision.as_ref())
+            .filter(|decision| decision.restricts())
+            .ok_or(Reason::NotRestricting)?;
+        self.undo(report_id, decision, reason).await
+    }
+
+    async fn undo(&mut self, report_id: Uuid, decision: &Decided, reason: &str) -> Answer<()> {
+        let brought =
+            json!({ "decision": decision.decision, "restrict_until": decision.restrict_until });
+        restore::undo(self.tx, report_id, &brought, self.staff, reason).await?;
+        Ok(())
+    }
+
+    /// The one decision of `report_id`: with one that takes the listing down, what is out of it ends.
     async fn report(&mut self, report_id: Uuid, name: &str, days: Option<i64>) -> Answer<()> {
         let decision = self
             .state
@@ -713,21 +851,20 @@ impl Deciding<'_> {
         if decision.effect != Effect::None && self.note.is_none() {
             return Err(Reason::BadDecision("이 결정에는 메모가 있어야 합니다.").into());
         }
-        if !self
+        let filed = self
             .case
             .reports
             .iter()
-            .any(|report| report.report_id == report_id && report.decision.is_none())
-        {
-            return Err(Reason::NoSuchReport.into());
-        }
+            .find(|report| report.report_id == report_id && report.decision.is_none())
+            .ok_or(Reason::NoSuchReport)?;
         let until = days.map(|days| Utc::now() + TimeDelta::days(days));
         let mut closed = false;
         if decision.effect == Effect::Close {
             if let (Some(listing), Ok(_)) = (&self.case.listing, self.case.step(Step::TakeDown)) {
                 closed = listing.state.publication == Publication::Published;
                 let reason = format!("report {report_id}");
-                self.take(Step::TakeDown, "take_down", Some(&reason), Map::new())
+                let told = Map::from_iter([("report_reason".to_owned(), json!(filed.reason))]);
+                self.take(Step::TakeDown, "take_down", Some(&reason), told)
                     .await?;
             }
         }

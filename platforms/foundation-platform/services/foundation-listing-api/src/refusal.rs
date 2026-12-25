@@ -53,6 +53,8 @@ pub enum Reason {
     BadDecision(&'static str),
     /// A report the contract has no such reason or decision for.
     BadReport(&'static str),
+    /// A decision that restricts no one now.
+    NotRestricting,
     /// A member's report of their own listing.
     OwnListing,
     /// The member's report of the listing still waits.
@@ -206,6 +208,11 @@ impl Reason {
             ),
             Self::BadDecision(detail) => (S::UNPROCESSABLE_ENTITY, "bad_decision", *detail),
             Self::BadReport(detail) => (S::UNPROCESSABLE_ENTITY, "bad_report", *detail),
+            Self::NotRestricting => (
+                S::CONFLICT,
+                "not_restricting",
+                "이미 풀었거나 기간이 끝난 제한입니다.",
+            ),
             Self::OwnListing => (S::FORBIDDEN, "own_listing", "내 매물은 신고할 수 없습니다."),
             Self::ReportWaits => (
                 S::CONFLICT,

@@ -21,8 +21,12 @@ use super::{
     store::document,
 };
 use crate::{
-    fields::Fields, members::OrganizationKind, openapi, photo, refusal::Reason, visible, Answer,
-    AppState,
+    fields::Fields,
+    members::OrganizationKind,
+    openapi, photo,
+    refusal::Reason,
+    restore::{Removal, REMOVED},
+    visible, Answer, AppState,
 };
 
 /// 매물 하나.
@@ -181,6 +185,9 @@ pub struct ListingState {
     /// 끝난 까닭. 끝났을 때만.
     #[schema(required = true)]
     pub closed_reason: Option<ClosedReason>,
+    /// 직원이 내려서 끝났으면 그 까닭. 직원이 거두면 매물이 앞의 모습으로 돌아오고 이것은 null 이 된다.
+    #[schema(required = true)]
+    pub removed: Option<Removal>,
     /// 지금 공개된 판. 공개되었을 때만. 고치는 중이면 `listing.version` 보다 작다.
     #[schema(required = true)]
     pub published_version: Option<i32>,
@@ -359,7 +366,9 @@ pub fn select_own(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
     .push(") THEN ")
     .push(HIDDEN)
     .push(" WHEN l.publication = 'published' AND l.lapses_on < listing.today() THEN 'unanswered' END AS hidden, \
-           CASE WHEN l.publication = 'published' THEN l.asked_at END AS asked_at FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) ")
+           CASE WHEN l.publication = 'published' THEN l.asked_at END AS asked_at, ")
+    .push(REMOVED)
+    .push(" FROM listing.listing l JOIN listing.listing_version v USING (listing_id, version) ")
     .push(REJECTION);
 }
 
@@ -379,6 +388,7 @@ pub struct OwnRow {
     publication: PublicationWord,
     revision: Revision,
     closed_reason: Option<ClosedReason>,
+    removed: Option<Stored<Removal>>,
     published_version: Option<i32>,
     organization_id: Option<Uuid>,
     organization_kind: Option<OrganizationKind>,
@@ -423,6 +433,7 @@ impl OwnRow {
                 publication: self.publication,
                 revision: self.revision,
                 closed_reason: self.closed_reason,
+                removed: self.removed.map(|removed| removed.0),
                 published_version: self.published_version,
                 hidden: self.hidden,
                 asked_at: self.asked_at,
