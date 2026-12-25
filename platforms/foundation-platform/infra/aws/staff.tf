@@ -248,6 +248,8 @@ resource "aws_ecs_task_definition" "staff" {
         { name = "DAWNEER_LISTING_API_BASE_URL", value = "https://${local.contract.api_edge.hostname}" },
         # The papers a reviewer sees: signed addresses of the members' papers' bucket (member-papers.tf).
         { name = "DAWNEER_DOCUMENT_PHOTO_ORIGIN", value = local.member_documents_origin },
+        # A listing's own page is on the member site.
+        { name = "DAWNEER_GONGZZANG_BASE_URL", value = regex("^https://[^/]+", local.gongzzang_callback) },
         { name = "DAWNEER_DATABASE_URL", value = "postgres://${local.staff.session_username}@${local.staff_database}?sslmode=require&application_name=dawneer" },
         { name = "RUST_LOG", value = local.contract.logs.level },
       ]

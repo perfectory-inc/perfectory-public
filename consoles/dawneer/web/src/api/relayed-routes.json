@@ -255,6 +255,41 @@
 			"method": "POST",
 			"api": "identity",
 			"path": "staff-accounts/123456789012345678/password-link"
+		},
+		{
+			"method": "GET",
+			"api": "listing",
+			"path": "regions:lookup"
+		},
+		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/deal-requests"
+		},
+		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001"
+		},
+		{
+			"method": "GET",
+			"api": "member",
+			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/listings"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/contact"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/sends"
+		},
+		{
+			"method": "POST",
+			"api": "member",
+			"path": "staff/deal-requests/00000000-0000-5000-8000-000000000001/steps"
 		}
 	]
 }

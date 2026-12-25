@@ -7,6 +7,9 @@ import { menuFor, movedTo, type Right, RIGHTS, resolveRoute } from "./lib/routes
 import { AuditPage } from "./pages/AuditPage";
 import { ClaimsPage } from "./pages/ClaimsPage";
 import { ComplexesPage } from "./pages/ComplexesPage";
+import { DealPage } from "./pages/DealPage";
+import { DealSendPage } from "./pages/DealSendPage";
+import { DealsPage } from "./pages/DealsPage";
 import { DocumentListPage, DocumentPage } from "./pages/DocumentPages";
 import { FlowPage } from "./pages/FlowPage";
 import { InquiriesPage } from "./pages/InquiryPages";
@@ -126,6 +129,12 @@ export function App() {
           <ReportItemPage key={page.reportId} client={client} listingId={page.listingId} reportId={page.reportId} />
         ) : page.page === "terms" ? (
           <TermsPage client={client} me={current.sub} />
+        ) : page.page === "deals" ? (
+          <DealsPage client={client} me={current} />
+        ) : page.page === "deal" ? (
+          <DealPage key={page.requestId} client={client} requestId={page.requestId} me={current} />
+        ) : page.page === "deal-send" ? (
+          <DealSendPage key={page.requestId} client={client} requestId={page.requestId} me={current} />
         ) : page.page === "staff" ? (
           <StaffPage client={client} />
         ) : page.page === "claims" ? (

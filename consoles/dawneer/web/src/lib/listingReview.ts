@@ -54,7 +54,7 @@ const MEND_LABEL: Record<ToMend, string> = {
 /** What staff may point at when they send a listing back, and its word. */
 export const TO_MEND = Object.entries(MEND_LABEL) as [ToMend, string][];
 
-const CATEGORY_LABEL: Record<string, string> = { factory: "공장", warehouse: "창고", land: "토지" };
+export const CATEGORY_LABEL: Record<string, string> = { factory: "공장", warehouse: "창고", land: "토지" };
 
 export const PLACE_UNRESOLVED_LABEL: Record<
   NonNullable<Listing["parcels"][number]["place_unresolved_reason"]>,

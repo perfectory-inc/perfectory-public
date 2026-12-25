@@ -117,6 +117,8 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
             OneOf(&["entrust", "release"]),
         ],
     ),
+    // The public names of the regions codes stand for.
+    (Method::GET, &[Literal("regions:lookup")]),
 ];
 
 /// The member service's terms: the browser asks `/api/member/<path>` and only these are relayed to
@@ -478,6 +480,7 @@ mod tests {
             (Method::GET, &format!("places/{ID}/building-sites")),
             (Method::POST, &format!("staff/listings/{ID}/entrust")),
             (Method::POST, &format!("staff/listings/{ID}/release")),
+            (Method::GET, "regions:lookup"),
         ] {
             assert!(listing_allowed(&method, path), "{method} {path}");
         }
