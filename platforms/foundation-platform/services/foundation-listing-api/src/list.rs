@@ -27,9 +27,9 @@ use filter::{Filter, Properties};
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Whose {
-    /// 내가 담당하는 매물.
+    /// 내가 담당하는 매물과 내가 맡긴 매물.
     Mine,
-    /// 내가 속한 사무소와 사업자의 매물 모두.
+    /// 내가 속한 사무소와 사업자의 매물 모두와 내가 맡긴 매물.
     Organization,
 }
 
@@ -186,23 +186,26 @@ fn of_member(
     after: Option<At<DateTime<Utc>>>,
     sql: &mut QueryBuilder<'_, Postgres>,
 ) {
+    sql.push("WHERE (");
+    visible::entrusted_by(member, sql);
     match whose {
         Whose::Mine => {
             // Who is in charge is asked of the few listings an index finds, never of all.
             sql.push(
-                "WHERE (l.organization_id = ANY (ARRAY( \
+                " OR (l.organization_id = ANY (ARRAY( \
                      SELECT organization_id FROM member.membership_current WHERE member_id = ",
             )
             .push_bind(member)
             .push(")) OR l.organization_id IS NULL AND l.owner_member_id = ")
             .push_bind(member)
             .push(") AND member.in_charge(l.organization_id, l.owner_member_id) = ")
-            .push_bind(member);
+            .push_bind(member)
+            .push(")");
         }
         Whose::Organization => {
-            sql.push("WHERE l.organization_id IN (SELECT organization_id FROM member.membership_current WHERE member_id = ")
+            sql.push(" OR l.organization_id IN (SELECT organization_id FROM member.membership_current WHERE member_id = ")
                 .push_bind(member)
-                .push(")");
+                .push("))");
         }
     }
     if let Some((updated_at, listing_id)) = after {
@@ -241,7 +244,7 @@ pub(crate) async fn list(
     let mut sql = QueryBuilder::new("");
     if let Some(whose) = asked.view {
         let member = reader.ok_or(Reason::NotAMember)?;
-        view::select_own(&mut sql);
+        view::select_own(Some(member), &mut sql);
         of_member(whose, member, page.after_as(read_time)?, &mut sql);
         narrowed(pnu, within, filter.as_ref(), &mut sql);
         sql.push(" ORDER BY l.updated_at DESC, l.listing_id DESC LIMIT ")

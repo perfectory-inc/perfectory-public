@@ -9,7 +9,7 @@ use utoipa::ToSchema;
 /// What the public is shown of a listing.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum Publication {
-    /// It has never been out.
+    /// It has never been out, or waits for the review it needs to be its owner's again.
     Unpublished,
     /// Its published version is out, while its organization is open.
     Published,
@@ -143,6 +143,14 @@ pub enum Step {
     Erase,
     /// Its office's or business's closing for good ends it.
     WindUp,
+    /// Its owner has the platform's brokerage sell it, under a contract its agent wrote down.
+    Entrust,
+    /// The brokerage gives it back to its owner.
+    Release {
+        /// Whether where the property is changed since the owner's last version: a review checks it before it is theirs
+        /// to show.
+        reviewed_fields: bool,
+    },
 }
 
 /// Where `step` takes a listing sold by `way`, or `None` when there is no such step from here.
@@ -171,7 +179,10 @@ pub const fn next(
 
         (Step::Submit, _, Draft) if matches!(way, Way::Direct) => (publication, InReview),
         (Step::Publish, _, Draft) if matches!(way, Way::Brokered) => (Published, Revision::None),
-        (Step::Approve, _, InReview) => (Published, Revision::None),
+        // An owner's passes to the brokerage with nothing being changed.
+        (Step::Approve, _, InReview) | (Step::Entrust, Published, Revision::None) => {
+            (Published, Revision::None)
+        }
         (Step::Reject, _, InReview) => (publication, Rejected),
 
         (Step::Discard, Unpublished, Draft | Rejected) => (Closed(Discarded), Revision::None),
@@ -189,6 +200,17 @@ pub const fn next(
         (Step::TakeDown, Published | Closed(_), _) => (Closed(Reported), Revision::None),
         (Step::Erase, Unpublished | Published, _) => (Closed(MemberLeft), Revision::None),
         (Step::WindUp, Unpublished | Published, _) => (Closed(OrganizationClosed), Revision::None),
+
+        // The brokerage's own, or one whose contract is written again, stays as it is.
+        (Step::Entrust, Published, _) if matches!(way, Way::Brokered) => (Published, revision),
+        // What the brokerage was still changing is given up: the owner has what was out.
+        (Step::Release { reviewed_fields }, Published, _) if matches!(way, Way::Brokered) => {
+            if reviewed_fields {
+                (Unpublished, InReview)
+            } else {
+                (Published, Revision::None)
+            }
+        }
 
         _ => return None,
     })
@@ -241,7 +263,7 @@ mod tests {
 
     use super::{ClosedReason, Ending, Publication, Revision, State, Step, Way};
 
-    const STEPS: [(&str, Step); 13] = [
+    const STEPS: [(&str, Step); 16] = [
         (
             "edit",
             Step::Edit {
@@ -265,6 +287,19 @@ mod tests {
         ("take down", Step::TakeDown),
         ("erase", Step::Erase),
         ("wind up", Step::WindUp),
+        ("entrust", Step::Entrust),
+        (
+            "release",
+            Step::Release {
+                reviewed_fields: false,
+            },
+        ),
+        (
+            "release where",
+            Step::Release {
+                reviewed_fields: true,
+            },
+        ),
     ];
 
     /// Every step of every state, the rest being none. `direct` and `brokered` are the steps of one way alone.
@@ -295,6 +330,9 @@ mod tests {
         published none | take down           -> reported none
         published none | erase               -> member_left none
         published none | wind up             -> organization_closed none
+        published none | entrust                -> published none
+        published none | brokered release       -> published none
+        published none | brokered release where -> unpublished in_review
 
         published draft | edit, edit where -> published draft
         published draft | direct submit    -> published in_review
@@ -305,6 +343,9 @@ mod tests {
         published draft | take down        -> reported none
         published draft | erase            -> member_left none
         published draft | wind up          -> organization_closed none
+        published draft | brokered entrust       -> published draft
+        published draft | brokered release       -> published none
+        published draft | brokered release where -> unpublished in_review
 
         published in_review | approve   -> published none
         published in_review | reject    -> published rejected
@@ -314,6 +355,9 @@ mod tests {
         published in_review | take down -> reported none
         published in_review | erase     -> member_left none
         published in_review | wind up   -> organization_closed none
+        published in_review | brokered entrust       -> published in_review
+        published in_review | brokered release       -> published none
+        published in_review | brokered release where -> unpublished in_review
 
         published rejected | edit, edit where -> published draft
         published rejected | discard          -> published none
@@ -322,6 +366,9 @@ mod tests {
         published rejected | take down        -> reported none
         published rejected | erase            -> member_left none
         published rejected | wind up          -> organization_closed none
+        published rejected | brokered entrust       -> published rejected
+        published rejected | brokered release       -> published none
+        published rejected | brokered release where -> unpublished in_review
 
         withdrawn none | edit, edit where -> withdrawn draft
         withdrawn none | take down        -> reported none

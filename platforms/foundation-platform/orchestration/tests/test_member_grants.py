@@ -97,7 +97,7 @@ RESTORE_CHECK_GRANTS = {
 # it, and no listing itself.
 OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer, "
            "listing.contactable, listing.spoken_of, listing.seller_to_call, "
-           "listing.direct_only, listing.put_in_charge, listing.to_entrust"}
+           "listing.direct_only, listing.put_in_charge, listing.to_entrust, listing.entrusted, listing.entrust_news"}
 RUNTIME_ROLE = "foundation_api"
 # The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
 # and reads no address.
@@ -128,11 +128,14 @@ LISTING_GRANTS = {role: {f"GRANT {held} TO {role}" for held in ("USAGE ON SCHEMA
         "SELECT (organization_id, member_id, kind, role, joined_at) ON TABLE member.membership_current",
         "SELECT (organization_id) ON TABLE member.organization_open",
         "SELECT (organization_id, standing) ON TABLE member.organization_standing",
-        "SELECT (member_id, listing_id) ON TABLE member.shown_listing"),
+        "SELECT (member_id, listing_id) ON TABLE member.shown_listing",
+        "SELECT ON TABLE member.may_entrust"),
     "foundation_listing_eraser": (
         "SELECT (member_id) ON TABLE member.acting_member",
         "SELECT (organization_id) ON TABLE member.organization_open"),
-    "foundation_listing_holder": ("SELECT ON TABLE member.organization_ending",),
+    "foundation_listing_holder": (
+        "SELECT ON TABLE member.organization_ending",
+        "SELECT (organization_id, member_id, role, joined_at) ON TABLE member.membership_current"),
 }.items()}
 
 

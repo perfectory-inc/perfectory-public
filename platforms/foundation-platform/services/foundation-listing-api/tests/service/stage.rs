@@ -46,10 +46,14 @@ const STAFF: &str = "synthetic-staff";
 const SECRET: &str = "synthetic-secret-of-the-listing-service";
 /// The one reviewer.
 pub const REVIEWER: &str = "staff-1";
+/// The brokerage's agent.
+pub const AGENT: &str = "agent-1";
 
 /// The parcel every synthetic listing is at, and another.
 pub const PNU: &str = "9999910100100010000";
 pub const OTHER_PNU: &str = "9999910100100020000";
+
+const TERMS: &str = "third-party-now";
 
 /// Who asks.
 #[derive(Clone, Copy, Debug)]
@@ -58,6 +62,8 @@ pub enum As {
     Member(Uuid),
     /// Staff who may review.
     Reviewer,
+    /// Staff who sell for the platform's brokerage.
+    Agent,
 }
 
 /// What was answered.
@@ -353,6 +359,7 @@ impl Stage {
             As::Guest => None,
             As::Member(member) => Some(token(&issuer, MEMBERS, &member.to_string(), &[])?),
             As::Reviewer => Some(token(&issuer, STAFF, REVIEWER, &["Operator"])?),
+            As::Agent => Some(token(&issuer, STAFF, AGENT, &["DealAgent"])?),
         };
         if let Some(token) = token {
             request = request.header(header::AUTHORIZATION, format!("Bearer {token}"));
@@ -483,6 +490,107 @@ impl Stage {
             self.decide(listing, &approve(), None).await?.ok()?;
         }
         Ok(listing)
+    }
+
+    /// `office` takes the members' requests from now on, and the terms in force name it.
+    pub async fn takes_requests(&self, office: Uuid) -> TestResult {
+        let terms = json!({ "terms_id": TERMS, "kind": "third_party", "title": "합성 제3자 제공", "effective_from": "2001-01-01",
+            "major": true, "body": "합성 전문", "refusal_right": "", "refusal_consequence": "",
+            "recipients": [{ "recipient_id": "recipient-a", "name": "", "purpose": "", "items": ["이름"], "retention": "" }] });
+        let draft = Uuid::now_v7();
+        for sql in [
+            "INSERT INTO member.consent_terms_draft (draft_id, revision, terms_id, kind, effective_from, body, written_by) \
+             VALUES ($1, 1, $2->>'terms_id', $2->>'kind', ($2->>'effective_from')::date, $2, 'synthetic-writer')",
+            "INSERT INTO member.consent_terms_decision (draft_id, revision, decision, decided_by) \
+             SELECT $1, 1, 'approved', 'synthetic-approver' WHERE $2::jsonb IS NOT NULL",
+            "INSERT INTO member.consent_terms (terms_id, kind, effective_from, body) \
+             SELECT $2->>'terms_id', $2->>'kind', ($2->>'effective_from')::date, $2 WHERE $1::uuid IS NOT NULL",
+        ] {
+            sqlx::query(sql).bind(draft).bind(&terms).execute(&self.admin).await?;
+        }
+        sqlx::query(
+            "INSERT INTO member.deal_notice (version, organization_id, recipient_id, fee_percent) VALUES (1, $1, 'recipient-a', 0.5)",
+        )
+        .bind(office)
+        .execute(&self.admin)
+        .await?;
+        Ok(())
+    }
+
+    /// `member`'s request to have `listing` sold, as the member service writes it once they agreed to the terms.
+    pub async fn asks_to_sell(&self, member: Uuid, listing: Uuid) -> TestResult<Uuid> {
+        sqlx::query("INSERT INTO member.consent (consent_id, member_id, terms_id, given) VALUES ($1, $2, $3, true)")
+            .bind(Uuid::now_v7())
+            .bind(member)
+            .bind(TERMS)
+            .execute(&self.admin)
+            .await?;
+        let request = Uuid::now_v7();
+        sqlx::query(
+            "INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, \
+                 terms_id, idempotency_key, listing_id) \
+             VALUES ($1, $2, 1, 'plain', '{}', 'received', 1, $3, $1, $4)",
+        )
+        .bind(request)
+        .bind(member)
+        .bind(TERMS)
+        .bind(listing)
+        .execute(&self.admin)
+        .await?;
+        Ok(request)
+    }
+
+    /// The agent writes down the contract of `request` for `listing`, from its newest version.
+    pub async fn entrust(
+        &self,
+        listing: Uuid,
+        request: Uuid,
+        runs: (&str, &str),
+    ) -> TestResult<Answer> {
+        let version = self.version(listing).await?;
+        self.entrust_from((listing, version), request, runs).await
+    }
+
+    /// [`Self::entrust`] from the version the agent had read.
+    pub async fn entrust_from(
+        &self,
+        (listing, version): (Uuid, i32),
+        request: Uuid,
+        (starts_on, ends_on): (&str, &str),
+    ) -> TestResult<Answer> {
+        let contract = json!({ "request_id": request, "contract_starts_on": starts_on, "contract_ends_on": ends_on });
+        self.send(
+            As::Agent,
+            Method::POST,
+            &format!("/v1/staff/listings/{listing}/entrust"),
+            &[(header::IF_MATCH, &format!("\"{version}\""))],
+            Some(&contract),
+        )
+        .await
+    }
+
+    /// The agent gives `listing` back, from its newest version.
+    pub async fn release(&self, listing: Uuid) -> TestResult<Answer> {
+        let tag = format!("\"{}\"", self.version(listing).await?);
+        self.send(
+            As::Agent,
+            Method::POST,
+            &format!("/v1/staff/listings/{listing}/release"),
+            &[(header::IF_MATCH, &tag)],
+            None,
+        )
+        .await
+    }
+
+    /// The last day of the contract `listing` is under was yesterday.
+    pub async fn contract_ends(&self, listing: Uuid) -> TestResult {
+        sqlx::query(
+            "UPDATE listing.entrustment SET ends_on = (now() AT TIME ZONE 'Asia/Seoul')::date - 1 WHERE listing_id = $1",
+        )
+        .bind(listing)
+        .execute(&self.admin)
+        .await?;
+        Ok(())
     }
 
     /// `reporter`'s report of `listing`.

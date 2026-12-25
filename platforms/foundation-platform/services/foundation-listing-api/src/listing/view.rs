@@ -8,7 +8,7 @@ use axum::{
     },
     response::{IntoResponse, Response},
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use service_shell::{Caller, GuestOrMember, Json, Path, Query};
@@ -201,6 +201,20 @@ pub struct ListingState {
     /// 담당하는 회원. 담당하던 사람이 사무소를 나갔으면 대표, 대표가 없으면 가장 오래된 소속 공인중개사.
     #[schema(required = true)]
     pub owner_member_id: Option<Uuid>,
+    /// 부른 회원이 고칠 수 있나. 맡긴 매물은 맡긴 동안 읽기만 한다. 직원에게는 늘 거짓이다.
+    pub can_edit: bool,
+    /// 의뢰를 받는 중개법인이 맡은 매물이면 그 중개 계약의 기간. 아니면 null.
+    #[schema(required = true)]
+    pub contract: Option<ContractTerm>,
+}
+
+/// 중개 계약의 기간.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, ToSchema)]
+pub struct ContractTerm {
+    /// 시작하는 날.
+    pub starts_on: NaiveDate,
+    /// 끝나는 날. 그날까지 맡는다.
+    pub ends_on: NaiveDate,
 }
 
 /// 돌려보낸 매물에서 고칠 곳.
@@ -232,6 +246,8 @@ pub enum Hidden {
     OrganizationClosed,
     /// 그 사무소나 사업자에 지금 일할 수 있는 회원이 없다.
     NobodyActing,
+    /// 맡긴 계약이 끝났다. 곧 맡긴 분에게 돌아가 다시 보인다.
+    ContractOver,
 }
 
 /// Why a published listing `l` is not out, as [`Hidden`].
@@ -309,15 +325,27 @@ impl PublicRow {
 }
 
 /// Adds the columns of an [`OwnRow`] of `l`: its newest version, and where it stands.
-pub fn select_own(sql: &mut QueryBuilder<'_, Postgres>) {
+///
+/// Whether `reader` may change it is said to a member; staff change nothing.
+pub fn select_own(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
+    sql.push("SELECT ");
+    if let Some(member) = reader {
+        sql.push("coalesce(");
+        visible::held_by(member, sql);
+        sql.push(", false)");
+    } else {
+        sql.push("false");
+    }
     sql.push(
-        "SELECT l.listing_id, l.version, l.published_at, l.updated_at, v.body, l.publication, l.revision, \
+        " AS can_edit, (SELECT to_jsonb(e) FROM listing.entrusted e WHERE e.listing_id = l.listing_id) AS contract, \
+         l.listing_id, l.version, l.published_at, l.updated_at, v.body, l.publication, l.revision, \
          l.closed_reason, l.published_version, l.organization_id, l.organization_kind, \
          member.in_charge(l.organization_id, l.owner_member_id) AS owner_member_id, \
          v.body #> '{parcels,0,pnu}' IS DISTINCT FROM l.body #> '{parcels,0,pnu}' AS moves, ",
     )
     .push(PLACED)
-    .push(", rejection.reason AS rejection_reason, rejection.to_mend, CASE WHEN NOT (")
+    .push(", rejection.reason AS rejection_reason, rejection.to_mend, CASE WHEN l.publication = 'published' AND EXISTS \
+           (SELECT FROM listing.contract_over c WHERE c.listing_id = l.listing_id) THEN 'contract_over' WHEN NOT (")
     .push(visible::LISTED_BY_SOMEONE)
     .push(") THEN ")
     .push(HIDDEN)
@@ -348,6 +376,8 @@ pub struct OwnRow {
     rejection_reason: Option<String>,
     to_mend: Option<Stored<Vec<ToMend>>>,
     hidden: Option<Hidden>,
+    can_edit: bool,
+    contract: Option<Stored<ContractTerm>>,
     /// Whether its newest version is of another land than the one that stands, whose values are read.
     moves: bool,
 }
@@ -388,23 +418,28 @@ impl OwnRow {
                 organization_id: self.organization_id,
                 organization_kind: self.organization_kind,
                 owner_member_id: self.owner_member_id,
+                can_edit: self.can_edit,
+                contract: self.contract.map(|contract| contract.0),
             }),
             ..placed.view(listing, photos, out)
         })
     }
 }
 
-/// `listing_id` as its lister has it, for `member` who holds it or for staff (`None`).
+/// `listing_id` as its lister has it, for `member` who holds it or had the brokerage take it, or for staff (`None`).
 ///
 /// # Errors
 /// There is none, or the store refuses the read.
 pub async fn own(pool: &PgPool, listing_id: Uuid, member: Option<Uuid>) -> Answer<OwnRow> {
     let mut sql = QueryBuilder::new("");
-    select_own(&mut sql);
+    select_own(member, &mut sql);
     sql.push("WHERE l.listing_id = ").push_bind(listing_id);
     if let Some(member) = member {
-        sql.push(" AND ");
+        sql.push(" AND (");
         visible::held_by(member, &mut sql);
+        sql.push(" OR ");
+        visible::entrusted_by(member, &mut sql);
+        sql.push(")");
     }
     let row: Option<OwnRow> = sql.build_query_as().fetch_optional(pool).await?;
     Ok(row.ok_or(Reason::NoSuchListing)?)
@@ -429,7 +464,7 @@ pub async fn public(pool: &PgPool, listing_id: Uuid, reader: Option<Uuid>) -> An
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, ToSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum View {
-    /// 내 매물로: 고치는 중인 것과 지금 어디까지 왔는지까지.
+    /// 내 매물로: 고치는 중인 것과 지금 어디까지 왔는지까지. 맡긴 매물도 읽는다.
     Mine,
 }
 

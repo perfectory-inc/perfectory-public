@@ -24,23 +24,36 @@ macro_rules! listed_by_someone {
 /// Whether the listing's lister may have a listing out.
 pub const LISTED_BY_SOMEONE: &str = listed_by_someone!("EXISTS ");
 
+/// Whether the brokerage may show the listing still: one whose contract is over is its owner's again once the daily run
+/// gives it back, and until then no one's to be sold through it.
+macro_rules! under_contract {
+    () => {
+        " AND NOT EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = l.listing_id)"
+    };
+}
+
 /// Whether the listing is out.
 pub const OUT: &str = concat!(
     "l.publication = 'published' AND ",
-    listed_by_someone!("EXISTS ")
+    listed_by_someone!("EXISTS "),
+    under_contract!()
 );
 
 /// [`OUT`], asked of one listing after another: for a list that stops at its first ones.
 ///
 /// The planner answers an `EXISTS`
 /// by asking which of all the organizations are open first, quicker for a whole map and some 50 ms too many for a page.
-pub const OUT_ONE_BY_ONE: &str =
-    concat!("l.publication = 'published' AND ", listed_by_someone!(""));
+pub const OUT_ONE_BY_ONE: &str = concat!(
+    "l.publication = 'published' AND ",
+    listed_by_someone!(""),
+    under_contract!()
+);
 
 /// Whether anyone at all sees the listing: its photos are open at the edge.
 pub const PUBLIC: &str = concat!(
     "l.publication = 'published' AND l.visibility = 'public' AND ",
-    listed_by_someone!("EXISTS ")
+    listed_by_someone!("EXISTS "),
+    under_contract!()
 );
 
 /// Whether the listing is out ([`OUT`] or [`OUT_ONE_BY_ONE`]) and `reader` sees it.
@@ -113,4 +126,11 @@ pub fn held_by(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {
     .push(") ELSE l.owner_member_id = ")
     .push_bind(member)
     .push(" END");
+}
+
+/// Whether the brokerage has the listing from `member`, who reads what it does with it and changes nothing.
+pub fn entrusted_by(member: Uuid, sql: &mut QueryBuilder<'_, Postgres>) {
+    sql.push("l.listing_id = ANY (ARRAY(SELECT e.listing_id FROM listing.entrusted_by e WHERE e.member_id = ")
+        .push_bind(member)
+        .push("))");
 }
