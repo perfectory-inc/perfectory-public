@@ -14,9 +14,8 @@ use anyhow::Context as _;
 use serde_json::Value;
 
 use super::{
-    advance_groups, caught_up, count, editions_through, fingerprint, read_rules_version,
-    resolve_stewarded, run_id, run_step, served, step, steward_resolved, text_rows, LineageRow,
-    Mode, StepRequest, EARLIER_ID_RULES_VERSION, ID_RULES_VERSION, PROBLEMS, READ_ID_RULES_VERSION,
+    advance_groups, editions_through, fingerprint, resolve_stewarded, run_id, run_step, served,
+    step, steward_resolved, text_rows, LineageRow, Mode, StepRequest, ID_RULES_VERSION, PROBLEMS,
 };
 use crate::duckdb_parquet_stage::DuckDbParquetStage;
 
@@ -69,8 +68,6 @@ fn stage() -> anyhow::Result<(tempfile::TempDir, DuckDbParquetStage)> {
     stage.connection().execute_batch(
         "CREATE TEMP TABLE registry_region (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR, \
          valid_to VARCHAR, redirect_to VARCHAR, to_snapshot_id VARCHAR);
-         CREATE TEMP TABLE registry_earlier (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR, \
-         valid_to VARCHAR, redirect_to VARCHAR);
          CREATE TEMP TABLE registry_after (pnu VARCHAR);
          CREATE TEMP TABLE registry_on_ledger (pnu VARCHAR);
          CREATE TEMP TABLE lineage_pair (predecessor_pnu VARCHAR, successor_pnu VARCHAR, relation VARCHAR, grade VARCHAR, \
@@ -750,10 +747,13 @@ fn served_after(later: &[(&str, Later<'_>)], from: Option<&str>) -> anyhow::Resu
     connection.execute_batch(
         "CREATE TABLE parcels (pnu VARCHAR, source_snapshot_id VARCHAR);
          CREATE TABLE registry (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR,
-           valid_to VARCHAR, redirect_to VARCHAR, to_snapshot_id VARCHAR);",
+           valid_to VARCHAR, redirect_to VARCHAR, to_snapshot_id VARCHAR, id_rules_version VARCHAR);",
     )?;
     let parcel = "INSERT INTO parcels VALUES (?, ?)";
-    let row = "INSERT INTO registry VALUES (?, ?, ?, nullif(?, ''), nullif(?, ''), NULL, ?)";
+    let row = &format!(
+        "INSERT INTO registry VALUES (?, ?, ?, nullif(?, ''), nullif(?, ''), NULL, ?, {})",
+        super::literal(ID_RULES_VERSION)
+    );
     for pnu in first_edition() {
         connection.execute(parcel, duckdb::params![pnu, "p-209906"])?;
         let id = format!("id-{pnu}");
@@ -770,7 +770,28 @@ fn served_after(later: &[(&str, Later<'_>)], from: Option<&str>) -> anyhow::Resu
             connection.execute(row, duckdb::params![id, pnu, status, from, to, edition])?;
         }
     }
+    // Rules before the present ones registered every edition: no reader takes their word for one.
+    connection.execute_batch(
+        "INSERT INTO registry SELECT 'old-' || pnu, pnu, 'current', NULL, NULL, NULL, source_snapshot_id, \
+         'synthetic-rules.v0' FROM parcels",
+    )?;
     served(connection, "registry", "parcels", from, 0.01)
+}
+
+#[test]
+fn an_edition_only_earlier_rules_registered_is_not_served_even_after_it_was() -> anyhow::Result<()>
+{
+    let unregistered = Later {
+        parcels: first_edition(),
+        rows: Vec::new(),
+    };
+    let later = [("p-209909", unregistered)];
+    for from in [None, Some("p-209906"), Some("p-209909")] {
+        let found = served_after(&later, from)?;
+        assert_eq!(found.edition, "p-209906", "from {from:?}");
+        assert_eq!(found.passed_over.len(), 1, "from {from:?}");
+    }
+    Ok(())
 }
 
 /// The rows that register an edition in both 시도 without moving a place.
@@ -869,100 +890,6 @@ fn a_renumbered_region_and_a_merged_lot_lose_no_place() -> anyhow::Result<()> {
     let found = served_after(&[("p-209909", Later { parcels, rows })], None)?;
     assert_eq!(found.edition, "p-209906");
     assert_eq!(found.passed_over[0].1, "시도 98 lacks 4 of 4 places");
-    Ok(())
-}
-
-/// Every id the earlier chain holds current ends at one id of this chain. One this chain holds
-/// current is kept. The others are redirected to this chain's id of the same PNU: one only the
-/// earlier chain registered (it issued one where this chain carried an older one), and one it carried
-/// on a link this chain does not make, which this chain closed. One this chain redirected before, or
-/// one on a PNU this chain holds no id for, writes nothing.
-#[test]
-fn every_id_the_earlier_chain_holds_current_ends_at_one_id_of_this_chain() -> anyhow::Result<()> {
-    let (_directory, stage) = stage()?;
-    stage.connection().execute_batch(
-        "INSERT INTO registry_region VALUES
-           ('A', '9999910100100010000', 'current', '2099-06-01', NULL, NULL, 'synthetic__parcel-209906'),
-           ('C', '9999910100100030000', 'current', '2099-06-01', NULL, NULL, 'synthetic__parcel-209906'),
-           ('E', '9999910100100050000', 'current', '2099-06-01', NULL, NULL, 'synthetic__parcel-209906'),
-           ('H', '9999920100100060000', 'current', '2099-06-01', NULL, NULL, 'synthetic__parcel-209906'),
-           ('G', '9999920100100060000', 'redirected', '2099-06-01', NULL, 'H', 'synthetic__parcel-209906');
-         INSERT INTO registry_earlier VALUES
-           ('A', '9999910100100010000', 'current', '2099-06-01', NULL, NULL),
-           ('A', '9999910100100010000', 'historic', NULL, '2099-09-01', NULL),
-           ('B', '9999920100100010000', 'current', '2099-09-01', NULL, NULL),
-           ('C', '9999910100100030000', 'current', '2099-06-01', NULL, NULL),
-           ('D', '9999910100100040000', 'current', '2099-09-01', NULL, NULL),
-           ('E', '9999910100100050000', 'current', '2099-06-01', NULL, NULL),
-           ('E', '9999910100100050000', 'historic', NULL, '2099-09-01', NULL),
-           ('E', '9999920100100050000', 'current', '2099-09-01', NULL, NULL),
-           ('G', '9999920100100060000', 'current', '2099-06-01', NULL, NULL);
-         -- this chain's advance carried A from its old number to the new one, and closed E, whose
-         -- new number takes a fresh id F
-         CREATE TEMP TABLE registry_rows (parcel_id VARCHAR, pnu VARCHAR, status VARCHAR, valid_from VARCHAR, \
-         valid_to VARCHAR, redirect_to VARCHAR, method VARCHAR);
-         INSERT INTO registry_rows (parcel_id, pnu, status, valid_from, valid_to, redirect_to) VALUES
-           ('A', '9999910100100010000', 'historic', NULL, '2099-09-01', NULL),
-           ('A', '9999920100100010000', 'current', '2099-09-01', NULL, NULL),
-           ('E', '9999910100100050000', 'historic', NULL, '2099-09-01', NULL),
-           ('F', '9999920100100050000', 'current', '2099-09-01', NULL, NULL);",
-    )?;
-    run_step(&stage, "earlier", "2099-09-01")?;
-    let redirect = |id: &str, pnu: &str, to: &str| {
-        (
-            id.to_owned(),
-            pnu.to_owned(),
-            "redirected".to_owned(),
-            Some("2099-09-01".to_owned()),
-            None,
-            Some(to.to_owned()),
-        )
-    };
-    assert_eq!(
-        staged_rows(&stage, "registry_earlier_redirects")?,
-        BTreeSet::from([
-            redirect("B", "9999920100100010000", "A"),
-            redirect("E", "9999920100100050000", "F"),
-        ])
-    );
-    assert_eq!(count(&stage, "registry_earlier_kept")?, 1);
-    assert_eq!(count(&stage, "registry_rows")?, 6);
-    Ok(())
-}
-
-/// This chain has caught up once it has registered, in every 시도 the earlier chain holds, the same
-/// edition or a later one; a reader takes it then only once readers take it at all.
-#[test]
-fn a_reader_takes_this_chain_once_it_has_caught_up_and_readers_take_it() -> anyhow::Result<()> {
-    let (_directory, stage) = stage()?;
-    let connection = stage.connection();
-    connection.execute_batch(&format!(
-        "CREATE TEMP TABLE chains (pnu VARCHAR, to_snapshot_id VARCHAR, id_rules_version VARCHAR);
-         INSERT INTO chains VALUES
-           ('9999910100100010000', 'synthetic__parcel-209906', '{EARLIER_ID_RULES_VERSION}'),
-           ('9999910100100010000', 'synthetic__parcel-209909', '{EARLIER_ID_RULES_VERSION}'),
-           ('9999910100100010000', 'synthetic__parcel-209906', '{ID_RULES_VERSION}');"
-    ))?;
-    let through = [
-        "synthetic__parcel-209906".to_owned(),
-        "synthetic__parcel-209909".to_owned(),
-    ];
-    assert!(!caught_up(connection, "chains", &through)?);
-    // As of 209906 the earlier chain holds nothing this one lacks.
-    assert!(caught_up(connection, "chains", &through[..1])?);
-    connection.execute_batch(&format!(
-        "INSERT INTO chains VALUES ('9999910100100010000', 'synthetic__parcel-209909', '{ID_RULES_VERSION}')"
-    ))?;
-    assert!(caught_up(connection, "chains", &through)?);
-    // Caught up, a reader takes the chain readers take.
-    assert_eq!(
-        read_rules_version(connection, "chains", &through)?,
-        READ_ID_RULES_VERSION
-    );
-    assert_eq!(
-        read_rules_version(connection, "chains", &through[..1])?,
-        READ_ID_RULES_VERSION
-    );
     Ok(())
 }
 

@@ -9,7 +9,8 @@ use std::error::Error;
 use lakehouse_application::ports::LakehouseCatalog;
 use lakehouse_domain::SILVER_INDUSTRIAL_COMPLEXES;
 use lakehouse_infrastructure::{
-    IcebergRestCatalog, LakehouseCatalogConfig, LakehouseCatalogProvider,
+    iceberg_rest_catalog::TableChange, IcebergRestCatalog, LakehouseCatalogConfig,
+    LakehouseCatalogProvider,
 };
 use uuid::Uuid;
 use wiremock::matchers::{header, method, path, query_param};
@@ -656,6 +657,53 @@ async fn publishing_a_branch_records_its_new_editions_as_table_properties_in_the
             .await?,
         STAGED
     );
+    Ok(())
+}
+
+#[tokio::test]
+async fn several_tables_move_in_one_commit() -> Result<(), Box<dyn Error>> {
+    let server = MockServer::start().await;
+    mount_catalog_config(&server, "cloudflare-catalog-prefix").await;
+    let tables = [
+        lakehouse_domain::GOLD_PLACE_ID_REGISTRY.table_name,
+        lakehouse_domain::GOLD_PLACE_ID_BRIDGE.table_name,
+    ];
+    let part = |snapshot: i64| {
+        (
+            serde_json::json!({"type": "assert-ref-snapshot-id", "ref": "main", "snapshot-id": snapshot}),
+            serde_json::json!({"action": "set-snapshot-ref", "ref-name": "main", "type": "branch",
+                               "snapshot-id": snapshot + 1}),
+        )
+    };
+    let change = |name: &str, snapshot: i64| {
+        let (requirement, update) = part(snapshot);
+        serde_json::json!({"identifier": {"namespace": ["gold"], "name": name},
+                           "requirements": [requirement], "updates": [update]})
+    };
+    Mock::given(method("POST"))
+        .and(path("/v1/cloudflare-catalog-prefix/transactions/commit"))
+        .and(wiremock::matchers::body_json(serde_json::json!({
+            "table-changes": [change("place_id_registry", 1), change("place_id_bridge", 5)]
+        })))
+        .respond_with(ResponseTemplate::new(204))
+        .expect(1)
+        .mount(&server)
+        .await;
+    let changes = tables
+        .into_iter()
+        .zip([1, 5])
+        .map(|(table, snapshot)| {
+            let (requirement, update) = part(snapshot);
+            TableChange {
+                table,
+                requirements: vec![requirement],
+                updates: vec![update],
+            }
+        })
+        .collect();
+    IcebergRestCatalog::new(config(&server))?
+        .commit_tables(changes)
+        .await?;
     Ok(())
 }
 

@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use duckdb::Connection;
 
 use super::*;
-use crate::parcel_registry_stage::READ_ID_RULES_VERSION;
+use crate::parcel_registry_stage::ID_RULES_VERSION;
 
 const SERVED: &str = "synthetic__parcel-209906";
 const LATER: &str = "synthetic__parcel-209909";
@@ -215,7 +215,7 @@ fn connection(rows: &[RegistryRow], pairs: &[(&str, &str)]) -> anyhow::Result<Co
         connection.execute_batch(&format!(
             "INSERT INTO silver_parcel_registry (parcel_id, pnu, status, valid_from, valid_to, \
              redirect_to, to_snapshot_id, id_rules_version, derivation_run_id, recorded_at_utc) \
-             VALUES ('{id}', '{pnu}', '{status}', {}, {}, {}, '{snapshot}', '{READ_ID_RULES_VERSION}', 'run', TIMESTAMPTZ '{recorded}');",
+             VALUES ('{id}', '{pnu}', '{status}', {}, {}, {}, '{snapshot}', '{ID_RULES_VERSION}', 'run', TIMESTAMPTZ '{recorded}');",
             text(*from),
             text(*to),
             text(*redirect)
@@ -430,6 +430,44 @@ fn a_number_finds_the_last_place_that_held_it_while_that_place_stands() -> anyho
     ] {
         assert_eq!(numbers.get(pnu).cloned(), place, "{pnu}");
     }
+    Ok(())
+}
+
+/// A number the last release answers is neither lost nor given to another place while the place it
+/// answered still held it; a place redirected there, and a number whose period had ended, are.
+#[test]
+fn a_number_keeps_its_place_unless_the_registry_says_why() -> anyhow::Result<()> {
+    let connection = connection(&[], &[])?;
+    let check = |former: &str, built: &str, redirects: &str| -> anyhow::Result<()> {
+        create_number_lines(&connection)?;
+        let put = |table: &str, rows: &str| {
+            if rows.is_empty() {
+                return String::new();
+            }
+            format!("INSERT INTO {table} VALUES {rows};")
+        };
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TABLE former_lines (pnu VARCHAR, place_id VARCHAR, valid_to VARCHAR);\
+             {} {} {}",
+            put("former_lines", former),
+            put("number_lines", built),
+            put("place_redirects", redirects),
+        ))?;
+        ensure_numbers_keep_their_places(&connection)
+    };
+    let refused = |outcome: anyhow::Result<()>| outcome.err().map(|error| error.to_string());
+    let held = "('9999910200100070000', 'a', NULL)";
+    let by = |place: &str| format!("('9999910200100070000', '{place}', '9999910200', NULL, TRUE)");
+    check(held, &by("a"), "")?;
+    let moved = refused(check(held, &by("b"), "")).context("a moved number passed")?;
+    assert!(moved.contains("1 moved of 시도 99"), "{moved}");
+    let lost = refused(check(held, "", "")).context("a lost number passed")?;
+    assert!(lost.contains("1 lost of 시도 99"), "{lost}");
+    check(held, &by("b"), "('a', 'b')")?;
+    // The place had left the number: it may be another's now, and may not be forgotten.
+    let left = "('9999910200100070000', 'a', '2099-06-01')";
+    check(left, &by("b"), "")?;
+    assert!(refused(check(left, "", "")).is_some());
     Ok(())
 }
 

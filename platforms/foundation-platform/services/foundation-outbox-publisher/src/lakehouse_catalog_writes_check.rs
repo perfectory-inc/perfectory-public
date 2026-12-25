@@ -6,10 +6,11 @@
 //! catalog's `load-table` answer carries a credential for that one table, and `OpenDAL` writes with
 //! it. The committer and the REST client the lanes run ([`LakehouseDataCommitter`],
 //! [`IcebergRestCatalog`], built as a lane builds it, its own calls carrying the catalog session's
-//! authorization) then do to one `_smoke` table what a lane does: create it, append, make
-//! and remove a tag, remove a branch `main` has left behind, publish a load branch. Last, the same
-//! append with a wrong static key, which must fail: a key set beside a vending catalog wins over the
-//! vended one (iceberg-catalog-rest 0.11 `load_table`), the trap a lane's static key would set.
+//! authorization) then do to one `_smoke` table what a lane does: create it, append (once through
+//! the catalog's commit of several tables), make and remove a tag, remove a branch `main` has left
+//! behind, publish a load branch. Last, the same append with a wrong static key, which must fail: a key
+//! set beside a vending catalog wins over the vended one (iceberg-catalog-rest 0.11 `load_table`),
+//! the trap a lane's static key would set.
 //!
 //! Each printed line is one JSON check. No token, secret or credential is printed. A failed check
 //! fails the command.
@@ -228,6 +229,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
         &format!("t8-{run_id}-1"),
         0,
+        None,
     )
     .await;
     let Some(first) = checks_snapshot(&mut checks, "append through the vended credential", first)
@@ -296,10 +298,14 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
         &format!("t8-{run_id}-2"),
         ROWS,
+        Some((&rest, first)),
     )
     .await;
-    let Some(second) = checks_snapshot(&mut checks, "append again: main leaves the branch", second)
-    else {
+    let Some(second) = checks_snapshot(
+        &mut checks,
+        "append again in the commit of several tables: main leaves the branch",
+        second,
+    ) else {
         bail!("failed checks: {:?}", checks.failed);
     };
     let removed = rest
@@ -370,6 +376,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
             &format!("t8-{run_id}-3"),
             2 * ROWS,
+            None,
         )
         .await
         .map(|_| ()),
@@ -427,13 +434,15 @@ fn checks_snapshot(
     }
 }
 
-/// One staged file of `ROWS` synthetic rows, appended in a batch of its own.
+/// One staged file of `ROWS` synthetic rows, appended in a batch of its own; `together`: through the
+/// catalog's commit of several tables, on that head (`LakehouseDataCommitter::append_together`).
 async fn append(
     committer: &LakehouseDataCommitter,
     staging: &Path,
     table: lakehouse_domain::TableName,
     batch: &str,
     start: i64,
+    together: Option<(&IcebergRestCatalog, i64)>,
 ) -> anyhow::Result<AppendOutcome> {
     let field = |id: i32, name: &str, kind: DataType| {
         Field::new(name, kind, true).with_metadata(HashMap::from([(
@@ -465,17 +474,25 @@ async fn append(
     // The probe's table keeps every row: its synthetic rows are read and kept, none replaced.
     let mut account = RowAccount::changing_of(Unit::Rows, &SMOKE);
     account.read(WHOLE, u64::try_from(ROWS)?);
+    let batch = [batch.to_owned()];
+    let already_ingested = BTreeSet::new();
+    let request = DataAppend {
+        table_name: table,
+        contract: &SMOKE,
+        files: &files,
+        batch: &batch,
+        already_ingested: &already_ingested,
+        summary: BTreeMap::new(),
+        account: &account,
+    };
+    let Some((rest, head)) = together else {
+        return committer.append(request).await;
+    };
     committer
-        .append(DataAppend {
-            table_name: table,
-            contract: &SMOKE,
-            files: &files,
-            batch: &[batch.to_owned()],
-            already_ingested: &BTreeSet::new(),
-            summary: BTreeMap::new(),
-            account: &account,
-        })
-        .await
+        .append_together(rest, vec![(request, Some(head))])
+        .await?
+        .pop()
+        .context("one append has one outcome")
 }
 
 /// The table's refs: name to (snapshot, kind).

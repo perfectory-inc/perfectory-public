@@ -27,10 +27,12 @@ use sha2::{Digest, Sha256};
 
 mod appended;
 pub(crate) use appended::appended_sql;
+mod together;
 /// The table's commit number and its 시도 states: one part with their readers.
 pub(crate) use foundation_publisher_core::partition_states::{
     BuiltFrom, PartitionStates, PARTITION_STATE_PROPERTY, VERSION_SEQ_PROPERTY,
 };
+pub(crate) use together::{append_together, TogetherAppend};
 /// The current rows after the commit.
 pub(crate) const CURRENT_RECORDS_PROPERTY: &str = "foundation.current-records";
 /// The input pins, as `gold_rebuild.pins_property_value` writes them.

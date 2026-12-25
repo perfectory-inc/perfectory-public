@@ -1,8 +1,9 @@
 //! The catalog commits this repository makes itself through the Iceberg REST spec's
-//! `POST .../tables/{table}`, for what iceberg-rust has no public action for: its newest release
-//! (0.11.0, and its main on 2026-12-10) keeps `TableCommit` and `TransactionAction` crate-private,
-//! has no action that sets a reference, and adds a column only at a schema's end. The one place
-//! such a commit is made (second 2026-12-10 addendum).
+//! `POST .../tables/{table}` and `POST .../transactions/commit`, for what iceberg-rust has no public
+//! action for: its newest release (0.11.0, and its main on 2026-12-10) keeps `TableCommit` and
+//! `TransactionAction` crate-private, has no action that sets a reference, commits one table at a
+//! time, and adds a column only at a schema's end. The one place such a commit is made (second
+//! 2026-12-10 addendum).
 
 use std::collections::BTreeMap;
 
@@ -13,9 +14,21 @@ use lakehouse_domain::{LakehouseError, CURRENT_SNAPSHOT_PROPERTY};
 use outbound_http_infrastructure::redact_transport_error;
 
 use super::{
-    branch_head, lineage, main_head, unrecorded_editions, IcebergRestCatalog, IcebergSnapshotRefs,
-    RebuildStart,
+    branch_head, lineage, main_head, parse_table_name, unrecorded_editions, IcebergRestCatalog,
+    IcebergSnapshotRefs, RebuildStart,
 };
+
+/// One table's part of a commit of several ([`IcebergRestCatalog::commit_tables`]), in the REST
+/// spec's JSON forms.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TableChange {
+    /// The table it changes.
+    pub table: lakehouse_domain::TableName,
+    /// What must still hold of the table.
+    pub requirements: Vec<Value>,
+    /// What becomes of it.
+    pub updates: Vec<Value>,
+}
 
 /// `main`'s head rows under the table's current schema, written but not committed.
 ///
@@ -400,6 +413,46 @@ impl IcebergRestCatalog {
         })
     }
 
+    /// Commits `changes`, one of each table, as one: the catalog makes every table's new snapshot
+    /// current or none (the REST spec's `POST .../transactions/commit`). Not retried, as
+    /// [`Self::commit_table`]: after a lost answer the tables say whether it landed.
+    ///
+    /// # Errors
+    ///
+    /// Returns `LakehouseError` when the run may not touch a table, one is a rebuild this run writes
+    /// (its commits go to the rebuild's branch), a requirement no longer holds or the catalog refuses.
+    pub async fn commit_tables(&self, changes: Vec<TableChange>) -> Result<(), LakehouseError> {
+        let mut names = Vec::with_capacity(changes.len());
+        let mut table_changes = Vec::with_capacity(changes.len());
+        for change in changes {
+            self.allowed.check(change.table.as_str())?;
+            if self.rebuilds.branch_of(change.table.as_str()).is_some() {
+                return Err(LakehouseError::InvalidContract(format!(
+                    "{} is a rebuild this run writes: its commits go to the rebuild's branch, one table at a time",
+                    change.table
+                )));
+            }
+            let (namespace, name) = parse_table_name(change.table.as_str())?;
+            table_changes.push(json!({
+                "identifier": {"namespace": namespace, "name": name},
+                "requirements": change.requirements,
+                "updates": change.updates,
+            }));
+            names.push(change.table.as_str());
+        }
+        let mut url = self.base_v1_url()?;
+        let prefix = self.catalog_prefix().await?;
+        url.path_segments_mut()
+            .map_err(|()| LakehouseError::Upstream("catalog URI cannot be a base".into()))?
+            .extend([prefix.as_str(), "transactions", "commit"]);
+        self.post_commit(
+            url,
+            &names.join(", "),
+            json!({"table-changes": table_changes}),
+        )
+        .await
+    }
+
     /// One `POST .../tables/{table}` commit. Not retried: its requirements make a lost answer
     /// detectable by reading the table again, which the callers do.
     pub(super) async fn commit_table(
@@ -409,6 +462,15 @@ impl IcebergRestCatalog {
     ) -> Result<(), LakehouseError> {
         let catalog_prefix = self.catalog_prefix().await?;
         let url = self.load_table_url(&catalog_prefix, table_name)?;
+        self.post_commit(url, table_name.as_str(), body).await
+    }
+
+    async fn post_commit(
+        &self,
+        url: reqwest::Url,
+        table_name: &str,
+        body: serde_json::Value,
+    ) -> Result<(), LakehouseError> {
         let response = self
             .with_catalog_headers(self.client.post(url))
             .await?

@@ -8,21 +8,17 @@
 //! (`TableCommit::take_requirements`, `take_updates`), and the one REST path for what iceberg-rust
 //! lacks sends them for the branch (`IcebergRestCatalog::commit_to_rebuild_branch`).
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
-use async_trait::async_trait;
 use iceberg::spec::TableMetadata;
 use iceberg::table::Table;
-use iceberg::{
-    Catalog, Error, ErrorKind, Namespace, NamespaceIdent, TableCommit, TableCreation, TableIdent,
-};
+use iceberg::{Catalog, Error, ErrorKind, TableCommit, TableIdent};
 use lakehouse_infrastructure::iceberg_rest_catalog::{
     stale_durable_copies, IcebergRestCatalog, REBUILD_MARK,
 };
 use serde_json::{json, Value};
 
-use super::INGEST_BATCH_TOKEN_KEY;
+use super::{over_inner::catalog_over_inner, INGEST_BATCH_TOKEN_KEY};
 
 /// A catalog that shows each table whose rebuild the run writes (`IcebergRestCatalog::rebuild_branches`)
 /// as its rebuild's branch, and commits to that branch.
@@ -105,12 +101,12 @@ impl RebuildBranchView {
     }
 }
 
-fn table_name(table: &TableIdent) -> String {
+pub(super) fn table_name(table: &TableIdent) -> String {
     format!("{}.{}", table.namespace().join("."), table.name())
 }
 
 /// The table's name as a contract (or smoke copy) declares it; any other table is no rebuild's.
-fn declared(table: &TableIdent) -> iceberg::Result<lakehouse_domain::TableName> {
+pub(super) fn declared(table: &TableIdent) -> iceberg::Result<lakehouse_domain::TableName> {
     let name = table_name(table);
     lakehouse_domain::TableName::declared(&name).ok_or_else(|| {
         Error::new(
@@ -120,88 +116,24 @@ fn declared(table: &TableIdent) -> iceberg::Result<lakehouse_domain::TableName> 
     })
 }
 
+/// A commit's requirements or updates as the REST catalog takes them.
+pub(super) fn as_json<T: serde::Serialize>(parts: &[T]) -> iceberg::Result<Vec<Value>> {
+    parts
+        .iter()
+        .map(|part| serde_json::to_value(part).map_err(invalid))
+        .collect()
+}
+
 fn invalid(error: serde_json::Error) -> Error {
     Error::new(
         ErrorKind::DataInvalid,
-        format!("the view of a rebuild's branch: {error}"),
+        format!("a table's metadata or commit as JSON: {error}"),
     )
 }
 
-#[async_trait]
-impl Catalog for RebuildBranchView {
-    async fn list_namespaces(
-        &self,
-        parent: Option<&NamespaceIdent>,
-    ) -> iceberg::Result<Vec<NamespaceIdent>> {
-        self.inner.list_namespaces(parent).await
-    }
-
-    async fn create_namespace(
-        &self,
-        namespace: &NamespaceIdent,
-        properties: HashMap<String, String>,
-    ) -> iceberg::Result<Namespace> {
-        self.inner.create_namespace(namespace, properties).await
-    }
-
-    async fn get_namespace(&self, namespace: &NamespaceIdent) -> iceberg::Result<Namespace> {
-        self.inner.get_namespace(namespace).await
-    }
-
-    async fn namespace_exists(&self, namespace: &NamespaceIdent) -> iceberg::Result<bool> {
-        self.inner.namespace_exists(namespace).await
-    }
-
-    async fn update_namespace(
-        &self,
-        namespace: &NamespaceIdent,
-        properties: HashMap<String, String>,
-    ) -> iceberg::Result<()> {
-        self.inner.update_namespace(namespace, properties).await
-    }
-
-    async fn drop_namespace(&self, namespace: &NamespaceIdent) -> iceberg::Result<()> {
-        self.inner.drop_namespace(namespace).await
-    }
-
-    async fn list_tables(&self, namespace: &NamespaceIdent) -> iceberg::Result<Vec<TableIdent>> {
-        self.inner.list_tables(namespace).await
-    }
-
-    async fn create_table(
-        &self,
-        namespace: &NamespaceIdent,
-        creation: TableCreation,
-    ) -> iceberg::Result<Table> {
-        self.inner.create_table(namespace, creation).await
-    }
-
+catalog_over_inner!(RebuildBranchView {
     async fn load_table(&self, table: &TableIdent) -> iceberg::Result<Table> {
         self.viewed(self.inner.load_table(table).await?)
-    }
-
-    async fn drop_table(&self, table: &TableIdent) -> iceberg::Result<()> {
-        self.inner.drop_table(table).await
-    }
-
-    async fn purge_table(&self, table: &TableIdent) -> iceberg::Result<()> {
-        self.inner.purge_table(table).await
-    }
-
-    async fn table_exists(&self, table: &TableIdent) -> iceberg::Result<bool> {
-        self.inner.table_exists(table).await
-    }
-
-    async fn rename_table(&self, src: &TableIdent, dest: &TableIdent) -> iceberg::Result<()> {
-        self.inner.rename_table(src, dest).await
-    }
-
-    async fn register_table(
-        &self,
-        table: &TableIdent,
-        metadata_location: String,
-    ) -> iceberg::Result<Table> {
-        self.inner.register_table(table, metadata_location).await
     }
 
     /// A commit to a table with no rebuild branch goes to the catalog as it is; one built over the
@@ -212,18 +144,8 @@ impl Catalog for RebuildBranchView {
         if self.branch(&stored).is_none() {
             return self.inner.update_table(commit).await;
         }
-        let requirements = commit
-            .take_requirements()
-            .iter()
-            .map(serde_json::to_value)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(invalid)?;
-        let updates = commit
-            .take_updates()
-            .iter()
-            .map(serde_json::to_value)
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(invalid)?;
+        let requirements = as_json(&commit.take_requirements())?;
+        let updates = as_json(&commit.take_updates())?;
         self.rest
             .commit_to_rebuild_branch(declared(&ident)?, requirements, updates)
             .await
@@ -244,4 +166,4 @@ impl Catalog for RebuildBranchView {
             })?;
         self.load_table(&ident).await
     }
-}
+});
