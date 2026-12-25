@@ -47,11 +47,11 @@ fn shared(connection: &Connection) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Spools one side of the inputs, its deals the rows of the table `deals`, and returns the rows of
-/// the deals no part reads.
+/// Spools one side of the inputs, its deals and its land the rows of the tables `deals` and `land`,
+/// and returns the rows of the deals no part reads.
 fn spool_side(
     connection: &Connection,
-    deals: &str,
+    (deals, land): (&str, &str),
     suffix: &str,
     dir_text: &str,
 ) -> anyhow::Result<u64> {
@@ -68,7 +68,7 @@ fn spool_side(
         (TEST.lineage_query(), "rt_lineage"),
         (TEST.deals_query(), DEALS),
         (TEST.pnu_query("served"), "rt_parcels"),
-        (TEST.pnu_query("land"), "rt_land"),
+        (TEST.pnu_query(land), "rt_land"),
         (TEST.pnu_query("titles"), "rt_titles"),
         (TEST.pnu_query("ownership"), "rt_ownership"),
         (TEST.pnu_query("land_history"), "rt_land_history"),
@@ -187,7 +187,12 @@ fn each_part_builds_the_documents_one_build_of_everything_makes() -> anyhow::Res
     // The same inputs, spooled by the part that reads each row.
     let dir = tempfile::tempdir()?;
     assert_eq!(
-        spool_side(&connection, "all_deals", "", &text_of(dir.path())?)?,
+        spool_side(
+            &connection,
+            ("all_deals", "land"),
+            "",
+            &text_of(dir.path())?
+        )?,
         1
     );
     let (parts, built) = build_side(&connection, dir.path(), "", true)?;
@@ -212,6 +217,30 @@ fn each_part_builds_the_documents_one_build_of_everything_makes() -> anyhow::Res
     assert_eq!(parts, 3);
     assert_eq!(built, whole);
     Ok(())
+}
+
+/// Builds the parcels the two spooled sides' difference names, holds the base's documents with those
+/// in their place to a build of everything, and returns the parcels named.
+fn built_from_the_change(
+    connection: &Connection,
+    dir: &std::path::Path,
+) -> anyhow::Result<Vec<String>> {
+    targets_from_spools(&TEST, connection, dir, &[])?;
+    let targets = connection
+        .prepare("SELECT pnu FROM targets ORDER BY 1")?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let (_, mut documents) = build_side(connection, dir, BASE_SUFFIX, true)?;
+    let (_, some) = build_side(connection, dir, "", false)?;
+    let (_, whole) = build_side(connection, dir, "", true)?;
+    assert_ne!(documents, whole, "the change moves a document");
+    assert!(some.keys().all(|pnu| targets.contains(pnu)));
+    for pnu in &targets {
+        documents.remove(pnu);
+    }
+    documents.extend(some);
+    assert_eq!(documents, whole);
+    Ok(targets)
 }
 
 /// A changed deal names the parcels of its group of lots and those the lineage carries the group's
@@ -278,24 +307,115 @@ fn a_changed_deal_builds_its_group_of_lots_and_the_rest_stand() -> anyhow::Resul
         shared(&connection)?;
         let dir = tempfile::tempdir()?;
         let dir_text = text_of(dir.path())?;
-        spool_side(&connection, "old_deals", BASE_SUFFIX, &dir_text)?;
-        spool_side(&connection, "new_deals", "", &dir_text)?;
+        spool_side(&connection, ("old_deals", "land"), BASE_SUFFIX, &dir_text)?;
+        spool_side(&connection, ("new_deals", "land"), "", &dir_text)?;
 
-        targets_from_spools(&TEST, &connection, dir.path(), &[])?;
-        let targets = connection
-            .prepare("SELECT pnu FROM targets ORDER BY 1")?
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<Result<Vec<_>, _>>()?;
-        assert_eq!(targets, named, "{changed}");
-
-        let (_, mut documents) = build_side(&connection, dir.path(), BASE_SUFFIX, true)?;
-        let (_, some) = build_side(&connection, dir.path(), "", false)?;
-        let (_, whole) = build_side(&connection, dir.path(), "", true)?;
-        assert_ne!(documents, whole, "{changed}");
-        assert_eq!(some.keys().cloned().collect::<Vec<_>>(), named, "{changed}");
-        documents.extend(some);
-        assert_eq!(documents, whole, "{changed}");
+        assert_eq!(
+            built_from_the_change(&connection, dir.path())?,
+            named,
+            "{changed}"
+        );
     }
+    Ok(())
+}
+
+/// Hundreds of deals on hundreds of lots of three 법정동 (unmasked, masked, under a retired code and on
+/// renumbered lots): whatever changes, the build of what the change names and a build of everything
+/// give the same documents.
+#[test]
+fn a_build_of_the_change_is_a_build_of_everything() -> anyhow::Result<()> {
+    let mut seed = 7_u32;
+    let mut below = |bound: u32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 16) % bound
+    };
+    let mut lots = BTreeSet::new();
+    for _ in 0..360 {
+        let code = if below(3) == 0 { NEW } else { OTHER };
+        lots.insert(pnu(code, below(399) + 1, below(3)));
+    }
+    let parcels: Vec<String> = lots.iter().cloned().collect();
+    let land: Vec<(String, &str, f64)> = parcels
+        .iter()
+        .map(|parcel| {
+            let category = if below(2) == 0 { "공장용지" } else { "대" };
+            (
+                parcel.clone(),
+                category,
+                f64::from(below(9000)) / 10.0 + 50.0,
+            )
+        })
+        .collect();
+    let mut deals = Vec::new();
+    for index in 0..700 {
+        let (parcel, _, area) = &land[usize::try_from(below(u32::try_from(land.len())?))?];
+        let (main, sub): (u32, u32) = (parcel[11..15].parse()?, parcel[15..19].parse()?);
+        let main_text = main.to_string();
+        let jibun = match below(3) {
+            0 => format!("{}{}", &main_text[..1], "*".repeat(main_text.len() - 1)),
+            1 if sub > 0 => format!("{main}-{sub}"),
+            // A lot that may have no parcel.
+            1 => (below(399) + 1).to_string(),
+            _ => main_text,
+        };
+        let name = match (parcel.starts_with(NEW), below(2)) {
+            (true, 0) => OLD_NAME,
+            (true, _) => NEW_NAME,
+            _ => OTHER_NAME,
+        };
+        let day = format!("2097-{:02}-{:02}", below(12) + 1, below(28) + 1);
+        deals.push(deal(&format!("k-{index:04}"), name, &jibun, &day, *area));
+    }
+    let carried = parcels
+        .iter()
+        .step_by(9)
+        .map(|parcel| {
+            let from = pnu(&parcel[..10], below(399) + 1, 0);
+            format!("('{from}', '{parcel}', 'jibun_change', 'official', 'synthetic', 'synthetic')")
+        })
+        .collect::<Vec<_>>()
+        .join(", ");
+    let connection = inputs(&deals, &[(OLD, NEW)], &parcels, &land, &[])?;
+    connection.execute_batch(&format!(
+        "INSERT INTO lineage VALUES {carried}; \
+         CREATE TABLE old_deals AS SELECT * FROM deals_raw WHERE right(row_key, 2) <> '99'; \
+         CREATE TABLE old_land AS SELECT * FROM land;"
+    ))?;
+    shared(&connection)?;
+    let named = |change: &str| -> anyhow::Result<usize> {
+        connection
+            .execute_batch(&format!(
+                "CREATE OR REPLACE TABLE new_deals AS SELECT * FROM old_deals; \
+                 CREATE OR REPLACE TABLE new_land AS SELECT * FROM old_land; {change}"
+            ))
+            .with_context(|| change.to_owned())?;
+        let dir = tempfile::tempdir()?;
+        let dir_text = text_of(dir.path())?;
+        spool_side(
+            &connection,
+            ("old_deals", "old_land"),
+            BASE_SUFFIX,
+            &dir_text,
+        )?;
+        spool_side(&connection, ("new_deals", "new_land"), "", &dir_text)?;
+        Ok(built_from_the_change(&connection, dir.path())?.len())
+    };
+    let added = "INSERT INTO new_deals SELECT * FROM all_deals WHERE right(row_key, 2) = '99';";
+    connection.execute_batch("CREATE TABLE all_deals AS SELECT * FROM deals_raw;")?;
+    let corrected =
+        "UPDATE new_deals SET deal_amount_10k_krw = 77, land_area_m2 = land_area_m2 + 3.1 \
+                     WHERE right(row_key, 2) = '11';";
+    let cancelled = "UPDATE new_deals SET cancelled = true, cancel_date = DATE '2098-01-05' \
+                     WHERE right(row_key, 2) = '22';";
+    let withdrawn = "DELETE FROM new_deals WHERE right(row_key, 2) = '33';";
+    for change in [added, corrected, cancelled, withdrawn] {
+        let count = named(change)?;
+        assert!(count < parcels.len(), "{change}: {count}");
+    }
+    // The register moves the parcels a masked deal may be on.
+    let register = "UPDATE new_land SET area_m2 = area_m2 + 40 WHERE hash(pnu) % 7 = 0;";
+    named(register)?;
+    named(&[added, corrected, cancelled, withdrawn, register].concat())?;
     Ok(())
 }
 
