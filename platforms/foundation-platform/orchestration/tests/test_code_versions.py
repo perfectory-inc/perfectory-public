@@ -184,7 +184,7 @@ class EveryLaneHasItsVersion(unittest.TestCase):
                     self.assertTrue(any(path.endswith("_stage.rs") for path in found["entry"]), found["entry"])
 
     def test_two_builds_of_different_stages_have_different_versions(self):
-        self.assertNotEqual(code_versions.rust_version(PLATFORM, LANES["gold_place_link_versions_build"]),
+        self.assertNotEqual(code_versions.rust_version(PLATFORM, LANES["gold_place_id_versions_build"]),
                             code_versions.rust_version(PLATFORM, LANES["gold_court_auction_versions_build"]))
 
     def test_a_shared_runner_that_declares_counts_by_its_declaration(self):
@@ -220,7 +220,7 @@ class AFixtureOutputMovesItsVersion(unittest.TestCase):
         self.assertEqual(code_versions.fixture_verdicts(then, now, PLATFORM), [])
 
     def test_moved_fixtures_under_one_version_fail_and_name_the_module(self):
-        lane = "gold_place_link_versions_build"
+        lane = "gold_court_auction_versions_build"
         was = {lane: {"fixtures": {"t.rs": "a"}, "version": "v"}}
         verdicts = code_versions.fixture_verdicts(was, {lane: {"fixtures": {"t.rs": "b"}, "version": "v"}}, PLATFORM)
         self.assertEqual(len(verdicts), 1)

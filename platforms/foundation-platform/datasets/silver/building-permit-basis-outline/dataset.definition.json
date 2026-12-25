@@ -29,7 +29,8 @@
       "source_slugs": [
         "hubgokr__building_permit_basis_outline"
       ],
-      "description": "건축인허가 기본개요(mart_kcy_01) 41칸을 관리허가대장PK 마다 바뀐 허가만 append-only Silver 로 쌓는다."
+      "description": "건축인허가 기본개요(mart_kcy_01) 41칸을 관리허가대장PK 마다 바뀐 허가만 append-only Silver 로 쌓는다.",
+      "pnu_resolution": "pnu composed at Silver by the Rust hub export (export-*-silver-handoff, standard_pnu_from_hub_register_codes), not a raw provider code; parcels since merged, split or recoded reach their place through the one place-id bridge (the PNU as the source gave it, then the bridge to place_id), not resolved once at load"
     },
     {
       "from": "silver-legal-dong-code-change",

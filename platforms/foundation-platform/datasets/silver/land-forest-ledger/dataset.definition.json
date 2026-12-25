@@ -29,7 +29,8 @@
       "source_slugs": [
         "vworldkr__land_forest"
       ],
-      "description": "AL_D003 CSV 속성을 PNU로 연결한다. 도형은 기존 필지 경계가 소유한다."
+      "description": "AL_D003 CSV 속성을 PNU로 연결한다. 도형은 기존 필지 경계가 소유한다.",
+      "pnu_resolution": "the PNU as the provider's file gives it, kept as given at Silver; parcels since merged, split or recoded reach their place through the one place-id bridge at the Gold that reads them, not resolved once at load"
     },
     {
       "from": "silver-legal-dong-code",

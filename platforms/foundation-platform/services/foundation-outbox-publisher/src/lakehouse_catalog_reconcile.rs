@@ -34,7 +34,7 @@
 //! when its contract passes. CI refuses any other change of a declared table's columns
 //! (`scripts/ci/lakekeeper-migration-check.py`).
 //!
-//! 8. drops, purging its files, a table the declaration retires (the environment contract's
+//! 8. drops, its protection taken off first and its files purged, a table the declaration retires (the environment contract's
 //!    `reconciler.retired`): a table nothing writes or reads any more leaves the catalog in the
 //!    deploy that stops declaring it, and is never drift.
 //!
@@ -144,14 +144,30 @@ enum DriftMode {
     Report,
 }
 
+/// Lakekeeper's own protection of a table, read and set at one path.
+fn protection_path(warehouse_id: &str, table_id: &str) -> String {
+    format!("/management/v1/warehouse/{warehouse_id}/table/{table_id}/protection")
+}
+
 /// Drops retired table `namespace.name` through the catalog with its files (`purgeRequested`: without it
 /// Lakekeeper never deletes them, and the soft deletion keeps them for its expiry either way).
+/// `protection` is the path of the table's own protection, taken off first: Lakekeeper refuses the drop of a
+/// protected table, and the declaration that retires it is the purpose.
 async fn drop_retired(
     api: &Management,
     bucket: &str,
     namespace: &str,
     name: &str,
+    protection: &str,
 ) -> anyhow::Result<()> {
+    api.call(
+        Method::POST,
+        protection,
+        Some(&json!({"protected": false})),
+        OK,
+    )
+    .await
+    .with_context(|| format!("failed to take the protection off the retired {namespace}.{name}"))?;
     let config = api
         .call(
             Method::GET,
@@ -1077,7 +1093,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             let table = format!("{name}.{}", ident.name());
             let Some(contract) = contracts.iter().find(|c| c.table_name == table) else {
                 if declaration.retired.contains(&table) {
-                    drop_retired(&api, &warehouse.bucket, name, ident.name()).await?;
+                    let id = catalog.load_table(&ident).await?.metadata().uuid();
+                    let protection = protection_path(&warehouse_id, &id.to_string());
+                    drop_retired(&api, &warehouse.bucket, name, ident.name(), &protection).await?;
                     println!(
                         "{}",
                         json!({"dropped": "table", "name": table, "purged": true})
@@ -1187,7 +1205,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     ];
     for (table, id) in &table_ids {
         if declaration.protects(table) {
-            let path = format!("/management/v1/warehouse/{warehouse_id}/table/{id}/protection");
+            let path = protection_path(&warehouse_id, id);
             let live = api.call(Method::GET, &path, None, OK).await?;
             if live["protected"] != Value::Bool(true) {
                 api.call(Method::POST, &path, Some(&json!({"protected": true})), OK)

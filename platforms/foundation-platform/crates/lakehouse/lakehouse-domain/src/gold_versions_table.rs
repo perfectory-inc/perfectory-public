@@ -242,8 +242,7 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
 /// queue's producer writes. The place-id release's registry and bridge are keyed by (unit, scope,
 /// id): every kind row's `place_id` is read from the bridge (`place_id_join`), so they switch with
 /// that one reader; the release's numbers are read by the parcel lane's index bake alone. The industrial-complex catalog is read whole by the canonical load and the
-/// profile and edge exports. The place links and the first Gold keyed by place id are root
-/// Keyed by source row and by place id, never by PNU. The served administrative and
+/// profile and edge exports. The served administrative and
 /// complex boundaries are read by their tile bakes and the map-edit fold lane. The search names are read by the search index's sync alone. The places' filter
 /// attributes are read by the place list and count, and the parcels' marker points by the listings' map.
 const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
@@ -257,9 +256,6 @@ const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
     &crate::lakehouse::GOLD_PLACE_ID_BRIDGE,
     &crate::lakehouse::GOLD_PLACE_NUMBER,
     &crate::lakehouse::GOLD_COMPLEX_CATALOG,
-    &crate::place_link::GOLD_PLACE_LINK,
-    &crate::place_link::GOLD_PLACE_BUILDING_PANEL,
-    &crate::place_link::GOLD_PLACE_LAND_PANEL,
     &crate::lakehouse::GOLD_ADMINISTRATIVE_BOUNDARY_SERVED,
     &crate::lakehouse::GOLD_INDUSTRIAL_COMPLEX_BOUNDARY_SERVED,
     &crate::search_name::GOLD_SEARCH_NAME,

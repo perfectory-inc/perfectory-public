@@ -123,7 +123,6 @@ mod parcel_number_gate;
 mod parcel_projection_digest;
 mod parcel_publication_contract;
 mod place_id_versions_build;
-mod place_link_versions_build;
 use foundation_publisher_collection::provider_acquisition_import;
 use foundation_publisher_core::public_data_control_support;
 mod publisher_runtime;
@@ -347,8 +346,6 @@ enum Command {
     BuildLineageReviewQueueVersions,
     #[command(name = "build-place-id-versions")]
     BuildPlaceIdVersions,
-    #[command(name = "build-place-link-versions")]
-    BuildPlaceLinkVersions,
     #[command(name = "sync-search-names")]
     SyncSearchNames,
     #[command(name = "init-search-serving")]
@@ -769,7 +766,6 @@ async fn run_command(command: Command) -> anyhow::Result<()> {
             Box::pin(lineage_review_queue_versions_build::run())
         }
         Command::BuildPlaceIdVersions => Box::pin(place_id_versions_build::run()),
-        Command::BuildPlaceLinkVersions => Box::pin(place_link_versions_build::run()),
         Command::SyncSearchNames => Box::pin(search_name_index_sync::run()),
         Command::InitSearchServing => Box::pin(search_serving_init::run()),
         Command::BuildUnitOfficialPriceVersions => {

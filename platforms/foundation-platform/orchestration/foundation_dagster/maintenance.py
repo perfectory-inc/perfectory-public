@@ -161,10 +161,9 @@ def run_spark(context, tables, platform, maintenance):
                       extras={"plan": plan(tables, maintenance)})
 
 
-def definitions(tables, platform=None, maintenance=None, spark=run_spark, materialized_by=None):
+def definitions(tables, platform=None, maintenance=None, spark=run_spark):
     """The maintenance of `tables`: the Lakekeeper tables a lane of this location writes (lanes.py), so no
-    maintenance asset waits on a table whose lane is not here. Each waits on the assets that materialize its table
-    (`materialized_by`): the table's own, or the slices of a lane cut into slices, whose keys are not its tables'."""
+    maintenance asset waits on a table whose lane is not here. Each waits on its table's own asset."""
     from dagster import (AssetSpec, AutomationCondition, AutomationConditionSensorDefinition, Definitions, Failure, multi_asset)
 
     from foundation_dagster import instigators
@@ -173,8 +172,7 @@ def definitions(tables, platform=None, maintenance=None, spark=run_spark, materi
     maintenance = maintenance or contract()
     beat = platform["maintenance"]["beat"]
     condition = AutomationCondition.on_cron(beat["cron"], cron_timezone=beat["timezone"])
-    materialized_by = materialized_by or {}
-    specs = [AssetSpec(maintenance_key(table), deps=materialized_by.get(table, [table_key(table)]),
+    specs = [AssetSpec(maintenance_key(table), deps=[table_key(table)],
                        automation_condition=condition,
                        group_name=KIND, skippable=True, metadata={"table": table},
                        description=f"Iceberg's own maintenance of {table}, the day it changed.")

@@ -68,11 +68,11 @@ fn shape() -> anyhow::Result<TableShape> {
 /// when the contract turns one off.
 fn all_methods() -> anyhow::Result<Vec<LinkMethod>> {
     parse_link_methods(&serde_json::json!({"link_methods": [
-        {"method": "code_change_official", "kind": "official", "version": 1, "stage": "link"},
-        {"method": "registration_conversion", "kind": "official", "version": 1, "stage": "link"},
-        {"method": "jibun_change", "kind": "official", "version": 1, "stage": "link"},
-        {"method": "parcel_number_change", "kind": "official", "version": 1, "stage": "link"},
-        {"method": "code_change_by_name", "kind": "inferred", "version": 1, "stage": "link"},
+        {"method": "code_change_official", "kind": "official", "version": 1},
+        {"method": "registration_conversion", "kind": "official", "version": 1},
+        {"method": "jibun_change", "kind": "official", "version": 1},
+        {"method": "parcel_number_change", "kind": "official", "version": 1},
+        {"method": "code_change_by_name", "kind": "inferred", "version": 1},
     ]}))
 }
 
@@ -398,16 +398,14 @@ fn the_contract_declares_known_methods_each_as_its_own_kind() -> anyhow::Result<
         ["code_change_by_name"]
     );
     for refused in [
-        serde_json::json!({"link_methods": [{"method": "boundary_overlap", "kind": "inferred", "version": 1, "stage": "link"}]}),
-        serde_json::json!({"link_methods": [{"method": "code_change_by_name", "kind": "official", "version": 1, "stage": "link"}]}),
+        serde_json::json!({"link_methods": [{"method": "boundary_overlap", "kind": "inferred", "version": 1}]}),
+        serde_json::json!({"link_methods": [{"method": "code_change_by_name", "kind": "official", "version": 1}]}),
         serde_json::json!({"link_methods": [
-            {"method": "jibun_change", "kind": "official", "version": 1, "stage": "link"},
-            {"method": "jibun_change", "kind": "official", "version": 2, "stage": "link"},
+            {"method": "jibun_change", "kind": "official", "version": 1},
+            {"method": "jibun_change", "kind": "official", "version": 2},
         ]}),
-        serde_json::json!({"link_methods": [{"method": "jibun_change", "kind": "official", "version": 0, "stage": "link"}]}),
+        serde_json::json!({"link_methods": [{"method": "jibun_change", "kind": "official", "version": 0}]}),
         serde_json::json!({"link_methods": []}),
-        serde_json::json!({"link_methods": [{"method": "jibun_change", "kind": "official", "version": 1}]}),
-        serde_json::json!({"link_methods": [{"method": "jibun_change", "kind": "official", "version": 1, "stage": "parcel"}]}),
     ] {
         assert!(parse_link_methods(&refused).is_err(), "{refused}");
     }

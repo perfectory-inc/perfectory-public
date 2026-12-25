@@ -29,7 +29,8 @@
       "source_slugs": [
         "vworldkr__land_individual_price"
       ],
-      "description": "D151 CSV만 연결한다. D150 DBF는 Bronze에 남는다."
+      "description": "D151 CSV만 연결한다. D150 DBF는 Bronze에 남는다.",
+      "pnu_resolution": "the PNU as the provider's file gives it, kept as given at Silver; parcels since merged, split or recoded reach their place through the one place-id bridge at the Gold that reads them, not resolved once at load"
     },
     {
       "from": "silver-legal-dong-code",

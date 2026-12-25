@@ -298,41 +298,29 @@ def inputs_changed(trigger=INPUTS_CHANGED):
 
 def selected_tables_environment(lane, keys, selected):
     """`<env_prefix>_SELECTED_TABLES` when Dagster asked for some of a load's tables: the command runs only what writes
-    them (the HUB family's members, W121g); `<env_prefix>_SELECTED_SLICES` when it asked for some slices of a lane cut
-    into slices (collect_lane.slices). Nothing when it asked for all of them, or for a lane that is no load."""
+    them (the HUB family's members, W121g). Nothing when it asked for all of them, or for a lane that is no load."""
     chosen = [each for each in keys if each in selected]
     if not collect_lane.started_by_inputs(lane) or len(chosen) == len(keys):
         return {}
-    if "slices" in lane:
-        return {f"{lane['env_prefix']}_SELECTED_SLICES": ",".join(each.path[-1] for each in chosen)}
     return {f"{lane['env_prefix']}_SELECTED_TABLES": ",".join(".".join(each.path[1:]) for each in chosen
                                                             if each.path[0] == "iceberg")}
 
 
 def subsets(lane, keys):
     """Whether Dagster may ask a lane for some of its assets (the contract's selects_tables_reason): a lane of tables
-    only when its command reads the selection (selects_tables) or it is cut into slices; a lane of other assets as
-    before."""
-    if "slices" in lane or lane.get("selects_tables", False):
+    only when its command reads the selection (selects_tables); a lane of other assets as before."""
+    if lane.get("selects_tables", False):
         return True
     return not any(each.path[0] == "iceberg" for each in keys)
 
 
 def finished_keys(keys, selected, report):
     """The tables a run materializes: those Dagster selected, and of them the ones the command says it finished when it
-    names them (`tables` in its outcome's summary: a family run stopped at its time limit, W121g), and of a lane's
-    slices the ones it says it placed when it names them (`slices`)."""
+    names them (`tables` in its outcome's summary: a family run stopped at its time limit, W121g)."""
     chosen = [each for each in keys if each in selected]
-    summary = {} if report is None else (report.summary or {})
-    tables, placed = summary.get("tables"), summary.get("slices")
+    tables = None if report is None else (report.summary or {}).get("tables")
     done = None if tables is None else {table_key(table) for table in tables}
-
-    def finished(each):
-        if each.path[0] == "iceberg":
-            return done is None or each in done
-        return placed is None or each.path[-1] in placed
-
-    return [each for each in chosen if finished(each)]
+    return [each for each in chosen if done is None or each.path[0] != "iceberg" or each in done]
 
 
 def in_selection(results, context, unjudged=None):
@@ -466,35 +454,15 @@ def step_retry_policy(platform):
 def lane_keys(job_id, lane, declaration):
     """The lane's assets: a collector's own key; a load's tables (its write grants in the Lakekeeper declaration); a lane
     started by its inputs that writes no table of the catalog (a by-PNU bake and the profile export, which read it and
-    write serving objects, W129; the old Gongzzang's listing import, which writes the listing store), its own key; a tile lane, its five (tile_lane.py); a lane cut into slices, one key
-    a slice (collect_lane.slices)."""
+    write serving objects, W129; the old Gongzzang's listing import, which writes the listing store), its own key; a tile lane, its five (tile_lane.py)."""
     if "tiles" in lane:
         return tile_lane.keys(lane)
-    if "slices" in lane:
-        return [slice_key(lane, cut) for cut in collect_lane.slices(lane)]
     if not collect_lane.started_by_inputs(lane):
         return [asset_key(job_id)]
     grants = declaration["lanes"].get(job_id, {})
     if grants.get("write"):
         return [table_key(table) for table in grants["write"]]
     return [asset_key(job_id)]
-
-
-def slice_key(lane, cut):
-    """The asset of one slice of a lane cut into slices: `<key_prefix>/<name>` (contract collect.lanes.<id>.slices)."""
-    return AssetKey([lane["slices"]["key_prefix"], cut["name"]])
-
-
-def slice_deps(lane, deps, reads):
-    """Each asset's own deps: a slice depends on the lane's shared inputs and its own table, not the other slices'
-    tables, so a change of one source asks for its slice alone and a change of a shared input (the bridge) for all.
-    The same deps for every asset of a lane cut into none."""
-    cuts = {slice_key(lane, cut): table_key(cut["input"]) for cut in collect_lane.slices(lane)}
-    unread = sorted(".".join(table.path[1:]) for table in cuts.values() if table not in reads)
-    if unread:
-        raise ValueError(f"a slice reads {unread}, which the lane's Lakekeeper grants do not select")
-    own = set(cuts.values())
-    return lambda each: deps if each not in cuts else [dep for dep in deps if dep not in own or dep == cuts[each]]
 
 
 def gate_specs(keys):
@@ -747,11 +715,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
     granted = declaration or {"lanes": {}}
     deps, reads = lane_inputs(job_id, lane, platform, job_list, granted)
     if edition_lane.by_edition(lane):
-        def deps_of(_each):
-            return edition_lane.commit_deps(job_id)
-    else:
-        deps_of = slice_deps(lane, deps, reads)
-    cuts = {slice_key(lane, cut): cut for cut in collect_lane.slices(lane)}
+        deps = edition_lane.commit_deps(job_id)
     done = LOADED if load else COLLECTED
     unfetched_hours = collect_lane.unfetched_within_hours(lane)
     unfetched_specs = [AssetCheckSpec(UNFETCHED, asset=key, blocking=True, description=(
@@ -814,13 +778,13 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
 
     @multi_asset(name=job_id, pool=collect_lane.pool(job_id, lane, platform), can_subset=subsets(lane, keys),
                  retry_policy=step_retry_policy(platform), partitions_def=parts,
-                 specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps_of(each),
+                 specs=[AssetSpec(each, group_name=group, skippable=True, deps=deps,
                                   description=collect_lane.description(job_id, lane, job_list),
-                                  kinds={"iceberg"} if each.path[0] == "iceberg" or each in cuts
+                                  kinds={"iceberg"} if each.path[0] == "iceberg"
                                   else {"serving"} if load else {"bronze"},
                                   automation_condition=None if hand else start_condition(
                                       lane, key if each == key else None, each if load and each != key else None),
-                                  code_version=collect_lane.asset_code_version(lane, each, cuts.get(each)),
+                                  code_version=collect_lane.asset_code_version(lane, each),
                                   freshness_policy=freshness_policy(lane, job_entry),
                                   owners=table_owners(each),
                                   metadata={"handover": lane["handover"], "command": lane["command"],
@@ -846,7 +810,7 @@ def lane_definitions(job_id, lane, platform, job_list, declaration=None):
         launch = pipes_launcher(context, platform, key, done)
         partition, probe_sido = sido_partitions.run_partition(context), platform["collect"]["probe"]["sido"]
         def versions_in(part):
-            return [(collect_lane.asset_code_version(lane, each, cuts.get(each)), settled_code_version(context.instance, each, part))
+            return [(collect_lane.asset_code_version(lane, each), settled_code_version(context.instance, each, part))
                     for each in keys if each in context.selected_asset_keys]
         versions = versions_in(partition)
         approved = code_change.approval(platform, job_id, context.run.tags, versions)
@@ -1460,21 +1424,15 @@ def definitions():
                              jobs=[*jobs, *rehearsal_lane.jobs(lanes, platform, job_list, pipes_launcher),
                                    *by_pnu_rollback.jobs(lanes, platform, job_list, pipes_launcher)])
     # Each Lakekeeper table a lane here writes (its write grants: one writer each) is maintained the day
-    # it changed, after the assets that materialize it. Read from the lanes' asset keys alone, the three tables of the
-    # place-link lane, cut into slices, had no maintenance (W134 2026-12-10, retiring the host's lakehouse_maintenance).
-    materialized_by = {}
-    for job_id, lane in lanes.items():
-        keys = lane_keys(job_id, lane, declaration)
-        for table in declaration["lanes"].get(job_id, {}).get("write", []):
-            materialized_by[table] = [table_key(table)] if table_key(table) in keys else keys
-    tables = sorted(materialized_by)
+    # it changed, after the asset that materializes it.
+    tables = sorted({table for job_id in lanes for table in declaration["lanes"].get(job_id, {}).get("write", [])})
     # The catalog outbox is delivered after a collector here wrote (its orphan_candidate.displaced rows),
     # and after a load whose job writes a node the pipeline graph says emits outbox events (W130).
     relay = outbox.definitions([asset_key(job_id) for job_id, lane in sorted(lanes.items())
                                 if not collect_lane.started_by_inputs(lane) or collect_lane.emits_events(job_id)],
                                inputs_changed(), platform)
     # The audit chain's import and witness, defined once the contract's audit.enabled is on.
-    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables, materialized_by=materialized_by), relay,
+    return Definitions.merge(collectors, alerts.definitions(), maintenance.definitions(tables), relay,
                              audit.definitions(platform), observed.definitions(observed.observed_by(lanes), platform),
                              matching.definitions(platform), privacy.definitions(platform),
                              member_standing.definitions(platform), event_log_cleanup.definitions(platform),

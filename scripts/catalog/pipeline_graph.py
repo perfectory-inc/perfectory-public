@@ -25,11 +25,6 @@ DATA_RELATION = "feeds"
 RESOLVER_VIA = {
     "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs",
 }
-# A parcel Silver the place-link engine places (it feeds gold.place_link through the
-# engine) reaches its place id by the bridge, as of its own date: its source edge needs no pnu_resolution,
-# and keeps none.
-PLACE_LINK_TABLE = "gold.place_link"
-PLACE_LINK_VIA = "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_link_stage.rs"
 # A decision is named by its id: the root ADR-NNNN or a frozen area sequence (GZ-ADR-NNNN ...).
 DECISION_ID = re.compile(r"(?:[A-Z]+-)?ADR-\d{4}")
 # A lane's first AWS bake takes over the packs its replaced Gold served by reading that Gold once;
@@ -269,9 +264,6 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
         bindings.extend((b["kind"], b["value"]) for b in node.get("runtime_bindings", []))
     if len(bindings) != len(set(bindings)):
         problems.append("duplicate runtime binding")
-    engine_placed = {e["from"] for e in edges if e.get("to") in by_id
-                     and by_id[e["to"]].get("table_name") == PLACE_LINK_TABLE
-                     and isinstance(e.get("via"), list) and PLACE_LINK_VIA in e["via"]}
     for edge in edges:
         if edge["from"] not in by_id or edge["to"] not in by_id:
             problems.append(f"edge endpoints: {edge['id']}")
@@ -289,10 +281,7 @@ def reconcile(root: Path, graph: dict | None = None) -> dict[str, int]:
         resolution = edge.get("pnu_resolution")
         parcel_source = (source["type"] == "source_group" and edge.get("relation") == DATA_RELATION
                          and target.get("table_name") in pnu_silver)
-        if parcel_source and edge["to"] in engine_placed:
-            if resolution is not None:
-                problems.append(f"pnu_resolution on a source the place-link engine places: {edge['id']}")
-        elif parcel_source:
+        if parcel_source:
             resolved_by_via = isinstance(via, list) and bool(set(via) & RESOLVER_VIA)
             declared = isinstance(resolution, str) and bool(resolution.strip())
             if not resolved_by_via and not declared:

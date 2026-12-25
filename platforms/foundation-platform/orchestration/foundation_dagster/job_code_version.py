@@ -154,10 +154,9 @@ def resolve(document, pointer: str):
 
 
 @functools.cache
-def _lane_digest(platform: pathlib.Path, relative: str, without: str | None = None) -> str:
+def _lane_digest(platform: pathlib.Path, relative: str) -> str:
     """A lane file's digest: its bytes', or for a JSON contract its content's without the row-neutral fields the
-    rebuild contract declares (a description, a reason, a gate's number), so editing one re-runs no lane; `without`,
-    a top-level field it counts without as well (a sliced lane's list, `lane_version`).
+    rebuild contract declares (a description, a reason, a gate's number), so editing one re-runs no lane.
 
     A pointer (`file#/a/b`, `split`) counts that part alone, read as a contract named by the pointer's last field: a
     merged file that holds each old contract under its old file name gives the old file's digest."""
@@ -178,23 +177,18 @@ def _lane_digest(platform: pathlib.Path, relative: str, without: str | None = No
         name = pointer.rsplit("/", 1)[-1].replace("~1", "/").replace("~0", "~") or name
     rule = (rebuild.get("code_version") or {}).get("row_neutral") or {}
     kept = without_row_neutral(document, rule, name)
-    if without is not None and isinstance(kept, dict):
-        kept = {name: value for name, value in kept.items() if name != without}
     canonical = json.dumps(kept, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def lane_version(platform_files: list[str], platform: pathlib.Path = PLATFORM, slice_of=None) -> str | None:
+def lane_version(platform_files: list[str], platform: pathlib.Path = PLATFORM) -> str | None:
     """An AWS lane's code version: the digest, as a job's, of its
     `platform_files` (config/aws-platform.contract.json) and the modules beside them they import, so a release that
     changes only those (the pairing rules, or a module of theirs) is a new version, and Dagster's
     code_version_changed() starts the lane's load. A gold-versions lane lists its build's own sources and the
     contracts they read, so a release that changes one build re-runs that
     lane alone; a Silver load lists the texts it derives rows with, and re-derives under the new version;
-    a contract counts without its row-neutral fields (`_lane_digest`). A slice of a lane cut into slices
-    (`slice_of`: the contract that lists them, the list's field, the slice's own entry; collect_lane.slices) counts
-    that contract without the list and its own entry instead, so a source added to the list or changed in it re-runs
-    that slice alone. Imports only, not the names a job's version follows: the pairing
+    a contract counts without its row-neutral fields (`_lane_digest`). Imports only, not the names a job's version follows: the pairing
     rules name the platform contract, the job list and the compose file, which change on nearly every release and
     would start the load on each; the lane's image carries the binary, which changes likewise. None for a lane that
     runs no release file."""
@@ -212,13 +206,5 @@ def lane_version(platform_files: list[str], platform: pathlib.Path = PLATFORM, s
             except (OSError, UnicodeDecodeError):
                 continue
             todo.extend(sorted(_imported(platform, source, text) - seen))
-    if slice_of is None:
-        return _version_of(sorted(seen), platform, _lane_digest)
-    contract, listed, entry = slice_of
-    if contract not in seen:
-        raise ValueError(f"{contract} lists the lane's slices but is none of its platform_files")
-    shared = _version_of(sorted(seen), platform,
-                         lambda root, relative: _lane_digest(root, relative, listed if relative == contract else None))
-    own = json.dumps(entry, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
-    return hashlib.sha256(f"{shared}\0{own}".encode()).hexdigest()
+    return _version_of(sorted(seen), platform, _lane_digest)
 

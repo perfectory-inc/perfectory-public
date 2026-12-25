@@ -263,21 +263,13 @@ def started_by_inputs(lane):
     return lane.get("started_by") == INPUTS
 
 
-def code_version(lane, cut=None, rebuild=None):
+def code_version(lane, rebuild=None):
     """The lane's Dagster code version: the version of the Rust its command runs (code_versions.of: its
     entry modules' code and the CODE_VERSION its shared modules declare, baked by the release image) with the digest of
-    its platform_files and the modules they import (job_code_version.lane_version). A slice's (`cut`,
-    one of `slices`): its contract counts without the list of slices and with the slice's own entry, so a change of one
-    source's entry re-runs that slice alone. A table's asset counts its declared rebuild (`rebuild`, its id in
+    its platform_files and the modules they import (job_code_version.lane_version). A table's asset counts its declared rebuild (`rebuild`, its id in
     rebuilds()): the apply that makes the table again, empty, gives its asset a new version, so Dagster runs the lane for
     it, which loads it from Bronze."""
-    files = sorted(lane.get("platform_files", {}).values())
-    if cut is None:
-        data = files_version(files)
-    else:
-        declared = lane["slices"]
-        data = _beside("job_code_version").lane_version(files, PLATFORM_ROOT,
-                                                      (declared["contract"], declared["list"], cut["entry"]))
+    data = files_version(lane.get("platform_files", {}).values())
     version = hashlib.sha256(f"{code_versions.of(lane)}\n{data or ''}".encode()).hexdigest()
     if rebuild is None:
         return version
@@ -320,26 +312,12 @@ def rebuild_setting(job_id, declaration=None):
     return ",".join(f"{table}={branch}" for table, branch in rebuild_branches(job_id, declaration).items()) or NO_TABLES
 
 
-def asset_code_version(lane, key, cut=None):
-    """The code version of the lane's asset `key` (its path: the catalog, then the table): the lane's, its slice's
-    (`cut`) and, for a table, its declared rebuild's (code_version). The asset's spec and the judgment of a rebuild
+def asset_code_version(lane, key):
+    """The code version of the lane's asset `key` (its path: the catalog, then the table): the lane's and, for a table, its declared rebuild's (code_version). The asset's spec and the judgment of a rebuild
     (code_change.environment) both take it from here, so the version a run materializes under is the one the next run
     compares with: one version of a rebuilt table, not two that differ on every run (W121g)."""
     rebuild = rebuilds().get(".".join(key.path[1:])) if key.path[0] == "iceberg" else None
-    return code_version(lane, cut, rebuild)
-
-
-def slices(lane):
-    """The slices of a lane cut into them (contract collect.lanes.<id>.slices; coordinator 2026-12-10):
-    each entry of the list `list` of the contract `contract`, by its field `name`, which reads its own table (its field
-    `input`) besides the lane's shared inputs. Each slice is one asset of the lane's multi_asset: Dagster asks only for
-    the slices whose own inputs or own code changed, and the command runs only those it is given
-    (`<env_prefix>_SELECTED_SLICES`). Empty for a lane with none."""
-    declared = lane.get("slices")
-    if declared is None:
-        return []
-    listed = json.loads((PLATFORM_ROOT / declared["contract"]).read_text(encoding="utf-8"))[declared["list"]]
-    return [{"name": entry[declared["name"]], "input": entry[declared["input"]], "entry": entry} for entry in listed]
+    return code_version(lane, rebuild)
 
 
 # The run's list of tables: its job's entry of the generated job-tables.v1.json (both ends of

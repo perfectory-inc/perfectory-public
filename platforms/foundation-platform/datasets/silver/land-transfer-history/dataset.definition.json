@@ -29,7 +29,8 @@
       "source_slugs": [
         "vworldkr__land_transfer_history"
       ],
-      "description": "AL_D157 전체 사건을 PNU·이력순번으로 보존한다. 폐쇄·말소 사건도 연혁에 남는다."
+      "description": "AL_D157 전체 사건을 PNU·이력순번으로 보존한다. 폐쇄·말소 사건도 연혁에 남는다.",
+      "pnu_resolution": "the PNU as the provider's file gives it, kept as given at Silver; parcels since merged, split or recoded reach their place through the one place-id bridge at the Gold that reads them, not resolved once at load"
     },
     {
       "from": "silver-legal-dong-code",

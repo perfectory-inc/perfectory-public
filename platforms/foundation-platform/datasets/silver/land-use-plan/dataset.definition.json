@@ -29,7 +29,8 @@
       "source_slugs": [
         "vworldkr__land_use_plan"
       ],
-      "description": "D155 CSV만 연결한다. 같은 원천의 D154 도형은 Bronze에 남는다."
+      "description": "D155 CSV만 연결한다. 같은 원천의 D154 도형은 Bronze에 남는다.",
+      "pnu_resolution": "the PNU as the provider's file gives it, kept as given at Silver; parcels since merged, split or recoded reach their place through the one place-id bridge at the Gold that reads them, not resolved once at load"
     },
     {
       "from": "silver-legal-dong-code",

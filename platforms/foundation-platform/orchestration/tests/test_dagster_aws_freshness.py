@@ -46,7 +46,7 @@ class EveryLaneIsHeldToItsCadence(unittest.TestCase):
                             self.assertIsNone(policy)
                     elif days is not None:
                         self.assertEqual(policy.fail_window.to_timedelta(), datetime.timedelta(days=days))
-                    elif "slices" not in lane and "tiles" not in lane:
+                    elif "tiles" not in lane:
                         self.assertEqual((policy.deadline_cron, policy.timezone), collect_lane.beat(lane))
         self.assertTrue(windows, "some load states the window its outcome changes in, so the window is read")
 

@@ -16,13 +16,12 @@ def write_json(path: Path, value: dict) -> None:
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="")
 
 
-# A parcel-source edge resolved by its own step, not placed by the place-link engine: the 공매 edge was
-# this sample until the engine took it over, where an exemption is refused outright.
+# A parcel-source edge resolved by its own step.
 RESOLVED_ELSEWHERE = "source-courtauction-go-kr-to-silver-court-auction-sale-result"
 
 
 def strip_resolver(graph: dict) -> None:
-    """Take the place-identity resolver off a parcel edge the place-link engine does not place (경매 매각결과)."""
+    """Take the place-identity resolver off a parcel edge (경매 매각결과)."""
     edge = next(e for e in graph["edges"] if e["id"] == RESOLVED_ELSEWHERE)
     edge["via"] = [step for step in edge["via"]
                    if "place_identity_resolver" not in step and "place_identity_stage" not in step and "address_pnu" not in step]
@@ -36,7 +35,7 @@ def drop_pnu_resolution(graph: dict) -> None:
 
 
 def blank_pnu_resolution(graph: dict) -> None:
-    """An un-reasoned (blank) exemption is not an exemption (planted on the 공매 edge so only the
+    """An un-reasoned (blank) exemption is not an exemption (planted on an edge its own step resolves so only the
     empty-reason diagnostic fires)."""
     next(e for e in graph["edges"] if e["id"] == RESOLVED_ELSEWHERE)["pnu_resolution"] = "   "
 
@@ -44,12 +43,6 @@ def blank_pnu_resolution(graph: dict) -> None:
 def pnu_resolution_off_a_parcel_edge(graph: dict) -> None:
     """The exemption marker is meaningless anywhere but a parcel-source feeds edge."""
     next(e for e in graph["edges"] if e.get("relation") != "feeds")["pnu_resolution"] = "x"
-
-
-def exempt_an_engine_placed_source(graph: dict) -> None:
-    """A source the place-link engine places keeps an exemption: the bridge places
-    it, so the exemption is a stale rule."""
-    next(e for e in graph["edges"] if e["to"] == "silver-land-use-plan" and e["from"].startswith("source-"))["pnu_resolution"] = "x"
 
 
 def drop_place_id_bridge_edge(graph: dict) -> None:
@@ -95,7 +88,6 @@ def plant_faults() -> None:
             ("rust-resolved table loses its exemption", "skips the place-identity resolver", drop_pnu_resolution),
             ("empty pnu_resolution", "empty pnu_resolution", blank_pnu_resolution),
             ("pnu_resolution off a parcel edge", "non-parcel-source edge", pnu_resolution_off_a_parcel_edge),
-            ("an engine-placed source keeps an exemption", "a source the place-link engine places", exempt_an_engine_placed_source),
             ("parcel source Gold without the bridge", "does not read gold.place_id_bridge: gold.parcel_court_auction",
              drop_place_id_bridge_edge),
             ("wrong source selector", "edge source selector", lambda g: next(e for e in g["edges"] if "source_slugs" in e).update(source_slugs=["nonexistent-source"])),

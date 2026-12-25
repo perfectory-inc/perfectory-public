@@ -317,8 +317,7 @@ def health_verdict(check, rows, previous, renumbered, account=None, prop=None):
                                          counted_at=previous[1].get("snapshot_id") if previous else None)
     return table_health.resolution_verdict(
         {row["grp"]: [int(row["n"]), int(row["resolved"]), int(row["estimated"])] for row in rows},
-        previous_groups(previous, "resolution_by_group"),
-        {row["grp"]: (json.loads(row["outcomes"]), json.loads(row["unplaced_sample"])) for row in rows if "outcomes" in row})
+        previous_groups(previous, "resolution_by_group"))
 
 
 def check_table_health(paths, read, latest, publish, accounts=None):

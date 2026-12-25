@@ -15,7 +15,7 @@
 | 행정동 | — | 행정 사무를 위해 나눈 동. 법정동과 1:1 이 아니다 | 법정동과 혼용 |
 | 법정동 코드 변경 | `silver.legal_dong_code_change` | 법정동의 신설·폐지·통합·분할. 바뀐 코드의 필지는 새 코드의 PNU 로 따라간다 | |
 | 장소 ID | `place_id` (`gold.place_id_registry`) | PNU 가 바뀌어도 그대로인 장소 신원. 원천끼리는 장소 ID 로만 잇는다 | |
-| 장소 등록부(Place Registry) | — | 장소 신원의 정본 표들을 부르는 이름: 법정동 코드와 그 변경, 필지 계보(`silver.parcel_lineage`), 장소 ID, 다리(`gold.place_id_bridge`), 놓기 결과(`gold.place_link`). 새 부품이 아니다 | 무엇의 것인지 없는 "레지스트리" |
+| 장소 등록부(Place Registry) | — | 장소 신원의 정본 표들을 부르는 이름: 법정동 코드와 그 변경, 필지 계보(`silver.parcel_lineage`), 장소 ID, 다리(`gold.place_id_bridge`). 새 부품이 아니다 | 무엇의 것인지 없는 "레지스트리" |
 | 지목 | `LandUseType` | 토지 분류(대·공장용지·창고용지 등 28종) | |
 | 용도지역 | `Zoning` | 국토계획법상 토지 용도 분류 | `Zone` |
 | 지구단위계획 | `DistrictPlan` | 도시계획의 세부 계획 | |

@@ -125,7 +125,7 @@ def publishers(declaration: dict, platform: dict, contracts: set[str]) -> set[st
     found = set()
     for job_id, grants in declaration["lanes"].items():
         lane = lanes.get(job_id)
-        if lane is None or lane.get("started_by") != "inputs" or any(key in lane for key in ("files", "slices", "task")):
+        if lane is None or lane.get("started_by") != "inputs" or any(key in lane for key in ("files", "task")):
             continue
         found.update(table for table in grants.get("write", []) if table in contracts)
     return found

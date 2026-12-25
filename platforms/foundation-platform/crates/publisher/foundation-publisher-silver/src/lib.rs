@@ -183,7 +183,6 @@ pub mod place_id_join;
 /// The place-id release's registry and bridge.
 pub mod place_id_release_stage;
 /// Each source row placed in the three steps, and the first Gold keyed by place id.
-pub mod place_link_stage;
 /// How the 건축인허가 document writes a field.
 pub mod record_kind_stage;
 pub mod regulation_zone_stage;
