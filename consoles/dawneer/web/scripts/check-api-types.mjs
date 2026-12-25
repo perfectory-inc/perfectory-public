@@ -7,22 +7,23 @@ import { fileURLToPath } from "node:url";
 import openapiTS, { astToString } from "openapi-typescript";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const docs = resolve(here, "../../../../platforms");
+const foundation = resolve(here, "../../../../platforms/foundation-platform/generated/openapi");
+const identity = resolve(here, "../../../../platforms/identity-platform/generated/openapi");
 // Each committed type file and the OpenAPI document it must equal.
 const pairs = [
-  ["foundation-platform", "lineage-review.v1.json", "foundation.d.ts"],
-  ["foundation-platform", "catalog.v1.json", "catalog.d.ts"],
-  ["foundation-platform", "data-catalog.v1.json", "data-catalog.d.ts"],
-  ["foundation-platform", "listing.v1.json", "listing.d.ts"],
-  ["foundation-platform", "member.v1.json", "member.d.ts"],
-  ["foundation-platform", "data.v1.json", "data.d.ts"],
-  ["identity-platform", "identity.v1.json", "identity.d.ts"],
+  [foundation, "lineage-review.v1.json", "foundation.d.ts"],
+  [foundation, "catalog.v1.json", "catalog.d.ts"],
+  [foundation, "data-catalog.v1.json", "data-catalog.d.ts"],
+  [foundation, "listing.v1.json", "listing.d.ts"],
+  [foundation, "member.v1.json", "member.d.ts"],
+  [foundation, "data.v1.json", "data.d.ts"],
+  [identity, "identity.v1.json", "identity.d.ts"],
 ];
 
 const normalize = (text) => text.replaceAll("\r\n", "\n").trim();
 let stale = 0;
-for (const [platform, spec, types] of pairs) {
-  const url = new URL(`file:///${resolve(docs, platform, "generated/openapi", spec).replaceAll("\\", "/")}`);
+for (const [docs, spec, types] of pairs) {
+  const url = new URL(`file:///${resolve(docs, spec).replaceAll("\\", "/")}`);
   const generated = normalize(astToString(await openapiTS(url)));
   const current = normalize(readFileSync(resolve(here, "../src/api", types), "utf8"));
   // The committed file carries openapi-typescript's banner; compare the generated body only.
