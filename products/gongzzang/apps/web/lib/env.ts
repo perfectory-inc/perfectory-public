@@ -3,7 +3,6 @@ import platformHosts from "./platform-hosts.json";
 import { env as publicEnv } from "./public-env";
 
 const forbiddenPublicClientIds = new Set(["naver-maps-placeholder", "your_naver_client_id_here"]);
-const devInternalAuthSecret = "dev-internal-auth-must-be-shared";
 const forbiddenProductionSessionSecrets = new Set([
   "change-me-to-random-32-byte-base64-string-aaaaaaaaaa",
   "ci-placeholder-secret-32-bytes-padding-ok",
@@ -77,20 +76,6 @@ const requiredPublicClientId = z
     message: "must be configured explicitly",
   });
 
-const requiredInternalAuthSecret = z
-  .string()
-  .trim()
-  .min(16)
-  .refine((value) => !isProduction || value.length >= 32, {
-    message: "must be at least 32 characters in production",
-  })
-  .refine((value) => !isProduction || value !== devInternalAuthSecret, {
-    message: "must be configured explicitly in production",
-  })
-  .refine(isNotRepeatedProductionSecret, {
-    message: "must not be a repeated character in production",
-  });
-
 const requiredSessionSecret = z
   .string()
   .trim()
@@ -110,9 +95,6 @@ const requiredZitadelIdentifier = z
     message: "must be configured explicitly in production",
   });
 
-// The Gongzzang API, which only the server calls: in the same task, so a
-// loopback http URL is right in production too.
-const gongzzangApiUrl = isProduction ? requiredUrl : requiredUrl.default("http://localhost:8080");
 // Outside production a manifest of this machine is taken over http.
 const publicUrl = isProduction ? requiredProductionPublicUrl : requiredUrl;
 
@@ -131,7 +113,6 @@ const ServerEnvSchema = z.object({
   NEXT_PUBLIC_UNIT_PRICE_EDGE_BASE_URL: requiredProductionPublicUrl,
   NEXT_PUBLIC_MAP_EDIT_OVERLAY_BASE_URL: requiredProductionPublicUrl,
   NEXT_PUBLIC_PLATFORM_API_BASE_URL: requiredProductionPublicUrl,
-  GONGZZANG_API_URL: gongzzangApiUrl,
   // The platform's services as the server asks them: in AWS their names inside the VPC, over http.
   FOUNDATION_PLATFORM_LISTING_API_URL: serviceUrl,
   FOUNDATION_PLATFORM_MEMBER_API_URL: serviceUrl,
@@ -152,18 +133,12 @@ const ServerEnvSchema = z.object({
     ? requiredZitadelIdentifier
     : requiredZitadelIdentifier.optional(),
   ZITADEL_REDIRECT_URI: isProduction ? requiredProductionPublicUrl : requiredUrl,
-  // The gongzzang database: sessions, denied tokens, refresh locks and rate windows (lib/session/db.ts).
+  // The gongzzang database: sessions, refresh locks and rate windows (lib/session/db.ts).
   DATABASE_URL: isProduction ? requiredProductionDatabaseUrl : requiredUrl,
   // The most connections the web holds of it: its task's, set from the platform's database budget
   // (database.connection_budget gongzzang_web, infra/aws gongzzang.tf). Required in production; a local run takes 2.
   DB_POOL_MAX: isProduction ? poolSize : poolSize.default(2),
   SESSION_SECRET: requiredSessionSecret,
-  // services/gongzzang-api /internal/auth/event shared secret. A mismatch yields 401
-  // responses and missing audit events. Production must source this from
-  // infrastructure secrets; local development uses the explicit dev default.
-  INTERNAL_AUTH_SECRET: isProduction
-    ? requiredInternalAuthSecret
-    : requiredInternalAuthSecret.default(devInternalAuthSecret),
   // Where customers' mail is received (the platform contract's member_api.inquiry.address), absent until it is: the
   // pages show no way to ask before that (screens/inquiry.tsx).
   INQUIRY_ADDRESS: z.preprocess((value) => value || undefined, z.email().optional()),
@@ -174,7 +149,6 @@ const ServerEnvSchema = z.object({
 
 const parsed = ServerEnvSchema.safeParse({
   ...publicEnv,
-  GONGZZANG_API_URL: process.env.GONGZZANG_API_URL,
   FOUNDATION_PLATFORM_LISTING_API_URL: process.env.FOUNDATION_PLATFORM_LISTING_API_URL,
   FOUNDATION_PLATFORM_MEMBER_API_URL: process.env.FOUNDATION_PLATFORM_MEMBER_API_URL,
   FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER: process.env.FOUNDATION_PLATFORM_MEMBER_SIGN_IN_CALLER,
@@ -188,7 +162,6 @@ const parsed = ServerEnvSchema.safeParse({
   DATABASE_URL: process.env.DATABASE_URL,
   DB_POOL_MAX: process.env.DB_POOL_MAX,
   SESSION_SECRET: process.env.SESSION_SECRET,
-  INTERNAL_AUTH_SECRET: process.env.INTERNAL_AUTH_SECRET,
   GONGZZANG_LOAD_TOKEN: process.env.GONGZZANG_LOAD_TOKEN,
 });
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One member's way through the images a release ships: sign in, list with a photo, staff approve, the public sees it.
-#   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, identity, identity-config, console,
-#                                gongzzang-api and gongzzang-web (scripts/deploy/aws-images-build.py writes it)
+#   e2e/run.sh <images.json>     name -> image reference of runtime, code-location, identity, identity-config, console
+#                                and gongzzang-web (scripts/deploy/aws-images-build.py writes it)
 # Every setting's value comes from the contract AWS runs on. Leaves the stack up when a step fails, for its logs.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"; root="$(dirname "$here")"
@@ -23,7 +23,7 @@ name_image() {
   [[ "$2" != *@* ]] || bash "$root/scripts/ci/docker-pull.sh" "$2"
   docker tag "$2" "e2e-$1:local"
 }
-for name in runtime code-location identity identity-config console gongzzang-api gongzzang-web; do
+for name in runtime code-location identity identity-config console gongzzang-web; do
   reference="$(image "$name")"
   name_image "$name" "$reference"
 done
@@ -103,9 +103,8 @@ for _ in 1 2; do
     --set identity_provisioner_role=identity_provisioner <"$identity/infra/compose/grant-identity-runtime-access.sql"
   sql "$DB_ADMIN" identity <"$identity/infra/compose/finalize-identity.sql"
 
-  sql "$DB_ADMIN" "$GONGZZANG_DB" <<<'CREATE EXTENSION IF NOT EXISTS postgis; GRANT USAGE, CREATE ON SCHEMA public TO gongzzang_migrator;'
-  once gongzzang-migrate
-  sql gongzzang_migrator "$GONGZZANG_DB" --set audit_log_keep_days=1 <"$aws/gongzzang-grants-aws.sql"
+  sql "$DB_ADMIN" "$GONGZZANG_DB" <<<'GRANT USAGE, CREATE ON SCHEMA public TO gongzzang_migrator;'
+  cat "$root/products/gongzzang/apps/web/db/session.sql" "$aws/gongzzang-grants-aws.sql" | sql gongzzang_migrator "$GONGZZANG_DB"
 done
 for database in foundation identity; do sql "$DB_ADMIN" "$database" <"$here/roles.sql"; done
 
@@ -197,7 +196,7 @@ PHOTO_MAX_BYTES="$(uploads max_bytes)"
 PHOTOS_A_DAY="$(uploads per_member_per_day)"
 export PHOTO_MAX_BYTES PHOTOS_A_DAY
 sql "$DB_ADMIN" foundation --set subject="$subject" --set photos_a_day="$PHOTOS_A_DAY" <"$here/seed.sql"
-compose up --detach --wait login identity-api foundation-api console member-api listing-api gongzzang-api gongzzang-web
+compose up --detach --wait login identity-api foundation-api console member-api listing-api gongzzang-web
 while read -r host path; do
   at "$host" "$path" --output /dev/null --retry 30 --retry-delay 2 --retry-all-errors
   echo "up: https://$host$path"

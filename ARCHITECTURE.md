@@ -6,7 +6,7 @@
 ## 영역
 
 ```text
-products/gongzzang/               B2C 제품: 웹과 그 뒤의 API (apps/web, services/gongzzang-api)
+products/gongzzang/               B2C 제품: 웹 (apps/web)
 platforms/foundation-platform/    공공데이터 수집, 레이크하우스, 카탈로그·데이터 API, 지도·by-PNU 서빙
 platforms/identity-platform/      직원·서비스 신원의 인증과 정책 결정 (/identity/v1)
 platforms/intelligence-platform/  문서에서 글자·사실을 뽑는 작업과 AI 노드 설정

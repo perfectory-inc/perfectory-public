@@ -1,7 +1,7 @@
 use super::*;
 
 /// The area list has one home, `tools/areas.contract.json`; this table attaches verification
-/// to it. An area added on one side only, or a dir that differs, fails here. `tooling` is the
+/// to those that are Cargo workspaces. One added on one side only, or a dir that differs, fails here. `tooling` is the
 /// verifier verifying itself, not an area.
 #[test]
 fn areas_match_the_registry() {
@@ -17,6 +17,7 @@ fn areas_match_the_registry() {
             };
             (field("slug"), field("dir"))
         })
+        .filter(|(_, dir)| repo_root().join(dir).join("Cargo.toml").is_file())
         .collect();
     let table: Vec<(String, String)> = AREAS
         .iter()

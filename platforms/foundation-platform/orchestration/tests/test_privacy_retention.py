@@ -17,7 +17,6 @@ MIGRATIONS = sorted((PLATFORM / "migrations").glob("*.sql"))
 MEMBER_ERASURE = PLATFORM / "services/foundation-member-api/src/erasure.rs"
 LISTING_ERASURE = PLATFORM / "services/foundation-listing-api/src/erase.rs"
 PRIVACY_RUN = PLATFORM / "orchestration/foundation_dagster/privacy.py"
-GONGZZANG_STACK = PLATFORM / "infra/aws/gongzzang.tf"
 INQUIRY_STACK = PLATFORM / "infra/aws/inquiries.tf"
 # The first privacy policy draft the console imports and the revisions a release adds to it (staff revise it there; the
 # store is the wording's one source).
@@ -91,8 +90,6 @@ def expiry_of(store, kind, platform):
         run = text(PRIVACY_RUN)
         return ("the erasure run's photo delete"
                 if listing_expiry() == name and "listing_photos(" in run and "delete_photos(" in run else None)
-    if store.startswith("gongzzang."):
-        return "gongzzang stack keep days" if f'contains(kind.stores, "{store}")' in text(GONGZZANG_STACK) else None
     if store == "s3.inquiry_mail":
         inquiries = text(INQUIRY_STACK)
         return ("the inquiry bucket's lifecycle"

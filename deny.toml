@@ -11,7 +11,6 @@
 # licence, advisory and ban checks.
 exclude = [
     "foundation-workspace-hack",
-    "gongzzang-workspace-hack",
     "identity-workspace-hack",
 ]
 all-features = true

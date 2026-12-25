@@ -1,9 +1,8 @@
 import type { NextRequest } from "next/server";
-import { env } from "@/lib/env";
 import { problem } from "@/lib/http/problem";
+import { SERVICE_ORIGIN, sendAs } from "@/lib/platform/server";
 import { SID_COOKIE_NAME } from "@/lib/session/cookie";
 import { signOutEverywhere } from "@/lib/session/everywhere";
-import { createMemberApi } from "@/lib/session/member-api";
 import { getSession } from "@/lib/session/store";
 
 /**
@@ -14,7 +13,7 @@ import { getSession } from "@/lib/session/store";
 export async function POST(req: NextRequest) {
   const sid = req.cookies.get(SID_COOKIE_NAME)?.value;
   const session = sid ? await getSession(sid) : null;
-  if (!session) {
+  if (!sid || !session) {
     return problem({
       type: "auth/no-session",
       title: "로그인이 필요합니다.",
@@ -22,16 +21,11 @@ export async function POST(req: NextRequest) {
     }).toResponse();
   }
 
-  const base = env.FOUNDATION_PLATFORM_MEMBER_API_URL;
-  const answer = await createMemberApi(session)
-    .delete(`${base}/v1/me`, {
-      prefix: "",
-      throwHttpErrors: false,
-      retry: { limit: 1, methods: [] },
-    })
-    .catch(() => null);
+  const answer = await sendAs(sid, session, `${SERVICE_ORIGIN.member}/v1/me`, {
+    method: "DELETE",
+  }).catch(() => null);
   if (answer?.status !== 202) {
-    // 401 은 새 토큰으로도 거절된 것이다(createMemberApi 가 한 번 다시 보냈다): 다시 로그인해야 한다.
+    // 401 은 새 토큰으로도 거절된 것이다(sendAs 가 한 번 다시 보냈다): 다시 로그인해야 한다.
     const status = answer?.status === 401 ? 401 : 502;
     console.error(
       "[auth/withdraw] member API refused the withdrawal: %s",

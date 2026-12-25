@@ -420,7 +420,6 @@ class IdentityOnAws(unittest.TestCase):
         contract = aws_stack.contract()
         checks, web, login = contract["ecs"]["health_checks"], contract["gongzzang_app"]["service"], contract["identity"]["service"]
         self.assertIn(f"/127.0.0.1/{web['web_port']} ", checks["gongzzang-web"][-1])
-        self.assertIn(f"/127.0.0.1/{web['api_port']} ", checks["gongzzang-api"][-1])
         self.assertIn(f"/127.0.0.1/{contract['listing_api']['service']['api_port']} ", checks["listing-api"][-1])
         self.assertEqual(f"http://localhost:{login['login_port']}{login['login_path']}/healthy", checks["login"][-1])
 

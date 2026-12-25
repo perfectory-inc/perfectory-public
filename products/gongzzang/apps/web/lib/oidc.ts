@@ -190,8 +190,7 @@ export async function accessTokenJti(
 
 /**
  * Zitadel 역할 주장 `urn:zitadel:iam:org:project:roles` 는 `{ 역할키: { 조직id: 도메인 } }` 객체다
- * (Zitadel 문서 「Claims」 — Reserved claims). 키 하나를 고르지 않고 모두 돌려준다: 관문은
- * `hasAnyRole` 로 "필요한 역할 중 하나라도 있나"만 묻는다. 순서는 객체 키 순서가 아니라 정렬이다.
+ * (Zitadel 문서 「Claims」 — Reserved claims). 키 하나를 고르지 않고 모두 돌려준다. 순서는 객체 키 순서가 아니라 정렬이다.
  */
 export function grantedRoles(claims: Record<string, unknown>): string[] {
   const roleClaim = claims["urn:zitadel:iam:org:project:roles"];
