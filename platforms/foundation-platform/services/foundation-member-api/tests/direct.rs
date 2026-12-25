@@ -492,19 +492,18 @@ async fn an_agent_is_given_no_more_numbers_in_a_day_than_a_person_calls() -> Tes
         direct.consent(&direct.seller, "third-party-now", true).await?;
         assert_eq!(direct.number(&direct.agent, request_id, direct.listing_id).await?.0, 200);
 
-        // As many others' listings, each of its own owner.
+        // As many others' listings, each of its own owner, who has no organization.
         sqlx::query(
-            "WITH others AS (SELECT gen_random_uuid() AS listing_id, gen_random_uuid() AS owner FROM generate_series(1, $3)), \
-             kept AS (INSERT INTO listing.listing_version (listing_id, version, publication, revision, organization_id, \
-                     organization_kind, owner_member_id, contract, body, updated_at, recorded_at) \
-                 SELECT listing_id, 1, 'published', 'none', $1, 'business', owner, 'synthetic', '{}', now(), now() FROM others), \
-             out AS (INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, organization_id, \
-                     organization_kind, owner_member_id, filterable, body, updated_at) \
-                 SELECT listing_id, 1, 'published', 'none', 1, $1, 'business', owner, '{}', '{}', now() FROM others) \
+            "WITH others AS (SELECT gen_random_uuid() AS listing_id, gen_random_uuid() AS owner FROM generate_series(1, $2)), \
+             kept AS (INSERT INTO listing.listing_version (listing_id, version, publication, revision, \
+                     owner_member_id, contract, body, updated_at, recorded_at) \
+                 SELECT listing_id, 1, 'published', 'none', owner, 'synthetic', '{}', now(), now() FROM others), \
+             out AS (INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, \
+                     owner_member_id, filterable, body, updated_at) \
+                 SELECT listing_id, 1, 'published', 'none', 1, owner, '{}', '{}', now() FROM others) \
              INSERT INTO member.seller_look (staff_id, looked_on, request_id, listing_id) \
-             SELECT staff_id, (now() AT TIME ZONE 'Asia/Seoul')::date, $2, listing_id FROM others CROSS JOIN unnest(ARRAY['agent-1', 'agent-2']) AS staff (staff_id)",
+             SELECT staff_id, (now() AT TIME ZONE 'Asia/Seoul')::date, $1, listing_id FROM others CROSS JOIN unnest(ARRAY['agent-1', 'agent-2']) AS staff (staff_id)",
         )
-        .bind(direct.firm)
         .bind(request_id)
         .bind(i32::try_from(SELLERS_A_DAY)? - 1)
         .execute(store)
