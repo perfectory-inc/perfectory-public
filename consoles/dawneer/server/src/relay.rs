@@ -300,10 +300,11 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
 ];
 
 /// The identity routes: the browser asks `/api/identity/<path>` and only these are relayed to
-/// `<identity>/identity/v1/<path>`: what the person may do themselves, and the staff's accounts and roles, which an
-/// administrator alone reads and changes. The identity API checks who asks.
+/// `<identity>/identity/v1/<path>`: what the person may do themselves, the names of the staff, and the staff's accounts
+/// and roles, which an administrator alone reads and changes. The identity API checks who asks.
 const IDENTITY_ROUTES: &[(Method, &[Segment])] = &[
     (Method::POST, &[Literal("policy"), Literal("decisions")]),
+    (Method::GET, &[Literal("staff-names")]),
     (Method::GET, &[Literal("staff-accounts")]),
     (Method::POST, &[Literal("staff-accounts")]),
     (
@@ -619,6 +620,7 @@ mod tests {
     #[test]
     fn an_administrator_reads_and_changes_staff_accounts_and_nothing_else() {
         assert!(identity_allowed(&Method::POST, "policy/decisions"));
+        assert!(identity_allowed(&Method::GET, "staff-names"));
         assert!(identity_allowed(&Method::GET, "staff-accounts"));
         assert!(identity_allowed(&Method::POST, "staff-accounts"));
         assert!(identity_allowed(&Method::PUT, "staff-accounts/123/roles"));

@@ -7,7 +7,6 @@ import { type ReactNode, useRef, useState } from "react";
 import { ApiError, type DawneerClient, type DecisionRequest, type ReviewItem, type StewardDecision } from "../api/client";
 import type { components } from "../api/foundation";
 import { ConfirmAction } from "../components/ConfirmAction";
-import { shortId } from "../lib/documents";
 import {
   codeTableDay,
   evidenceLabel,
@@ -30,6 +29,7 @@ import {
   waitsFor,
 } from "../lib/labels";
 import { type NameOf, useRegionNames } from "../lib/regions";
+import { useStaffNames } from "../lib/staffNames";
 import { Failed } from "../parts/Failed";
 
 type Outcome = components["schemas"]["LineageDecisionOutcome"];
@@ -218,6 +218,7 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
           <Card>
             <CardTitle>지난 결정</CardTitle>
             <DecisionTrail
+              client={client}
               item={data}
               me={me}
               onRule={(decision, verdict) =>
@@ -443,14 +444,20 @@ export function LegalDongPanel({ item, decide }: { item: ReviewItem; decide: Dec
 
 /** Every decision on the item, newest first: what, which code, why, who and when; one that waits is ruled on here. */
 export function DecisionTrail({
+  client,
   item,
   me,
   onRule,
 }: {
+  client: DawneerClient;
   item: ReviewItem;
   me: string;
   onRule: (decision: StewardDecision, verdict: "approved" | "rejected") => Promise<void>;
 }) {
+  const staffName = useStaffNames(
+    client,
+    item.decisions.map((one) => one.decided_by),
+  );
   if (item.decisions.length === 0)
     return (
       <Text as="p" typography="body-small" color="tertiary">
@@ -459,7 +466,7 @@ export function DecisionTrail({
     );
   const said = (one: StewardDecision) =>
     [outcomeLabels(item)[one.outcome], one.candidate_code && formatCode(item.kind, one.candidate_code)].filter(Boolean).join(": ");
-  const who = (one: StewardDecision) => (one.decided_by === me ? "나" : `직원 ${shortId(one.decided_by)}`);
+  const who = (one: StewardDecision) => (one.decided_by === me ? "나" : staffName(one.decided_by));
   return (
     <Stack as="ul" gap="16">
       {item.decisions.map((one) => {

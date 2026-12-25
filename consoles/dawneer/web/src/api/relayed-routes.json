@@ -234,6 +234,11 @@
 		{
 			"method": "GET",
 			"api": "identity",
+			"path": "staff-names"
+		},
+		{
+			"method": "GET",
+			"api": "identity",
 			"path": "staff-accounts"
 		},
 		{

@@ -75,6 +75,7 @@ const CALLS: Record<string, (client: DawneerClient) => Promise<unknown>> = {
 	recordDealStep: (c) => c.recordDealStep(ID, 1, { kind: "memo" }, "x"),
 	regions: (c) => c.regions(["9999900000"]),
 	mayDo: (c) => c.mayDo("foundation.lineage", "review"),
+	staffNames: (c) => c.staffNames([ACCOUNT]),
 	staffAccounts: (c) => c.staffAccounts(),
 	inviteStaff: (c) => c.inviteStaff({} as never),
 	setStaffRoles: (c) => c.setStaffRoles(ACCOUNT, {} as never),
