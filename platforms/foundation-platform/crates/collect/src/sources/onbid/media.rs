@@ -8,11 +8,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use anyhow::{ensure, Context as _};
 use foundation_shared_kernel::ObjectKeyPrefix;
 use futures_util::StreamExt as _;
-use reqwest::{redirect::Policy, Url};
+use reqwest::Url;
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
 use crate::{
+    http::files_client,
     media_store::{spool_response, store_spooled_shown, MediaStore, Stored, StoredMedia},
     spec::{MediaRules, Spec},
 };
@@ -70,6 +71,11 @@ impl OriginalRule {
 }
 
 impl Contract {
+    /// Where the media store keeps its files.
+    pub fn prefix(&self) -> anyhow::Result<ObjectKeyPrefix> {
+        ObjectKeyPrefix::parse(&self.object_prefix).context("media.object_prefix")
+    }
+
     /// Whether every file `item`, a landed answer's row, names is stored. A thumbnail without an original is not: the
     /// provider has none, or it did not come.
     pub fn all_stored(&self, item: &JsonValue) -> bool {
@@ -114,32 +120,12 @@ pub struct Media {
     client: reqwest::Client,
 }
 
-/// A client that a redirect cannot send off the provider's host either.
-pub(super) fn client(user_agent: &str, rules: &MediaRules) -> anyhow::Result<reqwest::Client> {
-    let host = rules.host.clone();
-    let redirects = Policy::custom(move |hop| {
-        let stays = hop.url().host_str() == Some(host.as_str());
-        if stays && hop.previous().len() <= 3 {
-            hop.follow()
-        } else {
-            hop.stop()
-        }
-    });
-    reqwest::Client::builder()
-        .user_agent(user_agent)
-        .timeout(std::time::Duration::from_secs(rules.timeout_seconds))
-        .redirect(redirects)
-        .build()
-        .context("failed to build the media client")
-}
-
 impl Media {
     pub fn of(spec: &Spec, contract: Contract) -> anyhow::Result<Self> {
         let rules = spec.media.clone().context("source.yaml says no media")?;
         Ok(Self {
-            client: client(&spec.user_agent, &rules)?,
-            prefix: ObjectKeyPrefix::parse(&contract.object_prefix)
-                .context("media.object_prefix")?,
+            client: files_client(&spec.user_agent, &rules)?,
+            prefix: contract.prefix()?,
             fields: contract.fields,
             rules,
         })

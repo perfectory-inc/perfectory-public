@@ -1,0 +1,22 @@
+# 한국산업단지공단 누리집의 임대/분양 게시판: 공단이 직접 하는 단지의 공고는 산업입지정보시스템의 분양공고에 없다. 고친 글이 앞으로
+# 나오지 않으므로 날마다 목록을 끝까지 본다. 목록 쪽은 조회수가 늘 바뀌어 두지 않는다: 글이 그 값을 모두 싣는다.
+provider: kicox.or.kr
+base_url: https://www.kicox.or.kr
+user_agent: "foundation-platform-industrial-land-sale-notice/1.0 (+https://github.com/perfectory)"
+request_timeout_seconds: 120
+media:
+  host: www.kicox.or.kr
+  timeout_seconds: 600
+  max_file_bytes: 2147483648
+datasets:
+  industrial_land_sale_notice_detail:
+    name_ko: 한국산업단지공단 임대/분양 게시판 글·첨부
+    institution_ko: 한국산업단지공단
+    mode:
+      posts:
+        operation: detail
+        list: /boardList/1003
+        page_rows: 10
+        post: /boardDetail/1003
+        changed_by: [title, registered_on, has_attachment]
+        walked: whole

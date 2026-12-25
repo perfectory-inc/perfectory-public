@@ -10,10 +10,11 @@ use std::time::Duration;
 use anyhow::{bail, ensure, Context as _};
 use async_trait::async_trait;
 use chrono::{NaiveDate, Utc};
-use scraper::{Html, Selector};
+use scraper::Html;
 use serde_json::{json, Value as JsonValue};
 
 use crate::{
+    html::selector,
     http::{Answer, Http},
     mode::{
         files::{Current, Earlier, Edition, Shelf},
@@ -208,10 +209,6 @@ fn is_edition_key(key: &str) -> bool {
         && key
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, ':' | '-' | '_'))
-}
-
-fn selector(text: &str) -> anyhow::Result<Selector> {
-    Selector::parse(text).map_err(|error| anyhow::anyhow!("selector {text:?}: {error:?}"))
 }
 
 /// One 표준데이터.
