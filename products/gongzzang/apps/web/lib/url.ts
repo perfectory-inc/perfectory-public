@@ -27,5 +27,7 @@ export function sanitizeReturnTo(value: string | null | undefined): string {
     return ROUTES.profile;
   }
   if (parsed.origin !== RETURN_TO_BASE) return ROUTES.profile;
+  // "." 과 ".." 을 풀면 앞의 글자 검사를 지난 값도 "//" 로 시작할 수 있다.
+  if (parsed.pathname.startsWith("//")) return ROUTES.profile;
   return `${parsed.pathname}${parsed.search}${parsed.hash}`;
 }

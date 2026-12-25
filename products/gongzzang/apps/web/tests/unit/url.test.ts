@@ -23,6 +23,16 @@ describe("sanitizeReturnTo", () => {
       expect(sanitizeReturnTo(`/${control}/evil.com/path?x=1`)).toBe("/profile");
     }
   });
+  it("blocks dot segments that resolve into protocol-relative", () => {
+    for (const value of [
+      "/.//evil.com",
+      "/x/..//evil.com",
+      "/%2e//evil.com",
+      "/%2E%2e//evil.com/path?x=1",
+    ])
+      expect(sanitizeReturnTo(value)).toBe("/profile");
+    expect(sanitizeReturnTo("/listings//1")).toBe("/listings//1");
+  });
   it("returns the parsed same-origin path, without the characters a parser drops", () => {
     expect(sanitizeReturnTo("/listings\t/1?page=2#top")).toBe("/listings/1?page=2#top");
     expect(sanitizeReturnTo("/a/../profile")).toBe("/profile");
