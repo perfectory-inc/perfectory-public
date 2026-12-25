@@ -41,6 +41,9 @@ GRANT SELECT ON TABLE listing.rejection_reason TO foundation_listing;
 -- A member's report of a listing and a reviewer's one decision on it, appended and never rewritten (x-listing.report).
 GRANT SELECT, INSERT ON TABLE listing.listing_report, listing.listing_report_decision TO foundation_listing;
 GRANT SELECT ON TABLE listing.posting_restriction TO foundation_listing;
+-- The contract under which the platform's brokerage sells an owner's listing, only added to, and what is read of it.
+GRANT SELECT, INSERT ON TABLE listing.entrustment TO foundation_listing;
+GRANT SELECT ON TABLE listing.entrusted, listing.contract_over, listing.entrusted_by TO foundation_listing;
 -- Who a caller is and whether they may act, whose place an office or a business is, and which of those are open: asked
 -- at each request, by id. No name, contact or registration number.
 GRANT USAGE ON SCHEMA member TO foundation_listing;
@@ -51,6 +54,8 @@ GRANT SELECT (organization_id) ON TABLE member.organization_open TO foundation_l
 GRANT SELECT (organization_id, standing) ON TABLE member.organization_standing TO foundation_listing;
 -- Whom a listing was sent to for their request, or whose brokerage may send it.
 GRANT SELECT (member_id, listing_id) ON TABLE member.shown_listing TO foundation_listing;
+-- Which request has the brokerage sell a listing now.
+GRANT SELECT ON TABLE member.may_entrust TO foundation_listing;
 -- The photo uploads a member asked for, counted over a day (x-listing.photo_upload).
 GRANT SELECT, INSERT ON TABLE listing.photo_upload TO foundation_listing;
 -- Its events were the catalog's outbox's until the listing service had its own: what it held there goes.
@@ -115,12 +120,12 @@ GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
 -- Whose a listing is, what a review said of it, what a decision on a report did, what may be sent to a member who asked for
 -- help buying, whom a member may write to about one, what a conversation says of one, whose number an agent may be given for one, and
--- which its owner takes no brokerage for, who has been in charge of one, and who may have one sold: ten views the listing
--- schema makes for it, and no listing itself.
+-- which its owner takes no brokerage for, who has been in charge of one, who may have one sold, and which the brokerage has,
+-- until when, and has no more: twelve views the listing schema makes for it, and no listing itself.
 GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase;
 GRANT SELECT ON TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer,
     listing.contactable, listing.spoken_of, listing.seller_to_call, listing.direct_only,
-    listing.put_in_charge, listing.to_entrust TO foundation_member;
+    listing.put_in_charge, listing.to_entrust, listing.entrusted, listing.entrust_news TO foundation_member;
 GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member;
 GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase;
 -- Its read audit: one event per answer that returns a person's values, written to its own
@@ -202,6 +207,7 @@ GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_eraser;
 GRANT USAGE ON SCHEMA member TO foundation_listing_eraser;
 GRANT SELECT (member_id) ON TABLE member.acting_member TO foundation_listing_eraser;
 GRANT SELECT (organization_id) ON TABLE member.organization_open TO foundation_listing_eraser;
+GRANT SELECT ON TABLE listing.contract_over TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION listing.photos_past_retention(integer), listing.listings_past_retention(integer),
     listing.listing_reports_past_retention(integer), listing.photo_uploads_ended(uuid[]) TO foundation_listing_eraser;
 GRANT EXECUTE ON FUNCTION
@@ -209,13 +215,16 @@ GRANT EXECUTE ON FUNCTION
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)
     TO foundation_listing_eraser;
 
--- The daily standing run's listing side: wind-up ends the listings of an office or business that is over, with a version and
--- one audit event of source standing (listing.wind_up); the version's trigger holds it to that.
+-- The daily standing run's listing side: wind-up gives the listings whose contract with the brokerage is over back to who
+-- answers for them, and ends those of an office or business that is over, with a version and one audit event of source
+-- standing each (listing.release, listing.wind_up); the version's trigger holds it to that.
 GRANT USAGE ON SCHEMA listing TO foundation_listing_holder;
 GRANT SELECT, INSERT ON TABLE listing.listing_version TO foundation_listing_holder;
 GRANT SELECT, UPDATE ON TABLE listing.listing TO foundation_listing_holder;
 GRANT USAGE ON SCHEMA member TO foundation_listing_holder;
 GRANT SELECT ON TABLE member.organization_ending TO foundation_listing_holder;
+GRANT SELECT (organization_id, member_id, role, joined_at) ON TABLE member.membership_current TO foundation_listing_holder;
+GRANT SELECT ON TABLE listing.entrusted, listing.contract_over TO foundation_listing_holder;
 GRANT EXECUTE ON FUNCTION
     listing.audit(uuid, timestamptz, text, text, text, text, text, uuid, text, text, boolean,
                  text, text, text, jsonb, jsonb, text, text, text, text, text, uuid)

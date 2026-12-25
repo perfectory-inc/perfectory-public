@@ -7,7 +7,8 @@ roster no longer bears out (the office left out of two loads in a row, or 폐업
 business the National Tax Service says closed, and keeps each business's standing when it changed, so a suspended
 (휴업, an office's 업무정지 too) office or business keeps its members and lists nothing new (the listing service asks the membership answer). The old Gongzzang's
 imported memberships are checked with the rest. Then the listing API's `wind-up` (as the listing hold role,
-database.foundation listing_holder_secret) ends the listings of an office or business closed for good, or with no one in
+database.foundation listing_holder_secret) gives the listings whose contract with the platform's brokerage is over back to
+their owners, and ends the listings of an office or business closed for good, or with no one in
 it for longer than one who left may come back (after_leave_days, config/privacy-retention.contract.json); one that only
 stopped writes nothing, its listings are not shown while it is stopped. A failed run tells Slack and the next day's
 run asks again.
@@ -62,7 +63,8 @@ def one_line(command, env, run):
 
 
 def wind_up(listing_url, run=subprocess.run):
-    """The listing API's `wind-up`: how many listings of the offices and businesses that are over it ended."""
+    """The listing API's `wind-up`: how many listings went back to their owners, and how many of the offices and businesses
+    that are over it ended."""
     days = str(privacy.retention()["after_leave_days"])
     return one_line([privacy.LISTING_API, "wind-up", "--after-leave-days", days], {collect_lane.env_name("LISTING_HOLD_DATABASE_URL"): listing_url}, run)
 
@@ -97,7 +99,8 @@ def definitions(platform=None):
         member_url = collect_lane.database_url(secrets, platform, "member")
         counts = check_standing(member_url, service_key(secrets, platform))
         listing_url = collect_lane.database_url(secrets, platform, "listing_holder")
-        done = {**counts, "listings_closed": wind_up(listing_url)["closed"]}
+        listings = wind_up(listing_url)
+        done = {**counts, "listings_released": listings["released"], "listings_closed": listings["closed"]}
         # The run's counts in its log too, where prod-check reads them.
         context.log.info(f"member standing: {json.dumps(done)}")
         return MaterializeResult(metadata=done)

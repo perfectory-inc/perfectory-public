@@ -105,6 +105,16 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
         Method::GET,
         &[Literal("places"), Uuid, Literal("building-sites")],
     ),
+    // An owner's listing passed to the brokerage under the contract they signed, and given back.
+    (
+        Method::POST,
+        &[
+            Literal("staff"),
+            Literal("listings"),
+            Uuid,
+            OneOf(&["entrust", "release"]),
+        ],
+    ),
 ];
 
 /// The member service's terms: the browser asks `/api/member/<path>` and only these are relayed to
@@ -253,6 +263,11 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
                 "seller-conversation",
             ]),
         ],
+    ),
+    // The listings the brokerage has under a contract.
+    (
+        Method::GET,
+        &[Literal("staff"), Literal("listings-under-contract")],
     ),
     // What members write to the brokerage: the list, one and its messages, an answer, and that they were read.
     (Method::GET, &[Literal("staff"), Literal("conversations")]),
@@ -419,7 +434,7 @@ mod tests {
     }
 
     #[test]
-    fn a_reviewer_reads_what_waits_and_decides_a_case_and_nothing_else() {
+    fn staff_review_a_listing_and_sell_an_owners_and_nothing_else() {
         let case = format!("staff/cases/listing/{ID}");
         for (method, path) in [
             (Method::GET, "staff/listings"),
@@ -427,6 +442,8 @@ mod tests {
             (Method::GET, &case),
             (Method::POST, &case),
             (Method::GET, &format!("places/{ID}/building-sites")),
+            (Method::POST, &format!("staff/listings/{ID}/entrust")),
+            (Method::POST, &format!("staff/listings/{ID}/release")),
         ] {
             assert!(listing_allowed(&method, path), "{method} {path}");
         }

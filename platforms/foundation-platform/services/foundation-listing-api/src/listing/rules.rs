@@ -14,6 +14,8 @@ pub enum By {
     Lister,
     /// A reviewer.
     Reviewer,
+    /// The platform brokerage's agent, who has the owner's contract.
+    Agent,
     /// Our own program.
     Program,
 }
@@ -83,7 +85,7 @@ pub fn step(
     let to =
         next(publication, revision, way, step).ok_or(Refusal::NoSuchStep(publication, revision))?;
     let goes_out = match step {
-        Step::Submit | Step::Publish | Step::Approve => true,
+        Step::Submit | Step::Publish | Step::Approve | Step::Entrust => true,
         // What is written is out at once, or waits for its review.
         Step::Edit { .. } => {
             publication == Publication::Published
@@ -95,7 +97,8 @@ pub fn step(
         | Step::Close(_)
         | Step::TakeDown
         | Step::Erase
-        | Step::WindUp => false,
+        | Step::WindUp
+        | Step::Release { .. } => false,
     };
     if goes_out {
         may_be_public(facts)?;
@@ -111,6 +114,8 @@ const fn theirs(by: By, step: Step) -> bool {
         Step::Approve | Step::Reject | Step::TakeDown => matches!(by, By::Reviewer),
         Step::Close(_) => matches!(by, By::Lister | By::Reviewer),
         Step::Erase | Step::WindUp => matches!(by, By::Program),
+        Step::Entrust => matches!(by, By::Agent),
+        Step::Release { .. } => matches!(by, By::Agent | By::Program),
     }
 }
 
@@ -127,7 +132,7 @@ mod tests {
         lister_suspended: false,
         restricted_until: None,
     };
-    const STEPS: [Step; 13] = [
+    const STEPS: [Step; 16] = [
         Step::Edit {
             reviewed_fields: false,
         },
@@ -145,6 +150,13 @@ mod tests {
         Step::TakeDown,
         Step::Erase,
         Step::WindUp,
+        Step::Entrust,
+        Step::Release {
+            reviewed_fields: false,
+        },
+        Step::Release {
+            reviewed_fields: true,
+        },
     ];
     const PUBLICATIONS: [Publication; 4] = [
         Publication::Unpublished,
@@ -181,6 +193,7 @@ mod tests {
         match step {
             Step::Approve | Step::Reject | Step::TakeDown => By::Reviewer,
             Step::Erase | Step::WindUp => By::Program,
+            Step::Entrust | Step::Release { .. } => By::Agent,
             _ => By::Lister,
         }
     }
@@ -203,7 +216,13 @@ mod tests {
                             let out = to == (Publication::Published, Revision::None)
                                 && step != Step::Discard;
                             let to_review = to.1 == Revision::InReview;
-                            let expected = if out || to_review { Err(refused) } else { open };
+                            // One given back was out already, or waits for its review.
+                            let asked = match step {
+                                Step::Entrust => true,
+                                Step::Release { .. } => false,
+                                _ => out || to_review,
+                            };
+                            let expected = if asked { Err(refused) } else { open };
                             assert_eq!(kept, expected, "{step:?} of {from:?} {way:?}");
                         }
                     }
@@ -248,6 +267,10 @@ mod tests {
             Step::TakeDown,
             Step::Erase,
             Step::WindUp,
+            Step::Entrust,
+            Step::Release {
+                reviewed_fields: false,
+            },
         ] {
             assert_eq!(
                 super::step(review, Way::Direct, By::Lister, step, &OPEN),

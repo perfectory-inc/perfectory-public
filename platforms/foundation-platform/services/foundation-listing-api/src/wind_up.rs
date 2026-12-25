@@ -1,8 +1,13 @@
-//! The daily standing run's step for the listing store: the listings of an office or business that is over end.
+//! The daily standing run's step for the listing store: a listing whose contract with the platform's brokerage is over goes
+//! back to its owner, and the listings of an office or business that is over end.
 //!
-//! It is over when it closed for good, or when no one has been in it for the days one who left may come back. One that
-//! only stopped, or that its last member left yesterday, writes nothing: whether its listings are out is read each time
-//! (`visible`). With the end start the days its papers are kept for. The run is one the trigger lets write nothing else,
+//! First they go back (`entrust`): the day after the contract's last, or when the brokerage itself is over, whose closing
+//! ends nothing an owner has it sell. One the brokerage listed for an owner who never did ends with its contract. A day
+//! without the run shows none of them meanwhile (`visible`), and the next day's gives them back.
+//!
+//! An office or business is over when it closed for good, or when no one has been in it for the days one who left may
+//! come back. One that only stopped, or that its last member left yesterday, writes nothing: whether its listings are out
+//! is read each time (`visible`). With the end start the days its papers are kept for. The run is one the trigger lets write nothing else,
 //! and a second run changes nothing.
 
 use anyhow::Context as _;
@@ -13,6 +18,7 @@ use uuid::Uuid;
 
 use crate::{
     audit::Actor,
+    entrust::released_by_program,
     fields::Contract,
     listing::{state::Step, write::ended_by_program},
 };
@@ -33,12 +39,15 @@ pub struct WindUpSettings {
 /// What a run did: the run prints it as one JSON line.
 #[derive(Debug, Default, Eq, PartialEq, Serialize)]
 pub struct WoundUp {
+    /// The listings whose contract with the brokerage it ended: given back to their owners, or over.
+    pub released: usize,
     /// The listings it ended.
     pub closed: usize,
 }
 
-/// Ends every listing of an office or business the member service holds closed for good, or empty for longer than
-/// `after_leave_days`.
+/// Gives back the listings whose contract is over, then ends every listing of an office or business that is.
+///
+/// That is one the member service holds closed for good, or empty for longer than `after_leave_days`.
 ///
 /// # Errors
 /// The store refuses a read or a write.
@@ -47,6 +56,23 @@ pub async fn wind_up(
     contract: &Contract,
     after_leave_days: u16,
 ) -> anyhow::Result<WoundUp> {
+    let mut done = WoundUp::default();
+    let over: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT e.listing_id FROM listing.entrusted e JOIN listing.listing l USING (listing_id) \
+           LEFT JOIN member.organization_ending o ON o.organization_id = e.organization_id \
+          WHERE l.publication = 'published' \
+            AND (EXISTS (SELECT FROM listing.contract_over c WHERE c.listing_id = e.listing_id) \
+                 OR (e.from_version IS NOT NULL AND (o.closed OR o.empty_since < now() - make_interval(days => $1)))) \
+          ORDER BY e.listing_id",
+    )
+    .bind(i32::from(after_leave_days))
+    .fetch_all(pool)
+    .await?;
+    for listing_id in over {
+        if released_by_program(pool, contract, listing_id).await? {
+            done.released += 1;
+        }
+    }
     let listings: Vec<Uuid> = sqlx::query_scalar(
         "SELECT l.listing_id FROM listing.listing l JOIN member.organization_ending e USING (organization_id) \
          WHERE (e.closed OR e.empty_since < now() - make_interval(days => $1)) \
@@ -55,7 +81,6 @@ pub async fn wind_up(
     .bind(i32::from(after_leave_days))
     .fetch_all(pool)
     .await?;
-    let mut done = WoundUp::default();
     for listing_id in listings {
         if ended_by_program(
             pool,

@@ -39,6 +39,8 @@ pub struct Contract {
     pub report: Reporting,
     /// The role keys a reviewer's token holds one of.
     pub reviewers: BTreeSet<String>,
+    /// The role keys the platform brokerage's agent holds one of.
+    pub deal_agents: BTreeSet<String>,
     validator: jsonschema::Validator,
     /// The service's own fields: what a member sends of them is left out.
     set_by_service: BTreeSet<String>,
@@ -99,6 +101,8 @@ impl Contract {
                 .map_err(|error| {
                     anyhow!("config/listing.contract.json is not a schema: {error}")
                 })?,
+            deal_agents: serde_json::from_value(declared["deal_agents"].clone())
+                .with_context(|| read("deal_agents"))?,
             set_by_service,
             filterable,
             review_again_on,

@@ -4,6 +4,7 @@
   "$id": "https://api.perfectory.io/schemas/listing.v1.json",
   "x-listing": {
     "reviewers": ["Operator", "Admin"],
+    "deal_agents": ["DealAgent"],
     "review_again_on": ["scope", "excluded_place_ids/*", "parcels/*/pnu", "spaces/*/pnu", "spaces/*/building_register_key", "spaces/*/unit_id", "spaces/*/name", "spaces/*/floors", "spaces/*/area_m2"],
     "review_again_on_reason": "What a reviewer checked when they let a direct listing out: where the property is and how much of it is offered, against the 등기부 they read for it. An edit of a published direct listing that changes any of these (a field, or these fields of each line of a list, a line compared whole and the lines in no order) waits for a review, the published version staying out, and loses real_ownership_verified; any other edit (price, description, photos) is out at once and keeps it. The first answer to `scope` on a listing that never said is no change of it, nor are the buildings it then names where it had left one unnamed; anything else changed with it is. An office's listing has no review: its edits are out at once.",
     "computed": {

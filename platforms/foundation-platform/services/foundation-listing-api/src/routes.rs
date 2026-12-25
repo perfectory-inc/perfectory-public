@@ -17,7 +17,7 @@ use serde_json::Value;
 use service_shell::{routes, Api, Behind, GuestOrMember, Identities, Limits, Member, Staff};
 
 use crate::{
-    activity, charge,
+    activity, charge, entrust,
     fields::{schema, Contract},
     list,
     listing::{view, write},
@@ -39,6 +39,7 @@ impl<D> FromRef<Behind<D, Self>> for AppState {
 /// Every route of the service.
 fn api(contract: &Contract) -> Api<AppState> {
     let reviewer = Staff::any_of(contract.reviewers.iter().cloned());
+    let agent = Staff::any_of(contract.deal_agents.iter().cloned());
     Api::new()
         // Anyone, and a member what is theirs.
         .route(GuestOrMember, routes!(list::list))
@@ -64,6 +65,9 @@ fn api(contract: &Contract) -> Api<AppState> {
         .route(reviewer.clone(), routes!(review::waiting_listings))
         .route(reviewer.clone(), routes!(review::waiting_reports))
         .route_within(ASKS_OTHERS, reviewer, routes!(review::case, review::decide))
+        // The platform brokerage's agents.
+        .route(agent.clone(), routes!(entrust::entrust))
+        .route(agent, routes!(entrust::release))
 }
 
 /// The service, its callers known by `identities`.
