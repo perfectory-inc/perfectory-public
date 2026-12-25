@@ -101,21 +101,35 @@ jobs:
         uses: actions/setup-node@48b55a011bda9f5d6aeb4c2d9c7362e8dae4041e # v6.4.0
         with:
           node-version: "24.24.0"
-      - name: Verify generated Catalog OpenAPI artifact
-        shell: bash
-        working-directory: platforms/foundation-platform
-        run: |
-          selected=0
-          python3 ../../scripts/ci/change_scope.py crates --workspace platforms/foundation-platform \
-            --includes foundation-api || selected=$?
-          if [ "$selected" -eq 3 ]; then
-            exit 0
-          fi
-          [ "$selected" -eq 0 ] || exit "$selected"
-          cargo run --locked --quiet -p foundation-api --bin export-catalog-openapi -- /tmp/catalog.v1.json
-          cmp generated/openapi/catalog.v1.json /tmp/catalog.v1.json
       - name: Verify (fmt, clippy, test)
         run: cargo xtask verify foundation --part cargo --affected
+      # A crate's test compares its committed API document with the one its code makes. The tests have built the program
+      # that writes it, so a red run hands over the new document and no laptop has to build it.
+      - &api-documents
+        name: Write the API documents this code makes
+        if: ${{ failure() }}
+        working-directory: .
+        run: |
+          for writer in platforms/*/target/debug/export-*-openapi; do
+            [ -x "$writer" ] || continue
+            document="$(basename "$writer" -openapi)"
+            "$writer" "${writer%/target/*}/generated/openapi/${document#export-}.v1.json"
+          done
+          git add --intent-to-add -- '*/generated/openapi/*.json'
+          changed="$(git diff --name-only -- '*/generated/openapi/*.json')"
+          [ -n "$changed" ] || exit 0
+          mkdir -p "$RUNNER_TEMP/api-documents"
+          xargs cp --parents -t "$RUNNER_TEMP/api-documents" <<<"$changed"
+          echo "::notice title=New API documents::At the repository root: gh run download $GITHUB_RUN_ID -n api-documents-$GITHUB_JOB -D target/api-$GITHUB_RUN_ID && cp -r target/api-$GITHUB_RUN_ID/platforms ."
+      - &api-documents-upload
+        name: Upload the API documents this code makes
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: api-documents-${{ github.job }}
+          path: ${{ runner.temp }}/api-documents
+          if-no-files-found: ignore
+          retention-days: 7
       # sccache's shutdown waits for the writes still in flight and prints the hits (v0.18.0 src/server.rs).
       - name: Write the last objects and show the hits
         if: ${{ !cancelled() }}
@@ -578,10 +592,8 @@ jobs:
       - name: Verify (fmt, clippy, test)
         run: cargo xtask verify identity --affected
         working-directory: .
-      - name: Verify the OpenAPI contract
-        run: |
-          cargo run --locked --quiet -p identity-api --bin export-openapi -- /tmp/identity.v1.json
-          diff -u generated/openapi/identity.v1.json /tmp/identity.v1.json
+      - *api-documents
+      - *api-documents-upload
       - *cargo-deny
       - name: cargo-deny
         run: cargo xtask ci cargo-deny platforms/identity-platform --locked

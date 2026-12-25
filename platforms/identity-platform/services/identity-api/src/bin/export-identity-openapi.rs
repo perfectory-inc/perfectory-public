@@ -4,9 +4,9 @@ use std::path::PathBuf;
 
 use clap::Parser as _;
 
-/// `export-openapi <output>`.
+/// `export-identity-openapi <output>`.
 #[derive(clap::Parser)]
-#[command(name = "export-openapi")]
+#[command(name = "export-identity-openapi")]
 struct Cli {
     /// Where the document is written.
     output: PathBuf,
