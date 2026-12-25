@@ -285,4 +285,11 @@ describe("중개 맡기기", () => {
       ]),
     );
   });
+
+  it("맡긴 매물에 고치던 것이 있으면 무엇을 해야 담당자가 맡는지 말해요", async () => {
+    deals = [detailOf({ side: "sell", listing_id: "one", contract: null })];
+    mine = [held({}, { publication: "published", revision: "draft" })];
+    see(<Deal id="d-1" />);
+    expect(await screen.findByText(T.deal.mine.left.draft)).toBeTruthy();
+  });
 });

@@ -132,6 +132,7 @@ function Open({
         <Mine
           of={sold}
           contract={request.contract}
+          live={live}
           onOpen={() => listing_id && go(ROUTES.me.listing(listing_id))}
         />
       )}
@@ -355,14 +356,16 @@ function Again({
   );
 }
 
-/** 맡긴 내 매물과 중개 계약의 기간. */
+/** 맡긴 내 매물과 중개 계약의 기간. 고치던 것이 남아 담당자가 아직 맡을 수 없으면 무엇을 하면 되는지 말해요. */
 function Mine({
   of: held,
   contract,
+  live,
   onOpen,
 }: {
   readonly of: MyListing | undefined;
   readonly contract: DealRequest["contract"];
+  readonly live: boolean;
   readonly onOpen: () => void;
 }) {
   const t = useTranslations("deals.deal.mine");
@@ -371,8 +374,14 @@ function Mine({
   const priceOf = useListingPrice();
   const what =
     held && shortName({ address: held.address, category: held.listing.category ?? null });
+  const left = live && !contract && held ? held.state.revision : "none";
   return (
     <PanelSection title={t("title")}>
+      {left !== "none" && (
+        <Alert color="yellow" icon="bell">
+          {t(`left.${left}`)}
+        </Alert>
+      )}
       {held && what !== undefined && (
         <PressCard flat label={what} onPress={onOpen}>
           <Lines
