@@ -77,7 +77,7 @@ export interface paths {
         /**
          * What is near a parcel.
          * @description # Errors
-         *     No such parcel standing today (404), or a copy did not answer or is not there yet (503).
+         *     A reach that is not one (400), no such parcel standing today (404), or a copy did not answer or is not there yet (503).
          */
         get: operations["nearby"];
         put?: never;
@@ -538,7 +538,10 @@ export interface components {
              *     `university`.
              */
             nearest: components["schemas"]["NearestFacility"][];
-            /** @description The stores (상가) around the parcel's point, within each reach a visitor may pick, the nearest reach first. */
+            /**
+             * @description The stores (상가) around the parcel's point, within each reach a visitor may pick, the nearest reach first; with
+             *     `store_reach_m`, within that one alone.
+             */
             stores: components["schemas"]["StoresWithin"][];
         };
         /** @description The facility of one kind nearest to the parcel. */
@@ -695,7 +698,13 @@ export interface operations {
     };
     nearby: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Count the stores within this many metres alone, in a straight line from the parcel's point: a whole number from
+                 *     1 to 3000. Without it, within 500, 1000 and 3000.
+                 */
+                store_reach_m?: number;
+            };
             header?: never;
             path: {
                 /** @description A parcel's place id */
@@ -713,6 +722,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Nearby"];
                 };
+            };
+            /** @description `store_reach_m` is not a whole number from 1 to 3000 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description No such place, or not a parcel standing today */
             404: {

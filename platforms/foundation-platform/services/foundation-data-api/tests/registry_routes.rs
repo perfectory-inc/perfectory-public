@@ -378,6 +378,22 @@ async fn what_is_near_a_parcel_is_measured_when_asked() -> Outcome {
             {"reach_m": 3000, "count": 61_315}
         ])
     );
+    for (asked, count) in [(498, 1), (750, 315), (3000, 61_315)] {
+        let uri = format!("/v1/places/p2/nearby?store_reach_m={asked}");
+        let (status, _, one) = get(&app, &uri).await?;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            one["stores"],
+            serde_json::json!([{"reach_m": asked, "count": count}])
+        );
+        assert_eq!(one["nearest"], near["nearest"]);
+    }
+    for refused in ["0", "3001", "-1", "%2B500", "0500", "12.5", "near", ""] {
+        let uri = format!("/v1/places/p2/nearby?store_reach_m={refused}");
+        let (status, _, why) = get(&app, &uri).await?;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+        assert!(why.to_string().contains("from 1 to 3000"), "{why}");
+    }
     let access = &near["highway_access_points"];
     assert_eq!(access["total"], 23);
     assert_eq!(access["records"].as_array().map(Vec::len), Some(20));

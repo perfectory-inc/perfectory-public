@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::StatusCode,
     Json,
 };
@@ -14,7 +14,7 @@ use foundation_publisher_silver::nearby_facilities::{
 };
 use geo::{Distance as _, Geodesic, Point};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 
 use crate::{
     places::{parcel_of, with, with_copy},
@@ -37,6 +37,17 @@ impl NearbyCopy {
     }
 }
 
+/// How far the stores are asked for.
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct NearbyParams {
+    /// Count the stores within this many metres alone, in a straight line from the parcel's point: a whole number from
+    /// 1 to 3000. Without it, within 500, 1000 and 3000.
+    // Text, so a number that is not one is refused in this service's words.
+    #[param(value_type = Option<u32>, minimum = 1, maximum = 3000)]
+    pub store_reach_m: Option<String>,
+}
+
 /// What is near a parcel, measured from the point inside it a map marker stands on (`lat`, `lon` of the place).
 #[derive(Debug, Serialize, ToSchema)]
 pub struct Nearby {
@@ -46,7 +57,8 @@ pub struct Nearby {
     /// The nearest facility of each kind, in the order `airport`, `railway_station`, `subway_station`, `school`,
     /// `university`.
     pub nearest: Vec<NearestFacility>,
-    /// The stores (상가) around the parcel's point, within each reach a visitor may pick, the nearest reach first.
+    /// The stores (상가) around the parcel's point, within each reach a visitor may pick, the nearest reach first; with
+    /// `store_reach_m`, within that one alone.
     pub stores: Vec<StoresWithin>,
     /// The highway access points (고속도로 출입시설) of the parcel's 시군구, whether or not its point is known.
     pub highway_access_points: HighwayAccessPoints,
@@ -95,14 +107,15 @@ pub struct HighwayAccessPoint {
 /// What is near a parcel.
 ///
 /// # Errors
-/// No such parcel standing today (404), or a copy did not answer or is not there yet (503).
+/// A reach that is not one (400), no such parcel standing today (404), or a copy did not answer or is not there yet (503).
 #[utoipa::path(
     get,
     path = "/v1/places/{place_id}/nearby",
     security(()),
-    params(("place_id" = String, Path, description = "A parcel's place id")),
+    params(("place_id" = String, Path, description = "A parcel's place id"), NearbyParams),
     responses(
         (status = 200, description = "The nearest facilities, the stores around and the highway access points; `located` false when the parcel's point is not known yet", body = Nearby),
+        (status = 400, description = "`store_reach_m` is not a whole number from 1 to 3000"),
         (status = 404, description = "No such place, or not a parcel standing today"),
         (status = 503, description = "The registry copy or the facilities' file is missing or did not answer")
     )
@@ -110,30 +123,53 @@ pub struct HighwayAccessPoint {
 pub async fn nearby(
     State(state): State<AppState>,
     Path(place_id): Path<String>,
+    Query(params): Query<NearbyParams>,
 ) -> Result<Json<Nearby>, Refusal> {
+    let reaches = params
+        .store_reach_m
+        .as_deref()
+        .map_or_else(|| Ok(STORE_REACHES_METRES.to_vec()), reach_of)?;
     let (pnu, point) = with_copy(&state, move |state, connection| {
         parcel_of(connection, state, &place_id)
     })
     .await?
     .ok_or_else(|| Refusal(StatusCode::NOT_FOUND, "no such parcel".to_owned()))?;
     with(&state, &state.nearby, move |state, connection| {
-        near(connection, &state.nearby_tables, &pnu, point)
+        near(connection, &state.nearby_tables, &pnu, point, &reaches)
     })
     .await
     .map(Json)
 }
 
-/// What is near the parcel `pnu` whose point (latitude, longitude) is `point`.
+/// The one reach asked for. Written one way only (no sign, no leading zero), as each spelling is an address of its own
+/// to the CDN.
+fn reach_of(asked: &str) -> Result<Vec<u32>, Refusal> {
+    let farthest = STORE_REACHES_METRES.into_iter().fold(0, u32::max);
+    asked
+        .parse()
+        .ok()
+        .filter(|reach: &u32| (1..=farthest).contains(reach) && reach.to_string() == asked)
+        .map(|reach| vec![reach])
+        .ok_or_else(|| {
+            Refusal(
+                StatusCode::BAD_REQUEST,
+                format!("store_reach_m must be a whole number of metres from 1 to {farthest}"),
+            )
+        })
+}
+
+/// What is near the parcel `pnu` whose point (latitude, longitude) is `point`, the stores within each of `reaches`.
 fn near(
     connection: &duckdb::Connection,
     tables: &NearbyCopy,
     pnu: &str,
     point: Option<(f64, f64)>,
+    reaches: &[u32],
 ) -> anyhow::Result<Nearby> {
     let (nearest, stores) = match point {
         Some(point) => (
             nearest_of(connection, &tables.facilities, point)?,
-            stores_around(connection, &tables.stores, point)?,
+            stores_around(connection, &tables.stores, point, reaches)?,
         ),
         None => (Vec::new(), Vec::new()),
     };
@@ -216,7 +252,7 @@ fn nearest_of(
         .collect())
 }
 
-/// The stores within each of [`STORE_REACHES_METRES`] of (`lat`, `lon`), read once for the farthest.
+/// The stores within each of `reaches` (metres) of (`lat`, `lon`), read once for the farthest.
 ///
 /// Over so short a reach the spheroid is flat to about a metre at three kilometres and a few centimetres at 500 m: what a
 /// degree is worth here is measured on it, and the points are told apart on that plane.
@@ -224,20 +260,24 @@ fn stores_around(
     connection: &duckdb::Connection,
     table: &str,
     (lat, lon): (f64, f64),
+    reaches: &[u32],
 ) -> anyhow::Result<Vec<StoresWithin>> {
     const STEP: f64 = 0.001;
     let here = Point::new(lon, lat);
     let north = Geodesic.distance(here, Point::new(lon, lat + STEP)) / STEP;
     let east = Geodesic.distance(here, Point::new(lon + STEP, lat)) / STEP;
-    let reaches = STORE_REACHES_METRES.map(f64::from);
-    let farthest = reaches.into_iter().fold(0.0, f64::max);
+    let farthest = reaches.iter().copied().map(f64::from).fold(0.0, f64::max);
     let counts = reaches
+        .iter()
+        .copied()
+        .map(f64::from)
         .map(|reach| {
             format!(
                 "CAST(coalesce(sum(stores) FILTER (squared <= {}), 0) AS BIGINT)",
                 reach * reach
             )
         })
+        .collect::<Vec<_>>()
         .join(", ");
     Ok(connection.query_row(
         &format!(
@@ -256,10 +296,10 @@ fn stores_around(
             lon + farthest / east
         ],
         |row| {
-            STORE_REACHES_METRES
-                .into_iter()
+            reaches
+                .iter()
                 .enumerate()
-                .map(|(at, reach_m)| {
+                .map(|(at, &reach_m)| {
                     Ok(StoresWithin {
                         reach_m,
                         count: row.get(at)?,
