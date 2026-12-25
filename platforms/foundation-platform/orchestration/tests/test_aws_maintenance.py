@@ -280,6 +280,13 @@ class EveryDeclaredTableHasItsMaintenance(unittest.TestCase):
             self.assertIsNotNone(spec.automation_condition)
         [sensor] = defs.sensors
         self.assertEqual(sensor.run_tags, maintenance.run_tags(PLATFORM_CONTRACT))
+        self.assertFalse(defs.jobs, "the job by hand is where its table is")
+        check = PLATFORM_CONTRACT["maintenance"]["check"]
+        self.assertEqual(check["task"], CONTRACT["aws"]["run"], "priced at the Spark task's size")
+        by_hand = maintenance.definitions([*TABLES, check["table"]], spark=spark)
+        job = by_hand.resolve_job_def(maintenance.JOB)
+        self.assertEqual(job.asset_layer.executable_asset_keys, {maintenance.maintenance_key(check["table"])})
+        self.assertEqual({key: job.run_tags[key] for key in sensor.run_tags}, sensor.run_tags)
         result = dagster.materialize(defs.assets, raise_on_error=False,
                                      selection=[maintenance.maintenance_key(table) for table in TABLES])
         self.assertFalse(result.success, "a table that did not finish fails the run")

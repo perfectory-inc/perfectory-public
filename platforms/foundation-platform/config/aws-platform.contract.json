@@ -833,6 +833,8 @@
     "spark_container": "spark",
     "size": {"cpu": 256, "memory": 512},
     "beat": {"every": "day"},
+    "check": {"table": "silver.legal_dong_code_current", "size": "small", "task": {"cpu": 2048, "memory": 8192}},
+    "check_reason": "One small table's maintenance started by hand (checks.launch.jobs lakehouse_maintenance), while the sensor that starts them all is stopped. `size` and `task`, the Spark task's own (lakehouse-maintenance.contract.json aws.run), price the run.",
     "reason": "Iceberg's own maintenance of the Lakekeeper catalog's tables. Its assets are the AWS code location's (orchestration/foundation_dagster/maintenance.py); a run is the location's own small task (`size`), with the role <tags.project>-<role> under ecs.run_role_path, and it starts one ECS task of the task definition `spark_family` through Dagster Pipes (dagster_aws.pipes.PipesECSClient): the stock Spark image with Iceberg's runtime (orchestration/deploy/Dockerfile.maintenance, the release's `maintenance_image`). That task's execution role, <tags.project>-<spark_execution_role>, is the one reader of the catalog client slot of the principal `principal` (infra/aws-lakekeeper identity.tf), which holds `write` on every declared table (the reconciler grants it as it grants a lane), and it injects the client into the container. No code server of its own: a second always-on location cost about 12 USD a month for a job of minutes a day (owner, 2026-12-02). What it does and when is contracts/lakehouse/lakehouse-maintenance.contract.json `aws`."
   },
   "matching": {
@@ -3560,6 +3562,8 @@
       "jobs": {
         "event_log_cleanup": {"scope": "whole", "block": "dagster.event_log_cleanup", "max_cost_usd": 0.1,
           "approved": "coordinator 2026-12-22: one run that counts Dagster's event log and deletes nothing (dagster.event_log_cleanup.delete is false), then the coordinator turns the delete on"},
+        "lakehouse_maintenance": {"scope": "whole", "block": "maintenance.check", "max_cost_usd": 0.1,
+          "approved": "coordinator 2026-12-18 (a small whole run of at most 0.10 USD is not asked for): one small table maintained by hand after the maintenance program or its image changed, before the sensor that maintains every table starts again"},
         "privacy_erasure": {"scope": "whole", "block": "privacy.erase", "max_cost_usd": 0.1,
           "approved": "coordinator 2026-12-23: a restored database holds the members who left again, so a person starts the erasure before traffic comes back, and with erase_now and ordered_by for a member who left and asked not to wait (privacy.py run_config)"}
       },

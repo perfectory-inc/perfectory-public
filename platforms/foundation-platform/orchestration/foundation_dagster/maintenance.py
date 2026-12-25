@@ -28,6 +28,7 @@ SPARK_PROGRAM = "/opt/maintenance/spark_maintenance.py"
 SPARK_IPV6_OPTION = "-Djava.net.preferIPv6Addresses=true"
 SPARK_IPV6_ENVIRONMENT = {"name": "SPARK_PREFER_IPV6", "value": "true"}
 KIND = "maintenance"
+JOB = "lakehouse_maintenance_job"
 
 
 def contract():
@@ -170,7 +171,8 @@ def run_spark(context, tables, platform, maintenance):
 def definitions(tables, platform=None, maintenance=None, spark=run_spark):
     """The maintenance of `tables`: the Lakekeeper tables a lane of this location writes (lanes.py), so no
     maintenance asset waits on a table whose lane is not here. Each waits on its table's own asset."""
-    from dagster import (AssetSpec, AutomationCondition, AutomationConditionSensorDefinition, Definitions, Failure, multi_asset)
+    from dagster import (AssetSpec, AutomationCondition, AutomationConditionSensorDefinition, Definitions, Failure,
+                         define_asset_job, multi_asset)
 
     from foundation_dagster import instigators
 
@@ -201,4 +203,7 @@ def definitions(tables, platform=None, maintenance=None, spark=run_spark):
         default_status=instigators.default_status(platform),
         minimum_interval_seconds=platform["dagster"]["automation"]["minimum_interval_seconds"],
         description="Starts each table's maintenance by its condition with its run's tags.")
-    return Definitions(assets=[lakehouse_maintenance], sensors=[sensor])
+    one = platform["maintenance"]["check"]["table"]
+    by_hand = [define_asset_job(JOB, selection=[maintenance_key(one)], run_tags=run_tags(platform),
+                                description=f"The maintenance of {one} alone, by hand.")] if one in tables else []
+    return Definitions(assets=[lakehouse_maintenance], sensors=[sensor], jobs=by_hand)

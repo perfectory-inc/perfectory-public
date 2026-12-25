@@ -764,7 +764,8 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                 nodes = [{"name": "__repository__", "location": {"name": f"location-{n}"},
                           "jobs": [{"name": name, "runTags": [{"key": "ecs/task_overrides", "value": f"role of {name}"}] if tagged else []}
                                    for name in ("lineage_stewardship_job", "legal_dong_code_current_job", "other_job",
-                                                "event_log_cleanup_job", "privacy_erasure_job", *jobs)],
+                                                "event_log_cleanup_job", "lakehouse_maintenance_job", "privacy_erasure_job",
+                                                *jobs)],
                           "assetNodes": [{"jobNames": ["legal_dong_code_current_job"], "opVersion": version},
                                          {"jobNames": ["other_job"], "opVersion": "other"}]}
                          for n in range(holders)]
