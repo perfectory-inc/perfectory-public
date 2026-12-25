@@ -1,0 +1,142 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "by-pnu-profile-packs",
+  "assets": [
+    {
+      "id": "building-by-pnu-section-packs",
+      "type": "serving_surface",
+      "title": "건물 by-PNU 묶음 파일",
+      "description": "gold.building_panel 의 PNU 문서를 법정동 묶음 파일(머리+색인+본문, 문서 통째의 gzip 덩어리)로 굽는다. 2026-10-07 부터 운영 주소가 이 묶음으로 서빙하고, 매일 바뀐 문서는 패치 묶음으로 반영한다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs.rs",
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/by_pnu_pack.rs"
+      ],
+      "surface_kind": "r2_baked_documents"
+    },
+    {
+      "id": "parcel-by-pnu-section-packs",
+      "type": "serving_surface",
+      "title": "필지 by-PNU 묶음 파일",
+      "description": "gold.parcel_panel 의 PNU 문서(용도지역·공시지가·토지특성·임야대장·토지이동이력·대지권을 합친 한 문서)를 법정동 묶음 파일로 굽는다. 건물 묶음과 같은 형식·관문·Worker 소스를 쓴다. 전환 전에는 객체가 서빙한다.",
+      "status": "partial",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/sections.rs",
+        "platforms/foundation-platform/services/foundation-by-pnu-gateway/src/lane.ts"
+      ],
+      "surface_kind": "r2_baked_documents"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "gold-place-number",
+      "to": "parcel-by-pnu-section-packs",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/bake.rs"
+      ],
+      "description": "번호 목록(places 구간)을 필지 Gold 의 커밋이 적은 스냅숏에서 굽고, 지난 묶음 뒤에 바뀐 번호만 덧댄다. 묶음이 반영한 스냅숏에는 굽기가 꼬리표를 붙인다. 새 발행이 굽기를 깨우지는 않는다(레인 계약의 pinned_reads). 깨우는 것은 다시 지어진 필지 Gold 다."
+    },
+    {
+      "from": "gold-place-id-bridge",
+      "to": "parcel-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_number_gate.rs"
+      ],
+      "description": "공개 직전 검사가 지난 묶음에 있던 번호가 사라진 까닭을 센다: 그 번호를 마지막으로 가졌던 장소를 필지 Gold 의 커밋이 적은 스냅숏에서 찾는다."
+    },
+    {
+      "from": "silver-land-transfer-history",
+      "to": "parcel-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/parcel_number_gate.rs"
+      ],
+      "description": "공개 직전 검사가 사라진 번호의 까닭(합병·분할·말소)을 그 번호의 마지막 이동 연혁 문장에서 읽는다."
+    },
+    {
+      "from": "gold-parcel-panel",
+      "to": "parcel-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/takeover.rs"
+      ],
+      "description": "필지 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.parcel_panel 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다. 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
+    },
+    {
+      "from": "gold-building-panel",
+      "to": "building-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-by-pnu/src/building_by_pnu_serving_export/section_packs/takeover.rs"
+      ],
+      "description": "건물 레인의 첫 AWS 굽기(넘겨받기)는 지금 묶음이 서빙하는 Basin 의 gold.building_panel 를 그 묶음이 반영한 스냅숏으로 읽어 문서마다 달라진 까닭을 맞춘다. 넘겨받기가 끝나면 이 간선과 표는 함께 빠진다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "parcel-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+      ],
+      "description": "굽기는 자기 Gold 가 지금 서빙하는 장소 등록(또는 그 뒤 것)으로 지어졌는지 이 표의 스냅숏 이력과 맞춰 본 뒤에만 굽는다. 줄은 읽지 않고, 새 등록이 굽기를 깨우지도 않는다. 깨우는 것은 다시 지어진 자기 Gold 다."
+    },
+    {
+      "from": "gold-place-id-registry",
+      "to": "building-by-pnu-section-packs",
+      "relation": "validates",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/services/foundation-outbox-publisher/src/by_pnu_bake_lane/follow.rs"
+      ],
+      "description": "굽기는 자기 Gold 가 지금 서빙하는 장소 등록(또는 그 뒤 것)으로 지어졌는지 이 표의 스냅숏 이력과 맞춰 본 뒤에만 굽는다. 줄은 읽지 않고, 새 등록이 굽기를 깨우지도 않는다. 깨우는 것은 다시 지어진 자기 Gold 다."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "by_pnu_parcel_bake",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "commits": "as_it_goes",
+      "description": "Reflect each new Gold snapshot of gold.parcel_profile, the parcel panel's table of appended row versions built on AWS, in R2 by-PNU serving as the parcel lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. Its first run is the takeover from the host's gold.parcel_panel packs, an attended full bake: one 시도's shard first (the run tag perfectory-platform/bake-prefixes), then every shard into the same generation, published whole. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, coordinator 2026-12-16).",
+      "pipeline_graph_edges": [
+        "gold-parcel-profile-to-parcel-by-pnu-section-packs",
+        "gold-parcel-panel-to-parcel-by-pnu-section-packs",
+        "gold-place-id-registry-to-parcel-by-pnu-section-packs",
+        "gold-place-number-to-parcel-by-pnu-section-packs",
+        "gold-place-id-bridge-to-parcel-by-pnu-section-packs",
+        "silver-land-transfer-history-to-parcel-by-pnu-section-packs"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
+      }
+    },
+    {
+      "id": "by_pnu_building_bake",
+      "dagster_group": "gold",
+      "started_by": "inputs",
+      "commits": "as_it_goes",
+      "description": "Reflect each new Gold snapshot of gold.building_profile, the building panel's table of appended row versions built on AWS, in R2 by-PNU serving as the building lane's section packs, as the AWS lane of this id (config/aws-platform.contract.json collect.lanes, run-by-pnu-bake): a version_seq change set decides a create-only patch, a reflect-only manifest or a full new generation. A unit link that cites an operator's approval is refused: the AWS run reaches no ledger database, so every link must carry its source evidence (building_link_evidence). Its first run is the takeover from the host's gold.building_panel packs, an attended full bake, one 시도's shard first. The host's by_pnu_serving_bake baked this lane until 2026-11-26 (W129, coordinator 2026-12-16).",
+      "pipeline_graph_edges": [
+        "gold-building-profile-to-building-by-pnu-section-packs",
+        "gold-building-panel-to-building-by-pnu-section-packs",
+        "gold-place-id-registry-to-building-by-pnu-section-packs"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "Changes only when its inputs moved. That it is not behind them is the asset reconciler's lag and its lane's behind-inputs bound; a change bound here would report a source that published nothing."
+      }
+    }
+  ]
+}

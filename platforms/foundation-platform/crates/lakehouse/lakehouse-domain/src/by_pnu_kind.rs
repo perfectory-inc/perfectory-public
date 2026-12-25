@@ -339,6 +339,6 @@ mod tests {
         assert_eq!(by_pnu_kind_table_error(), None);
         assert!(by_pnu_kind_tables()
             .iter()
-            .any(|table| table.table_name == "gold.parcel_zoning"));
+            .any(|table| table.table_name == "gold.parcel_energy_use"));
     }
 }

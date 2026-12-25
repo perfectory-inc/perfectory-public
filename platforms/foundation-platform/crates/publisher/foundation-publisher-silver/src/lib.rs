@@ -163,7 +163,6 @@ pub mod kind_versions_parts;
 pub mod kind_versions_spool_store;
 /// What every parcel kind Gold of appended row versions shares.
 pub mod kind_versions_stage;
-pub mod land_section_stage;
 /// The relation lines of the land movement history.
 pub mod land_transfer_relation_stage;
 /// The 법정동 pairing rules, out of the stage so no lane's code version reaches them before a lane

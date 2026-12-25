@@ -91,7 +91,7 @@ describe("generated Wrangler configuration", () => {
     const derived = Object.entries(connectionContract.by_pnu_lanes as Record<string, { host?: string }>)
       .filter(([, entry]) => entry.host !== undefined)
       .map(([lane]) => `wrangler.${lane}.jsonc`);
-    expect(derived).toContain("wrangler.parcel-zoning.jsonc");
+    expect(derived).toContain("wrangler.parcel-energy.jsonc");
     expect(rendered.filter((name) => derived.includes(name))).toEqual([]);
     expect(rendered).toEqual(expect.arrayContaining(["wrangler.building.jsonc", "wrangler.parcel.jsonc"]));
   });
