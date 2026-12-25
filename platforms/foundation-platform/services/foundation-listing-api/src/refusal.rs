@@ -67,8 +67,14 @@ pub enum Reason {
     BadPhoto(&'static str, String),
     /// More photos than one member uploads in a day.
     TooManyPhotos(i64),
-    /// The owner's listing is not out, or something of it is being changed.
+    /// The owner's listing is not out.
     NotOut,
+    /// A reviewer looks at it, or at a change of it, still.
+    StillInReview,
+    /// Its owner is changing it and has not given the change out.
+    BeingChanged,
+    /// A reviewer sent it, or a change of it, back to its owner.
+    SentBack,
     /// The request to sell is over, or waits for its member to agree again.
     RequestEnded,
     /// The request to sell is of another listing, or its member answers for this one no longer.
@@ -228,7 +234,22 @@ impl Reason {
             Self::NotOut => (
                 S::CONFLICT,
                 "not_published",
-                "공개되어 있고 고치는 중이거나 심사 중인 것이 없는 매물만 옮길 수 있습니다. 파는 분에게 고치던 것을 끝내 달라고 해 주세요.",
+                "공개되어 있지 않은 매물입니다. 파는 분이 매물을 공개하면 맡을 수 있습니다.",
+            ),
+            Self::StillInReview => (
+                S::CONFLICT,
+                "in_review",
+                "직원이 매물을 확인하고 있습니다. 확인이 끝나면 맡을 수 있습니다.",
+            ),
+            Self::BeingChanged => (
+                S::CONFLICT,
+                "being_changed",
+                "파는 분이 고치던 내용이 있습니다. 파는 분이 마저 저장하거나 지우면 맡을 수 있습니다.",
+            ),
+            Self::SentBack => (
+                S::CONFLICT,
+                "sent_back",
+                "직원이 돌려보낸 매물입니다. 파는 분이 고칠 곳을 고치면 맡을 수 있습니다.",
             ),
             Self::RequestEnded => (
                 S::CONFLICT,

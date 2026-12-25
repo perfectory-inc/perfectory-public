@@ -385,11 +385,16 @@ async fn a_contract_is_of_a_listing_that_is_out_and_of_who_answers_for_it() -> T
         }
         let none = stage.entrust_from((Uuid::now_v7(), 1), request, RUNS).await?;
         assert_eq!(none.refused(), (404, "no_such_listing"));
-        // Being changed, its owner finishes that first.
+        // Being changed, its owner finishes that first, and the agent is told what that is.
         let moved = land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }));
         stage.edit(sale.owner, listing, &moved).await?.ok()?;
-        assert_eq!(stage.entrust(listing, request, RUNS).await?.refused(), (409, "not_published"));
+        assert_eq!(stage.entrust(listing, request, RUNS).await?.refused(), (409, "in_review"));
         stage.step(sale.owner, listing, "withdraw", None).await?.ok()?;
+        assert_eq!(stage.entrust(listing, request, RUNS).await?.refused(), (409, "being_changed"));
+        stage.step(sale.owner, listing, "submit", None).await?.ok()?;
+        let back = json!({ "action": "reject", "reason": "다른 땅" });
+        stage.decide(listing, &back, None).await?.ok()?;
+        assert_eq!(stage.entrust(listing, request, RUNS).await?.refused(), (409, "sent_back"));
         stage.step(sale.owner, listing, "discard", None).await?.ok()?;
 
         // Two agents press at once: one contract is written.
