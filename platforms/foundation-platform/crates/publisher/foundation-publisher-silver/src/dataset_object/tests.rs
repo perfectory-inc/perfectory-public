@@ -8,9 +8,9 @@ use serde_json::{json, Value};
 
 mod court;
 
-use super::{LandedObject, ObjectDataset, ObjectRows, ROWS};
+use super::{collected_day, LandedObject, ObjectDataset, ObjectRows, ROWS};
 use crate::{
-    dataset_folders::object,
+    dataset_folders::{listed_tables, object},
     duckdb_parquet_stage::{DuckDbParquetStage, PYTHON_VALUES_SQL},
     onbid_silver_stage::{read_object, OnbidSource, PlannedObject, Role},
     place_identity_stage,
@@ -22,6 +22,40 @@ const DEFINITION: &str =
 const ANSWERS: &str = include_str!("../onbid_silver_stage/fixtures/item_bid_result.jsonl");
 const OBJECT_KEY: &str = "bronze/source=synthetic/onbid-20990102t030405z.gz";
 const RUN: &str = "20990102T030405Z";
+
+#[test]
+fn the_lists_of_both_auctions_say_when_they_were_collected() -> anyhow::Result<()> {
+    let mut tables = listed_tables()?;
+    tables.sort_unstable();
+    assert_eq!(
+        tables,
+        ["silver.court_auction_item", "silver.onbid_real_estate_item"]
+    );
+    for path in ["silver/court-auction-item", "silver/onbid-item-list"] {
+        let latest = object(path)?.contract().current_row_latest();
+        let order = latest
+            .context("the table keeps no newest row")?
+            .newest_first;
+        assert_eq!(order.first(), Some(&"source_snapshot_id"), "{path}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_night_s_collection_is_of_the_korean_day() -> anyhow::Result<()> {
+    let connection = duckdb::Connection::open_in_memory()?;
+    let day = |instants: &str| -> anyhow::Result<Option<String>> {
+        let rows = format!("(SELECT unnest({instants}::VARCHAR[]) AS source_snapshot_id)");
+        Ok(collected_day(&connection, &rows)?.map(|day| day.to_string()))
+    };
+    assert_eq!(
+        day("['20990102T150000Z', '20990102T145959Z']")?,
+        Some("2099-01-03".to_owned())
+    );
+    assert_eq!(day("['20990102T145959Z']")?, Some("2099-01-02".to_owned()));
+    assert_eq!(day("[]")?, None);
+    Ok(())
+}
 
 #[test]
 fn a_folder_read_from_bronze_names_one_source_its_fields_and_its_sql() {

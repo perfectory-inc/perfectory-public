@@ -1170,6 +1170,22 @@ pub fn stage(path: &str) -> anyhow::Result<&'static DatasetStage> {
     }
 }
 
+/// The tables that follow a list their source shows whole ([`ObjectDataset::follows_a_list`]).
+///
+/// # Errors
+/// As [`dataset`].
+pub fn listed_tables() -> anyhow::Result<Vec<&'static str>> {
+    let mut tables = Vec::new();
+    for folder in &FOLDERS {
+        if let Dataset::Object(object) = dataset(folder.path)? {
+            if object.follows_a_list() {
+                tables.push(object.contract().table_name.as_str());
+            }
+        }
+    }
+    Ok(tables)
+}
+
 /// The dataset folder `path`, whose rows are read from Bronze objects.
 ///
 /// # Errors
