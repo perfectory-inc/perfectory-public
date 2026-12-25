@@ -17,12 +17,12 @@ use utoipa::IntoParams;
 use uuid::Uuid;
 
 use super::{
-    all_shown, as_written,
+    all_shown, as_written, found,
     http::{at, mark, one, place, NewConversation, StartedConversation},
     read, sealed, send,
     store::{self, Listed},
     unsend, words, write, Attached, Conversation, ConversationMessage, ConversationMessages,
-    MessagesQuery, NewMessage, ReadUpTo, Reader, Side,
+    FoundMessages, MessageSearchQuery, MessagesQuery, NewMessage, ReadUpTo, Reader, Side,
 };
 use crate::{
     deal::{self, http::key, seller::entrusted},
@@ -32,7 +32,7 @@ use crate::{
 };
 
 /// 어떤 대화들을 볼까.
-#[derive(Clone, Copy, Debug, Deserialize, IntoParams)]
+#[derive(Clone, Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct StaffConversationQuery {
     /// 읽지 않은 글이 있는 것만.
@@ -43,6 +43,8 @@ pub(crate) struct StaffConversationQuery {
     #[serde(default)]
     #[param(required = false)]
     mine: bool,
+    /// 상대의 이름이나 매물의 주소, 의뢰 번호에 이 말이 든 것만. 나눈 글에서는 찾지 않는다.
+    q: Option<String>,
 }
 
 /// 중개법인의 대화들, 마지막 글이 새것부터. 아직 아무도 쓰지 않은 것은 없다. 볼 때마다 감사 기록이 남는다.
@@ -56,13 +58,14 @@ pub(crate) struct StaffConversationQuery {
 pub(crate) async fn list(
     State(state): State<AppState>,
     caller: Caller<Staff>,
-    Query(StaffConversationQuery { unread, mine }): Query<StaffConversationQuery>,
+    Query(StaffConversationQuery { unread, mine, q }): Query<StaffConversationQuery>,
     Query(page): Query<PageQuery>,
 ) -> Answer<Json<Page<Conversation>>> {
     let after = page.after_as(place)?;
     let listed = Listed { unread, mine };
     let mut reads = state.pool.acquire().await?;
-    let rows = store::of_brokerage(&mut reads, &caller, listed, after, page.read()).await?;
+    let named = q.as_deref().map(str::trim);
+    let rows = store::of_brokerage(&mut reads, &caller, listed, named, after, page.read()).await?;
     drop(reads);
     let rows = page.page(rows, at);
     let items = all_shown(state.vault.as_ref(), Reader::Staff(&caller), rows.items).await?;
@@ -130,17 +133,50 @@ pub(crate) async fn messages(
     Query(query): Query<MessagesQuery>,
 ) -> Answer<Json<ConversationMessages>> {
     let (row, answer) = read(&state, Reader::Staff(&caller), conversation_id, query).await?;
-    // A look that finds nothing new shows no one's words.
-    if !answer.messages.is_empty() {
-        looked(
-            &state.pool,
-            &caller.staff_id,
-            "staff.conversation_read",
-            &conversation_id.to_string(),
-            &json!({ "member_id": row.seeker_member_id }),
-        )
-        .await?;
+    was_read(&state, &caller.staff_id, &row, &answer.messages).await?;
+    Ok(Json(answer))
+}
+
+/// Records that `staff_id` read `messages` of the conversation `row`: a look that finds none shows no one's words.
+async fn was_read(
+    state: &AppState,
+    staff_id: &str,
+    row: &store::Row,
+    messages: &[ConversationMessage],
+) -> anyhow::Result<()> {
+    if messages.is_empty() {
+        return Ok(());
     }
+    looked(
+        &state.pool,
+        staff_id,
+        "staff.conversation_read",
+        &row.conversation_id.to_string(),
+        &json!({ "member_id": row.seeker_member_id }),
+    )
+    .await
+}
+
+/// 이 대화에서 이 말이 든 글을 찾는다. 찾은 답마다 감사 기록이 남는다.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/conversations/{conversation_id}/messages/search",
+    operation_id = "staffSearchConversation",
+    params(("conversation_id" = Uuid, Path, description = "대화."), MessageSearchQuery),
+    responses(
+        (status = 200, description = "찾은 글들.", body = FoundMessages),
+        (status = 403, description = "회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`)."),
+        (status = 404, description = "중개법인의 대화가 아니다(`no_such_conversation`)."),
+    )
+)]
+pub(crate) async fn search(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+    Path(conversation_id): Path<Uuid>,
+    Query(query): Query<MessageSearchQuery>,
+) -> Answer<Json<FoundMessages>> {
+    let (row, answer) = found(&state, Reader::Staff(&caller), conversation_id, &query.q).await?;
+    was_read(&state, &caller.staff_id, &row, &answer.messages).await?;
     Ok(Json(answer))
 }
 

@@ -1095,6 +1095,10 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         assert_eq!(one["other"]["kind"], "member");
         assert!(!page.to_string().contains(NAME));
         assert_eq!(listed("?mine=true").await?.1["items"], json!([]));
+        // Found by the request's number, and by no other.
+        let number = one["request"]["number"].to_string();
+        assert_eq!(deals.rig.get(&deals.agent, &format!("{staff}?q={number}")).await?.1["items"][0]["conversation_id"], id);
+        assert_eq!(listed("?q=99999").await?.1["items"], json!([]));
 
         // An agent reads and answers as staff, on record; the administrator reads alone, and an office's member neither.
         assert_eq!(deals.rig.get(&deals.admin, &said).await?.0, 200);
@@ -1105,6 +1109,10 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         assert_eq!(told.to_string().matches("conversation_message").count(), 1, "told of it all the same");
         let (status, answer) = say(&deals.agent, &said, "합성 답").await?;
         assert_eq!((status, &answer["number"], &answer["mine"], &answer["by_me"]), (200, &json!(2), &json!(true), &json!(true)), "{answer}");
+        // What an agent finds in it is on record as what they read (below).
+        let (_, found) = deals.rig.get(&deals.agent, &format!("{said}/search?q=%ED%95%A9%EC%84%B1")).await?;
+        assert_eq!(found["messages"].as_array().map(Vec::len), Some(2), "{found}");
+        assert_eq!(deals.rig.get(&deals.agent, &format!("{said}/search?q=none")).await?.0, 200);
         let read = format!("{staff}/{id}/read");
         assert_eq!(deals.rig.post(&deals.agent, &read, json!({ "number": 1 })).await?.0, 204);
         assert_eq!(listed("?unread=true").await?.1["items"], json!([]));
@@ -1138,7 +1146,7 @@ async fn a_member_and_the_agents_write_to_each_other_while_the_request_and_the_c
         )
         .fetch_all(store)
         .await?;
-        let looked = [("staff.conversation_list".to_owned(), 1), ("staff.conversation_read".to_owned(), 1)];
+        let looked = [("staff.conversation_list".to_owned(), 2), ("staff.conversation_read".to_owned(), 2)];
         assert_eq!(looks, looked, "a look that shows no one's words is none");
 
         // One is read by its id as the list shows it, on record, and only of the brokerage's.

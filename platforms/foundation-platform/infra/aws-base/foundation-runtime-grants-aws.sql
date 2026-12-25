@@ -131,6 +131,9 @@ GRANT INSERT ON TABLE member.conversation, member.conversation_message, member.a
 GRANT UPDATE (holder_organization_id, seeker_organization_id, last_number, seeker_read, holder_read, closed_by, blocked_by_seeker,
     blocked_by_holder, stirred_at) ON TABLE member.conversation TO foundation_member;
 GRANT UPDATE (name) ON TABLE member.alias TO foundation_member;
+-- What a member or an agent often writes in one, a list each changes whole.
+GRANT INSERT ON TABLE member.saved_reply, member.staff_saved_reply TO foundation_member;
+GRANT UPDATE (texts) ON TABLE member.saved_reply, member.staff_saved_reply TO foundation_member;
 -- The photos of a conversation, each said once to be of the message it was sent with.
 GRANT INSERT ON TABLE member.conversation_photo TO foundation_member;
 GRANT UPDATE (message_id, place) ON TABLE member.conversation_photo TO foundation_member;
@@ -176,7 +179,7 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.claim, member.document, member.listing_document,
     member.member_suspension, member.gongzzang_import, member.deal_request, member.conversation_message, member.alias,
     member.paper_statement, member.access_record, member.conversation_photo, member.conversation_report,
-    member.conversation_report_memo TO foundation_member_erase;
+    member.conversation_report_memo, member.saved_reply TO foundation_member_erase;
 GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase;
 -- Which messages staff wrote a member.
 GRANT SELECT ON TABLE member.conversation TO foundation_member_erase;

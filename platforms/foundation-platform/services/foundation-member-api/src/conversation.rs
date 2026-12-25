@@ -9,6 +9,7 @@ pub mod brokerage;
 pub mod http;
 pub mod photo;
 pub mod report;
+pub mod saved;
 pub mod staff;
 pub mod store;
 pub mod visit;
@@ -32,12 +33,33 @@ pub const BEGUN_A_DAY: i64 = 200;
 const MOST_WORDS: usize = 5000;
 /// The most messages of an answer.
 const MOST_MESSAGES: i64 = 50;
+/// How many messages a search opens at a time: it holds no more of a long conversation than these.
+const SEARCHED_AT_ONCE: i64 = 1000;
 /// How many members' messages are opened at once.
 const OPENED_AT_ONCE: usize = 10;
 /// The most characters of the message another answers that are said with it.
 const QUOTED: usize = 100;
 /// The vault's column of a message's words.
 const WORDS: &str = "conversation_words";
+
+/// 대화에서 찾을 말.
+// No `Debug`: a person's words.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct MessageSearchQuery {
+    /// 찾을 말. 큰 글자와 작은 글자는 가리지 않고, 비었으면 아무것도 나오지 않는다.
+    pub q: String,
+}
+
+/// 대화에서 찾은 글들. 앞뒤의 글은 `myConversationMessages` 의 `before` 와 `after` 로 읽는다.
+// No `Debug`: persons' words.
+#[derive(Serialize, ToSchema)]
+pub struct FoundMessages {
+    /// 찾은 글들 가운데 새것 50개까지, 순번 차례로. 지운 글은 나오지 않는다.
+    pub messages: Vec<ConversationMessage>,
+    /// 더 오래된 것이 있다.
+    pub more: bool,
+}
 
 /// 대화의 상태.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize, ToSchema, sqlx::Type)]
@@ -537,6 +559,64 @@ async fn theirs_to_answer(
     Ok(row)
 }
 
+/// The same, for `reader` to read the words of: staff may not while who asked them has yet to agree again.
+async fn theirs_to_read(
+    reads: &mut sqlx::PgConnection,
+    reader: Reader<'_>,
+    conversation_id: Uuid,
+) -> Answer<store::Row> {
+    let row = theirs(reads, reader, conversation_id).await?;
+    if matches!(reader, Reader::Staff(_)) && row.undisclosed {
+        return Err(Reason::ConsentRequired.into());
+    }
+    Ok(row)
+}
+
+/// The newest messages of `conversation_id` whose words hold `words`, whatever the case.
+async fn found(
+    state: &AppState,
+    reader: Reader<'_>,
+    conversation_id: Uuid,
+    words: &str,
+) -> Answer<(store::Row, FoundMessages)> {
+    let words = words.trim().to_lowercase();
+    let most = usize::try_from(MOST_MESSAGES).context("a page")?;
+    let vault = state.vault.as_ref();
+    let mut reads = state.pool.acquire().await?;
+    let row = theirs_to_read(&mut reads, reader, conversation_id).await?;
+    drop(reads);
+    let (mut numbers, mut before) = (Vec::new(), None);
+    // The words are sealed, so each is opened to look in it: the newest first, until there are enough.
+    while !words.is_empty() && numbers.len() <= most {
+        let mut reads = state.pool.acquire().await?;
+        let page =
+            store::words_before(&mut reads, conversation_id, before, SEARCHED_AT_ONCE).await?;
+        drop(reads);
+        let Some(oldest) = page.last() else { break };
+        before = Some(oldest.number);
+        let ids: Vec<_> = page
+            .iter()
+            .map(|said| (said.number, said.message_id))
+            .collect();
+        let sealed = page
+            .into_iter()
+            .map(|said| (said.key_member_id, said.message_id, said.words))
+            .collect();
+        let told = opened(vault, sealed).await?;
+        numbers.extend(ids.into_iter().filter_map(|(number, id)| {
+            let holds = told.get(&id)?.to_lowercase().contains(&words);
+            holds.then_some(number)
+        }));
+    }
+    let more = numbers.len() > most;
+    numbers.truncate(most);
+    let mut reads = state.pool.acquire().await?;
+    let rows = store::messages_of(&mut reads, conversation_id, &numbers).await?;
+    drop(reads);
+    let messages = all_told(vault, (row.side, reader), rows).await?;
+    Ok((row, FoundMessages { messages, more }))
+}
+
 /// The messages of `conversation_id` that `query` asks.
 async fn read(
     state: &AppState,
@@ -546,10 +626,7 @@ async fn read(
 ) -> Answer<(store::Row, ConversationMessages)> {
     let most = query.limit.unwrap_or(MOST_MESSAGES).clamp(1, MOST_MESSAGES);
     let mut reads = state.pool.acquire().await?;
-    let row = theirs(&mut reads, reader, conversation_id).await?;
-    if matches!(reader, Reader::Staff(_)) && row.undisclosed {
-        return Err(Reason::ConsentRequired.into());
-    }
+    let row = theirs_to_read(&mut reads, reader, conversation_id).await?;
     // One more than asked tells whether there are more.
     let mut rows = match query.after {
         Some(after) => store::messages_after(&mut reads, conversation_id, after, most + 1).await?,

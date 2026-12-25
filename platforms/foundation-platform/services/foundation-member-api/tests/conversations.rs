@@ -1081,3 +1081,110 @@ async fn a_message_shows_a_listing_the_other_side_may_open_and_answers_another()
     })
     .await
 }
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_conversation_is_found_by_its_name_and_a_message_by_its_words() -> TestResult {
+    run_in_production_database("talk_found", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let rig = &talk.rig;
+        let (buyer, broker) = (talk.buyer.as_str(), talk.broker.as_str());
+        let id = talk.begun("합성 Synthetic 물음").await?;
+
+        // By the name of the other side, "합성" here, and by no word that was said.
+        for (q, count) in [("%ED%95%A9%EC%84%B1", 1), ("%20", 1), ("synthetic", 0)] {
+            let (_, page) = rig.get(buyer, &format!("{PATH}?q={q}")).await?;
+            assert_eq!(
+                page["items"].as_array().map(Vec::len),
+                Some(count),
+                "{q}: {page}"
+            );
+        }
+
+        let found = |who: &str, q: &str| {
+            let (who, path) = (who.to_owned(), format!("{PATH}/{id}/messages/search?q={q}"));
+            async move {
+                let (status, found) = rig.get(&who, &path).await?;
+                let messages = found["messages"].as_array().ok_or("no messages")?;
+                let numbers: Vec<_> = messages
+                    .iter()
+                    .filter_map(|one| one["number"].as_i64())
+                    .collect();
+                TestResult::Ok((status, numbers, found["more"].clone()))
+            }
+        };
+        assert_eq!(talk.say(broker, &id, "합성 답 SYNTHETIC").await?.0, 200);
+        assert_eq!(talk.say(buyer, &id, "합성 다른 글").await?.0, 200);
+        for who in [buyer, broker] {
+            assert_eq!(
+                found(who, "%20synthetic%20").await?,
+                (200, vec![1, 2], json!(false))
+            );
+            assert_eq!(found(who, "").await?, (200, vec![], json!(false)));
+        }
+        // What was taken back is found by no one, nor anything by who is on no side of it.
+        let first = format!("{PATH}/{id}/messages/1");
+        assert_eq!(
+            ask(&rig.app, Method::DELETE, &first, buyer, None).await?.0,
+            204
+        );
+        assert_eq!(found(broker, "synthetic").await?.1, [2]);
+        member(&rig.admin, "sub-stranger", "합성 남").await?;
+        let search = format!("{PATH}/{id}/messages/search?q=synthetic");
+        let refused = rig.get(&rig.member("sub-stranger")?, &search).await?;
+        assert_eq!(code(&refused), (404, "no_such_conversation"));
+        // Fifty of the newest, and whether there are older.
+        for _ in 0..50 {
+            assert_eq!(talk.say(buyer, &id, "synthetic").await?.0, 200);
+        }
+        let (_, numbers, more) = found(buyer, "synthetic").await?;
+        assert_eq!((numbers.len(), numbers[0], more), (50, 4, json!(true)));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn what_a_member_and_an_agent_often_write_is_each_ones_own() -> TestResult {
+    run_in_production_database("talk_saved", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let rig = &talk.rig;
+        let agent = rig.agent("agent-1", "합성담당")?;
+        let another = rig.agent("agent-2", "합성담당")?;
+        let (mine, staffs) = ("/v1/me/saved-replies", "/v1/staff/saved-replies");
+        for (path, who, other) in [
+            (mine, &talk.buyer, &talk.broker),
+            (staffs, &agent, &another),
+        ] {
+            assert_eq!(rig.get(who, path).await?, (200, json!({ "texts": [] })));
+            for texts in [
+                json!([" 합성 첫째 ", "합성 둘째"]),
+                json!(["합성 둘째"]),
+                json!([]),
+            ] {
+                let new = Some(json!({ "texts": texts }));
+                assert_eq!(ask(&rig.app, Method::PUT, path, who, new).await?.0, 200);
+                let trimmed = texts.to_string().replace(" 합성 첫째 ", "합성 첫째");
+                let kept: Value = serde_json::from_str(&trimmed)?;
+                assert_eq!(rig.get(who, path).await?.1["texts"], kept);
+                assert_eq!(rig.get(other, path).await?.1["texts"], json!([]));
+            }
+            let empty = Some(json!({ "texts": [" "] }));
+            assert_eq!(ask(&rig.app, Method::PUT, path, who, empty).await?.0, 422);
+        }
+        // A member's are sealed.
+        let new = Some(json!({ "texts": ["synthetic words"] }));
+        assert_eq!(
+            ask(&rig.app, Method::PUT, mine, &talk.buyer, new).await?.0,
+            200
+        );
+        let sealed: Vec<u8> = sqlx::query_scalar("SELECT texts FROM member.saved_reply")
+            .fetch_one(&rig.admin)
+            .await?;
+        assert!(!sealed.windows(9).any(|at| at == b"synthetic"));
+        assert_ne!(rig.get(&talk.broker, staffs).await?.0, 200);
+        Ok(())
+    })
+    .await
+}

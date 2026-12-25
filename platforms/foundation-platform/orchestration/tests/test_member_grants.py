@@ -34,7 +34,7 @@ ERASE_GRANTS = {
     "member.claim, member.document, member.listing_document, "
     "member.member_suspension, member.gongzzang_import, member.deal_request, "
     "member.conversation_message, member.alias, member.paper_statement, member.access_record, "
-    "member.conversation_photo, member.conversation_report, member.conversation_report_memo "
+    "member.conversation_photo, member.conversation_report, member.conversation_report_memo, member.saved_reply "
     "TO foundation_member_erase",
     "GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase",
     "GRANT INSERT ON TABLE member.deal_request_step TO foundation_member_erase",
@@ -47,7 +47,8 @@ ERASE_GRANTS = {
 # How a claim stands (each move is a row of claim_decision too), when a paper's file was stored, a reading's start and
 # finish, when a notification was read, how far the news of listings is told, and how a request for help buying and what
 # was sent for it stand (each move is a row of deal_request_step), how a conversation stands, when a message was taken
-# back, how a visit its two sides agree to stands, and what a member is called in one. All else is only added to.
+# back, how a visit its two sides agree to stands, what a member is called in one, and what they
+# or an agent often write. All else is only added to.
 MEMBER_REWRITES = {
     "GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member",
     "GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member",
@@ -62,6 +63,7 @@ MEMBER_REWRITES = {
     "GRANT UPDATE (holder_organization_id, seeker_organization_id, last_number, seeker_read, holder_read, closed_by, blocked_by_seeker, "
     "blocked_by_holder, stirred_at) ON TABLE member.conversation TO foundation_member",
     "GRANT UPDATE (name) ON TABLE member.alias TO foundation_member",
+    "GRANT UPDATE (texts) ON TABLE member.saved_reply, member.staff_saved_reply TO foundation_member",
     "GRANT UPDATE (message_id, place) ON TABLE member.conversation_photo TO foundation_member",
     "GRANT UPDATE (unsent_at) ON TABLE member.conversation_message TO foundation_member",
     "GRANT UPDATE (state, agreed_at, told_day_at, told_hour_at) ON TABLE member.conversation_visit TO foundation_member",
