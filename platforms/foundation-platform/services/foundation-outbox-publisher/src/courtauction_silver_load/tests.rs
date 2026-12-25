@@ -23,3 +23,40 @@ fn the_lane_plans_every_role_into_a_table_it_writes() {
         }
     }
 }
+
+/// Every table of a role but the read records has the one folder that is to take its place, over the role's own source,
+/// or the case's: the folder reads a case from its 사건상세 alone.
+#[test]
+fn every_table_is_counted_beside_its_folder() -> anyhow::Result<()> {
+    use foundation_publisher_silver::{
+        courtauction_silver_stage::{CourtAuctionSource, Keep, ROLES},
+        dataset_folders::object,
+    };
+
+    let source = CourtAuctionSource::compiled()?;
+    let mut counted = Vec::new();
+    for path in super::FOLDERS {
+        let folder = object(path)?;
+        let table = folder.contract().table_name.as_str();
+        let mut roles = Vec::new();
+        for role in ROLES {
+            if source.source_slug(role)? == folder.source() {
+                roles.push(role);
+            }
+        }
+        assert_eq!(roles.len(), 1, "{path}");
+        assert!(
+            roles[0].tables().iter().any(|(name, _)| *name == table),
+            "{path}"
+        );
+        counted.push(table);
+    }
+    for role in ROLES {
+        for (table, keep) in role.tables() {
+            // Nothing asks for the 감정평가서 PDF any more, so its table has no new rows and no folder.
+            let kept = *keep == Keep::Every || *table == "silver.court_auction_appraisal_report";
+            assert_eq!(counted.contains(table), !kept, "{table}");
+        }
+    }
+    Ok(())
+}

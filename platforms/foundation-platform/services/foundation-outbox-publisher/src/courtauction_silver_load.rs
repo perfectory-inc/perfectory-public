@@ -32,19 +32,22 @@ use foundation_publisher_core::{
 use foundation_publisher_silver::{
     courtauction_silver_stage::{
         appended, appended_search, commit_order, follow_search, place_search, planned_objects,
-        read_object, search_complete, CourtAuctionSource, Keep, PlannedObject, Role,
+        read_object, search_complete, CourtAuctionSource, Keep, PlannedObject, Role, StagedTable,
     },
     data_go_kr_file_data_stage::{follow_record, last_followed, PlaceInputs},
+    dataset_folders,
+    dataset_object::{LandedObject, ObjectDataset, ROWS},
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead},
     onbid_silver_stage::plan_dirs,
     place_identity_stage::{self, PlacePins, TITLE_TABLE},
     process_memory,
-    silver_changes::result_checks,
+    silver_changes::{result_checks, table_key},
 };
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::gold_versions_support::served_edition;
+use crate::parcel_changes::{beyond_the_parcel, PARCEL};
 use crate::silver_load_lane::{contract, locked, LanePlan, PlanSource, TableChecks, TablePass};
 use foundation_shared_kernel::settings;
 
@@ -91,9 +94,133 @@ const PLANS: [(&str, &[Role]); 10] = [
     ),
 ];
 
+/// The dataset folders of the lane's tables, which take the stage's place once no object differs
+/// ([`beside_the_folders`]). The read records have none.
+const FOLDERS: [&str; 23] = [
+    "silver/court-auction-code",
+    "silver/court-auction-dividend-notice",
+    "silver/court-auction-dividend-property",
+    "silver/court-auction-sale-notice",
+    "silver/court-auction-sale-notice-item",
+    "silver/court-auction-case",
+    "silver/court-auction-related-case",
+    "silver/court-auction-case-property",
+    "silver/court-auction-case-party",
+    "silver/court-auction-survey",
+    "silver/court-auction-survey-property",
+    "silver/court-auction-survey-tenant",
+    "silver/court-auction-appraisal",
+    "silver/court-auction-case-filing",
+    "silver/court-auction-case-delivery",
+    "silver/court-auction-item-photo",
+    "silver/court-auction-item-spec",
+    "silver/court-auction-item-schedule",
+    "silver/court-auction-item-property",
+    "silver/court-auction-item-annex",
+    "silver/court-auction-appraisal-point",
+    "silver/court-auction-item",
+    "silver/court-auction-sale-result",
+];
+
 /// Seconds since `started`, to a tenth.
 fn seconds(started: Instant) -> f64 {
     (started.elapsed().as_secs_f64() * 10.0).round() / 10.0
+}
+
+/// The rows `folder` reads from `object` beside `own`, the stage's rows of its table, which are the ones loaded: how many
+/// only one of them holds, and of a table put on parcels, how many items stand on the same parcel, lost theirs, moved or
+/// found one, by how each was found or why not.
+fn beside_folder(
+    stage: &DuckDbParquetStage,
+    pins: &PlacePins,
+    folder: &ObjectDataset,
+    own: &str,
+    object: LandedObject<'_>,
+) -> anyhow::Result<Value> {
+    let table = folder.contract();
+    let placed = folder.names_a_parcel();
+    if placed {
+        ObjectDataset::ask(stage, &[(folder, object)])?;
+        place_identity_stage::read_served(stage, pins, contract(TITLE_TABLE.as_str())?)?;
+    }
+    let read = folder.read(stage, &object)?;
+    let columns = table
+        .columns
+        .iter()
+        .map(|column| column.name)
+        .filter(|name| !(placed && PARCEL.contains(name)))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let only = |of: &str, not_of: &str| -> anyhow::Result<i64> {
+        Ok(stage.connection().query_row(
+            &format!(
+                "SELECT count(*) FROM (SELECT {columns} FROM {of} EXCEPT ALL SELECT {columns} FROM {not_of})"
+            ),
+            [],
+            |row| row.get(0),
+        )?)
+    };
+    let mut found = json!({
+        "lines": read.lines, "lines_with_rows": read.lines_with_rows, "rows": read.rows, "whole": read.whole,
+        "only_folder": only(ROWS, own)?, "only_stage": only(own, ROWS)?,
+    });
+    if placed {
+        let parcels = stage
+            .connection()
+            .prepare(&format!(
+                "SELECT CASE WHEN s.pnu IS NOT DISTINCT FROM f.pnu THEN 'same' WHEN f.pnu IS NULL THEN 'lost' \
+                             WHEN s.pnu IS NULL THEN 'found' ELSE 'moved' END, \
+                        coalesce(s.pnu_basis, s.pnu_unresolved_reason, '-'), \
+                        coalesce(f.pnu_basis, f.pnu_unresolved_reason, '-'), \
+                        s.legal_dong_code IS NOT DISTINCT FROM f.legal_dong_code, count(*) \
+                 FROM {own} s JOIN {ROWS} f USING ({}) GROUP BY ALL ORDER BY ALL",
+                table_key(table)?.join(", ")
+            ))?
+            .query_map([], |row| {
+                Ok(json!({
+                    "parcel": row.get::<_, String>(0)?, "stage": row.get::<_, String>(1)?,
+                    "folder": row.get::<_, String>(2)?, "same_dong": row.get::<_, bool>(3)?,
+                    "items": row.get::<_, i64>(4)?,
+                }))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        found["parcels"] = json!(parcels);
+    }
+    Ok(found)
+}
+
+/// The current cases whose row a 물건상세 gave, and of them those no 사건상세 ever answered for: the folder reads a case
+/// from its 사건상세 alone.
+// `{name}` is a placeholder of the SQL text, not a format argument.
+#[allow(clippy::literal_string_with_formatting_args)]
+fn cases_by_document(stage: &DuckDbParquetStage, passes: &Passes) -> anyhow::Result<Value> {
+    let head = |table: &str| passes.get(table).and_then(TablePass::head_rows);
+    let (Some(cases), Some(reads)) = (
+        head("silver.court_auction_case"),
+        head("silver.court_auction_case_document_fetch_attempt"),
+    ) else {
+        return Ok(Value::Null);
+    };
+    let current = contract("silver.court_auction_case")?
+        .current_rows_sql_template()
+        .context("a case keeps no versions")?
+        .replace(
+            "{columns}",
+            "court_office_code, case_no, starts_with(source_record_id, 'bronze/source=courtauctiongokr__item_detail/') AS of_item",
+        )
+        .replace("{source}", cases)
+        .replace("{filter}", "TRUE");
+    let (rows, of_item, unanswered): (i64, i64, i64) = stage.connection().query_row(
+        &format!(
+            "SELECT count(*), count(*) FILTER (WHERE of_item), count(*) FILTER (WHERE of_item AND a.case_no IS NULL) \
+             FROM ({current}) c LEFT JOIN (SELECT DISTINCT court_office_code, case_no FROM {reads} \
+                                           WHERE document = 'case_detail' AND read_outcome = 'read') a \
+               USING (court_office_code, case_no)"
+        ),
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
+    Ok(json!({"cases": rows, "of_item_detail": of_item, "never_of_case_detail": unanswered}))
 }
 
 /// The run's pass of each table it writes, opened by the first unit that writes it.
@@ -141,6 +268,41 @@ impl Run {
         })
     }
 
+    /// [`beside_folder`] of each folder that reads the object's source, by its table. A folder that fails is counted, not
+    /// loaded, so it stops nothing.
+    fn beside_the_folders(
+        &self,
+        stage: &DuckDbParquetStage,
+        object: &PlannedObject,
+        staged: &[StagedTable],
+    ) -> anyhow::Result<Value> {
+        let slug = self.source.source_slug(object.role)?;
+        let landed = LandedObject {
+            path: &object.path,
+            object_key: &object.object_key,
+            source_snapshot_id: &object.source_snapshot_id,
+            ingested_at: self.ingested_at,
+        };
+        let mut found = serde_json::Map::new();
+        for path in FOLDERS {
+            let folder = dataset_folders::object(path)?;
+            if folder.source() != slug {
+                continue;
+            }
+            let table = folder.contract().table_name.as_str();
+            let own = staged
+                .iter()
+                .find(|own| own.table == table)
+                .with_context(|| format!("{slug} loads no {table}"))?;
+            found.insert(
+                table.to_owned(),
+                beside_folder(stage, &self.pins, folder, &own.staged, landed)
+                    .unwrap_or_else(|error| json!({"refused": format!("{error:#}")})),
+            );
+        }
+        Ok(Value::Object(found))
+    }
+
     /// Adds one object's rows to the pass of each table its document writes; the summary line of it.
     async fn load(
         &self,
@@ -170,13 +332,18 @@ impl Run {
                 line.insert("complete".to_owned(), json!(complete));
                 line.insert("resolved_by_grade".to_owned(), json!(grades));
             }
+            // After the load's own rows are placed: the folders' go through the same tables of the resolver.
+            line.insert(
+                "folders".to_owned(),
+                self.beside_the_folders(stage, object, &staged)?,
+            );
             (staged, complete)
         };
         let mut tables = serde_json::Map::new();
         for table in &staged {
             let table_contract = contract(table.table)?;
             let pass = self.pass(passes, stage, table.table, table.keep).await?;
-            let (rows_table, rows, result) = {
+            let (rows_table, rows, beyond, result) = {
                 let stage = &*locked(stage)?;
                 let (rows_table, rows) = if table.keep == Keep::Removals {
                     let (out, rows, _) = appended_search(
@@ -198,8 +365,17 @@ impl Run {
                         pass.rederives(),
                     )?
                 };
+                let placed = table_contract
+                    .columns
+                    .iter()
+                    .any(|column| column.name == "pnu");
+                let beyond = if placed {
+                    Some(beyond_the_parcel(stage, table_contract, &rows_table)?)
+                } else {
+                    None
+                };
                 let result = result_checks(stage, table_contract, &rows_table)?;
-                (rows_table, rows, result)
+                (rows_table, rows, beyond, result)
             };
             let taken = pass.add(
                 stage,
@@ -213,7 +389,7 @@ impl Run {
             let short = table.table.rsplit('.').next().unwrap_or(table.table);
             tables.insert(
                 short.to_owned(),
-                json!({"staged": table.rows, "appended_rows": rows, "appended": taken}),
+                json!({"staged": table.rows, "appended_rows": rows, "beyond_the_parcel": beyond, "appended": taken}),
             );
         }
         line.insert("object".to_owned(), json!(object.object_key));
@@ -419,6 +595,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
     for role in [Role::ItemSearch, Role::SaleResultSearch] {
         follows.extend(run.follow(&stage, role, &mut passes, &mut checks).await?);
     }
+    let cases = cases_by_document(&*locked(&stage)?, &passes)?;
     let changed = run.commit(&stage, passes, &mut checks).await?;
     drop(stage);
     for (table, table_checks) in &checks {
@@ -432,6 +609,7 @@ async fn load(plan_root: &Path) -> anyhow::Result<bool> {
         "status": "loaded",
         "objects": loaded,
         "follows": follows,
+        "cases": cases,
         "seconds": seconds(started),
         // The unit's limit is set from this: the most its cgroup held this run.
         "memory_peak_bytes": process_memory::cgroup_peak_bytes(),

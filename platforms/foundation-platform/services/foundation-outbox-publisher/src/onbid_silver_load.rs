@@ -40,6 +40,7 @@ use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
 use crate::gold_versions_support::served_edition;
+use crate::parcel_changes::beyond_the_parcel;
 use crate::silver_load_lane::{contract, locked, seconds, LanePlan, PlanSource, TablePass};
 use foundation_shared_kernel::settings;
 
@@ -172,6 +173,8 @@ impl Run {
                     )?);
                     line["resolved_by_grade"] = json!(grades);
                     line["changes"] = json!(changes);
+                    line["changes_beyond_the_parcel"] =
+                        json!(beyond_the_parcel(stage, table_contract, "onbid_changes")?);
                     line["removed"] = json!(removed);
                     "onbid_changes"
                 }
