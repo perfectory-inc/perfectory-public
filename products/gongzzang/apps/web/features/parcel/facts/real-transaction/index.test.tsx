@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { PNU, renderFound } from "@/tests/parcel-panel";
 
@@ -72,42 +72,56 @@ describe("a parcel's deals", () => {
     expect(screen.getByText("보증금 500만 · 월세 45만")).toBeTruthy();
   });
 
-  it("labels a scored deal by its tier and measured accuracy, and names a bundle's parcels", () => {
-    const masked = {
-      dataset_slug: "real_transaction_industrial_trade",
-      deal_amount_10k_krw: 52300,
-      jibun_raw: "3**",
-      cancelled: false,
-      place_identity_grade: "inferred_score",
-    };
+  const masked = {
+    dataset_slug: "real_transaction_industrial_trade",
+    deal_date: "2098-02-01",
+    deal_amount_10k_krw: 52300,
+    jibun_raw: "3**",
+    cancelled: false,
+  };
+  const trades = (transactions: Record<string, unknown>[]) =>
     renderFound("trades", PNU, {
       realTransaction: {
-        transactions: [
-          {
-            ...masked,
-            deal_date: "2098-02-01",
-            place_tier: "linked",
-            place_accuracy: 0.9957,
-            place_lots: ["9999900000103000001", "9999900000103000002"],
-          },
-          { ...masked, deal_date: "2098-01-05", place_tier: "candidate", place_accuracy: 0.4571 },
-          {
-            ...masked,
-            deal_date: "2098-01-02",
-            place_tier: "candidate",
-            place_accuracy: null,
-            place_accuracy_state: "unmeasured",
-          },
-        ],
+        transactions,
         transactions_omitted: 0,
-        transactionTotal: 3,
+        transactionTotal: transactions.length,
       },
     });
-    expect(screen.getByText("위치 추정 · 정확도 99%")).toBeTruthy();
-    expect(screen.getByText(/^위치 추정은 지번 일부가 가려진/)).toBeTruthy();
-    expect(screen.getByText("함께 거래된 필지 300-1, 300-2")).toBeTruthy();
-    expect(screen.getByText("후보 · 정확도 45%")).toBeTruthy();
-    expect(screen.getByText("후보 · 정확도 미측정")).toBeTruthy();
-    expect(screen.getByText(/후보는 지번이 가려져/)).toBeTruthy();
+
+  it("says how sure a masked lot settled on the parcel is, and names its bundle's parcels", () => {
+    trades([
+      {
+        ...masked,
+        place_identity_grade: "inferred_score",
+        place_tier: "linked",
+        place_accuracy: 0.9957,
+        place_lots: ["9999900000103000001", "9999900000103000002"],
+      },
+    ]);
+    expect(screen.getByText("이 땅의 거래 1건")).toBeVisible();
+    expect(screen.getByText("위치 추정 · 정확도 99%")).toBeVisible();
+    expect(screen.getByText(/^위치 추정은 지번 일부가 가려진/)).toBeVisible();
+    expect(screen.getByText("함께 거래된 필지 300-1, 300-2")).toBeVisible();
+    expect(screen.queryByText(/이 땅일 수도 있는/)).toBeNull();
+  });
+
+  it("does not call a masked lot that may be another parcel's this parcel's", () => {
+    trades([
+      { ...masked, place_identity_grade: "inferred_same_main_lot_group" },
+      {
+        ...masked,
+        dataset_slug: "real_transaction_land_trade",
+        place_identity_grade: "inferred_score",
+        place_tier: "candidate",
+        place_accuracy: 0.4571,
+      },
+    ]);
+    expect(screen.getByText("이 땅의 거래 0건")).toBeVisible();
+    expect(screen.getByText("이 땅으로 이어진 실거래가 없어요")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /이 땅일 수도 있는 거래 2건/ }));
+    expect(screen.getAllByText("후보")).toHaveLength(2);
+    // The accuracy is of the likeliest candidate, which may be another parcel.
+    expect(screen.queryByText(/정확도/)).toBeNull();
+    expect(screen.getByText("토지 거래는 얼마나 맞는지 아직 재지 못했어요.")).toBeVisible();
   });
 });

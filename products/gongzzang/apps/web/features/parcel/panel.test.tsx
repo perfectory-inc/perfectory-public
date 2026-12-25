@@ -1,4 +1,4 @@
-import { screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { folded, folds, opened, PNU, parcel, renderParcel } from "@/tests/parcel-panel";
 import { press } from "@/tests/show";
@@ -41,7 +41,13 @@ describe("the parcel panel", () => {
   const TOWN = {
     regions: [{ legal_dong_code: PNU.slice(0, 10), name: "가람시 새벽면" }],
     regions_partial: false,
-    years: [{ year: 2097, deal_count: 1, land_deal_count: 1, land_price_per_m2_10k_krw: 50 }],
+    years: [2095, 2096, 2097, 2098].map((year) => ({
+      year,
+      deal_count: 9,
+      land_deal_count: 9,
+      land_price_per_m2_10k_krw: 50,
+      building_price_per_m2_10k_krw: 100,
+    })),
     recent: [
       { deal_date: "2097-03-02", deal_amount_10k_krw: 8000, legal_dong_code: PNU.slice(0, 10) },
     ],
@@ -53,22 +59,89 @@ describe("the parcel panel", () => {
         dataset_slug: "real_transaction_industrial_trade",
         deal_date: "2098-02-01",
         deal_amount_10k_krw: 52300,
+        building_area_m2: 500,
       },
     ],
     transactions_omitted: 0,
     transactionTotal: 1,
   };
 
-  it("shows the parcel's own deals and opens them all, with no question of its 법정동", async () => {
-    const asked: string[] = [];
-    renderParcel(factory, { realTransaction: own }, async (url) => {
-      asked.push(url);
-      return new Response(null, { status: 404 });
-    });
+  it("sets the parcel's own deals on its 법정동's years, by the building and uncompared when they give no land, and opens them all", async () => {
+    renderParcel(factory, { realTransaction: own }, async (url) =>
+      url.includes("/v1/factory-deals") ? Response.json(TOWN) : new Response(null, { status: 404 }),
+    );
+    expect(await screen.findByText("건물 3.3㎡당 346만")).toBeVisible();
+    expect(await screen.findByRole("radio", { name: "건물 기준" })).toBeChecked();
+    expect(document.querySelectorAll(".line-chart__dot")).toHaveLength(1);
+    // The parcel's 공시지가 is of land alone: it has no place beside a building's price.
+    expect(screen.queryByText("이 땅의 공시지가")).toBeNull();
     expect(screen.getByText("이 땅의 거래 1건")).toBeVisible();
     expect(screen.getByText("5억 2,300만")).toBeVisible();
     press("이 땅과 같은 동의 실거래 모두 보기");
     expect(opened).toEqual([{ kind: "parcel", id: PNU, view: "trades" }]);
+  });
+
+  it("keeps a cancelled deal and one that may be another parcel's out of the count and off the chart, and says equal ones of a day are several", async () => {
+    const [deal] = own.transactions;
+    const read = {
+      ...own,
+      transactions: [
+        { ...deal, cancelled: true, deal_amount_10k_krw: 156_900 },
+        { ...deal, place_identity_grade: "inferred_same_main_lot_group", land_area_m2: 330.5 },
+        deal,
+        deal,
+      ],
+      transactionTotal: 4,
+    };
+    renderParcel(factory, { realTransaction: read }, async (url) =>
+      url.includes("/v1/factory-deals") ? Response.json(TOWN) : new Response(null, { status: 404 }),
+    );
+    expect(await screen.findByText("이 땅의 거래 2건 · 해제 1건")).toBeVisible();
+    expect(screen.getByRole("button", { name: /이 땅일 수도 있는 거래 1건/ })).toBeVisible();
+    await expect.poll(() => document.querySelectorAll(".line-chart__dot").length).toBe(1);
+    fireEvent.pointerDown(document.querySelector(".line-chart__plot") as Element);
+    expect(screen.getByText("5억 2,300만에 거래 · 같은 값 2건")).toBeVisible();
+  });
+
+  it("does not count the years before the deals were opened as years without one", async () => {
+    const years = [2004, 2005, 2006, 2007, 2008, 2009];
+    const land = parcel({
+      characteristics: { land_category: "공장용지", area_m2: 330.5 },
+      price: {
+        base_year: 2009,
+        base_month: 1,
+        price_per_m2: 100_000,
+        history: years.map((base_year) => ({ base_year, price_per_m2: 100_000 })),
+      },
+    });
+    const town = { ...TOWN, years: TOWN.years.map((one, at) => ({ ...one, year: 2006 + at })) };
+    town.years.splice(1, 1);
+    town.years.push({ ...TOWN.years[0], year: 2010 } as (typeof TOWN.years)[number]);
+    renderParcel(land, {}, async (url) =>
+      url.includes("/v1/factory-deals") ? Response.json(town) : new Response(null, { status: 404 }),
+    );
+    expect(await screen.findByText(/공시지가는 땅만의 값이에요/)).toBeVisible();
+    press("표로 보기");
+    const counts = screen
+      .getAllByRole("rowheader")
+      .map((head) => [head.textContent, head.nextSibling?.nextSibling?.textContent]);
+    expect(counts.slice(-4)).toEqual([
+      ["2007년", "0건"],
+      ["2006년", "9건"],
+      ["2005년", "-"],
+      ["2004년", "-"],
+    ]);
+    expect(screen.getByText("실거래는 2006년 1월부터 공개돼요.")).toBeVisible();
+  });
+
+  it("asks nothing of the 법정동 when the deals are not a factory's", () => {
+    const asked: string[] = [];
+    const flat = { ...own.transactions[0], dataset_slug: "real_transaction_officetel_trade" };
+    renderParcel(factory, { realTransaction: { ...own, transactions: [flat] } }, async (url) => {
+      asked.push(url);
+      return new Response(null, { status: 404 });
+    });
+    expect(screen.getByText("5억 2,300만")).toBeVisible();
     expect(asked.filter((url) => url.includes("factory-deals"))).toEqual([]);
   });
 
@@ -82,7 +155,7 @@ describe("the parcel panel", () => {
     });
     expect(await screen.findByText("8,000만")).toBeVisible();
     expect(
-      screen.getByText("가람시 새벽면의 공장과 창고 거래예요. 이 땅의 거래가 아니에요."),
+      screen.getByText("같은 동의 공장과 창고 거래예요. 이 땅의 거래만은 아니에요."),
     ).toBeVisible();
     expect(asked.filter((url) => url.includes("factory-deals"))).toEqual([
       expect.stringMatching(new RegExp(`/v1/factory-deals\\?legal_dong_code=${PNU.slice(0, 10)}$`)),

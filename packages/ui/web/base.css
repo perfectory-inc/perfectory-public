@@ -28,6 +28,13 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* 옆으로 밀면 해를 옮기고, 위아래로 밀면 판이 움직인다. */
+.line-chart__plot {
+  cursor: crosshair;
+  touch-action: pan-y;
+  user-select: none;
+}
+
 .pressable.is-disabled {
   cursor: default;
 }

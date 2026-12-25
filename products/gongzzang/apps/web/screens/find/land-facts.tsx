@@ -6,14 +6,17 @@ import { useQueries } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import { FOLDS, type Parcel, type ParcelFact } from "@/features/parcel/fact";
 import { FACTS } from "@/features/parcel/facts";
-import { OwnDeals } from "@/features/parcel/facts/real-transaction/deals";
+import { MaybeDeals, OwnDeals } from "@/features/parcel/facts/real-transaction/deals";
 import {
   INDUSTRIAL_LAND,
+  isFactorySale,
   type RealTransaction,
+  splitDeals,
 } from "@/features/parcel/facts/real-transaction/real-transaction";
 import type { ParcelDocument } from "@/lib/api/parcels";
 import { usePanelStack } from "@/lib/panel/use-panel-stack";
-import { FactoryDealsOf } from "./factory-deals";
+import { DealsChart, type OwnPrices } from "./deals-chart";
+import { FactoryDealsOf, useFactoryDeals } from "./factory-deals";
 
 /** 공공 기록이 땅 하나를 두고 말하는 것. 필지 판과, 그 땅에 나온 매물의 판이 같이 보여요. */
 
@@ -63,11 +66,22 @@ export function Lost({
 export function dealsOf(
   read: RealTransaction | null | undefined,
   land: ParcelDocument | null | undefined,
-): "own" | "town" | undefined {
+): "own" | "town" | "maybe" | undefined {
   if (read === undefined) return undefined;
-  if (read && read.transactions.length > 0) return "own";
-  return INDUSTRIAL_LAND.has(land?.characteristics?.land_category ?? "") ? "town" : undefined;
+  const deals = read && splitDeals(read);
+  if (deals?.own.length) return "own";
+  if (INDUSTRIAL_LAND.has(land?.characteristics?.land_category ?? "")) return "town";
+  return deals?.maybe.length ? "maybe" : undefined;
 }
+
+/** 그래프에 놓을 이 땅의 것. 이 땅의 거래로 정해진 것만 점으로 찍어요. */
+export const ownPrices = (
+  read: RealTransaction | null | undefined,
+  land: ParcelDocument | null | undefined,
+): OwnPrices => ({
+  deals: read ? splitDeals(read).own.filter(isFactorySale) : [],
+  official: land?.price,
+});
 
 /** 이 땅의 거래가 먼저이고, 없으면 같은 동의 공장·창고 거래예요. */
 export function Deals({
@@ -85,20 +99,41 @@ export function Deals({
   const t = useTranslations("find.parcel");
   const { push } = usePanelStack();
   const of = dealsOf(read, land);
-  if (of === "town") return <FactoryDealsOf id={id} where={{ pnu }} />;
-  if (!of || !read) return null;
+  const own = ownPrices(read, land);
+  // 공장이나 창고를 판 적이 있는 땅만 동의 공장과 견줘요.
+  const { data: town } = useFactoryDeals({ pnu }, of === "own" && own.deals.length > 0);
+  const deals = read && splitDeals(read);
+  const maybe = read && <MaybeDeals data={read} />;
+  if (of === "town") {
+    return (
+      <>
+        <FactoryDealsOf id={id} where={{ pnu }} own={own} />
+        {deals && deals.maybe.length > 0 && <PanelSection>{maybe}</PanelSection>}
+      </>
+    );
+  }
+  if (!of || !read || !deals) return null;
+  if (of === "maybe") {
+    return (
+      <PanelSection {...(id && { id })} title={t("deals")}>
+        {maybe}
+      </PanelSection>
+    );
+  }
   return (
     <PanelSection
       {...(id && { id })}
       title={t("deals")}
       side={
         <Text typography="caption" color="tertiary">
-          {t("dealsHere", { count: read.transactionTotal })}
+          {t("dealsHere", { count: deals.count, cancelled: deals.cancelled })}
         </Text>
       }
     >
       <Stack gap="16">
-        <OwnDeals data={read} only={DEALS} />
+        {town && <DealsChart town={town} own={own} />}
+        <OwnDeals data={read} only={DEALS} town={town} />
+        {maybe}
         <Button
           block
           color="neutral"
