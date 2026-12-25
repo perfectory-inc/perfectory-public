@@ -454,8 +454,11 @@ fn told_rounds(seen: &Seen, lines: Lines<'_>) -> anyhow::Result<BTreeMap<String,
         };
         let combination = (asked("prptDivCd"), asked("pvctTrgtYn"));
         match contract.answered(&line) {
+            // After rows it is a list that broke off, not one that ended.
             Some(Answer::NoData) => {
-                left.insert(combination, None);
+                if let Some(end @ Some(0)) = left.get_mut(&combination) {
+                    *end = None;
+                }
             }
             Some(Answer::Rows { items, total }) => {
                 if let Some(Some(read)) = left.get_mut(&combination) {
