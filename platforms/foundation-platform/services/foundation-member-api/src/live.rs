@@ -133,9 +133,8 @@ impl Drop for Listening {
 /// Rings `bell` for what the store says, while the service runs. It holds one connection of `pool`.
 pub async fn follow_the_store(pool: PgPool, bell: Bell) {
     loop {
-        if let Err(error) = follow(&pool, &bell).await {
-            tracing::warn!(%error, "the store's rings are not heard");
-        }
+        let Err(error) = follow(&pool, &bell).await;
+        tracing::warn!(%error, "the store's rings are not heard");
         tokio::time::sleep(LOOKS_AGAIN).await;
     }
 }
