@@ -69,10 +69,10 @@ export type ChatBubblesProps = {
   earlier?: { onLoad: () => void; failed?: boolean } | undefined;
   /** 무엇에 대한 이야기인지. 글이 밀려도 위에 남는다. */
   about?: ReactNode;
-  /** 처음에 가운데 보일 글의 번호. 없으면 마지막 글이 보인다. */
-  from?: string;
   /** 아직 글이 없을 때의 말. */
   none?: string;
+  /** 찾아온 글의 번호. 그 글을 가운데에 보이고 옅은 바탕을 깐다. */
+  found?: string | undefined;
 };
 
 const boxOf = (chat: RefObject<HTMLElement | null>) => chat.current?.closest(".scroll__box");
@@ -85,13 +85,15 @@ export function ChatBubbles({
   onResend,
   earlier,
   about,
-  from,
   none,
+  found,
 }: ChatBubblesProps) {
   const chat = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   const atEnd = useRef(true);
+  /** 이미 본 마지막 글. 가렸다가 다시 보여도 새 글이 아니다. */
+  const known = useRef<string>(undefined);
   /** 맨 앞 글과 그 자리. 위에 글이 붙으면 이만큼 밀린 것이다. */
   const kept = useRef<{ line: Element; at: number }>(undefined);
   /** 이 글 앞의 것을 이미 불렀다. */
@@ -153,21 +155,20 @@ export function ChatBubbles({
   // 내가 보낸 글은 어디를 읽고 있었든 보인다.
   // biome-ignore lint/correctness/useExhaustiveDependencies: 마지막 글이 바뀔 때만 본다.
   useLayoutEffect(() => {
+    if (known.current === last?.id) return;
+    known.current = last?.id;
     if (last?.mine) toEnd("instant");
     else if (last && !atEnd.current) setFresh(true);
   }, [last?.id]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 처음 한 번만 옮긴다.
+  // 위의 것보다 뒤에 둔다: 마지막 글이 내 것이어도 찾아온 글이 보인다.
   useLayoutEffect(() => {
-    const box = boxOf(chat);
-    const line =
-      log.current?.querySelectorAll(".chat__item")[items.findIndex(({ id }) => id === from)];
-    if (!box || !line) return;
-    const [seen, said] = [box.getBoundingClientRect(), line.getBoundingClientRect()];
+    const item = found && log.current?.querySelector(".chat__item--found");
+    if (!item) return;
     atEnd.current = false;
-    box.scrollTop += said.top - seen.top - (seen.height - said.height) / 2;
+    item.scrollIntoView({ block: "center" });
     keep();
-  }, []);
+  }, [found]);
 
   const load = useEffectEvent(() => {
     if (!earlier || asked.current === first) return;
@@ -207,6 +208,7 @@ export function ChatBubbles({
             by={!said.day && items[at - 1]?.by === said.by ? undefined : said.by}
             who={who}
             me={me}
+            found={said.id === found}
             onResend={onResend}
             onOpen={(at) => setOpened({ id: said.id, at })}
           />
@@ -247,12 +249,16 @@ export function ChatBubbles({
 }
 
 type SaidProps = ChatBubble &
-  Pick<ChatBubblesProps, "who" | "onResend"> & { me: string; onOpen: (at: number) => void };
+  Pick<ChatBubblesProps, "who" | "onResend"> & {
+    me: string;
+    found: boolean;
+    onOpen: (at: number) => void;
+  };
 
-function Said({ who, me, onResend, onOpen, ...said }: SaidProps) {
+function Said({ who, me, found, onResend, onOpen, ...said }: SaidProps) {
   const { id, mine, by, day, acts = [], state, why } = said;
   return (
-    <div className="chat__item">
+    <div className={found ? "chat__item chat__item--found" : "chat__item"}>
       {day ? <p className="chat__day">{day}</p> : null}
       {by ? <p className={cls("chat__by", { mine })}>{by}</p> : null}
       {whatOf(said, onOpen).map((what, at, all) => (
@@ -308,7 +314,7 @@ function whatOf(
   }
   return [
     photos.length > 0 && <Photos key="photos" photos={photos} onOpen={onOpen} />,
-    text && (
+    (text || quote) && (
       <p key="text" className={cls("chat__bubble", { mine })}>
         {quote ? (
           <span className={cls("chat__quote", { mine })}>

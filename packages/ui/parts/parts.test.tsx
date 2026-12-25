@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
-import { type ReactElement, useState } from "react";
+import { Activity, type ReactElement, useState } from "react";
 import { renderToString } from "react-dom/server";
 import { afterEach, expect, test, vi } from "vitest";
 import {
@@ -1122,6 +1122,28 @@ test("ChatBubbles 는 누가 한 말인지 읽어 주고, 못 간 글은 남아�
   rerender(talk([...said, mine]));
   expect(log.lastElementChild).toBe(line);
   expect(line?.textContent).toBe("나: 정문에서 봬요.오전 10:21");
+});
+
+test("ChatBubbles 는 찾아온 글을 가운데에 보이고, 글이 없어도 무엇에 답했는지 보인다", () => {
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(noop);
+  const answer = { id: "c", text: "", when: "", quote: { who: "느티나무", text: "네." } };
+  const { rerender } = render(talk([...said, answer]));
+  expect(screen.getByText("느티나무에게 답장")).toBeTruthy();
+  expect(scroll).not.toHaveBeenCalled();
+  rerender(talk([...said, answer], { found: "b" }));
+  const found = document.querySelector(".chat__item--found");
+  expect(found?.textContent).toContain("네, 오전이면 좋아요.");
+  expect(scroll.mock.contexts).toEqual([found]);
+  // 다른 판을 보고 와도 새 글이 온 것은 아니다.
+  const kept = (mode: "hidden" | "visible") => (
+    <Activity mode={mode}>{talk([...said, answer], { found: "b" })}</Activity>
+  );
+  cleanup();
+  const back = render(kept("visible"));
+  back.rerender(kept("hidden"));
+  back.rerender(kept("visible"));
+  expect(screen.queryByRole("button", { name: "새 글 보기" })).toBeNull();
+  scroll.mockRestore();
 });
 
 const photo = (id: string) => ({
