@@ -26,8 +26,10 @@ import {
   REASON_LABEL,
   relationLabel,
   STATUS_LABEL,
+  subjectName,
   waitsFor,
 } from "../lib/labels";
+import { type NameOf, useRegionNames } from "../lib/regions";
 import { Failed } from "../parts/Failed";
 
 type Outcome = components["schemas"]["LineageDecisionOutcome"];
@@ -79,6 +81,8 @@ type Decide = (outcome: Outcome, chosen: string, label?: string) => ReactNode;
 export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; itemId: string; me: string }) {
   const queries = useQueryClient();
   const item = useQuery({ queryKey: ["item", itemId], queryFn: () => client.getItem(itemId) });
+  const codes = item.data?.kind === "parcel" ? [item.data.subject_code, ...item.data.candidates.map((one) => one.predecessor_pnu)] : [];
+  const nameOf = useRegionNames(client, codes, () => undefined);
   // One key per decision: a retry after a lost answer replays it instead of deciding twice.
   const key = useRef(newKey());
   const [outcome, setOutcome] = useState<string | null>(null);
@@ -135,6 +139,7 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
       key={`${code}/${chosen}`}
       client={client}
       item={data}
+      nameOf={nameOf}
       outcome={code}
       chosen={chosen}
       label={label ?? outcomeLabels(data)[code]}
@@ -148,7 +153,7 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
       {back}
       <Stack row wrap gap="8">
         <Text as="h1" typography="title">
-          {[formatCode(data.kind, data.subject_code), data.legal_dong?.name].filter(Boolean).join(" ")}
+          {[formatCode(data.kind, data.subject_code), subjectName(data, nameOf)].filter(Boolean).join(" ")}
         </Text>
         <Text typography="body-small" color="secondary">
           {KIND_LABEL[data.kind]}
@@ -166,7 +171,7 @@ export function ReviewItemPage({ client, itemId, me }: { client: DawneerClient; 
         ) : data.legal_dong ? (
           <LegalDongPanel item={data} decide={decide} />
         ) : (
-          <ParcelCandidates item={data} decide={decide} />
+          <ParcelCandidates item={data} nameOf={nameOf} decide={decide} />
         )}
         <Stack gap="16">
           <Card>
@@ -241,6 +246,7 @@ function CardTitle({ children }: { children: string }) {
 function DecideAction({
   client,
   item,
+  nameOf,
   outcome,
   chosen,
   label,
@@ -249,6 +255,7 @@ function DecideAction({
 }: {
   client: DawneerClient;
   item: ReviewItem;
+  nameOf: NameOf;
   outcome: Outcome;
   chosen: string;
   label: string;
@@ -262,8 +269,11 @@ function DecideAction({
       label={label}
       title={`「${label}」, 이대로 적을까요?`}
       now={[
-        ["대상", [formatCode(item.kind, item.subject_code), item.legal_dong?.name].filter(Boolean).join(" ")],
-        outcome === "link" && [item.kind === "legal_dong" ? "새 코드" : "옛 번호", formatCode(item.kind, chosen)],
+        ["대상", [formatCode(item.kind, item.subject_code), subjectName(item, nameOf)].filter(Boolean).join(" ")],
+        outcome === "link" && [
+          item.kind === "legal_dong" ? "새 코드" : "옛 번호",
+          [formatCode(item.kind, chosen), item.kind === "parcel" && nameOf(chosen)].filter(Boolean).join(" "),
+        ],
       ]}
       effects={[
         ...effectsOf(item, outcome),
@@ -300,7 +310,7 @@ function Approval({ client, item, body }: { client: DawneerClient; item: ReviewI
   return check.data.requires_approval ? "다른 직원이 승인해야 반영됩니다." : "다른 직원의 승인 없이 반영됩니다.";
 }
 
-function ParcelCandidates({ item, decide }: { item: ReviewItem; decide: Decide }) {
+function ParcelCandidates({ item, nameOf, decide }: { item: ReviewItem; nameOf: NameOf; decide: Decide }) {
   return (
     <Card>
       <CardTitle>옛 번호 후보</CardTitle>
@@ -320,6 +330,9 @@ function ParcelCandidates({ item, decide }: { item: ReviewItem; decide: Decide }
               cell: (one) => (
                 <Stack gap="4" align="start">
                   {formatCode("parcel", one.predecessor_pnu)}
+                  <Text typography="body-small" color="secondary">
+                    {nameOf(one.predecessor_pnu)}
+                  </Text>
                   {one.in_effect && <Badge color="green">지금 이어져 있음</Badge>}
                 </Stack>
               ),
