@@ -993,13 +993,14 @@ class TheSnapshotBeforeAnApply(unittest.TestCase):
         calls = []
 
         def aws(*args: str) -> str:
-            calls.append(args[:2])
+            calls.append(args[:3] if args[1] == "wait" else args[:2])
             return json.dumps(listed) if args[:2] == ("rds", "describe-db-snapshots") else ""
 
         with mock.patch.object(module, "aws", side_effect=aws), redirect_stdout(io.StringIO()):
             module.snapshot(module.contract(), stack, "a" * 40, ["terraform_data.catalog_migrate"])
         order = [call[1] if call[1] != "wait" else "wait" for call in calls]
         self.assertEqual(order.index("create-db-snapshot"), len(order) - 2, "the snapshot is made after every delete")
+        self.assertEqual(calls[order.index("create-db-snapshot") - 1], ("rds", "wait", "db-instance-available"))
         self.assertEqual(order.count("delete-db-snapshot"), 100 - (keep - 1))
         self.assertLess(max(index for index, step in enumerate(order) if step == "delete-db-snapshot"), order.index("create-db-snapshot"))
 

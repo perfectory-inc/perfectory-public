@@ -1148,6 +1148,8 @@ def snapshot(c: dict, stack: dict, commit: str | None, work: list[str]) -> None:
         print(f"aws-stack: no snapshot of {instance}: the plan neither changes it nor runs work on it", flush=True)
         return
     made = snapshot_name(instance, commit or "laptop", now)
+    # RDS refuses a snapshot of an instance that is not available, as during its daily backup.
+    aws("rds", "wait", "db-instance-available", *region, "--db-instance-identifier", instance)
     aws("rds", "create-db-snapshot", *region, "--db-instance-identifier", instance, "--db-snapshot-identifier", made,
         "--tags", f"Key=perfectory-platform/pre-apply,Value={commit or 'laptop'}")
     aws("rds", "wait", "db-snapshot-available", *region, "--db-snapshot-identifier", made)
