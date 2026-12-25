@@ -259,8 +259,42 @@ export interface paths {
         /** 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. */
         get: operations["myConversationMessages"];
         put?: never;
-        /** 글을 쓴다. */
+        /** 글을 쓴다. 먼저 올려 둔 사진을 함께 보낼 수 있다. */
         post: operations["sendMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 보낼 사진 한 장을 올린다. 아직 아무에게도 보이지 않고, 글을 보낼 때 `photo_ids` 에 적으면 그 글에 붙는다. 여러 장이면 한 장씩 올린다. 12시간 안에 보내지 않으면 지워진다. 서버는 사진을 다시 그려 찍은 곳과 때를 지우고, 올린 파일은 두지 않는다. */
+        post: operations["uploadConversationPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/conversations/{conversation_id}/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 대화의 사진 한 장. 대화에 든 사람에게만, 보낸 뒤에만 나온다. */
+        get: operations["conversationPhoto"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1054,6 +1088,40 @@ export interface paths {
         put?: never;
         /** 담당자가 답한다. 글에는 그때의 이름과 중개사 명부의 구분이 적힌다. */
         post: operations["staffSendMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversations/{conversation_id}/photos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 담당자가 보낼 사진 한 장을 올린다. 회원의 것과 같고, 하루에 올리는 수는 세지 않는다. */
+        post: operations["staffUploadConversationPhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/staff/conversations/{conversation_id}/photos/{photo_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 중개법인의 대화의 사진 한 장. 큰 것을 볼 때마다 감사 기록이 남는다(작은 것은 글을 읽은 기록에 든다). */
+        get: operations["staffConversationPhoto"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1978,12 +2046,14 @@ export interface components {
              * @description 대화 안의 순번. 1부터이고, 지운 회원의 글이 있던 번호는 빈다.
              */
             number: number;
+            /** @description 함께 보낸 사진, 보낸 차례대로. */
+            photos: components["schemas"]["ConversationPhoto"][];
             /**
              * Format: date-time
              * @description 쓴 때.
              */
             sent_at: string;
-            /** @description 글. */
+            /** @description 글. 사진만 보냈으면 비어 있다. */
             text: string;
         };
         /** @description 한 대화의 글들, 순번 차례로. */
@@ -2016,6 +2086,24 @@ export interface components {
             kind: components["schemas"]["ConversationWith"];
             /** @description 중개사무소면 상호, 아니면 별명. 지워진 회원이면 null. */
             name: string | null;
+        };
+        /** @description 대화의 사진. */
+        ConversationPhoto: {
+            /**
+             * Format: int32
+             * @description 큰 그림의 세로 픽셀.
+             */
+            height: number;
+            /**
+             * Format: uuid
+             * @description 사진. 그림은 `GET …/photos/{photo_id}` 가 준다.
+             */
+            photo_id: string;
+            /**
+             * Format: int32
+             * @description 큰 그림의 가로 픽셀.
+             */
+            width: number;
         };
         /** @description 대화하는 의뢰. */
         ConversationRequest: {
@@ -2748,11 +2836,16 @@ export interface components {
             /** @description 우리 쪽이 썼다. */
             mine: boolean;
             /**
+             * Format: int64
+             * @description 함께 보낸 사진의 수.
+             */
+            photos: number;
+            /**
              * Format: date-time
              * @description 쓴 때.
              */
             sent_at: string;
-            /** @description 글. 직원에게는 회원이 다시 동의해야 하거나 동의를 거둔 의뢰의 것이면 null. */
+            /** @description 글. 사진만 보냈으면 비어 있다. 직원에게는 회원이 다시 동의해야 하거나 동의를 거둔 의뢰의 것이면 null. */
             text: string | null;
         };
         /** @description 사무소가 제안한 매물 하나. */
@@ -3071,7 +3164,9 @@ export interface components {
         };
         /** @description 새 글. */
         NewMessage: {
-            /** @description 글. */
+            /** @description 함께 보낼 사진, 보일 차례대로. 이 대화에 내가 올렸고 아직 보내지 않은 것만 된다. */
+            photo_ids?: string[];
+            /** @description 글. 사진을 함께 보내면 비어 있어도 된다. */
             text: string;
         };
         /** @description 로그인할 이메일과 비밀번호. */
@@ -5395,8 +5490,132 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 글이 비었거나 5000자가 넘는다(`message_invalid`). */
+            /** @description 사진 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    uploadConversationPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description 올린 사진. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPhoto"];
+                };
+            };
+            /** @description 사무소의 중개보조원은 읽기만 한다(`brokers_only`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 나의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 10MB 를 넘는다. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 파일이 비었거나(`empty`), 사진으로 열리지 않는다(`not_a_photo`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 하루에 올릴 수 있는 1000장을 넘었다(`too_many_uploads`). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    conversationPhoto: {
+        parameters: {
+            query?: {
+                /** @description 없으면 `small`. */
+                size?: "small" | "large";
+            };
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+                /** @description 사진. */
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그림. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description 나의 대화가 아니거나(`no_such_conversation`), 그 대화에서 보낸 사진이 아니다(`no_such_photo`). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -7884,8 +8103,132 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 글이 비었거나 5000자가 넘는다(`message_invalid`). */
+            /** @description 사진 없이 글이 비었거나 5000자가 넘는다(`message_invalid`). 사진이 30장을 넘거나(`too_many_photos`), 이 대화에 내가 올려 둔 사진이 아니거나 올린 지 12시간이 지났다(`photo_not_ready`). */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffUploadConversationPhoto: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+                "image/png": string;
+                "image/webp": string;
+            };
+        };
+        responses: {
+            /** @description 올린 사진. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationPhoto"];
+                };
+            };
+            /** @description 회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개법인의 대화가 아니다(`no_such_conversation`). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 10MB 를 넘는다. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 파일이 비었거나(`empty`), 사진으로 열리지 않는다(`not_a_photo`). */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    staffConversationPhoto: {
+        parameters: {
+            query?: {
+                /** @description 없으면 `small`. */
+                size?: "small" | "large";
+            };
+            header?: never;
+            path: {
+                /** @description 대화. */
+                conversation_id: string;
+                /** @description 사진. */
+                photo_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 그림. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/jpeg": string;
+                };
+            };
+            /** @description 회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 중개법인의 대화가 아니거나(`no_such_conversation`), 그 대화에서 보낸 사진이 아니다(`no_such_photo`). */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

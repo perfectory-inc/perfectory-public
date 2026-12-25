@@ -32,6 +32,12 @@ struct Talk {
     colleague: String,
 }
 
+/// `jpeg` as a phone held upright writes it: lying down, with the EXIF orientation that says to turn it (6).
+fn held_upright(jpeg: &[u8]) -> Vec<u8> {
+    let exif = b"\xff\xe1\x00\x22Exif\0\0MM\0\x2a\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\0\0\0\0";
+    [&jpeg[..2], exif, &jpeg[2..]].concat()
+}
+
 impl Talk {
     async fn new(store: PgPool) -> TestResult<Self> {
         let rig = Rig::new(store, |_| ()).await?;
@@ -590,7 +596,12 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
             (200, &json!(2400), &json!(1200)),
             "{wide}"
         );
-        let (_, tall) = upload(buyer, photo(300, 600)?).await?;
+        // One a phone took held upright stands upright.
+        let (_, tall) = upload(buyer, held_upright(&photo(600, 300)?)).await?;
+        assert_eq!(
+            (&tall["width"], &tall["height"]),
+            (&json!(300), &json!(600))
+        );
         let [wide_id, tall_id] = [&wide, &tall].map(|photo| photo["photo_id"].clone());
         let one = format!("{photos}/{}", wide_id.as_str().ok_or("no id")?);
         assert_eq!(code(&rig.get(buyer, &one).await?), (404, "no_such_photo"));
