@@ -57,6 +57,7 @@ pub async fn notice(reads: &mut PgConnection) -> sqlx::Result<Option<DealNotice>
         version,
         fee_percent,
         brokerage,
+        terms_id,
     }))
 }
 
@@ -151,7 +152,7 @@ impl Row {
 /// The columns of a [`Row`]. A member who left has none: their requests ended with them, and a restored store may not know.
 const ROW: &str = "SELECT r.request_id, r.number, r.member_id, r.version, said.version AS asked_version, r.purpose, r.conditions, \
      r.status, r.end_reason, n.fee_percent::float8 AS fee_percent, (SELECT a.why FROM member.deal_again a WHERE a.request_id = r.request_id) AS again, \
-     r.end_reason IS NOT DISTINCT FROM 'consent_withdrawn' OR EXISTS (SELECT FROM member.consent_answer g \
+     r.end_reason IS NOT DISTINCT FROM 'consent_withdrawn' OR EXISTS (SELECT FROM member.consent g \
          JOIN member.consent_terms t USING (terms_id) WHERE g.member_id = r.member_id AND NOT g.given \
          AND t.kind = 'third_party' AND g.recorded_at > r.created_at) AS taken_back, r.assigned_to, r.next_contact_on, \
      (SELECT count(*) FROM member.deal_offer o JOIN listing.offer f USING (listing_id) \
