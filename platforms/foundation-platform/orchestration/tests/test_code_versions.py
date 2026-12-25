@@ -205,6 +205,13 @@ class EveryLaneHasItsVersion(unittest.TestCase):
         self.assertNotEqual(code_versions.rust_version(PLATFORM, LANES["gold_place_id_versions_build"]),
                             code_versions.rust_version(PLATFORM, LANES["gold_court_auction_versions_build"]))
 
+    def test_what_names_the_build_registry_counts_none_of_the_stages_it_lists(self):
+        # A shared module names something of the crate root, the root its command list, and that list the registry of
+        # every build: a raise of one document's stage marked the tiles and the loads changed too (49 lanes of 139).
+        stage = "crates/publisher/foundation-publisher-silver/src/real_transaction_gold_stage.rs"
+        self.assertEqual([name for name, lane in LANES.items() if stage in code_versions.parts(PLATFORM, lane)["declared"]],
+                         ["gold_parcel_real_transaction_versions_build"])
+
     def test_a_shared_runner_that_declares_counts_by_its_declaration(self):
         # run-silver-refresh's 34 lanes share one runner: its plumbing re-runs none of them, its raise all.
         found = code_versions.parts(PLATFORM, LANES["silver_refresh_land_use_plan"])

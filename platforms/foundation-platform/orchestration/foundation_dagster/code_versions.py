@@ -248,11 +248,13 @@ def _module_targets(platform: pathlib.Path, crate: str, path: tuple) -> frozense
 
 def reach(platform: pathlib.Path, entry_modules: set[tuple]) -> set[str]:
     """Every module file `entry_modules` reach by the paths their code names (over-approximate: an item named in a
-    module counts the whole module; a crate root counts only what its use lines name)."""
+    module counts the whole module; a crate root counts only what its use lines name; the build registry counts none of the stages it lists, for a
+    lane that builds one resolves to that stage itself)."""
     files, seen, todo = set(), set(), list(entry_modules)
     while todo:
         crate, path = todo.pop()
-        if (crate, path) in seen or (crate, path) == DATASET_LIST:
+        if (crate, path) in seen or (crate, path) == DATASET_LIST or (
+                (crate, path[:1]) == (ENTRY_CRATE, KIND_REGISTRY_PARENT)):
             continue
         seen.add((crate, path))
         own = _module_file(platform, crate, path)
