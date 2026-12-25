@@ -94,6 +94,25 @@ pub struct ObjectDataset {
     parcel: Option<ParcelDefinition>,
 }
 
+/// The day in Korea the newest row of `relation`, a table read from Bronze objects, was collected.
+///
+/// # Errors
+/// `DuckDB` fails the read.
+pub fn collected_day(
+    connection: &Connection,
+    relation: &str,
+) -> anyhow::Result<Option<chrono::NaiveDate>> {
+    let day: Option<String> = connection.query_row(
+        &format!(
+            "SELECT CAST(CAST(max(try_strptime(source_snapshot_id, '%Y%m%dT%H%M%SZ')) + INTERVAL 9 HOUR AS DATE) AS VARCHAR) \
+             FROM {relation}"
+        ),
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(day.map(|day| day.parse()).transpose()?)
+}
+
 impl ObjectDataset {
     /// The dataset `definition` (the text of `dataset.yaml`) with the folder's SQL `files`.
     ///
@@ -200,6 +219,13 @@ impl ObjectDataset {
     #[must_use]
     pub const fn contract(&self) -> &'static LakehouseTableContract {
         self.contract
+    }
+
+    /// Whether an object of the source can be its whole list, so the table holds that list as of the day it was
+    /// collected.
+    #[must_use]
+    pub const fn follows_a_list(&self) -> bool {
+        self.removed_when.is_some()
     }
 
     /// The slug of the Bronze source whose objects it reads.
