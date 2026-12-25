@@ -1,16 +1,16 @@
 //! One snapshot of the official 법정동 code list for `silver.legal_dong_code`, on
 //! `DuckDB`.
 //!
-//! The collector lands the code.go.kr 전체 표 in Bronze, `foundation_publisher_core::legal_dong_table` reads its rows,
+//! The collector lands the code.go.kr 전체 표 in Bronze, `lane::legal_dong_table` reads its rows,
 //! and this stages them.
 //!
 //! The stage's table: `legal_dong_snapshot` (the snapshot as the table's columns).
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, NaiveDate, Utc};
-use foundation_publisher_core::legal_dong_table::CodeRow;
-pub use foundation_publisher_core::legal_dong_table::{ABOLISHED, EXISTS};
 use lakehouse_domain::LakehouseTableContract;
+use lane::legal_dong_table::CodeRow;
+pub use lane::legal_dong_table::{ABOLISHED, EXISTS};
 
 use crate::{
     data_go_kr_file_data_stage::{column_names, count, epoch, literal},

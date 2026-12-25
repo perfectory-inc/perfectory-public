@@ -433,9 +433,8 @@ fn a_document_holds_only_the_registry_s_fields() -> anyhow::Result<()> {
 /// move it, or documents would miss its fields.
 #[test]
 fn the_registry_revision_read_is_the_subject_s_current_one() -> anyhow::Result<()> {
-    let subject =
-        foundation_publisher_core::schema_registry::subject_of_lane("parcel-public-auction")?
-            .ok_or_else(|| anyhow::anyhow!("the registry lists the lane's documents"))?;
+    let subject = object_store::schema_registry::subject_of_lane("parcel-public-auction")?
+        .ok_or_else(|| anyhow::anyhow!("the registry lists the lane's documents"))?;
     assert_eq!(
         (subject.current().major, subject.current().revision),
         (1, 5)

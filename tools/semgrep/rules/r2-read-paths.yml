@@ -19,8 +19,8 @@ rules:
       # One place builds an R2 client: foundation-outbox's, with its read policy (r2/read_retry.rs). Gongzzang talks
       # to no object store; its listing photos are the platform listing API's.
       exclude:
-        - /platforms/foundation-platform/crates/foundation-outbox/src/object_storage/r2.rs
-        - /platforms/foundation-platform/crates/foundation-outbox/src/object_storage/r2/
+        - /platforms/foundation-platform/crates/object-store/src/r2.rs
+        - /platforms/foundation-platform/crates/object-store/src/r2/
         # Not R2: the member API's one AWS S3 client (s3_at), for the leaving request it writes once (If-None-Match) to
         # the audit bucket's erasure ledger (config/privacy-retention.contract.json ledger), and for the members' data
         # keys in their own bucket (aws-platform.contract.json member_api.contact_keys), never a lake object.

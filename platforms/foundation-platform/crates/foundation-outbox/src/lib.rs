@@ -12,8 +12,6 @@ pub mod broadcaster;
 pub mod config;
 /// Error types returned by publisher adapters and workers.
 pub mod errors;
-/// Object storage adapters used by Catalog runtime artifact publishing.
-pub mod object_storage;
 /// Writing the active v2 runtime manifest for the tile edge.
 pub mod vector_tile_manifest;
 /// HTTP webhook broadcaster for outbox fan-out.
@@ -24,9 +22,5 @@ pub mod worker;
 pub use broadcaster::{EventBroadcaster, EventEnvelope, LoggingBroadcaster};
 pub use config::PublisherConfig;
 pub use errors::PublishError;
-pub use object_storage::{
-    EvidenceByteReader, FileObjectStorage, LoggingObjectStorage, ObjectStorageService,
-    ObjectStorageStreamingService, R2ObjectStorage,
-};
 pub use webhook::WebhookBroadcaster;
 pub use worker::{OutboxScope, OutboxWorker};

@@ -23,22 +23,22 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_outbox::object_storage::{
-    names_snapshot, ServingFileKind, ServingFileStore, WorkStoreSettings, PARCEL_COPY,
-};
-use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
 };
 use foundation_shared_kernel::{pnu::sido_range, settings};
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
+use lane::code_change;
 use meilisearch_sdk::{
     client::{Client, SwapIndexes},
     indexes::Index,
     key::{Action, KeyBuilder},
     settings::Settings,
     task_info::TaskInfo,
+};
+use object_store::{
+    names_snapshot, ServingFileKind, ServingFileStore, WorkStoreSettings, PARCEL_COPY,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -224,7 +224,7 @@ pub async fn copy_pin(
     what: &str,
 ) -> anyhow::Result<i64> {
     catalog
-        .load_input_pin(foundation_publisher_core::lakehouse_catalog::contract_table(table)?)
+        .load_input_pin(lakehouse::catalog::contract_table(table)?)
         .await?
         .with_context(|| format!("{table} does not exist"))?
         .with_context(|| format!("{table} holds no snapshot to copy {what} from"))
@@ -1043,9 +1043,7 @@ pub async fn table_head(
     contract: &IndexContract,
 ) -> anyhow::Result<Option<i64>> {
     catalog
-        .load_input_pin(
-            foundation_publisher_core::lakehouse_catalog::contract_table(&contract.table)?,
-        )
+        .load_input_pin(lakehouse::catalog::contract_table(&contract.table)?)
         .await?
         .with_context(|| format!("{} does not exist", contract.table))
 }
@@ -1181,13 +1179,13 @@ pub fn run_scope() -> anyhow::Result<Vec<String>> {
 pub async fn run() -> anyhow::Result<()> {
     let contract = index_contract()?;
     let scope = run_scope()?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let Some(head) = table_head(&catalog, &contract).await? else {
         println!(
             "search-sync {} holds no snapshot yet: nothing to index",
             contract.table
         );
-        foundation_publisher_core::pipes::outcome("unchanged", Some(&json!({"head": null})));
+        lane::pipes::outcome("unchanged", Some(&json!({"head": null})));
         return Ok(());
     };
     // A run under a code change builds both files whole: neither records a code version (code_change::whole).
@@ -1309,7 +1307,7 @@ pub async fn run() -> anyhow::Result<()> {
     });
     println!("search-sync {summary}");
     // Changed names start the data API's new deployment (lane redeploys); a new copy each task takes itself.
-    foundation_publisher_core::pipes::outcome(
+    lane::pipes::outcome(
         if copy.is_none() && snapshot.is_none() {
             "unchanged"
         } else {

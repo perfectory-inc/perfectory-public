@@ -42,12 +42,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{ensure, Context};
-use foundation_publisher_core::by_pnu_gateway_contract::{
-    pack_lane_content_column, BASIN_SETTINGS,
-};
-use foundation_publisher_core::json_values::canonical;
 use foundation_shared_kernel::settings;
 use lakehouse_domain::LakehouseRowVersions;
+use lane::json_values::canonical;
+use object_store::by_pnu_gateway_contract::{pack_lane_content_column, BASIN_SETTINGS};
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 use super::expansion::{content, load_served_dong, same_content};

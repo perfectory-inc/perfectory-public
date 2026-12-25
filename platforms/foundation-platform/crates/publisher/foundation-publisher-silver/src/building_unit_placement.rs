@@ -6,7 +6,7 @@
 //! panel when it moves off Spark.
 //!
 //! The evidence rule is the building unit handoff contract's (`relationship_evidence_policy`), the one
-//! the Spark writer and the serving boundary (`foundation_publisher_core::building_link_evidence`)
+//! the Spark writer and the serving boundary (`lane::building_link_evidence`)
 //! read: a link stands when the unit names its row, the source method, its record and its input SHA-256,
 //! and neither a refusal nor an application id (always null: no staff correction exists); a link without that evidence is dropped and the unit is served under its own PNU. The
 //! catalog ids are the catalog domain's `UUIDv8` (`catalog_domain::building_id_for_register_pk`,

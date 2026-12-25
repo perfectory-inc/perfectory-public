@@ -26,10 +26,6 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::{
-    code_change,
-    lakehouse_data_commit::{DataAppend, LakehouseDataCommitter, StagedFile, TableShape},
-};
 use foundation_publisher_silver::{
     administrative_boundary_served_stage,
     duckdb::{params, Connection},
@@ -39,7 +35,9 @@ use foundation_publisher_silver::{
     row_account_count::staged_account,
 };
 use foundation_shared_kernel::settings;
+use lakehouse::data_commit::{DataAppend, LakehouseDataCommitter, StagedFile, TableShape};
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
+use lane::code_change;
 use serde_json::json;
 use uuid::Uuid;
 
@@ -400,7 +398,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     let rebuild = code_change::rebuild()?;
     let whole = code_change::whole(rebuild.as_deref());
     let work = PathBuf::from(settings::required(&format!("{ENV}_OUTPUT_DIR"))?);
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let committer = LakehouseDataCommitter::from_env().await?;
     let read = LakehouseRead::from_env()?;
     let mut units = serde_json::Map::new();
@@ -427,7 +425,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         summary[code_change::REBUILT_UNDER] = json!(version);
     }
     println!("map-edit-fold-summary-json {summary}");
-    foundation_publisher_core::pipes::outcome(
+    lane::pipes::outcome(
         if changed_any { "changed" } else { "unchanged" },
         Some(&summary),
     );
@@ -445,7 +443,7 @@ async fn fold(
     std::fs::create_dir_all(work)
         .with_context(|| format!("failed to create {}", work.display()))?;
     let stage = DuckDbParquetStage::open_reading_lakehouse(work, read)?;
-    let served = foundation_publisher_core::lakehouse_catalog::contract_table(unit.served.table)?;
+    let served = lakehouse::catalog::contract_table(unit.served.table)?;
     let history = catalog
         .load_main_snapshot_history(served)
         .await?

@@ -27,8 +27,8 @@ use collection_application::{
     PublicDataBulkFilePlanInput,
 };
 use collection_domain::{build_bronze_content_object_key, IngestionTrigger, SourceCatalogEntry};
-use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::ids::IngestionRunId;
+use object_store::ObjectStorageService;
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 use uuid::Uuid;

@@ -31,16 +31,16 @@ use collect::{
     sources,
     spec::{Dataset, Spec},
 };
-use foundation_outbox::object_storage::{
-    ObjectWriteMode, PutObjectRequest, R2InventoryRequest, R2ObjectStorage, R2ObjectStorageConfig,
-};
-use foundation_outbox::{ObjectStorageService, PublishError};
-use foundation_publisher_core::ledger_pool;
 use foundation_publisher_silver::vworld_parcel_editions::{
     accepted_object, accepted_prefix, base_month, held_reuploads, names, propose, provider_edition,
     with_accepted, Measured, CONTRACT_JSON,
 };
 use foundation_shared_kernel::settings;
+use lane::ledger_pool;
+use object_store::{
+    ObjectStorageService, ObjectWriteMode, PutObjectRequest, R2InventoryRequest, R2ObjectStorage,
+    R2ObjectStorageConfig, StoreError,
+};
 use serde_json::{json, Value};
 use sha2::{Digest as _, Sha256};
 use sqlx::PgPool;
@@ -118,7 +118,7 @@ pub async fn run() -> anyhow::Result<()> {
         outcome => outcome?,
     };
     println!("{}", outcome.summary_line());
-    foundation_publisher_core::pipes::outcome(outcome.word(), Some(&outcome.summary));
+    lane::pipes::outcome(outcome.word(), Some(&outcome.summary));
     Ok(())
 }
 
@@ -376,7 +376,7 @@ impl Lake for R2Lake {
         {
             Ok(()) => Ok(true),
             // The same upload accepted before (a second run of the same day): the object stands.
-            Err(PublishError::ObjectAlreadyExists { .. }) => Ok(false),
+            Err(StoreError::ObjectAlreadyExists { .. }) => Ok(false),
             Err(error) => Err(error).with_context(|| format!("failed to write {key}")),
         }
     }

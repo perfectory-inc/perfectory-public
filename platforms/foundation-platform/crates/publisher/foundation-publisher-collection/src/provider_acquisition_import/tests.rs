@@ -7,13 +7,11 @@ use std::{
 use async_trait::async_trait;
 use chrono::Utc;
 use collection_domain::SourcePayloadFormat;
-use foundation_outbox::{
-    object_storage::{
-        ObjectWriteMode, PutObjectRequest, StreamingObjectRehash, StreamingPutObjectRequest,
-    },
-    ObjectStorageService, ObjectStorageStreamingService, PublishError,
-};
 use foundation_shared_kernel::Sha256Hex;
+use object_store::{
+    ObjectStorageService, ObjectStorageStreamingService, ObjectWriteMode, PutObjectRequest,
+    StoreError, StreamingObjectRehash, StreamingPutObjectRequest,
+};
 use serde_json::json;
 use uuid::Uuid;
 use wiremock::{
@@ -673,11 +671,11 @@ struct StreamingWriteRecord {
 
 #[async_trait]
 impl ObjectStorageService for RecordingObjectStorage {
-    async fn put_object(&self, _request: PutObjectRequest) -> Result<(), PublishError> {
+    async fn put_object(&self, _request: PutObjectRequest) -> Result<(), StoreError> {
         unreachable!("provider acquisition replay import must use streaming storage")
     }
 
-    async fn read_object_sha256(&self, _key: &str) -> Result<Option<String>, PublishError> {
+    async fn read_object_sha256(&self, _key: &str) -> Result<Option<String>, StoreError> {
         Ok(None)
     }
 }
@@ -687,7 +685,7 @@ impl ObjectStorageStreamingService for RecordingObjectStorage {
     async fn put_streaming_object(
         &self,
         request: StreamingPutObjectRequest,
-    ) -> Result<(), PublishError> {
+    ) -> Result<(), StoreError> {
         let key = request.key;
         let content_type = request.content_type;
         let write_mode = request.write_mode;
@@ -697,7 +695,7 @@ impl ObjectStorageStreamingService for RecordingObjectStorage {
             .collect()
             .await
             .map_err(|error| {
-                PublishError::Infrastructure(format!("streaming test body read failed: {error}"))
+                StoreError::Infrastructure(format!("streaming test body read failed: {error}"))
             })?
             .into_bytes()
             .to_vec();
@@ -714,15 +712,15 @@ impl ObjectStorageStreamingService for RecordingObjectStorage {
     async fn read_object_sha256_and_size_by_rehash(
         &self,
         _key: &str,
-    ) -> Result<Option<StreamingObjectRehash>, PublishError> {
+    ) -> Result<Option<StreamingObjectRehash>, StoreError> {
         Ok(self.held.clone())
     }
 }
 
-fn lock<'a, T>(mutex: &'a Mutex<T>, name: &'static str) -> Result<MutexGuard<'a, T>, PublishError> {
+fn lock<'a, T>(mutex: &'a Mutex<T>, name: &'static str) -> Result<MutexGuard<'a, T>, StoreError> {
     mutex
         .lock()
-        .map_err(|_| PublishError::Infrastructure(format!("{name} mutex poisoned")))
+        .map_err(|_| StoreError::Infrastructure(format!("{name} mutex poisoned")))
 }
 
 fn lookup_from<const N: usize>(

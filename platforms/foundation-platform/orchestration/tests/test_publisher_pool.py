@@ -2,7 +2,7 @@
 
 A run holds the connections its database work uses, not sqlx's default of
 ten, so the run queue can count every lane's connections and the database is sized for them. The pool is
-foundation-publisher-core's ledger_pool: connect (one step at a time) or connect_concurrent (width + 1, at most the
+The lane crate's ledger_pool: connect (one step at a time) or connect_concurrent (width + 1, at most the
 contract's concurrent_max). A lane whose command is not in LANE_COMMANDS fails here: read its code for side-by-side
 database work and add its modules.
 """
@@ -132,8 +132,8 @@ class EveryLanesPoolIsTheContracts(unittest.TestCase):
         pool = json.loads(CONTRACT.read_text(encoding="utf-8"))["publisher_pool"]
         self.assertGreaterEqual(pool["sequential"], 1)
         self.assertGreaterEqual(pool["concurrent_max"], pool["sequential"])
-        core = (PLATFORM / "crates/publisher/foundation-publisher-core/src/ledger_pool.rs").read_text(encoding="utf-8")
-        self.assertIn('include_str!("../../../../config/ledger-database.contract.json")', core)
+        core = (PLATFORM / "crates/lane/src/ledger_pool.rs").read_text(encoding="utf-8")
+        self.assertIn('include_str!("../../../config/ledger-database.contract.json")', core)
         self.assertIn(".max_connections(publisher_pool()?.sequential)", core)
         self.assertIn(".max_connections(concurrent_connections(width)?)", core)
 

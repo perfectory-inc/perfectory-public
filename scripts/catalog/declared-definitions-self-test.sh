@@ -25,7 +25,7 @@ py() { if command -v python3 >/dev/null 2>&1 && python3 -c '' >/dev/null 2>&1; t
 # line here.
 root="$test_root/real"
 mkdir -p "$root"
-{ git ls-files -z -- '*.json' '*.jsonc' '*.env.example' '*.env.local.example' 'scripts/catalog/*' '*/foundation-publisher-core/src/runtime_environment.rs'
+{ git ls-files -z -- '*.json' '*.jsonc' '*.env.example' '*.env.local.example' 'scripts/catalog/*' '*/lane/src/runtime_environment.rs'
   printf '%s\0' platforms/foundation-platform/generated/data-contracts/*.odcs.yaml; } | tar --null -T - -cf - | tar -xf - -C "$root"
 git -C "$root" init -q
 git -C "$root" add -A

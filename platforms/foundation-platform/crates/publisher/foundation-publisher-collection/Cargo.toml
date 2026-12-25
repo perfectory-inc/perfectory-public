@@ -25,8 +25,8 @@ collect = { workspace = true }
 collection-application = { workspace = true }
 collection-domain = { workspace = true }
 collection-infrastructure = { workspace = true }
-foundation-outbox = { workspace = true }
-foundation-publisher-core = { workspace = true }
+object-store = { workspace = true }
+lane = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 futures-util = { workspace = true }
 outbound-http-infrastructure = { workspace = true }
@@ -42,5 +42,5 @@ foundation-workspace-hack.workspace = true
 
 [dev-dependencies]
 collect = { workspace = true, features = ["test-fixtures"] }
-foundation-publisher-core = { workspace = true, features = ["test-fixtures"] }
+lane = { workspace = true, features = ["test-fixtures"] }
 wiremock = { workspace = true }

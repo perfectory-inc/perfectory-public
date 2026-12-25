@@ -17,15 +17,13 @@
 use std::{collections::BTreeSet, path::Path};
 
 use anyhow::{bail, Context};
-use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter,
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     lineage_steward_fold_stage::{stage_fold, LINEAGE_TABLE},
     row_account_count::staged_account,
 };
 use foundation_shared_kernel::settings;
+use lakehouse::data_commit::{AppendOutcome, DataAppend, LakehouseDataCommitter};
 use lakehouse_domain::industrial_complex_lakehouse_contracts;
 use serde::Deserialize;
 use stewardship_domain::fold::{lineage_row, FoldHandoff, FOLD_HANDOFF_SCHEMA_VERSION};
@@ -38,10 +36,9 @@ const LEGAL_DONG_OUTPUT_ENV: &str =
 const SUMMARY_ENV: &str = foundation_shared_kernel::settings::names::LINEAGE_STEWARD_FOLD_SUMMARY;
 
 async fn store() -> anyhow::Result<PgLineageStewardshipStore> {
-    let pool =
-        foundation_publisher_core::ledger_pool::connect(&settings::required("DATABASE_URL")?)
-            .await
-            .context("cannot connect to the Foundation database")?;
+    let pool = lane::ledger_pool::connect(&settings::required("DATABASE_URL")?)
+        .await
+        .context("cannot connect to the Foundation database")?;
     Ok(PgLineageStewardshipStore::new(pool))
 }
 
@@ -99,7 +96,7 @@ pub(crate) async fn append() -> anyhow::Result<()> {
         .with_context(|| format!("no contract for {LINEAGE_TABLE}"))?;
     let committer = LakehouseDataCommitter::from_env().await?;
     let shape = committer.table_shape(LINEAGE_TABLE).await?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+    let catalog = lakehouse::catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
     // The re-run guard, read the way every load reads it.

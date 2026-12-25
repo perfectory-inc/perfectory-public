@@ -21,9 +21,6 @@ use std::{
 };
 
 use anyhow::Context;
-use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
-};
 use foundation_publisher_silver::{
     dataset_folders,
     dataset_object::{LandedObject, ROWS},
@@ -36,6 +33,7 @@ use foundation_publisher_silver::{
     process_memory,
     silver_changes::removal_changes_of,
 };
+use lakehouse::{catalog::CatalogSettings, data_commit::LakehouseDataCommitter};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 

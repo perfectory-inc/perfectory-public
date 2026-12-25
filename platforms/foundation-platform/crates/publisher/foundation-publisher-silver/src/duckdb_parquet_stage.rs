@@ -4,7 +4,7 @@
 //! rows leave it. The file is written by `DuckDB` itself (`COPY … FIELD_IDS`):
 //! every column carries the table's Iceberg field id, so any engine reads it without a name
 //! mapping, and the footer carries the counts and bounds the manifest entry is built from
-//! (`foundation_publisher_core::lakehouse_data_commit`). Nothing here commits.
+//! (`lakehouse::data_commit`). Nothing here commits.
 //!
 //! Every `DuckDB` the publisher opens is opened by [`open_engine`]:
 //! [`MEMORY_SHARE`] of the memory the process may still take, read from whatever runs it
@@ -20,7 +20,7 @@ use std::path::Path;
 
 use anyhow::{bail, ensure, Context};
 use duckdb::{Config, Connection};
-use foundation_publisher_core::lakehouse_data_commit::{StagedFile, TableShape};
+use lakehouse::data_commit::{StagedFile, TableShape};
 use lakehouse_domain::LakehouseTableContract;
 
 /// The version of the rows this module shapes.
@@ -334,7 +334,7 @@ fn spill_ceiling(spill: &Path) -> anyhow::Result<Option<u64>> {
     if !cfg!(unix) {
         return Ok(None);
     }
-    let free = foundation_publisher_core::free_space::free_bytes(existing_ancestor(spill)?)?;
+    let free = lane::free_space::free_bytes(existing_ancestor(spill)?)?;
     let own_disk = settings::one(crate::process_memory::ECS_METADATA_ENV)?.is_some();
     Ok(Some(ceiling_of(free, own_disk, declared_disk()?)))
 }
@@ -434,9 +434,7 @@ fn attach_lakehouse_vended(warehouse: &str, catalog_uri: &str, access: &str) -> 
 /// The keys are asked of the credential command now, so a stage opened late in a run holds keys
 /// with their whole time limit. shortcut: [scale-ledger S48] a stage that reads its objects for longer than the vend's
 /// time limit (1 h) fails; upgrade to `DuckDB`'s `credential_chain` with `REFRESH auto` if one does.
-fn object_secret(
-    objects: &foundation_outbox::object_storage::R2ObjectStorageConfig,
-) -> anyhow::Result<String> {
+fn object_secret(objects: &object_store::R2ObjectStorageConfig) -> anyhow::Result<String> {
     let pair = ObjectPair::of(objects)?;
     // One secret per root the lanes' own prefixes live under, so none reaches `tables/`.
     let mut statements = String::new();
@@ -459,16 +457,14 @@ fn object_secret(
 ///
 /// # Errors
 /// The work store is not set, no credentials are found, or a value holds a quote.
-pub async fn work_store_secret(
-    store: &foundation_outbox::object_storage::WorkStoreSettings,
-) -> anyhow::Result<String> {
-    let credentials = foundation_outbox::object_storage::work_store_credentials(store).await?;
+pub async fn work_store_secret(store: &object_store::WorkStoreSettings) -> anyhow::Result<String> {
+    let credentials = object_store::work_store_credentials(store).await?;
     work_store_secret_statement(store, &credentials)
 }
 
 fn work_store_secret_statement(
-    store: &foundation_outbox::object_storage::WorkStoreSettings,
-    credentials: &foundation_outbox::object_storage::WorkStoreCredentials,
+    store: &object_store::WorkStoreSettings,
+    credentials: &object_store::WorkStoreCredentials,
 ) -> anyhow::Result<String> {
     for value in [
         &credentials.access_key_id,
@@ -505,7 +501,7 @@ fn work_store_secret_statement(
 /// A setting is empty or holds a quote, the scope lies outside the lane's bucket, or the credential
 /// command fails.
 pub fn object_secret_under(
-    objects: &foundation_outbox::object_storage::R2ObjectStorageConfig,
+    objects: &object_store::R2ObjectStorageConfig,
     name: &str,
     scope: &str,
 ) -> anyhow::Result<String> {
@@ -525,9 +521,7 @@ struct ObjectPair {
 }
 
 impl ObjectPair {
-    fn of(
-        objects: &foundation_outbox::object_storage::R2ObjectStorageConfig,
-    ) -> anyhow::Result<Self> {
+    fn of(objects: &object_store::R2ObjectStorageConfig) -> anyhow::Result<Self> {
         let (key, secret, token) = match &objects.credential_process {
             Some(command) => fresh_credentials(command)?,
             None => (
@@ -784,7 +778,7 @@ pub enum LakehouseReadAccess {
         client: lakehouse_infrastructure::LakehouseCatalogClient,
         /// The lane's own read pair, for the objects no table holds (its Bronze and handoff
         /// prefixes, `read_json`/`read_parquet` of an `s3://` URL); `None` for a lane with none.
-        objects: Option<foundation_outbox::object_storage::R2ObjectStorageConfig>,
+        objects: Option<object_store::R2ObjectStorageConfig>,
     },
 }
 
@@ -795,9 +789,8 @@ impl LakehouseRead {
     /// # Errors
     /// Returns an error when a setting is missing; the error never carries a credential.
     pub fn from_env() -> anyhow::Result<Self> {
-        let settings =
-            foundation_publisher_core::lakehouse_catalog::CatalogSettings::reader_from_env()
-                .context("failed to configure the lakehouse catalog for a DuckDB read")?;
+        let settings = lakehouse::catalog::CatalogSettings::reader_from_env()
+            .context("failed to configure the lakehouse catalog for a DuckDB read")?;
         if let Some(client) = settings.client {
             return Ok(Self {
                 extensions: crate::duckdb_extensions::release_directory()?,
@@ -806,9 +799,7 @@ impl LakehouseRead {
                 // A lane that names no prefix of its own reads tables only.
                 access: LakehouseReadAccess::Client {
                     client,
-                    objects:
-                        foundation_outbox::object_storage::R2ObjectStorageConfig::lakehouse_reader_from_env()
-                            .ok(),
+                    objects: object_store::R2ObjectStorageConfig::lakehouse_reader_from_env().ok(),
                 },
             });
         }
@@ -823,11 +814,9 @@ impl LakehouseRead {
     pub fn with_catalog(
         catalog: &lakehouse_infrastructure::LakehouseCatalogConfig,
     ) -> anyhow::Result<Self> {
-        let storage =
-            foundation_outbox::object_storage::R2ObjectStorageConfig::lakehouse_reader_from_env()
-                .context(
-                "failed to configure lakehouse R2 reads with the reader pair for a DuckDB read",
-            )?;
+        let storage = object_store::R2ObjectStorageConfig::lakehouse_reader_from_env().context(
+            "failed to configure lakehouse R2 reads with the reader pair for a DuckDB read",
+        )?;
         Ok(Self {
             extensions: crate::duckdb_extensions::release_directory()?,
             catalog_uri: catalog.catalog_uri.clone(),
@@ -1034,7 +1023,7 @@ impl DuckDbParquetStage {
                 // own Rust catalog's): the stage starts with it and asks the client's endpoint only
                 // when it expires or is refused, not once a stage (2026-12-10: 26 of 190 tokens an
                 // hour, W136).
-                let token = foundation_publisher_core::lakehouse_rest_catalog::kept_token(
+                let token = lakehouse::rest_catalog::kept_token(
                     &client.token_uri,
                     &client.client_id,
                     &client.scope,

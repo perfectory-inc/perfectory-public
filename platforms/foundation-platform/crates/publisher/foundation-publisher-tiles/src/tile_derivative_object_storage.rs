@@ -7,10 +7,9 @@
 use std::path::Path;
 
 use anyhow::{bail, ensure, Context};
-use foundation_outbox::errors::PublishError;
-use foundation_outbox::object_storage::{
+use object_store::{
     ByteStream, ObjectStorageStreamingService, ObjectWriteMode, R2KeyNamespace,
-    R2ObjectStorageConfig, StreamingObjectRehash, StreamingPutObjectRequest,
+    R2ObjectStorageConfig, StoreError, StreamingObjectRehash, StreamingPutObjectRequest,
     RUNTIME_ENVIRONMENT_ENV, STAGING_MULTIPART_THRESHOLD_ENV,
 };
 use sha2::{Digest as _, Sha256};
@@ -232,7 +231,7 @@ pub(crate) async fn create_only_upload_and_rehash(
         .await;
     match upload {
         Ok(()) => {}
-        Err(PublishError::ObjectAlreadyExists { key: collided }) if collided == key => {
+        Err(StoreError::ObjectAlreadyExists { key: collided }) if collided == key => {
             // A retry still performs the create-only request; storage rejects the second write.
             // Only a full GET rehash equal to this attempt's local archive may reconcile it.
         }

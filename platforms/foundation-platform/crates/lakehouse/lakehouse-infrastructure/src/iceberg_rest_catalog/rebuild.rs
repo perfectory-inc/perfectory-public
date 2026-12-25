@@ -202,7 +202,7 @@ pub fn stale_durable_copies<'a, 'b>(
 
 /// The committer's iceberg-rust commit for `main`, made a commit of a rebuild's branch.
 ///
-/// The commit was built over the view of the branch (`lakehouse_data_commit.rs`): each requirement and update that names `main`
+/// The commit was built over the view of the branch (`lakehouse::data_commit`): each requirement and update that names `main`
 /// names `branch`, and a reference set on it keeps the branch's whole lineage
 /// ([`REBUILD_BRANCH_KEEPS`]).
 #[must_use]

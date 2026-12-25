@@ -25,7 +25,7 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use duckdb::Connection;
-use foundation_publisher_core::lakehouse_data_commit::CurrentRows;
+use lakehouse::data_commit::CurrentRows;
 use lakehouse_domain::{ComputedCurrentTable, LakehouseCurrentRowLatest, LakehouseTableContract};
 
 use crate::duckdb_parquet_stage::{
@@ -304,7 +304,7 @@ fn ensure_room(dir: &Path, history_bytes: Option<u64>) -> anyhow::Result<()> {
     let Some(bytes) = history_bytes.filter(|_| cfg!(unix)) else {
         return Ok(());
     };
-    let free = foundation_publisher_core::free_space::free_bytes(dir)?;
+    let free = lane::free_space::free_bytes(dir)?;
     let needed = bytes.saturating_mul(ROOM_FACTOR);
     ensure!(
         free >= needed,

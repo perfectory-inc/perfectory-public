@@ -89,9 +89,7 @@ fn outcomes(files: &[Named<'_>], exit: i32, batch: Option<&Value>) -> Received {
 /// it runs in a container of its own, under `env -i` (`raon-agent-entrypoint.sh`).
 fn batch_environment_names() -> anyhow::Result<Vec<&'static str>> {
     use collect::vworld_credentials::{vworld_password_name, vworld_username_name};
-    use foundation_publisher_core::runtime_environment::{
-        EXECUTION_CONTEXT_ENV, RUNTIME_ENVIRONMENT_ENV,
-    };
+    use lane::runtime_environment::{EXECUTION_CONTEXT_ENV, RUNTIME_ENVIRONMENT_ENV};
     let mut names = vec![
         "PATH",
         "HOME",

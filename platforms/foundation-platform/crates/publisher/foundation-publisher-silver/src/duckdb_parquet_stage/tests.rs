@@ -1,5 +1,5 @@
 //! The publisher's data commit against a real Iceberg table: `DuckDB` stages,
-//! `lakehouse_data_commit` appends through apache/iceberg-rust, and the publisher's own snapshot
+//! `lakehouse::data_commit` appends through apache/iceberg-rust, and the publisher's own snapshot
 //! scan reads the rows back. The catalog is the library's in-memory one over local files, so the
 //! metadata, manifest lists and manifests are the real formats; the REST catalog and R2 are not
 //! in it (the scratch-table probe covered those).
@@ -15,17 +15,17 @@ use std::{
 
 use anyhow::Context;
 use async_trait::async_trait;
-use foundation_publisher_core::{
-    lakehouse_data_commit::{
-        AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, StagedFile, TableShape, Unit,
-    },
-    lakehouse_snapshot_scan::{scan_snapshot_rows, LakehouseByteReader},
-};
 use iceberg::{
     io::LocalFsStorageFactory,
     memory::{MemoryCatalogBuilder, MEMORY_CATALOG_WAREHOUSE},
     spec::{ListType, NestedField, PrimitiveType, Schema, Transform, Type, UnboundPartitionSpec},
     Catalog, CatalogBuilder, NamespaceIdent, TableCreation, TableIdent,
+};
+use lakehouse::{
+    data_commit::{
+        AppendOutcome, DataAppend, LakehouseDataCommitter, RowAccount, StagedFile, TableShape, Unit,
+    },
+    snapshot_scan::{scan_snapshot_rows, LakehouseByteReader},
 };
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::IcebergSnapshotManifestList;
@@ -1379,11 +1379,11 @@ async fn an_industrial_complex_export_is_the_first_append_into_the_empty_table(
 
 #[test]
 fn the_work_store_secret_is_scoped_to_its_bucket_in_its_region() -> anyhow::Result<()> {
-    let store = foundation_outbox::object_storage::WorkStoreSettings {
+    let store = object_store::WorkStoreSettings {
         bucket: "perfectory-platform-work-000000000000".to_owned(),
         region: "ap-northeast-2".to_owned(),
     };
-    let credentials = foundation_outbox::object_storage::WorkStoreCredentials {
+    let credentials = object_store::WorkStoreCredentials {
         access_key_id: "AKIAEXAMPLE".to_owned(),
         secret_access_key: "secret-value".to_owned(),
         session_token: Some("token-value".to_owned()),
@@ -1397,7 +1397,7 @@ fn the_work_store_secret_is_scoped_to_its_bucket_in_its_region() -> anyhow::Resu
         !statement.contains("ENDPOINT"),
         "AWS S3's own endpoint, not R2's"
     );
-    let quoted = foundation_outbox::object_storage::WorkStoreCredentials {
+    let quoted = object_store::WorkStoreCredentials {
         secret_access_key: "a'b".to_owned(),
         ..credentials
     };

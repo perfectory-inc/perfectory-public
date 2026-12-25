@@ -52,14 +52,11 @@ use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::
     numbers, takeover_report,
 };
 use foundation_publisher_by_pnu::{by_pnu_serving_manifest_publish, by_pnu_serving_pins::pins_at};
-use foundation_publisher_core::{
-    by_pnu_gateway_contract::{ByPnuLane, BASIN_SETTINGS},
-    code_change,
-    lakehouse_catalog::{CatalogSettings, TokenHandover},
-    pipes,
-};
+use lakehouse::catalog::{CatalogSettings, TokenHandover};
 use lakehouse_domain::GOLD_PLACE_ID_REGISTRY;
 use lakehouse_infrastructure::{IcebergRestCatalog, IcebergSnapshotSummary};
+use lane::{code_change, pipes};
+use object_store::by_pnu_gateway_contract::{ByPnuLane, BASIN_SETTINGS};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -601,7 +598,7 @@ impl Lane {
     fn behind_the_places(&self, gold: &str) -> anyhow::Result<Option<String>> {
         let own_table = self.lane.gold().table_name;
         block_on(async {
-            let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+            let catalog = lakehouse::catalog::catalog_from_env().await?;
             let releases = history(&catalog, GOLD_PLACE_ID_REGISTRY.table_name).await?;
             let own = history(&catalog, own_table).await?;
             let pins = pins_at(&own, gold.parse()?)?;
@@ -662,7 +659,7 @@ impl Lane {
         };
         let own_table = self.lane.gold().table_name;
         let differ = block_on(async {
-            let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+            let catalog = lakehouse::catalog::catalog_from_env().await?;
             let mine = pins_at(&history(&catalog, own_table).await?, gold.parse()?)?;
             let theirs_pins = pins_at(&history(&catalog, table).await?, theirs.parse()?)?;
             follow::differing(&follows.inputs, &mine, &theirs_pins)
@@ -763,7 +760,7 @@ impl Lane {
     fn numbers_of(&self, gold: Option<&str>) -> anyhow::Result<Option<i64>> {
         let Some(gold) = gold else { return Ok(None) };
         block_on(async {
-            let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+            let catalog = lakehouse::catalog::catalog_from_env().await?;
             numbers::pinned_by(&catalog, self.lane, gold).await
         })
     }

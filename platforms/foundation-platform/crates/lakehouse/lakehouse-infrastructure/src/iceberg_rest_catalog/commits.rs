@@ -19,7 +19,7 @@ use super::{
 
 /// `main`'s head rows under the table's current schema, written but not committed.
 ///
-/// `lakehouse_data_commit::reshape_start` writes it: a snapshot of the head's manifests whose schema
+/// `lakehouse::data_commit::reshape_start` writes it: a snapshot of the head's manifests whose schema
 /// is the current one. A schema commit makes no snapshot, and `DuckDB` reads a pinned snapshot under the
 /// schema it was written with (duckdb-iceberg `IcebergTable::GetSchemaVersion`): a pin on the head
 /// would not see a column added since (2026-12-18: the first build of
@@ -31,7 +31,7 @@ pub struct Reshape {
     /// The snapshot's `total-*` summary counts: the head's, unchanged, for a compaction.
     pub totals: BTreeMap<String, String>,
     /// Iceberg's operation: [`COMPACTION_OPERATION`](super::COMPACTION_OPERATION), or `overwrite` for a snapshot that keeps only some of the
-    /// head's files (`lakehouse_data_commit::forget_start`).
+    /// head's files (`lakehouse::data_commit::forget_start`).
     pub operation: &'static str,
     /// Whether the table's [`CURRENT_SNAPSHOT_PROPERTY`] names the head: its readers' pin moves too.
     pub moves_current_mark: bool,

@@ -14,7 +14,7 @@ use anyhow::{ensure, Context as _};
 use chrono::{DateTime, Utc};
 use collection_application::CourtAuctionSessions;
 use collection_domain::court_auction::{BlockSignals, PaceRule, RecrawlRule};
-use foundation_publisher_core::provider_outcome::Stopped;
+use lane::provider_outcome::Stopped;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value as JsonValue};
 use tokio::time::Instant;

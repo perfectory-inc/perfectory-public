@@ -31,9 +31,9 @@ use catalog_domain::{
     VectorTileBuildOutcome,
 };
 use catalog_infrastructure::{PgCatalogUnitOfWork, RELEASE_IS_LAKEHOUSE_MADE_SQL};
-use foundation_outbox::object_storage::R2ObjectStorage;
 use foundation_shared_kernel::ids::{StaffId, VectorTileBuildJobId, VectorTileReleaseId};
 use foundation_shared_kernel::settings::{self, Database};
+use object_store::R2ObjectStorage;
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};

@@ -317,7 +317,7 @@ def live_area(naming, key):
 # Where a runtime or its configuration spells a data bucket (SSOT item 40): each name must be one NAMING declares,
 # so a renamed or retired bucket fails here instead of at the first request.
 BUCKET_SPELLINGS = (
-    ("platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/runtime_environment.rs",
+    ("platforms/foundation-platform/crates/lane/src/runtime_environment.rs",
      r'Self::\w+ => "([a-z0-9-]+-(?:prod|dev))"'),
     ("platforms/foundation-platform/config/lakekeeper-prod.contract.json", r'"bucket": "([^"]+)"'),
     ("platforms/foundation-platform/config/lakekeeper-canary.contract.json", r'"bucket": "([^"]+)"'),

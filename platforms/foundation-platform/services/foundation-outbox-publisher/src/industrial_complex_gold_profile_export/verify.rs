@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use anyhow::Context;
-use foundation_publisher_core::pipes::ServedVsGold;
+use lane::pipes::ServedVsGold;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 use super::complex_index::{self, IndexDocument, IndexEntry};
@@ -54,8 +54,7 @@ pub(super) async fn served_against_gold(
         .take(LIVE_SAMPLE)
         .copied()
         .collect();
-    let documents =
-        foundation_publisher_core::profile_gateway_contract::complex_documents_policy()?;
+    let documents = object_store::profile_gateway_contract::complex_documents_policy()?;
     let (mut answered, mut drifted, mut failed) = (0_u64, 0_u64, 0_u64);
     for entry in &live {
         let stored = output.read_bytes(&entry.profile_object_key).await?;

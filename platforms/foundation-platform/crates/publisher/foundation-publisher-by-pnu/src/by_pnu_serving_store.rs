@@ -16,13 +16,10 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use anyhow::{ensure, Context};
-use foundation_outbox::{
-    object_storage::R2ObjectStorageConfig,
-    object_storage::{
-        ConditionalWrite, ObjectWriteMode, PutObjectRequest, R2InventoryRequest,
-        MAX_R2_INVENTORY_MAX_KEYS,
-    },
-    EvidenceByteReader, FileObjectStorage, ObjectStorageService, PublishError, R2ObjectStorage,
+use object_store::{
+    ConditionalWrite, EvidenceByteReader, FileObjectStorage, ObjectStorageService, ObjectWriteMode,
+    PutObjectRequest, R2InventoryRequest, R2ObjectStorage, R2ObjectStorageConfig, StoreError,
+    MAX_R2_INVENTORY_MAX_KEYS,
 };
 
 use crate::by_pnu_gateway_contract::{section_pack_policy, ByPnuLane};
@@ -469,7 +466,7 @@ impl ByPnuServingStore {
         };
         match self.put(request).await {
             Ok(()) => Ok(true),
-            Err(PublishError::ObjectAlreadyExists { key: existing }) if existing == key => {
+            Err(StoreError::ObjectAlreadyExists { key: existing }) if existing == key => {
                 let stored = self.read_bytes(key).await?;
                 ensure!(
                     stored == body,
@@ -562,7 +559,7 @@ impl ByPnuServingStore {
         let Some(expected) = expected else {
             return match self.put(request).await {
                 Ok(()) => Ok(()),
-                Err(PublishError::ObjectAlreadyExists { .. }) => {
+                Err(StoreError::ObjectAlreadyExists { .. }) => {
                     Err(lost("a manifest appeared where none was"))
                 }
                 Err(error) => Err(error)
@@ -677,7 +674,7 @@ impl ByPnuServingStore {
         }
     }
 
-    async fn put(&self, request: PutObjectRequest) -> Result<(), PublishError> {
+    async fn put(&self, request: PutObjectRequest) -> Result<(), StoreError> {
         match &self.backend {
             Backend::Local(storage, _) => storage.put_object(request).await,
             Backend::R2(storage, _) => storage.put_object(request).await,

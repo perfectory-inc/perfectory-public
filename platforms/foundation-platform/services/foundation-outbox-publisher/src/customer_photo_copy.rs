@@ -15,13 +15,12 @@
 use std::collections::BTreeSet;
 
 use anyhow::{ensure, Context};
-use foundation_outbox::object_storage::{
-    ObjectStorageService, ObjectWriteMode, PutObjectRequest, R2InventoryRequest,
+use foundation_shared_kernel::{settings, MediaFormat};
+use lane::code_change;
+use object_store::{
+    ObjectStorageService, ObjectWriteMode, PutObjectRequest, R2InventoryRequest, R2ObjectStorage,
     R2ObjectStorageConfig, WorkStoreSettings,
 };
-use foundation_outbox::R2ObjectStorage;
-use foundation_publisher_core::code_change;
-use foundation_shared_kernel::{settings, MediaFormat};
 use serde_json::{json, Value as JsonValue};
 use sha2::{Digest, Sha256};
 
@@ -161,7 +160,7 @@ pub async fn run() -> anyhow::Result<()> {
     } else {
         "changed"
     };
-    foundation_publisher_core::pipes::outcome(outcome, Some(&summary));
+    lane::pipes::outcome(outcome, Some(&summary));
     Ok(())
 }
 

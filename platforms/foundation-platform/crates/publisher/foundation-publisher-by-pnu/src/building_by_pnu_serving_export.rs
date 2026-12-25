@@ -10,7 +10,7 @@ use anyhow::{ensure, Context};
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
-use foundation_publisher_core::refusal::Refused;
+use lane::refusal::Refused;
 
 const MAX_CONCURRENCY_ENV: &str = "FOUNDATION_PLATFORM_BUILDING_BY_PNU_SERVING_MAX_CONCURRENCY";
 /// Measured 2026-09-09 on the Seoul bake: one R2 put costs ~0.29s from the batch host, so the

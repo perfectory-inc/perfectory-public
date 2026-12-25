@@ -428,8 +428,7 @@ pub fn stage_export(
 /// The counts cannot be read, the gate's bound is unreadable, or the verdict is not reported.
 #[allow(clippy::cast_precision_loss)] // complex counts far below 2^52
 fn judge_parts(connection: &Connection) -> anyhow::Result<()> {
-    let bound =
-        foundation_publisher_core::acceptance_gates::threshold(PARTS_GATE, "mismatched_complexes")?;
+    let bound = lane::acceptance_gates::threshold(PARTS_GATE, "mismatched_complexes")?;
     let families: Vec<(String, bool)> = connection
         .prepare(PARTS_SQL)?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -439,7 +438,7 @@ fn judge_parts(connection: &Connection) -> anyhow::Result<()> {
         .filter(|(_, off)| *off)
         .map(|(code, _)| code.as_str())
         .collect();
-    foundation_publisher_core::pipes::gate_verdict(
+    lane::pipes::gate_verdict(
         PARTS_GATE,
         TABLE.as_str(),
         bound.admits(mismatched.len() as f64),

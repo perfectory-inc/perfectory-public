@@ -53,7 +53,7 @@ pre-commit:
       exclude:
         - "products/gongzzang/**"
         # Generated text the schema registry check holds byte for byte; its `mod` is #[rustfmt::skip].
-        - "platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/host_document_schemas.rs"
+        - "platforms/foundation-platform/crates/object-store/src/host_document_schemas.rs"
         # A rule's fixture: its annotation sits on the line before the match.
         - "tools/semgrep/rules/**"
       run: rustfmt --edition 2021 {staged_files}

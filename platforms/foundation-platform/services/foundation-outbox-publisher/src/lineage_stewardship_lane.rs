@@ -36,9 +36,6 @@ use std::{
 };
 
 use anyhow::{bail, ensure, Context};
-use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter, pipes,
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     land_transfer_relation_stage as relation,
@@ -48,7 +45,9 @@ use foundation_publisher_silver::{
         VALIDATE_FILE,
     },
 };
+use lakehouse::{catalog::CatalogSettings, data_commit::LakehouseDataCommitter};
 use lakehouse_infrastructure::IcebergRestCatalog;
+use lane::pipes;
 use serde_json::{json, Value};
 
 use crate::{

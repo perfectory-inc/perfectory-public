@@ -36,7 +36,7 @@ uuid = { workspace = true }
 
 foundation-http-validators = { workspace = true }
 foundation-identity-token = { workspace = true }
-foundation-outbox = { workspace = true }
+object-store = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 outbound-http-infrastructure = { workspace = true }
 foundation-workspace-hack.workspace = true

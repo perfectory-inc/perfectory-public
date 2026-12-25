@@ -65,7 +65,7 @@ locals {
   } }
   # Its callers are infra/aws-ci's role perfectory-ci-cloudflare (the Worker deploy's smoke) and the edge probe's Lambda
   # (edge-probe.tf), each of which may invoke this alias alone.
-  # The key's root is the publisher's (foundation-publisher-core r2_layout/by_pnu.rs gate_sample_key).
+  # The key's root is the object store's (object-store r2_layout/by_pnu.rs gate_sample_key).
   gate_samples = "control/by-pnu-gate-sample/"
   by_pnu_smoke = local.contract.ci.cloudflare.vend_alias
   # The production checks' r2-list (contract checks.r2_list, W134d): read-only on its areas' prefixes; its caller is the

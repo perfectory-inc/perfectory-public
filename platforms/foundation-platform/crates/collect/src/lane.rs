@@ -11,9 +11,9 @@ use anyhow::{ensure, Context as _};
 use async_trait::async_trait;
 use chrono::Utc;
 use collection_infrastructure::PgBronzeIngestUnitOfWork;
-use foundation_outbox::R2ObjectStorage;
-use foundation_publisher_core::{ledger_pool, pipes};
 use foundation_shared_kernel::settings;
+use lane::{ledger_pool, pipes};
+use object_store::R2ObjectStorage;
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;
 

@@ -6,7 +6,6 @@
 //! crate depends on the core alone.
 
 use anyhow::{ensure, Context};
-use foundation_outbox::object_storage::R2ObjectStorageConfig;
 use foundation_publisher_by_pnu::building_by_pnu_serving_export::section_packs::BasinReader;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     object_secret_under, scan_shaped_select, DuckDbParquetStage, LakehouseRead,
@@ -14,6 +13,7 @@ use foundation_publisher_silver::duckdb_parquet_stage::{
 use lakehouse_domain::{
     LakehouseTableContract, CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };
+use object_store::R2ObjectStorageConfig;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 
 /// The served Basin table's rows, read from the metadata file the resolver named, at the snapshot

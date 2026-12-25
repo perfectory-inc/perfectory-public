@@ -26,9 +26,6 @@ use std::{
 };
 
 use anyhow::Context;
-use foundation_publisher_core::{
-    lakehouse_catalog::CatalogSettings, lakehouse_data_commit::LakehouseDataCommitter,
-};
 use foundation_publisher_silver::{
     courtauction_silver_stage::{
         appended, appended_search, commit_order, follow_search, place_search, planned_objects,
@@ -41,6 +38,7 @@ use foundation_publisher_silver::{
     process_memory,
     silver_changes::result_checks,
 };
+use lakehouse::{catalog::CatalogSettings, data_commit::LakehouseDataCommitter};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
 
@@ -240,9 +238,7 @@ impl Run {
         let (table, keep) = role.tables()[0];
         let Some(recorded) = self
             .catalog
-            .load_ingested_batch_objects(
-                foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
-            )
+            .load_ingested_batch_objects(lakehouse::catalog::contract_table(table)?)
             .await?
         else {
             return Ok(None);

@@ -97,12 +97,12 @@ pub(crate) fn report(
         .filter(|(field, _)| !matches!(field.as_str(), "table" | "check" | "passed"))
         .map(|(field, value)| (field.clone(), value.clone()));
     let severity = if result["blocking"].as_bool() == Some(true) {
-        foundation_publisher_core::pipes::Severity::Error
+        lane::pipes::Severity::Error
     } else {
-        foundation_publisher_core::pipes::Severity::Warn
+        lane::pipes::Severity::Warn
     };
-    let message = foundation_publisher_core::pipes::asset_check(
-        &foundation_publisher_core::pipes::asset_key(table),
+    let message = lane::pipes::asset_check(
+        &lane::pipes::asset_key(table),
         name,
         result["passed"].as_bool() == Some(true),
         severity,
@@ -206,14 +206,13 @@ pub(super) fn run_national_checks(
         let bound = check
             .bound
             .map(|gate| {
-                foundation_publisher_core::acceptance_gates::threshold_for(gate, replaced)
-                    .map(|bound| bound.value)
+                lane::acceptance_gates::threshold_for(gate, replaced).map(|bound| bound.value)
             })
             .transpose()?;
         let refused = national_verdict(check, breaches, of, bound);
         if let Some(gate) = check.bound {
             // A check bounded by an acceptance gate is the gate's verdict on the table too.
-            foundation_publisher_core::pipes::gate_verdict(
+            lane::pipes::gate_verdict(
                 gate,
                 table,
                 refused.is_none(),

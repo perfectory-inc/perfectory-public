@@ -6,15 +6,12 @@ use std::{collections::BTreeMap, error::Error, sync::Arc};
 use async_trait::async_trait;
 use chrono::Utc;
 use foundation_contracts::catalog::VectorTileRuntimeManifestResponse;
-use foundation_outbox::{
-    object_storage::{ObjectStorageService, ObjectWriteMode, PutObjectRequest},
-    vector_tile_manifest::write_runtime_manifest,
-    PublishError,
-};
+use foundation_outbox::vector_tile_manifest::write_runtime_manifest;
 use foundation_shared_kernel::events::catalog_v1::{
     vector_tile_runtime_manifest_object_key, VECTOR_TILE_RUNTIME_MANIFEST_POINTER_OBJECT_KEY,
 };
 use foundation_shared_kernel::ids::VectorTileRuntimeManifestId;
+use object_store::{ObjectStorageService, ObjectWriteMode, PutObjectRequest, StoreError};
 use tokio::sync::Mutex;
 use uuid::Uuid;
 
@@ -29,18 +26,18 @@ struct RecordingStorage {
 
 #[async_trait]
 impl ObjectStorageService for RecordingStorage {
-    async fn put_object(&self, request: PutObjectRequest) -> Result<(), PublishError> {
+    async fn put_object(&self, request: PutObjectRequest) -> Result<(), StoreError> {
         let exists = self.existing.contains(&request.key)
             && matches!(request.write_mode, ObjectWriteMode::CreateOnly);
         let key = request.key.clone();
         self.requests.lock().await.push(request);
         if exists {
-            return Err(PublishError::ObjectAlreadyExists { key });
+            return Err(StoreError::ObjectAlreadyExists { key });
         }
         Ok(())
     }
 
-    async fn read_object_sha256(&self, _key: &str) -> Result<Option<String>, PublishError> {
+    async fn read_object_sha256(&self, _key: &str) -> Result<Option<String>, StoreError> {
         Ok(None)
     }
 }

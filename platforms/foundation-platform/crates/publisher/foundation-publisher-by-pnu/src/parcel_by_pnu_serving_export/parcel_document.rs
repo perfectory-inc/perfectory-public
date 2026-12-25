@@ -24,7 +24,7 @@ use serde_json::{Map as JsonMap, Value as JsonValue};
 /// The published document's schema: its subject in the schema registry, compiled in. The
 /// other strings of its major stay served beside it until the next whole generation, so a
 /// revision costs the documents that change.
-pub use foundation_publisher_core::host_document_schemas::{
+pub use object_store::host_document_schemas::{
     PARCEL_DOCUMENT_SCHEMA_EXPANDS, PARCEL_DOCUMENT_SCHEMA_VERSION,
 };
 

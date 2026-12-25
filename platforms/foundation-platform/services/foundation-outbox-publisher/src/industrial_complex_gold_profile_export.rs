@@ -30,11 +30,11 @@ use std::{
 
 use anyhow::{ensure, Context};
 use chrono::{SecondsFormat, Utc};
-use foundation_publisher_core::code_change;
 use foundation_shared_kernel::{ObjectKey, ObjectUrlTemplate};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use lakehouse_domain::GOLD_COMPLEX_DOCUMENT_FACTS;
 use lakehouse_infrastructure::IcebergSnapshotManifestList;
+use lane::code_change;
 use serde::Serialize;
 use serde_json::{Map as JsonMap, Value as JsonValue};
 use uuid::Uuid;
@@ -70,13 +70,11 @@ const MAX_CONCURRENCY: usize = 32;
 /// Runs the industrial-complex Gold profile export.
 pub async fn run() -> anyhow::Result<()> {
     let config = ProfileExportConfig::from_env()?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+    let catalog = lakehouse::catalog::catalog_from_env()
         .await
         .context("failed to configure the Iceberg catalog")?;
     let snapshot = catalog
-        .load_current_snapshot_manifest_list(
-            foundation_publisher_core::lakehouse_catalog::contract_table(CATALOG_VERSIONS)?,
-        )
+        .load_current_snapshot_manifest_list(lakehouse::catalog::contract_table(CATALOG_VERSIONS)?)
         .await
         .context("failed to resolve the Gold catalog snapshot")?
         .with_context(|| format!("{CATALOG_VERSIONS} has no current Iceberg snapshot to export"))?;
@@ -103,8 +101,7 @@ pub async fn run() -> anyhow::Result<()> {
         // The profile gateway's public host, where the web app reads the index and the profiles.
         let base_url = format!(
             "https://{}",
-            foundation_publisher_core::profile_gateway_contract::profile_gateway_policy()?
-                .public_hostname
+            object_store::profile_gateway_contract::profile_gateway_policy()?.public_hostname
         );
         let verified = verify::served_against_gold(
             &output,
@@ -116,7 +113,7 @@ pub async fn run() -> anyhow::Result<()> {
         )
         .await?;
         tracing::info!(report = ?verified, "industrial-complex documents served against Gold");
-        foundation_publisher_core::pipes::outcome(
+        lane::pipes::outcome(
             "unchanged",
             Some(&serde_json::json!({ "findings": { "served_vs_gold": verified } })),
         );
@@ -155,7 +152,7 @@ pub async fn run() -> anyhow::Result<()> {
     } else {
         "unchanged"
     };
-    foundation_publisher_core::pipes::outcome(word, serde_json::to_value(&summary).ok().as_ref());
+    lane::pipes::outcome(word, serde_json::to_value(&summary).ok().as_ref());
     Ok(())
 }
 

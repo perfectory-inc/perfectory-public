@@ -6,15 +6,15 @@ use std::{collections::HashMap, path::Path, sync::Arc};
 
 use anyhow::Context;
 use async_trait::async_trait;
-use foundation_publisher_core::{
-    lakehouse_catalog::{load_table_answer, table_ident},
-    lakehouse_data_commit::LakehouseDataCommitter,
-};
 use iceberg::{
     io::LocalFsStorageFactory,
     memory::{MemoryCatalogBuilder, MEMORY_CATALOG_WAREHOUSE},
     transaction::{ApplyTransactionAction, Transaction},
     Catalog, CatalogBuilder, ErrorKind, NamespaceIdent,
+};
+use lakehouse::{
+    catalog::{load_table_answer, table_ident},
+    data_commit::LakehouseDataCommitter,
 };
 use lakehouse_domain::{LakehouseError, LakehouseTableContract};
 use lakehouse_infrastructure::{

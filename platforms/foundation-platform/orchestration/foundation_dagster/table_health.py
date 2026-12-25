@@ -99,8 +99,8 @@ def renumber(previous, now, renumbered):
 
 def account_verdict(now, before, account, prop):
     """(passed, findings) of the rows per group `now` against what the run's commits said became of the rows they read
-    (`account`, the `row_account` the shared commit records on the table's materialization, foundation_publisher_core
-    lakehouse_data_commit::row_account; {} for a table the run did not commit): every group must hold exactly
+    (`account`, the `row_account` the shared commit records on the table's materialization, lakehouse
+    data_commit::row_account; {} for a table the run did not commit): every group must hold exactly
     `before − replaced + read − Σ dropped`, `before` its rows at the previous evaluation (all replaced when the account
     replaces the whole table; none when the run's first commit found the table empty), and a group the account does not
     name its rows of before. Any difference fails: there

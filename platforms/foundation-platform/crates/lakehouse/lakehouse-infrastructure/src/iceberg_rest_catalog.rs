@@ -248,7 +248,7 @@ pub struct IcebergRestCatalog {
 impl IcebergRestCatalog {
     /// Creates a new Iceberg REST catalog client over `config` alone: the current catalog's token, or
     /// no identity at all. A run opens its catalog from its settings instead
-    /// (`foundation_publisher_core::lakehouse_catalog::CatalogSettings::rest_catalog`, the one caller of
+    /// (`lakehouse::catalog::CatalogSettings::rest_catalog`, the one caller of
     /// every command; the API's metadata reader holds its own read-only token): in Lakekeeper mode the
     /// lane's client is its identity, and this
     /// constructor over the token configuration asks Lakekeeper with none. The

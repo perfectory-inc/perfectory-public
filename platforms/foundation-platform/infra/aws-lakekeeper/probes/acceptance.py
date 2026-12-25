@@ -482,7 +482,7 @@ EXACT_INTEGER = 2.0 ** 53
 
 
 def json_canonical(text):
-    """A `*_json` cell as the value it says (foundation_publisher_core::json_values, the takeover verdict's reading): a
+    """A `*_json` cell as the value it says (lane::json_values, the takeover verdict's reading): a
     null member absent, a whole number its integer, an instant its UTC time with as many fraction digits as it needs,
     members sorted. Two engines' writings of one value are one text; a cell that is not JSON stays its text."""
     if text is None:

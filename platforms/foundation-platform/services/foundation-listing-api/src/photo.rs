@@ -27,8 +27,8 @@ use aws_sdk_s3::{
 };
 use axum::{extract::State as Shared, http::StatusCode};
 use chrono::{DateTime, Utc};
-use foundation_outbox::R2ObjectStorage;
 use foundation_shared_kernel::{MediaFormat, Sha256Hex};
+use object_store::R2ObjectStorage;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use service_shell::{Caller, Json, Member, Path, Problem};

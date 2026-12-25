@@ -14,7 +14,7 @@
 use std::io::Write as _;
 
 use anyhow::Context;
-use foundation_publisher_core::lakehouse_data_commit::{TableField, TableShape};
+use lakehouse::data_commit::{TableField, TableShape};
 use lakehouse_domain::{
     industrial_complex_lakehouse_contract_by_table_name, LakehouseTableContract,
 };

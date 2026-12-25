@@ -306,7 +306,7 @@ fn square(lon: f64, lat: f64) -> String {
 #[test]
 fn an_editions_parcels_are_read_with_their_land_and_a_point_is_skipped_and_counted(
 ) -> anyhow::Result<()> {
-    use foundation_publisher_core::acceptance_gates::{Bound, Operator};
+    use lane::acceptance_gates::{Bound, Operator};
 
     let directory = tempfile::tempdir()?;
     // Installed before the stage closes the file system, as the release loads it by path.

@@ -32,9 +32,9 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use anyhow::{ensure, Context as _};
-use foundation_publisher_core::pipes;
 use foundation_publisher_tiles::lakehouse_tile_bake::assets::{self, Head, Partition};
 use foundation_publisher_tiles::static_release_readdress;
+use lane::pipes;
 use uuid::Uuid;
 
 use crate::gold_versions_commit::{base, fingerprint_text, PartitionStates};
@@ -126,8 +126,8 @@ fn remove(work: &PathBuf) {
 /// parcels, the whole table's content fingerprint for a polygon unit (its one prefix), each layer's
 /// current rows' count and digest sum for the zones.
 async fn head() -> anyhow::Result<Head> {
-    let table = foundation_publisher_core::lakehouse_catalog::contract_table(served_table()?)?;
-    let history = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+    let table = lakehouse::catalog::contract_table(served_table()?)?;
+    let history = lakehouse::catalog::catalog_from_env()
         .await?
         .load_main_snapshot_history(table)
         .await?
@@ -276,7 +276,7 @@ async fn manifest() -> anyhow::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use foundation_publisher_core::partition_states::SidoState;
+    use lakehouse::partition_states::SidoState;
 
     #[test]
     fn a_sido_s_input_version_is_its_rows_and_sum_or_its_build_version() {

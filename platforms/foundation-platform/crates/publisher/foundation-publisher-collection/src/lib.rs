@@ -25,7 +25,7 @@
 //!
 //! Bronze collection from the public providers (VWorld, HUB, MOLIT real transactions, public data
 //! APIs): plans, ledgers, page and bulk ingest, rate control, provider acquisition and Bronze
-//! catalog recovery. It depends on `foundation-publisher-core` and on no other lane.
+//! catalog recovery. It depends on the base crates and on no other lane.
 
 // The Bronze landing is the collection engine's; the sources that have not moved there reach it by these names.
 #[cfg(any(test, feature = "test-fixtures"))]

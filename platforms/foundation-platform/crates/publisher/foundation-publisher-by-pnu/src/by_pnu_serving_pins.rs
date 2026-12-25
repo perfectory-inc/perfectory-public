@@ -92,7 +92,7 @@ impl SnapshotPins {
         Ok(match output {
             ProfileStoreConfig::Local { root } => Self::LocalFile(root.join(LOCAL_TAGS_FILE)),
             ProfileStoreConfig::R2 => Self::Catalog(Box::new(
-                foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+                lakehouse::catalog::catalog_from_env()
                     .await
                     .context("the publish pins the reflected Gold snapshot in the catalog")?,
             )),

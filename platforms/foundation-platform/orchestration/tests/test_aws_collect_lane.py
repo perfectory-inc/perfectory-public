@@ -359,7 +359,7 @@ class AFailureIsRetriedInItsRunOnlyWhenARetryCanPass(unittest.TestCase):
                 self.assertEqual(collect_lane.retried_in_run(False, failed), collector)
 
     def test_the_refusal_is_the_publisher_s_own_exit(self):
-        refusal = (PLATFORM / "crates/publisher/foundation-publisher-core/src/refusal.rs").read_text(encoding="utf-8")
+        refusal = (PLATFORM / "crates/lane/src/refusal.rs").read_text(encoding="utf-8")
         self.assertIn(f"pub const REFUSED_EXIT_CODE: i32 = {collect_lane.REFUSED_EXIT};", refusal)
 
 
@@ -741,7 +741,7 @@ class TheLaneAsDeclared(unittest.TestCase):
             env = collect_lane.environment(lane, answer, "postgres://x", keys, work, command, reading)
             self.assertEqual(env[collect_lane.CREDENTIAL_PROCESS_ENV], command, job_id)
             self.assertEqual(shlex.split(command)[-4:], [collect_lane.CREDENTIAL_PROCESS, job_id, "run-1", "writer"])
-            # A pair the publisher holds is always one it can renew (lakehouse_catalog::refuse_static_keys).
+            # A pair the publisher holds is always one it can renew (lakehouse::catalog::refuse_static_keys).
             self.assertEqual(env[collect_lane.READER_CREDENTIAL_PROCESS_ENV], reading, job_id)
         self.assertTrue(collect_lane.CREDENTIAL_PROCESS_ENV.startswith("FOUNDATION_PLATFORM_LAKEHOUSE_WRITER_"))
 

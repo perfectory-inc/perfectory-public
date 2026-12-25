@@ -15,10 +15,8 @@ use std::{
 };
 
 use anyhow::Context as _;
-use foundation_outbox::object_storage::{
-    ServingFile, ServingFileKind, ServingFileStore, WorkStoreSettings,
-};
 use foundation_publisher_silver::duckdb_parquet_stage::open_engine;
+use object_store::{ServingFile, ServingFileKind, ServingFileStore, WorkStoreSettings};
 use tokio::{runtime::Handle, sync::OwnedSemaphorePermit, task::AbortHandle};
 
 /// How often the work store's record is asked: the lane writes a copy a day at most.

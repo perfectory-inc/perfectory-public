@@ -21,9 +21,6 @@ use std::{
 };
 
 use anyhow::{bail, Context};
-use foundation_publisher_core::lakehouse_data_commit::{
-    AppendOutcome, DataAppend, LakehouseDataCommitter, TableShape,
-};
 use foundation_publisher_silver::{
     duckdb_parquet_stage::{DuckDbParquetStage, LakehouseRead, LAKEHOUSE_CATALOG},
     parcel_lineage_schedule::{
@@ -38,6 +35,7 @@ use foundation_publisher_silver::{
     row_account_count::staged_account,
 };
 use foundation_shared_kernel::settings;
+use lakehouse::data_commit::{AppendOutcome, DataAppend, LakehouseDataCommitter, TableShape};
 use lakehouse_domain::{industrial_complex_lakehouse_contracts, LakehouseTableContract};
 use lakehouse_infrastructure::IcebergRestCatalog;
 use serde_json::{json, Value};
@@ -96,7 +94,7 @@ async fn append_once(
     run: &Run<'_>,
     table: lakehouse_domain::TableName,
     contract: &LakehouseTableContract,
-    file: &foundation_publisher_core::lakehouse_data_commit::StagedFile,
+    file: &lakehouse::data_commit::StagedFile,
     batch: &str,
 ) -> anyhow::Result<bool> {
     // The re-run guard, read the way every load reads it, now: an earlier group of
@@ -314,7 +312,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .with_context(|| format!("no contract for {LINEAGE_RUN_TABLE}"))?;
     committer.create_table_if_absent(run_contract).await?;
     let run_shape = committer.table_shape(LINEAGE_RUN_TABLE).await?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+    let catalog = lakehouse::catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
     let work = Path::new(&summary_path)
@@ -346,7 +344,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
             code_changes: current_snapshot(&catalog, CODE_CHANGE_TABLE).await?,
             relations: current_snapshot(
                 &catalog,
-                foundation_publisher_core::lakehouse_catalog::contract_table(RELATION_TABLE)?,
+                lakehouse::catalog::contract_table(RELATION_TABLE)?,
             )
             .await?,
             number_changes: current_snapshot(&catalog, NUMBER_CHANGE_TABLE).await?,

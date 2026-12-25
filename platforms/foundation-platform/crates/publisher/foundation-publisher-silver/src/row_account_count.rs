@@ -8,9 +8,7 @@ use std::collections::BTreeMap;
 
 use anyhow::Context;
 use duckdb::Connection;
-use foundation_publisher_core::lakehouse_data_commit::{
-    Reason, RowAccount, StagedFile, Unit, Unkept,
-};
+use lakehouse::data_commit::{Reason, RowAccount, StagedFile, Unit, Unkept};
 use lakehouse_domain::{
     LakehouseTableContract, CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE,
 };

@@ -1,6 +1,6 @@
 use std::io::Write as _;
 
-use foundation_outbox::FileObjectStorage;
+use object_store::FileObjectStorage;
 use wiremock::{
     matchers::{body_json, header, method, path},
     Mock, MockServer, ResponseTemplate,

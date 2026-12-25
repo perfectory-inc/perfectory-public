@@ -16,10 +16,7 @@ use anyhow::{anyhow, bail, ensure, Context as _};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use collection_application::ports::BronzeIngestUnitOfWork;
-use foundation_outbox::{
-    object_storage::{R2ObjectStorage, R2ObjectStorageConfig},
-    ObjectStorageService,
-};
+use object_store::{ObjectStorageService, R2ObjectStorage, R2ObjectStorageConfig};
 use reqwest::{header::ACCEPT, StatusCode, Url};
 use serde_json::{json, Value as JsonValue};
 use sqlx::PgPool;

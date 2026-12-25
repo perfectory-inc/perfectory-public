@@ -67,13 +67,11 @@ pub async fn run() -> anyhow::Result<()> {
     // The run's catalog: on AWS the lane's Lakekeeper client, whose grant reads
     // the Gold table; the table's files with the credential the catalog vends for it (P7), since a
     // lane's own key pair never reaches `tables/` (W129).
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env()
+    let catalog = lakehouse::catalog::catalog_from_env()
         .await
         .context("failed to open the lakehouse catalog")?;
     let Some(snapshot) = catalog
-        .load_current_snapshot_manifest_list(
-            foundation_publisher_core::lakehouse_catalog::contract_table(CATALOG_VERSIONS)?,
-        )
+        .load_current_snapshot_manifest_list(lakehouse::catalog::contract_table(CATALOG_VERSIONS)?)
         .await
         .context("failed to resolve the Gold catalog snapshot")?
     else {
@@ -83,7 +81,7 @@ pub async fn run() -> anyhow::Result<()> {
     };
 
     // The run's one pool, sized by the ledger contract: a sequential lane.
-    let pool = foundation_publisher_core::ledger_pool::connect(config.database_url.as_str())
+    let pool = lane::ledger_pool::connect(config.database_url.as_str())
         .await
         .context("failed to connect to the database for the industrial-complex canonical load")?;
     // Never from empty: the rows the host held move to this ledger first (the
@@ -165,14 +163,14 @@ pub async fn run() -> anyhow::Result<()> {
     } else {
         "changed"
     };
-    foundation_publisher_core::pipes::outcome(word, Some(&serde_json::to_value(&summary)?));
+    lane::pipes::outcome(word, Some(&serde_json::to_value(&summary)?));
     Ok(())
 }
 
 /// Reports that the load read nothing because `what` is not there yet, and ends the run.
 fn wait(what: &str) -> anyhow::Result<()> {
-    foundation_publisher_core::pipes::not_ready(what);
-    foundation_publisher_core::pipes::outcome("waiting", None);
+    lane::pipes::not_ready(what);
+    lane::pipes::outcome("waiting", None);
     Ok(())
 }
 
@@ -320,7 +318,7 @@ impl CanonicalLoadSummary {
             skipped_rows: plan.skipped.clone(),
             columns_left_null: COLUMNS_LEFT_NULL,
             gold_columns_not_loaded: gold_columns_not_loaded(),
-            rebuilt_under: foundation_publisher_core::code_change::rebuild()?,
+            rebuilt_under: lane::code_change::rebuild()?,
         })
     }
 }

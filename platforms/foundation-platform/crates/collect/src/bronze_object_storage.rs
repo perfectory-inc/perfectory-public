@@ -9,12 +9,11 @@ use collection_application::{
     BronzeRawObjectWriter, BronzeStorageError, BronzeWriteMode, BronzeWriteOutcome,
     BronzeWriteRequest,
 };
-use foundation_outbox::{
-    errors::PublishError,
-    object_storage::{ObjectWriteMode, PutObjectRequest, R2ObjectStorageConfig},
-    FileObjectStorage, ObjectStorageService, ObjectStorageStreamingService, R2ObjectStorage,
-};
 use foundation_shared_kernel::settings::{self, non_blank};
+use object_store::{
+    FileObjectStorage, ObjectStorageService, ObjectStorageStreamingService, ObjectWriteMode,
+    PutObjectRequest, R2ObjectStorage, R2ObjectStorageConfig, StoreError,
+};
 
 /// Thin services-layer adapter bridging the low-level [`ObjectStorageService`] port to the
 /// [`BronzeRawObjectWriter`] write seam the [`collection_application::BronzeCommitter`] depends on.
@@ -22,7 +21,7 @@ use foundation_shared_kernel::settings::{self, non_blank};
 /// `catalog-application` must not depend on the concrete object storage adapter, so the committer owns a
 /// narrow write port and this adapter maps it to `put_object`. It maps the committer's
 /// [`BronzeWriteMode`] to the low-level [`ObjectWriteMode`], stamps `x-amz-meta-sha256`, and
-/// translates a `CreateOnly` collision ([`PublishError::ObjectAlreadyExists`]) into
+/// translates a `CreateOnly` collision ([`StoreError::ObjectAlreadyExists`]) into
 /// [`BronzeWriteOutcome::AlreadyExists`] so the committer runs the recoverable commit protocol
 /// instead of failing.
 pub struct BronzeObjectStorageWriter<'a, Storage: ?Sized> {
@@ -63,7 +62,7 @@ where
             Ok(()) => Ok(BronzeWriteOutcome::Written),
             // A CreateOnly collision is NOT a failure: report it so the committer reconciles by
             // checksum (idempotent success / recover / quarantine).
-            Err(PublishError::ObjectAlreadyExists { .. }) => Ok(BronzeWriteOutcome::AlreadyExists),
+            Err(StoreError::ObjectAlreadyExists { .. }) => Ok(BronzeWriteOutcome::AlreadyExists),
             Err(error) => Err(BronzeStorageError(error.to_string())),
         }
     }
@@ -245,8 +244,8 @@ fn preflight(
 mod tests {
     use std::collections::BTreeMap;
 
-    use foundation_outbox::object_storage::R2ObjectStorageConfig;
     use foundation_shared_kernel::settings;
+    use object_store::R2ObjectStorageConfig;
 
     use super::preflight;
     use crate::runtime_environment::{

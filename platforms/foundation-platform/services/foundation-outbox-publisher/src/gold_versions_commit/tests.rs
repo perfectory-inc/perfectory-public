@@ -926,20 +926,18 @@ fn a_partition_past_the_file_size_is_staged_as_consecutive_key_ranges_each_sorte
         .iter()
         .find(|contract| contract.table_name == "gold.parcel_ownership")
         .context("the ownership versions table")?;
-    let shape = foundation_publisher_core::lakehouse_data_commit::TableShape {
+    let shape = lakehouse::data_commit::TableShape {
         location: "s3://bucket/gold/parcel_ownership".to_owned(),
         fields: versions
             .columns
             .iter()
             .zip(1..)
-            .map(
-                |(column, id)| foundation_publisher_core::lakehouse_data_commit::TableField {
-                    id,
-                    name: column.name.to_owned(),
-                    required: false,
-                    element_id: None,
-                },
-            )
+            .map(|(column, id)| lakehouse::data_commit::TableField {
+                id,
+                name: column.name.to_owned(),
+                required: false,
+                element_id: None,
+            })
             .collect(),
     };
     let root = tempfile::tempdir()?;

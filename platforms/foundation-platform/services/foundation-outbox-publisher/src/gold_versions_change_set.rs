@@ -161,7 +161,7 @@ pub(crate) fn verdict(
 /// # Errors
 /// A key that does not start with the PNU, or whose rest is not the baking lane's key suffix.
 fn document_key(table: &str, key: &[&str]) -> anyhow::Result<String> {
-    let suffix = foundation_publisher_core::by_pnu_gateway_contract::ByPnuLane::all()?
+    let suffix = object_store::by_pnu_gateway_contract::ByPnuLane::all()?
         .into_iter()
         .find(|lane| lane.gold().table_name == table)
         .and_then(|lane| lane.pack_lane())
@@ -215,11 +215,9 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         .current_row_latest()
         .with_context(|| format!("{table} is no table of appended row versions"))?;
     let key = document_key(&table, latest.key)?;
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let history = catalog
-        .load_main_snapshot_history(
-            foundation_publisher_core::lakehouse_catalog::contract_table(&table)?,
-        )
+        .load_main_snapshot_history(lakehouse::catalog::contract_table(&table)?)
         .await?
         .with_context(|| format!("{table} does not exist"))?;
     let input = json!({

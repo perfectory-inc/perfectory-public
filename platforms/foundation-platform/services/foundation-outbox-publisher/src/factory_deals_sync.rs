@@ -8,14 +8,14 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
-use foundation_outbox::object_storage::DEAL_COPY;
-use foundation_publisher_core::code_change;
 use foundation_publisher_silver::duckdb::Connection;
 use foundation_publisher_silver::duckdb_parquet_stage::{
     table_at, with_contract_columns, DuckDbParquetStage, LakehouseRead,
 };
 use foundation_shared_kernel::settings;
 use lakehouse_domain::{CURRENT_ROWS_COLUMNS, CURRENT_ROWS_FILTER, CURRENT_ROWS_SOURCE};
+use lane::code_change;
+use object_store::DEAL_COPY;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -48,7 +48,7 @@ pub struct DealsAbout {
 pub async fn run() -> anyhow::Result<()> {
     let contract = index_contract()?;
     let (copy, regions) = (&contract.deals, &contract.regions);
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let heads = Heads {
         deals: copy_pin(&catalog, &copy.source, "factory deals").await?,
         codes: copy_pin(&catalog, &regions.codes, "region moves").await?,
@@ -59,7 +59,7 @@ pub async fn run() -> anyhow::Result<()> {
         && last.as_ref().is_some_and(|last| last.about.heads == heads)
     {
         println!("factory-deals {}", json!({"heads": heads, "copy": null}));
-        foundation_publisher_core::pipes::outcome("unchanged", Some(&json!({"heads": heads})));
+        lane::pipes::outcome("unchanged", Some(&json!({"heads": heads})));
         return Ok(());
     }
     let work = settings::one(WORK_ENV)?.map_or_else(std::env::temp_dir, PathBuf::from);
@@ -91,7 +91,7 @@ pub async fn run() -> anyhow::Result<()> {
         .await?;
     let summary = json!({"heads": heads, "deals": deals, "beside_the_last": beside, "copy": key});
     println!("factory-deals {summary}");
-    foundation_publisher_core::pipes::outcome("changed", Some(&summary));
+    lane::pipes::outcome("changed", Some(&summary));
     Ok(())
 }
 

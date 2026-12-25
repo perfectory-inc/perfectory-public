@@ -17,7 +17,7 @@ this module; nothing here names a lane. For a run:
    none the newest <state>/<lane>/host/ object the host copy wrote. With neither it asks its source nothing.
 5. The publisher's command, one subprocess in the run's temporary directory, launched by Dagster Pipes
    (lanes.py: PipesSubprocessClient, W119c): its output goes to the run's log stream, and it reports its
-   outcome, what it waits for and its run summary as Pipes messages (foundation_publisher_core::pipes), which decide
+   outcome, what it waits for and its run summary as Pipes messages (lane::pipes), which decide
    its outcome. Then the state goes back as a new object, also when the
    command failed or the run was stopped (the client forwards the stop to the command, which ends, before this
    module's own stop): what it asked and counted is spent either way.
@@ -107,7 +107,7 @@ CONTRACTS = PLATFORM_ROOT / "generated" / "data-contracts"
 PUBLISHER = "foundation-outbox-publisher"
 MATERIALIZES = "changed"
 # A rule ended the run (a provider's block or refusal, or every planned API parked until its quota's reset;
-# foundation_publisher_core::provider_outcome::STOPPED): the step marks its run not to be retried (lanes.py).
+# lane::provider_outcome::STOPPED): the step marks its run not to be retried (lanes.py).
 STOPPED = "stopped"
 # WAITING: an input is not there yet (pipes::not_ready); HELD: a current table a build reads is not built
 WAITING, HELD, CURRENT_TABLE_UNBUILT = "waiting", "held", "current_table_unbuilt"  # the last: a held summary's why
@@ -125,7 +125,7 @@ CREDENTIAL_PROCESS = "credential-process"
 CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_WRITER_CREDENTIAL_PROCESS")
 # The reader pair's command (W109g): a read-only pair is renewed as the writer is, or a run longer than its lifetime fails
 # its next read (2026-12-02 00:23Z, the ILIS rebuild's fifth pass). The publisher refuses one without it
-# (lakehouse_catalog::refuse_static_keys).
+# (lakehouse::catalog::refuse_static_keys).
 READER_CREDENTIAL_PROCESS_ENV = env_name("LAKEHOUSE_READER_CREDENTIAL_PROCESS")
 CREDENTIAL_ROLES = ("writer", "reader", "tile_writer", "tile_reader")
 # A tile lane's pairs on the tile derivatives bucket (the vendor's `tile_derivatives`)
@@ -705,7 +705,7 @@ def step_retry(platform):
 
 
 # A refusal of the command's inputs, which a retry with the same inputs refuses again: sysexits' EX_DATAERR, as
-# foundation_publisher_core::refusal::REFUSED_EXIT_CODE (the same number; test_aws_collect_lane holds them together).
+# lane::refusal::REFUSED_EXIT_CODE (the same number; test_aws_collect_lane holds them together).
 REFUSED_EXIT = 65
 # How an OOM-killed command exits: SIGKILL, as Popen reports it (-9) and as a shell reports it (128 + 9).
 OOM_KILLED = (-9, 137)
@@ -781,7 +781,7 @@ class Report(typing.NamedTuple):
     waiting: str | None = None
     failed: str | None = None
     record: object = None
-    # The summary the command reported with its outcome (foundation_publisher_core::pipes::outcome), None without one.
+    # The summary the command reported with its outcome (lane::pipes::outcome), None without one.
     summary: object = None
     # How the command exited when it failed: its exit code, negative for the signal that ended it; None when it exited
     # 0 or did not run (retried_in_run).
@@ -927,7 +927,7 @@ def client_parameters(catalog_name, principal):
 
 def catalog_client(parameters, job_id, declaration=None, catalog=None):
     """{env name: value} of the lane's Lakekeeper client, read by `parameters` (an SSM client) in one GetParameters,
-    or {} for a lane that holds no grant: the publisher is then in Lakekeeper mode (lakehouse_catalog::CatalogSettings).
+    or {} for a lane that holds no grant: the publisher is then in Lakekeeper mode (lakehouse::catalog::CatalogSettings).
     NotReady names the fields that are not there yet (an apply that has not written them)."""
     declaration = declaration or lakekeeper_declaration()
     if job_id not in declaration["lanes"]:

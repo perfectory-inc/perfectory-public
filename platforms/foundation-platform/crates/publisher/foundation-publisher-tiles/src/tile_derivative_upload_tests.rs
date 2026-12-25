@@ -1,5 +1,5 @@
 use async_trait::async_trait;
-use foundation_outbox::object_storage::FileObjectStorage;
+use object_store::FileObjectStorage;
 
 use super::*;
 
@@ -12,7 +12,7 @@ impl ObjectStorageStreamingService for TamperingFileStore {
     async fn put_streaming_object(
         &self,
         request: StreamingPutObjectRequest,
-    ) -> Result<(), PublishError> {
+    ) -> Result<(), StoreError> {
         let key = request.key.clone();
         self.inner.put_streaming_object(request).await?;
         self.inner
@@ -31,7 +31,7 @@ impl ObjectStorageStreamingService for TamperingFileStore {
     async fn read_object_sha256_and_size_by_rehash(
         &self,
         key: &str,
-    ) -> Result<Option<StreamingObjectRehash>, PublishError> {
+    ) -> Result<Option<StreamingObjectRehash>, StoreError> {
         self.inner.read_object_sha256_and_size_by_rehash(key).await
     }
 }
@@ -45,14 +45,14 @@ impl ObjectStorageStreamingService for MissingReadbackFileStore {
     async fn put_streaming_object(
         &self,
         request: StreamingPutObjectRequest,
-    ) -> Result<(), PublishError> {
+    ) -> Result<(), StoreError> {
         self.inner.put_streaming_object(request).await
     }
 
     async fn read_object_sha256_and_size_by_rehash(
         &self,
         _key: &str,
-    ) -> Result<Option<StreamingObjectRehash>, PublishError> {
+    ) -> Result<Option<StreamingObjectRehash>, StoreError> {
         Ok(None)
     }
 }
@@ -80,7 +80,7 @@ async fn an_upload_is_create_only_and_exactly_rehashed() -> anyhow::Result<()> {
         })
         .await;
     ensure!(
-        matches!(second, Err(PublishError::ObjectAlreadyExists { .. })),
+        matches!(second, Err(StoreError::ObjectAlreadyExists { .. })),
         "second create-only write was not rejected"
     );
 

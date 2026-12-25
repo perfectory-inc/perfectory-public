@@ -114,7 +114,7 @@ async fn export(
         .replace('\\', "/");
     ensure!(!text.contains('\''), "the export directory holds a quote");
 
-    let catalog = foundation_publisher_core::lakehouse_catalog::catalog_from_env().await?;
+    let catalog = lakehouse::catalog::catalog_from_env().await?;
     let mut pins = BTreeMap::new();
     for input in [
         placement::RT_SOURCE,

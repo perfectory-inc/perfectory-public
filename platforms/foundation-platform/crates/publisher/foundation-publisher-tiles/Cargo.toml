@@ -20,7 +20,8 @@ catalog-infrastructure = { workspace = true }
 csv = { workspace = true }
 flate2 = { workspace = true }
 foundation-outbox = { workspace = true }
-foundation-publisher-core = { workspace = true }
+object-store = { workspace = true }
+lane = { workspace = true }
 foundation-shared-kernel = { workspace = true }
 pmtiles = { workspace = true }
 prost = { workspace = true }

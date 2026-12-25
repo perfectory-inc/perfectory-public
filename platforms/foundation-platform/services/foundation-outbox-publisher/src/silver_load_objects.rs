@@ -32,11 +32,10 @@ use std::{
 
 use anyhow::{bail, ensure, Context};
 use chrono::{DateTime, Duration, Utc};
-use foundation_outbox::object_storage::R2ObjectStorageConfig;
-use foundation_outbox::R2ObjectStorage;
-use foundation_publisher_core::code_change;
 use foundation_publisher_silver::silver_load_plan::PLAN_SCHEMA;
 use lakehouse_infrastructure::IngestCommitLog;
+use lane::code_change;
+use object_store::{R2ObjectStorage, R2ObjectStorageConfig};
 use serde::Serialize;
 use serde_json::{json, Value as JsonValue};
 
@@ -357,20 +356,16 @@ pub(crate) async fn plan(request: &PlanRequest<'_>) -> anyhow::Result<Planned> {
     listed.retain(|object| !held.contains(&object.key));
     ledger.close().await;
     // The catalog the environment names: the current one, or Lakekeeper with the lane's client.
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+    let catalog = lakehouse::catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
     let recorded = catalog
-        .load_ingested_batch_objects(
-            foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
-        )
+        .load_ingested_batch_objects(lakehouse::catalog::contract_table(table)?)
         .await?
         .unwrap_or_default();
     let (born_at, complete) = kept_lineage(
         &catalog
-            .load_ingest_commit_log(
-                foundation_publisher_core::lakehouse_catalog::contract_table(table)?,
-            )
+            .load_ingest_commit_log(lakehouse::catalog::contract_table(table)?)
             .await?
             .unwrap_or_default(),
     );

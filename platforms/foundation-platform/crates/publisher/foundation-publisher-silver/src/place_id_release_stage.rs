@@ -304,7 +304,7 @@ pub fn create_number_lines(connection: &Connection) -> anyhow::Result<()> {
 /// # Errors
 /// Returns an error when the pack policy cannot be read or `DuckDB` refuses the statement.
 pub fn add_number_lines(connection: &Connection) -> anyhow::Result<()> {
-    let digits = foundation_publisher_core::by_pnu_gateway_contract::section_pack_policy()?
+    let digits = object_store::by_pnu_gateway_contract::section_pack_policy()?
         .unit_prefix_length
         .to_string();
     Ok(connection.execute_batch(&fill(

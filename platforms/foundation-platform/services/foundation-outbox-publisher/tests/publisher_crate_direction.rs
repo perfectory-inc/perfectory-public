@@ -1,14 +1,12 @@
-//! The publisher's library crates depend in one direction only.
+//! No crate of the publisher's lanes depends on another.
 //!
-//! A lane crate may depend on `foundation-publisher-core` and on no other lane; the core depends on
-//! no lane. Cargo already refuses a cycle, but not a lane reaching into another lane: that compiles,
+//! What they share is in the base crates (`object-store`, `lakehouse`, `lane`). A lane reaching into another compiles,
 //! and quietly turns two crates that build side by side back into a chain, so a change in one lane
 //! rebuilds the other. The manifests under `crates/publisher/` are the one statement of the graph;
 //! this test reads them.
 
 use std::path::{Path, PathBuf};
 
-const CORE: &str = "foundation-publisher-core";
 const PREFIX: &str = "foundation-publisher-";
 
 /// The publisher crates a manifest names in any dependency table, plain or target-specific.
@@ -41,15 +39,12 @@ fn publisher_dependencies(manifest: &str) -> Vec<String> {
     found
 }
 
-/// Every edge between publisher crates the direction forbids, as `from -> to`.
+/// Every edge between publisher crates, as `from -> to`.
 fn violations(manifests: &[(String, String)]) -> Vec<String> {
     let mut found = Vec::new();
     for (crate_name, manifest) in manifests {
         for dependency in publisher_dependencies(manifest) {
-            let allowed = crate_name != CORE && dependency == CORE;
-            if !allowed {
-                found.push(format!("{crate_name} -> {dependency}"));
-            }
+            found.push(format!("{crate_name} -> {dependency}"));
         }
     }
     found
@@ -68,7 +63,7 @@ fn manifest(name: &str, dependencies: &str) -> (String, String) {
 }
 
 #[test]
-fn the_real_publisher_crates_depend_on_the_core_only() -> anyhow::Result<()> {
+fn the_real_publisher_crates_depend_on_none_of_each_other() -> anyhow::Result<()> {
     let mut manifests = Vec::new();
     for entry in std::fs::read_dir(publisher_crates_dir()?)? {
         let directory = entry?.path();
@@ -84,11 +79,10 @@ fn the_real_publisher_crates_depend_on_the_core_only() -> anyhow::Result<()> {
     }
     // An empty directory would make the check pass by reading nothing.
     anyhow::ensure!(
-        manifests.iter().any(|(name, _)| name == CORE),
-        "{CORE} not found under {}",
+        manifests.len() >= 2,
+        "no lane crates under {}",
         publisher_crates_dir()?.display()
     );
-    anyhow::ensure!(manifests.len() >= 2, "no lane crate found beside the core");
     let found = violations(&manifests);
     anyhow::ensure!(
         found.is_empty(),
@@ -98,14 +92,11 @@ fn the_real_publisher_crates_depend_on_the_core_only() -> anyhow::Result<()> {
 }
 
 #[test]
-fn a_lane_on_the_core_is_allowed() {
-    let manifests = [
-        manifest(CORE, "anyhow = { workspace = true }"),
-        manifest(
-            "foundation-publisher-by-pnu",
-            "foundation-publisher-core = { workspace = true }",
-        ),
-    ];
+fn a_lane_on_a_base_crate_is_allowed() {
+    let manifests = [manifest(
+        "foundation-publisher-by-pnu",
+        "lane = { workspace = true }",
+    )];
     assert!(violations(&manifests).is_empty());
 }
 
@@ -113,23 +104,11 @@ fn a_lane_on_the_core_is_allowed() {
 fn a_lane_on_another_lane_is_refused() {
     let manifests = [manifest(
         "foundation-publisher-by-pnu",
-        "foundation-publisher-core = { workspace = true }\nfoundation-publisher-hub = { workspace = true }",
+        "lane = { workspace = true }\nfoundation-publisher-hub = { workspace = true }",
     )];
     assert_eq!(
         violations(&manifests),
         ["foundation-publisher-by-pnu -> foundation-publisher-hub"]
-    );
-}
-
-#[test]
-fn the_core_on_a_lane_is_refused() {
-    let manifests = [manifest(
-        CORE,
-        "foundation-publisher-by-pnu = { workspace = true }",
-    )];
-    assert_eq!(
-        violations(&manifests),
-        ["foundation-publisher-core -> foundation-publisher-by-pnu"]
     );
 }
 

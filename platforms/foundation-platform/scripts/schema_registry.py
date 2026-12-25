@@ -60,7 +60,7 @@ TYPES = frozenset({"object", "array", "string", "integer", "number", "boolean", 
 # The host lanes (a `<lane>_by_pnu_gateway` block of the connection contract), whose documents the
 # publisher's Rust types write: their subjects' strings are compiled in from this file.
 HOST_LANES = ("parcel", "building")
-HOST_SCHEMAS = pathlib.Path("crates/publisher/foundation-publisher-core/src/host_document_schemas.rs")
+HOST_SCHEMAS = pathlib.Path("crates/object-store/src/host_document_schemas.rs")
 PATH = re.compile(r"^[a-z_][a-z0-9_]*(\[\])?(\.[a-z_][a-z0-9_]*(\[\])?)*$")
 # Files that may spell a registered subject's wire string: the registry, the records it was
 # translated from, generated code, tests, documents. Anywhere else it is a hand-written version list.
@@ -71,7 +71,7 @@ WIRE_STRING_ALLOWED = (
     ":(exclude)platforms/foundation-platform/datasets/**",
     ":(exclude)platforms/foundation-platform/contracts/by-pnu-documents/**",
     ":(exclude)*.generated.ts",
-    ":(exclude)platforms/foundation-platform/crates/publisher/foundation-publisher-core/src/host_document_schemas.rs",
+    ":(exclude)platforms/foundation-platform/crates/object-store/src/host_document_schemas.rs",
     ":(exclude)*test*",
     ":(exclude)*.md",
 )
@@ -472,7 +472,7 @@ def host_schemas(registry: dict[str, Any]) -> str:
         lane, part = owner_key(entry)
         if "lane" not in entry["owner"] or part is not None:
             continue
-        path = (pathlib.Path("../../../..") / schema_file(entry["subject"], current(entry))).as_posix()
+        path = (pathlib.Path("../../..") / schema_file(entry["subject"], current(entry))).as_posix()
         lines += [f"    ({json.dumps(lane)}, include_str!({json.dumps(path)})),"]
     lines += ["];"]
     return "\n".join(lines) + "\n"

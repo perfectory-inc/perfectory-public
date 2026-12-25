@@ -1,17 +1,17 @@
 //! A column the reconciler adds is read through a pinned head only once the head's rows have a
-//! snapshot under the new schema (`lakehouse_data_commit::reshape_start`, committed by the
+//! snapshot under the new schema (`lakehouse::data_commit::reshape_start`, committed by the
 //! reconciler as `Reshape::body`). `DuckDB` reads a pinned snapshot under the schema it was written
 //! with, and a schema commit makes no snapshot: on 2026-12-18 the first build of
 //! `silver.industrial_complex__current` pinned the head of 12-15 and found no `hierarchy_level`.
 //! The commit is applied here by iceberg-rust's own metadata builder, as the catalog applies it.
 
-use foundation_publisher_core::lakehouse_data_commit::reshape_start;
 use iceberg::{
     spec::TableMetadataBuilder,
     table::Table,
     transaction::{AddColumn, ApplyTransactionAction, Transaction},
     TableUpdate,
 };
+use lakehouse::data_commit::reshape_start;
 
 use super::*;
 

@@ -51,10 +51,12 @@ tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "json"] }
 sqlx = { workspace = true, features = ["runtime-tokio-rustls", "postgres"] }
 foundation-outbox = { workspace = true }
+object-store = { workspace = true }
+lakehouse = { workspace = true }
+lane = { workspace = true }
 foundation-listing-api = { workspace = true }
 foundation-publisher-by-pnu = { workspace = true }
 foundation-publisher-collection = { workspace = true }
-foundation-publisher-core = { workspace = true }
 foundation-publisher-tiles = { workspace = true }
 uuid = { workspace = true, features = ["v4", "v5", "v7"] }
 zip = { workspace = true }
@@ -65,6 +67,6 @@ encoding_rs = { workspace = true }
 lakehouse-domain = { workspace = true, features = ["fixtures"] }
 foundation-normalization-domain = { workspace = true }
 foundation-publisher-collection = { workspace = true, features = ["test-fixtures"] }
-foundation-publisher-core = { workspace = true, features = ["test-fixtures"] }
+lane = { workspace = true, features = ["test-fixtures"] }
 foundation-disposable-database = { workspace = true }
 wiremock = { workspace = true }

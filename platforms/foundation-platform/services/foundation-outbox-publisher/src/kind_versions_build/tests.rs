@@ -147,8 +147,7 @@ fn what_a_lane_declares_beyond_its_sql_fits_how_it_commits() -> anyhow::Result<(
         }
         for gate in national.iter().filter_map(|check| check.bound) {
             assert!(
-                foundation_publisher_core::acceptance_gates::threshold_for(gate, kind.replaced)
-                    .is_ok(),
+                lane::acceptance_gates::threshold_for(gate, kind.replaced).is_ok(),
                 "{} names the acceptance gate {gate}, which declares no threshold for {}",
                 kind.table,
                 kind.replaced
@@ -202,7 +201,7 @@ fn a_spool_is_removed_when_its_run_ends() -> anyhow::Result<()> {
 fn the_gate_list_names_every_kind_table_for_the_gates_its_commit_judges() -> anyhow::Result<()> {
     use crate::gold_versions_commit::COVERAGE_GATE;
     use crate::gold_versions_support::{CHANGED_KEY_SHARE_GATE, ROW_LOSS_GATE};
-    use foundation_publisher_core::acceptance_gates::judges;
+    use lane::acceptance_gates::judges;
 
     for kind in KIND_BUILDS {
         for gate in [ROW_LOSS_GATE, CHANGED_KEY_SHARE_GATE] {

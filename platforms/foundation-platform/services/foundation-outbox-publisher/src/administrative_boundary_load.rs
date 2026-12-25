@@ -20,8 +20,6 @@ use std::{
 };
 
 use anyhow::{ensure, Context};
-use foundation_outbox::{object_storage::R2ObjectStorageConfig, R2ObjectStorage};
-use foundation_publisher_core::lakehouse_data_commit::LakehouseDataCommitter;
 use foundation_publisher_silver::{
     administrative_boundary_stage::{
         corrected_successors, dong_predecessors, merge_round, newest_round, paired_old_codes,
@@ -31,6 +29,8 @@ use foundation_publisher_silver::{
     duckdb_parquet_stage::{table_at, DuckDbParquetStage, LakehouseRead},
     legal_dong_code_change_stage::read_pairs_in_force,
 };
+use lakehouse::data_commit::LakehouseDataCommitter;
+use object_store::{R2ObjectStorage, R2ObjectStorageConfig};
 use serde_json::{json, Value};
 
 use crate::bronze_ledger_objects::{ledger_from_env, objects_of};
@@ -57,7 +57,7 @@ fn literal(text: &str) -> anyhow::Result<&str> {
 
 fn finish(outcome: &str, summary: &Value) {
     println!("admin-boundary-release-summary-json {summary}");
-    foundation_publisher_core::pipes::outcome(outcome, Some(summary));
+    lane::pipes::outcome(outcome, Some(summary));
 }
 
 /// Whether the table holds the round.
@@ -220,7 +220,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
         return Ok(());
     };
     let snapshot = round.snapshot_id();
-    let catalog = foundation_publisher_core::lakehouse_catalog::CatalogSettings::from_env()?
+    let catalog = lakehouse::catalog::CatalogSettings::from_env()?
         .rest_catalog()
         .await?;
     let stage = Mutex::new(DuckDbParquetStage::open_reading_lakehouse(
@@ -229,7 +229,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
     )?);
     let Some(table_head) = head(&catalog, TABLE).await? else {
         println!("admin-boundary-release-waiting {TABLE} holds no snapshot: it is migrated from Basin, not begun here");
-        foundation_publisher_core::pipes::outcome("waiting", None);
+        lane::pipes::outcome("waiting", None);
         return Ok(());
     };
     let table = table_at(
@@ -275,7 +275,7 @@ pub(crate) async fn run() -> anyhow::Result<()> {
                 "admin-boundary-release-waiting round {} has no file for 시도 {missing:?}",
                 round.round
             );
-            foundation_publisher_core::pipes::outcome("waiting", None);
+            lane::pipes::outcome("waiting", None);
             return Ok(());
         }
     };

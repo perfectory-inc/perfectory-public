@@ -6,9 +6,9 @@ use std::{
 };
 
 use base64::Engine as _;
-use foundation_outbox::ObjectStorageService;
 use foundation_shared_kernel::{MediaFormat, ObjectKeyPrefix, Sha256Hex};
 use futures_util::stream::{self, StreamExt as _};
+use object_store::ObjectStorageService;
 use serde::Serialize;
 use serde_json::{json, Value as JsonValue};
 
@@ -151,7 +151,7 @@ pub async fn keep(
 
 #[cfg(test)]
 mod tests {
-    use foundation_outbox::FileObjectStorage;
+    use object_store::FileObjectStorage;
 
     use super::*;
     use crate::sources::{court_auction::Court, onbid};

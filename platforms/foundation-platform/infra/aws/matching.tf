@@ -12,7 +12,7 @@ locals {
   matching      = local.contract.matching
   matching_task = "arn:aws:ecs:${local.contract.region}:${local.contract.account.id}:task-definition/${local.matching.family}"
   matching_logs = "${aws_cloudwatch_log_group.dagster.arn}:log-stream:matching/*"
-  # The matching principal's catalog client under the names the publisher reads (lakehouse_catalog CatalogSettings), as
+  # The matching principal's catalog client under the names the publisher reads (lakehouse::catalog CatalogSettings), as
   # data-api.tf's.
   matching_catalog = merge(
     { for field, name in { client_id = "CLIENT_ID", client_secret = "CLIENT_SECRET" } : "FOUNDATION_PLATFORM_LAKEHOUSE_CATALOG_${name}" => "${local.lakekeeper_parameters}/principal/${local.matching.principal}/${field}" },
