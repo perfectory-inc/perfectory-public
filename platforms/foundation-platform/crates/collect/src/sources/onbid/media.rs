@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use anyhow::{ensure, Context as _};
 use foundation_shared_kernel::ObjectKeyPrefix;
 use futures_util::StreamExt as _;
-use reqwest::Url;
+use reqwest::{redirect::Policy, Url};
 use serde::Deserialize;
 use serde_json::{json, Value as JsonValue};
 
@@ -114,15 +114,30 @@ pub struct Media {
     client: reqwest::Client,
 }
 
+/// A client that a redirect cannot send off the provider's host either.
+pub(super) fn client(user_agent: &str, rules: &MediaRules) -> anyhow::Result<reqwest::Client> {
+    let host = rules.host.clone();
+    let redirects = Policy::custom(move |hop| {
+        let stays = hop.url().host_str() == Some(host.as_str());
+        if stays && hop.previous().len() <= 3 {
+            hop.follow()
+        } else {
+            hop.stop()
+        }
+    });
+    reqwest::Client::builder()
+        .user_agent(user_agent)
+        .timeout(std::time::Duration::from_secs(rules.timeout_seconds))
+        .redirect(redirects)
+        .build()
+        .context("failed to build the media client")
+}
+
 impl Media {
     pub fn of(spec: &Spec, contract: Contract) -> anyhow::Result<Self> {
         let rules = spec.media.clone().context("source.yaml says no media")?;
         Ok(Self {
-            client: reqwest::Client::builder()
-                .user_agent(&spec.user_agent)
-                .timeout(std::time::Duration::from_secs(rules.timeout_seconds))
-                .build()
-                .context("failed to build the media client")?,
+            client: client(&spec.user_agent, &rules)?,
             prefix: ObjectKeyPrefix::parse(&contract.object_prefix)
                 .context("media.object_prefix")?,
             fields: contract.fields,
