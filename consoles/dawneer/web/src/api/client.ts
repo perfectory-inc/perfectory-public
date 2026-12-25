@@ -127,22 +127,8 @@ export interface PipelineGraph {
 		status?: string;
 		/** Why no scheduled job writes this lakehouse dataset: `on_event`, `not_started`, `needs_job`, `replaced`. */
 		unscheduled?: string;
-		runtime_bindings?: { kind: string; value: string }[];
 	}[];
 	edges?: { id: string; from: string; to: string }[];
-	runtime?: {
-		database_ready?: boolean;
-		nodes?: Record<
-			string,
-			{
-				status?: string;
-				reason?: string;
-				observed?: {
-					finished_at_unix_seconds?: number;
-				};
-			}
-		>;
-	};
 }
 
 /** The complex list's filters, as Foundation names them. */

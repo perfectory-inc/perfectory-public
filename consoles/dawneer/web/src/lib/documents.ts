@@ -1,7 +1,8 @@
 // Words for the 서류 screens: a member's uploaded document, what was read from it and what it was compared with.
 import { ApiError, type FieldRead, type StaffDocumentRow } from "../api/client";
 import type { BadgeColor } from "@perfectory/ui";
-import type { Tone } from "./operations";
+
+export type Tone = "bad" | "warn" | "ok" | "idle";
 
 type Compared = FieldRead["compared"][number];
 
