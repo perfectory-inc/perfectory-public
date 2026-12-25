@@ -18,6 +18,7 @@ use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
 use duckdb::Connection;
 use lakehouse_domain::{LakehouseRowVersions, LakehouseTableContract};
+use serde::Serialize;
 
 use crate::{
     dataset_stage::{
@@ -31,7 +32,7 @@ use crate::{
     place_identity_stage,
     silver_changes::{
         changed_editions_of, changed_of, content_columns, is_load_column, removal_changes_of,
-        removal_column, table_key,
+        removal_column, removed, same, table_key,
     },
 };
 
@@ -98,6 +99,22 @@ pub struct ObjectChanges {
     pub rows: u64,
     /// Of them, the markers of the keys that left the source.
     pub removed: u64,
+}
+
+/// How many of the rows appended to a table on parcels changed theirs in one way.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+pub struct ParcelChange {
+    /// `found`, `moved` or `lost`; `same` of a row that changed otherwise; `new` of a key the table did not hold.
+    pub parcel: String,
+    /// How its parcel was found before, or why it was not.
+    pub from: Option<String>,
+    /// How it is found now, or why it is not.
+    pub to: Option<String>,
+    /// Whether the edition still holds the parcel it stood on, as far as the pass asked for it: a row that lost such a one
+    /// lost it to no change of the land.
+    pub held: bool,
+    /// The rows.
+    pub rows: u64,
 }
 
 /// A dataset folder whose rows are read from the objects of one Bronze source.
@@ -513,6 +530,46 @@ impl ObjectDataset {
             rederived,
         )?;
         Ok(ObjectChanges { rows, removed: 0 })
+    }
+
+    /// How the parcels of [`CHANGES`] differ from those of the rows they were compared with, the markers aside; of a table on
+    /// no parcel, nothing.
+    ///
+    /// # Errors
+    /// The table keeps no newest row per key, or a `DuckDB` failure.
+    pub fn parcel_changes(&self, stage: &DuckDbParquetStage) -> anyhow::Result<Vec<ParcelChange>> {
+        if !self.names_a_parcel() {
+            return Ok(Vec::new());
+        }
+        let key = table_key(self.contract)?;
+        let first = key.first().context("a key of no column")?;
+        stage
+            .connection()
+            .prepare(&format!(
+                "SELECT CASE WHEN c.{first} IS NULL THEN 'new' WHEN c.pnu IS NOT DISTINCT FROM s.pnu THEN 'same' \
+                             WHEN s.pnu IS NULL THEN 'lost' WHEN c.pnu IS NULL THEN 'found' ELSE 'moved' END AS parcel, \
+                        coalesce(c.pnu_basis, c.pnu_unresolved_reason) AS before, \
+                        coalesce(s.pnu_basis, s.pnu_unresolved_reason) AS after, \
+                        EXISTS (SELECT 1 FROM place_served_read p WHERE p.pnu = c.pnu) AS held, count(*) \
+                 FROM (FROM {CHANGES} WHERE ({}) IS NOT TRUE) s LEFT JOIN {CHANGES}_current c ON {} \
+                 GROUP BY ALL ORDER BY ALL",
+                removed(self.contract),
+                same(&key),
+            ))?
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                ))
+            })?
+            .map(|found| {
+                let (parcel, from, to, held, rows): (String, _, _, _, i64) = found?;
+                Ok(ParcelChange { parcel, from, to, held, rows: u64::try_from(rows)? })
+            })
+            .collect()
     }
 
     /// Leaves `document`: of each of [`ROWS`], its key, its `addresses` and the `code` of a source that gives one; whether
