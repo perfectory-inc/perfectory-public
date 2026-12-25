@@ -1,0 +1,86 @@
+{
+  "$schema": "scripts/catalog/definition.v1.schema.json",
+  "definition": "foundation-platform.definition.v1",
+  "group": "silver-refresh-land-past-official-price",
+  "assets": [
+    {
+      "id": "silver-land-past-official-price",
+      "type": "silver_table",
+      "title": "필지별 지난 공시지가",
+      "description": "판의 기준연도보다 앞선 네 해의 공시지가. 필지마다 한 행이고, 올해 값은 silver.land_individual_price 에만 있다. 원천에 값이 없는 해는 0 이나 빈 값 그대로 둔다.",
+      "status": "implemented",
+      "owner": "foundation-platform",
+      "evidence_refs": [
+        "platforms/foundation-platform/contracts/lakehouse/industrial_complex_lakehouse_contracts.json",
+        "platforms/foundation-platform/datasets/silver/land-past-official-price/vworld-land-past-official-price-source-objects.json"
+      ],
+      "catalog": "lakekeeper"
+    }
+  ],
+  "dependencies": [
+    {
+      "from": "source-vworld-dataset",
+      "to": "silver-land-past-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "export-land-past-official-price-silver-handoff",
+        "run-silver-refresh"
+      ],
+      "source_slugs": [
+        "vworldkr__land_individual_price"
+      ],
+      "description": "같은 원천의 D150 DBF 에서 기준연도와 지난 네 해의 값만 읽는다. 기준연도가 빈 필지는 어느 해에도 값이 없어 싣지 않고 수만 센다.",
+      "pnu_resolution": "the PNU as the provider's file gives it, kept as given at Silver; parcels since merged, split or recoded reach their place through the one place-id bridge at the Gold that reads them, not resolved once at load"
+    },
+    {
+      "from": "silver-legal-dong-code",
+      "to": "silver-land-past-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
+      ],
+      "description": "The load reads silver.legal_dong_code at its pinned snapshot: its release covers the code list's 시도"
+    },
+    {
+      "from": "silver-legal-dong-code-change",
+      "to": "silver-land-past-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/land.rs"
+      ],
+      "description": "The load reads silver.legal_dong_code_change at its pinned snapshot: its release covers the code list's 시도"
+    },
+    {
+      "from": "silver-legal-dong-code-current",
+      "to": "silver-land-past-official-price",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/remote_lakehouse_job/silver_refresh/duckdb_release.rs"
+      ],
+      "description": "번호가 바뀐 법정동의 필지는 지금 번호로 판끼리 견준다. 싣는 번호는 원본 그대로다."
+    }
+  ],
+  "aws_jobs": [
+    {
+      "id": "silver_refresh_land_past_official_price",
+      "dagster_group": "silver",
+      "started_by": "inputs",
+      "commits": "as_it_goes",
+      "description": "Silver refresh of the 지난 공시지가 lane `land-past-official-price`: pick the oldest vintage the table lacks whose D150 objects cover every 시도 the lane contract requires, export each object's DBF parts, refuse the release when the years it shares with the table's current rows do not hold the same prices (acceptance gate silver_past_years_agree: the provider names its columns A16..A19 only), and append to main only the changed keys' rows and a removal marker per vanished key. Started when a source_sweep run lands new files, and daily as the fallback.",
+      "pipeline_graph_edges": [
+        "source-vworld-dataset-to-silver-land-past-official-price",
+        "silver-legal-dong-code-to-silver-land-past-official-price",
+        "silver-legal-dong-code-change-to-silver-land-past-official-price",
+        "silver-legal-dong-code-current-to-silver-land-past-official-price"
+      ],
+      "expected_outcome": {
+        "changes_within_hours": null,
+        "no_change_bound_reason": "개별공시지가는 한 해에 한 번 나온다. 새 판이 Bronze 에 들어오기 전에는 바뀔 것이 없다."
+      }
+    }
+  ]
+}

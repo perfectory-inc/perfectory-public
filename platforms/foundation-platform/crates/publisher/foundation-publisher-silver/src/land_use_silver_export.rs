@@ -163,8 +163,7 @@ const ZONE_CODE_LANE: Lane = Lane {
     delimiter: None,
 };
 
-/// The D151 prefix also carries D150 DBF siblings; the member match keeps this lane on the
-/// named CSV and the DBF stays a named exclusion in Bronze.
+/// The D151 prefix also carries D150 shapefiles, whose past years are `land_past_official_price_lane`.
 const PRICE_LANE: Lane = Lane {
     env_prefix: "FOUNDATION_PLATFORM_LAND_INDIVIDUAL_PRICE",
     contract: &SILVER_LAND_INDIVIDUAL_PRICE,
@@ -554,6 +553,10 @@ pub async fn run_price() -> anyhow::Result<()> {
     run_lane(&PRICE_LANE).await
 }
 
+#[path = "land_past_official_price_lane.rs"]
+mod land_past_official_price_lane;
+pub use land_past_official_price_lane::run_land_past_official_price;
+use land_past_official_price_lane::{dbf_as_csv, LAND_PAST_OFFICIAL_PRICE_LANE};
 // The 부동산중개업 lanes live beside this file; they are lanes of this module.
 #[path = "real_estate_broker_lanes.rs"]
 mod real_estate_broker_lanes;
@@ -585,6 +588,7 @@ pub fn export_command(command: &str) -> Option<ExportCommand> {
         "export-land-use-plan-silver-handoff" => &PLAN_LANE,
         "export-land-use-zone-code-silver-handoff" => &ZONE_CODE_LANE,
         "export-land-individual-price-silver-handoff" => &PRICE_LANE,
+        "export-land-past-official-price-silver-handoff" => &LAND_PAST_OFFICIAL_PRICE_LANE,
         "export-land-characteristic-silver-handoff" => &LAND_CHARACTERISTIC_LANE,
         "export-land-forest-silver-handoff" => &LAND_FOREST_LANE,
         "export-land-transfer-history-silver-handoff" => &LAND_TRANSFER_LANE,
@@ -776,7 +780,9 @@ fn convert(
     // every thread the engine has (W138).
     let stage = DuckDbParquetStage::open(&std::env::temp_dir())?;
     let member_utf8 = stage.directory().join("member.csv");
-    {
+    if dataset_name.ends_with(".dbf") {
+        dbf_as_csv(&mut archive, &dataset_name, lane, &member_utf8)?;
+    } else {
         let mut member = archive
             .by_index(member_index)
             .context("failed to open the selected ZIP member")?;
@@ -1202,6 +1208,10 @@ pub mod transfer_csv_tests;
 pub mod right_csv_tests;
 
 #[cfg(test)]
+#[path = "land_past_official_price_dbf_tests.rs"]
+mod past_official_price_dbf_tests;
+
+#[cfg(test)]
 #[path = "land_ownership_csv_tests.rs"]
 pub mod ownership_csv_tests;
 
@@ -1221,6 +1231,7 @@ mod tests {
     #[test]
     fn lane_mappings_cover_their_contracts_exactly() {
         for lane in [
+            &LAND_PAST_OFFICIAL_PRICE_LANE,
             &REAL_ESTATE_BROKER_OFFICE_LANE,
             &REAL_ESTATE_BROKER_MEMBER_LANE,
             &LAND_OWNERSHIP_LANE,

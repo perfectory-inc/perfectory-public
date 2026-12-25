@@ -53,20 +53,46 @@ price_numbers AS (
     nullif(trim(announced_date, ' '), '') AS announced_date
   FROM prices
 ),
-price AS (
+newest_price AS (
   -- 가장 새 공시지가 하나.
-  SELECT pnu, to_json({
-    'price_per_m2': price_per_m2,
-    'base_year': base_year,
-    'base_month': base_month,
-    'announced_date': announced_date
-  })::VARCHAR AS price_json
-  FROM price_numbers
+  SELECT * FROM price_numbers
   WHERE base_year > 0 AND base_month BETWEEN 1 AND 12 AND price_per_m2 >= 0
   QUALIFY row_number() OVER (
     PARTITION BY pnu
     ORDER BY base_year DESC, base_month DESC, price_per_m2 DESC, announced_date ASC NULLS FIRST
   ) = 1
+),
+past_price AS (
+  -- 값이 없는 해는 원천에 0 이나 빈 값이라 싣지 않는다. 한 해를 여러 판이 말하면 나중 판의 값이다.
+  SELECT y.pnu, list({'base_year': y.base_year, 'price_per_m2': y.price_per_m2} ORDER BY y.base_year DESC) AS years
+  FROM (
+    SELECT pnu, base_year - ago AS base_year, price_per_m2
+    FROM (
+      SELECT
+        pnu,
+        base_year,
+        source_snapshot_id,
+        unnest([1, 2, 3, 4]) AS ago,
+        unnest([price_per_m2_1_year_before, price_per_m2_2_years_before,
+                price_per_m2_3_years_before, price_per_m2_4_years_before]) AS price_per_m2
+      FROM past_prices
+    )
+    WHERE price_per_m2 > 0
+    QUALIFY row_number() OVER (
+      PARTITION BY pnu, base_year - ago ORDER BY source_snapshot_id DESC, price_per_m2 DESC
+    ) = 1
+  ) y JOIN newest_price n ON y.pnu = n.pnu AND y.base_year < n.base_year
+  GROUP BY y.pnu
+),
+price AS (
+  SELECT pnu, to_json({
+    'price_per_m2': price_per_m2,
+    'base_year': base_year,
+    'base_month': base_month,
+    'announced_date': announced_date,
+    'history': list_concat([{'base_year': base_year, 'price_per_m2': price_per_m2}], years)
+  })::VARCHAR AS price_json
+  FROM newest_price LEFT JOIN past_price USING (pnu)
 ),
 characteristic AS (
   -- 한 필지에 줄이 둘이면 어느 쪽이 맞는지 알 수 없어 짓지 않는다.

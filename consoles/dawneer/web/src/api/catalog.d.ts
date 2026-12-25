@@ -508,6 +508,12 @@ export interface components {
              */
             base_year: number;
             /**
+             * @description The parcel's official land price of each year Foundation holds, newest first, this one among them. Those told
+             *     under the parcel's number before a code change are its own; a split or merged parcel has none of the others'.
+             *     Absent from a document written before the years were kept.
+             */
+            history?: components["schemas"]["ParcelYearPriceResponse"][];
+            /**
              * Format: int64
              * @description Official land price in won per square meter, the source's integer unchanged.
              */
@@ -579,6 +585,19 @@ export interface components {
             reason?: string | null;
             /** @description Provider transfer reason code, unchanged. */
             reason_code?: string | null;
+        };
+        /** @description A parcel's official land price of one year. */
+        ParcelYearPriceResponse: {
+            /**
+             * Format: int32
+             * @description Assessment base year (기준연도).
+             */
+            base_year: number;
+            /**
+             * Format: int64
+             * @description Official land price in won per square meter, the source's integer unchanged.
+             */
+            price_per_m2: number;
         };
         /**
          * @description One land-use zoning verdict on a parcel.

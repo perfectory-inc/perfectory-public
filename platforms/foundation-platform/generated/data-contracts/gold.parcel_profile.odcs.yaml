@@ -167,6 +167,7 @@ customProperties:
       - "silver.land_characteristic"
       - "silver.land_forest_ledger"
       - "silver.land_individual_price"
+      - "silver.land_past_official_price"
       - "silver.land_right_registration"
       - "silver.land_transfer_history"
       - "silver.land_use_plan"

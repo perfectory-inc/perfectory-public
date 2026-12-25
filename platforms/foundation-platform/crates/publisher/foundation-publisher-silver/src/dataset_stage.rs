@@ -152,6 +152,9 @@ pub(crate) struct Read {
     pub(crate) bronze: Option<String>,
     #[serde(default)]
     pub(crate) columns: Vec<String>,
+    /// The column at each value of which a parcel's rows are read, past ones among them (a price's year): the rows of
+    /// the newest version that told the value. Without it, the current rows. Only of a table of parcels.
+    pub(crate) each: Option<String>,
     /// How a table of no parcel (a code list) becomes the one the SQL reads.
     pub(crate) lookup: Option<LookupDefinition>,
 }
@@ -500,27 +503,20 @@ impl DatasetStage {
         let literals = contract_literals(contracts, taken, &file)?;
         let held = contract_rows(&literals);
         let (mut parcels, mut rows, mut lookups) = (None, Vec::new(), Vec::new());
-        for (name, read) in reads {
+        for (name, mut read) in reads {
             is_free(&name)?;
             ensure!(
                 !steps.contains_key(&name),
                 "{name} is both an input and a step"
             );
+            let each = read.each.take();
             let (source, columns) = columns_of(&read)?;
-            if let Some(LookupDefinition { key, sql }) = read.lookup {
-                ensure!(
-                    is_plain(&key),
-                    "{name}: the key {key:?} is not a plain name"
-                );
-                let sql = file(&sql)?;
-                reads_only(sql, &BTreeSet::from(["source"])).with_context(|| name.clone())?;
-                lookups.push(Lookup {
-                    name,
-                    source,
-                    columns,
-                    key,
-                    sql,
-                });
+            ensure!(
+                each.is_none() || (read.lookup.is_none() && source != PLACES_SOURCE.as_str()),
+                "{name}: only a parcel's rows are read at each value of a column"
+            );
+            if let Some(definition) = read.lookup {
+                lookups.push(lookup_of(name, source, columns, definition, &file)?);
             } else if source == PLACES_SOURCE.as_str() {
                 ensure!(
                     columns.is_empty() && parcels.is_none(),
@@ -528,7 +524,11 @@ impl DatasetStage {
                 );
                 parcels = Some(name);
             } else {
-                rows.push(row_set(name, source, columns));
+                let each = each.map(|each| each_of(source, &each)).transpose()?;
+                rows.push(RowSet {
+                    each,
+                    ..row_set(name, source, columns)
+                });
             }
         }
         let mut made = Vec::new();
@@ -584,6 +584,29 @@ impl DatasetStage {
     }
 }
 
+/// The code list `name`, shaped by the folder's SQL.
+fn lookup_of(
+    name: String,
+    source: &'static str,
+    columns: Vec<&'static str>,
+    LookupDefinition { key, sql }: LookupDefinition,
+    file: &impl Fn(&str) -> anyhow::Result<&'static str>,
+) -> anyhow::Result<Lookup> {
+    ensure!(
+        is_plain(&key),
+        "{name}: the key {key:?} is not a plain name"
+    );
+    let sql = file(&sql)?;
+    reads_only(sql, &BTreeSet::from(["source"])).with_context(|| name.clone())?;
+    Ok(Lookup {
+        name,
+        source,
+        columns,
+        key,
+        sql,
+    })
+}
+
 /// Refuses a lookup whose key no parcel's rows hold. The 법정동 is held where the served parcels are read.
 fn keys_are_held(lookups: &[Lookup], rows: &[RowSet], parcels: bool) -> anyhow::Result<()> {
     for Lookup { name, key, .. } in lookups {
@@ -603,6 +626,11 @@ pub(crate) fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'sta
         .as_deref()
         .filter(|_| read.bronze.is_none())
         .context("an input here is a table, not a Bronze source")?;
+    ensure!(
+        read.each.is_none(),
+        "{table}: its current rows are read here, not those of each {:?}",
+        read.each
+    );
     let source = contract(table)?;
     let columns = read
         .columns
@@ -617,6 +645,20 @@ pub(crate) fn columns_of(read: &Read) -> anyhow::Result<(&'static str, Vec<&'sta
         })
         .collect::<anyhow::Result<_>>()?;
     Ok((source.table_name.as_str(), columns))
+}
+
+/// The column `each` of `table`, a table that keeps versions per key and holds it beside the key.
+fn each_of(table: &str, each: &str) -> anyhow::Result<&'static str> {
+    let contract = contract(table)?;
+    let latest = contract
+        .current_row_latest()
+        .with_context(|| format!("{table} keeps no versions per key"))?;
+    contract
+        .columns
+        .iter()
+        .map(|column| column.name)
+        .find(|column| *column == each && !latest.key.contains(column))
+        .with_context(|| format!("{table} has no column {each} beside its key"))
 }
 
 /// Whether every row of the table stands on a place.
@@ -722,6 +764,7 @@ fn row_set(name: String, source: &'static str, columns: Vec<&'static str>) -> Ro
         joins: Vec::new(),
         prepared: None,
         distinct: false,
+        each: None,
     }
 }
 

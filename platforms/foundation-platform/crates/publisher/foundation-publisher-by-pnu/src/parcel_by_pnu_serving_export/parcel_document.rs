@@ -307,6 +307,19 @@ mod tests {
     }
 
     #[test]
+    fn a_price_carries_the_years_its_row_holds() -> anyhow::Result<()> {
+        let mut row = row();
+        let years =
+            json!([{"base_year": 2099, "price_per_m2": 2}, {"base_year": 2098, "price_per_m2": 1}]);
+        let price = json!({"price_per_m2": 2, "base_year": 2099, "base_month": 1, "announced_date": null,
+                           "history": years});
+        row.insert("price_json".to_owned(), json!(price.to_string()));
+        let document: JsonValue = serde_json::from_slice(&build(&provenance(), &row)?.body)?;
+        assert_eq!(document["price"]["history"], years);
+        Ok(())
+    }
+
+    #[test]
     fn builds_a_deterministic_document_from_snapshot_and_row() -> anyhow::Result<()> {
         let first = build(&provenance(), &row())?;
         let second = build(&provenance(), &row())?;
@@ -322,6 +335,10 @@ mod tests {
         assert_eq!(document["area_m2"], 331);
         assert_eq!(document["zonings"][0]["zone_code"], "UQA320");
         assert_eq!(document["price"]["price_per_m2"], 123_000);
+        assert!(
+            document["price"].get("history").is_none(),
+            "a row built before the years were kept says nothing of them"
+        );
         assert_eq!(document["characteristics"], JsonValue::Null);
         assert_eq!(document["forest_ledger"], JsonValue::Null);
         assert_eq!(document["transfer_history"], json!([]));

@@ -33,6 +33,7 @@
         "silver-land-use-plan-to-gold-parcel-profile",
         "silver-land-use-zone-code-to-gold-parcel-profile",
         "silver-land-individual-price-to-gold-parcel-profile",
+        "silver-land-past-official-price-to-gold-parcel-profile",
         "silver-land-characteristic-to-gold-parcel-profile",
         "silver-land-forest-ledger-to-gold-parcel-profile",
         "silver-land-transfer-history-to-gold-parcel-profile",
@@ -255,6 +256,16 @@
       "description": "가장 새 공시지가(기준연도·월·가격 순)를 필지에 접는다."
     },
     {
+      "from": "silver-land-past-official-price",
+      "to": "gold-parcel-profile",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/datasets/by-pnu/parcel-land/document.sql"
+      ],
+      "description": "올해보다 앞선 해의 공시지가를 해마다 하나씩 필지에 접는다. 값이 없는 해는 싣지 않는다."
+    },
+    {
       "from": "silver-land-characteristic",
       "to": "gold-parcel-profile",
       "relation": "feeds",
@@ -347,12 +358,12 @@
       },
       "revision": {
         "major": 1,
-        "revision": 3,
+        "revision": 4,
         "schema_version": "foundation-platform.parcel_by_pnu_profile.v1",
         "aliases": [
           "foundation-platform.parcel_by_pnu_profile.v2"
         ],
-        "reason": "regulations, optional: every line the 토지이용계획 holds of the parcel beyond the 용도지역 of zonings, 접함 included, null when it holds none of the parcel. Revision 2 added legal_dong and the forest ledger's ownership_kind_name under its own string, v2, before the registry existed; its documents stay readable by that alias"
+        "reason": "price.history, optional: the official land price of each year held, newest first, those told under the parcel's number before a code change among them. Revision 3 added regulations, optional: every line the 토지이용계획 holds of the parcel beyond the 용도지역 of zonings, 접함 included, null when it holds none of the parcel. Revision 2 added legal_dong and the forest ledger's ownership_kind_name under its own string, v2, before the registry existed; its documents stay readable by that alias"
       },
       "consumers": []
     }

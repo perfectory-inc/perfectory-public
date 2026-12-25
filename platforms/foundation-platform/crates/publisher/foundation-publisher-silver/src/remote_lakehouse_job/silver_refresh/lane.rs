@@ -119,6 +119,10 @@ const HAND_FILES: &[(&str, &str)] = &[
         include_str!("../../../../../../datasets/silver/land-individual-price/vworld-land-individual-price-source-objects.json"),
     ),
     (
+        "vworld-land-past-official-price-source-objects.json",
+        include_str!("../../../../../../datasets/silver/land-past-official-price/vworld-land-past-official-price-source-objects.json"),
+    ),
+    (
         "vworld-land-ownership-source-objects.json",
         include_str!("../../../../../../datasets/silver/land-ownership/vworld-land-ownership-source-objects.json"),
     ),

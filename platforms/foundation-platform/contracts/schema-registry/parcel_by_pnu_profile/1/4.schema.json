@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "foundation-platform.parcel_by_pnu_profile",
-  "description": "A parcel's document on the parcel edge: its zonings, official land price, cadastral characteristics, forest ledger, transfer history and land rights from gold.parcel_panel, with the Gold snapshot it was read from. Revision 2 adds the legal dong's names and the forest ledger's ownership kind name, both optional. Revision 3 adds regulations, every other line of the 토지이용계획, optional.",
+  "description": "A parcel's document on the parcel edge: its zonings, official land price, cadastral characteristics, forest ledger, transfer history and land rights from gold.parcel_panel, with the Gold snapshot it was read from. Revision 2 adds the legal dong's names and the forest ledger's ownership kind name, both optional. Revision 3 adds regulations, every other line of the 토지이용계획, optional. Revision 4 adds the price's history, its official price of each year held, optional.",
   "type": "object",
   "properties": {
     "schema_version": {
@@ -152,6 +152,24 @@
         },
         "base_year": {
           "type": "integer"
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "base_year": {
+                "type": "integer"
+              },
+              "price_per_m2": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "base_year",
+              "price_per_m2"
+            ]
+          }
         },
         "price_per_m2": {
           "type": "integer"

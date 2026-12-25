@@ -3,12 +3,12 @@
 //! edit; change the subject's revision in its definition (published_schemas) and regenerate.
 //! `scripts/schema_registry.py check` holds this file to the registry.
 
-/// `foundation-platform.parcel_by_pnu_profile` major 1, revision 3: what its documents carry in
+/// `foundation-platform.parcel_by_pnu_profile` major 1, revision 4: what its documents carry in
 /// `schema_version`.
 pub const PARCEL_DOCUMENT_SCHEMA_VERSION: &str = "foundation-platform.parcel_by_pnu_profile.v1";
 
 /// What they carry in `schema_revision`: none under a revision older than the registry.
-pub const PARCEL_DOCUMENT_SCHEMA_REVISION: Option<u32> = Some(3);
+pub const PARCEL_DOCUMENT_SCHEMA_REVISION: Option<u32> = Some(4);
 
 /// The other strings of the major: documents the export reads and patches over.
 pub const PARCEL_DOCUMENT_SCHEMA_EXPANDS: &[&str] = &["foundation-platform.parcel_by_pnu_profile.v2"];
@@ -16,7 +16,7 @@ pub const PARCEL_DOCUMENT_SCHEMA_EXPANDS: &[&str] = &["foundation-platform.parce
 /// Every by-PNU lane's document schema as its subject's current revision writes it, by lane: what a
 /// takeover verdict holds each document it renders to (Revision 2026-11-22, second).
 pub const LANE_DOCUMENT_SCHEMAS: &[(&str, &str)] = &[
-    ("parcel", include_str!("../../../../contracts/schema-registry/parcel_by_pnu_profile/1/3.schema.json")),
+    ("parcel", include_str!("../../../../contracts/schema-registry/parcel_by_pnu_profile/1/4.schema.json")),
     ("parcel-building-permits", include_str!("../../../../contracts/schema-registry/parcel_building_permits_by_pnu/1/4.schema.json")),
     ("parcel-court-auction", include_str!("../../../../contracts/schema-registry/parcel_court_auction_by_pnu/1/12.schema.json")),
     ("parcel-demolitions", include_str!("../../../../contracts/schema-registry/parcel_demolitions_by_pnu/1/1.schema.json")),

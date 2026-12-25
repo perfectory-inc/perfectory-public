@@ -72,6 +72,9 @@ pub struct RowSet {
     pub prepared: Option<Vec<&'static str>>,
     /// Whether the table keeps a row once (the kind's rows are distinct on their columns).
     pub distinct: bool,
+    /// The column of `source` at each value of which a key's rows are read, the values it no longer holds among them
+    /// ([`lakehouse_domain::LakehouseCurrentRowLatest::rows_of_each_sql`]); `None`: its current rows.
+    pub each: Option<&'static str>,
 }
 
 impl RowSet {
@@ -782,7 +785,8 @@ fn spool_row_sets(
     for set in sets {
         let at = Instant::now();
         spool_row_set(connection, source, set, suffix, &dir_text)?;
-        read_millis.insert(set.source.to_owned(), elapsed(at));
+        // Two sets may read one table.
+        *read_millis.entry(set.source.to_owned()).or_default() += elapsed(at);
     }
     std::fs::remove_dir_all(&shared)?;
     Ok(read_millis)
@@ -1048,10 +1052,15 @@ struct CurrentRule {
     /// Whether the check counts distinct `carried` tuples against distinct groups (editions) or
     /// rows against distinct keys (newest per key).
     editions: bool,
+    /// The set's [`RowSet::each`].
+    each: Option<&'static str>,
 }
 
 impl CurrentRule {
-    fn of(contract: &lakehouse_domain::LakehouseTableContract) -> anyhow::Result<Self> {
+    fn of(
+        contract: &lakehouse_domain::LakehouseTableContract,
+        each: Option<&'static str>,
+    ) -> anyhow::Result<Self> {
         let table = contract.table_name;
         match contract.row_versions {
             LakehouseRowVersions::LatestPerKey(latest) => {
@@ -1063,12 +1072,13 @@ impl CurrentRule {
                 let carried = if latest.keep_ties {
                     Vec::new()
                 } else {
-                    latest.key.to_vec()
+                    latest.key.iter().copied().chain(each).collect()
                 };
                 Ok(Self {
                     group: carried.len(),
                     carried,
                     editions: false,
+                    each,
                 })
             }
             LakehouseRowVersions::Editions {
@@ -1080,10 +1090,15 @@ impl CurrentRule {
                     contract.newest_edition_sql("t", &["pnu"], "TRUE").is_some(),
                     "{table} is read one pinned edition at a time, not by its newest edition"
                 );
+                ensure!(
+                    each.is_none(),
+                    "{table} keeps editions, not versions per key: it is read by no value of a column"
+                );
                 Ok(Self {
                     carried: per.iter().copied().chain([edition_column]).collect(),
                     group: per.len(),
                     editions: true,
+                    each: None,
                 })
             }
             _ => bail!("{table} keeps neither versions per key nor editions read newest first"),
@@ -1102,10 +1117,13 @@ impl CurrentRule {
                 .newest_edition_sql(read, columns, "TRUE")
                 .with_context(|| format!("{} has no newest edition", contract.table_name))
         } else {
-            Ok(contract
+            let latest = contract
                 .current_row_latest()
-                .with_context(|| format!("{} keeps no versions per key", contract.table_name))?
-                .current_rows_sql(read, columns, "TRUE"))
+                .with_context(|| format!("{} keeps no versions per key", contract.table_name))?;
+            Ok(self.each.map_or_else(
+                || latest.current_rows_sql(read, columns, "TRUE"),
+                |each| latest.rows_of_each_sql(each, read, columns),
+            ))
         }
     }
 
@@ -1174,7 +1192,7 @@ fn spool_row_set(
         // The contract's one current-row rule. SQL keeps a tie, so the
         // columns that tell one ride along and the spool is checked: a key read twice, or two
         // editions of one group chosen.
-        let rule = CurrentRule::of(contract)?;
+        let rule = CurrentRule::of(contract, set.each)?;
         let pinned = source.current(set.source)?;
         // A column the table gained after the pinned snapshot reads as NULL there.
         let read = with_contract_columns(connection, contract, &pinned)?;
