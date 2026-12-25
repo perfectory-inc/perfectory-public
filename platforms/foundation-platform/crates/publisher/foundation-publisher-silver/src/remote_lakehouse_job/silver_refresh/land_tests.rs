@@ -772,7 +772,10 @@ fn members(lane: Lane) -> (&'static str, &'static [&'static str]) {
         "land-right-registration" => ("AL_D006_97_20991231.csv", &["CH_D006_97_20991231.csv"]),
         "land-transfer-history" => ("AL_D157_97_20991231.csv", &["CH_D157_97_20991231.csv"]),
         "land-use-plan" => ("AL_D155_97_20991231.csv", &["AL_D154_97_20991231.shp"]),
-        "land-use-zone-area" => ("AL_D032_00_20991231.shp", &["AL_D032_00_20991231.dbf"]),
+        "land-use-zone-area" => (
+            "AL_D054_00_20991231.shp",
+            &["AL_D054_00_20991231.dbf", "AL_D054_00_20991231(2).shp"],
+        ),
         "juso-road-address" => (
             "97000/TL_SPBD_BULD.shp",
             &["97000/TL_SPBD_BULD.dbf", "97000/TL_SPRD_MANAGE.shp"],
