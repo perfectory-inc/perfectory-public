@@ -58,7 +58,15 @@ fn settings_of(dir: &tempfile::TempDir, documents_url: Option<String>) -> DataAp
         copy_prefix: None,
         sido: Vec::new(),
         documents_url,
+        release: Some("r1".to_owned()),
     }
+}
+
+/// The record a copy comes with, beside it: `sha256` is what the service knows its bytes by.
+fn write_record(copy: &std::path::Path, sha256: &str) -> Outcome {
+    let record = serde_json::json!({"key": sha256, "sha256": sha256, "bytes": 1, "previous": null});
+    std::fs::write(copy.with_extension("json"), record.to_string())?;
+    Ok(())
 }
 
 fn write_copy(path: &std::path::Path, more: &str) -> Outcome {
@@ -696,6 +704,68 @@ async fn a_parcel_with_no_attached_parcel_has_no_site_and_a_place_that_is_none_i
     for place in ["none", "p3"] {
         let (status, _, _) = get(&app, &format!("/v1/places/{place}/building-sites")).await?;
         assert_eq!(status, StatusCode::NOT_FOUND, "{place}");
+    }
+    Ok(())
+}
+
+/// Asks `uri` with `held`, the tag of an answer already held: the status and the answer's tag.
+async fn ask_again(
+    app: &Router,
+    uri: &str,
+    held: &str,
+) -> Result<(StatusCode, String), Box<dyn Error>> {
+    let request = Request::get(uri).header(header::IF_NONE_MATCH, held);
+    let answer = app.clone().oneshot(request.body(Body::empty())?).await?;
+    let tag = answer.headers()[header::ETAG].to_str()?.to_owned();
+    Ok((answer.status(), tag))
+}
+
+/// An answer is made of the registry's copy and the deals': a new one of either, or the deals' first, changes it.
+#[tokio::test]
+async fn an_answer_held_is_unchanged_until_either_copy_is_a_new_one() -> Outcome {
+    let uri = "/v1/factory-deals?complex_ids=c1";
+    let (_, dir) = state_with(
+        "CREATE TABLE complex_regions AS SELECT * FROM (VALUES ('c1', '9999910001')) AS t(complex_id, code);",
+    )?;
+    let (parcels, deals) = (
+        dir.path().join("parcels.duckdb"),
+        dir.path().join("deals.duckdb"),
+    );
+    let app = || -> Result<Router, Box<dyn Error>> {
+        Ok(router(AppState::open(&settings_of(&dir, None))?))
+    };
+    // No record says what the copy is: the answer is made each time and tagged by its body.
+    let (status, by_body) = ask_again(&app()?, uri, "\"none\"").await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        ask_again(&app()?, uri, &by_body).await?.0,
+        StatusCode::NOT_MODIFIED
+    );
+
+    write_record(&parcels, "parcels-1")?;
+    let (status, mut held) = ask_again(&app()?, uri, &by_body).await?;
+    assert_eq!(status, StatusCode::OK);
+    duckdb::Connection::open(&deals)?.execute_batch(
+        "CREATE TABLE factory_deals AS SELECT '9999910001' AS code, DATE '2099-01-01' AS deal_date, \
+           1::BIGINT AS deal_amount_10k_krw, NULL::DOUBLE AS land_area_m2, NULL::DOUBLE AS building_area_m2, \
+           NULL::VARCHAR AS jibun_raw, NULL::VARCHAR AS building_type, NULL::VARCHAR AS building_use, \
+           NULL::VARCHAR AS land_use, NULL::INTEGER AS build_year, NULL::VARCHAR AS floor, \
+           NULL::VARCHAR AS share_dealing_type;",
+    )?;
+    for (copy, sha256) in [
+        (&deals, "deals-1"),
+        (&deals, "deals-2"),
+        (&parcels, "parcels-2"),
+    ] {
+        write_record(copy, sha256)?;
+        let (status, tag) = ask_again(&app()?, uri, &held).await?;
+        assert_eq!(status, StatusCode::OK, "{sha256} is a new copy");
+        assert_ne!(tag, held);
+        assert_eq!(
+            ask_again(&app()?, uri, &tag).await?.0,
+            StatusCode::NOT_MODIFIED
+        );
+        held = tag;
     }
     Ok(())
 }
