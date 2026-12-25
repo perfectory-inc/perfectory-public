@@ -1,7 +1,9 @@
 //! Rows of the member schema the tests write themselves.
 
+use std::time::Duration;
+
 use foundation_disposable_database::TestResult;
-use foundation_member_api::{me, membership::Role, organization::Kind, schema};
+use foundation_member_api::{me, membership::Role, organization::Kind, schema, tell_listing_news};
 use service_shell::Standing;
 use sqlx::{PgExecutor, PgPool};
 use uuid::Uuid;
@@ -351,4 +353,25 @@ pub async fn business(pool: &PgPool, number: &str, sub: &str) -> TestResult<Uuid
         .execute(pool)
         .await?;
     Ok(business)
+}
+
+/// How many the member service tells of all that is committed now. Another test's write on this server that began before
+/// holds the news back until it ends.
+pub async fn told_now(pool: &PgPool) -> TestResult<u64> {
+    let now: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
+        .fetch_one(pool)
+        .await?;
+    let mut told = 0;
+    for _ in 0..600 {
+        told += tell_listing_news(pool).await?;
+        let read: bool = sqlx::query_scalar("SELECT read_to > $1::xid8 FROM member.listing_news")
+            .bind(&now)
+            .fetch_one(pool)
+            .await?;
+        if read {
+            return Ok(told);
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    Err("a write on this server did not end within a minute".into())
 }

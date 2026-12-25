@@ -600,7 +600,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 안 읽은 알림 수와, 연락에서 기다리는 것의 수 (배지 둘). */
+        /** 안 읽은 알림 수, 연락에서 기다리는 것의 수, 사무소가 받은 새 의뢰의 수 (배지 셋). */
         get: operations["unreadNotifications"];
         put?: never;
         post?: never;
@@ -653,6 +653,41 @@ export interface paths {
         };
         /** 이 로그인이 회원인지, 정지되었는지, 탈퇴했는지. 웹이 로그인한 사람을 어느 화면으로 보낼지 여기서 안다. */
         get: operations["myStanding"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/activity-areas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 사무소의 활동지역. 그 사무소의 사람이면 본다. */
+        get: operations["activityAreas"];
+        /** 활동지역을 고친다. 이미 받은 의뢰는 그대로고, 다음에 알리는 것부터 새 지역으로 온다. */
+        put: operations["setActivityAreas"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/organizations/{organization_id}/deal-leads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 사무소가 받은 의뢰들, 새것부터. 이름과 연락처, 회원이 쓴 글은 없다. 끝난 의뢰는 이 사무소가 제안한 것만 남고, 회원이 동의를 거두었거나 탈퇴했거나 멈춘 의뢰는 빠진다. */
+        get: operations["dealLeads"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1063,7 +1098,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 이 의뢰에 보낼 수 있는 매매 매물들, 새것부터: 중개법인이 맡은 매물(비공개 포함)과 직거래 매물(비공개 제외). */
+        /** 이 의뢰에 보낼 수 있는 매매 매물들, 새것부터: 중개법인이 맡은 매물(비공개 포함), 공동중개하기로 한 사무소의 매물과 직거래 매물(비공개 제외). */
         get: operations["staffDealCandidates"];
         put?: never;
         post?: never;
@@ -1133,7 +1168,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 담당자가 한 일을 적는다: 맡음, 전화, 거둠, 올림, 중개 계약, 매매 계약과 깨짐, 다음에 연락할 날, 메모, 끝냄. */
+        /** 담당자가 한 일을 적는다: 맡음, 전화, 거둠, 올림, 지역 중개사에게 알림, 중개 계약, 매매 계약과 깨짐, 다음에 연락할 날, 메모, 끝냄. */
         post: operations["recordDealStep"];
         delete?: never;
         options?: never;
@@ -1526,6 +1561,16 @@ export interface components {
             browser: string;
             /** @description 창이 끝나고 돌아갈 우리 앱의 화면. */
             return_url: string;
+        };
+        /** @description 중개사무소의 활동지역. 담당자가 지역 중개사에게 알릴 때 여기와 겹치는 의뢰만 온다. */
+        ActivityAreas: {
+            /** @description 시도 코드(2자리)나 시군구 코드(5자리)들. 시도 코드는 그 안 전부다. */
+            areas: string[];
+            /**
+             * Format: int32
+             * @description 판. 고칠 때 `If-Match` 로 보낸다. 한 번도 고치지 않았으면 0 이고, 그때는 사무소가 있는 시군구 하나다.
+             */
+            version: number;
         };
         /** @description 별명. */
         Alias: {
@@ -2056,7 +2101,30 @@ export interface components {
          * @description 누가 맡은 매물인가.
          * @enum {string}
          */
-        DealHandledBy: "platform_brokerage" | "direct";
+        DealHandledBy: "platform_brokerage" | "co_broker" | "direct";
+        /** @description 사무소가 받은 의뢰 하나. 의뢰한 사람에 관한 것은 없다. */
+        DealLead: {
+            /** @description 찾는 조건. */
+            conditions: components["schemas"]["DealConditions"];
+            /** @description 끝났거나 계약한 의뢰다. 더 제안할 수 없고, 제안한 매물이 있어 남아 있다. */
+            ended: boolean;
+            /**
+             * Format: uuid
+             * @description 받은 의뢰. 제안할 때 매물 서비스에 보낸다(`POST /v1/listings/{listing_id}/proposals`).
+             */
+            lead_id: string;
+            /** @description 부른 사람이 이 의뢰의 알림을 아직 읽지 않았다. */
+            new: boolean;
+            /** @description 이 사무소가 제안한 매물들, 새것부터. */
+            proposals: components["schemas"]["LeadProposal"][];
+            /** @description 무엇을 하려고 찾나. */
+            purpose: components["schemas"]["DealPurpose"];
+            /**
+             * Format: date-time
+             * @description 받은 때.
+             */
+            told_at: string;
+        };
         /** @description 팔고 월세로 더 쓰는 조건. 정하지 않은 것은 비운다. */
         DealLeaseback: {
             /**
@@ -2208,6 +2276,11 @@ export interface components {
              * @description 아직 보지 않은 받은 매물 수.
              */
             new_listings: number;
+            /**
+             * Format: int64
+             * @description 담당자가 이름과 연락처를 빼고 알린 지역 중개사무소의 수.
+             */
+            offices_told: number;
             /** @description 무엇을 하려고 하는 의뢰인가. */
             purpose: components["schemas"]["DealPurpose"];
             /**
@@ -2281,7 +2354,7 @@ export interface components {
             actor: string;
             /** @description 자세한 것. */
             detail: unknown;
-            /** @description 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, listed 맡은 곳을 매물로 올림, contracted 매수자와 중개 계약함(`detail.starts_on`, `detail.ends_on`), `sale_signed` 매매 계약함(`detail.signed_on`, `detail.settle_on`), `sale_broken` 매매 계약이 깨짐, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`). */
+            /** @description 무엇: asked 의뢰함, changed 조건을 고침, assigned 맡음(`detail.to`), called 전화함(`detail.reached`), sent 보냄, unsent 거둠, answered 답함(`detail.answer`, 중개를 맡겼으면 그때 본 `detail.fee_percent`), `seller_refused` 맡긴 매물의 파는 분이 중개법인의 연락을 그만 받기로 함, listed 맡은 곳을 매물로 올림, `offices_told` 지역 중개사에게 알림(`detail.offices`: 이번에 새로 알린 사무소의 수), contracted 매수자와 중개 계약함(`detail.starts_on`, `detail.ends_on`), `sale_signed` 매매 계약함(`detail.signed_on`, `detail.settle_on`), `sale_broken` 매매 계약이 깨짐, `next_contact` 다음에 연락할 날(`detail.on`), memo 메모, agreed 다시 동의함, ended 끝남(`detail.reason`). */
             kind: string;
             /**
              * Format: uuid
@@ -2321,6 +2394,9 @@ export interface components {
              * @description 올린 매물.
              */
             listing_id: string;
+        } | {
+            /** @enum {string} */
+            kind: "offices_told";
         } | {
             /**
              * Format: date
@@ -2566,6 +2642,25 @@ export interface components {
             /** @description 글. 직원에게는 회원이 다시 동의해야 하거나 동의를 거둔 의뢰의 것이면 null. */
             text: string | null;
         };
+        /** @description 사무소가 제안한 매물 하나. */
+        LeadProposal: {
+            /** @description 맨 앞 필지의 주소. */
+            address: string | null;
+            /** @description 분류(매물 계약의 `category`). */
+            category: string | null;
+            /**
+             * Format: uuid
+             * @description 매물.
+             */
+            listing_id: string;
+            /**
+             * Format: date-time
+             * @description 제안한 때.
+             */
+            proposed_at: string;
+            /** @description 어디까지 갔나. */
+            state: components["schemas"]["ProposalState"];
+        };
         /** @description 매물 서비스가 묻는 소속 하나: 이 회원이 이 조직으로 지금 매물을 올릴 수 있는지. */
         ListingMembership: {
             /** @description 갈래. */
@@ -2726,6 +2821,11 @@ export interface components {
             /** @description 무엇인가. */
             state: components["schemas"]["SignInState"];
             suspension: null | components["schemas"]["Suspension"];
+        };
+        /** @description 새 활동지역. 보낸 것이 전부다. */
+        NewActivityAreas: {
+            /** @description 시도 코드(2자리)나 시군구 코드(5자리)들. 하나는 있어야 한다. */
+            areas: string[];
         };
         /** @description 새 별명. */
         NewAlias: {
@@ -2920,10 +3020,10 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 활동지역에 새 매수 의뢰가 있음(지역 중개사무소의 구성원), 지역 중개사무소가 의뢰에 매물을 제안함(중개법인의 구성원), 우리 사무소가 제안한 매물을 담당자가 매수자에게 보냄(그 사무소의 구성원), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "listing_entrusted" | "listing_given_back" | "deal_seller_withdrew" | "conversation_message";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "listing_entrusted" | "listing_given_back" | "deal_seller_withdrew" | "deal_lead_new" | "deal_proposed" | "deal_proposal_sent" | "conversation_message";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).
@@ -2937,10 +3037,10 @@ export interface components {
             /** @description 알림이 가리키는 대상의 id. */
             target_id: string;
             /**
-             * @description 알림이 가리키는 대상의 종류(Interest 의 다섯과, 사업자 business: 대상 id 는 사업자 id, 사업자 인증 신청 business_claim: 대상 id 는 claim_id, 의뢰 deal_request: 대상 id 는 request_id, 대화 conversation: 대상 id 는 conversation_id).
+             * @description 알림이 가리키는 대상의 종류(Interest 의 다섯과, 사업자 business: 대상 id 는 사업자 id, 사업자 인증 신청 business_claim: 대상 id 는 claim_id, 의뢰 deal_request: 대상 id 는 request_id, 사무소가 받은 의뢰 deal_lead: 대상 id 는 lead_id, 대화 conversation: 대상 id 는 conversation_id).
              * @enum {unknown}
              */
-            target_kind: "listing" | "parcel" | "court_auction" | "manufacturer" | "industrial_complex" | "business" | "business_claim" | "deal_request" | "conversation";
+            target_kind: "listing" | "parcel" | "court_auction" | "manufacturer" | "industrial_complex" | "business" | "business_claim" | "deal_request" | "deal_lead" | "conversation";
         };
         /** @description 한꺼번에 읽음으로 표시한 알림 수. */
         NotificationsMarked: {
@@ -3102,6 +3202,34 @@ export interface components {
             next_page_token: string | null;
         };
         /** @description One page of a list. */
+        Page_DealLead: {
+            /** @description 이 쪽의 줄. */
+            items: {
+                /** @description 찾는 조건. */
+                conditions: components["schemas"]["DealConditions"];
+                /** @description 끝났거나 계약한 의뢰다. 더 제안할 수 없고, 제안한 매물이 있어 남아 있다. */
+                ended: boolean;
+                /**
+                 * Format: uuid
+                 * @description 받은 의뢰. 제안할 때 매물 서비스에 보낸다(`POST /v1/listings/{listing_id}/proposals`).
+                 */
+                lead_id: string;
+                /** @description 부른 사람이 이 의뢰의 알림을 아직 읽지 않았다. */
+                new: boolean;
+                /** @description 이 사무소가 제안한 매물들, 새것부터. */
+                proposals: components["schemas"]["LeadProposal"][];
+                /** @description 무엇을 하려고 찾나. */
+                purpose: components["schemas"]["DealPurpose"];
+                /**
+                 * Format: date-time
+                 * @description 받은 때.
+                 */
+                told_at: string;
+            }[];
+            /** @description 다음 쪽을 부르는 말. 마지막 쪽이면 null. */
+            next_page_token: string | null;
+        };
+        /** @description One page of a list. */
         Page_DealRequest: {
             /** @description 이 쪽의 줄. */
             items: {
@@ -3140,6 +3268,11 @@ export interface components {
                  * @description 아직 보지 않은 받은 매물 수.
                  */
                 new_listings: number;
+                /**
+                 * Format: int64
+                 * @description 담당자가 이름과 연락처를 빼고 알린 지역 중개사무소의 수.
+                 */
+                offices_told: number;
                 /** @description 무엇을 하려고 하는 의뢰인가. */
                 purpose: components["schemas"]["DealPurpose"];
                 /**
@@ -3276,6 +3409,11 @@ export interface components {
                  * @description 사람이 부르는 의뢰 번호.
                  */
                 number: number;
+                /**
+                 * Format: int64
+                 * @description 알린 지역 중개사무소 수.
+                 */
+                offices_told: number;
                 /** @description 무엇을 하려고 하는 의뢰인가. */
                 purpose: components["schemas"]["DealPurpose"];
                 /**
@@ -3366,6 +3504,11 @@ export interface components {
             /** @description The fields that are not right. */
             violations?: components["schemas"]["Violation"][];
         };
+        /**
+         * @description 제안이 어디까지 갔나.
+         * @enum {string}
+         */
+        ProposalState: "with_agent" | "sent" | "ended";
         /** @description 여기까지 읽었다. */
         ReadUpTo: {
             /**
@@ -3601,6 +3744,29 @@ export interface components {
              */
             sent_at: string;
         };
+        /** @description 담당자가 보는 제안 하나. */
+        StaffDealProposal: {
+            card: null | components["schemas"]["DealListingCard"];
+            /**
+             * Format: uuid
+             * @description 매물. 보내려면 `POST /v1/staff/deal-requests/{request_id}/sends`.
+             */
+            listing_id: string;
+            /** @description 그 사무소의 이름. */
+            office_name: string | null;
+            /**
+             * Format: uuid
+             * @description 제안한 사무소.
+             */
+            organization_id: string;
+            /**
+             * Format: date-time
+             * @description 제안한 때.
+             */
+            proposed_at: string;
+            /** @description 이 의뢰에 보냈고 거두지 않았다. */
+            sent: boolean;
+        };
         /** @description 담당자가 보는 의뢰 하나. */
         StaffDealRequest: {
             /** @description 맡은 직원의 id. */
@@ -3660,8 +3826,15 @@ export interface components {
              * @description 사람이 부르는 의뢰 번호.
              */
             number: number;
+            /**
+             * Format: int64
+             * @description 이름과 연락처를 빼고 알린 지역 중개사무소의 수.
+             */
+            offices_told: number;
             /** @description 같은 회원의 다른 열린 의뢰들. 같은 담당자가 맡는다. */
             other_requests: components["schemas"]["OtherDealRequest"][];
+            /** @description 알린 사무소들이 제안한 매물, 새것부터. 담당자가 보내야 회원에게 간다. */
+            proposals: components["schemas"]["StaffDealProposal"][];
             /** @description 무엇을 하려고 하는 의뢰인가. */
             purpose: components["schemas"]["DealPurpose"];
             /**
@@ -3724,6 +3897,11 @@ export interface components {
              * @description 사람이 부르는 의뢰 번호.
              */
             number: number;
+            /**
+             * Format: int64
+             * @description 알린 지역 중개사무소 수.
+             */
+            offices_told: number;
             /** @description 무엇을 하려고 하는 의뢰인가. */
             purpose: components["schemas"]["DealPurpose"];
             /**
@@ -4035,12 +4213,14 @@ export interface components {
          * @enum {string}
          */
         UnknownWhy: "being_placed" | "not_placed" | "listing_not_placed" | "not_verified" | "not_confirmed" | "no_power_of_attorney";
-        /** @description 안 읽은 알림 수와, 연락에서 기다리는 것의 수 (배지 둘). */
+        /** @description 안 읽은 알림 수, 연락에서 기다리는 것의 수, 사무소가 받은 새 의뢰의 수 (배지 셋). */
         UnreadNotifications: {
             /** @description 나누는 대화의 안 읽은 글과, 담당자가 보낸 뒤 아직 보지 않은 매물의 수를 더한 것. */
             contacts: number;
             /** @description 안 읽은 알림 수. 1000 에서 멈춘다 (그 값은 그 이상). */
             count: number;
+            /** @description 지금 소속된 중개사무소가 받은 의뢰 가운데 알림을 아직 읽지 않은 것의 수. 중개사무소 사람이 아니면 0. */
+            deal_leads: number;
         };
         /**
          * @description 읽지 못한 까닭.
@@ -6096,7 +6276,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 두 수. */
+            /** @description 세 수. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -6221,6 +6401,163 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MyStanding"];
                 };
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    activityAreas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 중개사무소. */
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 지금 활동지역. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityAreas"];
+                };
+            };
+            /** @description 부른 사람의 중개사무소가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    setActivityAreas: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description 부른 사람이 본 활동지역의 판, `"<version>"`. */
+                "If-Match": string;
+            };
+            path: {
+                /** @description 중개사무소. */
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewActivityAreas"];
+            };
+        };
+        responses: {
+            /** @description 고친 뒤. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActivityAreas"];
+                };
+            };
+            /** @description 대표나 소속 공인중개사가 아니다(`brokers_only`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 부른 사람의 중개사무소가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 그 사이 다른 사람이 고쳤다(`version_changed`). */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 하나도 없거나 코드가 아닌 것이 있다. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `If-Match` 가 없다. */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 거절이나 실패. `code` 로 가른다. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+        };
+    };
+    dealLeads: {
+        parameters: {
+            query?: {
+                /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
+                page_size?: number;
+                /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
+                page_token?: string;
+            };
+            header?: never;
+            path: {
+                /** @description 중개사무소. */
+                organization_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 한 쪽. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Page_DealLead"];
+                };
+            };
+            /** @description 부른 사람의 중개사무소가 아니다. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description 거절이나 실패. `code` 로 가른다. */
             default: {
@@ -7494,7 +7831,7 @@ export interface operations {
                 /** @description 의뢰의 조건에 얼마나 맞는 것. 없으면 모두 맞는 것. */
                 match?: "all" | "region" | "any";
                 /** @description 이쪽이 맡은 매물만. 없으면 모두. */
-                handled_by?: "platform_brokerage" | "direct";
+                handled_by?: "platform_brokerage" | "co_broker" | "direct";
                 /** @description 한 쪽의 줄 수. 없으면 가장 많은 50. */
                 page_size?: number;
                 /** @description 앞 쪽의 `next_page_token`. 없으면 첫 쪽. */
@@ -7792,6 +8129,13 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 회원이 아직 다시 동의하지 않아 지역 중개사에게 알릴 수 없다(`consent_required`). */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description 그런 의뢰가 없다. */
             404: {
                 headers: {
@@ -7799,7 +8143,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            /** @description 끝난 의뢰거나(`request_ended`), 보낸 매물이나 이 의뢰의 매물이나 중개법인의 매물이 아니거나(`not_offered`), 다른 의뢰가 파는 매물이거나(`already_entrusted`), 맡지 않은 의뢰의 매매 계약이거나 하지 않은 계약이 깨졌다고 했거나(`wrong_stage`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`). */
+            /** @description 끝난 의뢰거나(`request_ended`), 보낸 매물이나 이 의뢰의 매물이나 중개법인의 매물이 아니거나(`not_offered`), 다른 의뢰가 파는 매물이거나(`already_entrusted`), 맡지 않은 의뢰의 매매 계약이거나 하지 않은 계약이 깨졌다고 했거나 계약한 의뢰를 알리려 하거나(`wrong_stage`), 정지된 회원의 의뢰를 알리려 하거나(`member_suspended`), 아직 서로 다른 날 세 번 걸지 않았다(`called_too_few`). */
             409: {
                 headers: {
                     [name: string]: unknown;

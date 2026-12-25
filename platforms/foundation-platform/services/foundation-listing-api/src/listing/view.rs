@@ -206,6 +206,8 @@ pub struct ListingState {
     /// 의뢰를 받는 중개법인이 맡은 매물이면 그 중개 계약의 기간. 아니면 null.
     #[schema(required = true)]
     pub contract: Option<ContractTerm>,
+    /// 중개사무소가 의뢰를 받는 중개법인과 이 매물을 공동중개하기로 했나. 직거래 매물이나 비공개 매물은 늘 거짓이다.
+    pub co_brokerage: bool,
 }
 
 /// 중개 계약의 기간.
@@ -339,7 +341,7 @@ pub fn select_own(reader: Option<Uuid>, sql: &mut QueryBuilder<'_, Postgres>) {
     sql.push(
         " AS can_edit, (SELECT to_jsonb(e) FROM listing.entrusted e WHERE e.listing_id = l.listing_id) AS contract, \
          l.listing_id, l.version, l.published_at, l.updated_at, v.body, l.publication, l.revision, \
-         l.closed_reason, l.published_version, l.organization_id, l.organization_kind, \
+         l.closed_reason, l.published_version, l.organization_id, l.organization_kind, l.co_brokerage, \
          member.in_charge(l.organization_id, l.owner_member_id) AS owner_member_id, \
          v.body #> '{parcels,0,pnu}' IS DISTINCT FROM l.body #> '{parcels,0,pnu}' AS moves, ",
     )
@@ -378,6 +380,7 @@ pub struct OwnRow {
     hidden: Option<Hidden>,
     can_edit: bool,
     contract: Option<Stored<ContractTerm>>,
+    co_brokerage: bool,
     /// Whether its newest version is of another land than the one that stands, whose values are read.
     moves: bool,
 }
@@ -420,6 +423,7 @@ impl OwnRow {
                 owner_member_id: self.owner_member_id,
                 can_edit: self.can_edit,
                 contract: self.contract.map(|contract| contract.0),
+                co_brokerage: self.co_brokerage,
             }),
             ..placed.view(listing, photos, out)
         })

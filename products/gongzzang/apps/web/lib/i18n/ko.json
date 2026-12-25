@@ -476,6 +476,18 @@
       "title": "매도자가 의뢰를 그만뒀어요",
       "plain": "중개 계약은 끝나는 날까지 이어져요. 일찍 끝낼지 매도자와 이야기해 주세요."
     },
+    "dealLeadNew": {
+      "title": "활동지역에 새 매수 의뢰가 있어요",
+      "plain": "조건에 맞는 우리 사무소의 매물을 제안할 수 있어요."
+    },
+    "dealProposed": {
+      "title": "지역 중개사가 매물을 제안했어요",
+      "plain": "의뢰를 열어 확인하고, 맞으면 매수자에게 보내 주세요."
+    },
+    "dealProposalSent": {
+      "title": "제안한 매물을 매수자에게 보냈어요",
+      "plain": "매수자가 보고 싶어 하면 담당자가 연락해요."
+    },
     "conversationMessage": {
       "title": "새 글이 왔어요",
       "plain": "대화를 열어 확인해 주세요."
@@ -511,6 +523,9 @@
         "listing_entrusted": "맡긴 매물",
         "listing_given_back": "돌아온 매물",
         "deal_seller_withdrew": "그만둔 매도자",
+        "deal_lead_new": "받은 매수 의뢰",
+        "deal_proposed": "제안받은 매물",
+        "deal_proposal_sent": "보낸 제안",
         "conversation_message": "새 글",
         "other": "기타"
       }

@@ -5,8 +5,6 @@
 
 mod shared;
 
-use std::time::Duration;
-
 use foundation_disposable_database::{run_in_disposable_database, TestResult};
 use foundation_member_api::{
     membership::Role::{self, Assistant, Broker, Representative},
@@ -14,7 +12,7 @@ use foundation_member_api::{
     schema, tell_listing_news, Queries,
 };
 use serde_json::json;
-use shared::rows::{listing, organization, place, told_in_other_words};
+use shared::rows::{listing, organization, place, told_in_other_words, told_now};
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -61,27 +59,6 @@ fn id(name: &str) -> Uuid {
         name.bytes()
             .fold(0, |id, byte| (id << 8) | u128::from(byte)),
     )
-}
-
-/// How many the member service tells of all that is committed now. Another test's write on this server that began before
-/// holds the news back until it ends.
-async fn told_now(pool: &PgPool) -> TestResult<u64> {
-    let now: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
-        .fetch_one(pool)
-        .await?;
-    let mut told = 0;
-    for _ in 0..600 {
-        told += tell_listing_news(pool).await?;
-        let read: bool = sqlx::query_scalar("SELECT read_to > $1::xid8 FROM member.listing_news")
-            .bind(&now)
-            .fetch_one(pool)
-            .await?;
-        if read {
-            return Ok(told);
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    Err("a write on this server did not end within a minute".into())
 }
 
 /// A report on the listing `name` spells, decided: the decision, and whether it closed the listing.

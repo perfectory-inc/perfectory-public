@@ -54,12 +54,14 @@ pub fn named(headers: &HeaderMap) -> Result<i32, Reason> {
         .ok_or(Reason::VersionChanged)
 }
 
-/// The listing `listing_id` for `member` to write at the version `headers` name, and what they write it as.
-async fn held(
+/// The listing `listing_id` for `member` to write, and what they write it as.
+///
+/// # Errors
+/// There is none, it is not theirs, or the store refuses a read.
+pub async fn theirs(
     tx: &mut PgConnection,
     listing_id: Uuid,
     member: Uuid,
-    headers: &HeaderMap,
 ) -> Answer<(Listing, String)> {
     let listing = store::load_to_write(tx, listing_id)
         .await?
@@ -73,6 +75,17 @@ async fn held(
         None if listing.owner == Some(member) => BUSINESS.to_owned(),
         None => return Err(Reason::NoSuchListing.into()),
     };
+    Ok((listing, written_as))
+}
+
+/// [`theirs`], at the version `headers` name.
+async fn held(
+    tx: &mut PgConnection,
+    listing_id: Uuid,
+    member: Uuid,
+    headers: &HeaderMap,
+) -> Answer<(Listing, String)> {
+    let (listing, written_as) = theirs(tx, listing_id, member).await?;
     if named(headers)? != listing.version {
         return Err(Reason::VersionChanged.into());
     }

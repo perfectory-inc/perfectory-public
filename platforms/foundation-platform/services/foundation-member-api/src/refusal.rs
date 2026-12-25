@@ -56,6 +56,8 @@ pub enum Reason {
     StillAnswering,
     /// The caller does not represent the office.
     NotRepresentative,
+    /// Only a broker of the office does it, not an assistant.
+    BrokersOnly,
     /// Not a role a representative gives.
     RoleNotGiven,
     /// No such member, or they left.
@@ -280,6 +282,11 @@ impl Reason {
                 FORBIDDEN,
                 "not_representative",
                 "이 사무소의 대표만 할 수 있습니다.",
+            ),
+            Self::BrokersOnly => (
+                FORBIDDEN,
+                "brokers_only",
+                "대표와 소속 공인중개사만 할 수 있습니다.",
             ),
             Self::RoleNotGiven => (INVALID, "role_not_given", "대표가 줄 수 없는 직위입니다."),
             Self::NoSuchMember => (

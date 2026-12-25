@@ -27,7 +27,7 @@ pub const SELLERS_A_DAY: i64 = 300;
 const TODAY: &str = "(now() AT TIME ZONE 'Asia/Seoul')::date";
 
 /// A listing's [`Card`], of `listing.offer f`.
-const CARD: &str = "f.handled_by, f.visibility <> 'public' AS not_public, f.category, f.price_krw::bigint AS price_krw, \
+pub(super) const CARD: &str = "f.handled_by, f.visibility <> 'public' AS not_public, f.category, f.price_krw::bigint AS price_krw, \
      f.area_m2 AS land_area_m2, f.floor_area_m2 AS building_area_m2, f.address, f.photo, f.hoists";
 
 /// 의뢰하기 전에 회원이 보는 것.
@@ -150,6 +150,8 @@ pub struct Row {
     pub listing_version: Option<i32>,
     /// How many listings its member has not seen.
     pub new_listings: i64,
+    /// How many offices were told of it.
+    pub offices_told: i64,
     /// Whether its member is suspended.
     pub suspended: bool,
     /// When it was asked.
@@ -200,6 +202,7 @@ const ROW: &str = "SELECT r.request_id, r.number, r.member_id, r.version, said.v
      talk.conversation_id, \
      (SELECT count(*) FROM member.deal_offer o JOIN listing.offer f USING (listing_id) \
        WHERE o.request_id = r.request_id AND o.sent AND o.seen_at IS NULL AND r.status <> 'ended') AS new_listings, \
+     (SELECT count(*) FROM member.deal_lead t WHERE t.request_id = r.request_id) AS offices_told, \
      coalesce(m.suspended_until > now(), false) AS suspended, r.created_at, r.ended_at, \
      said.step_id AS words_step_id, said.words \
      FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
@@ -1068,6 +1071,8 @@ pub struct StaffDealRow {
     pub sent_count: i64,
     /// 그 가운데 회원이 답한 수.
     pub answered_count: i64,
+    /// 알린 지역 중개사무소 수.
+    pub offices_told: i64,
     /// 회원이 쓴 글 가운데 담당자가 읽지 않은 수.
     pub unread_messages: i64,
     /// 정지된 회원의 의뢰다. 매물을 새로 보낼 수 없다.
@@ -1118,6 +1123,7 @@ pub async fn list(
                   WHERE o.request_id = r.request_id AND o.sent AND NOT o.by_member) AS sent_count, \
                 (SELECT count(*) FROM member.deal_offer o \
                   WHERE o.request_id = r.request_id AND o.sent AND NOT o.by_member AND o.answer IS NOT NULL) AS answered_count, \
+                (SELECT count(*) FROM member.deal_lead t WHERE t.request_id = r.request_id) AS offices_told, \
                 (SELECT count(*) FROM member.conversation c JOIN member.conversation_message w USING (conversation_id) \
                   WHERE c.request_id = r.request_id AND w.side = 'seeker' AND w.number > c.holder_read) AS unread_messages, \
                 coalesce(m.suspended_until > now(), false) AS suspended, \

@@ -2,8 +2,10 @@
 //!
 //! The agent takes it, calls and ends it. A buyer is sent listings, each of which opens to that member alone while the
 //! request is open (`member.shown_listing`, which the listing service reads); a seller names what they sell, one a request.
+//! Local offices the agent tells of a buyer ([`office`]) propose listings of theirs, and learn no one's name.
 
 pub mod http;
+pub mod office;
 pub mod rules;
 pub mod seller;
 pub mod staff;
@@ -253,6 +255,8 @@ pub enum Said {
 pub enum HandledBy {
     /// 의뢰를 받는 중개법인.
     PlatformBrokerage,
+    /// 그 중개법인과 공동중개하기로 한 다른 중개사무소.
+    CoBroker,
     /// 주인이 직접 올린 직거래.
     Direct,
 }

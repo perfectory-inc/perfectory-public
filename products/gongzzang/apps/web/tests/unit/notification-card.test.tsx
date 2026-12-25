@@ -70,6 +70,9 @@ describe("a notification", () => {
     ["listing_given_back", { still_shown: false, in_review: true }, "바뀌어 검토하고 있어요", EDIT],
     ["listing_given_back", { still_shown: false }, "내려 둔 채로 돌아왔어요", EDIT],
     ["deal_seller_withdrew", null, "중개 계약은 끝나는 날까지 이어져요", null],
+    ["deal_lead_new", null, "우리 사무소의 매물을 제안할 수 있어요", null],
+    ["deal_proposed", null, "지역 중개사가 매물을 제안했어요", null],
+    ["deal_proposal_sent", null, "담당자가 연락해요", null],
     ["conversation_message", null, "새 글이 왔어요", null],
   ])("%s %j", (kind, detail, words, href) => {
     const shown = show(kind, detail);

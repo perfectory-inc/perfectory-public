@@ -178,6 +178,11 @@ fn api(contract: &Value) -> anyhow::Result<Api<AppState>> {
         .route(Member, routes!(deal::http::agree))
         .route(Member, routes!(deal::http::see))
         .route(Member, routes!(deal::http::answer))
+        .route(Member, routes!(deal::office::leads))
+        .route(
+            Member,
+            routes!(deal::office::areas, deal::office::set_areas),
+        )
         // Anyone.
         .route(
             public("의뢰하기 전에, 로그인하기 전에도 요율과 중개법인을 본다"),
