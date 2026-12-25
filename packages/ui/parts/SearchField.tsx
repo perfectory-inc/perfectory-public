@@ -11,16 +11,18 @@ import { Icon } from "./Icon";
 import { useWritten } from "./written";
 
 export type SearchFieldProps = {
-  /** 칸 안에 흐리게 보이는 이름: 무엇으로 찾는지. */
+  /** 빈 칸에 흐리게 보이는 이름: 무엇으로 찾는지. 적기 시작하면 보이지 않는다. */
   label: string;
   /** 지금 찾고 있는 말. 찾지 않으면 빈 글. */
   value: string;
   /** Enter 를 치거나 칸을 떠나거나 지웠을 때, 말이 바뀌었으면 알린다. */
   onSearch: (value: string) => void;
+  /** 놓인 자리의 너비를 채운다: 좁은 판. */
+  wide?: boolean;
 };
 
 /** 찾는 말을 적는 칸. 치는 동안에는 찾지 않는다. */
-export function SearchField({ label, value, onSearch }: SearchFieldProps) {
+export function SearchField({ label, value, onSearch, wide }: SearchFieldProps) {
   const [draft, setDraft] = useState(value);
   const [seen, setSeen] = useState(value);
   if (seen !== value) {
@@ -41,12 +43,14 @@ export function SearchField({ label, value, onSearch }: SearchFieldProps) {
       onBlur={() => search(draft)}
     >
       {({ isEmpty }) => (
-        <Group className={(state) => cls("field", { size: "s" }, state)}>
+        <Group className={(state) => cls("field", { size: wide ? "m" : "s", wide }, state)}>
           <span className="field__mark">
             <Icon name="search" size={16} />
           </span>
-          <Label className="field__label">{label}</Label>
-          <Input ref={input} className="search-field__input" />
+          <span className={cls("search-field__box", { wide })}>
+            <Label className={cls("search-field__label", {}, { isEmpty })}>{label}</Label>
+            <Input ref={input} className="search-field__input" />
+          </span>
           {isEmpty ? null : (
             <Button
               aria-label="지우기"
