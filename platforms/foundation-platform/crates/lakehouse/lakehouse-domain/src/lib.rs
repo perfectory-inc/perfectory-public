@@ -49,7 +49,6 @@ mod parcel_panel;
 mod place_filter_attribute;
 mod real_estate_broker;
 mod real_transaction;
-mod real_transaction_region_stats;
 mod real_transaction_rejected;
 mod registered_factory;
 mod search_name;

@@ -17,6 +17,13 @@
 //! Measured 2026-11-24 on production (the lineage and the code change table): 72 시군구 are linked,
 //! in 32 groups of 2 to 5, 28 of them across 시도; every other 시군구 reads itself alone.
 //!
+//! A changed deal moves the documents of the parcels it is placed on and no other, and it can be
+//! placed only on a parcel of its own group of lots (`placement::LOT_MACROS`) or on one the lineage
+//! carries such a parcel to ([`LOT_SOURCES`]). So each deal is spooled with its group (`lot`): a
+//! changed deal names the parcels of its group, and a build of some parcels places the deals of
+//! their groups alone. Until 2026-12-25 one deal placed every deal of its 시군구 again. The other
+//! inputs (the registers, the lineage, the parcels) still name their whole 시군구: they move monthly.
+//!
 //! The stage owns no split, loop, budget or resume: on 2026-11-23 and 11-24 the lane's own spool
 //! by 시군구 (1,790 files) failed 16 runs of 16, first on the unit's open files and then on a
 //! register row without a PNU, whose 시군구 is none.
@@ -26,7 +33,6 @@ use std::sync::OnceLock;
 use std::time::Instant;
 
 use anyhow::{ensure, Context as _};
-use chrono::{Datelike as _, NaiveDate};
 use duckdb::Connection;
 use serde_json::Value;
 
@@ -38,8 +44,7 @@ use crate::place_id_join::BRIDGE_SOURCE;
 use crate::real_transaction_gold_stage as gold;
 use crate::real_transaction_placement_stage as placement;
 
-/// `rt-molit-real-transaction.contract.json`: the placement's inference rules and each dataset's
-/// first month.
+/// `rt-molit-real-transaction.contract.json`: the placement's inference rules and the datasets served.
 const RT_CONTRACT: &str =
     include_str!("../../../../datasets/sources/rt-molit/rt-molit-real-transaction.contract.json");
 
@@ -52,7 +57,7 @@ pub const BUILT_TABLE: &str =
 /// The spools the stage writes, each row with the part that reads it, and the table
 /// `placement::place` reads each as.
 const PART_TABLES: [(&str, &str); 9] = [
-    ("rt_deals", "deals_raw"),
+    (DEALS, "deals_raw"),
     ("rt_parcels", "parcels"),
     ("rt_land", "land"),
     ("rt_titles", "titles"),
@@ -62,12 +67,15 @@ const PART_TABLES: [(&str, &str); 9] = [
     ("rt_permits", "permits"),
     ("rt_lineage", "lineage"),
 ];
-/// The (dataset, 계약 달) pairs the whole Silver holds: `history_coverage` reads every one.
-const MONTHS: &str = "rt_months";
 /// The newest code snapshot, whole, as the placement reads it.
 const CODE_NAMES: &str = "rt_code_names";
 /// The codes' resolution (`silver.legal_dong_code_current`), whole, as the placement reads it.
 const CODE_CURRENT: &str = "rt_code_current";
+/// `(pnu, lot)` (then a read's suffix): a parcel the lineage carries deals to and the group of lots
+/// (`placement::LOT_MACROS`) of an earlier parcel they come from, both on current 법정동 codes.
+const LOT_SOURCES: &str = "rt_lot_sources";
+/// The spool of the deals.
+const DEALS: &str = "rt_deals";
 /// `(node, part)`: the other 시군구 (`part`) that read a row of `node`.
 const READERS: &str = "rt_part_readers";
 
@@ -144,17 +152,6 @@ pub fn candidates(connection: &Connection) -> anyhow::Result<placement::Scoring>
     placement::candidates_from(connection, place_inference()?, CODE_NAMES, CODE_CURRENT)
 }
 
-/// The build month's first day, taken once: every document names it (`as_of_month`, and the
-/// windows it opens), so its period ([`KindVersionsStage::period`]) is the month and a new month
-/// rebuilds every PNU.
-fn build_month() -> NaiveDate {
-    static MONTH: OnceLock<NaiveDate> = OnceLock::new();
-    *MONTH.get_or_init(|| {
-        let today = chrono::Utc::now().date_naive();
-        today.with_day(1).unwrap_or(today)
-    })
-}
-
 /// `(node, part)` for every two different 시군구 of one linked group under `edges`: `part` reads
 /// the rows of `node`. The group is the connected component, so a chain of links is one group.
 #[must_use]
@@ -182,17 +179,35 @@ const SPOOL_SQL: &str = "CREATE OR REPLACE TABLE @shape@ AS \
              SELECT t.*, r.part FROM (@query@) t JOIN rt_part_readers r ON r.node = t.node)) \
      TO '@dir@/@name@' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (sido), OVERWRITE_OR_IGNORE);";
 
-/// The parts one spool's two reads differ in: a part's rows as a multiset, by their count and the
-/// sum of their hashes (a row added, removed or changed moves its part, and so every part that
-/// reads it, since the row is spooled under each).
-const CHANGED_PARTS_SQL: &str = "SELECT coalesce(a.part, b.part) AS part FROM \
-       (SELECT part, count(*) AS n, sum(hash(t)::HUGEINT) AS s \
-        FROM read_parquet('@dir@/@name@/*/*.parquet', hive_partitioning = false) t GROUP BY part) a \
+/// The values of `@key@` one spool's two reads differ in: the rows of each as a multiset, by their
+/// count and the sum of their hashes (a row added, removed or changed moves its key's; a row of a
+/// part moves every part that reads it, since the row is spooled under each).
+const CHANGED_SQL: &str = "SELECT coalesce(a.@key@, b.@key@) AS @key@ FROM \
+       (SELECT @key@, count(*) AS n, sum(hash(t)::HUGEINT) AS s \
+        FROM read_parquet('@dir@/@name@/*/*.parquet', hive_partitioning = false) t GROUP BY @key@) a \
      FULL JOIN \
-       (SELECT part, count(*) AS n, sum(hash(t)::HUGEINT) AS s \
-        FROM read_parquet('@dir@/@name@_old/*/*.parquet', hive_partitioning = false) t GROUP BY part) b \
-     ON a.part = b.part \
-     WHERE a.n IS DISTINCT FROM b.n OR a.s IS DISTINCT FROM b.s";
+       (SELECT @key@, count(*) AS n, sum(hash(t)::HUGEINT) AS s \
+        FROM read_parquet('@dir@/@name@_old/*/*.parquet', hive_partitioning = false) t GROUP BY @key@) b \
+     ON a.@key@ = b.@key@ \
+     WHERE (a.n IS DISTINCT FROM b.n OR a.s IS DISTINCT FROM b.s) AND coalesce(a.@key@, b.@key@) IS NOT NULL";
+
+/// [`LOT_SOURCES`] from the lineage: the links the carry may cross (`lineage_carry`'s relations, up
+/// to its hops), whatever their grade, so it holds every group the walk can reach and more. A link
+/// between two codes of one 법정동 joins a parcel to itself here and is none.
+const LOT_SOURCES_SQL: &str = "CREATE OR REPLACE TABLE @table@ AS \
+     WITH RECURSIVE links AS ( \
+       SELECT DISTINCT coalesce(p.current_code, substr(l.predecessor_pnu, 1, 10)) || substr(l.predecessor_pnu, 11) AS src, \
+              coalesce(s.current_code, substr(l.successor_pnu, 1, 10)) || substr(l.successor_pnu, 11) AS dst \
+       FROM @lineage@ l \
+       LEFT JOIN crosswalk p ON p.old_code = substr(l.predecessor_pnu, 1, 10) \
+       LEFT JOIN crosswalk s ON s.old_code = substr(l.successor_pnu, 1, 10) \
+       WHERE l.relation IN (@relations@) AND l.predecessor_pnu <> '' \
+     ), up AS ( \
+       SELECT dst AS pnu, src, 1 AS hop FROM links WHERE src <> dst \
+       UNION SELECT u.pnu, l.src, u.hop + 1 FROM up u JOIN links l ON l.dst = u.src \
+             WHERE l.src <> l.dst AND u.hop < @hops@ \
+     ) \
+     SELECT DISTINCT pnu, rt_pnu_lot_group(substr(src, 1, 10), src) AS lot FROM up";
 
 fn fill(template: &str, values: &[(&str, &str)]) -> String {
     crate::kind_versions_stage::fill(template, values)
@@ -244,12 +259,19 @@ impl RealTransactionKind {
         Ok(())
     }
 
-    /// Leaves the (dataset, 계약 달) pairs [`DEALS_READ`] holds as `rt_months<suffix>`.
-    fn months(connection: &Connection, suffix: &str) -> anyhow::Result<()> {
-        connection.execute_batch(&format!(
-            "CREATE OR REPLACE TABLE {MONTHS}{suffix} AS \
-             SELECT DISTINCT dataset_slug, deal_ym FROM {DEALS_READ} \
-             WHERE dataset_slug IS NOT NULL AND deal_ym IS NOT NULL;"
+    /// Leaves [`LOT_SOURCES`] under `suffix` from [`LINEAGE_READ`].
+    fn lot_sources(connection: &Connection, suffix: &str) -> anyhow::Result<()> {
+        let relations = crate::lineage_carry::IDENTITY_RELATIONS
+            .map(|relation| format!("'{relation}'"))
+            .join(", ");
+        connection.execute_batch(&fill(
+            LOT_SOURCES_SQL,
+            &[
+                ("table", &format!("{LOT_SOURCES}{suffix}")),
+                ("lineage", LINEAGE_READ),
+                ("relations", &relations),
+                ("hops", &crate::lineage_carry::MAX_HOPS.to_string()),
+            ],
         ))?;
         Ok(())
     }
@@ -288,12 +310,29 @@ impl RealTransactionKind {
         )
     }
 
-    /// The deals with the part each lies in: the one its address names.
+    /// The deals with the part each lies in (the one its address names) and its group of lots.
     fn deals_query(self) -> String {
         format!(
-            "SELECT d.*, substr(c.source_legal_dong, 1, {}) AS node FROM {DEALS_READ} d \
+            "SELECT d.*, substr(c.source_legal_dong, 1, {}) AS node, \
+               rt_lot_group(c.legal_dong, CASE WHEN starts_with(trim(d.jibun_raw), '산') THEN '2' ELSE '1' END, \
+                            rt_lot_number(d.jibun_raw, d.bonbun)) AS lot \
+             FROM {DEALS_READ} d \
              LEFT JOIN address_codes c ON c._address = rt_address_key(d.address_raw)",
             self.part_digits
+        )
+    }
+
+    /// The deals a build of `targets` alone places, as a condition on the part's: those of the groups
+    /// of lots the part's targets lie in, and of the groups the lineage carries a deal to one from.
+    fn wanted_lots(self) -> String {
+        format!(
+            "lot IN (WITH named AS ( \
+               SELECT coalesce(x.current_code, substr(t.pnu, 1, 10)) || substr(t.pnu, 11) AS pnu \
+               FROM targets t LEFT JOIN crosswalk x ON x.old_code = substr(t.pnu, 1, 10) \
+               WHERE substr(t.pnu, 1, {digits}) = (SELECT part FROM {BUILD_PART})) \
+             SELECT rt_pnu_lot_group(substr(pnu, 1, 10), pnu) FROM named \
+             UNION SELECT s.lot FROM {LOT_SOURCES} s JOIN named USING (pnu))",
+            digits = self.part_digits
         )
     }
 
@@ -302,43 +341,6 @@ impl RealTransactionKind {
         format!(
             "SELECT *, substr(pnu, 1, {}) AS node FROM {relation}",
             self.part_digits
-        )
-    }
-
-    /// The whole Silver's coverage as of the build month (`history_coverage`), from the months the
-    /// read left.
-    fn coverage(connection: &Connection, as_of: NaiveDate) -> anyhow::Result<Vec<gold::Coverage>> {
-        let contract = rt_contract()?;
-        let first_months: BTreeMap<String, String> = contract["datasets"]
-            .as_object()
-            .map(|datasets| {
-                datasets
-                    .iter()
-                    .filter(|(_, dataset)| served(dataset))
-                    .filter_map(|(slug, dataset)| {
-                        Some((slug.clone(), dataset["first_month"].as_str()?.to_owned()))
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let recent = u32::try_from(
-            contract["recent_history_months"]
-                .as_u64()
-                .context("the 실거래 contract names no recent_history_months")?,
-        )?;
-        let months = connection
-            .prepare(&format!(
-                "SELECT dataset_slug, deal_ym FROM {MONTHS} ORDER BY 1, 2"
-            ))?
-            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<Result<Vec<(String, String)>, _>>()?;
-        gold::history_coverage(
-            months
-                .iter()
-                .map(|(dataset, month)| (dataset.as_str(), month.as_str())),
-            &first_months,
-            as_of,
-            recent,
         )
     }
 }
@@ -377,12 +379,6 @@ impl KindVersionsStage for RealTransactionKind {
         ]
     }
 
-    /// The build month: a new month moves every deal's age.
-    fn period(&self) -> Option<String> {
-        let month = build_month();
-        Some(format!("{:04}-{:02}", month.year(), month.month()))
-    }
-
     /// None: no input is keyed by the parcel its document is on before the placement.
     fn row_sets(&self) -> Vec<RowSet> {
         Vec::new()
@@ -409,10 +405,9 @@ impl KindVersionsStage for RealTransactionKind {
         Self::reference(connection)?;
         read_millis.insert(placement::LEGAL_DONG_SOURCE.to_string(), elapsed(at));
 
-        // The deals, once: their months, and each under the 시군구 its address names.
+        // The deals, once.
         let at = Instant::now();
         placement::deal_rows_into(connection, source, DEALS_READ)?;
-        Self::months(connection, suffix)?;
         read_millis.insert(placement::RT_SOURCE.to_string(), elapsed(at));
 
         // The lineage, once: its links, then its rows.
@@ -426,6 +421,7 @@ impl KindVersionsStage for RealTransactionKind {
             )
         ))?;
         self.links(connection)?;
+        Self::lot_sources(connection, suffix)?;
         let mut unkeyed = BTreeMap::new();
         unkeyed.insert(
             "rt_lineage",
@@ -442,14 +438,8 @@ impl KindVersionsStage for RealTransactionKind {
 
         // A deal whose address names no 법정동 has no 시군구: it is placed nowhere.
         unkeyed.insert(
-            "rt_deals",
-            spool_by_part(
-                connection,
-                &self.deals_query(),
-                "rt_deals",
-                suffix,
-                dir_text,
-            )?,
+            DEALS,
+            spool_by_part(connection, &self.deals_query(), DEALS, suffix, dir_text)?,
         );
         connection.execute_batch(&format!("DROP TABLE {DEALS_READ};"))?;
 
@@ -553,20 +543,30 @@ impl KindVersionsStage for RealTransactionKind {
         Ok(())
     }
 
-    /// Every served PNU of a part whose rows moved (a deal has no PNU to name), and every served
-    /// PNU when the months the Silver holds moved: each document's coverage reads them all.
+    /// Every served PNU of the group of lots a changed deal names, or that the lineage carries a deal
+    /// of the group to; every served PNU of a part whose rows of any other input moved.
     fn changed_keys_sql(&self) -> Option<String> {
+        let changed =
+            |name: &str, key: &str| CHANGED_SQL.replace("@name@", name).replace("@key@", key);
         let parts = PART_TABLES
             .iter()
-            .map(|(name, _)| CHANGED_PARTS_SQL.replace("@name@", name))
+            .filter(|(name, _)| *name != DEALS)
+            .map(|(name, _)| changed(name, "part"))
             .collect::<Vec<_>>()
             .join(" UNION ");
-        let digits = self.part_digits;
         Some(format!(
-            "SELECT s.pnu FROM read_parquet('@dir@/served/*/*.parquet', hive_partitioning = false) s \
-             WHERE substr(s.pnu, 1, {digits}) IN ({parts}) \
-                OR EXISTS ({months})",
-            months = crate::row_fold::changed_keys_sql(&[], MONTHS, &format!("{MONTHS}_old"))
+            "WITH lots AS MATERIALIZED ({lots}), \
+             served AS ( \
+               SELECT s.pnu, coalesce(x.current_code, substr(s.pnu, 1, 10)) AS dong \
+               FROM read_parquet('@dir@/served/*/*.parquet', hive_partitioning = false) s \
+               LEFT JOIN crosswalk x ON x.old_code = substr(s.pnu, 1, 10)) \
+             SELECT pnu FROM served \
+             WHERE substr(pnu, 1, {digits}) IN ({parts}) \
+                OR rt_pnu_lot_group(dong, pnu) IN (SELECT lot FROM lots) \
+                OR dong || substr(pnu, 11) IN \
+                   (SELECT s.pnu FROM {LOT_SOURCES} s WHERE s.lot IN (SELECT lot FROM lots))",
+            lots = changed(DEALS, "lot"),
+            digits = self.part_digits,
         ))
     }
 
@@ -581,35 +581,44 @@ impl KindVersionsStage for RealTransactionKind {
             is_plain(source_snapshot_id) && is_plain(published_at_utc),
             "the stamps {source_snapshot_id:?} and {published_at_utc:?} are not plain ids"
         );
-        // The part's rows as the placement reads them: tables of their own, without `part`.
+        // The part's rows as the placement reads them: tables of their own, without `part`; of the
+        // deals only those that may be placed on a target, when the targets alone are built.
         let tables = PART_TABLES
             .iter()
             .map(|(name, table)| {
-                format!("CREATE OR REPLACE TABLE {table} AS SELECT * EXCLUDE (part) FROM {name};")
+                let (keys, rows) = match *name {
+                    DEALS if all => ("part, lot", "TRUE".to_owned()),
+                    DEALS => ("part, lot", self.wanted_lots()),
+                    _ => ("part", "TRUE".to_owned()),
+                };
+                format!("CREATE OR REPLACE TABLE {table} AS SELECT * EXCLUDE ({keys}) FROM {name} WHERE {rows};")
             })
             .collect::<Vec<_>>()
             .join("\n");
         connection.execute_batch(&tables)?;
         placement::place_from(connection, place_inference()?, CODE_NAMES, CODE_CURRENT)?;
-        // A dataset the contract does not serve is placed like any, and shown nowhere.
-        if let Some(unserved) = unserved_sql()? {
-            connection.execute_batch(&format!(
-                "DELETE FROM placed WHERE dataset_slug IN ({unserved});"
-            ))?;
-        }
-        let as_of = build_month();
-        gold::gold_rows(connection, as_of, &Self::coverage(connection, as_of)?)?;
         // Only the part's documents: a deal it was shown may belong to a linked part, which builds it.
+        // A dataset the contract does not serve is placed like any, and shown nowhere.
+        let unserved = unserved_sql()?
+            .map_or_else(String::new, |list| format!(" OR dataset_slug IN ({list})"));
         let targets = if all {
             ""
         } else {
-            " AND pnu IN (SELECT pnu FROM targets)"
+            " OR pnu NOT IN (SELECT pnu FROM targets)"
         };
         connection.execute_batch(&format!(
-            "INSERT INTO built SELECT pnu, real_transaction_json, transaction_total, attached_via, place_id, \
-               row_digest, '{source_snapshot_id}', '{published_at_utc}' FROM gold_rows \
-             WHERE substr(pnu, 1, {digits}) = (SELECT part FROM {BUILD_PART}){targets};",
+            "DELETE FROM placed WHERE pnu IS NULL \
+               OR substr(pnu, 1, {digits}) <> (SELECT part FROM {BUILD_PART}){targets}{unserved}; \
+             CREATE OR REPLACE TABLE factory_lots AS SELECT DISTINCT pnu FROM land \
+             SEMI JOIN parcels USING (pnu) WHERE land_category IN ('공장용지', '창고용지'); \
+             DELETE FROM factory_lots \
+             WHERE substr(pnu, 1, {digits}) <> (SELECT part FROM {BUILD_PART}){targets};",
             digits = self.part_digits
+        ))?;
+        gold::gold_rows(connection)?;
+        connection.execute_batch(&format!(
+            "INSERT INTO built SELECT pnu, real_transaction_json, transaction_total, attached_via, place_id, \
+               row_digest, '{source_snapshot_id}', '{published_at_utc}' FROM gold_rows;"
         ))?;
         let drops = PART_TABLES
             .iter()

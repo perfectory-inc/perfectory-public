@@ -233,10 +233,8 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
         .map(|(replaced, _)| *replaced)
 }
 
-/// The Golds outside the by-PNU lanes that have a versions table. The 실거래 region
-/// statistics are read by their producer alone, so the versions table is born with the producer that
-/// appends to it and nothing switches over. The served parcel boundaries are read by the parcel tile
-/// bake through its handoff (with the geometry handoff). The
+/// The Golds outside the by-PNU lanes that have a versions table. The served parcel boundaries are
+/// read by the parcel tile bake through its handoff (with the geometry handoff). The
 /// unit price Gold and the parcel panel are their lanes' Golds, which the lanes name as
 /// constants, not by a kind line (`by_pnu_lanes`), as is the building panel, whose building lane
 /// names it. The steward queue is read by the steward database through its handoff, which the
@@ -247,7 +245,6 @@ pub fn replaced_of(versions: &str) -> Option<&'static str> {
 /// complex boundaries are read by their tile bakes and the map-edit fold lane. The search names are read by the search index's sync alone. The places' filter
 /// attributes are read by the place list and count, and the parcels' marker points by the listings' map.
 const VERSIONED_OUTSIDE_THE_LANES: &[&LakehouseTableContract] = &[
-    &crate::real_transaction_region_stats::GOLD_REAL_TRANSACTION_REGION_STATS,
     &crate::lakehouse::GOLD_PARCEL_BOUNDARY_SERVED,
     &crate::parcel_panel::GOLD_PARCEL_PANEL,
     &crate::building_panel::GOLD_BUILDING_PANEL,
@@ -380,27 +377,10 @@ mod tests {
     }
 
     #[test]
-    fn the_region_statistics_have_their_versions_table() {
-        let tables = gold_versions_tables_outside_the_lanes();
-        assert_eq!(tables.len(), VERSIONED_OUTSIDE_THE_LANES.len());
-        let table = &tables[0];
+    fn every_gold_outside_the_lanes_has_its_versions_table() {
         assert_eq!(
-            table.table_name,
-            "gold.real_transaction_region_stats_versions"
-        );
-        assert_eq!(table.partition_spec, ["dataset_slug"]);
-        assert_eq!(
-            table.current_row_latest().map(|latest| latest.key),
-            Some(
-                [
-                    "dataset_slug",
-                    "region_level",
-                    "region_code",
-                    "period_kind",
-                    "period"
-                ]
-                .as_slice()
-            )
+            gold_versions_tables_outside_the_lanes().len(),
+            VERSIONED_OUTSIDE_THE_LANES.len()
         );
     }
 
