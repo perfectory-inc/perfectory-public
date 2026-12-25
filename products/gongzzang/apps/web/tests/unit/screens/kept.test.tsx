@@ -174,7 +174,9 @@ it("shows on the map what is kept, only while it is looked at", async () => {
   const { unmount } = open();
   await waitFor(() =>
     expect(useMapStore.getState().kept).toEqual({
-      listings: [{ id: "a", at: [127.123, 36.123] }],
+      listings: [
+        { id: "a", at: [127.123, 36.123], tag: expect.objectContaining({ deal_type: "sale" }) },
+      ],
       complexes: [],
       settled: true,
     }),

@@ -456,7 +456,12 @@
       "farther": "멀리",
       "failed": "지도를 불러오지 못했어요",
       "failedWhat": "목록은 그대로 볼 수 있어요.",
-      "again": "다시 불러오기"
+      "again": "다시 불러오기",
+      "tag": {
+        "sale": "매",
+        "rent": "월",
+        "deposit": "보증금"
+      }
     },
     "report": {
       "title": "신고하기",
