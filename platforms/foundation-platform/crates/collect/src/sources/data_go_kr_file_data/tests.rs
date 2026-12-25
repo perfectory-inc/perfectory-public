@@ -353,6 +353,13 @@ async fn the_earlier_editions_are_walked_oldest_first() -> anyhow::Result<()> {
             format!("{leaf}--sha256-{}.csv", sha256(CSV))
         ]
     );
+    let marked: Vec<_> = bench
+        .ledger
+        .objects()?
+        .iter()
+        .map(|object| object.request_params["earlier_edition"].clone())
+        .collect();
+    assert_eq!(marked, [JsonValue::Null, json!(true)]);
     assert_eq!(
         (seen.get(PAST_A), seen.get(PAST_B), seen.get(same)),
         (None, Some(OTHER_ID), Some(FILE_ID))

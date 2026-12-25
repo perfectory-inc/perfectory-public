@@ -314,7 +314,7 @@ pub async fn run() -> anyhow::Result<()> {
 ///
 /// Its key and source, when it was collected and landed, the provider's id and update day of the
 /// file (null when the collector recorded none; the 필지고유번호변동연혁 load names its edition by
-/// them), where the plan put it and its size.
+/// them), whether the provider had replaced it before it was received, where the plan put it and its size.
 fn plan_entry(object: &LedgerObject, local_path: &str, size_bytes: usize) -> JsonValue {
     json!({
         "object_key": object.key,
@@ -323,6 +323,7 @@ fn plan_entry(object: &LedgerObject, local_path: &str, size_bytes: usize) -> Jso
         "landed_at": object.landed_at.to_rfc3339(),
         "provider_file_id": object.provider_file_id,
         "provider_updated_at": object.provider_updated_at.map(|day| day.to_string()),
+        "earlier_edition": object.earlier_edition,
         "local_path": local_path,
         "size_bytes": size_bytes,
     })
@@ -509,6 +510,7 @@ mod tests {
             former_keys: Vec::new(),
             provider_file_id: None,
             provider_updated_at: None,
+            earlier_edition: false,
         }
     }
 
@@ -562,6 +564,15 @@ mod tests {
         recorded.extend([4, 5].map(|index| format!("{}@c0de", listed[index].key)));
         let plain = select(&listed, &recorded, now, 7, 28, 10, born);
         assert!(plain.owed.is_empty(), "{:?}", plain.owed);
+        // An earlier edition received after the one shown now does not take its place.
+        let mut listed = listed.clone();
+        listed[3].earlier_edition = true;
+        let past = upload("m-209903", '9', "2098-02-15T00:00:00Z");
+        let listed = [&listed[3..4], &[past]].concat();
+        let loaded = listed.iter().map(|object| object.key.clone()).collect();
+        let new = select(&listed, &loaded, now, 7, 28, usize::MAX, born);
+        let selection = select_derived(&listed, &loaded, "c0de", new, 10);
+        assert_eq!((selection.superseded, selection.rederived), (0, 2));
     }
 
     /// 2026-11-28: the Bronze epoch re-keyed 4,384 objects in place. A copy

@@ -53,9 +53,11 @@ artifact, where a worker reads them with gh.
   build's `rehearsal`: rehearsal_lane.py) are launched by `job`, the first by default. `job` rollback, of any by-PNU
   bake, moves its manifest back and holds the lane there, or with `to` release lets it publish again (by_pnu_rollback.py:
   `to`, and `dry_run`, true by default). `job` prefixes, of any tile
-  lane, bakes the one `prefix` it names (checks.launch.prefixes). `erase_now` and `ordered_by` name members who left and
+  lane, bakes the one `prefix` it names (checks.launch.prefixes). `job` files_job, of a collect lane by provider file,
+  receives the one `release` it names (checks.launch.files), no plan before it. `erase_now` and `ordered_by` name members who left and
   asked not to wait, for privacy_erasure alone (privacy.py run_config). Every run carries the reason (OPERATOR_REASON_TAG) and LAUNCHED_BY; a lane already queued
-  or going is refused. Its one mutation (LAUNCH_MUTATION) is a launch: no national run of a 시도 lane, no other write.
+  or going is refused. Its mutations are a launch (LAUNCH_MUTATION; no national run of a 시도 lane) and, before one of a
+  provider file, that file's partition (ADD_PARTITION_MUTATION).
 - launch-training (coordinator 2026-12-19: the national training succeeds in one go on 2027-01-02): one Dagster
   backfill of the masked-lot training's three assets, every 시도 (matching.py: each 시도's fit, then each 시도's bands
   under the national weights, then the nation's models), with `reason`; or, with `retry` (a backfill's id), that
@@ -641,7 +643,8 @@ JOBS_QUERY = """query Jobs {
     ... on PythonError { message }
   }
 }"""
-# The one mutation this file sends (launch-run): the run of one job with the given tags, nothing else.
+# launch-run's mutations: the run of one job with the given tags, and before it the partition of one provider file, which a
+# plan would have added with every other file it lists.
 LAUNCH_MUTATION = """mutation Launch($params: ExecutionParams!) {
   launchRun(executionParams: $params) {
     __typename
@@ -656,12 +659,23 @@ LAUNCH_MUTATION = """mutation Launch($params: ExecutionParams!) {
     ... on PythonError { message }
   }
 }"""
+ADD_PARTITION_MUTATION = """mutation Add($repository: RepositorySelector!, $set: String!, $partition: String!) {
+  addDynamicPartition(repositorySelector: $repository, partitionsDefName: $set, partitionKey: $partition) {
+    __typename
+    ... on UnauthorizedError { message }
+    ... on PythonError { message }
+  }
+}"""
 SIDO = re.compile(r"^[0-9]{2}$")
 # What a verifying run takes: a 시도, or one 시군구 of it.
 VERIFY_AREA = re.compile(r"^[0-9]{2}([0-9]{3})?$")
 # A tile lane's job that bakes one prefix (tile_lane.py), and its prefixes: a 시도, a zoning layer, or `all`.
 PREFIXES = "prefixes"
 TILE_PREFIX = re.compile(r"^[A-Za-z0-9]{2,4}$")
+# A collect lane's job of provider files (lanes.files_definitions), and a release as the collect engine names one: its
+# number and, unless the provider never uses a number again, the day it was uploaded.
+FILES = "files_job"
+RELEASE = re.compile(r"^[0-9A-Za-z]{4,40}(-[0-9]{1,8}-[0-9]{8})?$")
 # Why a person launched the run (launch-run's `reason`), on the run; and that launch-run launched it, which the day's
 # limit on a whole lane counts.
 OPERATOR_REASON_TAG = "perfectory-platform/operator-reason"
@@ -707,13 +721,29 @@ def prefix_entry(lane, args, platform):
     return {"scope": "prefix", "jobs": [PREFIXES], "max_cost_usd": platform["checks"]["launch"][PREFIXES]["max_cost_usd"]}
 
 
+def file_entry(lane, args, platform):
+    """The launch entry of one provider file of a collect lane (contract checks.launch.files), or None for any other
+    launch."""
+    launch = platform["checks"]["launch"]["files"]
+    if args.get("job") != FILES or lane not in launch["lanes"]:
+        if "release" in args:
+            raise Refused(f"release is of {launch['lanes']} (job {FILES})")
+        return None
+    if not isinstance(args.get("release"), str) or not RELEASE.match(args["release"]):
+        raise Refused("release is one provider file's: its number and the day it was uploaded")
+    if not set(args) <= {"lane", "job", "release", "reason"}:
+        raise Refused(f"job {FILES} takes lane, release and reason")
+    return {"scope": "file", "jobs": [FILES], "max_cost_usd": launch["max_cost_usd"]}
+
+
 def launch_run(args, context):
     launch = context.contract["checks"]["launch"]
     lanes = {**launch["lanes"], **launch["jobs"]}
     lane = args.get("lane")
     back = by_pnu_rollback.launch_entry(lane, args, context.contract) if isinstance(lane, str) else None
     one = prefix_entry(lane, args, context.contract) if isinstance(lane, str) else None
-    entry = back or one or (lanes.get(lane) or acceptance_entry(lane, args, context) if isinstance(lane, str) else None)
+    file = file_entry(lane, args, context.contract) if isinstance(lane, str) else None
+    entry = back or one or file or (lanes.get(lane) or acceptance_entry(lane, args, context) if isinstance(lane, str) else None)
     if entry is None:
         raise Refused(f"lane is one of {sorted(lanes)} (contract checks.launch.lanes), or a verifying lane for the "
                       "approved launch check's 시도 (checks.acceptance)")
@@ -791,6 +821,8 @@ def launch_run(args, context):
         tags[PARTITION_TAG] = args["sido"]
     elif entry["scope"] == "prefix":
         tags[PARTITION_TAG] = args["prefix"]
+    elif entry["scope"] == "file":
+        tags[PARTITION_TAG] = args["release"]
     if "max_cost_usd" in entry:
         # The approved cost (every whole lane's, a partition lane's when given) is a ceiling on its run's time, and a
         # retry would spend it again.
@@ -802,8 +834,13 @@ def launch_run(args, context):
         tags[collect_lane.VERIFY_SIDO_TAG] = verify
     if again:
         tags[refetch.TAG] = "1"
-    params = {"selector": {"repositoryLocationName": holding[0]["location"]["name"], "repositoryName": holding[0]["name"],
-                           "jobName": job},
+    repository = {"repositoryLocationName": holding[0]["location"]["name"], "repositoryName": holding[0]["name"]}
+    if entry["scope"] == "file":
+        added = graphql(context, ADD_PARTITION_MUTATION, {"repository": repository, "set": f"{lane}_files",
+                                                          "partition": args["release"]}, url).get("addDynamicPartition") or {}
+        if added.get("__typename") not in ("AddDynamicPartitionSuccess", "DuplicateDynamicPartitionError"):
+            raise Unfinished(f"Dagster did not add {args['release']}: {added.get('__typename')} {added.get('message')}")
+    params = {"selector": {**repository, "jobName": job},
               "runConfigData": config,
               "executionMetadata": {"tags": [{"key": key, "value": value} for key, value in sorted(tags.items())]}}
     launched = graphql(context, LAUNCH_MUTATION, {"params": params}, url).get("launchRun") or {}
@@ -1425,7 +1462,7 @@ CHECKS = {
     "release-read": (release, ("image",)),
     "code-changed-lanes": (code_changed_lanes, ()),
     "launch-run": (launch_run, ("lane", "job", "sido", "reason", "approved", "verify_sido", "refetch", "to", "dry_run",
-                                "prefix", "erase_now", "ordered_by")),
+                                "prefix", "release", "erase_now", "ordered_by")),
     "launch-training": (launch_training, ("reason", "retry")),
     "instigators": (instigators, ("action", "name")),
     "lanes-unproven": (lambda args, context: lanes_unproven.rows(context, graphql, webserver, runnable_instigators), ()),

@@ -19,10 +19,10 @@ last_reviewed: 2026-07-30
 
 ## 현재 카탈로그 규모
 
-- 엔드포인트 정의: **184개**
-- 고유 dataset slug: **157개**
-- 고유 Bronze source slug: **182개**
-- 국가 수집 허용 endpoint: **158개**
+- 엔드포인트 정의: **185개**
+- 고유 dataset slug: **158개**
+- 고유 Bronze source slug: **183개**
+- 국가 수집 허용 endpoint: **159개**
 
 ## 제공기관별 정리
 
@@ -37,7 +37,7 @@ last_reviewed: 2026-07-30
 | juso.go.kr | 12 | 0 | 수동 승인 12 |
 | kicox.or.kr | 1 | 1 | 전용 커맨드 1 |
 | rt.molit.go.kr | 12 | 12 | 전용 커맨드 12 |
-| vworld.kr | 28 | 28 | API 예정 1, 파일 실행 27 |
+| vworld.kr | 29 | 29 | API 예정 1, 파일 실행 28 |
 
 ## 취급 데이터 묶음
 
@@ -56,7 +56,7 @@ last_reviewed: 2026-07-30
 | `onbid_open_api` | 7 | data.go.kr 차세대 온비드 공매 물건·공고·입찰결과 |
 | `real_transaction_bulk` | 12 | rt.molit.go.kr 실거래가 조건별 자료제공 전국 월 CSV |
 | `real_transaction_open_api` | 12 | data.go.kr 실거래 API 보조·검증 경로 |
-| `vworld_dataset` | 27 | vworld.kr 제공기관 데이터 파일 |
+| `vworld_dataset` | 28 | vworld.kr 제공기관 데이터 파일 |
 | `vworld_ned_open_api` | 1 | vworld.kr NED API (현재 기본 실행 제외) |
 
 ## Foundation 건축물 데이터 세부 분류
@@ -247,6 +247,7 @@ last_reviewed: 2026-07-30
 | vworld.kr | 공간·토지·산업단지 | VWorld 읍면동 경계 | 제공기관 파일 | true | 파일 실행 |
 | vworld.kr | 공간·토지·산업단지 | VWorld 시도 경계 | 제공기관 파일 | true | 파일 실행 |
 | vworld.kr | 공간·토지·산업단지 | VWorld 시군구 경계 | 제공기관 파일 | true | 파일 실행 |
+| vworld.kr | 공간·토지·산업단지 | VWorld 개별주택가격 | 제공기관 파일 | true | 파일 실행 |
 | vworld.kr | 공간·토지·산업단지 | VWorld 토지특성 | 제공기관 파일 | true | 파일 실행 |
 | vworld.kr | 공간·토지·산업단지 | VWorld 임야 | 제공기관 파일 | true | 파일 실행 |
 | vworld.kr | 공간·토지·산업단지 | VWorld 개별공시지가 | 제공기관 파일 | true | 파일 실행 |

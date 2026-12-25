@@ -35,6 +35,9 @@ pub(crate) struct LedgerObject {
     pub(crate) provider_file_id: Option<String>,
     /// The day the provider says it updated the file, when the collector recorded one.
     pub(crate) provider_updated_at: Option<chrono::NaiveDate>,
+    /// Whether the provider had replaced the file before its collector received it: it landed after
+    /// newer ones.
+    pub(crate) earlier_edition: bool,
 }
 
 impl LedgerObject {
@@ -47,8 +50,12 @@ impl LedgerObject {
 
     /// The provider file the object is an upload of: its key less its payload's checksum
     /// (`<stem>.<ext>`). Two uploads of one file (a month asked again, a file the provider
-    /// updated) are one file; a re-derivation reads only the newest of them.
+    /// updated) are one file; a re-derivation reads only the newest of them. An earlier edition is a
+    /// file of its own: it never takes the place of the one shown now.
     pub(crate) fn file(&self) -> String {
+        if self.earlier_edition {
+            return self.key.clone();
+        }
         bronze_content_object_key_checksum(&self.key).map_or_else(
             || self.key.clone(),
             |checksum| {
@@ -72,7 +79,9 @@ pub(crate) async fn objects_of(
     slugs: &[String],
 ) -> anyhow::Result<Vec<LedgerObject>> {
     let rows = sqlx::query(
-        "SELECT sc.slug, bo.object_key, bo.size_bytes, bo.collected_at, bo.created_at,                 bo.provider_file_id, bo.provider_updated_at, \
+        "SELECT sc.slug, bo.object_key, bo.size_bytes, bo.collected_at, bo.created_at, \
+                bo.provider_file_id, bo.provider_updated_at, \
+                coalesce((bo.request_params ->> 'earlier_edition')::boolean, false) AS earlier_edition, \
                 coalesce(array_agg(v.prior_row ->> 'object_key' ORDER BY v.id) \
                          FILTER (WHERE v.prior_row ->> 'object_key' <> bo.object_key \
                                    AND v.prior_row ->> 'checksum_sha256' = bo.checksum_sha256), \
@@ -99,6 +108,7 @@ pub(crate) async fn objects_of(
                 former_keys: row.try_get("former_keys")?,
                 provider_file_id: row.try_get("provider_file_id")?,
                 provider_updated_at: row.try_get("provider_updated_at")?,
+                earlier_edition: row.try_get("earlier_edition")?,
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()
@@ -136,6 +146,7 @@ mod tests {
             former_keys: vec!["bronze/source=courtauctiongokr__auction_item/a.gz".to_owned()],
             provider_file_id: None,
             provider_updated_at: None,
+            earlier_edition: false,
         };
         assert!(!object.is_owed(&BTreeSet::from([object.key.clone()]), None));
         assert!(!object.is_owed(&BTreeSet::from([object.former_keys[0].clone()]), None));
