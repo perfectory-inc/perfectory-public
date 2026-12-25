@@ -683,7 +683,7 @@ pub async fn waiting(pool: &PgPool, member_id: Uuid) -> sqlx::Result<i64> {
                   AND m.number > CASE s.side WHEN 'seeker' THEN c.seeker_read ELSE c.holder_read END \
                  WHERE s.member_id = $1) \
               + (SELECT count(*) FROM member.deal_request r JOIN member.deal_offer o USING (request_id) \
-                 JOIN listing.offer f USING (listing_id) \
+                 JOIN listing.offer f ON f.listing_id = o.listing_id \
                  WHERE r.member_id = $1 AND r.status <> 'ended' AND o.sent AND o.seen_at IS NULL)",
     )
     .bind(member_id)
