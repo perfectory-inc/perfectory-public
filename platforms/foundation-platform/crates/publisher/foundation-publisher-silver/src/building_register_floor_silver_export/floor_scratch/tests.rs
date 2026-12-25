@@ -73,7 +73,6 @@ fn config(root: &Path) -> anyhow::Result<ExportConfig> {
         ),
         exact_inputs: None,
         output_path: root.join("silver/floor.jsonl"),
-        proposal_input_path: None,
         summary_path: None,
         source_snapshot_id: "fixture-floor-v2".to_owned(),
         valid_from_utc: utc,
@@ -89,12 +88,9 @@ fn config(root: &Path) -> anyhow::Result<ExportConfig> {
 #[allow(clippy::too_many_lines)] // Keep the complete input/output equivalence scenario together.
 fn interleaved_rows_preserve_exact_export_bytes() -> anyhow::Result<()> {
     use super::super::OutputFormat;
-    use lakehouse_application::{
-        build_building_register_floor_normalization_proposal_input,
-        build_building_register_floor_silver_handoff,
-    };
+    use lakehouse_application::build_building_register_floor_silver_handoff;
 
-    const BUILDINGS: usize = 1280;
+    const BUILDINGS: usize = 4096;
     const MAXIMUM_BYTES: u64 = 2 * 1024 * 1024;
     let root = tempfile::tempdir()?;
     let path = root.path().join("floor.zip");
@@ -171,12 +167,9 @@ fn interleaved_rows_preserve_exact_export_bytes() -> anyhow::Result<()> {
         &title_counts,
     )?;
     let expected_jsonl = build_building_register_floor_silver_handoff(&expected_rows)?;
-    let expected_proposals =
-        build_building_register_floor_normalization_proposal_input(&expected_rows)?;
     assert_eq!(expected_rows.len(), BUILDINGS * 3);
-    assert_eq!(expected_proposals.proposal_count, BUILDINGS as u64);
     assert!(
-        expected_jsonl.jsonl.len() + expected_proposals.jsonl.len() > CURSOR_BYTES,
+        expected_jsonl.jsonl.len() > CURSOR_BYTES,
         "fixture must commit output while the separate source stream is still active"
     );
 
@@ -186,29 +179,15 @@ fn interleaved_rows_preserve_exact_export_bytes() -> anyhow::Result<()> {
     ] {
         config.output_format = format;
         config.output_path = root.path().join(format!("silver/floor.{extension}"));
-        let proposal_path = root.path().join(format!("proposals/{extension}.jsonl"));
         let mut output = handoff_writer(&config.output_path, None, format)?;
-        let mut proposals = JsonlWriter::new(&proposal_path, None)?;
         let mut scratch = FloorScratch::with_spill_cap(&config.output_path, MAXIMUM_BYTES)?;
         scratch.load_titles(std::slice::from_ref(&title_path))?;
         let report = scratch
-            .export_object(&config, &path, key, &mut output, Some(&mut proposals), None)
+            .export_object(&config, &path, key, &mut output, None)
             .context("complete interleaved FLOOR export must preserve its output")?;
         output.flush()?;
-        proposals.flush()?;
         assert_eq!(report.row_count, source_rows.len());
-        assert_eq!(
-            report.proposal_required_count,
-            expected_proposals.proposal_count
-        );
-        assert_eq!(
-            report.normalization_proposal_count,
-            expected_proposals.proposal_count
-        );
-        assert_eq!(
-            std::fs::read(&proposal_path)?,
-            expected_proposals.jsonl.as_bytes()
-        );
+        assert_eq!(report.proposal_required_count, BUILDINGS as u64);
 
         let expected_path = root.path().join(format!("expected/floor.{extension}"));
         let mut expected_output = handoff_writer(&expected_path, None, format)?;
@@ -331,7 +310,7 @@ fn small_resolved_building_groups_preserve_output() -> anyhow::Result<()> {
     let mut scratch = FloorScratch::new(&config.output_path)?;
     let mut output = handoff_writer(&config.output_path, None, super::super::OutputFormat::Jsonl)?;
     let report = scratch
-        .export_object(&config, &path, key, &mut output, None, None)
+        .export_object(&config, &path, key, &mut output, None)
         .context("two small building groups should commit together")?;
     assert_eq!(report.row_count, 2);
     output.flush()?;
@@ -415,7 +394,7 @@ fn single_record_budget_rejects_before_stage_write() -> anyhow::Result<()> {
 }
 
 #[test]
-fn proposal_byte_budget_rejects_before_resolved_stage_write() -> anyhow::Result<()> {
+fn silver_row_byte_budget_rejects_before_resolved_stage_write() -> anyhow::Result<()> {
     let root = tempfile::tempdir()?;
     let path = root.path().join("floor.zip");
     let mut fields = vec![String::new(); 22];
@@ -439,18 +418,14 @@ fn proposal_byte_budget_rejects_before_resolved_stage_write() -> anyhow::Result<
         },
         &HashMap::new(),
     )?;
-    assert_eq!(rows[0].normalization_status, "proposal_required");
-    let mut proposal = Vec::new();
-    write_building_register_floor_entity_context_pack_line(&rows[0], &[&rows[0]], &mut proposal)?;
-    let limit = proposal.len() - 1;
+    let limit = serde_json::to_vec(&rows[0])?.len() - 1;
     assert!(accounted_source_bytes(&source)? <= limit);
-    assert!(serde_json::to_vec(&rows[0])?.len() <= limit);
     let mut scratch = FloorScratch::new_with_cursor_bytes(&config.output_path, limit)?;
     assert_eq!(scratch.stage_source_rows(&path, key, None)?, 1);
     let error = scratch
         .resolve_groups(&config, key)
         .err()
-        .context("proposal exceeds tiny sink budget")?;
+        .context("Silver row exceeds tiny sink budget")?;
     assert!(error.to_string().contains("byte bound"));
     let count: (i64,) =
         (scratch
@@ -576,7 +551,7 @@ fn identifier_bytes_and_first_title_across_files_are_preserved() -> anyhow::Resu
     let mut output = handoff_writer(&config.output_path, None, super::super::OutputFormat::Jsonl)?;
     assert_eq!(
         scratch
-            .export_object(&config, &path, "fixture-key", &mut output, None, None)?
+            .export_object(&config, &path, "fixture-key", &mut output, None)?
             .row_count,
         3
     );
@@ -638,7 +613,6 @@ async fn flush_failure_cleans_worker_scratch_without_ready_summary() -> anyhow::
                 input_object_count: 0,
                 row_count: 0,
                 proposal_required_count: 0,
-                normalization_proposal_count: 0,
             },
             summary: Some((worker_summary, b"must not be published".to_vec())),
             _lock: None,

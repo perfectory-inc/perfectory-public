@@ -3,13 +3,11 @@
 use chrono::{DateTime, Utc};
 use lakehouse_application::building_register_row_identity::natural_row_identity;
 use lakehouse_application::{
-    build_building_register_floor_entity_context_pack_input,
-    build_building_register_floor_normalization_proposal_input,
     build_building_register_floor_silver_handoff, normalize_building_register_floor_silver_rows,
     parse_building_register_floor_source_row_from_hub_bulk_text_line,
     parse_building_register_floor_source_rows_from_public_data_json,
-    BuildingRegisterFloorEntityContextPackInput, BuildingRegisterFloorSilverRow,
-    BuildingRegisterFloorSilverRowsInput, BuildingRegisterFloorSourceRow,
+    BuildingRegisterFloorSilverRow, BuildingRegisterFloorSilverRowsInput,
+    BuildingRegisterFloorSourceRow,
 };
 use lakehouse_domain::SILVER_BUILDING_REGISTER_FLOORS;
 use serde_json::json;
@@ -132,169 +130,6 @@ fn preserves_proposal_required_rows_in_silver_handoff() -> TestResult {
     let second: serde_json::Value = serde_json::from_str(lines[1])?;
     assert_eq!(second["normalization_status"], "proposal_required");
     assert!(second["floor_display_ko"].is_null());
-    Ok(())
-}
-
-#[test]
-fn builds_floor_entity_context_pack_for_proposal_required_rows() -> TestResult {
-    let rows = vec![
-        silver_row_with_building(
-            "line-41",
-            "SYNTHETIC-BUILDING-0001",
-            "accepted",
-            "accepted_exact_label",
-        )?,
-        silver_row_with_building(
-            "line-43",
-            "SYNTHETIC-BUILDING-0001",
-            "proposal_required",
-            "label_kind_mismatch",
-        )?,
-    ];
-
-    let handoff = build_building_register_floor_normalization_proposal_input(&rows)?;
-
-    assert_eq!(
-        handoff.schema_version,
-        "foundation-platform.floor_entity_context_pack.v1"
-    );
-    assert_eq!(handoff.proposal_count, 1);
-    let lines = handoff.jsonl.lines().collect::<Vec<_>>();
-    assert_eq!(lines.len(), 1);
-    let proposal: serde_json::Value = serde_json::from_str(lines[0])?;
-    assert_eq!(
-        proposal["schema_version"],
-        "foundation-platform.floor_entity_context_pack.v1"
-    );
-    assert_eq!(proposal["target"]["target_kind"], "building_register_floor");
-    assert_eq!(proposal["target"]["raw_record_id"], "line-43");
-    assert_eq!(
-        proposal["building_identity_candidate"]["mgm_bldrgst_pk"],
-        "SYNTHETIC-BUILDING-0001"
-    );
-    assert_eq!(
-        proposal["target_raw_floor"]["floor_label_raw"],
-        "ambiguous_label"
-    );
-    assert_eq!(
-        proposal["current_deterministic_normalization"]["status"],
-        "proposal_required"
-    );
-    assert_eq!(
-        proposal["current_deterministic_normalization"]["reason"],
-        "label_kind_mismatch"
-    );
-    assert_eq!(
-        proposal["same_building_floor_sequence"]
-            .as_array()
-            .ok_or("same_building_floor_sequence must be array")?
-            .len(),
-        2
-    );
-    assert_eq!(
-        proposal["semantic_contract"]["source_slug"],
-        "hubgokr__building_register_floor_overview"
-    );
-    let field_mappings = proposal["semantic_contract"]["field_mappings"]
-        .as_array()
-        .ok_or("semantic_contract.field_mappings must be array")?;
-    assert!(field_mappings.iter().any(|mapping| {
-        mapping["field_path"] == "floor_number_raw" && mapping["concept_id"] == "floor_number"
-    }));
-    assert!(field_mappings.iter().any(|mapping| {
-        mapping["field_path"] == "floor_type_code_raw" && mapping["concept_id"] == "floor_kind_code"
-    }));
-    assert!(field_mappings.iter().any(|mapping| {
-        mapping["field_path"] == "floor_type_name_raw" && mapping["concept_id"] == "floor_kind_name"
-    }));
-    assert_eq!(proposal["entity_impact"]["entity_type"], "building");
-    assert_eq!(
-        proposal["entity_impact"]["entity_key"],
-        "SYNTHETIC-BUILDING-0001"
-    );
-    assert_eq!(
-        proposal["entity_impact"]["consistency_domains"],
-        json!([
-            "floor_label_normalization",
-            "floor_kind_consistency",
-            "building_floor_sequence_consistency",
-        ])
-    );
-    assert_eq!(proposal["policy_context"]["default_locale"], "ko-KR");
-    assert_eq!(
-        proposal["allowed_output_contract"]["required_locale"],
-        "ko-KR"
-    );
-    assert!(!handoff.jsonl.contains("line-999"));
-    Ok(())
-}
-
-#[test]
-fn floor_context_pack_does_not_mix_different_buildings() -> TestResult {
-    let rows = vec![
-        silver_row_with_building("line-41", "building-a", "accepted", "accepted_exact_label")?,
-        silver_row_with_building("line-42", "building-b", "accepted", "accepted_exact_label")?,
-        silver_row_with_building(
-            "line-43",
-            "building-a",
-            "proposal_required",
-            "label_kind_mismatch",
-        )?,
-    ];
-
-    let handoff = build_building_register_floor_normalization_proposal_input(&rows)?;
-    let proposal: serde_json::Value = serde_json::from_str(
-        handoff
-            .jsonl
-            .lines()
-            .next()
-            .ok_or("expected one context pack")?,
-    )?;
-    let sequence = proposal["same_building_floor_sequence"]
-        .as_array()
-        .ok_or("same_building_floor_sequence must be array")?;
-
-    assert_eq!(
-        proposal["building_identity_candidate"]["mgm_bldrgst_pk"],
-        "building-a"
-    );
-    assert_eq!(sequence.len(), 2);
-    assert!(sequence
-        .iter()
-        .all(|row| row["mgm_bldrgst_pk"] == "building-a"));
-    Ok(())
-}
-
-#[test]
-fn accepted_only_floor_rows_do_not_generate_context_packs() -> TestResult {
-    let rows = vec![
-        silver_row_with_building("line-41", "building-a", "accepted", "accepted_exact_label")?,
-        silver_row_with_building("line-42", "building-a", "accepted", "accepted_exact_label")?,
-    ];
-
-    let handoff = build_building_register_floor_normalization_proposal_input(&rows)?;
-
-    assert_eq!(handoff.proposal_count, 0);
-    assert!(handoff.jsonl.is_empty());
-    Ok(())
-}
-
-#[test]
-fn public_context_pack_builder_matches_existing_proposal_input() -> TestResult {
-    let rows = vec![silver_row_with_building(
-        "line-43",
-        "SYNTHETIC-BUILDING-0001",
-        "proposal_required",
-        "label_kind_mismatch",
-    )?];
-
-    let direct = build_building_register_floor_entity_context_pack_input(
-        &BuildingRegisterFloorEntityContextPackInput { rows: &rows },
-    )?;
-    let legacy_entrypoint = build_building_register_floor_normalization_proposal_input(&rows)?;
-
-    assert_eq!(direct.schema_version, legacy_entrypoint.schema_version);
-    assert_eq!(direct.jsonl, legacy_entrypoint.jsonl);
     Ok(())
 }
 
@@ -541,17 +376,6 @@ fn silver_row(
         row_checksum_sha256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
             .to_owned(),
     })
-}
-
-fn silver_row_with_building(
-    source_record_id: &str,
-    mgm_bldrgst_pk: &str,
-    normalization_status: &str,
-    normalization_reason: &str,
-) -> TestResult<BuildingRegisterFloorSilverRow> {
-    let mut row = silver_row(source_record_id, normalization_status, normalization_reason)?;
-    mgm_bldrgst_pk.clone_into(&mut row.mgm_bldrgst_pk);
-    Ok(row)
 }
 
 fn parse_utc(raw: &str) -> Result<DateTime<Utc>, chrono::ParseError> {

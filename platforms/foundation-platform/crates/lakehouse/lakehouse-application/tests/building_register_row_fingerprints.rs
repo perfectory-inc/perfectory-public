@@ -6,7 +6,6 @@ use chrono::{DateTime, Utc};
 use foundation_shared_kernel::pnu::SigunguCrosswalk;
 use lakehouse_application::building_register_title_silver_plan as title;
 use lakehouse_application::{
-    build_building_register_floor_normalization_proposal_input,
     build_building_register_floor_silver_handoff,
     building_register_unit_area_silver_part_row_to_jsonl,
     building_register_unit_area_silver_row_to_jsonl, building_register_unit_silver_row_to_jsonl,
@@ -261,10 +260,6 @@ fn floor() -> anyhow::Result<String> {
     let handoff = build_building_register_floor_silver_handoff(&rows)?;
     out.extend(handoff.jsonl.lines().map(|line| Ok(line.to_owned())));
     out.push(Ok(format!("{:?}", handoff.quality_metrics)));
-    match build_building_register_floor_normalization_proposal_input(&rows) {
-        Ok(proposals) => out.extend(proposals.jsonl.lines().map(|line| Ok(line.to_owned()))),
-        Err(refusal) => out.push(Err(refusal.to_string())),
-    }
     Ok(fingerprint(&out))
 }
 

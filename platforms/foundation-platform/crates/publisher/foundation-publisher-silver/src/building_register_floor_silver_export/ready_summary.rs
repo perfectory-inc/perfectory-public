@@ -14,12 +14,6 @@ pub(super) fn prepare(
     cancellation: &Cancellation,
 ) -> anyhow::Result<Option<(PathBuf, Vec<u8>)>> {
     let summary = if let Some(summary_path) = &config.summary_path {
-        let floor_entity_context_pack_input = config.proposal_input_path.as_ref().map(|path| {
-            serde_json::json!({
-                "path": path.display().to_string(),
-                "proposal_count": report.normalization_proposal_count
-            })
-        });
         let summary = serde_json::json!({
             "schema_version": "foundation-platform.building_register_floor_silver_handoff_export.v1",
             "generated_at_utc": Utc::now().to_rfc3339(),
@@ -45,7 +39,6 @@ pub(super) fn prepare(
                 "contract": "silver.building_register_floor",
                 "row_count": report.row_count,
                 "proposal_required_count": report.proposal_required_count,
-                "floor_entity_context_pack_input": floor_entity_context_pack_input,
                 "source_snapshot_ids": source_snapshot_ids
             },
             "evidence_limitations": [
