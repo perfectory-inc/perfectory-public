@@ -11,10 +11,24 @@ import { ROUTES } from "@/lib/routes";
 import { WaitingPanel, waitOn } from "../frame/waiting-panel";
 import { useWayOut } from "../me/way-out";
 
+/** 판의 코드를 받는 동안에도 판은 제자리에 서 있어요. */
+function Opening() {
+  const t = useTranslations("sell.manage");
+  const way = useWayOut(undefined, ROUTES.me.listings);
+  const read = { loading: true, failed: false, again: () => {} };
+  return <WaitingPanel title={t("title")} way={way} read={read} />;
+}
+
 // 매물을 읽는 동안에는 목록만 있으면 돼요.
-const Manage = dynamic(() => import("./manage").then((loaded) => loaded.Manage));
-const EditStep = dynamic(() => import("./edit-step").then((loaded) => loaded.EditStep));
-const Papers = dynamic(() => import("./papers").then((loaded) => loaded.Papers));
+const Manage = dynamic(() => import("./manage").then((loaded) => loaded.Manage), {
+  loading: Opening,
+});
+const EditStep = dynamic(() => import("./edit-step").then((loaded) => loaded.EditStep), {
+  loading: Opening,
+});
+const Papers = dynamic(() => import("./papers").then((loaded) => loaded.Papers), {
+  loading: Opening,
+});
 
 /** 내 매물 하나(`/me/listings/<번호>`): 가장 새 판. `?edit=` 는 물음 하나를 고치고, `?papers` 는 소유 확인 서류예요. */
 export function HeldListing({ id }: { readonly id: string }): React.ReactElement {

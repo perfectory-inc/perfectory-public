@@ -1,0 +1,19 @@
+# next/dynamic draws no Suspense boundary of its own unless it is told what to show while the code comes
+# (`loading`) or not to run on the server (`ssr: false`). Without one the nearest boundary is the app's
+# loading.tsx, so the first press that needs the part hides the whole screen, the map with it.
+rules:
+  - id: gongzzang-lazy-part-waits-in-place
+    languages: [typescript]
+    severity: ERROR
+    message: >-
+      dynamic(...) with no `loading`: the whole screen is hidden while this part's code comes. Pass
+      `{ loading: ... }` with what stands in its place (`() => null` for nothing).
+    paths:
+      include:
+        - "/products/gongzzang/apps/web/**"
+    pattern-either:
+      - pattern: dynamic($LOAD)
+      - patterns:
+          - pattern: "dynamic($LOAD, {...})"
+          - pattern-not: "dynamic($LOAD, {..., loading: $SHOWN, ...})"
+          - pattern-not: "dynamic($LOAD, {..., ssr: false, ...})"

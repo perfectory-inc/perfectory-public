@@ -1,7 +1,16 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
-import { Alert, Form, Panel, PanelSection, Stack, Text, TextButton } from "@perfectory/ui";
+import {
+  Alert,
+  Form,
+  Panel,
+  PanelSection,
+  Skeleton,
+  Stack,
+  Text,
+  TextButton,
+} from "@perfectory/ui";
 import dynamic from "next/dynamic";
 import { useTranslations } from "next-intl";
 import { type ComponentProps, type ComponentType, type ReactNode, useState } from "react";
@@ -12,14 +21,23 @@ import type { Writing } from "./writing";
 
 type Field = Asked & { readonly uploads: Uploads };
 
+/** 물음의 코드를 받는 동안 그 자리에. */
+const Coming = () => <Skeleton size="block" />;
+
 /** 큰 물음은 거기까지 왔을 때 받아요. 첫 화면이 가벼워져요. */
-const AddressStep = dynamic<Field>(() =>
-  import("./address-step").then((loaded) => loaded.AddressStep),
+const AddressStep = dynamic<Field>(
+  () => import("./address-step").then((loaded) => loaded.AddressStep),
+  { loading: Coming },
 );
-const PartStep = dynamic<Field>(() => import("./part-step").then((loaded) => loaded.PartStep));
-const PhotoStep = dynamic<Field>(() => import("./photo-step").then((loaded) => loaded.PhotoStep));
-const FacilityStep = dynamic<Field>(() =>
-  import("./facility-step").then((loaded) => loaded.FacilityStep),
+const PartStep = dynamic<Field>(() => import("./part-step").then((loaded) => loaded.PartStep), {
+  loading: Coming,
+});
+const PhotoStep = dynamic<Field>(() => import("./photo-step").then((loaded) => loaded.PhotoStep), {
+  loading: Coming,
+});
+const FacilityStep = dynamic<Field>(
+  () => import("./facility-step").then((loaded) => loaded.FacilityStep),
+  { loading: Coming },
 );
 
 /** 물음마다 적는 칸. 확인하는 물음에는 없어요. */
