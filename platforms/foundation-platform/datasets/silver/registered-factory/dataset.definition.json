@@ -29,6 +29,7 @@
         "silver-parcel-boundary-to-silver-registered-factory",
         "gold-place-id-registry-to-silver-registered-factory",
         "silver-juso-road-address-to-silver-registered-factory",
+        "silver-administrative-dong-to-legal-dong-to-silver-registered-factory",
         "silver-building-register-title-to-silver-registered-factory"
       ],
       "expected_outcome": {
@@ -138,6 +139,16 @@
         "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
       ],
       "description": "The load reads silver.juso_road_address at its pinned snapshot: where the register's titles name no lot for a road address, or several, the official base's one lot answers."
+    },
+    {
+      "from": "silver-administrative-dong-to-legal-dong",
+      "to": "silver-registered-factory",
+      "relation": "feeds",
+      "status": "implemented",
+      "via": [
+        "platforms/foundation-platform/crates/publisher/foundation-publisher-silver/src/place_identity_stage.rs"
+      ],
+      "description": "The load reads silver.administrative_dong_to_legal_dong at its pinned snapshot: an address that names a 행정동 standing on one 법정동 is read as that 법정동's."
     }
   ]
 }

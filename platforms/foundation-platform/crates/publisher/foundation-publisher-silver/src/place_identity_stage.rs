@@ -24,7 +24,7 @@ use crate::duckdb_parquet_stage::{with_contract_columns, DuckDbParquetStage};
 /// Raise it in the change that changes a row here. Every lane whose code reaches this module
 /// counts it in its code version, so Dagster re-runs them; CI fails a change that moves a
 /// lane's fixture output without raising it.
-pub const CODE_VERSION: &str = "4";
+pub const CODE_VERSION: &str = "5";
 
 pub(crate) const REFERENCE_SQL: &str = include_str!("place_identity_stage/reference.sql");
 
@@ -36,6 +36,8 @@ fn reference() -> String {
 pub const ADDRESS_SQL: &str = include_str!("place_identity_stage/address.sql");
 const OFFERS_SQL: &str = include_str!("place_identity_stage/offers.sql");
 const PLACE_SQL: &str = include_str!("place_identity_stage/place.sql");
+const ADMINISTRATIVE_DONGS_SQL: &str =
+    include_str!("place_identity_stage/administrative_dongs.sql");
 
 /// The legal-dong code change record.
 pub const CODE_CHANGE_TABLE: lakehouse_domain::TableName =
@@ -58,6 +60,10 @@ pub const TITLE_TABLE: lakehouse_domain::TableName =
 pub const ROAD_ADDRESS_TABLE: lakehouse_domain::TableName =
     lakehouse_domain::SILVER_JUSO_ROAD_ADDRESS.table_name;
 
+/// The 법정동 each 행정동 stands on.
+pub const ADMINISTRATIVE_DONG_TABLE: lakehouse_domain::TableName =
+    lakehouse_domain::SILVER_ADM_DONG_CODE_LINKAGE.table_name;
+
 /// The snapshots a run reads its place-identity inputs at (each its head when the run starts), and
 /// the parcel edition the map serves.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -74,6 +80,8 @@ pub struct PlacePins {
     pub titles: i64,
     /// `silver.juso_road_address`.
     pub road_addresses: i64,
+    /// `silver.administrative_dong_to_legal_dong`.
+    pub administrative_dongs: i64,
     /// `silver.parcel_boundary.source_snapshot_id` of the served edition.
     pub served_snapshot_id: String,
 }
@@ -95,6 +103,7 @@ impl PlacePins {
             parcels: pinned(catalog, PARCEL_TABLE).await?,
             titles: pinned(catalog, TITLE_TABLE).await?,
             road_addresses: pinned(catalog, ROAD_ADDRESS_TABLE).await?,
+            administrative_dongs: pinned(catalog, ADMINISTRATIVE_DONG_TABLE).await?,
             code_current: pinned(catalog, CODE_CURRENT_TABLE).await?,
             served_snapshot_id,
         })
@@ -105,7 +114,8 @@ impl PlacePins {
     pub fn summary(&self) -> serde_json::Value {
         serde_json::json!({
             "code_changes": self.code_changes, "dong_names": self.dong_names, "parcels": self.parcels,
-            "titles": self.titles, "road_addresses": self.road_addresses, "served": self.served_snapshot_id,
+            "titles": self.titles, "road_addresses": self.road_addresses,
+            "administrative_dongs": self.administrative_dongs, "served": self.served_snapshot_id,
         })
     }
 }
@@ -163,8 +173,8 @@ fn source(table: &str, snapshot: i64) -> anyhow::Result<String> {
     )
 }
 
-/// Reads the codes' resolution and the newest 법정동 snapshot at `pins`, and builds the
-/// crosswalk and the address readings ([`reference_from_current`]).
+/// Reads the codes' resolution, the newest 법정동 snapshot and the 행정동 names at `pins`, and builds the
+/// crosswalk and the address readings ([`reference_from_current`], [`add_administrative_dongs`]).
 ///
 /// # Errors
 /// Returns a `DuckDB` failure.
@@ -181,7 +191,39 @@ pub fn load_reference(stage: &DuckDbParquetStage, pins: &PlacePins) -> anyhow::R
     reference_from_current(
         stage.connection(),
         &source(CODE_CURRENT_TABLE.as_str(), pins.code_current)?,
+    )?;
+    add_administrative_dongs(
+        stage.connection(),
+        &source(
+            ADMINISTRATIVE_DONG_TABLE.as_str(),
+            pins.administrative_dongs,
+        )?,
     )
+}
+
+/// Reads a 행정동's name as its one 법정동's too (`administrative_dongs.sql`): `linkage` is
+/// `silver.administrative_dong_to_legal_dong` as a relation.
+fn add_administrative_dongs(connection: &duckdb::Connection, linkage: &str) -> anyhow::Result<()> {
+    let contract = &lakehouse_domain::SILVER_ADM_DONG_CODE_LINKAGE;
+    let rows = contract
+        .current_rows_sql_template()
+        .context("the 행정동 linkage keeps no versions per key")?
+        .replace(
+            "{columns}",
+            "provider_fields_json AS f, legal_dong_code AS code",
+        )
+        .replace(
+            "{source}",
+            &with_contract_columns(connection, contract, linkage)?,
+        )
+        .replace("{filter}", "TRUE");
+    connection
+        .execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE place_administrative AS \
+             SELECT (f->>'시도명') AS sido, (f->>'시군구명') AS sigungu, (f->>'행정동명') AS dong, code \
+             FROM ({rows}) WHERE code IS NOT NULL;\n{ADMINISTRATIVE_DONGS_SQL}"
+        ))
+        .context("DuckDB failed to read the 행정동 names")
 }
 
 /// The fixtures' stand-in for [`reference_from_current`]: the pairs over `place_code_changes`, each code

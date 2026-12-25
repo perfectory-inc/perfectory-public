@@ -112,6 +112,7 @@ customProperties:
   - property: "upstreamDatasets"
     value:
       - "gold.place_id_registry"
+      - "silver.administrative_dong_to_legal_dong"
       - "silver.building_register_title"
       - "silver.juso_road_address"
       - "silver.legal_dong_code"
