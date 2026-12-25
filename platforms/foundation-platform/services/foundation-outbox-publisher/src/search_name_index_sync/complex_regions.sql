@@ -1,18 +1,27 @@
--- The 법정동 each industrial complex is in, from official words only, never from its drawn boundary.
+-- The 법정동 whose deals are shown for each industrial complex: those its drawn boundary takes in, else those official
+-- words name. Which parcels are the complex's is said nowhere here, and nothing else may read it from here.
 --
--- Inputs: @complexes@ (complex_id, name, address_text: the location ILIS lists, sigungu_code: the 시군구 it is listed
+-- Inputs: @inside@ (complex_id, code, parcels: how many of the 법정동's parcels stand inside the complex's boundary,
+--   dong_parcels: how many it has), @complexes@ (complex_id, name, address_text: the location ILIS lists, sigungu_code: the 시군구 it is listed
 --   under, official_complex_code, parent_official_complex_code: the complex it is a part of), @dongs@ (region_cd,
 --   full_name, status, created_date, abolished_date: every code of the 법정동 code table, abolished ones too), @codes@
 --   (code, current_code: a renumbered code's code in force, no row for one never renumbered), @factories@
 --   (complex_name, legal_dong_code: the registered factories, each with the complex it is registered in), @roads@
 --   (road_name, main_no, code: the building numbers of the official road addresses and the 법정동 in force they are in).
--- Output: @target@(complex_id, code, partial), each complex's codes in the order the address says them, a 읍 or 면 only
--- where it names no 리 of it, then those of its parts. The address is read first, by its 법정동, then by its road; the
+-- Output: @target@(complex_id, code, partial, drawn), each complex's codes: with a boundary, the 법정동 with the most of its
+-- parcels first (drawn); without one, those of its parts' boundaries; else in the order the address says them, a 읍 or 면
+-- only where it names no 리 of it, then those of its parts. The address is read first, by its 법정동, then by its road; the
 -- factories answer for a complex whose address names neither. partial: more of the complex is known to be somewhere no
 -- row says, a part no one places or a town its address names and no code is in.
 -- A name that fits two towns, or two 리 of one, says neither: such a complex has no row.
 CREATE TABLE @target@ AS
-WITH spoken AS (
+WITH drawn AS (
+  -- Not a 법정동 the boundary only brushes: less than 2 % of the complex and less than a fifth of the 법정동. Against the
+  -- factories registered in 152 complexes, 1 % brought in more 법정동 without one and 3 % lost those of whole complexes.
+  SELECT complex_id, code, row_number() OVER (PARTITION BY complex_id ORDER BY parcels DESC, code) AS pos
+  FROM (SELECT *, sum(parcels) OVER (PARTITION BY complex_id) AS inside FROM (@inside@))
+  WHERE parcels >= 0.02 * inside OR parcels >= 0.2 * dong_parcels
+), spoken AS (
   SELECT DISTINCT region_cd, string_split(trim(full_name), ' ') AS parts, status = '존재' AS stands,
     created_date AS made, abolished_date AS ended FROM (@dongs@)
 ), in_force AS (SELECT DISTINCT region_cd AS code FROM spoken WHERE stands), followed AS (
@@ -104,7 +113,7 @@ WITH spoken AS (
   GROUP BY 1, 2
   -- A few factories registered under a lot elsewhere are not where the complex is.
   QUALIFY sum(f.n) * 10 >= max(sum(f.n)) OVER (PARTITION BY c.complex_id)
-), own AS (
+), said AS (
   SELECT complex_id, code, pos FROM told t
   WHERE right(code, 2) <> '00' OR NOT EXISTS (
     SELECT 1 FROM told o WHERE o.complex_id = t.complex_id AND left(o.code, 8) = left(t.code, 8) AND o.code <> t.code)
@@ -114,20 +123,28 @@ WITH spoken AS (
 ), parts AS (
   SELECT c.complex_id, p.complex_id AS part
   FROM (@complexes@) c JOIN (@complexes@) p ON p.parent_official_complex_code = c.official_complex_code
+), bounded AS (
+  -- Its own boundary, or its parts': the words of its address, often another year's plan, are not read.
+  SELECT complex_id FROM drawn UNION SELECT p.complex_id FROM parts p JOIN drawn d ON d.complex_id = p.part
+), own AS (
+  SELECT complex_id, code, pos, true AS drawn FROM drawn
+  UNION ALL SELECT complex_id, code, pos, false FROM said WHERE complex_id NOT IN (SELECT complex_id FROM bounded)
 ), every AS (
-  SELECT complex_id, code, min(pos) AS pos FROM (
-    SELECT complex_id, code, pos FROM own
-    -- A complex's own words say more of a 읍 or 면 than its part's.
-    UNION ALL SELECT p.complex_id, o.code, 1000 + o.pos FROM parts p JOIN own o ON o.complex_id = p.part
-    WHERE NOT EXISTS (SELECT 1 FROM own w WHERE w.complex_id = p.complex_id AND left(w.code, 8) = left(o.code, 8)))
+  SELECT complex_id, code, min(pos) AS pos, bool_or(drawn) AS drawn FROM (
+    SELECT complex_id, code, pos, drawn FROM own
+    -- A complex's own words say more of a 읍 or 면 than its part's, and its own boundary says it all.
+    UNION ALL SELECT p.complex_id, o.code, 1000 + o.pos, o.drawn FROM parts p JOIN own o ON o.complex_id = p.part
+    WHERE p.complex_id NOT IN (SELECT complex_id FROM drawn)
+      AND NOT EXISTS (SELECT 1 FROM own w WHERE w.complex_id = p.complex_id AND left(w.code, 8) = left(o.code, 8)))
   GROUP BY complex_id, code
 ), unplaced AS (
   SELECT complex_id FROM parts WHERE part NOT IN (SELECT complex_id FROM own)
+    AND complex_id NOT IN (SELECT complex_id FROM drawn)
   UNION SELECT p.complex_id FROM placed p JOIN towns t ON t.name = p.word
-  WHERE NOT EXISTS (SELECT 1 FROM every e JOIN names n USING (code)
+  WHERE p.complex_id NOT IN (SELECT complex_id FROM bounded) AND NOT EXISTS (SELECT 1 FROM every e JOIN names n USING (code)
     WHERE e.complex_id = p.complex_id AND list_contains(n.parts, p.word))
 )
-SELECT complex_id, code, complex_id IN (SELECT complex_id FROM unplaced) AS partial FROM every e
+SELECT complex_id, code, complex_id IN (SELECT complex_id FROM unplaced) AS partial, drawn FROM every e
 -- One part's 리 is in the 읍 another part has whole.
 WHERE right(code, 2) = '00' OR NOT EXISTS (
   SELECT 1 FROM every w WHERE w.complex_id = e.complex_id AND w.code = left(e.code, 8) || '00')

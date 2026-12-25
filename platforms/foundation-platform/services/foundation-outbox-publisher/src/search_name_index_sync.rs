@@ -191,7 +191,14 @@ pub struct CopyHeads {
     dongs: i64,
     #[serde(default)]
     factories: i64,
+    /// [`COPY_RULE`] when it was written.
+    #[serde(default)]
+    rule: i64,
 }
+
+/// One more whenever the copy says something else of the same snapshots, so the next run writes it again.
+/// 1: a complex's 법정동 are those of its boundary.
+const COPY_RULE: i64 = 1;
 
 impl CopyHeads {
     /// The head of `table`, one the copy is written from.
@@ -616,10 +623,13 @@ fn write_parcel_copy(
         &contract.complexes,
         source,
         &format!("SELECT code, current_code FROM {codes}"),
-        &format!(
-            "SELECT DISTINCT road_name, main_no, left(pnu, 10) AS code FROM parcel_copy.{}",
-            contract.roads.table
-        ),
+        [
+            &format!("parcel_copy.{}", copy.table),
+            &format!(
+                "SELECT DISTINCT road_name, main_no, left(pnu, 10) AS code FROM parcel_copy.{}",
+                contract.roads.table
+            ),
+        ],
         "parcel_copy",
     )?;
     connection.execute_batch(&format!(
@@ -1334,6 +1344,7 @@ pub async fn run() -> anyhow::Result<()> {
         profiles: copy_pin(&catalog, &contract.complexes.profiles, "complex addresses").await?,
         dongs: copy_pin(&catalog, &contract.complexes.dongs, "region names").await?,
         factories: copy_pin(&catalog, &contract.complexes.factories, "complex factories").await?,
+        rule: COPY_RULE,
     };
     // A new copy when the store's is of other snapshots or a code change asks it whole.
     let copy_path = (whole
