@@ -1,0 +1,292 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import {
+  Alert,
+  Button,
+  Panel,
+  type PanelCard,
+  Result,
+  SegmentedControl,
+  Skeleton,
+  Stack,
+  Text,
+} from "@perfectory/ui";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import type { Route } from "next";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { useTranslations } from "next-intl";
+import { type ReactNode, useState } from "react";
+import {
+  fetchMyListings,
+  type MyListing,
+  type MyListingsScope,
+  myListingsKey,
+} from "@/lib/listings/mutations";
+import { useOfferedBadges } from "@/lib/listings/offered";
+import { kindOf } from "@/lib/listings/platform";
+import { useListingPrice } from "@/lib/listings/price";
+import { ROUTES } from "@/lib/routes";
+import { Slot } from "@/parts/board";
+import { Seen, Split } from "@/parts/card";
+import { OwnThumb } from "@/parts/photos";
+import { townOf } from "../find/listing-card";
+import { MapBoard } from "../frame/map-board";
+import { useBusiness } from "../me/use-business";
+import { useWayOut } from "../me/way-out";
+import { AskingBoard } from "./asking-board";
+import { nextOf, STANDING_COLORS, STANDINGS, type Standing, standingOf } from "./standing";
+import { photosOf } from "./use-act";
+
+/** 내 매물과, 그 옆에 열리는 매물 하나(`/me/listings/<번호>`). 서류를 내는 넓은 판은 혼자 서요. */
+export function MyListings({ children }: { readonly children: ReactNode }): React.ReactElement {
+  const { id } = useParams<{ id?: string }>();
+  const asked = useSearchParams();
+  if (id && asked.has("papers")) {
+    return <AskingBoard onMap={false}>{children}</AskingBoard>;
+  }
+  const board = (
+    <MapBoard>
+      <Slot covered={id !== undefined}>
+        <ListPanel on={id} />
+      </Slot>
+      {id && <Slot second>{children}</Slot>}
+    </MapBoard>
+  );
+  return asked.get("edit") === "address" ? (
+    <AskingBoard onMap wide={board}>
+      {children}
+    </AskingBoard>
+  ) : (
+    board
+  );
+}
+
+const ALL = "all";
+
+function ListPanel({ on }: { readonly on: string | undefined }) {
+  const t = useTranslations("sell.mine");
+  const router = useRouter();
+  const wayOut = useWayOut(undefined, ROUTES.listings.index);
+  const [scope, setScope] = useState<MyListingsScope>("own");
+  const [standing, setStanding] = useState<Standing | typeof ALL>(ALL);
+  const mine = useInfiniteQuery({
+    queryKey: myListingsKey(scope),
+    queryFn: ({ pageParam }) => fetchMyListings(scope, pageParam),
+    initialPageParam: null as string | null,
+    getNextPageParam: (page) => page.next_page_token,
+  });
+  const cardOf = useMyCard(on);
+  const rows = (mine.data?.pages ?? [])
+    .flatMap(({ items }) => items)
+    .map((held) => ({ held, at: standingOf(held.state) }));
+  const counted = STANDINGS.map((each) => ({
+    each,
+    count: rows.filter(({ at }) => at === each).length,
+  })).filter(({ count }) => count > 0);
+  // 고른 상태의 매물이 하나도 남지 않으면 모두 보여요.
+  const shown = counted.some(({ each }) => each === standing) ? standing : ALL;
+  const paused = usePaused(rows.map(({ held }) => held));
+  const add = <Button onPress={() => router.push(ROUTES.listings.new as Route)}>{t("new")}</Button>;
+  // 다음 쪽이 남아 있으면 모두 몇 개인지 아직 몰라요.
+  const num = (count: number) => (mine.hasNextPage ? "" : ` ${count}`);
+  const items: PanelCard[] = mine.isLoadingError
+    ? [
+        {
+          id: "failed",
+          children: <Failed title={t("failed")} onAgain={() => void mine.refetch()} />,
+        },
+      ]
+    : rows.length === 0
+      ? [
+          {
+            id: "none",
+            children: (
+              <Result title={t(`none.${scope}`)} description={t("none.what")} action={add} />
+            ),
+          },
+        ]
+      : [
+          ...paused,
+          ...rows.filter(({ at }) => shown === ALL || at === shown).map(({ held }) => cardOf(held)),
+          ...(mine.hasNextPage ? [{ id: "more", children: <More read={mine} /> }] : []),
+        ];
+  const { onClose } = wayOut;
+  return (
+    <Panel
+      label={t("title")}
+      title={<Whose scope={scope} onScope={setScope} />}
+      // 휴대폰에서는 아래 메뉴의 첫 화면이라 나가는 단추가 없어요.
+      {...(onClose && { onClose })}
+      actions={
+        rows.length > 0 && (
+          <Button size="s" variant="weak" onPress={() => router.push(ROUTES.listings.new as Route)}>
+            {t("new")}
+          </Button>
+        )
+      }
+      cards={{
+        loading: mine.isPending,
+        items,
+        ...(rows.length > 0
+          ? {
+              tabs: {
+                label: t("standing"),
+                value: shown,
+                onChange: setStanding,
+                items: [
+                  { value: ALL, label: `${t("all")}${num(rows.length)}` },
+                  ...counted.map(({ each, count }) => ({
+                    value: each,
+                    label: `${t(`tab.${each}`)}${num(count)}`,
+                  })),
+                ],
+              },
+            }
+          : { title: mine.isLoadingError ? t("title") : t("count", { count: 0 }) }),
+      }}
+    />
+  );
+}
+
+/** 소속이 쉬어 잠시 내려간 매물이 있으면 맨 위의 한 장. */
+function usePaused(held: readonly MyListing[]): readonly PanelCard[] {
+  const t = useTranslations("sell.mine");
+  const count = held.filter(({ state }) => state.hidden === "organization_paused").length;
+  if (count === 0) return [];
+  return [
+    {
+      id: "paused",
+      children: (
+        <Alert color="yellow" icon="lock" title={t("paused", { count })}>
+          {t("pausedWhat")}
+        </Alert>
+      ),
+    },
+  ];
+}
+
+/** 소속이 있으면 내 것과 소속의 것을 갈라 봐요. */
+function Whose({
+  scope,
+  onScope,
+}: {
+  readonly scope: MyListingsScope;
+  readonly onScope: (scope: MyListingsScope) => void;
+}) {
+  const t = useTranslations("sell.mine");
+  const [office] = useBusiness().memberships.map(({ organization }) => organization);
+  if (!office) return t("title");
+  return (
+    <SegmentedControl
+      label={t("whose")}
+      size="m"
+      value={scope}
+      onChange={onScope}
+      items={[
+        { value: "own", label: t("title") },
+        { value: "office", label: t(`office.${office.kind}`) },
+      ]}
+    />
+  );
+}
+
+function Failed({ title, onAgain }: { readonly title: string; readonly onAgain: () => void }) {
+  const t = useTranslations("sell.mine");
+  return (
+    <Result
+      failed
+      title={title}
+      action={
+        <Button color="neutral" variant="weak" onPress={onAgain}>
+          {t("again")}
+        </Button>
+      }
+    />
+  );
+}
+
+function More({
+  read,
+}: {
+  readonly read: { isFetchNextPageError: boolean; fetchNextPage: () => unknown };
+}) {
+  const t = useTranslations("sell.mine");
+  if (read.isFetchNextPageError) {
+    return <Failed title={t("moreFailed")} onAgain={() => void read.fetchNextPage()} />;
+  }
+  return (
+    <Seen onSeen={() => void read.fetchNextPage()}>
+      <Skeleton size="block" />
+    </Seen>
+  );
+}
+
+/** 내 매물 하나: 지금 어디에 있는지 → 값 → 무엇·어디. 할 일이 있으면 그 단추까지. */
+function useMyCard(on: string | undefined): (held: MyListing) => PanelCard {
+  const t = useTranslations("sell");
+  const words = useTranslations("listings.values");
+  const priceOf = useListingPrice();
+  const router = useRouter();
+  return (held) => {
+    const { listing, state, address } = held;
+    const { listing_id: id } = listing;
+    const at = standingOf(state);
+    const kind = words(kindOf(listing));
+    const price = `${words(`DealType.${listing.deal_type}`)} ${priceOf(listing)}`;
+    const said = t(`standing.${at}`);
+    const go = (to: string) => () => router.push(to as Route);
+    const [photo] = photosOf(held);
+    const papers = at === "draft" && nextOf(held) === "submit";
+    return {
+      id,
+      label: `${kind} ${price}, ${said}`,
+      current: id === on,
+      onPress: go(ROUTES.me.listing(id)),
+      ...((at === "fix" || at === "draft") && {
+        foot: (
+          <Button
+            block
+            variant={at === "fix" ? "fill" : "weak"}
+            onPress={go(papers ? ROUTES.me.listingPapers(id) : ROUTES.me.listing(id))}
+          >
+            {t(`todo.${at}`)}
+          </Button>
+        ),
+      }),
+      children: (
+        <Stack row gap="12" align="start">
+          <Stack gap="4" grow>
+            <Text typography="caption" color={STANDING_COLORS[at]} strong>
+              {said}
+            </Text>
+            <Text typography="body" strong>
+              {price}
+            </Text>
+            <Where of={held} kind={kind} address={address && townOf(address)} />
+          </Stack>
+          {photo && <OwnThumb src={photo.src} />}
+        </Stack>
+      ),
+    };
+  };
+}
+
+/** 무엇·어디. 한 건물의 호가 여럿이면 어느 호인지로 갈라 봐요. */
+function Where({
+  of: { listing },
+  kind,
+  address,
+}: {
+  readonly of: MyListing;
+  readonly kind: string;
+  readonly address: string | null;
+}) {
+  const t = useTranslations("find.card");
+  const offered = useOfferedBadges(listing, true);
+  return (
+    <Text typography="caption" color="tertiary">
+      <Split items={[kind, address ?? t("addressWait"), ...offered]} />
+    </Text>
+  );
+}

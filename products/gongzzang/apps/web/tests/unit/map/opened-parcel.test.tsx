@@ -69,7 +69,8 @@ function open(pnu: string, answer: () => Response, { zoom = 8, press = false } =
     bringToSight(map, container, at, closer);
   };
   const { result, rerender } = renderHook(
-    ({ opened }: { opened: string | undefined }) => useOpenedParcel(opened, mapbox, bring),
+    ({ opened }: { opened: string | undefined }) =>
+      useOpenedParcel(opened ? [opened] : [], mapbox, bring),
     { wrapper, initialProps: { opened: undefined as string | undefined } },
   );
   if (press) result.current.current = pnu;

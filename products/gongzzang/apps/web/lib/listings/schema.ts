@@ -1,15 +1,11 @@
 /**
- * The listing form: a member's new draft on the platform listing service, in the listing contract's fields
- * (platforms/foundation-platform/config/listing.contract.json, typed from its OpenAPI document).
- *
- * The platform is the judge: this schema only gives quick feedback, and the server may still refuse. Official facts
+ * What a member says of a listing, and the body the platform's listing service takes
+ * (platforms/foundation-platform/config/listing.contract.json, typed from its OpenAPI document). Official facts
  * (area, land category, address, a unit's floor and area) are not asked: the listing names its parcels and what it offers
  * of the buildings on them, and the reader joins them.
  */
 
 import type { ListingFields } from "@perfectory/platform/listing";
-import { z } from "zod";
-import { PNU_PATTERN } from "@/lib/identity/patterns";
 import type { Utilities } from "@/lib/listings/facilities";
 import type { Space as ListedSpace, Listing } from "@/lib/listings/platform";
 
@@ -40,8 +36,6 @@ export const SCOPES = {
   lease: ["all", "part"],
 } as const satisfies Record<(typeof DEAL_TYPES)[number], readonly Scope[]>;
 
-const AMOUNTS = ["sale_price_krw", "deposit_krw", "monthly_rent_krw"] as const;
-
 /** A building, a part of one or a unit offered. `unsaid`: a part of which nothing is said yet; it is never sent. */
 export type Space = ListedSpace & { readonly unsaid?: true };
 
@@ -50,7 +44,27 @@ export interface Place {
   readonly pnu: string;
   readonly utilities: Utilities;
   readonly spaces: readonly Space[] | null;
+  /** What was written of it before another answer took it off: it comes back with the building or the unit. */
+  readonly before?: readonly Space[];
+  /** What the search called it, for one whose own record cannot be read. */
+  readonly label?: string;
 }
+
+const sameSpace = (a: Space, b: Space) =>
+  a.unit_id === b.unit_id && a.building_register_key === b.building_register_key;
+
+/** What was ever written at `place`, the last of each building and unit. */
+export const writtenAt = ({ spaces, before = [] }: Place): readonly Space[] => [
+  ...(spaces ?? []),
+  ...before.filter((space) => !spaces?.some((now) => sameSpace(now, space))),
+];
+
+/** `place` offering `spaces`; what it offered before is kept beside. */
+export const withSpaces = (place: Place, spaces: readonly Space[] | null): Place => ({
+  ...place,
+  spaces,
+  before: writtenAt(place),
+});
 
 /** `pnu` as land, or as what stands on it, which is not known until its register answers. */
 export function newPlace(pnu: string, land: boolean): Place {
@@ -101,82 +115,75 @@ export const unpicked = ({ spaces }: Place) =>
   spaces?.length === 0 || !!spaces?.some(({ unsaid }) => unsaid);
 
 /** The places once the category went `from` one `to` another: land offers its parcels, a factory what stands on them. */
-export function placesFor(from: string, to: string, places: readonly Place[]): Place[] {
+function placesFor(from: string | null, to: string, places: readonly Place[]): readonly Place[] {
   const land = to === "land";
   return (from === "land") === land
-    ? [...places]
-    : places.map((place) => ({ ...place, spaces: land ? [] : null }));
+    ? places
+    : places.map((place) => withSpaces(place, land ? [] : null));
 }
 
-// A message is an i18n key (listingForm.errors.*); the form translates it where it shows it.
-const price = z.number().int().positive("listingForm.errors.amountMin").nullable();
-/** 0 is an answer: a lease of only a deposit (전세) or of only a rent. */
-const leaseAmount = z.number().int().nonnegative().nullable();
+const AMOUNTS = ["sale_price_krw", "deposit_krw", "monthly_rent_krw"] as const;
 
-export const createListingSchema = z
-  .object({
-    /** What it offers and where, the main one first. */
-    places: z
-      .array(
-        z.object({
-          pnu: z.string().regex(PNU_PATTERN),
-          utilities: z.custom<Place["utilities"]>(),
-          spaces: z.custom<Place["spaces"]>(),
-        }),
-      )
-      .min(1, "listingForm.errors.parcelRequired"),
-    category: z.enum(CATEGORIES, { error: "listingForm.errors.required" }),
-    deal_type: z.enum(DEAL_TYPES, { error: "listingForm.errors.required" }),
-    /** What is offered of a factory or a warehouse: `null` until answered, "unsaid" of an imported listing never asked. */
-    scope: z.enum([...SCOPES.sale, "unsaid"]).nullable(),
-    /** The parcels a building offered also stands on that the seller keeps, by place. */
-    kept: z.array(z.string()),
-    visibility: z.enum(VISIBILITIES, { error: "listingForm.errors.required" }),
-    sale_price_krw: price,
-    deposit_krw: leaseAmount,
-    monthly_rent_krw: leaseAmount,
-    price_negotiable: z.boolean(),
-    description: z.string(),
-  })
-  .superRefine((values, ctx) => {
-    if (values.category !== "land") {
-      if (values.scope === null) {
-        ctx.addIssue({ code: "custom", path: ["scope"], message: "listingForm.errors.required" });
-      } else if (
-        values.places.some(
-          (place) => place.spaces === null || (values.scope === "part" && unpicked(place)),
-        )
-      ) {
-        // Each address says which it is: its buildings unread, or nothing picked of them.
-        ctx.addIssue({ code: "custom", path: ["places"], message: "listingForm.errors.required" });
-      }
-    }
-    const named: readonly string[] = DEAL_AMOUNTS[values.deal_type];
-    for (const field of AMOUNTS) {
-      if (named.includes(field) && values[field] === null) {
-        ctx.addIssue({
-          code: "custom",
-          path: [field],
-          message: "listingForm.errors.amountRequired",
-        });
-      }
-    }
-    if (values.deal_type === "lease" && values.deposit_krw === 0 && values.monthly_rent_krw === 0) {
-      ctx.addIssue({
-        code: "custom",
-        path: ["deposit_krw"],
-        message: "listingForm.errors.leaseFree",
-      });
-    }
-  });
+/** A photo the store has, and what the browser shows of it. */
+export interface Photo {
+  readonly key: string;
+  readonly src: string;
+}
 
-export type CreateListingFormValues = z.infer<typeof createListingSchema>;
+/** What a member says of a listing, in the contract's fields; `null` is not said yet. */
+export interface Answers {
+  readonly category: (typeof CATEGORIES)[number] | null;
+  readonly deal_type: (typeof DEAL_TYPES)[number] | null;
+  /** What it offers and where, the main one first. */
+  readonly places: readonly Place[];
+  /** What is offered of a factory or a warehouse; "unsaid" of an imported listing never asked. */
+  readonly scope: Scope | "unsaid" | null;
+  /** The parcels a building offered also stands on that the seller keeps, by place. */
+  readonly kept: readonly string[];
+  readonly sale_price_krw: number | null;
+  readonly deposit_krw: number | null;
+  readonly monthly_rent_krw: number | null;
+  readonly price_negotiable: boolean;
+  readonly photos: readonly Photo[];
+  readonly description: string;
+  readonly visibility: (typeof VISIBILITIES)[number];
+}
+
+/** Answers that say what kind of listing it is: enough to write its body. */
+export type SaidAnswers = Answers & {
+  readonly category: NonNullable<Answers["category"]>;
+  readonly deal_type: NonNullable<Answers["deal_type"]>;
+};
+
+/** `answers` of another category. Between land and buildings the question of what is offered is another: asked anew. */
+export function ofCategory(answers: Answers, category: SaidAnswers["category"]): Answers {
+  const same = (answers.category === "land") === (category === "land");
+  return {
+    ...answers,
+    category,
+    places: placesFor(answers.category, category, answers.places),
+    scope: same || answers.scope === "unsaid" ? answers.scope : null,
+  };
+}
+
+/** `answers` of another deal: "all of it" is another thing of a sale and of a lease. */
+export function ofDeal(answers: Answers, deal_type: SaidAnswers["deal_type"]): Answers {
+  const { deal_type: before, scope } = answers;
+  const stays = before === deal_type || scope === "part" || scope === "unsaid";
+  return { ...answers, deal_type, scope: stays ? scope : null };
+}
+
+/** `answers` offering `scope`: what that is at each address is the register's to say. */
+export function ofScope(answers: Answers, scope: Scope): Answers {
+  if (answers.scope === scope) return answers;
+  return { ...answers, scope, places: answers.places.map((place) => withSpaces(place, null)) };
+}
 
 /**
  * What is offered of the places' buildings. An address without a building, beside one with buildings, is land that goes
  * with them: no building is written of it.
  */
-function spacesOf({ places, category, scope }: CreateListingFormValues): ListedSpace[] {
+function spacesOf({ places, category, scope }: Answers): ListedSpace[] {
   if (category === "land") return [];
   const landToo =
     (scope === "all" || scope === "unsaid") &&
@@ -189,14 +196,11 @@ function spacesOf({ places, category, scope }: CreateListingFormValues): ListedS
 }
 
 /** Whether a parcel can be kept: only of an answer the land goes with, and land itself is offered parcel by parcel. */
-export const keepsLand = ({
-  category,
-  scope,
-}: Pick<CreateListingFormValues, "category" | "scope">): boolean =>
+export const keepsLand = ({ category, scope }: Pick<Answers, "category" | "scope">): boolean =>
   category !== "land" && scope !== "building_only" && scope !== "part";
 
-/** The body of `POST /v1/listings`: the form's values as the contract's fields. */
-export function createListingBody(values: CreateListingFormValues): ListingFields {
+/** The body of `POST /v1/listings`: the answers as the contract's fields. */
+export function createListingBody(values: SaidAnswers): ListingFields {
   const named: readonly string[] = DEAL_AMOUNTS[values.deal_type];
   const amounts = Object.fromEntries(
     AMOUNTS.filter((field) => named.includes(field)).map((field) => [field, values[field]]),
@@ -215,14 +219,17 @@ export function createListingBody(values: CreateListingFormValues): ListingField
       content: text ? [{ type: "paragraph", content: [{ type: "text", text }] }] : [],
     },
     ...(scope && scope !== "unsaid" && { scope }),
-    ...(keepsLand(values) && values.kept.length > 0 ? { excluded_place_ids: values.kept } : {}),
+    ...(keepsLand(values) && values.kept.length > 0
+      ? { excluded_place_ids: [...values.kept] }
+      : {}),
     // The first is the listing's address and its point on the map.
     parcels: values.places.map(({ pnu, utilities }) => ({ pnu, ...utilities })),
     spaces: spacesOf(values),
+    ...(values.photos.length > 0 && { photos: values.photos.map(({ key }) => key) }),
   };
 }
 
-/** The text of a ProseMirror document, its paragraphs on their own lines: what the form's textarea edits. */
+/** The text of a ProseMirror document, its paragraphs on their own lines: what a member edits. */
 function documentText(document: unknown): string {
   const blocks = (document as { content?: { content?: { text?: string }[] }[] } | undefined)
     ?.content;
@@ -242,11 +249,12 @@ function placesOf({ parcels, spaces }: Listing): Place[] {
   );
 }
 
-/** A listing's fields as the form's values, for its edit. */
-export function listingFormValues(listing: Listing): CreateListingFormValues {
+/** A listing's fields as answers, for its edit. `photos` are its photos with their signed addresses. */
+export function answersOf(listing: Listing, photos: readonly Photo[] = []): Answers {
   return {
+    photos,
     places: placesOf(listing),
-    category: listing.category as CreateListingFormValues["category"],
+    category: listing.category ?? null,
     deal_type: listing.deal_type,
     scope: listing.scope ?? "unsaid",
     kept: listing.excluded_place_ids ?? [],
@@ -259,24 +267,28 @@ export function listingFormValues(listing: Listing): CreateListingFormValues {
   };
 }
 
+/** What the places offer, without what the screen alone keeps of them. */
+const offeredOf = ({ places }: Answers) =>
+  places.map(({ pnu, utilities, spaces }) => ({ pnu, utilities, spaces }));
+
 /**
  * The body of an edit (`PUT /v1/listings/{id}`), which replaces the listing's fields: the listing as it is, with what
- * the form edits and the photos in their order. What the form cannot show stays: the lines as they were when none was
+ * was answered. What the screen cannot show stays: the lines as they were when none was
  * changed, and a formatted description whose text was not changed.
  */
-export function editListingBody(
-  listing: Listing,
-  values: CreateListingFormValues,
-  photos: readonly string[],
-): ListingFields {
+export function editListingBody(listing: Listing, values: SaidAnswers): ListingFields {
   const edited = createListingBody(values);
-  const body: Record<string, unknown> = { ...listing, ...edited, photos };
+  const body: Record<string, unknown> = {
+    ...listing,
+    ...edited,
+    photos: values.photos.map(({ key }) => key),
+  };
   const ofSales = values.deal_type === "sale" ? [] : ["leaseback", "whole_company"];
   for (const field of [...AMOUNTS, "excluded_place_ids", ...ofSales]) {
     if (!(field in edited)) delete body[field];
   }
-  const before = listingFormValues(listing);
-  if (JSON.stringify(values.places) === JSON.stringify(before.places)) {
+  const before = answersOf(listing);
+  if (JSON.stringify(offeredOf(values)) === JSON.stringify(offeredOf(before))) {
     body.parcels = listing.parcels;
     body.spaces = listing.spaces;
   }

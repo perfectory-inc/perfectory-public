@@ -165,7 +165,7 @@ const ServerEnvSchema = z.object({
     ? requiredInternalAuthSecret
     : requiredInternalAuthSecret.default(devInternalAuthSecret),
   // Where customers' mail is received (the platform contract's member_api.inquiry.address), absent until it is: the
-  // pages show no way to ask before that (components/members/inquiry.tsx).
+  // pages show no way to ask before that (screens/inquiry.tsx).
   INQUIRY_ADDRESS: z.preprocess((value) => value || undefined, z.email().optional()),
   // Our load test's token (the platform's gongzzang_app.load_token_source): a request carrying it skips the rate
   // limits (lib/ratelimit.ts). Absent, nothing is skipped.

@@ -1,0 +1,44 @@
+/** @jsxImportSource @perfectory/ui */
+"use client";
+
+import { PlatformError } from "@perfectory/platform";
+import { Alert, Stack, TextButton } from "@perfectory/ui";
+import { useTranslations } from "next-intl";
+import { refusalDetail, refusalOf } from "@/lib/api/refusal";
+import { Inquiry } from "../inquiry";
+import type { Writing } from "./writing";
+
+/** 서버가 칸의 모양을 몰라요: 이 화면이 열린 뒤 새 판이 배포됐을 수 있어요. */
+const isOlder = (error: unknown) =>
+  refusalOf(error).code === "bad_fields" ||
+  (error instanceof PlatformError && error.status === 400);
+
+/** 그사이 매물이 다른 판이 됐어요. */
+export const isMoved = (error: unknown) => error instanceof PlatformError && error.status === 412;
+
+/** 보내지 못한 이유. 새로 고치면 될 수 있을 때는 적던 것을 두고 새로 고쳐요. */
+export function NotSaved({
+  of: error,
+  writing,
+}: {
+  readonly of: unknown;
+  readonly writing: Writing;
+}): React.ReactElement {
+  const t = useTranslations("sell.notSaved");
+  const renew = isOlder(error) && !writing.draft.renewed;
+  return (
+    <div role="alert">
+      <Stack gap="8">
+        <Alert color="red" icon="warning">
+          {renew ? t("older") : refusalDetail(error, t("failed"))}
+        </Alert>
+        {renew && (
+          <TextButton size="body-small" onPress={writing.renew}>
+            {t("renew")}
+          </TextButton>
+        )}
+        {refusalOf(error).code === "posting_restricted" && <Inquiry />}
+      </Stack>
+    </div>
+  );
+}

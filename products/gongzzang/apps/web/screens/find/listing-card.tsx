@@ -4,6 +4,7 @@
 import { Badge, type PanelCard, Stack, Text } from "@perfectory/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
+import type { ReactNode } from "react";
 import { complexIndexQuery } from "@/lib/api/complexes";
 import { formatAreaRound, formatPricePerPyeong } from "@/lib/listings/format";
 import { descriptionText, kindOf, type Listing, type ListingView } from "@/lib/listings/platform";
@@ -42,16 +43,19 @@ export function usePer(): (view: ListingView) => string | null {
 type PressPanelCard = Extract<PanelCard, { onPress: () => void }>;
 
 /** 목록의 매물 하나. 단지의 판에서는(`inComplex`) 어디인지 다시 적지 않아요. */
-export function useListingCard({
-  inComplex = false,
-} = {}): (
+export function useListingCard({ inComplex = false } = {}): (
   view: ListingView,
-  act: { readonly current?: boolean; readonly onPress: () => void },
+  act: {
+    readonly current?: boolean;
+    readonly onPress: () => void;
+    /** 아직 공개되지 않은 사진. */
+    readonly own?: ReactNode;
+  },
 ) => PressPanelCard {
   const t = useTranslations("find.card");
   const words = useTranslations("listings.values");
   const priceOf = useListingPrice();
-  return (view, { current = false, onPress }) => {
+  return (view, { current = false, onPress, own }) => {
     const { listing, address } = view;
     const kind = [
       words(kindOf(listing)),
@@ -66,7 +70,7 @@ export function useListingCard({
       current,
       onPress,
       side: <Heart listing={listing.listing_id} />,
-      children: <Body view={view} kind={kind} price={price} inComplex={inComplex} />,
+      children: <Body view={view} kind={kind} price={price} inComplex={inComplex} own={own} />,
     };
   };
 }
@@ -77,11 +81,13 @@ function Body({
   kind,
   price,
   inComplex,
+  own,
 }: {
   readonly view: ListingView;
   readonly kind: string;
   readonly price: string;
   readonly inComplex: boolean;
+  readonly own?: ReactNode;
 }) {
   const words = useTranslations("listings.values");
   const { listing } = view;
@@ -118,7 +124,7 @@ function Body({
           {as}
         </Stack>
       </Stack>
-      {photo && <Thumb card store={parcelMediaStore()} photo={photo} />}
+      {own ?? (photo && <Thumb card store={parcelMediaStore()} photo={photo} />)}
     </Stack>
   );
 }

@@ -11,9 +11,19 @@ import frame from "@/lib/i18n/messages/frame.ko.json";
 import gate from "@/lib/i18n/messages/gate.ko.json";
 import listings from "@/lib/i18n/messages/listings.ko.json";
 import me from "@/lib/i18n/messages/me.ko.json";
+import sell from "@/lib/i18n/messages/sell.ko.json";
 import { InquiryAddress } from "@/lib/inquiry";
 
-export const words = { ...common, ...business, ...find, ...frame, ...gate, ...listings, ...me };
+export const words = {
+  ...common,
+  ...business,
+  ...find,
+  ...frame,
+  ...gate,
+  ...listings,
+  ...me,
+  ...sell,
+};
 
 export function show(ui: React.ReactNode, { inquiry }: { inquiry?: string } = {}) {
   return render(

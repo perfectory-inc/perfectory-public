@@ -1,0 +1,98 @@
+"use client";
+
+import { useQueries } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { parcelBuildingsQuery } from "@/features/parcel";
+import type { BuildingsResponse } from "@/lib/api/buildings";
+import { isUnread, type Step } from "@/lib/listings/answers";
+import { type Draft, useDraft } from "@/lib/listings/draft";
+import { type Answers, offeredAt, type Place, withSpaces } from "@/lib/listings/schema";
+import { unitsOf } from "@/lib/listings/units";
+
+export type Change = (to: Partial<Answers> | ((now: Answers) => Answers)) => void;
+
+/** 매물 하나의 답을 적는 일. 새로 올릴 때와 고칠 때가 같아요. */
+export interface Writing {
+  readonly draft: Draft;
+  /** 적은 답. 고른 주소에 무엇이 서 있는지는 건축물대장이 채워요. */
+  readonly answers: Answers;
+  readonly change: Change;
+  readonly go: (step: Step, fixing?: boolean) => void;
+  readonly register: {
+    readonly loading: boolean;
+    readonly failed: boolean;
+    readonly again: () => void;
+    /** 못 읽은 대장 없이 이어 적어요: 건물은 이름 없이 하나로 적혀요. */
+    readonly without: () => void;
+  };
+  readonly remember: (sent: Draft["sent"]) => void;
+  readonly forget: () => void;
+  readonly renew: () => void;
+}
+
+const NO_REGISTER: BuildingsResponse = { buildings: [], unlinked_units: [] };
+
+/** 대장의 건물 가운데 `scope` 로 내놓는 것을 채운 주소. */
+function filled(place: Place, scope: Answers["scope"], register: BuildingsResponse): Place {
+  const { pnu, spaces, before } = place;
+  if (spaces !== null || scope === null) return place;
+  const keys = register.buildings.map(({ register_pk }) => register_pk);
+  const divided = unitsOf(register).length > 0;
+  return { ...place, spaces: offeredAt(pnu, scope, { keys, divided }, before) };
+}
+
+export function useWriting(name: string, start: () => Draft): Writing {
+  const { draft, setDraft, forget, renew } = useDraft(name, start);
+  const { places, scope } = draft.answers;
+  const waits = isUnread(draft.answers);
+  const reads = useQueries({
+    queries: places.map(({ pnu, spaces }) => ({
+      ...parcelBuildingsQuery(pnu),
+      enabled: waits && spaces === null,
+    })),
+  });
+  const answers = {
+    ...draft.answers,
+    places: waits
+      ? places.map((place, at) => {
+          const register = reads[at]?.data;
+          return register ? filled(place, scope, register) : place;
+        })
+      : places,
+  };
+  const unread = reads.filter((_, at) => waits && answers.places[at]?.spaces === null);
+  const change: Change = useCallback(
+    (to) =>
+      setDraft((now) => ({
+        ...now,
+        renewed: false,
+        answers: typeof to === "function" ? to(now.answers) : { ...now.answers, ...to },
+      })),
+    [setDraft],
+  );
+  return {
+    draft,
+    answers,
+    change,
+    go: (step, fixing = false) => setDraft((now) => ({ ...now, step, fixing })),
+    register: {
+      loading: unread.some(({ isError }) => !isError),
+      failed: unread.length > 0 && unread.every(({ isError }) => isError),
+      again: () => void Promise.all(unread.map(({ refetch }) => refetch())),
+      without: () =>
+        change((now) => ({
+          ...now,
+          places: answers.places.map((place) => filled(place, scope, NO_REGISTER)),
+        })),
+    },
+    remember: (sent) => setDraft((now) => ({ ...now, sent })),
+    forget,
+    renew,
+  };
+}
+
+/** `answers` 의 한 주소를 `to` 로. 거기 적었던 것은 옆에 남아요. */
+export const placeWith = (answers: Answers, pnu: string, to: Place["spaces"]): Answers => ({
+  ...answers,
+  places: answers.places.map((place) => (place.pnu === pnu ? withSpaces(place, to) : place)),
+});

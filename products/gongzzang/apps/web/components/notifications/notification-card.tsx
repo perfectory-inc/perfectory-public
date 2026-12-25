@@ -147,11 +147,11 @@ function linkOf(n: Notification, detail: NotificationDetail): string | undefined
   if (typeof id !== "string") return undefined;
   switch (n.kind) {
     case "listing_approved":
-      return detail.visibility === "public" ? ROUTES.listings.detail(id) : ROUTES.listings.edit(id);
+      return detail.visibility === "public" ? ROUTES.listings.detail(id) : ROUTES.me.listing(id);
     case "listing_rejected":
     case "listing_taken_down":
     case "listing_warned":
-      return ROUTES.listings.edit(id);
+      return ROUTES.me.listing(id);
     case "listing_report_decided":
       return detail.outcome === "no_problem" || detail.outcome === "acted"
         ? ROUTES.listings.detail(id)

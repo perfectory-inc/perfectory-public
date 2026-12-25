@@ -173,11 +173,11 @@ export const DOCUMENT_ACCEPT = "image/jpeg,image/png,application/pdf";
 /** 이보다 긴 변의 사진은 줄여 보내요. 서류 글자는 이 크기로 충분히 읽혀요. */
 const LONGEST_EDGE_PX = 2400;
 
-/** 사진은 긴 변을 `LONGEST_EDGE_PX` 로 줄인 JPEG 으로(휴대폰 사진은 수 MB), PDF 는 그대로. */
-export async function shrink(file: File): Promise<Blob> {
+/** 사진은 긴 변을 `longest` 로 줄인 JPEG 으로(휴대폰 사진은 수 MB), PDF 는 그대로. */
+export async function shrink(file: File, longest = LONGEST_EDGE_PX): Promise<Blob> {
   if (file.type === "application/pdf") return file;
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, LONGEST_EDGE_PX / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, longest / Math.max(bitmap.width, bitmap.height));
   if (scale === 1) {
     bitmap.close();
     return file;

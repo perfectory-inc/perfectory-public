@@ -79,7 +79,7 @@ describe("proxy", () => {
   });
 
   it("lets a signed-in member with no role reach the listing pages — the office is the member service's answer", async () => {
-    for (const path of ["/listings/new", "/listings/listing_1/edit"]) {
+    for (const path of ["/listings/new", "/me/listings/listing_1"]) {
       const sid = await createRoleSession("Buyer");
       const req = new NextRequest(`http://localhost:3000${path}`, {
         headers: { cookie: `${SID_COOKIE_NAME}=${sid}` },

@@ -1,0 +1,285 @@
+/** 매물 올리기: 누가 올릴 수 있는지, 답을 다 하면 무엇을 보내고 어디로 가는지, 못 보냈을 때 무엇이 남는지. */
+
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { BLANK } from "@/lib/listings/answers";
+import { NEW_DRAFT, NewListing } from "@/screens/sell/new-listing";
+import { ADDRESS, landAnswer, membership, PNU } from "../../selling";
+import { answerPlatform, press, refusal, show, words } from "../../show";
+
+const router = vi.hoisted(() => ({ push: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@/screens/frame/map-board", () => ({
+  MapBoard: ({ children }: { children: React.ReactNode }) => children,
+  MapArea: () => null,
+}));
+const upload = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/listings/photos", () => ({ uploadPhoto: upload }));
+vi.mock("@/lib/data/business", async (original) => ({
+  ...(await original<typeof import("@/lib/data/business")>()),
+  shrink: async (file: File) => {
+    if (file.name === "broken.jpg") throw new Error("not a picture");
+    return file;
+  },
+}));
+
+const T = words.sell;
+const TERMS = {
+  terms_id: "t-1",
+  title: "합성 제3자 제공",
+  effective_from: "2026-12-01",
+  body: "합성 전문",
+  kind: "third_party",
+  major: false,
+  recipients: [],
+  refusal_right: "합성: 고르지 않아도 돼요",
+  refusal_consequence: "합성: 그대로 올라가요",
+};
+const LAND = {
+  answers: {
+    ...BLANK,
+    category: "land",
+    deal_type: "sale",
+    places: [{ pnu: PNU, utilities: {}, spaces: [] }],
+    sale_price_krw: 480_000_000,
+  },
+  step: "check",
+  fixing: false,
+};
+const MADE = { listing: { listing_id: "made", version: 1 } };
+
+let memberships: unknown[];
+let offered: unknown[];
+let make: () => Response;
+let keys: (string | null)[];
+let sent: ReturnType<typeof answerPlatform>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  sessionStorage.clear();
+  memberships = [membership("business")];
+  offered = [];
+  make = () => Response.json(MADE, { status: 201 });
+  keys = [];
+  sent = answerPlatform((call) => {
+    if (call === "GET /me/memberships") return Response.json(memberships);
+    if (call === "GET /me/claims") return Response.json([]);
+    if (call.includes("/consent")) {
+      if (call.startsWith("GET")) {
+        return Response.json({ action: "direct_listing", required: [], offered });
+      }
+      return undefined;
+    }
+    if (call.startsWith("POST /listings?")) return make();
+    if (call === "POST /listings/made/publish") return Response.json(MADE);
+    return landAnswer(call);
+  });
+  // 열쇠는 머리글에 실려요.
+  const answered = globalThis.fetch;
+  vi.stubGlobal("fetch", (address: string, init: RequestInit = {}) => {
+    const key = new Headers(init.headers).get("idempotency-key");
+    if (key) keys.push(key);
+    return answered(address, init);
+  });
+});
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const begin = (draft?: object) => {
+  if (draft) sessionStorage.setItem(NEW_DRAFT, JSON.stringify(draft));
+  return show(<NewListing />);
+};
+const asked = (title: string) => screen.findByRole("heading", { name: title });
+const pick = (name: string) =>
+  fireEvent.click(screen.getByRole("radio", { name: new RegExp(`^${name}`) }));
+const posts = (office = "business") => sent(`POST /listings?organization_id=${office}`);
+
+describe("올릴 수 없을 때", () => {
+  it("소속이 없으면 사업자 인증으로 보내요", async () => {
+    memberships = [];
+    begin();
+    expect(await asked(T.why.none)).toBeTruthy();
+    press(T.why.verify);
+    expect(router.push).toHaveBeenCalledWith("/me/business");
+  });
+
+  it.each([
+    [membership("brokerage", { role: "assistant" }), T.why.assistant],
+    [membership("brokerage", { standing: "suspended" }), T.why.paused],
+  ])("%# 이유를 말하고 물음은 보이지 않아요", async (office, why) => {
+    memberships = [office];
+    begin();
+    expect(await asked(why)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: T.go.next })).toBeNull();
+  });
+});
+
+describe("묻는 차례", () => {
+  it("답하지 않으면 넘어가지 않고, 다 답하면 그대로 보내고 소유 확인으로 가요", async () => {
+    offered = [TERMS];
+    begin();
+    await asked(T.step.kind);
+    press(T.go.next);
+    expect(await screen.findByText(T.lacks.category)).toBeTruthy();
+    pick("공장");
+    pick("임대");
+    press(T.go.next);
+
+    await asked(T.step.address);
+    fireEvent.change(await screen.findByRole("textbox", { name: T.address.find }), {
+      target: { value: "가상로 1" },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "가상로 1" }));
+    await screen.findByText(ADDRESS);
+    press(T.go.next);
+
+    await asked(T.step.scope.lease);
+    pick(T.scope.lease.all);
+    press(T.go.next);
+
+    await asked(T.step.price.lease);
+    const amount = (name: string, value: string) =>
+      fireEvent.change(screen.getByRole("textbox", { name: new RegExp(`^${name}`) }), {
+        target: { value },
+      });
+    amount("보증금", "0");
+    amount("월세", "0");
+    press(T.go.next);
+    expect(await screen.findByText(T.lacks.lease_free)).toBeTruthy();
+    amount("월세", "5000000");
+    press(T.go.next);
+
+    // 없어도 되는 물음은 건너뛰어요.
+    await asked(T.step.photo);
+    press(T.go.skip);
+    await asked(T.step.text);
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "합성 설명" } });
+    press(T.go.next);
+    await asked(T.step.open);
+    pick("인증 사업자");
+    press(T.go.next);
+    await asked(T.step.facility);
+    press(T.go.skip);
+
+    await asked(T.step.check);
+    // 동의는 고르지 않은 채로 묻고, 고르지 않아도 올라가요.
+    const agree = await screen.findByRole("checkbox", { name: new RegExp(TERMS.title) });
+    expect(agree).toHaveProperty("checked", false);
+    fireEvent.click(agree);
+    press(T.go.submit);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/me/listings/made?papers"));
+    expect(posts()).toEqual([
+      expect.objectContaining({
+        category: "factory",
+        deal_type: "lease",
+        scope: "all",
+        deposit_krw: 0,
+        monthly_rent_krw: 5_000_000,
+        visibility: "verified_business",
+        parcels: [{ pnu: PNU }],
+        spaces: [{ pnu: PNU, building_register_key: "99999-1" }],
+      }),
+    ]);
+    expect(sent("POST /me/consents")).toEqual([{ terms_id: "t-1", given: true }]);
+    // 올린 답은 다음 매물에 남지 않아요.
+    expect(sessionStorage.getItem(NEW_DRAFT)).toBeNull();
+  });
+
+  it("적은 줄을 누르면 그 물음만 고치고 돌아와요", async () => {
+    begin(LAND);
+    await asked(T.step.check);
+    press(/^가격/);
+    await asked(T.step.price.sale);
+    fireEvent.change(screen.getByRole("textbox", { name: /^매매가/ }), {
+      target: { value: "500000000" },
+    });
+    press(T.go.fixed);
+    await asked(T.step.check);
+    expect(screen.getAllByText(/5억/).length).toBeGreaterThan(0);
+  });
+});
+
+describe("사무소의 매물", () => {
+  beforeEach(() => {
+    memberships = [membership("brokerage")];
+  });
+
+  it("검토 없이 바로 올리고, 제3자 제공은 묻지 않아요", async () => {
+    offered = [TERMS];
+    begin(LAND);
+    expect(await screen.findByText("합성 중개 이름으로 올려요")).toBeTruthy();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    press(T.go.submit);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/me/listings"));
+    expect(sent("POST /listings/made/publish")).toHaveLength(1);
+  });
+
+  it("소속이 둘이면 고른 이름으로 올려요", async () => {
+    memberships = [membership("brokerage"), membership("business")];
+    begin(LAND);
+    await asked(T.step.check);
+    pick("합성 상회");
+    expect(await screen.findByText("합성 상회 이름으로 올려요")).toBeTruthy();
+    press(T.go.submit);
+    await waitFor(() => expect(posts("business")).toHaveLength(1));
+  });
+});
+
+describe("못 보냈을 때", () => {
+  it("같은 것은 같은 열쇠로 다시 보내고, 고친 것은 새 열쇠로 보내요", async () => {
+    make = () => refusal(503, "unavailable");
+    begin(LAND);
+    await asked(T.step.check);
+    press(T.go.submit);
+    expect(await screen.findByText(T.notSaved.failed)).toBeTruthy();
+    press(T.go.submit);
+    await waitFor(() => expect(keys).toHaveLength(2));
+    expect(keys[1]).toBe(keys[0]);
+    await waitFor(() => screen.getByRole("button", { name: T.go.submit }));
+    press(/^가격/);
+    fireEvent.click(await screen.findByRole("checkbox", { name: T.negotiable }));
+    press(T.go.fixed);
+    await asked(T.step.check);
+    press(T.go.submit);
+    await waitFor(() => expect(keys).toHaveLength(3));
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("서버가 옛 양식이라 거절하면 새로 고쳐 달라고 하고, 새로 고친 뒤 적던 것이 그대로 나와요", async () => {
+    const reload = vi.fn();
+    vi.stubGlobal("location", { ...window.location, reload });
+    make = () => Response.json({ code: "bad_fields", detail: "합성: 모르는 칸" }, { status: 422 });
+    const { unmount } = begin(LAND);
+    await asked(T.step.check);
+    press(T.go.submit);
+    expect(await screen.findByText(T.notSaved.older)).toBeTruthy();
+    press(T.notSaved.renew);
+    expect(reload).toHaveBeenCalled();
+    unmount();
+
+    begin();
+    await asked(T.step.check);
+    expect(screen.getAllByText(/4억 8,000만/).length).toBeGreaterThan(0);
+    // 새 화면도 거절되면 다시 새로 고치라고 하지 않고 서버의 말을 보여요.
+    press(T.go.submit);
+    expect(await screen.findByText("합성: 모르는 칸")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: T.notSaved.renew })).toBeNull();
+  });
+});
+
+it("사진은 고른 차례대로 올라가고, 못 올린 사진은 이유를 말해요", async () => {
+  upload.mockResolvedValueOnce("a").mockRejectedValueOnce(new Error("503"));
+  begin({ ...LAND, step: "photo" });
+  await asked(T.step.photo);
+  const file = (name: string) => new File([name], name, { type: "image/jpeg" });
+  fireEvent.change(document.querySelector('input[type="file"]') as Element, {
+    target: { files: [file("a.jpg"), file("broken.jpg")] },
+  });
+  expect(await screen.findByRole("button", { name: /^대표 사진/ })).toBeTruthy();
+  // 그림으로 못 그려도 서비스에 물어요.
+  await waitFor(() => expect(upload).toHaveBeenCalledTimes(2));
+  const kept = JSON.parse(sessionStorage.getItem(NEW_DRAFT) ?? "{}").answers.photos;
+  expect(kept).toEqual([{ key: "a", src: expect.stringMatching(/^data:/) }]);
+});

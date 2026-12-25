@@ -91,8 +91,7 @@ async function refusedPhoto(
   await page.locator('input[type="file"]').setInputFiles(file);
   const answer = await answered;
   expect(answer.status()).toBe(status);
-  await expect(page.getByText("올리지 못했어요").last()).toBeVisible();
-  await expect(page.getByText(says).last()).toBeVisible();
+  await expect(page.getByText("올리지 못했어요")).toContainText(says);
 }
 
 async function shows(page: Page, listing: ReturnType<Page["locator"]>): Promise<void> {
@@ -108,37 +107,46 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
   const refused: string[] = [];
   const member = await person(browser, refused);
 
+  /** The question the panel asks now, and the button that answers it. */
+  const asked = (question: string) => expect(member.getByRole("heading", { name: question })).toBeVisible();
+  const go = (name: string) => member.getByRole("button", { name, exact: true }).click();
+
   await test.step("회원이 로그인한다", async () => {
     await signIn(member, "/listings/new");
-    await expect(member.getByRole("heading", { name: "매물 등록" })).toBeVisible();
+    await asked("매물 종류를 골라 주세요");
   });
 
-  await test.step("회원이 사진과 함께 매물을 등록한다", async () => {
-    await expect(member.locator("#lister")).toContainText("직거래");
+  await test.step("회원이 물음에 하나씩 답해 사진과 함께 매물을 올린다", async () => {
     await standInParcel(member);
     await member.getByText("공장", { exact: true }).click();
-    // How much is asked once it is known of what: till then neither the price nor whether it can be talked over.
-    await expect(member.getByText("가격을 협의할 수 있어요")).toHaveCount(0);
+    // A question without its answer stays, and says what is lacking.
+    await go("다음");
+    await expect(member.getByText("매매인지 임대인지 골라 주세요")).toBeVisible();
     await member.getByText("매매", { exact: true }).click();
-    await expect(member.getByText("가격을 협의할 수 있어요")).toBeVisible();
-    await member.getByLabel("매물 주소").fill("가상동 1");
+    await go("다음");
+
+    await asked("주소를 알려 주세요");
+    await member.getByRole("textbox", { name: "주소 찾기" }).fill("가상동 1");
     await member.getByRole("button", { name: "가상도 가상시 가상동 1", exact: true }).click();
-    await expect(member.getByText("330.5㎡ (100평) · 공장용지")).toBeVisible();
-    // What is offered has no answer chosen for it, and the listing does not go up without one.
-    const offered = member.getByRole("group", { name: "무엇을 파나요?" });
-    await expect(offered.getByRole("radio", { checked: true })).toHaveCount(0);
-    await member.locator("#sale_price_krw").fill("1");
-    await member.getByRole("button", { name: "매물 등록" }).click();
-    await expect(offered.getByText("골라 주세요")).toBeVisible();
-    await expect(offered.getByRole("radio", { name: "땅과 건물 전부" })).toBeFocused();
-    await offered.getByText("호실·일부", { exact: true }).click();
-    await member.getByRole("button", { name: "공장의 층 고르기" }).first().click();
-    await member.getByRole("checkbox", { name: "2층", exact: true }).check();
-    await member.getByText("시설 정보 (선택)").click();
-    await member.getByLabel("층고 (m)").first().fill("8.5");
-    await member.locator("#sale_price_krw").fill("1234567000");
-    await expect(member.getByText("12억 3,456만 7,000원")).toBeVisible();
-    await member.locator("#description").fill(words);
+    await expect(member.getByText("330.5㎡")).toBeVisible();
+    await go("다음");
+
+    // What is offered has no answer chosen for it.
+    await asked("무엇을 파나요?");
+    await expect(member.getByRole("radio", { checked: true })).toHaveCount(0);
+    await member.getByText("호실·일부", { exact: true }).click();
+    await go("다음");
+    await asked("어디를 파나요?");
+    await member.getByRole("button", { name: /연면적 1,200㎡/ }).click();
+    await member.getByRole("group", { name: /연면적 1,200㎡/ }).getByText("2층", { exact: true }).click();
+    await go("다음");
+
+    await asked("얼마에 파나요?");
+    await member.getByRole("textbox", { name: /^매매가/ }).fill("1234567000");
+    await expect(member.getByText("12억 3,456만 7,000원").first()).toBeVisible();
+    await go("다음");
+
+    await asked("사진을 올려 주세요");
     const most = Number(setting("PHOTO_MAX_BYTES"));
     const tooLarge = test.info().outputPath("too-large.jpg");
     const file = openSync(tooLarge, "w");
@@ -146,10 +154,26 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     closeSync(file);
     await refusedPhoto(member, tooLarge, 422, `${most / 1024 / 1024}MB까지`);
     await member.locator('input[type="file"]').setInputFiles(await picture(member));
-    await expect(member.getByAltText("매물 사진 1")).toBeVisible();
+    await expect(member.getByRole("button", { name: /^대표 사진/ })).toBeVisible();
     // The seed left the member one upload for the day, and that was it.
     await refusedPhoto(member, await picture(member), 429, `${setting("PHOTOS_A_DAY")}장까지`);
-    await expect(member.getByAltText("매물 사진 2")).toHaveCount(0);
+    await expect(member.getByRole("button", { name: /^사진 2/ })).toHaveCount(0);
+    await go("다음");
+
+    await asked("매물을 소개해 주세요");
+    await member.getByRole("textbox", { name: "설명" }).fill(words);
+    await go("다음");
+    await asked("누구에게 보여 줄까요?");
+    // What was answered is there after the page is opened again.
+    await member.reload();
+    await asked("누구에게 보여 줄까요?");
+    await go("다음");
+    await asked("시설을 알려 주세요");
+    await member.getByRole("textbox", { name: "층고" }).fill("8.5");
+    await go("다음");
+
+    await asked("이대로 올릴까요?");
+    await expect(member.getByText("직거래", { exact: true })).toBeVisible();
     // Nothing here is refused for its business, so one refusal stands in: its words are what the screen says.
     const closed = "사무소나 사업자가 영업 중이 아니어서 매물을 올릴 수 없습니다.";
     await member.route(
@@ -157,31 +181,27 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
       (route) => route.fulfill({ status: 409, json: { code: "organization_not_open", detail: closed } }),
       { times: 1 },
     );
-    await member.getByRole("button", { name: "매물 등록" }).click();
+    await go("매물 등록");
     await expect(member.getByText(closed)).toBeVisible();
-    await member.getByRole("button", { name: "매물 등록" }).click();
+    await go("매물 등록");
     // A direct listing asks for its deed as soon as it is saved, and is saved even when that waits.
-    await member.getByRole("dialog").getByRole("button", { name: "나중에" }).first().click();
+    await asked("등기부를 올려 주세요");
+    await go("나중에");
+    const mine = member.getByRole("button", { name: /12억 3,456만 7,000원, 아직 안 올렸어요$/ });
+    await mine.click();
     await expect(member.getByRole("heading", { name: "매물 고치기" })).toBeVisible();
-    await expect(member.getByText("아직 안 올렸어요", { exact: true })).toBeVisible();
-    await expect(offered.getByRole("radio", { name: "호실·일부" })).toBeChecked();
-    await expect(member.getByRole("checkbox", { name: /연면적 1,200㎡/ })).toBeChecked({ indeterminate: true });
-    await expect(member.getByRole("checkbox", { name: /연면적 20㎡/ })).not.toBeChecked();
-    await expect(member.getByRole("checkbox", { name: "2층", exact: true })).toBeChecked();
-    await member.getByText("시설 정보 (선택)").click();
-    await expect(member.getByLabel("층고 (m)")).toHaveValue("8.5");
-    await shows(member, member.getByRole("group", { name: "사진" }));
+    await expect(member.getByText(words)).toBeVisible();
+    await expect(member.getByText(/층고 8\.5m/)).toBeVisible();
+    await shown(member.locator("main img, section img").last());
   });
 
   await test.step("등기부를 붙여 검토를 요청한다", async () => {
-    await member.getByRole("button", { name: "검토 요청" }).click();
-    const dialog = member.getByRole("dialog");
-    const send = dialog.getByRole("button", { name: "검토 요청" });
+    await go("검토 요청");
+    await asked("등기부를 올려 주세요");
+    await member.locator('input[type="file"]').first().setInputFiles(await picture(member));
     // The member service hears of a new listing at the relay's next look (5 s); until then the screen sends it again.
-    await dialog.locator('input[type="file"]').first().setInputFiles(await picture(member));
-    await expect(send).toBeEnabled({ timeout: 30_000 });
-    await send.click();
-    await expect(member.getByText("검토하고 있어요", { exact: true })).toBeVisible();
+    await go("검토 요청");
+    await expect(member.getByRole("heading", { name: "검토를 요청했어요" })).toBeVisible({ timeout: 30_000 });
   });
 
   const visitor = await person(browser, refused);

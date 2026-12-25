@@ -42,9 +42,6 @@ export const ROUTES = {
     index: "/listings",
     new: "/listings/new",
     detail: (id: string) => `/listings/${id}` as const,
-    edit: (id: string) => `/listings/${id}/edit` as const,
-    /** The same screen with its review request open. */
-    submit: (id: string) => `/listings/${id}/edit?submit` as const,
   },
   /** 산업단지 목록의 옛 주소. 지금은 지도의 목록이에요 (`next.config.ts` 가 보내요). */
   complexes: {
@@ -70,8 +67,13 @@ export const ROUTES = {
     organizationInvite: (id: string) => `/me/business/${id}/invite` as const,
     organizationPerson: (id: string, member: string) =>
       `/me/business/${id}/people/${member}` as const,
-    /** 내 매물 (`(authenticated)/me/listings/page.tsx`): 상태별, 고치기·검토 요청·닫기. */
+    /** 내 매물. 매물 하나는 그 옆의 판이에요 (`(authenticated)/me/listings`). */
     listings: "/me/listings",
+    listing: (id: string) => `/me/listings/${id}` as const,
+    /** 그 매물의 물음 하나를 고쳐요. */
+    listingEdit: (id: string, step: string) => `/me/listings/${id}?edit=${step}` as const,
+    /** 직거래 매물의 소유 확인 서류. */
+    listingPapers: (id: string) => `/me/listings/${id}?papers` as const,
   },
 } as const;
 
