@@ -151,7 +151,7 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     // Nothing here is refused for its business, so one refusal stands in: its words are what the screen says.
     const closed = "사무소나 사업자가 영업 중이 아니어서 매물을 올릴 수 없습니다.";
     await member.route(
-      (url) => url.pathname === "/api/proxy/listings",
+      (url) => url.pathname === "/api/platform/v1/listings",
       (route) => route.fulfill({ status: 409, json: { code: "organization_not_open", detail: closed } }),
       { times: 1 },
     );

@@ -1,20 +1,16 @@
+import type { Listing, ListingView, PageListingView } from "@perfectory/platform/listing";
 import { isHTTPError } from "ky";
 import { apiProxyClient } from "@/lib/api/api-proxy-client.generated";
-import type { components } from "@/lib/api/foundation-listing.generated";
 import { env } from "@/lib/env";
 import { type ListingFilters, toCql2 } from "@/lib/listings/filters";
 import { API } from "@/lib/routes";
 import { isSignedIn } from "@/lib/session/signed-in";
 
-// The platform's listings, typed from its OpenAPI document (pnpm api:generate).
-type Schemas = components["schemas"];
-export type Listing = Schemas["Listing"];
+export type { Listing, ListingView } from "@perfectory/platform/listing";
 export type Parcel = Listing["parcels"][number];
 /** A building, a unit or some floors it offers. */
 export type Space = Listing["spaces"][number];
-/** A listing with what the platform reckons of it: its point, address, area and photos' addresses. */
-export type ListingView = Schemas["ListingView"];
-export type ListingPage = Schemas["Page_ListingView"];
+export type ListingPage = PageListingView;
 
 /**
  * One page of the published listings the filters keep, newest first; `next_page_token` of one asks for the next, and
