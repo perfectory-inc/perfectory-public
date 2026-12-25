@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
 import type { Conversation, ConversationMessage, DawneerClient, Visit } from "../api/client";
-import { type Outgoing, talkRefused } from "./talk";
+import { type Outgoing, type Quoted, talkRefused } from "./talk";
 
 interface Held {
   messages: ConversationMessage[];
@@ -19,11 +19,17 @@ const NONE: ConversationMessage[] = [];
 const together = (some: ConversationMessage[], more: ConversationMessage[]) =>
   [...new Map([...some, ...more].map((message) => [message.number, message])).values()].sort((a, b) => a.number - b.number);
 
-/** `messages` without what those of `numbers` said: one already here may have been taken back since. */
-const takenBack = (messages: ConversationMessage[], numbers: number[]) =>
-  messages.map((message) =>
-    message.unsent || !numbers.includes(message.number) ? message : { ...message, text: "", photos: [], visit: null, listing: null, reply_to: null, unsent: true },
-  );
+/** `messages` without what those of `numbers` said, in the answers to them too: one already here may have been taken back since. */
+const takenBack = (messages: ConversationMessage[], numbers: number[]): ConversationMessage[] =>
+  messages.map((message) => {
+    const { number, reply_to: answered, unsent } = message;
+    if (!unsent && numbers.includes(number)) {
+      return { ...message, text: "", photos: [], visit: null, listing: null, reply_to: null, unsent: true };
+    }
+    return answered && !answered.unsent && numbers.includes(answered.number)
+      ? { ...message, reply_to: { ...answered, text: "", photos: 0, listing: false, unsent: true } }
+      : message;
+  });
 
 /** One conversation as it goes on: only what is new is asked, every 5 seconds while the tab is seen. */
 export function useTalk(client: DawneerClient, id: string, acts: boolean) {
@@ -60,13 +66,13 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
   const post = async (one: Outgoing) => {
     setOutgoing((all) => [...all.filter((other) => other.id !== one.id), one]);
     try {
-      const message = await client.sendMessage(id, one.id, one.text);
+      const message = await client.sendMessage(id, one.id, one.text, one.quote?.number);
       setWritten((all) => new Map(all).set(message.number, one.id));
       queries.setQueryData<Held>(key, (now) => now && { ...now, messages: together(now.messages, [message]) });
       setOutgoing((all) => all.filter((other) => other.id !== one.id));
       void queries.invalidateQueries({ queryKey: ["conversations"] });
     } catch (error) {
-      const why = error instanceof Error ? talkRefused(error) : undefined;
+      const why = error instanceof Error ? talkRefused(error, one.quote !== undefined) : undefined;
       setOutgoing((all) => all.map((other) => (other.id === one.id ? { ...one, state: "failed", why } : other)));
     }
   };
@@ -97,7 +103,7 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
     outgoing,
     idOf: (number: number) => written.get(number) ?? String(number),
     earlier: talk.data?.earlier ? { onLoad: () => earlier.mutate(), failed: earlier.isError } : undefined,
-    send: (text: string) => void post({ id: crypto.randomUUID(), text, at: new Date().toISOString(), state: "sending" }),
+    send: (text: string, quote?: Quoted) => void post({ id: crypto.randomUUID(), text, quote, at: new Date().toISOString(), state: "sending" }),
     takeBack,
     resend: (which: string) => {
       const one = outgoing.find((other) => other.id === which);

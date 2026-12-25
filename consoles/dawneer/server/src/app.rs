@@ -697,6 +697,8 @@ async fn relay(
     let upstream = match request.send().await {
         Ok(response) => response,
         Err(error) => {
+            // The address holds what staff look for: a person's name.
+            let error = error.without_url();
             tracing::warn!(%error, "foundation relay failed");
             return plain(StatusCode::BAD_GATEWAY, "Foundation is unavailable");
         }

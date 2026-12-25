@@ -291,6 +291,19 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
         ],
     ),
     (
+        Method::GET,
+        &[
+            Literal("staff"),
+            Literal("conversations"),
+            Uuid,
+            Literal("messages"),
+            Literal("search"),
+        ],
+    ),
+    // What the asker often writes there: their own list, read and changed whole.
+    (Method::GET, &[Literal("staff"), Literal("saved-replies")]),
+    (Method::PUT, &[Literal("staff"), Literal("saved-replies")]),
+    (
         Method::POST,
         &[
             Literal("staff"),
@@ -671,10 +684,25 @@ mod tests {
             !member_allowed(&Method::GET, &format!("{deal}/contact")),
             "a contact is opened, never fetched ahead"
         );
-        let talk = format!("staff/conversations/{member}");
+        assert!(
+            !member_allowed(&Method::POST, "staff/members/not-a-uuid/memberships"),
+            "a staff route takes a member id alone"
+        );
+    }
+
+    #[test]
+    fn staff_answer_in_a_conversation() {
+        let talk = "staff/conversations/00000000-0000-5000-8000-000000000001";
         assert!(member_allowed(&Method::GET, "staff/conversations"));
-        assert!(member_allowed(&Method::GET, &talk));
+        assert!(member_allowed(&Method::GET, talk));
         assert!(member_allowed(&Method::GET, &format!("{talk}/messages")));
+        assert!(member_allowed(
+            &Method::GET,
+            &format!("{talk}/messages/search")
+        ));
+        assert!(member_allowed(&Method::GET, "staff/saved-replies"));
+        assert!(member_allowed(&Method::PUT, "staff/saved-replies"));
+        assert!(!member_allowed(&Method::PUT, &format!("{talk}/messages")));
         for rest in [
             "messages",
             "read",
@@ -698,10 +726,6 @@ mod tests {
                 "{rest}"
             );
         }
-        assert!(
-            !member_allowed(&Method::POST, "staff/members/not-a-uuid/memberships"),
-            "a staff route takes a member id alone"
-        );
     }
 
     #[test]

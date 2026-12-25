@@ -166,7 +166,13 @@ it("takes back one's own message of the last day after asking, and shows what ot
   expect(log()).toContain("지운 글이에요");
   expect(screen.queryByRole("button", { name: "사진 크게 보기" })).toBeNull();
   // Only the last of the four may be taken back.
-  await user.click(screen.getByRole("button", { name: /이 글에서 할 일/ }));
+  const menus = screen.getAllByRole("button", { name: /이 글에서 할 일/ });
+  for (const menu of menus.slice(0, -1)) {
+    await user.click(menu);
+    expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent)).toEqual(["답장"]);
+    await user.keyboard("{Escape}");
+  }
+  await user.click(menus.at(-1) as HTMLElement);
   await user.click(await screen.findByRole("menuitem", { name: "지우기" }));
   await user.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "지우기" }));
   await waitFor(() => expect(log()).not.toContain("잘못 보낸 글"));
@@ -249,6 +255,90 @@ it("shows what a message answers", async () => {
   await waitFor(() => expect(log()).toContain("우리 쪽에게 답장합성: 언제가 좋으세요?합성: 토요일이요"));
 });
 
+it("answers a message, and forgets what it said when it is taken back meanwhile", async () => {
+  const conversationMessages = vi
+    .fn()
+    .mockResolvedValueOnce(page([message(1, "합성: 언제가 좋으세요?")]))
+    .mockResolvedValue(page([], { unsent: [1] }));
+  const sendMessage = vi.fn().mockRejectedValue(new ApiError(404, "x", "no_such_message"));
+  const { user, again } = talk({ conversationMessages, sendMessage });
+  const answer = async () => {
+    await user.click(await screen.findByRole("button", { name: /이 글에서 할 일/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "답장" }));
+  };
+  await answer();
+  await send(user, "토요일이요");
+  expect(sendMessage).toHaveBeenCalledExactlyOnceWith(id(70), expect.any(String), "토요일이요", 1);
+  expect(await screen.findByText("답하려던 글이 지워져 보낼 수 없습니다.")).toBeTruthy();
+  await answer();
+  expect(screen.getByRole("button", { name: "답장 그만두기" })).toBeTruthy();
+  await again();
+  await waitFor(() => expect(screen.queryByRole("button", { name: "답장 그만두기" })).toBeNull());
+  expect(document.body.textContent).not.toContain("언제가 좋으세요");
+});
+
+it("forgets in an answer what the answered message said, once it is taken back", async () => {
+  const reply_to = { number: 1, mine: false, text: "합성: 계좌예요", photos: 0, listing: false, unsent: false };
+  const conversationMessages = vi
+    .fn()
+    .mockResolvedValueOnce(page([{ ...message(2, "합성: 네", true), reply_to }]))
+    .mockResolvedValue(page([], { unsent: [1] }));
+  const { again } = talk({ conversationMessages });
+  await waitFor(() => expect(log()).toContain("계좌예요"));
+  await again();
+  await waitFor(() => expect(log()).toContain("의뢰한 회원에게 답장지운 글이에요"));
+  expect(log()).not.toContain("계좌예요");
+});
+
+it("finds the messages that hold a word, the newest first, and opens one among those around it", async () => {
+  const conversationMessages = vi.fn(async () => page([message(1, "안녕하세요")]));
+  const searchMessages = vi.fn(async () => ({ messages: [message(12, "합성: 전기 용량이요"), message(40, "합성: 전기는 300kW 예요", true)], more: false }));
+  const { user } = talk({ conversationMessages, searchMessages });
+  await user.type(await screen.findByRole("searchbox", { name: "이 대화에서 찾기" }), "전기{Enter}");
+  expect(await screen.findByText("찾은 글 2개")).toBeTruthy();
+  expect(searchMessages).toHaveBeenCalledExactlyOnceWith(id(70), "전기");
+  const rows = screen.getAllByRole("button", { name: /전기/ });
+  expect(rows.map((row) => row.textContent)).toEqual([expect.stringMatching(/300kW.*우리 쪽/), expect.stringMatching(/용량이요.*의뢰한 회원/)]);
+  await user.click(rows[1] as HTMLElement);
+  expect(await screen.findByText(/^찾은 글: 의뢰한 회원/)).toBeTruthy();
+  expect(conversationMessages).toHaveBeenLastCalledWith(id(70), { before: 38 });
+  await user.click(screen.getByRole("button", { name: "찾은 글" }));
+  expect(await screen.findByText("찾은 글 2개")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "지우기" }));
+  await waitFor(() => expect(log()).toContain("안녕하세요"));
+});
+
+it("puts what staff often write in the field without sending it, and changes the list whole", async () => {
+  let texts = ["합성: 확인하고 연락드리겠습니다", "합성: 감사합니다"];
+  const savedReplies = vi.fn(async () => ({ texts }));
+  const changeSavedReplies = vi.fn(async (now: string[]) => ({ texts: (texts = now) }));
+  const sendMessage = vi.fn();
+  const { user } = talk({ conversationMessages: async () => page([]), savedReplies, changeSavedReplies, sendMessage });
+  await user.type(await field(), "안녕하세요.");
+  expect(savedReplies).not.toHaveBeenCalled();
+  const open = async () => {
+    await user.click(screen.getByRole("button", { name: "더 보내기" }));
+    await user.click(await screen.findByRole("menuitem", { name: "자주 쓰는 말" }));
+  };
+  await open();
+  await user.click(await screen.findByRole("button", { name: /감사합니다/ }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect((await field()).value).toBe("안녕하세요.\n합성: 감사합니다");
+  expect(sendMessage).not.toHaveBeenCalled();
+
+  await open();
+  await user.click(await screen.findByRole("button", { name: "고치기" }));
+  expect(screen.getByText(/회원의 이름이나 전화번호는 적지 마세요/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "1번째 말 빼기" }));
+  await user.click(screen.getByRole("button", { name: "하나 더 적기" }));
+  await user.type(screen.getByRole("textbox", { name: "2번째 말" }), " 합성: 내일 뵙겠습니다 ");
+  await user.click(screen.getByRole("button", { name: "하나 더 적기" }));
+  await user.click(screen.getByRole("button", { name: "저장" }));
+  expect(await screen.findByRole("button", { name: "고치기" })).toBeTruthy();
+  expect(changeSavedReplies).toHaveBeenCalledExactlyOnceWith(["합성: 감사합니다", "합성: 내일 뵙겠습니다"]);
+  expect(screen.queryByRole("button", { name: /확인하고/ })).toBeNull();
+});
+
 it("lists the conversations by who and what, and asks for the unread ones", async () => {
   const request = { request_id: id(41), number: 1041, purpose: "own_use" } as unknown as Conversation["request"];
   const conversations = vi.fn(async () => ({
@@ -268,6 +358,8 @@ it("lists the conversations by who and what, and asks for the unread ones", asyn
   await user.click(screen.getByRole("button", { name: /모두 글$|글 모두/ }));
   await user.click(screen.getByRole("option", { name: "안 읽은 것만" }));
   await waitFor(() => expect(conversations).toHaveBeenLastCalledWith({ unread: true, mine: false, after: undefined }));
+  await user.type(screen.getByRole("searchbox", { name: "이름, 주소, 의뢰 번호" }), " 솔안리 {Enter}");
+  await waitFor(() => expect(conversations).toHaveBeenLastCalledWith({ unread: true, mine: false, q: "솔안리", after: undefined }));
 });
 
 it("opens a conversation beside the listing it is about", async () => {

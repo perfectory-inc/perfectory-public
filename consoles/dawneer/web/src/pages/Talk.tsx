@@ -1,14 +1,16 @@
 /** @jsxImportSource @perfectory/ui */
-import { Alert, ChatBubbles, MultilineTextField, Result, Text } from "@perfectory/ui";
+import { Alert, ChatBubbles, MultilineTextField, Result, SearchField, Text } from "@perfectory/ui";
 import { useState } from "react";
 
 import type { DawneerClient } from "../api/client";
 import { ActDialog } from "../components/ConfirmAction";
-import { bubbles, mayTakeBack, SHUT, talkRefusal, talkRefused } from "../lib/talk";
+import { bubbles, mayTakeBack, type Quoted, quoted, SHUT, talkRefusal, talkRefused } from "../lib/talk";
 import { useTalk } from "../lib/useTalk";
 import { Failed } from "../parts/Failed";
 import { TalkBox } from "../parts/TalkBox";
 import { Section } from "./Section";
+import { TalkFound } from "./TalkFound";
+import { useSaved } from "./TalkSaved";
 import { useVisits } from "./TalkVisits";
 
 /** A conversation and, for who `acts`, the field that writes in it. */
@@ -28,9 +30,15 @@ export function Talk({
   const { talk, messages, outgoing, idOf, earlier, send, resend, takeBack } = useTalk(client, id, acts);
   const [text, setText] = useState("");
   const [asked, setAsked] = useState<number>();
+  const [answered, setAnswers] = useState<Quoted>();
+  // One taken back meanwhile can no longer be answered, and what it said goes from here too.
+  const answers = messages.some(({ number, unsent }) => unsent && number === answered?.number) ? undefined : answered;
+  const [words, setWords] = useState("");
   const refused = talk.error && talkRefused(talk.error);
   const state = talk.data?.state;
-  const visits = useVisits(client, id, talk.data?.visits ?? [], messages, acts && state === "open", talk.refetch);
+  const writes = acts && state === "open";
+  const visits = useVisits(client, id, talk.data?.visits ?? [], messages, writes, talk.refetch);
+  const saved = useSaved(client, (said) => setText((now) => (now ? `${now}\n${said}` : said)));
   return (
     <Section title={title} note="회원에게는 중개법인 이름과 답한 사람의 이름이 보입니다. 대화를 볼 때마다 누가 보았는지 기록이 남습니다.">
       {refused ? (
@@ -39,31 +47,41 @@ export function Talk({
         </Text>
       ) : talk.data ? (
         <>
-          <TalkBox>
-            <ChatBubbles
-              who={who}
-              items={bubbles(
-                messages,
-                talk.data.otherRead,
-                outgoing,
-                idOf,
-                (photo, size) => client.conversationPhoto(id, photo, size),
-                {
-                  actsOf: (message) =>
-                    acts && mayTakeBack(message)
-                      ? [{ label: "지우기", icon: "trash", danger: true, onPress: () => setAsked(message.number) }]
-                      : [],
-                  cardOf: visits.cardOf,
-                  who,
-                },
-              )}
-              onResend={resend}
-              earlier={earlier}
-              about={visits.ahead}
-              none="아직 주고받은 글이 없습니다."
-            />
-          </TalkBox>
+          <SearchField label="이 대화에서 찾기" value={words} onSearch={setWords} />
+          {words ? (
+            <TalkFound key={words} client={client} id={id} who={who} words={words} />
+          ) : (
+            <TalkBox>
+              <ChatBubbles
+                who={who}
+                items={bubbles(
+                  messages,
+                  talk.data.otherRead,
+                  outgoing,
+                  idOf,
+                  (photo, size) => client.conversationPhoto(id, photo, size),
+                  {
+                    actsOf: (message) => [
+                      ...(writes && !message.unsent
+                        ? [{ label: "답장", icon: "reply" as const, onPress: () => setAnswers(quoted(message, who)) }]
+                        : []),
+                      ...(acts && mayTakeBack(message)
+                        ? [{ label: "지우기", icon: "trash" as const, danger: true, onPress: () => setAsked(message.number) }]
+                        : []),
+                    ],
+                    cardOf: visits.cardOf,
+                    who,
+                  },
+                )}
+                onResend={resend}
+                earlier={earlier}
+                about={visits.ahead}
+                none="아직 주고받은 글이 없습니다."
+              />
+            </TalkBox>
+          )}
           {visits.dialogs}
+          {writes && saved.dialog}
           <ActDialog
             open={asked !== undefined}
             onClose={() => setAsked(undefined)}
@@ -92,10 +110,13 @@ export function Talk({
                 value={text}
                 onChange={setText}
                 maxLength={5000}
-                more={visits.more}
+                more={[...visits.more, ...saved.more]}
+                quote={answers && { ...answers, onRemove: () => setAnswers(undefined) }}
                 onSend={() => {
-                  send(text.trim());
+                  send(text.trim(), answers);
                   setText("");
+                  setAnswers(undefined);
+                  setWords("");
                 }}
               />
             )
