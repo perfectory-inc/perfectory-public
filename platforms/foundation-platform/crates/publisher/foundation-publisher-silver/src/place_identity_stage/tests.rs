@@ -72,6 +72,45 @@ fn the_code_comes_first_then_the_jibun_then_the_road_and_each_says_how() -> anyh
     Ok(())
 }
 
+/// Two 리 of one 읍 that share their hangul are told apart by the 한자 alone; without it neither is chosen.
+#[test]
+fn the_hanja_tells_two_places_of_one_name_apart() -> anyhow::Result<()> {
+    let (_directory, stage) = stage()?;
+    let connection = stage.connection();
+    let reference = super::reference_sql()?;
+    connection.execute_batch(&format!(
+        "CREATE TABLE place_code_changes AS SELECT * FROM (VALUES
+           ('pair', '9999931001', '9999930001', 'ri', '2099-01-01', 'derived:x'))
+           t(kind, old_code, new_code, level, effective_date, source);
+         CREATE TABLE place_dong_names AS SELECT * FROM (VALUES
+           ('9900000000', '합성도', '존재'), ('9999930001', '합성도 가상시 첫읍 마바리(佳那)', '존재'),
+           ('9999930002', '합성도 가상시 첫읍 마바리(加那)', '존재'), ('9999930003', '합성도 가상시 첫읍 사아리', '존재'),
+           ('9999931001', '합성도 가상시 첫면 마바리(佳那)', '폐지')) t(region_cd, full_name, status);
+         {reference}
+         CREATE TABLE place_rows AS SELECT row_number() OVER () AS _row, NULL::VARCHAR AS pnu, address FROM (VALUES
+           ('합성도 가상시 첫읍 마바리(佳那) 7'), ('합성도 가상시 첫읍 마바리 (加那) 7-1번지 외 2필지'),
+           ('합성도 가상시 첫읍 마바리 7'), ('합성도 가상시 첫읍 사아리 (佳那) 7'),
+           ('합성도 가상시 첫면 마바리 (佳那) 산7')) t(address);"
+    ))?;
+    offers(&stage)?;
+    let mut query =
+        connection.prepare("SELECT coalesce(jibun_pnu, reason) FROM place_offers ORDER BY _row")?;
+    let found = query
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    assert_eq!(
+        found,
+        [
+            "9999930001100070000",
+            "9999930002100070001",
+            "no_legal_dong",
+            "9999930003100070000",
+            "9999930001200070000",
+        ]
+    );
+    Ok(())
+}
+
 /// A number the source spaced otherwise is the same number: read short ('63' of '63 -10') it names a neighbour's lot.
 #[test]
 fn a_number_is_read_whole_however_the_source_spaced_it() -> anyhow::Result<()> {

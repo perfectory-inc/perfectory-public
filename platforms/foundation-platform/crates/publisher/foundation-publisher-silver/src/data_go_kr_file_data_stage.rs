@@ -1050,7 +1050,7 @@ pub fn link(
                         CASE WHEN len(n.words) < 2 THEN 'no_address' WHEN s.sido IS NULL THEN 'unparsed' \
                              WHEN d.code IS NULL THEN 'no_legal_dong' END AS legal_dong_unresolved_reason \
                  FROM n LEFT JOIN s USING (_row) \
-                 LEFT JOIN place_dongs d ON d.sido = s.sido AND d.place = array_to_string(n.words[2:], ' ')"
+                 LEFT JOIN place_dongs d ON d.sido = s.sido AND d.place = place_hanja_first(array_to_string(n.words[2:], ' '))"
             )
         }
         PlaceLink::PlaceIdentity => {

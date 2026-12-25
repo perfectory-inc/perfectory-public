@@ -17,14 +17,17 @@ CREATE OR REPLACE MACRO place_gu_split(t) AS
                        WHERE contains(sigungu, ' ')), '\1 \2')
   ELSE t END;
 
--- address_words: the words before any parenthesis (but a name's 한자: '가나리(佳那) 63'), comma or 외, with 산 split from a glued lot and a
+-- address_words: the words before any parenthesis, comma or 외, with 산 split from a glued lot and a
 -- 시 split from its 구.
 CREATE OR REPLACE MACRO place_address_words(a) AS
-  flatten(list_transform(place_words(place_gu_split(place_road_joined(place_mountain_split(place_number_joined(place_head(regexp_replace(a, '\([一-龥]+\)', ' ', 'g'))))))),
+  flatten(list_transform(place_words(place_gu_split(place_road_joined(place_mountain_split(place_number_joined(place_head(a)))))),
                          lambda w: place_city_pieces(w, place_city_cuts(w))));
 
 CREATE OR REPLACE TEMP TABLE place_words_of AS
-SELECT _row, pnu, coalesce(address, '') AS address, place_address_words(coalesce(address, '')) AS words FROM place_rows;
+SELECT _row, pnu, address, place_address_words(read) AS words
+-- A 한자 in parentheses is not where the address ends: '가나리(佳那) 63'. Read here, once: the macro repeats its argument.
+FROM (SELECT _row, pnu, coalesce(address, '') AS address,
+             regexp_replace(place_hanja_first(coalesce(address, '')), '\(\p{Han}+\)', ' ', 'g') AS read FROM place_rows);
 
 -- sido_code: the 시도 a first word starts with; the longest prefix wins (two prefixes of one length
 -- that both start a word are the same prefix).
@@ -53,7 +56,10 @@ SELECT _row, pnu, address, sido,
        -- in 읍·면·동·리·가.
        CASE WHEN lot_at IS NOT NULL AND regexp_matches(words[lot_at - 1], '(읍|면|동|리|가)$') THEN true
             WHEN lot_at IS NOT NULL THEN false END AS jibun_read,
-       CASE WHEN lot_at IS NOT NULL THEN array_to_string(words[2:lot_at - 1], ' ') END AS jibun_place,
+       -- The 한자 stays where a 법정동 is named with it: without it the name is two places.
+       CASE WHEN lot_at IS NOT NULL THEN array_to_string(
+         CASE WHEN (sido, array_to_string(words[2:lot_at - 1], ' ')) IN (SELECT (sido, place) FROM place_dongs) THEN words[2:lot_at - 1]
+              ELSE list_transform(words[2:lot_at - 1], lambda w: regexp_replace(w, '\p{Han}+', '', 'g')) END, ' ') END AS jibun_place,
        CASE WHEN lot_at IS NOT NULL THEN
          words[lot_at] = '산' OR regexp_extract(place_lot_word(words, lot_at), place_lot_re(), 1) <> '' END AS mountain,
        CASE WHEN lot_at IS NOT NULL THEN place_int(regexp_extract(place_lot_word(words, lot_at), place_lot_re(), 2)) END AS bonbun,
