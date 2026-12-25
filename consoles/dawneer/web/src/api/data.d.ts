@@ -77,7 +77,7 @@ export interface paths {
         /**
          * What is near a parcel.
          * @description # Errors
-         *     No such parcel standing today (404), or a copy did not answer or is not there yet (503).
+         *     A reach that is not one (400), no such parcel standing today (404), or a copy did not answer or is not there yet (503).
          */
         get: operations["nearby"];
         put?: never;
@@ -234,6 +234,8 @@ export interface components {
         };
         /** @description A 법정동 the complexes are in: a 읍 or 면 whole where the address says no 리 of it. */
         DealRegion: {
+            /** @description What chose it. */
+            chosen_by: components["schemas"]["RegionChoice"];
             /** @description Its name with the regions above it. */
             full_name?: string | null;
             /** @description The 10-digit legal-dong code. */
@@ -311,13 +313,17 @@ export interface components {
         /**
          * @description The deals of the 법정동 the complexes are in, not of the complexes: the source masks a deal's lot number.
          *
-         *     No `regions`: no official source we hold says which 법정동 they are in, or the code asked for is not one in force.
+         *     No `regions`: neither a boundary nor an official source we hold says which 법정동 they are in, or the code asked for
+         *     is not one in force.
          *     `regions` and no `years`: no deal was reported there.
          */
         FactoryDealsResponse: {
             /** @description The newest 20 deals, the newest first. */
             recent: components["schemas"]["FactoryDeal"][];
-            /** @description The 법정동 the figures are of, in the order the complexes' official address says them. */
+            /**
+             * @description The 법정동 the figures are of: with a boundary, the one with the most of its parcels first, else in the order the
+             *     complexes' official address says them.
+             */
             regions: components["schemas"]["DealRegion"][];
             /**
              * @description The complexes are in more than `regions`: the official words name another town, or a part of theirs, and no 법정동
@@ -459,6 +465,11 @@ export interface components {
             /** @description The name. */
             name: string;
         };
+        /**
+         * @description What chose a 법정동.
+         * @enum {string}
+         */
+        RegionChoice: "boundary" | "official_source" | "request";
         /** @description The regions asked for by code. */
         RegionLookupResponse: {
             /** @description One for each code asked for, in the order first asked. */
@@ -530,7 +541,7 @@ export interface components {
             highway_access_points: components["schemas"]["HighwayAccessPoints"];
             /**
              * @description Whether the parcel's point is known. False: where the parcel is, is not known yet, which does not say there is
-             *     nothing near it; `nearest` is empty and `store_count` null.
+             *     nothing near it; `nearest` and `stores` are empty.
              */
             located: boolean;
             /**
@@ -539,15 +550,10 @@ export interface components {
              */
             nearest: components["schemas"]["NearestFacility"][];
             /**
-             * Format: int64
-             * @description The stores (상가) within `store_reach_m` of the parcel's point.
+             * @description The stores (상가) around the parcel's point, within each reach a visitor may pick, the nearest reach first; with
+             *     `store_reach_m`, within that one alone.
              */
-            store_count?: number | null;
-            /**
-             * Format: int32
-             * @description How far from the parcel's point the stores are counted, in metres.
-             */
-            store_reach_m: number;
+            stores: components["schemas"]["StoresWithin"][];
         };
         /** @description The facility of one kind nearest to the parcel. */
         NearestFacility: {
@@ -562,6 +568,19 @@ export interface components {
             kind: string;
             /** @description Its name in its source. */
             name?: string | null;
+        };
+        /** @description How many stores lie within one reach of the parcel. */
+        StoresWithin: {
+            /**
+             * Format: int64
+             * @description How many there are.
+             */
+            count: number;
+            /**
+             * Format: int32
+             * @description How far from the parcel's point they are counted, in metres.
+             */
+            reach_m: number;
         };
     };
     responses: never;
@@ -690,7 +709,13 @@ export interface operations {
     };
     nearby: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Count the stores within this many metres alone, in a straight line from the parcel's point: a whole number from
+                 *     1 to 3000. Without it, within 500, 1000 and 3000.
+                 */
+                store_reach_m?: number;
+            };
             header?: never;
             path: {
                 /** @description A parcel's place id */
@@ -708,6 +733,13 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Nearby"];
                 };
+            };
+            /** @description `store_reach_m` is not a whole number from 1 to 3000 */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description No such place, or not a parcel standing today */
             404: {
