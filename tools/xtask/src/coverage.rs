@@ -1,7 +1,8 @@
 //! What runs where, read from the tree itself (SSOT item 26).
 //!
 //! A live test names its lane where it is written: `#[ignore = "live:<lane>: <why>"]` in a cargo
-//! test target (`<crate>/tests/<target>.rs` and its `tests/<target>/` modules) or beside the code it
+//! test target (`<crate>/tests/<target>.rs` or `tests/<target>/main.rs`, and the modules in
+//! `tests/<target>/`) or beside the code it
 //! tests, anywhere under `<crate>/src`. The lane table in `main.rs` keeps only each lane's name and
 //! environment, so no list of targets exists to fall behind the tests.
 //!
@@ -144,11 +145,17 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
         if file.file_name().is_some_and(|name| name == "Cargo.toml") {
             found.extend(own_tests(root, &file));
         }
-        let Some(tests_dir) = file.parent() else {
+        // A target is `tests/<target>.rs` or `tests/<target>/main.rs`, as cargo finds them.
+        let folder_target = file.parent().filter(|folder| {
+            file.file_name().is_some_and(|name| name == "main.rs")
+                && folder.file_name().is_some_and(|name| name != "tests")
+        });
+        let named = folder_target.unwrap_or(&file);
+        let Some(tests_dir) = named.parent() else {
             continue;
         };
         let crate_dir = tests_dir.parent().unwrap_or(tests_dir);
-        let Some(test) = file.file_stem().and_then(|stem| stem.to_str()) else {
+        let Some(test) = named.file_stem().and_then(|stem| stem.to_str()) else {
             continue;
         };
         // `tests/common.rs` is a helper module (`mod common;`), not a target `--test` can name.
@@ -174,6 +181,9 @@ pub(crate) fn discover(root: &Path, area: &Area) -> (Vec<(&'static str, LaneTarg
         };
         let mut reasons = ignore_reasons(&main);
         for module in files_under(&tests_dir.join(test)) {
+            if module == file {
+                continue;
+            }
             if let Ok(source) = std::fs::read_to_string(&module) {
                 reasons.extend(ignore_reasons(&source));
             }

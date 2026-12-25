@@ -72,6 +72,11 @@ fn a_test_that_names_its_lane_is_that_lanes_target_and_a_backend_free_one_is_non
                 "platforms/area/crate/tests/smoke.rs",
                 "#[ignore = \"live:r2\"]\nfn b() {}\n",
             ),
+            ("platforms/area/crate/tests/service/main.rs", "mod lists;\n"),
+            (
+                "platforms/area/crate/tests/service/lists.rs",
+                "#[ignore = \"live:postgres: needs a database\"]\nfn d() {}\n",
+            ),
             (
                 "platforms/area/crate/tests/pure.rs",
                 "/// not a gate: `#[ignore]`\n#[test]\nfn c() {}\n",
@@ -85,7 +90,11 @@ fn a_test_that_names_its_lane_is_that_lanes_target_and_a_backend_free_one_is_non
     assert_eq!(
         discover(&root, &IGNORED),
         (
-            vec![("postgres", target("store")), ("r2", target("smoke"))],
+            vec![
+                ("postgres", target("service")),
+                ("postgres", target("store")),
+                ("r2", target("smoke"))
+            ],
             vec![]
         )
     );
