@@ -21,7 +21,7 @@ use super::{
     http::{at, mark, one, place, NewConversation, StartedConversation},
     read, sealed, send,
     store::{self, Listed},
-    words, write, Conversation, ConversationMessage, ConversationMessages, MessagesQuery,
+    unsend, words, write, Conversation, ConversationMessage, ConversationMessages, MessagesQuery,
     NewMessage, ReadUpTo, Reader, Side,
 };
 use crate::{
@@ -174,6 +174,29 @@ pub(crate) async fn say(
     Ok(Json(
         send(&state, writer, conversation_id, key(&headers)?, &new).await?,
     ))
+}
+
+/// 담당자가 자기가 쓴 글을 지운다. 회원의 것과 같다: 보낸 지 24시간 안에만 되고, 사진까지 양쪽에서 바로 사라진다. 내용은 30일 동안 잠가 두고, 그 사이 상대가 신고하면 직원이 본다. 화면은 지우기 전에 이것을 한 줄로 알린다. 이미 지운 글이면 아무 일도 없다.
+#[utoipa::path(
+    delete,
+    path = "/v1/staff/conversations/{conversation_id}/messages/{number}",
+    operation_id = "staffUnsendMessage",
+    params(
+        ("conversation_id" = Uuid, Path, description = "대화."),
+        ("number" = i32, Path, description = "글의 순번."),
+    ),
+    responses(
+        (status = 204, description = "지웠다."),
+        (status = 404, description = "중개법인의 대화가 아니거나(`no_such_conversation`), 내가 쓴 글이 아니다(`no_such_message`)."),
+        (status = 409, description = "보낸 지 24시간이 지났다(`unsend_too_late`)."),
+    )
+)]
+pub(crate) async fn unsay(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+    Path(message): Path<(Uuid, i32)>,
+) -> Answer<StatusCode> {
+    unsend(&state, Reader::Staff(&caller), message).await
 }
 
 /// 직거래 매물을 올린 사람에게 매수자를 대신해 연락한다. 회원이 중개를 맡긴 매물만 되고, 이미 나누던 대화가 있으면 거기에 쓴다. 올린 사람에게는 중개법인과 글을 쓴 담당자가 보이고 매수자는 보이지 않으며, 매수자에게는 이 대화가 보이지 않는다.

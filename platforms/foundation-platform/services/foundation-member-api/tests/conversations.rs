@@ -4,12 +4,12 @@
 mod shared;
 
 use axum::http::Method;
-use foundation_disposable_database::{run_in_production_database, TestResult};
-use foundation_member_api::{membership::Role, organization::Kind, papers::Area};
+use foundation_disposable_database::{login, run_in_production_database, TestResult};
+use foundation_member_api::{erasure, membership::Role, organization::Kind, papers::Area};
 use serde_json::{json, Value};
 use shared::{
     photo, rows,
-    service::{code, left, member, send, written, Rig},
+    service::{ask, code, left, member, send, written, Rig},
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -686,6 +686,163 @@ async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> Tes
             code(&upload(&assistant, photo(8, 8)?).await?),
             (403, "brokers_only")
         );
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+#[allow(clippy::too_many_lines)]
+async fn a_message_taken_back_is_shut_to_both_sides_and_staff_see_it_once_reported() -> TestResult {
+    run_in_production_database("talk_reports", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let rig = &talk.rig;
+        let (buyer, broker) = (talk.buyer.as_str(), talk.broker.as_str());
+        let id = talk.begun("합성 물음").await?;
+        let messages = format!("{PATH}/{id}/messages");
+        let photos = format!("{PATH}/{id}/photos");
+        let file = ("image/jpeg", photo(8, 4)?);
+        let (_, sent) = send(&rig.app, Method::POST, &photos, broker, file).await?;
+        let photo_id = sent["photo_id"].as_str().ok_or("no photo")?;
+        let new = json!({ "text": "합성 미끼", "photo_ids": [photo_id] });
+        let write = (Method::POST, messages.as_str(), None, Some(Uuid::now_v7()));
+        assert_eq!(written(rig, broker, write, &new).await?.0, 200);
+        for text in ["합성 뒤", "합성 끝"] {
+            assert_eq!(talk.say(broker, &id, text).await?.0, 200);
+        }
+        let unsend = |who: &str, number: i32| {
+            let (who, path) = (who.to_owned(), format!("{messages}/{number}"));
+            async move { ask(&rig.app, Method::DELETE, &path, &who, None).await }
+        };
+        let report = |who: &str, number: i32| {
+            let (who, path) = (who.to_owned(), format!("{messages}/{number}/report"));
+            async move { rig.post(&who, &path, json!({ "reason": "fraud" })).await }
+        };
+
+        // Who wrote one takes it back within a day, and neither side reads it again.
+        for who in [buyer, talk.colleague.as_str()] {
+            assert_eq!(code(&unsend(who, 2).await?), (404, "no_such_message"));
+        }
+        for _ in 0..2 {
+            assert_eq!(unsend(broker, 2).await?.0, 204);
+        }
+        let taken_back = format!("{photos}/{photo_id}");
+        for who in [buyer, broker] {
+            let (_, page) = rig.get(who, &messages).await?;
+            let one = &page["messages"][1];
+            assert_eq!(
+                (&one["text"], &one["photos"], &one["unsent"]),
+                (&json!(""), &json!([]), &json!(true))
+            );
+            assert_eq!(page["messages"][2]["unsent"], json!(false));
+            let (_, after) = rig.get(who, &format!("{messages}?after=3")).await?;
+            assert_eq!(after["unsent"], json!([2]), "told with every answer");
+            assert_eq!(code(&rig.get(who, &taken_back).await?), (404, "no_such_photo"));
+        }
+        assert_eq!(unsend(broker, 4).await?.0, 204);
+        let (_, one) = rig.get(buyer, &format!("{PATH}/{id}")).await?;
+        let last = &one["last_message"];
+        assert_eq!((&last["text"], &last["unsent"]), (&json!(""), &json!(true)));
+        assert_eq!(one["unread"], 1, "what was taken back waits for no one");
+        sqlx::query(
+            "UPDATE member.conversation_message SET recorded_at = now() - interval '25 hours' WHERE number = 3",
+        )
+        .execute(&rig.admin)
+        .await?;
+        assert_eq!(code(&unsend(broker, 3).await?), (409, "unsend_too_late"));
+
+        // The other side reports it once, taken back or not; nobody else does.
+        member(&rig.admin, "sub-stranger", "합성 남").await?;
+        assert_eq!(code(&report(broker, 2).await?), (422, "own_message"));
+        assert_eq!(code(&report(buyer, 9).await?), (404, "no_such_message"));
+        assert_eq!(
+            code(&report(&rig.member("sub-stranger")?, 2).await?),
+            (404, "no_such_conversation")
+        );
+        let (status, filed) = report(buyer, 2).await?;
+        assert_eq!(status, 200, "{filed}");
+        assert_eq!(report(buyer, 2).await?.1, filed);
+
+        // Staff who suspend see it as it was sent, and around it what is not taken back; each look is on record.
+        let reports = "/v1/staff/conversation-reports";
+        let staff = rig.staff_as("staff-1", "Operator")?;
+        let agent = rig.staff_as("agent-1", "DealAgent")?;
+        assert_eq!(rig.get(&agent, reports).await?.0, 403);
+        let (_, waiting) = rig.get(&staff, reports).await?;
+        assert_eq!(waiting["items"].as_array().map(Vec::len), Some(1), "{waiting}");
+        let one = format!("{reports}/{}", filed["report_id"].as_str().ok_or("no id")?);
+        let (_, case) = rig.get(&staff, &one).await?;
+        assert_eq!(case["report"], waiting["items"][0]);
+        assert_eq!(
+            (&case["report"]["number"], &case["report"]["reports_of_writer"]),
+            (&json!(2), &json!(1))
+        );
+        let shown: Vec<_> = case["messages"]
+            .as_array()
+            .ok_or("no messages")?
+            .iter()
+            .map(|one| (one["text"].clone(), one["mine"].clone(), one["unsent"].clone()))
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                (json!("합성 물음"), json!(true), json!(false)),
+                (json!("합성 미끼"), json!(false), json!(true)),
+                (json!("합성 뒤"), json!(false), json!(false)),
+                (json!(""), json!(false), json!(true)),
+            ]
+        );
+        assert_eq!(case["messages"][1]["photos"], json!([sent]));
+        let large = format!("{one}/photos/{photo_id}?size=large");
+        assert_eq!(rig.get(&staff, &large).await?.0, 200);
+        let looks: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM member.audit_event WHERE action = 'staff.conversation_report_read'",
+        )
+        .fetch_one(&rig.admin)
+        .await?;
+        assert_eq!(looks, 2);
+
+        // Thirty days after it was taken back it goes with its photos, but not while its report waits.
+        let eraser = login(&rig.admin, "foundation_member_erase").await?;
+        let keep = [
+            ("consent_record", 1095),
+            ("rejoin_check", 365),
+            ("ownership_document", 30),
+            ("access_record", 730),
+            ("dispute_record", 1095),
+        ]
+        .map(|(kind, days)| (kind.to_owned(), days));
+        let kept = || async {
+            erasure::end_past(&eraser, rig.papers.as_ref(), &keep).await?;
+            let numbers: Vec<i32> =
+                sqlx::query_scalar("SELECT number FROM member.conversation_message ORDER BY number")
+                    .fetch_all(&rig.admin)
+                    .await?;
+            TestResult::Ok((numbers, rig.papers.names(Area::Said).len()))
+        };
+        assert_eq!(kept().await?, (vec![1, 2, 3, 4], 2));
+        sqlx::query("UPDATE member.conversation_message SET unsent_at = unsent_at - interval '31 days'")
+            .execute(&rig.admin)
+            .await?;
+        assert_eq!(kept().await?, (vec![1, 2, 3], 2));
+        let decision = format!("{one}/decision");
+        let acted = || rig.post(&staff, &decision, json!({ "decision": "acted" }));
+        let (status, decided) = acted().await?;
+        assert_eq!((status, &decided["decision"]["decided_by"]), (200, &json!("staff-1")));
+        assert_eq!(code(&acted().await?), (409, "report_decided"));
+        assert_eq!(rig.get(&staff, reports).await?.1["items"], json!([]));
+        assert_eq!(kept().await?, (vec![1, 3], 0));
+        let (_, case) = rig.get(&staff, &one).await?;
+        assert_eq!(case["messages"].as_array().map(Vec::len), Some(2));
+        assert_eq!(code(&rig.get(&staff, &large).await?), (404, "no_such_photo"));
+
+        // The report itself, which holds no words, goes by its own days.
+        sqlx::query("UPDATE member.conversation_report_decision SET decided_at = now() - interval '1096 days'")
+            .execute(&rig.admin)
+            .await?;
+        kept().await?;
+        assert_eq!(code(&rig.get(&staff, &one).await?), (404, "no_such_report"));
         Ok(())
     })
     .await

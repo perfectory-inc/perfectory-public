@@ -1185,7 +1185,7 @@ pub async fn list(
                   WHERE o.request_id = r.request_id AND o.sent AND NOT o.by_member AND o.answer IS NOT NULL) AS answered_count, \
                 (SELECT count(*) FROM member.deal_lead t WHERE t.request_id = r.request_id) AS offices_told, \
                 (SELECT count(*) FROM member.conversation c JOIN member.conversation_message w USING (conversation_id) \
-                  WHERE c.request_id = r.request_id AND w.side = 'seeker' AND w.number > c.holder_read) AS unread_messages, \
+                  WHERE c.request_id = r.request_id AND w.side = 'seeker' AND w.unsent_at IS NULL AND w.number > c.holder_read) AS unread_messages, \
                 coalesce(m.suspended_until > now(), false) AS suspended, \
                 CASE WHEN r.status <> 'ended' THEN (SELECT a.why FROM member.deal_again a WHERE a.request_id = r.request_id) END \
                 AS must_agree_again, r.created_at, \

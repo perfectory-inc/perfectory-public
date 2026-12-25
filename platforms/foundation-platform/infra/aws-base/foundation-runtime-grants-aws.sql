@@ -134,6 +134,9 @@ GRANT UPDATE (name) ON TABLE member.alias TO foundation_member;
 -- The photos of a conversation, each said once to be of the message it was sent with.
 GRANT INSERT ON TABLE member.conversation_photo TO foundation_member;
 GRANT UPDATE (message_id, place) ON TABLE member.conversation_photo TO foundation_member;
+-- When who wrote a message took it back, a member's report of one they received, and staff's decision on it.
+GRANT UPDATE (unsent_at) ON TABLE member.conversation_message TO foundation_member;
+GRANT INSERT ON TABLE member.conversation_report, member.conversation_report_decision TO foundation_member;
 -- A synthetic member's mark (identity.synthetic_members), made with the member at its first look.
 GRANT INSERT ON TABLE member.synthetic_member TO foundation_member;
 REVOKE USAGE ON SCHEMA catalog FROM foundation_member;
@@ -169,10 +172,12 @@ GRANT SELECT, DELETE ON TABLE member.contact_version, member.interest_version, m
     member.membership_version, member.identity_verification, member.refused_attempt,
     member.claim, member.document, member.listing_document,
     member.member_suspension, member.gongzzang_import, member.deal_request, member.conversation_message, member.alias,
-    member.paper_statement, member.access_record, member.conversation_photo TO foundation_member_erase;
+    member.paper_statement, member.access_record, member.conversation_photo, member.conversation_report TO foundation_member_erase;
 GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase;
 -- Which messages staff wrote a member.
 GRANT SELECT ON TABLE member.conversation TO foundation_member_erase;
+-- Which reports of a message taken back wait for staff.
+GRANT SELECT ON TABLE member.conversation_report_decision TO foundation_member_erase;
 GRANT INSERT ON TABLE member.deal_request_step TO foundation_member_erase;
 -- It finds the papers nobody needs any more: when staff decided their claim, and which staff were to paint.
 GRANT SELECT ON TABLE member.claim_decision, member.document_reading TO foundation_member_erase;

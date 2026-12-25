@@ -79,7 +79,7 @@ pub(crate) struct PhotoQuery {
     /// 없으면 `small`.
     #[serde(default)]
     #[param(inline, required = false)]
-    size: PhotoSize,
+    pub(super) size: PhotoSize,
 }
 
 /// `large`, a picture we drew, as the small one.
@@ -231,21 +231,15 @@ async fn picture(
     let owner: Option<Uuid> = sqlx::query_scalar(
         "SELECT coalesce(p.member_id, c.seeker_member_id) \
          FROM member.conversation_photo p JOIN member.conversation c USING (conversation_id) \
-         WHERE p.photo_id = $1 AND p.conversation_id = $2 AND p.message_id IS NOT NULL",
+         JOIN member.conversation_message m ON m.message_id = p.message_id \
+         WHERE p.photo_id = $1 AND p.conversation_id = $2 AND m.unsent_at IS NULL",
     )
     .bind(photo_id)
     .bind(conversation_id)
     .fetch_optional(&mut *reads)
     .await?;
     drop(reads);
-    let owner = owner.ok_or(Reason::NoSuchPhoto)?;
-    let picture = state
-        .papers
-        .store
-        .get(Area::Said, owner, &size.name(photo_id))
-        .await
-        .map_err(Problem::unavailable)?
-        .ok_or(Reason::NoSuchPhoto)?;
+    let picture = file(state, owner, photo_id, size).await?;
     if let (Reader::Staff(staff), PhotoSize::Large) = (reader, size) {
         looked(
             &state.pool,
@@ -256,6 +250,24 @@ async fn picture(
         )
         .await?;
     }
+    Ok(picture)
+}
+
+/// The file of the photo `photo_id`, under `owner`, when there is one for who asks.
+pub(super) async fn file(
+    state: &AppState,
+    owner: Option<Uuid>,
+    photo_id: Uuid,
+    size: PhotoSize,
+) -> Answer<([(HeaderName, &'static str); 1], Vec<u8>)> {
+    let owner = owner.ok_or(Reason::NoSuchPhoto)?;
+    let picture = state
+        .papers
+        .store
+        .get(Area::Said, owner, &size.name(photo_id))
+        .await
+        .map_err(Problem::unavailable)?
+        .ok_or(Reason::NoSuchPhoto)?;
     Ok(([(CONTENT_TYPE, "image/jpeg")], picture))
 }
 

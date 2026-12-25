@@ -8,12 +8,14 @@ pub mod alias;
 pub mod brokerage;
 pub mod http;
 pub mod photo;
+pub mod report;
 pub mod staff;
 pub mod store;
 
 use std::collections::BTreeMap;
 
 use anyhow::Context as _;
+use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use futures_util::{stream, StreamExt as _, TryStreamExt as _};
 use serde::{Deserialize, Serialize};
@@ -165,8 +167,10 @@ pub struct LastMessage {
     /// 글. 사진만 보냈으면 비어 있다. 직원에게는 회원이 다시 동의해야 하거나 동의를 거둔 의뢰의 것이면 null.
     #[schema(required = true)]
     pub text: Option<String>,
-    /// 함께 보낸 사진의 수.
+    /// 함께 보낸 사진의 수. `text` 가 null 이면 0.
     pub photos: i64,
+    /// 보낸 사람이 지웠다. 화면은 "지운 글이에요"라고 적는다. `text` 는 비고 `photos` 는 0이다.
+    pub unsent: bool,
     /// 우리 쪽이 썼다.
     pub mine: bool,
     /// 쓴 때.
@@ -177,7 +181,7 @@ pub struct LastMessage {
 // No `Debug`: a person's words.
 #[derive(Serialize, ToSchema)]
 pub struct ConversationMessage {
-    /// 대화 안의 순번. 1부터이고, 지운 회원의 글이 있던 번호는 빈다.
+    /// 대화 안의 순번. 1부터이고, 지워진 회원의 글이나 지운 지 오래된 글이 있던 번호는 빈다.
     pub number: i32,
     /// 우리 쪽이 썼다.
     pub mine: bool,
@@ -188,6 +192,8 @@ pub struct ConversationMessage {
     pub text: String,
     /// 함께 보낸 사진, 보낸 차례대로.
     pub photos: Vec<photo::ConversationPhoto>,
+    /// 보낸 사람이 지웠다. 화면은 "지운 글이에요"라고 적는다. `text` 와 `photos` 는 비어 있다. 지운 지 30일이 지나면 그 순번이 빈다.
+    pub unsent: bool,
     /// 쓴 때.
     pub sent_at: DateTime<Utc>,
 }
@@ -210,6 +216,8 @@ pub struct ConversationMessages {
     pub messages: Vec<ConversationMessage>,
     /// 묻는 쪽(`after` 면 뒤, 아니면 앞)에 글이 더 있다.
     pub more: bool,
+    /// 이 대화에서 지금까지 지운 글의 순번 모두, 이 답에 없는 글의 것도. 화면은 이미 받아 둔 글도 이것을 보고 지운다.
+    pub unsent: Vec<i32>,
     /// 상대가 이 순번까지 읽었다.
     pub other_read: i32,
     /// 상태.
@@ -342,10 +350,15 @@ async fn all_shown(
                 changed_to: row.other_changed_to.map(|person| person.0),
             },
             last_message: row.last_id.zip(row.last_at).map(|(message_id, sent_at)| {
-                let text = words.remove(&message_id);
+                let text = if row.last_unsent {
+                    Some(String::new())
+                } else {
+                    words.remove(&message_id)
+                };
                 LastMessage {
                     photos: text.as_ref().map_or(0, |_| row.last_photos),
                     text,
+                    unsent: row.last_unsent,
                     mine: row.last_side == Some(row.side),
                     sent_at,
                 }
@@ -366,7 +379,7 @@ async fn all_told(
 ) -> anyhow::Result<Vec<ConversationMessage>> {
     let sealed = rows
         .iter()
-        .map(|row| (row.key_member_id, row.message_id, row.words.clone()))
+        .filter_map(|row| Some((row.key_member_id, row.message_id, row.words.clone()?)))
         .collect();
     let mut words = opened(vault, sealed).await?;
     rows.into_iter()
@@ -375,10 +388,16 @@ async fn all_told(
                 number: row.number,
                 mine: row.side == side,
                 author: row.author.map(|author| author.0),
-                text: words
-                    .remove(&row.message_id)
-                    .context("a message did not open")?,
+                // One with no words is shut to who reads.
+                text: if row.words.is_none() {
+                    String::new()
+                } else {
+                    words
+                        .remove(&row.message_id)
+                        .context("a message did not open")?
+                },
                 photos: row.photos.0,
+                unsent: row.unsent,
                 sent_at: row.recorded_at,
             })
         })
@@ -427,6 +446,7 @@ async fn read(
         Some(after) => store::messages_after(&mut reads, conversation_id, after, most + 1).await?,
         None => store::messages_before(&mut reads, conversation_id, query.before, most + 1).await?,
     };
+    let unsent = store::unsent(&mut reads, conversation_id).await?;
     // Opening asks S3 and KMS: no connection waits with it.
     drop(reads);
     let asked = usize::try_from(most).context("a page")?;
@@ -438,6 +458,7 @@ async fn read(
     let answer = ConversationMessages {
         messages: all_told(state.vault.as_ref(), row.side, rows).await?,
         more,
+        unsent,
         other_read: row.other_read,
         state: row.state,
         mine_to_open: row.mine_to_open,
@@ -550,6 +571,22 @@ async fn send(
     .await?;
     tx.commit().await?;
     as_written(state, conversation_id, row.side, number, (text, photo_ids)).await
+}
+
+/// Takes back the message `number` of `conversation_id`, which `writer` wrote within a day: neither side reads it again.
+async fn unsend(
+    state: &AppState,
+    writer: Reader<'_>,
+    (conversation_id, number): (Uuid, i32),
+) -> Answer<StatusCode> {
+    let mut tx = state.pool.begin().await?;
+    theirs(&mut tx, writer, conversation_id).await?;
+    match store::unsend(&mut tx, writer, conversation_id, number).await? {
+        None => return Err(Reason::NoSuchMessage.into()),
+        Some(false) => return Err(Reason::UnsendTooLate.into()),
+        Some(true) => tx.commit().await?,
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

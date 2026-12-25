@@ -34,19 +34,20 @@ ERASE_GRANTS = {
     "member.claim, member.document, member.listing_document, "
     "member.member_suspension, member.gongzzang_import, member.deal_request, "
     "member.conversation_message, member.alias, member.paper_statement, member.access_record, "
-    "member.conversation_photo "
+    "member.conversation_photo, member.conversation_report "
     "TO foundation_member_erase",
     "GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase",
     "GRANT INSERT ON TABLE member.deal_request_step TO foundation_member_erase",
     "GRANT SELECT ON TABLE member.conversation TO foundation_member_erase",
+    "GRANT SELECT ON TABLE member.conversation_report_decision TO foundation_member_erase",
     # Which of a member's papers are for a listing that closed, and when it did.
     "GRANT USAGE ON SCHEMA listing TO foundation_member, foundation_member_erase",
     "GRANT SELECT ON TABLE listing.listing_of TO foundation_member_erase",
 }
 # How a claim stands (each move is a row of claim_decision too), when a paper's file was stored, a reading's start and
 # finish, when a notification was read, how far the news of listings is told, and how a request for help buying and what
-# was sent for it stand (each move is a row of deal_request_step), how a conversation stands, and what a member is called
-# in one. All else is only added to.
+# was sent for it stand (each move is a row of deal_request_step), how a conversation stands, when a message was taken
+# back, and what a member is called in one. All else is only added to.
 MEMBER_REWRITES = {
     "GRANT UPDATE (read_to, read_at) ON TABLE member.listing_news TO foundation_member",
     "GRANT UPDATE (read_at) ON TABLE member.notification TO foundation_member",
@@ -62,6 +63,7 @@ MEMBER_REWRITES = {
     "blocked_by_holder, stirred_at) ON TABLE member.conversation TO foundation_member",
     "GRANT UPDATE (name) ON TABLE member.alias TO foundation_member",
     "GRANT UPDATE (message_id, place) ON TABLE member.conversation_photo TO foundation_member",
+    "GRANT UPDATE (unsent_at) ON TABLE member.conversation_message TO foundation_member",
 }
 IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing but that a
