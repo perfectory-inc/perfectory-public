@@ -109,8 +109,8 @@ const LISTING_ROUTES: &[(Method, &[Segment])] = &[
 /// The member service's terms: the browser asks `/api/member/<path>` and only these are relayed to
 /// `<api edge>/v1/<path>`: the published versions, and the drafts staff write and another staff member
 /// approves; and members' claims to an office or a business, their places in them and the documents they uploaded,
-/// which staff check and decide; customers' mail to the inquiry address, read alone; and members' requests for help buying,
-/// which the brokerage's agents take. The member
+/// which staff check and decide; customers' mail to the inquiry address, read alone; members' requests for help buying,
+/// which the brokerage's agents take; and what members write to the brokerage, which they answer. The member
 /// API checks the staff roles and the two-person rule; this list only narrows what a signed-in browser can ask for.
 const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
     (Method::GET, &[Literal("terms"), Literal("versions")]),
@@ -245,6 +245,26 @@ const MEMBER_ROUTES: &[(Method, &[Segment])] = &[
             Literal("deal-requests"),
             Uuid,
             OneOf(&["contact", "sends", "steps"]),
+        ],
+    ),
+    // What members write to the brokerage: the list, the messages of one, an answer, and that they were read.
+    (Method::GET, &[Literal("staff"), Literal("conversations")]),
+    (
+        Method::GET,
+        &[
+            Literal("staff"),
+            Literal("conversations"),
+            Uuid,
+            Literal("messages"),
+        ],
+    ),
+    (
+        Method::POST,
+        &[
+            Literal("staff"),
+            Literal("conversations"),
+            Uuid,
+            OneOf(&["messages", "read"]),
         ],
     ),
 ];
@@ -512,6 +532,16 @@ mod tests {
             !member_allowed(&Method::GET, &format!("{deal}/contact")),
             "a contact is opened, never fetched ahead"
         );
+        let talk = format!("staff/conversations/{member}");
+        assert!(member_allowed(&Method::GET, "staff/conversations"));
+        assert!(member_allowed(&Method::GET, &format!("{talk}/messages")));
+        for rest in ["messages", "read"] {
+            assert!(
+                member_allowed(&Method::POST, &format!("{talk}/{rest}")),
+                "{rest}"
+            );
+        }
+        assert!(!member_allowed(&Method::POST, &format!("{talk}/close")));
         assert!(
             !member_allowed(&Method::POST, "staff/members/not-a-uuid/memberships"),
             "a staff route takes a member id alone"

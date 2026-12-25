@@ -1,0 +1,364 @@
+//! The routes of a member's conversations.
+
+use anyhow::Context as _;
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+};
+use serde::{Deserialize, Serialize};
+use service_shell::{Caller, Json, Member, MemberEvenSuspended, Page, PageQuery, Path, Query};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use super::{
+    all_shown, as_written, read, sealed, send, shown, shut,
+    store::{self, Move},
+    theirs, words, write, Conversation, ConversationMessage, ConversationMessages, MessagesQuery,
+    NewMessage, ReadUpTo, Reader, Side, State as Standing, BEGUN_A_DAY,
+};
+use crate::{deal::http::key, refusal::Reason, staff::is_member, Answer, AppState};
+
+/// 새 대화.
+// No `Debug`: a person's words.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NewConversation {
+    /// 어느 매물에 관해.
+    pub listing_id: Uuid,
+    /// 첫 글.
+    #[schema(min_length = 1, max_length = 5000)]
+    pub text: String,
+}
+
+/// 시작한 대화와 쓴 글.
+// No `Debug`: a person's words.
+#[derive(Serialize, ToSchema)]
+pub struct StartedConversation {
+    /// 대화.
+    pub conversation_id: Uuid,
+    /// 쓴 글.
+    pub message: ConversationMessage,
+}
+
+/// 매물에 관해 글을 보낸다. 매물을 맡은 중개사무소나 직접 올린 사람에게 간다. 이미 나누던 대화가 있으면 거기에 쓴다.
+#[utoipa::path(
+    post,
+    path = "/v1/me/conversations",
+    operation_id = "startConversation",
+    params(("Idempotency-Key" = Uuid, Header, description = "화면이 글마다 만든 UUID. 같은 값으로 다시 보내면 처음 쓴 글이 온다.")),
+    request_body = NewConversation,
+    responses(
+        (status = 200, description = "보냈다.", body = StartedConversation),
+        (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
+        (status = 403, description = "중개사무소에 소속된 회원은 대화를 시작하지 않는다(`broker_begins_none`)."),
+        (status = 404, description = "지금 볼 수 있는 매물이 아니다(`no_such_listing`)."),
+        (status = 409, description = "나의 매물이거나(`own_listing`), 나누던 대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
+        (status = 422, description = "글이 비었거나 5000자가 넘는다(`message_invalid`)."),
+        (status = 429, description = "오늘 새로 시작할 수 있는 대화 200건을 다 썼다(`too_many_conversations`). 화면은 문의하기로 가는 길을 함께 보인다."),
+    )
+)]
+pub(crate) async fn start(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    headers: HeaderMap,
+    Json(new): Json<NewConversation>,
+) -> Answer<Json<StartedConversation>> {
+    let (member_id, listing_id) = (caller.member_id, new.listing_id);
+    let idempotency_key = key(&headers)?;
+    let text = words(&new.text)?;
+    // Sealing asks S3 and KMS, so it is done before the transaction.
+    let sealed = sealed(&state, member_id, text).await?;
+    let mut tx = state.pool.begin().await?;
+    // Their conversations of a day are counted one after another, and they may have left since the door let them in.
+    crate::erasure::lock(&mut tx, member_id).await?;
+    if !is_member(&mut tx, member_id).await? {
+        return Err(Reason::NoSuchMember.into());
+    }
+    let conversation_id = match store::begun(&mut tx, member_id, listing_id).await? {
+        Some(conversation_id) => conversation_id,
+        None => {
+            let contact = store::contact(&mut tx, member_id, listing_id)
+                .await?
+                .ok_or(Reason::NoSuchListing)?;
+            if contact.own {
+                return Err(Reason::OwnListing.into());
+            }
+            if contact.broker {
+                return Err(Reason::BrokerBeginsNone.into());
+            }
+            if store::begun_today(&mut tx, member_id).await? >= BEGUN_A_DAY {
+                return Err(Reason::TooManyConversations.into());
+            }
+            store::begin(&mut tx, member_id, listing_id, &contact).await?;
+            store::begun(&mut tx, member_id, listing_id)
+                .await?
+                .context("a conversation just begun is gone")?
+        }
+    };
+    let writer = Reader::Member(member_id);
+    let number = write(&mut tx, writer, conversation_id, &sealed, idempotency_key).await?;
+    tx.commit().await?;
+    Ok(Json(StartedConversation {
+        conversation_id,
+        message: as_written(&state, conversation_id, Side::Seeker, number, text).await?,
+    }))
+}
+
+/// 나의 대화들, 마지막 글이 새것부터. 사무소나 사업자에 소속되었으면 그곳의 대화도 나온다.
+#[utoipa::path(
+    get,
+    path = "/v1/me/conversations",
+    operation_id = "myConversations",
+    params(PageQuery),
+    responses((status = 200, description = "한 쪽.", body = Page<Conversation>))
+)]
+pub(crate) async fn mine(
+    State(state): State<AppState>,
+    caller: Caller<MemberEvenSuspended>,
+    Query(page): Query<PageQuery>,
+) -> Answer<Json<Page<Conversation>>> {
+    let after = page.after_as(place)?;
+    let mut reads = state.pool.acquire().await?;
+    let rows = store::of_member(&mut reads, caller.member_id, after, page.read()).await?;
+    drop(reads);
+    let rows = page.page(rows, at);
+    let reader = Reader::Member(caller.member_id);
+    Ok(Json(Page {
+        items: all_shown(state.vault.as_ref(), reader, rows.items).await?,
+        next_page_token: rows.next_page_token,
+    }))
+}
+
+/// Where a page of conversations ended.
+pub(super) fn at(row: &store::Row) -> String {
+    format!("{}.{}", row.place, row.conversation_id)
+}
+
+/// The same, read back.
+pub(super) fn place(token: &str) -> Option<(i64, Uuid)> {
+    let (place, conversation_id) = token.split_once('.')?;
+    Some((place.parse().ok()?, Uuid::try_parse(conversation_id).ok()?))
+}
+
+/// 대화 하나.
+#[utoipa::path(
+    get,
+    path = "/v1/me/conversations/{conversation_id}",
+    operation_id = "myConversation",
+    params(("conversation_id" = Uuid, Path, description = "대화.")),
+    responses(
+        (status = 200, description = "대화.", body = Conversation),
+        (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
+    )
+)]
+pub(crate) async fn my_one(
+    State(state): State<AppState>,
+    caller: Caller<MemberEvenSuspended>,
+    Path(conversation_id): Path<Uuid>,
+) -> Answer<Json<Conversation>> {
+    one(&state, caller.member_id, conversation_id).await
+}
+
+/// The conversation as `member_id` has it.
+async fn one(
+    state: &AppState,
+    member_id: Uuid,
+    conversation_id: Uuid,
+) -> Answer<Json<Conversation>> {
+    let reader = Reader::Member(member_id);
+    let mut reads = state.pool.acquire().await?;
+    let row = theirs(&mut reads, reader, conversation_id).await?;
+    drop(reads);
+    Ok(Json(shown(state.vault.as_ref(), reader, row).await?))
+}
+
+/// 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다.
+#[utoipa::path(
+    get,
+    path = "/v1/me/conversations/{conversation_id}/messages",
+    operation_id = "myConversationMessages",
+    params(("conversation_id" = Uuid, Path, description = "대화."), MessagesQuery),
+    responses(
+        (status = 200, description = "글들.", body = ConversationMessages),
+        (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
+    )
+)]
+pub(crate) async fn messages(
+    State(state): State<AppState>,
+    caller: Caller<MemberEvenSuspended>,
+    Path(conversation_id): Path<Uuid>,
+    Query(query): Query<MessagesQuery>,
+) -> Answer<Json<ConversationMessages>> {
+    let reader = Reader::Member(caller.member_id);
+    let (_, answer) = read(&state, reader, conversation_id, query).await?;
+    Ok(Json(answer))
+}
+
+/// 글을 쓴다.
+#[utoipa::path(
+    post,
+    path = "/v1/me/conversations/{conversation_id}/messages",
+    operation_id = "sendMessage",
+    params(
+        ("conversation_id" = Uuid, Path, description = "대화."),
+        ("Idempotency-Key" = Uuid, Header, description = "화면이 글마다 만든 UUID. 같은 값으로 다시 보내면 처음 쓴 글이 온다."),
+    ),
+    request_body = NewMessage,
+    responses(
+        (status = 200, description = "보낸 글.", body = ConversationMessage),
+        (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
+        (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
+        (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
+        (status = 422, description = "글이 비었거나 5000자가 넘는다(`message_invalid`)."),
+    )
+)]
+pub(crate) async fn say(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(conversation_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(new): Json<NewMessage>,
+) -> Answer<Json<ConversationMessage>> {
+    let writer = Reader::Member(caller.member_id);
+    Ok(Json(
+        send(&state, writer, conversation_id, key(&headers)?, &new.text).await?,
+    ))
+}
+
+/// 여기까지 읽었다. 이 대화의 알림도 읽은 것이 된다.
+#[utoipa::path(
+    post,
+    path = "/v1/me/conversations/{conversation_id}/read",
+    operation_id = "readConversation",
+    params(("conversation_id" = Uuid, Path, description = "대화.")),
+    request_body = ReadUpTo,
+    responses(
+        (status = 204, description = "읽었다고 적었다."),
+        (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
+    )
+)]
+pub(crate) async fn read_up_to(
+    State(state): State<AppState>,
+    caller: Caller<MemberEvenSuspended>,
+    Path(conversation_id): Path<Uuid>,
+    Json(ReadUpTo { number }): Json<ReadUpTo>,
+) -> Answer<StatusCode> {
+    mark(
+        &state,
+        Reader::Member(caller.member_id),
+        conversation_id,
+        number,
+    )
+    .await
+}
+
+/// Marks `conversation_id` read up to `number` by `reader`.
+pub(super) async fn mark(
+    state: &AppState,
+    reader: Reader<'_>,
+    conversation_id: Uuid,
+    number: i32,
+) -> Answer<StatusCode> {
+    let mut tx = state.pool.begin().await?;
+    let row = theirs(&mut tx, reader, conversation_id).await?;
+    store::read_up_to(&mut tx, &row, reader, number).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Does `what` to `conversation_id` for `member_id`'s side: the conversation after it.
+async fn alter(
+    state: &AppState,
+    member_id: Uuid,
+    conversation_id: Uuid,
+    what: Move,
+) -> Answer<Json<Conversation>> {
+    let mut tx = state.pool.begin().await?;
+    store::hold(&mut tx, conversation_id).await?;
+    let row = theirs(&mut tx, Reader::Member(member_id), conversation_id).await?;
+    if matches!(what, Move::Reopen) && row.state != Standing::Open && !row.mine_to_open {
+        if let Some(shut) = shut(row.state) {
+            return Err(shut.into());
+        }
+    }
+    store::alter(&mut tx, &row, what).await?;
+    tx.commit().await?;
+    one(state, member_id, conversation_id).await
+}
+
+/// 대화를 닫는다. 읽을 수는 있고, 다시 열 때까지 서로 글을 쓸 수 없다.
+#[utoipa::path(
+    post,
+    path = "/v1/me/conversations/{conversation_id}/close",
+    operation_id = "closeConversation",
+    params(("conversation_id" = Uuid, Path, description = "대화.")),
+    responses(
+        (status = 200, description = "닫힌 대화.", body = Conversation),
+        (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
+    )
+)]
+pub(crate) async fn close(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(conversation_id): Path<Uuid>,
+) -> Answer<Json<Conversation>> {
+    alter(&state, caller.member_id, conversation_id, Move::Close).await
+}
+
+/// 내가 닫았거나 오래 조용해서 닫힌 대화를 다시 연다.
+#[utoipa::path(
+    post,
+    path = "/v1/me/conversations/{conversation_id}/reopen",
+    operation_id = "reopenConversation",
+    params(("conversation_id" = Uuid, Path, description = "대화.")),
+    responses(
+        (status = 200, description = "다시 열린 대화.", body = Conversation),
+        (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
+        (status = 409, description = "상대가 닫았거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄다(`conversation_paused`)."),
+    )
+)]
+pub(crate) async fn reopen(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(conversation_id): Path<Uuid>,
+) -> Answer<Json<Conversation>> {
+    alter(&state, caller.member_id, conversation_id, Move::Reopen).await
+}
+
+/// 상대를 차단한다. 풀 때까지 서로 글을 쓸 수 없다.
+#[utoipa::path(
+    post,
+    path = "/v1/me/conversations/{conversation_id}/block",
+    operation_id = "blockConversation",
+    params(("conversation_id" = Uuid, Path, description = "대화.")),
+    responses(
+        (status = 200, description = "차단한 대화.", body = Conversation),
+        (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
+    )
+)]
+pub(crate) async fn block(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(conversation_id): Path<Uuid>,
+) -> Answer<Json<Conversation>> {
+    alter(&state, caller.member_id, conversation_id, Move::Block).await
+}
+
+/// 내가 한 차단을 푼다.
+#[utoipa::path(
+    post,
+    path = "/v1/me/conversations/{conversation_id}/unblock",
+    operation_id = "unblockConversation",
+    params(("conversation_id" = Uuid, Path, description = "대화.")),
+    responses(
+        (status = 200, description = "차단을 푼 대화. 상대도 차단했으면 차단된 채다.", body = Conversation),
+        (status = 404, description = "나의 대화가 아니다(`no_such_conversation`)."),
+    )
+)]
+pub(crate) async fn unblock(
+    State(state): State<AppState>,
+    caller: Caller<Member>,
+    Path(conversation_id): Path<Uuid>,
+) -> Answer<Json<Conversation>> {
+    alter(&state, caller.member_id, conversation_id, Move::Unblock).await
+}

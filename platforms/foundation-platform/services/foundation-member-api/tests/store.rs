@@ -670,7 +670,17 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
              INSERT INTO member.deal_request (request_id, member_id, version, purpose, conditions, status, notice_version, terms_id, idempotency_key)
              VALUES ('{0}', '{leaving}', 1, 'own_use', '{{}}', 'received', 1, 'third-party-1', '{0}');
              INSERT INTO member.deal_request_step (request_id, version, step_id, kind, actor) VALUES ('{0}', 1, '{0}', 'asked', 'member');
-             INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) VALUES ('{0}', '{0}', true, now());",
+             INSERT INTO member.deal_offer (request_id, listing_id, sent, sent_at) VALUES ('{0}', '{0}', true, now());
+             INSERT INTO member.alias (member_id, name) VALUES ('{leaving}', '합성 별명'), ('{staying}', '합성 별명');
+             INSERT INTO member.conversation (conversation_id, request_id, seeker_member_id, holder_organization_id, last_number)
+             VALUES ('{0}', '{0}', '{leaving}', '{business}', 2);
+             INSERT INTO member.conversation (conversation_id, listing_id, seeker_member_id, holder_member_id, last_number)
+             VALUES ('{leaving}', '{0}', '{leaving}', '{staying}', 2);
+             INSERT INTO member.conversation_message (conversation_id, number, message_id, side, member_id, staff_id, words, idempotency_key) VALUES
+                 ('{0}', 1, gen_random_uuid(), 'seeker', '{leaving}', NULL, 'sealed', '{0}'),
+                 ('{0}', 2, gen_random_uuid(), 'holder', NULL, 'agent-1', 'sealed', '{0}'),
+                 ('{leaving}', 1, gen_random_uuid(), 'seeker', '{leaving}', NULL, 'sealed', '{0}'),
+                 ('{leaving}', 2, gen_random_uuid(), 'holder', '{staying}', NULL, 'sealed', '{0}');",
             Uuid::now_v7()
         ))
         .execute(&pool)
@@ -728,7 +738,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "restored": false, "deleted": {
                     "notification": 2, "interest_version": 1, "listing_event": 0,
                     "listing_report_event": 0, "membership_version": 1, "refused_attempt": 1, "claim": 1,
-                    "listing_document": 1, "document": 1, "deal_request": 1, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
+                    "listing_document": 1, "document": 1, "conversation_message": 3, "alias": 1, "deal_request": 1, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
                     "gongzzang_import": 2, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
@@ -752,11 +762,16 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             "SELECT (SELECT count(*) FROM member.membership) + (SELECT count(*) FROM member.claim_decision)
                   + (SELECT count(*) FROM member.document_reading)
                   + (SELECT count(*) FROM member.deal_request_step) + (SELECT count(*) FROM member.deal_offer)
+                  + (SELECT count(*) FROM member.conversation WHERE request_id IS NOT NULL)
                   + (SELECT count(*) FROM member.interest WHERE member_id = $1)",
         )
         .bind(leaving)
         .fetch_one(&pool)
         .await?;
+        let said: Vec<(Uuid, i32)> = sqlx::query_as("SELECT member_id, number FROM member.conversation_message")
+            .fetch_all(&pool)
+            .await?;
+        assert_eq!(said, [(staying, 2)], "what the other side wrote stays theirs, and a request's conversation goes with it");
         assert_eq!(went_with, 0, "the interest and the place now, a claim's decisions, a paper's readings and a request's steps go with what they are of");
         let kept: Vec<(Uuid, String)> = sqlx::query_as(
             "SELECT member_id, encode(ci_hmac, 'hex') FROM member.left_identity",
@@ -953,6 +968,8 @@ async fn every_table_that_names_a_member_is_erased_or_kept_for_a_reason() -> Tes
             "membership",
             "interest",
             "consent_answer",
+            // What the other side wrote stays theirs, under a member who left.
+            "conversation",
             // And this with the verification it follows.
             "identity_record",
         ];

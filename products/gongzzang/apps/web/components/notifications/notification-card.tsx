@@ -14,6 +14,7 @@ import {
   EyeOff,
   Flag,
   ListChecks,
+  MessageCircle,
   type LucideIcon,
   TriangleAlert,
   XCircle,
@@ -94,6 +95,7 @@ const CARDS: Record<string, { words: string; Icon: LucideIcon }> = {
   deal_listing_sent: { words: "dealListingSent", Icon: Building2 },
   deal_answered: { words: "dealAnswered", Icon: ListChecks },
   deal_must_agree_again: { words: "dealMustAgreeAgain", Icon: TriangleAlert },
+  conversation_message: { words: "conversationMessage", Icon: MessageCircle },
 };
 
 function describeDecision(
@@ -128,6 +130,7 @@ function describeDecision(
     case "deal_listing_sent":
     case "deal_answered":
     case "deal_must_agree_again":
+    case "conversation_message":
       return t(`${CARDS[kind]?.words}.${detail.verified_by ?? "plain"}`);
     default:
       return undefined;

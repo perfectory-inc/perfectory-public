@@ -484,3 +484,33 @@ pub async fn marked(pool: &PgPool, member_id: Uuid, kind: &str) -> TestResult {
         .await?;
     Ok(())
 }
+
+/// `method` of `path` with `body` as `who`, naming the version it changes and its own key.
+pub async fn written(
+    rig: &Rig,
+    who: &str,
+    (method, path, version, key): (Method, &str, Option<&str>, Option<Uuid>),
+    body: &Value,
+) -> TestResult<(u16, Value)> {
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
+        .header(header::AUTHORIZATION, format!("Bearer {who}"))
+        .header(header::CONTENT_TYPE, "application/json");
+    if let Some(version) = version {
+        request = request.header(header::IF_MATCH, format!("\"{version}\""));
+    }
+    if let Some(key) = key {
+        request = request.header("idempotency-key", key.to_string());
+    }
+    let request = request.body(Body::from(body.to_string()))?;
+    let answer = rig.app.clone().oneshot(request).await?;
+    let status = answer.status().as_u16();
+    let body = to_bytes(answer.into_body(), 1 << 20).await?;
+    Ok((status, serde_json::from_slice(&body).unwrap_or(Value::Null)))
+}
+
+/// The status and the code of an answer.
+pub fn code(answer: &(u16, Value)) -> (u16, &str) {
+    (answer.0, answer.1["code"].as_str().unwrap_or_default())
+}

@@ -1,0 +1,181 @@
+//! The routes of the agents' conversations: every one the brokerage that takes requests holds, about a member's request
+//! or about a listing of its own.
+//!
+//! A `deal_staff` role reads and only a `deal_agents` role writes, as of the requests. Every answer that shows a person's
+//! words is on record.
+
+use axum::{
+    extract::State,
+    http::{HeaderMap, StatusCode},
+};
+use serde::Deserialize;
+use serde_json::json;
+use service_shell::{Caller, Json, Page, PageQuery, Path, Query, Staff};
+use utoipa::IntoParams;
+use uuid::Uuid;
+
+use super::{
+    all_shown,
+    http::{at, mark, place},
+    read, send,
+    store::{self, Listed},
+    Conversation, ConversationMessage, ConversationMessages, MessagesQuery, NewMessage, ReadUpTo,
+    Reader,
+};
+use crate::{deal::http::key, staff::looked, Answer, AppState};
+
+/// 어떤 대화들을 볼까.
+#[derive(Clone, Copy, Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct StaffConversationQuery {
+    /// 읽지 않은 글이 있는 것만.
+    #[serde(default)]
+    #[param(required = false)]
+    unread: bool,
+    /// 내가 맡은 의뢰의 것과, 매물의 대화면 내가 마지막으로 답한 것만.
+    #[serde(default)]
+    #[param(required = false)]
+    mine: bool,
+}
+
+/// 중개법인의 대화들, 마지막 글이 새것부터. 아직 아무도 쓰지 않은 것은 없다. 볼 때마다 감사 기록이 남는다.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/conversations",
+    operation_id = "staffConversations",
+    params(StaffConversationQuery, PageQuery),
+    responses((status = 200, description = "한 쪽.", body = Page<Conversation>))
+)]
+pub(crate) async fn list(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+    Query(StaffConversationQuery { unread, mine }): Query<StaffConversationQuery>,
+    Query(page): Query<PageQuery>,
+) -> Answer<Json<Page<Conversation>>> {
+    let after = page.after_as(place)?;
+    let listed = Listed { unread, mine };
+    let mut reads = state.pool.acquire().await?;
+    let rows =
+        store::of_brokerage(&mut reads, &caller.staff_id, listed, after, page.read()).await?;
+    drop(reads);
+    let rows = page.page(rows, at);
+    let items = all_shown(
+        state.vault.as_ref(),
+        Reader::Staff(&caller.staff_id),
+        rows.items,
+    )
+    .await?;
+    if !items.is_empty() {
+        let ids: Vec<Uuid> = items.iter().map(|item| item.conversation_id).collect();
+        looked(
+            &state.pool,
+            &caller.staff_id,
+            "staff.conversation_list",
+            "conversations",
+            &json!({ "conversation_ids": ids }),
+        )
+        .await?;
+    }
+    Ok(Json(Page {
+        items,
+        next_page_token: rows.next_page_token,
+    }))
+}
+
+/// 대화의 글들. 새 글은 `after` 로, 지난 글은 `before` 로 읽는다. 글이 실린 답마다 감사 기록이 남는다.
+#[utoipa::path(
+    get,
+    path = "/v1/staff/conversations/{conversation_id}/messages",
+    operation_id = "staffConversationMessages",
+    params(("conversation_id" = Uuid, Path, description = "대화."), MessagesQuery),
+    responses(
+        (status = 200, description = "글들.", body = ConversationMessages),
+        (status = 403, description = "회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`)."),
+        (status = 404, description = "중개법인의 대화가 아니다(`no_such_conversation`)."),
+    )
+)]
+pub(crate) async fn messages(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+    Path(conversation_id): Path<Uuid>,
+    Query(query): Query<MessagesQuery>,
+) -> Answer<Json<ConversationMessages>> {
+    let (row, answer) = read(
+        &state,
+        Reader::Staff(&caller.staff_id),
+        conversation_id,
+        query,
+    )
+    .await?;
+    // A look that finds nothing new shows no one's words.
+    if !answer.messages.is_empty() {
+        looked(
+            &state.pool,
+            &caller.staff_id,
+            "staff.conversation_read",
+            &conversation_id.to_string(),
+            &json!({ "member_id": row.seeker_member_id }),
+        )
+        .await?;
+    }
+    Ok(Json(answer))
+}
+
+/// 담당자가 답한다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/conversations/{conversation_id}/messages",
+    operation_id = "staffSendMessage",
+    params(
+        ("conversation_id" = Uuid, Path, description = "대화."),
+        ("Idempotency-Key" = Uuid, Header, description = "화면이 글마다 만든 UUID. 같은 값으로 다시 보내면 처음 쓴 글이 온다."),
+    ),
+    request_body = NewMessage,
+    responses(
+        (status = 200, description = "보낸 글.", body = ConversationMessage),
+        (status = 400, description = "`Idempotency-Key` 에 UUID 가 없다(`bad_idempotency_key`)."),
+        (status = 403, description = "회원이 아직 다시 동의하지 않았거나 동의를 거두었다(`consent_required`)."),
+        (status = 404, description = "중개법인의 대화가 아니다(`no_such_conversation`)."),
+        (status = 409, description = "대화가 닫혔거나(`conversation_closed`), 차단되었거나(`conversation_blocked`), 멈췄거나(`conversation_paused`), 같은 열쇠로 다른 글을 보냈다(`message_differs`)."),
+        (status = 422, description = "글이 비었거나 5000자가 넘는다(`message_invalid`)."),
+    )
+)]
+pub(crate) async fn say(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+    Path(conversation_id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(new): Json<NewMessage>,
+) -> Answer<Json<ConversationMessage>> {
+    let writer = Reader::Staff(&caller.staff_id);
+    Ok(Json(
+        send(&state, writer, conversation_id, key(&headers)?, &new.text).await?,
+    ))
+}
+
+/// 여기까지 읽었다.
+#[utoipa::path(
+    post,
+    path = "/v1/staff/conversations/{conversation_id}/read",
+    operation_id = "staffReadConversation",
+    params(("conversation_id" = Uuid, Path, description = "대화.")),
+    request_body = ReadUpTo,
+    responses(
+        (status = 204, description = "읽었다고 적었다."),
+        (status = 404, description = "중개법인의 대화가 아니다(`no_such_conversation`)."),
+    )
+)]
+pub(crate) async fn read_up_to(
+    State(state): State<AppState>,
+    caller: Caller<Staff>,
+    Path(conversation_id): Path<Uuid>,
+    Json(ReadUpTo { number }): Json<ReadUpTo>,
+) -> Answer<StatusCode> {
+    mark(
+        &state,
+        Reader::Staff(&caller.staff_id),
+        conversation_id,
+        number,
+    )
+    .await
+}

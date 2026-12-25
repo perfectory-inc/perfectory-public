@@ -12,7 +12,10 @@ use uuid::Uuid;
 
 use super::{Actor, Again, Card, Conditions, EndReason, HandledBy, Purpose, Said, Status, Words};
 pub(crate) use crate::erasure::lock;
-use crate::organization::{self, notice::BrokerageNotice};
+use crate::{
+    conversation,
+    organization::{self, notice::BrokerageNotice},
+};
 
 /// Today where the agents and the members are.
 const TODAY: &str = "(now() AT TIME ZONE 'Asia/Seoul')::date";
@@ -104,6 +107,8 @@ pub struct Row {
     pub again: Option<Again>,
     /// Whether its member took back a consent since, whatever they agreed to after.
     pub taken_back: bool,
+    /// Its member's conversation with the agents.
+    pub conversation_id: Uuid,
     /// The staff member whose it is.
     pub assigned_to: Option<String>,
     /// The day its agent means to be in touch.
@@ -152,15 +157,15 @@ impl Row {
 /// The columns of a [`Row`]. A member who left has none: their requests ended with them, and a restored store may not know.
 const ROW: &str = "SELECT r.request_id, r.number, r.member_id, r.version, said.version AS asked_version, r.purpose, r.conditions, \
      r.status, r.end_reason, n.fee_percent::float8 AS fee_percent, (SELECT a.why FROM member.deal_again a WHERE a.request_id = r.request_id) AS again, \
-     r.end_reason IS NOT DISTINCT FROM 'consent_withdrawn' OR EXISTS (SELECT FROM member.consent g \
-         JOIN member.consent_terms t USING (terms_id) WHERE g.member_id = r.member_id AND NOT g.given \
-         AND t.kind = 'third_party' AND g.recorded_at > r.created_at) AS taken_back, r.assigned_to, r.next_contact_on, \
+     EXISTS (SELECT FROM member.deal_taken_back b WHERE b.request_id = r.request_id) AS taken_back, r.assigned_to, r.next_contact_on, \
+     talk.conversation_id, \
      (SELECT count(*) FROM member.deal_offer o JOIN listing.offer f USING (listing_id) \
        WHERE o.request_id = r.request_id AND o.sent AND o.seen_at IS NULL AND r.status <> 'ended') AS new_listings, \
      coalesce(m.suspended_until > now(), false) AS suspended, r.created_at, r.ended_at, \
      said.step_id AS words_step_id, said.words \
      FROM member.deal_request r JOIN member.deal_notice n ON n.version = r.notice_version \
      JOIN member.member m ON m.member_id = r.member_id AND m.left_at IS NULL \
+     JOIN member.conversation talk ON talk.request_id = r.request_id \
      CROSS JOIN LATERAL (SELECT s.version, s.step_id, s.words FROM member.deal_request_step s \
          WHERE s.request_id = r.request_id AND s.kind IN ('asked', 'changed') ORDER BY s.version DESC LIMIT 1) said";
 
@@ -285,6 +290,7 @@ pub async fn ask(
     .bind(&asked.words.sealed)
     .execute(&mut *tx)
     .await?;
+    conversation::store::begin_for_request(tx, member_id, request_id).await?;
     if let Some(agent) = agent {
         assign(tx, member_id, &agent, Actor::System, None).await?;
     }
@@ -337,6 +343,7 @@ pub async fn agree(
         detail: json!({ "notice_version": agreed.0, "terms_id": agreed.1 }),
         ..Step::of("agreed", Actor::Member)
     };
+    conversation::store::hand_over(tx, request_id).await?;
     record(tx, request_id, &step).await
 }
 
@@ -760,6 +767,8 @@ pub struct StaffDealRow {
     pub sent_count: i64,
     /// 그 가운데 회원이 답한 수.
     pub answered_count: i64,
+    /// 회원이 쓴 글 가운데 담당자가 읽지 않은 수.
+    pub unread_messages: i64,
     /// 정지된 회원의 의뢰다. 매물을 새로 보낼 수 없다.
     pub suspended: bool,
     /// 회원이 다시 동의해야 이어지는 의뢰면 그 까닭.
@@ -803,6 +812,8 @@ pub async fn list(
                 (SELECT count(*) FROM member.deal_offer o WHERE o.request_id = r.request_id AND o.sent) AS sent_count, \
                 (SELECT count(*) FROM member.deal_offer o \
                   WHERE o.request_id = r.request_id AND o.sent AND o.answer IS NOT NULL) AS answered_count, \
+                (SELECT count(*) FROM member.conversation c JOIN member.conversation_message w USING (conversation_id) \
+                  WHERE c.request_id = r.request_id AND w.side = 'seeker' AND w.number > c.holder_read) AS unread_messages, \
                 coalesce(m.suspended_until > now(), false) AS suspended, \
                 CASE WHEN r.status <> 'ended' THEN (SELECT a.why FROM member.deal_again a WHERE a.request_id = r.request_id) END \
                 AS must_agree_again, r.created_at, \

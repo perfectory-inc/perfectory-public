@@ -76,6 +76,8 @@ pub struct StaffDealRequest {
     pub request_id: Uuid,
     /// 판. 일을 적을 때 `If-Match` 로 보낸다.
     pub version: i32,
+    /// 회원과의 대화(`GET /v1/staff/conversations/{conversation_id}/messages`).
+    pub conversation_id: Uuid,
     /// 의뢰한 회원의 id.
     pub member_id: Uuid,
     /// 정지된 회원이다. 매물을 새로 보낼 수 없다.
@@ -336,6 +338,7 @@ async fn whole(state: &AppState, staff: &str, request_id: Uuid) -> Answer<StaffD
         number: row.number,
         request_id,
         version: row.version,
+        conversation_id: row.conversation_id,
         member_id: row.member_id,
         suspended: row.suspended,
         must_agree_again: row.must_agree_again(),
