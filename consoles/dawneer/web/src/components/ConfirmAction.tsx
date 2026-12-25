@@ -13,10 +13,12 @@ interface Act {
   memoOptional?: boolean;
   /** The most letters the memo may have. */
   memoMax?: number;
+  /** Asks for a second, optional memo under the first, by this name. */
+  note?: string;
   danger?: boolean;
   /** Names the state staff decide on, such as its version. */
   seen?: string | number | undefined;
-  onConfirm: (memo: string) => Promise<unknown>;
+  onConfirm: (memo: string, note: string) => Promise<unknown>;
   /** What a failure means to staff; nothing when `children` say it. */
   refusal: (error: Error) => string | undefined;
   /** What else the act asks, above the memo. Each field says what it lacks in its own `check`. */
@@ -73,6 +75,7 @@ export function ActDialog({
   memoHelp,
   memoOptional = false,
   memoMax,
+  note,
   danger = false,
   seen,
   onConfirm,
@@ -87,11 +90,13 @@ export function ActDialog({
   }
   // Kept when the act fails or the dialog closes.
   const [written, setWritten] = useState("");
+  const [noted, setNoted] = useState("");
   const act = useMutation({
-    mutationFn: () => onConfirm(written.trim()),
+    mutationFn: () => onConfirm(written.trim(), noted.trim()),
     onSuccess: () => {
       onClose();
       setWritten("");
+      setNoted("");
     },
   });
   const { reset } = act;
@@ -143,6 +148,9 @@ export function ActDialog({
             value={written}
             onChange={setWritten}
           />
+        )}
+        {note && (
+          <MultilineTextField label={note} {...(memoMax ? { maxLength: memoMax } : {})} value={noted} onChange={setNoted} />
         )}
       </Stack>
     </ConfirmDialog>
