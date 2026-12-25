@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 
-import type { Conversation, ConversationMessage, DawneerClient } from "../api/client";
+import type { Conversation, ConversationMessage, DawneerClient, Visit } from "../api/client";
 import { type Outgoing, talkRefused } from "./talk";
 
 interface Held {
@@ -12,6 +12,7 @@ interface Held {
   earlier: boolean;
   otherRead: number;
   state: Conversation["state"];
+  visits: Visit[];
 }
 
 const NONE: ConversationMessage[] = [];
@@ -41,6 +42,7 @@ export function useTalk(client: DawneerClient, id: string, acts: boolean) {
         earlier: after ? (now?.earlier ?? false) : got.more,
         otherRead: got.other_read,
         state: got.state,
+        visits: got.visits,
       };
     },
     refetchInterval: 5_000,
