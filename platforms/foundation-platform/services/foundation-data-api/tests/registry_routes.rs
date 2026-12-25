@@ -343,7 +343,7 @@ async fn what_is_near_a_parcel_is_measured_when_asked() -> Outcome {
         "UPDATE place_versions SET current_code = '99998' || substr(current_code, 6) \
          WHERE place_id = 'p2' AND version_seq = 1;",
     )?;
-    // 499 m counts and 501 m does not, whichever way it lies.
+    // A metre inside a reach counts and a metre outside does not, whichever way it lies; at 3 km, two metres.
     write_facilities(
         &dir,
         &[
@@ -354,6 +354,12 @@ async fn what_is_near_a_parcel_is_measured_when_asked() -> Outcome {
             (from_p2(0.0, 501.0), 100),
             (from_p2(45.0, 501.0), 100),
             (from_p2(270.0, 501.0), 100),
+            (from_p2(45.0, 999.0), 1000),
+            (from_p2(270.0, 1001.0), 10_000),
+            (from_p2(0.0, 2998.0), 20_000),
+            (from_p2(45.0, 2998.0), 30_000),
+            (from_p2(45.0, 3002.0), 100_000),
+            (from_p2(270.0, 3002.0), 100_000),
         ],
     )?;
     let app = router(AppState::open(&settings_of(&dir, None))?);
@@ -370,8 +376,14 @@ async fn what_is_near_a_parcel_is_measured_when_asked() -> Outcome {
             {"kind": "university", "name": null, "detail": "대학교", "distance_m": 0}
         ])
     );
-    assert_eq!(near["store_count"], 15);
-    assert_eq!(near["store_reach_m"], 500);
+    assert_eq!(
+        near["stores"],
+        serde_json::json!([
+            {"reach_m": 500, "count": 15},
+            {"reach_m": 1000, "count": 1315},
+            {"reach_m": 3000, "count": 61_315}
+        ])
+    );
     let access = &near["highway_access_points"];
     assert_eq!(access["total"], 23);
     assert_eq!(access["records"].as_array().map(Vec::len), Some(20));
@@ -398,7 +410,7 @@ async fn a_point_three_metres_away_counts_nearly_the_same_stores() -> Outcome {
         write_facilities(&dir, &stores)?;
         let app = router(AppState::open(&settings_of(&dir, None))?);
         let (_, _, near) = get(&app, "/v1/places/p2/nearby").await?;
-        counted.push(near["store_count"].as_i64().ok_or("no count")?);
+        counted.push(near["stores"][0]["count"].as_i64().ok_or("no count")?);
     }
     assert_eq!(counted[0], 72 * 20);
     assert!((counted[1] - counted[0]).abs() <= 14, "{counted:?}");
@@ -414,7 +426,7 @@ async fn a_parcel_whose_point_is_not_known_does_not_say_nothing_is_near() -> Out
     assert_eq!(status, StatusCode::OK);
     assert_eq!(unknown["located"], false);
     assert_eq!(unknown["nearest"], serde_json::json!([]));
-    assert!(unknown["store_count"].is_null());
+    assert_eq!(unknown["stores"], serde_json::json!([]));
     assert_eq!(unknown["highway_access_points"]["total"], 23);
     for absent in ["none", "p3"] {
         let uri = format!("/v1/places/{absent}/nearby");
