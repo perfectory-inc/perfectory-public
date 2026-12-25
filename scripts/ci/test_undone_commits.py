@@ -70,6 +70,18 @@ class UndoneCommits(unittest.TestCase):
         self.git("commit", "-q", "-m", "refactor: one stack")
         self.assertEqual(self.verdict(), 0)
 
+    def test_moving_two_files_of_one_commit_is_fine_though_main_rewrote_the_first(self) -> None:
+        steps = {name: "".join(f"{name} step {n}\n" for n in range(25)) for name in ("alarm", "rig")}
+        self.commit("the start", download="once\n")
+        self.commit("feat: two rigs", **steps)
+        self.main = self.commit("refactor: the alarm anew",
+                                alarm="alarm step 0\n" + "".join(f"bell {n}\n" for n in range(25)))
+        self.git("update-ref", "refs/remotes/origin/main", self.main)
+        self.git("mv", "alarm.txt", "bell.txt")
+        self.git("mv", "rig.txt", "stack.txt")
+        self.git("commit", "-q", "-m", "refactor: new names")
+        self.assertEqual(self.verdict(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()
