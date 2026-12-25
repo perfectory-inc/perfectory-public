@@ -275,7 +275,8 @@ WHERE own.valid_to IS NOT NULL AND open.code <> own.code";
 ///
 /// The one reader of that form, beside [`place_ids_sql`]: every document, tile and API label asks
 /// it. It reads the bridge's current rows (its contract's newest row per key), not every version
-/// the bridge appended.
+/// the bridge appended, and ranks only the lines a closed one shares a code or a place with
+/// ([`beside_closed`]).
 ///
 /// # Errors
 /// Returns an error when `source` does not pin the bridge, its contract keeps no versions per key,
@@ -290,11 +291,30 @@ pub fn official_pnus_sql(
         source,
         BRIDGE_SOURCE,
         &["code", "place_id", "valid_to"],
-        "unit = 'parcel'",
+        &beside_closed(&source.current(BRIDGE_SOURCE.as_str())?),
     )?;
     Ok(OFFICIAL_PNUS_SQL
         .replace("@lines@", &lines)
         .replace("@within@", within))
+}
+
+/// The predicate of the parcel lines of `bridge` [`OFFICIAL_PNUS_SQL`] can answer from: those whose code or whose
+/// place any version closes a line of.
+///
+/// A code it relabels has a closed line, and so has the place that line names; the bridge's key holds
+/// both columns, so a line's versions pass together and the newest one stays the newest. Nearly every
+/// code never moved, and ranking those too sorted the whole bridge.
+fn beside_closed(bridge: &str) -> String {
+    let closed = |column: &str| {
+        format!(
+            "{column} IN (SELECT {column} FROM {bridge} WHERE unit = 'parcel' AND valid_to IS NOT NULL)"
+        )
+    };
+    format!(
+        "unit = 'parcel' AND ({} OR {})",
+        closed("code"),
+        closed("place_id")
+    )
 }
 
 /// Refuses a bridge at `source` that holds no parcel line: a table made again before its first
@@ -321,6 +341,48 @@ pub fn ensure_bridge_held(connection: &Connection, source: &Source<'_>) -> anyho
 #[cfg(test)]
 mod place_unit_tests {
     use super::*;
+
+    /// The lines beside a closed one give the answer every line gives: a moved code, one that moved twice, one closed
+    /// by a later version, one opened again, a merge and a split.
+    #[test]
+    fn the_lines_beside_a_closed_one_answer_for_the_whole_bridge() -> anyhow::Result<()> {
+        let connection = Connection::open_in_memory()?;
+        connection.execute_batch(
+            "CREATE TABLE lines (place_id VARCHAR, code VARCHAR, valid_from VARCHAR, valid_to VARCHAR, version INT); \
+             INSERT INTO lines VALUES \
+               ('stays', 'a', '1', NULL, 1), \
+               ('moved', 'b1', '1', '2', 1), ('moved', 'b2', '2', NULL, 1), \
+               ('twice', 'c1', '1', '2', 1), ('twice', 'c2', '2', '3', 1), ('twice', 'c3', '3', NULL, 1), \
+               ('later', 'd1', '1', NULL, 1), ('later', 'd1', '1', '2', 2), ('later', 'd2', '2', NULL, 2), \
+               ('again', 'e1', '1', '2', 1), ('again', 'e1', '1', NULL, 2), ('again', 'e2', '2', NULL, 1), \
+               ('merged', 'f1', '1', '2', 1), \
+               ('split', 'g1', '1', '2', 1), ('split', 'g2', '2', NULL, 1), ('split', 'g3', '2', NULL, 1), \
+               ('taken', 'h1', '1', '2', 1), ('taken', 'h2', '2', NULL, 1), ('taker', 'h1', '2', NULL, 1);",
+        )?;
+        connection.execute_batch("CREATE VIEW bridge AS SELECT 'parcel' AS unit, * FROM lines;")?;
+        let answers = |within: &str| -> anyhow::Result<Vec<(String, String)>> {
+            let current = format!(
+                "SELECT * EXCLUDE (newest) FROM (SELECT *, row_number() OVER (PARTITION BY place_id, code, valid_from \
+                 ORDER BY version DESC) AS newest FROM bridge WHERE {within}) WHERE newest = 1"
+            );
+            let sql = OFFICIAL_PNUS_SQL
+                .replace("@lines@", &current)
+                .replace("@within@", "TRUE");
+            let mut statement = connection.prepare(&format!("{sql} ORDER BY 1"))?;
+            let rows = statement
+                .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                .collect::<Result<_, _>>()?;
+            Ok(rows)
+        };
+        let whole = answers("unit = 'parcel'")?;
+        assert_eq!(answers(&beside_closed("bridge"))?, whole);
+        let moved = [("b1", "b2"), ("c1", "c3"), ("c2", "c3"), ("d1", "d2")];
+        assert_eq!(
+            whole,
+            moved.map(|(old, new)| (old.to_owned(), new.to_owned()))
+        );
+        Ok(())
+    }
 
     /// A place keeps the unit of the code it was born under after its code moves to another dong,
     /// each row knows when its own code closed, and both move the row's digest.
