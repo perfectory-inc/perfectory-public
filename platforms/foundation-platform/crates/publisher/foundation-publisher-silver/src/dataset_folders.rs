@@ -406,6 +406,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/silver/onbid-item-list/removed_when.sql"),
             ),
             (
+                "parcel.sql",
+                include_str!("../../../../datasets/silver/onbid-item-list/parcel.sql"),
+            ),
+            (
                 "datasets/functions/onbid_answer.sql",
                 include_str!("../../../../datasets/functions/onbid_answer.sql"),
             ),
@@ -830,6 +834,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/silver/court-auction-item/removed_when.sql"),
             ),
             (
+                "parcel.sql",
+                include_str!("../../../../datasets/silver/court-auction-item/parcel.sql"),
+            ),
+            (
                 "datasets/functions/court_search.sql",
                 include_str!("../../../../datasets/functions/court_search.sql"),
             ),
@@ -848,6 +856,10 @@ static FOLDERS: [Folder; 46] = [
             (
                 "datasets/functions/court_lot_pnu.sql",
                 include_str!("../../../../datasets/functions/court_lot_pnu.sql"),
+            ),
+            (
+                "datasets/functions/court_addresses.sql",
+                include_str!("../../../../datasets/functions/court_addresses.sql"),
             ),
             (
                 "datasets/sources/courtauction-go-kr/courtauction-go-kr.contract.json",
@@ -1060,6 +1072,10 @@ static FOLDERS: [Folder; 46] = [
                 include_str!("../../../../datasets/silver/court-auction-sale-result/rows.sql"),
             ),
             (
+                "parcel.sql",
+                include_str!("../../../../datasets/silver/court-auction-sale-result/parcel.sql"),
+            ),
+            (
                 "datasets/functions/court_search.sql",
                 include_str!("../../../../datasets/functions/court_search.sql"),
             ),
@@ -1074,6 +1090,10 @@ static FOLDERS: [Folder; 46] = [
             (
                 "datasets/functions/court_decimal.sql",
                 include_str!("../../../../datasets/functions/court_decimal.sql"),
+            ),
+            (
+                "datasets/functions/court_addresses.sql",
+                include_str!("../../../../datasets/functions/court_addresses.sql"),
             ),
         ],
     ),

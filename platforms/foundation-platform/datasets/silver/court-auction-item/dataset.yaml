@@ -14,8 +14,7 @@ functions:
   court_whole: datasets/functions/court_whole.sql
   court_decimal: datasets/functions/court_decimal.sql
   court_lot_pnu: datasets/functions/court_lot_pnu.sql
+  court_addresses: datasets/functions/court_addresses.sql
 sql: rows.sql
 removed_when: removed_when.sql
-parcel:
-  code: source_code_pnu_raw
-  addresses: [jibun_address, road_address]
+parcel: parcel.sql

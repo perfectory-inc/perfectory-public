@@ -6,12 +6,13 @@
 //! table contract's to say ([`crate::silver_changes`]). Whether an object is the whole of its list, so that a key it does
 //! not hold has left the source, is the folder's to say (`removed_when`).
 //!
-//! A row's parcel is not the SQL's to find: the folder names the columns that tell of it (`parcel`), and the rows go
-//! through the one place-identity resolver before they take the table's columns. The resolver holds the parcels asked
-//! about alone, so a load asks for all of its objects first ([`ObjectDataset::ask`]). Nor is a person's name in a text
-//! its to mask: the columns that may hold one are masked in every folder's rows ([`crate::personal_names`]).
+//! A row's parcel is not the SQL's to find: a second statement (`parcel`) tells the code and the addresses of each row
+//! from the table's own columns, so a row the table holds is asked about as one just read is, and the rows go through the
+//! one place-identity resolver. The resolver holds the parcels asked about alone, so a load asks for all of its objects
+//! first ([`ObjectDataset::ask`]). Nor is a person's name in a text its to mask: the columns that may hold one are masked
+//! in every folder's rows ([`crate::personal_names`]).
 
-use std::path::Path;
+use std::{collections::BTreeSet, path::Path};
 
 use anyhow::{ensure, Context};
 use chrono::{DateTime, Utc};
@@ -21,7 +22,7 @@ use lakehouse_domain::{LakehouseRowVersions, LakehouseTableContract};
 use crate::{
     dataset_stage::{
         contract, contract_literals, contract_rows, folder_file, functions_of, is_free, reads_only,
-        Definition, ParcelDefinition, Split,
+        Definition, Split,
     },
     dataset_whole::returned,
     duckdb_parquet_stage::{duckdb_type, sql_path, DuckDbParquetStage, PYTHON_VALUES_SQL},
@@ -45,6 +46,13 @@ const SOURCE_LINE_NUMBER: &str = "source_line_number";
 const PARCEL_COLUMNS: [&str; 3] = ["pnu", "pnu_basis", "pnu_unresolved_reason"];
 /// Those it fills of a table that has them: how many parcels a row's code or address names, and the 법정동 it names.
 const MORE_PARCEL_COLUMNS: [&str; 2] = ["pnu_candidate_count", "legal_dong_code"];
+
+/// The name the `parcel` statement reads the rows by: the table's columns, those the resolver fills NULL.
+const PARCEL_ROWS: &str = "rows";
+/// What it returns beside the key: the addresses, the first asked first.
+const ADDRESSES: &str = "addresses";
+/// And the PNU the source gives, which goes first. The SQL of a source that gives none returns no such column.
+const CODE: &str = "code";
 
 /// A landed object: where it is, and what the rows read from it are stamped with.
 #[derive(Clone, Copy, Debug)]
@@ -91,8 +99,8 @@ pub struct ObjectDataset {
     sql: &'static str,
     /// The statement that says the object is the whole list; `None`: no object of the source is.
     removed_when: Option<&'static str>,
-    /// What the SQL returns of a row's parcel; `None`: the table's rows are placed on none.
-    parcel: Option<ParcelDefinition>,
+    /// The statement that tells what each row's parcel is found by; `None`: the table's rows are placed on none.
+    parcel: Option<&'static str>,
 }
 
 /// The day in Korea the newest row of `relation`, a table read from Bronze objects, was collected.
@@ -165,9 +173,10 @@ impl ObjectDataset {
             removed_when.is_none() || removal_column(contract).is_some(),
             "{table} keeps no removal markers: its contract names no removal_column"
         );
-        if let Some(parcel) = &parcel {
-            named_parcel(contract, parcel)?;
-        }
+        ensure!(
+            parcel.is_none() || PARCEL_COLUMNS.iter().all(|name| has(contract, name)),
+            "{table} is placed on no parcel: its contract lacks one of {PARCEL_COLUMNS:?}"
+        );
         let mut reads = reads.into_iter();
         let (Some((lines, read)), None) = (reads.next(), reads.next()) else {
             anyhow::bail!("{table} reads the lines of one Bronze source");
@@ -189,11 +198,16 @@ impl ObjectDataset {
         let literals = contract_literals(contracts, |name| name == lines, &file)?;
         let sql = file(&sql)?;
         let removed_when = removed_when.map(|name| file(&name)).transpose()?;
+        let parcel = parcel.map(|name| file(&name)).transpose()?;
         let given = std::iter::once(lines.as_str())
             .chain(literals.keys().map(String::as_str))
             .collect();
         for sql in std::iter::once(sql).chain(removed_when) {
             reads_only(sql, &given).with_context(|| format!("the SQL of {table}"))?;
+        }
+        if let Some(sql) = parcel {
+            reads_only(sql, &BTreeSet::from([PARCEL_ROWS]))
+                .with_context(|| format!("the parcel SQL of {table}"))?;
         }
         Ok(Self {
             contract,
@@ -203,7 +217,7 @@ impl ObjectDataset {
                 &functions,
                 &literals,
                 &given,
-                std::iter::once(sql).chain(removed_when),
+                std::iter::once(sql).chain(removed_when).chain(parcel),
                 &file,
                 &readers(),
             )?,
@@ -256,32 +270,15 @@ impl ObjectDataset {
         object: &LandedObject<'_>,
     ) -> anyhow::Result<ObjectRows> {
         let connection = stage.connection();
-        let LandedObject {
-            object_key,
-            source_snapshot_id,
-            ingested_at,
-            ..
-        } = *object;
-        ensure!(
-            !object_key.contains('\'') && is_plain(source_snapshot_id),
-            "{object_key:?} of the run {source_snapshot_id:?} cannot stamp a row"
-        );
-        let given = self.document(stage, object)?;
-        if let Some(parcel) = &self.parcel {
-            placed(stage, parcel).with_context(|| {
-                format!(
-                    "the parcels of {} over {object_key}",
-                    self.contract.table_name
-                )
-            })?;
-        }
-        let columns = self.columns(object_key, source_snapshot_id, ingested_at.timestamp())?;
-        connection
-            .execute_batch(&format!(
-                "CREATE OR REPLACE TEMP TABLE {ROWS} AS SELECT {columns} FROM document; DROP TABLE document;"
-            ))
-            .with_context(|| format!("the columns of {}", self.contract.table_name))?;
-        name_mask()?.mask_rows(stage, self.contract, ROWS)?;
+        let object_key = object.object_key;
+        let given = self.shaped(stage, object)?;
+        let (rows, lines_with_rows) = self.checked(connection, object_key)?;
+        self.placed(stage).with_context(|| {
+            format!(
+                "the parcels of {} over {object_key}",
+                self.contract.table_name
+            )
+        })?;
         let whole = self.removed_when.map_or_else(
             || "false".to_owned(),
             |sql| format!("(SELECT coalesce(bool_and(whole), false) FROM (\n{sql}\n))"),
@@ -301,7 +298,6 @@ impl ObjectDataset {
                     self.contract.table_name
                 )
             })?;
-        let (rows, lines_with_rows) = self.checked(connection, object_key)?;
         Ok(ObjectRows {
             lines: u64::try_from(lines)?,
             lines_with_rows,
@@ -310,12 +306,23 @@ impl ObjectDataset {
         })
     }
 
-    /// Leaves `document`, what the SQL returns over the lines of `object`, and returns the `WITH` entries it reads them by.
-    fn document(
+    /// Leaves [`ROWS`], the rows of `object` in the table's columns but for their parcels, and returns the `WITH` entries
+    /// the folder's SQL reads its lines by.
+    fn shaped(
         &self,
         stage: &DuckDbParquetStage,
         object: &LandedObject<'_>,
     ) -> anyhow::Result<String> {
+        let LandedObject {
+            object_key,
+            source_snapshot_id,
+            ingested_at,
+            ..
+        } = *object;
+        ensure!(
+            !object_key.contains('\'') && is_plain(source_snapshot_id),
+            "{object_key:?} of the run {source_snapshot_id:?} cannot stamp a row"
+        );
         let connection = stage.connection();
         connection
             .execute_batch(&readers())
@@ -355,6 +362,13 @@ impl ObjectDataset {
                 )
             })?;
         self.owns(&returned(connection)?)?;
+        let columns = self.columns(object_key, source_snapshot_id, ingested_at.timestamp())?;
+        connection
+            .execute_batch(&format!(
+                "CREATE OR REPLACE TEMP TABLE {ROWS} AS SELECT {columns} FROM document; DROP TABLE document;"
+            ))
+            .with_context(|| format!("the columns of {}", self.contract.table_name))?;
+        name_mask()?.mask_rows(stage, self.contract, ROWS)?;
         Ok(given)
     }
 
@@ -374,17 +388,21 @@ impl ObjectDataset {
             "CREATE OR REPLACE TEMP TABLE object_tells (pnu VARCHAR, address VARCHAR);",
         )?;
         for (folder, object) in objects {
-            let Some(parcel) = &folder.parcel else {
+            if !folder.names_a_parcel() {
                 continue;
-            };
-            folder.document(stage, object)?;
-            let code = parcel.code.as_deref().unwrap_or("NULL");
-            for address in &parcel.addresses {
-                connection.execute_batch(&format!(
-                    "INSERT INTO object_tells SELECT DISTINCT CAST({code} AS VARCHAR), coalesce({address}, '') FROM document;"
-                ))?;
             }
-            connection.execute_batch("DROP TABLE document;")?;
+            folder.shaped(stage, object)?;
+            folder.checked(connection, object.object_key)?;
+            let code = if folder.told(connection)? {
+                CODE
+            } else {
+                "NULL"
+            };
+            connection.execute_batch(&format!(
+                "INSERT INTO object_tells \
+                 SELECT DISTINCT CAST({code} AS VARCHAR), coalesce(unnest({ADDRESSES}), '') FROM document; \
+                 DROP TABLE document; DROP TABLE {ROWS};"
+            ))?;
         }
         connection.execute_batch(
             "CREATE OR REPLACE TEMP TABLE place_rows AS SELECT row_number() OVER () AS _row, pnu, address FROM object_tells; \
@@ -393,22 +411,110 @@ impl ObjectDataset {
         place_identity_stage::offers(stage)
     }
 
-    /// Whether the SQL gives the table's column `name`, or the resolver does.
-    fn of_sql(&self, name: &str) -> bool {
-        name == SOURCE_LINE_NUMBER || !is_load_column(self.contract, name)
+    /// Leaves `document`: of each of [`ROWS`], its key, its `addresses` and the `code` of a source that gives one; whether
+    /// it does.
+    fn told(&self, connection: &Connection) -> anyhow::Result<bool> {
+        let sql = self.parcel.context("the rows are placed on no parcel")?;
+        connection.execute_batch(&format!(
+            "CREATE OR REPLACE TEMP TABLE document AS WITH {PARCEL_ROWS} AS (FROM {ROWS}) \
+             SELECT * REPLACE (CASE WHEN len({ADDRESSES}) > 0 THEN CAST({ADDRESSES} AS VARCHAR[]) ELSE [''] END AS {ADDRESSES}) \
+             FROM (\n{sql}\n);"
+        ))?;
+        let returned = returned(connection)?.into_iter().collect::<BTreeSet<_>>();
+        let coded = returned.contains(CODE);
+        let mut wanted = self.key.iter().cloned().collect::<BTreeSet<_>>();
+        wanted.insert(ADDRESSES.to_owned());
+        wanted.extend(coded.then(|| CODE.to_owned()));
+        ensure!(
+            returned == wanted,
+            "the parcel SQL returns {returned:?}: it tells of each key its {ADDRESSES}, and its {CODE} if the source gives one"
+        );
+        let key = self.key.join(", ");
+        let (rows, told, keys, held): (i64, i64, i64, i64) = connection.query_row(
+            &format!(
+                "SELECT (SELECT count(*) FROM {ROWS}), (SELECT count(*) FROM document), \
+                        (SELECT count(DISTINCT ({key})) FROM document), \
+                        (SELECT count(*) FROM {ROWS} SEMI JOIN document USING ({key}))"
+            ),
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
+        ensure!(
+            told == rows && keys == rows && held == rows,
+            "the parcel SQL tells {told} times of {keys} keys, {held} of them those of the {rows} rows"
+        );
+        Ok(coded)
     }
 
-    /// The columns the SQL `returned` are the table's, but what a load writes and the resolver fills, or tell of a row's
-    /// parcel.
+    /// Puts [`ROWS`], each with a key of its own, on their parcels.
+    fn placed(&self, stage: &DuckDbParquetStage) -> anyhow::Result<()> {
+        if !self.names_a_parcel() {
+            return Ok(());
+        }
+        let connection = stage.connection();
+        let coded = self.told(connection)?;
+        let width: i64 = connection.query_row(
+            &format!("SELECT coalesce(max(len({ADDRESSES})), 1) FROM document"),
+            [],
+            |row| row.get(0),
+        )?;
+        connection.execute_batch(
+            "CREATE OR REPLACE TEMP TABLE object_unplaced AS SELECT row_number() OVER () AS _row, * FROM document; \
+             DROP TABLE document;",
+        )?;
+        place_identity_stage::offer_addresses(
+            stage,
+            "object_unplaced",
+            coded.then_some(CODE),
+            &(1..=width)
+                .map(|at| format!("{ADDRESSES}[{at}]"))
+                .collect::<Vec<_>>(),
+        )?;
+        place_identity_stage::place_offered(stage)?;
+        // Of a source that gives no code the address alone says why a row has no parcel.
+        let (found, reason) = if coded {
+            ("place_result", "pnu_unresolved_reason")
+        } else {
+            ("place_address_result", "reason")
+        };
+        let filled = PARCEL_COLUMNS
+            .iter()
+            .chain(&MORE_PARCEL_COLUMNS)
+            .filter(|name| has(self.contract, name))
+            .map(|name| format!("{name} = p.{name}"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let same = self
+            .key
+            .iter()
+            .map(|name| format!("{ROWS}.{name} = p.{name}"))
+            .collect::<Vec<_>>()
+            .join(" AND ");
+        connection.execute_batch(&format!(
+            "UPDATE {ROWS} SET {filled} FROM ( \
+               SELECT d.*, p.pnu, p.pnu_basis, p.{reason} AS pnu_unresolved_reason, \
+                      CASE WHEN c.pnu IS NOT NULL THEN 1 ELSE a.candidate_count END AS pnu_candidate_count, \
+                      CASE WHEN c.pnu IS NOT NULL THEN left(c.pnu, 10) ELSE o.jibun_code END AS legal_dong_code \
+               FROM object_unplaced d JOIN {found} p USING (_row) JOIN place_code_result c USING (_row) \
+                    JOIN place_offers o USING (_row) LEFT JOIN place_address_result a USING (_row) \
+             ) p WHERE {same}; \
+             DROP TABLE object_unplaced;"
+        ))?;
+        Ok(())
+    }
+
+    /// Whether the SQL gives the table's column `name`: a load writes some, and the resolver fills those of a parcel.
+    fn of_sql(&self, name: &str) -> bool {
+        name == SOURCE_LINE_NUMBER
+            || !(is_load_column(self.contract, name)
+                || (self.names_a_parcel() && is_parcel_column(name)))
+    }
+
+    /// The columns the SQL `returned` are the table's, and its to give.
     fn owns(&self, returned: &[String]) -> anyhow::Result<()> {
         for column in returned {
-            let own = has(self.contract, column);
             ensure!(
-                match &self.parcel {
-                    Some(_) if is_parcel_column(column) => false,
-                    Some(parcel) if telling(parcel).any(|named| named == column) => true,
-                    _ => own && self.of_sql(column),
-                },
+                has(self.contract, column) && self.of_sql(column),
                 "the SQL of {} returns {column}, which is not its to return",
                 self.contract.table_name
             );
@@ -430,7 +536,7 @@ impl ObjectDataset {
                 "source_snapshot_id" => format!("'{source_snapshot_id}'"),
                 "ingested_at_utc" => format!("to_timestamp({ingested_at})"),
                 name if self.of_sql(name) => name.to_owned(),
-                // The removal column: a row read from an object is none.
+                // The removal column, for a row read from an object is none, and those of its parcel, not found yet.
                 _ => "NULL".to_owned(),
             };
             let kind = duckdb_type(column.logical_type)
@@ -502,63 +608,6 @@ fn has(contract: &LakehouseTableContract, name: &str) -> bool {
 
 fn is_parcel_column(name: &str) -> bool {
     PARCEL_COLUMNS.contains(&name) || MORE_PARCEL_COLUMNS.contains(&name)
-}
-
-/// The columns `parcel` names, the code first.
-fn telling(parcel: &ParcelDefinition) -> impl Iterator<Item = &String> {
-    parcel.code.iter().chain(&parcel.addresses)
-}
-
-/// Refuses a `parcel` of a table without the columns the resolver fills, or one that names those or no address.
-fn named_parcel(
-    contract: &LakehouseTableContract,
-    parcel: &ParcelDefinition,
-) -> anyhow::Result<()> {
-    let table = contract.table_name;
-    ensure!(
-        PARCEL_COLUMNS.iter().all(|name| has(contract, name)),
-        "{table} is placed on no parcel: its contract lacks one of {PARCEL_COLUMNS:?}"
-    );
-    ensure!(
-        !parcel.addresses.is_empty()
-            && telling(parcel).all(|name| is_plain(name)
-                && !is_parcel_column(name)
-                && !is_load_column(contract, name)),
-        "{table} names the columns of its SQL a row's parcel is found by: {parcel:?}"
-    );
-    Ok(())
-}
-
-/// Puts the rows of `document` on their parcels: [`PARCEL_COLUMNS`] and [`MORE_PARCEL_COLUMNS`] beside what the SQL
-/// returned.
-fn placed(stage: &DuckDbParquetStage, parcel: &ParcelDefinition) -> anyhow::Result<()> {
-    let connection = stage.connection();
-    connection.execute_batch(
-        "CREATE OR REPLACE TEMP TABLE object_unplaced AS SELECT row_number() OVER () AS _row, * FROM document;",
-    )?;
-    place_identity_stage::offer_addresses(
-        stage,
-        "object_unplaced",
-        parcel.code.as_deref(),
-        &parcel.addresses,
-    )?;
-    place_identity_stage::place_offered(stage)?;
-    // Of a source that gives no code the address alone says why a row has no parcel.
-    let (found, reason) = if parcel.code.is_some() {
-        ("place_result", "pnu_unresolved_reason")
-    } else {
-        ("place_address_result", "reason")
-    };
-    connection.execute_batch(&format!(
-        "CREATE OR REPLACE TEMP TABLE document AS \
-         SELECT d.* EXCLUDE (_row), p.pnu, p.pnu_basis, p.{reason} AS pnu_unresolved_reason, \
-                CASE WHEN c.pnu IS NOT NULL THEN 1 ELSE a.candidate_count END AS pnu_candidate_count, \
-                CASE WHEN c.pnu IS NOT NULL THEN left(c.pnu, 10) ELSE o.jibun_code END AS legal_dong_code \
-         FROM object_unplaced d JOIN {found} p USING (_row) JOIN place_code_result c USING (_row) \
-              JOIN place_offers o USING (_row) LEFT JOIN place_address_result a USING (_row); \
-         DROP TABLE object_unplaced;"
-    ))?;
-    Ok(())
 }
 
 #[cfg(test)]

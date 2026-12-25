@@ -11,6 +11,6 @@ functions:
   court_search_item: datasets/functions/court_search_item.sql
   court_whole: datasets/functions/court_whole.sql
   court_decimal: datasets/functions/court_decimal.sql
+  court_addresses: datasets/functions/court_addresses.sql
 sql: rows.sql
-parcel:
-  addresses: [jibun_address, road_address]
+parcel: parcel.sql

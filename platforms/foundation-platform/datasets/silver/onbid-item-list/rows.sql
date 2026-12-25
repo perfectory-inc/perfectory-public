@@ -2,7 +2,6 @@
 SELECT
   py_text(item['cltrMngNo']) AS cltr_mng_no,
   onbid_whole(item['pbctCdtnNo']) AS pbct_cdtn_no,
-  onbid_pnu(item['ltnoPnu']) AS source_pnu,
   py_text(item['ltnoPnu']) AS ltno_pnu_raw,
   py_text(item['rdnmPnu']) AS rdnm_pnu_raw,
   onbid_whole(item['onbidCltrno']) AS onbid_cltr_no,

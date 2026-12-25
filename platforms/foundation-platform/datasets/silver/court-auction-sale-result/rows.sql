@@ -1,7 +1,5 @@
 -- 쪽을 넘기는 사이에 목록이 밀리면 같은 물건이 두 번 온다. 뒤에 온 답이 새 답이다.
 SELECT * EXCLUDE (item, n, line_number),
-  concat_ws(' ', address_sido_name, address_sigungu_name, address_dong_name, address_ri_name, coalesce(representative_lot_raw, '')) AS jibun_address,
-  CASE WHEN road_name IS NOT NULL THEN concat_ws(' ', address_sido_name, address_sigungu_name, road_name, building_no_raw) END AS road_address,
   line_number AS source_line_number
 FROM (
   SELECT line_number, n, item, unnest(court_search_item(item))

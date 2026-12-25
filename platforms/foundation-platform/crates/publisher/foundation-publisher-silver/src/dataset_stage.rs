@@ -109,8 +109,9 @@ pub(crate) struct Definition {
     /// object does not hold has left the source. It returns one row, `whole`, when the object is the whole list, and no
     /// row when it is not. Only of a table cut by object whose contract names a removal column.
     pub(crate) removed_when: Option<String>,
-    /// What the SQL returns that names a row's parcel. Only of a table cut by object.
-    pub(crate) parcel: Option<ParcelDefinition>,
+    /// The file of the statement that tells what each row's parcel is found by, from the table's own columns alone
+    /// ([`crate::dataset_object`]). Only of a table cut by object.
+    pub(crate) parcel: Option<String>,
     /// The document's fields the provider issues again when a 동 is renumbered
     /// ([`KindVersionsStage::renumbering_reissues`]).
     #[serde(default)]
@@ -127,17 +128,6 @@ impl Definition {
     pub(crate) fn read(text: &str) -> anyhow::Result<Self> {
         serde_saphyr::from_str(text).context("dataset.yaml")
     }
-}
-
-/// The columns of a folder's SQL a row's parcel is found by, through the one resolver ([`crate::place_identity_stage`]).
-/// The table keeps those it has; the engine fills its parcel columns ([`crate::dataset_object`]).
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct ParcelDefinition {
-    /// The PNU the source gives, which goes first; `None` for a source that gives none.
-    pub(crate) code: Option<String>,
-    /// Its addresses, the first asked first.
-    pub(crate) addresses: Vec<String>,
 }
 
 /// The cuts a run knows.
