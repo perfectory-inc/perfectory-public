@@ -10,14 +10,14 @@
 //! binary column and its checksum is `DuckDB`'s `sha256`, no hex text and no gzip JSON Lines.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     io::Read,
     path::{Path, PathBuf},
     time::Instant,
 };
 
-use anyhow::{bail, ensure, Context};
+use anyhow::{ensure, Context};
 use chrono::Utc;
 use duckdb::params;
 use foundation_outbox::{object_storage::WorkStoreSettings, R2ObjectStorage};
@@ -41,8 +41,11 @@ use foundation_shared_kernel::settings::{self, setting};
 pub const ENV_PREFIX: &str = "FOUNDATION_PLATFORM_LAND_USE_ZONE_AREA";
 const SUMMARY_SCHEMA_VERSION: &str =
     "foundation-platform.land_use_zone_area_silver_handoff_export.v1";
-/// The member the export converts: a full release of one layer. `CH_` change files are not read.
-const MEMBER: &str = r"^AL_D(?P<layer>[0-9]{3})_00_(?P<vintage>[0-9]{8})\.shp$";
+/// The members the export converts: a full release of one layer, which the provider files as one
+/// shapefile or, past a million areas, as `<name>.shp`, `<name>(2).shp`, … `CH_` change files are
+/// not read.
+const MEMBER: &str =
+    r"^AL_D(?P<layer>[0-9]{3})_00_(?P<vintage>[0-9]{8})(?:\((?P<part>[0-9]+)\))?\.shp$";
 /// The CRS the shared reader writes (it reprojects every Korea 2000 belt to EPSG:4326).
 const GEOMETRY_SRID: i32 = 4326;
 /// The DBF has no `.cpg`; its text is CP949, which the provider's other land files are too.
@@ -55,11 +58,44 @@ const AREAS: &str = "CREATE TABLE areas (zone_feature_id VARCHAR, layer_name VAR
     field_a8 VARCHAR, field_a9 VARCHAR, geometry_wkb BLOB, geometry_srid INTEGER, \
     bbox_min_x DOUBLE, bbox_min_y DOUBLE, bbox_max_x DOUBLE, bbox_max_y DOUBLE)";
 
-/// Whether a ZIP member is one this export converts: any shapefile. A ZIP with two (a layer the
-/// provider split, `…(2).shp`) is refused by the Silver refresh rather than half loaded.
+/// Whether a ZIP member is one this export converts: any shapefile but the further parts of a split
+/// layer (`…(2).shp`), which its first one brings. A ZIP with two is refused by the Silver refresh.
 #[must_use]
 pub fn converts_member(name: &str) -> bool {
-    name.to_ascii_lowercase().ends_with(".shp")
+    name.to_ascii_lowercase()
+        .strip_suffix(".shp")
+        .is_some_and(|stem| !stem.ends_with(')'))
+}
+
+/// The layer a ZIP's shapefiles release and the stems of its parts, in order. Refused: a member
+/// that is no full release, two layers or vintages in one ZIP, and parts that are not 1, 2, ….
+fn layer_parts(names: &[String]) -> anyhow::Result<(String, Vec<&str>)> {
+    let member = Regex::new(MEMBER).context("the member rule is a regex")?;
+    let mut parts = BTreeMap::new();
+    let mut releases = BTreeSet::new();
+    for name in names
+        .iter()
+        .filter(|name| name.to_ascii_lowercase().ends_with(".shp"))
+    {
+        let captures = member.captures(name).with_context(|| {
+            format!("{name} is not a full release of one layer (AL_D<layer>_00_<YYYYMMDD>.shp)")
+        })?;
+        let part: usize = captures
+            .name("part")
+            .map_or(Ok(1), |part| part.as_str().parse())?;
+        releases.insert((captures["layer"].to_owned(), captures["vintage"].to_owned()));
+        ensure!(
+            parts.insert(part, name.trim_end_matches(".shp")).is_none(),
+            "the ZIP holds part {part} of its layer twice"
+        );
+    }
+    ensure!(
+        releases.len() == 1 && parts.keys().copied().eq(1..=parts.len()),
+        "the ZIP holds {releases:?} in parts {:?}; one ZIP is one release of one layer, whole",
+        parts.keys()
+    );
+    let (layer, _) = releases.first().context("a release was counted")?;
+    Ok((format!("D{layer}"), parts.into_values().collect()))
 }
 
 /// Exports one layer's full release.
@@ -198,45 +234,34 @@ fn convert(
         .map(|name| name.map(std::borrow::Cow::into_owned))
         .collect::<Result<_, _>>()
         .context("failed to decode the zone-area ZIP member names")?;
-    let shapefiles: Vec<&String> = names.iter().filter(|name| converts_member(name)).collect();
-    let [shp_name] = shapefiles.as_slice() else {
-        bail!(
-            "the ZIP holds {} shapefiles; one layer is one shapefile",
-            shapefiles.len()
-        );
-    };
-    let member = Regex::new(MEMBER).context("the member rule is a regex")?;
-    let captures = member.captures(shp_name).with_context(|| {
-        format!("{shp_name} is not a full release of one layer (AL_D<layer>_00_<YYYYMMDD>.shp)")
-    })?;
-    let layer_code = format!("D{}", &captures["layer"]);
-    let stem = shp_name.trim_end_matches(".shp");
-    let mut prj = String::new();
-    shape_zip
-        .by_name(&format!("{stem}.prj"))
-        .with_context(|| format!("{stem} has no .prj"))?
-        .read_to_string(&mut prj)
-        .context("the .prj is not text")?;
-    let shp = shape_zip
-        .by_name(shp_name)
-        .context("failed to open the .shp member")?;
-    let dbf = attribute_zip
-        .by_name(&format!("{stem}.dbf"))
-        .with_context(|| format!("{stem} has no .dbf"))?;
-    let mut reader = SequentialShapefileReader::new(shp, dbf, stem, &prj, DBF_ENCODING)?;
+    let (layer_code, stems) = layer_parts(&names)?;
+    let dataset_name = stems.join(", ");
 
     let mut report = ExportReport {
         layer_code: layer_code.clone(),
-        dataset_name: stem.to_owned(),
+        dataset_name: dataset_name.clone(),
         ..ExportReport::default()
     };
     let stage = DuckDbParquetStage::open(&std::env::temp_dir())?;
     let connection = stage.connection();
     connection.execute_batch(AREAS)?;
     let (mut rows, mut rejected) = (0_u64, BTreeMap::<String, u64>::new());
-    {
+    for stem in stems {
+        let mut prj = String::new();
+        shape_zip
+            .by_name(&format!("{stem}.prj"))
+            .with_context(|| format!("{stem} has no .prj"))?
+            .read_to_string(&mut prj)
+            .context("the .prj is not text")?;
+        let shp = shape_zip
+            .by_name(&format!("{stem}.shp"))
+            .context("failed to open the .shp member")?;
+        let dbf = attribute_zip
+            .by_name(&format!("{stem}.dbf"))
+            .with_context(|| format!("{stem} has no .dbf"))?;
+        let mut reader = SequentialShapefileReader::new(shp, dbf, stem, &prj, DBF_ENCODING)?;
         let mut appender = connection.appender("areas")?;
-        report.input_feature_count = reader.for_each_feature(|feature| {
+        report.input_feature_count += reader.for_each_feature(|feature| {
             match area(&feature) {
                 Ok(area) => {
                     appender.append_row(params![
@@ -267,7 +292,7 @@ fn convert(
     report.rejected_row_reasons = rejected;
     ensure!(
         report.output_row_count > 0,
-        "{stem} produced no area at all; {} features were read",
+        "{dataset_name} produced no area at all; {} features were read",
         report.input_feature_count
     );
     let handoff = stage.directory().join("handoff.parquet");
@@ -447,8 +472,16 @@ mod tests {
         ("A9", 200),
     ];
 
-    /// Synthetic layer: two areas and one without its id (no real code or place).
-    fn layer_zip(stem: &str, extra_shp: bool) -> anyhow::Result<Vec<u8>> {
+    /// Synthetic layer: each shapefile holds two areas and one without its id (no real code or place).
+    fn layer_zip(stems: &[&str]) -> anyhow::Result<Vec<u8>> {
+        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
+        for stem in stems {
+            add_shapefile(&mut zip, stem)?;
+        }
+        Ok(zip.finish()?.into_inner())
+    }
+
+    fn add_shapefile(zip: &mut ZipWriter<Cursor<Vec<u8>>>, stem: &str) -> anyhow::Result<()> {
         let (mut shp, mut shx, mut dbf) = (
             Cursor::new(Vec::new()),
             Cursor::new(Vec::new()),
@@ -498,8 +531,7 @@ mod tests {
                 writer.write_shape_and_record(&polygon, &record)?;
             }
         }
-        let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
-        let mut members = vec![
+        for (name, bytes) in [
             (format!("{stem}.shp"), shp.into_inner()),
             (format!("{stem}.shx"), shx.into_inner()),
             (format!("{stem}.dbf"), dbf.into_inner()),
@@ -507,15 +539,11 @@ mod tests {
                 format!("{stem}.prj"),
                 KOREA_CENTRAL_BELT_2010.as_bytes().to_vec(),
             ),
-        ];
-        if extra_shp {
-            members.push((format!("{stem}(2).shp"), Vec::new()));
-        }
-        for (name, bytes) in members {
+        ] {
             zip.start_file(name, SimpleFileOptions::default())?;
             zip.write_all(&bytes)?;
         }
-        Ok(zip.finish()?.into_inner())
+        Ok(())
     }
 
     /// The export of `zip` and, when it converted, its handoff's rows: each column as text, the
@@ -572,7 +600,7 @@ mod tests {
     #[tokio::test]
     async fn a_layer_becomes_contract_rows_and_an_area_without_its_id_is_counted(
     ) -> anyhow::Result<()> {
-        let (report, rows) = export(layer_zip("AL_D999_00_20991231", false)?).await?;
+        let (report, rows) = export(layer_zip(&["AL_D999_00_20991231"])?).await?;
         assert_eq!(
             (report.input_feature_count, report.output_row_count),
             (3, 2)
@@ -619,13 +647,41 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_change_file_or_a_split_layer_is_refused() -> anyhow::Result<()> {
-        let change = export(layer_zip("CH_D999_00_20991231", false)?).await;
+    async fn a_split_layer_is_read_whole() -> anyhow::Result<()> {
+        // The ZIP's own order is not the parts' order.
+        let zip = layer_zip(&["AL_D999_00_20991231(2)", "AL_D999_00_20991231"])?;
+        let (report, rows) = export(zip).await?;
+        assert_eq!(
+            (report.input_feature_count, report.output_row_count),
+            (6, 4)
+        );
+        assert_eq!(rows.len(), 4);
+        assert_eq!(
+            report.dataset_name,
+            "AL_D999_00_20991231, AL_D999_00_20991231(2)"
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn a_change_file_or_a_layer_not_whole_is_refused() -> anyhow::Result<()> {
+        let change = export(layer_zip(&["CH_D999_00_20991231"])?).await;
         assert!(change.is_err_and(|error| error.to_string().contains("full release")));
-        let split = export(layer_zip("AL_D999_00_20991231", true)?).await;
-        assert!(split.is_err_and(|error| error.to_string().contains("2 shapefiles")));
+        for stems in [
+            &["AL_D999_00_20991231(2)"][..],
+            &["AL_D999_00_20991231", "AL_D999_00_20991231(3)"],
+            &["AL_D999_00_20991231", "AL_D998_00_20991231(2)"],
+            &["AL_D999_00_20991231", "AL_D999_00_20991130(2)"],
+        ] {
+            let refused = export(layer_zip(stems)?).await;
+            assert!(
+                refused.is_err_and(|error| error.to_string().contains("one release of one layer")),
+                "{stems:?}"
+            );
+        }
         assert!(
             converts_member("AL_D032_00_20260609.shp")
+                && !converts_member("AL_D032_00_20260609(2).shp")
                 && !converts_member("AL_D032_00_20260609.dbf")
         );
         Ok(())

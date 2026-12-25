@@ -24,7 +24,7 @@
       "id": "zoning-overlay-tiles",
       "type": "serving_surface",
       "title": "규제 구역 지도 타일",
-      "description": "용도지역지구 구역(지금 15개 층)을 정적 PMTiles 유닛 zoning 으로 굽는다. 행이 바뀐 층만 다시 굽고(층 접두사 분할) 합쳐 새 판으로 낸다. 공짱 지도가 계열마다 켜는 규제 오버레이다.",
+      "description": "용도지역지구 구역(지금 17개 층)을 정적 PMTiles 유닛 zoning 으로 굽는다. 행이 바뀐 층만 다시 굽고(층 접두사 분할) 합쳐 새 판으로 낸다. 공짱 지도가 계열마다 켜는 규제 오버레이다.",
       "status": "implemented",
       "owner": "foundation-platform",
       "evidence_refs": [
