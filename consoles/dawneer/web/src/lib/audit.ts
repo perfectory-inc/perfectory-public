@@ -151,6 +151,12 @@ export const ACTION_LABELS: Record<string, string> = {
   "organization.invite_made": "초대 만듦",
   "organization.members_read": "소속 사람 목록 봄",
   "document.upload": "서류 올림",
+  "staff.deal_request_read": "의뢰 열어 봄",
+  "staff.deal_contact": "의뢰한 회원의 연락처 봄",
+  "staff.seller_contact": "매도자의 연락처 봄",
+  "staff.seller_contact_refused": "하루 한도를 넘어 매도자의 연락처를 못 봄",
+  "staff.conversation_list": "대화 목록 봄",
+  "staff.conversation_read": "대화의 글 봄",
   "staff.claim_view": "인증 열어 봄",
   "staff.member_lookup": "회원 찾음",
   "staff.documents_read": "서류 목록 봄",
@@ -228,10 +234,13 @@ const MEMBER_OBJECT_LABELS: [RegExp, string][] = [
   [/^customer\./, "받는 회사"],
   [/^inquiry\./, "문의"],
   [/^staff\.sign_/, "직원"],
+  [/^staff\.(deal|seller)_/, "의뢰"],
+  [/^staff\.conversation_/, "대화"],
 ];
 
 /** Where a look had no one object, what the writers put in place of its id. */
 const NO_ONE_OBJECT: Record<string, string> = {
+  conversations: "대화 여러 건",
   documents: "서류 여러 건",
   inquiries: "문의 여러 건",
   phone: "전화번호로 찾은 회원",

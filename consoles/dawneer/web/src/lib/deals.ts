@@ -30,6 +30,8 @@ export const ANSWER: Record<NonNullable<Deal["listings"][number]["answer"]>, str
   visit: "보러 가겠습니다",
   known: "이미 보고 있습니다",
   no: "안 맞습니다",
+  broker: "중개를 맡겼습니다",
+  direct: "직접 연락했습니다",
 };
 
 export const HANDLED_BY: Record<DealCard["handled_by"], [label: string, color: BadgeColor]> = {
@@ -113,6 +115,7 @@ export function waited(at: string, now: Date = new Date()): string {
 
 /** Who took a step: "한지우 · 통화했습니다". */
 export function stepText(step: DealStep, staffName: StaffNameOf, listing: (id: string) => string): string {
+  if (step.kind === "seller_refused") return whatText(step, staffName, listing);
   const who = step.actor === "member" ? "회원" : step.actor === "system" ? "자동으로" : staffName(step.actor);
   return `${who} · ${whatText(step, staffName, listing)}`;
 }
@@ -143,6 +146,8 @@ function whatText(
       return said.on ? `다음에 연락할 날을 정했습니다 · ${formatDay(said.on)}` : "다음에 연락할 날을 지웠습니다";
     case "memo":
       return "메모를 남겼습니다";
+    case "seller_refused":
+      return `매도자가 중개법인의 연락을 그만 받기로 했습니다${which}`;
     case "agreed":
       return "다시 동의했습니다";
     case "ended":
@@ -168,11 +173,19 @@ export function onHold({ status, suspended, must_agree_again: again }: Deal): st
   ];
 }
 
+/** Of a listing left to us whose owner takes no word from us. */
+export const DIRECT_ONLY = "매도자가 중개법인의 연락을 받지 않기로 했습니다. 매수자가 직접 연락할 수만 있습니다.";
+
 const REASON: Record<string, string> = {
   consent_required: "회원이 다시 동의해야 합니다. 동의할 때까지 연락처를 볼 수 없고 매물을 보낼 수 없습니다.",
   request_ended: "이미 끝난 의뢰입니다.",
-  not_offered: "지금 보낼 수 없는 매물입니다. 내렸거나 공개 범위가 바뀌었습니다.",
-  member_suspended: "정지된 회원입니다. 매물을 보낼 수 없습니다.",
+  not_offered: "지금 나와 있지 않은 매물입니다. 내렸거나 공개 범위가 바뀌었습니다.",
+  member_suspended: "정지된 회원입니다. 정지가 풀릴 때까지 할 수 없습니다.",
+  not_asked: "매수자가 중개를 맡기지 않은 매물입니다.",
+  direct_only: DIRECT_ONLY,
+  seller_not_consented: "매도자가 번호를 알려 주는 데 동의하지 않았습니다.",
+  too_many_sellers: "하루에 볼 수 있는 매도자의 연락처를 다 보았습니다. 내일 다시 보거나 채팅으로 연락하세요.",
+  conversation_closed: "매도자와의 대화가 닫혀 글을 보낼 수 없습니다.",
   called_too_few: "서로 다른 날 세 번 전화한 기록이 있어야 이 이유로 끝낼 수 있습니다.",
   version_changed: "그 사이에 의뢰가 바뀌었습니다. 바뀐 내용을 확인한 뒤 다시 누르세요.",
 };

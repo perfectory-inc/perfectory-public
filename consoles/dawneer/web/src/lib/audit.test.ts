@@ -85,6 +85,8 @@ describe("objectText", () => {
     const id = "00000000-0000-4000-8000-0000000000aa";
     expect(objectText("member", id, "member.withdraw")).toBe("회원 0000…00aa");
     expect(objectText("member", id, "terms.approve")).toBe("약관 초안 0000…00aa");
+    expect(objectText("member", id, "staff.seller_contact")).toBe("의뢰 0000…00aa");
+    expect(objectText("member", "conversations", "staff.conversation_list")).toBe("대화 여러 건");
     expect(objectText("member", "documents", "staff.documents_read")).toBe("서류 여러 건");
     expect(objectText("listing", "review", "listing.review_read")).toBe("매물 여러 건");
   });
