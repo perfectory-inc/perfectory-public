@@ -101,6 +101,20 @@
               "null"
             ]
           },
+          "lot_sales_status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "x-open-enum": true,
+            "enum": [
+              "planned",
+              "in_progress",
+              "completed",
+              null
+            ],
+            "description": "Whether its lots are on sale, as the source says it; null when it says nothing."
+          },
           "hierarchy_level": {
             "type": [
               "integer",

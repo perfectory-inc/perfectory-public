@@ -38,6 +38,8 @@ pub(super) struct IndexEntry {
     #[serde(default)]
     pub(super) lat: Option<f64>,
     pub(super) official_area_sqm: Option<String>,
+    #[serde(default)]
+    pub(super) lot_sales_status: Option<String>,
     /// ILIS's level in its tree: a list counts level 0 or none, not a complex and its parts twice.
     #[serde(default)]
     pub(super) hierarchy_level: Option<i64>,
@@ -169,6 +171,7 @@ pub(super) fn entry(
         lon: row.get("lon").and_then(JsonValue::as_f64),
         lat: row.get("lat").and_then(JsonValue::as_f64),
         official_area_sqm: text("official_area_sqm"),
+        lot_sales_status: text("lot_sales_status"),
         hierarchy_level: row.get("hierarchy_level").and_then(JsonValue::as_i64),
         parent_official_complex_code: text("parent_official_complex_code"),
         parent_method: text("parent_method"),
@@ -196,6 +199,7 @@ mod tests {
             "lon": 127.1232,
             "lat": 36.1232,
             "official_area_sqm": "1234.56",
+            "lot_sales_status": "in_progress",
             "hierarchy_level": 1,
             "parent_official_complex_code": "999990",
             "parent_method": "inferred_code_scheme",
@@ -280,6 +284,7 @@ mod tests {
         assert_eq!(part.parent_official_complex_code.as_deref(), Some("999990"));
         assert_eq!(part.parent_method.as_deref(), Some("inferred_code_scheme"));
         assert_eq!((part.lon, part.lat), (Some(127.1232), Some(36.1232)));
+        assert_eq!(part.lot_sales_status.as_deref(), Some("in_progress"));
         assert!(
             IndexDocument::next(Some(&first), source(), vec![one("fixture complex")?], false)?
                 .is_none()
