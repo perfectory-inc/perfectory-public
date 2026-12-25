@@ -125,7 +125,7 @@ SELECT r.request_id,
           JOIN member.consent_answer g ON g.member_id = r.member_id AND g.given
           JOIN member.consent_terms t ON t.terms_id = g.terms_id AND t.kind = 'third_party'
          CROSS JOIN LATERAL jsonb_array_elements(t.body->'recipients') agreed
-         WHERE agreed - 'items' = now.given - 'items' AND agreed->'items' @> now.given->'items');
+         WHERE agreed - 'items' = now.given - 'items' AND (agreed->'items') @> (now.given->'items'));
 
 -- The listings that brokerage may send a member, while they are out (the listing service's visible::OUT, of those that
 -- are an organization's): its own however hidden, and one its owner lists themselves unless it is private.
