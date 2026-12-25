@@ -113,11 +113,9 @@ async fn a_member_reads_their_own_card_and_each_read_is_audited() -> TestResult 
         member(&admin, "synthetic-sub-left", true).await?;
         // Without its audit event there is no answer: a login that may not write source member reads nothing.
         assert!(matches!(
-            queries.member(&pool, &TestVault, "synthetic-sub-1").await,
+            queries.member(&admin, &TestVault, "synthetic-sub-1").await,
             Err(PersonalReadError::Audit(_))
         ));
-        // Now the test's login writes the member service's audit source here, as foundation_member does on AWS
-        // (its audit_writer rows, as audit.source holds the chain's).
 
         let me = queries
             .member(&pool, &TestVault, "synthetic-sub-1")
@@ -438,9 +436,9 @@ async fn a_member_consents_to_the_current_terms_and_a_recipient_sees_only_those_
 
         // The canary, made once however often the service starts, opens with its key and, consenting, is no one's
         // recipient.
-        canary::make(&admin, &TestVault).await?;
-        canary::make(&admin, &TestVault).await?;
-        canary::check(&pool, &TestVault).await?;
+        canary::make(&pool, &TestVault).await?;
+        canary::make(&pool, &TestVault).await?;
+        canary::check(&admin, &TestVault).await?;
         let the_canary = canary::id(&pool).await?;
         let canaries: i64 = sqlx::query_scalar("SELECT count(*) FROM member.contact_version WHERE member_id = $1")
             .bind(the_canary)
