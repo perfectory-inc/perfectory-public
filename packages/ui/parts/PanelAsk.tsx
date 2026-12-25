@@ -55,9 +55,9 @@ export function PanelAsk({ question }: { question: PanelQuestion | undefined }) 
       >
         <div className="panel-ask__head">
           <div className="panel-ask__words">
-            <h3 id={name} className="panel__name">
+            <h2 id={name} className="panel__name">
               {title}
-            </h3>
+            </h2>
             {description ? (
               <div id={about}>
                 <Text typography="caption" color="tertiary">
