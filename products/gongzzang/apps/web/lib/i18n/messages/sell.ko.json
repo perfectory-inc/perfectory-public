@@ -433,12 +433,7 @@
       "title": "담당자 바꾸기",
       "which": "어느 매물을 넘길까요?",
       "whichLack": "넘길 매물을 골라 주세요",
-      "theirs": "{name} 님이 맡은 매물 {count, number}개",
-      "every": "모두 고르기",
-      "none": "모두 빼기",
       "noListings": "넘길 수 있는 매물이 없어요",
-      "listingsFailed": "매물을 다 불러오지 못했어요",
-      "again": "다시 불러오기",
       "who": "누가 이어서 맡을까요?",
       "whoWhat": "매물의 새 소식은 이분에게 가요.",
       "whoLack": "맡을 분을 골라 주세요",
@@ -483,6 +478,29 @@
         "papers": "등기부",
         "papersWhat": "직거래만. 소유자를 확인해요"
       }
+    },
+    "pick": {
+      "theirs": "{name} 님이 맡은 매물 {count, number}개",
+      "every": "모두 고르기",
+      "none": "모두 빼기",
+      "failed": "매물을 다 불러오지 못했어요",
+      "again": "다시 불러오기"
+    },
+    "answerAll": {
+      "title": "한 번에 답하기",
+      "ask": "아직 내놓고 계신가요?",
+      "askWhat": "오래 답이 없으면 안 보이게 돼요. 여럿을 한 번에 답할 수 있어요.",
+      "which": "아직 내놓고 있는 매물만 남겨 주세요",
+      "whichLack": "내놓고 있는 매물을 골라 주세요",
+      "none": "지금 답할 매물이 없어요",
+      "soldWhat": "뺀 매물은 그 매물을 열어 내려 주세요. 두면 나중에 안 보이게 돼요.",
+      "yes": "네, 내놓고 있어요",
+      "done": "매물 {count, number}개에 답했어요. 한 달 뒤에 다시 여쭤볼게요",
+      "failed": "답을 보내지 못했어요. 다시 눌러 주세요",
+      "unfinished": "{count, number}개는 빠진 것이 있어 답을 받지 못했어요",
+      "unfinishedWhat": "매물을 열어 빠진 것을 채우면 답할 수 있어요.",
+      "notOffice": "중개사무소에서 쓰는 화면이에요",
+      "notOfficeWhat": "내 매물은 매물 하나를 열어 답할 수 있어요."
     }
   }
 }

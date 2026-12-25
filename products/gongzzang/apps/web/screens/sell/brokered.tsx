@@ -12,7 +12,7 @@ import { agreeToShare, type MyListing, sayStillOffered } from "@/lib/listings/mu
 import { ROUTES } from "@/lib/routes";
 import { isEntrustable } from "../deals/entrustable";
 import { useFirmName } from "../deals/terms";
-import { standingOf } from "./standing";
+import { isAsked, standingOf } from "./standing";
 import { useReread } from "./use-act";
 
 /** 이 매물을 맡긴, 아직 끝나지 않은 내 의뢰. */
@@ -55,7 +55,7 @@ export function CoBrokerage({ held }: { readonly held: MyListing }) {
 
 /** 「아직 내놓고 계신가요?」 답하면 계속 보이고, 답이 없어 안 보이던 매물도 바로 다시 보여요. */
 export function StillOffered({
-  held: { listing, state },
+  held,
   onNo,
 }: {
   readonly held: MyListing;
@@ -63,6 +63,7 @@ export function StillOffered({
   readonly onNo: () => void;
 }) {
   const t = useTranslations("sell.manage.still");
+  const { listing, state } = held;
   const id = listing.listing_id;
   const reread = useReread(id);
   const say = useMutation({
@@ -86,7 +87,7 @@ export function StillOffered({
       </PanelSection>
     );
   }
-  if (!state.asked_at && state.hidden !== "unanswered") return null;
+  if (!isAsked(held)) return null;
   return (
     <PanelSection>
       <Stack gap="8">

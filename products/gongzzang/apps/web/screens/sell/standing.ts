@@ -18,6 +18,10 @@ export function standingOf(state: ListingState): Standing {
   return revision === "in_review" ? "review" : "down";
 }
 
+/** 아직 내놓고 있는지 답을 기다려요. */
+export const isAsked = ({ state }: Pick<MyListing, "state">): boolean =>
+  state.asked_at !== null || state.hidden === "unanswered";
+
 export const STANDING_COLORS = {
   fix: "danger",
   draft: "warning",
