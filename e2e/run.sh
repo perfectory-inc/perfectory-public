@@ -44,6 +44,7 @@ GONGZZANG_DB="$(contract .database.gongzzang_app.name)"
 ISSUER_HOST="$(jq -er .public_issuer.host "$identity/config/identity-runtime-endpoints.contract.json")"
 WEB_HOST="$(jq -er '.applications[0].login_base_uri | ltrimstr("https://")' "$identity/config/member-applications.v1.json")"
 export REGION MEMBER_KEYS_BUCKET MEMBER_PAPERS_BUCKET API_HOST CONSOLE_HOST DB_ADMIN GONGZZANG_DB ISSUER_HOST WEB_HOST
+INQUIRY_ADDRESS="$(contract .member_api.inquiry.address)"; export INQUIRY_ADDRESS
 export R2_BUCKET=e2e-photos LEDGER_BUCKET=e2e-ledger CONTACT_KEY LOOKUP_KEY
 CONTACT_KEY="$(contract .member_api.keys.contact)"
 LOOKUP_KEY="$(contract .member_api.keys.lookup)"

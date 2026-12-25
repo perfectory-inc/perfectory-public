@@ -337,3 +337,4 @@ services:
       ZITADEL_REDIRECT_URI: https://${WEB_HOST}/api/auth/callback
       SESSION_SECRET: ${LONG_SECRET:?run.sh sets it}
       NAVER_MAPS_CLIENT_ID: e2e
+      INQUIRY_ADDRESS: ${INQUIRY_ADDRESS}

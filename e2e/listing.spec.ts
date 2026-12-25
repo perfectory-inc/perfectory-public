@@ -318,6 +318,14 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     await expect(card).toHaveCount(0);
   });
 
+  await test.step("매도자는 그 이유를 그대로 읽고, 어느 매물인지 적힌 메일로 문의한다", async () => {
+    await member.goto(`/me/listings/${id}`);
+    await expect(member.getByText(why, { exact: true })).toBeVisible();
+    await expect(member.getByText("직원 메모")).toHaveCount(0);
+    const inquiry = await member.getByRole("link", { name: "이의가 있으면 문의하기" }).getAttribute("href");
+    expect(decodeURIComponent(inquiry ?? "")).toMatch(new RegExp(`^mailto:${setting("INQUIRY_ADDRESS")}\\?subject=.*${id}`));
+  });
+
   await test.step("직원이 되돌리면 세 곳에 다시 나온다", async () => {
     await staff.getByRole("button", { name: "내린 매물 되돌리기", exact: true }).click();
     const restore = staff.getByRole("alertdialog");
@@ -328,6 +336,9 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
     expect((await told(id)).text).not.toContain(why);
     await visitor.goto("/listings");
     await expect(card).toHaveCount(1);
+    await member.reload();
+    await expect(member.getByText(words)).toBeVisible();
+    await expect(member.getByText(why, { exact: true })).toHaveCount(0);
   });
 
   expect(refused, "what a page's security policy refused").toEqual([]);
