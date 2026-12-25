@@ -1,6 +1,6 @@
 "use client";
 
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { Button } from "react-aria-components/Button";
 import { Group } from "react-aria-components/Group";
 import { Input } from "react-aria-components/Input";
@@ -130,6 +130,8 @@ type SendFieldProps = Pick<
   more?: MenuProps["items"];
   /** 답하는 글. 적는 칸 위에 보인다. */
   quote?: { who: string; text: string; onRemove: () => void } | undefined;
+  /** 적는 칸. 화면이 말을 넣거나 답할 글을 고른 뒤 이어서 적게 할 때 쓴다. */
+  box?: RefObject<HTMLTextAreaElement | null>;
 };
 
 /** 이름은 눈에 보이지 않고, 빈 칸에 무엇을 적을지가 보인다. */
@@ -142,10 +144,13 @@ function SendField({
   photos,
   more = [],
   quote,
+  box: given,
 }: SendFieldProps) {
-  const box = useRef<HTMLTextAreaElement>(null);
+  const own = useRef<HTMLTextAreaElement>(null);
+  const box = given ?? own;
   const answering = quote && `${quote.who} ${quote.text}`;
   // 답할 글을 골랐으면 바로 적는다.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 답할 글이 바뀔 때만 본다.
   useEffect(() => {
     if (answering) box.current?.focus();
   }, [answering]);

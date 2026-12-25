@@ -173,6 +173,7 @@ export type ClassName =
   | "chat__fresh"
   | "chat__fresh-button"
   | "chat__image"
+  | "chat__item--found"
   | "chat__line"
   | "chat__line--mine"
   | "chat__log"

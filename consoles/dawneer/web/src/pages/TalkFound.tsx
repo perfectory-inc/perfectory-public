@@ -73,7 +73,7 @@ function Around({ client, id, who, found, onBack }: Of & { found: ConversationMe
               { actsOf: () => [], cardOf: () => undefined, who },
             )}
             onResend={() => {}}
-            from={String(found.number)}
+            found={String(found.number)}
             about={
               <Text typography="caption" color="tertiary">
                 {`찾은 글: ${quoted(found, who).who} · ${formatTime(found.sent_at)}`}

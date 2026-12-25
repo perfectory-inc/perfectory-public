@@ -88,6 +88,14 @@
   text-align: end;
 }
 
+/* 찾아온 글 */
+.chat__item--found {
+  margin: 0 -8px;
+  padding: 8px;
+  border-radius: var(--radius-panel);
+  background-color: var(--bg-brand-weak);
+}
+
 .chat__line {
   display: flex;
   align-items: flex-end;
