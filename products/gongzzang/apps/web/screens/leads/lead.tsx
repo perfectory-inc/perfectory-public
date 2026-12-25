@@ -1,6 +1,7 @@
 /** @jsxImportSource @perfectory/ui */
 "use client";
 
+import { formatPrice } from "@perfectory/korean";
 import type { DealLead, LeadProposal } from "@perfectory/platform/member";
 import {
   Button,
@@ -147,14 +148,20 @@ const MARKS = { with_agent: "blue", sent: "green", ended: "grey" } as const sati
   NonNullable<ListRowProps["mark"]>["color"]
 >;
 
-function Proposed({ of: { listing_id, address, category, state } }: { readonly of: LeadProposal }) {
+function Proposed({
+  of: { listing_id, address, category, price_krw: price, state },
+}: {
+  readonly of: LeadProposal;
+}) {
   const t = useTranslations("leads.lead.state");
+  const words = useTranslations("listings.values");
   const router = useRouter();
   const title = useShortName()({ address, category });
   return (
     <ListRow
       icon="factory"
       title={title}
+      {...(price !== null && { note: `${words("DealType.sale")} ${formatPrice(price)}` })}
       mark={{ label: t(state), color: MARKS[state] }}
       onPress={() => router.push(ROUTES.me.listing(listing_id) as Route)}
     />

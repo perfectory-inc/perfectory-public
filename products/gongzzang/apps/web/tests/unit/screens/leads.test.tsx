@@ -84,6 +84,7 @@ describe("목록", () => {
               listing_id: "one",
               address: null,
               category: "factory",
+              price_krw: 2_850_000_000,
               proposed_at: "2026-12-22T00:00:00Z",
               state: "sent",
             },
@@ -136,6 +137,24 @@ describe("의뢰 하나", () => {
   it("없는 의뢰는 없다고 말해요", async () => {
     show(<Lead id="nope" />);
     expect(await screen.findByText(T.lead.gone)).toBeTruthy();
+  });
+
+  it("제안한 매물의 매매가를 말하고, 이제 우리 매물이 아니면 말하지 않아요", async () => {
+    const proposal = {
+      category: "factory",
+      proposed_at: "2026-12-22T00:00:00Z",
+      state: "sent",
+    } as const;
+    const proposals = [
+      { ...proposal, listing_id: "one", address: "가람시 다다동 12", price_krw: 2_850_000_000 },
+      { ...proposal, listing_id: "two", address: "가람시 다다동 13", price_krw: null },
+    ];
+    leads = { "": { items: [leadOf({ proposals })], next_page_token: null } };
+    show(<Lead id="l1" />);
+    expect(
+      await screen.findByRole("button", { name: /다다동 12.*매매 28억 5,000만/ }),
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: /다다동 13/ }).textContent).not.toContain("매매");
   });
 
   it("중개보조원은 보기만 해요", async () => {
