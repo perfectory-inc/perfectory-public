@@ -15,6 +15,7 @@ const pairs = [
   ["foundation-platform", "data-catalog.v1.json", "data-catalog.d.ts"],
   ["foundation-platform", "listing.v1.json", "listing.d.ts"],
   ["foundation-platform", "member.v1.json", "member.d.ts"],
+  ["foundation-platform", "data.v1.json", "data.d.ts"],
   ["identity-platform", "identity.v1.json", "identity.d.ts"],
 ];
 

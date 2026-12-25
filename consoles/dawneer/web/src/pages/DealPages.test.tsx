@@ -1,0 +1,177 @@
+// @vitest-environment happy-dom
+import { I18nProvider } from "@perfectory/ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import type { ReactNode } from "react";
+import { afterEach, expect, it, vi } from "vitest";
+
+import { ApiError, type DawneerClient, type Deal, type DealCard, type DealRow, type SessionInfo } from "../api/client";
+import { DealPage } from "./DealPage";
+import { DealSendPage } from "./DealSendPage";
+import { DealsPage } from "./DealsPage";
+
+afterEach(cleanup);
+
+const id = (n: number) => `00000000-0000-7000-8000-${String(n).padStart(12, "0")}`;
+const ME: SessionInfo = {
+  sub: "1",
+  name: "한보기",
+  email: "s@example.test",
+  roles: ["DealAgent"],
+  csrf: "x",
+  gongzzang: "https://site.example.test",
+  ends_in_seconds: 1800,
+};
+const card = (more: Partial<DealCard> = {}): DealCard => ({
+  handled_by: "platform_brokerage",
+  not_public: false,
+  category: "factory",
+  price_krw: 1_420_000_000,
+  land_area_m2: 1080,
+  building_area_m2: 640,
+  address: "가람시 솔안리 300",
+  photo: null,
+  ...more,
+});
+const deal = (more: Partial<Deal> = {}): Deal => ({
+  request_id: id(1),
+  number: 1001,
+  version: 3,
+  member_id: id(9),
+  suspended: false,
+  purpose: "own_use",
+  conditions: {
+    regions: ["99990"],
+    categories: ["factory"],
+    price_min_krw: null,
+    price_max_krw: 2_000_000_000,
+    land_area_min_m2: null,
+    land_area_max_m2: null,
+    building_area_min_m2: null,
+    building_area_max_m2: null,
+  },
+  note: "호이스트가 있어야 해요",
+  status: "working",
+  end_reason: null,
+  fee_percent: 0.9,
+  assigned_to: "1",
+  next_contact_on: null,
+  other_requests: [],
+  listings: [],
+  steps: [{ kind: "asked", actor: "member", listing_id: null, detail: {}, words: null, recorded_at: "2026-12-20T04:58:00Z" }],
+  created_at: "2026-12-20T04:58:00Z",
+  ended_at: null,
+  ...more,
+});
+const regions = async (codes: readonly string[]) =>
+  codes.map((asked) => ({ asked, region: { code: asked.slice(0, 5), legal_dong_code: asked, level: "sigungu", name: "가람시", full_name: "보기도 가람시" } }));
+
+function show(screenOf: (client: DawneerClient) => ReactNode, more: Partial<Record<keyof DawneerClient, unknown>>) {
+  render(
+    <I18nProvider locale="ko-KR">
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        {screenOf({ regions, ...more } as unknown as DawneerClient)}
+      </QueryClientProvider>
+    </I18nProvider>,
+  );
+  return userEvent.setup({ delay: null });
+}
+const one = (more: Partial<Record<keyof DawneerClient, unknown>>, me = ME) =>
+  show((client) => <DealPage client={client} requestId={id(1)} me={me} />, more);
+const press = (name: string) => screen.getByRole("button", { name });
+const dialog = () => within(screen.getByRole("alertdialog"));
+
+it("lists the requests with the names of their regions and asks for the ones picked", async () => {
+  const row = {
+    ...deal(),
+    waiting_since: new Date().toISOString(),
+    due: true,
+    next_contact_on: "2020-01-01",
+    sent_count: 0,
+    answered_count: 0,
+  } as unknown as DealRow;
+  const deals = vi.fn(async () => ({ items: [row], next_page_token: null }));
+  const user = show((client) => <DealsPage client={client} me={ME} />, { deals });
+  const line = within((await screen.findByRole("link", { name: "매수 1001" })).closest("tr") as HTMLElement);
+  expect(await line.findByText("보기도 가람시 · 공장")).toBeTruthy();
+  for (const text of ["20억원까지", "찾는 중", "보낸 매물 없음", "오늘", "지남", "한보기"]) expect(line.getByText(text)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: /맡은 사람/ }));
+  await user.click(screen.getByRole("option", { name: "맡은 사람 없음" }));
+  await waitFor(() => expect(deals).toHaveBeenLastCalledWith({ assigned: "nobody", after: undefined }));
+});
+
+it("shows the member's contact only when asked, and says why it may not", async () => {
+  const dealContact = vi
+    .fn()
+    .mockRejectedValueOnce(new ApiError(403, "x", "consent_required"))
+    .mockResolvedValueOnce({ name: "서보기", phone: "010-0000-0000" });
+  const user = one({ deal: async () => deal(), dealContact });
+  await user.click(await screen.findByRole("button", { name: "연락처 보기" }));
+  expect(await screen.findByText(/바뀐 약관에 아직 답하지 않았습니다/)).toBeTruthy();
+  await user.click(press("연락처 보기"));
+  expect(await screen.findByText("010-0000-0000")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "연락처 보기" })).toBeNull();
+});
+
+it("writes a call down on the version seen, and shows the request as that left it", async () => {
+  const recordDealStep = vi.fn(async () =>
+    deal({ version: 4, steps: [{ kind: "called", actor: "1", listing_id: null, detail: { reached: false }, words: null, recorded_at: "2026-12-21T04:58:00Z" }] }),
+  );
+  const user = one({ deal: async () => deal(), recordDealStep });
+  await user.click(await screen.findByRole("button", { name: "안 받음" }));
+  expect(recordDealStep).toHaveBeenCalledExactlyOnceWith(id(1), 3, { kind: "called", reached: false }, undefined);
+  expect(await screen.findByText("한보기 · 전화를 받지 않았습니다")).toBeTruthy();
+});
+
+it("keeps a memo that was refused, and says why", async () => {
+  const recordDealStep = vi.fn().mockRejectedValueOnce(new ApiError(412, "x", "version_changed")).mockResolvedValueOnce(deal({ version: 5 }));
+  const read = vi.fn().mockResolvedValueOnce(deal()).mockResolvedValue(deal({ version: 4 }));
+  const user = one({ deal: read, recordDealStep });
+  const memo = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "메모" });
+  await user.type(memo, "평일 오후에 통화");
+  await user.click(press("메모 남기기"));
+  expect((await screen.findByRole("alert")).textContent).toContain("그 사이에 의뢰가 바뀌었습니다");
+  expect(memo.value).toBe("평일 오후에 통화");
+  await user.click(press("메모 남기기"));
+  await waitFor(() => expect(memo.value).toBe(""));
+  expect(recordDealStep).toHaveBeenLastCalledWith(id(1), 4, { kind: "memo" }, "평일 오후에 통화");
+});
+
+it("ends a request only for a reason", async () => {
+  const recordDealStep = vi.fn(async () => deal({ status: "ended", end_reason: "traded_elsewhere", version: 4 }));
+  const user = one({ deal: async () => deal(), recordDealStep });
+  await user.click(await screen.findByRole("button", { name: "의뢰 끝내기" }));
+  await user.click(dialog().getByRole("button", { name: "의뢰 끝내기" }));
+  expect(recordDealStep).not.toHaveBeenCalled();
+  await user.click(dialog().getByRole("radio", { name: "다른 곳에서 거래됨" }));
+  await user.click(dialog().getByRole("button", { name: "의뢰 끝내기" }));
+  expect(recordDealStep).toHaveBeenCalledExactlyOnceWith(id(1), 3, { kind: "ended", reason: "traded_elsewhere" }, "");
+  await waitFor(() => expect(screen.queryByRole("button", { name: "의뢰 끝내기" })).toBeNull());
+  expect(screen.queryByRole("button", { name: "연락처 보기" })).toBeNull();
+});
+
+it("lets an administrator read and nothing more", async () => {
+  one({ deal: async () => deal() }, { ...ME, roles: ["Admin"] });
+  expect(await screen.findByRole("button", { name: "연락처 보기" })).toBeTruthy();
+  for (const name of ["통화함", "메모 남기기", "매물 골라 보내기", "의뢰 끝내기"]) expect(screen.queryByRole("button", { name })).toBeNull();
+  expect(screen.getByText(/의뢰 담당만 할 수 있습니다/)).toBeTruthy();
+});
+
+it("sends a listing, warning first when it is not open to everyone", async () => {
+  const sendDealListing = vi.fn(async () =>
+    deal({ listings: [{ listing_id: id(2), card: card(), sent: true, sent_at: "2026-12-22T01:00:00Z", seen: false, answer: null, answered_at: null }] }),
+  );
+  const user = show((client) => <DealSendPage client={client} requestId={id(1)} me={ME} />, {
+    deal: async () => deal(),
+    dealCandidates: async () => ({ items: [{ listing_id: id(2), card: card({ not_public: true }), sent: false, answer: null }], next_page_token: null }),
+    sendDealListing,
+  });
+  const link = await screen.findByRole("link", { name: /가람시 솔안리 300 공장/ });
+  expect(link.getAttribute("href")).toBe(`https://site.example.test/listings/${id(2)}`);
+  await user.click(press("보내기"));
+  expect(dialog().getByText(/매도자에게 보여 줘도 되는지/)).toBeTruthy();
+  await user.click(dialog().getByRole("button", { name: "보내기" }));
+  expect(sendDealListing).toHaveBeenCalledExactlyOnceWith(id(1), id(2));
+  expect(await screen.findByText(/12월 22일 보냄/)).toBeTruthy();
+});
