@@ -18,6 +18,7 @@ use foundation_member_api::{
     link::Logins,
     membership::Role,
     organization::Kind,
+    papers::{Area, PaperStore as _},
     schema,
     suspension::{self, Suspension},
     vault::Vault as _,
@@ -658,7 +659,10 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
                  ('{0}', 1, gen_random_uuid(), 'seeker', '{leaving}', NULL, 'sealed', '{0}', NULL, NULL),
                  ('{0}', 2, gen_random_uuid(), 'holder', NULL, 'agent-1', 'sealed', '{0}', '합성 담당', '공인중개사'),
                  ('{leaving}', 1, gen_random_uuid(), 'seeker', '{leaving}', NULL, 'sealed', '{0}', NULL, NULL),
-                 ('{leaving}', 2, gen_random_uuid(), 'holder', '{staying}', NULL, 'sealed', '{0}', NULL, NULL);",
+                 ('{leaving}', 2, gen_random_uuid(), 'holder', '{staying}', NULL, 'sealed', '{0}', NULL, NULL);
+             INSERT INTO member.conversation_photo (photo_id, conversation_id, member_id, staff_id, width, height) VALUES
+                 (gen_random_uuid(), '{leaving}', '{leaving}', NULL, 8, 4), (gen_random_uuid(), '{0}', NULL, 'agent-1', 8, 4),
+                 ('{staying}', '{leaving}', '{staying}', NULL, 8, 4);",
             Uuid::now_v7()
         ))
         .execute(&admin)
@@ -715,7 +719,7 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
             [
                 serde_json::json!({ "member_id": leaving, "zitadel_sub": "sub-leaving", "restored": false, "deleted": {
                     "notification": 2, "interest_version": 1, "membership_version": 1, "refused_attempt": 1, "claim": 1,
-                    "listing_document": 1, "document": 1, "conversation_message": 3, "alias": 1, "deal_request": 1, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
+                    "listing_document": 1, "document": 1, "conversation_photo": 2, "conversation_message": 3, "alias": 1, "deal_request": 1, "paper_statement": 1, "member_suspension": 0, "identity_verification": 1,
                     "gongzzang_import": 2, "contact_version": 1 } }),
                 serde_json::json!({ "member_id": unknown, "skipped": "unknown" }),
                 serde_json::json!({ "member_id": the_canary, "skipped": "canary" }),
@@ -776,6 +780,22 @@ async fn a_leaving_is_kept_and_the_erasure_deletes_what_the_member_left_once() -
         .fetch_all(&admin)
         .await?;
         assert_eq!(events, ["member member.withdraw", "erasure member.leave"]);
+
+        // The staying one's photo, uploaded and never sent, stays a day and then goes with its files.
+        let keep = [("consent_record", 1095), ("rejoin_check", 365), ("ownership_document", 30), ("access_record", 730)]
+            .map(|(kind, days)| (kind.to_owned(), days));
+        for size in ["small", "large"] {
+            papers.put(Area::Said, staying, &format!("{staying}/{size}.jpg"), Vec::new()).await?;
+        }
+        for (files, age) in [(2, "23 hours"), (0, "25 hours")] {
+            sqlx::query("UPDATE member.conversation_photo SET recorded_at = now() - $1::text::interval")
+                .bind(age)
+                .execute(&admin)
+                .await?;
+            erasure::end_past(&eraser, &papers, &keep).await?;
+            let rows: i64 = sqlx::query_scalar("SELECT count(*) FROM member.conversation_photo").fetch_one(&admin).await?;
+            assert_eq!((papers.names(Area::Said).len(), rows), (files, i64::from(files > 0)), "{age}");
+        }
 
         Ok(())
     })

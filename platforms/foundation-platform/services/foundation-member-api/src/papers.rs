@@ -35,11 +35,13 @@ pub enum Area {
     Waiting,
     /// Its painted pages.
     Kept,
+    /// The photos of a conversation ([`crate::conversation::photo`]), which no one paints.
+    Said,
 }
 
 impl Area {
     /// Every area.
-    pub const ALL: [Self; 3] = [Self::Arriving, Self::Waiting, Self::Kept];
+    pub const ALL: [Self; 4] = [Self::Arriving, Self::Waiting, Self::Kept, Self::Said];
 
     /// Its folder.
     const fn folder(self) -> &'static str {
@@ -47,6 +49,7 @@ impl Area {
             Self::Arriving => "arriving/",
             Self::Waiting => "waiting/",
             Self::Kept => "kept/",
+            Self::Said => "said/",
         }
     }
 }

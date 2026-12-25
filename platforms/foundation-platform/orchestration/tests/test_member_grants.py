@@ -33,7 +33,8 @@ ERASE_GRANTS = {
     "member.membership_version, member.identity_verification, member.refused_attempt, "
     "member.claim, member.document, member.listing_document, "
     "member.member_suspension, member.gongzzang_import, member.deal_request, "
-    "member.conversation_message, member.alias, member.paper_statement, member.access_record "
+    "member.conversation_message, member.alias, member.paper_statement, member.access_record, "
+    "member.conversation_photo "
     "TO foundation_member_erase",
     "GRANT UPDATE (version, status, end_reason, ended_at) ON TABLE member.deal_request TO foundation_member_erase",
     "GRANT INSERT ON TABLE member.deal_request_step TO foundation_member_erase",
@@ -60,6 +61,7 @@ MEMBER_REWRITES = {
     "GRANT UPDATE (holder_organization_id, seeker_organization_id, last_number, seeker_read, holder_read, closed_by, blocked_by_seeker, "
     "blocked_by_holder, stirred_at) ON TABLE member.conversation TO foundation_member",
     "GRANT UPDATE (name) ON TABLE member.alias TO foundation_member",
+    "GRANT UPDATE (message_id, place) ON TABLE member.conversation_photo TO foundation_member",
 }
 IMPORT_ROLE = "foundation_member_import"
 # The old Gongzzang members' import adds the members it maps and what changes of them, and rewrites nothing but that a

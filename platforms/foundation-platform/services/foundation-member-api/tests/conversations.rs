@@ -5,11 +5,11 @@ mod shared;
 
 use axum::http::Method;
 use foundation_disposable_database::{run_in_production_database, TestResult};
-use foundation_member_api::{membership::Role, organization::Kind};
+use foundation_member_api::{membership::Role, organization::Kind, papers::Area};
 use serde_json::{json, Value};
 use shared::{
-    rows,
-    service::{code, left, member, written, Rig},
+    photo, rows,
+    service::{code, left, member, send, written, Rig},
 };
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -558,6 +558,118 @@ async fn a_member_of_two_businesses_answers_about_what_each_has() -> TestResult 
         }
         let (_, listed) = talk.rig.get(&owner, PATH).await?;
         assert_eq!(listed["items"].as_array().map(Vec::len), Some(2));
+        Ok(())
+    })
+    .await
+}
+
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn photos_are_sent_with_a_message_and_seen_by_its_two_sides_alone() -> TestResult {
+    run_in_production_database("talk_photos", |admin| async move {
+        let talk = Talk::new(admin).await?;
+        let rig = &talk.rig;
+        let (buyer, broker) = (talk.buyer.as_str(), talk.broker.as_str());
+        let id = talk.begun("합성 물음").await?;
+        let photos = format!("{PATH}/{id}/photos");
+        let messages = format!("{PATH}/{id}/messages");
+        let upload = |who: &str, file: Vec<u8>| {
+            let (who, photos) = (who.to_owned(), &photos);
+            async move { send(&rig.app, Method::POST, photos, &who, ("image/jpeg", file)).await }
+        };
+        let say = |who: &str, key: Uuid, text: &str, photo_ids: &[&Value]| {
+            let (who, messages) = (who.to_owned(), &messages);
+            let new = json!({ "text": text, "photo_ids": photo_ids });
+            async move { written(rig, &who, (Method::POST, messages, None, Some(key)), &new).await }
+        };
+
+        // Each is drawn again in two sizes, and is no one's to see until it is sent.
+        let (status, wide) = upload(buyer, photo(3000, 1500)?).await?;
+        assert_eq!(
+            (status, &wide["width"], &wide["height"]),
+            (200, &json!(2400), &json!(1200)),
+            "{wide}"
+        );
+        let (_, tall) = upload(buyer, photo(300, 600)?).await?;
+        let [wide_id, tall_id] = [&wide, &tall].map(|photo| photo["photo_id"].clone());
+        let one = format!("{photos}/{}", wide_id.as_str().ok_or("no id")?);
+        assert_eq!(code(&rig.get(buyer, &one).await?), (404, "no_such_photo"));
+        let files = rig.papers.names(Area::Said);
+        assert!(files.len() == 4 && files.iter().all(|(owner, _)| *owner == talk.buyer_id));
+        assert_eq!(code(&upload(buyer, Vec::new()).await?), (422, "empty"));
+        for file in [&b"%PDF-1.7"[..], b"synthetic"] {
+            assert_eq!(
+                code(&upload(buyer, file.to_vec()).await?),
+                (422, "not_a_photo")
+            );
+        }
+
+        // Sent together without a word, in the order asked for; sent again it is the same message.
+        let key = Uuid::now_v7();
+        let both = [&tall_id, &wide_id];
+        let (status, sent) = say(buyer, key, "", &both).await?;
+        assert_eq!(
+            (status, &sent["photos"]),
+            (200, &json!([tall, wide])),
+            "{sent}"
+        );
+        assert_eq!(say(buyer, key, "", &both).await?.1, sent);
+        assert_eq!(
+            code(&say(buyer, key, "", &[&tall_id]).await?),
+            (409, "message_differs")
+        );
+        for (who, photo_id) in [(buyer, &wide_id), (broker, &wide_id)] {
+            assert_eq!(
+                code(&say(who, Uuid::now_v7(), "합성", &[photo_id]).await?),
+                (422, "photo_not_ready"),
+                "sent already, or another's"
+            );
+        }
+        let many = vec![&wide_id; 31];
+        assert_eq!(
+            code(&say(buyer, Uuid::now_v7(), "", &many).await?),
+            (422, "too_many_photos")
+        );
+        let (_, page) = rig.get(broker, &messages).await?;
+        assert_eq!(page["messages"][1]["photos"], json!([tall, wide]), "{page}");
+        assert_eq!(page["messages"].as_array().map(Vec::len), Some(2));
+        let (_, listed) = rig.get(broker, PATH).await?;
+        let last = &listed["items"][0]["last_message"];
+        assert_eq!((&last["text"], &last["photos"]), (&json!(""), &json!(2)));
+
+        // Both sides see it, blocked or not, and nobody else does.
+        member(&rig.admin, "sub-stranger", "합성 남").await?;
+        assert_eq!(talk.does(broker, &id, "block").await?.0, 200);
+        for who in [buyer, broker] {
+            for size in ["small", "large"] {
+                assert_eq!(rig.get(who, &format!("{one}?size={size}")).await?.0, 200);
+            }
+        }
+        assert_eq!(
+            code(&rig.get(&rig.member("sub-stranger")?, &one).await?),
+            (404, "no_such_conversation")
+        );
+        assert_eq!(
+            code(&upload(buyer, photo(8, 8)?).await?),
+            (409, "conversation_blocked")
+        );
+
+        // An assistant of the office sees it and uploads none.
+        let assistant_id = member(&rig.admin, "sub-assistant", "합성 보조").await?;
+        rows::place(
+            &rig.admin,
+            talk.office,
+            assistant_id,
+            Role::Assistant,
+            "staff",
+        )
+        .await?;
+        let assistant = rig.member("sub-assistant")?;
+        assert_eq!(rig.get(&assistant, &one).await?.0, 200);
+        assert_eq!(
+            code(&upload(&assistant, photo(8, 8)?).await?),
+            (403, "brokers_only")
+        );
         Ok(())
     })
     .await

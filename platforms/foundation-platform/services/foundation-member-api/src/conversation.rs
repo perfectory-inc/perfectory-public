@@ -7,6 +7,7 @@
 pub mod alias;
 pub mod brokerage;
 pub mod http;
+pub mod photo;
 pub mod staff;
 pub mod store;
 
@@ -161,9 +162,11 @@ pub struct ConversationOther {
 // No `Debug`: a person's words.
 #[derive(Serialize, ToSchema)]
 pub struct LastMessage {
-    /// 글. 직원에게는 회원이 다시 동의해야 하거나 동의를 거둔 의뢰의 것이면 null.
+    /// 글. 사진만 보냈으면 비어 있다. 직원에게는 회원이 다시 동의해야 하거나 동의를 거둔 의뢰의 것이면 null.
     #[schema(required = true)]
     pub text: Option<String>,
+    /// 함께 보낸 사진의 수.
+    pub photos: i64,
     /// 우리 쪽이 썼다.
     pub mine: bool,
     /// 쓴 때.
@@ -181,8 +184,10 @@ pub struct ConversationMessage {
     /// 중개사무소의 글이면 쓴 사람. 이름을 모르면 null 이고, 화면은 사무소 이름만 적는다.
     #[schema(required = true)]
     pub author: Option<ConversationAuthor>,
-    /// 글.
+    /// 글. 사진만 보냈으면 비어 있다.
     pub text: String,
+    /// 함께 보낸 사진, 보낸 차례대로.
+    pub photos: Vec<photo::ConversationPhoto>,
     /// 쓴 때.
     pub sent_at: DateTime<Utc>,
 }
@@ -235,9 +240,13 @@ pub(crate) struct MessagesQuery {
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct NewMessage {
-    /// 글.
-    #[schema(min_length = 1, max_length = 5000)]
+    /// 글. 사진을 함께 보내면 비어 있어도 된다.
+    #[schema(max_length = 5000)]
     pub text: String,
+    /// 함께 보낼 사진, 보일 차례대로. 이 대화에 내가 올렸고 아직 보내지 않은 것만 된다.
+    #[serde(default)]
+    #[schema(max_items = 30)]
+    pub photo_ids: Vec<Uuid>,
 }
 
 /// 여기까지 읽었다.
@@ -256,6 +265,17 @@ fn words(text: &str) -> Result<&str, Reason> {
         return Err(Reason::MessageInvalid);
     }
     Ok(text)
+}
+
+/// `text` sent with `photo_ids`, as it is kept: with photos it may say nothing.
+fn words_with<'a>(text: &'a str, photo_ids: &[Uuid]) -> Result<&'a str, Reason> {
+    if photo_ids.len() > photo::MOST_PHOTOS {
+        return Err(Reason::TooManyPhotos);
+    }
+    if !photo_ids.is_empty() && text.trim().is_empty() {
+        return Ok("");
+    }
+    words(text)
 }
 
 /// Why nothing can be written in a conversation that stands so.
@@ -326,6 +346,7 @@ async fn all_shown(
                 .zip(row.last_at)
                 .map(|(message_id, sent_at)| LastMessage {
                     text: words.remove(&message_id),
+                    photos: row.last_photos,
                     mine: row.last_side == Some(row.side),
                     sent_at,
                 }),
@@ -357,6 +378,7 @@ async fn all_told(
                 text: words
                     .remove(&row.message_id)
                     .context("a message did not open")?,
+                photos: row.photos.0,
                 sent_at: row.recorded_at,
             })
         })
@@ -440,13 +462,14 @@ async fn sealed(
     })
 }
 
-/// Adds the message to `conversation_id` in `tx` and tells the other side, or finds the one `writer` wrote with
-/// `idempotency_key` before: its number.
+/// Adds the message to `conversation_id` in `tx` with the photos `photo_ids` and tells the other side, or finds the one
+/// `writer` wrote with `idempotency_key` before: its number.
 async fn write(
     tx: &mut sqlx::PgConnection,
     writer: Reader<'_>,
     conversation_id: Uuid,
     sealed: &store::Sealed,
+    photo_ids: &[Uuid],
     idempotency_key: Uuid,
 ) -> Answer<i32> {
     // Before the conversation is held: who agrees again holds the request first, then its conversation.
@@ -463,17 +486,19 @@ async fn write(
         return Err(shut.into());
     }
     let number = store::add(tx, &row, writer, sealed, idempotency_key).await?;
+    photo::sent(tx, conversation_id, writer, sealed.message_id, photo_ids).await?;
     store::tell_other_side(tx, &row).await?;
     Ok(number)
 }
 
-/// The message `number` of `conversation_id`, which `side` wrote as `text`: another text under the same key is refused.
+/// The message `number` of `conversation_id`, which `side` wrote as `text` with `photo_ids`: another under the same key is
+/// refused.
 async fn as_written(
     state: &AppState,
     conversation_id: Uuid,
     side: Side,
     number: i32,
-    text: &str,
+    (text, photo_ids): (&str, &[Uuid]),
 ) -> Answer<ConversationMessage> {
     let mut reads = state.pool.acquire().await?;
     let row = store::message(&mut reads, conversation_id, number)
@@ -484,21 +509,23 @@ async fn as_written(
         .await?
         .pop()
         .context("a message was not told")?;
-    if message.text != text {
+    let photos = message.photos.iter().map(|photo| &photo.photo_id);
+    if message.text != text || !photos.eq(photo_ids) {
         return Err(Reason::MessageDiffers.into());
     }
     Ok(message)
 }
 
-/// Writes `text` in `conversation_id`.
+/// Writes `new` in `conversation_id`.
 async fn send(
     state: &AppState,
     writer: Reader<'_>,
     conversation_id: Uuid,
     idempotency_key: Uuid,
-    text: &str,
+    new: &NewMessage,
 ) -> Answer<ConversationMessage> {
-    let text = words(text)?;
+    let photo_ids = new.photo_ids.as_slice();
+    let text = words_with(&new.text, photo_ids)?;
     let mut reads = state.pool.acquire().await?;
     let row = theirs_to_answer(&mut reads, writer, conversation_id).await?;
     drop(reads);
@@ -512,14 +539,24 @@ async fn send(
     // Sealing asks S3 and KMS, so it is done before the transaction.
     let sealed = sealed(state, key_member_id, text).await?;
     let mut tx = state.pool.begin().await?;
-    let number = write(&mut tx, writer, conversation_id, &sealed, idempotency_key).await?;
+    let number = write(
+        &mut tx,
+        writer,
+        conversation_id,
+        &sealed,
+        photo_ids,
+        idempotency_key,
+    )
+    .await?;
     tx.commit().await?;
-    as_written(state, conversation_id, row.side, number, text).await
+    as_written(state, conversation_id, row.side, number, (text, photo_ids)).await
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{words, MOST_WORDS};
+    use uuid::Uuid;
+
+    use super::{photo::MOST_PHOTOS, words, words_with, MOST_WORDS};
 
     #[test]
     fn a_message_says_something_and_not_too_much() {
@@ -527,5 +564,17 @@ mod tests {
         assert!(words(" \n ").is_err());
         assert!(words(&"가".repeat(MOST_WORDS)).is_ok());
         assert!(words(&"가".repeat(MOST_WORDS + 1)).is_err());
+    }
+
+    #[test]
+    fn photos_may_go_without_a_word_and_are_not_too_many() {
+        let photos = [Uuid::nil(); MOST_PHOTOS + 1];
+        assert_eq!(words_with(" \n", &photos[..1]).ok(), Some(""));
+        assert_eq!(
+            words_with(" 합성 ", &photos[..MOST_PHOTOS]).ok(),
+            Some("합성")
+        );
+        assert!(words_with("", &[]).is_err());
+        assert!(words_with("합성", &photos).is_err());
     }
 }
