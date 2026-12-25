@@ -124,6 +124,74 @@ async fn a_file_lands_under_its_number_and_is_known_by_it() -> anyhow::Result<()
     Ok(())
 }
 
+/// Another machine may have received the file: its key is the provider's number, so the ledger learns of the object that
+/// is there, and none other than the provider's own.
+#[tokio::test]
+async fn a_file_bronze_already_holds_is_recorded_from_there() -> anyhow::Result<()> {
+    let (server, spec) = site(&[
+        row("03", "0303", "OPN9001", "2099-01"),
+        row("03", "0303", "OPN9002", "2099-02"),
+    ])
+    .await?;
+    Mock::given(method("POST"))
+        .and(path(DOWNLOAD))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .insert_header(
+                    "content-disposition",
+                    "attachment; filename=\"SYNTHETIC.zip\"",
+                )
+                .set_body_raw("PK\x03\x04given", "application/zip"),
+        )
+        .mount(&server)
+        .await;
+    let titles = &spec.datasets["building_register_main"];
+    let root = tempfile::tempdir()?;
+    let held = root
+        .path()
+        .join("store/bronze/source=hubgokr__building_register_main");
+    std::fs::create_dir_all(&held)?;
+    // As long as the provider's, so a rehash of what is there tells the two apart; and one cut short.
+    std::fs::write(held.join("OPN9001.zip"), "PK\x03\x04there")?;
+    std::fs::write(held.join("OPN9002.zip"), "PK\x03\x04cut")?;
+    let storage = FileObjectStorage::new(root.path().join("store"))?;
+    let ledger = RecordingLedger::default();
+    let spool = Spool {
+        dir: SpoolDir::with_free_bytes(&root.path().join("spool"), |_| Ok(0))?,
+        storage: &storage,
+    };
+    let at = chrono::DateTime::parse_from_rfc3339("2099-02-02T03:04:05Z")?.to_utc();
+    let mut out = Bronze::new(
+        &spec,
+        titles,
+        Seen::nothing("hubgokr__building_register_main"),
+        &ledger,
+        &storage,
+        at,
+    );
+    let from = Site::of(&spec)?;
+    let files = from.list(titles).await?;
+    let failed = receive(&files, &from, &spool, &mut out).await?;
+
+    let [(release, why)] = failed.as_slice() else {
+        anyhow::bail!("one file fails, not {}", failed.len());
+    };
+    assert_eq!(release, "OPN9002");
+    assert!(
+        format!("{why:#}").contains("holds 7 bytes, the provider announces 9"),
+        "{why:#}"
+    );
+    let objects = ledger.objects()?;
+    assert_eq!(objects.len(), 1);
+    assert_eq!(objects[0].provider_file_id.as_deref(), Some("OPN9001"));
+    assert_eq!(std::fs::read(held.join("OPN9001.zip"))?, b"PK\x03\x04there");
+    assert_eq!(
+        files[0].held(&out.seen),
+        Some(objects[0].checksum_sha256.as_str())
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn a_task_nobody_takes_and_a_dataset_without_a_file_stop_the_list() -> anyhow::Result<()> {
     let (_server, spec) = site(&[row("03", "0303", "OPN9001", "2099-01")]).await?;
