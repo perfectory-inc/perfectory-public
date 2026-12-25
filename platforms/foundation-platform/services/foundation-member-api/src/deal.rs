@@ -114,7 +114,7 @@ pub struct Conditions {
 }
 
 /// 올린 매물 없이 맡기는 곳.
-#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, ToSchema)]
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize, ToSchema)]
 #[schema(as = DealSite)]
 #[serde(deny_unknown_fields)]
 pub struct Site {
