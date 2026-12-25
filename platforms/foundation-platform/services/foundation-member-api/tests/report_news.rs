@@ -434,3 +434,60 @@ async fn an_owner_hears_that_the_brokerage_has_their_listing_and_that_it_is_back
     })
     .await
 }
+
+/// Who answers for an owner's listing hears of each that is asked of or shown no more; everyone in an office hears once
+/// how many of its own are, and who left hears nothing.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_lister_hears_that_a_listing_is_asked_of_and_an_office_how_many() -> TestResult {
+    run_in_disposable_database("member_validity_news", |pool| async move {
+        MIGRATOR.run(&pool).await?;
+        let owner = member(&pool, "synthetic-sub-owner", false).await?;
+        let left = member(&pool, "synthetic-sub-left", true).await?;
+        let broker = member(&pool, "synthetic-sub-broker", false).await?;
+        let assistant = member(&pool, "synthetic-sub-assistant", false).await?;
+        let firm = organization(&pool, Kind::Business, "9999900001").await?;
+        let staff = [(broker, Representative), (assistant, Assistant), (left, Broker)];
+        let its = office(&pool, "99999-2099-00001", &staff).await?;
+        place(&pool, firm, owner, Representative, "nts").await?;
+        for (name, holder, organization) in [
+            ("direct", owner, firm),
+            ("one", broker, its),
+            ("two", broker, its),
+        ] {
+            listing(&pool, id(name), (1, "published", "none"), (holder, Some(organization)), 0).await?;
+        }
+        sqlx::query("UPDATE listing.listing SET organization_kind = CASE organization_id WHEN $1 THEN 'brokerage' ELSE 'business' END")
+            .bind(its)
+            .execute(&pool)
+            .await?;
+        for (name, said) in [("direct", "asked"), ("one", "asked"), ("two", "asked"), ("direct", "lapsed")] {
+            sqlx::query("INSERT INTO listing.validity_notice (listing_id, said) VALUES ($1, $2)")
+                .bind(id(name))
+                .bind(said)
+                .execute(&pool)
+                .await?;
+        }
+        assert_eq!(told_now(&pool).await?, 4);
+        assert_eq!(told_now(&pool).await?, 0, "a second look adds none");
+        let told: Vec<(Uuid, String, String, String, serde_json::Value)> = sqlx::query_as(
+            "SELECT member_id, kind, target_kind, target_id, detail FROM member.notification \
+             ORDER BY target_kind DESC, kind, member_id = $1 DESC",
+        )
+        .bind(broker)
+        .fetch_all(&pool)
+        .await?;
+        let which = json!({"category": "warehouse", "address": "가동리 603"});
+        let (direct, count) = (id("direct").to_string(), json!({"count": 2}));
+        let expected = [
+            (owner, "listing_asked", "listing", direct.clone(), which.clone()),
+            (owner, "listing_lapsed", "listing", direct, which),
+            (broker, "listing_asked", "brokerage", its.to_string(), count.clone()),
+            (assistant, "listing_asked", "brokerage", its.to_string(), count),
+        ];
+        assert_eq!(told, expected.map(|(who, kind, of, id, detail)| (who, kind.to_owned(), of.to_owned(), id, detail)));
+        assert!(told_in_other_words(&pool).await?.is_empty());
+        Ok(())
+    })
+    .await
+}

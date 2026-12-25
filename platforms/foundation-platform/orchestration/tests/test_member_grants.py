@@ -98,7 +98,7 @@ RESTORE_CHECK_GRANTS = {
 OUTSIDE = {"SCHEMA listing", "TABLE listing.listing_of, listing.review_news, listing.report_news, listing.offer, "
            "listing.contactable, listing.spoken_of, listing.seller_to_call, "
            "listing.direct_only, listing.put_in_charge, listing.to_entrust, listing.entrusted, listing.entrust_news, "
-           "listing.proposed"}
+           "listing.proposed, listing.validity_news"}
 RUNTIME_ROLE = "foundation_api"
 # The code server's observer executes the head of the addresses members gave (collect.observed_sources business_claims)
 # and reads no address.
@@ -132,7 +132,8 @@ LISTING_GRANTS = {role: {f"GRANT {held} TO {role}" for held in ("USAGE ON SCHEMA
         "SELECT (member_id, listing_id) ON TABLE member.shown_listing",
         "SELECT ON TABLE member.may_entrust",
         "SELECT ON TABLE member.office_lead",
-        "SELECT (organization_id) ON TABLE member.deal_brokerage"),
+        "SELECT (organization_id) ON TABLE member.deal_brokerage",
+        "SELECT ON TABLE member.buyer_wants"),
     "foundation_listing_eraser": (
         "SELECT (member_id) ON TABLE member.acting_member",
         "SELECT (organization_id) ON TABLE member.organization_open"),

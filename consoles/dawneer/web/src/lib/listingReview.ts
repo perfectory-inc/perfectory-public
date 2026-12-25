@@ -17,6 +17,7 @@ const HIDDEN: Record<NonNullable<ListingState["hidden"]>, string> = {
   organization_closed: "폐업이라 안 보임",
   nobody_acting: "맡은 회원이 없어 안 보임",
   contract_over: "중개 계약이 끝나 안 보임",
+  unanswered: "내놓고 있는지 답이 없어 안 보임",
 };
 const REVISION: Record<Exclude<ListingState["revision"], "none">, [BadgeColor, string]> = {
   draft: ["grey", "쓰는 중"],

@@ -11,7 +11,7 @@ use serde_json::{json, Map, Value};
 use service_shell::Violation;
 use uuid::Uuid;
 
-use crate::{listing::state::Way, report::rules::Reporting};
+use crate::{listing::state::Way, report::rules::Reporting, validity::Validity};
 
 /// The one definition of a listing's fields.
 pub const CONTRACT: &str = include_str!("../../../config/listing.contract.json");
@@ -37,6 +37,8 @@ pub struct Contract {
     pub id: String,
     /// What a report may say and how a reviewer decides it.
     pub report: Reporting,
+    /// When a published listing is asked whether it is offered still.
+    pub validity: Validity,
     /// The role keys a reviewer's token holds one of.
     pub reviewers: BTreeSet<String>,
     /// The role keys the platform brokerage's agent holds one of.
@@ -93,6 +95,8 @@ impl Contract {
             id,
             report: serde_json::from_value(declared["report"].clone())
                 .with_context(|| read("report"))?,
+            validity: serde_json::from_value(declared["validity"].clone())
+                .with_context(|| read("validity"))?,
             reviewers: serde_json::from_value(declared["reviewers"].clone())
                 .with_context(|| read("reviewers"))?,
             validator: jsonschema::options()

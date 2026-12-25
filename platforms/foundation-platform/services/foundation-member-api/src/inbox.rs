@@ -137,11 +137,35 @@ const TELL_PROPOSED: &str = concat!(
     " ORDER BY m.member_id, d.request_id, e.lead_id, e.listing_id ON CONFLICT DO NOTHING"
 );
 
+/// Tells whom a listing is asked of whether it is offered still, and that it is shown no more as nobody answered: who
+/// answers for an owner's listing ([`who_holds_it`]) each of theirs, everyone in an office how many of its own that day.
+const TELL_ASKED: &str = concat!(
+    "INSERT INTO member.notification (notification_id, member_id, kind, target_kind, target_id, detail) \
+     SELECT md5(told.target_id || ':' || told.said || ':' || told.at || ':' || told.member_id)::uuid, told.member_id, \
+         'listing_' || told.said, told.target_kind, told.target_id, told.detail FROM ( \
+         SELECT holder.member_id, e.said, e.said_at::text AS at, 'listing' AS target_kind, e.listing_id::text AS target_id, \
+             jsonb_strip_nulls(jsonb_build_object('category', e.category, 'address', e.address)) AS detail \
+         FROM listing.validity_news e ",
+    who_holds_it!(),
+    "WHERE e.organization_kind IS DISTINCT FROM 'brokerage' AND ",
+    since_the_last_look!(),
+    " UNION ALL \
+         SELECT held.member_id, e.said, max(e.said_at)::text, 'brokerage', e.organization_id::text, jsonb_build_object('count', count(*)) \
+         FROM listing.validity_news e JOIN member.membership_current held USING (organization_id) \
+         WHERE e.organization_kind = 'brokerage' AND ",
+    since_the_last_look!(),
+    " GROUP BY held.member_id, e.said, e.organization_id) told \
+     JOIN member.member_current m ON m.member_id = told.member_id AND m.left_at IS NULL \
+     AND NOT EXISTS (SELECT FROM member.synthetic_member s WHERE s.member_id = m.member_id) \
+     ON CONFLICT DO NOTHING"
+);
+
 /// How many seconds the oldest news not told yet has waited.
 const WAITING: &str = "SELECT extract(epoch FROM now() - min(e.at))::bigint FROM ( \
      SELECT written_tx, recorded_at AS at FROM listing.review_news UNION ALL \
      SELECT written_tx, recorded_at FROM listing.entrust_news UNION ALL \
      SELECT written_tx, proposed_at FROM listing.proposed UNION ALL \
+     SELECT written_tx, said_at FROM listing.validity_news UNION ALL \
      SELECT written_tx, decided_at FROM listing.report_news) e \
      WHERE e.written_tx >= (SELECT read_to FROM member.listing_news)";
 
@@ -333,7 +357,7 @@ impl Queries {
 /// Tells whom the news of listings since the last look concerns, and moves the cursor past it; how many were told.
 ///
 /// The reviews ([`TELL_REVIEWED`]), the decisions on reports ([`TELL_DECIDED_REPORTS`]), what the brokerage took or gave
-/// back ([`TELL_ENTRUSTED`]), and what offices proposed to it ([`TELL_PROPOSED`]).
+/// back ([`TELL_ENTRUSTED`]), what offices proposed to it ([`TELL_PROPOSED`]), and which are asked of ([`TELL_ASKED`]).
 ///
 /// # Errors
 /// The store cannot be read or written: the next look reads the same news. Or the cursor is another server's: one the
@@ -352,6 +376,7 @@ pub async fn tell_listing_news(pool: &PgPool) -> sqlx::Result<u64> {
         TELL_DECIDED_REPORTS,
         TELL_ENTRUSTED,
         TELL_PROPOSED,
+        TELL_ASKED,
     ] {
         let done = sqlx::query(tell).bind(&ended).execute(&mut *tx).await?;
         told += done.rows_affected();

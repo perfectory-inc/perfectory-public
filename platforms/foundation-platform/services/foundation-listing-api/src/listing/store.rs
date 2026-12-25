@@ -369,8 +369,9 @@ pub async fn commit_in(
     let written = sqlx::query(if before.is_none() {
         "INSERT INTO listing.listing (listing_id, version, publication, revision, published_version, revision_version, \
              closed_reason, organization_id, organization_kind, owner_member_id, visibility, place_id, pnu, \
-             unresolved_reason, filterable, body, published_at, updated_at, idempotency_key, co_brokerage) \
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $21 WHERE NOT $20"
+             unresolved_reason, filterable, body, published_at, updated_at, idempotency_key, co_brokerage, ask_on) \
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $21, \
+                listing.today() + $22::int WHERE NOT $20"
     } else {
         // The point and today's number are its first place's, and the values its land's: of another they are read again.
         "UPDATE listing.listing SET version = $2, publication = $3, revision = $4, published_version = $5, \
@@ -378,6 +379,8 @@ pub async fn commit_in(
              owner_member_id = $10, visibility = $11, place_id = $12, pnu = CASE WHEN $20 THEN pnu ELSE $13 END, unresolved_reason = $14, \
              filterable = $15, body = $16, published_at = $17, updated_at = $18, \
              idempotency_key = coalesce(idempotency_key, $19), co_brokerage = $21, \
+             ask_on = coalesce(listing.today() + $22::int, ask_on), asked_at = CASE WHEN $22::int IS NULL THEN asked_at END, \
+             lapses_on = CASE WHEN $22::int IS NULL THEN lapses_on END, \
              point = CASE WHEN place_id = $12 THEN point END, address = CASE WHEN place_id = $12 THEN address END, \
              enclosing_complex_id = CASE WHEN place_id = $12 THEN enclosing_complex_id END, \
              zone_name = CASE WHEN place_id = $12 THEN zone_name END, \
@@ -412,6 +415,7 @@ pub async fn commit_in(
     .bind(key)
     .bind(same_land)
     .bind(now.shared())
+    .bind(contract.validity.starts_anew(write.action, before, now))
     .execute(&mut *tx)
     .await?;
     ensure!(

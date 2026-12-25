@@ -1,7 +1,7 @@
 //! Whether a listing is seen now, and by whom: the one statement of it, in SQL, which every read of the public's runs.
 //!
-//! A listing is out while it is published and its office or business is open. Nothing is written when an office stops:
-//! the next read asks the member service's own view. Every fragment names the row of `listing.listing` as `l`.
+//! A listing is out while it is published, its office or business is open and its lister answers for it. Nothing is written
+//! when an office stops: the next read asks the member service's own view. Every fragment names the row of `listing.listing` as `l`.
 
 use sqlx::{Postgres, QueryBuilder};
 use uuid::Uuid;
@@ -32,11 +32,19 @@ macro_rules! under_contract {
     };
 }
 
+/// Whether its lister answered for it in time (`crate::validity`).
+macro_rules! answered_for {
+    () => {
+        " AND (l.lapses_on IS NULL OR l.lapses_on >= listing.today())"
+    };
+}
+
 /// Whether the listing is out.
 pub const OUT: &str = concat!(
     "l.publication = 'published' AND ",
     listed_by_someone!("EXISTS "),
-    under_contract!()
+    under_contract!(),
+    answered_for!()
 );
 
 /// [`OUT`], asked of one listing after another: for a list that stops at its first ones.
@@ -46,14 +54,16 @@ pub const OUT: &str = concat!(
 pub const OUT_ONE_BY_ONE: &str = concat!(
     "l.publication = 'published' AND ",
     listed_by_someone!(""),
-    under_contract!()
+    under_contract!(),
+    answered_for!()
 );
 
 /// Whether anyone at all sees the listing: its photos are open at the edge.
 pub const PUBLIC: &str = concat!(
     "l.publication = 'published' AND l.visibility = 'public' AND ",
     listed_by_someone!("EXISTS "),
-    under_contract!()
+    under_contract!(),
+    answered_for!()
 );
 
 /// Whether the listing is out ([`OUT`] or [`OUT_ONE_BY_ONE`]) and `reader` sees it.
