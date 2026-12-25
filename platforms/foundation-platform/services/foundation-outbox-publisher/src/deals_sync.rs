@@ -320,8 +320,10 @@ pub mod tests {
         Ok(())
     }
 
+    /// The source gives a cancellation, or a correction of what it may still change, as a new row of the same key, never
+    /// in the old row's place (`rt_molit_silver_stage`): a day of one cancellation writes that deal's year, without it.
     #[test]
-    fn a_new_row_moves_its_own_year_alone() -> anyhow::Result<()> {
+    fn a_day_of_one_cancellation_writes_its_year_without_the_deal() -> anyhow::Result<()> {
         let copy = index_contract()?.deals_by_year;
         let connection = Connection::open_in_memory()?;
         source(&connection, &copy)?;
@@ -333,10 +335,8 @@ pub mod tests {
         };
         let before = state()?;
         connection.execute_batch(&format!(
-            "INSERT INTO deals (dataset_slug, deal_ym, row_key, source_snapshot_id, ingested_at_utc, cancelled) VALUES \
-               ('{}', '209812', 'year before', '3', '2099-01-03', true), \
-               ('another', '209901', 'other', '3', '2099-01-03', true);",
-            copy.kinds["land"]
+            "INSERT INTO deals BY NAME SELECT * REPLACE ('2' AS source_snapshot_id, true AS cancelled) FROM deals \
+             WHERE row_key = 'masked' OR dataset_slug = 'another';"
         ))?;
         let after = state()?;
         let moved: Vec<&str> = after
@@ -344,7 +344,10 @@ pub mod tests {
             .filter(|(part, from)| before.get(*part) != Some(from))
             .map(|(part, _)| part.as_str())
             .collect();
-        assert_eq!(moved, ["land-2098"]);
+        assert_eq!(moved, ["land-2099"]);
+        let dir = tempfile::tempdir()?;
+        write_years(&connection, &copy, "deals", dir.path())?;
+        assert_eq!(prices(&dir.path().join("land-2099"), "land")?, [3, 1]);
         Ok(())
     }
 }

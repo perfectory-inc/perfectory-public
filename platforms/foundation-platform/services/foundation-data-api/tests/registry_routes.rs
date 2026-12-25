@@ -390,6 +390,12 @@ async fn deals_of_a_kind_are_every_one_of_the_dong_or_the_complex() -> Outcome {
     );
     assert_eq!(prices(&town), [4, 3, 2, 1]);
     assert_eq!(town["deals"][0]["legal_dong_code"], "9999910000");
+    let (_, _, by_former_code) =
+        get(&app, "/v1/deals?kind=land&legal_dong_code=9999920000").await?;
+    assert_eq!(
+        by_former_code, town,
+        "asked for by the code it had, a 법정동 answers the same"
+    );
     let (_, _, year) = get(
         &app,
         "/v1/deals?kind=land&legal_dong_code=9999910000&year=2098",
