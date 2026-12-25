@@ -16,7 +16,7 @@ const UNIT = "9999900000";
 const PARCEL = connectionContract.parcel_by_pnu_gateway;
 const PACK_POLICY = packPolicy;
 const RULE = connectionContract.by_pnu_lane_rule;
-const ZONING = LANES.find((lane) => lane.name === "parcel-zoning");
+const ENERGY = LANES.find((lane) => lane.name === "parcel-energy");
 const fixtures = new URL("fixtures/section-packs-format-1/", import.meta.url);
 
 function manifest(unit: string, withPacks: boolean): string {
@@ -88,39 +88,39 @@ describe("a kind lane on the parcel host", () => {
     }
   });
 
-  it("serves the zoning lane from its own manifest and pack root, beside the parcel lane", async () => {
-    expect(ZONING).toBeDefined();
+  it("serves the energy lane from its own manifest and pack root, beside the parcel lane", async () => {
+    expect(ENERGY).toBeDefined();
     runtime = await start();
-    await put(ZONING!.manifestObject, manifest("parcel-zoning-by-pnu", true));
-    await put(packKey(ZONING!.packRoot), await pack());
+    await put(ENERGY!.manifestObject, manifest("parcel-energy-by-pnu", true));
+    await put(packKey(ENERGY!.packRoot), await pack());
     const documents = JSON.parse(await readFile(new URL("documents.json", fixtures), "utf8")) as { base: Record<string, string> };
-    const answer = await read(ZONING!.prefix);
+    const answer = await read(ENERGY!.prefix);
     expect(answer.status).toBe(200);
     expect(await answer.text()).toBe(documents.base[PNU]);
-    // The parcel lane has published nothing here: its own path is an outage, not the zoning answer.
+    // The parcel lane has published nothing here: its own path is an outage, not the energy answer.
     expect((await read(PARCEL.request_path.prefix)).status).toBe(503);
-    const capabilities = await runtime.dispatchFetch(`https://catalog.example.test${ZONING!.capabilities}`);
-    expect(((await capabilities.json()) as { unit: string }).unit).toBe("parcel-zoning-by-pnu");
+    const capabilities = await runtime.dispatchFetch(`https://catalog.example.test${ENERGY!.capabilities}`);
+    expect(((await capabilities.json()) as { unit: string }).unit).toBe("parcel-energy-by-pnu");
   });
 
   it("a preview serves a lane's unpublished generation before the lane has any manifest", async () => {
     // 2026-10-13: the zoning lane's first gate (b) read its preview 10,000 times and got 503 each
     // time; the preview read the (absent) manifest before it looked at the generation it was asked.
     runtime = await start(true);
-    await put(packKey(ZONING!.packRoot), await pack());
+    await put(packKey(ENERGY!.packRoot), await pack());
     const documents = JSON.parse(await readFile(new URL("documents.json", fixtures), "utf8")) as { base: Record<string, string> };
-    const preview = await runtime.dispatchFetch(`https://catalog.example.test${ZONING!.prefix}${PNU}?packs=g1`, {
+    const preview = await runtime.dispatchFetch(`https://catalog.example.test${ENERGY!.prefix}${PNU}?packs=g1`, {
       headers: { "Accept-Encoding": "gzip" },
     });
     expect(preview.status).toBe(200);
     expect(await preview.text()).toBe(documents.base[PNU]);
     // The live route of the same lane is still an outage: nothing was published.
-    expect((await read(ZONING!.prefix)).status).toBe(503);
+    expect((await read(ENERGY!.prefix)).status).toBe(503);
     await runtime.dispose();
     // A version that is not a preview never serves a named generation the manifest does not name.
     runtime = await start(false);
-    await put(packKey(ZONING!.packRoot), await pack());
-    const live = await runtime.dispatchFetch(`https://catalog.example.test${ZONING!.prefix}${PNU}?packs=g1`);
+    await put(packKey(ENERGY!.packRoot), await pack());
+    const live = await runtime.dispatchFetch(`https://catalog.example.test${ENERGY!.prefix}${PNU}?packs=g1`);
     expect([404, 503]).toContain(live.status);
   });
 
@@ -128,9 +128,9 @@ describe("a kind lane on the parcel host", () => {
     // 2026-10-13: gate (b) timed the zoning lane's R2 reads against the parcel preview's answers,
     // 9,502 of 9,505 of them edge copies an earlier probe run had left.
     runtime = await start(true);
-    await put(packKey(ZONING!.packRoot), await pack());
+    await put(packKey(ENERGY!.packRoot), await pack());
     const source = async (query: string) => {
-      const response = await runtime!.dispatchFetch(`https://catalog.example.test${ZONING!.prefix}${PNU}${query}`, {
+      const response = await runtime!.dispatchFetch(`https://catalog.example.test${ENERGY!.prefix}${PNU}${query}`, {
         headers: { "Accept-Encoding": "gzip" },
       });
       expect(response.status).toBe(200);
@@ -143,7 +143,7 @@ describe("a kind lane on the parcel host", () => {
     // A later run starts cold.
     expect(await source("?packs=g1-rb2")).not.toContain("edge-answer");
     // A token outside the grammar is no canonical request.
-    const bad = await runtime.dispatchFetch(`https://catalog.example.test${ZONING!.prefix}${PNU}?packs=g1-rX!`);
+    const bad = await runtime.dispatchFetch(`https://catalog.example.test${ENERGY!.prefix}${PNU}?packs=g1-rX!`);
     expect(bad.status).toBe(404);
   });
 
@@ -151,21 +151,21 @@ describe("a kind lane on the parcel host", () => {
     runtime = await start();
     // Both lanes at the same generation, so their served states would share a bare fingerprint.
     await put(PARCEL.object_key.manifest_object, manifest("parcel-by-pnu", true));
-    await put(ZONING!.manifestObject, manifest("parcel-zoning-by-pnu", true));
+    await put(ENERGY!.manifestObject, manifest("parcel-energy-by-pnu", true));
     await put(packKey(PARCEL.section_packs.root), await pack());
     expect((await read(PARCEL.request_path.prefix)).status).toBe(200);
     expect((await read(PARCEL.request_path.prefix)).status).toBe(200);
-    expect((await read(ZONING!.prefix)).status).toBe(404);
+    expect((await read(ENERGY!.prefix)).status).toBe(404);
   });
 
-  it("is pack-only: a zoning manifest without packs, or of another unit, is an outage", async () => {
+  it("is pack-only: an energy manifest without packs, or of another unit, is an outage", async () => {
     runtime = await start();
-    await put(ZONING!.manifestObject, manifest("parcel-zoning-by-pnu", false));
-    expect((await read(ZONING!.prefix)).status).toBe(503);
+    await put(ENERGY!.manifestObject, manifest("parcel-energy-by-pnu", false));
+    expect((await read(ENERGY!.prefix)).status).toBe(503);
     await runtime.dispose();
     runtime = await start();
-    await put(ZONING!.manifestObject, manifest("parcel-by-pnu", true));
-    await put(packKey(ZONING!.packRoot), await pack());
-    expect((await read(ZONING!.prefix)).status).toBe(503);
+    await put(ENERGY!.manifestObject, manifest("parcel-by-pnu", true));
+    await put(packKey(ENERGY!.packRoot), await pack());
+    expect((await read(ENERGY!.prefix)).status).toBe(503);
   });
 });

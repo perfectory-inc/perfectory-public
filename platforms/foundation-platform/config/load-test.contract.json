@@ -86,12 +86,6 @@
     },
     "spread": {
       "spread_lanes": [
-        "parcel-zoning",
-        "parcel-price",
-        "parcel-characteristics",
-        "parcel-forest-ledger",
-        "parcel-transfer-history",
-        "parcel-land-rights",
         "parcel-public-auction",
         "parcel-ownership",
         "parcel-regulation-zones",
@@ -108,8 +102,8 @@
       "zoom": 16,
       "jitter_tiles": 32,
       "pnus_per_tile": 1,
-      "max_requests_per_iteration": 20,
-      "mean_requests_per_iteration": 20,
+      "max_requests_per_iteration": 14,
+      "mean_requests_per_iteration": 14,
       "steps": {
         "tile": "spread tile",
         "first": "spread documents (first read)"

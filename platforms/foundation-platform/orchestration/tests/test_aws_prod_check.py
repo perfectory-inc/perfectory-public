@@ -927,7 +927,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
 
     def test_a_by_pnu_lane_is_rolled_back_only_to_a_state_its_dry_run_named(self):
         # Any bake lane, listed or not; a dry run unless told otherwise.
-        lane, key = "by_pnu_parcel_price_bake", "serving/parcels/price/by-pnu/manifest-history/x.json"
+        lane, key = "by_pnu_parcel_energy_bake", "serving/parcels/energy/by-pnu/manifest-history/x.json"
         back = prod_check.by_pnu_rollback
         self.assertNotIn(lane, CHECKS["launch"]["lanes"])
         args = {"lane": lane, "job": "rollback", "reason": "bad publish"}
@@ -1002,7 +1002,7 @@ class TheRunnerRunsTheDeclaredChecksAlone(unittest.TestCase):
                      {"lane": "lineage_stewardship", "sido": "11,26", "reason": "x"},
                      {"lane": "lineage_stewardship", "sido": 36, "reason": "x"},
                      {"lane": "lineage_derive", "sido": "36", "reason": "x"},
-                     {"lane": "gold_parcel_price_versions_build", "sido": "36", "reason": "x"},
+                     {"lane": "gold_parcel_energy_versions_build", "sido": "36", "reason": "x"},
                      {"lane": "lineage_stewardship", "sido": "36", "reason": " "},
                      {"lane": "lineage_stewardship", "sido": "36", "reason": "a\nb"},
                      {"lane": "lineage_stewardship", "sido": "36", "reason": "x", "approved": "yes"},

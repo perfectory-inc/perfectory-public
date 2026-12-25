@@ -329,6 +329,22 @@ class Evolution(unittest.TestCase):
         self.fixture.write("contracts/schema-registry/registry.json", registry)
         self.refused("removed from the registry")
 
+    def test_a_retired_subject_keeps_its_name_for_good(self):
+        registry = self.fixture.registry()
+        entry = registry["subjects"].pop()
+        others = registry.get("retired", [])
+        registry["retired"] = [*others, entry["subject"]]
+        self.fixture.write("contracts/schema-registry/registry.json", registry)
+        self.assertFalse([f for f in self.fixture.check(self.base) if "removed from the registry" in f])
+        self.fixture.commit()
+        self.base = self.fixture.head()
+
+        self.fixture.write("contracts/schema-registry/registry.json", {**registry, "retired": others})
+        self.refused(entry["subject"], "removed from the registry")
+        self.fixture.write("contracts/schema-registry/registry.json",
+                           {**registry, "subjects": [*registry["subjects"], entry]})
+        self.refused(entry["subject"], "take its name again")
+
 
 if __name__ == "__main__":
     unittest.main()

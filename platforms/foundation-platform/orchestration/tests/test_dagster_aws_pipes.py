@@ -252,11 +252,11 @@ class UnderPipes(unittest.TestCase):
         self.assertFalse(self.rehearse("held").success)
 
     def roll_back(self, config):
-        """(the parcel price lane's rollback run, what its command was given or None)."""
+        """(the parcel energy lane's rollback run, what its command was given or None)."""
         import test_aws_collect_lane as plain
 
         module, collect_lane = collectors().load()
-        job_id = "by_pnu_parcel_price_bake"
+        job_id = "by_pnu_parcel_energy_bake"
         name = json.loads(collect_lane.LAKEKEEPER_CONTRACT.read_text(encoding="utf-8"))["name"]
         client = {**{f"/{name}/principal/{job_id}/{field}": plain.CLIENT[field] for field in ("client_id", "client_secret")},
                   **{f"/{name}/catalog/{field}": plain.CLIENT[field]
@@ -277,14 +277,14 @@ class UnderPipes(unittest.TestCase):
             return result, json.loads(said.read_text(encoding="utf-8")) if said.exists() else None
 
     def test_a_rollback_runs_the_lane_s_command_and_records_nothing_as_built(self):
-        prefix = "FOUNDATION_PLATFORM_PARCEL_PRICE_BY_PNU_SERVING"
+        prefix = "FOUNDATION_PLATFORM_PARCEL_ENERGY_BY_PNU_SERVING"
         given = {f"{prefix}_CONFIRM_PUBLISH": "true", f"{prefix}_OUTPUT_STORAGE_DRIVER": "r2"}
         for config, expected in (
                 ({"to": "previous"}, {f"{prefix}_ROLLBACK_DRY_RUN": "true", f"{prefix}_ROLLBACK_TO_PREVIOUS_PACK_STATE": "true"}),
                 ({"to": "a/key.json", "dry_run": False}, {f"{prefix}_ROLLBACK_DRY_RUN": "false", f"{prefix}_ROLLBACK_TO_MANIFEST_KEY": "a/key.json"})):
             result, said = self.roll_back(config)
             self.assertTrue(result.success, config)
-            self.assertEqual(said, [["rollback-parcel-price-by-pnu-section-packs"], {**given, **expected}])
+            self.assertEqual(said, [["rollback-parcel-energy-by-pnu-section-packs"], {**given, **expected}])
             self.assertEqual((self.materializations(result), self.checks(result)), ({}, {}))
         result, said = self.roll_back({"to": "previous", "dry_run": False})
         self.assertEqual((result.success, said), (False, None), "a rollback that writes names its key")
