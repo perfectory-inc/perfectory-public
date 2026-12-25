@@ -2,38 +2,56 @@
 "use client";
 
 import { formatAreaM2, formatPrice } from "@perfectory/korean";
-import { Stack } from "@perfectory/ui";
+import { Accordion, Stack } from "@perfectory/ui";
 import { useTranslations } from "next-intl";
 import type { ComponentProps } from "react";
+import { useAgainst } from "@/lib/deals/use-against";
+import type { FactoryDeals } from "@/lib/search/data-api";
 import { Dated, Quiet, UNSAID } from "../../fact";
 import { dayLabel } from "../../provider-values";
 import {
   accuracyPercent,
-  CANDIDATE_TIER,
   type Deal,
+  isFactorySale,
   isInferred,
   LINKED_TIER,
   lotOfPnu,
   type RealTransaction,
-  UNMEASURED,
+  splitDeals,
 } from "./real-transaction";
 
 type T = ReturnType<typeof useTranslations<"parcel.realTransaction">>;
 type Row = ComponentProps<typeof Dated>["of"][number];
 
-/** The parcel's own deals, newest contract first; a cancelled one stays and says so. */
-export function OwnDeals({ data, only }: { data: RealTransaction; only?: number }) {
+/** The deals settled on the parcel, newest contract first; a cancelled one stays and says so. */
+export function OwnDeals({
+  data,
+  only,
+  town,
+}: {
+  data: RealTransaction;
+  only?: number;
+  /** The factories and warehouses of its 법정동, once read. */
+  town?: Pick<FactoryDeals, "years"> | undefined;
+}) {
   const t = useTranslations("parcel.realTransaction");
-  const shown = data.transactions.slice(0, only);
+  const note = useTranslations("find.against");
+  const against = useAgainst(town);
+  const shown = splitDeals(data).own.slice(0, only);
   const all = only === undefined;
   return (
     <Stack gap="16">
-      <Dated of={shown.map((deal) => dealRow(t, deal))} />
-      {shown.some(
-        (deal) => isInferred(deal.place_identity_grade) && deal.place_tier !== CANDIDATE_TIER,
-      ) && <Quiet>{t("inferredNote")}</Quiet>}
-      {shown.some((deal) => deal.place_tier === CANDIDATE_TIER) && (
-        <Quiet>{t("candidateNote")}</Quiet>
+      {town && shown.some((deal) => isFactorySale(deal) && deal.land_area_m2) && (
+        <Quiet>{note("note")}</Quiet>
+      )}
+      <Dated
+        of={shown.map((deal) => ({
+          ...dealRow(t, deal),
+          against: isFactorySale(deal) ? against(deal) : undefined,
+        }))}
+      />
+      {shown.some((deal) => isInferred(deal.place_identity_grade)) && (
+        <Quiet>{t("inferredNote")}</Quiet>
       )}
       {all && data.transactions_omitted > 0 && (
         <Quiet>{t("omitted", { count: data.transactions_omitted })}</Quiet>
@@ -42,19 +60,41 @@ export function OwnDeals({ data, only }: { data: RealTransaction; only?: number 
   );
 }
 
-/**
- * A scored masked lot says its tier and the accuracy its band measured: 위치 추정 · 정확도 N% when linked,
- * 후보 · 정확도 N% when this parcel is one of its candidates, 후보 · 정확도 미측정 when its band is
- * unmeasured; any other inferred link says 위치 추정.
- */
-function inferredMark(t: T, deal: Deal): string | null {
+/** The deals of a masked lot that may be this parcel's or another's, folded: none is counted as this parcel's. */
+export function MaybeDeals({ data }: { data: RealTransaction }) {
+  const t = useTranslations("parcel.realTransaction");
+  const { maybe } = splitDeals(data);
+  if (maybe.length === 0) return null;
+  return (
+    <Accordion
+      items={[
+        {
+          id: "maybe",
+          title: t("maybe", { count: maybe.length }),
+          summary: t("maybeWhy"),
+          children: (
+            <Stack gap="16">
+              <Dated
+                of={maybe.map((deal) => {
+                  const row = dealRow(t, deal);
+                  return { ...row, marks: [t("candidate"), ...(row.marks ?? [])] };
+                })}
+              />
+              {maybe.some((deal) => deal.dataset_slug === "real_transaction_land_trade") && (
+                <Quiet>{t("landUnmeasured")}</Quiet>
+              )}
+            </Stack>
+          ),
+        },
+      ]}
+    />
+  );
+}
+
+/** A masked lot settled on this parcel says so with the accuracy its band measured: 위치 추정 · 정확도 N%. */
+function inferredMark(t: T, deal: Deal): string {
   const percent = accuracyPercent(deal.place_accuracy);
-  if (deal.place_tier === CANDIDATE_TIER) {
-    if (deal.place_accuracy_state === UNMEASURED) return t("candidateUnmeasured");
-    return percent == null ? t("candidate") : t("candidateAccuracy", { percent });
-  }
-  if (deal.place_tier === LINKED_TIER && percent != null) return t("inferredAccuracy", { percent });
-  return isInferred(deal.place_identity_grade) ? t("inferred") : null;
+  return percent == null ? t("inferred") : t("inferredAccuracy", { percent });
 }
 
 const marksOf = (marks: (string | null | undefined | false)[]) =>
@@ -96,7 +136,7 @@ function dealRow(t: T, deal: Deal): Row {
       deal.cancelled && t("cancelled", { date: dayLabel(deal.cancel_date ?? "") }).trim(),
       // The provider's own word (지분구분): with it the areas are the share's.
       deal.share_dealing_type,
-      inferredMark(t, deal),
+      deal.place_tier === LINKED_TIER && inferredMark(t, deal),
       lots.length > 1 && t("bundleLots", { lots: lots.map(lotOfPnu).join(", ") }),
     ]),
   };

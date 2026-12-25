@@ -30,6 +30,8 @@ import {
   I18nProvider,
   IconButton,
   InfoList,
+  LineChart,
+  type LineChartProps,
   List,
   ListRow,
   MapButton,
@@ -96,6 +98,27 @@ const FOUND = [
   { title: "산업단지", items: [{ id: "b", icon: "factory" as const, label: "가람 산업단지" }] },
 ];
 const STOPS = [0, 10, 20, 30];
+const YEARS = [
+  { at: 2095, value: 40, faint: true },
+  { at: 2096, value: 60 },
+  { at: 2098, value: 80 },
+  { at: 2099, value: 100 },
+];
+const Yearly = ({ onPick }: Pick<LineChartProps, "onPick">) => (
+  <LineChart
+    label="해마다 가운데 값"
+    from={2095}
+    to={2099}
+    line={{ name: "가운데 값", of: YEARS }}
+    beside={{ name: "공시지가", of: [{ at: 2099, value: 30 }] }}
+    dots={{ name: "이 땅의 거래", of: [{ at: 2097, value: 50 }] }}
+    bars={{ name: "거래 수", of: YEARS }}
+    picked={undefined}
+    onPick={onPick}
+    say={(at) => `${at}년`}
+    tick={String}
+  />
+);
 const Search = ({
   onPick,
   groups = FOUND,
@@ -302,6 +325,7 @@ const PARTS: Record<string, ReactElement> = {
       </Popover>
     </MapButtons>
   ),
+  LineChart: <Yearly onPick={noop} />,
   RangeSlider: (
     <RangeSlider label="값" stops={STOPS} value={{ min: 10 }} say={String} onChange={noop} />
   ),
@@ -730,6 +754,29 @@ test("SearchSuggest 는 한글을 짓는 중의 Enter 로 고르지 않고, 없�
   await userEvent.type(screen.getByRole("combobox"), "가{Enter}");
   expect(screen.getByText("찾은 곳이 없어요")).toBeTruthy();
   expect(pick).not.toHaveBeenCalled();
+});
+
+test("LineChart 는 화살표 키로 한 해씩 옮기고, 빈 해에서 선을 끊고, 손끝에 가까운 점을 고른다", () => {
+  const pick = vi.fn();
+  const { container } = show(<Yearly onPick={pick} />);
+  const years = screen.getByRole("slider", { name: "해마다 가운데 값" });
+  expect(years.getAttribute("aria-valuetext")).toBe("2099년");
+  fireEvent.change(years, { target: { value: "1" } });
+  expect(pick).toHaveBeenLastCalledWith({ at: 2096 });
+  // 2097년은 비었다: 2095~2096 과 2098~2099 만 이어진다. 거래가 적은 2095년에 닿는 선은 흐리다.
+  expect(container.querySelectorAll(".line-chart__line")).toHaveLength(2);
+  expect(container.querySelectorAll(".line-chart__line--faint")).toHaveLength(1);
+
+  const plot = container.querySelector(".line-chart__plot") as HTMLElement;
+  plot.getBoundingClientRect = () => new DOMRect(0, 0, 500, 100);
+  const point = (clientX: number, clientY: number) =>
+    fireEvent.pointerMove(plot, { clientX, clientY });
+  point(150, 95);
+  expect(pick).toHaveBeenLastCalledWith({ at: 2096 });
+  point(258, 46);
+  expect(pick).toHaveBeenLastCalledWith({ dot: 0 });
+  fireEvent.pointerLeave(plot, { pointerType: "mouse" });
+  expect(pick).toHaveBeenLastCalledWith(undefined);
 });
 
 test("RangeSlider 는 끝까지 연 쪽을 빼고 알리고, 두 손잡이는 겹치지 않는다", async () => {

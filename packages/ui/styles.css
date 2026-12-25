@@ -45,5 +45,6 @@
 @import "./parts/chat-bubbles.css";
 @import "./parts/tab-bar.css";
 @import "./parts/bottom-sheet.css";
+@import "./parts/line-chart.css";
 @import "./web/base.css";
 @import "./web/phone.css";

@@ -22,6 +22,7 @@ export { Icon, type IconName, type IconProps } from "./parts/Icon";
 export { IconButton, type IconButtonProps } from "./parts/IconButton";
 export { InfoList, type InfoListProps } from "./parts/InfoList";
 export { Card, Grid, Stack, type StackProps } from "./parts/Layout";
+export { type ChartPick, LineChart, type LineChartProps, type LinePoint } from "./parts/LineChart";
 export { List, type ListProps, ListRow, type ListRowProps } from "./parts/List";
 export { MapButton, type MapButtonProps, MapButtons } from "./parts/MapButtons";
 export { Menu, type MenuProps } from "./parts/Menu";

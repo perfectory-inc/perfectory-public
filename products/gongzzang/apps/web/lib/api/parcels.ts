@@ -52,6 +52,10 @@ const ParcelDocumentSchema = z.object({
       base_year: z.number().int(),
       base_month: z.number().int(),
       announced_date: text,
+      // Every year the source announced, this one among them; left out by a document baked before it carried them.
+      history: z
+        .array(z.object({ base_year: z.number().int(), price_per_m2: z.number().int() }))
+        .nullish(),
     })
     .nullish(),
   characteristics: z

@@ -1,0 +1,29 @@
+import { useTranslations } from "next-intl";
+import { formatPricePerPyeong } from "@/lib/listings/format";
+import type { FactoryDeals } from "@/lib/search/data-api";
+import { against, type Sold } from "./per-area";
+
+/** 가운데 값에서 이 안쪽(%)이면 높지도 낮지도 않다. */
+const NEAR = 3;
+
+const wayOf = (percent: number | undefined) => {
+  if (percent === undefined) return "unsaid";
+  if (Math.abs(percent) <= NEAR) return "near";
+  return percent > 0 ? "up" : "down";
+};
+
+/** 거래 하나가 3.3㎡당 얼마였고, 그해 그 동의 가운데 값과 얼마나 다른지 말하는 글. */
+export function useAgainst(town: Pick<FactoryDeals, "years"> | undefined) {
+  const t = useTranslations("find.against");
+  return (deal: Sold): string | undefined => {
+    const found = against(deal, town);
+    if (!found) return undefined;
+    const { basis, value, percent } = found;
+    return t("price", {
+      basis,
+      price: formatPricePerPyeong(value * 10_000),
+      way: wayOf(percent),
+      percent: Math.abs(percent ?? 0),
+    });
+  };
+}

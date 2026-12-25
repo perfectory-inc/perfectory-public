@@ -246,10 +246,11 @@ describe("what factories near a complex sold for", () => {
   it("asks for every part of the complex, and says whose deals they are", async () => {
     const asked = answer({
       regions: [region, { legal_dong_code: "9999900502", name: "나상동" }],
-      years: [2097, 2099].map((year) => ({
+      years: [2096, 2097, 2098, 2099].map((year) => ({
         year,
-        deal_count: 3,
-        land_price_per_m2_10k_krw: 100,
+        deal_count: 9,
+        land_deal_count: 9,
+        land_price_per_m2_10k_krw: 100 * (year - 2095),
       })),
       recent: [
         {
@@ -264,12 +265,40 @@ describe("what factories near a complex sold for", () => {
       ],
     });
     show(complexInfo({ part_complex_ids: ["part-2"] }));
-    const deals = within(part("근처 공장 실거래"));
-    expect(await deals.findByText(/^가상동 외 1곳의 공장과 창고 거래예요/)).toBeVisible();
+    expect(await screen.findByText("단지 밖 거래도 들어 있어요.")).toBeVisible();
+    const deals = within(part("가상동·나상동 공장 실거래"));
     expect(asked.mock.calls[0]?.[0].searchParams.get("complex_ids")).toBe(`${COMPLEX_ID},part-2`);
-    expect(deals.getByRole("img", { name: /2097년 .*2099년 / })).toBeVisible();
+    expect(deals.getByText("1,322만원")).toBeVisible();
+    expect(deals.getByText("2096년보다 300% 올랐어요")).toBeVisible();
+    expect(deals.getByText("땅 1,000㎡", { exact: false })).toBeVisible();
+    expect(deals.getByText("땅 3.3㎡당 826만 · 동보다 37% 낮아요")).toBeVisible();
+
+    const years = deals.getByRole("slider");
+    fireEvent.change(years, { target: { value: "1" } });
+    expect(deals.getByText("땅 3.3㎡당 · 2097년 동의 가운데 값")).toBeVisible();
+    expect(years).toHaveAttribute("aria-valuetext", "2097년 동의 가운데 값, 661만, 거래 9건");
+    fireEvent.click(deals.getByRole("button", { name: "표로 보기" }));
+    expect(deals.getAllByRole("rowheader").map(({ textContent }) => textContent)).toEqual([
+      "2099년",
+      "2098년",
+      "2097년",
+      "2096년",
+    ]);
     expect(deals.getByText("25억")).toBeVisible();
     expect(deals.getByText("지분")).toBeVisible();
+  });
+
+  it("shortens the names of many 동 and says them all when asked", async () => {
+    const names = ["가상동", "나상동", "다상동", "라상동"];
+    answer({
+      regions: names.map((name, at) => ({ legal_dong_code: `999990050${at + 1}`, name })),
+      years: [{ year: 2099, deal_count: 1, land_deal_count: 0 }],
+      recent: [],
+    });
+    show(complexInfo());
+    expect(await screen.findByText("가상동 등 4개 동 공장 실거래")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "동 이름 모두 보기" }));
+    expect(screen.getByText(names.join(" · "))).toBeVisible();
   });
 
   it("tells a complex whose 동 is not known from one where nothing sold", async () => {
