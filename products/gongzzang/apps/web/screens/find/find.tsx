@@ -22,7 +22,9 @@ import { townOf, useListingCard } from "./listing-card";
 import { useListingCards } from "./listing-list";
 import { Opened } from "./opened";
 
-const Filters = dynamic(() => import("./filters").then((loaded) => loaded.Filters));
+const Filters = dynamic(() => import("./filters").then((loaded) => loaded.Filters), {
+  loading: () => null,
+});
 
 /** 휴대폰의 목록이 멈추는 자리와, 다 올렸을 때 찾는 칸과 칩에 남기는 자리. */
 const LIST_STOPS = [236, "52%"] as const;
