@@ -133,33 +133,64 @@ impl IcebergSnapshotSummary {
     pub fn changes_rows(&self) -> bool {
         self.summary.get("operation").map(String::as_str) != Some(COMPACTION_OPERATION)
     }
+
+    /// Whether a reader pinned before the commit reads something else after it: neither a compaction
+    /// nor an append that added and removed nothing. A load that read a batch again and found every row held records the
+    /// batch so, and one such commit on `silver.legal_dong_code` built every parcel's document again
+    /// (5 hours, no key changed, 2026-12-16). One that records an edition counts: the day the rows
+    /// hold moved. A commit whose summary counts nothing is taken to have changed rows.
+    #[must_use]
+    pub fn moves_pin(&self) -> bool {
+        // Iceberg records the totals on every commit and leaves out a change of zero, so no change
+        // recorded beside the totals is none made: no row, file or delete, added or removed.
+        let counted = ["total-records", "total-data-files", "total-delete-files"]
+            .iter()
+            .all(|total| self.summary.contains_key(*total));
+        let changed = self.summary.iter().any(|(key, value)| {
+            ["added-", "deleted-", "removed-"]
+                .iter()
+                .any(|change| key.starts_with(change))
+                && value != "0"
+        });
+        let adds_nothing = self.summary.get("operation").map(String::as_str) == Some("append")
+            && counted
+            && !changed
+            && !self.summary.contains_key(EDITION_KEY);
+        self.changes_rows() && !adds_nothing
+    }
 }
+
+/// The tag the maintenance job keeps on the newest snapshot that moved a pin, before it expires
+/// anything (`spark_maintenance.py` `rows_tag`): the head's rows are still found under it once every
+/// commit since the last change is older than the retention window.
+const ROWS_TAG: &str = "foundation-rows";
 
 /// Iceberg's operation of a commit that rewrites data files and changes no row: a compaction (the
 /// maintenance job's `rewrite_data_files`, R2's own).
 pub const COMPACTION_OPERATION: &str = "replace";
 
-/// The snapshot a reader pins an input to: the newest that changed rows.
+/// The snapshot a reader pins an input to: the newest that changed what it reads
+/// ([`IcebergSnapshotSummary::moves_pin`]).
 ///
 /// `history` is `main`'s lineage, newest first
 /// ([`IcebergRestCatalog::load_main_snapshot_history`]). The snapshot holds the head's rows, and a
 /// compaction after it moves no pin, so maintenance
 /// starts no rebuild (W129 2026-12-15: compacting `silver.parcel_lineage` moved the real
 /// transaction build's pin, and its retry built 시도 11 again for 70 minutes with no row changed).
-/// When the metadata holds only compactions (the commit before them expired), the oldest of them,
-/// which a later compaction does not move either. `None` for an empty history.
+/// When the metadata holds no commit that moves a pin (it expired), the oldest held, which a later
+/// compaction does not move either. `None` for an empty history.
 #[must_use]
 pub fn data_head(history: &[IcebergSnapshotSummary]) -> Option<&IcebergSnapshotSummary> {
     history
         .iter()
-        .find(|snapshot| snapshot.changes_rows())
+        .find(|snapshot| snapshot.moves_pin())
         .or_else(|| history.last())
 }
 
 /// Whether snapshots `a` and `b` of `history` (a `main` lineage, newest first) hold the same rows.
 ///
-/// They do when they are the same snapshot, or one an ancestor of the other with only compactions
-/// ([`COMPACTION_OPERATION`]) committed after it up to the other. A snapshot outside `history` holds
+/// They do when they are the same snapshot, or one an ancestor of the other with only commits that
+/// move no pin ([`IcebergSnapshotSummary::moves_pin`]) after it up to the other. A snapshot outside `history` holds
 /// no rows it can vouch for.
 #[must_use]
 pub fn same_rows(history: &[IcebergSnapshotSummary], a: i64, b: i64) -> bool {
@@ -177,7 +208,7 @@ pub fn same_rows(history: &[IcebergSnapshotSummary], a: i64, b: i64) -> bool {
     let (newer, older) = (a.min(b), a.max(b));
     history[newer..older]
         .iter()
-        .all(|snapshot| !snapshot.changes_rows())
+        .all(|snapshot| !snapshot.moves_pin())
 }
 
 /// Every snapshot a table's metadata holds, with what a writer recorded of each: the register a
@@ -608,7 +639,8 @@ impl IcebergRestCatalog {
     /// the metadata still holds, each with its commit time and its writer's summary (Iceberg's
     /// `added-records`, `total-records`, `operation` and the properties our jobs commit, such as
     /// `foundation.source-iceberg-snapshots`). A snapshot staged on another branch is not among
-    /// them until it is published.
+    /// them until it is published. When none of them moves a pin, the snapshot [`ROWS_TAG`] keeps and
+    /// its ancestors follow: only commits that move none expired between.
     ///
     /// Returns `Ok(None)` when the table does not exist.
     ///
@@ -621,23 +653,14 @@ impl IcebergRestCatalog {
     ) -> Result<Option<Vec<IcebergSnapshotSummary>>, LakehouseError> {
         Ok(self.load_table_response(table_name).await?.map(|payload| {
             let metadata = &payload.metadata;
-            lineage(metadata, main_head(metadata))
-                .map(|snapshot| IcebergSnapshotSummary {
-                    snapshot_id: snapshot.snapshot_id,
-                    timestamp_ms: snapshot.timestamp_ms,
-                    summary: snapshot
-                        .summary
-                        .iter()
-                        .map(|(key, value)| {
-                            let text = match value {
-                                serde_json::Value::String(text) => text.clone(),
-                                other => other.to_string(),
-                            };
-                            (key.clone(), text)
-                        })
-                        .collect(),
-                })
-                .collect()
+            let mut history = summaries(metadata, main_head(metadata));
+            if !history.is_empty() && !history.iter().any(IcebergSnapshotSummary::moves_pin) {
+                let kept = metadata.refs.get(ROWS_TAG).map(|tag| tag.snapshot_id);
+                if !history.iter().any(|held| Some(held.snapshot_id) == kept) {
+                    history.extend(summaries(metadata, kept));
+                }
+            }
+            history
         }))
     }
 
@@ -1335,6 +1358,27 @@ fn lineage(
         Some(snapshot)
     })
     .take(metadata.snapshots.len())
+}
+
+/// [`lineage`] as readers take it: each snapshot with its summary's values as text.
+fn summaries(metadata: &IcebergTableMetadata, head: Option<i64>) -> Vec<IcebergSnapshotSummary> {
+    lineage(metadata, head)
+        .map(|snapshot| IcebergSnapshotSummary {
+            snapshot_id: snapshot.snapshot_id,
+            timestamp_ms: snapshot.timestamp_ms,
+            summary: snapshot
+                .summary
+                .iter()
+                .map(|(key, value)| {
+                    let text = match value {
+                        serde_json::Value::String(text) => text.clone(),
+                        other => other.to_string(),
+                    };
+                    (key.clone(), text)
+                })
+                .collect(),
+        })
+        .collect()
 }
 
 fn parse_table_name(table_name: &str) -> Result<(Vec<&str>, &str), LakehouseError> {
