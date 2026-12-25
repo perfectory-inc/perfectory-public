@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import type { Conversation, DawneerClient, SessionInfo } from "../api/client";
+import { SIDE, sideOf } from "../lib/deals";
 import { brief, listingName, talkOf, talkRefusal } from "../lib/talk";
 import { Failed } from "../parts/Failed";
 import { PageButtons } from "../parts/PageButtons";
@@ -191,7 +192,7 @@ function About({
       {for_a_buyer && request && (
         <>
           <Text typography="body-small">
-            <TextButton href={`#/deals/${request.request_id}`}>{`매수 의뢰 ${request.number}`}</TextButton>
+            <TextButton href={`#/deals/${request.request_id}`}>{`${SIDE[sideOf(request.purpose)]} 의뢰 ${request.number}`}</TextButton>
           </Text>
           <Text as="p" typography="body-small" color="tertiary">
             매수자가 중개를 맡긴 매물입니다. 매수자는 이 대화를 볼 수 없습니다.
