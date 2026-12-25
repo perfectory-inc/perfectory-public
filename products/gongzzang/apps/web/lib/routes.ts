@@ -101,7 +101,6 @@ export const API = {
     /** 모든 기기에서 로그아웃. */
     logoutEverywhere: "/api/auth/logout/everywhere",
     callback: "/api/auth/callback",
-    refresh: "/api/auth/refresh",
     /** 탈퇴. */
     withdraw: "/api/auth/withdraw",
     /** 우리 로그인 화면의 이메일(아이디)·비밀번호 제출. */

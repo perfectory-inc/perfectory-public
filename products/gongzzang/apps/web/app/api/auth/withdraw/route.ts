@@ -8,7 +8,7 @@ import { getSession } from "@/lib/session/store";
 
 /**
  * 탈퇴: 회원 API(`DELETE /v1/me`)가 202 로 받은 뒤에만 이 사람의 세션을 전부 지우고
- * 그 접근 토큰을 거부하고 refresh token 을 폐기한 다음 로그아웃한다. 202 가 아니면 아무것도 지우지 않는다 —
+ * refresh token 을 폐기한 다음 로그아웃한다. 202 가 아니면 아무것도 지우지 않는다 —
  * 탈퇴가 접수되지 않았는데 로그아웃만 되면 회원은 탈퇴한 줄 안다.
  */
 export async function POST(req: NextRequest) {

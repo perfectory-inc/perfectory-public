@@ -28,11 +28,6 @@
     "description": "산업용 부동산 정보 플랫폼"
   },
   "server": {
-    "auth": {
-      "refresh": {
-        "expiredTitle": "로그인 세션이 만료되었어요"
-      }
-    },
     "proxy": {
       "backendUnavailableTitle": "백엔드 서버에 연결할 수 없어요",
       "retryLaterDetail": "잠시 후 다시 시도해 주세요.",

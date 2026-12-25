@@ -1,10 +1,8 @@
-import { emitAuthEvent } from "@/lib/auth/internal-event";
 import { env } from "@/lib/env";
 import { refreshRefused, refreshTokens, revokeRefreshToken, type TokenResult } from "@/lib/oidc";
 import { withLock } from "./single-flight";
 import {
   deleteSession,
-  denyToken,
   getSession,
   REFRESH_TTL_SEC,
   replaceSessionIfCurrent,
@@ -36,11 +34,10 @@ export async function freshSession(sid: string, session: SessionData): Promise<S
 
 /**
  * 세션 하나를 한 번만 refresh 한다(같은 sid 의 동시 요청은 잠금 하나를 기다려 갱신된 세션을 읽는다).
- * 옛 jti 는 남은 수명 동안 거부 목록에 둔다. API 가 401 로 거절한 토큰(`rejectedJti`)은 만료 전이라도 갱신한다.
+ * API 가 401 로 거절한 토큰(`rejectedJti`)은 만료 전이라도 갱신한다.
  *
  * 발급자를 기다리는 동안 로그아웃이 세션을 가져가면(`takeSession`) 새 토큰은 세션에 쓰이지 않고
- * (`replaceSessionIfCurrent`), 새 jti 는 거부 목록에, 새 refresh token 은 발급자에서 폐기된다 —
- * 로그아웃 뒤에 살아남는 토큰이 없다(보안 감사 run-1 NV-19, W125).
+ * (`replaceSessionIfCurrent`) 새 refresh token 은 발급자에서 폐기된다 — 로그아웃 뒤에 되살아나는 세션이 없다.
  */
 export async function refreshSessionTokens(
   sid: string,
@@ -65,7 +62,6 @@ export async function refreshSessionTokens(
           refresh_token: current.refresh_token,
         });
       } catch (error) {
-        await emitAuthEvent("RefreshFailed", { user_sub: current.sub, jti: current.jti });
         if (!refreshRefused(error)) {
           if (isUsable(current, 0)) return current;
           throw new RefreshUnavailableError("token refresh failed", { cause: error });
@@ -77,9 +73,6 @@ export async function refreshSessionTokens(
         await deleteSession(sid);
         return null;
       }
-
-      const remainingSec = Math.max(1, current.exp - nowSec());
-      await denyToken(current.jti, remainingSec);
 
       const refreshed: SessionData = {
         sub: next.sub,
@@ -95,12 +88,6 @@ export async function refreshSessionTokens(
         // 로그아웃이 가져갔으면 null, 다른 요청이 먼저 바꿨으면 그 세션.
         return getSession(sid);
       }
-      await emitAuthEvent("RefreshSucceeded", {
-        user_sub: next.sub,
-        prev_jti: current.jti,
-        new_jti: next.jti,
-        exp: refreshed.exp,
-      });
       return refreshed;
     },
     {
@@ -117,9 +104,8 @@ export async function refreshSessionTokens(
   );
 }
 
-/** 세션에 쓰이지 못한 refresh 결과를 끝낸다: 새 jti 는 그 수명 동안 거부, 새 refresh token 은 폐기. */
+/** 세션에 쓰이지 못한 refresh 결과를 끝낸다: 새 refresh token 을 폐기한다. */
 async function discardMinted(minted: TokenResult): Promise<void> {
-  await denyToken(minted.jti, Math.max(1, minted.expires_in));
   await revokeRefreshToken({
     issuer: env.ZITADEL_ISSUER,
     clientId: env.ZITADEL_CLIENT_ID,

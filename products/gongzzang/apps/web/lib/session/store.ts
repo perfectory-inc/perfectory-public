@@ -34,8 +34,8 @@ export async function getSession(sid: string): Promise<SessionData | null> {
 
 /**
  * 세션을 읽으면서 지운다(DELETE ... RETURNING 한 번). 로그아웃이 쓴다: 읽기와 지우기 사이에 refresh 의
- * 쓰기가 끼어들 틈이 없어, 돌려받은 세션이 이 sid 의 마지막 토큰이다 — 그 jti 를 거부하고 그 refresh
- * token 을 폐기하면 이 sid 로 만든 것이 모두 끝난다(보안 감사 run-1 NV-19, W125).
+ * 쓰기가 끼어들 틈이 없어, 돌려받은 세션이 이 sid 의 마지막 토큰이다 — 그 refresh token 을 폐기하면
+ * 이 sid 로 만든 것이 모두 끝난다.
  */
 export async function takeSession(sid: string): Promise<SessionData | null> {
   const { rows } = await getDb().query(
@@ -96,16 +96,4 @@ export async function replaceSessionIfCurrent(
     [sid, currentJti, next, ttlSec],
   );
   return rowCount === 1;
-}
-
-/**
- * jti 를 ttl 초 동안 거부한다. gongzzang-api 가 같은 표(`denied_token`)를 읽어 그 접근 토큰을 401 로
- * 돌려보낸다. 이미 더 오래 거부 중이면 그 시각을 지킨다.
- */
-export async function denyToken(jti: string, ttlSec: number): Promise<void> {
-  await getDb().query(
-    `INSERT INTO denied_token (jti, expires_at) VALUES ($1, now() + make_interval(secs => $2))
-     ON CONFLICT (jti) DO UPDATE SET expires_at = GREATEST(denied_token.expires_at, EXCLUDED.expires_at)`,
-    [jti, ttlSec],
-  );
 }

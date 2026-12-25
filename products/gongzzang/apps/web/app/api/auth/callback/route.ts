@@ -1,6 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
 import { type NextRequest, NextResponse } from "next/server";
-import { emitAuthEvent } from "@/lib/auth/internal-event";
 import { startAgain } from "@/lib/auth/sign-in";
 import { env } from "@/lib/env";
 import { exchangeCode, type TokenResult } from "@/lib/oidc";
@@ -66,12 +65,6 @@ export async function GET(req: NextRequest) {
     REFRESH_TTL_SEC,
   );
 
-  await emitAuthEvent("Login", {
-    user_sub: tokens.sub,
-    jti: tokens.jti,
-    exp,
-  }).catch(() => undefined);
-
   // C1: sanitize return_to before redirect (open redirect prevention — second line of defense)
   const redirectTo = sanitizeReturnTo(authStatePayload.return_to);
 
@@ -84,5 +77,3 @@ export async function GET(req: NextRequest) {
     ],
   });
 }
-
-// emitAuthEvent — apps/web/lib/auth/internal-event.ts SSOT helper 사용 (audit 2026-05-08).

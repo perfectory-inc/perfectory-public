@@ -2,8 +2,7 @@ import { env } from "./env";
 import { getDb } from "./session/db";
 
 // 미끄러지는 창을 고정 창 둘로 어림한다: 이번 창의 수 + 지난 창의 수 × 지난 창이 아직 겹치는 비율
-// (지난 창 요청은 고르게 퍼졌다고 본다). 창 경계에 몰아 보내도 한도의 두 배를 못 넘는다. gongzzang-api 의 한도와
-// 같은 표·같은 문장이고 키 앞머리만 다르다. 창 한 줄은 두 창 동안 살고 gongzzang-api 의 청소가 지운다.
+// (지난 창 요청은 고르게 퍼졌다고 본다). 창 경계에 몰아 보내도 한도의 두 배를 못 넘는다. 창 한 줄은 두 창 동안 산다.
 const RATE_SQL = `WITH w AS (
     SELECT to_timestamp(floor(extract(epoch FROM now()) / $2) * $2) AS start,
            extract(epoch FROM now()) / $2 - floor(extract(epoch FROM now()) / $2) AS elapsed

@@ -6,5 +6,6 @@ export async function register() {
       console.error(error);
       process.exit(1);
     });
+    (await import("./lib/session/sweep")).keepSwept();
   }
 }

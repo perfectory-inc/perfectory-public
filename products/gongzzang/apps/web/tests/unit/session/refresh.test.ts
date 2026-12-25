@@ -6,12 +6,10 @@ const store = vi.hoisted(() => ({
   getSession: vi.fn(),
   deleteSession: vi.fn(),
   replaceSessionIfCurrent: vi.fn(),
-  denyToken: vi.fn(),
   REFRESH_TTL_SEC: 2_592_000,
 }));
 const refreshTokens = vi.hoisted(() => vi.fn());
 const revokeRefreshToken = vi.hoisted(() => vi.fn());
-const emitAuthEvent = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/session/store", () => store);
 class Refused extends Error {}
@@ -20,7 +18,6 @@ vi.mock("@/lib/oidc", () => ({
   revokeRefreshToken,
   refreshRefused: (error: unknown) => error instanceof Refused,
 }));
-vi.mock("@/lib/auth/internal-event", () => ({ emitAuthEvent }));
 vi.mock("@/lib/session/single-flight", () => ({
   withLock: async (_key: string, _ttl: number, run: () => Promise<unknown>) => run(),
 }));
@@ -52,8 +49,6 @@ describe("fresh session", () => {
     refreshTokens.mockReset();
     revokeRefreshToken.mockReset();
     revokeRefreshToken.mockResolvedValue(undefined);
-    store.denyToken.mockReset();
-    emitAuthEvent.mockReset();
   });
 
   it("uses a live access token as it is, without asking the issuer", async () => {
@@ -62,7 +57,7 @@ describe("fresh session", () => {
     expect(refreshTokens).not.toHaveBeenCalled();
   });
 
-  it("refreshes an expired access token before it is forwarded, and denies the old jti", async () => {
+  it("refreshes an expired access token before it is forwarded", async () => {
     store.getSession.mockResolvedValue(session(now() - 5));
     refreshTokens.mockResolvedValue({
       sub: "user_1",
@@ -86,7 +81,6 @@ describe("fresh session", () => {
       expect.objectContaining({ access_token: "at_new", jti: "jti_new" }),
       store.REFRESH_TTL_SEC,
     );
-    expect(store.denyToken).toHaveBeenCalledWith("jti_old", 1);
     expect(revokeRefreshToken).not.toHaveBeenCalled();
   });
 
@@ -100,7 +94,7 @@ describe("fresh session", () => {
     expect(refreshTokens).toHaveBeenCalledOnce();
   });
 
-  // 보안 감사 run-1 NV-19 (W125): 발급자를 기다리는 동안 로그아웃이 세션을 가져갔다.
+  // 발급자를 기다리는 동안 로그아웃이 세션을 가져갔다.
   it("ends what it minted when logout took the session meanwhile", async () => {
     store.getSession.mockResolvedValueOnce(session(now() - 5)).mockResolvedValueOnce(null);
     store.replaceSessionIfCurrent.mockResolvedValue(false);
@@ -115,11 +109,9 @@ describe("fresh session", () => {
     });
 
     expect(await freshSession("sid_1", session(now() - 5))).toBeNull();
-    expect(store.denyToken).toHaveBeenCalledWith("jti_new", 300);
     expect(revokeRefreshToken).toHaveBeenCalledWith(
       expect.objectContaining({ refresh_token: "rt_new" }),
     );
-    expect(emitAuthEvent).not.toHaveBeenCalledWith("RefreshSucceeded", expect.anything());
   });
 
   it("refreshes a token that ends within the skew", async () => {
@@ -136,7 +128,6 @@ describe("fresh session", () => {
 
     expect(await freshSession("sid_1", session(now() - 5))).toBeNull();
     expect(store.deleteSession).toHaveBeenCalledWith("sid_1");
-    expect(emitAuthEvent).toHaveBeenCalledWith("RefreshFailed", expect.anything());
   });
 
   it("keeps the session when the issuer cannot answer", async () => {
