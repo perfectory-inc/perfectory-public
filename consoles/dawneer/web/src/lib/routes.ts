@@ -2,7 +2,7 @@
 
 /** The tabs of the 데이터 흐름 screen. A lane's runs and checks are Dagster's own screen. */
 export const FLOW_TABS = [
-  { id: "freshness", label: "수집·적재 기록" },
+  { id: "status", label: "자료 상태" },
   { id: "catalog", label: "데이터 찾기" },
 ] as const;
 export type FlowTab = (typeof FLOW_TABS)[number]["id"];
@@ -50,7 +50,7 @@ export function resolveRoute(path: string): Route {
   if (itemId) return { page: "review-item", itemId };
   const flow = target.match(/^\/flow(?:\/([a-z]+))?$/);
   if (flow) {
-    const tab = FLOW_TABS.find((candidate) => candidate.id === flow[1])?.id ?? "freshness";
+    const tab = FLOW_TABS.find((candidate) => candidate.id === flow[1])?.id ?? "status";
     return { page: "flow", tab, focus: flowFocus(new URLSearchParams(query)) };
   }
   const complex = target.match(/^\/complexes(?:\/([0-9a-f-]{36}))?$/);
