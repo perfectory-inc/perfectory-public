@@ -165,7 +165,6 @@ sys.exit(int(os.environ.get("FAKE_EXIT", "0")))
 
 
 class Run(unittest.TestCase):
-    # A lane that keeps its state in an object of its own.
     LANE = "juso_electronic_map"
 
     def setUp(self):
@@ -173,6 +172,12 @@ class Run(unittest.TestCase):
         self.fake = pathlib.Path(self.scratch.name) / "fake_publisher.py"
         self.fake.write_text(FAKE, encoding="utf-8")
         self.prefix = collect_lane.state_prefix(CONTRACT, self.LANE)
+        # As a lane that keeps its state in an object of its own.
+        self.contract = copy.deepcopy(CONTRACT)
+        del self.contract["collect"]["lanes"][self.LANE]["state"]
+        patched = mock.patch.object(collect_lane, "contract", lambda: self.contract)
+        patched.start()
+        self.addCleanup(patched.stop)
 
     def tearDown(self):
         self.scratch.cleanup()
@@ -196,12 +201,10 @@ class Run(unittest.TestCase):
                     os.environ[key] = value
 
     def test_with_no_state_at_all_an_overlap_lane_asks_nothing(self):
-        overlap = copy.deepcopy(CONTRACT)
-        overlap["collect"]["lanes"][self.LANE]["handover"] = collect_lane.OVERLAP
+        self.contract["collect"]["lanes"][self.LANE]["handover"] = collect_lane.OVERLAP
         store = Store()
-        with mock.patch.object(collect_lane, "contract", lambda: overlap):
-            with self.assertRaises(collect_lane.NotReady):
-                self.collect(store)
+        with self.assertRaises(collect_lane.NotReady):
+            self.collect(store)
         self.assertEqual(store.puts, [])
 
     def test_with_no_state_at_all_a_lane_with_no_host_copy_starts_empty(self):
@@ -309,9 +312,8 @@ class Run(unittest.TestCase):
         store = Store({f"{self.prefix}host/20261127T000000Z.tar.gz": tarball({"state.json": b"host"})})
         with self.assertRaises(collect_lane.NotReady):
             self.collect(store, vendor=Vendor({"inert": "r2-mint-token"}))
-        lane = "juso_electronic_map"
-        prefix = collect_lane.state_prefix(CONTRACT, lane)
-        store = Store({f"{prefix}host/20261127T000000Z.tar.gz": tarball({"cursor.json": b"{}"})})
+        lane = "onbid_public_auction_collect"
+        store = Store()
         with self.assertRaises(collect_lane.NotReady):
             self.collect(store, secrets=secrets_for(), lane=lane)
         self.assertEqual(store.puts, [])

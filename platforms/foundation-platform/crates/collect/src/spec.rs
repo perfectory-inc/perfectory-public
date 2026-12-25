@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use anyhow::{bail, ensure, Context};
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use collection_domain::{source_slug, SourceAuthKind, SourceCatalogEntry, SourcePayloadFormat};
 use foundation_shared_kernel::ids::SourceCatalogId;
 use serde::Deserialize;
@@ -25,6 +25,8 @@ pub struct Spec {
     pub releases: Option<Limits>,
     /// What holds of every dataset of [`Mode::Months`].
     pub months: Option<MonthRules>,
+    /// What holds of every dataset of [`Mode::Windows`].
+    pub windows: Option<WindowRules>,
     /// How the files its answers name are downloaded.
     pub media: Option<MediaRules>,
     pub datasets: BTreeMap<String, Dataset>,
@@ -70,6 +72,17 @@ pub struct MonthRules {
     pub asked_again: Vec<Again>,
 }
 
+/// How the days of a source are asked.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct WindowRules {
+    pub path: String,
+    /// The first day there may be a file of.
+    pub first_day: NaiveDate,
+    /// How many days one ask may name.
+    pub days: u64,
+}
+
 /// How often a month is asked again while it is young enough.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -105,6 +118,7 @@ pub enum Mode {
     Releases(Releases),
     Rows(Rows),
     Table(Table),
+    Windows(Windows),
 }
 
 /// Every answer of one run: each stands alone, and what it was asked is what it is.
@@ -247,6 +261,21 @@ pub struct Table {
     pub changes: Changes,
 }
 
+/// Files made every day or month, asked by the days they are of.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Windows {
+    /// What the ledger calls the asking of a file.
+    pub operation: String,
+    /// The provider's own code of what is asked. Datasets of one code are in the same files, and are asked once.
+    pub code: String,
+    /// Which changes are asked: the provider's own word for each day's or each month's.
+    pub change: String,
+    /// How old days without a file are when they are not asked again: a month's file is made after the month.
+    #[serde(default)]
+    pub settles_in_days: u64,
+}
+
 /// The fields that narrow the form to what changed from a day on.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -307,6 +336,16 @@ impl Spec {
         Ok(picked)
     }
 
+    /// How its days are asked.
+    ///
+    /// # Errors
+    /// `source.yaml` does not say.
+    pub fn windows(&self) -> anyhow::Result<&WindowRules> {
+        self.windows
+            .as_ref()
+            .context("source.yaml does not say how its days are asked")
+    }
+
     /// The Bronze source of `dataset`.
     ///
     /// # Errors
@@ -341,7 +380,7 @@ impl Spec {
                 | Mode::Posts(_)
                 | Mode::Rows(_)
                 | Mode::Table(_) => SourceAuthKind::NoAuth,
-                Mode::Answers(_) | Mode::Months(_) => SourceAuthKind::ServiceKey,
+                Mode::Answers(_) | Mode::Months(_) | Mode::Windows(_) => SourceAuthKind::ServiceKey,
                 Mode::Releases(_) => SourceAuthKind::Manual,
             },
             payload_format: match &dataset.mode {
@@ -353,6 +392,7 @@ impl Spec {
                 | Mode::Posts(_)
                 | Mode::Rows(_) => SourcePayloadFormat::Json,
                 Mode::Table(_) => SourcePayloadFormat::Html,
+                Mode::Windows(_) => SourcePayloadFormat::Zip,
                 Mode::Releases(_) => self
                     .releases
                     .and_then(|releases| releases.format)
@@ -411,6 +451,7 @@ impl Dataset {
             Mode::Releases(_) => self.slug.clone(),
             Mode::Rows(rows) => rows.operation.clone(),
             Mode::Table(table) => table.operation.clone(),
+            Mode::Windows(windows) => windows.operation.clone(),
         }
     }
 
@@ -444,6 +485,17 @@ impl Dataset {
         match &self.mode {
             Mode::Rows(rows) => Ok(rows),
             _ => bail!("{} is not received by its rows", self.slug),
+        }
+    }
+
+    /// What its days are asked for.
+    ///
+    /// # Errors
+    /// It is received in another shape.
+    pub fn windows(&self) -> anyhow::Result<&Windows> {
+        match &self.mode {
+            Mode::Windows(windows) => Ok(windows),
+            _ => bail!("{} is not received by its days", self.slug),
         }
     }
 

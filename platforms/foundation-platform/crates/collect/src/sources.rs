@@ -4,7 +4,7 @@ use anyhow::bail;
 use chrono::{DateTime, Utc};
 
 use crate::{
-    mode::{posts::Board, releases::Catalogue},
+    mode::{posts::Board, releases::Catalogue, windows::Feed},
     seen::{Seen, Told},
     source::Source,
     sources::code_go_kr::Regions,
@@ -16,6 +16,7 @@ pub mod code_go_kr;
 pub mod data_go_kr_file_data;
 pub mod factoryon;
 pub mod ilis;
+pub mod juso;
 pub mod kicox;
 pub mod lh;
 pub mod onbid;
@@ -51,6 +52,8 @@ pub enum Make {
         fn(&Dataset, Vec<String>) -> anyhow::Result<Vec<Box<dyn Source>>>,
         MakeBoard,
     ),
+    /// What gives the source's files by the day.
+    Feed(fn(&Spec) -> anyhow::Result<Box<dyn Feed>>),
     /// The lists of the source's releases.
     Catalogue(fn(&Spec) -> anyhow::Result<Box<dyn Catalogue>>),
 }
@@ -97,6 +100,7 @@ pub fn named(name: &str) -> anyhow::Result<(Spec, Make)> {
         "data-go-kr-onbid" => (onbid::SOURCE, Make::Answers(onbid::of_dataset, onbid::told)),
         "factoryon" => (factoryon::SOURCE, Make::Board(factoryon::board)),
         "ilis" => (ilis::SOURCE, Make::Codes(ilis::of_dataset, ilis::board)),
+        "juso-electronic-map-bulk" => (juso::SOURCE, Make::Feed(juso::feed)),
         "kicox" => (kicox::SOURCE, Make::Board(kicox::board)),
         "lh" => (lh::SOURCE, Make::Board(lh::board)),
         "real-transaction-open-api" => (
