@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from "node:crypto";
 import { type APIRequestContext, expect, type Page } from "@playwright/test";
-import { setting, test } from "./people.ts";
+import { send, setting, test } from "./people.ts";
 
 const issuer = `https://${setting("ISSUER_HOST")}`;
 const callback = `https://${setting("CONSOLE_HOST")}/auth/callback`;
@@ -94,8 +94,7 @@ function claims(token: string): Record<string, unknown> {
 async function choosePassword(page: Page, password: string): Promise<void> {
   const fields = page.locator('input[type="password"]');
   await expect(fields).toHaveCount(2);
-  for (const field of await fields.all()) await field.fill(password);
-  await page.locator('button[type="submit"]').click();
+  await send(page, fields, password);
   await page.waitForURL((url) => !url.pathname.endsWith("/password/set"));
 }
 

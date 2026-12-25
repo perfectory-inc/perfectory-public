@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
-import { test as base, expect, type Page } from "@playwright/test";
+import { test as base, expect, type Locator, type Page } from "@playwright/test";
 
 export function setting(name: string): string {
   const value = process.env[name];
@@ -64,4 +64,21 @@ export async function signIn(
 export async function accessible(page: Page): Promise<void> {
   const { violations } = await new AxeBuilder({ page }).analyze();
   expect(violations).toEqual([]);
+}
+
+/**
+ * Writes `value` into the staff's sign-in page and sends it. What is written before the page's script is up is not heard,
+ * and its button stays off: it is written again until the button is on.
+ */
+export async function send(page: Page, fields: Locator, value: string): Promise<void> {
+  const button = page.locator('button[type="submit"]');
+  await fields.first().waitFor();
+  await expect(async () => {
+    for (const field of await fields.all()) {
+      await field.fill("");
+      await field.fill(value);
+    }
+    await expect(button).toBeEnabled({ timeout: 500 });
+  }).toPass({ timeout: 20_000 });
+  await button.click();
 }

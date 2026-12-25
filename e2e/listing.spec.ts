@@ -1,6 +1,6 @@
 import { closeSync, ftruncateSync, openSync } from "node:fs";
 import { type Browser, type BrowserContextOptions, devices, expect, type Page } from "@playwright/test";
-import { setting, signIn, test, watchPolicy } from "./people.ts";
+import { send, setting, signIn, test, watchPolicy } from "./people.ts";
 
 const consoleUrl = `https://${setting("CONSOLE_HOST")}`;
 /** Told apart from every other listing by its words alone. */
@@ -194,15 +194,8 @@ test("로그인 → 매물 올림 → 승인 → 사진과 함께 보임", async
   await test.step("직원이 콘솔에서 승인한다", async () => {
     await staff.goto(consoleUrl);
     await staff.getByRole("link", { name: "로그인" }).or(staff.getByRole("button", { name: "로그인" })).click();
-    // Zitadel's own page: a name written before its script runs is not heard, and its button stays shut.
-    await expect(async () => {
-      await staff.locator('input[name="loginName"]').fill("");
-      await staff.locator('input[name="loginName"]').fill(setting("STAFF_LOGIN"));
-      await expect(staff.locator('button[type="submit"]')).toBeEnabled({ timeout: 1_000 });
-    }).toPass({ timeout: 20_000 });
-    await staff.locator('button[type="submit"]').click();
-    await staff.locator('input[type="password"]').fill(setting("PASSWORD"));
-    await staff.locator('button[type="submit"]').click();
+    await send(staff, staff.locator('input[name="loginName"]'), setting("STAFF_LOGIN"));
+    await send(staff, staff.locator('input[type="password"]'), setting("PASSWORD"));
     await staff.waitForURL((url) => url.origin === consoleUrl);
     await staff.goto(`${consoleUrl}/#/listings`);
     await staff.locator("tbody a").first().click();
