@@ -79,7 +79,9 @@ pub fn step(
     if !theirs(by, step) {
         return Err(Refusal::NotTheirs);
     }
-    if publication == Publication::Closed(ClosedReason::Reported) {
+    if publication == Publication::Closed(ClosedReason::Reported)
+        && !matches!(step, Step::Restore(..))
+    {
         return Err(Refusal::TakenDown);
     }
     let to =
@@ -98,7 +100,9 @@ pub fn step(
         | Step::TakeDown
         | Step::Erase
         | Step::WindUp
-        | Step::Release { .. } => false,
+        | Step::Release { .. }
+        // It was out already; whether its organization is open is read each time.
+        | Step::Restore(..) => false,
     };
     if goes_out {
         may_be_public(facts)?;
@@ -111,7 +115,9 @@ const fn theirs(by: By, step: Step) -> bool {
         Step::Edit { .. } | Step::Submit | Step::Publish | Step::Withdraw | Step::Discard => {
             matches!(by, By::Lister)
         }
-        Step::Approve | Step::Reject | Step::TakeDown => matches!(by, By::Reviewer),
+        Step::Approve | Step::Reject | Step::TakeDown | Step::Restore(..) => {
+            matches!(by, By::Reviewer)
+        }
         Step::Close(_) => matches!(by, By::Lister | By::Reviewer),
         Step::Erase | Step::WindUp => matches!(by, By::Program),
         Step::Entrust => matches!(by, By::Agent),
@@ -132,7 +138,7 @@ mod tests {
         lister_suspended: false,
         restricted_until: None,
     };
-    const STEPS: [Step; 16] = [
+    const STEPS: [Step; 17] = [
         Step::Edit {
             reviewed_fields: false,
         },
@@ -157,6 +163,7 @@ mod tests {
         Step::Release {
             reviewed_fields: true,
         },
+        Step::Restore(Publication::Published, Revision::None),
     ];
     const PUBLICATIONS: [Publication; 4] = [
         Publication::Unpublished,
@@ -191,7 +198,7 @@ mod tests {
     /// The one who takes `step`, of any who may.
     const fn taker(step: Step) -> By {
         match step {
-            Step::Approve | Step::Reject | Step::TakeDown => By::Reviewer,
+            Step::Approve | Step::Reject | Step::TakeDown | Step::Restore(..) => By::Reviewer,
             Step::Erase | Step::WindUp => By::Program,
             Step::Entrust | Step::Release { .. } => By::Agent,
             _ => By::Lister,
@@ -216,10 +223,10 @@ mod tests {
                             let out = to == (Publication::Published, Revision::None)
                                 && step != Step::Discard;
                             let to_review = to.1 == Revision::InReview;
-                            // One given back was out already, or waits for its review.
+                            // One given back or brought back was out already, or waits for its review.
                             let asked = match step {
                                 Step::Entrust => true,
-                                Step::Release { .. } => false,
+                                Step::Release { .. } | Step::Restore(..) => false,
                                 _ => out || to_review,
                             };
                             let expected = if asked { Err(refused) } else { open };
@@ -248,12 +255,16 @@ mod tests {
     }
 
     #[test]
-    fn a_listing_a_report_took_down_says_so_whatever_is_asked() {
+    fn a_listing_a_report_took_down_says_so_whatever_is_asked_but_to_bring_it_back() {
         let from = (Publication::Closed(ClosedReason::Reported), Revision::None);
         for step in STEPS {
+            let expected = match step {
+                Step::Restore(before, changed) => Ok((before, changed)),
+                _ => Err(Refusal::TakenDown),
+            };
             assert_eq!(
                 super::step(from, Way::Brokered, taker(step), step, &OPEN),
-                Err(Refusal::TakenDown)
+                expected
             );
         }
     }
@@ -265,6 +276,7 @@ mod tests {
             Step::Approve,
             Step::Reject,
             Step::TakeDown,
+            Step::Restore(Publication::Published, Revision::None),
             Step::Erase,
             Step::WindUp,
             Step::Entrust,
@@ -280,7 +292,7 @@ mod tests {
         for step in STEPS {
             let theirs = matches!(
                 step,
-                Step::Approve | Step::Reject | Step::TakeDown | Step::Close(_)
+                Step::Approve | Step::Reject | Step::TakeDown | Step::Close(_) | Step::Restore(..)
             );
             let answer = super::step(review, Way::Direct, By::Reviewer, step, &OPEN);
             assert_eq!(answer != Err(Refusal::NotTheirs), theirs, "{step:?}");

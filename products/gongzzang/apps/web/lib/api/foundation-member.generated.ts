@@ -3027,8 +3027,10 @@ export interface components {
                 outcome?: "taken_down" | "already_down" | "no_problem" | "acted";
                 /** @description 내림·경고·게시 제한: 신고의 까닭(매물 계약 x-listing.report.reasons 의 code). 신고한 사람은 싣지 않는다. */
                 reason?: string;
-                /** @description 반려: 앞서 승인된 판이 지금도 공개되어 있나. 반려의 까닭은 매물의 고치는 화면이 보인다. 돌아온 매물: 지금 공개되어 있나. 아니면 심사를 기다리거나(in_review), 중개법인이 내려 둔 채다. */
+                /** @description 반려: 앞서 승인된 판이 지금도 공개되어 있나. 돌아온 매물(중개법인에서, 또는 직원이 내린 것을 거두어): 지금 공개되어 있나. 아니면 심사를 기다리거나(in_review), 내려진 채다. */
                 still_shown?: boolean;
+                /** @description 반려·직원의 내림: 직원이 회원에게 적은 까닭, 적은 그대로. 매물에도 같은 글이 있다. */
+                told?: string;
                 /**
                  * Format: date-time
                  * @description 게시 제한이 끝나는 때.
@@ -3046,10 +3048,10 @@ export interface components {
                 visibility?: "private" | "verified_business" | "public";
             } | null;
             /**
-             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 활동지역에 새 매수 의뢰가 있음(지역 중개사무소의 구성원), 지역 중개사무소가 의뢰에 매물을 제안함(중개법인의 구성원), 우리 사무소가 제안한 매물을 담당자가 매수자에게 보냄(그 사무소의 구성원), 공개된 매물을 아직 내놓고 있는지 물음(직거래는 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나), 물었는데 오래 답이 없어 매물이 안 보이게 됨(같음), 공장을 아직 찾는지 물음(의뢰한 회원에게, 답할 때까지 한 번), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).
+             * @description 알림 종류: 매물 승인, 매물 반려, 내 신고의 결정이 나옴, 내 매물이 신고로 내려감, 신고로 경고받음, 신고로 게시가 막힘, 다른 사람이 국세청이나 직원의 확인으로 내 사업자를 이어받아 내가 빠짐(대상은 그 사업자), 내 인증 신청을 직원이나 명부가 받음, 거절함(대상은 그 신청), 내 의뢰가 접수됨, 새 의뢰가 들어옴(의뢰를 받는 중개법인의 구성원), 담당자가 매물을 보냄, 의뢰한 회원이 받은 매물에 답함(중개법인의 구성원), 내 의뢰를 맡을 중개법인이나 거기에 넘기는 것이 바뀌어 다시 동의해야 함, 중개를 맡긴 매물을 올린 사업자가 그 중개법인의 연락을 그만 받기로 함(맡긴 회원과 중개법인의 구성원), 중개를 맡긴 내 매물을 계약대로 중개법인이 맡음, 맡겼던 매물이 내 매물로 돌아옴, 계약이 남은 매도자가 의뢰를 그만둠(중개법인의 구성원), 활동지역에 새 매수 의뢰가 있음(지역 중개사무소의 구성원), 지역 중개사무소가 의뢰에 매물을 제안함(중개법인의 구성원), 우리 사무소가 제안한 매물을 담당자가 매수자에게 보냄(그 사무소의 구성원), 공개된 매물을 아직 내놓고 있는지 물음(직거래는 담당하는 회원에게 매물마다, 중개 매물은 그 사무소의 구성원에게 하루에 하나), 물었는데 오래 답이 없어 매물이 안 보이게 됨(같음), 직원이 내 매물을 내림, 직원이 내린 것을 거두어 매물이 돌아옴, 신고로 막힌 게시를 직원이 풀어 줌(막혔던 구성원 모두), 공장을 아직 찾는지 물음(의뢰한 회원에게, 답할 때까지 한 번), 나누는 대화에 새 글이 옴(그 대화를 읽을 때까지 한 번).
              * @enum {unknown}
              */
-            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "listing_entrusted" | "listing_given_back" | "deal_seller_withdrew" | "deal_lead_new" | "deal_proposed" | "deal_proposal_sent" | "listing_asked" | "listing_lapsed" | "deal_still_looking" | "conversation_message";
+            kind: "listing_approved" | "listing_rejected" | "listing_report_decided" | "listing_taken_down" | "listing_warned" | "posting_restricted" | "business_taken_over" | "business_claim_approved" | "business_claim_refused" | "deal_request_received" | "deal_request_new" | "deal_listing_sent" | "deal_answered" | "deal_must_agree_again" | "deal_seller_refused" | "listing_entrusted" | "listing_given_back" | "deal_seller_withdrew" | "deal_lead_new" | "deal_proposed" | "deal_proposal_sent" | "listing_asked" | "listing_lapsed" | "listing_removed" | "listing_restored" | "posting_restriction_lifted" | "deal_still_looking" | "conversation_message";
             /**
              * Format: uuid
              * @description 알림 id (UUID v7).

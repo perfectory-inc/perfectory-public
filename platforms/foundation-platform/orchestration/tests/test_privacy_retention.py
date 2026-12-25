@@ -84,6 +84,9 @@ def expiry_of(store, kind, platform):
     if store in ("listing.listing_report", "listing.listing_report_decision"):
         return ("listing.listing_reports_past_retention via erase-owner"
                 if report_expiry() == name and report_function_deletes(store) else None)
+    if store == "listing.listing_report_undone":
+        return ("listing.listing_reports_past_retention with its decision"
+                if report_expiry() == name and goes_with(store, "listing.listing_report_decision") else None)
     if store == "media.listing_photo":
         run = text(PRIVACY_RUN)
         return ("the erasure run's photo delete"

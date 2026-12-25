@@ -6,6 +6,7 @@ mod lists;
 mod moved;
 mod old_owner;
 mod photos;
+mod restore;
 mod review;
 mod runs;
 mod stage;

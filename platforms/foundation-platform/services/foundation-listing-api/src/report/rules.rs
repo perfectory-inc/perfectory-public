@@ -8,7 +8,7 @@ use serde::Deserialize;
 pub enum Effect {
     /// Nothing.
     None,
-    /// Takes the listing down for good.
+    /// Takes the listing down, until staff take that back.
     Close,
     /// Tells the owner.
     NotifyOwner,
@@ -53,6 +53,13 @@ impl Reporting {
     #[must_use]
     pub fn has_reason(&self, code: &str) -> bool {
         self.reasons.iter().any(|reason| reason.code == code)
+    }
+
+    /// What the decision `name` does, when the contract has it.
+    #[must_use]
+    pub fn effect(&self, name: &str) -> Option<Effect> {
+        let decision = self.decisions.iter().find(|one| one.decision == name)?;
+        Some(decision.effect)
     }
 
     /// The decision `name`, when the contract has it and `days` is what it takes: one of its days when it restricts,

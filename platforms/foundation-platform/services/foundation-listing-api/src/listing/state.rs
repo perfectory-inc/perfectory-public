@@ -72,7 +72,7 @@ pub enum ClosedReason {
     Sold,
     /// Its lister, or a reviewer, took it back.
     Withdrawn,
-    /// A report's decision took it down. It does not come back.
+    /// A report's decision took it down. Only staff bring it back.
     Reported,
     /// Its owner left, and it was of no office or business.
     MemberLeft,
@@ -151,6 +151,8 @@ pub enum Step {
         /// to show.
         reviewed_fields: bool,
     },
+    /// Staff take back that they took it down: it is again what it was before, which its versions say.
+    Restore(Publication, Revision),
 }
 
 /// Where `step` takes a listing sold by `way`, or `None` when there is no such step from here.
@@ -165,7 +167,7 @@ pub const fn next(
     use Publication::{Closed, Published, Unpublished};
     use Revision::{Draft, InReview, Rejected};
 
-    if matches!(publication, Closed(Reported)) {
+    if matches!(publication, Closed(Reported)) && !matches!(step, Step::Restore(..)) {
         return None;
     }
     Some(match (step, publication, revision) {
@@ -216,6 +218,9 @@ pub const fn next(
             if matches!(way, Way::Brokered) =>
         {
             (publication, Revision::None)
+        }
+        (Step::Restore(before, changed), Closed(ClosedReason::Withdrawn | Reported), _) => {
+            (before, changed)
         }
 
         _ => return None,
@@ -269,7 +274,7 @@ mod tests {
 
     use super::{ClosedReason, Ending, Publication, Revision, State, Step, Way};
 
-    const STEPS: [(&str, Step); 16] = [
+    const STEPS: [(&str, Step); 17] = [
         (
             "edit",
             Step::Edit {
@@ -305,6 +310,10 @@ mod tests {
             Step::Release {
                 reviewed_fields: true,
             },
+        ),
+        (
+            "restore",
+            Step::Restore(Publication::Published, Revision::None),
         ),
     ];
 
@@ -379,6 +388,7 @@ mod tests {
         withdrawn none | edit, edit where -> withdrawn draft
         withdrawn none | take down        -> reported none
         withdrawn none | brokered release, release where -> withdrawn none
+        withdrawn none | restore          -> published none
 
         withdrawn draft | edit, edit where -> withdrawn draft
         withdrawn draft | direct submit    -> withdrawn in_review
@@ -386,6 +396,7 @@ mod tests {
         withdrawn draft | discard, erase, wind up -> withdrawn none
         withdrawn draft | take down        -> reported none
         withdrawn draft | brokered release, release where -> withdrawn none
+        withdrawn draft | restore          -> published none
 
         withdrawn in_review | approve   -> published none
         withdrawn in_review | reject    -> withdrawn rejected
@@ -393,11 +404,18 @@ mod tests {
         withdrawn in_review | erase, wind up -> withdrawn none
         withdrawn in_review | take down -> reported none
         withdrawn in_review | brokered release, release where -> withdrawn none
+        withdrawn in_review | restore   -> published none
 
         withdrawn rejected | edit, edit where -> withdrawn draft
         withdrawn rejected | discard, erase, wind up -> withdrawn none
         withdrawn rejected | take down        -> reported none
         withdrawn rejected | brokered release, release where -> withdrawn none
+        withdrawn rejected | restore          -> published none
+
+        reported none | restore      -> published none
+        reported draft | restore     -> published none
+        reported in_review | restore -> published none
+        reported rejected | restore  -> published none
     ";
 
     type Pair = (Publication, Revision);
@@ -503,8 +521,7 @@ mod tests {
     }
 
     #[test]
-    fn a_listing_closed_for_any_reason_but_a_report_goes_on_as_a_withdrawn_one_but_back_to_its_owner(
-    ) {
+    fn a_listing_closed_for_any_reason_but_a_report_goes_on_as_a_withdrawn_one_but_back() {
         let withdrawn = Publication::Closed(ClosedReason::Withdrawn);
         for reason in [
             ClosedReason::Sold,
@@ -529,7 +546,7 @@ mod tests {
             ] {
                 for way in WAYS {
                     for (_, step) in STEPS {
-                        if matches!(step, Step::Release { .. }) {
+                        if matches!(step, Step::Release { .. } | Step::Restore(..)) {
                             assert_eq!(super::next(closed, revision, way, step), None);
                             continue;
                         }
@@ -568,7 +585,7 @@ mod tests {
     }
 
     #[test]
-    fn a_direct_listing_comes_out_by_an_approval_alone() {
+    fn a_direct_listing_comes_out_by_an_approval_alone_or_back_as_it_was() {
         for (publication, revision) in reached(Way::Direct) {
             for (_, step) in STEPS {
                 let to = super::next(publication, revision, Way::Direct, step);
@@ -578,7 +595,7 @@ mod tests {
                     && to == Some((Publication::Published, Revision::None))
                     && step != Step::Discard;
                 assert!(
-                    !(comes_out || change_out) || step == Step::Approve,
+                    !(comes_out || change_out) || matches!(step, Step::Approve | Step::Restore(..)),
                     "{step:?} of {publication:?} {revision:?}"
                 );
             }
@@ -586,12 +603,14 @@ mod tests {
     }
 
     #[test]
-    fn a_listing_a_report_took_down_has_no_step_and_any_other_has_one() {
+    fn a_listing_a_report_took_down_only_comes_back_and_any_other_has_a_step() {
         for way in WAYS {
             for (publication, revision) in reached(way) {
                 let lives = STEPS.iter().any(|(_, step)| {
-                    !matches!(step, Step::Erase | Step::WindUp | Step::TakeDown)
-                        && super::next(publication, revision, way, *step).is_some()
+                    !matches!(
+                        step,
+                        Step::Erase | Step::WindUp | Step::TakeDown | Step::Restore(..)
+                    ) && super::next(publication, revision, way, *step).is_some()
                 });
                 assert_eq!(
                     lives,

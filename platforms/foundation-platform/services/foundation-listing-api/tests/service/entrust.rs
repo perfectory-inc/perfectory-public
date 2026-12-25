@@ -352,6 +352,44 @@ async fn a_listing_the_brokerage_took_off_the_market_goes_back_to_its_owner_too(
     .await
 }
 
+/// Staff bring back what they took down though its contract ended meanwhile: to its owner, and through a review when the
+/// brokerage had moved it. Under a contract that runs it is the brokerage's again.
+#[tokio::test]
+#[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
+async fn a_listing_staff_took_down_comes_back_to_whose_it_is_by_then() -> TestResult {
+    run_in_production_database("listing_entrust_restore", |admin| async move {
+        let close = json!({ "action": "close", "reason": "다른 매물" });
+        let restore = json!({ "action": "restore", "reason": "잘못 내림" });
+        let moved = land_but(&json!({ "parcels": [{ "pnu": OTHER_PNU }] }));
+        let sale = Sale::new(admin).await?;
+        let stage = &sale.stage;
+        sale.entrusted(sale.listing).await?;
+        let another = stage.shown(sale.owner, sale.firm, &land()).await?;
+        sale.entrusted(another).await?;
+        stage.edit(sale.broker, another, &moved).await?.ok()?;
+
+        stage.decide(sale.listing, &close, None).await?.ok()?;
+        stage.decide(sale.listing, &restore, None).await?.ok()?;
+        assert_eq!(sale.whose(sale.listing).await?.0, Some(sale.office));
+        assert!(stage.sees(As::Guest, sale.listing).await?);
+        assert!(!sale.mine(sale.owner, sale.listing).await?["state"]["contract"].is_null());
+
+        for (listing, state) in [
+            (sale.listing, ("published", "none")),
+            (another, ("unpublished", "in_review")),
+        ] {
+            stage.decide(listing, &close, None).await?.ok()?;
+            stage.release(listing).await?.ok()?;
+            stage.decide(listing, &restore, None).await?.ok()?;
+            let now = stage.state(listing).await?;
+            assert_eq!((now.0.as_str(), now.1.as_str()), state);
+            assert_eq!(sale.whose(listing).await?.0, Some(sale.firm));
+        }
+        Ok(())
+    })
+    .await
+}
+
 /// A listing goes to the brokerage once, for who may have it sold, while it is out and nothing of it is being changed.
 #[tokio::test]
 #[ignore = "live:postgres: requires PostgreSQL 17 with permission to create disposable databases"]
