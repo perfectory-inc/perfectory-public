@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ListingState } from "../api/client";
-import { decisionEffects, decisionOutcome, decisionRequest } from "./listingReport";
+import { decidedText, decisionEffects, decisionOutcome, decisionRequest, removedText } from "./listingReport";
 
 const REPORT = "00000000-0000-7000-8000-000000000001";
 const state = (changed: Partial<ListingState>) =>
@@ -31,6 +31,16 @@ describe("a report's decision", () => {
       expect(decisionEffects("take_down", 7, other).join(" ")).not.toContain("매물을 올린 회원에게");
     expect(decisionEffects("take_down", 7, inReview)[0]).toContain("내릴 것이 없습니다");
     expect(decisionEffects("restrict", 30, published)[0]).toContain("30일");
+  });
+
+  it("says why staff took a listing down as its lister reads it, and that a decision was taken back", () => {
+    const removed = { reason: null, report_reason: "other" };
+    expect(removedText(removed)).toBe("신고: 기타");
+    expect(removedText({ reason: "같은 매물이 둘입니다", report_reason: null })).toBe("같은 매물이 둘입니다");
+    expect(removedText({ ...removed, report_reason: null })).toBe("적힌 이유가 없습니다.");
+    const decided = { decision: "take_down", note: "", restrict_until: null, decided_by: "1", decided_at: "", undone: null };
+    expect(decidedText(decided)).toBe("매물 내림");
+    expect(decidedText({ ...decided, undone: { reason: "잘못 봄", undone_by: "1", undone_at: "" } })).toBe("매물 내림 (거둠)");
   });
 
   it("reports what the service did, not what was asked", () => {

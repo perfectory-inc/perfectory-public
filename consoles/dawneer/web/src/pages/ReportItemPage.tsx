@@ -4,7 +4,7 @@ import { Badge, Card, Grid, InfoList, SegmentedControl, Skeleton, Stack, Text, T
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 
-import type { DawneerClient, ListingCase, ListingReport } from "../api/client";
+import type { DawneerClient, ListingCase, ListingDecision, ListingReport } from "../api/client";
 import { ConfirmAction } from "../components/ConfirmAction";
 import { shortId } from "../lib/documents";
 import {
@@ -12,14 +12,19 @@ import {
   decisionEffects,
   decisionOutcome,
   decisionRequest,
-  decisionText,
+  decidedText,
   reasonText,
   type ReportDecision,
   RESTRICT_DAYS,
+  restrictsUntil,
+  staffOnly,
 } from "../lib/listingReport";
 import { descriptionText, listingRefusal, listingStatus, listingTitle, whereText } from "../lib/listingReview";
 import { useStaffNames } from "../lib/staffNames";
 import { Failed } from "../parts/Failed";
+import { ListingReports } from "./ListingReports";
+import { Removals } from "./Removals";
+import { Removed } from "./Removed";
 
 const DECISIONS = Object.keys(DECISION_LABEL) as ReportDecision[];
 const KIND = { brokerage: "중개사무소", business: "사업자" } as const;
@@ -75,7 +80,7 @@ export function ReportItemPage({ client, listingId, reportId }: {
       </Stack>
     );
 
-  const { listing: seen, facts, fingerprint, reports } = view.data;
+  const { listing: seen, facts, fingerprint, reports, actions } = view.data;
   const report = reports.find((each) => each.report_id === reportId);
   if (!report)
     return (
@@ -84,18 +89,15 @@ export function ReportItemPage({ client, listingId, reportId }: {
         <Failed title="신고를 불러오지 못했습니다" why="이 매물에 그런 신고가 없습니다." query={view} />
       </Stack>
     );
-  const others = reports.filter((each) => each !== report);
   const listing = seen?.listing;
   const state = seen?.state ?? undefined;
   const status = state ? listingStatus(state) : [];
   const restricted = facts.restricted_until ? `${formatTime(facts.restricted_until)}까지` : "";
-  const decide = async (decision: ReportDecision, note: string) => {
+  const until = restrictsUntil(report.decision);
+  const decide = async (decision: ListingDecision, said: (next: ListingCase) => string) => {
     try {
-      const next = await client.decideListingCase(
-        listingId,
-        decisionRequest(fingerprint, reportId, decision, note, days),
-      );
-      setOutcome(decisionOutcome(decision, state, next.listing?.state ?? undefined));
+      const next = await client.decideListingCase(listingId, decision);
+      setOutcome(said(next));
       queries.setQueryData<ListingCase>(["listing-case", listingId], next);
       void queries.invalidateQueries({ queryKey: ["review-reports"] });
     } catch (error) {
@@ -179,24 +181,8 @@ export function ReportItemPage({ client, listingId, reportId }: {
               ]}
             />
           </Card>
-          {others.length > 0 && (
-            <Card>
-              <Title>같은 매물의 다른 신고</Title>
-              <Stack as="ul" gap="8">
-                {others.map((other) => (
-                  <li key={other.report_id}>
-                    <Text typography="body-small">
-                      <TextButton href={`#/reports/${listingId}/${other.report_id}`}>
-                        {reasonText(other.reason)}
-                      </TextButton>{" "}
-                      {formatTime(other.reported_at)} ·{" "}
-                      {other.decision ? decisionText(other.decision.decision) : "결정 대기"}
-                    </Text>
-                  </li>
-                ))}
-              </Stack>
-            </Card>
-          )}
+          <Removals client={client} removals={view.data.removals} />
+          <ListingReports title="같은 매물의 다른 신고" reports={reports.filter((each) => each !== report)} />
         </Stack>
         <Card>
           <Title>결정</Title>
@@ -206,7 +192,39 @@ export function ReportItemPage({ client, listingId, reportId }: {
             </Text>
           )}
           {report.decision ? (
-            <Decided client={client} decision={report.decision} />
+            <>
+              <Decided client={client} decision={report.decision} />
+              {/* The case says a report of the listing restricts now; which one, its own decision. */}
+              {until &&
+                actions.some(({ action }) => action === "lift_restriction") && (
+                  <Stack row>
+                    <ConfirmAction
+                      label="올리기 제한 풀기"
+                      confirm="풀기"
+                      title="올리기 제한을 풀까요?"
+                      now={[
+                        ["제한이 끝나는 때", formatTime(until)],
+                        ["제한한 이유", report.decision.note],
+                      ]}
+                      seen={fingerprint}
+                      effects={[
+                        "매물을 올린 회원과, 그 사무소나 사업자가 다시 매물을 올릴 수 있고, 막혔던 회원에게 알림이 갑니다.",
+                        "다른 신고로 건 제한이 남아 있으면 그 제한은 그대로이고 알림도 가지 않습니다.",
+                        "이 매물은 바뀌지 않습니다.",
+                      ]}
+                      memo={staffOnly("푸는 이유")}
+                      memoMax={2000}
+                      onConfirm={(reason) =>
+                        decide(
+                          { fingerprint, decision: { action: "lift_restriction", report_id: reportId, reason } },
+                          () => "올리기 제한을 풀었습니다.",
+                        )
+                      }
+                      refusal={listingRefusal}
+                    />
+                  </Stack>
+                )}
+            </>
           ) : (
             <>
               <Text as="p" typography="body-small" color="tertiary">
@@ -228,11 +246,14 @@ export function ReportItemPage({ client, listingId, reportId }: {
                     ]}
                     seen={fingerprint}
                     effects={decisionEffects(decision, days, state)}
-                    memo="그렇게 처리하는 이유"
-                    memoHelp="직원만 봅니다. 신고한 회원과 매물을 올린 회원에게는 보이지 않습니다."
+                    memo={staffOnly("그렇게 처리하는 이유")}
                     memoOptional={decision === "dismiss"}
                     danger={decision === "take_down" || decision === "restrict"}
-                    onConfirm={(note) => decide(decision, note)}
+                    onConfirm={(note) =>
+                      decide(decisionRequest(fingerprint, reportId, decision, note, days), (next) =>
+                        decisionOutcome(decision, state, next.listing?.state ?? undefined),
+                      )
+                    }
                     refusal={listingRefusal}
                   >
                     {decision === "restrict" && (
@@ -251,23 +272,35 @@ export function ReportItemPage({ client, listingId, reportId }: {
               </Stack>
             </>
           )}
+          <Removed
+            view={view.data}
+            onRestore={(reason) =>
+              decide({ fingerprint, decision: { action: "restore", reason } }, () => "내리기 전 모습으로 되돌렸습니다.")
+            }
+          />
         </Card>
       </Grid>
     </Stack>
   );
 }
 
-/** What was decided, when, by whom and why. */
-function Decided({ client, decision }: { client: DawneerClient; decision: NonNullable<ListingReport["decision"]> }) {
-  const staffName = useStaffNames(client, [decision.decided_by]);
+type Decision = NonNullable<ListingReport["decision"]>;
+
+/** What was decided, when, by whom and why, and the same of its being taken back. */
+function Decided({ client, decision }: { client: DawneerClient; decision: Decision }) {
+  const { undone } = decision;
+  const staffName = useStaffNames(client, undone ? [decision.decided_by, undone.undone_by] : [decision.decided_by]);
   return (
     <InfoList
       rows={[
-        ["결정", decisionText(decision.decision)],
+        ["결정", decidedText(decision)],
         decision.restrict_until && ["제한이 끝나는 때", formatTime(decision.restrict_until)],
         ["결정한 때", formatTime(decision.decided_at)],
         ["결정한 직원", <Text key="staff" title={decision.decided_by}>{staffName(decision.decided_by)}</Text>],
         ["처리한 이유", decision.note],
+        undone && ["거둔 때", formatTime(undone.undone_at)],
+        undone && ["거둔 직원", <Text key="undone" title={undone.undone_by}>{staffName(undone.undone_by)}</Text>],
+        undone && ["거둔 이유", undone.reason],
       ]}
     />
   );

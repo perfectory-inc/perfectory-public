@@ -19,10 +19,14 @@ import {
   VISIBILITY,
   whereText,
 } from "../lib/listingReview";
+import { staffOnly, toldLister } from "../lib/listingReport";
 import { needsReason, ownersRead } from "../lib/ownership";
 import { Failed } from "../parts/Failed";
 import { DocumentCard } from "./DocumentCard";
+import { ListingReports } from "./ListingReports";
 import { OwnersAgreed } from "./OwnersAgreed";
+import { Removals } from "./Removals";
+import { Removed } from "./Removed";
 
 /** The parcels under the buildings that the seller keeps, each by its number and area. */
 function LeftOut({ client, places }: { client: DawneerClient; places: readonly string[] }) {
@@ -92,7 +96,7 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
       </Stack>
     );
 
-  const { listing: seen, fingerprint, actions } = view.data;
+  const { listing: seen, fingerprint, actions, reports } = view.data;
   if (!seen)
     return (
       <Stack as="section" gap="16">
@@ -107,11 +111,12 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
   const asksWhy = direct && agreed !== undefined && needsReason(deeds.data ?? [], agreed.length);
   const approve = actions.find(({ action }) => action === "approve");
   const reject = actions.find(({ action }) => action === "reject");
+  const close = actions.find(({ action }) => action === "close");
   const refused = [...new Set([approve?.refused?.detail, reject?.refused?.detail])].filter(Boolean).join(" ");
   const unplaced = listing.parcels.find((parcel) => parcel.place_unresolved_reason)?.place_unresolved_reason;
-  const decide = async (decision: ListingDecision["decision"], said: string) => {
+  const decide = async (decision: ListingDecision["decision"], said: string, note = "") => {
     try {
-      const next = await client.decideListingCase(listingId, { fingerprint, decision });
+      const next = await client.decideListingCase(listingId, { fingerprint, decision, ...(note && { note }) });
       setOutcome(said);
       setToMend([]);
       queries.setQueryData<ListingCase>(["listing-case", listingId], next);
@@ -246,9 +251,12 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                   now={[["매물", listingTitle(listing)]]}
                   seen={fingerprint}
                   effects={["이번에 낸 내용은 손님에게 보이지 않습니다. 앞서 공개한 내용이 있으면 그것이 계속 보입니다.", "매물을 올린 회원이 고쳐서 다시 낼 수 있습니다."]}
-                  memo="돌려보내는 이유"
-                  memoHelp="매물을 올린 회원이 이 글을 그대로 봅니다."
-                  onConfirm={(reason) => decide({ action: "reject", reason, to_mend: [...toMend] }, "돌려보냈습니다.")}
+                  memo={toldLister("돌려보내는 이유")}
+                  memoMax={2000}
+                  note={staffOnly("메모")}
+                  onConfirm={(reason, note) =>
+                    decide({ action: "reject", reason, to_mend: [...toMend] }, "돌려보냈습니다.", note)
+                  }
                   refusal={listingRefusal}
                 >
                   <Stack gap="4">
@@ -267,13 +275,44 @@ export function ListingReviewItemPage({ client, listingId }: { client: DawneerCl
                 </ConfirmAction>
               </Stack>
             ) : (
-              !outcome && (
+              !outcome &&
+              !state?.removed &&
+              !close && (
                 <Text as="p" typography="body-small" color="tertiary">
                   지금은 검토를 기다리는 매물이 아니라서 결정할 것이 없습니다.
                 </Text>
               )
             )}
+            {close && (
+              <Stack row>
+                <ConfirmAction
+                  danger
+                  label="매물 내리기"
+                  title="이 매물을 내릴까요?"
+                  now={[["매물", listingTitle(listing)]]}
+                  seen={fingerprint}
+                  disabled={close.refused !== null}
+                  effects={[
+                    "매물이 바로 내려갑니다. 매물을 올린 회원이 고쳐서 다시 올릴 수 있습니다.",
+                    ...(state && state.revision !== "none" ? ["아직 공개하지 않은 고친 내용도 함께 사라집니다."] : []),
+                    "매물을 올린 회원에게 아래에 적은 이유와 함께 알림이 갑니다.",
+                    "잘못 내렸으면 직원이 되돌릴 수 있습니다.",
+                  ]}
+                  memo={toldLister("내리는 이유")}
+                  memoMax={2000}
+                  note={staffOnly("메모")}
+                  onConfirm={(reason, note) => decide({ action: "close", reason }, "매물을 내렸습니다.", note)}
+                  refusal={listingRefusal}
+                />
+              </Stack>
+            )}
+            <Removed
+              view={view.data}
+              onRestore={(reason) => decide({ action: "restore", reason }, "내리기 전 모습으로 되돌렸습니다.")}
+            />
           </Card>
+          <Removals client={client} removals={view.data.removals} />
+          <ListingReports title="이 매물의 신고" reports={reports} />
         </Stack>
       </Grid>
       {deeds.data?.map((document) => (
